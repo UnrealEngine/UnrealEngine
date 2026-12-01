@@ -2,6 +2,8 @@
 
 #include "Framework/Text/TextLayout.h"
 #include "Algo/Accumulate.h"
+#include "Algo/BinarySearch.h"
+#include "Containers/ArrayView.h"
 #include "Fonts/FontCache.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -35,6 +37,255 @@ ETextFlowDirection GetDefaultTextFlowDirection()
 	return ETextFlowDirection::Auto;
 }
 
+namespace UE::Slate::Private::TextJustify
+{
+	/** How a character takes part in ETextJustify::Justify; blocks of a justified line never mix classes */
+	enum class ECharClass : uint8
+	{
+		Content,
+		/** Whitespace between two pieces of content on the line: a justification opportunity */
+		InteriorWhitespace,
+		/** Whitespace before the first content of the line (e.g. an indent): never stretched */
+		LeadingWhitespace,
+		/** Whitespace after the last content of the line: never stretched, and not part of the justified width */
+		TrailingWhitespace,
+	};
+
+	using FCharClasses = TArray<ECharClass, TInlineAllocator<256>>;
+	using FBlockOffsets = TArray<float, TInlineAllocator<32>>;
+
+	/**
+	 * Invisible format characters (Unicode general category Cf in the BMP, e.g. ZWSP, LRM/RLM, ALM, WJ, BOM)
+	 * are neither content nor whitespace for justification.
+	 * The line breaker can end a line with a ZWSP after its last space,
+	 * and counting it as content would turn that trailing space into stretched interior whitespace.
+	 */
+	static bool IsTransparentFormatChar(const TCHAR Char)
+	{
+		return Char == 0x00AD
+			|| (Char >= 0x0600 && Char <= 0x0605) || Char == 0x061C || Char == 0x06DD || Char == 0x070F
+			|| Char == 0x0890 || Char == 0x0891 || Char == 0x08E2 || Char == 0x180E
+			|| (Char >= 0x200B && Char <= 0x200F) || (Char >= 0x202A && Char <= 0x202E) || (Char >= 0x2060 && Char <= 0x2064) || (Char >= 0x2066 && Char <= 0x206F)
+			|| Char == 0xFEFF || (Char >= 0xFFF9 && Char <= 0xFFFB);
+	}
+
+	static bool IsWhitespaceClass(const ECharClass CharClass)
+	{
+		return CharClass != ECharClass::Content;
+	}
+
+	/**
+	 * Word separators are the justification opportunities: FTextChar::IsWhitespace (with ICU, u_isWhitespace)
+	 * minus the fixed-width spaces U+2000-U+200A, U+1680 and U+205F, which encode a width,
+	 * plus U+3000 for builds without ICU, whose IsWhitespace does not include it.
+	 * The no-break spaces stay rigid because they glue words together, and U+3000 stretches.
+	 */
+	static bool IsWordSeparator(const TCHAR Char)
+	{
+		return FTextChar::IsWhitespace(Char) ? !((Char >= 0x2000 && Char <= 0x200A) || Char == 0x1680 || Char == 0x205F) : Char == 0x3000;
+	}
+
+	/**
+	 * The word separators and the fixed-width spaces:
+	 * both hang at the end of a line, as the line breaker trims them, but only the separators stretch
+	 */
+	static bool IsSpaceChar(const TCHAR Char)
+	{
+		return FTextChar::IsWhitespace(Char) || Char == 0x3000;
+	}
+
+	/** Whitespace that hangs at the end of a line but never stretches */
+	static bool IsRigidSpaceChar(const TCHAR Char)
+	{
+		return IsSpaceChar(Char) && !IsWordSeparator(Char);
+	}
+
+	/**
+	 * The format characters that belong to the grapheme cluster after them (Grapheme_Cluster_Break=Prepend in the
+	 * BMP), and so to its content
+	 */
+	static bool IsPrependedFormatChar(const TCHAR Char)
+	{
+		return (Char >= 0x0600 && Char <= 0x0605) || Char == 0x06DD || Char == 0x070F || Char == 0x0890 || Char == 0x0891 || Char == 0x08E2;
+	}
+
+	/**
+	 * Classifies [LineRange.BeginIndex, LineRange.EndIndex) of the given line model.
+	 * Only spaces in runs that support text are whitespace (see IsSpaceChar).
+	 * Anything else (e.g. widget and image runs) is content.
+	 * In runs with ERunAttributes::RigidWhitespace, only the trailing whitespace is whitespace:
+	 * the rest is content, so it never stretches.
+	 * In runs with ERunAttributes::VisibleWhitespace, every character is content.
+	 * Format characters take the class of the whitespace next to them (so they join that block but never stretch),
+	 * or are content.
+	 * All the characters of a grapheme cluster take the class of its first one, so that blocks never split a cluster.
+	 * A space that carries a mark is drawn as the mark's base, so its cluster is content.
+	 * Leaves OutClasses empty for a line without interior whitespace:
+	 * there is nothing to stretch, so it is laid out like Left.
+	 */
+	static void ClassifyLine(const FTextLayout::FLineModel& LineModel, const int32 FirstRunIndex, const FTextRange& LineRange, IBreakIterator& GraphemeBreakIterator, FCharClasses& OutClasses)
+	{
+		OutClasses.Reset();
+		OutClasses.Init(ECharClass::Content, LineRange.Len());
+		TBitArray<TInlineAllocator<8>> IsTransparent(false, LineRange.Len());
+		TBitArray<TInlineAllocator<8>> IsInRigidRun(false, LineRange.Len());
+		bool bHasRigidRuns = false;
+		bool bHasTransparentChars = false;
+
+		int32 FirstContentIndex = INDEX_NONE;
+		int32 LastContentIndex = INDEX_NONE;
+		for (int32 RunIndex = FirstRunIndex; RunIndex < LineModel.Runs.Num(); ++RunIndex)
+		{
+			const FTextLayout::FRunModel& RunModel = LineModel.Runs[RunIndex];
+			const FTextRange RunRange = RunModel.GetTextRange();
+			if (RunRange.BeginIndex >= LineRange.EndIndex)
+			{
+				break;
+			}
+
+			const ERunAttributes RunAttributes = RunModel.GetRun()->GetRunAttributes();
+			const bool bRunSupportsText = EnumHasAnyFlags(RunAttributes, ERunAttributes::SupportsText);
+			const bool bRunHasInvisibleChars = bRunSupportsText && !EnumHasAnyFlags(RunAttributes, ERunAttributes::VisibleWhitespace);
+			const FTextRange RangeInLine = RunRange.Intersect(LineRange);
+			if (bRunSupportsText && EnumHasAnyFlags(RunAttributes, ERunAttributes::RigidWhitespace) && !RangeInLine.IsEmpty())
+			{
+				IsInRigidRun.SetRange(RangeInLine.BeginIndex - LineRange.BeginIndex, RangeInLine.Len(), true);
+				bHasRigidRuns = true;
+			}
+			for (int32 TextIndex = RangeInLine.BeginIndex; TextIndex < RangeInLine.EndIndex; ++TextIndex)
+			{
+				const TCHAR Char = (*LineModel.Text)[TextIndex];
+				if (bRunHasInvisibleChars && IsSpaceChar(Char))
+				{
+					OutClasses[TextIndex - LineRange.BeginIndex] = ECharClass::InteriorWhitespace;
+				}
+				else if (bRunHasInvisibleChars && IsTransparentFormatChar(Char) && !IsPrependedFormatChar(Char))
+				{
+					IsTransparent[TextIndex - LineRange.BeginIndex] = true;
+					bHasTransparentChars = true;
+				}
+				else
+				{
+					FirstContentIndex = (FirstContentIndex == INDEX_NONE) ? TextIndex : FirstContentIndex;
+					LastContentIndex = TextIndex;
+				}
+			}
+		}
+
+		for (int32 TextIndex = LineRange.BeginIndex; TextIndex < LineRange.EndIndex; ++TextIndex)
+		{
+			ECharClass& CharClass = OutClasses[TextIndex - LineRange.BeginIndex];
+			if (CharClass == ECharClass::InteriorWhitespace)
+			{
+				if (FirstContentIndex == INDEX_NONE || TextIndex > LastContentIndex)
+				{
+					CharClass = ECharClass::TrailingWhitespace;
+				}
+				else if (bHasRigidRuns && IsInRigidRun[TextIndex - LineRange.BeginIndex])
+				{
+					// Leading whitespace doesn't stretch either, and as content it stays in the block of its run
+					CharClass = ECharClass::Content;
+				}
+				else if (TextIndex < FirstContentIndex)
+				{
+					CharClass = ECharClass::LeadingWhitespace;
+				}
+			}
+		}
+
+		const int32 NumChars = OutClasses.Num();
+		if (bHasTransparentChars)
+		{
+			// A run of format characters follows the class of the whitespace before it,
+			// or else of the whitespace after it
+			for (int32 RunBegin = 0; RunBegin < NumChars; )
+			{
+				if (!IsTransparent[RunBegin])
+				{
+					++RunBegin;
+					continue;
+				}
+
+				int32 RunEnd = RunBegin + 1;
+				while (RunEnd < NumChars && IsTransparent[RunEnd])
+				{
+					++RunEnd;
+				}
+
+				const int32 WhitespaceIndex = (RunBegin > 0 && IsWhitespaceClass(OutClasses[RunBegin - 1])) ? RunBegin - 1
+					: ((RunEnd < NumChars && IsWhitespaceClass(OutClasses[RunEnd])) ? RunEnd : INDEX_NONE);
+				for (int32 Index = RunBegin; WhitespaceIndex != INDEX_NONE && Index < RunEnd; ++Index)
+				{
+					OutClasses[Index] = OutClasses[WhitespaceIndex];
+				}
+				RunBegin = RunEnd;
+			}
+		}
+
+		// Below U+0300 only CR LF forms a multi-character cluster, so a cluster can only straddle a class change
+		// next to a character at or above U+0300: a mark after it, or a prepended character or a surrogate before it
+		const TCHAR* const LineText = **LineModel.Text + LineRange.BeginIndex;
+		bool bMayStraddleClasses = false;
+		for (int32 Index = 1; Index < NumChars && !bMayStraddleClasses; ++Index)
+		{
+			bMayStraddleClasses = OutClasses[Index] != OutClasses[Index - 1] && FMath::Max(LineText[Index], LineText[Index - 1]) >= 0x0300;
+		}
+		if (bMayStraddleClasses)
+		{
+			GraphemeBreakIterator.SetStringRef(FStringView(LineText, NumChars));
+			for (int32 ClusterBegin = 0; ClusterBegin < NumChars; )
+			{
+				int32 ClusterEnd = GraphemeBreakIterator.MoveToNext();
+				while (ClusterEnd != INDEX_NONE && ClusterEnd <= ClusterBegin)
+				{
+					ClusterEnd = GraphemeBreakIterator.MoveToNext();
+				}
+				ClusterEnd = (ClusterEnd == INDEX_NONE || ClusterEnd > NumChars) ? NumChars : ClusterEnd;
+				ECharClass ClusterClass = OutClasses[ClusterBegin];
+				for (int32 Index = ClusterBegin + 1; Index < ClusterEnd && IsWhitespaceClass(ClusterClass); ++Index)
+				{
+					ClusterClass = (OutClasses[Index] == ECharClass::Content && !IsTransparent[Index]) ? ECharClass::Content : ClusterClass;
+				}
+				for (int32 Index = ClusterBegin; Index < ClusterEnd; ++Index)
+				{
+					OutClasses[Index] = ClusterClass;
+				}
+				ClusterBegin = ClusterEnd;
+			}
+			GraphemeBreakIterator.ClearString();
+		}
+
+		if (!OutClasses.Contains(ECharClass::InteriorWhitespace))
+		{
+			OutClasses.Reset();
+		}
+	}
+
+	/**
+	 * Horizontal advance of a block's glyphs: its size without the padding of outlines and shadows,
+	 * as blocks are positioned.
+	 */
+	static float GetBlockAdvance(const ILayoutBlock& Block, const float Scale)
+	{
+		const FTextRange BlockRange = Block.GetTextRange();
+		const TSharedRef< IRun > Run = Block.GetRun();
+		return Block.GetBlockSize().X - Run->GetShadowSize(BlockRange.BeginIndex, BlockRange.EndIndex, Scale).X - Run->GetOutlineSize(BlockRange.BeginIndex, BlockRange.EndIndex, Scale).X;
+	}
+
+	/**
+	 * Number of characters of the block that are justification opportunities (word separators,
+	 * not fixed-width spaces or format characters)
+	 */
+	static int32 CountStretchableChars(const FString& Text, const FTextRange& BlockTextRange)
+	{
+		int32 NumChars = 0;
+		for (int32 TextIndex = BlockTextRange.BeginIndex; TextIndex < BlockTextRange.EndIndex; ++TextIndex)
+		{
+			NumChars += IsWordSeparator(Text[TextIndex]) ? 1 : 0;
+		}
+		return NumChars;
+	}
+}
 
 FTextLayout::FLineViewIterator::FLineViewIterator(FTextLayout& InTextLayout, int32 InLineModelIndex, int32 InLineViewIndex, bool bGenerateFromStart, EFlags InOptions)
 	: TextLayout(InTextLayout)
@@ -599,8 +850,10 @@ FTextLayout::FBreakCandidate FTextLayout::CreateBreakCandidate( int32& OutRunInd
 	return BreakCandidate;
 }
 
-void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine )
+void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, const TOptional<float>& FullJustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine )
 {
+	using namespace UE::Slate::Private::TextJustify;
+
 	FLineModel& LineModel = LineModels[ LineModelIndex ];
 
 	const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
@@ -647,6 +900,17 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 	{
 		return InFirst.StartIndex < InSecond.StartIndex;
 	});
+
+	// The caller only gives a FullJustificationWidth to soft-wrapped lines
+	// that are not the last line of their paragraph.
+	// Even a line whose JustificationWidth already reaches it may have room: a format character after a trailing space
+	// keeps that space in the JustificationWidth, but not in the content that is stretched.
+	FCharClasses JustifyCharClasses;
+	if (FullJustificationWidth.IsSet())
+	{
+		// This re-points GraphemeBreakIterator, which the per-character wrapping loop restores
+		ClassifyLine(LineModel, OutRunIndex, FTextRange(CurrentLineBegin, CurrentLineEnd), *GraphemeBreakIterator, JustifyCharClasses);
+	}
 
 	FTextRange SoftLineRange = FTextRange(MAX_int32, MIN_int32);
 	for (; OutRunIndex < LineModel.Runs.Num(); )
@@ -713,6 +977,27 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 			BlockStopIndex = FMath::Min(StopIndex, BlockStopIndex);
 		}
 
+		// Justified lines need every stretchable whitespace sequence in a block of its own
+		if (JustifyCharClasses.Num() > 0 && BlockBeginIndex < BlockStopIndex)
+		{
+			const ECharClass BlockCharClass = JustifyCharClasses[BlockBeginIndex - CurrentLineBegin];
+			// A whitespace block is stretched as a whole, so the fixed-width spaces, which never stretch,
+			// get blocks of their own
+			const bool bSplitsRigidSpaces = BlockCharClass == ECharClass::InteriorWhitespace;
+			const bool bBlockIsRigidSpace = bSplitsRigidSpaces && IsRigidSpaceChar((*LineModel.Text)[BlockBeginIndex]);
+			for (int32 TextIndex = BlockBeginIndex + 1; TextIndex < BlockStopIndex; ++TextIndex)
+			{
+				// Only a space can start a block of the other kind:
+				// a mark or format character stays in the block its cluster was classified into
+				const TCHAR Char = (*LineModel.Text)[TextIndex];
+				if (JustifyCharClasses[TextIndex - CurrentLineBegin] != BlockCharClass || (bSplitsRigidSpaces && IsSpaceChar(Char) && IsRigidSpaceChar(Char) != bBlockIsRigidSpace))
+				{
+					BlockStopIndex = TextIndex;
+					break;
+				}
+			}
+		}
+
 		// Have we reached the end of this bidirectional block?
 		if (BlockStopIndex == CurrentTextDirectionStopIndex)
 		{
@@ -767,6 +1052,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 	}
 
 	FVector2f LineSize( ForceInitToZero );
+	float LineDrawWidth = 0.f;
 	float UnscaleLineHeight = 0.f;
 
 	if ( OutSoftLine.Num() > 0 )
@@ -810,49 +1096,143 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 			OutSoftLine = MoveTemp(VisualSoftLine);
 		}
 
-		float MaxLineWidth = 0.f;
-		float PrevBlockOutlineWidth = 0.f;
-		float CurrentHorizontalPos = 0.0f;
-		for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
+		// Positions the blocks left to right, giving each block its extra justification advance (if any),
+		// and returns the line width
+		auto PositionBlocks = [this, &OutSoftLine, &RunTextContext, MaxAboveBaseline, LineModelIndex](TConstArrayView<float> BlockExpansions, FBlockOffsets* OutBlockStarts) -> float
 		{
-			const TSharedRef< ILayoutBlock > Block = OutSoftLine[ Index ];
-			const TSharedRef< IRun > Run = Block->GetRun();
-
-			const FTextRange BlockTextRange = Block->GetTextRange();
-
-			const int16 BlockBaseline = Run->GetBaseLine(Scale);
-			const int16 VerticalOffset = MaxAboveBaseline - Block->GetBlockSize().Y - BlockBaseline;
-			const int8 BlockKerning = Run->GetKerning(BlockTextRange.BeginIndex, Scale, RunTextContext);
-
-			const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
-			const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
-		
-			if (Index > 0)
+			float MaxLineWidth = 0.f;
+			float PrevBlockOutlineWidth = 0.f;
+			float CurrentHorizontalPos = 0.0f;
+			for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
 			{
-				// Scooch adjacent blocks with different outline sizes as needed to keep the actual glyph spacing correct 
-				const float PrevBlockOutlineAdjustment = (PrevBlockOutlineWidth - BlockOutlineSize.X) * 0.5f;
-				CurrentHorizontalPos += PrevBlockOutlineAdjustment;
+				const TSharedRef< ILayoutBlock > Block = OutSoftLine[ Index ];
+				const TSharedRef< IRun > Run = Block->GetRun();
+
+				const FTextRange BlockTextRange = Block->GetTextRange();
+
+				const int16 BlockBaseline = Run->GetBaseLine(Scale);
+				const int16 VerticalOffset = MaxAboveBaseline - Block->GetBlockSize().Y - BlockBaseline;
+				const int8 BlockKerning = Run->GetKerning(BlockTextRange.BeginIndex, Scale, RunTextContext);
+
+				const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
+				const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
+				const float BlockExpansion = BlockExpansions.IsEmpty() ? 0.0f : BlockExpansions[Index];
+
+				if (Index > 0)
+				{
+					// Scooch adjacent blocks with different outline sizes as needed to keep the actual glyph spacing
+					// correct
+					const float PrevBlockOutlineAdjustment = (PrevBlockOutlineWidth - BlockOutlineSize.X) * 0.5f;
+					CurrentHorizontalPos += PrevBlockOutlineAdjustment;
+				}
+				if (OutBlockStarts)
+				{
+					OutBlockStarts->Add(CurrentHorizontalPos);
+				}
+				Block->SetLocation( FVector2f( CurrentHorizontalPos + BlockKerning, LineModels[ LineModelIndex ].EstimatedVerticalOffset + VerticalOffset ) );
+
+				// Track what the final width would be as each block is added, on the off-chance that one has
+				// such a dramatic outline or shadow that it extends beyond the extent of the final block
+				MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetBlockSize().X + BlockExpansion);
+				CurrentHorizontalPos += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X + BlockExpansion;
+
+				PrevBlockOutlineWidth = BlockOutlineSize.X;
 			}
-			Block->SetLocation( FVector2f( CurrentHorizontalPos + BlockKerning, LineModels[ LineModelIndex ].EstimatedVerticalOffset + VerticalOffset ) );
+			return MaxLineWidth;
+		};
 
-			// Track what the final width would be as each block is added, on the off-chance that one has
-			// such a dramatic outline or shadow that it extends beyond the extent of the final block
-			MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetBlockSize().X);
-			CurrentHorizontalPos += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+		FBlockOffsets BlockStarts;
+		if (JustifyCharClasses.Num() > 0)
+		{
+			BlockStarts.Reserve(OutSoftLine.Num());
+		}
+		LineSize.X = PositionBlocks(TConstArrayView<float>(), JustifyCharClasses.Num() > 0 ? &BlockStarts : nullptr);
+		LineDrawWidth = LineSize.X;
 
-			PrevBlockOutlineWidth = BlockOutlineSize.X;
+		// Stretch the word separators of a justified line so that its content
+		// (everything but trailing whitespace) spans FullJustificationWidth
+		TArray<float> BlockJustificationExpansions;
+		TOptional<float> StretchedJustificationWidth;
+		if (JustifyCharClasses.Num() > 0)
+		{
+			const float TargetWidth = FullJustificationWidth.GetValue();
+			float ContentLeft = MAX_flt;
+			float ContentRight = -MAX_flt;
+
+			// The number of word separators in each block; only interior whitespace blocks have any
+			TArray<int32, TInlineAllocator<32>> BlockShares;
+			BlockShares.SetNumZeroed(OutSoftLine.Num());
+			int32 NumShares = 0;
+			for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
+			{
+				const TSharedRef< ILayoutBlock >& Block = OutSoftLine[ Index ];
+				const FTextRange BlockTextRange = Block->GetTextRange();
+				if (BlockTextRange.IsEmpty())
+				{
+					continue;
+				}
+
+				const ECharClass BlockCharClass = JustifyCharClasses[BlockTextRange.BeginIndex - CurrentLineBegin];
+				if (BlockCharClass != ECharClass::TrailingWhitespace)
+				{
+					ContentLeft = FMath::Min(ContentLeft, BlockStarts[Index]);
+					ContentRight = FMath::Max(ContentRight, BlockStarts[Index] + Block->GetBlockSize().X);
+				}
+				if (BlockCharClass == ECharClass::InteriorWhitespace)
+				{
+					BlockShares[Index] = CountStretchableChars(*LineModel.Text, BlockTextRange);
+					NumShares += BlockShares[Index];
+				}
+			}
+
+			const float ExtraSpace = TargetWidth - (ContentRight - ContentLeft);
+			if (NumShares > 0 && ExtraSpace > 0.0f)
+			{
+				// Each block gets the space between two consecutive cumulative shares,
+				// so rounding never makes them add up to more or less than ExtraSpace
+				int32 NumDistributedShares = 0;
+				BlockJustificationExpansions.SetNumZeroed(OutSoftLine.Num());
+				for (int32 Index = 0; Index < OutSoftLine.Num(); Index++)
+				{
+					if (BlockShares[Index] > 0)
+					{
+						const float PreviousCumulativeExpansion = ExtraSpace * NumDistributedShares / NumShares;
+						NumDistributedShares += BlockShares[Index];
+						BlockJustificationExpansions[Index] = ExtraSpace * NumDistributedShares / NumShares - PreviousCumulativeExpansion;
+					}
+				}
+
+				LineSize.X = PositionBlocks(BlockJustificationExpansions, nullptr);
+
+				// GetLineViewHorizontalDisplayOffset aligns a line by either its full width or its JustificationWidth,
+				// depending on the side its trailing whitespace is on.
+				// Make both measure up to the far edge of the stretched content,
+				// so that it lands on the paragraph edge either way.
+				// Unlike an unstretched line's, this JustificationWidth keeps the trailing whitespace
+				// beyond the far edge of the content.
+				StretchedJustificationWidth = (LineModel.TextBaseDirection == TextBiDi::ETextDirection::RightToLeft)
+					? ContentLeft + TargetWidth
+					: LineSize.X - ContentLeft;
+
+				// A stretched line counts as the wider of its unstretched width and the wrapping width.
+				// The trailing whitespace pushed past the wrapping width is left out.
+				// Right-aligned lines align to the layout width, which would then exceed the wrapping width
+				// on every stretched line, and widgets size and scroll to it.
+				LineDrawWidth = FMath::Max(LineDrawWidth, TargetWidth);
+			}
 		}
 
 		UnscaleLineHeight = MaxAboveBaseline + MaxBelowBaseline;
 
-		LineSize.X = MaxLineWidth;
 		LineSize.Y = UnscaleLineHeight * LineHeightPercentage;
 
 		FTextLayout::FLineView LineView;
 		LineView.OffsetY = LineModels[LineModelIndex].EstimatedVerticalOffset;
 		LineView.Size = LineSize;
 		LineView.TextHeight = UnscaleLineHeight;
-		LineView.JustificationWidth = JustificationWidth.Get(LineView.Size.X);
+		LineView.JustificationWidth = StretchedJustificationWidth.IsSet() ? StretchedJustificationWidth.GetValue() : JustificationWidth.Get(LineView.Size.X);
+		LineView.DrawWidth = LineDrawWidth;
+		LineView.BlockJustificationExpansions = MoveTemp(BlockJustificationExpansions);
 		LineView.Range = SoftLineRange;
 		LineView.TextBaseDirection = LineModel.TextBaseDirection;
 		LineView.ModelIndex = LineModelIndex;
@@ -864,9 +1244,38 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInse
 	}
 
 	const float MarginWidth = Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale;
-	const float NewDrawWidth = LineSize.X + MarginWidth; // DrawWidth is the size of the longest line + the Margin
+	const float NewDrawWidth = LineDrawWidth + MarginWidth; // DrawWidth is the size of the longest line + the Margin
 	TextLayoutSize.DrawWidth = FMath::Max(TextLayoutSize.DrawWidth, NewDrawWidth);
 	TextLayoutSize.WrappedWidth = FMath::Max( TextLayoutSize.WrappedWidth, MarginWidth + (StopIndex == INDEX_NONE ? LineSize.X : WrappedLineWidth) ); // WrappedWidth is the size of the longest line + the Margin + any trailing whitespace width
+}
+
+float FTextLayout::FLineView::GetBlockDisplayWidth(int32 BlockIndex) const
+{
+	const float BlockWidth = Blocks[BlockIndex]->GetBlockSize().X;
+	return BlockJustificationExpansions.IsEmpty() ? BlockWidth : BlockWidth + BlockJustificationExpansions[BlockIndex];
+}
+
+float FTextLayout::FLineView::GetBlockDisplayWidth(const TSharedRef< ILayoutBlock >& Block) const
+{
+	const int32 BlockIndex = BlockJustificationExpansions.IsEmpty() ? INDEX_NONE : FindBlockIndex(Block);
+	return (BlockIndex != INDEX_NONE) ? GetBlockDisplayWidth(BlockIndex) : Block->GetBlockSize().X;
+}
+
+int32 FTextLayout::FLineView::FindBlockIndex(const TSharedRef< ILayoutBlock >& Block) const
+{
+	// Blocks are positioned left to right, so look among the blocks at the same location first
+	const float BlockLeft = Block->GetLocation().X;
+	for (int32 BlockIndex = Algo::LowerBoundBy(Blocks, BlockLeft, [](const TSharedRef< ILayoutBlock >& Candidate) { return Candidate->GetLocation().X; });
+		BlockIndex < Blocks.Num() && Blocks[BlockIndex]->GetLocation().X <= BlockLeft; ++BlockIndex)
+	{
+		if (Blocks[BlockIndex] == Block)
+		{
+			return BlockIndex;
+		}
+	}
+
+	// Outlines and shadows can move a block left of the end of an empty block before it
+	return Blocks.IndexOfByKey(Block);
 }
 
 float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView) const
@@ -881,6 +1290,7 @@ float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView)
 	const ETextJustify::Type VisualJustification = CalculateLineViewVisualJustification(LineView);
 
 	// The JustificationWidth of a line omits any trailing whitespace left over from soft-wrapping the text.
+	// Lines stretched by ETextJustify::Justify differ, see CreateLineViewBlocks.
 	// We only want to use it (rather than the full line width) when that whitespace is at the edge being justified,
 	// so that it hangs outside the layout.
 	// The whitespace ends the text of the block holding the line's last logical character,
@@ -1103,7 +1513,7 @@ FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineVi
 	if (!IsWrapping || LineModel.BreakCandidates.Num() == 0 )
 	{
 		//Then iterate over all of its runs
-		CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, INDEX_NONE, 0.0f, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
+		CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, INDEX_NONE, 0.0f, TOptional<float>(), TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
 		checkf(CurrentRunIndex == LineModel.Runs.Num(), TEXT("Debug Source: %s"), *DebugSourceInfo.Get(FString()));
 		if (PreviousNumLineViews != LineViews.Num())
 		{
@@ -1133,6 +1543,20 @@ FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineVi
 				const int32 NonBreakingStringIndexOffset = PreviousBlockEnd;
 				const FString NonBreakingString = FString::ConstructFromPtrSize(**LineModel.Text + NonBreakingStringIndexOffset, Break.TrimmedRange.EndIndex - NonBreakingStringIndexOffset);
 				GraphemeBreakIterator->SetStringRef(&NonBreakingString);
+
+				// A justified line made here is stretched unless it ends the paragraph.
+				// Stretching re-points GraphemeBreakIterator, so it is moved back to where this loop is.
+				auto CreateGraphemeWrappedLineViewBlocks = [&, this](const int32 BlockEnd, const bool bEndsParagraph, const int32 IteratorPosition)
+				{
+					const bool bIsStretched = Justification == ETextJustify::Justify && !bEndsParagraph;
+					const TOptional<float> FullJustificationWidth = bIsStretched ? TOptional<float>(WrappingDrawWidth) : TOptional<float>();
+					CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, BlockEnd, CurrentWidth, TOptional<float>(), FullJustificationWidth, /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+					if (bIsStretched)
+					{
+						GraphemeBreakIterator->SetStringRef(&NonBreakingString);
+						GraphemeBreakIterator->MoveToCandidateAfter(IteratorPosition - 1);
+					}
+				};
 
 				CurrentWidth = 0.0f;
 				for (int32 PreviousBreak = 0, CurrentBreak = GraphemeBreakIterator->MoveToNext(); CurrentBreak != INDEX_NONE;)
@@ -1199,7 +1623,8 @@ FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineVi
 							CurrentBlockEnd = PreviousBreak + NonBreakingStringIndexOffset;
 						}
 						
-						CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+						// Only the line that takes the rest of the break candidate can end the paragraph
+						CreateGraphemeWrappedLineViewBlocks(CurrentBlockEnd, CurrentBlockEnd == Break.ActualRange.EndIndex && IsLastBreak, CurrentBreak);
 						if (PreviousNumLineViews != LineViews.Num())
 						{
 							PreviousNumLineViews = LineViews.Num();
@@ -1220,7 +1645,7 @@ FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineVi
 						if (bHasTrailingText)
 						{
 							CurrentBlockEnd = Break.ActualRange.EndIndex;
-							CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+							CreateGraphemeWrappedLineViewBlocks(CurrentBlockEnd, IsLastBreak, CurrentBreak);
 							if (PreviousNumLineViews != LineViews.Num())
 							{
 								PreviousNumLineViews = LineViews.Num();
@@ -1286,7 +1711,8 @@ FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineVi
 					JustifiedLineWidth = CurrentWidth - (&FinalBreakOnSoftLine == &Break ? 0.0f : FinalBreakOnSoftLine.ActualSize.X) + FinalBreakOnSoftLine.TrimmedWidth;
 				}
 
-				CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, FinalBreakOnSoftLine.ActualRange.EndIndex, WrappedLineWidth, JustifiedLineWidth, /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
+				const TOptional<float> FullJustificationWidth = (Justification == ETextJustify::Justify && JustifiedLineWidth.IsSet()) ? TOptional<float>(WrappingDrawWidth) : TOptional<float>();
+				CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, FinalBreakOnSoftLine.ActualRange.EndIndex, WrappedLineWidth, JustifiedLineWidth, FullJustificationWidth, /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
 				if (PreviousNumLineViews != LineViews.Num())
 				{
 					PreviousNumLineViews = LineViews.Num();
@@ -1421,6 +1847,31 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 			const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 			const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
 
+			// The extra advance of a stretched (whitespace) block is part of that block.
+			// It is spread over the glyph advances of the block, so measurements within it are stretched to match,
+			// while the padding of outlines and shadows is not.
+			const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[CurrentBlockIndex];
+			const float BlockWidth = Block->GetBlockSize().X + BlockExpansion;
+			const float BlockAdvance = Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+			// A stretched block without advance (e.g. a lone zero width space) is all expansion,
+			// so only the whole block measures it
+			const bool bIsAllExpansion = BlockExpansion > 0.0f && BlockAdvance <= 0.0f;
+			const float AdvanceStretch = (BlockExpansion > 0.0f && !bIsAllExpansion) ? (BlockAdvance + BlockExpansion) / BlockAdvance : 1.0f;
+			auto MeasureInBlock = [&Run, &RunTextContext, &BlockTextRange, BlockExpansion, AdvanceStretch, bIsAllExpansion, this](int32 BeginIndex, int32 EndIndex) -> float
+			{
+				const float Width = Run->Measure(BeginIndex, EndIndex, Scale, RunTextContext).X;
+				if (BlockExpansion <= 0.0f)
+				{
+					return Width;
+				}
+				if (bIsAllExpansion)
+				{
+					return (BeginIndex <= BlockTextRange.BeginIndex && EndIndex >= BlockTextRange.EndIndex) ? Width + BlockExpansion : Width;
+				}
+				const float Padding = Run->GetShadowSize(BeginIndex, EndIndex, Scale).X + Run->GetOutlineSize(BeginIndex, EndIndex, Scale).X;
+				return (Width - Padding) * AdvanceStretch + Padding;
+			};
+
 			if (CurrentBlockIndex > 0)
 			{
 				// Scooch adjacent blocks with different outline sizes as needed to keep the actual glyph spacing correct
@@ -1431,7 +1882,7 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 
 			const float CurrentBlockRunningOffset = RunningBlockOffset;
 
-			RunningBlockOffset += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+			RunningBlockOffset += BlockWidth - BlockShadowSize.X - BlockOutlineSize.X;
 
 			const FTextRange IntersectedRange = BlockTextRange.Intersect(LineViewHighlightRange);
 			const bool bBlockIsHighlighted = !IntersectedRange.IsEmpty() || IntersectedRange == LineViewHighlightRange;
@@ -1451,7 +1902,7 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 					// The width always includes size of the intersecting text
 					if (!IntersectedRange.IsEmpty())
 					{
-						LineViewHighlight.Width += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
+						LineViewHighlight.Width += MeasureInBlock(IntersectedRange.BeginIndex, IntersectedRange.EndIndex);
 
 						// In LTR text, the space before the start of the text is added as an offset
 						// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
@@ -1460,14 +1911,14 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 							const FVector2d ShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
 							const FVector2d OutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
 
-							LineViewHighlight.Offset.X += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
+							LineViewHighlight.Offset.X += MeasureInBlock(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex) - ShadowSize.X - OutlineSize.X;
 						}
 						else
 						{
 							const FVector2d ShadowSize = Run->GetShadowSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
 							const FVector2d OutlineSize = Run->GetOutlineSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
 
-							LineViewHighlight.Offset.X += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
+							LineViewHighlight.Offset.X += MeasureInBlock(IntersectedRange.EndIndex, BlockTextRange.EndIndex) - ShadowSize.X - OutlineSize.X;
 						}
 					}
 				}
@@ -1481,7 +1932,8 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 					}
 
 					// Test to see whether the current highlight covered the RHS of the previous block
-					const bool bPrevBlockHighlightedRHS = (LineViewHighlight.Offset.X + LineViewHighlight.Width) >= CurrentBlockRunningOffset;
+					// (the two sums accumulate rounding differently)
+					const bool bPrevBlockHighlightedRHS = (LineViewHighlight.Offset.X + LineViewHighlight.Width) >= CurrentBlockRunningOffset - UE_KINDA_SMALL_NUMBER;
 
 					// This block is part of an existing highlight... but should it split the current visual highlight?
 					if (bBlockIsFullyHighlighted)
@@ -1489,7 +1941,7 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 						if (bPrevBlockHighlightedRHS)
 						{
 							// Fully highlighted blocks following a block that highlighted its RHS can continue the current visual highlight, so just append its width
-							LineViewHighlight.Width += Block->GetBlockSize().X;
+							LineViewHighlight.Width += BlockWidth;
 						}
 						else
 						{
@@ -1497,7 +1949,7 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 							AppendLineViewHighlightAndReset();
 
 							LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
-							LineViewHighlight.Width += Block->GetBlockSize().X;
+							LineViewHighlight.Width += BlockWidth;
 						}
 					}
 					else
@@ -1510,11 +1962,11 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 							// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
 							if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
 							{
-								BlockHighlightOffsetAdjustment += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X;
+								BlockHighlightOffsetAdjustment += MeasureInBlock(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex);
 							}
 							else
 							{
-								BlockHighlightOffsetAdjustment += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X;
+								BlockHighlightOffsetAdjustment += MeasureInBlock(IntersectedRange.EndIndex, BlockTextRange.EndIndex);
 							}
 						}
 
@@ -1522,7 +1974,7 @@ void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
 						float BlockHighlightWidth = 0.0f;
 						if (!IntersectedRange.IsEmpty())
 						{
-							BlockHighlightWidth += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
+							BlockHighlightWidth += MeasureInBlock(IntersectedRange.BeginIndex, IntersectedRange.EndIndex);
 						}
 
 						// Test to see whether the extra highlight will cover the LHS of this block
@@ -1691,13 +2143,18 @@ void FTextLayout::CalculateLineTextDirection(FLineModel& LineModel) const
 
 namespace
 {
-	/** The side a line of the given base direction aligns to: Left, Center or Right, never an Invariant value */
+	/**
+	 * The side a line of the given base direction aligns to: Left, Center or Right, never Justify or an Invariant value
+	 */
 	ETextJustify::Type FoldVisualJustification(
 		const ETextJustify::Type Justification, const TextBiDi::ETextDirection BaseDirection)
 	{
 		const bool bRightToLeft = BaseDirection == TextBiDi::ETextDirection::RightToLeft;
 		switch (Justification)
 		{
+		// Justified lines are already stretched to the full width,
+		// so they (and the lines that are not stretched) align to the start of the paragraph
+		case ETextJustify::Justify:
 		case ETextJustify::Left:
 			return bRightToLeft ? ETextJustify::Right : ETextJustify::Left;
 
@@ -2128,7 +2585,38 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 	for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); BlockIndex++)
 	{
 		const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[ BlockIndex ];
-		const int32 TextIndex = Block->GetRun()->GetTextIndexAt(Block, FVector2D(ContentRelative.X, Block->GetLocation().Y), Scale, OutHitPoint);
+
+		// A stretched (whitespace) block also owns its extra advance, spread over its glyph advances,
+		// so map that space back onto the block's glyphs.
+		// The padding of outlines and shadows after them is not stretched.
+		double BlockRelativeX = ContentRelative.X;
+		const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[BlockIndex];
+		if (BlockExpansion > 0.0f)
+		{
+			const double BlockLeft = Block->GetLocation().X;
+			const double BlockWidth = Block->GetBlockSize().X;
+			const double BlockAdvance = UE::Slate::Private::TextJustify::GetBlockAdvance(*Block, Scale);
+			if (BlockRelativeX >= BlockLeft && BlockRelativeX < BlockLeft + BlockWidth + BlockExpansion)
+			{
+				if (BlockAdvance <= 0.0)
+				{
+					// A stretched block without advance (e.g. a lone zero width space) is all expansion,
+					// which its run cannot hit-test, so take the nearer edge of its whole span
+					const bool bIsNearerRightEdge = BlockRelativeX - BlockLeft >= BlockExpansion * 0.5;
+					const bool bIsLeftToRight = Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight;
+					if (OutHitPoint)
+					{
+						*OutHitPoint = ETextHitPoint::WithinText;
+					}
+					return FTextLocation(LineView.ModelIndex, (bIsNearerRightEdge == bIsLeftToRight) ? Block->GetTextRange().EndIndex : Block->GetTextRange().BeginIndex);
+				}
+				BlockRelativeX = (BlockRelativeX - BlockLeft < BlockAdvance + BlockExpansion)
+					? BlockLeft + (BlockRelativeX - BlockLeft) * BlockAdvance / (BlockAdvance + BlockExpansion)
+					: BlockRelativeX - BlockExpansion;
+			}
+		}
+
+		const int32 TextIndex = Block->GetRun()->GetTextIndexAt(Block, FVector2D(BlockRelativeX, Block->GetLocation().Y), Scale, OutHitPoint);
 
 		if ( TextIndex == INDEX_NONE )
 		{
@@ -2285,7 +2773,7 @@ FVector2f FTextLayout::GetLocationAt( const FTextLocation& Location, const bool 
 		if (BlockRange.InclusiveContains(Offset))
 		{
 			// Ask the block for the exact screen location
-			const FVector2D ScreenLocation = Block->GetRun()->GetLocationAt( Block, Offset - BlockRange.BeginIndex, Scale );
+			FVector2D ScreenLocation = Block->GetRun()->GetLocationAt( Block, Offset - BlockRange.BeginIndex, Scale );
 
 			// if the block was unable to provide a location continue iterating
 			if ( !ensure(!ScreenLocation.IsZero()) )
@@ -2293,9 +2781,34 @@ FVector2f FTextLayout::GetLocationAt( const FTextLocation& Location, const bool 
 				continue;
 			}
 
+			const float BlockExpansion = LineView.BlockJustificationExpansions.IsEmpty() ? 0.0f : LineView.BlockJustificationExpansions[BlockIndex];
+			if (BlockExpansion > 0.0f)
+			{
+				// A whitespace block spreads its expansion over its glyph advances,
+				// which the run measures the caret by.
+				// A block without advance (e.g. a lone zero width space) is all expansion.
+				const float BlockLeft = Block->GetLocation().X;
+				const float BlockAdvance = UE::Slate::Private::TextJustify::GetBlockAdvance(*Block, Scale);
+				const bool bIsVisualEnd = (Offset == BlockRange.BeginIndex) != (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight);
+				ScreenLocation.X = (BlockAdvance > 0.0f)
+					? BlockLeft + (ScreenLocation.X - BlockLeft) * (BlockAdvance + BlockExpansion) / BlockAdvance
+					: BlockLeft + (bIsVisualEnd ? BlockExpansion : 0.0f);
+			}
+
 			// Add display offset to convert content-space -> display-space
 			const FVector2f LineDisplayOffset(GetLineViewHorizontalDisplayOffset(LineView), GetVerticalDisplayOffset());
-			return FVector2f(ScreenLocation) + LineDisplayOffset;
+			FVector2f DisplayLocation = FVector2f(ScreenLocation) + LineDisplayOffset;
+
+			// The trailing whitespace of a stretched line hangs past the edge its content was stretched to,
+			// outside the layout's width.
+			// Keep a caret in it at the edge of the layout, where it can be seen and scrolled to.
+			if (!LineView.BlockJustificationExpansions.IsEmpty())
+			{
+				const float LayoutLeft = -ScrollOffset.X + Margin.Left * Scale;
+				const float LayoutWidthNoMargin = FMath::Max(TextLayoutSize.DrawWidth, ViewSize.X * Scale) - (Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale);
+				DisplayLocation.X = FMath::Clamp(DisplayLocation.X, LayoutLeft, LayoutLeft + LayoutWidthNoMargin);
+			}
+			return DisplayLocation;
 		}
 	}
 
@@ -3045,7 +3558,7 @@ int32 FTextLayout::RemoveLineViewsForLineModel(int32 LineModelIndex)
 	{
 		while (LineViews.IsValidIndex(LineViewIndex) && LineViews[LineViewIndex].ModelIndex == LineModelIndex)
 		{
-			OldLineMaxWidth = FMath::Max(OldLineMaxWidth, LineViews[LineViewIndex].Size.X);
+			OldLineMaxWidth = FMath::Max(OldLineMaxWidth, LineViews[LineViewIndex].DrawWidth);
 			LineViews.RemoveAt(LineViewIndex, EAllowShrinking::No);
 		}
 	}
@@ -3060,7 +3573,7 @@ int32 FTextLayout::RemoveLineViewsForLineModel(int32 LineModelIndex)
 		float MaxLineWidth = 0.f;
 		for (const FLineView& View : LineViews)
 		{
-			MaxLineWidth = FMath::Max(MaxLineWidth, View.Size.X);
+			MaxLineWidth = FMath::Max(MaxLineWidth, View.DrawWidth);
 		}
 
 		const float NewDrawWidth = MaxLineWidth + MarginWidth;
@@ -3519,12 +4032,23 @@ void FTextLayout::SetJustification( ETextJustify::Type Value )
 	{
 		return;
 	}
+
+	// Other justification modes are applied at render time,
+	// but justified lines have their blocks stretched during layout,
+	// and only when they are soft-wrapped
+	const bool bChangesFullJustification = (Justification == ETextJustify::Justify) || (Value == ETextJustify::Justify);
 	Justification = Value;
+
+	if (bChangesFullJustification && WrappingWidth > 0.0f)
+	{
+		DirtyFlags |= ETextLayoutDirtyState::Layout;
+	}
 }
 
 ETextJustify::Type FTextLayout::GetVisualJustification() const
 {
-	// Without line views there is no base direction yet; Invariant values don't need one, and the rest pass through unchanged
+	// Without line views there is no base direction yet;
+	// Invariant values don't need one, Justify aligns like Left, and the rest pass through unchanged
 	return LineViews.Num() > 0
 		? CalculateLineViewVisualJustification(LineViews[0])
 		: FoldVisualJustification(GetJustification(), TextBiDi::ETextDirection::LeftToRight);

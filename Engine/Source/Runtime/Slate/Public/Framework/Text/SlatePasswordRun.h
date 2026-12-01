@@ -34,6 +34,8 @@ public:
 
 	SLATE_API virtual TSharedRef<IRun> Clone() const override;
 
+	SLATE_API virtual ERunAttributes GetRunAttributes() const override;
+
 protected:
 
 	SLATE_API FSlatePasswordRun( const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FTextBlockStyle& InStyle );

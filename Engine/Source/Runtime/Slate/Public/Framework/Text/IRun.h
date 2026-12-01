@@ -43,6 +43,23 @@ enum class ERunAttributes : uint8
 	 * Note that even a run which doesn't support text may contain text (likely a breaking space character), however that text should be considered immutable
 	 */
 	SupportsText = 1<<0,
+
+	/**
+	 * ETextJustify::Justify never stretches the whitespace in this run: its text is laid out as one piece of content,
+	 * except for whitespace after the last content of a line, which is trailing whitespace like any other
+	 * (unless the run also has VisibleWhitespace).
+	 * For runs that don't draw their text as it is (e.g. masked password text, whose spaces must not show),
+	 * or that draw each block with a widget sized to the block's unstretched width (e.g. hyperlinks).
+	 */
+	RigidWhitespace = 1<<1,
+
+	/**
+	 * The run draws every character, whitespace and format characters included, as a visible glyph
+	 * (e.g. masked password text). ETextJustify::Justify treats all of its text as content: none of it stretches,
+	 * and a space that ends a line is placed inside the wrapping width when it fits, as Left places it,
+	 * rather than hanging past it like invisible whitespace.
+	 */
+	VisibleWhitespace = 1<<2,
 };
 ENUM_CLASS_FLAGS(ERunAttributes);
 

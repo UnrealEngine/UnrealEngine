@@ -153,6 +153,13 @@ TSharedRef<IRun> FSlatePasswordRun::Clone() const
 	return FSlatePasswordRun::Create(RunInfo, Text, Style, Range);
 }
 
+ERunAttributes FSlatePasswordRun::GetRunAttributes() const
+{
+	// Every character is drawn as the same bullet, so justification must not widen the spaces either,
+	// and a space that ends a line shows like any other character
+	return FSlateTextRun::GetRunAttributes() | ERunAttributes::RigidWhitespace | ERunAttributes::VisibleWhitespace;
+}
+
 FSlatePasswordRun::FSlatePasswordRun(const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FTextBlockStyle& InStyle)
 	: FSlateTextRun(InRunInfo, InText, InStyle)
 {

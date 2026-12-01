@@ -60,6 +60,16 @@ namespace UE::SlateCore::Tests::Private::TrailingWhitespace
 		float Offset = 0.0f;
 		float Width = 0.0f;
 		float JustificationWidth = 0.0f;
+		/** Whether the line is stretched by ETextJustify::Justify */
+		bool bStretched = false;
+		/** Whether the line has content (blocks that are not only whitespace) of both directions */
+		bool bMixesDirections = false;
+		/**
+		 * Where the visible content of the line (its blocks that are not only whitespace) starts and ends,
+		 * in display space
+		 */
+		float InkLeft = 0.0f;
+		float InkRight = 0.0f;
 		TextBiDi::ETextDirection FirstBlockDirection = TextBiDi::ETextDirection::LeftToRight;
 		TextBiDi::ETextDirection LastBlockDirection = TextBiDi::ETextDirection::LeftToRight;
 		/** The direction of the block holding the line's last logical character, whose text the trailing whitespace ends */
@@ -141,6 +151,22 @@ namespace UE::SlateCore::Tests::Private::TrailingWhitespace
 			Line.Offset = TextLayout->GetLineViewHorizontalDisplayOffset(LineView);
 			Line.Width = LineView.Size.X;
 			Line.JustificationWidth = LineView.JustificationWidth;
+			Line.bStretched = !LineView.BlockJustificationExpansions.IsEmpty();
+			Line.InkLeft = MAX_flt;
+			Line.InkRight = -MAX_flt;
+			TOptional<TextBiDi::ETextDirection> ContentDirection;
+			for (const TSharedRef<ILayoutBlock>& Block : LineView.Blocks)
+			{
+				const FTextRange BlockRange = Block->GetTextRange();
+				if (!Text.Mid(BlockRange.BeginIndex, BlockRange.Len()).TrimStartAndEnd().IsEmpty())
+				{
+					const TextBiDi::ETextDirection BlockDirection = Block->GetTextContext().TextDirection;
+					Line.bMixesDirections |= ContentDirection.IsSet() && ContentDirection.GetValue() != BlockDirection;
+					ContentDirection = BlockDirection;
+					Line.InkLeft = FMath::Min(Line.InkLeft, Line.Offset + Block->GetLocation().X);
+					Line.InkRight = FMath::Max(Line.InkRight, Line.Offset + Block->GetLocation().X + Block->GetBlockSize().X);
+				}
+			}
 			Line.FirstBlockDirection = LineView.Blocks[0]->GetTextContext().TextDirection;
 			Line.LastBlockDirection = LineView.Blocks.Last()->GetTextContext().TextDirection;
 			Line.LastLogicalBlockDirection =
@@ -165,6 +191,13 @@ BEGIN_DEFINE_SPEC(FTextLayoutTrailingWhitespace, "Slate.Core.Text.TextLayout.Tra
 	/** The visible content of every line ends at the right edge: only trailing whitespace on the right passes it */
 	void TestEndsAtTheRightEdge(const FString& What, const FWrappedLayout& Layout, bool bTrailingWhitespaceOnTheRight);
 	bool TestWraps(const FString& What, const FWrappedLayout& Layout);
+	/** Some line that ends at a soft wrap is stretched, so the alignment is not only that of unstretched lines */
+	void TestSomeWrappedLineIsStretched(const FString& What, const FWrappedLayout& Layout);
+	/**
+	 * The visible content of every stretched line, measured from its blocks,
+	 * spans the wrapping width from the paragraph's start edge
+	 */
+	void TestStretchedInkSpansTheWidth(const FString& What, const FWrappedLayout& Layout, float WrappingWidth, bool bStartsOnTheRight);
 	/**
 	 * Some line that ends at a soft wrap has an edge block whose direction differs from that of its last logical block.
 	 * Only such lines tell whether the trailing whitespace is placed by the edge block or by the last logical block.
@@ -176,6 +209,30 @@ END_DEFINE_SPEC(FTextLayoutTrailingWhitespace)
 bool FTextLayoutTrailingWhitespace::TestWraps(const FString& What, const FWrappedLayout& Layout)
 {
 	return TestTrue(FString::Printf(TEXT("%s: the text wraps onto several lines"), *What), Layout.Lines.Num() > 1);
+}
+
+void FTextLayoutTrailingWhitespace::TestSomeWrappedLineIsStretched(const FString& What, const FWrappedLayout& Layout)
+{
+	bool bFound = false;
+	for (int32 LineIndex = 0; LineIndex + 1 < Layout.Lines.Num(); ++LineIndex)
+	{
+		bFound |= Layout.Lines[LineIndex].bStretched;
+	}
+	TestTrue(FString::Printf(TEXT("%s: some wrapped line is stretched"), *What), bFound);
+}
+
+void FTextLayoutTrailingWhitespace::TestStretchedInkSpansTheWidth(const FString& What, const FWrappedLayout& Layout, float WrappingWidth, bool bStartsOnTheRight)
+{
+	for (int32 LineIndex = 0; LineIndex < Layout.Lines.Num(); ++LineIndex)
+	{
+		const FWrappedLine& Line = Layout.Lines[LineIndex];
+		if (Line.bStretched)
+		{
+			TestEqual(FString::Printf(TEXT("%s: line %d content starts at the paragraph's start edge"), *What, LineIndex),
+				bStartsOnTheRight ? Line.InkRight : Line.InkLeft, bStartsOnTheRight ? Layout.AlignmentWidth : 0.0f, Tolerance);
+			TestEqual(FString::Printf(TEXT("%s: line %d content spans the wrapping width"), *What, LineIndex), Line.InkRight - Line.InkLeft, WrappingWidth, Tolerance);
+		}
+	}
 }
 
 void FTextLayoutTrailingWhitespace::TestSomeWrappedLineHasAnEdgeBlockOfTheOtherDirection(const FString& What,
@@ -268,6 +325,38 @@ void FTextLayoutTrailingWhitespace::Define()
 		TestEndsAtTheRightEdge(TEXT("Left"),
 			LayOutWrapped(ParentWidget.Get(), RightToLeftWithLatinText, ETextJustify::Left), false);
 	});
+
+#if UE_ENABLE_ICU // Without ICU, bidirectional analysis and line breaking only know left-to-right text and spaces
+	It("StartsMixedDirectionLinesOfAJustifiedParagraphAtTheLeftEdge", [this]()
+	{
+		// Stretched lines span the whole width, and the lines that are not stretched align like Left.
+		// The default width puts each Hebrew word on a line of its own,
+		// so widen it until a stretched line holds both directions.
+		FLayoutParams Params;
+		FWrappedLayout Justify;
+		for (float WrappingWidth = DefaultWrappingWidth; WrappingWidth <= 4.0f * DefaultWrappingWidth; WrappingWidth += 10.0f)
+		{
+			Params.WrappingWidth = WrappingWidth;
+			Justify = LayOutWrapped(ParentWidget.Get(), MixedText, ETextJustify::Justify, Params);
+			if (Justify.Lines.ContainsByPredicate([](const FWrappedLine& Line) { return Line.bStretched && Line.bMixesDirections; }))
+			{
+				break;
+			}
+		}
+		TestTrue(TEXT("Justify: a stretched line holds text of both directions"), Justify.Lines.ContainsByPredicate([](const FWrappedLine& Line) { return Line.bStretched && Line.bMixesDirections; }));
+		TestStartsAtTheLeftEdge(TEXT("Justify"), Justify, false);
+		TestStretchedInkSpansTheWidth(TEXT("Justify"), Justify, Params.WrappingWidth, false);
+	});
+
+	It("EndsLatinLinesOfAJustifiedRightToLeftParagraphAtTheRightEdge", [this]()
+	{
+		// A stretched line measures up to the far edge of its content whichever side its trailing whitespace is on
+		const FWrappedLayout Justify = LayOutWrapped(ParentWidget.Get(), RightToLeftWithLatinText, ETextJustify::Justify);
+		TestSomeWrappedLineIsStretched(TEXT("Justify"), Justify);
+		TestEndsAtTheRightEdge(TEXT("Justify"), Justify, false);
+		TestStretchedInkSpansTheWidth(TEXT("Justify"), Justify, DefaultWrappingWidth, true);
+	});
+#endif
 
 	// Guard: the trailing space of these lines is on their left.
 	It("StartsLatinLinesOfARightToLeftParagraphAtTheLeftEdge", [this]()

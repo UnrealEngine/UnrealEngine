@@ -55,6 +55,17 @@ namespace ETextJustify
 		 * Always justify the text to the right, regardless of the flow direction of the current culture.
 		 */
 		InvariantRight,
+
+		/**
+		 * Fully justify the text: every soft-wrapped line is stretched so it spans the wrapping width,
+		 * by widening the whitespace between its words.
+		 * The last line of a paragraph, lines ending in a hard line-break, and lines without whitespace between words
+		 * are justified as Left.
+		 * Whitespace in runs with ERunAttributes::RigidWhitespace or VisibleWhitespace
+		 * (e.g. hyperlinks, passwords) never stretches.
+		 * Has no visible effect unless the text is wrapped.
+		 */
+		Justify,
 	};
 }
 
@@ -365,6 +376,17 @@ public:
 		float GetBottomOffset() const { return OffsetY + Size.Y; }
 		float GetOverHeight() const { return Size.Y - TextHeight; }
 
+		/**
+		 * Horizontal space the given block of this line occupies:
+		 * its size plus the extra advance it gets on a line stretched by ETextJustify::Justify.
+		 */
+		SLATE_API float GetBlockDisplayWidth(int32 BlockIndex) const;
+		/** As above, for a block of this line. Returns the block size alone on lines that are not stretched. */
+		SLATE_API float GetBlockDisplayWidth(const TSharedRef< ILayoutBlock >& Block) const;
+
+		/** Index of the given block in Blocks, or INDEX_NONE */
+		SLATE_API int32 FindBlockIndex(const TSharedRef< ILayoutBlock >& Block) const;
+
 		TArray< TSharedRef< ILayoutBlock > > Blocks;
 		TArray< FLineViewHighlight > UnderlayHighlights;
 		TArray< FLineViewHighlight > OverlayHighlights;
@@ -379,6 +401,19 @@ public:
 		FTextRange Range;
 		float TextHeight;
 		float JustificationWidth;
+		/**
+		 * Width this line adds to the layout's DrawWidth: Size.X, except for a line stretched by ETextJustify::Justify,
+		 * which counts as the wider of its unstretched width and the wrapping width.
+		 */
+		float DrawWidth = 0.f;
+		/**
+		 * Extra horizontal advance given to each block of a line stretched by ETextJustify::Justify,
+		 * parallel to Blocks.
+		 * The space is part of the block for hit-testing, carets, highlighting and run renderers.
+		 * Only whitespace blocks get any, and spread it over their (invisible) glyph advances.
+		 * Empty for every line that is not stretched.
+		 */
+		TArray< float > BlockJustificationExpansions;
 		int32 ModelIndex;
 		TextBiDi::ETextDirection TextBaseDirection;
 	};
@@ -970,7 +1005,7 @@ private:
 	/** Flow highlights for a single line view. */
 	void FlowHighlightsForLineView(FLineView& LineView);
 
-	void CreateLineViewBlocks(int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine);
+	void CreateLineViewBlocks(int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, const TOptional<float>& FullJustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine);
 
 	FBreakCandidate CreateBreakCandidate(int32& OutRunIndex, FLineModel& Line, int32 PreviousBreak, int32 CurrentBreak);
 

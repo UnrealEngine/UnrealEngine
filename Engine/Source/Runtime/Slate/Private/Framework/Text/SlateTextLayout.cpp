@@ -116,6 +116,19 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 	const ETextOverflowPolicy OverflowPolicy = TextOverflowPolicyOverride.Get(DefaultTextStyle.OverflowPolicy);
 	const bool bIsMultiline = LineViews.Num() > 1;
 
+	// The batcher ends text with an ellipsis at its axis-aligned scissor clip, and so does a stretched whitespace block.
+	// CullingBoundsExtension can make the culling rect wider than that clip, so a block of a stretched line must also
+	// overlap the clip to take the ellipsis. Without such a clip the culling rect alone decides, as on other lines.
+	FSlateRect EllipsisBounds = MyCullingRect;
+	if (SlateTextUtils::IsEllipsisPolicy(OverflowPolicy))
+	{
+		const TOptional<FSlateClippingState> ClippingState = OutDrawElements.GetClippingState();
+		if (ClippingState.IsSet() && ClippingState->ScissorRect.IsSet() && ClippingState->ScissorRect->IsAxisAligned())
+		{
+			EllipsisBounds = MyCullingRect.IntersectionWith(ClippingState->ScissorRect->GetBoundingBox());
+		}
+	}
+
 	int32 LineToDisplayNum = LineViews.Num();
 	int32 LastLineIndexToDisplay = 0;
 	if (bIsMultiline)
@@ -193,6 +206,34 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
 			FSlateLayoutTransform(LineDisplayOffset * InverseScale));
 
+		// A block stretched by ETextJustify::Justify is visible wherever any part of its stretched box is
+		auto IsBlockAtLeastPartiallyVisible = [&IsAtLeastPartiallyVisible, &LineView, &LineDisplayOffset](const int32 BlockIndex)
+		{
+			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
+			return IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, FVector2f(LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().Y));
+		};
+
+		// The last visible block of a line takes the ellipsis.
+		// A stretched whitespace block draws it within the visible part of its stretch,
+		// so any visible part of that box counts.
+		// On a stretched line a block must overlap the ellipsis bounds, not only touch them:
+		// the last word ends at the wrapping width, where its trailing whitespace starts,
+		// and a block touching a clip edge would draw the ellipsis at that edge, outside the clip.
+		// A zero-width block never overlaps. Both axes are tested, as a render transform can turn the line.
+		auto CanBlockTakeTheEllipsis = [&IsAtLeastPartiallyVisible, &AllottedGeometry, &EllipsisBounds, &LineView, &LineDisplayOffset, InverseScale](const int32 BlockIndex)
+		{
+			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
+			if (LineView.BlockJustificationExpansions.IsEmpty())
+			{
+				return IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize());
+			}
+			const FVector2f LocalOffset = (Block->GetLocation() + LineDisplayOffset) * InverseScale;
+			const FVector2f LocalSize = FVector2f(LineView.GetBlockDisplayWidth(BlockIndex), Block->GetBlockSize().Y) * InverseScale;
+			const FSlateRect Rect = AllottedGeometry.GetRenderBoundingRect(FSlateRect(LocalOffset, LocalOffset + LocalSize));
+			const FVector2f Overlap = Rect.IntersectionWith(EllipsisBounds).GetSize();
+			return Overlap.X > UE_KINDA_SMALL_NUMBER && Overlap.Y > UE_KINDA_SMALL_NUMBER;
+		};
+
 		// Render any underlays for this line
 		const int32 HighestUnderlayLayerId = OnPaintHighlights( Args, LineView, LineView.UnderlayHighlights, DefaultTextStyle, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled );
 
@@ -244,8 +285,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 
 			for (int32 BlockIndex = StartValue; BlockIndex != EndValue; BlockIndex += NextBlockOffset)
 			{	//Depending on their position, some blocks can be invisible, but a following one could be visible, so we have to parse all of them.
-				const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
-				if (IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize()))
+				if (CanBlockTakeTheEllipsis(BlockIndex))
 				{
 					LastVisibleBlockIndex = BlockIndex;
 				}
@@ -261,7 +301,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); ++BlockIndex)
 		{
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
-			if (!IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize()))
+			if (!IsBlockAtLeastPartiallyVisible(BlockIndex))
 			{
 				if (bReportCulledContent)
 				{

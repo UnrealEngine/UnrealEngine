@@ -10,6 +10,104 @@
 #include "Framework/Text/RunUtils.h"
 #include "Fonts/ShapedTextFwd.h"
 
+namespace UE::Slate::Private
+{
+	/** The font the drop shadow of the text is drawn with */
+	static FSlateFontInfo GetDropShadowFont(const FTextBlockStyle& Style)
+	{
+		FSlateFontInfo ShadowFontInfo = Style.Font;
+		if (Style.ShadowColorAndOpacity != Style.Font.OutlineSettings.OutlineColor)
+		{
+			// Replace the outline color
+			ShadowFontInfo.OutlineSettings.OutlineColor = Style.ShadowColorAndOpacity;
+			ShadowFontInfo.OutlineSettings.OutlineMaterial = nullptr;
+			if (!ShadowFontInfo.OutlineSettings.bApplyOutlineToDropShadows)
+			{
+				ShadowFontInfo.OutlineSettings.OutlineSize = 0;
+			}
+		}
+		return ShadowFontInfo;
+	}
+}
+
+namespace UE::Slate::Private::TextJustify
+{
+	/**
+	 * Whether the element batcher can end text drawn with this render transform (without its layout scale)
+	 * with an ellipsis: as in FSlateElementBatcher::AddShapedTextElement, only rotations by multiples of 90 degrees,
+	 * which keep the clip axis-aligned.
+	 */
+	static bool SupportsOverflowEllipsis(const FMatrix2x2& Matrix)
+	{
+		float A, B, C, D;
+		Matrix.GetMatrix(A, B, C, D);
+		auto IsZero = [](const float Value) { return FMath::IsNearlyZero(Value, UE_KINDA_SMALL_NUMBER); };
+		auto IsUnit = [](const float Value) { return FMath::IsNearlyEqual(1.0f, FMath::Abs(Value), UE_KINDA_SMALL_NUMBER); };
+		return (IsZero(A) && IsZero(D) && IsUnit(B) && IsUnit(C)) || (IsZero(B) && IsZero(C) && IsUnit(A) && IsUnit(D));
+	}
+
+	/**
+	 * Draws the ellipsis that ends the visible text inside the visible part of a stretched whitespace block,
+	 * which has no glyphs to end.
+	 */
+	static int32 PaintEllipsisInStretchedWhitespace(const FTextBlockStyle& Style, const FTextArgs& TextArgs, const float BlockDisplayWidth, const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const ESlateDrawEffect DrawEffects, const TOptional<FVector2f>& DrawShadowOffset, const FVector2f& DrawTextOffset)
+	{
+		// The batcher ends other text at its clip, and only when that clip is an axis-aligned scissor rect
+		// that the transform keeps axis-aligned. Otherwise it drops the ellipsis of any other text,
+		// so this one would end nothing.
+		const FSlateRenderTransform& RenderTransform = AllottedGeometry.GetAccumulatedRenderTransform();
+		const TOptional<FSlateClippingState> ClippingState = OutDrawElements.GetClippingState();
+		if (!ClippingState.IsSet() || !ClippingState->ScissorRect.IsSet() || !ClippingState->ScissorRect->IsAxisAligned()
+			|| !SupportsOverflowEllipsis(Concatenate(Inverse(AllottedGeometry.Scale), RenderTransform).GetMatrix()))
+		{
+			return LayerId;
+		}
+
+		const TSharedRef<ILayoutBlock>& Block = TextArgs.Block;
+		const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
+		const float LayoutScale = AllottedGeometry.GetAccumulatedLayoutTransform().GetScale();
+		const FShapedGlyphSequenceRef EllipsisText = BlockTextContext.ShapedTextCache->FindOrAddOverflowEllipsisText(LayoutScale, BlockTextContext, Style.Font);
+		const float EllipsisWidth = static_cast<float>(EllipsisText->GetMeasuredWidth());
+
+		// The part of the stretched block inside the clip, in layout units like the block.
+		// Not the culling rect, which CullingBoundsExtension can make wider than the clip.
+		// The transform keeps the clip axis-aligned, so its local bounds are those of two opposite corners.
+		const FSlateRect LocalClip = TransformRect(Inverse(RenderTransform), ClippingState->ScissorRect->GetBoundingBox());
+		const float BlockLeft = Block->GetLocation().X;
+		const float VisibleLeft = FMath::Max(BlockLeft, LocalClip.Left * AllottedGeometry.Scale);
+		const float VisibleRight = FMath::Min(BlockLeft + BlockDisplayWidth, LocalClip.Right * AllottedGeometry.Scale);
+
+		// The ellipsis follows the text before it in reading order:
+		// on the left of the visible whitespace in left-to-right text, on the right in right-to-left text.
+		// It may be clipped when the visible part is narrower than it.
+		const float EllipsisLeft = (TextArgs.OverflowDirection == ETextOverflowDirection::RightToLeft) ? VisibleRight - EllipsisWidth : VisibleLeft;
+
+		const float InverseScale = Inverse(AllottedGeometry.Scale);
+		auto MakeEllipsis = [&OutDrawElements, &LayerId, &AllottedGeometry, &Block, &InWidgetStyle, &Style, EllipsisLeft, EllipsisWidth, InverseScale, DrawEffects]
+			(const FShapedGlyphSequenceRef& Ellipsis, const FVector2f& DrawOffset, const FLinearColor& Tint)
+		{
+			const FVector2f EllipsisLocation(EllipsisLeft, Block->GetLocation().Y);
+			FSlateDrawElement::MakeShapedText(
+				OutDrawElements,
+				++LayerId,
+				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(EllipsisWidth, Block->GetBlockSize().Y)), FSlateLayoutTransform(TransformPoint(InverseScale, EllipsisLocation + DrawOffset))),
+				Ellipsis,
+				DrawEffects,
+				Tint,
+				InWidgetStyle.GetColorAndOpacityTint() * Style.Font.OutlineSettings.OutlineColor
+			);
+		};
+		if (DrawShadowOffset.IsSet())
+		{
+			// The batcher draws the ellipsis of the regular shadow text with the shadow's outline settings
+			const FShapedGlyphSequenceRef ShadowEllipsisText = BlockTextContext.ShapedTextCache->FindOrAddOverflowEllipsisText(LayoutScale, BlockTextContext, UE::Slate::Private::GetDropShadowFont(Style));
+			MakeEllipsis(ShadowEllipsisText, DrawShadowOffset.GetValue(), InWidgetStyle.GetColorAndOpacityTint() * Style.ShadowColorAndOpacity);
+		}
+		MakeEllipsis(EllipsisText, DrawTextOffset, InWidgetStyle.GetColorAndOpacityTint() * Style.ColorAndOpacity.GetColor(InWidgetStyle));
+		return LayerId;
+	}
+}
+
 TSharedRef< FSlateTextRun > FSlateTextRun::Create( const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FTextBlockStyle& Style )
 {
 	return MakeShareable( new FSlateTextRun( InRunInfo, InText, Style ) );
@@ -139,6 +237,21 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 		BlockTextContext.TextDirection
 	);
 
+	// A block stretched by ETextJustify::Justify whose glyphs are all invisible (whitespace)
+	// has nothing to draw but the ellipsis it may end with
+	const int32 BlockIndex = Line.BlockJustificationExpansions.IsEmpty() ? INDEX_NONE : Line.FindBlockIndex(Block);
+	if (BlockIndex != INDEX_NONE && Line.BlockJustificationExpansions[BlockIndex] > 0.0f
+		&& !ShapedText->GetGlyphsToRender().ContainsByPredicate([](const FShapedGlyphEntry& Glyph) { return Glyph.bIsVisible; }))
+	{
+		if (SlateTextUtils::IsEllipsisPolicy(TextArgs.OverflowPolicy) && TextArgs.OverflowDirection != ETextOverflowDirection::NoOverflow
+			&& TextArgs.bIsLastVisibleBlock && TextArgs.bIsNextBlockClipped)
+		{
+			LayerId = UE::Slate::Private::TextJustify::PaintEllipsisInStretchedWhitespace(Style, TextArgs, Line.GetBlockDisplayWidth(BlockIndex), AllottedGeometry,
+				OutDrawElements, LayerId, InWidgetStyle, DrawEffects, ShouldDropShadow ? TOptional<FVector2f>(DrawShadowOffset) : TOptional<FVector2f>(), DrawTextOffset);
+		}
+		return LayerId;
+	}
+
 	FTextOverflowArgs OverflowArgs;
 	if (SlateTextUtils::IsEllipsisPolicy(TextArgs.OverflowPolicy) && TextArgs.OverflowDirection != ETextOverflowDirection::NoOverflow)
 	{
@@ -155,19 +268,10 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 		FShapedGlyphSequenceRef ShadowShapedText = ShapedText;
 		if (Style.ShadowColorAndOpacity != Style.Font.OutlineSettings.OutlineColor)
 		{
-			// Copy font info for shadow to replace the outline color
-			FSlateFontInfo ShadowFontInfo = Style.Font;
-			ShadowFontInfo.OutlineSettings.OutlineColor = Style.ShadowColorAndOpacity;
-			ShadowFontInfo.OutlineSettings.OutlineMaterial = nullptr;
-			if (!ShadowFontInfo.OutlineSettings.bApplyOutlineToDropShadows)
-			{
-				ShadowFontInfo.OutlineSettings.OutlineSize = 0;
-			}
-
 			// Create new shaped text for drop shadow
 			ShadowShapedText = ShapedTextCacheUtil::GetShapedTextSubSequence(
 				BlockTextContext.ShapedTextCache,
-				FCachedShapedTextKey(Line.Range, AllottedGeometry.GetAccumulatedLayoutTransform().GetScale(), BlockTextContext, ShadowFontInfo),
+				FCachedShapedTextKey(Line.Range, AllottedGeometry.GetAccumulatedLayoutTransform().GetScale(), BlockTextContext, UE::Slate::Private::GetDropShadowFont(Style)),
 				BlockRange,
 				**Text,
 				BlockTextContext.TextDirection

@@ -224,7 +224,9 @@ const FRunInfo& FSlateHyperlinkRun::GetRunInfo() const
 
 ERunAttributes FSlateHyperlinkRun::GetRunAttributes() const
 {
-	return ERunAttributes::SupportsText;
+	// Each block is a widget sized to the block,
+	// so stretched whitespace inside a link would be neither clickable nor hoverable
+	return ERunAttributes::SupportsText | ERunAttributes::RigidWhitespace;
 }
 
 FSlateHyperlinkRun::FSlateHyperlinkRun( const FRunInfo& InRunInfo, const TSharedRef< const FString >& InText, const FHyperlinkStyle& InStyle, FOnClick InNavigateDelegate, FOnGenerateTooltip InTooltipDelegate, FOnGetTooltipText InTooltipTextDelegate ) 

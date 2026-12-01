@@ -407,11 +407,25 @@ void FTextLayoutInvariantJustify::Define()
 				HebrewText, ETextJustify::Left, ETextJustify::Right);
 		});
 
+		// A line that Justify does not stretch is placed like Left:
+		// at the left edge, or at the right edge in right-to-left text.
+		It("FoldsJustifyToLeftOrRight", [this]()
+		{
+			TestVisualJustification(TEXT("Justify, left-to-right text"),
+				LatinText, ETextJustify::Justify, ETextJustify::Left);
+#if UE_ENABLE_ICU
+			// Without ICU, bidirectional analysis finds no right-to-left text
+			TestVisualJustification(TEXT("Justify, right-to-left text"),
+				HebrewText, ETextJustify::Justify, ETextJustify::Right);
+#endif
+		});
+
 		It("FoldsTheJustificationOfALayoutWithoutLines", [this]()
 		{
 			TestEmptyLayoutVisualJustification(TEXT("InvariantLeft"), ETextJustify::InvariantLeft, ETextJustify::Left);
 			TestEmptyLayoutVisualJustification(
 				TEXT("InvariantRight"), ETextJustify::InvariantRight, ETextJustify::Right);
+			TestEmptyLayoutVisualJustification(TEXT("Justify"), ETextJustify::Justify, ETextJustify::Left);
 			TestEmptyLayoutVisualJustification(TEXT("Center"), ETextJustify::Center, ETextJustify::Center);
 			TestEmptyLayoutVisualJustification(TEXT("Right"), ETextJustify::Right, ETextJustify::Right);
 		});
