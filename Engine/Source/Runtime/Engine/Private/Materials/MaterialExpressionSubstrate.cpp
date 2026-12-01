@@ -2679,6 +2679,9 @@ int32 UMaterialExpressionSubstrateVolumetric6AxisBSDF::Compile(class FMaterialCo
 		EAxisCodeChunk,
 		FAxisCodeChunk,
 		CompileWithDefaultFloat1(Compiler, PhaseG, 0.0f),
+		CompileWithDefaultFloat3(Compiler, EnvLightingNormalOverride, 0.0f, 0.0f, 1.0f),
+		EnvLightingNormalOverride.IsConnected(),
+		CompileWithDefaultFloat3(Compiler, EnvLightingMultipleScatteringFactor, 1.0f, 1.0f, 1.0f),
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
@@ -2721,6 +2724,10 @@ EMaterialValueType UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetInputValu
 	case 9:
 		return MCT_Float1; // PhaseG
 	case 10:
+		return MCT_Float3; // EnvLightingNormalOverride
+	case 11:
+		return MCT_Float3; // EnvLightingMultipleScatteringFactor
+	case 12:
 		return MCT_Float3; // Emissive Color
 	}
 

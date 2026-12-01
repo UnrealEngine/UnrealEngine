@@ -14072,13 +14072,16 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
 	int32 BakedScatteringABC, int32 BakedScatteringDEF,
 	int32 AAxis, int32 BAxis, int32 CAxis, int32 DAxis, int32 EAxis, int32 FAxis,
 	int32 PhaseG,
+	int32 EnvLightingNormalOverride, bool bHasEnvLightingNormalOverride,
+	int32 EnvLightingMultipleScatteringFactor,
 	int32 EmissiveColor,
 	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
 	if (Albedo == INDEX_NONE || BakedScatteringABC == INDEX_NONE || BakedScatteringDEF == INDEX_NONE
 		|| AAxis == INDEX_NONE || BAxis == INDEX_NONE || CAxis == INDEX_NONE
 		|| DAxis == INDEX_NONE || EAxis == INDEX_NONE || FAxis == INDEX_NONE
-		|| PhaseG == INDEX_NONE || EmissiveColor == INDEX_NONE)
+		|| PhaseG == INDEX_NONE || EnvLightingNormalOverride == INDEX_NONE || EnvLightingMultipleScatteringFactor == INDEX_NONE
+		|| EmissiveColor == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
@@ -14086,7 +14089,7 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
 	if (PromoteToOperator)
 	{
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u)"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u)"),
 			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			*SubstrateGetCastParameterCode(Albedo, MCT_Float3),
 			*SubstrateGetCastParameterCode(BakedScatteringABC, MCT_Float3),
@@ -14098,6 +14101,9 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
 			*SubstrateGetCastParameterCode(EAxis, MCT_Float3),
 			*SubstrateGetCastParameterCode(FAxis, MCT_Float3),
 			*SubstrateGetCastParameterCode(PhaseG, MCT_Float),
+			*SubstrateGetCastParameterCode(EnvLightingNormalOverride, MCT_Float3),
+			bHasEnvLightingNormalOverride ? TEXT("true") : TEXT("false"), // Compile time constant so that the approximated normal code is removed when the override is connected.
+			*SubstrateGetCastParameterCode(EnvLightingMultipleScatteringFactor, MCT_Float3),
 			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 			*SharedLocalBasisIndexMacro,
 			*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
@@ -14109,7 +14115,7 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		MCT_Substrate, TEXT("GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
 		*SubstrateGetCastParameterCode(Albedo, MCT_Float3),
 		*SubstrateGetCastParameterCode(BakedScatteringABC, MCT_Float3),
 		*SubstrateGetCastParameterCode(BakedScatteringDEF, MCT_Float3),
@@ -14120,6 +14126,9 @@ int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
 		*SubstrateGetCastParameterCode(EAxis, MCT_Float3),
 		*SubstrateGetCastParameterCode(FAxis, MCT_Float3),
 		*SubstrateGetCastParameterCode(PhaseG, MCT_Float),
+		*SubstrateGetCastParameterCode(EnvLightingNormalOverride, MCT_Float3),
+		bHasEnvLightingNormalOverride ? TEXT("true") : TEXT("false"), // Compile time constant so that the approximated normal code is removed when the override is connected.
+		*SubstrateGetCastParameterCode(EnvLightingMultipleScatteringFactor, MCT_Float3),
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 		*SharedLocalBasisIndexMacro,
 		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)

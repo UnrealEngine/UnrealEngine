@@ -758,6 +758,8 @@ public:
 		int32 BakedScatteringABC, int32 BakedScatteringDEF,
 		int32 AAxis, int32 BAxis, int32 CAxis, int32 DAxis, int32 EAxis, int32 FAxis,
 		int32 PhaseG,
+		int32 EnvLightingNormalOverride, bool bHasEnvLightingNormalOverride,
+		int32 EnvLightingMultipleScatteringFactor,
 		int32 EmissiveColor,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) = 0;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) = 0;
@@ -1612,6 +1614,8 @@ public:
 		int32 BakedScatteringABC, int32 BakedScatteringDEF,
 		int32 AAxis, int32 BAxis, int32 CAxis, int32 DAxis, int32 EAxis, int32 FAxis,
 		int32 PhaseG,
+		int32 EnvLightingNormalOverride, bool bHasEnvLightingNormalOverride,
+		int32 EnvLightingMultipleScatteringFactor,
 		int32 EmissiveColor,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override
 	{
@@ -1620,6 +1624,8 @@ public:
 			BakedScatteringABC, BakedScatteringDEF,
 			AAxis, BAxis, CAxis, DAxis, EAxis, FAxis,
 			PhaseG,
+			EnvLightingNormalOverride, bHasEnvLightingNormalOverride,
+			EnvLightingMultipleScatteringFactor,
 			EmissiveColor,
 			SharedLocalBasisIndexMacro, PromoteToOperator);
 	}

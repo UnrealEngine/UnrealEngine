@@ -521,19 +521,8 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 		const float PhaseEval = HenyeyGreensteinPhase(PhaseG, dot(BSDFContext.TangentL, BSDFContext.TangentV));
 
-		float3 LocalApproxNormal = AAxis * ScattABC.x +
-			BAxis * ScattABC.y +
-			CAxis * ScattABC.z +
-			DAxis * ScattDEF.x +
-			EAxis * ScattDEF.y +
-			FAxis * ScattDEF.z;
-		const float LocalApproxNormalLengthSquared = dot(LocalApproxNormal, LocalApproxNormal);
-		Sample.Volumetric6AxisNormal = BSDFContext.N;
-		if (LocalApproxNormalLengthSquared > 0.0f)
-		{
-			LocalApproxNormal = LocalApproxNormal / sqrt(LocalApproxNormalLengthSquared);
-			Sample.Volumetric6AxisNormal = normalize(mul(LocalApproxNormal, BSDFContext.TangentBasis));
-		}
+		// Normal used to sample the Translucent Lighting Volume.
+		Sample.Volumetric6AxisNormal = SubstrateGetVolumetric6AxisEnvLightingNormal(BSDFContext.BSDF, BSDFContext.TangentBasis, BSDFContext.N);
 
 		// Diffuse integrated from the 6-axis
 		Sample.DiffusePathValue = IntegratedScattering * DiffuseColor * PhaseEval;
@@ -1838,32 +1827,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 	{
 		float3 DiffuseColor = VOLUMETRIC6AXIS_ALBEDO(BSDFContext.BSDF);
 
-		const float3 ScattABC = VOLUMETRIC6AXIS_SCATTABC(BSDFContext.BSDF);
-		const float3 ScattDEF = VOLUMETRIC6AXIS_SCATTDEF(BSDFContext.BSDF);
-		const float3 AAxis = VOLUMETRIC6AXIS_AAXIS(BSDFContext.BSDF);
-		const float3 BAxis = VOLUMETRIC6AXIS_BAXIS(BSDFContext.BSDF);
-		const float3 CAxis = VOLUMETRIC6AXIS_CAXIS(BSDFContext.BSDF);
-		const float3 DAxis = VOLUMETRIC6AXIS_DAXIS(BSDFContext.BSDF);
-		const float3 EAxis = VOLUMETRIC6AXIS_EAXIS(BSDFContext.BSDF);
-		const float3 FAxis = VOLUMETRIC6AXIS_FAXIS(BSDFContext.BSDF);
-		const float PhaseG = VOLUMETRIC6AXIS_PHASEG(BSDFContext.BSDF);
-
-		float3 LocalApproxNormal =	AAxis * ScattABC.x +
-									BAxis * ScattABC.y +
-									CAxis * ScattABC.z +
-									DAxis * ScattDEF.x +
-									EAxis * ScattDEF.y +
-									FAxis * ScattDEF.z;
-		const float LocalApproxNormalLengthSquared = dot(LocalApproxNormal, LocalApproxNormal);
-
-		float3 WorldApproxNormal = BSDFContext.TangentBasis[2];
-		if (LocalApproxNormalLengthSquared > 0.0f)
-		{
-			LocalApproxNormal = LocalApproxNormal / sqrt(LocalApproxNormalLengthSquared);
-			WorldApproxNormal = normalize(mul(LocalApproxNormal, BSDFContext.TangentBasis));
-		}
-
-		SubstrateEnvLightResult.DiffuseNormal = WorldApproxNormal;
+		SubstrateEnvLightResult.DiffuseNormal = SubstrateGetVolumetric6AxisEnvLightingNormal(BSDFContext.BSDF, BSDFContext.TangentBasis, BSDFContext.TangentBasis[2]);
 		SubstrateEnvLightResult.bPostProcessSubsurface = false;
 
 		SubstrateEnvLightResult.DiffuseColor = DiffuseColor;
@@ -1871,7 +1835,8 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 		float3 SpecularColor = 0.0f;
 		float3 DiffuseEnvBRDF = 1.0f;
 		EnvBRDFApproxFullyRough(DiffuseEnvBRDF, SpecularColor);
-		SubstrateEnvLightResult.DiffuseWeight = DiffuseColor * DiffuseEnvBRDF;
+		// The multiple scattering factor only applies to the environment lighting (sky light, Lumen GI), never to the direct lighting from the Translucent Lighting Volume.
+		SubstrateEnvLightResult.DiffuseWeight = DiffuseColor * DiffuseEnvBRDF * VOLUMETRIC6AXIS_ENVMSFACTOR(BSDFContext.BSDF);
 
 		SubstrateEnvLightResult.SpecularDirection = SubstrateEnvLightResult.DiffuseNormal;
 		SubstrateEnvLightResult.SpecularWeight = 0;

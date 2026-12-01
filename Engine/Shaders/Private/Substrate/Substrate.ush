@@ -292,7 +292,7 @@ struct FSubstrateBSDF
 #endif
 
 #if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
-	float4 VGPRs[9];
+	float4 VGPRs[11];
 #elif SUBSTRATE_COMPLEXSPECIALPATH	
 	float4 VGPRs[7];
 #elif SUBSTRATE_COMPLEXPATH
@@ -721,6 +721,9 @@ FSubstrateBSDF GetInitialisedSubstrateBSDF()
 #define VOLUMETRIC6AXIS_EAXIS(X)		X.VGPRs[7].xyz
 #define VOLUMETRIC6AXIS_FAXIS(X)		X.VGPRs[8].xyz
 #define VOLUMETRIC6AXIS_PHASEG(X)		X.VGPRs[0].w
+#define VOLUMETRIC6AXIS_ENVNORMAL(X)	X.VGPRs[9].xyz		// Local space, only valid when VOLUMETRIC6AXIS_HASENVNORMAL is true.
+#define VOLUMETRIC6AXIS_HASENVNORMAL(X)	X.VGPRs[9].w		// Compile time constant set from the material graph: 1 when EnvLightingNormalOverride is connected.
+#define VOLUMETRIC6AXIS_ENVMSFACTOR(X)	X.VGPRs[10].xyz
 #endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2128,6 +2131,9 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 	float3 EAxis,
 	float3 FAxis,
 	float PhaseG,
+	float3 EnvLightingNormalOverride,		// Local space, like the axes.
+	bool bHasEnvLightingNormalOverride,		// Expected to be a compile time constant.
+	float3 EnvLightingMultipleScatteringFactor,
 	float3 Emissive,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
@@ -2150,6 +2156,9 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 	VOLUMETRIC6AXIS_EAXIS			(SubstrateData.InlinedBSDF) = EAxis;
 	VOLUMETRIC6AXIS_FAXIS			(SubstrateData.InlinedBSDF) = FAxis;
 	VOLUMETRIC6AXIS_PHASEG			(SubstrateData.InlinedBSDF) = clamp(PhaseG, -0.99, 0.99);
+	VOLUMETRIC6AXIS_ENVNORMAL		(SubstrateData.InlinedBSDF) = EnvLightingNormalOverride;
+	VOLUMETRIC6AXIS_HASENVNORMAL	(SubstrateData.InlinedBSDF) = bHasEnvLightingNormalOverride ? 1.0f : 0.0f;
+	VOLUMETRIC6AXIS_ENVMSFACTOR		(SubstrateData.InlinedBSDF) = max(0.0f, EnvLightingMultipleScatteringFactor);
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
@@ -2167,6 +2176,33 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 
 	return SubstrateData;
 }
+
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+// World space normal used to evaluate the diffuse environment lighting (sky light, Lumen GI) and the translucent lighting volume.
+// It is EnvLightingNormalOverride when connected, otherwise it is approximated from the axes weighted by their baked scattering.
+float3 SubstrateGetVolumetric6AxisEnvLightingNormal(FSubstrateBSDF BSDF, float3x3 TangentBasis, float3 FallbackWorldNormal)
+{
+	float3 LocalNormal;
+	if (VOLUMETRIC6AXIS_HASENVNORMAL(BSDF) > 0.0f)
+	{
+		LocalNormal = VOLUMETRIC6AXIS_ENVNORMAL(BSDF);
+	}
+	else
+	{
+		const float3 ScattABC = VOLUMETRIC6AXIS_SCATTABC(BSDF);
+		const float3 ScattDEF = VOLUMETRIC6AXIS_SCATTDEF(BSDF);
+		LocalNormal =	VOLUMETRIC6AXIS_AAXIS(BSDF) * ScattABC.x +
+						VOLUMETRIC6AXIS_BAXIS(BSDF) * ScattABC.y +
+						VOLUMETRIC6AXIS_CAXIS(BSDF) * ScattABC.z +
+						VOLUMETRIC6AXIS_DAXIS(BSDF) * ScattDEF.x +
+						VOLUMETRIC6AXIS_EAXIS(BSDF) * ScattDEF.y +
+						VOLUMETRIC6AXIS_FAXIS(BSDF) * ScattDEF.z;
+	}
+
+	const float LocalNormalLengthSquared = dot(LocalNormal, LocalNormal);
+	return LocalNormalLengthSquared > 0.0f ? normalize(mul(LocalNormal * rsqrt(LocalNormalLengthSquared), TangentBasis)) : FallbackWorldNormal;
+}
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 
 ///////////////////////////////////////////////////////////////////////////////

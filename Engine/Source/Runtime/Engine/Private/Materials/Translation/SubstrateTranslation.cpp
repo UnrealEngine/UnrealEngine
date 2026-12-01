@@ -1508,9 +1508,9 @@ void UMaterialExpressionSubstrateToonBSDF::Build(FMaterialEmitter& Em)
 
 void UMaterialExpressionSubstrateVolumetric6AxisBSDF::Build(FMaterialEmitter& Em)
 {
-	FSubstrateBSDFExtern BSDF = MakeSubstrateBSDF(Em, SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS, TEXT("GetSubstrateVolumetric6AxisBSDF($0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $B, $T)"));
+	FSubstrateBSDFExtern BSDF = MakeSubstrateBSDF(Em, SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS, TEXT("GetSubstrateVolumetric6AxisBSDF($0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $B, $T)"));
 	BSDF.bWritesEmissive = EmissiveColor.IsConnected();
-	BSDF.NormalArgument = 11;
+	BSDF.NormalArgument = 14;
 
 	const FSubstrateArguments Arguments =
 	{
@@ -1524,6 +1524,10 @@ void UMaterialExpressionSubstrateVolumetric6AxisBSDF::Build(FMaterialEmitter& Em
 		CompileWithDefaultFloat3(Em, EAxis, 0.0f, -1.0f, 0.0f),
 		CompileWithDefaultFloat3(Em, FAxis, 0.0f, 0.0f, -1.0f),
 		CompileWithDefaultFloat1(Em, PhaseG, 0.0f),
+		CompileWithDefaultFloat3(Em, EnvLightingNormalOverride, 0.0f, 0.0f, 0.0f),
+		// Compile time constant so that the approximated normal code is removed when the override is connected.
+		Em.ConstantBool(EnvLightingNormalOverride.IsConnected()),
+		CompileWithDefaultFloat3(Em, EnvLightingMultipleScatteringFactor, 1.0f, 1.0f, 1.0f),
 		CompileWithDefaultFloat3(Em, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		// This BSDF has no normal input, it always relies on the vertex normal.
 		Em.VertexNormal(),

@@ -1012,6 +1012,20 @@ class UMaterialExpressionSubstrateVolumetric6AxisBSDF : public UMaterialExpressi
 	FExpressionInput PhaseG;
 
 	/**
+	 * The normal used to evaluate the diffuse environment lighting (sky light, Lumen GI) and the translucent lighting volume, in local space like the axes. It does not need to be normalised.
+	 * When not connected, the normal is instead approximated from the axes weighted by their baked scattering. (type = float3, unit = unitless, defaults to the approximated normal)
+	 */
+	UPROPERTY()
+	FExpressionInput EnvLightingNormalOverride;
+
+	/**
+	 * Scales the diffuse environment lighting (sky light, Lumen GI) to simulate multiple scattering. This is because environment lighting does not use the pre baked scattering for each direction. It can be greater than 1. 
+	 * It does not affect the translucent lighting volume direct lighting. (type = float3, unit = unitless, defaults to 1.0)
+	 */
+	UPROPERTY()
+	FExpressionInput EnvLightingMultipleScatteringFactor;
+
+	/**
 	 * Emissive color on top of the surface (type = float3, unit = luminance, defaults to black)
 	 */
 	UPROPERTY()
