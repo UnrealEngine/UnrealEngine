@@ -73,7 +73,7 @@ namespace EpicGames.UHT.Specifiers
 				}
 				else
 				{
-					string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName}" : fieldObj.VerseName;
+					string engineName = (fieldObj is UhtEnum enumObj && enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.VerseKeepPrefix)) ? $"E{fieldObj.VerseName}" : fieldObj.VerseName;
 					if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
 					{
 						engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
@@ -94,6 +94,11 @@ namespace EpicGames.UHT.Specifiers
 			{
 				if (VerseCommonFieldKeys(enumObj, key, value))
 				{
+					return true;
+				}
+				else if (key.Equals("keep_e_prefix", StringComparison.OrdinalIgnoreCase))
+				{
+					enumObj.EnumExportFlags |= UhtEnumExportFlags.VerseKeepPrefix;
 					return true;
 				}
 				return false;

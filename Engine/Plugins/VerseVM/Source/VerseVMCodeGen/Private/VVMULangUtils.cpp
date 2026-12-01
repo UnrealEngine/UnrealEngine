@@ -126,6 +126,7 @@ void ImportAsResolve(
 
 	// If this is a UHT type import generated the expected name
 	bool bIsVNI = false;
+	FString AlternateImportPath;
 	if (bIsUHTImport)
 	{
 		FUtf8StringView VersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Scope->GetPackage()->_Name);
@@ -144,7 +145,8 @@ void ImportAsResolve(
 				}
 			}
 			FString ObjectName = FULangConversionUtils::ULangStrToFString(ParametricScope->GetScopeName().AsStringView());
-			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}E{2}"), {PackagePath, ParentPath, ObjectName});
+			ImportAs.ImportPath = FString::Format(TEXT("{0}.{1}{2}"), {PackagePath, ParentPath, ObjectName});
+			AlternateImportPath = FString::Format(TEXT("{0}.{1}E{2}"), {PackagePath, ParentPath, ObjectName});
 		}
 		else if (bIsModule)
 		{
@@ -208,6 +210,14 @@ void ImportAsResolve(
 
 	// Find the object
 	ImportAs.Type = StaticFindObject(TypeClass, /*Outer =*/nullptr, *ImportAs.ImportPath, EFindObjectFlags::None);
+	if (ImportAs.Type == nullptr && !AlternateImportPath.IsEmpty())
+	{
+		ImportAs.Type = StaticFindObject(TypeClass, /*Outer =*/nullptr, *AlternateImportPath, EFindObjectFlags::None);
+		if (ImportAs.Type != nullptr)
+		{
+			ImportAs.ImportPath = AlternateImportPath;
+		}
+	}
 	if (ImportAs.Type != nullptr)
 	{
 

@@ -973,12 +973,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 			case UhtVerseBindingType.Verse:
 				{
-					if (package == null)
-					{
-						throw new UhtIceException("Attempted to bind a verse type to a UE type, but the default VNI verse package hasn't been created");
-					}
-
-					// If we couldn't find a UE type for the verse types
+					// If we couldn't find a UE type for the verse types (including when the module has no VNI package yet)
 					if (ueField == null)
 					{
 						// If the missing definition is a module, then ignore the issue
@@ -1011,6 +1006,21 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 						ueField.MetaData.Add(UhtNames.DisplayName, Name);
 					}
 
+					// Like the runtime class generator (FSolClassGenerator), classes and interfaces carry the Valkyrie development and
+					// deprecation status of the Verse definition.  The runtime validates them against the definition.  The runtime
+					// checks a parametric class against its instantiation, which doesn't have the attributes, so it gets neither.
+					if ((typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface) && this is not UhtVerseClass { TypeParameters: not null })
+					{
+						if (HasAttribute(UhtVerseAttributeNames.Experimental))
+						{
+							ueField.MetaData.Add(Session.Config!.ValkyrieDevelopmentStatusKey, Session.Config!.ValkyrieDevelopmentStatusValueExperimental);
+						}
+						if (HasAttribute(UhtVerseAttributeNames.Deprecated))
+						{
+							ueField.MetaData.Add(Session.Config!.ValkyrieDeprecationStatusKey, Session.Config!.ValkyrieDeprecationStatusValueDeprecated);
+						}
+					}
+
 					// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
 				}
 				break;
@@ -1030,7 +1040,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 			return "_Root";
 		}
 
-		string engineName = TypeKind == UhtVerseTypeKind.Enum ? $"E{Name}" : Name;
+		string engineName = (fieldObj is UhtEnum enumObj && enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.VerseKeepPrefix)) ? $"E{Name}" : Name;
 		if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
 		{
 			engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";

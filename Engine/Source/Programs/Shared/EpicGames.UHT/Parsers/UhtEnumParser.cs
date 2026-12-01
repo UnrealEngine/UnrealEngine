@@ -94,8 +94,6 @@ namespace EpicGames.UHT.Parsers
 						}
 					}
 
-					//EnumDef.GetDefinitionRange().Start = &Input[InputPos];
-
 					// Get the opening brace
 					topScope.TokenReader.Require('{');
 

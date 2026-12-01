@@ -21,6 +21,16 @@ public static class UhtVerseAttributeNames
 	public const string ImportAs = "import_as";
 
 	/// <summary>
+	/// Name of the attribute marking a definition as deprecated
+	/// </summary>
+	public const string Deprecated = "deprecated";
+
+	/// <summary>
+	/// Name of the attribute marking a definition as experimental
+	/// </summary>
+	public const string Experimental = "experimental";
+
+	/// <summary>
 	/// Name of the attribute marking a data definition as replicated
 	/// </summary>
 	public const string Replicated = "replicated";

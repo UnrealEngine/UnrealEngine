@@ -145,6 +145,12 @@ namespace EpicGames.UHT.Types
 		/// Indicates that the StaticEnum function should be exported to other modules
 		/// </summary>
 		MinimalAPI = 1 << 0,
+
+		/// <summary>
+		/// If true, keep the 'E' as part of the engine name.  This is needed for compatibility
+		/// and should be deprecated with a redirector in the future.
+		/// </summary>
+		VerseKeepPrefix = 1 << 1,
 	}
 
 	/// <summary>

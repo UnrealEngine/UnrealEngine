@@ -335,7 +335,7 @@ class UVMyClass : public UObject
 	GENERATED_BODY()
 };
 
-UENUM(Verse = (Name = "SolarisTestEnum"))
+UENUM(Verse = (Name = "SolarisTestEnum", keep_e_prefix))
 enum class ESolarisTestEnum : uint8
 {
 	Stanislaw,
@@ -346,7 +346,7 @@ enum class ESolarisTestEnum : uint8
 	Gibarian,
 };
 
-UENUM(Verse = (Name = "greeting_style"))
+UENUM(Verse = (Name = "greeting_style", keep_e_prefix))
 enum class Egreeting_style : uint8
 {
 	Friendly,
