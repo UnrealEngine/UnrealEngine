@@ -11,12 +11,6 @@ static void ExitBeforeModules(UE::MainLoop::FContext&)
 	FModuleManager::Get().UnloadModule("IoStoreOnDemand", true);
 #endif
 
-#if WITH_EDITOR
-	// Make sure we shut this down before the modules are torn down, we can clean this up if/when the
-	// virtualization module is moved to be a plugin
-	UE::Virtualization::Shutdown();
-#endif //WITH_EDITOR
-
 	// Save the hot reload state
 	IHotReloadInterface* HotReload = IHotReloadInterface::GetPtr();
 	if(HotReload != nullptr)

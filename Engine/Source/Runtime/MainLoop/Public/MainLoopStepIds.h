@@ -184,5 +184,7 @@ namespace UE::MainLoop::Steps
 	// Exit only
 	// Shuts down the I/O dispatcher whether a step or the package loader created it.
 	inline constexpr FStepId IoDispatcher("IoDispatcher");
+	// Shuts down the virtualization system if a step or the program initialized it.
+	inline constexpr FStepId Virtualization("Virtualization");
 	inline constexpr FStepId Modules("Modules");
 }

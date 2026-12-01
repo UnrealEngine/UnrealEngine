@@ -127,6 +127,7 @@ static const FStep GCoreSteps[] =
 	{ .Id = Steps::FrameLimit, .Phase = EPhase::Update, .Function = UpdateFrameLimit, .Requires = { Steps::Time } },
 
 	{ .Id = Steps::IoDispatcher, .Phase = EPhase::Exit, .Function = ExitIoDispatcher },
+	{ .Id = Steps::Virtualization, .Phase = EPhase::Exit, .Function = ExitVirtualization, .After = { Steps::IoDispatcher }, .Before = { Steps::Modules, Steps::EarlyModuleUnload } },
 	{ .Id = Steps::Modules, .Phase = EPhase::Exit, .Function = ExitModules },
 	{ .Id = Steps::Stats, .Phase = EPhase::Exit, .Function = ExitStats },
 	{ .Id = Steps::ThreadPools, .Phase = EPhase::Exit, .Function = ExitThreadPools },

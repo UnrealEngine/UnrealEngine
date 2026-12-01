@@ -60,6 +60,7 @@ UE_API void EndFrame(FContext& Context);
 UE_API void UpdateFrameLimit(FContext& Context);
 
 UE_API void ExitIoDispatcher(FContext& Context);
+UE_API void ExitVirtualization(FContext& Context);
 UE_API void ExitModules(FContext& Context);
 UE_API void ExitStats(FContext& Context);
 UE_API void ExitThreadPools(FContext& Context);

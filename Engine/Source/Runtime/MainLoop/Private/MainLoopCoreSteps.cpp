@@ -39,6 +39,7 @@
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsSystem.h"
+#include "Virtualization/VirtualizationSystem.h"
 
 namespace UE::MainLoop
 {
@@ -534,6 +535,11 @@ void ExitIoDispatcher(FContext&)
 		FIoDispatcher::Shutdown();
 		FModuleManager::Get().UnloadModule("IoStoreOnDemandCore", true);
 	}
+}
+
+void ExitVirtualization(FContext&)
+{
+	UE::Virtualization::Shutdown();
 }
 
 void ExitModules(FContext&)
