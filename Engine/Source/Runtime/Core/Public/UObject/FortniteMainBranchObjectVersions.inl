@@ -838,5 +838,8 @@ FORTNITE_MAIN_VERSION(PCGPartitionActorDescGridOffset, 274)
 // RigLogic: cooked RigLogic dump and MinRuntimeDNA live in FByteBulkData (non-inline when bDeferRuntimeUntilRequested)
 FORTNITE_MAIN_VERSION(RigLogicStreamableRuntimeDump, 275)
 
+// Remove legacy Ray Traced Translucency, upgrades automatically to Lumen's RayTracing Translucency
+FORTNITE_MAIN_VERSION(RemoveLegacyRayTracedTranslucency, 276)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

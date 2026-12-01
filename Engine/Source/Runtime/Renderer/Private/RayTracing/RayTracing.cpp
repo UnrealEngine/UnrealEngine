@@ -282,11 +282,6 @@ namespace RayTracing
 		LumenHardwareRayTracing::SetRayTracingSceneOptions(View, DiffuseIndirectMethod, ReflectionsMethod, *this);
 		RayTracingShadows::SetRayTracingSceneOptions(View.bHasRayTracingShadows, *this);
 
-		if (ShouldRenderRayTracingTranslucency(View))
-		{
-			bTranslucentGeometry = true;
-		}
-
 		if (ViewFamily.EngineShowFlags.RayTracingDebug && !IsRayTracingVisualizeOpaqueOnly())
 		{
 			if (!bTranslucentGeometry)

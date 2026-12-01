@@ -668,11 +668,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ScreenSpaceReflectionMaxRoughness = 0.6f;
 
 	TranslucencyType = ETranslucencyType::Raster;
-	RayTracingTranslucencyMaxRoughness = 0.6f;
-	RayTracingTranslucencyRefractionRays = 3; // 3 to: first hit surface, second hit back inner surface and a third to fetch the background.
-	RayTracingTranslucencySamplesPerPixel = 1;
-	RayTracingTranslucencyShadows = EReflectedAndRefractedRayTracedShadows::Hard_shadows;
-	RayTracingTranslucencyRefraction = 1;
+	RayTracingTranslucencyMaxRoughness_DEPRECATED = 0.6f;
+	RayTracingTranslucencyRefractionRays_DEPRECATED = 3; // 3 to: first hit surface, second hit back inner surface and a third to fetch the background.
+	RayTracingTranslucencySamplesPerPixel_DEPRECATED = 1;
+	RayTracingTranslucencyShadows_DEPRECATED = EReflectedAndRefractedRayTracedShadows::Hard_shadows;
+	RayTracingTranslucencyRefraction_DEPRECATED = 1;
 	RayTracingTranslucencyMaxPrimaryHitEvents = 4;
 	RayTracingTranslucencyMaxSecondaryHitEvents = 2;
 	RayTracingTranslucencyUseRayTracedRefraction = 0;
@@ -715,6 +715,7 @@ bool FPostProcessSettings::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	// Don't actually serialize, just write the custom version for PostSerialize
 	return false;
@@ -986,6 +987,17 @@ void FPostProcessSettings::PostSerialize(const FArchive& Ar)
 				{
 					LumenRayLightingMode = ELumenRayLightingModeOverride::HitLightingForReflections;
 				}
+			}
+		}
+
+		// Removed legacy RT Translucency, upgrade any old scenes to use Lumen's RT Translucency mode instead
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RemoveLegacyRayTracedTranslucency)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (TranslucencyType == ETranslucencyType::RayTraced_Deprecated)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			{
+				TranslucencyType = ETranslucencyType::RayTraced;
 			}
 		}
 	}

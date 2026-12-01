@@ -28,7 +28,6 @@
 #include "TranslucentRendering.h"
 
 
-enum class ERayTracingPrimaryRaysFlag : uint32;
 enum class ESingleLayerWaterPrepassLocation : uint8;
 enum class ETranslucencyView;
 namespace ETranslucencyPass { enum Type : int; }
@@ -617,7 +616,6 @@ private:
 		FRDGTextureUAV* SubPixelRayTracingShadowMaskUAV);
 		
 #if RHI_RAYTRACING
-	void RenderRayTracingTranslucency(FRDGBuilder& GraphBuilder, FRDGTextureMSAA SceneColorTexture);
 
 	/** Path tracing functions. */
 	void RenderPathTracing(

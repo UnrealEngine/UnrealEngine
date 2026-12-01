@@ -212,7 +212,7 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyAllowed(
 	TEXT("r.RayTracedTranslucency.Allowed"),
 	-1,
 	TEXT("Runtime switch for ray traced translucency. Requires Hardware Ray Tracing with Hit Lighting.\n")
-	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection.\n")
+	TEXT("Enabling this will disable translucency front layer reflection.\n")
 	TEXT("Set to -1 to use post process volume Translucency Type"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
@@ -331,7 +331,10 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 {
 	const int32 RayTracedTranslucencyAllowed = CVarRayTracedTranslucencyAllowed.GetValueOnRenderThread();
 	const bool bTranslucencyEnabled = RayTracedTranslucencyAllowed < 0
-		? View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced
+		? (View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced ||
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			View.FinalPostProcessSettings.TranslucencyType == ETranslucencyType::RayTraced_Deprecated)
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		: RayTracedTranslucencyAllowed != 0;
 	
 	return bTranslucencyEnabled

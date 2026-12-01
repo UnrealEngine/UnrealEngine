@@ -25,12 +25,6 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 	AddVisualizationMode(TEXT("Barycentrics"), LOCTEXT("Barycentrics", "Barycentrics"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BARYCENTRICS, false);
 
 	{
-		static const auto CVarRTTranslucency = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Translucency.Supported"));
-		const bool bRTTranslucencySupported = CVarRTTranslucency && CVarRTTranslucency->GetBool();
-
-		// runs basic lighting calculations on hits
-		AddVisualizationMode(TEXT("PrimaryRays"), LOCTEXT("PrimaryRays", "Primary Rays"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS, true, /* bHiddenInEditor */ !bRTTranslucencySupported);
-
 		// all of these fields reflect entries in the payload which require running a CHS
 		AddVisualizationMode(TEXT("Radiance"), LOCTEXT("Radiance", "Radiance"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_RADIANCE, true);
 		AddVisualizationMode(TEXT("Normal"), LOCTEXT("Normal", "Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_NORMAL, false);

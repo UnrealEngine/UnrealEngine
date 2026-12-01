@@ -816,7 +816,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 				{
 					RayTracingShadows::PrepareRayTracing(View, RayGenShaders);
 					RayTracing::PrepareGlobalIlluminationPlugin(View, RayGenShaders);
-					RayTracing::PrepareTranslucency(View, RayGenShaders);
 					RayTracing::PrepareVolumetricFogShadows(View, *Scene, RayGenShaders);
 
 					if (DoesPlatformSupportLumenGI(ShaderPlatform) 
@@ -1266,7 +1265,6 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 	return Lumen::UseHardwareRayTracedHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod)
 		|| LumenPT::IsUsingRayTracingLightingGrid(View)
 		|| LumenWorldCache::IsEnabled(ViewFamily)
-		|| GetRayTracingTranslucencyOptions(View).bEnabled
 		|| ViewFamily.EngineShowFlags.RayTracingDebug;
 #else
 	return false;
@@ -4059,13 +4057,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				const bool bRenderRayTracedTranslucencyDistortion = !RayTracedTranslucency::UseRayTracedRefraction(Views) && bDistortionEnabled;
 				const bool bCompositeRayTracedTranslucencyToSceneColor = !bRenderRayTracedTranslucencyDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
 				FTranslucencyPassResourcesMap RayTracedTranslucencyResourceMap(Views.Num());
-				const bool bLumenRenderedTranslucency = LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData, bCompositeRayTracedTranslucencyToSceneColor, RayTracedTranslucencyResourceMap);
+				LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData, bCompositeRayTracedTranslucencyToSceneColor, RayTracedTranslucencyResourceMap);
 
-				if (!bLumenRenderedTranslucency)
-				{
-					RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
-				}
-				else if (bRenderRayTracedTranslucencyDistortion)
+				if (bRenderRayTracedTranslucencyDistortion)
 				{
 					RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, RayTracedTranslucencyResourceMap);
 				}
@@ -4531,7 +4525,6 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 	}
 
 	return bSceneHasRayTracedShadows
-		|| ShouldRenderRayTracingTranslucency(View)
 		|| ShouldRenderRayTracingShadows(*View.Family)
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)
         || Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)

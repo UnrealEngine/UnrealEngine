@@ -1827,11 +1827,6 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(ScreenSpaceReflectionMaxRoughness);
 
 		SET_PP(TranslucencyType);
-		SET_PP(RayTracingTranslucencyMaxRoughness);
-		SET_PP(RayTracingTranslucencyRefractionRays);
-		SET_PP(RayTracingTranslucencySamplesPerPixel);
-		SET_PP(RayTracingTranslucencyShadows);
-		SET_PP(RayTracingTranslucencyRefraction);
 		SET_PP(RayTracingTranslucencyMaxPrimaryHitEvents);
 		SET_PP(RayTracingTranslucencyMaxSecondaryHitEvents);
 		SET_PP(RayTracingTranslucencyUseRayTracedRefraction);

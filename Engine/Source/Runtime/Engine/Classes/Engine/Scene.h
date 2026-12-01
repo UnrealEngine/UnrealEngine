@@ -122,7 +122,7 @@ UENUM()
 enum class ETranslucencyType : uint8
 {
 	Raster = 0		 UMETA(DisplayName = "Raster"),
-	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(DisplayName = "Legacy Ray Tracing (Deprecated)", ToolTip = "The legacy Ray Tracing Translucency Method is deprecated, use Ray Traced instead. Requires r.RayTracing.Translucency.Supported=1 cvar."),
+	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(Hidden),
 	RayTracing UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(Hidden),
 	RayTraced = 2 UMETA(DisplayName = "Ray Traced")
 };
@@ -1345,19 +1345,24 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint32 bOverride_TranslucencyType : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingTranslucencyMaxRoughness : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingTranslucencyRefractionRays : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingTranslucencySamplesPerPixel : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingTranslucencyShadows : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(6.0, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingTranslucencyRefraction : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
@@ -2477,17 +2482,14 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (editcondition = "bOverride_TranslucencyType", DisplayName = "Translucency Method"))
 	ETranslucencyType TranslucencyType;
 
-	/** Sets the maximum roughness until which ray tracing translucency will be visible (lower value is faster). Translucency contribution is smoothly faded when close to roughness threshold. This parameter behaves similarly to ScreenSpaceReflectionMaxRoughness. */
-	UPROPERTY(interp, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (ClampMin = "0.01", ClampMax = "1.0", editcondition = "bOverride_RayTracingTranslucencyMaxRoughness", DisplayName = "Max Roughness", TranslucencyType = "RayTraced_Deprecated"))
-	float RayTracingTranslucencyMaxRoughness;
+	UPROPERTY()
+	float RayTracingTranslucencyMaxRoughness_DEPRECATED;
 
-	/** Sets the maximum number of ray tracing refraction rays. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (ClampMin = "0", ClampMax = "50", editcondition = "bOverride_RayTracingTranslucencyRefractionRays", DisplayName = "Max. Refraction Rays", TranslucencyType = "RayTraced_Deprecated"))
-	int32 RayTracingTranslucencyRefractionRays;
+	UPROPERTY()
+	int32 RayTracingTranslucencyRefractionRays_DEPRECATED;
 
-	/** Sets the samples per pixel for ray traced translucency. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (ClampMin = "1", ClampMax = "65536", editcondition = "bOverride_RayTracingTranslucencySamplesPerPixel", DisplayName = "Samples Per Pixel", TranslucencyType = "RayTraced_Deprecated"))
-	int32 RayTracingTranslucencySamplesPerPixel;
+	UPROPERTY()
+	int32 RayTracingTranslucencySamplesPerPixel_DEPRECATED;
 
 	/** Maximum number of hit events allowed on primary ray paths */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (ClampMin = "1", ClampMax = "64", editcondition = "bOverride_RayTracingTranslucencyMaxPrimaryHitEvents", DisplayName = "Max. Primary Hit Events", TranslucencyType = "RayTraced"))
@@ -2497,13 +2499,11 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (ClampMin = "0", ClampMax = "64", editcondition = "bOverride_RayTracingTranslucencyMaxSecondaryHitEvents", DisplayName = "Max. Secondary Hit Events", TranslucencyType = "RayTraced"))
 	int32 RayTracingTranslucencyMaxSecondaryHitEvents;
 
-	/** Sets the translucency shadows type. */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (editcondition = "bOverride_RayTracingTranslucencyShadows", DisplayName = "Shadows", TranslucencyType = "RayTraced_Deprecated"))
-	EReflectedAndRefractedRayTracedShadows RayTracingTranslucencyShadows;
+	UPROPERTY()
+	EReflectedAndRefractedRayTracedShadows RayTracingTranslucencyShadows_DEPRECATED;
 
-	/** Sets whether refraction should be enabled or not (if not rays will not scatter and only travel in the same direction as before the intersection event). */
-	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (editcondition = "bOverride_RayTracingTranslucencyRefraction", DisplayName = "Refraction", TranslucencyType = "RayTraced_Deprecated"))
-	uint8 RayTracingTranslucencyRefraction : 1;
+	UPROPERTY()
+	uint8 RayTracingTranslucencyRefraction_DEPRECATED : 1;
 
 	/** Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Translucency", meta = (editcondition = "bOverride_RayTracingTranslucencyUseRayTracedRefraction", DisplayName = "Use Ray Traced Refraction", TranslucencyType = "RayTraced"))

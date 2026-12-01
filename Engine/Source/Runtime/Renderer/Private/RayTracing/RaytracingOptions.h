@@ -20,35 +20,6 @@ class FLightSceneProxy;
 enum EShaderPlatform : uint16;
 struct FEngineShowFlags;
 
-// be sure to also update the definition in the `RayTracingPrimaryRays.usf`
-enum class ERayTracingPrimaryRaysFlag: uint32 
-{
-	None                      =      0,
-	UseGBufferForMaxDistance  = 1 << 0,
-	PrimaryView	              = 1 << 1,
-	AllowSkipSkySample        = 1 << 2,
-};
-
-ENUM_CLASS_FLAGS(ERayTracingPrimaryRaysFlag);
-
-struct FRayTracingPrimaryRaysOptions
-{
-	bool bEnabled;
-	bool bForceOpaque;
-	int32 SamplerPerPixel;
-	int32 ApplyHeightFog;
-	float PrimaryRayBias;
-	float MaxRoughness;
-	int32 MaxRefractionRays;
-	int32 EnableEmmissiveAndIndirectLighting;
-	int32 EnableDirectLighting;
-	int32 EnableShadows;
-	int32 ShadowsTranslucencyType;
-	float MinRayDistance;
-	float MaxRayDistance;
-	int32 EnableRefraction;
-};
-
 enum class ERayTracingPipelineCompatibilityFlags
 {
 	// Rendering feature can use inline ray tracing
@@ -84,9 +55,7 @@ extern bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelin
 extern bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneViewFamily& ViewFamily);
 
 extern bool AnyInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
-extern FRayTracingPrimaryRaysOptions GetRayTracingTranslucencyOptions(const FViewInfo& View);
 
-extern bool ShouldRenderRayTracingTranslucency(const FViewInfo& View);
 extern bool ShouldRenderRayTracingShadows(const FSceneViewFamily& ViewFamily);
 extern bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, const FLightSceneProxy& LightProxy);
 extern bool ShouldRenderRayTracingShadowsForLight(const FSceneViewFamily& ViewFamily, const FLightSceneInfoCompact& LightInfo);
@@ -123,11 +92,6 @@ FORCEINLINE bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPi
 }
 
 FORCEINLINE bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneViewFamily& ViewFamily)
-{
-	return false;
-}
-
-FORCEINLINE bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 {
 	return false;
 }

@@ -226,11 +226,6 @@ void FPostProcessSettingsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 		UE_DRAW_PP(ScreenSpaceReflectionMaxRoughness);
 
 		UE_DRAW_PP(TranslucencyType);
-		UE_DRAW_PP(RayTracingTranslucencyMaxRoughness);
-		UE_DRAW_PP(RayTracingTranslucencyRefractionRays);
-		UE_DRAW_PP(RayTracingTranslucencySamplesPerPixel);
-		UE_DRAW_PP(RayTracingTranslucencyShadows);
-		UE_DRAW_PP(RayTracingTranslucencyRefraction);
 
 		UE_DRAW_PP(DynamicGlobalIlluminationMethod);
 		UE_DRAW_PP(LumenSurfaceCacheResolution);
@@ -542,11 +537,6 @@ void FPostProcessSettingsDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSl
 		UE_DRAW_PP(ScreenSpaceReflectionMaxRoughness);
 
 		UE_DRAW_PP(TranslucencyType);
-		UE_DRAW_PP(RayTracingTranslucencyMaxRoughness);
-		UE_DRAW_PP(RayTracingTranslucencyRefractionRays);
-		UE_DRAW_PP(RayTracingTranslucencySamplesPerPixel);
-		UE_DRAW_PP(RayTracingTranslucencyShadows);
-		UE_DRAW_PP(RayTracingTranslucencyRefraction);
 
 		UE_DRAW_PP(DynamicGlobalIlluminationMethod);
 		UE_DRAW_PP(LumenSurfaceCacheResolution);

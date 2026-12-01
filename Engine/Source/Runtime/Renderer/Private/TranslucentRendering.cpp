@@ -417,7 +417,7 @@ static FAutoConsoleVariableSink CVarTranslucencyCachedMeshDrawCommandsSink(FCons
 
 ETranslucencyView GetTranslucencyView(const FViewInfo& View)
 {
-	if (ShouldRenderRayTracingTranslucency(View) || RayTracedTranslucency::IsEnabled(View))
+	if (RayTracedTranslucency::IsEnabled(View))
 	{
 		return ETranslucencyView::RayTracing;
 	}
