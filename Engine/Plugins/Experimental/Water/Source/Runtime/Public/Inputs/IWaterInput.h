@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/Interface.h"
+
+#include "IWaterInput.generated.h"
+
+class FWaterInputProxy;
+
+UINTERFACE(MinimalAPI)
+class UWaterInput : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IWaterInput
+{
+	GENERATED_BODY()
+
+public:
+	/** Game-thread readiness; unready inputs remain registered while their resources become available. */
+	virtual bool IsReady() const { return true; }
+
+	/** Create one proxy for all supported stages on the game thread. The caller takes ownership; null means inactive. */
+	virtual FWaterInputProxy* CreateWaterInputProxy() const { return nullptr; }
+};

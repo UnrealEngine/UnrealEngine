@@ -6,7 +6,7 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
-/** Scoped render-thread input registration. Destruction on another thread queues removal; active consumers retain the input. */
+/** Scoped GT or RT input registration. Destruction releases on the owning thread; RT removal waits for active generation to finish. */
 class FWaterInputRegistration
 {
 public:
@@ -16,7 +16,15 @@ public:
 
 private:
 	friend class FWaterInputsProxy;
-	explicit FWaterInputRegistration(TUniqueFunction<void()> Release);
+	friend class UWaterInputsSubsystem;
+
+	/** Registry thread on which the release callback must run. */
+	enum class EReleaseThread : uint8 { Game, Render };
+
+	/** Record where the owning registry must run Release when this token is destroyed, even if destruction happens on another thread.
+	 *  Use Game for UWaterInputsSubsystem membership and Render for FWaterInputsProxy membership.
+	 *  The registry supplies this explicitly because GT and RT can share an OS thread, making current-thread detection ambiguous. */
+	FWaterInputRegistration(EReleaseThread ReleaseThread, TUniqueFunction<void()> Release);
 
 	// Moving this allocation between threads never copies or destroys the release callback's captures there.
 	struct FState;

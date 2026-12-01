@@ -3,6 +3,7 @@
 #include "DynamicData/WaterInputsProxy.h"
 
 #include "RenderingThread.h"
+#include "Async/Async.h"
 #include "Inputs/WaterInputProxy.h"
 #include "Misc/AssertionMacros.h"
 
@@ -79,20 +80,26 @@ void FWaterInputsProxy::BuildInputLists(TConstArrayView<const FWaterInputProxy*>
 
 struct FWaterInputRegistration::FState
 {
-	explicit FState(TUniqueFunction<void()> InRelease) : Release(MoveTemp(InRelease)) {}
+	FState(EReleaseThread InReleaseThread, TUniqueFunction<void()> InRelease) : ReleaseThread(InReleaseThread), Release(MoveTemp(InRelease)) {}
+	
+	EReleaseThread ReleaseThread;
 	TUniqueFunction<void()> Release;
 };
 
-FWaterInputRegistration::FWaterInputRegistration(TUniqueFunction<void()> Release)
-	: State(MakeUnique<FState>(MoveTemp(Release)))
+FWaterInputRegistration::FWaterInputRegistration(EReleaseThread ReleaseThread, TUniqueFunction<void()> Release)
+	: State(MakeUnique<FState>(ReleaseThread, MoveTemp(Release)))
 {
 }
 
 FWaterInputRegistration::~FWaterInputRegistration()
 {
-	if (IsInRenderingThread())
+	if ((State->ReleaseThread == EReleaseThread::Game && IsInGameThread()) || (State->ReleaseThread == EReleaseThread::Render && IsInRenderingThread()))
 	{
 		State->Release();
+	}
+	else if (State->ReleaseThread == EReleaseThread::Game)
+	{
+		AsyncTask(ENamedThreads::GameThread, [ReleaseState = MoveTemp(State)]() { ReleaseState->Release(); });
 	}
 	else
 	{
@@ -114,7 +121,7 @@ FWaterInputHandle FWaterInputsProxy::RegisterInput(TSharedRef<FWaterInputProxy> 
 	RegisteredInputs.Add({Id, SortOrder, MoveTemp(Input)});
 	bInputListsDirty = true;
 
-	return FWaterInputHandle(new FWaterInputRegistration([Inputs = AsShared(), Id]() { Inputs->UnregisterInput(Id); }));
+	return FWaterInputHandle(new FWaterInputRegistration(FWaterInputRegistration::EReleaseThread::Render, [Inputs = AsShared(), Id]() { Inputs->UnregisterInput(Id); }));
 }
 
 void FWaterInputsProxy::UnregisterInput(uint64 Id)

@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Reject input tiles that cover only empty mask cells, avoiding generation work inside the input's bounds but outside its mesh footprint.
+
+#include "../DynamicData/WaterInputTiles.ush"
+
+float4 InputBounds;
+Texture2D<float> OccupancyTexture;
+float4 CullToOccupancyX;
+float4 CullToOccupancyY;
+uint2 OccupancyResolution;
+uint OccupancyLastMip;
+
+bool WaterInputIntersectsTile(float4 TileBounds)
+{
+	if (!WaterInputBoundsOverlap(InputBounds, TileBounds))
+	{
+		return false;
+	}
+
+	const float2 Center = (TileBounds.xy + TileBounds.zw) * 0.5;
+	const float2 Extent = (TileBounds.zw - TileBounds.xy) * 0.5;
+	const float2 MaskCenter = float2(dot(CullToOccupancyX.xy, Center) + CullToOccupancyX.z, dot(CullToOccupancyY.xy, Center) + CullToOccupancyY.z);
+	const float2 MaskExtent = float2(dot(abs(CullToOccupancyX.xy), Extent), dot(abs(CullToOccupancyY.xy), Extent));
+
+	// Enclose the rotated tile and round outwards before choosing the mip, including at exact cell boundaries.
+	// Size the rounding margin from the individual transform terms, since large terms can cancel to a small mask coordinate.
+	const float2 TransformMagnitude = float2(
+		dot(abs(CullToOccupancyX.xy), abs(Center)) + abs(CullToOccupancyX.z),
+		dot(abs(CullToOccupancyY.xy), abs(Center)) + abs(CullToOccupancyY.z));
+	const float2 Margin = 1.e-4 + (TransformMagnitude + MaskExtent) * 1.e-6;
+	const float2 Min = MaskCenter - MaskExtent - Margin;
+	const float2 Max = MaskCenter + MaskExtent + Margin;
+	if (any(Max < 0.0) || any(Min > float2(OccupancyResolution)))
+	{
+		return false;
+	}
+
+	const float2 ClippedMin = clamp(Min, 0.0, float2(OccupancyResolution));
+	const float2 ClippedMax = clamp(Max, 0.0, float2(OccupancyResolution));
+	const float2 Size = ClippedMax - ClippedMin;
+
+	// Choose texels at least as wide as the rectangle, then check the rounded indices before sampling its corners.
+	const uint Mip = min(OccupancyLastMip, uint(ceil(log2(max(1.0, max(Size.x, Size.y))))));
+	const uint2 MipMax = max(OccupancyResolution >> Mip, 1u) - 1u;
+	const uint2 Lo = min(uint2(floor(ClippedMin * exp2(-float(Mip)))), MipMax);
+	const uint2 Hi = min(uint2(floor(ClippedMax * exp2(-float(Mip)))), MipMax);
+
+	// Rounding can span three cells on an axis. Retain the tile when corner samples would miss an interior cell.
+	if (any(Hi - Lo > 1u))
+	{
+		return true;
+	}
+
+	const float A = OccupancyTexture.Load(int3(Lo, Mip));
+	const float B = OccupancyTexture.Load(int3(Hi.x, Lo.y, Mip));
+	const float C = OccupancyTexture.Load(int3(Lo.x, Hi.y, Mip));
+	const float D = OccupancyTexture.Load(int3(Hi, Mip));
+
+	return max(max(A, B), max(C, D)) > 0.0;
+}
+
+#include "../DynamicData/WaterInputTileCull.ush"

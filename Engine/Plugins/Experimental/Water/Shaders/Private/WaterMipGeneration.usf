@@ -1,0 +1,74 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Generate up to four mip levels per dispatch. Reducing within each threadgroup avoids a separate dispatch and texture read for every level.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2D<float4> MipInSRV;
+SamplerState MipSampler;
+float2 TexelSize;
+uint2 OutputSize;
+
+RWTexture2D<float4> MipOutUAV_0;
+RWTexture2D<float4> MipOutUAV_1;
+RWTexture2D<float4> MipOutUAV_2;
+RWTexture2D<float4> MipOutUAV_3;
+
+// The 8x8 tile reduces to 4x4, 2x2 and 1x1 without exchanging data with neighbouring groups.
+groupshared float4 SharedValues[64];
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : SV_GroupThreadID)
+{
+	const uint2 Pixel = DispatchThreadId.xy;
+	const uint Index = GroupThreadId.x + 8 * GroupThreadId.y;
+	// Bilinear filtering averages the first 2x2 source footprint. Keep padded lanes active so every thread reaches the barriers below.
+	float4 Value = MipInSRV.SampleLevel(MipSampler, (float2(Pixel) + 0.5f) * TexelSize, 0);
+	if (all(Pixel < OutputSize))
+	{
+		MipOutUAV_0[Pixel] = Value;
+	}
+
+#if MIP_COUNT > 1
+	// Later levels average the previous level's shared values, synchronizing before each reduction reads them.
+	SharedValues[Index] = Value;
+	GroupMemoryBarrierWithGroupSync();
+	if (all((GroupThreadId.xy & 1) == 0))
+	{
+		Value = 0.25f * (SharedValues[Index] + SharedValues[Index + 1] + SharedValues[Index + 8] + SharedValues[Index + 9]);
+		if (all((Pixel >> 1) < (OutputSize >> 1)))
+		{
+			MipOutUAV_1[Pixel >> 1] = Value;
+		}
+
+#if MIP_COUNT > 2
+		SharedValues[Index] = Value;
+#endif
+	}
+#endif
+
+#if MIP_COUNT > 2
+	GroupMemoryBarrierWithGroupSync();
+	if (all((GroupThreadId.xy & 3) == 0))
+	{
+		Value = 0.25f * (SharedValues[Index] + SharedValues[Index + 2] + SharedValues[Index + 16] + SharedValues[Index + 18]);
+		if (all((Pixel >> 2) < (OutputSize >> 2)))
+		{
+			MipOutUAV_2[Pixel >> 2] = Value;
+		}
+
+#if MIP_COUNT > 3
+		SharedValues[Index] = Value;
+#endif
+	}
+#endif
+
+#if MIP_COUNT > 3
+	GroupMemoryBarrierWithGroupSync();
+	if (Index == 0)
+	{
+		Value = 0.25f * (SharedValues[0] + SharedValues[4] + SharedValues[32] + SharedValues[36]);
+		MipOutUAV_3[Pixel >> 3] = Value;
+	}
+#endif
+}

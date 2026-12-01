@@ -5,30 +5,46 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "GenerateMips.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "RHIGPUReadback.h"
+#include "WaterGeneration.h"
+#include "WaterInputsSubsystem.h"
 #include "WaterMeshComponent.h"
+#include "WaterRenderStageRegistry.h"
 #include "WaterZoneActor.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Components/BoxComponent.h"
 #include "Containers/Array.h"
 #include "DynamicData/WaterInputsProxy.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Inputs/WaterInputBounds.h"
+#include "Inputs/WaterInputOccupancyTileCull.h"
 #include "Inputs/WaterInputProxy.h"
 #include "Inputs/WaterInputTileCull.h"
+#include "Inputs/WaterOccupancyMask.h"
 #include "Materials/Material.h"
+#include "Math/Float16Color.h"
 #include "Math/Rotator.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/EnsureScope.h"
+#include "Tests/WaterGenerationTestTypes.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Utils/WaterMipGeneration.h"
 
 namespace WaterGenerationTests
 {
 	template <int32 TypeIndex, int32 ExecutionOrder>
-	class TStage final
+	class TStage final : public TWaterRenderStage<TStage<TypeIndex, ExecutionOrder>>
 	{
 	public:
 		static constexpr int32 Order = ExecutionOrder;
@@ -40,6 +56,7 @@ namespace WaterGenerationTests
 			return Type;
 		}
 
+		virtual void Render_RenderThread(FRDGBuilder&, const FWaterGenerationContext&, TConstArrayView<FWaterZoneViewVisibility>) override {}
 	};
 
 	using FFirstStage = TStage<0, 10>;
@@ -697,6 +714,587 @@ bool FWaterAtlasInputTileCullTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterStageRegistrationTest, "Water.Generation.TypedRegistration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterStageRegistrationTest::RunTest(const FString& Parameters)
+{
+	using namespace WaterGenerationTests;
+	FWaterRenderStageRegistry Registry;
+	const FWaterStageRegistrationHandle Original = Registry.Register(MakeUnique<FSecondStage>());
+	Registry.Register(MakeUnique<FTiedStage>());
+	Registry.Register(MakeUnique<FFirstStage>());
+	const TConstArrayView<FWaterRenderStageRegistry::FStage> Stages = Registry.GetAllRegisteredStages();
+	TestEqual(TEXT("All distinct types register despite identical names"), Stages.Num(), 3);
+	if (Stages.Num() != 3)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("Order is independent of type and registration sequence"), Stages[0].TypeId == GetWaterStageTypeId<FFirstStage>());
+	TestTrue(TEXT("Equal orders retain registration sequence"), Stages[1].TypeId == GetWaterStageTypeId<FSecondStage>());
+	TestTrue(TEXT("Later equal-order registration remains later"), Stages[2].TypeId == GetWaterStageTypeId<FTiedStage>());
+	FSecondStage* OriginalStage = Registry.Find<FSecondStage>();
+	TestNotNull(TEXT("Typed lookup finds the original stage"), OriginalStage);
+	if (OriginalStage == nullptr)
+	{
+		return false;
+	}
+
+	const FWaterStageRegistrationHandle Rejected = FWaterRenderStageRegistry::GenerateHandle();
+	{
+		// Re-arm the diagnostic when this test is repeated in the same process.
+		ResetEnsureState();
+		FEnsureScopeNoBreak ExpectedDuplicate("Water stage registration failed: stage type TestStage is already registered in this scene.");
+		Registry.RegisterWithHandle(Rejected, MakeUnique<FSecondStage>());
+		TestEqual(TEXT("Duplicate type is diagnosed"), ExpectedDuplicate.GetCount(), 1);
+	}
+
+	Registry.Unregister(Rejected);
+	TestTrue(TEXT("Removing a rejected registration preserves the accepted stage"), Registry.Find<FSecondStage>() == OriginalStage);
+
+	Registry.Unregister(Original);
+	TestNull(TEXT("Removed type is absent"), Registry.Find<FSecondStage>());
+	const FWaterStageRegistrationHandle Replacement = Registry.Register(MakeUnique<FSecondStage>());
+	FSecondStage* ReplacementStage = Registry.Find<FSecondStage>();
+	TestNotNull(TEXT("Replacement is registered"), ReplacementStage);
+	if (ReplacementStage == nullptr)
+	{
+		return false;
+	}
+
+	Registry.Unregister(Original);
+	Registry.Unregister(FWaterStageRegistrationHandle());
+	TestTrue(TEXT("Stale and invalid handles cannot remove the replacement"), Registry.Find<FSecondStage>() == ReplacementStage);
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterGameThreadInputRegistrationTest, "Water.Generation.GameThreadInputRegistration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterGameThreadInputRegistrationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+	TestNotNull(TEXT("Test world exists"), World);
+	if (World == nullptr)
+	{
+		return false;
+	}
+
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+	// Isolate membership and teardown from any world-owned subsystem.
+	TStrongObjectPtr<UWaterInputsSubsystem> Subsystem(NewObject<UWaterInputsSubsystem>(World));
+	TStrongObjectPtr<UWaterGenerationTestInput> Input(NewObject<UWaterGenerationTestInput>(World));
+	if (Subsystem.Get() == nullptr || Input.Get() == nullptr)
+	{
+		AddError(TEXT("Could not create registration test objects."));
+		return false;
+	}
+
+	Subsystem->bAcceptingRegistrations = true;
+	Input->bReady = false;
+	FWaterInputHandle Pending = Subsystem->RegisterWaterInput(Input.Get());
+	TestTrue(TEXT("Unready inputs remain registered"), Pending.IsValid());
+	TestEqual(TEXT("Unready inputs are excluded from the ready view"), Subsystem->GetInputs().Num(), 0);
+	Input->bReady = true;
+	Subsystem->Tick(0.0f);
+	TestEqual(TEXT("Tick promotes ready inputs without re-registration"), Subsystem->GetInputs().Num(), 1);
+	Pending.Reset();
+	TestTrue(TEXT("Releasing a promoted input clears readiness membership"), Subsystem->GetInputs().IsEmpty());
+
+	FWaterInputHandle Original = Subsystem->RegisterWaterInput(Input.Get());
+	FWaterInputHandle Replacement = Subsystem->RegisterWaterInput(Input.Get());
+	Original.Reset();
+	TestEqual(TEXT("Releasing a stale token preserves the current registration"), Subsystem->RegistrationIds.Num(), 1);
+	TestEqual(TEXT("Re-registering keeps one active input"), Subsystem->Inputs.Num() + Subsystem->NotReadyInputs.Num(), 1);
+
+	ENQUEUE_RENDER_COMMAND(ReleaseGameThreadWaterInput)([Registration = MoveTemp(Replacement)](FRHICommandListImmediate&) mutable
+	{
+		Registration.Reset();
+	});
+	FlushRenderingCommands();
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	TestEqual(TEXT("Off-thread token destruction removes membership on the game thread"), Subsystem->RegistrationIds.Num(), 0);
+	TestTrue(TEXT("Releasing a token clears both readiness lists"), Subsystem->Inputs.IsEmpty() && Subsystem->NotReadyInputs.IsEmpty());
+
+	// The subsystem, rather than an external strong reference, retains the registered object for GC.
+	Original = Subsystem->RegisterWaterInput(Input.Get());
+	TWeakObjectPtr<UWaterGenerationTestInput> WeakInput = Input.Get();
+	Input.Reset();
+	CollectGarbage(RF_NoFlags);
+	TestTrue(TEXT("Registered objects remain alive without external ownership"), WeakInput.IsValid());
+	if (!WeakInput.IsValid())
+	{
+		return false;
+	}
+
+	Input.Reset(WeakInput.Get());
+	Subsystem->UnregisterAllWaterInputs();
+	Replacement = Subsystem->RegisterWaterInput(Input.Get());
+	Original.Reset();
+	TestEqual(TEXT("A token from before clearing cannot remove a new registration"), Subsystem->RegistrationIds.Num(), 1);
+	Subsystem->bAcceptingRegistrations = false;
+	Subsystem->UnregisterAllWaterInputs();
+	TestFalse(TEXT("Shutdown rejects new registrations"), Subsystem->RegisterWaterInput(Input.Get()).IsValid());
+	Subsystem->MarkAsGarbage();
+	Replacement.Reset();
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterOccupancyBakeTest, "Water.Generation.OccupancyBake", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterOccupancyBakeTest::RunTest(const FString& Parameters)
+{
+	UE::Geometry::FDynamicMesh3 Mesh;
+	// A sliver narrower than a cell must survive even though no cell centre lies inside it.
+	Mesh.AppendVertex(FVector3d(0, 0, 0));
+	Mesh.AppendVertex(FVector3d(1500, 0, 0));
+	Mesh.AppendVertex(FVector3d(1500, 1, 0));
+	Mesh.AppendTriangle(0, 1, 2);
+	FWaterOccupancyMaskData Data;
+	if (!TestTrue(TEXT("Bake succeeds"), WaterOccupancyMask::Build(Mesh, 100.0, 10.0, Data)))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Rectangular masks retain their short axis"), Data.Resolution, FIntPoint(16, 1));
+	const int32 ExpectedMipOffsets[] = {0, 16, 24, 28, 30};
+	TestEqual(TEXT("The thin footprint has five mip levels"), Data.MipOffsets.Num(), 5);
+	TestEqual(TEXT("The mip chain contains 31 cells"), Data.Pixels.Num(), 31);
+	if (Data.Resolution != FIntPoint(16, 1) || Data.MipOffsets.Num() != UE_ARRAY_COUNT(ExpectedMipOffsets) || Data.Pixels.Num() != 31)
+	{
+		return false;
+	}
+
+	for (int32 Mip = 0; Mip < UE_ARRAY_COUNT(ExpectedMipOffsets); ++Mip)
+	{
+		TestEqual(TEXT("Each rectangular mip starts at the expected cell"), Data.MipOffsets[Mip], ExpectedMipOffsets[Mip]);
+	}
+
+	for (uint8 Cell : Data.Pixels)
+	{
+		TestEqual(TEXT("The thin triangle remains occupied at every mip"), Cell, uint8(255));
+	}
+
+	UE::Geometry::FDynamicMesh3 EmptyMesh;
+	TestFalse(TEXT("Empty geometry cannot produce a valid mask"), WaterOccupancyMask::Build(EmptyMesh, 100.0, 10.0, Data));
+	TestTrue(TEXT("Failed bake clears the output"), Data.Pixels.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterOccupancyCullTest, "Water.Generation.OccupancyCull", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWaterOccupancyCullTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("This test requires a real RHI."));
+		return false;
+	}
+
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		AddInfo(TEXT("Test skipped: this shader platform does not support SM5."));
+		return true;
+	}
+
+	// Exercise mask culling even when it is disabled in the editor, then restore the caller's setting.
+	IConsoleVariable* OccupancyCulling = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.OccupancyCulling"));
+	if (OccupancyCulling == nullptr)
+	{
+		AddError(TEXT("Occupancy culling console variable is unavailable."));
+		return false;
+	}
+
+	const int32 PreviousOccupancyCulling = OccupancyCulling->GetInt();
+	ON_SCOPE_EXIT { OccupancyCulling->ReplaceCurrentPriorityAndTag(PreviousOccupancyCulling); };
+	OccupancyCulling->ReplaceCurrentPriorityAndTag(1);
+
+	struct FResults
+	{
+		bool bReadback = false;
+		uint32 Args[24] = {};
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterOccupancyCull)([Results](FRHICommandListImmediate& RHICmdList)
+	{
+		using FTestInput = WaterGenerationTests::FTileCullInput;
+
+		// One occupied cell, with the corresponding ancestor set at every mip.
+		FTextureRHIRef Mask = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("WaterTest.Occupancy"), 64, 64, PF_G8)
+			.SetNumMips(7).SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask));
+		for (uint32 Mip = 0; Mip < 7; ++Mip)
+		{
+			uint32 Stride = 0;
+			uint8* Pixels = static_cast<uint8*>(RHICmdList.LockTexture2D(Mask, Mip, RLM_WriteOnly, Stride, false));
+			if (Pixels == nullptr)
+			{
+				return;
+			}
+
+			const uint32 Size = 64u >> Mip;
+			for (uint32 Y = 0; Y < Size; ++Y)
+			{
+				FMemory::Memzero(Pixels + Y * Stride, Size);
+			}
+
+			Pixels[(4u >> Mip) * Stride + (4u >> Mip)] = 255;
+			RHICmdList.UnlockTexture2D(Mask, Mip, false);
+		}
+
+		FTextureReferenceRHIRef Reference = RHICmdList.CreateTextureReference(Mask);
+		const FVector Translation(1.e9, -1.e9, 0.0);
+		FTestInput Input;
+		Input.SetTileCuller(MakeUnique<FWaterInputOccupancyTileCuller>(Reference, FTransform(FRotator::ZeroRotator, Translation), FVector2D::ZeroVector, 1.0, FIntPoint(64, 64)));
+		FTestInput Rotated;
+		Rotated.SetTileCuller(MakeUnique<FWaterInputOccupancyTileCuller>(Reference, FTransform(FRotator(0, 90, 0), Translation), FVector2D::ZeroVector, 1.0, FIntPoint(64, 64)));
+		FRDGBuilder GraphBuilder(RHICmdList);
+		const uint32 InitialArgs[] = {0, 1, 1, 0};
+		FRDGBufferRef Output[6];
+		for (uint32 Case = 0; Case < 6; ++Case)
+		{
+			FRDGBufferDesc ArgsDesc = FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 4);
+			ArgsDesc.Usage |= BUF_SourceCopy;
+			Output[Case] = GraphBuilder.CreateBuffer(ArgsDesc, TEXT("WaterTest.OccupancyArgs"));
+			GraphBuilder.QueueBufferUpload(Output[Case], InitialArgs, sizeof(InitialArgs));
+			FRDGBufferRef Tiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 64), TEXT("WaterTest.OccupancyTiles"));
+			FWaterInputTileCullData CullData;
+			CullData.WorldOrigin = FVector2D(Translation);
+			FWaterInputRenderTargetTileCullParameters& Dense = CullData.Parameters.Get<FWaterInputRenderTargetTileCullParameters>();
+			Dense.CandidateTileMin = Case == 1 ? FIntPoint(4, 4) : FIntPoint::ZeroValue;
+			Dense.CandidateTileCount = FIntPoint(1, 1);
+			Dense.TilesPerSide = 8;
+			Dense.InputBounds = FVector4f(-64, -64, 64, 64);
+			Dense.OutTileIndices = GraphBuilder.CreateUAV(Tiles, PF_R32_UINT);
+			Dense.OutGenerateArgs = GraphBuilder.CreateUAV(Output[Case], PF_R32_UINT);
+			if (Case >= 4)
+			{
+				CullData.Parameters.Emplace<FWaterInputAtlasTileCullParameters>();
+				FWaterInputAtlasTileCullParameters& Atlas = CullData.Parameters.Get<FWaterInputAtlasTileCullParameters>();
+				const uint32 TileCoord = Case == 4 ? 0u : 4u;
+				const FUintVector4 Payload[] = {FUintVector4(TileCoord, TileCoord, 0, 17)};
+				const uint32 Zero[] = {0};
+				const uint32 One[] = {1};
+				const uint32 CandidateArgs[] = {1, 1, 1};
+				Atlas.CandidateArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(sizeof(uint32), 3), TEXT("WaterTest.OccupancyCandidateArgs"));
+				GraphBuilder.QueueBufferUpload(Atlas.CandidateArgs, CandidateArgs, sizeof(CandidateArgs));
+				Atlas.InOwnerViewKey = 17;
+				Atlas.InHashTablePayload = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("WaterTest.OccupancyPayload"), MakeArrayView(Payload)));
+				FRDGBufferRef ZeroBuffer = CreateVertexBuffer(GraphBuilder, TEXT("WaterTest.Zero"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), Zero, sizeof(Zero));
+				FRDGBufferRef OneBuffer = CreateVertexBuffer(GraphBuilder, TEXT("WaterTest.One"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), One, sizeof(One));
+				Atlas.InAtlasPageToSlot = GraphBuilder.CreateSRV(ZeroBuffer, PF_R32_UINT);
+				Atlas.InZonePageCount = GraphBuilder.CreateSRV(OneBuffer, PF_R32_UINT);
+				Atlas.InZonePageList = GraphBuilder.CreateSRV(ZeroBuffer, PF_R32_UINT);
+				Atlas.InZonePageListStride = 1;
+				Atlas.InZoneIndex = 0;
+				Atlas.InAtlasPageCapacity = 1;
+				Atlas.InPageAnchorExtent = 8;
+				Atlas.InPageResTotal = 16;
+				for (FVector4f& Anchor : Atlas.InLadderGridAnchors)
+				{
+					Anchor = FVector4f(0, 0, 0, 0);
+				}
+
+				Atlas.InputBounds = FVector4f(0, 0, 64, 64);
+				Atlas.OutputTileOffset = 0;
+				Atlas.OutputArgsOffset = 0;
+				Atlas.OutTileIndices = GraphBuilder.CreateUAV(Tiles, PF_R32_UINT);
+				Atlas.OutGenerateArgs = GraphBuilder.CreateUAV(Output[Case], PF_R32_UINT);
+				Input.CullTiles_RenderThread(GraphBuilder, CullData);
+			}
+			else if (Case == 2)
+			{
+				// Local [0,8]^2 rotates into world [-8,0] x [0,8].
+				CullData.WorldOrigin.X -= 8.0;
+				Rotated.CullTiles_RenderThread(GraphBuilder, CullData);
+			}
+			else if (Case == 3)
+			{
+				FTestInput Unavailable;
+				Unavailable.SetTileCuller(MakeUnique<FWaterInputOccupancyTileCuller>(FTextureReferenceRHIRef(), FTransform::Identity, FVector2D::ZeroVector, 1.0, FIntPoint(64, 64)));
+				Unavailable.CullTiles_RenderThread(GraphBuilder, CullData);
+			}
+			else
+			{
+				Input.CullTiles_RenderThread(GraphBuilder, CullData);
+			}
+		}
+
+		FRHIGPUBufferReadback Readbacks[] = {FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy0")), FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy1")),
+			FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy2")), FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy3")),
+			FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy4")), FRHIGPUBufferReadback(TEXT("WaterTest.Occupancy5"))};
+		for (uint32 Case = 0; Case < 6; ++Case)
+		{
+			AddEnqueueCopyPass(GraphBuilder, &Readbacks[Case], Output[Case], sizeof(InitialArgs));
+		}
+
+		GraphBuilder.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		for (uint32 Case = 0; Case < 6; ++Case)
+		{
+			if (!Readbacks[Case].IsReady())
+			{
+				return;
+			}
+
+			const void* Data = Readbacks[Case].Lock(sizeof(InitialArgs));
+			if (Data == nullptr)
+			{
+				return;
+			}
+
+			FMemory::Memcpy(Results->Args + Case * 4, Data, sizeof(InitialArgs));
+			Readbacks[Case].Unlock();
+		}
+
+		Results->bReadback = true;
+	});
+	FlushRenderingCommands();
+	TestTrue(TEXT("GPU results are readable"), Results->bReadback);
+	if (!Results->bReadback)
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Occupied tile survives"), Results->Args[3], 1u);
+	TestEqual(TEXT("Empty tile inside input bounds is rejected"), Results->Args[7], 0u);
+	TestEqual(TEXT("Rotation and large world translation preserve occupied tiles"), Results->Args[11], 1u);
+	TestEqual(TEXT("Missing mask falls back to AABB"), Results->Args[15], 1u);
+	TestEqual(TEXT("Atlas occupied page survives"), Results->Args[16], 1u);
+	TestEqual(TEXT("Atlas empty page is rejected"), Results->Args[20], 0u);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterBatchedMipsTest, "Water.Generation.BatchedMips", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FWaterBatchedMipsTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("This test requires a real RHI."));
+		return false;
+	}
+
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		AddInfo(TEXT("Test skipped: this shader platform does not support SM5."));
+		return true;
+	}
+
+	struct FResults
+	{
+		FString Error;
+		int32 ComparedMips = 0;
+		float MaxNormalizedError = 0.0f;
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+	ENQUEUE_RENDER_COMMAND(TestWaterBatchedMips)([Results](FRHICommandListImmediate& RHICmdList)
+	{
+		// Cover all four mip-count permutations, subsequent passes and multiple threadgroups using small textures.
+		const int32 MipTestSizes[] = {2, 4, 8, 16, 32, 64, 128};
+		for (int32 CaseIndex = 0; CaseIndex < UE_ARRAY_COUNT(MipTestSizes); ++CaseIndex)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			const int32 Resolution = MipTestSizes[CaseIndex];
+			const int32 NumMips = FMath::FloorLog2(Resolution) + 1;
+			// One case crosses the eight-texture batch boundary; repeating it at every size adds only readback cost.
+			const int32 NumTextures = Resolution == 32 ? 9 : 1;
+			FTextureRHIRef Source = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("WaterTest.MipSource"),
+				Resolution, Resolution, PF_FloatRGBA).SetFlags(TexCreate_ShaderResource).SetInitialState(ERHIAccess::SRVMask));
+			uint32 Stride = 0;
+			uint8* Pixels = static_cast<uint8*>(RHICmdList.LockTexture2D(Source, 0, RLM_WriteOnly, Stride, false));
+			if (Pixels == nullptr)
+			{
+				Results->Error = TEXT("Mip source texture lock failed");
+				return;
+			}
+
+			for (int32 Y = 0; Y < Resolution; ++Y)
+			{
+				FFloat16Color* Row = reinterpret_cast<FFloat16Color*>(Pixels + Y * Stride);
+				for (int32 X = 0; X < Resolution; ++X)
+				{
+					Row[X] = FFloat16Color(FLinearColor(((17 * X + 23 * Y) % 257 - 128) * 0.125f,
+						((X ^ Y) & 1) ? 32.0f : -32.0f, X == Resolution - 1 && Y == Resolution - 1 ? 64.0f : 0.0f, 3.5f));
+				}
+			}
+
+			RHICmdList.UnlockTexture2D(Source, 0, false);
+			FRDGTextureRef Input = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Source, TEXT("WaterTest.MipSource")));
+			TArray<FRDGTextureRef> Textures;
+			// Single-level dummies must not affect batching, even when their dimensions differ.
+			Textures.Add(GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1), PF_FloatRGBA,
+				FClearValueBinding::None, TexCreate_ShaderResource), TEXT("WaterTest.MipDummy")));
+			WaterMipGeneration::Generate(GraphBuilder, Textures);
+			for (int32 TextureIndex = 0; TextureIndex < NumTextures; ++TextureIndex)
+			{
+				FRDGTextureRef Output = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Resolution), PF_FloatRGBA,
+					FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable, NumMips), TEXT("WaterTest.MipOutput"));
+				AddCopyTexturePass(GraphBuilder, Input, Output, FRHICopyTextureInfo());
+				Textures.Add(Output);
+			}
+
+			WaterMipGeneration::Generate(GraphBuilder, Textures);
+
+			struct FReadbackPair
+			{
+				int32 Size;
+				TUniquePtr<FRHIGPUTextureReadback> Actual;
+				TUniquePtr<FRHIGPUTextureReadback> Reference;
+			};
+			TArray<FReadbackPair> Readbacks;
+			int32 ActiveTextures = 0;
+			for (FRDGTextureRef Texture : Textures)
+			{
+				if (Texture->Desc.NumMips <= 1)
+				{
+					continue;
+				}
+
+				++ActiveTextures;
+				FRDGTextureRef Reference = GraphBuilder.CreateTexture(Texture->Desc, TEXT("WaterTest.ReferenceMips"));
+				AddCopyTexturePass(GraphBuilder, Texture, Reference, FRHICopyTextureInfo());
+				FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, Reference);
+				for (int32 MipLevel = 1; MipLevel < NumMips; ++MipLevel)
+				{
+					FReadbackPair& Pair = Readbacks.AddDefaulted_GetRef();
+					Pair.Size = FMath::Max(Resolution >> MipLevel, 1);
+					Pair.Actual = MakeUnique<FRHIGPUTextureReadback>(TEXT("WaterTest.BatchedMip"));
+					Pair.Reference = MakeUnique<FRHIGPUTextureReadback>(TEXT("WaterTest.SerialMip"));
+					// Texture readbacks read mip zero, so copy each mip into a matching single-level texture.
+					auto EnqueueMip = [&GraphBuilder, MipLevel, Size = Pair.Size](FRDGTextureRef Source, FRHIGPUTextureReadback* Readback)
+					{
+						FRDGTextureRef Copy = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Size, Size), PF_FloatRGBA,
+							FClearValueBinding::None, TexCreate_ShaderResource), TEXT("WaterTest.MipReadback"));
+						FRHICopyTextureInfo CopyInfo;
+						CopyInfo.SourceMipIndex = MipLevel;
+						CopyInfo.Size = FIntVector(Size, Size, 1);
+						AddCopyTexturePass(GraphBuilder, Source, Copy, CopyInfo);
+						AddEnqueueCopyPass(GraphBuilder, Readback, Copy);
+					};
+					EnqueueMip(Texture, Pair.Actual.Get());
+					EnqueueMip(Reference, Pair.Reference.Get());
+				}
+			}
+
+			GraphBuilder.Execute();
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			if (ActiveTextures != NumTextures)
+			{
+				Results->Error = FString::Printf(TEXT("Unexpected active texture count in mip test case %d: %d"), CaseIndex, ActiveTextures);
+				return;
+			}
+
+			FVector4f ErrorBound(0, 0, 0, 0);
+			FVector4f FirstMipPeak(0, 0, 0, 0);
+			int32 PreviousSize = 0;
+			for (const FReadbackPair& Pair : Readbacks)
+			{
+				if (!Pair.Actual->IsReady() || !Pair.Reference->IsReady())
+				{
+					Results->Error = TEXT("Batched mip readback was not ready");
+					return;
+				}
+
+				int32 ActualPitch = 0;
+				int32 ReferencePitch = 0;
+				const uint8* Actual = static_cast<const uint8*>(Pair.Actual->Lock(ActualPitch));
+				if (Actual == nullptr)
+				{
+					Results->Error = TEXT("Batched mip readback lock failed");
+					return;
+				}
+
+				const uint8* Reference = static_cast<const uint8*>(Pair.Reference->Lock(ReferencePitch));
+				if (Reference == nullptr)
+				{
+					Pair.Actual->Unlock();
+					Results->Error = TEXT("Reference mip readback lock failed");
+					return;
+				}
+
+				FVector4f ReferencePeak(0, 0, 0, 0);
+				FVector4f MaxDifference(0, 0, 0, 0);
+				for (int32 Row = 0; Row < Pair.Size; ++Row)
+				{
+					const FFloat16* ActualRow = reinterpret_cast<const FFloat16*>(Actual + Row * ActualPitch * sizeof(FFloat16Color));
+					const FFloat16* ReferenceRow = reinterpret_cast<const FFloat16*>(Reference + Row * ReferencePitch * sizeof(FFloat16Color));
+					for (int32 ValueIndex = 0; ValueIndex < Pair.Size * 4; ++ValueIndex)
+					{
+						const int32 Channel = ValueIndex % 4;
+						const float ActualValue = ActualRow[ValueIndex].GetFloat();
+						const float ReferenceValue = ReferenceRow[ValueIndex].GetFloat();
+						if (!FMath::IsFinite(ActualValue) || !FMath::IsFinite(ReferenceValue))
+						{
+							Results->Error = TEXT("Mip output contains non-finite values");
+						}
+
+						ReferencePeak[Channel] = FMath::Max(ReferencePeak[Channel], FMath::Abs(ReferenceValue));
+						MaxDifference[Channel] = FMath::Max(MaxDifference[Channel], FMath::Abs(ActualValue - ReferenceValue));
+						if (Channel != 0)
+						{
+							// Independent exact references: alternating signs cancel, an edge impulse spreads by area, and constants stay constant.
+							const float Scale = float(Pair.Size) / Resolution;
+							const float Impulse = Row == Pair.Size - 1 && ValueIndex / 4 == Pair.Size - 1 ? 64.0f * Scale * Scale : 0.0f;
+							const float Expected = Channel == 1 ? 0.0f : (Channel == 2 ? Impulse : 3.5f);
+							if (ActualValue != Expected)
+							{
+								Results->Error = FString::Printf(TEXT("Analytical mip reference failed in case %d at size %d, channel %d"), CaseIndex, Pair.Size, Channel);
+							}
+						}
+					}
+				}
+
+				if (Pair.Size >= PreviousSize)
+				{
+					ErrorBound = FVector4f(0, 0, 0, 0);
+					FirstMipPeak = ReferencePeak;
+				}
+
+				PreviousSize = Pair.Size;
+				for (int32 Channel = 0; Channel < 4; ++Channel)
+				{
+					// Shared FP32 reductions omit intermediate texture rounding. Averaging cannot amplify prior error;
+					// allow an additional half-float ULP per level (including the subnormal spacing).
+					ErrorBound[Channel] += ReferencePeak[Channel] / 1024.0f + 1.0f / 16777216.0f;
+					if (MaxDifference[Channel] > ErrorBound[Channel])
+					{
+						Results->Error = FString::Printf(TEXT("Mip error exceeds rounding bound in case %d at size %d, channel %d: %g > %g"),
+							CaseIndex, Pair.Size, Channel, MaxDifference[Channel], ErrorBound[Channel]);
+					}
+
+					if (FirstMipPeak[Channel] > 0.0f)
+					{
+						Results->MaxNormalizedError = FMath::Max(Results->MaxNormalizedError, MaxDifference[Channel] / FirstMipPeak[Channel]);
+					}
+				}
+
+				Pair.Reference->Unlock();
+				Pair.Actual->Unlock();
+				if (!Results->Error.IsEmpty())
+				{
+					return;
+				}
+
+				++Results->ComparedMips;
+			}
+		}
+	});
+	FlushRenderingCommands();
+	if (!Results->Error.IsEmpty())
+	{
+		AddError(Results->Error);
+		return false;
+	}
+
+	TestEqual(TEXT("All synthetic texture mips were validated"), Results->ComparedMips, 68);
+	AddInfo(FString::Printf(TEXT("Maximum mip difference relative to the first mip peak: %.6f%%"), Results->MaxNormalizedError * 100.0f));
 	return true;
 }
 
