@@ -1847,7 +1847,8 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 						// The Completed synthesized for a same-tick full pulse describes the key having come back
 						// up, so it reports the released value. The pressed value is kept on the instance for the
 						// Started and Triggered delegates of the same pulse, which fire before this one.
-						if (ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted && ActionData->TriggerEvent == ETriggerEvent::Completed)
+						const bool bOverrideValue = ActionData->TriggerEventInternal == ETriggerEventInternal::StartedTriggeredAndCompleted && ActionData->TriggerEvent == ETriggerEvent::Completed;
+						if (bOverrideValue)
 						{
 							ActionData->Value = FInputActionValue(OriginalValue.GetValueType(), FVector::ZeroVector);
 						}
@@ -1855,16 +1856,33 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 
 						Delegate->Execute(*ActionData);
 
-						OnActionEventDelegateExecuted(InputComponent, *Delegate, *ActionData);
+						// The listener and the hook can rebuild control mappings immediately, which moves, resets or
+						// destroys the instance. Look it up again after each of them.
+						if (const FInputActionInstance* ExecutedData = FindActionInstanceData(DelegateAction))
+						{
+							OnActionEventDelegateExecuted(InputComponent, *Delegate, *ExecutedData);
+						}
 
-						ActionData->TriggerEvent = OriginalEvent;
-						ActionData->Value = OriginalValue;
+						// Undo the override only on an instance that still has it. A recreated instance does not.
+						ActionData = const_cast<FInputActionInstance*>(FindActionInstanceData(DelegateAction));
+						if (ActionData && ActionData->TriggerEvent == Delegate->GetTriggerEvent())
+						{
+							ActionData->TriggerEvent = OriginalEvent;
+							// A rebuild that unmapped the action has reset its value. Keep that reset.
+							if (bOverrideValue && !ActionsThatHaveBeenRemovedFromMappings.Contains(DelegateAction))
+							{
+								ActionData->Value = OriginalValue;
+							}
+						}
 					}
 					else
 					{
 						Delegate->Execute(*ActionData);
 
-						OnActionEventDelegateExecuted(InputComponent, *Delegate, *ActionData);
+						if (const FInputActionInstance* ExecutedData = FindActionInstanceData(DelegateAction))
+						{
+							OnActionEventDelegateExecuted(InputComponent, *Delegate, *ExecutedData);
+						}
 					}
 
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
@@ -1873,7 +1891,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 						{
 							.InputComponent = InputComponent,
 							.ListeningObject = Delegate->GetUObject(),
-							.ActionName = GetPathNameSafe(ActionData->GetSourceAction()),
+							.ActionName = GetPathNameSafe(DelegateAction),
 							.InputValue = ExecutedValue.Get<FVector>(),
 						});
 #endif

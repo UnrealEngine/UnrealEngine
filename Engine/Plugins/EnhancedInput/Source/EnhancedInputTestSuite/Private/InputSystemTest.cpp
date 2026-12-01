@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EnhancedActionKeyMapping.h"
+#include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
@@ -1055,6 +1056,183 @@ bool FInputSystemKeyDownOrPendingPressTest::RunTest(const FString& Parameters)
 	// not cancel out a genuinely pending press (only the accumulator carries pending state).
 	WHEN(AKeyIsActuated(Data, TestKey));
 	THEN(Data.PlayerInput->IsKeyDownOrPendingPress(TestKey));
+
+	return true;
+}
+
+// Maps TestKey to TestAction, and returns a context that is not applied yet. That context maps enough new
+// actions to make ActionInstanceData reallocate when it is applied.
+static UInputMappingContext* GivenAPressedActionAndAnUnappliedContextWithManyNewActions(UControllablePlayer& Data)
+{
+	AnInputContextIsAppliedToAPlayer(Data, TestContext, 0);
+	AnInputAction(Data, TestAction, EInputActionValueType::Boolean);
+	AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey);
+
+	UInputMappingContext* BulkContext = NewObject<UTestInputMappingContext>(Data.Player, TEXT("UE398245_BulkContext"));
+	constexpr int32 NumNewActions = 64;
+	for (int32 Index = 0; Index < NumNewActions; ++Index)
+	{
+		UInputAction* NewAction = NewObject<UInputAction>(Data.Player, *FString::Printf(TEXT("UE398245_Action%d"), Index));
+		NewAction->ValueType = EInputActionValueType::Boolean;
+		BulkContext->MapKey(NewAction, TestKey2);
+	}
+	return BulkContext;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemDelegateRebuildsMappingsImmediatelyTest, "Input.System.ContextChange.DelegateRebuildsMappingsImmediately", BasicSystemTestFlags)
+
+bool FInputSystemDelegateRebuildsMappingsImmediatelyTest::RunTest(const FString& Parameters)
+{
+	// UE-398245: a delegate that adds a mapping context with bForceImmediately makes ActionInstanceData
+	// reallocate while the delegate is executed.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	UInputMappingContext* BulkContext =
+	GIVEN(GivenAPressedActionAndAnUnappliedContextWithManyNewActions(Data));
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	ETriggerEvent ObservedEventInDelegate = ETriggerEvent::None;
+	int32 DelegateCallCount = 0;
+	Data.InputComponent->BindActionInstanceLambda(Action, ETriggerEvent::Started, [&Data, BulkContext, &DelegateCallCount, &ObservedEventInDelegate](const FInputActionInstance& Instance)
+	{
+		++DelegateCallCount;
+		ObservedEventInDelegate = Instance.GetTriggerEvent();
+
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->AddMappingContext(BulkContext, 1, Options);
+	});
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+	THEN(DelegateCallCount == 1);
+	ANDALSO(ObservedEventInDelegate == ETriggerEvent::Started);
+
+	ANDALSO(PressingKeyTriggersAction(Data, TestAction));
+	ANDALSO(HoldingKeyTriggersStarted(Data, TestAction));
+
+	ANDALSO(Data.Subsystem->HasMappingContext(BulkContext));
+	bool bAllNewActionsHaveInstances = true;
+	for (const FEnhancedActionKeyMapping& Mapping : BulkContext->GetMappings())
+	{
+		bAllNewActionsHaveInstances &= Data.PlayerInput->FindActionInstanceData(Mapping.Action) != nullptr;
+	}
+	ANDALSO(bAllNewActionsHaveInstances);
+
+	// The temporary Started override was undone on the instance at its new address.
+	ANDALSO(FInputTestHelper::HasActionData(Data, TestAction));
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetTriggerEvent() == ETriggerEvent::Triggered);
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<bool>() == true);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemDelegateFlushesMappingsImmediatelyTest, "Input.System.ContextChange.DelegateFlushesMappingsImmediately", BasicSystemTestFlags)
+
+bool FInputSystemDelegateFlushesMappingsImmediatelyTest::RunTest(const FString& Parameters)
+{
+	// UE-398245: a delegate that requests RebuildWithFlush with bForceImmediately destroys every action
+	// instance while the delegate is executed.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	GIVEN(GivenAPressedActionAndAnUnappliedContextWithManyNewActions(Data));
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	int32 DelegateCallCount = 0;
+	bool bFlushFromDelegate = true;
+	Data.InputComponent->BindActionInstanceLambda(Action, ETriggerEvent::Started, [&Data, &DelegateCallCount, &bFlushFromDelegate](const FInputActionInstance&)
+	{
+		++DelegateCallCount;
+		if (!bFlushFromDelegate)
+		{
+			return;
+		}
+
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->RequestRebuildControlMappings(Options, EInputMappingRebuildType::RebuildWithFlush);
+	});
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+	THEN(DelegateCallCount == 1);
+	ANDALSO(HoldingKeyTriggersStarted(Data, TestAction));
+
+	// The flush recreated the instance. The override must not be undone on it.
+	ANDALSO(FInputTestHelper::HasActionData(Data, TestAction));
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetTriggerEvent() == ETriggerEvent::None);
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<bool>() == false);
+
+	// Input still works after the flush.
+	bFlushFromDelegate = false;
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data));
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+	ANDALSO(DelegateCallCount == 2);
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetTriggerEvent() == ETriggerEvent::Triggered);
+	ANDALSO(FInputTestHelper::GetActionData(Data, TestAction).GetValue().Get<bool>() == true);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemDelegateUnmapsActionImmediatelyTest, "Input.System.ContextChange.DelegateUnmapsActionImmediately", BasicSystemTestFlags)
+
+bool FInputSystemDelegateUnmapsActionImmediatelyTest::RunTest(const FString& Parameters)
+{
+	// UE-398245: a delegate that removes the mapping context of its action with bForceImmediately makes the
+	// rebuild reset the value of the instance. The pressed value must not be written back over that reset.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+	TestTrue(TEXT("Controllable Player is valid"), Data.IsValid());
+
+	GIVEN(GivenAPressedActionAndAnUnappliedContextWithManyNewActions(Data));
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	int32 StartedCallCount = 0;
+	Data.InputComponent->BindActionInstanceLambda(Action, ETriggerEvent::Started, [&Data, &StartedCallCount](const FInputActionInstance&)
+	{
+		++StartedCallCount;
+
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->RemoveMappingContext(FInputTestHelper::FindContext(Data, TestContext), Options);
+	});
+
+	// The Triggered delegate of the same press runs after the Started delegate, so it reads the instance after the unmap.
+	int32 TriggeredCallCount = 0;
+	bool bTriggeredValue = true;
+	Data.InputComponent->BindActionInstanceLambda(Action, ETriggerEvent::Triggered, [&TriggeredCallCount, &bTriggeredValue](const FInputActionInstance& Instance)
+	{
+		++TriggeredCallCount;
+		bTriggeredValue = Instance.GetValue().Get<bool>();
+	});
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+	THEN(StartedCallCount == 1);
+	ANDALSO(TriggeredCallCount == 1);
+	ANDALSO(bTriggeredValue == false);
 
 	return true;
 }
