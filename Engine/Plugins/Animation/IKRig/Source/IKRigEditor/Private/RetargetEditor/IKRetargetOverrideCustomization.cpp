@@ -298,6 +298,33 @@ TObjectPtr<UIKRetargeterController> FRetargetOverrideCustomization::GetAssetCont
     return UIKRetargeterController::GetController(Retargeter);
 }
 
+namespace RetargetOverrideCustomizationLocals
+{
+	// A transform shows nothing in its header row's value cell: its Location, Rotation and Scale are its child rows.
+	// Overrides of such properties are drawn as a group (header + child rows) instead of a single custom row,
+	// because a single custom row hides the child rows.
+	static bool ShowsValueInChildRows(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
+	{
+		const FStructProperty* StructProperty = InPropertyHandle.IsValid() ? CastField<FStructProperty>(InPropertyHandle->GetProperty()) : nullptr;
+		return StructProperty && StructProperty->Struct == TBaseStructure<FTransform>::Get();
+	}
+
+	// the names the transform's own details customization uses for its rows
+	static FText GetTransformChildDisplayName(const TSharedRef<IPropertyHandle>& InChildHandle)
+	{
+		const FName ChildName = InChildHandle->GetProperty() ? InChildHandle->GetProperty()->GetFName() : NAME_None;
+		if (ChildName == TEXT("Translation"))
+		{
+			return LOCTEXT("TransformLocationLabel", "Location");
+		}
+		if (ChildName == TEXT("Scale3D"))
+		{
+			return LOCTEXT("TransformScaleLabel", "Scale");
+		}
+		return InChildHandle->GetPropertyDisplayName();
+	}
+}
+
 void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 	TSharedPtr<IPropertyHandle> InPropertyHandle,
 	IDetailGroup& InPropertyGroup,
@@ -305,6 +332,61 @@ void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 	const FName& InOpName,
 	const FString& InPropertyPath)
 {
+	// copy of controller ptr for lambda
+	TWeakObjectPtr<UIKRetargeterController> LocalController = AssetController;
+
+	// the value can be edited if it has no binding, or is bound to a curve (the value is the default used when the curve is missing)
+	const TAttribute<bool> IsValueEnabled = TAttribute<bool>::CreateLambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+	{
+		if (LocalController.IsValid())
+		{
+			return !LocalController->GetPropertyOverrideHasBinding(InOverrideSetName, InOpName, InPropertyPath)
+				|| !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone();
+		}
+		return false;
+	});
+
+	const TAttribute<FText> ValueToolTip = TAttribute<FText>::CreateLambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+	{
+		if (LocalController.IsValid() && !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone())
+		{
+			return LOCTEXT("CurveDefaultValueTooltip", "Default value, used when the bound curve is not present on the animation.");
+		}
+		return FText::GetEmpty();
+	});
+
+	if (RetargetOverrideCustomizationLocals::ShowsValueInChildRows(InPropertyHandle))
+	{
+		// a group whose header has the name, binding and delete button, with the values listed under it
+		IDetailGroup& ValueGroup = InPropertyGroup.AddGroup(FName(*InPropertyPath), InPropertyHandle->GetPropertyDisplayName(), true /*bStartExpanded*/);
+		ValueGroup.HeaderRow()
+		.NameContent()
+		[
+			InPropertyHandle->CreatePropertyNameWidget()
+		]
+		.ExtensionContent()
+		[
+			MakeOverrideExtensionWidget(InPropertyHandle, InOverrideSetName, InOpName, InPropertyPath)
+		];
+
+		uint32 NumChildren = 0;
+		InPropertyHandle->GetNumChildren(NumChildren);
+		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			TSharedPtr<IPropertyHandle> ChildHandle = InPropertyHandle->GetChildHandle(ChildIndex);
+			if (!ChildHandle.IsValid())
+			{
+				continue;
+			}
+
+			// changes to the child rows reach the override through the delegates bound on InPropertyHandle
+			ValueGroup.AddPropertyRow(ChildHandle.ToSharedRef())
+				.DisplayName(RetargetOverrideCustomizationLocals::GetTransformChildDisplayName(ChildHandle.ToSharedRef()))
+				.IsEnabled(IsValueEnabled);
+		}
+		return;
+	}
+
 	// add the property row
 	// NOTE: cannot just use AddWidgetRow() here because it won't use struct customizations
 	IDetailPropertyRow& PropertyRow = InPropertyGroup.AddPropertyRow(InPropertyHandle.ToSharedRef());
@@ -312,9 +394,6 @@ void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 	TSharedPtr<SWidget> DefaultValueWidget;
 	PropertyRow.GetDefaultWidgets(DefaultNameWidget, DefaultValueWidget);
 
-	// copy of controller ptr for lambda
-	TWeakObjectPtr<UIKRetargeterController> LocalController = AssetController;
-	
 	PropertyRow.CustomWidget()
 	.NameContent()
 	[
@@ -323,97 +402,93 @@ void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 	.ValueContent()
 	[
 		SNew(SBox) // wraps the default value widget so we can dynamically control its enabled state
-		.IsEnabled_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
-		{
-			if (LocalController.IsValid())
-			{
-				// enable the widget if it has no binding, or is bound to a curve (the value is the default used when the curve is missing)
-				return !LocalController->GetPropertyOverrideHasBinding(InOverrideSetName, InOpName, InPropertyPath)
-					|| !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone();
-			}
-			return false;
-		})
-		.ToolTipText_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
-		{
-			if (LocalController.IsValid() && !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone())
-			{
-				return LOCTEXT("CurveDefaultValueTooltip", "Default value, used when the bound curve is not present on the animation.");
-			}
-			return FText::GetEmpty();
-		})
+		.IsEnabled(IsValueEnabled)
+		.ToolTipText(ValueToolTip)
 		[
 			DefaultValueWidget.ToSharedRef()
 		]
 	]
 	.ExtensionContent()
 	[
-		SNew(SHorizontalBox)
+		MakeOverrideExtensionWidget(InPropertyHandle, InOverrideSetName, InOpName, InPropertyPath)
+	];
+}
 
-		+ SHorizontalBox::Slot()
-		.Padding(0.0f, 2.0f)
+TSharedRef<SWidget> FRetargetOverrideCustomization::MakeOverrideExtensionWidget(
+	TSharedPtr<IPropertyHandle> InPropertyHandle,
+	const FName& InOverrideSetName,
+	const FName& InOpName,
+	const FString& InPropertyPath)
+{
+	// copy of controller ptr for lambda
+	TWeakObjectPtr<UIKRetargeterController> LocalController = AssetController;
+
+	return SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.Padding(0.0f, 2.0f)
+	[
+		SNew(SComboButton)
+		.ComboButtonStyle(FAppStyle::Get(), "ComboButton")
+		.OnGetMenuContent(this, &FRetargetOverrideCustomization::GetBindingMenuContent, InPropertyHandle, InOverrideSetName, InOpName, InPropertyPath)
+		.HasDownArrow(true)
+		.ContentPadding(FMargin(6.0f, 2.0f))
+		.ButtonContent()
 		[
-			SNew(SComboButton)
-			.ComboButtonStyle(FAppStyle::Get(), "ComboButton") 
-			.OnGetMenuContent(this, &FRetargetOverrideCustomization::GetBindingMenuContent, InPropertyHandle, InOverrideSetName, InOpName, InPropertyPath)
-			.HasDownArrow(true)
-			.ContentPadding(FMargin(6.0f, 2.0f))
-			.ButtonContent()
+			SNew(SHorizontalBox)
+			.Clipping(EWidgetClipping::ClipToBounds)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 			[
-				SNew(SHorizontalBox)
-				.Clipping(EWidgetClipping::ClipToBounds)
-				
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(STextBlock)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.Text_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
-					{
-						if (!LocalController.IsValid())
-						{
-							return FText::GetEmpty();
-						}
-							
-						const FName BoundCurve = LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
-						if (!BoundCurve.IsNone())
-						{
-							return FText::FromName(BoundCurve);
-						}
-							
-						const FName BoundVariable = LocalController->GetVariableBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
-						if (!BoundVariable.IsNone())
-						{
-							return FText::FromName(BoundVariable);
-						}
-							
-						return LOCTEXT("NotBoundLabel", "Not Bound");
-					})
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-			]
-		]
-		
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.OnClicked_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
-			{
-				if (LocalController.IsValid())
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
 				{
-					LocalController->RemovePropertyOverrideFromOp(InOverrideSetName, InOpName, InPropertyPath);
-				}
-				return FReply::Handled();
-			})
-			[
-				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Icons.Delete"))
+					if (!LocalController.IsValid())
+					{
+						return FText::GetEmpty();
+					}
+
+					const FName BoundCurve = LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+					if (!BoundCurve.IsNone())
+					{
+						return FText::FromName(BoundCurve);
+					}
+
+					const FName BoundVariable = LocalController->GetVariableBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+					if (!BoundVariable.IsNone())
+					{
+						return FText::FromName(BoundVariable);
+					}
+
+					return LOCTEXT("NotBoundLabel", "Not Bound");
+				})
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
+		]
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	[
+		SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.OnClicked_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+		{
+			if (LocalController.IsValid())
+			{
+				LocalController->RemovePropertyOverrideFromOp(InOverrideSetName, InOpName, InPropertyPath);
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("Icons.Delete"))
+			.ColorAndOpacity(FSlateColor::UseForeground())
 		]
 	];
 }

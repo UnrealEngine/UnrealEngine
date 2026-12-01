@@ -48,6 +48,13 @@ private:
 		const FName& InOpName,
 		const FString& InPropertyPath);
 
+	/** Makes the binding combo and the delete button shown at the end of a property override's row */
+	TSharedRef<SWidget> MakeOverrideExtensionWidget(
+		TSharedPtr<IPropertyHandle> InPropertyHandle,
+		const FName& InOverrideSetName,
+		const FName& InOpName,
+		const FString& InPropertyPath);
+
 	/** Generates the binding dropdown menu content for a specific property override */
 	TSharedRef<SWidget> GetBindingMenuContent(
 		TSharedPtr<IPropertyHandle> InPropertyHandle, 
