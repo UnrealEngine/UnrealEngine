@@ -146,9 +146,18 @@ private:
     /// Compute allocation size from requested size
     static size_t CalculateBytesToAllocate(size_t RequestedBytes)
     {
-        // For now, we just grow in fixed increments of big chunks
-        // Exponential growth of small chunks does not seem like a good idea
+        // Most strings that are built are short, so a small string gets the smallest power of two that holds it, from
+        // 64 bytes up to 2K, rather than 2K for every string. Larger strings grow in fixed increments of 2K.
         constexpr size_t Alignment = 1 << 11; // 2K
+        if (RequestedBytes <= Alignment)
+        {
+            size_t BytesToAllocate = 64;
+            while (BytesToAllocate < RequestedBytes)
+            {
+                BytesToAllocate <<= 1;
+            }
+            return BytesToAllocate;
+        }
         return (RequestedBytes + (Alignment - 1)) & ~(Alignment - 1);
     }
 
