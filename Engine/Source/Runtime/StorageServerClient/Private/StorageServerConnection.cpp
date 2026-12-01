@@ -742,7 +742,7 @@ TArray<FString> FStorageServerConnection::SortHostAddressesByLocalSubnet(TArrayV
 
 	// Sorting logic in order:
 	// - special platform socket address, see PlatformSocketAddress
-	// - on desktop, if it's an IPV6 address loopback (ends with ":1")
+	// - on desktop, if it's an IPV6 address loopback ("::1")
 	// - on desktop, if it's and IPV4 address loopback (starts with "127.0.0")
 	// - host IPV4 subnet matches the client subnet (xxx.xxx.xxx)
 	// - remaining addresses
@@ -789,7 +789,7 @@ TArray<FString> FStorageServerConnection::SortHostAddressesByLocalSubnet(TArrayV
 #if PLATFORM_DESKTOP || PLATFORM_ANDROID
 		if (Addr->GetProtocolType() == FNetworkProtocolTypes::IPv6)
 		{
-			if (tempAddrStringSubnet.EndsWith(":1"))
+			if (tempAddrStringSubnet == TEXT("::1"))
 			{
 				IPV6Loopback.Push(HostAddress);
 				continue;
@@ -864,6 +864,11 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 
 	// Use Address as Hostname if we can't resolve FInternetAddr
 	FString HostName = Addr.IsValid() ? Addr->ToString(false) : Address;
+	// The Host header needs an IPv6 literal in brackets. RFC 7230 § 5.4.
+	if (Addr.IsValid() && HostName.Contains(TEXT(":")))
+	{
+		HostName = TEXT("[") + HostName + TEXT("]");
+	}
 
 	UE_LOGF(LogStorageServerConnection, Display, "Creating zen store connection to %ls:%i (\"%ls\").", *Address, Port, *HostName);
 
