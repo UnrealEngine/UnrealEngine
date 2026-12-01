@@ -77,6 +77,7 @@ public:
 		, _DragToScrollMaxSpeed(600.f)
 		, _ScrollBarStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
 		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
+		, _ScrollBarPadding(0.0f)
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		, _WheelScrollMultiplier(GetGlobalScrollAmount())
 		, _HandleGamepadEvents(true)
@@ -161,6 +162,8 @@ public:
 
 		SLATE_ARGUMENT( EVisibility, ScrollbarDisabledVisibility );
 
+		SLATE_ARGUMENT( FMargin, ScrollBarPadding );
+
 		SLATE_ARGUMENT( EConsumeMouseWheel, ConsumeMouseWheel );
 
 		SLATE_ARGUMENT( float, WheelScrollMultiplier );
@@ -230,6 +233,7 @@ public:
 
 		this->bWrapHorizontalNavigation = InArgs._WrapHorizontalNavigation;
 		this->bEnableProximateEntryNavigation = InArgs._EnableProximateEntryNavigation;
+		this->ScrollBarSlotPadding = InArgs._ScrollBarPadding;
 
 		// Check for any parameters that the coder forgot to specify.
 		FString ErrorString;

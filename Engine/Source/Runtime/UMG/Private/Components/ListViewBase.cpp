@@ -181,6 +181,7 @@ void UListViewBase::SetWheelScrollMultiplier(float NewWheelScrollMultiplier)
 
 void UListViewBase::SetScrollbarVisibility(ESlateVisibility InVisibility)
 {
+	ScrollbarVisibility = InVisibility;
 	if (MyTableViewBase)
 	{
 		MyTableViewBase->SetScrollbarVisibility(UWidget::ConvertSerializedVisibilityToRuntime(InVisibility));

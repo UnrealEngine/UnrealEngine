@@ -101,6 +101,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "IsAlwaysShowScrollbarTrack", Setter, Category = "Scroll")
 	bool AlwaysShowScrollbarTrack;
 
+	/** Set the visibility of the Scrollbar when it's not needed. Visible only shows the track when it is hovered or always shown. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, BlueprintSetter = "SetScrollbarDisabledVisibility", Category = "Scroll", meta=(DesignerRebuild, ValidEnumValues="Collapsed, Hidden, Visible"))
+	ESlateVisibility ScrollbarDisabledVisibility = ESlateVisibility::Collapsed;
+
 	UE_DEPRECATED(5.2, "Direct access to AllowOverscroll is deprecated. Please use the getter or setter.")
 	/**  Disable to stop scrollbars from activating inertial overscrolling */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "IsAllowOverscroll", Setter, BlueprintSetter = "SetAllowOverscroll", Category = "Scroll")
@@ -228,9 +232,15 @@ public:
 
 	UMG_API EDescendantScrollDestination GetNavigationDestination() const;
 
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
 	UMG_API void SetAlwaysShowScrollbarTrack(bool NewAlwaysShowScrollbarTrack);
 
 	UMG_API bool IsAlwaysShowScrollbarTrack() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API void SetScrollbarDisabledVisibility(const ESlateVisibility NewScrollbarDisabledVisibility);
+
+	UMG_API ESlateVisibility GetScrollbarDisabledVisibility() const;
 
 	UMG_API float GetNavigationScrollPadding() const;
 

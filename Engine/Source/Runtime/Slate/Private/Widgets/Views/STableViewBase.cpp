@@ -186,7 +186,7 @@ SlotT STableViewBase::ConstructScrollBar(FOptionalSize ScrollBarSize)
 	{
 		Slot.AutoWidth()
 			.Expose(VerticalScrollBarSlot)
-			.Padding(ScrollBarSlotPadding)
+			.Padding(TAttribute<FMargin>::CreateSP(this, &STableViewBase::GetScrollbarSlotPadding))
 			[
 				SNew(SBox)
 					.WidthOverride(ScrollBarSize)
@@ -199,7 +199,7 @@ SlotT STableViewBase::ConstructScrollBar(FOptionalSize ScrollBarSize)
 	{
 		Slot.AutoHeight()
 			.Expose(HorizontalScrollBarSlot)
-			.Padding(ScrollBarSlotPadding)
+			.Padding(TAttribute<FMargin>::CreateSP(this, &STableViewBase::GetScrollbarSlotPadding))
 			[
 				SNew(SBox)
 					.HeightOverride(ScrollBarSize)
@@ -253,6 +253,8 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 		.ListOrientation(Orientation)
 		.Visibility(EVisibility::Collapsed);
 
+	bScrollbarIsExternal = InScrollBar.IsValid();
+
 	TSharedPtr<SWidget> ListAndScrollbar;
 	if (InScrollBar)
 	{
@@ -270,7 +272,8 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 			.Style(InScrollBarStyle ? InScrollBarStyle : &FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
 			.PreventThrottling(bInPreventThrottling);
 
-		const FOptionalSize ScrollBarSize(InScrollBarStyle ? InScrollBarStyle->Thickness + (SScrollBar::DefaultUniformPadding * 2.0f) : 16.f);
+		ScrollBarSlotSize = InScrollBarStyle ? InScrollBarStyle->Thickness + (SScrollBar::DefaultUniformPadding * 2.0f) : 16.f;
+		const FOptionalSize ScrollBarSize(ScrollBarSlotSize);
 
 		// We create the itemsPanel container
 		TSharedRef<SWidget> PanelContainer = SNew(SVerticalBox)
@@ -340,7 +343,7 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 		// If the scrollbar was passed in from outside then it won't appear under our header row so doesn't need compensating for.
 		if (!InScrollBar)
 		{
-			InHeaderRow->SetAssociatedVerticalScrollBar(ScrollBar.ToSharedRef(), 16.f);
+			InHeaderRow->SetAssociatedVerticalScrollBar(ScrollBar.ToSharedRef(), GetHeaderRowScrollbarSize());
 		}
 
 		this->ChildSlot
@@ -459,7 +462,7 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			FixedNumItemsPerLineLastTick = FixedNumItemsPerLine;
 			bItemsNeedRefresh = true;
 		}
-		
+
 		if ( bItemsNeedRefresh || bPanelGeometryChanged)
 		{
 			UpdateSmoothDeltaTime(InDeltaTime);
@@ -1287,27 +1290,52 @@ void STableViewBase::SetScrollbarVisibility(const EVisibility InVisibility)
 {
 	if (ScrollBar)
 	{
-		ScrollBar->SetVisibility(InVisibility);
+		if (bScrollbarIsExternal)
+		{
+			// Keep the long-standing override for owner-supplied scrollbars, which may bind their own visibility.
+			ScrollBar->SetVisibility(InVisibility);
+		}
+		else
+		{
+			ScrollBar->SetUserVisibility(InVisibility);
+		}
 	}
 }
 
 void STableViewBase::SetScrollbarPadding(const FMargin& InScrollbarPadding)
 {
+	// Refreshing the header association regenerates its widgets, so skip it when nothing changed.
+	if (ScrollBarSlotPadding == InScrollbarPadding)
+	{
+		return;
+	}
+
 	ScrollBarSlotPadding = InScrollbarPadding;
 
-	if (Orientation == Orient_Vertical)
+	Invalidate(EInvalidateWidgetReason::Layout);
+
+	// The slot reads the padding through GetScrollbarSlotPadding; only the header row's reserved width needs refreshing.
+	if (HeaderRow.IsValid() && ScrollBar.IsValid() && !bScrollbarIsExternal)
 	{
-		if (VerticalScrollBarSlot)
-		{
-			VerticalScrollBarSlot->SetPadding(ScrollBarSlotPadding);
-		}
+		HeaderRow->SetAssociatedVerticalScrollBar(ScrollBar.ToSharedRef(), GetHeaderRowScrollbarSize());
 	}
-	else
+}
+
+FMargin STableViewBase::GetScrollbarSlotPadding() const
+{
+	return (ScrollBar.IsValid() && ScrollBar->GetVisibility() == EVisibility::Collapsed) ? FMargin(0.0f) : ScrollBarSlotPadding;
+}
+
+float STableViewBase::GetHeaderRowScrollbarSize() const
+{
+	return ScrollBarSlotSize + ScrollBarSlotPadding.GetTotalSpaceAlong<Orient_Horizontal>();
+}
+
+void STableViewBase::SetScrollbarDisabledVisibility(const EVisibility InVisibility)
+{
+	if (ScrollBar)
 	{
-		if (HorizontalScrollBarSlot)
-		{
-			HorizontalScrollBarSlot->SetPadding(ScrollBarSlotPadding);
-		}
+		ScrollBar->SetScrollbarDisabledVisibility(InVisibility);
 	}
 }
 

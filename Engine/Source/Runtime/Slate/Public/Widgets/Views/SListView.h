@@ -326,6 +326,7 @@ public:
 		, _DragToScrollAreaSize(0.1f)
 		, _DragToScrollMaxSpeed(600.f)
 		, _ScrollBarStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
+		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
 		, _PreventThrottling(false)
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		, _WheelScrollMultiplier(GetGlobalScrollAmount())
@@ -422,6 +423,8 @@ public:
 		SLATE_ARGUMENT( float, DragToScrollMaxSpeed );
 
 		SLATE_STYLE_ARGUMENT( FScrollBarStyle, ScrollBarStyle );
+
+		SLATE_ARGUMENT( EVisibility, ScrollbarDisabledVisibility );
 
 		SLATE_ARGUMENT(bool, PreventThrottling);
 
@@ -564,6 +567,11 @@ public:
 			{
 				this->ScrollBar->SetDragFocusCause(InArgs._ScrollbarDragFocusCause);
 				this->ScrollBar->SetUserVisibility(InArgs._ScrollbarVisibility);
+				// An external scrollbar keeps whatever disabled visibility its owner configured.
+				if (!InArgs._ExternalScrollbar.IsValid())
+				{
+					this->ScrollBar->SetScrollbarDisabledVisibility(InArgs._ScrollbarDisabledVisibility);
+				}
 			}
 			this->AddMetadata(MakeShared<TTableViewMetadata<ItemType>>(this->SharedThis(this)));
 		}

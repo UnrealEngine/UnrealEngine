@@ -159,6 +159,7 @@ public:
 		, _Orientation(Orient_Vertical)
 		, _ScrollBarVisibility(EVisibility::Visible)
 		, _ScrollBarAlwaysVisible(false)
+		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
 		, _ScrollBarDragFocusCause(EFocusCause::Mouse)
 		, _ScrollBarThickness(FVector2f(_Style->BarThickness, _Style->BarThickness))
 		, _ScrollBarPadding(2.0f)
@@ -202,6 +203,9 @@ public:
 		SLATE_ARGUMENT( EVisibility, ScrollBarVisibility )
 
 		SLATE_ARGUMENT( bool, ScrollBarAlwaysVisible )
+
+		/** Applied to the internal scrollbar only; use SetScrollbarDisabledVisibility for an external one. */
+		SLATE_ARGUMENT( EVisibility, ScrollbarDisabledVisibility )
 
 		SLATE_ARGUMENT( EFocusCause, ScrollBarDragFocusCause )
 
@@ -362,6 +366,8 @@ public:
 	SLATE_API void SetScrollBarAlwaysVisible(bool InAlwaysVisible);
 	
 	SLATE_API void SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible);
+
+	SLATE_API void SetScrollbarDisabledVisibility(EVisibility InVisibility);
 
 	SLATE_API void SetScrollBarThickness(FVector2f InThickness);
 

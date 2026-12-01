@@ -72,6 +72,8 @@ protected:
 		Args.ScrollBarPosition = ScrollBarPosition;
 		Args.ScrollBarStyle = &ScrollBarStyle;
 		Args.ScrollbarDisabledVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility);
+		Args.ScrollbarVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarVisibility);
+		Args.ScrollBarPadding = GetScrollBarPadding();
 
 		if (IsAligned() && !bEntrySizeIncludesEntrySpacing)
 		{
@@ -122,9 +124,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	bool bWrapHorizontalNavigation = false;
 
-	/** Set the visibility of the Scrollbar when it's not needed */
-	UPROPERTY(EditAnywhere, Category = ListView, meta=(ValidEnumValues="Collapsed, Hidden, Visible"))
-	ESlateVisibility ScrollbarDisabledVisibility = ESlateVisibility::Collapsed;
 
 	TSharedPtr<STileView<UObject*>> MyTileView;
 

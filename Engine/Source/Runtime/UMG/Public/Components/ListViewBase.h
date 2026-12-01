@@ -277,6 +277,8 @@ protected:
 		bool bEnableShadowBoxStyle = false;
 		FMargin ScrollBarPadding = FMargin(0.0f);
 		bool bPreventThrottling = false;
+		EVisibility ScrollbarVisibility = EVisibility::Visible;
+		EVisibility ScrollbarDisabledVisibility = EVisibility::Collapsed;
 	};
 
 	template <template<typename> class ListViewT = SListView, typename UListViewBaseT>
@@ -303,6 +305,8 @@ protected:
 			.ShadowBoxStyle(Args.ShadowBoxStyle)
 			.ScrollBarStyle(Args.ScrollBarStyle)
 			.ScrollBarPadding(Args.ScrollBarPadding)
+			.ScrollbarVisibility(Args.ScrollbarVisibility)
+			.ScrollbarDisabledVisibility(Args.ScrollbarDisabledVisibility)
 			.PreventThrottling(Args.bPreventThrottling)
 			.OnGenerateRow_UObject(Implementer, &UListViewBaseT::HandleGenerateRow)
 			.OnSelectionChanged_UObject(Implementer, &UListViewBaseT::HandleSelectionChanged)
@@ -329,7 +333,6 @@ protected:
 		int32 FixedNumItemsPerLine = 0;
 		bool bWrapDirectionalNavigation = false;
 		const FScrollBarStyle* ScrollBarStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
-		EVisibility ScrollbarDisabledVisibility = EVisibility::Collapsed;
 	};
 
 	template <template<typename> class TileViewT = STileView, typename UListViewBaseT>
@@ -354,6 +357,8 @@ protected:
 			.ScrollBarPosition(Args.ScrollBarPosition)
 			.ScrollBarStyle(Args.ScrollBarStyle)
 			.ScrollbarDisabledVisibility(Args.ScrollbarDisabledVisibility)
+			.ScrollbarVisibility(Args.ScrollbarVisibility)
+			.ScrollBarPadding(Args.ScrollBarPadding)
 			.OnGenerateTile_UObject(Implementer, &UListViewBaseT::HandleGenerateRow)
 			.OnTileReleased_UObject(Implementer, &UListViewBaseT::HandleRowReleased)
 			.OnSelectionChanged_UObject(Implementer, &UListViewBaseT::HandleSelectionChanged)
@@ -383,6 +388,9 @@ protected:
 		bool bReturnFocusToSelection = false;
 		const FTableViewStyle* TreeViewStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FTableViewStyle>("TreeView");
 		const FScrollBarStyle* ScrollBarStyle = &FUMGCoreStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar");
+		EVisibility ScrollbarVisibility = EVisibility::Visible;
+		EVisibility ScrollbarDisabledVisibility = EVisibility::Collapsed;
+		FMargin ScrollBarPadding = FMargin(0.0f);
 	};
 
 	template <template<typename> class TreeViewT = STreeView, typename UListViewBaseT>
@@ -401,6 +409,9 @@ protected:
 			.TreeViewStyle(Args.TreeViewStyle)
 			.ScrollBarStyle(Args.ScrollBarStyle)
 			.ScrollBarPosition(Args.ScrollBarPosition)
+			.ScrollbarVisibility(Args.ScrollbarVisibility)
+			.ScrollbarDisabledVisibility(Args.ScrollbarDisabledVisibility)
+			.ScrollBarPadding(Args.ScrollBarPadding)
 			.OnGenerateRow_UObject(Implementer, &UListViewBaseT::HandleGenerateRow)
 			.OnSelectionChanged_UObject(Implementer, &UListViewBaseT::HandleSelectionChanged)
 			.OnIsSelectableOrNavigable_UObject(Implementer, &UListViewBaseT::HandleIsSelectableOrNavigable)
@@ -881,6 +892,10 @@ protected:
 	/** The type of widget to create for each entry displayed in the list. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries, meta = (DesignerRebuild, AllowPrivateAccess = true, MustImplement = "/Script/UMG.UserListEntry"))
 	TSubclassOf<UUserWidget> EntryWidgetClass;
+
+	/** Visibility of the scrollbar when it's needed */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = "SetScrollbarVisibility", Category = Scrolling, meta = (DesignerRebuild))
+	ESlateVisibility ScrollbarVisibility = ESlateVisibility::Visible;
 
 	/** When true, selected entries paint and hit test above their unselected neighbors, so they can overlap them. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListEntries)

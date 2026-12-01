@@ -168,8 +168,14 @@ public:
 	UMG_API void SetEnableProximateEntryNavigation(bool bNewValue);
 
 	/** Sets padding around the scrollbar. */
-	UFUNCTION(Category = ListView)
+	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void SetScrollBarPadding(const FMargin& InScrollBarPadding);
+
+	/** Sets the visibility of the scrollbar when it's not needed. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void SetScrollbarDisabledVisibility(const ESlateVisibility InScrollbarDisabledVisibility);
+
+	UMG_API ESlateVisibility GetScrollbarDisabledVisibility() const;
 
 	/** Returns true if a refresh is pending and the list will be rebuilt on the next tick */
 	UFUNCTION(BlueprintCallable, Category = ListView)
@@ -250,6 +256,8 @@ protected:
 		Args.bEnableShadowBoxStyle = bEnableShadowBrush;
 		Args.ScrollBarPadding = ScrollBarPadding;
 		Args.ScrollIntoViewAlignment = ScrollIntoViewAlignment;
+		Args.ScrollbarVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarVisibility);
+		Args.ScrollbarDisabledVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility);
 		MyListView = ITypedUMGListView<UObject*>::ConstructListView<ListViewT>(this, ListItems, Args);
 		
 		MyListView->SetOnEntryInitialized(SListView<UObject*>::FOnEntryInitialized::CreateUObject(this, &UListView::HandleOnEntryInitializedInternal));
@@ -263,6 +271,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	FScrollBarStyle ScrollBarStyle;
+
+	/** Set the visibility of the Scrollbar when it's not needed. Visible only shows the track when it is hovered or always shown. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, BlueprintSetter = "SetScrollbarDisabledVisibility", Category = ListView, meta=(DesignerRebuild, ValidEnumValues="Collapsed, Hidden, Visible"))
+	ESlateVisibility ScrollbarDisabledVisibility = ESlateVisibility::Collapsed;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style", meta=( DisplayName="Enable Shadow Brush Style" ))
 	bool bEnableShadowBrush = false;

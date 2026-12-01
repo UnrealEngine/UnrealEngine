@@ -146,6 +146,7 @@ public:
 		, _ExternalScrollbar()
 		, _ScrollBarPosition(EScrollBarPosition::ScrollBar_After)
 		, _EnableAnimatedScrolling(false)
+		, _ScrollbarVisibility(EVisibility::Visible)
 		, _ScrollbarDragFocusCause(EFocusCause::Mouse)
 		, _ConsumeMouseWheel( EConsumeMouseWheel::WhenScrollingPossible )
 		, _AllowOverscroll(EAllowOverscroll::Yes)
@@ -153,6 +154,8 @@ public:
 		, _DragToScrollAreaSize(0.1f)
 		, _DragToScrollMaxSpeed(600.f)
 		, _ScrollBarStyle(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
+		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
+		, _ScrollBarPadding(0.0f)
 		, _PreventThrottling(false)
 		, _WheelScrollMultiplier(GetGlobalScrollAmount())
 		, _ShadowBoxStyle()
@@ -230,6 +233,8 @@ public:
 
 		SLATE_ARGUMENT( TOptional<double>, FixedLineScrollOffset )
 
+		SLATE_ATTRIBUTE( EVisibility, ScrollbarVisibility )
+
 		SLATE_ARGUMENT( EFocusCause, ScrollbarDragFocusCause )
 
 		SLATE_ARGUMENT( EConsumeMouseWheel, ConsumeMouseWheel );
@@ -243,6 +248,10 @@ public:
 		SLATE_ARGUMENT( float, DragToScrollMaxSpeed );
 
 		SLATE_STYLE_ARGUMENT( FScrollBarStyle, ScrollBarStyle );
+
+		SLATE_ARGUMENT( EVisibility, ScrollbarDisabledVisibility );
+
+		SLATE_ARGUMENT( FMargin, ScrollBarPadding );
 
 		SLATE_ARGUMENT( bool, PreventThrottling )
 
@@ -341,6 +350,7 @@ public:
 
 		this->SetMaxPinnedItems(InArgs._MaxPinnedItems);
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;
+		this->ScrollBarSlotPadding = InArgs._ScrollBarPadding;
 
 		// Check for any parameters that the coder forgot to specify.
 		FString ErrorString;
@@ -379,6 +389,12 @@ public:
 			if (this->ScrollBar.IsValid())
 			{
 				this->ScrollBar->SetDragFocusCause(InArgs._ScrollbarDragFocusCause);
+				// An external scrollbar keeps whatever visibility its owner configured.
+				if (!InArgs._ExternalScrollbar.IsValid())
+				{
+					this->ScrollBar->SetUserVisibility(InArgs._ScrollbarVisibility);
+					this->ScrollBar->SetScrollbarDisabledVisibility(InArgs._ScrollbarDisabledVisibility);
+				}
 			}
 			this->AddMetadata(MakeShared<TTableViewMetadata<ItemType>>(this->SharedThis(this)));
 		}

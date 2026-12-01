@@ -106,6 +106,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.WheelScrollMultiplier(WheelScrollMultiplier)
 		.EnableTouchScrolling(bEnableTouchScrolling)
 		.ConsumePointerInput(bConsumePointerInput)
+		.ScrollbarDisabledVisibility(UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility))
 		.OnUserScrolled(BIND_UOBJECT_DELEGATE(FOnUserScrolled, SlateHandleUserScrolled))
 		.OnScrollBarVisibilityChanged(BIND_UOBJECT_DELEGATE(FOnScrollBarVisibilityChanged, SlateHandleScrollBarVisibilityChanged))
 		.OnFocusReceived(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusReceived, SlateHandleFocusReceived))
@@ -585,6 +586,20 @@ void UScrollBox::SetAlwaysShowScrollbarTrack(bool NewAlwaysShowScrollbarTrack)
 bool UScrollBox::IsAlwaysShowScrollbarTrack() const
 {
 	return AlwaysShowScrollbarTrack;
+}
+
+void UScrollBox::SetScrollbarDisabledVisibility(const ESlateVisibility NewScrollbarDisabledVisibility)
+{
+	ScrollbarDisabledVisibility = NewScrollbarDisabledVisibility;
+	if (MyScrollBox)
+	{
+		MyScrollBox->SetScrollbarDisabledVisibility(UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility));
+	}
+}
+
+ESlateVisibility UScrollBox::GetScrollbarDisabledVisibility() const
+{
+	return ScrollbarDisabledVisibility;
 }
 
 float UScrollBox::GetNavigationScrollPadding() const

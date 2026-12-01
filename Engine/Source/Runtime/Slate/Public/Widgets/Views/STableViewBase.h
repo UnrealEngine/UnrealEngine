@@ -254,6 +254,11 @@ public:
 
 	SLATE_API void SetScrollbarPadding(const FMargin& InScrollbarPadding);
 
+	SLATE_API void SetScrollbarDisabledVisibility(const EVisibility InVisibility);
+
+	/** Returns true if the scrollbar was supplied by the owner rather than created by this view. */
+	bool IsScrollbarExternal() const { return bScrollbarIsExternal; }
+
 	/** Returns true if scrolling is possible; false if the view is big enough to fit all the content. */
 	SLATE_API bool IsScrollbarNeeded() const;
 
@@ -588,6 +593,12 @@ protected:
 	/** Padding to the scrollbox */
 	FMargin ScrollBarSlotPadding;
 
+	/** The scrollbar slot padding, or none while the scrollbar is collapsed so it doesn't reserve empty space. */
+	FMargin GetScrollbarSlotPadding() const;
+
+	/** Horizontal space the header row reserves for a visible vertical scrollbar, including its slot padding. */
+	float GetHeaderRowScrollbarSize() const;
+
 	/** Delegate to call when the table view is scrolled */
 	FOnTableViewScrolled OnTableViewScrolled;
 
@@ -612,6 +623,12 @@ protected:
 
 	/** When false the view never scrolls: the offset pins to zero and scroll inputs are ignored. */
 	bool bEnableScrolling = true;
+
+	/** Thickness of the internal scrollbar's slot, excluding ScrollBarSlotPadding. */
+	float ScrollBarSlotSize = 16.f;
+
+	/** True when the scrollbar was supplied by the owner instead of created by this view. */
+	bool bScrollbarIsExternal = false;
 
 	/** True to lerp smoothly between offsets when the desired scroll offset changes. */
 	bool bEnableAnimatedScrolling = false;

@@ -307,6 +307,7 @@ void SScrollBox::Construct( const FArguments& InArgs )
 		ScrollBar->SetThickness(InArgs._ScrollBarThickness);
 		ScrollBar->SetUserVisibility(InArgs._ScrollBarVisibility);
 		ScrollBar->SetScrollBarAlwaysVisible(InArgs._ScrollBarAlwaysVisible);
+		ScrollBar->SetScrollbarDisabledVisibility(InArgs._ScrollbarDisabledVisibility);
 		ScrollBar->SetOnScrollBarVisibilityChanged(FOnScrollBarVisibilityChanged::CreateSP(this, &SScrollBox::ScrollBar_OnScrollBarVisibilityChanged));
 		ScrollBarSlotPadding = InArgs._ScrollBarPadding;
 
@@ -784,7 +785,9 @@ void SScrollBox::SetOrientation(EOrientation InOrientation)
 		Orientation = InOrientation;
 		if (!bScrollBarIsExternal)
 		{
+			const EVisibility DisabledVisibility = ScrollBar->GetScrollbarDisabledVisibility();
 			ScrollBar = ConstructScrollBar();
+			ScrollBar->SetScrollbarDisabledVisibility(DisabledVisibility);
 		}
 		ScrollPanel->SetOrientation(Orientation);
 		if (Orientation == Orient_Vertical)
@@ -811,6 +814,11 @@ void SScrollBox::SetScrollBarAlwaysVisible(bool InAlwaysVisible)
 void SScrollBox::SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible)
 {
 	ScrollBar->SetScrollBarTrackAlwaysVisible(InAlwaysVisible);
+}
+
+void SScrollBox::SetScrollbarDisabledVisibility(EVisibility InVisibility)
+{
+	ScrollBar->SetScrollbarDisabledVisibility(InVisibility);
 }
 
 void SScrollBox::SetScrollBarThickness(FVector2f InThickness)

@@ -239,6 +239,20 @@ void UListView::SetScrollBarPadding(const FMargin& InScrollBarPadding)
 	}
 }
 
+void UListView::SetScrollbarDisabledVisibility(const ESlateVisibility InScrollbarDisabledVisibility)
+{
+	ScrollbarDisabledVisibility = InScrollbarDisabledVisibility;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetScrollbarDisabledVisibility(UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility));
+	}
+}
+
+ESlateVisibility UListView::GetScrollbarDisabledVisibility() const
+{
+	return ScrollbarDisabledVisibility;
+}
+
 int32 UListView::BP_GetNumItemsSelected() const
 {
 	return GetNumItemsSelected();

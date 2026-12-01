@@ -73,6 +73,9 @@ protected:
 		Args.TreeViewStyle = &WidgetStyle;
 		Args.ScrollBarStyle = &ScrollBarStyle;
 		Args.ScrollBarPosition = ScrollBarPosition;
+		Args.ScrollbarDisabledVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarDisabledVisibility);
+		Args.ScrollbarVisibility = UWidget::ConvertSerializedVisibilityToRuntime(ScrollbarVisibility);
+		Args.ScrollBarPadding = GetScrollBarPadding();
 
 		MyListView = MyTreeView = ITypedUMGListView<UObject*>::ConstructTreeView<TreeViewT>(this, ListItems, Args);
 		MyTreeView->SetOnEntryInitialized(SListView<UObject*>::FOnEntryInitialized::CreateUObject(this, &UTreeView::HandleOnEntryInitializedInternal));
