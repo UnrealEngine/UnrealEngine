@@ -487,38 +487,37 @@ namespace UE::Subsonic::Core
 	};
 #endif // WITH_EDITORONLY_DATA
 
-	/**
-	 * The authored surface of one collection: named events, a collection-scope parameter store, and
-	 * references to parent collections.
-	 *
-	 * Identity is CollectionId, a process-unique uint32 assigned at initialization and independent
-	 * of any UObject, which is what lets a definition be created and executed without a UObject
-	 * wrapper (see Create). Because that id is registered, the type is move-only -- copying one
-	 * would duplicate it.
-	 *
-	 * Events are a TMap keyed by name, so they carry no authored order and a rename is a map
-	 * re-key. A Private event is fully editable and appears in the editor, but every dispatch path
-	 * routes through FSubsonicExecutor::ExecuteEvent, which refuses it -- including the delay-event
-	 * action inside its own collection.
-	 *
-	 * Inheritance. A child stores only its own local entries; inherited events and parameters are
-	 * never copied in at author time. The "effective" surface is the union of local and inherited,
-	 * resolved depth-first leftmost-first and deduplicated by CollectionId, with a local entry
-	 * shadowing an inherited one of the same name. GetEffectiveAncestors is rebuilt per call and
-	 * returned by value: the pointers are valid only for the consuming expression, kept alive by
-	 * the hard references during the walk, so there is no cache to keep fresh or to dangle across
-	 * GC or undo.
-	 *
-	 * Two derived forms are materialized rather than live. In the editor, BindAllParameters copies
-	 * bound parameter values onto local action fields -- what the details panel shows and what is
-	 * saved -- and re-runs at load and across every loaded descendant when an ancestor changes. In
-	 * cooked builds FlattenInheritedContentForRuntime folds inherited events and Public collection
-	 * parameters into local storage once at PostLoad, after which the ancestor walk is empty and the
-	 * executor resolves against local storage alone.
-	 *
-	 * Cycles are forbidden. BuildEffectiveAncestors asserts on a true cycle and dedups diamonds;
-	 * reaching that assert means a reference was built without the editor's cycle guard.
-	 */
+	// A collection's events, its parameters, and the collections it inherits from.
+	//~ The authored surface of one collection: named events, a collection-scope parameter store, and
+	//~ references to parent collections.
+	//~
+	//~ Identity is CollectionId, a process-unique uint32 assigned at initialization and independent
+	//~ of any UObject, which is what lets a definition be created and executed without a UObject
+	//~ wrapper (see Create). Because that id is registered, the type is move-only -- copying one
+	//~ would duplicate it.
+	//~
+	//~ Events are a TMap keyed by name, so they carry no authored order and a rename is a map
+	//~ re-key. A Private event is fully editable and appears in the editor, but every dispatch path
+	//~ routes through FSubsonicExecutor::ExecuteEvent, which refuses it -- including the delay-event
+	//~ action inside its own collection.
+	//~
+	//~ Inheritance. A child stores only its own local entries; inherited events and parameters are
+	//~ never copied in at author time. The "effective" surface is the union of local and inherited,
+	//~ resolved depth-first leftmost-first and deduplicated by CollectionId, with a local entry
+	//~ shadowing an inherited one of the same name. GetEffectiveAncestors is rebuilt per call and
+	//~ returned by value: the pointers are valid only for the consuming expression, kept alive by
+	//~ the hard references during the walk, so there is no cache to keep fresh or to dangle across
+	//~ GC or undo.
+	//~
+	//~ Two derived forms are materialized rather than live. In the editor, BindAllParameters copies
+	//~ bound parameter values onto local action fields -- what the details panel shows and what is
+	//~ saved -- and re-runs at load and across every loaded descendant when an ancestor changes. In
+	//~ cooked builds FlattenInheritedContentForRuntime folds inherited events and Public collection
+	//~ parameters into local storage once at PostLoad, after which the ancestor walk is empty and the
+	//~ executor resolves against local storage alone.
+	//~
+	//~ Cycles are forbidden. BuildEffectiveAncestors asserts on a true cycle and dedups diamonds;
+	//~ reaching that assert means a reference was built without the editor's cycle guard.
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSubsonicEventCollectionDefinition final
 	{

@@ -107,13 +107,13 @@ namespace UE::Subsonic
 	public:
 		virtual void BeginDestroy() override;
 
-		// Empties the executor-scope parameter store, so the bound collection's own values apply again
-		// to every event this executor fires. Returns false if the executor is no longer valid.
+		// Clears every parameter set on this executor, so the collection's own values apply again. Returns false if the
+		// executor is no longer valid.
 		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Clear All Parameters"))
 		UE_API bool ClearAllParameters();
 
-		// Removes one parameter from the executor-scope parameter store, so the bound collection's own
-		// value for that name applies again. Returns false if the executor is no longer valid.
+		// Clears one parameter set on this executor, so the collection's own value applies again. Returns false if the
+		// executor is no longer valid.
 		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Clear Parameter By Name"))
 		UE_API bool ClearParameter(FName ParameterName);
 

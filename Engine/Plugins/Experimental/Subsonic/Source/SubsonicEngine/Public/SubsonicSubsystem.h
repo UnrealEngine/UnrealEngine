@@ -41,8 +41,8 @@ namespace UE::Subsonic
 
 	public:
 		/**
-		 * Creates an executor for the given event Collection, bound to the audio device of the world
-		 * that owns WorldContextObject. Returns null when the Collection or world context is invalid.
+		 * Creates an executor for Collection on this world's audio device. Returns null if Collection or the world is
+		 * invalid.
 		 */
 		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Create Subsonic Executor", WorldContext = "WorldContextObject", Keywords = "Collection"))
 		static UE_API UPARAM(DisplayName = "Executor") USubsonicEventCollectionExecutor* CreateExecutor(UObject* WorldContextObject, FName Name, const USubsonicEventCollection* Collection);

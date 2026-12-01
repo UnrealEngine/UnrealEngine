@@ -84,9 +84,8 @@ namespace UE::Subsonic
 		virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName) override;
 #endif // WITH_EDITOR
 
-		// Where the mix comes from:
-		// an Asset, shared with everything else that activates it, or an Instance authored on this action, of which each
-		// executor runs its own copy.
+		// Where the mix comes from: an Asset shared by everything that activates it, or an Instance on this action,
+		// which each executor runs its own copy of.
 		UPROPERTY(EditAnywhere, NoClear, Category = "Mix", meta = (NoBinding, ExcludeBaseStruct))
 		TInstancedStruct<FControlBusMixSource> MixSource = TInstancedStruct<FControlBusMixSource>::Make<FControlBusMixSource_Asset>();
 

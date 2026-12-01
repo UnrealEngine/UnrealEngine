@@ -96,35 +96,34 @@ namespace UE::Subsonic
 	};
 #endif // WITH_EDITOR
 
-	/**
-	 * The audio parameter surface of a single sound, stored as a field on one action or modifier.
-	 * Unrelated to FSubsonicParameterStore: this is not scoped and not access-controlled, and its
-	 * entries never supply the parameter name a binding is keyed by -- only the path a binding
-	 * targets ("Context.SourceParameters.Volume"; see BindingUtils::ResolvePropertyByPath).
-	 * Confusing the two is the most common mistake in this area.
-	 *
-	 * Holds an opt-in subset of the always-available "Default" built-in DSP parameters (Volume,
-	 * PitchShift, HighpassCutoff, LowpassCutoff, ReleaseTime), whichever audio parameters a
-	 * referenced sound exposes, and free-form parameters added by name and type. Two parallel
-	 * members keyed by the same sanitized bag name: the bag holds values, ParameterInfo holds
-	 * metadata.
-	 *
-	 * FSourceParameterInfo::ParameterName deliberately keeps the UNSANITIZED name and is
-	 * serialized, because the runtime recovers it to talk to MetaSound. ObjectDataType is
-	 * serialized for the same reason a value class is not enough: it cannot distinguish an explicit
-	 * data type from an open one. The remaining display fields are transient and rebuilt from the
-	 * MetaSound registry.
-	 *
-	 * Built-in names are shadowable: if the sound's graph exposes an input of the same name, the
-	 * value routes to the graph rather than the wrapper's DSP handler. See SubsonicGenerator.h.
-	 *
-	 * Two add flows. Paired with a sound, FGeneratorSourceContext supplies the candidate set, the
-	 * stale-parameter sweep, and default resolution. Standalone, the store offers only the built-in
-	 * candidates plus free-form parameters added by name and type. The HiddenSourceParameters
-	 * UPROPERTY metadata removes named candidates from either menu.
-	 *
-	 * The Sound actions and modifiers use this struct as well.
-	 */
+	// Parameter values set on one sound: built-in ones such as Volume, the inputs a MetaSound exposes, and custom ones.
+	//~ The audio parameter surface of a single sound, stored as a field on one action or modifier.
+	//~ Unrelated to FSubsonicParameterStore: this is not scoped and not access-controlled, and its
+	//~ entries never supply the parameter name a binding is keyed by -- only the path a binding
+	//~ targets ("Context.SourceParameters.Volume"; see BindingUtils::ResolvePropertyByPath).
+	//~ Confusing the two is the most common mistake in this area.
+	//~
+	//~ Holds an opt-in subset of the always-available "Default" built-in DSP parameters (Volume,
+	//~ PitchShift, HighpassCutoff, LowpassCutoff, ReleaseTime), whichever audio parameters a
+	//~ referenced sound exposes, and free-form parameters added by name and type. Two parallel
+	//~ members keyed by the same sanitized bag name: the bag holds values, ParameterInfo holds
+	//~ metadata.
+	//~
+	//~ FSourceParameterInfo::ParameterName deliberately keeps the UNSANITIZED name and is
+	//~ serialized, because the runtime recovers it to talk to MetaSound. ObjectDataType is
+	//~ serialized for the same reason a value class is not enough: it cannot distinguish an explicit
+	//~ data type from an open one. The remaining display fields are transient and rebuilt from the
+	//~ MetaSound registry.
+	//~
+	//~ Built-in names are shadowable: if the sound's graph exposes an input of the same name, the
+	//~ value routes to the graph rather than the wrapper's DSP handler. See SubsonicGenerator.h.
+	//~
+	//~ Two add flows. Paired with a sound, FGeneratorSourceContext supplies the candidate set, the
+	//~ stale-parameter sweep, and default resolution. Standalone, the store offers only the built-in
+	//~ candidates plus free-form parameters added by name and type. The HiddenSourceParameters
+	//~ UPROPERTY metadata removes named candidates from either menu.
+	//~
+	//~ The Sound actions and modifiers use this struct as well.
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceParameterStore
 	{

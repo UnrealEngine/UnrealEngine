@@ -30,21 +30,21 @@ namespace UE::Subsonic
 		FInstancedPropertyBag Parameters;
 	};
 
-	/**
-	 * Executes an event of the executor's collection after Delay seconds, or at once when Delay is not positive,
-	 * through FSubsonicExecutor::ExecuteEvent, which refuses a Private event. DelayName keys a pending execution
-	 * within its executor: a Delay Event of the same name replaces it, and a Cancel Delay Event drops it. An
-	 * immediate execution nested in another of the same executor is skipped as a cycle.
-	 *
-	 * ParameterOverrides reach the event as its Event Instance store, outranking every other scope for that one
-	 * execution. They resolve, bindings included, when this action executes, so a delayed event receives the
-	 * values this event carried. The event takes only an override naming a Public parameter of the event's own
-	 * of that parameter's type, or for an object a subclass of its class: any other name would be ignored or would
-	 * shadow a parameter of the executor or collection, and any other type would not read as the parameter does.
-	 * Execute drops the rest with a warning. Validation flags them in the editor against the authored EventName;
-	 * a bound EventName names its event only at dispatch, and an event the collection does not define may be one a
-	 * collection inheriting it does, so neither is checked there.
-	 */
+	// Runs an event after a delay. A later Delay Event with the same Delay Name replaces it, and Cancel Delay Event
+	// stops it.
+	//~ Executes an event of the executor's collection after Delay seconds, or at once when Delay is not positive,
+	//~ through FSubsonicExecutor::ExecuteEvent, which refuses a Private event. DelayName keys a pending execution
+	//~ within its executor: a Delay Event of the same name replaces it, and a Cancel Delay Event drops it. An
+	//~ immediate execution nested in another of the same executor is skipped as a cycle.
+	//~
+	//~ ParameterOverrides reach the event as its Event Instance store, outranking every other scope for that one
+	//~ execution. They resolve, bindings included, when this action executes, so a delayed event receives the
+	//~ values this event carried. The event takes only an override naming a Public parameter of the event's own
+	//~ of that parameter's type, or for an object a subclass of its class: any other name would be ignored or would
+	//~ shadow a parameter of the executor or collection, and any other type would not read as the parameter does.
+	//~ Execute drops the rest with a warning. Validation flags them in the editor against the authored EventName;
+	//~ a bound EventName names its event only at dispatch, and an event the collection does not define may be one a
+	//~ collection inheriting it does, so neither is checked there.
 	USTRUCT(MinimalAPI, DisplayName = "Delay Event", meta = (Category = "Event"))
 	struct FSubsonicEventAction_DelayEvent : public Core::FSubsonicEventActionBase
 	{
@@ -69,7 +69,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action")
 		FName EventName;
 
-		// Delay amount in seconds. If 0.0f or negative, event is executed synchronously.
+		// Seconds to wait. Zero or less runs the event at once.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action", meta = (DisplayName = "Delay (sec)"))
 		float Delay = 1.0f;
 
@@ -94,7 +94,7 @@ namespace UE::Subsonic
 		virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName) override;
 #endif // WITH_EDITOR
 
-		// Identifier of the delay to cancel. Must match the DelayName on the corresponding Delay Event action.
+		// Identifier of the delay to cancel. Must match the Delay Name on the corresponding Delay Event action.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action", meta = (NoBinding))
 		FName DelayName = "Delay01";
 	};

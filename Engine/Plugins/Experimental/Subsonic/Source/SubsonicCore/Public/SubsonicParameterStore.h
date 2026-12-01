@@ -32,41 +32,40 @@ enum class ESubsonicParameterSetMode : uint8
 
 namespace UE::Subsonic
 {
-	/**
-	 * A named, typed value set backed by FInstancedPropertyBag, with an editor-only access level
-	 * per name.
-	 *
-	 * Sanitization is the trap. FInstancedPropertyBag stores every slot under
-	 * SanitizePropertyName(Name) -- an authored "My.Param" lands as "My_Param" -- and its lookups
-	 * do NOT sanitize. Every API here therefore takes an already-sanitized name, with one
-	 * exception: SetValue sanitizes for the caller by default, and takes bSanitizeName = false for
-	 * the case where the caller already holds a bag key. Binding map keys come off the bag's own
-	 * FProperty and are already sanitized, so bindings and descriptor lookups agree by
-	 * construction, while FSourceParameterInfo::ParameterName deliberately keeps the unsanitized
-	 * form because the MetaSound side expects it.
-	 *
-	 * Access. A name absent from ParameterAccess reads as Private, and SetMemberAccess removes
-	 * rather than stores a Private entry, so the map only records non-default access. Serialize
-	 * prunes every non-Public name on a cooking save by serializing MakeCookedCopy, leaving *this
-	 * untouched. The runtime contract that follows: a parameter present at runtime is Public, and
-	 * there is no runtime access check because nothing private survives. An unmarked parameter
-	 * vanishing from a packaged build is this rule, not a bug. A Private parameter is therefore a
-	 * constant of authoring: the editor seeds its value into the properties bound to it, and a
-	 * binding reads a Public parameter of its name in its place wherever one is in reach. In the
-	 * editor, where Private parameters remain, the runtime read passes over those of the stores a
-	 * collection authors (see FExecutorContext::FindBoundParameter), so the editor plays what a
-	 * cooked build plays. Data saved without editor-only data, as a cook saves it, holds no access
-	 * levels, so an editor build that loads it marks each of its parameters Public, the only ones a
-	 * cook keeps, rather than reading each as Private.
-	 *
-	 * SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
-	 * type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
-	 * mismatched one and migrating the value only where the new type can hold it -- then dispatches
-	 * by FProperty subclass. Because that reconciliation runs before the type dispatch, an
-	 * unsupported type would strand an empty slot -- and an empty slot still outranks whatever it
-	 * was meant to overlay -- so a slot this call introduced is withdrawn on a failed write. A
-	 * pre-existing slot is not withdrawn, and keeps whichever type the reconciliation left it with.
-	 */
+	// Named parameter values, each Public or Private. A cooked build keeps only the Public ones.
+	//~ A named, typed value set backed by FInstancedPropertyBag, with an editor-only access level
+	//~ per name.
+	//~
+	//~ Sanitization is the trap. FInstancedPropertyBag stores every slot under
+	//~ SanitizePropertyName(Name) -- an authored "My.Param" lands as "My_Param" -- and its lookups
+	//~ do NOT sanitize. Every API here therefore takes an already-sanitized name, with one
+	//~ exception: SetValue sanitizes for the caller by default, and takes bSanitizeName = false for
+	//~ the case where the caller already holds a bag key. Binding map keys come off the bag's own
+	//~ FProperty and are already sanitized, so bindings and descriptor lookups agree by
+	//~ construction, while FSourceParameterInfo::ParameterName deliberately keeps the unsanitized
+	//~ form because the MetaSound side expects it.
+	//~
+	//~ Access. A name absent from ParameterAccess reads as Private, and SetMemberAccess removes
+	//~ rather than stores a Private entry, so the map only records non-default access. Serialize
+	//~ prunes every non-Public name on a cooking save by serializing MakeCookedCopy, leaving *this
+	//~ untouched. The runtime contract that follows: a parameter present at runtime is Public, and
+	//~ there is no runtime access check because nothing private survives. An unmarked parameter
+	//~ vanishing from a packaged build is this rule, not a bug. A Private parameter is therefore a
+	//~ constant of authoring: the editor seeds its value into the properties bound to it, and a
+	//~ binding reads a Public parameter of its name in its place wherever one is in reach. In the
+	//~ editor, where Private parameters remain, the runtime read passes over those of the stores a
+	//~ collection authors (see FExecutorContext::FindBoundParameter), so the editor plays what a
+	//~ cooked build plays. Data saved without editor-only data, as a cook saves it, holds no access
+	//~ levels, so an editor build that loads it marks each of its parameters Public, the only ones a
+	//~ cook keeps, rather than reading each as Private.
+	//~
+	//~ SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
+	//~ type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
+	//~ mismatched one and migrating the value only where the new type can hold it -- then dispatches
+	//~ by FProperty subclass. Because that reconciliation runs before the type dispatch, an
+	//~ unsupported type would strand an empty slot -- and an empty slot still outranks whatever it
+	//~ was meant to overlay -- so a slot this call introduced is withdrawn on a failed write. A
+	//~ pre-existing slot is not withdrawn, and keeps whichever type the reconciliation left it with.
 	USTRUCT(BlueprintType)
 	struct FSubsonicParameterStore
 	{
@@ -156,11 +155,10 @@ namespace UE::Subsonic
 		FInstancedPropertyBag Parameters;
 
 #if WITH_EDITORONLY_DATA
-		// Per-parameter access level keyed by FInstancedPropertyBag's sanitized
-		// property name (so an authored "My.Param" lands here as "My_Param", matching
-		// FPropertyBagPropertyDesc::Name). Parameters absent from this map default
-		// to `Private` (see GetMemberAccess). Private parameters are stripped
-		// from `Parameters` at cook time by Serialize.
+		// Each parameter's access level. A parameter not listed is Private, and a cook removes Private parameters.
+		//~ Keyed by FInstancedPropertyBag's sanitized property name (so an authored "My.Param" lands here as
+		//~ "My_Param", matching FPropertyBagPropertyDesc::Name). Parameters absent from this map default to `Private`
+		//~ (see GetMemberAccess). Serialize strips Private parameters from `Parameters` at cook time.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		TMap<FName, ESubsonicMemberAccess> ParameterAccess;
 

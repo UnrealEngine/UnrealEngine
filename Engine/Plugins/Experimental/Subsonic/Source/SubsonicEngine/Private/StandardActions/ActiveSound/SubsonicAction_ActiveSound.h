@@ -46,9 +46,10 @@ namespace UE::Subsonic
 		}
 	};
 
-	// Attenuates the sound when the executor's parent places it in the world: a parent with no transform to follow, or none
-	// in a world, leaves the sound unattenuated and unspatialized. Reaches a playing sound live, which keeps whether it is
-	// spatialized from its start.
+	// Attenuates the sound by where the executor's parent is in the world. Without a place in a world, it is not
+	// attenuated.
+	//~ A parent with no transform to follow, or none in a world, leaves the sound unattenuated and unspatialized.
+	//~ Reaches a playing sound live, which keeps whether it is spatialized from its start.
 	USTRUCT(DisplayName = "Attenuation")
 	struct FActiveSoundPlayModifier_Attenuation : public FActiveSoundPlayModifier
 	{
@@ -60,7 +61,8 @@ namespace UE::Subsonic
 		TObjectPtr<USoundAttenuation> Attenuation;
 	};
 
-	// The concurrency the sound starts under, which FActiveSound settles once, when it starts.
+	// The concurrency the sound starts under. It cannot change once the sound starts.
+	//~ FActiveSound settles it once, when it starts.
 	USTRUCT(DisplayName = "Concurrency")
 	struct FActiveSoundPlayModifier_Concurrency : public FActiveSoundPlayModifier
 	{
@@ -118,8 +120,9 @@ namespace UE::Subsonic
 		void RepopulateInterfaceParameterMetadata();
 #endif // WITH_EDITOR
 
-		// Sound mode: one entry, a wave or a MetaSound, with its window and fades. Selector mode: waves, each with its own
-		// window and fades, and level, pitch and filter values that stack on the container's.
+		// One wave or MetaSound, or several waves to pick from each play, with the values they play with.
+		//~ Sound mode: one entry, a wave or a MetaSound, with its window and fades. Selector mode: waves, each with its
+		//~ own window and fades, and level, pitch and filter values that stack on the container's.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		FSoundContainer Sounds;
 
@@ -152,12 +155,13 @@ namespace UE::Subsonic
 		TArray<TInstancedStruct<FSubsonicEventAction_ActiveSoundModifierBase>> Modifiers;
 	};
 
-	// Plays a sound under a handle, played straight on the audio device with no UAudioComponent: in Sound mode, a wave played
-	// with Context's playback values, or a MetaSound with the parameters Context's store sets on it; in Selector mode, one of
-	// several waves, picked each play and played with the container's playback values and the wave's own, stacked on them.
-	// Each play is a new sound, which takes the handle from the last one: the trigger mode decides what becomes of that
-	// one, and how many may play at once, and the playback mode whether a wave loops. The modifiers set the routing the
-	// sound starts with.
+	// Plays a sound under a name: one wave or MetaSound, or one of several waves picked each play.
+	//~ Played straight on the audio device with no UAudioComponent: in Sound mode, a wave played with Context's
+	//~ playback values, or a MetaSound with the parameters Context's store sets on it; in Selector mode, one of several
+	//~ waves, picked each play and played with the container's playback values and the wave's own, stacked on them.
+	//~ Each play is a new sound, which takes the handle from the last one: the trigger mode decides what becomes of
+	//~ that one, and how many may play at once, and the playback mode whether a wave loops. The modifiers set the
+	//~ routing the sound starts with.
 	USTRUCT(MinimalAPI, DisplayName = "Play Sound", meta = (Category = "Sound"))
 	struct FSubsonicEventAction_ActiveSoundPlay : public Core::FSubsonicEventActionBase
 	{
@@ -202,28 +206,31 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// The name the sound plays under, by which later actions address it. Shown as "Name", as the card picks the sound.
+		// The name the sound plays under. Later actions use the name to reach it.
+		//~ Shown as "Name", as the card picks the sound.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, DisplayName = "Name"))
 		FActiveSoundHandle Handle;
 
-		// What a play does when the name already has MaxCount sounds playing: Steal stops the oldest, and Limit ignores the
-		// play. The next play stops a sound that plays until stopped instead, as nothing would address it again otherwise: a
-		// looping wave, or a MetaSound that does not declare the OneShot interface.
+		// What a play does when Max Count sounds already play under the name: Steal stops the oldest, and Limit skips
+		// the play.
+		//~ The next play stops a sound that plays until stopped instead, as nothing would address it again otherwise: a
+		//~ looping wave, or a MetaSound that does not declare the OneShot interface.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicTriggerMode TriggerMode = ESubsonicTriggerMode::Limit;
 
-		// The most sounds the name may have playing to an end of their own, addressable or released. Under Steal, a Max
-		// Count of 1 plays one sound at a time.
+		// The most sounds that can play at once under the name. With Steal, 1 plays one sound at a time.
+		//~ Counts sounds playing to an end of their own, addressable or released.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, ClampMin = "1", UIMin = "1"))
 		int32 MaxCount = 4;
 
-		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a wave, and a sound has no
-		// release for the store to set.
+		// What plays, and the parameters set on a MetaSound.
+		//~ SourceParametersSoundClass hides the MetaSound store while the sound is a wave, and a sound has no release
+		//~ for the store to set.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource", HiddenSourceParameters = "ReleaseTime"))
 		FActiveSoundPlayContext Context;
 
-		// The routing the sound starts with: its attenuation, its concurrency and its modulation routing, each a modifier, a
-		// later one replacing an earlier one of its kind.
+		// The attenuation, concurrency and modulation routing the sound starts with. A later modifier replaces an
+		// earlier one of its kind.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ExcludeBaseStruct))
 		TArray<TInstancedStruct<FActiveSoundPlayModifier>> Modifiers;
 	};

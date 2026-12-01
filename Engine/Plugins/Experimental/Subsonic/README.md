@@ -313,9 +313,16 @@ specific to this plugin.
 orientation read; a header is the single depth read; nothing appears in both. Restating a header's
 detail here means paying for it twice on every future task.
 
-A `/** */` block above a type may describe the feature, its cross-system flow, and how to extend it.
-Per-member comments keep the strict rule: describe only what the member does locally, never how a
-caller uses it or how a value flows onward.
+A type's comment may describe the feature, its cross-system flow, and how to extend it. Per-member
+comments keep the strict rule: describe only what the member does locally, never how a caller uses it
+or how a value flows onward.
+
+**On a reflected declaration the comment is the editor tooltip.** UHT turns the comment above a
+`USTRUCT`, `UCLASS`, `UENUM`, enum value, `UPROPERTY` or `UFUNCTION` into its tooltip, whole. Where a
+user can see it (a type in a picker, a property, an enum value, a Blueprint node), open with a
+sentence or two in plain words and no code names, then put the developer notes on `//~` lines below
+it, which UHT leaves out of the tooltip. A type no user sees (`Hidden`, a base, a test type) may keep
+its notes in a `/** */` block.
 
 A code change that adds, removes, or reshapes a feature updates its documentation in the same
 changelist. Where documentation and code disagree, the code is right and the documentation is the

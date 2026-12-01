@@ -12,8 +12,7 @@
 
 namespace UE::Subsonic
 {
-	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
-	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
+	// Sets parameters on the playing sound.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
 	struct FSubsonicEventAction_ActiveSoundModifier_SetParameters : public FSubsonicEventAction_ActiveSoundModifierBase
 	{
@@ -33,8 +32,7 @@ namespace UE::Subsonic
 		FGeneratorSourceParameterStore SourceParameters;
 	};
 
-	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
-	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
+	// Sets parameters on the sound playing under a name.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
 	struct FSubsonicEventAction_ActiveSoundSetParameters : public FSubsonicEventAction_ActiveSoundModifierActionBase
 	{

@@ -102,22 +102,25 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API bool ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const;
 #endif // WITH_EDITOR
 
-		// Sound mode: one entry, an exact SoundWave or a MetaSound, as no other subclass plays, with its window, fades and
-		// release. Selector mode: plain SoundWaves, each with its own window, fades and release, and level, pitch and filter
-		// values that stack on the container's.
+		// One wave or MetaSound, or several waves to pick from each play, with the values they play with.
+		//~ Sound mode: one entry, an exact SoundWave or a MetaSound, as no other subclass plays, with its window, fades
+		//~ and release. Selector mode: plain SoundWaves, each with its own window, fades and release, and level, pitch
+		//~ and filter values that stack on the container's.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		FSoundContainer Sounds;
 
-		// Parameters set on a MetaSound, seeded from the parameter selector menu (the Default group always, Graph Inputs
-		// and interface groups when the MetaSound exposes them). A plain wave ignores the store.
+		// Parameters set on the MetaSound. A plain wave ignores them.
+		//~ Seeded from the parameter selector menu: the Default group always, Graph Inputs and interface groups when
+		//~ the MetaSound exposes them.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FGeneratorSourceParameterStore SourceParameters;
 	};
 
-	// Plays a sound on a named GeneratorSource: in Sound mode, a plain wave played with Context's playback values, or a
-	// MetaSound with the parameters Context's store sets on it; in Selector mode, one of several plain waves, picked each
-	// play and played with the container's playback values and the wave's own, stacked on them. Under Limit, a selector
-	// plays nothing, and loads no pick, while its name has as many sounds playing as its Max Count allows.
+	// Plays a sound on a named Generator Source: one wave or MetaSound, or one of several waves picked each play.
+	//~ In Sound mode, a plain wave played with Context's playback values, or a MetaSound with the parameters Context's
+	//~ store sets on it; in Selector mode, one of several plain waves, picked each play and played with the container's
+	//~ playback values and the wave's own, stacked on them. Under Limit, a selector plays nothing, and loads no pick,
+	//~ while its name has as many sounds playing as its Max Count allows.
 	USTRUCT(MinimalAPI, DisplayName = "Play Source", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{
@@ -170,23 +173,25 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 	public:
-		// The generator source this plays on, by name, by which later actions address it. Shown as "Name", as the card picks
-		// the sound.
+		// The name of the generator source this plays on. Later actions use the name to reach it.
+		//~ Shown as "Name", as the card picks the sound.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, DisplayName = "Name"))
 		FGeneratorSourceHandle Handle;
 
-		// What a play does when the name already has MaxCount sounds playing: Steal stops the oldest, and Limit ignores the
-		// play. The next play stops a sound that plays until stopped instead, as nothing would address it again otherwise: a
-		// looping wave, or a MetaSound that does not declare the OneShot interface.
+		// What a play does when Max Count sounds already play under the name: Steal stops the oldest, and Limit skips
+		// the play.
+		//~ The next play stops a sound that plays until stopped instead, as nothing would address it again otherwise: a
+		//~ looping wave, or a MetaSound that does not declare the OneShot interface.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicTriggerMode TriggerMode = ESubsonicTriggerMode::Limit;
 
-		// The most sounds the name may have playing, addressable or released. Under Steal, a Max Count of 1 plays one sound
-		// at a time.
+		// The most sounds that can play at once under the name. With Steal, 1 plays one sound at a time.
+		//~ Counts addressable and released sounds.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, ClampMin = "1", UIMin = "1"))
 		int32 MaxCount = 4;
 
-		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
+		// What plays, and the parameters set on a MetaSound.
+		//~ SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))
 		FGeneratorSourcePlayContext Context;
 	};
@@ -240,7 +245,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle, NoBinding))
 		bool bOverrideReleaseTime = false;
 
-		// Fade this stop takes in place of the ReleaseTime the source was played with. Zero stops at once.
+		// Fade this stop takes in place of the Release Time the source was played with. Zero stops at once.
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditCondition = "bOverrideReleaseTime", Units = "Seconds", ClampMin = "0"))
 		float ReleaseTime = 0.0f;
 	};

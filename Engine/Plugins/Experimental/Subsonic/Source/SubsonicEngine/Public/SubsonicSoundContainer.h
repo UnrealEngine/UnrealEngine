@@ -26,17 +26,20 @@ struct FSoftObjectPath;
 
 namespace UE::Subsonic
 {
-	// When the waves of a sound container load (see FSoundContainer).
+	// When a sound container's waves load.
+	//~ See FSoundContainer.
 	UENUM(BlueprintType)
 	enum class ESubsonicSoundContainerLoadBehavior : uint8
 	{
-		// A play loads the wave it picks as it executes, unless the wave is loaded already, which can stall that play. The
-		// wave then stays loaded while the executor that played it is registered.
+		// Loads a wave when a play picks it. A wave that is not loaded yet can delay that play.
+		//~ The wave then stays loaded while the executor that played it is registered.
 		OnExecution UMETA(DisplayName = "Load on Execution"),
 
-		// Every wave of the container loads with the parent: each executor of the collection requests them all as it
-		// registers, without waiting for them, and lets them go as it unregisters. A wave a binding supplies at a play
-		// loads as that play picks it, as no request can know it.
+		// Loads all the waves with the executor, rather than as plays pick them. A wave a parameter supplies loads when
+		// a play picks it.
+		//~ Each executor of the collection requests them all as it registers, without waiting for them, and lets them
+		//~ go as it unregisters. A wave a binding supplies at a play loads as that play picks it, as no request can
+		//~ know it.
 		WithParent UMETA(DisplayName = "Load with Parent")
 	};
 
@@ -72,9 +75,10 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 	};
 
-	// The built-in playback values (see BuiltInParameters) a container applies to every wave it plays. A value whose random
-	// offset is above zero moves by a random amount within it, either way, at each play (see
-	// SoundContainer::RandomizeSharedValues); an offset of zero leaves it where it is.
+	// The level, pitch and filter values a container applies to every wave it plays.
+	//~ The built-in playback values (see BuiltInParameters). A value whose random offset is above zero moves by a
+	//~ random amount within it, either way, at each play (see SoundContainer::RandomizeSharedValues); an offset of zero
+	//~ leaves it where it is.
 	USTRUCT(MinimalAPI, BlueprintType, DisplayName = "Playback")
 	struct FSoundContainerPlaybackData : public FSoundContainerDataBase
 	{
@@ -87,12 +91,12 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Decibels", ClampMin = "0", UIMax = "24"))
 		float VolumeRandomOffset = 0.0f;
 
-		// In semitones. Changes the playback rate along with the pitch, so an entry's window and fades, which are measured
-		// along its wave, pass faster or slower with it.
+		// In semitones. Also changes playback speed, so each entry's times and fades pass faster or slower.
+		//~ The window and fades are measured along the wave.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (UIMin = "-24", UIMax = "24"))
 		float PitchShift = 0.0f;
 
-		// In semitones: how far a play can move PitchShift either way.
+		// In semitones: how far a play can move Pitch Shift either way.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, ClampMin = "0", UIMax = "24"))
 		float PitchShiftRandomOffset = 0.0f;
 
@@ -100,7 +104,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Hertz", ClampMin = "0", UIMax = "20000"))
 		float LowpassCutoff = 0.0f;
 
-		// How far a play can move LowpassCutoff either way. A bypassed filter stays bypassed.
+		// How far a play can move Lowpass Cutoff either way. A bypassed filter stays bypassed.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Hertz", ClampMin = "0", UIMax = "10000"))
 		float LowpassCutoffRandomOffset = 0.0f;
 
@@ -108,7 +112,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Hertz", ClampMin = "0", UIMax = "20000"))
 		float HighpassCutoff = 0.0f;
 
-		// How far a play can move HighpassCutoff either way. A bypassed filter stays bypassed.
+		// How far a play can move Highpass Cutoff either way. A bypassed filter stays bypassed.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Hertz", ClampMin = "0", UIMax = "4000"))
 		float HighpassCutoffRandomOffset = 0.0f;
 
@@ -129,10 +133,11 @@ namespace UE::Subsonic
 #endif // WITH_EDITORONLY_DATA
 	};
 
-	// The built-in playback values of one entry: where in its wave playback runs and how it fades, and level, pitch and
-	// filter values that stack on the container's (see SoundContainer::StackDecibels and its siblings) wherever the
-	// consumer stacks them. A value whose random offset is above zero moves by a random amount within it, either way, at
-	// each play (see SoundContainer::RandomizeEntryValues); an offset of zero leaves it where it is.
+	// One wave's start and stop times and fades, and level, pitch and filter values that combine with the container's.
+	//~ The built-in playback values of one entry. Its level, pitch and filters stack on the container's (see
+	//~ SoundContainer::StackDecibels and its siblings) wherever the consumer stacks them. A value whose random offset
+	//~ is above zero moves by a random amount within it, either way, at each play (see
+	//~ SoundContainer::RandomizeEntryValues); an offset of zero leaves it where it is.
 	USTRUCT(MinimalAPI, BlueprintType, DisplayName = "Playback")
 	struct FSoundContainerEntryPlaybackData : public FSoundContainerEntryDataBase
 	{
@@ -146,11 +151,11 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Decibels", ClampMin = "0", UIMax = "24"))
 		float VolumeRandomOffset = 0.0f;
 
-		// In semitones. Adds to the container's PitchShift.
+		// In semitones. Adds to the container's Pitch Shift.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (UIMin = "-24", UIMax = "24"))
 		float PitchShift = 0.0f;
 
-		// In semitones: how far a play can move PitchShift either way.
+		// In semitones: how far a play can move Pitch Shift either way.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, ClampMin = "0", UIMax = "24"))
 		float PitchShiftRandomOffset = 0.0f;
 
@@ -158,7 +163,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Hertz", ClampMin = "0", UIMax = "20000"))
 		float LowpassCutoff = 0.0f;
 
-		// How far a play can move LowpassCutoff either way. A bypassed filter stays bypassed.
+		// How far a play can move Lowpass Cutoff either way. A bypassed filter stays bypassed.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Hertz", ClampMin = "0", UIMax = "10000"))
 		float LowpassCutoffRandomOffset = 0.0f;
 
@@ -166,15 +171,16 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Hertz", ClampMin = "0", UIMax = "20000"))
 		float HighpassCutoff = 0.0f;
 
-		// How far a play can move HighpassCutoff either way. A bypassed filter stays bypassed.
+		// How far a play can move Highpass Cutoff either way. A bypassed filter stays bypassed.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Hertz", ClampMin = "0", UIMax = "4000"))
 		float HighpassCutoffRandomOffset = 0.0f;
 
-		// Where in the wave playback begins. Read at the onset, so a later write through Set Parameters has no effect.
+		// Where in the wave playback begins. Changing it after the sound starts has no effect.
+		//~ Read at the onset, so a later write through Set Parameters has no effect.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float StartTime = 0.0f;
 
-		// How far a play can move StartTime either way, kept before the window's end.
+		// How far a play can move Start Time either way, keeping it before playback ends.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Seconds", ClampMin = "0"))
 		float StartTimeRandomOffset = 0.0f;
 
@@ -182,25 +188,25 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float StopTime = 0.0f;
 
-		// How far a play can move StopTime either way, kept after the window's start. A StopTime of zero, which plays to the
-		// end, stays so.
+		// How far a play can move Stop Time either way, keeping it after Start Time. A Stop Time of zero stays zero.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Seconds", ClampMin = "0"))
 		float StopTimeRandomOffset = 0.0f;
 
-		// Fade in from StartTime. Shapes only the onset, so a later write through Set Parameters has no effect.
+		// Fade in from Start Time. Changing it after the sound starts has no effect.
+		//~ Shapes only the onset, so a later write through Set Parameters has no effect.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float AttackTime = 0.0f;
 
-		// How far a play can move AttackTime either way, never below zero.
+		// How far a play can move Attack Time either way, never below zero.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Seconds", ClampMin = "0"))
 		float AttackTimeRandomOffset = 0.0f;
 
-		// Fade out up to StopTime, or the end of the wave, reached whether or not the sound is stopped. Zero plays the tail
-		// at full level. A loop never fades.
+		// Fade out that ends at Stop Time, or at the end of the wave. Zero means no fade. A loop never fades.
+		//~ The fade runs whether or not the sound is stopped.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float DecayTime = 0.0f;
 
-		// How far a play can move DecayTime either way, never below zero.
+		// How far a play can move Decay Time either way, never below zero.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Seconds", ClampMin = "0"))
 		float DecayTimeRandomOffset = 0.0f;
 
@@ -208,7 +214,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float ReleaseTime = 0.0f;
 
-		// How far a play can move ReleaseTime either way, never below zero.
+		// How far a play can move Release Time either way, never below zero.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta = (NoBinding, Units = "Seconds", ClampMin = "0"))
 		float ReleaseTimeRandomOffset = 0.0f;
 
@@ -250,13 +256,16 @@ namespace UE::Subsonic
 	{
 		GENERATED_BODY()
 
-		// A plain SoundWave in the property editor's picker (ExactClass), as no selector plays a subclass such as a MetaSound
-		// or a source bus. The card's and the Inspector's Sound mode pickers, which take a MetaSound alone, set their own.
+		// The wave this entry plays.
+		//~ A plain SoundWave in the property editor's picker (ExactClass), as no selector plays a subclass such as a
+		//~ MetaSound or a source bus. The card's and the Inspector's Sound mode pickers, which take a MetaSound alone,
+		//~ set their own.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (ExactClass))
 		TSoftObjectPtr<USoundWave> SoundWave;
 
-		// The values the entry plays its wave with, which the Inspector shows as Parameters. Starts with the built-in playback
-		// values, as FSoundContainer::ContainerData does.
+		// The values this entry plays its wave with.
+		//~ The Inspector shows it as Parameters. Starts with the built-in playback values, as
+		//~ FSoundContainer::ContainerData does.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (ExcludeBaseStruct, DisplayName = "Parameters"))
 		TInstancedStruct<FSoundContainerEntryDataBase> EntryData = TInstancedStruct<FSoundContainerEntryDataBase>::Make<FSoundContainerEntryPlaybackData>();
 	};
@@ -448,56 +457,54 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API virtual int32 PickIndex(TConstArrayView<FSoundContainerEntry> Entries, TFunctionRef<FSoundContainerShuffle&()> GetShuffleState) const override;
 	};
 
-	/**
-	 * The waves an action plays from, how a play picks one, when they load, and the values they play with.
-	 *
-	 * Picking. Mode picks the entry each play uses: Sound mode its one entry, a selection rule (Random, Shuffle) one of
-	 * several. The modes are a hierarchy of their own and need no playback data. A consumer passes its
-	 * FSoundContainerRules wherever what it can play matters: conforming the entries to the mode, and validating them.
-	 *
-	 * Values. ContainerData holds what applies to every entry, and each entry's EntryData what applies to its
-	 * own wave; the consumer's rules name the types it reads, and conforming sets them.
-	 * FSoundContainerPlaybackData and FSoundContainerEntryPlaybackData carry the built-in playback values
-	 * (see BuiltInParameters): level, pitch and filters for every entry; each entry's window, fades and release; and
-	 * per-entry level, pitch and filters a consumer can stack on the shared ones (SoundContainer::StackDecibels and its
-	 * siblings). Each value, shared or an entry's, can randomize, so a play picks within a random offset of it either
-	 * way (SoundContainer::RandomizeSharedValues and RandomizeEntryValues), which takes no binding. The offset alone
-	 * decides: zero leaves the value where it is, and the Randomize toggles the card keeps beside the offsets are
-	 * editor-only data that a cook drops. A play keeps the amounts it picked for the level, pitch and filters
-	 * (FSoundContainerPlay), so a value that a binding changes during the play moves by them again rather than by a new
-	 * pick (SoundContainer::ApplyRandomDeltas). SoundContainer::MakeBuiltInParameterStore turns a pair of them into the
-	 * store a GeneratorSource or a sound applies. A new container and its entries start with the built-in types, so one
-	 * a parameter or a Blueprint makes has them before any consumer conforms it.
-	 *
-	 * Playback. PlaybackMode plays each wave once, or loops the whole wave until the sound is stopped.
-	 *
-	 * Loading. Entries hold their waves softly, and LoadBehavior decides when they load: as a play picks one, or every one
-	 * of them with the container's parent, as an executor of an action's collection registers. USubsonicSoundContainerDataStore does both and keeps a loaded wave
-	 * resident while the executor that loaded it is registered. It finds the containers by reflection, through
-	 * SoundContainer::ForEachContainer, so any action holding one is covered.
-	 *
-	 * Bindings. An entry's wave and every value bind by path, e.g. "<Container>.SoundData[2].SoundWave" or
-	 * "<Container>.SoundData[2].EntryData.Volume"; an object parameter can drive the soft wave (see
-	 * BindingUtils::CopyCompatibleValue). Read a container through ResolveParameter, which overlays all of them on a
-	 * copy. A binding on the whole container supplies everything in it, the shared values included, so nothing under it
-	 * takes a binding of its own (SoundContainer::CanBindInContainer), and binding it removes the bindings inside it,
-	 * which would override it (SoundContainer::RemoveBindingsUnderBoundContainer). A binding on an entry's wave alone
-	 * holds the entry's values at their defaults, with no bindings of their own
-	 * (SoundContainer::ResetValuesOfBoundWaves), since the wave can then be any wave. While the container loops, an
-	 * entry's StopTime and DecayTime take no binding, as a loop never reaches its window's end
-	 * (SoundContainer::IsBindingLeftOutByLoop). The container and its playback data are BlueprintTypes, so a parameter
-	 * can hold a whole container.
-	 *
-	 * Adopting it. An action holds an FSoundContainer member, conforms it under its rules as its editors change the
-	 * mode or the entries, picks with PickIndex on a copy of its shuffle
-	 * (USubsonicSoundContainerDataStore::FindOrAddShuffle), loads the pick through LoadWave, keeps the one it plays
-	 * with KeepWave, and reads the data types its rules name. Its module registers the type as a consumer
-	 * (SoundContainer::RegisterConsumer), naming the container's path and the rules, so the editor hosts the
-	 * container's card for it; the rules also say which entry values it applies, and a hook, where it has one, sends an
-	 * action's authored values to the sound it plays, so an audition hears a live edit. A consumer that cannot end a
-	 * wave at a point in it times its window's end with SoundContainer::TimeWindowEnd. Play Source and Play Sound adopt
-	 * it so.
-	 */
+	// The waves an action can play, how each play picks one, and the levels they play with.
+	//~ Picking. Mode picks the entry each play uses: Sound mode its one entry, a selection rule (Random, Shuffle) one
+	//~ of several. The modes are a hierarchy of their own and need no playback data. A consumer passes its
+	//~ FSoundContainerRules wherever what it can play matters: conforming the entries to the mode, and validating them.
+	//~
+	//~ Values. ContainerData holds what applies to every entry, and each entry's EntryData what applies to its own
+	//~ wave; the consumer's rules name the types it reads, and conforming sets them. FSoundContainerPlaybackData and
+	//~ FSoundContainerEntryPlaybackData carry the built-in playback values (see BuiltInParameters): level, pitch and
+	//~ filters for every entry; each entry's window, fades and release; and per-entry level, pitch and filters a
+	//~ consumer can stack on the shared ones (SoundContainer::StackDecibels and its siblings). Each value, shared or an
+	//~ entry's, can randomize, so a play picks within a random offset of it either way
+	//~ (SoundContainer::RandomizeSharedValues and RandomizeEntryValues), which takes no binding. The offset alone
+	//~ decides: zero leaves the value where it is, and the Randomize toggles the card keeps beside the offsets are
+	//~ editor-only data that a cook drops. A play keeps the amounts it picked for the level, pitch and filters
+	//~ (FSoundContainerPlay), so a value that a binding changes during the play moves by them again rather than by a
+	//~ new pick (SoundContainer::ApplyRandomDeltas). SoundContainer::MakeBuiltInParameterStore turns a pair of them
+	//~ into the store a GeneratorSource or a sound applies. A new container and its entries start with the built-in
+	//~ types, so one a parameter or a Blueprint makes has them before any consumer conforms it.
+	//~
+	//~ Playback. PlaybackMode plays each wave once, or loops the whole wave until the sound is stopped.
+	//~
+	//~ Loading. Entries hold their waves softly, and LoadBehavior decides when they load: as a play picks one, or every
+	//~ one of them with the container's parent, as an executor of an action's collection registers.
+	//~ USubsonicSoundContainerDataStore does both and keeps a loaded wave resident while the executor that loaded it is
+	//~ registered. It finds the containers by reflection, through SoundContainer::ForEachContainer, so any action
+	//~ holding one is covered.
+	//~
+	//~ Bindings. An entry's wave and every value bind by path, e.g. "<Container>.SoundData[2].SoundWave" or
+	//~ "<Container>.SoundData[2].EntryData.Volume"; an object parameter can drive the soft wave (see
+	//~ BindingUtils::CopyCompatibleValue). Read a container through ResolveParameter, which overlays all of them on a
+	//~ copy. A binding on the whole container supplies everything in it, the shared values included, so nothing under
+	//~ it takes a binding of its own (SoundContainer::CanBindInContainer), and binding it removes the bindings inside
+	//~ it, which would override it (SoundContainer::RemoveBindingsUnderBoundContainer). A binding on an entry's wave
+	//~ alone holds the entry's values at their defaults, with no bindings of their own
+	//~ (SoundContainer::ResetValuesOfBoundWaves), since the wave can then be any wave. While the container loops, an
+	//~ entry's StopTime and DecayTime take no binding, as a loop never reaches its window's end
+	//~ (SoundContainer::IsBindingLeftOutByLoop). The container and its playback data are BlueprintTypes, so a parameter
+	//~ can hold a whole container.
+	//~
+	//~ Adopting it. An action holds an FSoundContainer member, conforms it under its rules as its editors change the
+	//~ mode or the entries, picks with PickIndex on a copy of its shuffle
+	//~ (USubsonicSoundContainerDataStore::FindOrAddShuffle), loads the pick through LoadWave, keeps the one it plays
+	//~ with KeepWave, and reads the data types its rules name. Its module registers the type as a consumer
+	//~ (SoundContainer::RegisterConsumer), naming the container's path and the rules, so the editor hosts the
+	//~ container's card for it; the rules also say which entry values it applies, and a hook, where it has one, sends
+	//~ an action's authored values to the sound it plays, so an audition hears a live edit. A consumer that cannot end
+	//~ a wave at a point in it times its window's end with SoundContainer::TimeWindowEnd. Play Source and Play Sound
+	//~ adopt it so.
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSoundContainer
 	{
@@ -544,24 +551,27 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicSoundContainerLoadBehavior LoadBehavior = ESubsonicSoundContainerLoadBehavior::WithParent;
 
-		// Set it through SetMode, which conforms SoundData.
+		// How each play picks a wave: Sound plays its one wave, and Random and Shuffle pick one of several.
+		//~ Set it through SetMode, which conforms SoundData.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, NoClear, Category = "Subsonic", meta = (NoBinding, ExcludeBaseStruct))
 		TInstancedStruct<FSoundContainerMode> Mode = TInstancedStruct<FSoundContainerMode>::Make<FSoundContainerMode_Sound>();
 
-		// Whether a play plays its wave once or loops it until it is stopped. A loop plays the whole wave: an entry's StartTime
-		// and fade in apply to its first pass only, and its StopTime and DecayTime do not apply. A MetaSound plays as its
-		// graph does.
+		// Plays each wave once, or loops it until the sound is stopped. A loop ignores Stop Time and Decay Time.
+		//~ A loop plays the whole wave: an entry's StartTime and fade in apply to its first pass only. A MetaSound
+		//~ plays as its graph does.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicPlaybackMode PlaybackMode = ESubsonicPlaybackMode::OneShot;
 
-		// Starts with the built-in playback values, so a container a parameter or a Blueprint makes has values for a binding
-		// to drive before any consumer conforms it.
+		// The level, pitch and filter values every wave plays with.
+		//~ Starts with the built-in playback values, so a container a parameter or a Blueprint makes has values for a
+		//~ binding to drive before any consumer conforms it.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (ExcludeBaseStruct))
 		TInstancedStruct<FSoundContainerDataBase> ContainerData = TInstancedStruct<FSoundContainerDataBase>::Make<FSoundContainerPlaybackData>();
 
-		// Sound mode: always one entry, which conforming adds and editors empty rather than remove, so a binding on it
-		// keeps an entry to drive. A selector: the entries it picks among. Bindings name entries by index, so editors keep
-		// the order fixed and remove an entry only through a path that moves its successors' bindings.
+		// The waves to play. Sound mode keeps exactly one.
+		//~ Sound mode: always one entry, which conforming adds and editors empty rather than remove, so a binding on it
+		//~ keeps an entry to drive. A selector: the entries it picks among. Bindings name entries by index, so editors
+		//~ keep the order fixed and remove an entry only through a path that moves its successors' bindings.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Subsonic", meta = (EditFixedOrder))
 		TArray<FSoundContainerEntry> SoundData;
 	};
