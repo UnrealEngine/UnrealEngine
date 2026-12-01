@@ -1,0 +1,1016 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compiler/AstSerializer.h"
+
+#include "Compiler/Ast/UnknownType.h"
+#include "QueryEngine/NessBlob.h"
+
+#include "IO/IoHash.h"
+#include "Misc/AssertionMacros.h"
+#include "NessBuild.h"
+#include "NessLoadMember.h"
+#include "NessSave.h"
+#include "NessSpecify.h"
+#include "Templates/UnrealTemplate.h"
+
+#include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/UTF8StringView.h"
+#include "uLang/Syntax/VstNode.h"
+
+// Blob layout, all integers little-endian:
+//   Magic, FormatVersion, then the snippet node.
+// A node:
+//   NodeType, VstMappingType, the mapped Vst node,
+//   the attributes: a count, then for each its Type and its expression node,
+//   the fields of its type (see WriteTypeFields).
+// A Vst node ref and a name are a handle identity followed by an index.
+// An optional node is a bool followed by the node if it is true.
+// A node list is a count followed by that many nodes. A string is a byte count followed by the bytes.
+
+namespace VerseInc
+{
+namespace AstSerializerPrivate
+{
+constexpr uint32 Magic = 0x54534156; // "VAST"
+// 1 - initial version
+constexpr uint32 FormatVersion = 1;
+
+constexpr uint64 IdentitySize = sizeof(FIoHash::ByteArray);
+
+// NodeType, VstMappingType, the mapped Vst node and the attribute count
+constexpr uint64 MinNodeSize = 1 + 1 + (IdentitySize + 4) + 4;
+
+constexpr uint8 MappingAst = 0;
+constexpr uint8 MappingAstNonReciprocal = 1;
+constexpr uint8 MappingIr = 2;
+
+using EClauseForm = Verse::Vst::Clause::EForm;
+
+class CAstWriter
+{
+public:
+	::TArray64<uint8> Bytes;
+
+	void WriteU8(uint8 Value)
+	{
+		Bytes.Add(Value);
+	}
+
+	void WriteBool(bool bValue)
+	{
+		WriteU8(bValue ? 1 : 0);
+	}
+
+	void WriteU32(uint32 Value)
+	{
+		for (int32 Shift = 0; Shift < 32; Shift += 8)
+		{
+			Bytes.Add(static_cast<uint8>((Value >> Shift) & 0xff));
+		}
+	}
+
+	void WriteString(const CUTF8String& Text)
+	{
+		const int32 NumBytes = Text.ByteLen();
+		WriteU32(static_cast<uint32>(NumBytes));
+		Bytes.Append(reinterpret_cast<const uint8*>(Text.AsCString()), NumBytes);
+	}
+
+	void WriteIdentity(const FIoHash& Identity)
+	{
+		Bytes.Append(Identity.GetBytes(), static_cast<int64>(IdentitySize));
+	}
+
+	void WriteVstRef(const SVstNodeRef& Ref)
+	{
+		WriteIdentity(Ref._Snippet.Identity);
+		WriteU32(Ref._Index);
+	}
+
+	void WriteName(const SAstName& Name)
+	{
+		WriteIdentity(Name._List.Identity);
+		WriteU32(Name._Index);
+	}
+
+	void WriteOptionalNode(const TSPtr<CExpressionBase>& Node)
+	{
+		WriteBool(Node.IsValid());
+		if (Node.IsValid())
+		{
+			WriteNode(*Node);
+		}
+	}
+
+	void WriteNodes(const TArray<TSRef<CExpressionBase>>& Nodes)
+	{
+		WriteU32(static_cast<uint32>(Nodes.Num()));
+		for (const TSRef<CExpressionBase>& Node : Nodes)
+		{
+			WriteNode(*Node);
+		}
+	}
+
+	template <typename TNode>
+	void WriteNodes(const TSPtrArray<TNode>& Nodes)
+	{
+		WriteU32(static_cast<uint32>(Nodes.Num()));
+		for (const TNode* Node : Nodes)
+		{
+			checkf(Node != nullptr, TEXT("A node list of a desugared snippet has no null entries."));
+			WriteNode(*Node);
+		}
+	}
+
+	void WriteNode(const CAstNode& Node)
+	{
+		const CExpressionBase* Expression = Node.AsExpression();
+		checkf(Expression != nullptr, TEXT("Every node of a desugared snippet is an expression."));
+		checkf(!Expression->IsAnalyzed(), TEXT("An analyzed node cannot be saved."));
+
+		WriteU8(static_cast<uint8>(Node.GetNodeType()));
+		WriteU8(Node.IsIrNode() ? MappingIr : Node.IsVstMappingReciprocal() ? MappingAst : MappingAstNonReciprocal);
+		WriteVstRef(Node.GetMappedVstNode());
+
+		WriteU32(static_cast<uint32>(Expression->_Attributes.Num()));
+		for (const SAttribute& Attribute : Expression->_Attributes)
+		{
+			WriteU8(static_cast<uint8>(Attribute._Type));
+			WriteNode(*Attribute._Expression);
+		}
+
+		WriteTypeFields(*Expression);
+	}
+
+private:
+	void WriteInvocationFields(const CExprInvocation& Invocation)
+	{
+		checkf(Invocation.GetResolvedCalleeType() == nullptr, TEXT("An analyzed node cannot be saved."));
+		WriteU8(static_cast<uint8>(Invocation._CallsiteBracketStyle));
+		WriteOptionalNode(Invocation.GetCallee());
+		WriteNode(*Invocation.GetArgument());
+	}
+
+	void WriteTypeFormerFields(const CExprTypeFormer& TypeFormer)
+	{
+		checkf(TypeFormer._TypeType == nullptr, TEXT("An analyzed node cannot be saved."));
+	}
+
+	// The node types the desugarer does not make are left to the default case.
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+	void WriteTypeFields(const CExpressionBase& Node)
+	{
+		switch (Node.GetNodeType())
+		{
+			case EAstNodeType::Context_Snippet:
+			{
+				const CExprSnippet& Typed = static_cast<const CExprSnippet&>(Node);
+				checkf(Typed._SemanticSnippet == nullptr, TEXT("An analyzed node cannot be saved."));
+				WriteString(Typed._Path);
+				WriteBool(Typed._bScript);
+				WriteNodes(Typed.Members());
+				break;
+			}
+
+			case EAstNodeType::Error_:
+			{
+				const CExprError& Typed = static_cast<const CExprError&>(Node);
+				WriteBool(Typed.CanFail(nullptr));
+				WriteNodes(Typed.GetChildren());
+				break;
+			}
+
+			case EAstNodeType::Placeholder_:
+				break;
+
+			case EAstNodeType::Flow_Break:
+				checkf(static_cast<const CExprBreak&>(Node)._AssociatedControlFlow == nullptr, TEXT("An analyzed node cannot be saved."));
+				break;
+
+			case EAstNodeType::Literal_Number:
+				// The analyzer reads the value from the Vst node.
+				break;
+
+			case EAstNodeType::Literal_Char:
+			{
+				const CExprChar& Typed = static_cast<const CExprChar&>(Node);
+				WriteU32(Typed._CodePoint);
+				WriteU8(static_cast<uint8>(Typed._Type));
+				break;
+			}
+
+			case EAstNodeType::Literal_String:
+				WriteString(static_cast<const CExprString&>(Node)._String);
+				break;
+
+			case EAstNodeType::Literal_Path:
+				WriteString(static_cast<const CExprPath&>(Node)._Path);
+				break;
+
+			case EAstNodeType::PathPlusSymbol:
+				WriteName(static_cast<const CExprPathPlusSymbol&>(Node)._Symbol);
+				break;
+
+			case EAstNodeType::Identifier_Unresolved:
+			{
+				const CExprIdentifierUnresolved& Typed = static_cast<const CExprIdentifierUnresolved&>(Node);
+				WriteOptionalNode(Typed.Context());
+				WriteOptionalNode(Typed.Qualifier());
+				WriteName(Typed._Symbol);
+				WriteBool(Typed._bAllowUnrestrictedAccess);
+				WriteBool(Typed._bAllowReservedOperators);
+				break;
+			}
+
+			case EAstNodeType::Definition:
+			{
+				const CExprDefinition& Typed = static_cast<const CExprDefinition&>(Node);
+				WriteOptionalNode(Typed.Element());
+				WriteOptionalNode(Typed.ValueDomain());
+				WriteOptionalNode(Typed.Value());
+				WriteName(Typed.GetName());
+				break;
+			}
+
+			case EAstNodeType::Invoke_MakeNamed:
+			{
+				const CExprMakeNamed& Typed = static_cast<const CExprMakeNamed&>(Node);
+				WriteName(Typed.GetName());
+				WriteOptionalNode(Typed.GetNameIdentifier());
+				WriteOptionalNode(Typed.GetValue());
+				break;
+			}
+
+			case EAstNodeType::MacroCall:
+			{
+				const CExprMacroCall& Typed = static_cast<const CExprMacroCall&>(Node);
+				WriteNode(*Typed.Name());
+				WriteU32(static_cast<uint32>(Typed.Clauses().Num()));
+				for (const CExprMacroCall::CClause& Clause : Typed.Clauses())
+				{
+					WriteU32(static_cast<uint32>(Clause.Tag()));
+					WriteU8(static_cast<uint8>(Clause.Form()));
+					WriteNodes(Clause.Exprs());
+				}
+				break;
+			}
+
+			case EAstNodeType::Invoke_Invocation:
+			case EAstNodeType::Invoke_QueryValue:
+				WriteInvocationFields(static_cast<const CExprInvocation&>(Node));
+				break;
+
+			case EAstNodeType::Invoke_UnaryArithmetic:
+				WriteInvocationFields(static_cast<const CExprInvocation&>(Node));
+				WriteU8(static_cast<uint8>(static_cast<const CExprUnaryArithmetic&>(Node).Op()));
+				break;
+
+			case EAstNodeType::Invoke_BinaryArithmetic:
+				WriteInvocationFields(static_cast<const CExprInvocation&>(Node));
+				WriteU8(static_cast<uint8>(static_cast<const CExprBinaryArithmetic&>(Node).Op()));
+				break;
+
+			case EAstNodeType::Invoke_Comparison:
+				WriteInvocationFields(static_cast<const CExprInvocation&>(Node));
+				WriteU8(static_cast<uint8>(static_cast<const CExprComparison&>(Node).Op()));
+				break;
+
+			case EAstNodeType::Invoke_ShortCircuitAnd:
+			case EAstNodeType::Invoke_ShortCircuitOr:
+			{
+				const CExprBinaryOp& Typed = static_cast<const CExprBinaryOp&>(Node);
+				WriteOptionalNode(Typed.Lhs());
+				WriteOptionalNode(Typed.Rhs());
+				break;
+			}
+
+			case EAstNodeType::Invoke_LogicalNot:
+			case EAstNodeType::Definition_Live:
+				WriteOptionalNode(static_cast<const CExprUnaryOp&>(Node).Operand());
+				break;
+
+			case EAstNodeType::Definition_Var:
+			{
+				const CExprVar& Typed = static_cast<const CExprVar&>(Node);
+				WriteOptionalNode(Typed.Operand());
+				WriteBool(Typed._bIsLive);
+				break;
+			}
+
+			case EAstNodeType::Invoke_Set:
+			{
+				const CExprSet& Typed = static_cast<const CExprSet&>(Node);
+				checkf(Typed._LiveScope == nullptr, TEXT("An analyzed node cannot be saved."));
+				WriteOptionalNode(Typed.Operand());
+				WriteBool(Typed._bIsLive);
+				break;
+			}
+
+			case EAstNodeType::Invoke_PointerToReference:
+			{
+				const CExprPointerToReference& Typed = static_cast<const CExprPointerToReference&>(Node);
+				WriteOptionalNode(Typed.Operand());
+				WriteBool(Typed.IsWritable());
+				break;
+			}
+
+			case EAstNodeType::Assignment:
+			{
+				const CExprAssignment& Typed = static_cast<const CExprAssignment&>(Node);
+				WriteU8(static_cast<uint8>(Typed.Op()));
+				WriteNode(*Typed.Lhs());
+				WriteNode(*Typed.Rhs());
+				break;
+			}
+
+			case EAstNodeType::Invoke_MakeRange:
+			{
+				const CExprMakeRange& Typed = static_cast<const CExprMakeRange&>(Node);
+				WriteNode(*Typed._Lhs);
+				WriteNode(*Typed._Rhs);
+				break;
+			}
+
+			case EAstNodeType::Invoke_Arrow:
+			{
+				const CExprArrow& Typed = static_cast<const CExprArrow&>(Node);
+				WriteTypeFormerFields(Typed);
+				WriteNode(*Typed.Domain());
+				WriteNode(*Typed.Range());
+				break;
+			}
+
+			case EAstNodeType::Literal_Function:
+			{
+				const CExprFunctionLiteral& Typed = static_cast<const CExprFunctionLiteral&>(Node);
+				WriteNode(*Typed.Domain());
+				WriteNode(*Typed.Range());
+				break;
+			}
+
+			case EAstNodeType::Invoke_MakeTuple:
+				WriteNodes(static_cast<const CExprCompoundBase&>(Node).GetSubExprs());
+				break;
+
+			case EAstNodeType::Flow_CodeBlock:
+			{
+				const CExprCodeBlock& Typed = static_cast<const CExprCodeBlock&>(Node);
+				checkf(!Typed._AssociatedScope.IsValid(), TEXT("An analyzed node cannot be saved."));
+				WriteNodes(Typed.GetSubExprs());
+				break;
+			}
+
+			case EAstNodeType::Flow_If:
+			{
+				const CExprIf& Typed = static_cast<const CExprIf&>(Node);
+				WriteBool(Typed._bIsFilter);
+				WriteNode(*Typed.GetCondition());
+				WriteOptionalNode(Typed.GetThenClause());
+				WriteOptionalNode(Typed.GetElseClause());
+				break;
+			}
+
+			case EAstNodeType::Flow_Return:
+			{
+				const CExprReturn& Typed = static_cast<const CExprReturn&>(Node);
+				checkf(Typed.Function() == nullptr, TEXT("An analyzed node cannot be saved."));
+				WriteOptionalNode(Typed.Result());
+				break;
+			}
+
+			case EAstNodeType::Definition_Where:
+			{
+				const CExprWhere& Typed = static_cast<const CExprWhere&>(Node);
+				WriteOptionalNode(Typed.Lhs());
+				WriteNodes(Typed.Rhs());
+				break;
+			}
+
+			case EAstNodeType::Invoke_ArrayFormer:
+			case EAstNodeType::Invoke_OptionFormer:
+			{
+				const CExprUnaryTypeFormer& Typed = static_cast<const CExprUnaryTypeFormer&>(Node);
+				WriteTypeFormerFields(Typed);
+				WriteNode(*Typed.GetInnerTypeAst());
+				break;
+			}
+
+			case EAstNodeType::Invoke_MapFormer:
+			{
+				const CExprMapTypeFormer& Typed = static_cast<const CExprMapTypeFormer&>(Node);
+				WriteTypeFormerFields(Typed);
+				WriteNodes(Typed.KeyTypeAsts());
+				WriteNode(*Typed.ValueTypeAst());
+				break;
+			}
+
+			default:
+				checkf(false, TEXT("The desugarer does not make '%hs' nodes, so they are not saved."), GetAstNodeTypeInfo(Node.GetNodeType())._CppClassName);
+				break;
+		}
+	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+};
+
+class CAstReader
+{
+public:
+	explicit CAstReader(FMemoryView Blob)
+		: Cursor(static_cast<const uint8*>(Blob.GetData()))
+		, End(Cursor + Blob.GetSize())
+	{
+	}
+
+	bool HasFailed() const { return bFailed; }
+	bool IsAtEnd() const { return Cursor == End; }
+
+	uint8 ReadU8()
+	{
+		if (!CanRead(1))
+		{
+			return 0;
+		}
+		return *Cursor++;
+	}
+
+	// Fails on a byte that is neither 0 nor 1, so that a blob loads only if it saves to the same bytes.
+	bool ReadBool()
+	{
+		const uint8 Value = ReadU8();
+		if (Value > 1)
+		{
+			bFailed = true;
+		}
+		return Value == 1;
+	}
+
+	uint32 ReadU32()
+	{
+		if (!CanRead(4))
+		{
+			return 0;
+		}
+		uint32 Value = 0;
+		for (int32 Shift = 0; Shift < 32; Shift += 8)
+		{
+			Value |= static_cast<uint32>(*Cursor++) << Shift;
+		}
+		return Value;
+	}
+
+	// Fails if the value is above Max.
+	uint8 ReadEnum(uint8 Max)
+	{
+		const uint8 Value = ReadU8();
+		if (Value > Max)
+		{
+			bFailed = true;
+			return 0;
+		}
+		return Value;
+	}
+
+	CUTF8StringView ReadString()
+	{
+		const uint32 NumBytes = ReadU32();
+		if (!CanRead(NumBytes))
+		{
+			return CUTF8StringView();
+		}
+		const CUTF8StringView Text(reinterpret_cast<const char*>(Cursor), static_cast<size_t>(NumBytes));
+		Cursor += NumBytes;
+		return Text;
+	}
+
+	FIoHash ReadIdentity()
+	{
+		FIoHash Identity;
+		if (CanRead(IdentitySize))
+		{
+			FMemory::Memcpy(Identity.GetBytes(), Cursor, IdentitySize);
+			Cursor += IdentitySize;
+		}
+		return Identity;
+	}
+
+	SVstNodeRef ReadVstRef()
+	{
+		SVstNodeRef Ref;
+		Ref._Snippet.Identity = ReadIdentity();
+		Ref._Index = ReadU32();
+		return Ref;
+	}
+
+	SAstName ReadName()
+	{
+		SAstName Name;
+		Name._List.Identity = ReadIdentity();
+		Name._Index = ReadU32();
+		return Name;
+	}
+
+	// Null if the node is absent, or once reading has failed.
+	TSPtr<CExpressionBase> ReadOptionalNode()
+	{
+		return ReadBool() ? ReadNode() : TSPtr<CExpressionBase>();
+	}
+
+	// Calls Visit with each node of a list.
+	template <typename TVisitor>
+	void ReadNodes(TVisitor&& Visit)
+	{
+		const uint32 Num = ReadU32();
+		if (!CanRead(static_cast<uint64>(Num) * MinNodeSize))
+		{
+			return;
+		}
+		for (uint32 Index = 0; Index < Num; ++Index)
+		{
+			TSPtr<CExpressionBase> Node = ReadNode();
+			if (!Node.IsValid())
+			{
+				return;
+			}
+			Visit(Move(Node.AsRef()));
+		}
+	}
+
+	TArray<TSRef<CExpressionBase>> ReadNodeArray()
+	{
+		TArray<TSRef<CExpressionBase>> Nodes;
+		ReadNodes([&Nodes](TSRef<CExpressionBase>&& Node) { Nodes.Add(Move(Node)); });
+		return Nodes;
+	}
+
+	// Null once reading has failed.
+	TSPtr<CExpressionBase> ReadNode()
+	{
+		const uint8 TypeValue = ReadU8();
+		const uint8 MappingType = ReadU8();
+		const SVstNodeRef MappedVstNode = ReadVstRef();
+		if (bFailed || MappingType > MappingIr)
+		{
+			bFailed = true;
+			return nullptr;
+		}
+
+		TArray<SAttribute> Attributes;
+		const uint32 NumAttributes = ReadU32();
+		if (!CanRead(static_cast<uint64>(NumAttributes) * (1 + MinNodeSize)))
+		{
+			return nullptr;
+		}
+		for (uint32 Index = 0; Index < NumAttributes; ++Index)
+		{
+			const SAttribute::EType AttributeType = static_cast<SAttribute::EType>(ReadEnum(static_cast<uint8>(SAttribute::EType::Specifier)));
+			TSPtr<CExpressionBase> Expression = ReadNode();
+			if (!Expression.IsValid())
+			{
+				return nullptr;
+			}
+			Attributes.Add(SAttribute{Move(Expression.AsRef()), AttributeType});
+		}
+
+		TSPtr<CExpressionBase> Result = ReadTypedNode(TypeValue);
+		if (bFailed || !Result.IsValid())
+		{
+			bFailed = true;
+			return nullptr;
+		}
+
+		switch (MappingType)
+		{
+			case MappingAst: Result->SetMappedVstNode(MappedVstNode); break;
+			case MappingAstNonReciprocal: Result->SetNonReciprocalMappedVstNode(MappedVstNode); break;
+			default: Result->SetIrMappedVstNode(MappedVstNode); break;
+		}
+		Result->_Attributes = Move(Attributes);
+		return Result;
+	}
+
+private:
+	template <typename TNode, typename... TArgs>
+	static TSPtr<CExpressionBase> MakeNode(TArgs&&... Args)
+	{
+		return TSPtr<CExpressionBase>(TSRef<TNode>::New(ForwardArg<TArgs>(Args)...));
+	}
+
+	struct SInvocationFields
+	{
+		CExprInvocation::EBracketingStyle BracketStyle = CExprInvocation::EBracketingStyle::Undefined;
+		TSPtr<CExpressionBase> Callee;
+		TSPtr<CExpressionBase> Argument;
+	};
+
+	SInvocationFields ReadInvocationFields()
+	{
+		SInvocationFields Fields;
+		Fields.BracketStyle = static_cast<CExprInvocation::EBracketingStyle>(ReadEnum(static_cast<uint8>(CExprInvocation::EBracketingStyle::SquareBrackets)));
+		Fields.Callee = ReadOptionalNode();
+		Fields.Argument = ReadNode();
+		return Fields;
+	}
+
+	// Some invocation types only take their argument when made.
+	template <typename TInvocation>
+	static TSPtr<CExpressionBase> FinishInvocation(TSRef<TInvocation> Invocation, SInvocationFields&& Fields)
+	{
+		Invocation->_CallsiteBracketStyle = Fields.BracketStyle;
+		Invocation->SetCallee(Move(Fields.Callee));
+		return TSPtr<CExpressionBase>(Move(Invocation));
+	}
+
+	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+	// Null if TypeValue is not a type that is saved, or once reading has failed.
+	TSPtr<CExpressionBase> ReadTypedNode(uint8 TypeValue)
+	{
+		switch (static_cast<EAstNodeType>(TypeValue))
+		{
+			case EAstNodeType::Context_Snippet:
+			{
+				const CUTF8StringView Path = ReadString();
+				const bool bScript = ReadBool();
+				TSRef<CExprSnippet> Typed = TSRef<CExprSnippet>::New(Path);
+				Typed->_bScript = bScript;
+				ReadNodes([&Typed](TSRef<CExpressionBase>&& Member) { Typed->AppendMember(Move(Member)); });
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Error_:
+			{
+				const bool bCanFail = ReadBool();
+				TSRef<CExprError> Typed = TSRef<CExprError>::New(bCanFail);
+				ReadNodes([&Typed](TSRef<CExpressionBase>&& Child) { Typed->AppendChild(TSPtr<CAstNode>(Move(Child))); });
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Placeholder_:
+				return MakeNode<CExprPlaceholder>();
+
+			case EAstNodeType::Flow_Break:
+				return MakeNode<CExprBreak>();
+
+			case EAstNodeType::Literal_Number:
+				return MakeNode<CExprNumber>();
+
+			case EAstNodeType::Literal_Char:
+			{
+				const uint32 CodePoint = ReadU32();
+				const CExprChar::EType Type = static_cast<CExprChar::EType>(ReadEnum(static_cast<uint8>(CExprChar::EType::UnicodeCodePoint)));
+				if (bFailed || (Type == CExprChar::EType::UTF8CodeUnit && CodePoint > 0xFF))
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprChar>(CodePoint, Type);
+			}
+
+			case EAstNodeType::Literal_String:
+				return MakeNode<CExprString>(CUTF8String(ReadString()));
+
+			case EAstNodeType::Literal_Path:
+				return MakeNode<CExprPath>(CUTF8String(ReadString()));
+
+			case EAstNodeType::PathPlusSymbol:
+				return MakeNode<CExprPathPlusSymbol>(ReadName());
+
+			case EAstNodeType::Identifier_Unresolved:
+			{
+				TSPtr<CExpressionBase> Context = ReadOptionalNode();
+				TSPtr<CExpressionBase> Qualifier = ReadOptionalNode();
+				const SAstName Symbol = ReadName();
+				const bool bAllowUnrestrictedAccess = ReadBool();
+				const bool bAllowReservedOperators = ReadBool();
+				TSRef<CExprIdentifierUnresolved> Typed = TSRef<CExprIdentifierUnresolved>::New(Symbol, Move(Context), Move(Qualifier), bAllowReservedOperators);
+				Typed->_bAllowUnrestrictedAccess = bAllowUnrestrictedAccess;
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Definition:
+			{
+				TSPtr<CExpressionBase> Element = ReadOptionalNode();
+				TSPtr<CExpressionBase> ValueDomain = ReadOptionalNode();
+				TSPtr<CExpressionBase> Value = ReadOptionalNode();
+				const SAstName Name = ReadName();
+				TSRef<CExprDefinition> Typed = TSRef<CExprDefinition>::New(Move(Element), Move(ValueDomain), Move(Value));
+				Typed->SetName(Name);
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Invoke_MakeNamed:
+			{
+				const SAstName Name = ReadName();
+				TSPtr<CExpressionBase> NameIdentifier = ReadOptionalNode();
+				TSPtr<CExpressionBase> Value = ReadOptionalNode();
+				return MakeNode<CExprMakeNamed>(Name, Move(NameIdentifier), Move(Value));
+			}
+
+			case EAstNodeType::MacroCall:
+			{
+				TSPtr<CExpressionBase> Name = ReadNode();
+				const uint32 NumClauses = ReadU32();
+				// Tag, Form and the count of the expressions
+				if (!Name.IsValid() || !CanRead(static_cast<uint64>(NumClauses) * (4 + 1 + 4)))
+				{
+					return nullptr;
+				}
+				TSRef<CExprMacroCall> Typed = TSRef<CExprMacroCall>::New(Move(Name.AsRef()), static_cast<int32_t>(NumClauses));
+				for (uint32 Index = 0; Index < NumClauses; ++Index)
+				{
+					const EMacroClauseTag Tag = static_cast<EMacroClauseTag>(ReadU32());
+					const EClauseForm Form = static_cast<EClauseForm>(ReadEnum(static_cast<uint8>(EClauseForm::IsAppendAttributeHolder)));
+					Typed->AppendClause(CExprMacroCall::CClause(Tag, Form, ReadNodeArray()));
+				}
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Invoke_Invocation:
+			{
+				SInvocationFields Fields = ReadInvocationFields();
+				if (!Fields.Argument.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprInvocation>(Fields.BracketStyle, Move(Fields.Callee), Move(Fields.Argument.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_QueryValue:
+			{
+				SInvocationFields Fields = ReadInvocationFields();
+				if (!Fields.Argument.IsValid())
+				{
+					return nullptr;
+				}
+				return FinishInvocation(TSRef<CExprQueryValue>::New(Move(Fields.Argument.AsRef())), Move(Fields));
+			}
+
+			case EAstNodeType::Invoke_UnaryArithmetic:
+			{
+				SInvocationFields Fields = ReadInvocationFields();
+				const CExprUnaryArithmetic::EOp Op = static_cast<CExprUnaryArithmetic::EOp>(ReadEnum(static_cast<uint8>(CExprUnaryArithmetic::EOp::Negate)));
+				if (!Fields.Argument.IsValid())
+				{
+					return nullptr;
+				}
+				return FinishInvocation(TSRef<CExprUnaryArithmetic>::New(Op, Move(Fields.Argument.AsRef())), Move(Fields));
+			}
+
+			case EAstNodeType::Invoke_BinaryArithmetic:
+			{
+				SInvocationFields Fields = ReadInvocationFields();
+				const CExprBinaryArithmetic::EOp Op = static_cast<CExprBinaryArithmetic::EOp>(ReadEnum(static_cast<uint8>(CExprBinaryArithmetic::EOp::Div)));
+				if (!Fields.Argument.IsValid())
+				{
+					return nullptr;
+				}
+				return FinishInvocation(TSRef<CExprBinaryArithmetic>::New(Op, Move(Fields.Argument.AsRef())), Move(Fields));
+			}
+
+			case EAstNodeType::Invoke_Comparison:
+			{
+				SInvocationFields Fields = ReadInvocationFields();
+				const CExprComparison::EOp Op = static_cast<CExprComparison::EOp>(ReadEnum(static_cast<uint8>(CExprComparison::EOp::noteq)));
+				if (!Fields.Argument.IsValid())
+				{
+					return nullptr;
+				}
+				return FinishInvocation(TSRef<CExprComparison>::New(Op, Move(Fields.Argument.AsRef())), Move(Fields));
+			}
+
+			case EAstNodeType::Invoke_ShortCircuitAnd:
+			{
+				TSPtr<CExpressionBase> Lhs = ReadOptionalNode();
+				TSPtr<CExpressionBase> Rhs = ReadOptionalNode();
+				return MakeNode<CExprShortCircuitAnd>(Move(Lhs), Move(Rhs));
+			}
+
+			case EAstNodeType::Invoke_ShortCircuitOr:
+			{
+				TSPtr<CExpressionBase> Lhs = ReadOptionalNode();
+				TSPtr<CExpressionBase> Rhs = ReadOptionalNode();
+				return MakeNode<CExprShortCircuitOr>(Move(Lhs), Move(Rhs));
+			}
+
+			case EAstNodeType::Invoke_LogicalNot:
+				return MakeNode<CExprLogicalNot>(ReadOptionalNode());
+
+			case EAstNodeType::Definition_Live:
+				return MakeNode<CExprLive>(ReadOptionalNode());
+
+			case EAstNodeType::Definition_Var:
+			{
+				TSPtr<CExpressionBase> Operand = ReadOptionalNode();
+				const bool bIsLive = ReadBool();
+				return MakeNode<CExprVar>(bIsLive, Move(Operand));
+			}
+
+			case EAstNodeType::Invoke_Set:
+			{
+				TSPtr<CExpressionBase> Operand = ReadOptionalNode();
+				const bool bIsLive = ReadBool();
+				return MakeNode<CExprSet>(bIsLive, Move(Operand));
+			}
+
+			case EAstNodeType::Invoke_PointerToReference:
+			{
+				// The type is made with an operand, though it is saved as any unary op.
+				TSPtr<CExpressionBase> Operand = ReadOptionalNode();
+				const bool bWritable = ReadBool();
+				if (!Operand.IsValid())
+				{
+					bFailed = true;
+					return nullptr;
+				}
+				return MakeNode<CExprPointerToReference>(Move(Operand.AsRef()), bWritable);
+			}
+
+			case EAstNodeType::Assignment:
+			{
+				const CExprAssignment::EOp Op = static_cast<CExprAssignment::EOp>(ReadEnum(static_cast<uint8>(CExprAssignment::EOp::divAssign)));
+				TSPtr<CExpressionBase> Lhs = ReadNode();
+				TSPtr<CExpressionBase> Rhs = ReadNode();
+				if (!Lhs.IsValid() || !Rhs.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprAssignment>(Op, Move(Lhs.AsRef()), Move(Rhs.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_MakeRange:
+			{
+				TSPtr<CExpressionBase> Lhs = ReadNode();
+				TSPtr<CExpressionBase> Rhs = ReadNode();
+				if (!Lhs.IsValid() || !Rhs.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprMakeRange>(Move(Lhs.AsRef()), Move(Rhs.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_Arrow:
+			{
+				TSPtr<CExpressionBase> Domain = ReadNode();
+				TSPtr<CExpressionBase> Range = ReadNode();
+				if (!Domain.IsValid() || !Range.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprArrow>(Move(Domain.AsRef()), Move(Range.AsRef()));
+			}
+
+			case EAstNodeType::Literal_Function:
+			{
+				TSPtr<CExpressionBase> Domain = ReadNode();
+				TSPtr<CExpressionBase> Range = ReadNode();
+				if (!Domain.IsValid() || !Range.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprFunctionLiteral>(Move(Domain.AsRef()), Move(Range.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_MakeTuple:
+				return MakeNode<CExprMakeTuple>(ReadNodeArray());
+
+			case EAstNodeType::Flow_CodeBlock:
+				return MakeNode<CExprCodeBlock>(ReadNodeArray());
+
+			case EAstNodeType::Flow_If:
+			{
+				const bool bIsFilter = ReadBool();
+				TSPtr<CExpressionBase> Condition = ReadNode();
+				TSPtr<CExpressionBase> ThenClause = ReadOptionalNode();
+				TSPtr<CExpressionBase> ElseClause = ReadOptionalNode();
+				if (!Condition.IsValid() || Condition->GetNodeType() != EAstNodeType::Flow_CodeBlock)
+				{
+					bFailed = true;
+					return nullptr;
+				}
+				TSRef<CExprIf> Typed = TSRef<CExprIf>::New(Move(Condition.AsRef().As<CExprCodeBlock>()), Move(ThenClause), Move(ElseClause));
+				Typed->_bIsFilter = bIsFilter;
+				return TSPtr<CExpressionBase>(Move(Typed));
+			}
+
+			case EAstNodeType::Flow_Return:
+				return MakeNode<CExprReturn>(ReadOptionalNode());
+
+			case EAstNodeType::Definition_Where:
+			{
+				// The type is made with a left side, though it is saved as optional.
+				TSPtr<CExpressionBase> Lhs = ReadOptionalNode();
+				if (!Lhs.IsValid())
+				{
+					bFailed = true;
+					return nullptr;
+				}
+				TSPtrArray<CExpressionBase> Rhs;
+				ReadNodes([&Rhs](TSRef<CExpressionBase>&& Node) { Rhs.Add(Move(Node)); });
+				return MakeNode<CExprWhere>(Move(Lhs.AsRef()), Move(Rhs));
+			}
+
+			case EAstNodeType::Invoke_ArrayFormer:
+			{
+				TSPtr<CExpressionBase> InnerType = ReadNode();
+				if (!InnerType.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprArrayTypeFormer>(Move(InnerType.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_OptionFormer:
+			{
+				TSPtr<CExpressionBase> InnerType = ReadNode();
+				if (!InnerType.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprOptionTypeFormer>(Move(InnerType.AsRef()));
+			}
+
+			case EAstNodeType::Invoke_MapFormer:
+			{
+				TArray<TSRef<CExpressionBase>> KeyTypes = ReadNodeArray();
+				TSPtr<CExpressionBase> ValueType = ReadNode();
+				if (!ValueType.IsValid())
+				{
+					return nullptr;
+				}
+				return MakeNode<CExprMapTypeFormer>(Move(KeyTypes), Move(ValueType.AsRef()));
+			}
+
+			default:
+				return nullptr;
+		}
+	}
+	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS
+
+	bool CanRead(uint64 NumBytes)
+	{
+		if (bFailed || NumBytes > static_cast<uint64>(End - Cursor))
+		{
+			bFailed = true;
+			return false;
+		}
+		return true;
+	}
+
+	const uint8* Cursor;
+	const uint8* End;
+	bool bFailed = false;
+};
+} // namespace AstSerializerPrivate
+
+::TArray64<uint8> SaveAstSnippet(const CExprSnippet& Snippet)
+{
+	AstSerializerPrivate::CAstWriter Writer;
+	Writer.WriteU32(AstSerializerPrivate::Magic);
+	Writer.WriteU32(AstSerializerPrivate::FormatVersion);
+	Writer.WriteNode(Snippet);
+	return MoveTemp(Writer.Bytes);
+}
+
+uLang::TSPtr<CExprSnippet> LoadAstSnippet(FMemoryView Blob)
+{
+	AstSerializerPrivate::CAstReader Reader(Blob);
+	if (Reader.ReadU32() != AstSerializerPrivate::Magic || Reader.ReadU32() != AstSerializerPrivate::FormatVersion)
+	{
+		return nullptr;
+	}
+
+	const TSPtr<CExpressionBase> Root = Reader.ReadNode();
+	if (Reader.HasFailed() || !Root.IsValid() || !Reader.IsAtEnd() || Root->GetNodeType() != EAstNodeType::Context_Snippet)
+	{
+		return nullptr;
+	}
+	return Root.As<CExprSnippet>();
+}
+} // namespace VerseInc
+
+// SAstSnippet: one member, a range of the bytes SaveAstSnippet writes. No bytes if there is no root.
+struct FAstSnippetNessBinding : Ness::ICustomBinding
+{
+	using Type = VerseInc::SAstSnippet;
+	const Ness::FMemberId MemberIds[1];
+
+	template <class Ids>
+	FAstSnippetNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
+		: MemberIds{Ids::IndexMember("Bytes")}
+	{
+		Spec.Members[0] = Ness::FMemberSpec(Ness::ESizeType::S32, Ness::FMemberSpec(Ness::SpecU8));
+	}
+
+	void Save(Ness::FMemberBuilder& Dst, const Type& Src, const Type* Default, const Ness::FSaveContext& Context) const
+	{
+		const TArray64<uint8> Blob = Src._Root.IsValid() ? VerseInc::SaveAstSnippet(*Src._Root) : TArray64<uint8>();
+		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Blob.GetData(), static_cast<uint64>(Blob.Num())));
+	}
+
+	void Load(Type& Dst, Ness::FStructLoadView Src, Ness::ECustomLoadMethod Method) const
+	{
+		const auto Bytes = Ness::FMemberLoader(Src).GrabRange().AsLeaves().As<uint8>();
+		Dst._Root = Bytes.Num() == 0 ? nullptr : VerseInc::LoadAstSnippet(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
+	}
+
+	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A._Root != B._Root; }
+};
+NESS_BLOB_BIND_CUSTOM_STRUCT(FAstSnippetNessBinding);

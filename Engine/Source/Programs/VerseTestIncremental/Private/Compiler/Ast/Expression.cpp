@@ -138,39 +138,6 @@ CExprLogic::CExprLogic(const CSemanticProgram& Program, bool Value)
 
 
 //=======================================================================================
-// CExprNumber Methods
-//=======================================================================================
-
-//---------------------------------------------------------------------------------------
-CExprNumber::CExprNumber(CSemanticProgram& Program, Integer IntValue)
-    : _IntValue(IntValue)
-    , _bIsFloat(false)
-{
-    SetResultType(&Program.GetOrCreateConstrainedIntType(IntValue, IntValue));
-}
-
-CExprNumber::CExprNumber(CSemanticProgram& Program, Float FloatValue)
-    : _FloatValue(FloatValue)
-    , _bIsFloat(true)
-{
-    SetResultType(&Program.GetOrCreateConstrainedFloatType(FloatValue, FloatValue));
-}
-
-void CExprNumber::SetIntValue(CSemanticProgram& Program, Integer IntValue)
-{
-    _IntValue = IntValue;
-    _bIsFloat = false;
-    SetResultType(&Program.GetOrCreateConstrainedIntType(IntValue, IntValue));
-}
-
-void CExprNumber::SetFloatValue(CSemanticProgram& Program, Float FloatValue)
-{
-    _FloatValue = FloatValue;
-    _bIsFloat = true;
-    SetResultType(&Program.GetOrCreateConstrainedFloatType(FloatValue, FloatValue));
-}
-
-//=======================================================================================
 // CExprEnumLiteral Methods
 //=======================================================================================
 

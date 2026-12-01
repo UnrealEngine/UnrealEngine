@@ -630,50 +630,14 @@ public:
 
 
 /**
- * Integer literal - 42, 0, -123, 123_456_789, 0x12fe, 0b101010
+ * Number literal - 42, 0x12fe, 3.14
+ * The value is not stored here. The analyzer reads it from the mapped Vst node.
  */
 class AUTORTFM_DISABLE CExprNumber : public CExpressionBase
 {
-private:
-    union
-    {
-        Integer _IntValue;
-        Float _FloatValue;
-    };
-    bool _bIsFloat : 1;
-
 public:
-
-    explicit CExprNumber()
-        : _IntValue(0)
-        , _bIsFloat(false)
-    {}
- 
-    UE_API explicit CExprNumber(CSemanticProgram&, Integer);
-
-    UE_API explicit CExprNumber(CSemanticProgram&, Float);
-
-    bool IsFloat() const { return _bIsFloat; }
-    Integer GetIntValue() const { ULANG_ASSERTF(!_bIsFloat, "Float number being treated as integer."); return _IntValue; }
-    UE_API void SetIntValue(CSemanticProgram&, Integer);
-    Float GetFloatValue() const { ULANG_ASSERTF( _bIsFloat, "Int number being treated as float"); return _FloatValue; }
-    UE_API void SetFloatValue(CSemanticProgram&, Float);
-
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Literal_Number; }
-    virtual CUTF8String  GetErrorDesc() const override  { return _bIsFloat ? "float literal" : "integer literal"; }
-
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override
-    {
-        CExpressionBase::VisitImmediates(Visitor);
-        if (_bIsFloat)
-        {
-            Visitor.VisitImmediate("FloatValue", _FloatValue);
-        }
-        else 
-        {
-            Visitor.VisitImmediate("IntValue", _IntValue);
-        }
-    }
+    virtual CUTF8String  GetErrorDesc() const override  { return "number literal"; }
 };
 
 
@@ -2121,6 +2085,8 @@ public:
         , _bWritable(bWritable)
     {
     }
+
+    bool IsWritable() const { return _bWritable; }
 
     //~ Begin CExpressionBase interface
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }

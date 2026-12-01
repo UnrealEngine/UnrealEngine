@@ -10,29 +10,23 @@ namespace VerseInc
 // CExprError Methods
 //=======================================================================================
 
-CExprError::CExprError(TUPtr<CUnknownType>&& ExprType, bool bCanFail /* = false */)
-    : _ExprType(Move(ExprType))
-    , _bCanFail(bCanFail)
+CExprError::CExprError(bool bCanFail /* = false */)
+    : _bCanFail(bCanFail)
 {
 }
 
 const CTypeBase* CExprError::GetResultType(const CSemanticProgram& Program) const
 {
-    return _ExprType ? _ExprType.Get() : Program.GetDefaultUnknownType();
+    return Program.GetDefaultUnknownType();
 }
 
 //=======================================================================================
 // CExprPlaceholder Methods
 //=======================================================================================
 
-CExprPlaceholder::CExprPlaceholder(TUPtr<CUnknownType>&& ExprType)
-    : _ExprType(Move(ExprType))
-{
-}
-
 const CTypeBase* CExprPlaceholder::GetResultType(const CSemanticProgram& Program) const
 {
-    return _ExprType ? _ExprType.Get() : Program.GetDefaultUnknownType();
+    return Program.GetDefaultUnknownType();
 }
 
 

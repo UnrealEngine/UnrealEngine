@@ -908,7 +908,7 @@ private:
         if (NumChildren == 0)
         {
             AppendGlitch(&VstNode, uLang::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
-            return AddMapping(VstNode, uLang::TSRef<VerseInc::CExprError>::New(nullptr, /*bCanFail=*/true));
+            return AddMapping(VstNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
 
         // Convert the flat operand list into a right-recursive binary tree: (0 (1 (2 3)))
@@ -948,7 +948,7 @@ private:
         if (PrefixOpLogicalNotNode.GetChildCount() == 0)
         {
             AppendGlitch(&PrefixOpLogicalNotNode, uLang::EDiagnostic::ErrSemantic_PrefixOpNoOperand);
-            return AddMapping(PrefixOpLogicalNotNode, uLang::TSRef<VerseInc::CExprError>::New(nullptr, /*bCanFail=*/true));
+            return AddMapping(PrefixOpLogicalNotNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
         else
         {
@@ -964,7 +964,7 @@ private:
         if (NumChildren != 2)
         {
             AppendGlitch(&BinaryOpCompareNode, uLang::EDiagnostic::ErrSemantic_BinaryOpExpectedTwoOperands);
-            return AddMapping(BinaryOpCompareNode, uLang::TSRef<VerseInc::CExprError>::New(nullptr, /*bCanFail=*/true));
+            return AddMapping(BinaryOpCompareNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
         else
         {
