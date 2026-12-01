@@ -2831,29 +2831,37 @@ bool FHLSLMaterialTranslator::IsMaterialPropertyUsed(EMaterialProperty Property,
 	}
 	else
 	{
-		const FShaderCodeChunk& PropertyChunk = SharedPropertyCodeChunks[Frequency][PropertyChunkIndex];
-
-		// Determine whether the property is used. 
 		// If the output chunk has a uniform expression, it is constant, and GetNumberValue returns the default property value then property isn't used.
-		bPropertyUsed = true;
-
-		if( PropertyChunk.UniformExpression && PropertyChunk.UniformExpression->IsConstant() )
-		{
-			FLinearColor Value;
-			FMaterialRenderContext DummyContext(nullptr, *Material, nullptr);
-			PropertyChunk.UniformExpression->GetNumberValue(DummyContext, Value);
-
-			if ((NumComponents < 1 || Value.R == ReferenceValue.R)
-				&& (NumComponents < 2 || Value.G == ReferenceValue.G)
-				&& (NumComponents < 3 || Value.B == ReferenceValue.B)
-				&& (NumComponents < 4 || Value.A == ReferenceValue.A))
-			{
-				bPropertyUsed = false;
-			}
-		}
+		bPropertyUsed = !IsConstantChunkEqualTo(SharedPropertyCodeChunks[Frequency][PropertyChunkIndex], ReferenceValue, NumComponents);
 	}
 
 	return bPropertyUsed;
+}
+
+bool FHLSLMaterialTranslator::TryGetConstantChunkValue(const FShaderCodeChunk& Chunk, FLinearColor& OutValue) const
+{
+	if (!Chunk.UniformExpression || !Chunk.UniformExpression->IsConstant())
+	{
+		return false;
+	}
+
+	FMaterialRenderContext DummyContext(nullptr, *Material, nullptr);
+	Chunk.UniformExpression->GetNumberValue(DummyContext, OutValue);
+	return true;
+}
+
+bool FHLSLMaterialTranslator::IsConstantChunkEqualTo(const FShaderCodeChunk& Chunk, const FLinearColor& ReferenceValue, int32 NumComponents) const
+{
+	FLinearColor Value;
+	if (!TryGetConstantChunkValue(Chunk, Value))
+	{
+		return false;
+	}
+
+	return (NumComponents < 1 || Value.R == ReferenceValue.R)
+		&& (NumComponents < 2 || Value.G == ReferenceValue.G)
+		&& (NumComponents < 3 || Value.B == ReferenceValue.B)
+		&& (NumComponents < 4 || Value.A == ReferenceValue.A);
 }
 
 // only used by GetMaterialShaderCode()
@@ -4764,18 +4772,25 @@ const ITargetPlatform* FHLSLMaterialTranslator::GetTargetPlatform() const
 
 bool FHLSLMaterialTranslator::IsMaterialPropertyUsed(EMaterialProperty Property, int32 PropertyChunkIndex) const
 {
-	if (PropertyChunkIndex == -1)
+	if (PropertyChunkIndex == INDEX_NONE)
 	{
 		return false;
 	}
-	else
-	{
-		FVector4f DefaultValue = FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
-		EMaterialValueType ValueType = FMaterialAttributeDefinitionMap::GetValueType(Property);
-		int32 ComponentCount = GetNumComponents(ValueType);
 
-		return IsMaterialPropertyUsed(Property, PropertyChunkIndex, FLinearColor(DefaultValue), ComponentCount);
+	// The chunk belongs to the current scope, which is a temporary one in custom outputs, not SharedPropertyCodeChunks
+	checkf(CurrentScopeChunks && CurrentScopeChunks->IsValidIndex(PropertyChunkIndex), TEXT("Invalid chunk index %d for property %d"), PropertyChunkIndex, (int32)Property);
+
+	const FShaderCodeChunk& Chunk = (*CurrentScopeChunks)[PropertyChunkIndex];
+	if (Property == MP_Displacement)
+	{
+		// An unconnected displacement compiles to -1, not its 0.5 table default : like the MIR translator, any negative constant means "not connected"
+		FLinearColor Value;
+		return !TryGetConstantChunkValue(Chunk, Value) || (Value.R >= 0.0f);
 	}
+
+	const FVector4f DefaultValue = FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
+	const int32 ComponentCount = GetNumComponents(FMaterialAttributeDefinitionMap::GetValueType(Property));
+	return !IsConstantChunkEqualTo(Chunk, FLinearColor(DefaultValue), ComponentCount);
 }
 
 /** 
