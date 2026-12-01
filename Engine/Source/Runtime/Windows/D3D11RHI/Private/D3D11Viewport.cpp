@@ -390,7 +390,9 @@ void FD3D11Viewport::Configure(const FRHIViewportDesc& TargetDesc)
 	}
 
 	// Create a RHI surface to represent the viewport's back buffer.
+	// ResizeBuffers fails while a back buffer is alive, so its deletion must not wait for extended resource lifetimes.
 	BackBuffer = GetSwapChainSurface(D3DRHI, PixelFormat, SizeX, SizeY, SwapChain);
+	BackBuffer->DisableLifetimeExtension();
 
 	UpdateViewportDesc(GetAppliedDesc(PixelFormat, bHDRApplied));
 }

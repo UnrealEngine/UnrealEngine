@@ -817,6 +817,13 @@ void FWindowsD3D12Viewport::ResizeInternal(FIntPoint Size, EPixelFormat PixelFor
 
 			check(BackBuffers[Index].Texture.GetReference() == nullptr);
 			BackBuffers[Index].Texture = GetSwapChainSurface(Device, PixelFormat, SizeX, SizeY, SwapChain1, Index);
+
+			// ResizeBuffers1 fails while a back buffer is alive, so their deletion must not wait for extended resource lifetimes. The swap
+			// chain buffer is wrapped by the link on its GPU, which is not the head link when that GPU is not the first.
+			for (FD3D12Texture::FLinkedObjectIterator It(BackBuffers[Index].Texture.GetReference()); It; ++It)
+			{
+				It->DisableLifetimeExtension();
+			}
 		}
 	}
 	else
@@ -834,7 +841,9 @@ void FWindowsD3D12Viewport::ResizeInternal(FIntPoint Size, EPixelFormat PixelFor
 		for (uint32 i = 0; i < NumBackBuffers; ++i)
 		{
 			check(BackBuffers[i].Texture.GetReference() == nullptr);
+			// ResizeBuffers fails while a back buffer is alive, so their deletion must not wait for extended resource lifetimes.
 			BackBuffers[i].Texture = GetSwapChainSurface(Device, PixelFormat, SizeX, SizeY, SwapChain1, i);
+			BackBuffers[i].Texture->DisableLifetimeExtension();
 		}
 	}
 

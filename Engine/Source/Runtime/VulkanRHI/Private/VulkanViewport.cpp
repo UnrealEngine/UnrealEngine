@@ -528,6 +528,8 @@ void FVulkanViewport::CreateSwapchain(FVulkanCommandListContext& Context, FVulka
 		}
 
 		RHIBackBuffer = new FVulkanBackBuffer(Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
+		// The back buffer refers to this viewport and its swapchain, so its deletion must not wait for extended resource lifetimes.
+		RHIBackBuffer->DisableLifetimeExtension();
 
 		bHDR10ColorSpace = SwapChain && SwapChain->IsHDR10ColorSpace();
 	}

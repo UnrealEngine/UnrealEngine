@@ -576,6 +576,9 @@ void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 I
 	BackBuffer[Index] = NewBackBuffer;
 	BackBuffer[EMetalViewportAccessRHI] = BackBuffer[Index];
 #endif
+
+	// Back buffers are replaced on resize, so their deletion must not wait for extended resource lifetimes.
+	NewBackBuffer->DisableLifetimeExtension();
 }
 
 void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bool bUseHDR,
