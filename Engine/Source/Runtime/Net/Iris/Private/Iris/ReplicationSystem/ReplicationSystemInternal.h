@@ -103,12 +103,14 @@ public:
 	FReplicationConditionals& GetConditionals() { return Conditionals; }
 
 	FReplicationPrioritization& GetPrioritization() { return Prioritization; }
+	const FReplicationPrioritization& GetPrioritization() const { return Prioritization; }
 
 	FNetBlobManager& GetNetBlobManager() { return NetBlobManager; }
 	FNetBlobHandlerManager& GetNetBlobHandlerManager() { return NetBlobManager.GetNetBlobHandlerManager(); }
 	const FNetBlobHandlerManager& GetNetBlobHandlerManager() const { return NetBlobManager.GetNetBlobHandlerManager(); }
 
 	FWorldLocations& GetWorldLocations() { return WorldLocations; }
+	const FWorldLocations& GetWorldLocations() const { return WorldLocations; }
 
 	FDeltaCompressionBaselineManager& GetDeltaCompressionBaselineManager() { return DeltaCompressionBaselineManager; }
 	FDeltaCompressionBaselineInvalidationTracker& GetDeltaCompressionBaselineInvalidationTracker() { return DeltaCompressionBaselineInvalidationTracker; }

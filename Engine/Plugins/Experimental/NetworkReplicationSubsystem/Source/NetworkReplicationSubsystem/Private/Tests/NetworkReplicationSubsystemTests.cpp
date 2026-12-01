@@ -1649,4 +1649,155 @@ bool FNetworkReplicationSubsystemNetworkProfilerStateTest::RunTest(const FString
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkReplicationSubsystemListNetConnectionsTest, "System.Engine.Networking.ReplicationSubsystem.ListNetConnections", TestFlags)
+bool FNetworkReplicationSubsystemListNetConnectionsTest::RunTest(const FString& Parameters)
+{
+	FSubsystemTestWorlds Worlds(EReplicationSystem::Iris, 2);
+	UNetDriver* Driver = Worlds.GetServerDriver();
+	if (!TestServerReady(*this, Worlds, Driver))
+	{
+		return false;
+	}
+
+	const UNetworkReplicationSubsystem* Subsystem = Worlds.Subsystem.Get();
+
+	TArray<FNetConnectionInfo> ServerConnections;
+	FString Error = CaptureScriptError([&ServerConnections, Subsystem, &Worlds]() { ServerConnections = Subsystem->ListNetConnections(Worlds.GetServerWorld(), NAME_None); });
+	TestTrue(TEXT("Listing the server's connections raises no error"), Error.IsEmpty());
+	if (TestEqual(TEXT("The server lists one connection per client"), ServerConnections.Num(), 2))
+	{
+		for (const FNetConnectionInfo& Connection : ServerConnections)
+		{
+			TestFalse(TEXT("A client connection isn't a server connection"), Connection.bIsServerConnection);
+			TestFalse(TEXT("A client connection isn't a child connection"), Connection.bIsChildConnection);
+			TestEqual(TEXT("A client connection is open"), Connection.State, FString(TEXT("Open")));
+			TestFalse(TEXT("A client connection has a description"), Connection.Description.IsEmpty());
+		}
+		TestNotEqual(TEXT("The client connections have different ids"), ServerConnections[0].ConnectionId, ServerConnections[1].ConnectionId);
+	}
+
+	TArray<FNetConnectionInfo> ClientConnections;
+	UWorld* ClientWorld = Worlds.TestWorlds.Clients[0].GetWorld();
+	Error = CaptureScriptError([&ClientConnections, Subsystem, ClientWorld]() { ClientConnections = Subsystem->ListNetConnections(ClientWorld, NAME_None); });
+	TestTrue(TEXT("Listing a client's connections raises no error"), Error.IsEmpty());
+	if (TestEqual(TEXT("A client lists its server connection"), ClientConnections.Num(), 1))
+	{
+		TestTrue(TEXT("A client's connection is a server connection"), ClientConnections[0].bIsServerConnection);
+	}
+
+	Error = CaptureScriptError([&ClientConnections, Subsystem, &Worlds]() { ClientConnections = Subsystem->ListNetConnections(Worlds.GetServerWorld(), FName("NoSuchNetDriver")); });
+	TestFalse(TEXT("An unknown driver raises an error"), Error.IsEmpty());
+	TestTrue(TEXT("An unknown driver returns nothing"), ClientConnections.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkReplicationSubsystemReplicatedObjectsTest, "System.Engine.Networking.ReplicationSubsystem.ReplicatedObjects", TestFlags)
+bool FNetworkReplicationSubsystemReplicatedObjectsTest::RunTest(const FString& Parameters)
+{
+	// A driver that doesn't replicate with Iris has no replication system to read.
+	{
+		FSubsystemTestWorlds Worlds(EReplicationSystem::Generic, 1);
+		UNetDriver* Driver = Worlds.GetServerDriver();
+		if (!TestServerReady(*this, Worlds, Driver))
+		{
+			return false;
+		}
+
+		const UNetworkReplicationSubsystem* Subsystem = Worlds.Subsystem.Get();
+		TArray<FReplicatedObjectInfo> Objects;
+		const FString Error = CaptureScriptError([&Objects, Subsystem, &Worlds]() { Objects = Subsystem->ListReplicatedRootObjects(Worlds.GetServerWorld(), NAME_None); });
+		TestTrue(TEXT("A driver without Iris raises an error"), Error.Contains(TEXT("Iris")));
+		TestTrue(TEXT("A driver without Iris returns nothing"), Objects.IsEmpty());
+	}
+
+	FSubsystemTestWorlds Worlds(EReplicationSystem::Iris, 2);
+	UNetDriver* Driver = Worlds.GetServerDriver();
+	if (!TestServerReady(*this, Worlds, Driver))
+	{
+		return false;
+	}
+	Worlds.TestWorlds.TickAll(5);
+
+	const UNetworkReplicationSubsystem* Subsystem = Worlds.Subsystem.Get();
+	UWorld* World = Worlds.GetServerWorld();
+
+	TArray<FReplicatedObjectInfo> RootObjects;
+	FString Error = CaptureScriptError([&RootObjects, Subsystem, World]() { RootObjects = Subsystem->ListReplicatedRootObjects(World, NAME_None); });
+	TestTrue(TEXT("Listing root objects raises no error"), Error.IsEmpty());
+	if (!TestFalse(TEXT("The server replicates root objects"), RootObjects.IsEmpty()))
+	{
+		return false;
+	}
+
+	for (const FReplicatedObjectInfo& RootObject : RootObjects)
+	{
+		TestFalse(TEXT("A root object has a NetRefHandle"), RootObject.NetRefHandle.IsEmpty());
+		TestTrue(TEXT("A root object has no root object"), RootObject.RootObjectNetRefHandle.IsEmpty());
+	}
+
+	// A name filter that matches nothing.
+	{
+		TArray<FReplicatedObjectInfo> Filtered;
+		Error = CaptureScriptError([&Filtered, Subsystem, World]() { Filtered = Subsystem->ListReplicatedRootObjects(World, NAME_None, TEXT("NoSuchObjectName")); });
+		TestTrue(TEXT("A name filter raises no error"), Error.IsEmpty());
+		TestTrue(TEXT("A name filter that matches nothing returns nothing"), Filtered.IsEmpty());
+	}
+
+	const FReplicatedObjectInfo* RootObjectWithInstance = RootObjects.FindByPredicate([](const FReplicatedObjectInfo& Info) { return Info.Object.IsValid(); });
+	if (TestNotNull(TEXT("A root object has an instance"), RootObjectWithInstance))
+	{
+		UObject* Object = RootObjectWithInstance->Object.Get();
+		FReplicatedObjectNetInfo NetInfo;
+		Error = CaptureScriptError([&NetInfo, Subsystem, World, Object]() { NetInfo = Subsystem->GetReplicatedObjectNetInfo(World, NAME_None, Object); });
+		TestTrue(TEXT("Reading an object's net info raises no error"), Error.IsEmpty());
+		TestEqual(TEXT("The net info is for the requested object"), NetInfo.Object.NetRefHandle, RootObjectWithInstance->NetRefHandle);
+		TestEqual(TEXT("The net info has one entry per connection"), NetInfo.Connections.Num(), 2);
+	}
+
+	// An object the driver doesn't replicate.
+	{
+		FReplicatedObjectNetInfo NetInfo;
+		Error = CaptureScriptError([&NetInfo, Subsystem, World]() { NetInfo = Subsystem->GetReplicatedObjectNetInfo(World, NAME_None, World); });
+		TestTrue(TEXT("An object that isn't replicated raises an error"), Error.Contains(TEXT("not replicated")));
+		TestTrue(TEXT("An object that isn't replicated returns nothing"), NetInfo.Object.NetRefHandle.IsEmpty());
+	}
+
+	TArray<FNetConnectionInfo> Connections;
+	Error = CaptureScriptError([&Connections, Subsystem, World]() { Connections = Subsystem->ListNetConnections(World, NAME_None); });
+	if (TestFalse(TEXT("The server has connections"), Connections.IsEmpty()))
+	{
+		const int32 ConnectionId = Connections[0].ConnectionId;
+
+		TArray<FReplicatedObjectInfo> RelevantObjects;
+		Error = CaptureScriptError([&RelevantObjects, Subsystem, World, ConnectionId]() { RelevantObjects = Subsystem->ListRelevantRootObjects(World, NAME_None, ConnectionId, TEXT(""), true); });
+		TestTrue(TEXT("Listing relevant objects raises no error"), Error.IsEmpty());
+		TestFalse(TEXT("The connection has relevant root objects"), RelevantObjects.IsEmpty());
+		for (const FReplicatedObjectInfo& RelevantObject : RelevantObjects)
+		{
+			const bool bIsRootObject = RootObjects.ContainsByPredicate([&RelevantObject](const FReplicatedObjectInfo& Info) { return Info.NetRefHandle == RelevantObject.NetRefHandle; });
+			TestTrue(TEXT("A relevant object is a replicated root object"), bIsRootObject);
+			TestFalse(TEXT("A relevant object has filter info when requested"), RelevantObject.FilterInfo.IsEmpty());
+		}
+	}
+
+	// A connection the driver doesn't have.
+	{
+		TArray<FReplicatedObjectInfo> RelevantObjects;
+		Error = CaptureScriptError([&RelevantObjects, Subsystem, World]() { RelevantObjects = Subsystem->ListRelevantRootObjects(World, NAME_None, 12345); });
+		TestFalse(TEXT("An unknown connection raises an error"), Error.IsEmpty());
+		TestTrue(TEXT("An unknown connection returns nothing"), RelevantObjects.IsEmpty());
+	}
+
+	// A client has no per connection relevancy.
+	{
+		UWorld* ClientWorld = Worlds.TestWorlds.Clients[0].GetWorld();
+		TArray<FReplicatedObjectInfo> RelevantObjects;
+		Error = CaptureScriptError([&RelevantObjects, Subsystem, ClientWorld]() { RelevantObjects = Subsystem->ListRelevantRootObjects(ClientWorld, NAME_None, 1); });
+		TestTrue(TEXT("A client raises an error for relevancy"), Error.Contains(TEXT("server")));
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

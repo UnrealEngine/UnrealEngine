@@ -5,12 +5,21 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/DemoNetDriver.h"
 #include "Engine/Engine.h"
+#include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "EngineLogs.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Iris/IrisConfig.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemDebugSnapshot.h"
+#include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsMutators.h"
 #include "Net/NetworkProfiler.h"
@@ -113,6 +122,66 @@ namespace UE::Net::Private::NetworkReplicationSubsystem
 		{
 			return NamedDriver.NetDriver == Driver;
 		});
+	}
+
+	/** Adds a connection and its child connections. */
+	void AppendConnectionInfos(UNetConnection& Connection, bool bIsServerConnection, TArray<FNetConnectionInfo>& OutInfos)
+	{
+		TArray<UNetConnection*, TInlineAllocator<4>> Connections;
+		Connections.Add(&Connection);
+		for (UNetConnection* ChildConnection : Connection.Children)
+		{
+			if (ChildConnection)
+			{
+				Connections.Add(ChildConnection);
+			}
+		}
+
+		for (UNetConnection* CurrentConnection : Connections)
+		{
+			FNetConnectionInfo& Info = OutInfos.AddDefaulted_GetRef();
+			Info.ConnectionId = static_cast<int32>(CurrentConnection->GetConnectionHandle().GetParentConnectionId());
+			Info.bIsChildConnection = CurrentConnection != &Connection;
+			Info.bIsServerConnection = bIsServerConnection;
+			Info.State = LexToString(CurrentConnection->GetConnectionState());
+			Info.RemoteAddress = CurrentConnection->LowLevelGetRemoteAddress(true);
+			// Only a server caches the view target on the connection.
+			const bool bUsePlayerControllerViewTarget = bIsServerConnection && CurrentConnection->PlayerController;
+			Info.ViewTarget = bUsePlayerControllerViewTarget ? CurrentConnection->PlayerController->GetViewTarget() : ToRawPtr(CurrentConnection->ViewTarget);
+			Info.PlayerController = CurrentConnection->PlayerController;
+			Info.PlayerId = CurrentConnection->PlayerId.ToDebugString();
+			Info.Description = CurrentConnection->Describe();
+		}
+	}
+
+	FReplicatedObjectInfo MakeReplicatedObjectInfo(const UE::Net::FReplicatedObjectDebugInfo& DebugInfo)
+	{
+		FReplicatedObjectInfo Info;
+		Info.NetRefHandle = DebugInfo.NetRefHandle.ToString();
+		Info.Object = DebugInfo.Instance;
+		Info.ProtocolName = DebugInfo.ProtocolName;
+		if (DebugInfo.RootObject.IsValid())
+		{
+			Info.RootObjectNetRefHandle = DebugInfo.RootObject.ToString();
+		}
+		Info.NumSubObjects = DebugInfo.NumSubObjects;
+		Info.FilterInfo = DebugInfo.FilterInfo;
+		return Info;
+	}
+
+	/** Converts the objects whose object or protocol name contains NameFilter, all of them when it is empty. */
+	TArray<FReplicatedObjectInfo> MakeReplicatedObjectInfos(TConstArrayView<UE::Net::FReplicatedObjectDebugInfo> DebugInfos, FStringView NameFilter)
+	{
+		TArray<FReplicatedObjectInfo> Infos;
+		for (const UE::Net::FReplicatedObjectDebugInfo& DebugInfo : DebugInfos)
+		{
+			const UObject* Instance = DebugInfo.Instance.Get();
+			if (NameFilter.IsEmpty() || DebugInfo.ProtocolName.Contains(NameFilter) || (Instance && Instance->GetName().Contains(NameFilter)))
+			{
+				Infos.Add(MakeReplicatedObjectInfo(DebugInfo));
+			}
+		}
+		return Infos;
 	}
 }
 
@@ -502,6 +571,144 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 	UpdatePendingSampleBindings();
 
 	return Result;
+}
+
+TArray<FNetConnectionInfo> UNetworkReplicationSubsystem::ListNetConnections(UWorld* World, FName NetDriverName) const
+{
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
+	const UNetDriver* Driver = ResolveNetDriverOrRaiseError(World, NetDriverName);
+	if (!Driver)
+	{
+		return {};
+	}
+
+	TArray<FNetConnectionInfo> Infos;
+	if (Driver->ServerConnection)
+	{
+		AppendConnectionInfos(*Driver->ServerConnection, true, Infos);
+	}
+
+	for (UNetConnection* Connection : Driver->ClientConnections)
+	{
+		if (Connection)
+		{
+			AppendConnectionInfos(*Connection, false, Infos);
+		}
+	}
+
+	return Infos;
+}
+
+TArray<FReplicatedObjectInfo> UNetworkReplicationSubsystem::ListReplicatedRootObjects(UWorld* World, FName NetDriverName, const FString& NameFilter) const
+{
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
+	const UReplicationSystem* ReplicationSystem = ResolveReplicationSystemOrRaiseError(World, NetDriverName);
+	if (!ReplicationSystem)
+	{
+		return {};
+	}
+
+	TArray<UE::Net::FReplicatedObjectDebugInfo> DebugInfos;
+	FString Error;
+	if (!UE::Net::GetReplicatedRootObjects(ReplicationSystem, DebugInfos, Error))
+	{
+		RaiseError(Error);
+		return {};
+	}
+
+	return MakeReplicatedObjectInfos(DebugInfos, NameFilter);
+}
+
+TArray<FReplicatedObjectInfo> UNetworkReplicationSubsystem::ListRelevantRootObjects(UWorld* World, FName NetDriverName, int32 ConnectionId,
+	const FString& NameFilter, bool bIncludeFilterInfo) const
+{
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
+	const UReplicationSystem* ReplicationSystem = ResolveReplicationSystemOrRaiseError(World, NetDriverName);
+	if (!ReplicationSystem)
+	{
+		return {};
+	}
+
+	if (ConnectionId < 0)
+	{
+		RaiseError(FString::Printf(TEXT("%d is not a connection id. ListNetConnections lists the connections of a driver."), ConnectionId));
+		return {};
+	}
+
+	TArray<UE::Net::FReplicatedObjectDebugInfo> DebugInfos;
+	FString Error;
+	const UE::Net::EReplicatedObjectFilterInfo FilterInfo = bIncludeFilterInfo ? UE::Net::EReplicatedObjectFilterInfo::Include : UE::Net::EReplicatedObjectFilterInfo::Exclude;
+	if (!UE::Net::GetRelevantRootObjects(ReplicationSystem, static_cast<uint32>(ConnectionId), FilterInfo, DebugInfos, Error))
+	{
+		RaiseError(Error);
+		return {};
+	}
+
+	return MakeReplicatedObjectInfos(DebugInfos, NameFilter);
+}
+
+FReplicatedObjectNetInfo UNetworkReplicationSubsystem::GetReplicatedObjectNetInfo(UWorld* World, FName NetDriverName, UObject* Object) const
+{
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
+	const UReplicationSystem* ReplicationSystem = ResolveReplicationSystemOrRaiseError(World, NetDriverName);
+	if (!ReplicationSystem)
+	{
+		return {};
+	}
+
+	if (!IsValid(Object))
+	{
+		RaiseError(TEXT("The object is null or is being destroyed."));
+		return {};
+	}
+
+	UE::Net::FReplicatedObjectNetDebugInfo DebugInfo;
+	FString Error;
+	if (!UE::Net::GetReplicatedObjectNetInfo(ReplicationSystem, Object, DebugInfo, Error))
+	{
+		RaiseError(Error);
+		return {};
+	}
+
+	FReplicatedObjectNetInfo Info;
+	Info.Object = MakeReplicatedObjectInfo(DebugInfo.Object);
+	Info.bHasWorldLocation = DebugInfo.bHasWorldLocation;
+	Info.WorldLocation = DebugInfo.WorldLocation;
+	Info.NetCullDistance = DebugInfo.CullDistance;
+	Info.Connections.Reserve(DebugInfo.Connections.Num());
+	for (UE::Net::FReplicatedObjectConnectionDebugInfo& ConnectionDebugInfo : DebugInfo.Connections)
+	{
+		FReplicatedObjectConnectionInfo& ConnectionInfo = Info.Connections.AddDefaulted_GetRef();
+		ConnectionInfo.ConnectionId = static_cast<int32>(ConnectionDebugInfo.ConnectionId);
+		ConnectionInfo.bIsRelevant = ConnectionDebugInfo.bIsRelevant;
+		ConnectionInfo.Priority = ConnectionDebugInfo.Priority;
+		ConnectionInfo.ReplicationWriterInfo = MoveTemp(ConnectionDebugInfo.ReplicationWriterInfo);
+		ConnectionInfo.FilterInfo = MoveTemp(ConnectionDebugInfo.FilterInfo);
+	}
+
+	return Info;
+}
+
+const UReplicationSystem* UNetworkReplicationSubsystem::ResolveReplicationSystemOrRaiseError(UWorld* World, FName NetDriverName) const
+{
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
+	const UNetDriver* Driver = ResolveNetDriverOrRaiseError(World, NetDriverName);
+	if (!Driver)
+	{
+		return nullptr;
+	}
+
+	const UReplicationSystem* ReplicationSystem = Driver->IsUsingIrisReplication() ? Driver->GetReplicationSystem() : nullptr;
+	if (!ReplicationSystem)
+	{
+		RaiseError(FString::Printf(TEXT("Net driver %s doesn't replicate with Iris. ListNetDrivers reports bUsesIris for each driver."), *Driver->NetDriverName.ToString()));
+	}
+	return ReplicationSystem;
 }
 
 UNetDriver* UNetworkReplicationSubsystem::ResolveNetDriverOrRaiseError(UWorld* World, FName NetDriverName) const

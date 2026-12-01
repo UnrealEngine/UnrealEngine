@@ -9,6 +9,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/NetDriver.h"
+#include "Math/Vector.h"
 #include "Misc/Optional.h"
 #include "Misc/Variant.h"
 #include "Net/NetworkMetricsConfig.h"
@@ -24,6 +25,9 @@
 
 #include "NetworkReplicationSubsystem.generated.h"
 
+class AActor;
+class APlayerController;
+class UReplicationSystem;
 class UWorld;
 struct FNetworkMetricsMutator;
 
@@ -176,6 +180,126 @@ struct FNetworkProfilerState
 	/** Absolute path of the .nprof file being written, or empty when none is open. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString SessionFileName;
+};
+
+/** A connection of a net driver. This is only a snapshot of the info at the time it was requested. */
+USTRUCT()
+struct FNetConnectionInfo
+{
+	GENERATED_BODY()
+
+	/** Id of the connection within its driver, as printed by net.PrintNetConnections. A child connection has its parent's id. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 ConnectionId = 0;
+
+	/** Whether this is a child connection, such as a split screen player. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsChildConnection = false;
+
+	/** Whether this is a client's connection to its server. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsServerConnection = false;
+
+	/** Closed, Pending or Open. Invalid for any other state. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString State;
+
+	/** Remote address with port, empty for connection types without one. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString RemoteAddress;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TWeakObjectPtr<AActor> ViewTarget;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TWeakObjectPtr<APlayerController> PlayerController;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString PlayerId;
+
+	/** Same text as FullDescription in net.PrintNetConnections. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Description;
+};
+
+/** An object replicated by an Iris replication system. This is only a snapshot of the info at the time it was requested. */
+USTRUCT()
+struct FReplicatedObjectInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString NetRefHandle;
+
+	/** Null when the instance is gone. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TWeakObjectPtr<UObject> Object;
+
+	/** Name of the replication protocol, normally that of the class. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString ProtocolName;
+
+	/** NetRefHandle of the root object owning this object, empty for a root object. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString RootObjectNetRefHandle;
+
+	/** All subobjects of a root object, direct children of a subobject. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumSubObjects = 0;
+
+	/** Filter status for the connection the list was requested for, same text as Net.Iris.PrintRelevantObjectsToConnection WithFilter. Empty unless requested. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString FilterInfo;
+};
+
+/** State of a replicated object for one connection. */
+USTRUCT()
+struct FReplicatedObjectConnectionInfo
+{
+	GENERATED_BODY()
+
+	/** Connection id, as in FNetConnectionInfo. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 ConnectionId = 0;
+
+	/** Whether the object is in scope for the connection after filtering. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsRelevant = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float Priority = 0.0f;
+
+	/** Same text as the ReplicationWriter line of Net.Iris.PrintNetInfoOfObject. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString ReplicationWriterInfo;
+
+	/** Same text as the FilterInfo line of Net.Iris.PrintNetInfoOfObject. For a subobject it's the filter status of its root object. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString FilterInfo;
+};
+
+/** Replication state of one object in an Iris replication system. This is only a snapshot of the info at the time it was requested. */
+USTRUCT()
+struct FReplicatedObjectNetInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FReplicatedObjectInfo Object;
+
+	/** Whether the object has a world location, which spatial filtering and prioritization need. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasWorldLocation = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector WorldLocation = FVector::ZeroVector;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float NetCullDistance = 0.0f;
+
+	/** One entry per connection of a server driver, empty on a client. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FReplicatedObjectConnectionInfo> Connections;
 };
 
 /** Completes with what a SampleMetrics call measured, or with an error if the sample couldn't finish. */
@@ -410,6 +534,48 @@ public:
 	UNetworkMetricsSampleAsyncResult* SampleMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames,
 		const TArray<TInstancedStruct<FNetworkMetricsMutator>>& Mutators, float DurationSeconds);
 
+	/**
+	 * Lists a driver's connections: the client connections and their children on a server, the server connection on a client.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FNetConnectionInfo> ListNetConnections(UWorld* World, FName NetDriverName) const;
+
+	/**
+	 * Lists the root objects registered for replication on a driver that replicates with Iris (bUsesIris), regardless of filtering.
+	 * Fails while the driver's replication system runs its send update.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param NameFilter Case-insensitive substring of the object or protocol name. Empty lists every root object, which can be tens of thousands.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FReplicatedObjectInfo> ListReplicatedRootObjects(UWorld* World, FName NetDriverName, const FString& NameFilter = TEXT("")) const;
+
+	/**
+	 * Lists the root objects relevant to one connection of a server driver that replicates with Iris.
+	 * Fails while the driver's replication system runs its send update, and for a connection that hasn't been through a filtering update yet.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param ConnectionId Connection id from ListNetConnections.
+	 * @param NameFilter Case-insensitive substring of the object or protocol name. Empty lists every relevant root object.
+	 * @param bIncludeFilterInfo Fills FilterInfo of each object, which costs a filter query per object.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	TArray<FReplicatedObjectInfo> ListRelevantRootObjects(UWorld* World, FName NetDriverName, int32 ConnectionId,
+		const FString& NameFilter = TEXT(""), bool bIncludeFilterInfo = false) const;
+
+	/**
+	 * Returns the replication state of one root object or subobject on a driver that replicates with Iris, with its relevancy, priority,
+	 * writer and filter status for every connection on a server. Fails if the object isn't replicated by the driver, and while the
+	 * driver's replication system runs its send update.
+	 * @param World World from ListNetDrivers.
+	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
+	 * @param Object Replicated actor, component or subobject in World.
+	 */
+	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
+	FReplicatedObjectNetInfo GetReplicatedObjectNetInfo(UWorld* World, FName NetDriverName, UObject* Object) const;
+
 private:
 	friend struct UE::Net::Private::NetworkReplicationSubsystemTests::FSubsystemTestAccessor;
 
@@ -433,6 +599,9 @@ private:
 	 * no such driver, its metrics can't be read safely, or it has no database. OutDriver is set whenever the driver resolves.
 	 */
 	const UNetworkMetricsDatabase* ResolveReadableMetricsOrRaiseError(UWorld* World, FName NetDriverName, UNetDriver*& OutDriver) const;
+
+	/** Resolves the driver and returns its Iris replication system, or raises a script error and returns null if there's no such driver or it doesn't replicate with Iris. */
+	const UReplicationSystem* ResolveReplicationSystemOrRaiseError(UWorld* World, FName NetDriverName) const;
 
 	/**
 	 * Checks that a request's rows can be added to the driver, before anything is allocated, and resets each row's mutator so names

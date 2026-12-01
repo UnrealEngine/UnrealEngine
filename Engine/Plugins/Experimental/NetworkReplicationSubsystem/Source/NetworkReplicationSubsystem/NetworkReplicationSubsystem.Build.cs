@@ -13,8 +13,11 @@ public class NetworkReplicationSubsystem : ModuleRules
 			{
 				"AsyncFunctionResult",
 				"Core",
+				"CoreOnline",
 				"CoreUObject",
 				"Engine",
+				"IrisCore",
+				"NetCore",
 				"ToolsetCore",
 				"ToolsetRegistry",
 			}
