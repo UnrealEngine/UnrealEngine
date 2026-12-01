@@ -12,6 +12,11 @@
 #include "StructUtils/StructReinstancer.h"
 #endif // WITH_EDITOR
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/UObjectThreadContext.h"
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedStruct)
 
 
@@ -128,6 +133,13 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 
 	auto SerializeWithDefaults = [Self = this, &Ar, DefaultInstancedStruct](UScriptStruct* ScriptStruct)
 		{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// A temporary struct built at load records which of its members the value held.
+			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			const bool bBuiltFromTags = UE::FindInstanceDataObjectStructPlaceholder(ScriptStruct) != ScriptStruct;
+			TGuardValue<bool> TrackInitializedProperties(SerializeContext->bTrackInitializedProperties, bBuiltFromTags || SerializeContext->bTrackInitializedProperties);
+			TGuardValue<bool> ImpersonateProperties(SerializeContext->bImpersonateProperties, bBuiltFromTags || SerializeContext->bImpersonateProperties);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			const bool bDuplicate = (0 != (Ar.GetPortFlags() & PPF_Duplicate));
 			const bool bSavingLoading = (Ar.IsSaving() || Ar.IsLoading());
 			const bool bUseDefaults = !bDuplicate
@@ -234,6 +246,14 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		int32 SerialSize = 0; 
 		Ar << SerialSize;
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// A placeholder struct has no properties to load the tagged values into.
+		if (UScriptStruct* StructForValue = UE::CreateInstanceDataObjectStructForValue(Ar, ConstCast(ScriptStruct), SerialSize))
+		{
+			InitializeAs(StructForValue);
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 		// Serialized memory
 		if (ScriptStruct == nullptr && SerialSize > 0)
 		{
@@ -259,7 +279,14 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		// the archive being seekable - non-seekable archives (FArchive::Tell defaults to INDEX_NONE) don't
 		// need it. Without this branch the FInstancedStruct payload would not contribute to the hash, and
 		// shared fragments differing only in their FInstancedStruct member would be wrongly aliased.
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		// ScriptStruct may be a temporary struct built at load to hold a value whose real struct is
+		// missing. Save the reference to the real struct instead.
+		TObjectPtr<const UScriptStruct> SavedScriptStruct = UE::FindInstanceDataObjectStructPlaceholder(ScriptStruct);
+		Ar << SavedScriptStruct;
+#else
 		Ar << ScriptStruct;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 		// Size of the serialized memory (reserve location)
 		const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization

@@ -66,6 +66,20 @@ void FUnknownPropertyTree::Destroy()
 	GetUnknownPropertyTreeAnnotations().RemoveAnnotation(Owner);
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FUnknownPropertyTree::Set(TSharedPtr<FPropertyPathNameTree> Tree)
+{
+	if (Tree)
+	{
+		GetUnknownPropertyTreeAnnotations().AddAnnotation(Owner, {MoveTemp(Tree)});
+	}
+	else
+	{
+		GetUnknownPropertyTreeAnnotations().RemoveAnnotation(Owner);
+	}
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FUnknownEnumNamesAnnotation

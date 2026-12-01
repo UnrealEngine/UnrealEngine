@@ -162,6 +162,11 @@ public:
 	/** Destroys the unknown property path name tree for the owner if it has one. */
 	void Destroy();
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	/** Makes Tree the unknown property path name tree of the owner, or leaves the owner without one when Tree is null. */
+	void Set(TSharedPtr<FPropertyPathNameTree> Tree);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 private:
 	const UObject* Owner = nullptr;
 };

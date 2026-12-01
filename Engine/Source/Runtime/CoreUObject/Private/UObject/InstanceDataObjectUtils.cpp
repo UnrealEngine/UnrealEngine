@@ -35,6 +35,11 @@
 #include "Verse/VerseUObjectBinding.h"
 #include "VerseVM/VVMVerseClass.h"
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "UObject/StructOnScope.h"
+#include "UObject/UObjectThreadContext.h"
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataObject, Log, VeryVerbose);
 
 namespace UE::IDOHelpers
@@ -1880,6 +1885,11 @@ namespace UE
 			KeyBuilder.Update(MakeMemoryView(OwnerStruct->GetSchemaHash(/*bSkipEditorOnly*/ false).GetBytes()));
 			KeyBuilder.Update(&Guid, sizeof(Guid));
 			KeyBuilder.Update(MakeMemoryView(WriteToUtf8String<256>(OriginalName)));
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+			// The outer is part of the key: a temporary struct built for a value is outered to the
+			// struct it replaces, and FindInstanceDataObjectStructPlaceholder finds that struct by it.
+			KeyBuilder.Update(&Outer, sizeof(Outer));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			if (PropertyTree)
 			{
 				AppendHash(KeyBuilder, *PropertyTree);
@@ -2091,6 +2101,73 @@ bool FindLoadedPropertyGuid(const FProperty* Property, FGuid& OutGuid)
 {
 	const FString* Guid = Property ? Property->FindMetaData(NAME_LoadedPropertyGuid) : nullptr;
 	return Guid && FGuid::Parse(*Guid, OutGuid);
+}
+
+UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruct* Placeholder, int64_t SerialSize)
+{
+	if (!Placeholder || SerialSize <= 0 || !Ar.IsLoading() || !FPropertyBagRepository::IsPropertyBagPlaceholderType(Placeholder))
+	{
+		return nullptr;
+	}
+
+	// The tags of this value go to a tree of their own: a value of the same type that holds this
+	// one may be gathering its tags too.
+	FUnknownPropertyTree TreeOfPlaceholder(Placeholder);
+	const TSharedPtr<FPropertyPathNameTree> TreeOfOuterValue = TreeOfPlaceholder.Find();
+	const TSharedPtr<FPropertyPathNameTree> Tree = MakeShared<FPropertyPathNameTree>();
+	TreeOfPlaceholder.Set(Tree);
+
+	const int64_t Start = Ar.Tell();
+	const bool bHadCriticalError = Ar.IsCriticalError();
+	{
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		TGuardValue<UObject*> SerializedObject(SerializeContext->SerializedObject, Placeholder);
+		TGuardValue<FPropertyPathName> SerializedPropertyPath(SerializeContext->SerializedPropertyPath, FPropertyPathName());
+		TGuardValue<bool> TrackSerializedPropertyPath(SerializeContext->bTrackSerializedPropertyPath, true);
+		TGuardValue<bool> TrackUnknownProperties(SerializeContext->bTrackUnknownProperties, true);
+		TGuardValue<bool> TrackUnknownEnumNames(SerializeContext->bTrackUnknownEnumNames, true);
+		TGuardValue<bool> TrackInitializedProperties(SerializeContext->bTrackInitializedProperties, false);
+		TGuardValue<bool> TrackSerializedProperties(SerializeContext->bTrackSerializedProperties, false);
+		TGuardValue<bool> ImpersonateProperties(SerializeContext->bImpersonateProperties, false);
+		TGuardValue<bool> LoadingToUnknownPropertyTree(SerializeContext->bIsLoadingToUnknownPropertyTree, true);
+		FStructOnScope Value(Placeholder);
+		Placeholder->SerializeItem(Ar, Value.GetStructMemory(), nullptr);
+	}
+	const bool bTaggedData = !Ar.IsCriticalError() && Ar.Tell() == Start + SerialSize;
+	if (!bHadCriticalError && Ar.IsCriticalError())
+	{
+		Ar.ClearCriticalError();
+	}
+	Ar.Seek(Start);
+	TreeOfPlaceholder.Set(TreeOfOuterValue);
+
+	if (!bTaggedData || Tree->IsEmpty())
+	{
+		return nullptr;
+	}
+	const FUnknownEnumNames EnumNames(Placeholder);
+	FPropertyTypeNameBuilder OriginalName;
+	OriginalName.AddPath(Placeholder);
+	return CreateInstanceDataObjectStruct(Tree.Get(), EnumNames.IsEmpty() ? nullptr : &EnumNames, Placeholder, Placeholder, FGuid(), *WriteToString<256>(OriginalName.Build()));
+}
+
+const UScriptStruct* FindInstanceDataObjectStructPlaceholder(const UScriptStruct* Struct)
+{
+	if (Struct && Struct->IsA<UInstanceDataObjectStruct>())
+	{
+		// Struct members of a temporary struct get temporary structs with the same outer, so the
+		// outer alone is not enough: the original type name must match too.
+		if (const UScriptStruct* Placeholder = Cast<UScriptStruct>(Struct->GetOuter()); Placeholder && FPropertyBagRepository::IsPropertyBagPlaceholderType(Placeholder))
+		{
+			FPropertyTypeNameBuilder PlaceholderName;
+			PlaceholderName.AddPath(Placeholder);
+			if (FindOriginalType(Struct) == PlaceholderName.Build())
+			{
+				return Placeholder;
+			}
+		}
+	}
+	return Struct;
 }
 #endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 

@@ -1044,7 +1044,13 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 			}
 			else if(bWriteStructType)
 			{
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+				// InstancedStructType may be a temporary struct built at load to hold a value whose real
+				// struct is missing. Write the reference to the real struct instead.
+				Impl->Writer->WriteUtf8Value(UE_JSON_SCRIPTSTRUCT_TCHAR, Impl->WriteObjectReference(UE::FindInstanceDataObjectStructPlaceholder(InstancedStructType)));
+#else
 				Impl->Writer->WriteUtf8Value(UE_JSON_SCRIPTSTRUCT_TCHAR, Impl->WriteObjectReference(InstancedStructType));
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			}
 		}, 
 		[Impl = this]() { Impl->Writer->WriteObjectEnd(); }
