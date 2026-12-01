@@ -1318,6 +1318,10 @@ namespace AutomationTool
 			{
 				return true;
 			}
+			if (fileName.Equals("lore.dll.pdb", StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
 			if (fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
 			{
 				return true;
