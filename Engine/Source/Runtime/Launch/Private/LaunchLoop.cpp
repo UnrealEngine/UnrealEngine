@@ -472,7 +472,7 @@ static void AddLaunchSteps(UE::MainLoop::FLoop& Loop)
 
 	// FEngineLoop::Tick is not driven by steps yet, so with the engine the core update steps are listed but never run.
 	Loop.Add(UE::MainLoop::GetCoreSteps());
-#if WITH_EDITOR
+#if WITH_EDITOR && PLATFORM_WINDOWS
 	Loop.Add(GLaunchEditorSteps);
 #endif
 #if WITH_ENGINE
@@ -572,9 +572,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	// FEngineLoop still does the rest of init itself between the steps, so they are required and run in stages.
 	GLaunchLoop.Require({ UE::MainLoop::Steps::TaskGraph, UE::MainLoop::Steps::ThreadPools });
-#if WITH_EDITOR
-	GLaunchLoop.Require({ GLargeThreadPoolStep });
-#endif
 	if (!GLaunchLoop.Init())
 	{
 		return GLaunchLoop.GetContext().GetExitCode();

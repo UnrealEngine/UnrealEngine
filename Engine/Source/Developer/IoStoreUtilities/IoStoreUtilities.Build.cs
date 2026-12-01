@@ -41,5 +41,8 @@ public class IoStoreUtilities : ModuleRules
 			"Zen",
 			"CoreUObject",
 		});
+
+		// Loaded by name to read the cook artifacts of a Zen store.
+		DynamicallyLoadedModuleNames.Add("StorageServerClient");
 	}
 }

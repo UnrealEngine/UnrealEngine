@@ -349,11 +349,14 @@ void InitThreadPools(FContext& Context)
 		const FThreadPoolSettings* Found = Context.Find<FThreadPoolSettings>(Steps::ThreadPools);
 		const FThreadPoolSettings Settings = Found ? *Found : FThreadPoolSettings();
 
-		// A step that ran earlier may have made GThreadPool a wrapper around its own pool.
-		if (!GThreadPool)
-		{
-			GThreadPool = new FQueuedLowLevelThreadPool();
-		}
+#if WITH_EDITOR
+		// Editor work like building lighting and cooking runs on the large pool. GThreadPool schedules on it with the
+		// concurrency of the workers.
+		GLargeThreadPool = new FQueuedLowLevelThreadPool();
+		GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, FPlatformProperties::IsServerOnly() ? 1 : FPlatformMisc::NumberOfWorkerThreadsToSpawn());
+#else
+		GThreadPool = new FQueuedLowLevelThreadPool();
+#endif
 
 		GBackgroundPriorityThreadPool = FQueuedThreadPool::Allocate();
 		const uint32 StackSize = Settings.StackSize ? Settings.StackSize : FPlatformProcess::GetDefaultPoolThreadStackSize();
@@ -551,11 +554,18 @@ void ExitStats(FContext&)
 
 void ExitThreadPools(FContext&)
 {
-	// GThreadPool might be a wrapper around another pool, so that pool is destroyed after this step.
+	// GThreadPool might be a wrapper around the large pool, so it is destroyed first.
 	if (GThreadPool != nullptr)
 	{
 		GThreadPool->Destroy();
 	}
+
+#if WITH_EDITOR
+	if (GLargeThreadPool != nullptr)
+	{
+		GLargeThreadPool->Destroy();
+	}
+#endif
 
 	if (GBackgroundPriorityThreadPool != nullptr)
 	{
