@@ -669,8 +669,9 @@ void FTextLayoutJustify::TestClusterShares(const FString& What, int32 LineViewIn
 		TotalExpectedShares += ExpectedShares.Last();
 	}
 
-	if (!TestTrue(FString::Printf(TEXT("%s: line %d has justification opportunities"), *What, LineViewIndex), TotalExpectedShares > 0))
+	if (TotalExpectedShares <= 0)
 	{
+		AddError(FString::Printf(TEXT("%s: line %d has no justification opportunities"), *What, LineViewIndex));
 		return;
 	}
 	const double Share = TotalExtraAdvance / TotalExpectedShares;
@@ -898,8 +899,9 @@ void FTextLayoutJustify::TestExpansionsAreProportionalToWhitespace(const FString
 		}
 
 		const int32 NumChars = CountWhitespace(Paragraph, LineView.Blocks[BlockIndex]->GetTextRange());
-		if (!TestTrue(FString::Printf(TEXT("Stretched block %d holds whitespace"), BlockIndex), NumChars > 0))
+		if (NumChars <= 0)
 		{
+			AddError(FString::Printf(TEXT("Stretched block %d holds no whitespace"), BlockIndex));
 			continue;
 		}
 		TotalExpansion += Expansion;

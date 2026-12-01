@@ -250,7 +250,7 @@ bool FVerseFontFamilyMetricsTest::RunTest(const FString& Parameters)
 
 	FFontFaceDesc Face;
 	TestEqual(TEXT("A face defaults to regular weight"), Face.Weight, 400.f);
-	TestTrue(TEXT("A face defaults to upright"), Face.Style == EVerseFontStyle::Normal);
+	TestEqual(TEXT("A face defaults to upright"), Face.Style, EVerseFontStyle::Normal);
 	TestEqual(TEXT("A face defaults to normal width"), Face.Width, 1.f);
 	FFontFaceDesc Other = Face;
 	Other.Metrics.ZeroAdvance = 1;
