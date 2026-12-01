@@ -217,8 +217,10 @@ void FAnimTimelineTrack_Curves::AddMetadataEntry(const FName& InCurveName)
 	IAnimationDataController::FScopedBracket ScopedBracket(Controller, LOCTEXT("AddCurveMetadata", "Add Curve Metadata"));
 
 	const FAnimationCurveIdentifier MetadataCurveId(InCurveName, ERawCurveTrackTypes::RCT_Float);
-	Controller.AddCurve(MetadataCurveId, AACF_Metadata);
-	Controller.SetCurveKeys(MetadataCurveId, { FRichCurveKey(0.f, 1.f) });
+	if (Controller.AddCurve(MetadataCurveId, AACF_Metadata))
+	{
+		Controller.SetCurveKeys(MetadataCurveId, { FRichCurveKey(0.f, 1.f) });
+	}
 }
 
 void FAnimTimelineTrack_Curves::CreateNewMetadataEntryClicked()
@@ -226,6 +228,7 @@ void FAnimTimelineTrack_Curves::CreateNewMetadataEntryClicked()
 	TSharedRef<STextEntryPopup> TextEntry =
 		SNew(STextEntryPopup)
 		.Label(LOCTEXT("NewMetadataCurveEntryLabal", "Metadata Name"))
+		.OnVerifyTextChanged(this, &FAnimTimelineTrack_Curves::VerifyNewCurveName)
 		.OnTextCommitted(this, &FAnimTimelineTrack_Curves::CreateNewMetadataEntry);
 
 	FSlateApplication& SlateApp = FSlateApplication::Get();
@@ -258,6 +261,7 @@ void FAnimTimelineTrack_Curves::CreateNewCurveClicked()
 	TSharedRef<STextEntryPopup> TextEntry =
 		SNew(STextEntryPopup)
 		.Label(LOCTEXT("NewCurveEntryLabal", "Curve Name"))
+		.OnVerifyTextChanged(this, &FAnimTimelineTrack_Curves::VerifyNewCurveName)
 		.OnTextCommitted(this, &FAnimTimelineTrack_Curves::CreateTrack);
 
 	FSlateApplication& SlateApp = FSlateApplication::Get();
@@ -343,5 +347,17 @@ void FAnimTimelineTrack_Curves::OnVariableCurveNamePicked(const FName& InCurveNa
 bool FAnimTimelineTrack_Curves::IsCurveMarkedForExclusion(const FName& InCurveName)
 {
 	return GetModel()->GetAnimSequenceBase()->GetDataModel()->FindFloatCurve(FAnimationCurveIdentifier(InCurveName, ERawCurveTrackTypes::RCT_Float)) != nullptr;
+}
+
+bool FAnimTimelineTrack_Curves::VerifyNewCurveName(const FText& InText, FText& OutErrorMessage)
+{
+	// Refuse names already used by a curve on this sequence
+	const FName CurveName(*InText.ToString());
+	if (!InText.IsEmpty() && IsCurveMarkedForExclusion(CurveName))
+	{
+		OutErrorMessage = FText::Format(LOCTEXT("CurveNameInUse", "The name \"{0}\" is already used by a curve on this animation."), InText);
+		return false;
+	}
+	return true;
 }
 #undef LOCTEXT_NAMESPACE

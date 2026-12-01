@@ -41,7 +41,9 @@ private:
 	void OnMetadataCurveNamePicked(const FName& InCurveName);
 	void OnVariableCurveNamePicked(const FName& InCurveName);
 	bool IsCurveMarkedForExclusion(const FName& InCurveName);
-	
+
+	bool VerifyNewCurveName(const FText& InText, FText& OutErrorMessage);
+
 private:
 	TSharedPtr<SWidget>	OutlinerWidget;
 };
