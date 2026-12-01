@@ -497,7 +497,7 @@ bool FSceneGraphMassRenderOffsetUnrelatedMoveTest::RunTest(const FString& Parame
 	HeadTransform->SignalRenderTransformChanged();
 	HeadTransform->SetLocalFTransform(FTransform(FVector(160.0, 0.0, 0.0)));
 	Fixture.TickWorldAndSendEndOfFrameUpdates();
-	TestTrue(TEXT("A child moved by a head queued for its render offset is evaluated"), Handler.NumAskedAboutWatched > 0);
+	TestGreaterThan(TEXT("A child moved by a head queued for its render offset is evaluated"), Handler.NumAskedAboutWatched, 0);
 
 	UTEST_TRUE(TEXT("Removing the head from the scene succeeds"), Head->RemoveFromParentNative());
 	UTEST_TRUE(TEXT("Removing the entity elsewhere from the scene succeeds"), Elsewhere->RemoveFromParentNative());
