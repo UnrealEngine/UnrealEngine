@@ -45,11 +45,12 @@ namespace UE::SkinningCache
 		EBoneTransformStorageMode StorageMode,
 		ERHIFeatureLevel::Type FeatureLevel);
 
-	/** Ray-tracing eligibility for the mesh's render data, transform layout, render mode, and cache settings. */
+	/** Ray-tracing eligibility for the mesh's render data, transform layout, render mode, and the cache settings of the feature level's platform. */
 	ESkinningCacheEligibility GetInstancedRayTracingEligibility(
 		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
-		EBoneTransformStorageMode StorageMode);
+		EBoneTransformStorageMode StorageMode,
+		ERHIFeatureLevel::Type FeatureLevel);
 
 	/**
 	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer on any LOD,

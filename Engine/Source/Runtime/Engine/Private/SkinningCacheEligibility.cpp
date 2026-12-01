@@ -24,14 +24,14 @@ static void RecreateRenderStates(IConsoleVariable*)
 	FGlobalComponentRecreateRenderStateContext Context;
 }
 
-static int32 GSkinningCacheLegacyFallback = 1;
+static int32 GSkinningCacheLegacyFallback = 0;
 static FAutoConsoleVariableRef CVarSkinningCacheLegacyFallback(
 	TEXT("r.Skinning.Cache.LegacyFallback"),
 	GSkinningCacheLegacyFallback,
 	TEXT("Whether the skinning cache serves no mesh, so skinned meshes take their GPU skin cache or inline skinning paths. Instanced skinned meshes skin inline\n")
 	TEXT("except where inline skinning shaders are not compiled for them, and ray trace their static geometry.\n")
-	TEXT(" 0: the skinning cache serves the meshes it can\n")
-	TEXT(" 1: the skinning cache serves no mesh (default)"),
+	TEXT(" 0: the skinning cache serves the meshes it can (default)\n")
+	TEXT(" 1: the skinning cache serves no mesh"),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
 	ECVF_RenderThreadSafe
 );
@@ -51,7 +51,8 @@ static int32 GSkinningCacheRayTracing = 1;
 static FAutoConsoleVariableRef CVarSkinningCacheRayTracing(
 	TEXT("r.Skinning.Cache.RayTracing"),
 	GSkinningCacheRayTracing,
-	TEXT("Ray trace skinned meshes with animated geometry from the skinning cache (sharing the dynamic geometry budget) instead of the static reference pose."),
+	TEXT("Ray trace skinned meshes with animated geometry from the skinning cache (sharing the dynamic geometry budget).\n")
+	TEXT("When off, instanced meshes trace the static reference pose, single meshes that require the cache are not ray traced, and other ray traced meshes skip the cache."),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
 	ECVF_RenderThreadSafe
 );
@@ -220,6 +221,12 @@ namespace UE::SkinningCache
 		return bIsIncludedByDefault;
 	}
 
+	static bool CanServeInstancedMesh(const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode)
+	{
+		const bool bUsesSkeletonBatching = MeshDesc.TransformProvider && MeshDesc.TransformProvider->UsesSkeletonBatching();
+		return !bUsesSkeletonBatching && CanServeInstancedRenderData(RenderData, StorageMode, GRHIMaxDispatchThreadGroupsPerDimension.X);
+	}
+
 	ESkinningCacheMode GetInstancedSkinnedMeshMode(
 		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
@@ -227,9 +234,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, StorageMode, GRHIMaxDispatchThreadGroupsPerDimension.X);
-		const bool bUsesSkeletonBatching = MeshDesc.TransformProvider && MeshDesc.TransformProvider->UsesSkeletonBatching();
-		const bool bCacheCanServe = bCanServeRenderData && !bUsesSkeletonBatching && RHISupportsManualVertexFetch(ShaderPlatform);
+		const bool bCacheCanServe = CanServeInstancedMesh(MeshDesc, RenderData, StorageMode) && RHISupportsManualVertexFetch(ShaderPlatform);
 
 		if (bCacheCanServe)
 		{
@@ -277,14 +282,15 @@ namespace UE::SkinningCache
 	ESkinningCacheEligibility GetInstancedRayTracingEligibility(
 		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
-		EBoneTransformStorageMode StorageMode)
+		EBoneTransformStorageMode StorageMode,
+		ERHIFeatureLevel::Type FeatureLevel)
 	{
-		if (MeshDesc.bRenderStatic || IsLegacyFallbackActive() || !IsRayTracingCacheActive())
+		if (MeshDesc.bRenderStatic || IsLegacyFallbackActive() || !IsRayTracingCacheActive() || !IsEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)))
 		{
 			return ESkinningCacheEligibility::None;
 		}
 
-		if (!CanServeInstancedRenderData(RenderData, StorageMode, GRHIMaxDispatchThreadGroupsPerDimension.X))
+		if (!CanServeInstancedMesh(MeshDesc, RenderData, StorageMode))
 		{
 			return ESkinningCacheEligibility::None;
 		}
@@ -328,10 +334,12 @@ namespace UE::SkinningCache
 		return true;
 	}
 
-	static bool CanRayTraceSkeletalMesh(const FSkeletalMeshRenderData& RenderData)
+	static bool IsRayTraced(const FSkeletalMeshRenderData& RenderData)
 	{
 #if RHI_RAYTRACING
-		return RenderData.bSupportRayTracing && IsRayTracingAllowed() && IsRayTracingCacheEnabled();
+		static const IConsoleVariable* CVarSupportSkeletalMeshes = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Geometry.SupportSkeletalMeshes"));
+		static const bool bSupportsSkeletalMeshes = CVarSupportSkeletalMeshes->GetInt() != 0;
+		return RenderData.bSupportRayTracing && IsRayTracingAllowed() && bSupportsSkeletalMeshes;
 #else
 		return false;
 #endif
@@ -354,6 +362,13 @@ namespace UE::SkinningCache
 		}
 
 		const bool bIsRequired = IsRequired(GetFeatureLevelShaderPlatform(FeatureLevel));
+		const bool bIsRayTraced = IsRayTraced(RenderData);
+		const bool bRayTracesFromCache = bIsRayTraced && IsRayTracingCacheEnabled();
+		if (bIsRayTraced && !bRayTracesFromCache && !bIsRequired)
+		{
+			return ESkinningCacheEligibility::None;
+		}
+
 		const bool bIsIncludedByDefault = IsIncludedByDefault();
 		const USkinnedAsset* SkinnedAsset = MeshDesc.GetSkinnedAsset();
 
@@ -375,7 +390,7 @@ namespace UE::SkinningCache
 		}
 
 		const ESkinningCacheEligibility Raster = (OutRasterLODMask != 0) ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None;
-		const ESkinningCacheEligibility RayTracing = CanRayTraceSkeletalMesh(RenderData) ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
+		const ESkinningCacheEligibility RayTracing = bRayTracesFromCache ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 		return Raster | RayTracing;
 	}
 
@@ -385,7 +400,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const bool bRequiresDeformationInputs = false;
-		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bRequiresDeformationInputs) && CanRayTraceSkeletalMesh(RenderData);
+		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bRequiresDeformationInputs) && IsRayTraced(RenderData) && IsRayTracingCacheEnabled();
 		return bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 	}
 

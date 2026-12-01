@@ -45,7 +45,7 @@ void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinne
 	else
 	{
 		SkinningSceneExtensionPrivateData.SkinningCacheEligibility =
-			UE::SkinningCache::GetInstancedRayTracingEligibility(InMeshDesc, GetSkeletalMeshRenderData(), BoneTransformStorageMode);
+			UE::SkinningCache::GetInstancedRayTracingEligibility(InMeshDesc, GetSkeletalMeshRenderData(), BoneTransformStorageMode, InFeatureLevel);
 	}
 }
 
