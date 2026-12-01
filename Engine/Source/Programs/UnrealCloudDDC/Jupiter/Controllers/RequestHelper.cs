@@ -49,7 +49,7 @@ public class RequestHelper : IRequestHelper
 		NamespaceId? ns = scope.Namespace;
 		// fetch the value of the issuer claim
 		string? issuer = user.FindFirstValue("iss");
-		AuthSchemeEntry? authScheme = _authSettings.CurrentValue.Schemes.Values.FirstOrDefault(entry => entry.JwtAuthority == issuer);
+		AuthSchemeEntry? authScheme = _authSettings.CurrentValue.Schemes.Values.FirstOrDefault(entry => entry.MatchesIssuer(issuer));
 		if (authScheme != null)
 		{
 			if (authScheme.AllowedNamespaces.Length != 0)
@@ -106,7 +106,7 @@ public class RequestHelper : IRequestHelper
 
 		// fetch the value of the issuer claim
 		string? issuer = user.FindFirstValue("iss");
-		AuthSchemeEntry? authScheme = _authSettings.CurrentValue.Schemes.Values.FirstOrDefault(entry => entry.JwtAuthority == issuer);
+		AuthSchemeEntry? authScheme = _authSettings.CurrentValue.Schemes.Values.FirstOrDefault(entry => entry.MatchesIssuer(issuer));
 		if (authScheme != null)
 		{
 			if (authScheme.AllowedNamespaces.Length != 0)

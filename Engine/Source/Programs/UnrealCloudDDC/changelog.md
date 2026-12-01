@@ -1,4 +1,8 @@
 # Unreleased
+New features:
+* Added `JwtIssuers` to JWTBearer auth schemes: other values the token's `iss` claim may have besides `JwtAuthority`, for an identity provider whose tokens name it differently than its discovery URL (UCS Auth does). Picking the scheme and applying `AllowedNamespaces` use these names too.
+* Added `ResourcePermissions` to JWTBearer auth schemes (off by default): a token's `resources` claim (`[{"resource_id": "...", "permission": ["..."]}]`, as UCS Auth narrowed tokens carry) becomes one `resource-permission=<resource_id>#<permission>` claim per permission, so policies can require e.g. `resource-permission=build-storage:<org>:<namespace>#reader`. A token's own `resource-permission` claims are ignored.
+
 Minor improvements:
 * Stale blob index entries are now removed when a blob can not be found in the root blob store while the blob index still lists it for the region. Peer regions do the same when asked for the blob by on-demand replication. Exists checks that use the blob index then report the blob as missing so that the next upload restores it, instead of every upload skipping it. Removals are logged and counted with the `blob_index.stale_entry_removed` metric. Can be disabled with `UnrealCloudDDC.RemoveStaleBlobIndexEntriesOnMiss`.
 * Multipart uploads now add the blob to the blob index after it has been moved to its final name, so a failed completion no longer leaves an index entry for a blob that does not exist.

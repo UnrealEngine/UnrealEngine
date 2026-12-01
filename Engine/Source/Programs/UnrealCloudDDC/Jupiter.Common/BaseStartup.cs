@@ -180,6 +180,14 @@ namespace Jupiter
 							{
 								options.Authority = scheme.JwtAuthority;
 								options.Audience = scheme.JwtAudience;
+								if (scheme.JwtIssuers.Length != 0)
+								{
+									options.TokenValidationParameters.ValidIssuers = scheme.JwtIssuers.Prepend(scheme.JwtAuthority).ToArray();
+								}
+								if (scheme.ResourcePermissions)
+								{
+									options.Events = new JwtBearerEvents { OnTokenValidated = ResourcePermissionClaims.OnTokenValidatedAsync };
+								}
 							});
 							break;
 						case SchemeImplementations.Okta:
@@ -228,7 +236,7 @@ namespace Jupiter
 
 						foreach (KeyValuePair<string, AuthSchemeEntry> entry in Auth.Schemes)
 						{
-							if (entry.Value.JwtAuthority == jwtToken.Issuer)
+							if (entry.Value.MatchesIssuer(jwtToken.Issuer))
 							{
 								return entry.Key;
 							}
@@ -713,6 +721,24 @@ namespace Jupiter
 		/// </summary>
 		public string[] AllowedNamespaces { get; set; } = Array.Empty<string>();
 
+		/// <summary>
+		/// Other values the token's issuer (iss) claim may have besides JwtAuthority, for an IdP whose tokens name it differently than its discovery url. Used to pick the scheme and to apply AllowedNamespaces. JWTBearer only.
+		/// </summary>
+		public string[] JwtIssuers { get; set; } = Array.Empty<string>();
+
+		/// <summary>
+		/// Turn the token's resources claim, a list of {"resource_id": "...", "permission": ["..."]}, into one claim per permission, named resource-permission with the value resource_id#permission, so policies can require e.g. resource-permission=build-storage:org:ns#reader. JWTBearer only, off by default.
+		/// </summary>
+		public bool ResourcePermissions { get; set; } = false;
+
+		/// <summary>
+		/// True when a token with this issuer (iss) belongs to this scheme.
+		/// </summary>
+		public bool MatchesIssuer(string? issuer)
+		{
+			return issuer != null && (JwtAuthority == issuer || JwtIssuers.Contains(issuer, StringComparer.Ordinal));
+		}
+
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{
 			List<ValidationResult> validationResults = new List<ValidationResult>();
@@ -726,6 +752,10 @@ namespace Jupiter
 				{
 					validationResults.Add(new ValidationResult("JWT Audience must be specified when using JWTBearer implementation"));
 				}
+			}
+			if (Implementation != SchemeImplementations.JWTBearer && (JwtIssuers.Length != 0 || ResourcePermissions))
+			{
+				validationResults.Add(new ValidationResult("JwtIssuers and ResourcePermissions are only supported with the JWTBearer implementation"));
 			}
 			else if (Implementation == SchemeImplementations.Okta)
 			{
