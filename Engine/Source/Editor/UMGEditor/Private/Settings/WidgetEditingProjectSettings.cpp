@@ -27,6 +27,7 @@ UWidgetEditingProjectSettings::UWidgetEditingProjectSettings()
 	bEnableBindWidgetWindow = true;
 	bEnableNavigationSimulationWindow = true;
 	bEnableUIComponentsProperty = true;
+	bCanCallInitializedWithoutPlayerContext = true;
 
 	bUseEditorConfigPaletteFiltering = false;
 	bUseUserWidgetParentClassViewerSelector = true;

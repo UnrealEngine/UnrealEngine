@@ -180,38 +180,38 @@ public:
 	bool bUseUserWidgetParentDefaultClassViewerSelector;
 
 	/** Set true to enable the Is Variable checkbox in the UMG editor DetailView. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableMakeVariable;
 
 	/** Set true to show widget animation related elements in the UMG editor. Set false to hide them. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableWidgetAnimationEditor;
 
 	/** Set true to enabled the Palette window in the UMG editor. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnablePaletteWindow;
 
 	/** Set true to enabled the Library window in the UMG editor. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableLibraryWindow;
 
 	/** Set true to enabled the Widget Hierarchy window in the UMG editor. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableHierarchyWindow;
 	
 	/** Set true to enabled the Bind Widget window in the UMG editor. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableBindWidgetWindow;
 
 	/** Set true to enabled the Navigation Simulation window in the UMG editor. */
-	UPROPERTY(EditAnywhere, Category = "Designer|Window")
+	UPROPERTY(EditAnywhere, config, Category = "Designer|Window")
 	bool bEnableNavigationSimulationWindow;
 	
 	/** The default value of bCanCallInitializedWithoutPlayerContext. */
-	UPROPERTY(EditAnywhere, Category = "Class Settings")
+	UPROPERTY(EditAnywhere, config, Category = "Class Settings")
 	bool bCanCallInitializedWithoutPlayerContext;
 
-	UPROPERTY(EditAnywhere, Category = "Class Settings")
+	UPROPERTY(EditAnywhere, config, Category = "Class Settings")
 	bool bEnableUIComponentsProperty;
 
 	/** Use the new version of the binding in the details view. */
