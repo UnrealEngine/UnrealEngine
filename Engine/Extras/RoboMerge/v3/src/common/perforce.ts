@@ -2942,10 +2942,12 @@ export class PerforceContext {
 
 		const retries = optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3
 		const pooledCommand = PerforceContext.pooledCommand(workspace, args, opts)
+		let poolFallback = false // the pool, while on, handed the command back to the CLI
 		const runPooled = async (server: PoolServer, request: PoolRequest, timeoutMs?: number) => {
 			const started = Date.now()
 			const output = await p4ConnectionPool.run(logger, server, request, timeoutMs)
 			if (!output) {
+				poolFallback = p4ConnectionPool.isOn()
 				// the CLI gets what's left of the time limit
 				if (opts.timeoutMs) {
 					options.timeout = Math.max(1, opts.timeoutMs - (Date.now() - started))
@@ -2963,7 +2965,8 @@ export class PerforceContext {
 			.finally(() => runningPerforceCommands.delete(cmd_rec))
 		// once per command, retries included
 		const record = (failed: boolean) =>
-			callerStats.recordP4(caller, pooled ? `${command} (pooled)` : command, Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
+			callerStats.recordP4(caller, pooled ? `${command} (pooled)` : poolFallback ? `${command} (pool fallback)` : command,
+				Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
 		result.then(() => record(false), () => record(exitedNonZero))
 		return result
 	}

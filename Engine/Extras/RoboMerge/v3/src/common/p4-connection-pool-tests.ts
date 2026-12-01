@@ -8,10 +8,13 @@ import { callerStats } from './caller-stats'
 import { isReadOnly, P4ConnectionPool, PooledResult, PoolRequest, PoolServer } from './p4-connection-pool'
 import { isExecP4Error, p4ConnectionPool, P4PathError, PerforceContext } from './perforce'
 
-// Stands in for p4-connection-helper: answers by command name, echoing the request it was sent
+// Stands in for p4-connection-helper: answers by command name, echoing the request it was sent. --slow-start: says
+// it's ready after 3 seconds.
 const FAKE_HELPER = `
 const readline = require('readline')
-process.stdout.write(JSON.stringify({ready: true}) + '\\n')
+const ready = () => process.stdout.write(JSON.stringify({ready: true}) + '\\n')
+if (process.argv.includes('--slow-start')) setTimeout(ready, 3000)
+else ready()
 readline.createInterface({input: process.stdin}).on('line', line => {
 	const [id, mode, prog, version, client, cwd, command, ...args] = line.split('\\x1f')
 	const reply = message => process.stdout.write(JSON.stringify({id: Number(id), ...message}) + '\\n')
@@ -19,8 +22,12 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 	else if (command === 'die') process.exit(3)
 	else if (command === 'hang') {}
 	else if (command === 'unmappable') reply({fallback: 'binary output'})
-	else reply({exit: command === 'fail' ? 1 : 0, stderr: command === 'warn' ? 'a warning\\n' : '',
-		stdout: JSON.stringify({pid: process.pid, prog, mode, version, client, cwd, command, args}) + '\\n'})
+	else {
+		const answer = () => reply({exit: command === 'fail' ? 1 : 0, stderr: command === 'warn' ? 'a warning\\n' : '',
+			stdout: JSON.stringify({pid: process.pid, prog, mode, version, client, cwd, command, args}) + '\\n'})
+		if (command === 'slow') setTimeout(answer, 2000)
+		else answer()
+	}
 })
 `
 
@@ -146,8 +153,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// .cjs: a package.json above the temp directory may make .js an ES module
 	const fakePath = path.join(os.tmpdir(), `p4-connection-helper-fake-${process.pid}.cjs`)
 	fs.writeFileSync(fakePath, FAKE_HELPER)
+	// starts but never says it's ready; exits when its input closes, as the helper does
+	const silentPath = path.join(os.tmpdir(), `p4-connection-helper-silent-${process.pid}.cjs`)
+	fs.writeFileSync(silentPath, 'process.stdin.resume()\nprocess.stdin.on(\'end\', () => process.exit(0))\n')
 	try {
-		let size = 2
+		let size = 1
 		const pool = new P4ConnectionPool(() => size, [process.execPath, fakePath], 3)
 		const helpers = () => [...(pool as any).sets.values()].flatMap((set: any) => set.helpers)
 		const untilReady = async (count = 1) => {
@@ -160,60 +170,126 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const timed = (args: string[], timeoutMs: number) => pool.run(logger, server, {mode: 'j', prog: 'robomerge', version: 'v1', args}, timeoutMs)
 		const sent = (result: PooledResult | null) => result && JSON.parse(result.stdout)
 
-		expect('the first command starts a helper and runs with the CLI', await request(['changes']) === null && helpers().length === 1, helpers().length)
-		await untilReady()
 		let result = await request(['changes', '-m1', '//Depot/Main/...'])
-		expect('a ready helper is sent the mode, version, client, directory and command, under its program',
+		expect('the first command waits for the helper it starts', result !== null && helpers().length === 1, [result, helpers().length])
+		expect('a helper is sent the mode, version, client, directory and command, under its program',
 			sent(result)?.prog === 'robomerge' && sent(result).mode === 'z' && sent(result).version === 'v1;op=x' && sent(result).client === 'ws'
 				&& sent(result).cwd === '/src/ws' && sent(result).command === 'changes' && sent(result).args.join(' ') === '-m1 //Depot/Main/...', result)
 		result = await request(['fail'])
 		expect('the exit status is passed on', result?.exitCode === 1, result)
+		const retiring = helpers()[0]
 		result = await request(['warn'])
 		expect('stderr is passed on', result?.stderr === 'a warning\n' && result.exitCode === 0, result)
-		expect('a helper retires after its commands', helpers().length === 0, helpers().length)
+		expect('a helper retires after its commands, and with no other free it is replaced at once',
+			helpers().length === 1 && helpers()[0] !== retiring, helpers().length)
+		await untilReady()
 
-		await request(['changes'])
-		await request(['changes'])
-		await untilReady(2)
+		// slow commands, so each of the burst's helpers starts before any command finishes
+		const burst = await Promise.all([1, 2, 3, 4].map(() => request(['slow'])))
+		const burstPids = new Set(burst.map(r => sent(r)?.pid))
+		expect('a burst runs every command pooled, starting a helper for each that found none free, past the size',
+			burst.every(r => r !== null) && burstPids.size === 4 && helpers().length === 4, [burst.map(r => sent(r)?.pid), helpers().length])
 		const first = sent(await request(['changes']))?.pid, second = sent(await request(['changes']))?.pid
 		expect('commands go to the least recently used helper', first && second && first !== second, [first, second])
 		const mcp = sent(await request(['describe'], 'robomerge-mcp'))
-		expect('a caller\'s command shares the helpers and keeps its program', mcp?.prog === 'robomerge-mcp' && helpers().length === 2, [mcp, helpers().length])
+		expect('a caller\'s command shares the helpers and keeps its program', mcp?.prog === 'robomerge-mcp' && helpers().length === 4, [mcp, helpers().length])
+		// three helpers have run 2 commands and one has run 1: the next 4 retire the three, each while another is free
+		for (let i = 0; i < 4; ++i) {
+			await request(['changes'])
+		}
+		expect('a retiring helper is not replaced while another is free, so the pool shrinks', helpers().length === 1, helpers().length)
 		pool.retireAll()
 		expect('retireAll closes the idle helpers', helpers().length === 0, helpers().length)
 
 		await request(['changes'])
-		await untilReady()
 		expect('output the helper can\'t pass on runs with the CLI', await request(['unmappable']) === null, null)
 		expect('a line that isn\'t a reply runs with the CLI', await request(['garbage']) === null, null)
 		await new Promise(resolve => setTimeout(resolve, 100))
 		expect('and stops that helper', helpers().length === 0, helpers().length)
 		await request(['changes'])
-		await untilReady()
 		const started = Date.now()
 		expect('a command with no answer in its time limit runs with the CLI', await timed(['hang'], 200) === null && Date.now() - started < 5000, Date.now() - started)
 		await new Promise(resolve => setTimeout(resolve, 100))
 		expect('and stops that helper', helpers().length === 0, helpers().length)
-		await request(['changes'])
-		await untilReady()
 		expect('a helper that dies mid-command runs it with the CLI', await request(['die']) === null, null)
 		await new Promise(resolve => setTimeout(resolve, 100))
 		expect('and is gone', helpers().length === 0, helpers().length)
+		const afterDeath = await request(['changes'])
+		expect('the next command runs on a new helper', afterDeath !== null && helpers().length === 1, [afterDeath, helpers().length])
+		const poolSet = [...(pool as any).sets.values()][0]
+		poolSet.failedAtSize = size
+		expect('after a helper couldn\'t start, the free ones still run commands', await request(['changes']) !== null, null)
+		poolSet.failedAtSize = null
 
-		await request(['changes'])
-		await untilReady()
 		size = 0
 		expect('size 0 runs nothing', await request(['changes']) === null, null)
 		expect('size 0 closes the idle helpers', helpers().length === 0, helpers().length)
 
-		const missing = new P4ConnectionPool(() => 1, [path.join(os.tmpdir(), 'no-such-p4-connection-helper')])
-		expect('a helper that can\'t start runs the command with the CLI', await missing.run(logger, server, {mode: 'j', prog: 'robomerge', version: 'v', args: ['changes']}) === null, null)
+		const changes = {mode: 'j' as const, prog: 'robomerge', version: 'v', args: ['changes']}
+		const setsOf = (p: P4ConnectionPool) => [...(p as any).sets.values()]
+		const helpersOf = (p: P4ConnectionPool) => setsOf(p).flatMap((set: any) => set.helpers)
+
+		let slowStartSize = 1
+		const slowStart = new P4ConnectionPool(() => slowStartSize, [process.execPath, fakePath, '--slow-start'])
+		const firstPid = sent(await slowStart.run(logger, server, changes))?.pid
+		const handOffStarted = Date.now()
+		const [ran, waited] = await Promise.all([slowStart.run(logger, server, changes), slowStart.run(logger, server, changes)])
+		expect('a waiting command takes a helper that finishes its command before its own starts',
+			firstPid && sent(ran)?.pid === firstPid && sent(waited)?.pid === firstPid && Date.now() - handOffStarted < 2000,
+			[firstPid, sent(ran)?.pid, sent(waited)?.pid, Date.now() - handOffStarted])
+		slowStartSize = 0
+		await slowStart.run(logger, server, changes)
+
+		let busySize = 1
+		const busyPool = new P4ConnectionPool(() => busySize, [process.execPath, fakePath], 2)
+		const slow = {...changes, args: ['slow']}
+		await Promise.all([busyPool.run(logger, server, slow), busyPool.run(logger, server, slow)])
+		const beforeRetiring = helpersOf(busyPool)
+		await Promise.all([busyPool.run(logger, server, slow), busyPool.run(logger, server, slow)])
+		const afterRetiring = helpersOf(busyPool)
+		expect('a helper retiring while every other is busy is replaced, but not again while the replacement starts',
+			beforeRetiring.length === 2 && afterRetiring.length === 1 && !beforeRetiring.includes(afterRetiring[0]), [beforeRetiring.length, afterRetiring.length])
+		busySize = 0
+		await busyPool.run(logger, server, changes)
+
+		const silent = new P4ConnectionPool(() => 1, [process.execPath, silentPath])
+		const waitStarted = Date.now()
+		const timedOut = await silent.run(logger, server, changes, 200)
+		const waitedMs = Date.now() - waitStarted
+		expect('a command waiting for a helper that doesn\'t start runs with the CLI at its time limit',
+			timedOut === null && waitedMs >= 150 && waitedMs < 5000 && helpersOf(silent).length === 1 && !helpersOf(silent)[0].ready, waitedMs)
+		let silentSize = 1
+		const switchable = new P4ConnectionPool(() => silentSize, [process.execPath, silentPath])
+		const waiting = switchable.run(logger, server, changes)
+		silentSize = 0
+		await switchable.run(logger, server, changes)
+		expect('turning the pool off sends the waiting commands to the CLI', await waiting === null, null)
+		for (const helper of helpersOf(silent)) {
+			helper.child.kill()
+		}
+
+		let missingSize = 1
+		const missing = new P4ConnectionPool(() => missingSize, [path.join(os.tmpdir(), 'no-such-p4-connection-helper')])
+		const missed = await Promise.all([1, 2, 3].map(() => missing.run(logger, server, changes)))
+		expect('a helper that can\'t start sends every waiting command to the CLI', missed.every(r => r === null), missed)
 		await new Promise(resolve => setTimeout(resolve, 200))
-		const missingSets = [...(missing as any).sets.values()]
-		expect('and no more are started at that size', missingSets[0]?.failedAtSize === 1 && missingSets[0].helpers.length === 0, missingSets[0])
+		expect('and no more are started at that size', setsOf(missing)[0]?.failedAtSize === 1 && helpersOf(missing).length === 0, setsOf(missing)[0])
+		expect('so a command runs with the CLI without starting one', await missing.run(logger, server, changes) === null && helpersOf(missing).length === 0, null)
+		missingSize = 2
+		const retried = missing.run(logger, server, changes)
+		const startedAgain = helpersOf(missing).length === 1
+		expect('a change of size lets helpers start again', await retried === null && startedAgain && setsOf(missing)[0].failedAtSize === 2, startedAgain)
+		await new Promise(resolve => setTimeout(resolve, 200))
+		missingSize = 0
+		await missing.run(logger, server, changes)
+		missingSize = 2
+		const afterOff = missing.run(logger, server, changes)
+		const startedAfterOff = helpersOf(missing).length === 1
+		expect('so does turning the pool off and on at the same size', await afterOff === null && startedAfterOff, startedAfterOff)
 	}
 	finally {
 		fs.unlinkSync(fakePath)
+		fs.unlinkSync(silentPath)
 	}
 
 	if (fails === 0) {

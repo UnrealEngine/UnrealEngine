@@ -178,14 +178,27 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 	const post = bent(ROBOMERGE_DOMAIN, 'POST')
 	await post('/api/control/start')
 
-	await retryWithBackoff('Waiting for all branchmaps to load', async () => {
+	// Loaded, and every node and edge has its starting CL: one that took it after a test's first
+	// submit would start past that CL
+	await retryWithBackoff('Waiting for all branchmaps to load', async (last: boolean) => {
 
 		for (const test of allTests) {
 			for (const node of test.nodes) {
 				try {
-					await FunctionalTest.getBranchState(test.botName, node)
+					const state = await FunctionalTest.getBranchState(test.botName, node)
+					const unstarted = [...(state.last_cl > 0 ? [] : [node]),
+						...Object.entries(state.edges).filter(([_, edge]: [string, any]) => !(edge.last_cl > 0)).map(([target]) => `${node} -> ${target}`)]
+					if (unstarted.length > 0) {
+						if (last) {
+							console.log(`${test.botName}: no starting CL yet for ${unstarted.join(', ')}`)
+						}
+						return false
+					}
 				}
 				catch (exc) {
+					if (last) {
+						console.log(`${test.botName}: ${node} not loaded: ${exc}`)
+					}
 					return false
 				}
 			}

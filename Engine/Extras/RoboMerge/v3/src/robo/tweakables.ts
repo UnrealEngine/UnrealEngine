@@ -216,8 +216,8 @@ export const TWEAKABLES: Tweakable[] = [
 		'ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN', 0, 1000000),
 	intTweakable(
 		'p4ConnectionPoolSize',
-		'P4 connection pool size',
-		'Most long-lived p4 connections per server and program for read-only commands (changes, fstat, filelog, change -o, resolve -N and the like, including Track Change\'s), which then skip connecting and logging in each time. Connections start as commands need them; each is held by a helper process (built on the P4 C++ API) that retires after 50 commands, and all retire when the login ticket is renewed. A command finding every connection busy spawns p4 as usual. Prod bursts reach about 20 at once. 0 turns the pool off.',
+		'P4 connection pool',
+		'Above 0 turns on long-lived p4 connections for read-only commands (changes, fstat, filelog, change -o, resolve -N and the like, including Track Change\'s), which then skip connecting and logging in each time. Connections per server and user are not limited: every value above 0 behaves the same, except that changing it lets helpers try to start again (below). A command finding no free connection starts a helper process (built on the P4 C++ API) to hold one, and takes the first connection to come free or start, oldest command first; one whose time limit runs out while waiting spawns p4 instead. Each helper closes after 50 commands and is replaced only if every other is busy, so after a burst of N commands the pool shrinks back over about 50 x N further commands; idle connections are not closed. When the login ticket is renewed, idle helpers close and busy ones close after their command. If a helper process fails to start, no more start for that server and user, and commands finding no free connection spawn p4, until this value changes to another value above 0 or a read-only p4 command runs while it is 0. 0 turns the pool off: idle helpers close at the next read-only p4 command.',
 		'ROBO_P4_CONNECTION_POOL_SIZE', 0, 1000000),
 	nonBotLogTagsTweakable,
 	logVerbosityTweakable,
