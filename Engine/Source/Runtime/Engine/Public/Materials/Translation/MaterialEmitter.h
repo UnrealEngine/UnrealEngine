@@ -826,8 +826,8 @@ public:
 	static constexpr int32 MaxExternFromMaterialDeclArguments = 4;
 
 	// Emits the extern implementing the FMaterialExternalCodeDeclaration with given name, as defined in the file
-	// BaseMaterialExpressions.ini, passing it at most MaxExternFromMaterialDeclArguments arguments. A name that does not
-	// map to any declaration is reported as an error when the extern is analyzed.
+	// BaseMaterialExpressions.ini, passing it at most MaxExternFromMaterialDeclArguments arguments; more are reported as an
+	// error. A name that does not map to any declaration is reported as an error when the extern is analyzed.
 	UE_API MIR::FValueRef ExternFromMaterialDecl(FName Name, TConstArrayView<MIR::FValueRef> Arguments = {});
 
 	enum class EPathTracingRayType : uint8

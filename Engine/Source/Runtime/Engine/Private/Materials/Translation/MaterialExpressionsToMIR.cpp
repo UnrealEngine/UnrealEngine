@@ -2493,14 +2493,9 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(FMaterialEmitter& Em)
 		}
 	};
 
-	// Without a texture, every output is its default value.
+	// Without virtual texturing, every output is its default value, or the error of the strict mode.
 	if (!UseVirtualTexturing(Em.GetShaderPlatform()))
 	{
-		if (!Em.IsCompatibilityMode())
-		{
-			UE_MIR_ERROR(Em, TEXT("Virtual texturing not supported on platform '%s'"), *ShaderPlatformToPlatformName(Em.GetShaderPlatform()).ToString());
-		}
-
 		OutputValues();
 		return;
 	}

@@ -2113,6 +2113,11 @@ MIR::FValueRef FMaterialEmitter::ExternFromMaterialDecl(FName ExternName, TConst
 		}
 	};
 
+	if (Arguments.Num() > MaxExternFromMaterialDeclArguments)
+	{
+		return Errorf(TEXT("Extern '%s' takes at most %d arguments, got %d."), *ExternName.ToString(), MaxExternFromMaterialDeclArguments, Arguments.Num());
+	}
+
 	// Extern() takes its arguments as a parameter pack.
 	static_assert(MaxExternFromMaterialDeclArguments == 4);
 	const FExternFromMaterialDecl Definition(*this, ExternName);
@@ -2123,9 +2128,7 @@ MIR::FValueRef FMaterialEmitter::ExternFromMaterialDecl(FName ExternName, TConst
 		case 2: return Extern(Definition, Arguments[0], Arguments[1]);
 		case 3: return Extern(Definition, Arguments[0], Arguments[1], Arguments[2]);
 		case 4: return Extern(Definition, Arguments[0], Arguments[1], Arguments[2], Arguments[3]);
-		default:
-			checkf(false, TEXT("Extern '%s' passed %d arguments, at most %d are supported."), *ExternName.ToString(), Arguments.Num(), MaxExternFromMaterialDeclArguments);
-			return {};
+		default: UE_MIR_UNREACHABLE();
 	}
 }
 

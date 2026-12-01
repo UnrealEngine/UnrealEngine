@@ -25,6 +25,7 @@
 #include "MaterialShared.h"
 #include "Misc/MemStack.h"
 #include "RenderUtils.h"
+#include "RHIStrings.h"
 #include "ShaderCompiler.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/VirtualTextureScalability.h"
@@ -2905,6 +2906,12 @@ const MIR::FAggregate* MaterialTranslation::GetRuntimeVirtualTextureSampleAggreg
 MIR::FValueRef MaterialTranslation::EmitRuntimeVirtualTextureSample(FMaterialEmitter& Em, const FMaterialEmitter::FRuntimeVirtualTextureSampleParams& Params)
 {
 	TStaticArray<MIR::FValueRef, FMaterialEmitter::NumRuntimeVirtualTextureSampleValues> Values;
+
+	// Without virtual texturing, only the compatibility mode reads the default values, like legacy.
+	if (!UseVirtualTexturing(Em.GetShaderPlatform()) && !Em.IsCompatibilityMode())
+	{
+		return Em.Errorf(TEXT("Virtual texturing not supported on platform '%s'."), *ShaderPlatformToPlatformName(Em.GetShaderPlatform()).ToString());
+	}
 
 	const bool bSampled = Params.Texture && UseVirtualTexturing(Em.GetShaderPlatform());
 	if (!bSampled)
