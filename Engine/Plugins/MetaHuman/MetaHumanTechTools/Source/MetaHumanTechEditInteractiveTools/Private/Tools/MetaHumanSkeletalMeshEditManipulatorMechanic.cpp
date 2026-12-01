@@ -65,32 +65,6 @@ namespace
 	/** Stand-in handle mesh used when no manipulator mesh is configured, so the tool stays usable rather than invisible. */
 	const TCHAR* FallbackManipulatorMeshPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 
-	// Parity with the reference Move tool's gizmo boundary constraint: how much the per-region gizmo position box is
-	// shrunk before clamping, whether it is expanded to include the current position, and the elasticity of the soft
-	// bound beyond the box.
-	constexpr float GizmoBBoxReduction = 0.2f;
-	constexpr bool bGizmoExpandBoundsToCurrent = true;
-	constexpr float GizmoBBoxSoftBound = 0.2f;
-
-	/**
-	 * Constrains a gizmo translation to the region's press-time position bounds with a soft (sigmoid) allowance
-	 * beyond the box: inside the bounds the handle moves freely, past them it eases to a near-stop rather than
-	 * being hard-clamped. Returns the constrained delta relative to InBeginPosition.
-	 */
-	FVector3f ConstrainGizmoTranslation(const FVector3f& InBeginPosition, const FVector3f& InMinPosition, const FVector3f& InMaxPosition, const FVector3f& InDelta)
-	{
-		FVector3f NewPosition = InBeginPosition + InDelta;
-		const FVector3f BoundedPosition = NewPosition.BoundToBox(InMinPosition, InMaxPosition);
-		const FVector3f BoundDelta = NewPosition - BoundedPosition;
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			// Inside the box BoundDelta is 0 and this leaves the position untouched; outside, the sigmoid saturates
-			// so the handle can only ease a little past the model bounds.
-			NewPosition[Axis] = BoundedPosition[Axis] + 2.0f / (1.0f + FMath::Exp(-2.0f * BoundDelta[Axis] * GizmoBBoxSoftBound)) - 1.0f;
-		}
-		return NewPosition - InBeginPosition;
-	}
-
 	void ApplyHandleScale(UStaticMeshComponent* InComponent, float InScale)
 	{
 		if (IsValid(InComponent))
@@ -607,20 +581,12 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::OnClickPress(const FInputDev
 	LastDragPoint = FMath::RayPlaneIntersection(InPressPos.WorldRay.Origin, InPressPos.WorldRay.Direction, FPlane(DragPlaneOrigin, DragPlaneNormal));
 	PendingDragDelta = FVector::ZeroVector;
 
-	// Freeze the state the whole drag derives from. Safe because TranslateFaceLandmark/SetFaceGizmoPosition build a
+	// Freeze the state the whole drag derives from. Safe because TranslateFaceLandmark/TranslateFaceGizmo build a
 	// NEW state from the snapshot handed to them and swap the model's pointer to it - they never write through this
 	// reference. That is a property of those two entry points, not of the model as a whole: others (TranslateLandmark,
 	// AddLandmark, Reset) do mutate the live state in place, and passing this snapshot to one of those would corrupt it.
 	DragStartFaceState = Tool->GetFaceState();
 	TotalDragDelta = FVector3f::ZeroVector;
-
-	if (ManipulatorMode == EMetaHumanSkeletalMeshEditManipulatorMode::Move)
-	{
-		// Read the begin position and the bounds from the frozen snapshot, not the component transform or the live
-		// state, so the limit stays fixed for the whole drag instead of recentering on each frame's result.
-		DragStartFaceState->GetGizmoPosition(DraggingManipulator, DragStartGizmoPosition);
-		DragStartFaceState->GetGizmoPositionBounds(DraggingManipulator, DragGizmoMinBounds, DragGizmoMaxBounds, GizmoBBoxReduction, bGizmoExpandBoundsToCurrent);
-	}
 
 	if (bHideWhileDragging)
 	{
@@ -731,11 +697,7 @@ void UMetaHumanSkeletalMeshEditManipulatorMechanic::ApplyPendingDrag()
 	}
 	else
 	{
-		// Gizmos take an absolute target. Apply the soft boundary here and pass bEnforceBounds = false: the solver's
-		// own hard clamp on top of this would double-restrict the drag and pin the handle near its start.
-		const FVector3f ConstrainedDelta = ConstrainGizmoTranslation(DragStartGizmoPosition, DragGizmoMinBounds, DragGizmoMaxBounds, TotalDragDelta);
-		const bool bEnforceBounds = false;
-		Tool->SetFaceGizmoPosition(DragStartFaceState.ToSharedRef(), DraggingManipulator, DragStartGizmoPosition + ConstrainedDelta, bSymmetric, bEnforceBounds);
+		Tool->TranslateFaceGizmo(DragStartFaceState.ToSharedRef(), DraggingManipulator, TotalDragDelta, bSymmetric);
 	}
 
 	PendingDragDelta = FVector::ZeroVector;

@@ -274,9 +274,4 @@ private:
 	 */
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> DragStartFaceState;
 	FVector3f TotalDragDelta = FVector3f::ZeroVector;
-
-	/** Move only: grabbed gizmo's press-time position and position bounds, both read from DragStartFaceState. */
-	FVector3f DragStartGizmoPosition = FVector3f::ZeroVector;
-	FVector3f DragGizmoMinBounds = FVector3f::ZeroVector;
-	FVector3f DragGizmoMaxBounds = FVector3f::ZeroVector;
 };

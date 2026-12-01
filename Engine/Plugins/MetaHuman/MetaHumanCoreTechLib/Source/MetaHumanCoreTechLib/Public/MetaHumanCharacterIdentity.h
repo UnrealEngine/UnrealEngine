@@ -107,6 +107,9 @@ public:
 	/** Retrieve all available presets */
 	UE_API TArray<FString> GetPresetNames() const;
 
+	/** The face model's names for its regions, in region order: a region's index is the index of its gizmo, if FState::HasGizmo says it has one. */
+	UE_API TArray<FString> GetRegionNames() const;
+
 	/** Copy joint bind poses from body to the face dna. Optionally update descendent joints, default behaviour is for descendent joints to not move in world space. */
 	UE_API TSharedPtr<class IDNAReader> CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader, bool bUpdateDescendentJoints = false) const;
 
@@ -250,6 +253,9 @@ public:
 
 	/** Get the number of gizmos */
 	UE_API int32 NumGizmos() const;
+
+	/** Whether the region with this index has a gizmo: false for a region the face model gives no gizmo, and for an index out of range. */
+	UE_API bool HasGizmo(int32 InGizmoIndex) const;
 	
 	/** Evaluate the Landmarks */
 	UE_API TArray<FVector3f> EvaluateLandmarks(const TArray<FVector3f>& InVertices) const;
@@ -259,6 +265,16 @@ public:
 
 	/** Is there a landmark present for the supplied vertex index */
 	UE_API bool HasLandmark(int32 InVertexIndex) const ;
+
+	/** The face vertex index of each landmark, in landmark order: the index AddLandmark and HasLandmark take. */
+	UE_API TArray<int32> GetLandmarkVertexIndices() const;
+
+	/**
+	 * The InMaxCount face vertices of this state nearest InPoint, nearest first, as the indices SelectFaceVertex returns,
+	 * and their positions in OutPositions. Vertices equally near are in ascending index order. InPoint is in the space of
+	 * GetVertex.
+	 */
+	UE_API TArray<int32> FindNearestFaceVertices(const FVector3f& InPoint, int32 InMaxCount, TArray<FVector3f>& OutPositions) const;
 
 	/** Adds a single landmark.  */
 	UE_API void AddLandmark(int32 InVertexIndex);

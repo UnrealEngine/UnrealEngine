@@ -25,6 +25,58 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanSkeletalMeshEditTool"
 
+namespace UE::MetaHuman::SkeletalMeshEditTool::Private
+{
+	// Parity with the reference Move tool's gizmo boundary constraint: how much the per-region gizmo position box is
+	// shrunk before clamping, whether it is expanded to include the current position, and the elasticity of the soft
+	// bound beyond the box.
+	constexpr float GizmoBBoxReduction = 0.2f;
+	constexpr bool bGizmoExpandBoundsToCurrent = true;
+	constexpr float GizmoBBoxSoftBound = 0.2f;
+
+	/**
+	 * Constrains a gizmo translation to the region's press-time position bounds with a soft (sigmoid) allowance
+	 * beyond the box: inside the bounds the handle moves freely, past them it eases to a near-stop rather than
+	 * being hard-clamped. Returns the constrained delta relative to InBeginPosition.
+	 */
+	FVector3f ConstrainGizmoTranslation(
+		const FVector3f& InBeginPosition,
+		const FVector3f& InMinPosition,
+		const FVector3f& InMaxPosition,
+		const FVector3f& InDelta)
+	{
+		FVector3f NewPosition = InBeginPosition + InDelta;
+		const FVector3f BoundedPosition = NewPosition.BoundToBox(InMinPosition, InMaxPosition);
+		const FVector3f BoundDelta = NewPosition - BoundedPosition;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			// Inside the box BoundDelta is 0 and this leaves the position untouched; outside, the sigmoid saturates
+			// so the handle can only ease a little past the model bounds.
+			NewPosition[Axis] = BoundedPosition[Axis] + 2.0f / (1.0f + FMath::Exp(-2.0f * BoundDelta[Axis] * GizmoBBoxSoftBound)) - 1.0f;
+		}
+		return NewPosition - InBeginPosition;
+	}
+
+	// The largest coordinate a script may give for a point or delta, in centimeters. The character stands about 2 m tall at
+	// the origin and a face region eases to a stop within a few centimeters, so 100 m is far past any use. It also keeps
+	// the value well inside the float range the face model works in, so squared distances cannot overflow.
+	constexpr double MaxScriptCoordinate = 10000.0;
+
+	/** For scripts: raises a script error naming InWhat and returns false when InValue is not finite or is out of range. */
+	bool CheckScriptVector(const FString& InOperationName, const TCHAR* InWhat, const FVector& InValue)
+	{
+		const bool bIsInRange = FMath::Abs(InValue.X) <= MaxScriptCoordinate && FMath::Abs(InValue.Y) <= MaxScriptCoordinate
+			&& FMath::Abs(InValue.Z) <= MaxScriptCoordinate;
+		if (!bIsInRange)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the %s (%s) is not finite or is out of range; give each of X, Y and Z as a number of centimeters from %.0f to %.0f."),
+				*InOperationName, InWhat, *InValue.ToString(), -MaxScriptCoordinate, MaxScriptCoordinate));
+			return false;
+		}
+		return true;
+	}
+}
+
 namespace UE::MetaHuman
 {
 	// Selects whether interactive face edits reproduce only LOD 0 or every LOD.
@@ -999,6 +1051,379 @@ void UMetaHumanSkeletalMeshEditTool::CancelPendingSelectBodyMesh()
 	PendingSelectBodyMeshOperation.Release();
 }
 
+FCharacterEditOperation UMetaHumanSkeletalMeshEditTool::BeginScriptFaceEdit(const FString& InOperationName) const
+{
+	if (IsInteracting())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the character is being sculpted in its editor; try again when the drag ends."), *InOperationName));
+		return FCharacterEditOperation();
+	}
+	return BeginScriptOperation(InOperationName);
+}
+
+TArray<TPair<FName, int32>> UMetaHumanSkeletalMeshEditTool::GetFaceRegionGizmos() const
+{
+	TArray<TPair<FName, int32>> Regions;
+	if (IdentityModels.IsValid() && IdentityModels->Face.IsValid())
+	{
+		const TArray<FString> RegionNames = IdentityModels->Face->GetRegionNames();
+		for (int32 GizmoIndex = 0; GizmoIndex < RegionNames.Num(); ++GizmoIndex)
+		{
+			if (FaceState->HasGizmo(GizmoIndex))
+			{
+				Regions.Emplace(FName(RegionNames[GizmoIndex]), GizmoIndex);
+			}
+		}
+	}
+	return Regions;
+}
+
+int32 UMetaHumanSkeletalMeshEditTool::FindScriptFaceRegion(const FString& InOperationName, const FName InRegion) const
+{
+	const TArray<TPair<FName, int32>> Regions = GetFaceRegionGizmos();
+	const TPair<FName, int32>* Found = Regions.FindByPredicate([InRegion](const TPair<FName, int32>& Region) { return Region.Key == InRegion; });
+	if (!Found)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: no face region named '%s'; valid regions: %s."),
+			*InOperationName, *InRegion.ToString(), *FString::JoinBy(Regions, TEXT(", "), [](const TPair<FName, int32>& Region) { return Region.Key.ToString(); })));
+		return INDEX_NONE;
+	}
+	return Found->Value;
+}
+
+int32 UMetaHumanSkeletalMeshEditTool::FindScriptFaceLandmark(const FString& InOperationName, const int32 InVertexId) const
+{
+	const int32 LandmarkIndex = FaceState->GetLandmarkVertexIndices().IndexOfByKey(InVertexId);
+	if (LandmarkIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: head vertex %d has no landmark; use a vertex ID from get_face_landmarks."),
+			*InOperationName, InVertexId));
+	}
+	return LandmarkIndex;
+}
+
+TSharedPtr<UMetaHumanSkeletalMeshEditTool::FFaceState> UMetaHumanSkeletalMeshEditTool::MakeBlendSourceFaceState(const FEditState& InSource) const
+{
+	TSharedPtr<FFaceState> Face = IdentityModels.IsValid() && IdentityModels->Face.IsValid() ? IdentityModels->Face->CreateState() : nullptr;
+	if (!Face.IsValid() || !Face->Deserialize(InSource.FaceStateData))
+	{
+		return nullptr;
+	}
+	return Face;
+}
+
+TMap<FName, FVector> UMetaHumanSkeletalMeshEditTool::MakeScriptFaceRegions() const
+{
+	const TArray<FVector3f> Positions = GetFaceGizmos();
+	TMap<FName, FVector> Regions;
+	for (const TPair<FName, int32>& Region : GetFaceRegionGizmos())
+	{
+		if (Positions.IsValidIndex(Region.Value))
+		{
+			Regions.Add(Region.Key, FVector(Positions[Region.Value]));
+		}
+	}
+	return Regions;
+}
+
+TMap<int32, FVector> UMetaHumanSkeletalMeshEditTool::MakeScriptFaceLandmarks() const
+{
+	const TArray<int32> VertexIds = FaceState->GetLandmarkVertexIndices();
+	const TArray<FVector3f> Positions = GetFaceLandmarks();
+	TMap<int32, FVector> Landmarks;
+	for (int32 LandmarkIndex = 0; LandmarkIndex < FMath::Min(VertexIds.Num(), Positions.Num()); ++LandmarkIndex)
+	{
+		Landmarks.Add(VertexIds[LandmarkIndex], FVector(Positions[LandmarkIndex]));
+	}
+	return Landmarks;
+}
+
+TMap<FName, FVector> UMetaHumanSkeletalMeshEditTool::GetFaceRegions() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetFaceRegions"));
+	return bIsAttached ? MakeScriptFaceRegions() : TMap<FName, FVector>();
+}
+
+TMap<FName, FVector> UMetaHumanSkeletalMeshEditTool::MoveFaceRegion(const FName Region, const FVector& Delta, const bool bSymmetric)
+{
+	using namespace UE::MetaHuman::SkeletalMeshEditTool::Private;
+
+	const FString OperationName = TEXT("MoveFaceRegion");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return {};
+	}
+	const int32 GizmoIndex = FindScriptFaceRegion(OperationName, Region);
+	if (GizmoIndex == INDEX_NONE || !CheckScriptVector(OperationName, TEXT("delta"), Delta))
+	{
+		return {};
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	const TSharedRef<const FFaceState> StartState = GetFaceState();
+	BeginInteraction();
+	TranslateFaceGizmo(StartState, GizmoIndex, FVector3f(Delta), bSymmetric);
+	EndInteraction();
+	return MakeScriptFaceRegions();
+}
+
+TMap<int32, FVector> UMetaHumanSkeletalMeshEditTool::ScriptGetFaceLandmarks() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetFaceLandmarks"));
+	return bIsAttached ? MakeScriptFaceLandmarks() : TMap<int32, FVector>();
+}
+
+TMap<int32, FVector> UMetaHumanSkeletalMeshEditTool::GetFaceVerticesNear(const FVector& Point, const int32 Count) const
+{
+	using namespace UE::MetaHuman::SkeletalMeshEditTool::Private;
+
+	const FString OperationName = TEXT("GetFaceVerticesNear");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached || !CheckScriptVector(OperationName, TEXT("point"), Point))
+	{
+		return {};
+	}
+	if (Count < 1)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: a count of %d lists no vertices; ask for 1 or more."), *OperationName, Count));
+		return {};
+	}
+
+	TArray<FVector3f> Positions;
+	const TArray<int32> VertexIds = FaceState->FindNearestFaceVertices(FVector3f(Point), Count, Positions);
+	TMap<int32, FVector> Vertices;
+	for (int32 Index = 0; Index < VertexIds.Num(); ++Index)
+	{
+		Vertices.Add(VertexIds[Index], FVector(Positions[Index]));
+	}
+	return Vertices;
+}
+
+TMap<int32, FVector> UMetaHumanSkeletalMeshEditTool::MoveFaceLandmark(const int32 VertexId, const FVector& Delta, const bool bSymmetric)
+{
+	using namespace UE::MetaHuman::SkeletalMeshEditTool::Private;
+
+	const FString OperationName = TEXT("MoveFaceLandmark");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return {};
+	}
+	const int32 LandmarkIndex = FindScriptFaceLandmark(OperationName, VertexId);
+	if (LandmarkIndex == INDEX_NONE || !CheckScriptVector(OperationName, TEXT("delta"), Delta))
+	{
+		return {};
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	const TSharedRef<const FFaceState> StartState = GetFaceState();
+	BeginInteraction();
+	TranslateFaceLandmark(StartState, LandmarkIndex, FVector3f(Delta), bSymmetric);
+	EndInteraction();
+	return MakeScriptFaceLandmarks();
+}
+
+TArray<int32> UMetaHumanSkeletalMeshEditTool::ScriptAddFaceLandmark(const FVector& Point)
+{
+	using namespace UE::MetaHuman::SkeletalMeshEditTool::Private;
+
+	const FString OperationName = TEXT("AddFaceLandmark");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached || !CheckScriptVector(OperationName, TEXT("point"), Point))
+	{
+		return {};
+	}
+	TArray<FVector3f> Positions;
+	const TArray<int32> Nearest = FaceState->FindNearestFaceVertices(FVector3f(Point), 1, Positions);
+	if (Nearest.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the face model has no head-mesh vertices to add a landmark on; its content may not have loaded, so get the tools again."), *OperationName));
+		return {};
+	}
+	if (FaceState->HasLandmark(Nearest[0]))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: head vertex %d, the nearest to the point, already has a landmark; move that one with move_face_landmark, or add at another point."),
+			*OperationName, Nearest[0]));
+		return {};
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	const TArray<int32> VertexIdsBefore = FaceState->GetLandmarkVertexIndices();
+	BeginInteraction();
+	AddFaceLandmark(Nearest[0]);
+	EndInteraction();
+
+	TArray<int32> Added = { Nearest[0] };
+	for (const int32 VertexId : FaceState->GetLandmarkVertexIndices())
+	{
+		if (VertexId != Nearest[0] && !VertexIdsBefore.Contains(VertexId))
+		{
+			Added.Add(VertexId);
+		}
+	}
+	return Added;
+}
+
+TMap<int32, FVector> UMetaHumanSkeletalMeshEditTool::ScriptRemoveFaceLandmark(const int32 VertexId)
+{
+	const FString OperationName = TEXT("RemoveFaceLandmark");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return {};
+	}
+	const int32 LandmarkIndex = FindScriptFaceLandmark(OperationName, VertexId);
+	if (LandmarkIndex == INDEX_NONE)
+	{
+		return {};
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	BeginInteraction();
+	RemoveFaceLandmark(LandmarkIndex);
+	EndInteraction();
+	return MakeScriptFaceLandmarks();
+}
+
+TMap<FName, FVector> UMetaHumanSkeletalMeshEditTool::ScriptResetFace()
+{
+	const FString OperationName = TEXT("ResetFace");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return {};
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	// A new character's face is fitted to its body, so the reset face is fitted again.
+	BeginInteraction();
+	ResetFace();
+	UpdateFaceFromBody(ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+	OnFaceStateChanged.Broadcast();
+	EndInteraction();
+	return MakeScriptFaceRegions();
+}
+
+TMap<FName, FVector> UMetaHumanSkeletalMeshEditTool::BlendFace(
+	const TArray<FMetaHumanSkelMeshToolEditState>& Sources,
+	const TArray<float>& Ratios,
+	const float Strength,
+	const FName Region,
+	const bool bSymmetric)
+{
+	const FString OperationName = TEXT("BlendFace");
+	const bool bIsAttached = CheckScriptAttached(OperationName);
+	if (!bIsAttached)
+	{
+		return {};
+	}
+	if (Sources.IsEmpty() || Sources.Num() != Ratios.Num())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: sources has %d entries and ratios has %d; give one or more sources, with one ratio for each."),
+			*OperationName, Sources.Num(), Ratios.Num()));
+		return {};
+	}
+	if (!(Strength >= 0.0f && Strength <= 1.0f))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: the strength is %g; give a strength from 0 to 1."), *OperationName, Strength));
+		return {};
+	}
+	double RatioSum = 0.0;
+	for (int32 Index = 0; Index < Ratios.Num(); ++Index)
+	{
+		if (!(Ratios[Index] >= 0.0f && FMath::IsFinite(Ratios[Index])))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: ratios[%d] is %g; each ratio must be a finite number, 0 or more."), *OperationName, Index, Ratios[Index]));
+			return {};
+		}
+		RatioSum += Ratios[Index];
+	}
+	if (RatioSum == 0.0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: every ratio is 0, so no source can be blended in; give at least one source a ratio above 0."), *OperationName));
+		return {};
+	}
+	// The face model's Blend takes a negative region as every region but the neck.
+	const int32 AllRegions = INDEX_NONE;
+	const int32 RegionIndex = Region.IsNone() ? AllRegions : FindScriptFaceRegion(OperationName, Region);
+	if (!Region.IsNone() && RegionIndex == INDEX_NONE)
+	{
+		return {};
+	}
+
+	TArray<TSharedPtr<const FFaceState>> SourceStates;
+	for (int32 Index = 0; Index < Sources.Num(); ++Index)
+	{
+		if (Sources[Index].FaceStateData.GetSize() == 0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: sources[%d] has no stored face; a character whose face was never edited has the face a new character has, which reset_face gives."),
+				*OperationName, Index));
+			return {};
+		}
+		TSharedPtr<FFaceState> SourceFace = MakeBlendSourceFaceState(Sources[Index]);
+		if (!SourceFace.IsValid())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: sources[%d] is not a face this character's face model can read; give the edit state of a character made with the same face model."),
+				*OperationName, Index));
+			return {};
+		}
+		// A version-1 face is migrated against its own body when its character is opened; blending cannot do that.
+		if (SourceFace->GetInternalSerializationVersion() == 1)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: sources[%d] stores its face in the older version-1 format, which blending does not convert; use a character whose face is stored in the current format."),
+				*OperationName, Index));
+			return {};
+		}
+		SourceStates.Add(MoveTemp(SourceFace));
+	}
+	const FCharacterEditOperation Operation = BeginScriptFaceEdit(OperationName);
+	if (!Operation.IsAcquired())
+	{
+		return {};
+	}
+
+	// A strength of 0 blends nothing in, so there is no edit to record.
+	if (Strength == 0.0f)
+	{
+		return MakeScriptFaceRegions();
+	}
+
+	// As in the editor's blend tool, the weights share out the strength, so they add up to it.
+	TArray<float> Weights;
+	Weights.Reserve(Ratios.Num());
+	for (const float Ratio : Ratios)
+	{
+		Weights.Add(static_cast<float>(static_cast<double>(Strength) * Ratio / RatioSum));
+	}
+
+	const TSharedRef<const FFaceState> StartState = GetFaceState();
+	BeginInteraction();
+	BlendFaceRegion(RegionIndex, StartState, SourceStates, Weights, EBlendOptions::Both, bSymmetric);
+	EndInteraction();
+	return MakeScriptFaceRegions();
+}
+
 // Changing the body does not re-align previously committed face DNA; callers own DNA freshness.
 bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 {
@@ -1496,6 +1921,31 @@ TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::SetFaceGizmoPosition(TSharedRe
 	OnFaceStateChanged.Broadcast();
 
 	return UE::MetaHuman::StateOps::EvaluateFaceGizmosFromVertices(*FaceState, FaceEval.Vertices);
+}
+
+TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::TranslateFaceGizmo(
+	TSharedRef<const FFaceState> InStartState,
+	int32 InGizmoIndex,
+	const FVector3f& InDelta,
+	bool bInSymmetric)
+{
+	using namespace UE::MetaHuman::SkeletalMeshEditTool::Private;
+
+	if (!InStartState->HasGizmo(InGizmoIndex))
+	{
+		return GetFaceGizmos();
+	}
+
+	// The bounds come from the start state, not the live one, so a drag's limit stays put instead of recentering on each
+	// frame's result. The solver's own hard clamp on top of the soft limit would pin the handle near its start.
+	FVector3f BeginPosition;
+	InStartState->GetGizmoPosition(InGizmoIndex, BeginPosition);
+	FVector3f MinBounds;
+	FVector3f MaxBounds;
+	InStartState->GetGizmoPositionBounds(InGizmoIndex, MinBounds, MaxBounds, GizmoBBoxReduction, bGizmoExpandBoundsToCurrent);
+	const FVector3f ConstrainedDelta = ConstrainGizmoTranslation(BeginPosition, MinBounds, MaxBounds, InDelta);
+	const bool bEnforceBounds = false;
+	return SetFaceGizmoPosition(InStartState, InGizmoIndex, BeginPosition + ConstrainedDelta, bInSymmetric, bEnforceBounds);
 }
 
 TArray<FVector3f> UMetaHumanSkeletalMeshEditTool::SetFaceGizmoRotation(TSharedRef<const FFaceState> InStartState, int32 InGizmoIndex, const FVector3f& InRotation, bool bInSymmetric, bool bInEnforceBounds)

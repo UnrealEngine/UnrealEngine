@@ -4405,6 +4405,11 @@ bool MetaHumanCreatorAPI::State::HasLandmark(int VertexIndex) const
     return GetItemIndex<int>(m->dmtLandmarkData->vertexIndices, VertexIndex) >= 0;
 }
 
+std::vector<int> MetaHumanCreatorAPI::State::GetLandmarkVertexIndices() const
+{
+    return m->dmtLandmarkData->vertexIndices;
+}
+
 bool MetaHumanCreatorAPI::State::AddLandmark(int VertexIndex)
 {
     try

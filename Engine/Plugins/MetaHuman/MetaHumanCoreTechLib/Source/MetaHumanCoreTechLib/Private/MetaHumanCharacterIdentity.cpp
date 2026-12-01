@@ -186,6 +186,18 @@ TSharedPtr<FMetaHumanCharacterIdentity::FState> FMetaHumanCharacterIdentity::Cre
 	return State;
 }
 
+TArray<FString> FMetaHumanCharacterIdentity::GetRegionNames() const
+{
+	check(Impl->MHCAPI);
+
+	TArray<FString> Out;
+	for (const std::string& RegionName : Impl->MHCAPI->GetRegionNames())
+	{
+		Out.Add(UTF8_TO_TCHAR(RegionName.c_str()));
+	}
+	return Out;
+}
+
 TArray<FString> FMetaHumanCharacterIdentity::GetPresetNames() const
 {
 	check(Impl->MHCAPI);
@@ -840,6 +852,12 @@ int32 FMetaHumanCharacterIdentity::FState::NumGizmos() const
 	return static_cast<int32>(Impl->MHCState->NumGizmos());
 }
 
+bool FMetaHumanCharacterIdentity::FState::HasGizmo(int32 InGizmoIndex) const
+{
+	check(Impl->MHCState);
+	return Impl->MHCState->HasGizmo(static_cast<int>(InGizmoIndex));
+}
+
 int32 FMetaHumanCharacterIdentity::FState::NumLandmarks() const
 {
 	check(Impl->MHCState);
@@ -904,6 +922,55 @@ bool FMetaHumanCharacterIdentity::FState::HasLandmark(int32 InVertexIndex) const
 	check(Impl->MHCState);
 
 	return Impl->MHCState->HasLandmark(InVertexIndex);
+}
+
+TArray<int32> FMetaHumanCharacterIdentity::FState::GetLandmarkVertexIndices() const
+{
+	check(Impl->MHCState);
+
+	const std::vector<int> VertexIndices = Impl->MHCState->GetLandmarkVertexIndices();
+	return TArray<int32>(VertexIndices.data(), static_cast<int32>(VertexIndices.size()));
+}
+
+TArray<int32> FMetaHumanCharacterIdentity::FState::FindNearestFaceVertices(const FVector3f& InPoint, int32 InMaxCount, TArray<FVector3f>& OutPositions) const
+{
+	check(Impl->MHCAPI);
+
+	// Face vertices, as SelectFaceVertex and the landmarks index them, are the vertices of the first DNA mesh.
+	const int32 FaceMeshIndex = 0;
+	const int32 NumFaceVertices = static_cast<int32>(Impl->MHCAPI->GetNumLOD0MeshVertices(FaceMeshIndex));
+	const int32 Count = FMath::Clamp(InMaxCount, 0, FMath::Max(NumFaceVertices, 0));
+	const TArray<FVector3f> Vertices = Evaluate().Vertices;
+
+	// A heap of the Count nearest vertices so far, the farthest of them on top. Equal distances are ordered by vertex
+	// index, so the result is the same as sorting every vertex.
+	TArray<TPair<float, int32>> Nearest;
+	Nearest.Reserve(Count);
+	const auto FarthestOnTop = [](const TPair<float, int32>& InA, const TPair<float, int32>& InB) { return InB < InA; };
+	for (int32 VertexIndex = 0; Count > 0 && VertexIndex < NumFaceVertices; ++VertexIndex)
+	{
+		const TPair<float, int32> Candidate(FVector3f::DistSquared(GetVertex(Vertices, FaceMeshIndex, VertexIndex), InPoint), VertexIndex);
+		if (Nearest.Num() < Count)
+		{
+			Nearest.HeapPush(Candidate, FarthestOnTop);
+		}
+		else if (Candidate < Nearest.HeapTop())
+		{
+			Nearest.HeapPopDiscard(FarthestOnTop, EAllowShrinking::No);
+			Nearest.HeapPush(Candidate, FarthestOnTop);
+		}
+	}
+	Nearest.Sort();
+
+	TArray<int32> Out;
+	Out.Reserve(Nearest.Num());
+	OutPositions.Reset(Nearest.Num());
+	for (const TPair<float, int32>& Vertex : Nearest)
+	{
+		Out.Add(Vertex.Value);
+		OutPositions.Add(GetVertex(Vertices, FaceMeshIndex, Vertex.Value));
+	}
+	return Out;
 }
 
 void FMetaHumanCharacterIdentity::FState::AddLandmark(int32 InVertexIndex)

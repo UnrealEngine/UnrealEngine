@@ -409,6 +409,99 @@ public:
 	UE_API UAsyncFunctionResultVoid* SelectBodyMesh(FName BodyMeshName);
 
 	/**
+	 * For scripts: the face regions by name, each at the position of its handle in the editor's Move tool. A region with no
+	 * handle is not listed. Positions are in the character's space, in centimeters: X across the face, Y toward its front,
+	 * Z up. MoveFaceRegion and BlendFace take the names.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TMap<FName, FVector> GetFaceRegions() const;
+
+	/**
+	 * For scripts: moves a face region by Delta, in centimeters, as one undoable edit, as dragging its handle in the
+	 * editor does: past the region's bounds the move eases to a stop. With bSymmetric, as with the editor's Symmetric
+	 * Manipulation, the mirrored region is given this region's mirrored placement, even for a zero delta.
+	 * Returns the regions as GetFaceRegions gives them. Raises a script error for an unknown region, a delta that is not
+	 * finite or has a value beyond 10000 cm, while a sculpt drag is in progress, or while another script edit is running.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TMap<FName, FVector> MoveFaceRegion(FName Region, const FVector& Delta, bool bSymmetric = true);
+
+	/**
+	 * For scripts: the face landmarks, the handles of the editor's Sculpt tool, by the ID of the head-mesh vertex each one
+	 * is on, at that vertex's position in the character's space.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetFaceLandmarks"), Category = "MetaHuman|Sculpt")
+	UE_API TMap<int32, FVector> ScriptGetFaceLandmarks() const;
+
+	/**
+	 * For scripts: the Count head-mesh vertices nearest Point, in the character's space, by vertex ID with their
+	 * positions. Use it to choose where to add a landmark. Raises a script error for a count below 1 or a point that is
+	 * not finite or has a value beyond 10000 cm.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TMap<int32, FVector> GetFaceVerticesNear(const FVector& Point, int32 Count = 8) const;
+
+	/**
+	 * For scripts: moves the landmark on a head-mesh vertex by Delta, in centimeters, as one undoable edit, as dragging
+	 * it in the editor does. The face follows only part of the delta: a landmark guides the face's shape rather than
+	 * moving its vertex. With bSymmetric, the mirrored landmark moves too. Returns the landmarks as GetFaceLandmarks gives
+	 * them. Raises a script error for a vertex that is not a landmark, a delta that is not finite or has a value beyond
+	 * 10000 cm, while a sculpt drag is in progress, or while another script edit is running.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TMap<int32, FVector> MoveFaceLandmark(int32 VertexId, const FVector& Delta, bool bSymmetric = true);
+
+	/**
+	 * For scripts: adds a landmark on the head-mesh vertex nearest Point, in the character's space, as one undoable edit.
+	 * As a Ctrl-click in the editor does, it also adds one on the mirrored vertex, unless the vertex is on the face's
+	 * center line. Returns the IDs of the vertices given landmarks, the nearest first. Raises a script error when the
+	 * nearest vertex already has a landmark, for a point that is not finite or has a value beyond 10000 cm, while a sculpt
+	 * drag is in progress, or while another script edit is running.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "AddFaceLandmark"), Category = "MetaHuman|Sculpt")
+	UE_API TArray<int32> ScriptAddFaceLandmark(const FVector& Point);
+
+	/**
+	 * For scripts: removes the landmark on a head-mesh vertex, and the one on its mirrored vertex, as one undoable edit,
+	 * as a Ctrl-click on it in the editor does. Returns the remaining landmarks as GetFaceLandmarks gives them. Raises a
+	 * script error for a vertex that is not a landmark, while a sculpt drag is in progress, or while another script edit
+	 * is running.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "RemoveFaceLandmark"), Category = "MetaHuman|Sculpt")
+	UE_API TMap<int32, FVector> ScriptRemoveFaceLandmark(int32 VertexId);
+
+	/**
+	 * For scripts: gives the face the shape a new character has, fitted to the current body, as one undoable edit. The
+	 * landmarks stay as they are. Returns the regions as GetFaceRegions gives them. Raises a script error while a sculpt
+	 * drag is in progress or while another script edit is running.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "ResetFace"), Category = "MetaHuman|Sculpt")
+	UE_API TMap<FName, FVector> ScriptResetFace();
+
+	/**
+	 * For scripts: blends the face toward other characters' faces, given as their saved edit states, as one undoable edit,
+	 * as the editor's blend tool does.
+	 * Strength, from 0 to 1, is how far the face goes: 0 leaves it as it is, and 1 gives it the sources' shape.
+	 * Ratios has one finite value of 0 or more per source and shares the strength out between the sources: each source's weight
+	 * is Strength * its ratio / the sum of the ratios, so the weights add up to Strength.
+	 * Region names the one region to blend, which takes the sources' shape and its offset from the regions around it;
+	 * leave it out to blend every region but the neck. Proportions and features blend together. A source's head scale is
+	 * not blended, as in the editor.
+	 * With bSymmetric, a one-region blend also blends the mirrored region; a blend of every region covers both sides
+	 * either way. Returns the regions as GetFaceRegions gives them. Raises a script error for no sources, a ratio count
+	 * that differs from the source count, a strength outside 0 to 1, a ratio that is negative or not finite, ratios that are all 0, a source
+	 * with no stored face, one this character's face model cannot read or one stored in the older version-1 format, an
+	 * unknown region, while a sculpt drag is in progress, or while another script edit is running.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TMap<FName, FVector> BlendFace(
+		const TArray<FMetaHumanSkelMeshToolEditState>& Sources,
+		const TArray<float>& Ratios,
+		float Strength,
+		FName Region = NAME_None,
+		bool bSymmetric = true);
+
+	/**
 	 * Commits the fixed-body selection and, when neck-adapt data exists, its adapted face state in one transaction.
 	 * Invalidates the body target for host replacement.
 	 */
@@ -490,6 +583,17 @@ public:
 	 * Returns evaluated gizmo positions; flags control bounds/symmetry. Editor/game thread only.
 	 */
 	UE_API TArray<FVector3f> SetFaceGizmoPosition(TSharedRef<const FFaceState> InState, int32 InGizmoIndex, const FVector3f& InPosition, bool bInSymmetric, bool bInEnforceBounds);
+
+	/**
+	 * Moves a gizmo by InDelta from its position in InStartState, as a drag does: past the gizmo's position bounds in
+	 * InStartState the move eases to a stop rather than being clamped. Otherwise as SetFaceGizmoPosition. Does nothing for
+	 * a region with no gizmo, and returns the current gizmo positions.
+	 */
+	UE_API TArray<FVector3f> TranslateFaceGizmo(
+		TSharedRef<const FFaceState> InStartState,
+		int32 InGizmoIndex,
+		const FVector3f& InDelta,
+		bool bInSymmetric);
 	
 	/**
 	 * Sets a gizmo rotation from InState, updates the target, marks face state dirty, and broadcasts its change.
@@ -964,6 +1068,30 @@ private:
 
 	/** Fails a pending SelectBodyMesh and frees the asset for other script edits, for Shutdown. */
 	void CancelPendingSelectBodyMesh();
+
+	/** Starts a script face edit; raises a script error and returns an unacquired operation during a sculpt drag. */
+	FCharacterEditOperation BeginScriptFaceEdit(const FString& InOperationName) const;
+
+	/**
+	 * The face model's regions that have a gizmo, each name with its gizmo index, in gizmo order. Regions with no gizmo
+	 * are left out, so a position in this list is not a gizmo index.
+	 */
+	TArray<TPair<FName, int32>> GetFaceRegionGizmos() const;
+
+	/** The gizmo index of InRegion; raises a script error and returns INDEX_NONE for an unknown region. */
+	int32 FindScriptFaceRegion(const FString& InOperationName, FName InRegion) const;
+
+	/** The landmark index on InVertexId; raises a script error and returns INDEX_NONE when it has no landmark. */
+	int32 FindScriptFaceLandmark(const FString& InOperationName, int32 InVertexId) const;
+
+	/**
+	 * The face of a blend source: its stored face read with this tool's face model. A blend reads only the face's
+	 * shape, so the source's body context and variants are left out. Null when the face cannot be read.
+	 */
+	TSharedPtr<FFaceState> MakeBlendSourceFaceState(const FEditState& InSource) const;
+
+	TMap<FName, FVector> MakeScriptFaceRegions() const;
+	TMap<int32, FVector> MakeScriptFaceLandmarks() const;
 
 	/** Holds the edited asset's lock from SelectBodyMesh until its deferred fit lands, fails or is canceled. */
 	FCharacterEditOperation PendingSelectBodyMeshOperation;

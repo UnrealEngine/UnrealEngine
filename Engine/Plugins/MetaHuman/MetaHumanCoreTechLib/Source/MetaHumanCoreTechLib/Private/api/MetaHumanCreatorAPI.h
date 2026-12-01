@@ -454,6 +454,9 @@ public:
 
     TITAN_API bool HasLandmark(int VertexIndex) const;
 
+    //! @returns the face mesh vertex index of each landmark, in landmark order
+    TITAN_API std::vector<int> GetLandmarkVertexIndices() const;
+
     TITAN_API bool RemoveLandmark(int LandmarkIndex);
 
     TITAN_API int SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
