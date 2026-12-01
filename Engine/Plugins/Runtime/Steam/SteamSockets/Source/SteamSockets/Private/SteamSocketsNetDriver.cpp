@@ -233,6 +233,12 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 
 	InitConnectionlessHandler();
 
+	FSteamSocketsSubsystem* SteamSubsystem = static_cast<FSteamSocketsSubsystem*>(GetSocketSubsystem());
+	check(SteamSubsystem);
+
+	// A previous listener (e.g. during non-seamless travel) may still hold the port until the next tick.
+	SteamSubsystem->CleanSocketInformation(false);
+
 	// Tell the SteamAPI to actually start listening.
 	// This will actually create the socket with the SDK
 	if (!bIsDelayedNetworkAccess && Socket->Listen(0) == false)
@@ -244,9 +250,6 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	}
 
 	// Watch for connections that come in.
-	FSteamSocketsSubsystem* SteamSubsystem = static_cast<FSteamSocketsSubsystem*>(GetSocketSubsystem());
-	check(SteamSubsystem);
-
 	if (!bIsDelayedNetworkAccess)
 	{
 		SteamSubsystem->LinkNetDriver(Socket, this);

@@ -137,6 +137,7 @@ PACKAGE_SCOPE:
 	UE_API void RemoveSocketsForListener(FSteamSocket* ListenerSocket);
 	UE_API void QueueRemoval(SteamSocketHandles SocketHandle);
 	UE_API void LinkNetDriver(FSocket* Socket, USteamSocketsNetDriver* NewNetDriver);
+	UE_API void CleanSocketInformation(bool bForceClean);
 
 	// Delayed listen socket helpers.
 	UE_API void AddDelayedListener(FSteamSocket* ListenSocket, USteamSocketsNetDriver* NewNetDriver);
@@ -166,7 +167,6 @@ protected:
 	UE_API virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 	//~ End FSelfRegisteringExec Interface
 
-	UE_API void CleanSocketInformation(bool bForceClean);
 	UE_API void DumpSocketInformationMap() const;
 
 	/** Single instantiation of this subsystem */
