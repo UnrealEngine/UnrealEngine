@@ -1,15 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "IPythonScriptPlugin.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "PythonScriptTypes.h"
+#include "UObject/Interface.h"
 #include "UObject/Package.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "Tests/PythonInterfaceTestTypes.h"
@@ -597,6 +603,99 @@ bool FPythonInterfaceParentEventWarningTest::RunTest(const FString& Parameters)
 		"    def py_interface_test_parent_event(self, value):\n"
 		"        return value * 3\n")));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPythonInterfaceBlueprintInterfaceTest, "System.Plugins.PythonScriptPlugin.Interfaces.BlueprintInterface", UE::PythonScriptPlugin::Tests::Interfaces::TestFlags)
+bool FPythonInterfaceBlueprintInterfaceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PythonScriptPlugin::Tests::Interfaces;
+
+	if (!IsPythonAvailable(*this))
+	{
+		return true;
+	}
+
+	// A Blueprint Interface with two events, Ping and Pong, that each return an integer Value. Its compiled
+	// events carry script bytecode, unlike the events of a C++ interface.
+	UPackage* Package = CreatePackage(*MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/PyInterfaceTestBPI")).ToString());
+	Package->SetFlags(RF_Transient);
+	UBlueprint* Interface = FKismetEditorUtilities::CreateBlueprint(UInterface::StaticClass(), Package, TEXT("PyInterfaceTestBPI"), BPTYPE_Interface,
+		UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+	if (!TestNotNull(TEXT("A Blueprint Interface is created"), Interface))
+	{
+		return false;
+	}
+
+	for (const TCHAR* EventName : { TEXT("Ping"), TEXT("Pong") })
+	{
+		UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Interface, EventName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddFunctionGraph<UClass>(Interface, Graph, /*bIsUserCreated*/true, nullptr);
+
+		TArray<UK2Node_FunctionEntry*> EntryNodes;
+		Graph->GetNodesOfClass(EntryNodes);
+		if (!TestEqual(FString::Printf(TEXT("Event %s has one entry node"), EventName), EntryNodes.Num(), 1))
+		{
+			return false;
+		}
+
+		FEdGraphPinType IntPinType;
+		IntPinType.PinCategory = UEdGraphSchema_K2::PC_Int;
+		UK2Node_FunctionResult* ResultNode = FBlueprintEditorUtils::FindOrCreateFunctionResultNode(EntryNodes[0]);
+		ResultNode->CreateUserDefinedPin(TEXT("Value"), IntPinType, EGPD_Input);
+	}
+
+	FKismetEditorUtilities::CompileBlueprint(Interface);
+	UClass* InterfaceClass = Interface->GeneratedClass;
+	if (!TestNotNull(TEXT("The Blueprint Interface is compiled"), InterfaceClass))
+	{
+		return false;
+	}
+
+	// Python and C++ calls to Ping reach the Python override, and Pong, which isn't overridden, returns the default.
+	const FString Source = FString::Printf(TEXT(
+		"import unreal\n"
+		"BPI = unreal.get_type_from_class(unreal.load_class(None, '%s'))\n"
+		"\n"
+		"@unreal.uclass()\n"
+		"class PyInterfaceTestBPIImplementer(unreal.PyInterfaceTestBase, BPI):\n"
+		"    @unreal.ufunction(override=True)\n"
+		"    def ping(self):\n"
+		"        return 7\n"
+		"\n"
+		"cdo = unreal.get_default_object(PyInterfaceTestBPIImplementer.static_class())\n"
+		"assert cdo.call_method('Ping') == 7\n"
+		"assert cdo.call_method('Pong') == 0\n"
+		"assert cdo.ping() == 7\n"),
+		*InterfaceClass->GetPathName());
+	if (!RunPython(*this, TEXT("A class implementing a Blueprint Interface is generated and its events can be called from Python"), Source))
+	{
+		Interface->MarkAsGarbage();
+		return false;
+	}
+
+	UClass* ImplementerClass = FindGeneratedClass(TEXT("PyInterfaceTestBPIImplementer"));
+	if (TestNotNull(TEXT("The generated class is found"), ImplementerClass))
+	{
+		TestTrue(TEXT("It implements the Blueprint Interface"), ImplementerClass->ImplementsInterface(InterfaceClass));
+
+		UObject* Implementer = NewObject<UObject>(GetTransientPackage(), ImplementerClass);
+		UFunction* PingFunc = Implementer->FindFunction(TEXT("Ping"));
+		if (TestNotNull(TEXT("The object has a Ping function"), PingFunc))
+		{
+			TestTrue(TEXT("Ping is the Python override, with no script of its own"), PingFunc->GetOwnerClass() == ImplementerClass && PingFunc->Script.IsEmpty());
+
+			FStructOnScope Params(PingFunc);
+			Implementer->ProcessEvent(PingFunc, Params.GetStructMemory());
+			const FIntProperty* ValueProp = CastField<FIntProperty>(PingFunc->FindPropertyByName(TEXT("Value")));
+			if (TestNotNull(TEXT("Ping has an integer Value output"), ValueProp))
+			{
+				TestEqual(TEXT("C++ reaches the Python override of Ping"), ValueProp->GetPropertyValue_InContainer(Params.GetStructMemory()), 7);
+			}
+		}
+	}
+
+	Interface->MarkAsGarbage();
 	return true;
 }
 
