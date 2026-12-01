@@ -3411,6 +3411,12 @@ struct FDeleteEntryHelper
 		check(NULL != Blueprint);
 
 		const FProperty* VariableProperty = FindFProperty<FProperty>(Blueprint->SkeletonGeneratedClass, VarName);
+		if (!VariableProperty)
+		{
+			// Deletion goes by name, so the Blueprint's own variable can be removed without a property
+			return FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VarName) != INDEX_NONE;
+		}
+
 		const UClass* VarSourceClass = VariableProperty->GetOwnerChecked<const UClass>();
 		const bool bIsBlueprintVariable = (VarSourceClass == Blueprint->SkeletonGeneratedClass);
 		const int32 VarInfoIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VariableProperty->GetFName());
