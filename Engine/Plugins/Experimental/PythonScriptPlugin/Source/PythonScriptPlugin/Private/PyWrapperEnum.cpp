@@ -451,8 +451,15 @@ PyTypeObject InitializePyWrapperEnumType()
 			{
 				return nullptr;
 			}
-			int64 EnumEntryValue = FPyWrapperEnum::GetEnumEntryValue(InSelf);
+
 			UEnum* Enum = FPyWrapperEnumMetaData::GetEnum(InSelf);
+			if (!Enum)
+			{
+				PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Enum is null! This enum value was released, for example because its User Defined Enum was deleted."));
+				return nullptr;
+			}
+
+			const int64 EnumEntryValue = FPyWrapperEnum::GetEnumEntryValue(InSelf);
 			return PyConversion::Pythonize(Enum->GetDisplayNameTextByValue(EnumEntryValue));
 		}
 	};
