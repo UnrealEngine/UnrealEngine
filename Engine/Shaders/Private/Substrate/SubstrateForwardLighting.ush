@@ -13,9 +13,10 @@
 #if VIRTUAL_SHADOW_MAP
 #include "../BlueNoise.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionCommon.ush"
-#if SUPPORT_VSM_FOWARD_QUALITY > 0
+#if SUPPORT_VSM_FOWARD_QUALITY > 0 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionFilter.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionDirectional.ush"
+#include "../VirtualShadowMaps/VirtualShadowMapProjectionSpot.ush"
 #endif // SUPPORT_VSM_FOWARD_QUALITY
 #endif // VIRTUAL_SHADOW_MAP
 
@@ -141,7 +142,7 @@ float3 SubstrateForwardLighting(
 	BRANCH
 	if ( ForwardLightStruct.DirectionalLightVSM != INDEX_NONE )
 	{
-		#if SUPPORT_VSM_FOWARD_QUALITY == 1
+		#if SUPPORT_VSM_FOWARD_QUALITY == 1 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW
 		{
 			const FLightShaderParameters DirectionalLight = ConvertToLightShaderParameters(DirLightData);
 
@@ -638,13 +639,13 @@ float3 SubstrateForwardLighting(
 					LightData.Color *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 					#endif
 
-					#if VIRTUAL_SHADOW_MAP && SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT
+					#if VIRTUAL_SHADOW_MAP && (SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT || MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW)
 					BRANCH
 					if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE)
 					{
 						float DynamicShadowFactor = 1.f;
 						LightData.ShadowedBits = 1;
-						#if SUPPORT_VSM_FOWARD_QUALITY == 1
+						#if SUPPORT_VSM_FOWARD_QUALITY == 1 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW
 						{
 							const FLightShaderParameters LocalLightShaderParameters = ConvertToLightShaderParameters(LightData);
 
