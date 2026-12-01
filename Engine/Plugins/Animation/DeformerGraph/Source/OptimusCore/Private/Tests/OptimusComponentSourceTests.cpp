@@ -456,12 +456,14 @@ bool FOptimusSkinnedMeshOutputReadbackTest::RunTest(const FString& Parameters)
 	}
 
 	UWorld* World = WorldWrapper.GetTestWorld();
+	TGuardValue<uint64> FrameCounterGuard(GFrameCounter, GFrameCounter);
 	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(World, NAME_None, RF_Transient);
 	Component->SetSkeletalMeshAsset(SkeletalMesh);
 	Component->RegisterComponentWithWorld(World);
 	ON_SCOPE_EXIT
 	{
 		Component->UnregisterComponent();
+		FlushRenderingCommands();
 	};
 
 	if (!TestNotNull(TEXT("The registered component has a mesh object"), Component->MeshObject))
@@ -504,17 +506,27 @@ bool FOptimusSkinnedMeshOutputReadbackTest::RunTest(const FString& Parameters)
 
 	const uint32 SameFramePositionPattern = 0x3fc00000u;
 	const FDeformerOutputSnapshot Frame0Repeat = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, SameFramePositionPattern, TangentPattern, ColorPattern, bWritePatterns, bNoClobberPool);
+	TestTrue(TEXT("Same-frame buffers copy to CPU readbacks"), Frame0Repeat.bReadbacksReady);
 	TestEqual(TEXT("Same-frame allocation reuses the position buffer"), Frame0Repeat.PositionRHI, Frame0.PositionRHI);
 	TestEqual(TEXT("Same-frame rewrite reads back the updated position pattern"), Frame0Repeat.PositionValue, SameFramePositionPattern);
 
+	const uint32 Frame1PositionPattern = 0x40000000u;
+	const uint16 Frame1TangentPattern = 0x2345u;
+	const uint32 Frame1ColorPattern = 0x22334455u;
 	AdvanceComponentFrame();
-	const FDeformerOutputSnapshot Frame1 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, 0x40000000u, 0x2345u, 0x22334455u, bWritePatterns, bClobberPool);
+	const FDeformerOutputSnapshot Frame1 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, Frame1PositionPattern, Frame1TangentPattern, Frame1ColorPattern, bWritePatterns, bClobberPool);
+	TestTrue(TEXT("Second frame buffers carry SourceCopy usage"), Frame1.bHasSourceCopyUsage);
+	TestTrue(TEXT("Second frame buffers copy to CPU readbacks"), Frame1.bReadbacksReady);
+	TestEqual(TEXT("Second frame position readback returns the written pattern"), Frame1.PositionValue, Frame1PositionPattern);
+	TestEqual(TEXT("Second frame tangent readback returns the written pattern"), Frame1.TangentValue, Frame1TangentPattern);
+	TestEqual(TEXT("Second frame color readback returns the written pattern"), Frame1.ColorValue, Frame1ColorPattern);
 	TestTrue(TEXT("Second frame allocates a second position buffer for ping-pong"), Frame1.PositionRHI != nullptr && Frame1.PositionRHI != Frame0.PositionRHI);
 	TestEqual(TEXT("Tangent buffer is reused across frames"), Frame1.TangentRHI, Frame0.TangentRHI);
 	TestEqual(TEXT("Color buffer is reused across frames"), Frame1.ColorRHI, Frame0.ColorRHI);
 
 	AdvanceComponentFrame();
 	const FDeformerOutputSnapshot Frame2 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, 0u, 0u, 0u, bNoWritePatterns, bNoClobberPool);
+	TestTrue(TEXT("Third frame buffers copy to CPU readbacks"), Frame2.bReadbacksReady);
 	TestEqual(TEXT("Third frame reuses the first frame's position buffer"), Frame2.PositionRHI, Frame0.PositionRHI);
 	TestEqual(TEXT("Third frame position buffer keeps Frame0's data across ping-pong"), Frame2.PositionValue, SameFramePositionPattern);
 	TestEqual(TEXT("Third frame keeps reusing the tangent buffer"), Frame2.TangentRHI, Frame0.TangentRHI);
