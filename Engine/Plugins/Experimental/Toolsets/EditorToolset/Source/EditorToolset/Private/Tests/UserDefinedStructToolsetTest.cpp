@@ -616,6 +616,21 @@ void FUserDefinedStructToolsetSpec::Define()
 			});
 			TestTrue(TEXT("Null struct raises"), Error.Contains(TEXT("must not be null")));
 		});
+
+		It(TEXT("ListVariables reports PropertyName"), [this]()
+		{
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
+			if (!TestNotNull(TEXT("Struct is created"), Struct))
+			{
+				return;
+			}
+			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
+
+			const FUserDefinedStructVariableInfo Info = FindVariable(Struct, TEXT("Health"));
+			TestNotEqual(TEXT("PropertyName differs from the friendly name"), Info.PropertyName, Info.Name);
+			TestNotNull(TEXT("PropertyName matches a property on the struct"),
+				Struct->FindPropertyByName(FName(*Info.PropertyName)));
+		});
 	});
 
 	Describe(TEXT("Null Struct guard"), [this]()

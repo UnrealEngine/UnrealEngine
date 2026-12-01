@@ -65,6 +65,7 @@ TArray<FUserDefinedStructVariableInfo> UUserDefinedStructToolset::ListVariables(
 		const FEdGraphPinType PinType = Var.ToPinType();
 		FUserDefinedStructVariableInfo Info;
 		Info.Name = Var.FriendlyName;
+		Info.PropertyName = Var.VarName.ToString();
 		Info.ElementType = PinElementTypeDisplay(PinType);
 		Info.ContainerType = PinType.ContainerType;
 		Info.DefaultValue = Var.DefaultValue;

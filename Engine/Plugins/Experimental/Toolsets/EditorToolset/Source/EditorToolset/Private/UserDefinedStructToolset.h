@@ -15,7 +15,7 @@ struct FEdGraphPinType;
 
 /**
  * A single variable on a user-defined struct. Used both as the result of ListVariables and as
- * the spec passed to the Add* tools. On Add input the ElementType field is ignored — the type
+ * the spec passed to the Add* tools. On Add input the ElementType field is ignored; the type
  * is supplied via the Add tool's dedicated argument.
  */
 USTRUCT(BlueprintType)
@@ -27,8 +27,13 @@ struct FUserDefinedStructVariableInfo
 	UPROPERTY()
 	FString Name;
 
+	/** Reflected (GUID-suffixed) name of the member's property on the struct. Output-only;
+	 *  ignored when passed to Add tools. */
+	UPROPERTY()
+	FString PropertyName;
+
 	/** Human-readable element type. When ContainerType is Map, this is the value type; the key
-	 *  is always string by convention. Output-only — ignored when passed to Add tools. */
+	 *  is always string by convention. Output-only; ignored when passed to Add tools. */
 	UPROPERTY()
 	FString ElementType;
 
