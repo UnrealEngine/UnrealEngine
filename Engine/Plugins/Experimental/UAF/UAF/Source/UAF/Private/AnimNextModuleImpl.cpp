@@ -29,6 +29,7 @@
 #include "Variables/AnimNextFieldPath.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
 #include "Variables/StructDataCache.h"
+#include "Variables/UAFVariableWarnings.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
 #include "BindableValue/UAFBindableTypes.h"
@@ -148,6 +149,8 @@ namespace UE::UAF
 
 		FSystemFactory::Init();
 
+		InitVariableWarnings();
+
         RegisterAssets();
 
 		FValueRuntimeRegistry::Init();
@@ -193,6 +196,8 @@ namespace UE::UAF
 	void FAnimNextModuleImpl::ShutdownModule()
 	{
 		UnregisterAttributeSchemaPrune();
+
+		DestroyVariableWarnings();
 
 		UnregisterAssets();
 #if UAF_TRACE_ENABLED

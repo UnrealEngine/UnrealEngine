@@ -68,6 +68,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableWarnings.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UObjectHash.h"
 #include "Misc/PackageAccessTracking.h"
@@ -1560,46 +1561,46 @@ bool UUAFRigVMAssetEditorData::MutateOutputBindableAtSite(const UE::UAF::Uncooke
 	return MutatePinBindableAtSite<FBindableOutputBase>(InSite, &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable, InMutate, bSetupUndoRedo);
 }
 
+void UUAFRigVMAssetEditorData::ReportBindingDiagnostic(const FAnimNextRigVMAssetCompileContext& InContext, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity) const
+{
+	const TInstancedStruct<FWorkspaceNavigationRequest> Navigation = InSite.BuildNavigationRequest ? InSite.BuildNavigationRequest() : FWorkspaceNavigationRequest::MakeForDetails(InSite.GetOwningObject(), InSite.PropertyPath);
+	UObject* NavigationObject = Navigation.IsValid() ? Navigation.Get<FWorkspaceNavigationRequest>().NavigationObject.Get() : nullptr;
+	if (NavigationObject != nullptr)
+	{
+		const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(InSeverity);
+		Message->AddToken(FTextToken::Create(InMessageText));
+		Message->AddToken(FUAFNavigationToken::Create(NavigationObject, Navigation, FText::FromString(InSite.GetBindablePath())));
+		HandleMessageFromCompiler(Message, true);
+	}
+	else if (InSeverity == EMessageSeverity::Error)
+	{
+		InContext.Error(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
+	}
+	else
+	{
+		InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
+	}
+}
+
 void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	const UObject* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 
-	auto ReportBindingDiagnostic = [&InContext, this](const FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity = EMessageSeverity::Warning)
-	{
-		const TInstancedStruct<FWorkspaceNavigationRequest> Navigation = InSite.BuildNavigationRequest ? InSite.BuildNavigationRequest() : FWorkspaceNavigationRequest::MakeForDetails(InSite.GetOwningObject(), InSite.PropertyPath);
-		UObject* NavigationObject = Navigation.IsValid() ? Navigation.Get<FWorkspaceNavigationRequest>().NavigationObject.Get() : nullptr;
-		if (NavigationObject != nullptr)
-		{
-			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(InSeverity);
-			Message->AddToken(FTextToken::Create(InMessageText));
-			Message->AddToken(FUAFNavigationToken::Create(NavigationObject, Navigation, FText::FromString(InSite.GetBindablePath())));
-			HandleMessageFromCompiler(Message, true);
-		}
-		else if (InSeverity == EMessageSeverity::Error)
-		{
-			InContext.Error(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
-		}
-		else
-		{
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} {1} @@"), InMessageText, FText::FromString(InSite.GetBindablePath()));
-		}
-	};
-
-	ForEachBindingProperty<FUAFOutputPropertyBinding>([&ReportBindingDiagnostic, ThisAsset](const FUAFOutputPropertyBinding& Binding, const FUAFBindingSite& Site)
+	ForEachBindingProperty<FUAFOutputPropertyBinding>([this, &InContext, ThisAsset](const FUAFOutputPropertyBinding& Binding, const FUAFBindingSite& Site)
 	{
 		const FAnimNextParamType Type = FBindableOutputBase::GetBindableOutputType(Site.GetBindableType(), Site.OwningOutput);
 		const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Binding, Type, ThisAsset);
 		if (Result != EBindingValidationResult::Valid)
 		{
 			const FText MessageText = FText::Format(LOCTEXT("InvalidOutputBinding", "Invalid write binding: {0}"), BindingPropertyUtils::Validation::ResultToText(Result));
-			ReportBindingDiagnostic(Site, MessageText);
+			ReportBindingDiagnostic(InContext, Site, MessageText);
 		}
 	});
 
 	// Variable / sub-property bindings, and bindable-hosted function sources.
-	ForEachBindingProperty<FBindableValueBase>([&ReportBindingDiagnostic, ThisAsset](const FBindableValueBase& InBindable, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableValueBase>([this, &InContext, ThisAsset](const FBindableValueBase& InBindable, const FUAFBindingSite& InSite)
 	{
 		const FUAFPropertyBinding* Binding = InBindable.GetBinding();
 		if (Binding == nullptr)
@@ -1615,12 +1616,12 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 			// Prefer the resolved name if available otherwise fall back to the binding's stored (bind-time) label
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? Binding->GetSourceLabel() : ResolvedFunctionName.ToString();
 			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
-			ReportBindingDiagnostic(InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
+			ReportBindingDiagnostic(InContext, InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
 		}
 	});
 
 	// Function calls outside a binding, such as the anim tree call function node.
-	ForEachBindingProperty<FUAFFunctionCall>([&ReportBindingDiagnostic, ThisAsset](const FUAFFunctionCall& InCall, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FUAFFunctionCall>([this, &InContext, ThisAsset](const FUAFFunctionCall& InCall, const FUAFBindingSite& InSite)
 	{
 		// A binding's function source is validated with its binding above
 		const FProperty* SiteProperty = InSite.GetProperty();
@@ -1636,12 +1637,12 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		{
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InCall.GetDebugName() : ResolvedFunctionName.ToString();
 			const FText MessageText = FText::Format(LOCTEXT("FunctionCallInvalid", "Function call '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
-			ReportBindingDiagnostic(InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
+			ReportBindingDiagnostic(InContext, InSite, MessageText, BindingPropertyUtils::Validation::GetSeverity(ValidationResult));
 		}
 	});
 
 	// Backwards compat for standalone function references (trait CallFunction, StateTree RigVM task/condition)
-	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportBindingDiagnostic, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FAnimNextFunctionReference>([this, &InContext, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
 	{
 		// A function call's reference is validated with its call or binding above
 		const FProperty* SiteProperty = InSite.GetProperty();
@@ -1658,12 +1659,12 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 			// Prefer the resolved current name; fall back to the reference's stored bind-time debug name when unresolved.
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InReference.GetDebugName() : ResolvedFunctionName.ToString();
 			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}': {1}"), FText::FromString(SourceLabel), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
-			ReportBindingDiagnostic(InSite, MessageText);
+			ReportBindingDiagnostic(InContext, InSite, MessageText);
 		}
 	});
 
 	// FBindableStruct with no valid StructClass/constant
-	ForEachBindingProperty<FBindableStruct>([&ReportBindingDiagnostic](const FBindableStruct& InBindable, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableStruct>([this, &InContext](const FBindableStruct& InBindable, const FUAFBindingSite& InSite)
 	{
 		if (InBindable.GetStructClass() == nullptr && !InBindable.GetConstantValue().IsValid() && InBindable.GetBinding() == nullptr)
 		{
@@ -1677,19 +1678,21 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 			}
 
 			const FText MessageText = LOCTEXT("BindableStructUnresolvedType", "Bindable struct has no struct type. Set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\").");
-			ReportBindingDiagnostic(InSite, MessageText);
+			ReportBindingDiagnostic(InContext, InSite, MessageText);
 		}
 	});
 
 	// FBindableEnum with no EnumClass (its int32 constant carries no type)
-	ForEachBindingProperty<FBindableEnum>([&ReportBindingDiagnostic](const FBindableEnum& InBindable, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableEnum>([this, &InContext](const FBindableEnum& InBindable, const FUAFBindingSite& InSite)
 	{
 		if (InBindable.GetEnumClass() == nullptr && InBindable.GetBinding() == nullptr)
 		{
 			const FText MessageText = LOCTEXT("BindableEnumUnresolvedType", "Bindable enum has no enum type. Set its EnumClass where the property is declared.");
-			ReportBindingDiagnostic(InSite, MessageText);
+			ReportBindingDiagnostic(InContext, InSite, MessageText);
 		}
 	});
+
+	ValidateOtherVariableReferences(InContext);
 }
 
 void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
@@ -2099,6 +2102,9 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 	}
 
 	checkf(bHasCompiledVariables, TEXT("Asset variables are expected to be compiled as part of compilation process"));
+
+	// A compile can fix or reintroduce a problem that was already warned about at runtime, so let it warn again
+	UE::UAF::ResetVariableWarnings();
 }
 
 void UUAFRigVMAssetEditorData::GatherDefaultComponents(UUAFRigVMAsset* InAsset)

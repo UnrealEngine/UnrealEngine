@@ -20,6 +20,7 @@
 #include "UObject/UnrealType.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFVariableTypeConversion.h"
+#include "Variables/UAFVariableWarnings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBindableTypes)
 
@@ -29,6 +30,39 @@
 
 namespace UE::UAF::Private
 {
+	// A binding whose source variable can't be found reads nothing, and most callers then silently use its constant.
+	// Besides a removed variable, this happens when nothing in the reading instance's host chain has a Shared Variables entry
+	// for the variable's provider, which asset compiles can't detect: an asset is compiled without knowing which host will run it.
+	// Warns once per reading asset, provider and variable (see ShouldWarnOnce), as bindings are read every update.
+	static void WarnUnresolvedBindingVariable(const FAnimNextVariableReference& SourceVariable, EPropertyBagResult Result, const FUAFAssetInstance& Instance)
+	{
+#if !NO_LOGGING
+		if (Result != EPropertyBagResult::PropertyNotFound)
+		{
+			return;
+		}
+
+		if (!ShouldWarnOnce(EVariableWarning::UnresolvedBinding, Instance.GetAssetObject(), SourceVariable))
+		{
+			return;
+		}
+
+		// A reference from legacy content can have a name and no provider, and no Shared Variables entry can fix that.
+		if (SourceVariable.GetObject() == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning,
+				"Binding to variable '%ls' names no provider, so it could not be resolved from '%ls' or the assets running it. Select the variable again.",
+				*SourceVariable.GetName().ToString(), *Instance.GetAssetName().ToString());
+			return;
+		}
+
+		const FString ProviderName = GetNameSafe(SourceVariable.GetObject());
+		UE_LOGF(LogAnimation, Warning,
+			"Binding to variable '%ls' of '%ls' could not be resolved from '%ls' or the assets running it. Check that the variable still exists and that one of these assets has a Shared Variables entry for '%ls'.",
+			*SourceVariable.GetName().ToString(), *ProviderName, *Instance.GetAssetName().ToString(), *ProviderName);
+#endif
+	}
+
 	// Reads the struct variable that Binding's sub-property path starts from, resolves the path against its value, and calls VisitLeaf with the leaf.
 	// The leaf memory is scratch memory that is only valid during VisitLeaf.
 	// Returns false if the variable can't be read or the path doesn't resolve, otherwise what VisitLeaf returns.
@@ -37,7 +71,14 @@ namespace UE::UAF::Private
 		FUAFAssetInstance&         Instance,
 		TFunctionRef<bool(TNonNullPtr<const FProperty> LeafProp, const void* LeafMemory)> VisitLeaf)
 	{
-		const FStructProperty* SourceStructProp = CastField<FStructProperty>(Binding.SourceVariable.ResolveProperty());
+		const FProperty* SourceProp = Binding.SourceVariable.ResolveProperty();
+		if (SourceProp == nullptr)
+		{
+			// The variable was removed, or the reference has no provider to find its struct type in.
+			WarnUnresolvedBindingVariable(Binding.SourceVariable, EPropertyBagResult::PropertyNotFound, Instance);
+			return false;
+		}
+		const FStructProperty* SourceStructProp = CastField<FStructProperty>(SourceProp);
 		if (!SourceStructProp || !SourceStructProp->Struct)
 		{
 			return false;
@@ -58,6 +99,7 @@ namespace UE::UAF::Private
 		const EPropertyBagResult GetResult = Instance.GetVariable(Binding.SourceVariable, SourceParamType, TArrayView<uint8>(StructMemory, StructSize));
 		if (GetResult != EPropertyBagResult::Success)
 		{
+			WarnUnresolvedBindingVariable(Binding.SourceVariable, GetResult, Instance);
 			return false;
 		}
 
@@ -147,6 +189,7 @@ namespace UE::UAF::Private
 			TargetParamType,
 			TArrayView<uint8>(static_cast<uint8*>(OutMem), static_cast<int32>(TargetParamType.GetSize())),
 			TargetProp);
+		WarnUnresolvedBindingVariable(SourceVariable, Result, Instance);
 		return Result == EPropertyBagResult::Success;
 	}
 
@@ -170,6 +213,7 @@ namespace UE::UAF::Private
 				*SourceVariable.GetName().ToString(), *GetNameSafe(SourceVariable.GetObject()),
 				SourceStructProp ? *GetNameSafe(SourceStructProp->Struct) : TEXT("a non-struct value"), *ExpectedStruct->GetName());
 		}
+		WarnUnresolvedBindingVariable(SourceVariable, Result, Instance);
 		return Result == EPropertyBagResult::Success;
 	}
 

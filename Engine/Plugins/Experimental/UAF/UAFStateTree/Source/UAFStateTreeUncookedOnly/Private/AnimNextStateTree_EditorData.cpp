@@ -30,6 +30,8 @@
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Tasks/AnimNextStateTreeRigVMTaskBase.h"
+#include "Tasks/UAFStateTreeSetVariableTask.h"
+#include "BindableValue/UAFOutputPropertyBinding.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
@@ -168,10 +170,124 @@ void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InS
 			{
 				Task->OnPreCompileAsset(Node.GetInstance());
 			}
+			else
+			{
+				UpdateSetVariableTask(Node, State);
+			}
 		}
 		return EStateTreeVisitor::Continue;
 	});
+	for (FStateTreeEditorNode& Node : StateTreeEditorData->GlobalTasks)
+	{
+		UpdateSetVariableTask(Node, *StateTreeEditorData);
+	}
 }
+
+void UAnimNextStateTree_EditorData::UpdateSetVariableTask(FStateTreeEditorNode& InNode, UObject& InOwner)
+{
+	// The variable's name or type may have changed since the task was set up.
+	// Take the type from the editor data, because this asset's own variables aren't compiled yet.
+	if (InNode.Node.GetPtr<FUAFStateTreeSetVariableTask>() != nullptr)
+	{
+		FUAFStateTreeSetVariableTaskInstanceData* InstanceData = InNode.GetInstance().GetMutablePtr<FUAFStateTreeSetVariableTaskInstanceData>();
+		// A value that isn't set up is left to the task's compile to report, so the task doesn't silently write a default nobody chose.
+		if (InstanceData != nullptr && InstanceData->GetValueDesc() != nullptr)
+		{
+			const FAnimNextParamType VariableType = UE::UAF::UncookedOnly::FUtils::FindVariableType(InstanceData->Variable);
+			// Only a native struct's variables carry editor metadata.
+			const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InstanceData->Variable.GetObject());
+			const FProperty* MetaDataSource = ProviderStruct ? ProviderStruct->FindPropertyByName(InstanceData->Variable.GetName()) : nullptr;
+			// The compile can run inside the edit that made the value stale, so the owner joins that edit's transaction.
+			FUAFStateTreeSetVariableTask::UpdateValueToVariable(*InstanceData, VariableType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, MetaDataSource, &InOwner);
+		}
+	}
+}
+
+#define LOCTEXT_NAMESPACE "AnimNextStateTree_EditorData"
+
+void UAnimNextStateTree_EditorData::ValidateOtherVariableReferences(const FAnimNextRigVMAssetCompileContext& InContext) const
+{
+	Super::ValidateOtherVariableReferences(InContext);
+
+	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UStateTreeEditorData* StateTreeEditorData = AnimStateTree && AnimStateTree->StateTree ? Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData) : nullptr;
+	if (StateTreeEditorData == nullptr)
+	{
+		return;
+	}
+
+	// A disabled state never runs, and neither do the states under it, because selection stops at the disabled state.
+	// A Subtree state is a root of its own, so Linked states enter it past a disabled parent.
+	// The visit reaches a parent before its children.
+	TSet<const UStateTreeState*> SkippedStates;
+	StateTreeEditorData->VisitHierarchy([this, &InContext, &SkippedStates, AnimStateTree](UStateTreeState& State, UStateTreeState* ParentState)
+	{
+		if (!State.bEnabled || (State.Type != EStateTreeStateType::Subtree && SkippedStates.Contains(ParentState)))
+		{
+			SkippedStates.Add(&State);
+			return EStateTreeVisitor::Continue;
+		}
+		for (const FStateTreeEditorNode& Node : State.Tasks)
+		{
+			ValidateSetVariableTask(InContext, *AnimStateTree, Node, &State);
+		}
+		return EStateTreeVisitor::Continue;
+	});
+	for (const FStateTreeEditorNode& Node : StateTreeEditorData->GlobalTasks)
+	{
+		ValidateSetVariableTask(InContext, *AnimStateTree, Node, nullptr);
+	}
+}
+
+void UAnimNextStateTree_EditorData::ValidateSetVariableTask(const FAnimNextRigVMAssetCompileContext& InContext, const UAnimNextStateTree& InAsset, const FStateTreeEditorNode& InNode, UStateTreeState* InState) const
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	// The State Tree compile rejects a task without a variable, and a disabled task never runs.
+	const FUAFStateTreeSetVariableTask* Task = InNode.Node.GetPtr<FUAFStateTreeSetVariableTask>();
+	const FUAFStateTreeSetVariableTaskInstanceData* InstanceData = Task != nullptr ? InNode.Instance.GetPtr<FUAFStateTreeSetVariableTaskInstanceData>() : nullptr;
+	if (InstanceData == nullptr || InstanceData->Variable.IsNone() || !Task->bTaskEnabled)
+	{
+		return;
+	}
+
+	// The task writes its variable like a write binding does, so its target is checked the same way
+	FUAFOutputPropertyBinding Target;
+	Target.TargetType = EUAFBindingTargetType::Variable;
+	Target.TargetVariable = InstanceData->Variable;
+	const FPropertyBagPropertyDesc* ValueDesc = InstanceData->GetValueDesc();
+	const FAnimNextParamType ValueType = ValueDesc != nullptr ? FAnimNextParamType::FromPropertyBagPropertyDesc(*ValueDesc) : FAnimNextParamType();
+	const EBindingValidationResult Result = BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(Target, ValueType, &InAsset);
+	if (Result == EBindingValidationResult::Valid)
+	{
+		return;
+	}
+
+	const FName VariableMember = GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable);
+	FUAFBindingSite Site;
+	Site.OwningObject = &InAsset;
+	Site.PropertyPath = VariableMember.ToString();
+	// A global task has no state to open, so its message links to the asset's details instead
+	if (InState != nullptr)
+	{
+		Site.BuildNavigationRequest = [InState, InstanceID = InNode.ID, VariableMember]() -> TInstancedStruct<FWorkspaceNavigationRequest>
+		{
+			FUAFStateTreeNavigationRequest Request;
+			Request.BindingPath = FPropertyBindingPath(InstanceID, VariableMember);
+			Request.NavigationObject = InState;
+			return TInstancedStruct<FUAFStateTreeNavigationRequest>::Make(Request);
+		};
+	}
+
+	const FText VariableText = FText::FromName(InstanceData->Variable.GetName());
+	const FText ResultText = BindingPropertyUtils::Validation::ResultToText(Result);
+	const FText MessageText = InState != nullptr
+		? FText::Format(LOCTEXT("SetVariableTargetInvalid", "Set Variable in state '{0}' writing '{1}': {2}"), FText::FromName(InState->Name), VariableText, ResultText)
+		: FText::Format(LOCTEXT("GlobalSetVariableTargetInvalid", "Global Set Variable task writing '{0}': {1}"), VariableText, ResultText);
+	ReportBindingDiagnostic(InContext, Site, MessageText, BindingPropertyUtils::Validation::GetSeverity(Result));
+}
+
+#undef LOCTEXT_NAMESPACE
 
 void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
 {

@@ -32,7 +32,6 @@
 //   UAFVerseTests             VersePanelsRegisteredInSystemEditorPerCVar                        whole  G4-182 ensure in VerseClassTypeAdapterDetails with EnablePanels=1
 //   UAFCompileTests           UserDefinedEnumEdit_RecompilesDependents_KeepsValueByName         part   G1-127 enum reorder keeps the variable default by index, not name
 //   UAFOutputTriageTests      MisconfiguredOutputComponent_LeavesALogEntry                      part   misconfigured Output Component replaced silently (DOC-013/346)
-//   UAFStateTreeCoverageTests SharedVariables_ImportResolution                                  part   G3-036 no unresolved-binding report when nothing imports the SV
 //   UAFVariablesTests         CreateSharedVariablesFromSelection_MovesAndRewires_UndoRestores   part   undo of Create Shared Variables crashes the editor
 //   UAFGASPTests (AnimSandbox CL)  MovementModeNameToEnumMap_AnimSandbox                        part   content: UAF_SYS_Main movement mode map off by one (DOC-341)
 //   UAFLayeringTests (A2 CL)  ExternalPoseLayer_PlaysPoseFromAnotherUAFComponent                whole  UNRESOLVED: not yet attributed to product vs harness. Triage, then
@@ -58,6 +57,10 @@ namespace UE::UAF::Coverage
 {
 	// Frame time the coverage tests tick their worlds and systems with (30 fps)
 	inline constexpr float DefaultTickDelta = 1.0f / 30.0f;
+
+	// The UAF compile warning for a variable whose provider has no Shared Variables entry in the asset.
+	// Tests share it, because a stale copy of the text would quietly disarm a check that counts zero of it.
+	inline const TCHAR* MissingSharedVariablesEntryWarning = TEXT("Variable provider is not declared in this asset's Shared Variables dependencies");
 
 	// Captures log lines of a category (NAME_None: any category) at or above a severity (Warning also captures Error and
 	// Fatal; VeryVerbose captures everything), from any thread, while in scope. Lines hold the message text only.

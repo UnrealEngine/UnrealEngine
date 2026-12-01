@@ -38,13 +38,19 @@
 #include "StateTreeState.h"
 #include "Tasks/UAFAnimationTask.h"
 #include "Tasks/UAFStateTreeSetVariableTask.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "UncookedOnlyUtils.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "AnimNode/UAFConditions/UAFInBranchWindowCondition.h"
 #include "AnimNode/UAFConditions/UAFTimeActiveCondition.h"
 #include "AnimNode/UAFConditions/UAFTimeRemainingCondition.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Considerations/StateTreeCommonConsiderations.h"
+#include "Components/ActorComponent.h"
 #include "Editor.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "GameplayTagsManager.h"
 #include "Notifies/UAFBranchWindowNotifyState.h"
 #include "ScopedTransaction.h"
@@ -131,17 +137,51 @@ namespace UE::UAF::Coverage::StateTree
 		return Node;
 	}
 
-	// UAF Set Variable task writing InValue to InSV.InVariable at InFrequency.
-	inline FStateTreeEditorNode& AddSetFloatTask(UStateTreeState& InState, const UUAFSharedVariables* InSV, FName InVariable, float InValue,
-		EStateTreeFunctionCallFrequency InFrequency = EStateTreeFunctionCallFrequency::OnEnter)
+	// UAF Set Variable task writing InValue to InSV.InVariable at InFrequency, appended to InTasks.
+	inline FStateTreeEditorNode& AddSetFloatTask(TArray<FStateTreeEditorNode>& InTasks, UObject* InOuter, const UObject* InSV, FName InVariable,
+		float InValue, EStateTreeFunctionCallFrequency InFrequency = EStateTreeFunctionCallFrequency::OnEnter)
 	{
-		FStateTreeEditorNode& Node = AddEditorNode(InState.Tasks, &InState, FUAFStateTreeSetVariableTask::StaticStruct());
+		FStateTreeEditorNode& Node = AddEditorNode(InTasks, InOuter, FUAFStateTreeSetVariableTask::StaticStruct());
 		Node.Node.GetMutable<FUAFStateTreeSetVariableTask>().CallFunctionFrequency = InFrequency;
 		FUAFStateTreeSetVariableTaskInstanceData& Data = Node.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>();
 		Data.Variable = FAnimNextVariableReference::FromName(InVariable, InSV);
 		Data.Value.AddProperty(InVariable, EPropertyBagPropertyType::Float);
 		Data.Value.SetValueFloat(InVariable, InValue);
 		return Node;
+	}
+
+	inline FStateTreeEditorNode& AddSetFloatTask(UStateTreeState& InState, const UObject* InSV, FName InVariable, float InValue,
+		EStateTreeFunctionCallFrequency InFrequency = EStateTreeFunctionCallFrequency::OnEnter)
+	{
+		return AddSetFloatTask(InState.Tasks, &InState, InSV, InVariable, InValue, InFrequency);
+	}
+
+	// UAF Set Variable global task of InTree writing InValue to InSV.InVariable at InFrequency.
+	inline FStateTreeEditorNode& AddGlobalSetFloatTask(const FCoverageStateTree& InTree, const UObject* InSV, FName InVariable, float InValue,
+		EStateTreeFunctionCallFrequency InFrequency = EStateTreeFunctionCallFrequency::OnEnter)
+	{
+		return AddSetFloatTask(InTree.EditorData->GlobalTasks, InTree.EditorData, InSV, InVariable, InValue, InFrequency);
+	}
+
+	// Sets a UAF Set Variable task's variable the way the details panel does, which calls the task's PostEdit.
+	inline void SelectSetVariableTaskVariable(FStateTreeEditorNode& InTask, const FAnimNextVariableReference& InVariable)
+	{
+		InTask.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Variable = InVariable;
+		FProperty* VariableProperty = FUAFStateTreeSetVariableTaskInstanceData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable));
+		FEditPropertyChain PropertyChain;
+		PropertyChain.AddHead(VariableProperty);
+		PropertyChain.SetActiveMemberPropertyNode(VariableProperty);
+		PropertyChain.SetActivePropertyNode(VariableProperty);
+		FPropertyChangedEvent ChangedEvent(VariableProperty, EPropertyChangeType::ValueSet);
+		FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
+		InTask.Node.GetMutable<FStateTreeNodeBase>().PostEditInstanceDataChangeChainProperty(ChainEvent, InTask.GetInstance());
+	}
+
+	// Whether InValue's Weight property carries the ClampMin that FUAFTestMetaDataVariables::Weight declares.
+	inline bool HasWeightClampMin(const FInstancedPropertyBag& InValue)
+	{
+		const FPropertyBagPropertyDesc* Desc = InValue.FindPropertyDescByName(TEXT("Weight"));
+		return Desc != nullptr && Desc->GetMetaData(TEXT("ClampMin")) == TEXT("0");
 	}
 
 	// UAF Animation task playing InSequence, entered with InBlend.
@@ -384,6 +424,144 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 	}
 
 	static constexpr float Dt = UE::UAF::Coverage::DefaultTickDelta;
+
+	// The running parent tree of the linked-tree Set Variable tests, and the assets it uses.
+	struct FLinkedGlobalWrite
+	{
+		USkeletalMesh* Mesh = nullptr;
+		UAnimSequence* Seq = nullptr;
+		UUAFSharedVariables* SV = nullptr;
+		UE::UAF::Coverage::StateTree::FCoverageStateTree Linked;
+		UE::UAF::Coverage::StateTree::FCoverageStateTree Tree;
+		TUniquePtr<UE::UAF::Coverage::StateTreeChooserHarness::FCoverageRunner> Runner;
+	};
+
+	// Launches a parent tree named InTreeName that runs Idle, and enters Use when InSetup.SV.Go is set.
+	// Use runs InSetup.Linked.
+	// Idle writes 1 to SV.InIdle on every tick.
+	// Use goes to Fallback when it fails, and Fallback writes 1 to SV.Failed.
+	// Returns an error description, empty on success.
+	FString LaunchLinkedParent(const FLinkedGlobalWrite& InSetup, const FString& InTreeName, UE::UAF::Coverage::StateTree::FCoverageStateTree& OutTree,
+		TUniquePtr<UE::UAF::Coverage::StateTreeChooserHarness::FCoverageRunner>& OutRunner)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		OutTree = CreateStateTree(InSetup.SV, *InTreeName);
+		Track(OutTree.Asset);
+		if (!OutTree.IsValid())
+		{
+			return TEXT("Parent tree not created");
+		}
+		UStateTreeState& Idle = OutTree.Root->AddChildState(TEXT("Idle"));
+		AddAnimationTask(Idle, InSetup.Seq, 0.0f);
+		AddSetFloatTask(Idle, InSetup.SV, TEXT("InIdle"), 1.0f, EStateTreeFunctionCallFrequency::OnTick);
+		UStateTreeState& Use = OutTree.Root->AddChildState(TEXT("Use"), EStateTreeStateType::LinkedAsset);
+		Use.SetLinkedStateAsset(InSetup.Linked.Asset->StateTree);
+		UStateTreeState& Fallback = OutTree.Root->AddChildState(TEXT("Fallback"));
+		AddAnimationTask(Fallback, InSetup.Seq, 0.0f);
+		AddSetFloatTask(Fallback, InSetup.SV, TEXT("Failed"), 1.0f);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Use).Conditions, Idle, InSetup.SV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddTransition(Use, EStateTreeTransitionTrigger::OnStateFailed, &Fallback);
+
+		const FString Error = Launch(OutTree, InSetup.SV, InSetup.Mesh, OutRunner);
+		if (Error.IsEmpty())
+		{
+			OutRunner->Watch<float>(InSetup.SV, TEXT("InIdle"));
+			OutRunner->Watch<float>(InSetup.SV, TEXT("Failed"));
+		}
+		return Error;
+	}
+
+	// Builds a linked tree whose global task writes LinkedUnreachable of a second Shared Variables asset at InFrequency.
+	// Then launches a parent tree that runs it, as LaunchLinkedParent describes.
+	// The parent's System imports only SV, so the write fails.
+	// bInLinkedImports gives the linked tree an entry for the second asset.
+	// The linked tree has three states, so the parent's processed state handle is also a valid state in the linked tree.
+	// Returns an error description, empty on success.
+	FString LaunchLinkedGlobalWrite(const TCHAR* InName, EStateTreeFunctionCallFrequency InFrequency, bool bInLinkedImports, FLinkedGlobalWrite& OutSetup)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		OutSetup.Mesh = LoadCube();
+		if (OutSetup.Mesh == nullptr)
+		{
+			return TEXT("No test mesh");
+		}
+		OutSetup.Seq = MakeMarkerSequence(OutSetup.Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UAnimSequence* Seq = OutSetup.Seq;
+		const FString SVName = FString(TEXT("SV_CovST_")) + InName;
+		OutSetup.SV = MakeFloatSV(*SVName, { TEXT("Go"), TEXT("InIdle"), TEXT("Failed") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(*(SVName + TEXT("Orphan")), { TEXT("LinkedUnreachable") });
+		if (OutSetup.SV == nullptr || OrphanSV == nullptr)
+		{
+			return TEXT("Shared Variables not created");
+		}
+
+		OutSetup.Linked = CreateStateTree(OutSetup.SV, *(FString(TEXT("ST_Cov")) + InName + TEXT("Linked")));
+		Track(OutSetup.Linked.Asset);
+		if (!OutSetup.Linked.IsValid() || (bInLinkedImports && UAFTestsUtilities::AddSharedVariables(OutSetup.Linked.Asset, OrphanSV) == nullptr))
+		{
+			return TEXT("Linked tree not created");
+		}
+		AddAnimationTask(OutSetup.Linked.Root->AddChildState(TEXT("First")), Seq, 0.0f);
+		AddAnimationTask(OutSetup.Linked.Root->AddChildState(TEXT("Second")), Seq, 0.0f);
+		AddGlobalSetFloatTask(OutSetup.Linked, OrphanSV, TEXT("LinkedUnreachable"), 1.0f, InFrequency);
+		if (!CompileStateTree(OutSetup.Linked))
+		{
+			return TEXT("Linked tree failed to compile");
+		}
+
+		return LaunchLinkedParent(OutSetup, FString(TEXT("ST_Cov")) + InName + TEXT("Parent"), OutSetup.Tree, OutSetup.Runner);
+	}
+
+	// Changes a tree's own float variable to a vector inside a transaction, compiles there, and undoes the change.
+	// The task that writes the variable is a state task, or a global task when bInGlobalTask is set, because the two have different owners.
+	void CheckValueUpdateIsUndone(const TCHAR* InSVName, bool bInGlobalTask)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		UUAFSharedVariables* SV = MakeFloatSV(InSVName, { TEXT("StateId") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		ASSERT_THAT(IsTrue(AddVar(Tree.Asset, TEXT("OwnValue"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		if (bInGlobalTask)
+		{
+			AddGlobalSetFloatTask(Tree, Tree.Asset, TEXT("OwnValue"), 5.0f);
+		}
+		else
+		{
+			AddSetFloatTask(WriteState, Tree.Asset, TEXT("OwnValue"), 5.0f);
+		}
+		ASSERT_THAT(IsTrue(CompileStateTree(Tree)));
+
+		IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(UAFTestsUtilities::FindEntryByName(Tree.Asset, TEXT("OwnValue")));
+		ASSERT_THAT(IsNotNull(Variable));
+		// Undo can reallocate the task arrays, so the task is found again each time.
+		auto GetInstanceData = [&Tree, &WriteState, bInGlobalTask]() -> const FUAFStateTreeSetVariableTaskInstanceData&
+		{
+			const FStateTreeEditorNode& Task = bInGlobalTask ? Tree.EditorData->GlobalTasks[0] : WriteState.Tasks[0];
+			return Task.Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		};
+
+		// The compile runs inside the type change's transaction, as the editor's automatic recompile does.
+		{
+			FScopedTransaction Transaction(FText::GetEmpty());
+			ASSERT_THAT(IsTrue(Variable->SetType(FAnimNextParamType::GetType<FVector>())));
+			CompileStateTree(Tree);
+		}
+		const FPropertyBagPropertyDesc* VectorDesc = GetInstanceData().GetValueDesc();
+		ASSERT_THAT(IsTrue(VectorDesc && VectorDesc->ValueType == EPropertyBagPropertyType::Struct, TEXT("Control: the compile converts the value to a vector")));
+
+		ASSERT_THAT(IsTrue(GEditor->UndoTransaction(), TEXT("Undo the type change")));
+		CompileStateTree(Tree);
+		const FPropertyBagPropertyDesc* FloatDesc = GetInstanceData().GetValueDesc();
+		ASSERT_THAT(IsTrue(FloatDesc && FloatDesc->ValueType == EPropertyBagPropertyType::Float, TEXT("Undo brings back a float value")));
+		const TValueOrError<float, EPropertyBagResult> Restored = GetInstanceData().Value.GetValueFloat(TEXT("OwnValue"));
+		ASSERT_THAT(IsTrue(Restored.HasValue() && FMath::IsNearlyEqual(Restored.GetValue(), 5.0f), TEXT("Undo brings back the value 5")));
+	}
 
 
 	// CovID: G3-005 - Unbound required condition binding blocks State Tree compile (port of the 10 WITH_EDITOR
@@ -1224,6 +1402,863 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(AreEqual(1, Counts[3], TEXT("On Exit writes once")));
 	}
 
+	// UE-406465 - The UAF compile checks a UAF Set Variable task's target the way it checks a write binding's: a provider the
+	// tree has no Shared Variables entry for, a removed variable and an Input variable are reported. The State Tree compile
+	// rejects a task with no variable selected.
+	TEST_METHOD(SetVariableTask_CompileChecksTarget)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		// Under automation the UAF compile logs these at Verbose (Warning otherwise), so they are suppressed test-wide and
+		// counted per compile. Captures take every verbosity: an expected message reaches output devices below its verbosity.
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		const TCHAR* RemovedVariableWarning = TEXT("Bound variable no longer exists");
+		// CL 60931157 adds Parameter variables to this text, so the needle starts after the scope.
+		const TCHAR* InputVariableWarning = TEXT("variables are read-only inside UAF; choose");
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		TestRunner->AddExpectedMessagePlain(RemovedVariableWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		TestRunner->AddExpectedMessagePlain(InputVariableWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarTarget"), { TEXT("StateId"), TEXT("Removed") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("GameplayInput"), FAnimNextParamType::GetType<float>(), TEXT("0.0"), EUAFVariableScope::Input)));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+		// A tree whose only task writes InVariable of SV; bInImport gives the tree a Shared Variables entry for SV
+		auto MakeTree = [&](bool bInImport, FName InVariable)
+		{
+			FCoverageStateTree Tree = CreateStateTree(bInImport ? SV : nullptr);
+			Track(Tree.Asset);
+			if (Tree.IsValid())
+			{
+				AddSetFloatTask(Tree.Root->AddChildState(TEXT("S")), SV, InVariable, 1.0f);
+			}
+			return Tree;
+		};
+		auto CountCompileWarnings = [](const FCoverageStateTree& InTree, const TCHAR* InWarning)
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			CompileStateTree(InTree);
+			return Capture.CountContaining(InWarning);
+		};
+
+		FCoverageStateTree Imported = MakeTree(true, TEXT("StateId"));
+		ASSERT_THAT(IsTrue(Imported.IsValid()));
+		ASSERT_THAT(AreEqual(0, CountCompileWarnings(Imported, MissingEntryWarning)));
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(Imported.Asset) == EAnimNextRigVMAssetState::CompiledWithSuccess, TEXT("Control: a valid target compiles cleanly")));
+
+		FCoverageStateTree NotImported = MakeTree(false, TEXT("StateId"));
+		ASSERT_THAT(IsTrue(NotImported.IsValid()));
+		ASSERT_THAT(AreEqual(1, CountCompileWarnings(NotImported, MissingEntryWarning), TEXT("A target in a provider the tree does not import is reported")));
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(NotImported.Asset) == EAnimNextRigVMAssetState::CompiledWithWarnings));
+
+		FCoverageStateTree InputTarget = MakeTree(true, TEXT("GameplayInput"));
+		ASSERT_THAT(IsTrue(InputTarget.IsValid()));
+		ASSERT_THAT(AreEqual(1, CountCompileWarnings(InputTarget, InputVariableWarning), TEXT("An Input variable target is reported")));
+
+		FCoverageStateTree RemovedTarget = MakeTree(true, TEXT("Removed"));
+		ASSERT_THAT(IsTrue(RemovedTarget.IsValid()));
+		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::RemoveEntry(SV, UAFTestsUtilities::FindEntryByName(SV, TEXT("Removed")), false, false)));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+		ASSERT_THAT(AreEqual(1, CountCompileWarnings(RemovedTarget, RemovedVariableWarning), TEXT("A removed variable target is reported")));
+
+		// No variable selected: the State Tree compile fails, so the task can't fail every time it runs
+		FCoverageStateTree NoTarget = CreateStateTree(SV);
+		Track(NoTarget.Asset);
+		ASSERT_THAT(IsTrue(NoTarget.IsValid()));
+		UStateTreeState& NoTargetState = NoTarget.Root->AddChildState(TEXT("S"));
+		AddEditorNode(NoTargetState.Tasks, &NoTargetState, FUAFStateTreeSetVariableTask::StaticStruct());
+		const TCHAR* NoVariableError = TEXT("No variable is selected to write");
+		TestRunner->AddExpectedError(NoVariableError, EAutomationExpectedErrorFlags::Contains, -1);
+		TestRunner->AddExpectedError(TEXT("Failed to compile 'StateTree"), EAutomationExpectedErrorFlags::Contains, -1);
+		FString Log;
+		ASSERT_THAT(IsFalse(CompileInnerStateTree(NoTarget, Log), TEXT("A Set Variable task with no variable fails the compile")));
+		ASSERT_THAT(IsTrue(Log.Contains(NoVariableError), *Log));
+	}
+
+	// UE-406465 - A UAF Set Variable task whose value was set up for an older type of its variable is updated when the tree
+	// compiles, instead of failing every write with a type mismatch.
+	TEST_METHOD(SetVariableTask_StaleValueTypeUpdatedOnCompile)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarStale"), { TEXT("StateId") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddAnimationTask(WriteState, Seq, 0.0f);
+		// StateId is a float, but the task's value is still a vector, as if StateId was a vector when the task was set up.
+		// The write can't convert a vector to a float, so it only succeeds once the compile updates the value.
+		FStateTreeEditorNode& Task = AddSetFloatTask(WriteState, SV, TEXT("StateId"), 0.0f, EStateTreeFunctionCallFrequency::OnTick);
+		FInstancedPropertyBag& Value = Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Value;
+		Value.Reset();
+		Value.AddProperty(TEXT("StateId"), EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
+
+		// The update runs before the target check, which would otherwise report a vector value for a float variable.
+		TUniquePtr<FCoverageRunner> Runner;
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			ASSERT_THAT(AreEqual(FString(), Launch(Tree, SV, Mesh, Runner)));
+			ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT("writing 'StateId'")), TEXT("The compile doesn't report the task's target")));
+		}
+		const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(TEXT("StateId"));
+		ASSERT_THAT(IsTrue(Value.GetNumPropertiesInBag() == 1 && Desc && Desc->ValueType == EPropertyBagPropertyType::Float, TEXT("The compile updates the task's value to the variable's type")));
+
+		// The task writes the default value, 0, on every tick.
+		Runner->Watch<float>(SV, TEXT("StateId"));
+		Runner->Set<float>(SV, TEXT("StateId"), 5.0f);
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(IsNear(0.0f, Runner->GetFloat(TEXT("StateId")), 1.e-4f, TEXT("The write succeeds")));
+	}
+
+	// UE-406465 - A UAF Set Variable task that writes the tree's own variable is updated to that variable's new type by the
+	// first compile after the type changes.
+	TEST_METHOD(SetVariableTask_OwnVariableTypeChangeUpdatedOnFirstCompile)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarOwn"), { TEXT("StateId") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		ASSERT_THAT(IsTrue(AddVar(Tree.Asset, TEXT("OwnValue"), FAnimNextParamType::GetType<float>(), TEXT("0.0"))));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		FStateTreeEditorNode& Task = AddSetFloatTask(WriteState, Tree.Asset, TEXT("OwnValue"), 1.0f);
+		const FInstancedPropertyBag& Value = Task.Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>().Value;
+		CompileStateTree(Tree);
+
+		// Change the type without a compile, so the compile below is the first one to see it.
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Tree.Asset);
+		ASSERT_THAT(IsNotNull(EditorData));
+		IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(TEXT("OwnValue")));
+		ASSERT_THAT(IsNotNull(Variable));
+		IRigVMClientHost* ClientHost = CastChecked<IRigVMClientHost>(EditorData);
+		const bool bWasAutoRecompile = ClientHost->GetAutoVMRecompile();
+		ClientHost->SetAutoVMRecompile(false);
+		const bool bTypeChanged = Variable->SetType(FAnimNextParamType::GetType<FVector>(), false);
+		ClientHost->SetAutoVMRecompile(bWasAutoRecompile);
+		ASSERT_THAT(IsTrue(bTypeChanged));
+
+		// The update runs before the target check, which would otherwise report a float value for a vector variable.
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		CompileStateTree(Tree);
+		const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(TEXT("OwnValue"));
+		ASSERT_THAT(IsTrue(Desc && Desc->ValueType == EPropertyBagPropertyType::Struct && Desc->ValueTypeObject == TBaseStructure<FVector>::Get(),
+			TEXT("The first compile updates the task's value to the new type")));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT("writing 'OwnValue'")), TEXT("The compile doesn't report the task's target")));
+	}
+
+	// UE-406465 - The compile's update of a UAF Set Variable task's value joins the edit that made the value stale.
+	// Undoing a variable's type change brings the old value back, instead of converting the updated value a second time.
+	TEST_METHOD(SetVariableTask_ValueUpdateIsUndone)
+	{
+		CheckValueUpdateIsUndone(TEXT("SV_CovST_SetVarUndo"), false);
+	}
+
+	// UE-406465 - The undo of a global UAF Set Variable task's value update, whose owner is the State Tree editor data.
+	TEST_METHOD(SetVariableTask_GlobalTaskValueUpdateIsUndone)
+	{
+		CheckValueUpdateIsUndone(TEXT("SV_CovST_SetVarGlobalUndo"), true);
+	}
+
+	// UE-406465 - A compile leaves a UAF Set Variable task's value alone when it already fits its variable.
+	// Rebuilding it would modify the state and dirty the asset on every compile.
+	TEST_METHOD(SetVariableTask_CompileLeavesFittingValueAlone)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarFitting"), { TEXT("Weight") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		// One task writes a Shared Variables float, and one writes a native struct float, whose metadata is compared too.
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		AddSetFloatTask(WriteState, SV, TEXT("Weight"), 0.5f);
+		AddSetFloatTask(WriteState, FUAFTestMetaDataVariables::StaticStruct(), TEXT("Weight"), 0.5f);
+		CompileStateTree(Tree);
+		auto GetValueDesc = [&WriteState](int32 InTaskIndex)
+		{
+			return WriteState.Tasks[InTaskIndex].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>().GetValueDesc();
+		};
+		ASSERT_THAT(IsTrue(HasWeightClampMin(WriteState.Tasks[1].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>().Value), TEXT("Control: the first compile copies the native metadata")));
+		const FGuid SVValueID = GetValueDesc(0)->ID;
+		const FGuid NativeValueID = GetValueDesc(1)->ID;
+
+		// The update the compile makes, on copies, so a rebuild can't change the tree.
+		// The update is checked directly, because other compile steps also add the state to an open transaction.
+		FUAFStateTreeSetVariableTaskInstanceData SVCopy = WriteState.Tasks[0].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		FUAFStateTreeSetVariableTaskInstanceData NativeCopy = WriteState.Tasks[1].Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		const FProperty* NativeProperty = FUAFTestMetaDataVariables::StaticStruct()->FindPropertyByName(TEXT("Weight"));
+		const FAnimNextParamType FloatType = FAnimNextParamType::GetType<float>();
+		ASSERT_THAT(IsFalse(FUAFStateTreeSetVariableTask::UpdateValueToVariable(SVCopy, FloatType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, nullptr),
+			TEXT("A Shared Variables value that fits isn't rebuilt")));
+		ASSERT_THAT(IsFalse(FUAFStateTreeSetVariableTask::UpdateValueToVariable(NativeCopy, FloatType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, NativeProperty),
+			TEXT("A native value that fits, with its metadata, isn't rebuilt")));
+
+		CompileStateTree(Tree);
+		ASSERT_THAT(IsTrue(GetValueDesc(0)->ID == SVValueID && GetValueDesc(1)->ID == NativeValueID, TEXT("The second compile keeps both values")));
+	}
+
+	// UE-406465 - Updating a UAF Set Variable task's class value to a new base class drops a class that isn't a child of it.
+	// The property bag copies a class value unchecked, so the task would write a class its variable can't hold.
+	TEST_METHOD(SetVariableTask_ClassValueOutsideNewBaseIsReset)
+	{
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarClass"), { TEXT("Target") });
+		ASSERT_THAT(IsNotNull(SV));
+		// The value was set up when Target held Actor classes, and holds the Pawn class.
+		FUAFStateTreeSetVariableTaskInstanceData ActorValue;
+		ActorValue.Variable = FAnimNextVariableReference::FromName(TEXT("Target"), SV);
+		ActorValue.Value.AddProperty(TEXT("Target"), EPropertyBagPropertyType::Class, AActor::StaticClass());
+		ASSERT_THAT(IsTrue(ActorValue.Value.SetValueClass(TEXT("Target"), APawn::StaticClass()) == EPropertyBagResult::Success));
+
+		// Updates a copy of the value to a variable holding InBaseClass, and returns the class it then holds.
+		auto UpdateToBaseClass = [&ActorValue](UClass* InBaseClass) -> UClass*
+		{
+			FUAFStateTreeSetVariableTaskInstanceData Updated = ActorValue;
+			const FAnimNextParamType ClassType(FAnimNextParamType::EValueType::Class, FAnimNextParamType::EContainerType::None, InBaseClass);
+			FUAFStateTreeSetVariableTask::UpdateValueToVariable(Updated, ClassType, FUAFStateTreeSetVariableTask::EValueUpdate::ConvertValue, nullptr);
+			const TValueOrError<UClass*, EPropertyBagResult> Class = Updated.Value.GetValueClass(TEXT("Target"));
+			return Class.HasValue() ? Class.GetValue() : nullptr;
+		};
+		ASSERT_THAT(IsTrue(UpdateToBaseClass(UObject::StaticClass()) == APawn::StaticClass(), TEXT("Control: a wider base class keeps the class")));
+		ASSERT_THAT(IsNull(UpdateToBaseClass(UActorComponent::StaticClass()), TEXT("A base class the old one isn't a child of drops the class")));
+	}
+
+	// UE-406465 - The compile reports a UAF Set Variable task whose value isn't set up.
+	// Setting up a default value would make the task write a value nobody chose.
+	TEST_METHOD(SetVariableTask_CompileReportsMissingValue)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* NoValueError = TEXT("The value to write is not set up");
+		TestRunner->AddExpectedError(NoValueError, EAutomationExpectedErrorFlags::Contains, -1);
+		TestRunner->AddExpectedError(TEXT("Failed to compile 'StateTree"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarNoValue"), { TEXT("StateId") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		FStateTreeEditorNode& Task = AddSetFloatTask(Tree.Root->AddChildState(TEXT("Write")), SV, TEXT("StateId"), 1.0f);
+		const FUAFStateTreeSetVariableTaskInstanceData& InstanceData = Task.Instance.Get<FUAFStateTreeSetVariableTaskInstanceData>();
+		Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Value.Reset();
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		ASSERT_THAT(IsFalse(CompileStateTree(Tree), TEXT("The tree doesn't compile")));
+		ASSERT_THAT(IsTrue(Capture.CountContaining(NoValueError) > 0, TEXT("The compile says the value isn't set up")));
+		ASSERT_THAT(IsNull(InstanceData.GetValueDesc(), TEXT("The compile doesn't set up a value")));
+	}
+
+	// UE-406465 - Neither compile checks a disabled UAF Set Variable task.
+	// The UAF compile doesn't check the tasks of a disabled state or of the states under it either, because they never run.
+	TEST_METHOD(SetVariableTask_DisabledTaskOrStateIsNotChecked)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarDisabled"), { TEXT("StateId") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_SetVarDisabledOrphan"), { TEXT("Unreachable") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+
+		// Run has a disabled task with no variable and a disabled task in a provider the tree doesn't import.
+		UStateTreeState& Run = Tree.Root->AddChildState(TEXT("Run"));
+		AddAnimationTask(Run, Seq, 0.0f);
+		FStateTreeEditorNode& NoVariableTask = AddEditorNode(Run.Tasks, &Run, FUAFStateTreeSetVariableTask::StaticStruct());
+		NoVariableTask.Node.GetMutable<FStateTreeTaskBase>().bTaskEnabled = false;
+		FStateTreeEditorNode& NotImportedTask = AddSetFloatTask(Run, OrphanSV, TEXT("Unreachable"), 1.0f);
+		NotImportedTask.Node.GetMutable<FStateTreeTaskBase>().bTaskEnabled = false;
+		// Off is a disabled state with an enabled task in the same provider.
+		// OffChild is an enabled state under Off with the same task, and OffGrandChild is an enabled state under OffChild.
+		UStateTreeState& Off = Tree.Root->AddChildState(TEXT("Off"));
+		Off.bEnabled = false;
+		AddAnimationTask(Off, Seq, 0.0f);
+		AddSetFloatTask(Off, OrphanSV, TEXT("Unreachable"), 1.0f);
+		UStateTreeState& OffChild = Off.AddChildState(TEXT("OffChild"));
+		AddAnimationTask(OffChild, Seq, 0.0f);
+		AddSetFloatTask(OffChild, OrphanSV, TEXT("Unreachable"), 1.0f);
+		UStateTreeState& OffGrandChild = OffChild.AddChildState(TEXT("OffGrandChild"));
+		AddAnimationTask(OffGrandChild, Seq, 0.0f);
+		AddSetFloatTask(OffGrandChild, OrphanSV, TEXT("Unreachable"), 1.0f);
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		ASSERT_THAT(IsTrue(CompileStateTree(Tree), TEXT("A disabled task with no variable doesn't fail the compile")));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(MissingEntryWarning), TEXT("Disabled tasks and states aren't checked")));
+	}
+
+	// UE-406465 - The UAF compile checks a UAF Set Variable task in a Subtree state under a disabled state.
+	// A Subtree state is a root of its own, so a Linked state can run it past the disabled state.
+	TEST_METHOD(SetVariableTask_SubtreeUnderDisabledStateIsChecked)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarSubtree"), { TEXT("StateId") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_SetVarSubtreeOrphan"), { TEXT("Unreachable") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+
+		// Off is disabled, and its child Sub is a Subtree state whose task writes a provider the tree doesn't import.
+		// Use is a Linked state that runs Sub.
+		UStateTreeState& Off = Tree.Root->AddChildState(TEXT("Off"));
+		Off.bEnabled = false;
+		AddAnimationTask(Off, Seq, 0.0f);
+		UStateTreeState& Sub = Off.AddChildState(TEXT("Sub"), EStateTreeStateType::Subtree);
+		AddAnimationTask(Sub, Seq, 0.0f);
+		AddSetFloatTask(Sub, OrphanSV, TEXT("Unreachable"), 1.0f);
+		UStateTreeState& Use = Tree.Root->AddChildState(TEXT("Use"), EStateTreeStateType::Linked);
+		Use.SetLinkedState(Sub.GetLinkToState());
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		CompileStateTree(Tree);
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(MissingEntryWarning), TEXT("The Subtree state's task is checked")));
+	}
+
+	// UE-406465 - A UAF Set Variable task writing a native struct's variable copies the variable's editor metadata onto its value.
+	// Selecting the variable copies it, and so does the compile's update of a stale value.
+	TEST_METHOD(SetVariableTask_StructVariableValueCopiesMetaData)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		FCoverageStateTree Tree = CreateStateTree(nullptr);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		FStateTreeEditorNode& Task = AddSetFloatTask(WriteState, FUAFTestMetaDataVariables::StaticStruct(), TEXT("Weight"), 0.0f);
+		FInstancedPropertyBag& Value = Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Value;
+
+		SelectSetVariableTaskVariable(Task, FAnimNextVariableReference::FromName(TEXT("Weight"), FUAFTestMetaDataVariables::StaticStruct()));
+		ASSERT_THAT(IsTrue(HasWeightClampMin(Value), TEXT("Selecting the variable copies its metadata")));
+
+		// The value is an int, as if Weight was an int when the task was set up.
+		Value.Reset();
+		Value.AddProperty(TEXT("Weight"), EPropertyBagPropertyType::Int32);
+		CompileStateTree(Tree);
+		const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(TEXT("Weight"));
+		ASSERT_THAT(IsTrue(Desc != nullptr && Desc->ValueType == EPropertyBagPropertyType::Float, TEXT("The compile updates the value to the variable's type")));
+		ASSERT_THAT(IsTrue(HasWeightClampMin(Value), TEXT("The compile's update copies the variable's metadata")));
+	}
+
+	// UE-406465 - A UAF Set Variable task's value takes its variable's editor metadata even when the value already fits.
+	// Switching between two float variables named Weight keeps the value, and adds or drops the native struct's clamps.
+	TEST_METHOD(SetVariableTask_SameTypeVariableRefreshesMetaData)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarSameTypeMetaData"), { TEXT("Weight") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		FStateTreeEditorNode& Task = AddSetFloatTask(WriteState, SV, TEXT("Weight"), 0.5f);
+		FInstancedPropertyBag& Value = Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Value;
+		auto GetWeight = [&Value]()
+		{
+			const TValueOrError<float, EPropertyBagResult> Weight = Value.GetValueFloat(TEXT("Weight"));
+			return Weight.HasValue() ? Weight.GetValue() : -1.0f;
+		};
+		ASSERT_THAT(IsFalse(HasWeightClampMin(Value), TEXT("Control: the Shared Variables float has no clamps")));
+
+		SelectSetVariableTaskVariable(Task, FAnimNextVariableReference::FromName(TEXT("Weight"), FUAFTestMetaDataVariables::StaticStruct()));
+		ASSERT_THAT(IsTrue(HasWeightClampMin(Value), TEXT("Selecting the native struct's float adds its clamps")));
+		ASSERT_THAT(IsNear(0.5f, GetWeight(), 1.e-4f, TEXT("A variable of the same name and type keeps the value")));
+
+		SelectSetVariableTaskVariable(Task, FAnimNextVariableReference::FromName(TEXT("Weight"), SV));
+		ASSERT_THAT(IsFalse(HasWeightClampMin(Value), TEXT("Selecting the Shared Variables float drops the clamps")));
+		ASSERT_THAT(IsNear(0.5f, GetWeight(), 1.e-4f, TEXT("Switching back keeps the value")));
+	}
+
+	// UE-406465 - A failed On Enter write of a global task in a linked tree names the global task.
+	// The linked tree's global tasks start while a state of the parent tree is processed, and that state is not the task's.
+	// The failed start stops the parent from entering the linked state, so the tree stays in Idle and the warning says so.
+	TEST_METHOD(SetVariableTask_LinkedTreeGlobalTaskFailedWriteNamesGlobalTask)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("could not write variable 'LinkedUnreachable'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		TestRunner->AddExpectedMessagePlain(TEXT("cannot start nested tree"), EAutomationExpectedMessageFlags::Contains, -1);
+
+		FLinkedGlobalWrite Setup;
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		ASSERT_THAT(AreEqual(FString(), LaunchLinkedGlobalWrite(TEXT("SetVarLinked"), EStateTreeFunctionCallFrequency::OnEnter, false, Setup)));
+		Setup.Runner->Tick(Dt, 2);
+		Setup.Runner->Set<float>(Setup.SV, TEXT("Go"), 1.0f);
+		Setup.Runner->Tick(Dt, 4);
+		Setup.Runner->Set<float>(Setup.SV, TEXT("InIdle"), 0.0f);
+		Setup.Runner->Tick(Dt);
+		ASSERT_THAT(IsNear(1.0f, Setup.Runner->GetFloat(TEXT("InIdle")), 1.e-4f, TEXT("The tree stays in Idle")));
+		ASSERT_THAT(IsNear(0.0f, Setup.Runner->GetFloat(TEXT("Failed")), 1.e-4f, TEXT("The linked state is never entered, so it never fails")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(FailedWriteWarning), TEXT("The linked tree's global write fails and warns once")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("(global task) could not write variable 'LinkedUnreachable' of 'SV_CovST_SetVarLinkedOrphan', so the linked state can't be entered.")),
+			TEXT("The warning names the global task, and says the linked state can't be entered")));
+	}
+
+	// UE-406465 - A failed On Tick write of a global task in a linked tree fails the linked state, and the warning says so.
+	TEST_METHOD(SetVariableTask_LinkedTreeGlobalTickWriteFailsLinkedState)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("could not write variable 'LinkedUnreachable'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		FLinkedGlobalWrite Setup;
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		ASSERT_THAT(AreEqual(FString(), LaunchLinkedGlobalWrite(TEXT("SetVarLinkedTick"), EStateTreeFunctionCallFrequency::OnTick, false, Setup)));
+		Setup.Runner->Tick(Dt, 2);
+		Setup.Runner->Set<float>(Setup.SV, TEXT("Go"), 1.0f);
+		Setup.Runner->Tick(Dt, 5);
+		ASSERT_THAT(IsNear(1.0f, Setup.Runner->GetFloat(TEXT("Failed")), 1.e-4f, TEXT("The failed global tick write fails the linked state")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("(global task) could not write variable 'LinkedUnreachable' of 'SV_CovST_SetVarLinkedTickOrphan', so the linked state fails.")),
+			TEXT("The warning says the linked state fails")));
+	}
+
+	// UE-406465 - A failed write in a linked tree names the asset whose variables it writes, not the linked tree.
+	// The write goes through the parent's instance, so a Shared Variables entry in the linked tree doesn't fix it.
+	TEST_METHOD(SetVariableTask_LinkedTreeFailedWriteNamesVariablesOwner)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("could not write variable 'LinkedUnreachable'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		TestRunner->AddExpectedMessagePlain(TEXT("cannot start nested tree"), EAutomationExpectedMessageFlags::Contains, -1);
+
+		FLinkedGlobalWrite Setup;
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		ASSERT_THAT(AreEqual(FString(), LaunchLinkedGlobalWrite(TEXT("SetVarLinkedOwner"), EStateTreeFunctionCallFrequency::OnEnter, true, Setup)));
+		Setup.Runner->Tick(Dt, 2);
+		Setup.Runner->Set<float>(Setup.SV, TEXT("Go"), 1.0f);
+		Setup.Runner->Tick(Dt, 4);
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(FailedWriteWarning), TEXT("The write fails, though the linked tree imports the provider")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("or one of the assets running it has a Shared Variables entry for 'SV_CovST_SetVarLinkedOwnerOrphan'")),
+			TEXT("The warning asks for a Shared Variables entry")));
+		const FString LinkedAdvice = FString::Printf(TEXT("that '%s' or one of the assets running it"), *GetNameSafe(Setup.Linked.Asset->StateTree->GetOuter()));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(*LinkedAdvice), TEXT("The advice doesn't name the linked tree")));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT("that the tree or one of the assets running it")), TEXT("The advice names the asset whose variables the write uses")));
+	}
+
+	// UE-406465 - A failed write in a linked tree warns once for each asset whose variables it writes.
+	// The warning names that asset, so a second parent that runs the same linked tree warns too.
+	TEST_METHOD(SetVariableTask_LinkedTreeFailedWriteWarnsForEachVariablesOwner)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("could not write variable 'LinkedUnreachable'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+		TestRunner->AddExpectedMessagePlain(TEXT("cannot start nested tree"), EAutomationExpectedMessageFlags::Contains, -1);
+
+		// Both parents launch before either runs, because a compile resets the warnings.
+		FLinkedGlobalWrite Setup;
+		ASSERT_THAT(AreEqual(FString(), LaunchLinkedGlobalWrite(TEXT("SetVarLinkedTwoOwners"), EStateTreeFunctionCallFrequency::OnEnter, false, Setup)));
+		FCoverageStateTree SecondTree;
+		TUniquePtr<FCoverageRunner> SecondRunner;
+		ASSERT_THAT(AreEqual(FString(), LaunchLinkedParent(Setup, TEXT("ST_CovSetVarLinkedTwoOwnersSecond"), SecondTree, SecondRunner)));
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		for (FCoverageRunner* Runner : { Setup.Runner.Get(), SecondRunner.Get() })
+		{
+			Runner->Tick(Dt, 2);
+			Runner->Set<float>(Setup.SV, TEXT("Go"), 1.0f);
+			Runner->Tick(Dt, 4);
+		}
+		ASSERT_THAT(AreEqual(2, Capture.CountContaining(FailedWriteWarning), TEXT("Each parent warns once")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("that 'ST_CovSetVarLinkedTwoOwnersParent' or one of the assets running it")), TEXT("The first warning names the first parent")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("that 'ST_CovSetVarLinkedTwoOwnersSecond' or one of the assets running it")), TEXT("The second warning names the second parent")));
+	}
+
+	// UE-406465 - A failed write through a reference that names no provider says to select the variable again.
+	// No Shared Variables entry can fix such a reference.
+	TEST_METHOD(SetVariableTask_FailedWriteWithoutProviderSaysSelectAgain)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* FailedWriteWarning = TEXT("(state 'Write') could not write variable 'NoProviderVar'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		TestRunner->AddExpectedMessagePlain(TEXT("writing 'NoProviderVar'"), EAutomationExpectedMessageFlags::Contains, -1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarNoProvider"), { TEXT("Go") });
+		ASSERT_THAT(IsNotNull(SV));
+
+		// Idle -> Write on SV.Go. Write is not the initial state, because a tree whose initial state fails stops for good.
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Write = Tree.Root->AddChildState(TEXT("Write"));
+		AddAnimationTask(Idle, Seq, 0.0f);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Write).Conditions, Idle, SV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddAnimationTask(Write, Seq, 0.0f);
+		// A reference with a name and no provider, as legacy content imports it.
+		FStateTreeEditorNode& Task = AddSetFloatTask(Write, SV, TEXT("Go"), 1.0f);
+		FAnimNextVariableReference& Variable = Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Variable;
+		// Text import only sets the fields it names, so the reference starts empty.
+		Variable = FAnimNextVariableReference();
+		ASSERT_THAT(IsNotNull(FAnimNextVariableReference::StaticStruct()->ImportText(TEXT("(Name=\"NoProviderVar\")"), &Variable, nullptr, PPF_None, GLog, TEXT("NameOnly"))));
+		ASSERT_THAT(IsTrue(Variable.GetObject() == nullptr && Variable.GetName() == TEXT("NoProviderVar")));
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(Tree, SV, Mesh, Runner)));
+		Runner->Tick(Dt, 2);
+		Runner->Set<float>(SV, TEXT("Go"), 1.0f);
+		Runner->Tick(Dt, 4);
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(FailedWriteWarning), TEXT("The write fails and warns once")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("The variable names no provider. Select the variable again.")), TEXT("The warning says to select the variable again")));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT("entry for 'None'")), TEXT("The warning doesn't ask for an entry for 'None'")));
+	}
+
+	// UE-406465 - A UAF Set Variable write that fails at runtime is logged once, and still fails the state. Here nothing in the
+	// running System imports the variable's provider. A failed On Exit write doesn't fail anything, and its warning says so.
+	TEST_METHOD(SetVariableTask_FailedWriteWarnsOnceAndFailsState)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("(state 'Write') could not write variable 'Unreachable'");
+		const TCHAR* FailedExitWriteWarning = TEXT("(state 'Idle') could not write variable 'ExitUnreachable'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		TestRunner->AddExpectedMessagePlain(FailedExitWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* HostSV = MakeFloatSV(TEXT("SV_CovST_SetVarFailHost"), { TEXT("Go"), TEXT("Failed") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_SetVarFailOrphan"), { TEXT("Unreachable"), TEXT("ExitUnreachable") });
+		ASSERT_THAT(IsNotNull(HostSV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+
+		// Idle -> Write on HostSV.Go. Idle's On Exit write and Write's On Enter write to OrphanSV fail.
+		// Fallback marks HostSV.Failed when Write fails.
+		// Write is not the initial state, because a tree whose initial state fails stops for good.
+		FCoverageStateTree Tree = CreateStateTree(HostSV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Write = Tree.Root->AddChildState(TEXT("Write"));
+		UStateTreeState& Fallback = Tree.Root->AddChildState(TEXT("Fallback"));
+		AddAnimationTask(Idle, Seq, 0.0f);
+		AddSetFloatTask(Idle, OrphanSV, TEXT("ExitUnreachable"), 1.0f, EStateTreeFunctionCallFrequency::OnExit);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Write).Conditions, Idle, HostSV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddAnimationTask(Write, Seq, 0.0f);
+		AddSetFloatTask(Write, OrphanSV, TEXT("Unreachable"), 1.0f, EStateTreeFunctionCallFrequency::OnEnter);
+		AddTransition(Write, EStateTreeTransitionTrigger::OnStateFailed, &Fallback);
+		AddAnimationTask(Fallback, Seq, 0.0f);
+		AddSetFloatTask(Fallback, HostSV, TEXT("Failed"), 1.0f);
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(Tree, HostSV, Mesh, Runner)));
+		Runner->Watch<float>(HostSV, TEXT("Failed"));
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(IsNear(0.0f, Runner->GetFloat(TEXT("Failed")), 1.e-4f, TEXT("Control: Fallback is not entered while Idle runs")));
+		Runner->Set<float>(HostSV, TEXT("Go"), 1.0f);
+		Runner->Tick(Dt, 5);
+		ASSERT_THAT(IsNear(1.0f, Runner->GetFloat(TEXT("Failed")), 1.e-4f, TEXT("A failed write still fails the state")));
+		const int32 WarningCount = Capture.CountContaining(FailedWriteWarning);
+		ASSERT_THAT(AreEqual(1, WarningCount, *FString::Printf(TEXT("The failed write warns once, not every attempt (warned %d times)"), WarningCount)));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("could not write variable 'Unreachable' of 'SV_CovST_SetVarFailOrphan', so the state fails.")),
+			TEXT("A failed On Enter or On Tick write says it fails the state")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("could not write variable 'ExitUnreachable' of 'SV_CovST_SetVarFailOrphan', so it keeps its value.")),
+			TEXT("A failed On Exit write says it only leaves the variable as it was")));
+	}
+
+	// UE-406465 - A failed write of an Input variable explains that Input variables are read-only inside UAF, rather than
+	// suggesting the variable is missing. The write fails again each time the state is entered, and the task warns once.
+	TEST_METHOD(SetVariableTask_FailedInputVariableWriteNamesScope)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		// The compile reports the Input target, and the variable system warns about the write on every attempt
+		TestRunner->AddExpectedMessagePlain(TEXT("variables are read-only inside UAF; choose"), EAutomationExpectedMessageFlags::Contains, -1);
+		TestRunner->AddExpectedMessagePlain(TEXT("is an Input variable and cannot be written from inside UAF"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("(state 'Write') could not write variable 'GameplayInput'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarInput"), { TEXT("Go") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("GameplayInput"), FAnimNextParamType::GetType<float>(), TEXT("0.0"), EUAFVariableScope::Input)));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+		// Idle -> Write on SV.Go, and back to Idle when Write fails, so the write fails over and over.
+		// Write is not the initial state, because a tree whose initial state fails stops for good.
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Write = Tree.Root->AddChildState(TEXT("Write"));
+		AddAnimationTask(Idle, Seq, 0.0f);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Write).Conditions, Idle, SV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddAnimationTask(Write, Seq, 0.0f);
+		AddSetFloatTask(Write, SV, TEXT("GameplayInput"), 1.0f);
+		AddTransition(Write, EStateTreeTransitionTrigger::OnStateFailed, &Idle);
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(Tree, SV, Mesh, Runner)));
+		Runner->Tick(Dt, 2);
+		Runner->Set<float>(SV, TEXT("Go"), 1.0f);
+		Runner->Tick(Dt, 6);
+		// The variable system warns on every attempt, which counts them.
+		const int32 AttemptCount = Capture.CountContaining(TEXT("is an Input variable and cannot be written from inside UAF"));
+		ASSERT_THAT(IsTrue(AttemptCount > 1, *FString::Printf(TEXT("The write fails more than once (failed %d times)"), AttemptCount)));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(FailedWriteWarning), TEXT("The failed write warns once")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("The variable is read-only inside UAF, as Input variables are.")),
+			TEXT("The warning says the variable is read-only")));
+		ASSERT_THAT(AreEqual(0, Capture.CountContaining(TEXT("Check that the variable still exists")), TEXT("The warning doesn't say the variable is missing")));
+	}
+
+	// UE-406465 - A failed write of an Input variable says it is read-only when the task's value has a stale type too,
+	// as in data that skipped the compile's update. The write refuses the variable before it compares types.
+	TEST_METHOD(SetVariableTask_StaleInputVariableWriteNamesScope)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(TEXT("variables are read-only inside UAF; choose"), EAutomationExpectedMessageFlags::Contains, -1);
+		TestRunner->AddExpectedMessagePlain(TEXT("is an Input variable and cannot be written from inside UAF"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("(state 'Write') could not write variable 'GameplayInput'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarStaleInput"), { TEXT("Go") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsTrue(AddVar(SV, TEXT("GameplayInput"), FAnimNextParamType::GetType<float>(), TEXT("0.0"), EUAFVariableScope::Input)));
+		UUAFRigVMAssetLibrary::RecompileVM(SV);
+
+		// Idle -> Write on SV.Go. Write is not the initial state, because a tree whose initial state fails stops for good.
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Write = Tree.Root->AddChildState(TEXT("Write"));
+		AddAnimationTask(Idle, Seq, 0.0f);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Write).Conditions, Idle, SV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddAnimationTask(Write, Seq, 0.0f);
+		AddSetFloatTask(Write, SV, TEXT("GameplayInput"), 1.0f);
+		AddTransition(Write, EStateTreeTransitionTrigger::OnStateFailed, &Idle);
+		ASSERT_THAT(IsTrue(CompileStateTree(Tree)));
+
+		// The compiled task's value becomes a vector after the compile, so the compile can't update it.
+		FStateTreeInstanceData& CompiledInstanceData = const_cast<FStateTreeInstanceData&>(Tree.Asset->StateTree->GetDefaultInstanceData());
+		int32 StaleValueCount = 0;
+		for (int32 Index = 0; Index < CompiledInstanceData.Num(); ++Index)
+		{
+			FUAFStateTreeSetVariableTaskInstanceData* TaskData = CompiledInstanceData.IsObject(Index) ? nullptr
+				: CompiledInstanceData.GetMutableStruct(Index).GetPtr<FUAFStateTreeSetVariableTaskInstanceData>();
+			if (TaskData != nullptr)
+			{
+				TaskData->Value.Reset();
+				TaskData->Value.AddProperty(TEXT("GameplayInput"), EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
+				++StaleValueCount;
+			}
+		}
+		ASSERT_THAT(AreEqual(1, StaleValueCount, TEXT("Control: the compiled tree holds the task's value")));
+
+		UUAFSystem* System = nullptr;
+		ASSERT_THAT(AreEqual(FString(), UE::UAF::Coverage::StateTreeChooserHarness::BuildSystem(MakeStateTreeDesc(Tree.Asset), SV, System)));
+		Track(System);
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		TUniquePtr<FCoverageRunner> Runner = MakeUnique<FCoverageRunner>(System, Mesh);
+		ASSERT_THAT(AreEqual(FString(), Runner->Error));
+		Runner->Tick(Dt, 2);
+		Runner->Set<float>(SV, TEXT("Go"), 1.0f);
+		Runner->Tick(Dt, 2);
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(FailedWriteWarning), TEXT("The write fails")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("The variable is read-only inside UAF, as Input variables are.")),
+			TEXT("The warning says the variable is read-only")));
+	}
+
+	// UE-406465 - A failed write of a task that isn't considered for completion doesn't fail its state, and its warning says so.
+	TEST_METHOD(SetVariableTask_FailedWriteNotConsideredForCompletionKeepsState)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		TestRunner->AddExpectedMessagePlain(UE::UAF::Coverage::MissingSharedVariablesEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("(state 'Write') could not write variable 'Ignored'");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* HostSV = MakeFloatSV(TEXT("SV_CovST_SetVarIgnoredHost"), { TEXT("Go"), TEXT("Failed") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_SetVarIgnoredOrphan"), { TEXT("Ignored") });
+		ASSERT_THAT(IsNotNull(HostSV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+
+		// Idle -> Write on HostSV.Go. Fallback marks HostSV.Failed if Write fails.
+		FCoverageStateTree Tree = CreateStateTree(HostSV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Write = Tree.Root->AddChildState(TEXT("Write"));
+		UStateTreeState& Fallback = Tree.Root->AddChildState(TEXT("Fallback"));
+		AddAnimationTask(Idle, Seq, 0.0f);
+		AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Write).Conditions, Idle, HostSV, TEXT("Go"), UE::StateTree::EComparisonOperator::Greater, 0.5);
+		AddAnimationTask(Write, Seq, 0.0f);
+		FStateTreeEditorNode& IgnoredTask = AddSetFloatTask(Write, OrphanSV, TEXT("Ignored"), 1.0f);
+		IgnoredTask.Node.GetMutable<FStateTreeTaskBase>().bConsideredForCompletion = false;
+		AddTransition(Write, EStateTreeTransitionTrigger::OnStateFailed, &Fallback);
+		AddAnimationTask(Fallback, Seq, 0.0f);
+		AddSetFloatTask(Fallback, HostSV, TEXT("Failed"), 1.0f);
+
+		UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		TUniquePtr<FCoverageRunner> Runner;
+		ASSERT_THAT(AreEqual(FString(), Launch(Tree, HostSV, Mesh, Runner)));
+		Runner->Watch<float>(HostSV, TEXT("Failed"));
+		Runner->Set<float>(HostSV, TEXT("Go"), 1.0f);
+		Runner->Tick(Dt, 5);
+		ASSERT_THAT(IsNear(0.0f, Runner->GetFloat(TEXT("Failed")), 1.e-4f, TEXT("The failed write doesn't fail the state")));
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(TEXT("could not write variable 'Ignored' of 'SV_CovST_SetVarIgnoredOrphan', so it keeps its value.")),
+			TEXT("The warning says the write only leaves the variable as it was")));
+	}
+
+	// UE-406465 - Selecting a different variable for a UAF Set Variable task starts it from the variable's default value instead
+	// of converting the old variable's value. Selecting the same variable again keeps the value.
+	TEST_METHOD(SetVariableTask_ChangingVariableResetsValue)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarChange"), { TEXT("First"), TEXT("Second") });
+		ASSERT_THAT(IsNotNull(SV));
+		FCoverageStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+		UStateTreeState& WriteState = Tree.Root->AddChildState(TEXT("Write"));
+		FStateTreeEditorNode& Task = AddSetFloatTask(WriteState, SV, TEXT("First"), 5.0f);
+		FUAFStateTreeSetVariableTaskInstanceData& InstanceData = Task.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>();
+
+		auto SelectVariable = [&Task, SV](FName InVariable)
+		{
+			SelectSetVariableTaskVariable(Task, FAnimNextVariableReference::FromName(InVariable, SV));
+		};
+		auto GetValue = [&InstanceData](FName InVariable)
+		{
+			const TValueOrError<float, EPropertyBagResult> Value = InstanceData.Value.GetValueFloat(InVariable);
+			return Value.HasValue() ? Value.GetValue() : -1.0f;
+		};
+
+		SelectVariable(TEXT("First"));
+		ASSERT_THAT(IsNear(5.0f, GetValue(TEXT("First")), 1.e-4f, TEXT("Selecting the same variable again keeps the value")));
+
+		SelectVariable(TEXT("Second"));
+		ASSERT_THAT(IsTrue(InstanceData.Value.GetNumPropertiesInBag() == 1 && InstanceData.Value.FindPropertyDescByName(TEXT("Second")) != nullptr,
+			TEXT("The value is reshaped for the new variable")));
+		ASSERT_THAT(IsNear(0.0f, GetValue(TEXT("Second")), 1.e-4f, TEXT("A different variable starts from its default value")));
+	}
+
+	// UE-406465 - A global UAF Set Variable task gets the same compile check, value update and runtime warning as a state's
+	TEST_METHOD(SetVariableTask_GlobalTask)
+	{
+		using namespace UE::UAF::Coverage::StateTree;
+
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
+		const TCHAR* FailedWriteWarning = TEXT("(global task) could not write variable 'GlobalUnreachable' of 'SV_CovST_SetVarGlobalOrphan', so the tree fails.");
+		TestRunner->AddExpectedMessagePlain(FailedWriteWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_SetVarGlobal"), { TEXT("StateId") });
+		UUAFSharedVariables* OrphanSV = MakeFloatSV(TEXT("SV_CovST_SetVarGlobalOrphan"), { TEXT("GlobalUnreachable") });
+		ASSERT_THAT(IsNotNull(SV));
+		ASSERT_THAT(IsNotNull(OrphanSV));
+
+		// A tree with one state playing Seq; InSV is imported when set
+		auto MakeTree = [&](UUAFSharedVariables* InSV)
+		{
+			FCoverageStateTree Tree = CreateStateTree(InSV);
+			Track(Tree.Asset);
+			if (Tree.IsValid())
+			{
+				AddAnimationTask(Tree.Root->AddChildState(TEXT("S")), Seq, 0.0f);
+			}
+			return Tree;
+		};
+
+		// A target in a provider the tree does not import is reported
+		FCoverageStateTree NotImported = MakeTree(nullptr);
+		ASSERT_THAT(IsTrue(NotImported.IsValid()));
+		AddGlobalSetFloatTask(NotImported, SV, TEXT("StateId"), 1.0f);
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			CompileStateTree(NotImported);
+			ASSERT_THAT(AreEqual(1, Capture.CountContaining(MissingEntryWarning), TEXT("A global task's target is checked")));
+		}
+
+		// A value set up for an older type of its variable is updated, and the write succeeds
+		FCoverageStateTree Stale = MakeTree(SV);
+		ASSERT_THAT(IsTrue(Stale.IsValid()));
+		FStateTreeEditorNode& StaleTask = AddGlobalSetFloatTask(Stale, SV, TEXT("StateId"), 0.0f);
+		FInstancedPropertyBag& Value = StaleTask.Instance.GetMutable<FUAFStateTreeSetVariableTaskInstanceData>().Value;
+		Value.Reset();
+		Value.AddProperty(TEXT("StateId"), EPropertyBagPropertyType::Int32);
+		Value.SetValueInt32(TEXT("StateId"), 3);
+		{
+			TUniquePtr<FCoverageRunner> Runner;
+			ASSERT_THAT(AreEqual(FString(), Launch(Stale, SV, Mesh, Runner)));
+			const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(TEXT("StateId"));
+			ASSERT_THAT(IsTrue(Desc && Desc->ValueType == EPropertyBagPropertyType::Float, TEXT("A global task's value is updated to the variable's type")));
+			Runner->Watch<float>(SV, TEXT("StateId"));
+			Runner->Tick(Dt, 2);
+			ASSERT_THAT(IsNear(3.0f, Runner->GetFloat(TEXT("StateId")), 1.e-4f, TEXT("The global write succeeds")));
+		}
+
+		// A failed global write names the global task rather than a state
+		FCoverageStateTree Orphan = MakeTree(SV);
+		ASSERT_THAT(IsTrue(Orphan.IsValid()));
+		AddGlobalSetFloatTask(Orphan, OrphanSV, TEXT("GlobalUnreachable"), 1.0f, EStateTreeFunctionCallFrequency::OnTick);
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			TUniquePtr<FCoverageRunner> Runner;
+			ASSERT_THAT(AreEqual(FString(), Launch(Orphan, SV, Mesh, Runner)));
+			Runner->Tick(Dt, 3);
+			const int32 WarningCount = Capture.CountContaining(FailedWriteWarning);
+			ASSERT_THAT(AreEqual(1, WarningCount, *FString::Printf(TEXT("The failed global write warns once, naming the global task (warned %d times)"), WarningCount)));
+		}
+	}
+
 	// CovID: G3-011 - In Branch Window: true only inside a matching window (parent-tag query matches, child-tag query does
 	// not), and still true while the window's clip blends out under a new clip
 	TEST_METHOD(InBranchWindow_InsideWindowParentTagAndBlendOut)
@@ -1461,16 +2496,30 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 		ASSERT_THAT(IsTrue(CompileInnerStateTree(Tree, Log), *Log));
 	}
 
-	// CovID: G3-036 - Shared Variables import: a tree binding to variables of a Shared Variables asset it does not import
+	// CovID: G3-036 - Shared Variables import: a tree binding to variables of a Shared Variables asset it does not import.
+	// A tree is compiled without knowing which System will run it, so the same tree compiles the same way whether or not
+	// its host imports SV: the UAF compile warns that the tree has no Shared Variables entry for SV. Whether the binding
+	// resolves is only known at runtime, where an unresolved binding warns that it falls back to its constant.
 	TEST_METHOD(SharedVariables_ImportResolution)
 	{
 		using namespace UE::UAF::Coverage::StateTree;
+
+		// Every UAF compile of a tree that does not import SV reports the missing entry. Under automation the compiler's script
+		// exception handler logs it at Verbose (Warning otherwise), so it is only suppressed test-wide and counted per compile.
+		// Captures below take every verbosity: an expected message reaches output devices below its logged verbosity.
+		const TCHAR* MissingEntryWarning = UE::UAF::Coverage::MissingSharedVariablesEntryWarning;
+		TestRunner->AddExpectedMessagePlain(MissingEntryWarning, EAutomationExpectedMessageFlags::Contains, -1);
 
 		USkeletalMesh* Mesh = LoadCube();
 		ASSERT_THAT(IsNotNull(Mesh));
 		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
 		UUAFSharedVariables* SV = MakeFloatSV(TEXT("SV_CovST_Import"), { TEXT("Input"), TEXT("StateId") });
 		ASSERT_THAT(IsNotNull(SV));
+
+		// Unresolved runtime read of SV.Input. The provider name is left out: the name the binding reports for SV is not
+		// SV->GetName(), and each capture below only spans one runner anyway.
+		const TCHAR* UnresolvedInputWarning = TEXT("Binding to variable 'Input' of '");
+		TestRunner->AddExpectedMessagePlain(UnresolvedInputWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
 		auto BuildTree = [&](FCoverageStateTree& OutTree)
 		{
@@ -1490,33 +2539,59 @@ TEST_CLASS(FUAFStateTreeTests, "Animation.UAF.Coverage.StateTree")
 			return true;
 		};
 
-		// The host System imports SV: the tree's bindings resolve through the host chain, so the tree-level import is
-		// not required (docs mismatch: DOC-053/DOC-049 say the bindings stay unresolved)
+		// The host System imports SV: the tree's bindings resolve through the host chain (docs mismatch: DOC-053/DOC-049
+		// say the bindings stay unresolved)
 		FCoverageStateTree Tree;
 		ASSERT_THAT(IsTrue(BuildTree(Tree)));
 		FString Log;
 		ASSERT_THAT(IsTrue(CompileInnerStateTree(Tree, Log), *Log));
 		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
 			TUniquePtr<FCoverageRunner> Runner;
 			ASSERT_THAT(AreEqual(FString(), Launch(Tree, SV, Mesh, Runner)));
+			ASSERT_THAT(IsTrue(Capture.CountContaining(MissingEntryWarning) > 0, TEXT("The tree-level compile warns about the missing entry even when the host imports SV")));
 			Runner->Watch<float>(SV, TEXT("StateId"));
 			Runner->Tick(Dt, 2);
 			ASSERT_THAT(IsNear(1.0f, Runner->GetFloat(TEXT("StateId")), 1.e-4f));
 			Runner->Set<float>(SV, TEXT("Input"), 0.5f);
 			Runner->Tick(Dt);
 			ASSERT_THAT(IsNear(2.0f, Runner->GetFloat(TEXT("StateId")), 1.e-4f, TEXT("Binding resolves through the importing System")));
+			ASSERT_THAT(AreEqual(0, Capture.CountContaining(UnresolvedInputWarning), TEXT("A binding resolved through the host does not warn")));
 		}
 
-#if UAF_COVERAGE_KNOWN_BUGS
-		// KNOWN BUG (G3-036): when nothing in the asset tree imports SV, compiling the tree reports no unresolved-binding
-		// diagnostic and at runtime the condition silently uses its constant. Expected: a compile error.
-		// Source: UUAFRigVMAssetEditorData::ValidateBindings only checks that the target variable exists on its own asset.
+		// Nothing imports SV: the inner State Tree compile only checks that required bindings are set, so it still passes
+		FCoverageStateTree Orphan;
+		ASSERT_THAT(IsTrue(BuildTree(Orphan)));
+		ASSERT_THAT(IsTrue(CompileInnerStateTree(Orphan, Log), *Log));
 		{
-			FCoverageStateTree Orphan;
-			ASSERT_THAT(IsTrue(BuildTree(Orphan)));
-			ASSERT_THAT(IsFalse(CompileInnerStateTree(Orphan, Log), TEXT("Unimported shared variable bindings fail the compile")));
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			ASSERT_THAT(IsTrue(CompileStateTree(Orphan)));
+			// Both Set Variable tasks also write SV, so only the lines that aren't theirs show the condition's binding is reported.
+			const int32 BindingWarningCount = Capture.CountContaining(MissingEntryWarning) - Capture.CountContaining(TEXT("Set Variable in state '"));
+			ASSERT_THAT(IsTrue(BindingWarningCount > 0, TEXT("The UAF compile of the orphan tree warns about the condition's missing entry")));
+			ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::GetCompilationState(Orphan.Asset) == EAnimNextRigVMAssetState::CompiledWithWarnings));
 		}
-#endif
+
+		// Run a read-only orphan tree in a System that does not import SV either. The Set Variable writes are left out:
+		// a failed write fails the state, so the transition condition would never be evaluated.
+		FCoverageStateTree ReadOnlyOrphan = CreateStateTree(nullptr);
+		Track(ReadOnlyOrphan.Asset);
+		ASSERT_THAT(IsTrue(ReadOnlyOrphan.IsValid()));
+		{
+			UStateTreeState& Idle = ReadOnlyOrphan.Root->AddChildState(TEXT("Idle"));
+			UStateTreeState& Moving = ReadOnlyOrphan.Root->AddChildState(TEXT("Moving"));
+			AddAnimationTask(Idle, Seq, 0.0f);
+			AddFloatCompare(AddTransition(Idle, EStateTreeTransitionTrigger::OnTick, &Moving).Conditions, Idle, SV, TEXT("Input"), UE::StateTree::EComparisonOperator::Greater, 0.1);
+			AddAnimationTask(Moving, Seq, 0.0f);
+		}
+		{
+			UE::UAF::Coverage::FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+			TUniquePtr<FCoverageRunner> Runner;
+			ASSERT_THAT(AreEqual(FString(), Launch(ReadOnlyOrphan, nullptr, Mesh, Runner)));
+			Runner->Tick(Dt, 5);
+			const int32 UnresolvedCount = Capture.CountContaining(UnresolvedInputWarning);
+			ASSERT_THAT(AreEqual(1, UnresolvedCount, *FString::Printf(TEXT("The unresolved binding warns once, not every evaluation (warned %d times)"), UnresolvedCount)));
+		}
 	}
 
 	// CovID: G3-042 - Undo / redo of adding states, a task and a transition restores the exact structure
