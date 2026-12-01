@@ -206,26 +206,22 @@ namespace UE::SceneGraphPlayback
 			}
 		}
 
-		static void EnsureInitialized()
-		{
-			static bool bInitialized = false;
-			if (!bInitialized)
-			{
-				bInitialized = true;
-				const FName PropertyName = ::Verse::Names::VersePropToUEFName(TEXT("LastPlayServerTimeInternal"));
-				for (UClass* Class : {verse::sound_component::StaticClass(), verse::particle_system_component::StaticClass()})
-				{
-					VersePredicts().RegisterNativeReplicatedField(Class, LastPlayTimeField, PropertyName, IVersePredictsModule::ENativeFieldReplication::IncludeInFullState);
-				}
-				IVersePredictsModule::ClientOnFieldsReceived.AddStatic(&OnPredictsFieldsReceived);
-				verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.AddStatic(&OnClientBreakerChanged);
-			}
-		}
 	}
 
 	void RegisterPlaybackFields()
 	{
-		Private::EnsureInitialized();
+		static bool bInitialized = false;
+		if (!bInitialized)
+		{
+			bInitialized = true;
+			const FName PropertyName = ::Verse::Names::VersePropToUEFName(TEXT("LastPlayServerTimeInternal"));
+			for (UClass* Class : {verse::sound_component::StaticClass(), verse::particle_system_component::StaticClass()})
+			{
+				VersePredicts().RegisterNativeReplicatedField(Class, Private::LastPlayTimeField, PropertyName, IVersePredictsModule::ENativeFieldReplication::IncludeInFullState);
+			}
+			IVersePredictsModule::ClientOnFieldsReceived.AddStatic(&Private::OnPredictsFieldsReceived);
+			verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.AddStatic(&Private::OnClientBreakerChanged);
+		}
 	}
 
 	FOnPlaybackDecision& OnPlaybackDecision()
@@ -296,40 +292,28 @@ namespace UE::SceneGraphPlayback
 		return Object.IsA<verse::sound_component>() || Object.IsA<verse::particle_system_component>();
 	}
 
-	FPredictedPlayback::FPredictedPlayback() = default;
+	FPredictedPlayback::FPredictedPlayback(verse::sound_component& InSound)
+		: Component(&InSound)
+		, bIsParticle(false)
+	{
+	}
+
+	FPredictedPlayback::FPredictedPlayback(verse::particle_system_component& InParticle)
+		: Component(&InParticle)
+		, bIsParticle(true)
+	{
+	}
 
 	FPredictedPlayback::~FPredictedPlayback()
 	{
-		Unbind();
-	}
-
-	void FPredictedPlayback::Bind(verse::sound_component& InSound)
-	{
-		BindComponent(InSound, false);
-	}
-
-	void FPredictedPlayback::Bind(verse::particle_system_component& InParticle)
-	{
-		BindComponent(InParticle, true);
-	}
-
-	void FPredictedPlayback::BindComponent(verse::component& InComponent, const bool bInParticle)
-	{
-		Private::EnsureInitialized();
-		LastServerState = {};
-		Component = &InComponent;
-		bIsParticle = bInParticle;
-		FirstServerPlayback.Reset();
-		Private::GetFieldLayout(bInParticle);
-	}
-
-	void FPredictedPlayback::Unbind()
-	{
 		bInScene = false;
 		CancelPendingWork();
-		Component.Reset();
-		bIsParticle = false;
-		FirstServerPlayback.Reset();
+	}
+
+	void FPredictedPlayback::Reset()
+	{
+		OnLeftScene();
+		LastServerState = {};
 	}
 
 	UWorld* FPredictedPlayback::GetWorld() const

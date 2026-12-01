@@ -370,13 +370,11 @@ void particle_system_component::OnInitializedInternal()
 
 	TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 	checkf(TransformComponent.IsValid(), TEXT("This particle system component is expecting a transform component"));
-
-	PredictedPlayback.Bind(*this);
 }
 
 void particle_system_component::OnUninitializingInternal()
 {
-	PredictedPlayback.Unbind();
+	PredictedPlayback.Reset();
 	TransformComponent.Reset();
 
 	Super::OnUninitializingInternal();

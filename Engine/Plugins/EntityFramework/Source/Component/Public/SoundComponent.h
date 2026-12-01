@@ -280,7 +280,7 @@ namespace verse
 		TPtr<double> LastPlayServerTimeInternal;
 		/** Whether the sound asset loops, as asset reflection wrote it into the generated class: a dedicated server never loads the asset. */
 		TVal<bool> LoopsInternal;
-		UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback;
+		UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback{*this};
 
 		// Open client prediction windows for the by-name SetPredicts setters, keyed by UE property name.
 		struct FPredictedParam

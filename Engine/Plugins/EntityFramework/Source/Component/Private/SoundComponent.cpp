@@ -137,8 +137,6 @@ namespace verse
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This sound component is expecting a transform component"));
 
-		PredictedPlayback.Bind(*this);
-
 		Presentation = DecidePresentation();
 		if (Presentation == EPresentation::Mass)
 		{
@@ -166,7 +164,7 @@ namespace verse
 
 	void sound_component::OnUninitializingInternal()
 	{
-		PredictedPlayback.Unbind();
+		PredictedPlayback.Reset();
 		PublishedAudioFragments.Reset();
 		Presentation = EPresentation::None;
 		TransformComponent.Reset();

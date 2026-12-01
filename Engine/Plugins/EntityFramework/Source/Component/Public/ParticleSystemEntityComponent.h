@@ -178,7 +178,7 @@ private:
 	TPtr<double>	LastPlayServerTimeInternal;
 	/** Whether the Niagara system loops forever, as asset reflection wrote it into the generated class: a dedicated server never loads the system. */
 	TVal<bool>	LoopsInternal;
-	UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback;
+	UE::SceneGraphPlayback::FPredictedPlayback PredictedPlayback{*this};
 
 	/** Particle system asset */
 	TVal<TNonNullPtr<verse::particle_system>> ParticleSystem { EDefaultConstructNonNullPtr::UnsafeDoNotUse };

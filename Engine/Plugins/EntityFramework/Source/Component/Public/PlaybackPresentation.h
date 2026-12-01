@@ -91,14 +91,14 @@ namespace UE::SceneGraphPlayback
 	class FPredictedPlayback
 	{
 	public:
-		COMPONENT_API FPredictedPlayback();
+		COMPONENT_API explicit FPredictedPlayback(verse::sound_component& InSound);
+		COMPONENT_API explicit FPredictedPlayback(verse::particle_system_component& InParticle);
 		COMPONENT_API ~FPredictedPlayback();
 		FPredictedPlayback(const FPredictedPlayback&) = delete;
 		FPredictedPlayback& operator=(const FPredictedPlayback&) = delete;
 
-		COMPONENT_API void Bind(verse::sound_component& InSound);
-		COMPONENT_API void Bind(verse::particle_system_component& InParticle);
-		COMPONENT_API void Unbind();
+		/** Clears scene and staged server state on uninitialization while keeping the owner bound for future payloads or re-initialization. */
+		COMPONENT_API void Reset();
 
 		COMPONENT_API bool IsActive() const;
 
@@ -128,7 +128,6 @@ namespace UE::SceneGraphPlayback
 		void Settle();
 
 	private:
-		void BindComponent(verse::component& InComponent, bool bInParticle);
 		UWorld* GetWorld() const;
 		bool IsOwnerEnabled() const;
 		bool IsOwnerLoop() const;
