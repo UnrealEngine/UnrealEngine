@@ -6,6 +6,7 @@
 #include "NNERuntimeCPU.h"
 #include "NNERuntimeRDG.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -18,14 +19,6 @@ namespace UE::NNEDenoiser::Private
 
 BEGIN_SHADER_PARAMETER_STRUCT(FTransferFunctionTestUploadTextureParameters, )
 	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FTransferFunctionTestUploadBufferParameters, )
-	RDG_BUFFER_ACCESS(InputBuffer, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FTransferFunctionTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
 END_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransferFunctionTest, "NNEDenoiser.UnitTests.OIDN.TransferFunction.Forward", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags_FeatureMask | EAutomationTestFlags::EngineFilter)
@@ -57,7 +50,7 @@ bool FTransferFunctionTest::RunTest(const FString& Parameter)
 
 	ENQUEUE_RENDER_COMMAND(NNETransferFunctionTest)
 	(
-		[&TestData, &ResultRDG, &InputScale, TransferFunction, Num, Signal](FRHICommandListImmediate& RHICmdList) mutable
+		[&TestData, &ResultRDG, &InputScale, TransferFunction, Signal](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			ERHIPipeline Pipeline = RHICmdList.GetPipeline();
 			if (Pipeline == ERHIPipeline::None)
@@ -65,63 +58,57 @@ bool FTransferFunctionTest::RunTest(const FString& Parameter)
 				RHICmdList.SwitchPipeline(ERHIPipeline::Graphics);
 			}
 
-			FRDGBuilder	GraphBuilder(RHICmdList);
-
-			const FRDGTextureDesc InputTextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
-			FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(InputTextureDesc, TEXT("TransferFunctionInputTexture"));
+			FRHIGPUTextureReadback Readback(TEXT("NNEDenoiser.TransferFunctionTest.Download"));
 
 			{
-				FTransferFunctionTestUploadTextureParameters* Parameters = GraphBuilder.AllocParameters<FTransferFunctionTestUploadTextureParameters>();
-				Parameters->InputTexture = InputTexture;
+				FRDGBuilder	GraphBuilder(RHICmdList);
 
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.TransferFunctionTest.UploadInput"), Parameters, ERDGPassFlags::Readback,
-				[&TestData, Parameters](FRHICommandListImmediate& RHICmdList)
+				const FRDGTextureDesc InputTextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
+				FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(InputTextureDesc, TEXT("TransferFunctionInputTexture"));
+
 				{
-					SCOPED_NAMED_EVENT_TEXT("FTransferFunctionTest::UploadInput", FColor::Magenta);
+					FTransferFunctionTestUploadTextureParameters* Parameters = GraphBuilder.AllocParameters<FTransferFunctionTestUploadTextureParameters>();
+					Parameters->InputTexture = InputTexture;
 
-					CopyTextureFromCPUToGPU(RHICmdList, TestData, {Width, Height}, Parameters->InputTexture->GetRHI());
-				});
+					GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.TransferFunctionTest.UploadInput"), Parameters, ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+					[&TestData, Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+						SCOPED_NAMED_EVENT_TEXT("FTransferFunctionTest::UploadInput", FColor::Magenta);
+
+						RHICmdList.UpdateTexture2D(Parameters->InputTexture->GetRHI(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Width * sizeof(FLinearColor), reinterpret_cast<const uint8*>(TestData.GetData()));
+					});
+				}
+
+				FRDGBufferDesc InputScaleBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), 2);
+				FRDGBufferRef InputScaleBuffer = GraphBuilder.CreateBuffer(InputScaleBufferDesc, TEXT("TransferFunctionInputScaleBuffer"));
+
+				GraphBuilder.QueueBufferUpload(InputScaleBuffer, InputScale.GetData(), 2 * sizeof(float));
+
+				const FRDGTextureDesc OutputTextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::UAV);
+				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputTextureDesc, TEXT("TransferFunctionOutputTexture"));
+
+				TransferFunction.RDGSetInputScale(InputScaleBuffer);
+
+				TransferFunction.RDGForward(GraphBuilder, InputTexture, OutputTexture);
+
+				AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+
+				GraphBuilder.Execute();
 			}
 
-			FRDGBufferDesc InputScaleBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), 2);
-			FRDGBufferRef InputScaleBuffer = GraphBuilder.CreateBuffer(InputScaleBufferDesc, TEXT("TransferFunctionInputScaleBuffer"));
-
-			{
-				FTransferFunctionTestUploadBufferParameters* Parameters = GraphBuilder.AllocParameters<FTransferFunctionTestUploadBufferParameters>();
-				Parameters->InputBuffer = InputScaleBuffer;
-
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.TransferFunctionTest.UploadScale"), Parameters, ERDGPassFlags::Readback,
-				[&InputScale, Parameters](FRHICommandListImmediate& RHICmdList)
-				{
-					SCOPED_NAMED_EVENT_TEXT("FTransferFunctionTest::UploadScale", FColor::Magenta);
-
-					CopyBufferFromCPUToGPU(RHICmdList, InputScale, 2, Parameters->InputBuffer->GetRHI());
-				});
-			}
-
-			const FRDGTextureDesc OutputTextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::UAV);
-			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputTextureDesc, TEXT("TransferFunctionOutputTexture"));
-
-			TransferFunction.RDGSetInputScale(InputScaleBuffer);
-
-			TransferFunction.RDGForward(GraphBuilder, InputTexture, OutputTexture);
-
-			{
-				FTransferFunctionTestDownloadParameters* Parameters = GraphBuilder.AllocParameters<FTransferFunctionTestDownloadParameters>();
-				Parameters->OutputTexture = OutputTexture;
-
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.TransferFunctionTest.Download"), Parameters, ERDGPassFlags::Readback,
-				[&ResultRDG, Num, Parameters](FRHICommandListImmediate& RHICmdList)
-				{
-					SCOPED_NAMED_EVENT_TEXT("FTransferFunctionTest::Download", FColor::Magenta);
-
-					CopyTextureFromGPUToCPU(RHICmdList, Parameters->OutputTexture->GetRHI(), {Width, Height}, ResultRDG);
-				});
-			}
-
-			GraphBuilder.Execute();
+			FRDGBuilder::WaitForAsyncExecuteTask();
 
 			RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+			int32 SrcStride = 0;
+			const FLinearColor* SrcPixels = static_cast<const FLinearColor*>(Readback.Lock(SrcStride));
+			FLinearColor* DstPixels = ResultRDG.GetData();
+			for (int32 Y = 0; Y < Height; Y++)
+			{
+				FPlatformMemory::Memcpy(DstPixels + Y * Width, SrcPixels + Y * SrcStride, Width * sizeof(FLinearColor));
+			}
+
+			Readback.Unlock();
 
 			Signal->Trigger();
 		}

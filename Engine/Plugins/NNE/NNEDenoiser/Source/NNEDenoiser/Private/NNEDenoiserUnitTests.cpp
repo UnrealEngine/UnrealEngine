@@ -6,6 +6,7 @@
 #include "NNERuntimeCPU.h"
 #include "NNERuntimeRDG.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -18,10 +19,6 @@ namespace UE::NNEDenoiser::Private
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAutoExposureTestUploadParameters, )
 	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FAutoExposureTestDownloadParameters, )
-	RDG_BUFFER_ACCESS(OutputBuffer, ERHIAccess::CopySrc)
 END_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoExposureTest, "NNEDenoiser.UnitTests.AutoExposure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags_FeatureMask | EAutomationTestFlags::EngineFilter)
@@ -58,45 +55,47 @@ bool FAutoExposureTest::RunTest(const FString& Parameter)
 				RHICmdList.SwitchPipeline(ERHIPipeline::Graphics);
 			}
 
-			FRDGBuilder	GraphBuilder(RHICmdList);
+			const uint32 NumBytes = ResultRDG.Num() * sizeof(float);
 
-			const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
-			FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("AutoExposureInputTexture"));
-
-			{
-				FAutoExposureTestUploadParameters* Parameters = GraphBuilder.AllocParameters<FAutoExposureTestUploadParameters>();
-				Parameters->InputTexture = InputTexture;
-
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.AutoExposureTest.Upload"), Parameters, ERDGPassFlags::Readback,
-				[&TestData, Parameters](FRHICommandListImmediate& RHICmdList)
-				{
-					SCOPED_NAMED_EVENT_TEXT("FAutoExposureTest::Upload", FColor::Magenta);
-
-					CopyTextureFromCPUToGPU(RHICmdList, TestData, {Width, Height}, Parameters->InputTexture->GetRHI());
-				});
-			}
-
-			FRDGBufferDesc InputBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), 2);
-			FRDGBufferRef OutputBuffer = GraphBuilder.CreateBuffer(InputBufferDesc, TEXT("AutoExposureOutputBuffer"));
-
-			AutoExposure.EnqueueRDG(GraphBuilder, InputTexture, OutputBuffer);
+			FRHIGPUBufferReadback Readback(TEXT("NNEDenoiser.AutoExposureTest.Download"));
 
 			{
-				FAutoExposureTestDownloadParameters* Parameters = GraphBuilder.AllocParameters<FAutoExposureTestDownloadParameters>();
-				Parameters->OutputBuffer = OutputBuffer;
+				FRDGBuilder	GraphBuilder(RHICmdList);
 
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.AutoExposureTest.Download"), Parameters, ERDGPassFlags::Readback,
-				[&ResultRDG, Parameters](FRHICommandListImmediate& RHICmdList)
+				const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D({Width, Height}, EPixelFormat::PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
+				FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("AutoExposureInputTexture"));
+
 				{
-					SCOPED_NAMED_EVENT_TEXT("FAutoExposureTest::Download", FColor::Magenta);
+					FAutoExposureTestUploadParameters* Parameters = GraphBuilder.AllocParameters<FAutoExposureTestUploadParameters>();
+					Parameters->InputTexture = InputTexture;
 
-					CopyBufferFromGPUToCPU(RHICmdList, Parameters->OutputBuffer->GetRHI(), 2, ResultRDG);
-				});
+					GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.AutoExposureTest.Upload"), Parameters, ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
+					[&TestData, Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+						SCOPED_NAMED_EVENT_TEXT("FAutoExposureTest::Upload", FColor::Magenta);
+
+						RHICmdList.UpdateTexture2D(Parameters->InputTexture->GetRHI(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Width * sizeof(FLinearColor), reinterpret_cast<const uint8*>(TestData.GetData()));
+					});
+				}
+
+				FRDGBufferDesc InputBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(float), 2);
+				InputBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+				FRDGBufferRef OutputBuffer = GraphBuilder.CreateBuffer(InputBufferDesc, TEXT("AutoExposureOutputBuffer"));
+
+				AutoExposure.EnqueueRDG(GraphBuilder, InputTexture, OutputBuffer);
+
+				AddEnqueueCopyPass(GraphBuilder, &Readback, OutputBuffer, NumBytes);
+
+				GraphBuilder.Execute();
 			}
 
-			GraphBuilder.Execute();
+			FRDGBuilder::WaitForAsyncExecuteTask();
 
 			RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+			const float* Src = static_cast<const float*>(Readback.Lock(NumBytes));
+			FPlatformMemory::Memcpy(ResultRDG.GetData(), Src, NumBytes);
+			Readback.Unlock();
 
 			Signal->Trigger();
 		}

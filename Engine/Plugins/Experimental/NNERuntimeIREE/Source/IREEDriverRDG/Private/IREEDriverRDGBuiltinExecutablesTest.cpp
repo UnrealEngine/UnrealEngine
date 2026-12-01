@@ -16,45 +16,6 @@ namespace UE::IREE::HAL::RDG
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_SHADER_PARAMETER_STRUCT(FFillBufferTestUploadParameters, )
-	RDG_BUFFER_ACCESS(TargetBuffer, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FFillBufferTestDownloadParameters, )
-	RDG_BUFFER_ACCESS(TargetBuffer, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
-
-template <typename ElementType>
-void CopyBufferFromCPUToGPU(FRHICommandListImmediate& RHICmdList, const TArray<ElementType>& SrcArray, int32 Count, FRHIBuffer* DstBuffer)
-{
-	SCOPED_NAMED_EVENT_TEXT("IREEDriverRDG.FillBufferTest.CopyBufferFromCPUToGPU", FColor::Magenta);
-
-	ElementType* Dst = static_cast<ElementType*>(RHICmdList.LockBuffer(DstBuffer, 0, Count * sizeof(ElementType), RLM_WriteOnly));
-	const ElementType* Src = SrcArray.GetData();
-	
-	FPlatformMemory::Memcpy(Dst, Src, Count * sizeof(ElementType));
-
-	RHICmdList.UnlockBuffer(DstBuffer);
-}
-
-template <typename ElementType>
-void CopyBufferFromGPUToCPU(FRHICommandListImmediate& RHICmdList, FRHIBuffer* SrcBuffer, int32 Count, TArray<ElementType>& DstArray)
-{
-	const int32 NumBytes = Count * sizeof(ElementType);
-
-	FRHIGPUBufferReadback Readback(TEXT("IREEDriverRDG.FillBufferTest.CopyBufferFromGPUToCPU"));
-	Readback.EnqueueCopy(RHICmdList, SrcBuffer, NumBytes);
-
-	RHICmdList.SubmitAndBlockUntilGPUIdle();
-
-	const ElementType* Src = static_cast<ElementType*>(Readback.Lock(NumBytes));
-	ElementType* Dst = DstArray.GetData();
-	
-	FPlatformMemory::Memcpy(Dst, Src, NumBytes);
-
-	Readback.Unlock();
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFillBufferMainTest, "IREEDriverRDG.FillBuffer.MainTest", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags_FeatureMask | EAutomationTestFlags::EngineFilter)
 bool FFillBufferMainTest::RunTest(const FString& Parameter)
 {
@@ -80,40 +41,31 @@ bool FFillBufferMainTest::RunTest(const FString& Parameter)
 				RHICmdList.SwitchPipeline(ERHIPipeline::Graphics);
 			}
 
-			FRDGBuilder	GraphBuilder(RHICmdList);
-
-			FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(BufferSize);
-			FRDGBufferRef RDGBuffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("IREE::UnitTest::RDGBuffer"));
+			FRHIGPUBufferReadback Readback(TEXT("IREE::UnitTest.FillBuffer.Download"));
 
 			{
-				FFillBufferTestUploadParameters* Parameters = GraphBuilder.AllocParameters<FFillBufferTestUploadParameters>();
-				Parameters->TargetBuffer = RDGBuffer;
+				FRDGBuilder	GraphBuilder(RHICmdList);
 
-				GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.TransferFunctionTest.UploadInput"), Parameters, ERDGPassFlags::Readback,
-				[&ResultRDG, BufferSize, Parameters](FRHICommandListImmediate& RHICmdList)
-				{
-					SCOPED_NAMED_EVENT_TEXT("FTransferFunctionTest::UploadInput", FColor::Magenta);
+				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(BufferSize);
+				BufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+				FRDGBufferRef RDGBuffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("IREE::UnitTest::RDGBuffer"));
 
-					CopyBufferFromCPUToGPU(RHICmdList, ResultRDG, BufferSize, Parameters->TargetBuffer->GetRHI());
-				});
+				GraphBuilder.QueueBufferUpload(RDGBuffer, ResultRDG.GetData(), BufferSize);
+
+				BuiltinExecutables::AddFillBufferPass(GraphBuilder, RDGBuffer, Pattern, PatternLength, FillOffset, FillLength);
+
+				AddEnqueueCopyPass(GraphBuilder, &Readback, RDGBuffer, BufferSize);
+
+				GraphBuilder.Execute();
 			}
 
-			BuiltinExecutables::AddFillBufferPass(GraphBuilder, RDGBuffer, Pattern, PatternLength, FillOffset, FillLength);
-
-			{
-				FFillBufferTestDownloadParameters* Parameters = GraphBuilder.AllocParameters<FFillBufferTestDownloadParameters>();
-				Parameters->TargetBuffer = RDGBuffer;
-
-				GraphBuilder.AddPass(RDG_EVENT_NAME("IREE::UnitTest.FillBuffer.Download"), Parameters, ERDGPassFlags::Readback,
-				[&ResultRDG, BufferSize, Parameters](FRHICommandListImmediate& RHICmdList)
-				{
-					CopyBufferFromGPUToCPU(RHICmdList, Parameters->TargetBuffer->GetRHI(), BufferSize, ResultRDG);
-				});
-			}
-
-			GraphBuilder.Execute();
+			FRDGBuilder::WaitForAsyncExecuteTask();
 
 			RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+			const uint8* Src = static_cast<const uint8*>(Readback.Lock(BufferSize));
+			FPlatformMemory::Memcpy(ResultRDG.GetData(), Src, BufferSize);
+			Readback.Unlock();
 
 			Signal->Trigger();
 		});
