@@ -4,7 +4,7 @@ import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { ExclusiveFileDetails, PerforceContext } from '../common/perforce';
-import { Blockage, Branch, BranchArg, BranchGraphInterface, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
+import { Blockage, Branch, BranchArg, BranchGraphInterface, EditableBranch, ExclusiveLockInfo, Failure, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BlockageStatusChangedEvent, BotEventHandler, BotEvents, UserNotificationEvent } from './events';
 import { NodeBot } from './nodebot';
@@ -1058,10 +1058,13 @@ export class BotNotifications implements BotEventHandler {
 	) {
 		if (!this.slackMessages) return
 
-		// Upload conflict details for merge conflicts
-		if (blockage.failure.details) {
+		// Upload conflict details for merge conflicts; an integration or transfer error has only its description
+		const kind = blockage.failure.kind
+		const details = blockage.failure.details ||
+			((kind === 'Integration error' || kind === 'Transfer error') && blockage.failure.description)
+		if (details) {
 			const file: SlackFile = {
-				content: blockage.failure.details,
+				content: details,
 				channels: '',
 				filename: 'conflictdetails.txt'
 			}
@@ -1832,6 +1835,31 @@ function testSilentEvents(unitTestLogger: ContextualLogger) {
 	return failed
 }
 
+// The thread gets the details, or the description of a kind that has no details
+async function testBlockageDetailsFile(unitTestLogger: ContextualLogger) {
+	const cases: [string, Failure, string | null][] = [
+		['merge conflict', { kind: 'Merge conflict', description: 'desc', details: 'files' }, 'files'],
+		['integration error', { kind: 'Integration error', description: 'p4 refused' }, 'p4 refused'],
+		['transfer error', { kind: 'Transfer error', description: 'transfer failed' }, 'transfer failed'],
+		['commit failure, no details', { kind: 'Commit failure', description: 'msg' }, null],
+		['approval', { kind: 'Approval required', description: 'needs approval' }, null],
+	]
+	let failed = 0
+	for (const [name, failure, expected] of cases) {
+		const posted: string[] = []
+		const fakeSlack = { postFile: async (_cl: number, _b: BranchArg, file: SlackFile) => { posted.push(file.content) } } as unknown as SlackMessages
+		const notifications = new BotNotifications('bot', 'chan', 'http://x', {} as any, unitTestLogger, fakeSlack)
+		await (notifications as any)._postBlockageDetails({ failure } as Blockage, 1, 'to', ['chan'])
+		const want = expected === null ? [] : [expected]
+		if (posted.length !== want.length || posted[0] !== want[0]) {
+			++failed
+			unitTestLogger.error(`Blockage details '${name}': posted [${posted.join(', ')}]`)
+		}
+	}
+	unitTestLogger.info(`Blockage details file: ${cases.length - failed} out of ${cases.length} correct`)
+	return failed
+}
+
 export async function runTests(parentLogger: ContextualLogger) {
 	const unitTestLogger = parentLogger.createChild('Notifications')
 	const conf: PersistentConflict = {
@@ -1906,4 +1934,5 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const total = tests.length + shelfTests.length
 	unitTestLogger.info(`Resolution format: ${passed} out of ${total} correct`)
 	return total - passed + await testUserNotificationRouting(unitTestLogger) + testSilentEvents(unitTestLogger)
+		+ await testBlockageDetailsFile(unitTestLogger)
 }
