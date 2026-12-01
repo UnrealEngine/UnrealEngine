@@ -362,7 +362,7 @@ void SAtlasVisualizer::Construct( const FArguments& InArgs )
 	Viewport->SetViewportInterface(SharedThis(this));
 }
 
-TUniquePtr<UE::Slate::FPaintScope> SAtlasVisualizer::Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+TUniquePtr<UE::Slate::FPaintScope> SAtlasVisualizer::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
 {
 	if (CurrentHoveredSlotInfo.AtlasSlotRect.IsValid())
 	{

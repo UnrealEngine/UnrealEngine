@@ -37,7 +37,7 @@ public:
 	~FPreviewViewport();
 
 	// ISlateViewport interface
-	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled) override;
+	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled) override;
 	virtual FIntPoint GetSize() const override;
 	virtual class FSlateShaderResource* GetViewportRenderTargetTexture() const override {return NULL;}
 	virtual bool RequiresVsync() const override {return false;}

@@ -20,6 +20,7 @@
 #include "RenderingCommon.generated.h"
 
 class FCursorReply;
+class FPaintArgs;
 class FReply;
 class FRHICommandListImmediate;
 class FRHIBuffer;
@@ -506,10 +507,16 @@ public:
 	virtual void OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, class FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) final { }
 
 	/**
-	 * Called by SViewport at the start of its OnPaint. The returned scope object lives until SViewport::OnPaint
+	 * Called by SViewport at the start of its OnPaint, with its paint args. The returned scope object lives until SViewport::OnPaint
 	 * returns.
 	 */
-	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(6.0, "Use Paint with FPaintArgs instead.")
+	virtual TUniquePtr<UE::Slate::FPaintScope> Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled) final
 	{
 		return nullptr;
 	}

@@ -155,7 +155,7 @@ int32 SViewport::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 	TUniquePtr<FPaintScope> PaintScope;
 	if (ViewportInterfacePin.IsValid())
 	{
-		PaintScope = ViewportInterfacePin->Paint(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+		PaintScope = ViewportInterfacePin->Paint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ViewportInterfacePin->OnDrawViewport( AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled );

@@ -169,7 +169,7 @@ FPreviewViewport::~FPreviewViewport()
 	);
 }
 
-TUniquePtr<UE::Slate::FPaintScope> FPreviewViewport::Paint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
+TUniquePtr<UE::Slate::FPaintScope> FPreviewViewport::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, const bool bParentEnabled)
 {
 	FSlateRect SlateCanvasRect = AllottedGeometry.GetLayoutBoundingRect();
 	FSlateRect ClippedCanvasRect = SlateCanvasRect.IntersectionWith(MyCullingRect);
