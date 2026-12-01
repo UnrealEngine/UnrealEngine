@@ -1819,8 +1819,7 @@ static void ConvertToEmulatedUBs(std::string& GlslSource, const ReflectionData& 
 
 		if (UBPos == std::string::npos)
 		{
-			// The newline ends the name, so that a buffer whose name begins with this one and is declared first is not taken for it
-			UBSearchString = "struct type_" + PackedUBNamePair.Value + "\n";
+			UBSearchString = "struct type_" + PackedUBNamePair.Value;
 			UBPos = GlslSource.find(UBSearchString);
 			bIsLayout = false;
 		}
