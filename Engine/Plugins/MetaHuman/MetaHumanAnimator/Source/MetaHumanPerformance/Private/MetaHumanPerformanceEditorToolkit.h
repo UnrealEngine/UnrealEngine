@@ -146,6 +146,8 @@ private:
 	void HandleImageReviewFocus();
 	void HandleShowFramesAsTheyAreProcessed();
 
+	void StartProcessing();
+
 	/** Creates a dialog warning if either bInDeviceModelIsSet, bHasDepthData, or bInConsistentRGBAndDepthCameras are false, returns whether the user agrees to continue */
 	bool DisplayWarningsBeforeProcessing(bool bInDeviceModelIsSet, bool bHasDepthData, bool bInConsistentRGBAndDepthCameras);
 
@@ -216,6 +218,8 @@ private:
 	class USkeletalMesh* GetFaceSkeletalMesh() const;
 
 	TSharedPtr<class FMetaHumanPerformanceNotifier> ActiveNotifier;
+	bool bArtifactPreparationPending = false;
+	IMetaHumanBodyTrackerInterface::FCancelArtifactPreparation CancelArtifactPreparation;
 
 	FString FaceComponentName = TEXT("Face");
 	FString BodyComponentName = TEXT("Body");

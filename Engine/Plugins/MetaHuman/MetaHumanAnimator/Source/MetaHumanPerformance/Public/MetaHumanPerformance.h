@@ -68,6 +68,7 @@ enum class EStartPipelineErrorType : uint8
 	NoFrames,
 	Disabled,
 	SuspiciousFrameRate,
+	ArtifactsNotReady,
 };
 
 /** MetaHuman Performance Asset
