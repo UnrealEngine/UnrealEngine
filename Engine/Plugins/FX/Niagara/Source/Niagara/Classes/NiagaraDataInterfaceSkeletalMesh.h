@@ -338,6 +338,13 @@ enum class ENDISkeletalMesh_SourceMode : uint8
 	It does not recurse the hierarchy, only looking for direct children.
 	*/
 	ChildrenOnly,
+
+	/**
+	Use the direct attach parent when it is a skeletal mesh component, otherwise the Mesh User Parameter.
+	- Without an attach component, the skeletal mesh on the entity hosting the system stands in for the attach parent.
+	- There is no default mesh fallback.
+	*/
+	AttachParentOrUserParameter,
 };
 
 UENUM()

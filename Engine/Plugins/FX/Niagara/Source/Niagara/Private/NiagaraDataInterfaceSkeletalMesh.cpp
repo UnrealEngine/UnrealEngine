@@ -1723,9 +1723,28 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 	const bool bTryAttachParent = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::AttachParent;
 	const bool bTryDefaultMesh = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
 	const bool bTryChildren = SourceMode == ENDISkeletalMesh_SourceMode::ChildrenOnly;
+	const bool bAttachParentOrUserParameter = SourceMode == ENDISkeletalMesh_SourceMode::AttachParentOrUserParameter;
 
 	USkinnedAsset* ResolvedMesh = nullptr;
 	UObject* ResolvedOwner = nullptr;
+
+	// The direct attach parent wins over the user parameter. The user parameter binding below is still initialized, so a later change to it is detected.
+	if (bAttachParentOrUserParameter)
+	{
+		if (AttachComponent)
+		{
+			// A parent without a mesh asset still wins, as in Cascade
+			FoundSkinnedComponent = ConvertToValidComponent(AttachComponent->GetAttachParent(), true);
+		}
+		else if (SystemInstance != nullptr)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			SceneComponentUtils.ResolveSkinnedMesh(false, false, ResolvedOwner, ResolvedMesh);
+		}
+	}
 
 	if (MeshUserParameter.Parameter.IsValid() && InstData && SystemInstance != nullptr)
 	{
@@ -1733,7 +1752,8 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 		// If it's not valid yet, we'll reset and do this again when/if a valid object is set on the binding
 		UObject* UserParamObject = InstData->UserParamBinding.Init(SystemInstance->GetInstanceParameters(), MeshUserParameter.Parameter);
 		InstData->CachedUserParam = UserParamObject;
-		if (UserParamObject)
+		const bool bAttachParentFound = bAttachParentOrUserParameter && (FoundSkinnedComponent != nullptr || ResolvedMesh != nullptr);
+		if (UserParamObject && !bAttachParentFound)
 		{
 			if (USkeletalMeshComponent* UserSkelMeshComp = Cast<USkeletalMeshComponent>(UserParamObject))
 			{
@@ -2440,7 +2460,49 @@ bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalM
 			return true;
 		}
 
-		if (Interface->MeshUserParameter.Parameter.IsValid())
+		if (Interface->SourceMode == ENDISkeletalMesh_SourceMode::AttachParentOrUserParameter)
+		{
+			// Either source can change which one wins, so watch both
+			if (Interface->MeshUserParameter.Parameter.IsValid() && UserParamBinding.GetValue() != CachedUserParam)
+			{
+				return true;
+			}
+
+			if (USceneComponent* AttachComponent = SystemInstance->GetAttachComponent())
+			{
+				if (WeakCachedAttachParent.Get() != AttachComponent->GetAttachParent())
+				{
+					return true;
+				}
+
+				// The parent wins even without a mesh asset, so watch for its asset changing
+				const USkinnedMeshComponent* SkinnedParent = Cast<USkinnedMeshComponent>(SceneComponent);
+				if (SkinnedParent != nullptr && SkinnedParent == AttachComponent->GetAttachParent() && SkinnedParent->GetSkinnedAsset() != SkinnedMesh)
+				{
+					bRequiresSkinningDataRefresh = true;
+					return true;
+				}
+			}
+			else
+			{
+				// The hosting entity's mesh can come and go, so re-resolve
+				TWeakObjectPtr<USceneComponent> WeakFoundSceneComponent;
+				USkinnedMeshComponent* FoundSkinnedMeshComponent = nullptr;
+				UObject* FoundResolvedOwner = nullptr;
+				USkinnedAsset* FoundSkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, nullptr, WeakFoundSceneComponent, FoundSkinnedMeshComponent, FoundResolvedOwner, const_cast<FNDISkeletalMesh_InstanceData*>(this));
+				if (WeakResolvedOwner.Get(/*bEvenIfGarbage*/ true) != FoundResolvedOwner)
+				{
+					return true;
+				}
+
+				if (FoundSkinnedMesh != SkinnedMesh)
+				{
+					bRequiresSkinningDataRefresh = true;
+					return true;
+				}
+			}
+		}
+		else if (Interface->MeshUserParameter.Parameter.IsValid())
 		{
 			// Reset if the user object ptr has been changed to look at a new object
 			if (UserParamBinding.GetValue() != CachedUserParam)
