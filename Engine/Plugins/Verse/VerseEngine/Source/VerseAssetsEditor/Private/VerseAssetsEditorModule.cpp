@@ -42,7 +42,7 @@ namespace UE::VerseAssetsEditor::Private
 {
 	static bool bLegacyVerseAssetCustomizationsAllowed = false;
 	static bool bLegacyVerseAssetCustomizationsRegistered = false;
-	static bool bUseNewVerseAssetPicker = false;
+	static bool bUseNewVerseAssetPicker = true;
 
 	// Registers or unregisters the legacy Verse asset customizations to match the cvar, then rebuilds open details panels.
 	static void SyncLegacyVerseAssetCustomizations()
