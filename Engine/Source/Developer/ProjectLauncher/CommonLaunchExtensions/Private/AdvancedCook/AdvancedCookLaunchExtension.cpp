@@ -70,7 +70,6 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::CustomizeTree(
 				.SetValue = [this](bool bValue)	{ GetBuildCookRun()->SetUnversionedCooking(bValue); },
 				.GetDefaultValue = [this]()		{ return GetDefaultBuildCookRun()->IsCookingUnversioned(); },
 				.IsVisible = IsVisible,
-				.Validation = ProjectLauncher::FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
 			}
 		)
 		.AddWidget( LOCTEXT("MapsToCookLabel", "Maps To Cook"), 

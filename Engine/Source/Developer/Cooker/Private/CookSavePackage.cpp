@@ -1448,7 +1448,7 @@ TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetComm
 		Artifact->AppendPackageMetadata(Context);
 	}
 
-	if (!COTFS.bLegacyBuildDependencies)
+	if (COTFS.bDependencyTrackingEnabled)
 	{
 		PlatformCookAttachments.AppendCommitAttachments(Context);
 	}

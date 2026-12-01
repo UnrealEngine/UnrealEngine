@@ -58,7 +58,6 @@ public:
 	UE_API virtual void BeginPackage(const FBeginPackageInfo& Info) override;
 	UE_API virtual int64 GetExportsFooterSize() override;
 
-	UE_API virtual FDateTime GetPreviousCookTime() const override;
 	UE_API virtual void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 	UE_API virtual void Initialize(const FCookInfo& Info) override;
@@ -106,12 +105,8 @@ private:
 
 	/* Delete the sandbox directory (asynchronously) in preparation for a clean cook */
 	void DeleteSandboxDirectory();
-	/** Searches the disk for all the cooked files in the sandbox. Stores results in PackageNameToCookedFiles. */
-	void GetAllCookedFiles();
 	void FindAndDeleteCookedFilesForPackages(TConstArrayView<FName> PackageNames);
 
-	void RemoveCookedPackagesByPackageName(TArrayView<const FName> PackageNamesToRemove, bool bRemoveRecords);
-	
 	void UpdateManifest(const FPackageWriterRecords::FPackage& Record);
 	void WriteOplogEntry(FCbWriter& Writer, const FOplogPackageInfo& PackageInfo);
 	bool ReadOplogEntry(FOplogPackageInfo& PackageInfo, const FCbFieldView& Field);
@@ -123,7 +118,6 @@ private:
 	// If EWriteOptions::ComputeHash is not set, the package will not get added to this.
 	TMap<FName, TRefCountPtr<FPackageHashes>> AllPackageHashes;
 
-	TMap<FName, TArray<FString>> PackageNameToCookedFiles;
 	/** CommitPackage can be called in parallel if using recursive save, so we need a lock for shared containers used during CommitPackage */
 	FCriticalSection PackageHashesLock;
 	FCriticalSection OplogLock;
@@ -134,7 +128,6 @@ private:
 	UE::Cook::FCookSandbox& SandboxFile;
 	FAsyncIODelete& AsyncIODelete;
 	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
-	bool bLegacyIterativeSharedBuild = false;
 	bool bProvidePerPackageResults = false;
 };
 

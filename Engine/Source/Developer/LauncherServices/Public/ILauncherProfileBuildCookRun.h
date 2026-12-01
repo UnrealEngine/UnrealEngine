@@ -146,10 +146,10 @@ namespace ELauncherProfileIncrementalCookMode
 		/** Do not cook incrementally (default). */
 		None,
 
-		/** -iterativecooking : Only recook specifically modified assets without recooking dependencies. This is the legacy method and is must less robust. */
+		/** Legacy alias for ModifiedAndDependencies. */
 		ModifiedOnly,
 
-		/** -cookincremental : Recook modified assets and any dependencies. This is the new method and is currently slower but far more robust. */
+		/** -cookincremental : Recook modified assets and any dependencies. */
 		ModifiedAndDependencies,
 	};
 }
@@ -204,9 +204,6 @@ namespace ELauncherProfileValidationErrors
 		
 		/** The platform SDK is not installed but is required. */
 		NoPlatformSDKInstalled,
-
-		/** The profile has unversioned and incremental specified these are not compatible together */
-		UnversionedAndIncremental,
 
 		/** generating patch requires cook by the book mode*/
 		GeneratingPatchesCanOnlyRunFromByTheBookCookMode,
@@ -577,8 +574,6 @@ public:
 	 * @see SetIncrementalCooking
 	 */
 	virtual bool IsCookingIncrementally( ) const = 0;
-
-	virtual bool IsIterateSharedCookedBuild() const =0;
 
 	/**
 	 * Checks if compression is enabled
@@ -962,9 +957,6 @@ public:
 	 * @see IsCookingIncrementally
 	 */
 	virtual void SetIncrementalCooking( bool Incremental ) = 0;
-
-
-	virtual void SetIterateSharedCookedBuild( bool IterateSharedCookedBuild ) = 0;
 
 	/**
 	 * Sets Compression.

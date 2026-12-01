@@ -123,7 +123,6 @@ public:
 	virtual void OnStopCookOnTheFlyRequests() override;
 	virtual void OnShutdownCookOnTheFly() override;
 	virtual void RegisterPlatformCVarMappings(const ITargetPlatform* TargetPlatform) override;
-	virtual void AddSettingsVersions(const ITargetPlatform* TargetPlatform, TMap<FString, FString>& Versions) const override;
 	virtual void PrintDetailedCookStats() override;
 	virtual void BeginPackageSave(FCookPackageSave& Save) override;
 	virtual void EndPackageSave(FCookPackageSave& Save) override;

@@ -9,7 +9,6 @@
 #include "GlobalShaderMapCompiling.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Misc/Guid.h"
 #include "RHIStrings.h"
 #include "ShaderCompileJobManager.h"
 #include "ShaderSymbolExport.h"
@@ -22,7 +21,6 @@ class FDefaultShaderCookHost final : public IShaderCookHost
 public:
 	virtual void SkipShaderCompilation(bool bSkip) override {}
 	virtual void SetAllowForIncompleteShaderMaps(bool bAllow) override {}
-	virtual const FGuid& GetMaterialShaderMapDDCGuid() const override;
 	virtual void WriteShaderStats() override {}
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override;
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
@@ -31,12 +29,6 @@ public:
 	virtual IMPCollector* CreateShaderStatsCollector(bool bDirector) override;
 	virtual void ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories) override;
 };
-
-const FGuid& FDefaultShaderCookHost::GetMaterialShaderMapDDCGuid() const
-{
-	static const FGuid Guid;
-	return Guid;
-}
 
 // The process never had the global shaders of an earlier version of the sources, so the changed ones and all of them
 // are the same: what the cache has not got is compiled.

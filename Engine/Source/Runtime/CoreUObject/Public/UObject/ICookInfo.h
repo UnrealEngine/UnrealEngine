@@ -94,7 +94,6 @@ namespace UE::Cook
 	CallbackMacro(TargetPlatformExtraPackagesToCook, true) \
 	CallbackMacro(ConsoleCommand, true) \
 	CallbackMacro(CookOnTheFly, true) \
-	CallbackMacro(LegacyIterativeCook, true) \
 	CallbackMacro(PreviousAssetRegistry, true) \
 	CallbackMacro(RequestPackageFunction, true) \
 	CallbackMacro(CoreRedirect, false) \

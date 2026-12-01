@@ -69,14 +69,8 @@ namespace UE::Cook
 		 */
 		bool bAllowIncrementalResults = true;
 
-		/**
-		 * If true we are cooking with legacyiterative, from results in a shared build (e.g. from buildfarm) rather
-		 * than from our previous cook.
-		 */
-		bool bLegacyIterativeSharedBuild = false;
-
-		/** If true we are a CookWorker, and we are working on a Sandbox directory that has already been populated by a remote Director process. */
-		bool bWorkerOnSharedSandbox = false;
+		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+		bool bOwnsOplog = true;
 
 		/*
 		 * The last FPlatformTime::GetSeconds() at which this platform was requested in a CookOnTheFly request.

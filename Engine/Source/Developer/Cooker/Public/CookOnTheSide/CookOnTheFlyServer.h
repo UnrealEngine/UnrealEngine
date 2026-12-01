@@ -59,8 +59,7 @@ enum class ECookInitializationFlags
 {
 	None =										0x00000000, // No flags
 	//unused =									0x00000001, 
-	Iterative UE_DEPRECATED(5.6, "Use LegacyIterative instead") = 0x00000002,
-	LegacyIterative =							0x00000002, // use legacyiterative cooking (previous cooks will not be cleaned unless detected out of date, experimental)
+	LegacyIterative UE_DEPRECATED(6.0, "LegacyIterative cooks are no longer supported and this flag is ignored. Use -cookincremental instead.") = 0x00000002,
 	SkipEditorContent =							0x00000004, // do not cook any content in the content\editor directory
 	Unversioned =								0x00000008, // save the cooked packages without a version number
 	//unused =									0x00000010,
@@ -75,10 +74,9 @@ enum class ECookInitializationFlags
 	TestCook =									0x00002000, // test the cooker garbage collection process and cooking (cooker will never end just keep testing).
 	//unused =									0x00004000,
 	LogDebugInfo =								0x00008000, // enables additional debug log information
-	IterateSharedBuild UE_DEPRECATED(5.6, "Use LegacyIterativeSharedBuild instead") = 0x00010000,
-	LegacyIterativeSharedBuild =				0x00010000, // cook legacyiteratively from a build in the SharedIterativeBuild directory 
-	IgnoreIniSettingsOutOfDate =				0x00020000, // when using legacyiterative, if the inisettings say the cook is out of date keep using the previously cooked build. Not used in incremental cooks.
-	IgnoreScriptPackagesOutOfDate =				0x00040000, // for incremental cooking, ignore script package changes
+	LegacyIterativeSharedBuild UE_DEPRECATED(6.0, "LegacyIterative cooks are no longer supported and this flag is ignored.") = 0x00010000,
+	IgnoreIniSettingsOutOfDate UE_DEPRECATED(6.0, "LegacyIterative cooks are no longer supported and this flag is ignored.") = 0x00020000,
+	IgnoreScriptPackagesOutOfDate UE_DEPRECATED(6.0, "LegacyIterative cooks are no longer supported and this flag is ignored.") = 0x00040000,
 	//unused =									0x00080000,
 	CookEditorOptional =						0x00100000,	// enable producing the cooked output of optional editor packages that can be use in the editor when loading cooked data
 };
@@ -248,9 +246,6 @@ private:
 	int64 Minimum = 0;
 	int64 Maximum = 0;
 };
-
-// tmap of the Config name, Section name, Key name, to the value
-typedef TMap<FName, TMap<FName, TMap<FName, TArray<FString>>>> FIniSettingContainer;
 
 }
 class UCookOnTheFlyServer : public UE::Cook::ICookInfo,
@@ -443,11 +438,6 @@ private:
 	/** Cached copy of asset registry */
 	IAssetRegistry* AssetRegistry = nullptr;
 
-	//////////////////////////////////////////////////////////////////////////
-	// legacyiterative ini settings checking
-
-	TArray<FString> ConfigSettingDenyList;
-
 	void OnRequestClusterCompleted(const UE::Cook::FRequestCluster& RequestCluster);
 
 	/* Initializing Platforms must be done on the tickloop thread; Platform data is read only on other threads */
@@ -522,8 +512,7 @@ private:
 	 */
 	void LoadPackageInQueue(UE::Cook::FPackageData& PackageData, uint32& ResultFlags, int32& OutNumPushed);
 	/** Mark that the given PackageData failed to load and return it to idle. */
-	void RejectPackageToLoad(UE::Cook::FPackageData& PackageData, const TCHAR* ReasonText,
-		UE::Cook::ESuppressCookReason Reason);
+	void RejectPackageToLoad(UE::Cook::FPackageData& PackageData, UE::Cook::ESuppressCookReason Reason);
 
 	/**
 	 * Try to save all packages in the SaveQueue until it's time to break.
@@ -1196,24 +1185,6 @@ private:
 	void ReleaseCookedPlatformData(UE::Cook::FPackageData& PackageData, UE::Cook::EStateChangeReason ReleaseSaveReason,
 		UE::Cook::EPackageState NewState);
 
-	/**
-	* GetCurrentIniVersionStrings gets the current ini version strings for compare against previous cook
-	* 
-	* @param IniVersionStrings return list of the important current ini version strings
-	* @return false if function fails (should assume all platforms are out of date)
-	*/
-	bool GetCurrentIniVersionStrings( const ITargetPlatform* TargetPlatform,
-		UE::Cook::FIniSettingContainer& IniVersionStrings ) const;
-
-	/**
-	* GetCookedIniVersionStrings gets the ini version strings used in previous cook for specified target platform
-	* 
-	* @param IniVersionStrings return list of the previous cooks ini version strings
-	* @return false if function fails to find the ini version strings
-	*/
-	bool GetCookedIniVersionStrings( const ITargetPlatform* TargetPlatform,
-		UE::Cook::FIniSettingContainer& IniVersionStrings, TMap<FString, FString>& AdditionalStrings ) const;
-
 	/** Get the path to the CookSettings file for the given artifact in the output directory for the given platform. */
 	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
 	/** Load the CookSettings configfile for the given ArtifactName from output directory for the given platform. */
@@ -1283,23 +1254,6 @@ private:
 	 * base for future DLC or Patches?
 	 */
 	bool IsCreatingReleaseVersion();
-
-	/**
-	 * Checks if important ini settings have changed since last cook for each target platform 
-	 * 
-	 * @param TargetPlatforms to check if out of date
-	 * @param OutOfDateTargetPlatforms return list of out of date target platforms which should be cleaned
-	 */
-	bool IniSettingsOutOfDate( const ITargetPlatform* TargetPlatform ) const;
-
-	/**
-	 * Saves ini settings which are in the memory cache to the hard drive in ini files
-	 *
-	 * @param TargetPlatforms to save
-	 */
-	bool SaveCurrentIniSettings( const ITargetPlatform* TargetPlatform ) const;
-
-
 
 	/** Does the local CookOnTheFlyServer have all flags in InCookFlags set to true? */
 	bool IsCookFlagSet( const ECookInitializationFlags& InCookFlags ) const 
@@ -1386,11 +1340,6 @@ private:
 	UE_API const UE::Cook::FCookSavePackageContext* FindSaveContext(const ITargetPlatform* TargetPlatform) const;
 	/** Allocate a new FCookSavePackageContext and ICookedPackageWriter for the given platform. */
 	UE::Cook::FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);
-	/**
-	 * Delete files that exist for the package in the PackageWriter from a previous cook. Used when packages are
-	 * detected as invalidated for incremental cook after cook startup (e.g. generated packages).
-	 */
-	void DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform);
 
 	// Hooks for diagnostics
 	void DebugRecordDiscoveredPackageFromCallstack(FName DependencyName, FName ReferencerName,
@@ -1478,25 +1427,12 @@ private:
 	 */
 	bool bPreloadingEnabled = false;
 	/**
-	 * By default (aka CookIncremental system), we load/save TargetDomainKey hashes and tweak behavior throughout the
-	 * cooker to support that. We decide whether to cook incrementally based on config/commandline options that specify
-	 * forcerecook; if cooking incrementally we decide whether packages have been cooked based on an unchanged
-	 * TargetDomainKey hash present in oplog.
-	 * 
-	 * This can be disabled and we use the old system instead - now called legacy iterative - which detects workspace
-	 * domain package changes by a change in their recorded PackageSaveHash, and propagates changed packages out to
-	 * AssetRegistry referencers. Legacy iterative is a simpler model that has more false positive and false negative
-	 * incremental skips. We do not collect TargetDomainKey hashes when running in legacy iterative.
-	 * 
-	 * This field specifies which dependency handling mode we are in, and is orthogonal to whether we are cooking
-	 * incrementally in the current mode; see PlatformManager.GetPlatformData().bFullCook for that property.
-	 */
-	bool bLegacyBuildDependencies = false;
-	bool bLegacyBuildDependenciesDueToNoZenStore = false;
-	/**
-	 * Automated DependencyTracking is only used in CookIncremental; legacyiterative does not use its data.
-	 * Additionally, it can be turned off to improve performance in CookIncremental, at the cost of not being able to
-	 * cook incrementally afterwards.
+	 * Whether we record the dependencies of each cooked package and store them, with the TargetDomainKey hash
+	 * calculated from them, in the oplog. A later cook can cook incrementally only from results that have this data;
+	 * it decides that a package is already cooked when its TargetDomainKey hash is unchanged.
+	 *
+	 * False when the PackageWriter cannot store the data, or when turned off by commandline to improve performance.
+	 * Packages are never incrementally skipped when it is false; see FPlatformData::bAllowIncrementalResults.
 	 */
 	bool bDependencyTrackingEnabled = true;
 	bool bCookIncrementalAllowAllClasses = false;
@@ -1527,15 +1463,6 @@ private:
 	 * objects created by PreSave
 	 */
 	bool bCallIsCachedOnSaveCreatedObjects = false;
-	/** Command-line parameter; if true then legacyiterative cooks will not be invalidated by ini changes. */
-	bool bLegacyIterativeIgnoreIni = false;
-	/** Command-line parameter; if true then legacyiterative cooks will not be invalidated by exe changes. */
-	bool bLegacyIterativeIgnoreExe = false;
-	/**
-	 * Whether we should calculate the exe's hash for LegacyIiterative; might be true even if
-	 * bLegacyIterativeIgnoreExe is true.
-	 */
-	bool bLegacyIterativeCalculateExe = true;
 	/** Whether to skip saving packages that are cooked. When true, the cook will only load and process packages but not write them to disk */
 	bool bSkipSave = false;
 	/** Whether cooked packages should store extra data to debug indeterminism. */

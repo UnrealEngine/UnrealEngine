@@ -158,11 +158,9 @@ void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& CO
 		PlatformContext.bFullBuild = DirectorPlatformContext->bFullBuild;
 		PlatformContext.bClearMemoryResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bPopulateMemoryResultsFromDiskResults = false; // Not needed on CookWorkerClients
-		PlatformContext.bLegacyIterativeSharedBuild = false; // Not needed on CookWorkerClients
-		PlatformContext.bWorkerOnSharedSandbox = true;
+		PlatformContext.bOwnsOplog = false;
 		PlatformData->bFullBuild = PlatformContext.bFullBuild;
-		PlatformData->bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
-		PlatformData->bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+		PlatformData->bOwnsOplog = PlatformContext.bOwnsOplog;
 	}
 }
 

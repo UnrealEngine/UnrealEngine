@@ -9,7 +9,6 @@
 #include "Cooker/CookHost.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookTypes.h"
-#include "CookerSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MemoryBase.h"
@@ -264,7 +263,6 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
 	FCommandLine::Parse(*Params, Tokens, Switches);
-	bool bLegacyIterativeCooking = Switches.Contains(TEXT("ITERATE")) || Switches.Contains(TEXT("ITERATIVE")) || Switches.Contains(TEXT("LEGACYITERATIVE"));
 	const bool bCookAll = Switches.Contains(TEXT("COOKALL"));
 	const bool bUnversioned = Switches.Contains(TEXT("UNVERSIONED"));
 	const bool bCookEditorOptional = Switches.Contains(TEXT("EDITOROPTIONAL"));
@@ -276,25 +274,13 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 	const bool bCookSinglePackage = bKeepSinglePackageRefs || Switches.Contains(TEXT("cooksinglepackagenorefs"));
 	const bool bVerboseCookerWarnings = Switches.Contains(TEXT("verbosecookerwarnings"));
 	const bool bPartialGC = Switches.Contains(TEXT("Partialgc"));
-	const bool bIgnoreIniSettingsOutOfDate = Switches.Contains(TEXT("IgnoreIniSettingsOutOfDate"));
 	const bool bShowProgress = !Switches.Contains(TEXT("DIFFONLY"));
 
 	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
 
-	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
-	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
 
-	if (Switches.Contains(TEXT("IterateSharedCookedbuild"))
-		|| Switches.Contains(TEXT("LegacyIterativeSharedCookedbuild")))
-	{
-		// Add shared build flag to method flag, and enable legacyiterative
-		LegacyIterativeFlags |= ECookInitializationFlags::LegacyIterativeSharedBuild;
-
-		bLegacyIterativeCooking = true;
-	}
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::IncludeServerMaps;
-	CookFlags |= bLegacyIterativeCooking ? LegacyIterativeFlags : ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
 	CookFlags |= bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None;
 	CookFlags |= bCookEditorOptional ? ECookInitializationFlags::CookEditorOptional : ECookInitializationFlags::None;
@@ -302,8 +288,6 @@ bool RunCookByTheBook(ICookHost& Host, const FString& Params, TConstArrayView<IT
 	CookFlags |= bPartialGC ? ECookInitializationFlags::EnablePartialGC : ECookInitializationFlags::None;
 	CookFlags |= Switches.Contains(TEXT("TestCook")) ? ECookInitializationFlags::TestCook : ECookInitializationFlags::None;
 	CookFlags |= Switches.Contains(TEXT("LogDebugInfo")) ? ECookInitializationFlags::LogDebugInfo : ECookInitializationFlags::None;
-	CookFlags |= bIgnoreIniSettingsOutOfDate || CookerSettings->bIgnoreIniSettingsOutOfDateForIteration ? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
-	CookFlags |= Switches.Contains(TEXT("IgnoreScriptPackagesOutOfDate")) || CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration ? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
 
 	//////////////////////////////////////////////////////////////////////////
 	// parse commandline options

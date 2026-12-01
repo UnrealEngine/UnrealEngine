@@ -2055,9 +2055,8 @@ FString FAssetManagerEditorModule::GetSavedAssetRegistryPath(ITargetPlatform* Ta
 
 	FString DevCookedPath = CookedSandbox->ConvertToAbsolutePathForExternalAppForWrite(*CookedDevelopmentAssetRegistry).Replace(TEXT("[Platform]"), *PlatformName);
 	FString DevEditorCookedPath = EditorCookedSandbox->ConvertToAbsolutePathForExternalAppForWrite(*CookedDevelopmentAssetRegistry).Replace(TEXT("[Platform]"), *PlatformName);
-	FString DevSharedCookedPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"), PlatformName, TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
 
-	// Try command line, then cooked, then shared build
+	// Try command line, then cooked, then editor cooked
 	if (!CommandLinePath.IsEmpty() && IFileManager::Get().FileExists(*CommandLinePath))
 	{
 		return CommandLinePath;
@@ -2071,11 +2070,6 @@ FString FAssetManagerEditorModule::GetSavedAssetRegistryPath(ITargetPlatform* Ta
 	if (IFileManager::Get().FileExists(*DevEditorCookedPath))
 	{
 		return DevEditorCookedPath;
-	}
-
-	if (IFileManager::Get().FileExists(*DevSharedCookedPath))
-	{
-		return DevSharedCookedPath;
 	}
 
 	return FString();

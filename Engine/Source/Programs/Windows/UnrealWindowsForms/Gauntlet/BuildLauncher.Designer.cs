@@ -42,9 +42,7 @@ namespace UnrealWindowsForms
 			this.tabPage2 = new System.Windows.Forms.TabPage();
 			this.optionForceStage = new System.Windows.Forms.CheckBox();
 			this.optionRealTimeUpdates = new System.Windows.Forms.CheckBox();
-			this.optionUsePrecompiledBuild = new System.Windows.Forms.CheckBox();
 			this.optionBuildEditor = new System.Windows.Forms.CheckBox();
-			this.optionSharedCookedBuild = new System.Windows.Forms.CheckBox();
 			this.optionCook = new System.Windows.Forms.CheckBox();
 			this.optionBuildClient = new System.Windows.Forms.CheckBox();
 			this.label4 = new System.Windows.Forms.Label();
@@ -185,9 +183,7 @@ namespace UnrealWindowsForms
 			// 
 			this.tabPage2.Controls.Add(this.optionForceStage);
 			this.tabPage2.Controls.Add(this.optionRealTimeUpdates);
-			this.tabPage2.Controls.Add(this.optionUsePrecompiledBuild);
 			this.tabPage2.Controls.Add(this.optionBuildEditor);
-			this.tabPage2.Controls.Add(this.optionSharedCookedBuild);
 			this.tabPage2.Controls.Add(this.optionCook);
 			this.tabPage2.Controls.Add(this.optionBuildClient);
 			this.tabPage2.Location = new System.Drawing.Point(4, 22);
@@ -211,26 +207,13 @@ namespace UnrealWindowsForms
 			// optionRealTimeUpdates
 			// 
 			this.optionRealTimeUpdates.AutoSize = true;
-			this.optionRealTimeUpdates.Location = new System.Drawing.Point(6, 63);
+			this.optionRealTimeUpdates.Location = new System.Drawing.Point(6, 40);
 			this.optionRealTimeUpdates.Name = "optionRealTimeUpdates";
 			this.optionRealTimeUpdates.Size = new System.Drawing.Size(177, 17);
 			this.optionRealTimeUpdates.TabIndex = 5;
 			this.optionRealTimeUpdates.Text = "Realtime updates (Experimental)";
 			this.optionRealTimeUpdates.UseVisualStyleBackColor = true;
 			this.optionRealTimeUpdates.CheckedChanged += new System.EventHandler(this.optionRealTimeUpdates_CheckedChanged);
-			// 
-			// optionUsePrecompiledBuild
-			// 
-			this.optionUsePrecompiledBuild.AutoSize = true;
-			this.optionUsePrecompiledBuild.Checked = true;
-			this.optionUsePrecompiledBuild.CheckState = System.Windows.Forms.CheckState.Checked;
-			this.optionUsePrecompiledBuild.Location = new System.Drawing.Point(6, 86);
-			this.optionUsePrecompiledBuild.Name = "optionUsePrecompiledBuild";
-			this.optionUsePrecompiledBuild.Size = new System.Drawing.Size(174, 17);
-			this.optionUsePrecompiledBuild.TabIndex = 4;
-			this.optionUsePrecompiledBuild.Text = "Use Binaries From Shared Build";
-			this.optionUsePrecompiledBuild.UseVisualStyleBackColor = true;
-			this.optionUsePrecompiledBuild.CheckedChanged += new System.EventHandler(this.optionUsePrecompiledBuild_CheckedChanged);
 			// 
 			// optionBuildEditor
 			// 
@@ -242,19 +225,6 @@ namespace UnrealWindowsForms
 			this.optionBuildEditor.Text = "Compile Editor (UGS compiles these)";
 			this.optionBuildEditor.UseVisualStyleBackColor = true;
 			this.optionBuildEditor.CheckedChanged += new System.EventHandler(this.optionBuildEditor_CheckedChanged);
-			// 
-			// optionSharedCookedBuild
-			// 
-			this.optionSharedCookedBuild.AutoSize = true;
-			this.optionSharedCookedBuild.Checked = true;
-			this.optionSharedCookedBuild.CheckState = System.Windows.Forms.CheckState.Checked;
-			this.optionSharedCookedBuild.Location = new System.Drawing.Point(6, 40);
-			this.optionSharedCookedBuild.Name = "optionSharedCookedBuild";
-			this.optionSharedCookedBuild.Size = new System.Drawing.Size(159, 17);
-			this.optionSharedCookedBuild.TabIndex = 2;
-			this.optionSharedCookedBuild.Text = "Iterate Shared Cooked Build";
-			this.optionSharedCookedBuild.UseVisualStyleBackColor = true;
-			this.optionSharedCookedBuild.CheckedChanged += new System.EventHandler(this.optionSharedCookedBuild_CheckedChanged);
 			// 
 			// optionCook
 			// 
@@ -372,9 +342,7 @@ namespace UnrealWindowsForms
 		private System.Windows.Forms.Label label4;
 		private System.Windows.Forms.ComboBox modeList;
 		private System.Windows.Forms.Button refreshButton;
-		private System.Windows.Forms.CheckBox optionSharedCookedBuild;
 		private System.Windows.Forms.CheckBox optionBuildEditor;
-		private System.Windows.Forms.CheckBox optionUsePrecompiledBuild;
 		private System.Windows.Forms.Label etaLabel;
 		private System.Windows.Forms.CheckBox optionRealTimeUpdates;
 		private System.Windows.Forms.TextBox testTextBox;

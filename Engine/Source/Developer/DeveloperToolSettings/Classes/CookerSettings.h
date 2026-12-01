@@ -125,14 +125,6 @@ public:
 		ToolTip = "Controls log output of the cooker"))
 	ECookProgressDisplayMode CookProgressDisplayMode;
 
-	/** Ignore ini changes when doing iterative cooking, either in editor or out of editor */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, AdvancedDisplay)
-	bool bIgnoreIniSettingsOutOfDateForIteration;
-
-	/** Ignore native header file changes when doing iterative cooking, either in editor or out of editor */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, AdvancedDisplay)
-	bool bIgnoreScriptPackagesOutOfDateForIteration;
-
 	/** Whether or not to compile Blueprints in development mode when cooking. */
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Cooker, AdvancedDisplay)
 	bool bCompileBlueprintsInDevelopmentMode;

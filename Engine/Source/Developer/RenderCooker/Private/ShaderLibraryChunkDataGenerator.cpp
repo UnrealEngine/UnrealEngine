@@ -94,10 +94,6 @@ void FShaderLibraryChunkDataGenerator::GenerateChunkDataFiles(const int32 InChun
 		if (UE::Cook::FShaderCooker::Get(COTFS).IsUsingZenShaderOutput())
 		{
 			FString LibraryName = UE::Cook::FShaderCooker::Get(COTFS).GetProjectShaderLibraryName();
-			if (UE::Cook::FCookServerAccess::IsCookFlagSet(COTFS, ECookInitializationFlags::LegacyIterativeSharedBuild))
-			{
-				LibraryName += TEXT("_SC");
-			}
 			TArray<FName> ShaderFormats;
 			TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 			int64& AdditionalBytes = AdditionalGeneratedBytes.FindOrAdd(InChunkId);

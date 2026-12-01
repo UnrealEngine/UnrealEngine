@@ -430,8 +430,6 @@ namespace AutomationTool
 			this.Run = InParams.Run;
 			this.Cook = InParams.Cook;
 			this.IncrementalCook = InParams.IncrementalCook;
-			this.IterateSharedCookedBuild = InParams.IterateSharedCookedBuild;
-			this.IterateSharedBuildUsePrecompiledExe = InParams.IterateSharedBuildUsePrecompiledExe;
             this.CookAll = InParams.CookAll;
 			this.CookPartialGC = InParams.CookPartialGC;
 			this.CookInEditor = InParams.CookInEditor; 
@@ -615,8 +613,6 @@ namespace AutomationTool
 			string AdditionalIoStoreOptions = null,
 			string ForceOodleDllVersion = null,
 			bool? IncrementalCook = null,
-			string IterateSharedCookedBuild = null,
-			bool? IterateSharedBuildUsePrecompiledExe = null,
 			bool? CookAll = null,
 			bool? CookPartialGC = null,
 			bool? CookInEditor = null,
@@ -976,9 +972,6 @@ namespace AutomationTool
 			this.AdditionalIoStoreOptions = ParseParamValueIfNotSpecified(Command, AdditionalIoStoreOptions, "AdditionalIoStoreOptions");
 			this.ForceOodleDllVersion = ParseParamValueIfNotSpecified(Command, ForceOodleDllVersion, "ForceOodleDllVersion");
 			this.IncrementalCook = GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, new string[] { "iterativecooking", "iterate", "cookincremental" });
-			this.IterateSharedCookedBuild = GetParamValueIfNotSpecified(Command, null, false, "IterateSharedCookedBuild") ? "Exact" : String.Empty;
-			this.IterateSharedCookedBuild = ParseParamValueIfNotSpecified(Command, IterateSharedCookedBuild, "IterateSharedCookedBuild", this.IterateSharedCookedBuild);
-			this.IterateSharedBuildUsePrecompiledExe = GetParamValueIfNotSpecified(Command, IterateSharedBuildUsePrecompiledExe, this.IterateSharedBuildUsePrecompiledExe, new string[] { "IterateSharedBuildUsePrecompiledExe" });
 			
 			this.SkipCookOnTheFly = GetParamValueIfNotSpecified(Command, SkipCookOnTheFly, this.SkipCookOnTheFly, "skipcookonthefly");
 			this.CookAll = GetParamValueIfNotSpecified(Command, CookAll, this.CookAll, "CookAll");
@@ -2345,18 +2338,6 @@ namespace AutomationTool
 		public bool IncrementalCook;
 
 		/// <summary>
-		/// Cook: Iterate from a build on the network
-		/// </summary>
-		[Help("Iteratively cook from a shared cooked build")]
-		public string IterateSharedCookedBuild;
-
-		/// <summary>
-		/// Build: Don't build the game instead use the prebuild exe (requires iterate shared cooked build
-		/// </summary>
-		[Help("Iteratively cook from a shared cooked build")]
-		public bool IterateSharedBuildUsePrecompiledExe;
-
-		/// <summary>
 		/// Cook: Only cook maps (and referenced content) instead of cooking everything only affects -cookall flag
 		/// </summary>
 		[Help("CookMapsOnly", "Cook only maps this only affects usage of -cookall the flag")]
@@ -3117,11 +3098,6 @@ namespace AutomationTool
 			get { return !CommandUtils.IsNullOrEmpty(DirectoriesToCook); }
 		}
 
-		public bool HasIterateSharedCookedBuild
-		{
-			get { return !String.IsNullOrEmpty(IterateSharedCookedBuild);  }
-		}
-
         public bool HasDDCGraph
         {
             get { return !String.IsNullOrEmpty(DDCGraph); }
@@ -3566,7 +3542,7 @@ namespace AutomationTool
                 throw new AutomationException("Can't create a release version at the same time as creating dlc.");
             }
 
-            if (HasBasedOnReleaseVersion && (IncrementalCook || IterativeDeploy || HasIterateSharedCookedBuild))
+            if (HasBasedOnReleaseVersion && (IncrementalCook || IterativeDeploy))
             {
                 throw new AutomationException("Can't use iterative cooking / deploy on dlc or patching or creating a release");
             }
@@ -3694,8 +3670,6 @@ namespace AutomationTool
 				Logger.LogDebug("IsCodeBasedProject={Arg0}", IsCodeBasedProject.ToString());
 				Logger.LogDebug("IsProgramTarget={Arg0}", IsProgramTarget.ToString());
 				Logger.LogDebug("IncrementalCook={IncrementalCook}", IncrementalCook);
-				Logger.LogDebug("IterateSharedCookedBuild={IterateSharedCookedBuild}", IterateSharedCookedBuild);
-				Logger.LogDebug("IterateSharedBuildUsePrecompiledExe={IterateSharedBuildUsePrecompiledExe}", IterateSharedBuildUsePrecompiledExe);
 				Logger.LogDebug("CookAll={CookAll}", CookAll);
 				Logger.LogDebug("CookPartialGC={CookPartialGC}", CookPartialGC);
 				Logger.LogDebug("CookInEditor={CookInEditor}", CookInEditor);

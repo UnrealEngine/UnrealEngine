@@ -187,15 +187,6 @@ namespace UnrealWindowsForms
 
 					RunParams.Add("build=usesyncedbuild" );
 				}
-				else if (optionSharedCookedBuild.Checked == true && optionSharedCookedBuild.Enabled == true)
-				{
-					RunParams.Add("iteratesharedcookedbuild=any");
-				}
-
-				if (optionUsePrecompiledBuild.Checked == true && optionUsePrecompiledBuild.Enabled == true)
-				{
-					RunParams.Add("IterateSharedBuildUsePrecompiledExe");
-				}
 
 				if ( optionForceStage.Checked == true && optionForceStage.Enabled == true)
 				{
@@ -216,12 +207,6 @@ namespace UnrealWindowsForms
 				{
 					RunParams.Add("skipcook");
 				}
-				if (platformList.SelectedItem.ToString() == "PS4" && optionSharedCookedBuild.Checked)
-				{
-					//disable packaging step for LaunchBuild
-					//attempts to create a PS4 package with a mismatched TitleID, which the publishing tools explode on.packages are useless for anything other than installing, so this should be skippable
-				   RunParams.Add("skippackage");
-				}
 			}
 
 			this.DialogResult = DialogResult.OK;
@@ -234,45 +219,21 @@ namespace UnrealWindowsForms
 			++EnabledStateRecurseProtection;
 			if (EnabledStateRecurseProtection == 1)
 			{
-				optionUsePrecompiledBuild.Enabled = true;
-				optionSharedCookedBuild.Enabled = true;
 				optionBuildClient.Enabled = true;
-				optionUsePrecompiledBuild.Enabled = true;
 				optionCook.Enabled = true;
 				optionForceStage.Enabled = true;
 
 				if (optionTab.SelectedIndex == 1)
 				{
-					if (optionBuildClient.Checked == true)
-					{
-						optionUsePrecompiledBuild.Enabled = false;
-					}
-
 					if (optionCook.Checked == true)
 					{
 						optionForceStage.Enabled = false;
 					}
-					else
-					{
-						optionSharedCookedBuild.Enabled = false;
-					}
-
-					if ( (optionSharedCookedBuild.Checked == false || optionSharedCookedBuild.Enabled == false) && 
-						(optionRealTimeUpdates.Checked == false || optionRealTimeUpdates.Enabled == false ))
-					{
-						optionUsePrecompiledBuild.Enabled = false;
-					}
 
 					if (optionRealTimeUpdates.Checked == true)
 					{
-						optionSharedCookedBuild.Checked = true;
-						optionSharedCookedBuild.Enabled = false;
-
 						optionBuildClient.Checked = false;
 						optionBuildClient.Enabled = false;
-
-						optionUsePrecompiledBuild.Checked = true;
-						optionUsePrecompiledBuild.Enabled = false;
 
 						optionCook.Enabled = false;
 						optionCook.Checked = false;
@@ -311,34 +272,14 @@ namespace UnrealWindowsForms
 				}
 				if (optionCook.Checked)
 				{
-					if (optionSharedCookedBuild.Checked)
-					{
-						firstTimeEta += 10; // 1 minute to copy from network + iterative cook time 4 minutes + 3 minutes staging + 1 deploy minute
-						iterativeEta += 9;// no need to copy from network second time
-					}
-					else
-					{
-						firstTimeEta += 29; // 25 for cook + unreal pak 4 minutes
-						iterativeEta += 9; // iterative cook
-					}
+					firstTimeEta += 29; // 25 for cook + unreal pak 4 minutes
+					iterativeEta += 9; // iterative cook
 					firstTimeEta += 10; // 10 minutes for a deploy
 					iterativeEta += 0; // 0 minutes for iterative deploy
 				}
 			}
 
 			etaLabel.Text = "First time ETA: " + firstTimeEta + "minutes\nIterative ETA: " + iterativeEta + "minutes";
-		}
-
-		private void optionSharedCookedBuild_CheckedChanged(object sender, EventArgs e)
-		{
-			UpdateEnabledState();
-			UpdateEstimatedTime();
-		}
-
-		private void optionUsePrecompiledBuild_CheckedChanged(object sender, EventArgs e)
-		{
-			UpdateEnabledState();
-			UpdateEstimatedTime();
 		}
 
 		private void optionTab_TabIndexChanged(object sender, EventArgs e)

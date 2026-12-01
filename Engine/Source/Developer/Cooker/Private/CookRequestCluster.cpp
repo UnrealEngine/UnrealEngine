@@ -3480,7 +3480,7 @@ TMap<FPackageData*, TArray<FPackageData*>>& FRequestCluster::FGraphSearch::GetGr
 
 bool FRequestCluster::IsIncrementalCook() const
 {
-	return bAllowIncrementalResults && !COTFS.bLegacyBuildDependencies;
+	return bAllowIncrementalResults;
 }
 
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,

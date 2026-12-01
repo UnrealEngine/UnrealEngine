@@ -16,7 +16,6 @@ class UClass;
 class UObject;
 class UPackage;
 struct FAssetData;
-struct FGuid;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
 namespace UE::Cook { class FCookDependency; }

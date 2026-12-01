@@ -8,7 +8,6 @@
 
 class FArchive;
 class ITargetPlatform;
-struct FGuid;
 namespace UE::Cook { class IMPCollector; }
 namespace UE::Cook { class IShaderRecompileRequest; }
 
@@ -28,7 +27,6 @@ public:
 
 	virtual void SkipShaderCompilation(bool bSkip) = 0;
 	virtual void SetAllowForIncompleteShaderMaps(bool bAllow) = 0;
-	virtual const FGuid& GetMaterialShaderMapDDCGuid() const = 0;
 	virtual void WriteShaderStats() = 0;
 	/** Compiles the platform's global shaders, all of them or only the changed ones, and saves them into OutputDirectory. */
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) = 0;

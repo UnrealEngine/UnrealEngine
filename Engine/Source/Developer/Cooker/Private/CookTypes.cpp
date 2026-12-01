@@ -587,7 +587,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FInitializeConfigSettin
 	Writer << "SoftGCMinimumPeriodSeconds" << Value.SoftGCMinimumPeriodSeconds;
 	Writer << "MinFreeUObjectIndicesBeforeGC" << Value.MinFreeUObjectIndicesBeforeGC;
 	Writer << "MaxNumPackagesBeforePartialGC" << Value.MaxNumPackagesBeforePartialGC;
-	Writer << "ConfigSettingDenyList" << Value.ConfigSettingDenyList;
 	Writer << "MaxAsyncCacheForType" << Value.MaxAsyncCacheForType;
 	Writer << "bRandomizeCookOrder" << Value.bRandomizeCookOrder;
 	// Make sure new values are added to LoadFromCompactBinary and MoveOrCopy
@@ -624,7 +623,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FInitializeConfigSettin
 	bOk = LoadFromCompactBinary(Field["SoftGCMinimumPeriodSeconds"], OutValue.SoftGCMinimumPeriodSeconds) & bOk;
 	bOk = LoadFromCompactBinary(Field["MinFreeUObjectIndicesBeforeGC"], OutValue.MinFreeUObjectIndicesBeforeGC) & bOk;
 	bOk = LoadFromCompactBinary(Field["MaxNumPackagesBeforePartialGC"], OutValue.MaxNumPackagesBeforePartialGC) & bOk;
-	bOk = LoadFromCompactBinary(Field["ConfigSettingDenyList"], OutValue.ConfigSettingDenyList) & bOk;
 	bOk = LoadFromCompactBinary(Field["MaxAsyncCacheForType"], OutValue.MaxAsyncCacheForType) & bOk;
 	bOk = LoadFromCompactBinary(Field["bRandomizeCookOrder"], OutValue.bRandomizeCookOrder) & bOk;
 	// Make sure new values are added to MoveOrCopy and operator<<
@@ -658,7 +656,6 @@ void FInitializeConfigSettings::MoveOrCopy(SourceType&& Source, TargetType&& Tar
 	Target.SoftGCMinimumPeriodSeconds = Source.SoftGCMinimumPeriodSeconds;
 	Target.MinFreeUObjectIndicesBeforeGC = Source.MinFreeUObjectIndicesBeforeGC;
 	Target.MaxNumPackagesBeforePartialGC = Source.MaxNumPackagesBeforePartialGC;
-	Target.ConfigSettingDenyList = MoveTempIfPossible(Source.ConfigSettingDenyList);
 	Target.MaxAsyncCacheForType = MoveTempIfPossible(Source.MaxAsyncCacheForType);
 	Target.bRandomizeCookOrder = Source.bRandomizeCookOrder;
 	// Make sure new values are added to operator<< and LoadFromCompactBinary
@@ -677,8 +674,6 @@ void FInitializeConfigSettings::MoveToLocal(UCookOnTheFlyServer& COTFS)
 void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 {
 	RequiredReachability = COTFS.RequiredReachability;
-	bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
-	bLegacyBuildDependenciesDueToNoZenStore = COTFS.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = COTFS.bDependencyTrackingEnabled;
 	bKeepRuntimeDependencyCache = COTFS.RuntimeDependencyCache ? COTFS.RuntimeDependencyCache->IsKeepingEntries() : false;
 	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
@@ -697,8 +692,6 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 {
 	Writer.BeginObject();
 	Writer << "RequiredReachability" << static_cast<uint8>(Value.RequiredReachability);
-	Writer << "LegacyBuildDependencies" << Value.bLegacyBuildDependencies;
-	Writer << "LegacyBuildDependenciesDueToNoZenStore" << Value.bLegacyBuildDependenciesDueToNoZenStore;
 	Writer << "DependencyTrackingEnabled" << Value.bDependencyTrackingEnabled;
 	Writer << "KeepRuntimeDependencyCache" << Value.bKeepRuntimeDependencyCache;
 	Writer << "CookIncrementalAllowAllClasses" << Value.bCookIncrementalAllowAllClasses;
@@ -734,8 +727,6 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 		OutValue.RequiredReachability = UE::Cook::ERequiredReachability::UsedInGame;
 		bOk = false;
 	}
-	bOk = LoadFromCompactBinary(Field["LegacyBuildDependencies"], OutValue.bLegacyBuildDependencies) & bOk;
-	bOk = LoadFromCompactBinary(Field["LegacyBuildDependenciesDueToNoZenStore"], OutValue.bLegacyBuildDependenciesDueToNoZenStore) & bOk;
 	bOk = LoadFromCompactBinary(Field["DependencyTrackingEnabled"], OutValue.bDependencyTrackingEnabled) & bOk;
 	bOk = LoadFromCompactBinary(Field["KeepRuntimeDependencyCache"], OutValue.bKeepRuntimeDependencyCache) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookIncrementalAllowAllClasses"], OutValue.bCookIncrementalAllowAllClasses) & bOk;

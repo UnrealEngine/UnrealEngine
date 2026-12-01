@@ -57,7 +57,6 @@ public:
 
 	virtual void SkipShaderCompilation(bool bSkip) override;
 	virtual void SetAllowForIncompleteShaderMaps(bool bAllow) override;
-	virtual const FGuid& GetMaterialShaderMapDDCGuid() const override;
 	virtual void WriteShaderStats() override;
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override;
 	virtual TUniquePtr<IShaderRecompileRequest> ReadShaderRecompileRequest(const FString& PlatformName, FArchive& Ar) override;
@@ -116,11 +115,6 @@ IMPCollector* FEditorShaderCookHost::CreateShaderStatsCollector(bool bDirector)
 void FEditorShaderCookHost::ShutdownShaderCompilers(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TConstArrayView<FString> MetadataDirectories)
 {
 	::ShutdownShaderCompilers(TargetPlatforms, MetadataDirectories);
-}
-
-const FGuid& FEditorShaderCookHost::GetMaterialShaderMapDDCGuid() const
-{
-	return ::GetMaterialShaderMapDDCGuid();
 }
 
 void FEditorShaderCookHost::WriteShaderStats()

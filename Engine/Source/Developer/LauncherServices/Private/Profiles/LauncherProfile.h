@@ -710,7 +710,6 @@ public:
 		}
 
 		Writer.WriteValue("iterativecooking", FirstBuildCookRun->IsCookingIncrementally());
-		Writer.WriteValue("iteratesharedcookedbuild", FirstBuildCookRun->IsIterateSharedCookedBuild() );
 		Writer.WriteValue("skipcookingeditorcontent", FirstBuildCookRun->GetSkipCookingEditorContent());
 		Writer.WriteValue("compressed", FirstBuildCookRun->IsCompressed());
 		Writer.WriteValue("EncryptIniFiles", FirstBuildCookRun->IsEncryptingIniFiles());
@@ -1665,15 +1664,6 @@ protected:
 		{
 			ValidationData.Errors.Add(ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch);
 		}
-
-		bool bLegacyIterative = false;
-		GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
-
-		if (BuildCookRun->IsCookingUnversioned() && bLegacyIterative && BuildCookRun->IsCookingIncrementally() && (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook))
-		{
-			ValidationData.Errors.Add(ELauncherProfileValidationErrors::UnversionedAndIncremental);
-		}
-
 
 		if ( (BuildCookRun->IsGeneratingPatch() || BuildCookRun->ShouldAddPatchLevel()) && (BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBook) )
 		{

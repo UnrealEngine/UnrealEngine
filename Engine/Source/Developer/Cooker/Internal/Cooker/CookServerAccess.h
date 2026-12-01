@@ -23,7 +23,7 @@ public:
 	using FPollable = UCookOnTheFlyServer::FPollable;
 
 	UE_API static bool IsCookFlagSet(const UCookOnTheFlyServer& Server, ECookInitializationFlags Flags);
-	UE_API static bool UsesLegacyBuildDependencies(const UCookOnTheFlyServer& Server);
+	UE_API static bool IsDependencyTrackingEnabled(const UCookOnTheFlyServer& Server);
 	UE_API static bool IsSkippingSave(const UCookOnTheFlyServer& Server);
 
 	UE_API static FCookByTheBookOptions& GetCookByTheBookOptions(const UCookOnTheFlyServer& Server);

@@ -1054,11 +1054,6 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 			UATCommand += TEXT(" -iterativecooking");
 		}
 
-		if ( InBuildCookRun->IsIterateSharedCookedBuild() )
-		{
-			UATCommand += TEXT(" -iteratesharedcookedbuild=Exact");
-		}
-
 		if (InBuildCookRun->GetSkipCookingEditorContent())
 		{
 			UATCommand += TEXT(" -SkipCookingEditorContent");

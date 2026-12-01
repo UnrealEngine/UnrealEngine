@@ -10,7 +10,6 @@
 #include "GlobalShaderMapCompiling.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "RenderCooker/ShaderCookHost.h"
 #include "RenderCookerTestShaders.h"
@@ -30,7 +29,6 @@ static FString GetGlobalShaderFile(const FString& OutputDir, FName ShaderFormat)
 TEST_CASE("RenderCooker::ShaderCookHost::DefaultHasNoMaterials", "[RenderCooker]")
 {
 	IShaderCookHost& Host = GetShaderCookHost();
-	CHECK(!Host.GetMaterialShaderMapDDCGuid().IsValid());
 	CHECK(!Host.RecompileChangedShaders(TEXT("Windows")));
 	CHECK(Host.CreateShaderStatsCollector(true) == nullptr);
 	CHECK(Host.CreateShaderStatsCollector(false) == nullptr);

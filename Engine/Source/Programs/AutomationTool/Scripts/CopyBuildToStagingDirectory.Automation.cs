@@ -1785,14 +1785,6 @@ namespace AutomationScripts
 			ConfigHierarchy PlatformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig, includePluginsForTargetType:TargetType.Game);
 			DirectoryReference GameFeaturePluginDir = DirectoryReference.Combine(SC.ProjectRoot, "Plugins", "GameFeatures");
 
-			if (Params.HasIterateSharedCookedBuild)
-			{
-				// can't do shared cooked builds with DLC that's madness!!
-				//check( Params.HasDLCName == false );
-
-				// stage all the previously staged files
-				SC.StageFiles(StagedFileType.NonUFS, DirectoryReference.Combine(SC.ProjectRoot, "Saved", "SharedIterativeBuild", SC.CookPlatform, "Staged"), StageFilesSearch.AllDirectories, StagedDirectoryReference.Root); // remap to the root directory
-			}
 			bool bCreatePluginManifest = false;
 			if (Params.HasDLCName)
 			{
@@ -1940,28 +1932,25 @@ namespace AutomationScripts
 			}
 			else
 			{
-				if (!Params.IterateSharedBuildUsePrecompiledExe)
+				if (SC.CustomDeployment == null || !SC.CustomDeployment.PreGetFilesToDeployOrStage(Params, SC))
 				{
-					if (SC.CustomDeployment == null || !SC.CustomDeployment.PreGetFilesToDeployOrStage(Params, SC))
-					{
-						ThisPlatform.GetFilesToDeployOrStage(Params, SC);
-					}
-					SC.CustomDeployment?.PostGetFilesToDeployOrStage(Params, SC);
-					SC.CustomStagingHandlers.ForEach(H => H.GetFilesToStage(Params, SC));
+					ThisPlatform.GetFilesToDeployOrStage(Params, SC);
+				}
+				SC.CustomDeployment?.PostGetFilesToDeployOrStage(Params, SC);
+				SC.CustomStagingHandlers.ForEach(H => H.GetFilesToStage(Params, SC));
 
-					// Stage any extra runtime dependencies from the receipts
-					foreach (StageTarget Target in SC.StageTargets)
-					{
-						SC.StageRuntimeDependenciesFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.UsePak(SC.StageTargetPlatform));
-					}
+				// Stage any extra runtime dependencies from the receipts
+				foreach (StageTarget Target in SC.StageTargets)
+				{
+					SC.StageRuntimeDependenciesFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.UsePak(SC.StageTargetPlatform));
+				}
 
-					// Stage any content-only plugins for content-only projects. We don't have a custom executable for these.
-					if (!Params.IsCodeBasedProject)
-					{
-						List<FileReference> PluginFiles = GetPluginsForContentProject(Params.RawProjectPath,
-							SC.StageTargets.ConvertAll(x => x.Receipt), Params.AdditionalPluginDirectories);
-						SC.StageFiles(StagedFileType.UFS, PluginFiles);
-					}
+				// Stage any content-only plugins for content-only projects. We don't have a custom executable for these.
+				if (!Params.IsCodeBasedProject)
+				{
+					List<FileReference> PluginFiles = GetPluginsForContentProject(Params.RawProjectPath,
+						SC.StageTargets.ConvertAll(x => x.Receipt), Params.AdditionalPluginDirectories);
+					SC.StageFiles(StagedFileType.UFS, PluginFiles);
 				}
 
 				// move the UECommandline.txt file to the root of the stage
@@ -2407,7 +2396,7 @@ namespace AutomationScripts
 					// CrashReportClient is a standalone slate app that does not look in the generated pak file, so it needs the Content/Slate and Shaders/StandaloneRenderer folders Non-UFS
 					// @todo Make CrashReportClient more portable so we don't have to do this
 					UnrealTargetPlatform CrashReportPlatform = ThisPlatform.CrashReportPlatform ?? SC.StageTargetPlatform.PlatformType;
-					if (SC.bStageCrashReporter && PlatformSupportsCrashReporter(CrashReportPlatform) && (Params.IterateSharedBuildUsePrecompiledExe == false))
+					if (SC.bStageCrashReporter && PlatformSupportsCrashReporter(CrashReportPlatform))
 					{
 						SC.StageCrashReporterFiles(StagedFileType.UFS, DirectoryReference.Combine(SC.EngineRoot, "Content", "Slate", "Common"), StageFilesSearch.AllDirectories);
 						SC.StageCrashReporterFiles(StagedFileType.UFS, DirectoryReference.Combine(SC.EngineRoot, "Content", "Slate", "Old"), StageFilesSearch.AllDirectories);
@@ -2641,12 +2630,12 @@ namespace AutomationScripts
 					CreatePluginManifest(SC, SC.FilesToStage.UFSFiles, StagedFileType.UFS, Params.ShortProjectName);
 				}
 			}
-			else if (bCreatePluginManifest && !Params.HasDLCName && !Params.IterateSharedBuildUsePrecompiledExe && !Params.FileServer && Params.ShouldTreatAsFileServer(SC))
+			else if (bCreatePluginManifest && !Params.HasDLCName && !Params.FileServer && Params.ShouldTreatAsFileServer(SC))
 			{
 				// A zen streaming stage copies no UFS files, so the manifest goes NonUFS to the device, where the storage server file layer
 				// merges it with the server listing. Without it the client scans the source .uplugin files served from the oplog and misses
-				// every descriptor change the custom stage copy handler applied. A precompiled shared-build stage skipped the receipts, so
-				// its UFS list cannot describe the plugin set, and the legacy network file server never lists a local file; both keep scanning.
+				// every descriptor change the custom stage copy handler applied. The legacy network file server never lists a local file,
+				// so it keeps scanning.
 				if (OplogListsAdditionalPluginDescriptors(Params, SC))
 				{
 					Logger.LogWarning("The oplog's {OpKey} op lists plugin descriptors that exist only in Zen. Not writing a plugin manifest, so the client scans the served .uplugin files and the custom stage copy handler's descriptor changes do not apply.", AdditionalFilesToStageOp.OpKey);
@@ -4269,7 +4258,7 @@ namespace AutomationScripts
 			return bIsEarlyDownloaderPakFile;
 		}
 
-		private static string GetPakFilePostFix(bool bShouldGeneratePatch, bool bHasIterateSharedCookedBuild, ConfigHierarchy PlatformGameConfig, string Filename)
+		private static string GetPakFilePostFix(bool bShouldGeneratePatch, ConfigHierarchy PlatformGameConfig, string Filename)
 		{
 			if (ShouldSkipGeneratingPatch(PlatformGameConfig, Filename))
 			{
@@ -4278,12 +4267,6 @@ namespace AutomationScripts
 			else if(bShouldGeneratePatch)
 			{
 				return "_P";
-			}
-			else if(bHasIterateSharedCookedBuild)
-			{
-				// shared cooked builds will produce a patch
-				// then be combined with the shared cooked build
-				return "_S_P";
 			}
 
 			return String.Empty;
@@ -4598,7 +4581,7 @@ namespace AutomationScripts
 				}
 			}
 
-			Func<string, string> GetPostFix = PakFilename => GetPakFilePostFix(bShouldGeneratePatch, Params.HasIterateSharedCookedBuild, PlatformGameConfig, PakFilename);
+			Func<string, string> GetPostFix = PakFilename => GetPakFilePostFix(bShouldGeneratePatch, PlatformGameConfig, PakFilename);
 
 			List<string> PakCommands = new List<string>();
 			List<string> LogNames = new List<string>();
@@ -7670,8 +7653,7 @@ namespace AutomationScripts
 
 					// if we are attempting to gathering multiple platforms, the files aren't required
 					bool bJustPackaging = Params.SkipStage && Params.Package;
-					bool bIsIterativeSharedCooking = Params.HasIterateSharedCookedBuild;
-					bool bRequireStagedFilesToExist = SubPlatformsToStage.Length == 1 && PlatformsToStage.Count == 1 && !bJustPackaging && !bIsIterativeSharedCooking && !Params.HasDLCName;
+					bool bRequireStagedFilesToExist = SubPlatformsToStage.Length == 1 && PlatformsToStage.Count == 1 && !bJustPackaging && !Params.HasDLCName;
 
 					foreach (UnrealTargetPlatform ReceiptPlatform in SubPlatformsToStage)
 					{
@@ -7681,11 +7663,6 @@ namespace AutomationScripts
 							{
 								Architecture = UnrealArchitectureConfig.ForPlatform(ReceiptPlatform).ActiveArchitectures(Params.RawProjectPath, Target);
 							}
-						}
-
-						if (Params.IterateSharedBuildUsePrecompiledExe)
-						{
-							continue;
 						}
 
 						// we need to synthesize the receipt if we are using an externally-created staged build

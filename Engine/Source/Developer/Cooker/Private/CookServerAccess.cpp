@@ -23,9 +23,9 @@ bool FCookServerAccess::IsCookFlagSet(const UCookOnTheFlyServer& Server, ECookIn
 	return Server.IsCookFlagSet(Flags);
 }
 
-bool FCookServerAccess::UsesLegacyBuildDependencies(const UCookOnTheFlyServer& Server)
+bool FCookServerAccess::IsDependencyTrackingEnabled(const UCookOnTheFlyServer& Server)
 {
-	return Server.bLegacyBuildDependencies;
+	return Server.bDependencyTrackingEnabled;
 }
 
 bool FCookServerAccess::IsSkippingSave(const UCookOnTheFlyServer& Server)

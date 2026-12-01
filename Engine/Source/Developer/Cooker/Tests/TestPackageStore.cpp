@@ -40,11 +40,6 @@ public:
 		return Result;
 	}
 
-	FDateTime GetPreviousCookTime() const override
-	{
-		return FDateTime::MinValue();
-	}
-
 	void RegisterDeterminismHelper(UObject* SourceObject, const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override
 	{
 		Cooker->RegisterDeterminismHelper(this, SourceObject, DeterminismHelper);

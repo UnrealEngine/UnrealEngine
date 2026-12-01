@@ -110,10 +110,6 @@ public:
 		return false;
 	}
 	UE_API virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry) override;
-	virtual FDateTime GetPreviousCookTime() const override
-	{
-		return Inner->GetPreviousCookTime();
-	}
 	virtual void Initialize(const FCookInfo& Info) override
 	{
 		Inner->Initialize(Info);

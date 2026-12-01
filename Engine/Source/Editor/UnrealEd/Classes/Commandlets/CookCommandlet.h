@@ -31,8 +31,6 @@ protected:
 	UE_DEPRECATED(5.2, "No longer used")
 	TArray<FString> FullGCAssetClassNames;
 
-	/** If true, legacyiterative cooking is being done */
-	bool bLegacyIterativeCooking;
 	/** Prototype cook-on-the-fly server */
 	bool bCookOnTheFly; 
 	/** Is using fast cook */
@@ -57,8 +55,6 @@ protected:
 	bool bVerboseCookerWarnings;
 	/** only clean up objects which are not in use by the cooker when we gc (false will enable full gc) */
 	bool bPartialGC;
-	/** Ignore ini settings out of date. */
-	bool bIgnoreIniSettingsOutOfDate;
 	/** All commandline tokens */
 	TArray<FString> Tokens;
 	/** All commandline switches */

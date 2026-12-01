@@ -121,7 +121,6 @@ struct FCookImportsChecker
 		FName PackageName);
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
 		UObject* Export, bool bExportIsSerialize);
-	void AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName);
 	bool HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const;
 
 	static void StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform);
@@ -362,11 +361,6 @@ private:
 	 */
 	TChunkedArray<FEdge, EdgesChunkBytes> Edges;
 	/**
-	 * Packages that were cooked with LegacyIterative and therefore have an unknown set of exports.
-	 * We suppress warnings for exports missing from these packages.
-	 */
-	TSet<FName> PackagesWithUnknownExports;
-	/**
 	 * The TargetPlatform being monitored; we currently support only a single TargetPlatform. Null when the checker
 	 * is inactive and records nothing.
 	 */
@@ -407,10 +401,6 @@ struct FCookImportsCheckerThreadState : public TThreadSingleton<FCookImportsChec
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
 	{
 		Checker.AddArc(InTargetPlatform, DepObject, bDepIsSerialize, Export, bExportIsSerialize);
-	}
-	void AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
-	{
-		Checker.AddPackageWithUnknownExports(InTargetPlatform, LongPackageName);
 	}
 
 private:

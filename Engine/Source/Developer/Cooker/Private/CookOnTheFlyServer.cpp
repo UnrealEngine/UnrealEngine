@@ -93,13 +93,11 @@
 #include "IMessageContext.h"
 #include "INetworkFileServer.h"
 #include "INetworkFileSystemModule.h"
-#include "Interfaces/IAudioFormat.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Common/TargetPlatformSettingsBase.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Interfaces/ITextureFormat.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/PackageLocalizationManager.h"
 #include "IPAddress.h"
@@ -139,7 +137,6 @@
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Serialization/CustomVersion.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Stats/StatsSystem.h"
 #include "String/Find.h"
@@ -147,7 +144,6 @@
 #include "String/ParseTokens.h"
 #include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
-#include "TextureFormatManager.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
@@ -697,11 +693,6 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	// Initialize systems that nothing in AddCookOnTheFlyPlatformFromGameThread references
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	BeginCookPackageWriters(BeginContext);
-
-	// SaveCurrentIniSettings is done in CookByTheBookFinished for CBTB, but we don't have a definite end point in CookOnTheFly so we write it at the start
-	// This will miss settings that are accessed during the cook
-	// TODO: A better way of handling ini settings
-	SaveCurrentIniSettings(TargetPlatform);
 }
 
 void UCookOnTheFlyServer::StartCookOnTheFlySessionFromGameThread(ITargetPlatform* TargetPlatform)
@@ -3051,7 +3042,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 		{
 			ResultFlags |= COSR_ErrorLoadingPackage;
 			UE_LOGF(LogCook, Verbose, "Not cooking package %ls", *PackageFileName.ToString());
-			RejectPackageToLoad(PackageData, TEXT("failed to load"), ESuppressCookReason::LoadError);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::LoadError);
 			return;
 		}
 		check(LoadedPackage != nullptr && LoadedPackage->IsFullyLoaded());
@@ -3073,7 +3064,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 				EDiscoveredPlatformSet::CopyFromInstigator, EDiscoveredEdgeType::Staged);
 
 			PackageData.SetPlatformsCooked(PlatformManager->GetSessionPlatforms(), ECookResult::Succeeded);
-			RejectPackageToLoad(PackageData, TEXT("is redirected to another filename"), ESuppressCookReason::Redirected);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::Redirected);
 			return;
 		}
 	}
@@ -3088,12 +3079,12 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			UE_LOGF(LogCook, Error,
 				"Package %ls is a generated package, but ParentGenerator '%ls' is not a generator package. The generated package cannot be loaded.",
 				*PackageFileName.ToString(), *PackageData.GetParentGenerator().ToString());
-			RejectPackageToLoad(PackageData, TEXT("is an orphaned generated package"), ESuppressCookReason::OrphanedGenerated);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::OrphanedGenerated);
 			return;
 		}
 		if (!GenerationHelper->TryReportGenerationManifest())
 		{
-			RejectPackageToLoad(PackageData, TEXT("is an orphaned generated package"), ESuppressCookReason::OrphanedGenerated);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::OrphanedGenerated);
 			return;
 		}
 		FCookGenerationInfo* Info = GenerationHelper->FindInfo(PackageData);
@@ -3122,15 +3113,14 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			}
 			UE_LOGF(LogCook, Display, "The generator has %d generated packages, but %ls is not one of them:%ls",
 				GeneratedNames.Num(), *WriteToString<256>(PackageData.GetPackageName()), *GeneratedNamesListStr);
-			RejectPackageToLoad(PackageData, TEXT("is an orphaned generated package"), ESuppressCookReason::OrphanedGenerated);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::OrphanedGenerated);
 			return;
 		}
 
 		LoadedPackage = GenerationHelper->TryCreateGeneratedPackage(*Info, true /* bResetToEmpty */);
 		if (!LoadedPackage)
 		{
-			RejectPackageToLoad(PackageData, TEXT("is a generated package which could not be populated"),
-				ESuppressCookReason::LoadError);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::LoadError);
 			return;
 		}
 	}
@@ -3155,7 +3145,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			UE_LOGF(LogCook, Error, "%ls failed validation", *LoadedPackage->GetName());
 
 			PackageData.SetPlatformsCooked(PlatformManager->GetSessionPlatforms(), ECookResult::Failed);
-			RejectPackageToLoad(PackageData, TEXT("failed validation"), ESuppressCookReason::ValidationError);
+			RejectPackageToLoad(PackageData, ESuppressCookReason::ValidationError);
 			return;
 		}
 
@@ -3174,27 +3164,8 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 	++OutNumPushed;
 }
 
-void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageData, const TCHAR* ReasonText, UE::Cook::ESuppressCookReason Reason)
+void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageData, UE::Cook::ESuppressCookReason Reason)
 {
-	// make sure this package doesn't exist
-	for (const TPair<const ITargetPlatform*, UE::Cook::FPackagePlatformData>& Pair : PackageData.GetPlatformDatas())
-	{
-		if (Pair.Key == CookerLoadingPlatformKey || !Pair.Value.NeedsCommitAny(Pair.Key, GetCookPhase()))
-		{
-			continue;
-		}
-		const ITargetPlatform* TargetPlatform = Pair.Key;
-
-		const FString SandboxFilename = ConvertToFullSandboxPath(PackageData.GetFileName().ToString(), true, TargetPlatform->PlatformName());
-		if (IFileManager::Get().FileExists(*SandboxFilename))
-		{
-			// if we find the file this means it was cooked on a previous cook, however source package can't be found now. 
-			// this could be because the source package was deleted or renamed, and we are using legacyiterative cooking
-			// perhaps in this case we should delete it?
-			UE_LOGF(LogCook, Warning, "Found cooked file '%ls' which shouldn't exist as it %ls.", *SandboxFilename, ReasonText);
-			IFileManager::Get().Delete(*SandboxFilename);
-		}
-	}
 	DemoteToIdle(PackageData, UE::Cook::ESendFlags::QueueAddAndRemove, Reason);
 }
 
@@ -5333,9 +5304,9 @@ void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackD
 	}
 	SetCookPhase(ECookPhase::BuildDependencies);
 
-	if (bLegacyBuildDependencies)
+	if (!bDependencyTrackingEnabled)
 	{
-		// Uncooked BuildDependencies are not committed in legacy cooks that are not using IncrementalCook
+		// Uncooked BuildDependencies are committed only to record their dependencies for later incremental cooks.
 		return;
 	}
 
@@ -5987,8 +5958,6 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 
 	MaxNumPackagesBeforePartialGC = 400;
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("MaxNumPackagesBeforePartialGC"), MaxNumPackagesBeforePartialGC, GEditorIni);
-	
-	GConfig->GetArray(TEXT("CookSettings"), TEXT("CookOnTheFlyConfigSettingDenyList"), ConfigSettingDenyList, GEditorIni);
 
 	GConfig->ForEachValueInSection(TEXT("CookPlatformDataCacheSettings"), GEditorIni,
 		[this](FName EntryName, const FString& Value)
@@ -6166,36 +6135,6 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	ParseCookFilters();
 
 	bCallIsCachedOnSaveCreatedObjects = FParse::Param(CommandLine, TEXT("CallIsCachedOnSaveCreatedObjects"));
-
-	bLegacyIterativeIgnoreIni = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("IterativeIgnoreIni"), bLegacyIterativeIgnoreIni, GEditorIni);
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterativeIgnoreIni"), bLegacyIterativeIgnoreIni, GEditorIni);
-	bLegacyIterativeIgnoreIni =
-		!FParse::Param(CommandLine, TEXT("iteraterequireini")) &&
-		!FParse::Param(CommandLine, TEXT("iterativerequireini")) &&
-		!FParse::Param(CommandLine, TEXT("legacyiterativerequireini")) &&
-		(bLegacyIterativeIgnoreIni ||
-			IsCookFlagSet(ECookInitializationFlags::IgnoreIniSettingsOutOfDate) ||
-			FParse::Param(CommandLine, TEXT("iterateignoreini")) ||
-			FParse::Param(CommandLine, TEXT("iterativeignoreini")) ||
-			FParse::Param(CommandLine, TEXT("legacyiterativeignoreini")));
-	bLegacyIterativeCalculateExe = true;
-	bool bConfigSettingSetLegacyIterativeIgnoreExe = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("IterativeIgnoreExe"),
-		bConfigSettingSetLegacyIterativeIgnoreExe, GEditorIni);
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterativeIgnoreExe"),
-		bConfigSettingSetLegacyIterativeIgnoreExe, GEditorIni);
-	bLegacyIterativeIgnoreExe =
-		!FParse::Param(CommandLine, TEXT("iteraterequireexe")) &&
-		!FParse::Param(CommandLine, TEXT("iterativerequireexe")) &&
-		!FParse::Param(CommandLine, TEXT("legacyiterativerequireexe")) &&
-		(bConfigSettingSetLegacyIterativeIgnoreExe ||
-			FParse::Param(CommandLine, TEXT("iterateignoreexe")) ||
-			FParse::Param(CommandLine, TEXT("iterativeignoreexe")) ||
-			FParse::Param(CommandLine, TEXT("legacyiterativeignoreexe")));
-	// Calculate the exe hash if LegacyIterativeExeInvalidation is required by ini OR required by commandline
-	// It would be better to always calculate it, but we want to avoid the performance cost until it becomes more widely used
-	bLegacyIterativeCalculateExe = !bLegacyIterativeIgnoreIni || !bConfigSettingSetLegacyIterativeIgnoreExe;
 
 	UE::Cook::ProjectCookIncrementalVersion = FGuid(0, 0, 0, 0);
 	FString GuidText;
@@ -6845,382 +6784,6 @@ FString UCookOnTheFlyServer::GetOutputDirectoryOverride(FBeginCookContext& Begin
 	return OutputDirectory;
 }
 
-template<class T>
-void GetVersionFormatNumbersForIniVersionStrings( TArray<FString>& IniVersionStrings, const FString& FormatName, const TArray<const T> &FormatArray )
-{
-	for ( const T& Format : FormatArray )
-	{
-		TArray<FName> SupportedFormats;
-		Format->GetSupportedFormats(SupportedFormats);
-		for ( const FName& SupportedFormat : SupportedFormats )
-		{
-			int32 VersionNumber = Format->GetVersion(SupportedFormat);
-			FString IniVersionString = FString::Printf( TEXT("%s:%s:VersionNumber%d"), *FormatName, *SupportedFormat.ToString(), VersionNumber);
-			IniVersionStrings.Emplace( IniVersionString );
-		}
-	}
-}
-
-
-
-
-template<class T>
-void GetVersionFormatNumbersForIniVersionStrings(TMap<FString, FString>& IniVersionMap, const FString& FormatName, const TArray<T> &FormatArray)
-{
-	for (const T& Format : FormatArray)
-	{
-		TArray<FName> SupportedFormats;
-		Format->GetSupportedFormats(SupportedFormats);
-		for (const FName& SupportedFormat : SupportedFormats)
-		{
-			int32 VersionNumber = Format->GetVersion(SupportedFormat);
-			FString IniVersionString = FString::Printf(TEXT("%s:%s:VersionNumber"), *FormatName, *SupportedFormat.ToString());
-			IniVersionMap.Add(IniVersionString, FString::Printf(TEXT("%d"), VersionNumber));
-		}
-	}
-}
-
-
-void GetAdditionalCurrentIniVersionStrings( const UCookOnTheFlyServer* CookOnTheFlyServer, const UE::Cook::ICookHost& Host, const ITargetPlatform* TargetPlatform, TMap<FString, FString>& IniVersionMap )
-{
-	FConfigFile EngineSettings;
-	FConfigCacheIni::LoadLocalIniFile(EngineSettings, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
-
-	TArray<FString> VersionedRValues;
-	EngineSettings.GetArray(TEXT("/Script/UnrealEd.CookerSettings"), TEXT("VersionedIntRValues"), VersionedRValues);
-
-	for (const FString& RValue : VersionedRValues)
-	{
-		const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(*RValue);
-		if (CVar)
-		{
-			IniVersionMap.Add(*RValue, FString::Printf(TEXT("%d"), CVar->GetValueOnGameThread()));
-		}
-	}
-
-	// save off the ddc version numbers also
-	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
-	check(TPM);
-
-#if WITH_ENGINE
-	{
-		TArray<FName> AllWaveFormatNames;
-		TargetPlatform->GetAllWaveFormats(AllWaveFormatNames);
-		TArray<const IAudioFormat*> SupportedWaveFormats;
-		for ( const auto& WaveName : AllWaveFormatNames )
-		{
-			const IAudioFormat* AudioFormat = TPM->FindAudioFormat(WaveName);
-			if (AudioFormat)
-			{
-				SupportedWaveFormats.Add(AudioFormat);
-			}
-			else
-			{
-				UE_LOGF(LogCook, Warning, "Unable to find audio format \"%ls\" which is required by \"%ls\"", *WaveName.ToString(), *TargetPlatform->PlatformName());
-			}
-			
-		}
-		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("AudioFormat"), SupportedWaveFormats);
-	}
-#endif
-
-	{
-		// GetModule , not Load.  Should be loaded by TargetPlatform or Program startup on main thread.
-		//  cannot load modules from threads so must be done before any thread needs this module
-		ITextureFormatManagerModule* TFMM = FModuleManager::GetModulePtr<ITextureFormatManagerModule>("TextureFormat");
-		if ( TFMM == nullptr )
-		{
-			UE_LOGF(LogInit, Error, "Texture format manager Ptr was requested but not available.");
-		}
-
-		//note: this gets All ITextureFormat modules in the Engine, not just ones relevant to this TargetPlatform
-		const TArray<const ITextureFormat*> & SupportedTextureFormats = TFMM->GetAllTextureFormats();
-		
-		GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("TextureFormat"), SupportedTextureFormats);
-	}
-
-
-	// TODO: Add support for physx version tracking, currently this happens so infrequently that invalidating a cook based on it is not essential
-	//GetVersionFormatNumbersForIniVersionStrings(IniVersionMap, TEXT("PhysXCooking"), TPM->GetPhysXCooking());
-
-
-	if ( FParse::Param( FCommandLine::Get(), TEXT("fastcook") ) )
-	{
-		IniVersionMap.Add(TEXT("fastcook"));
-	}
-
-	FCustomVersionContainer AllCurrentVersions = FCurrentCustomVersions::GetAll();
-	for (const FCustomVersion& CustomVersion : AllCurrentVersions.GetAllVersions())
-	{
-		FString CustomVersionString = FString::Printf(TEXT("%s:%s"), *CustomVersion.GetFriendlyName().ToString(), *CustomVersion.Key.ToString());
-		FString CustomVersionValue = FString::Printf(TEXT("%d"), CustomVersion.Version);
-		IniVersionMap.Add(CustomVersionString, CustomVersionValue);
-	}
-
-	IniVersionMap.Add(TEXT("PackageFileVersionUE4"), FString::Printf(TEXT("%d"), GPackageFileUEVersion.FileVersionUE4));
-	IniVersionMap.Add(TEXT("PackageFileVersionUE5"), FString::Printf(TEXT("%d"), GPackageFileUEVersion.FileVersionUE5));
-	IniVersionMap.Add(TEXT("PackageLicenseeVersion"), FString::Printf(TEXT("%d"), GPackageFileLicenseeUEVersion));
-
-	/*FString UE4EngineVersionCompatibleName = TEXT("EngineVersionCompatibleWith");
-	FString UE4EngineVersionCompatible = FEngineVersion::CompatibleWith().ToString();
-	
-	if ( UE4EngineVersionCompatible.Len() )
-	{
-		IniVersionMap.Add(UE4EngineVersionCompatibleName, UE4EngineVersionCompatible);
-	}*/
-
-	CallArtifacts(*CookOnTheFlyServer, &UE::Cook::ICookArtifact::AddSettingsVersions, TargetPlatform, IniVersionMap);
-}
-
-bool UCookOnTheFlyServer::GetCurrentIniVersionStrings( const ITargetPlatform* TargetPlatform, UE::Cook::FIniSettingContainer& IniVersionStrings ) const
-{
-#if !UE_WITH_CONFIG_TRACKING
-	IniVersionStrings.Reset();
-	return true;
-#else
-	using namespace UE::ConfigAccessTracking;
-
-	// This function should be called after the cook is finished
-	TArray<UE::ConfigAccessTracking::FConfigAccessData> AccessedRecordsArray =
-		UE::ConfigAccessTracking::FCookConfigAccessTracker::Get().GetCookRecords(TargetPlatform);
-	TConstArrayView<UE::ConfigAccessTracking::FConfigAccessData> AccessedRecords(AccessedRecordsArray);
-
-	TArray<const FConfigValue*> Values;
-	int32 ConfigFileEndIndex = 0;
-	int32 EndIndex = AccessedRecords.Num();
-	TStringBuilder<128> FullConfigFileNameStr;
-	while (ConfigFileEndIndex < EndIndex)
-	{
-		int32 ConfigFileStartIndex = ConfigFileEndIndex;
-		const FConfigAccessData& FileStartRecord = AccessedRecords[ConfigFileStartIndex];
-		++ConfigFileEndIndex;
-		while (ConfigFileEndIndex < EndIndex && AccessedRecords[ConfigFileEndIndex].IsSameConfigFile(FileStartRecord))
-		{
-			++ConfigFileEndIndex;
-		}
-
-		FConfigFile Temp;
-		FName ConfigFileName(FileStartRecord.GetFileName());
-		FConfigAccessData FileRecord = FileStartRecord.GetFileOnlyData();
-		TStringBuilder<64> ConfigFileNameStr(InPlace, ConfigFileName);
-		using UE::String::FindFirst;
-
-		// Hardcoded additions to ConfigSettingsDenyList for ini files used by the cook. These are early-exited earlier
-		// to prevent bugs from arising if we tried to track their data and discard later.
-		if (FindFirst(ConfigFileNameStr, TEXT("CookedIniVersion.txt"), ESearchCase::IgnoreCase) != INDEX_NONE ||
-			FindFirst(ConfigFileNameStr, TEXT("CookedSettings.txt"), ESearchCase::IgnoreCase) != INDEX_NONE)
-		{
-			continue;
-		}
-
-		FullConfigFileNameStr.Reset();
-		FileRecord.AppendFullPath(FullConfigFileNameStr);
-		FName FullConfigFileName(FullConfigFileNameStr);
-		const FConfigFile* ConfigFile = UE::ConfigAccessTracking::FindOrLoadConfigFile(FileRecord, Temp);
-		if (!ConfigFile)
-		{
-			// This is logged as Warning; it is unexpected that we were able to load a file from disk that
-			// existed previously when we received the OnConfigValueRead call.
-			UE_LOGF(LogCook, Display,
-				"Could not load config file '%ls'. Changes to settings in this file will not be detected in legacyiterative cooks.",
-				*FullConfigFileNameStr);
-			continue;
-		}
-
-		TMap<FName, TMap<FName, TArray<FString>>>& FileVersionStrings = IniVersionStrings.FindOrAdd(FullConfigFileName);
-		int32 ConfigSectionEndIndex = ConfigFileStartIndex;
-		while (ConfigSectionEndIndex < ConfigFileEndIndex)
-		{
-			int32 ConfigSectionStartIndex = ConfigSectionEndIndex;
-			++ConfigSectionEndIndex;
-			const UE::ConfigAccessTracking::FConfigAccessData& SectionStartRecord = AccessedRecords[ConfigSectionStartIndex];
-			while (ConfigSectionEndIndex < ConfigFileEndIndex && AccessedRecords[ConfigSectionEndIndex].SectionName == SectionStartRecord.SectionName)
-			{
-				++ConfigSectionEndIndex;
-			}
-
-			FName SectionName(SectionStartRecord.GetSectionName());
-			const FConfigSection* ConfigSection = ConfigFile->FindSection(SectionName.ToString());
- 			if (!ConfigSection)
-			{
-				// This is logged as Verbose rather than Warning because the section could have been added by code
-				// after loading and never existed on disk.
-				UE_LOGF(LogCook, Verbose,
-					"Could not find config section %ls:[%ls]. Changes to settings in this section will not be detected in legacyiterative cooks.",
-					*FullConfigFileNameStr, *WriteToString<32>(SectionName));
-				continue;
-			}
-			TMap<FName, TArray<FString>>& SectionVersionStrings = FileVersionStrings.FindOrAdd(SectionName);
-
-			for (const UE::ConfigAccessTracking::FConfigAccessData& Record :
-				AccessedRecords.Slice(ConfigSectionStartIndex, ConfigSectionEndIndex - ConfigSectionStartIndex))
-			{
-				FName ValueName(Record.GetValueName());
-				Values.Reset();
-				ConfigSection->MultiFindPointer(ValueName, Values, true /* bMaintainOrder */);
-				if (Values.IsEmpty())
-				{
-					// This is logged as Verbose rather than Warning because the value could have been added by code
-					// after loading and never existed on disk.
-					UE_LOGF(LogCook, Verbose,
-						"Could not find config value %ls:[%ls]:%ls. Changes to this value will not be detected in legacyiterative cooks.",
-						*FullConfigFileNameStr, *WriteToString<32>(SectionName), *WriteToString<32>(ValueName));
-					continue;
-				}
-				TArray<FString>& ValueVersionStrings = SectionVersionStrings.FindOrAdd(ValueName);
-				for (const FConfigValue* Value : Values)
-				{
-					FString ValueStr = Value->GetSavedValue();
-					ValueStr.ReplaceInline(TEXT(":"), TEXT(""));
-					ValueVersionStrings.Add(MoveTemp(ValueStr));
-				}
-			}
-		}
-	}
-
-	// remove any ConfigFiles,Sections,Values which are marked as ignored by ConfigSettingDenyList
-	struct FParsedDenyEntry
-	{
-		FStringView ConfigFileName;
-		FStringView SectionName;
-		FStringView ValueName;
-	};
-	TArray<FParsedDenyEntry> ParsedConfigSettings;
-	TArray<FStringView> Tokens;
-	for (const FString& Filter : ConfigSettingDenyList)
-	{
-		Tokens.Reset();
-		UE::String::ParseTokens(Filter, ':', Tokens, UE::String::EParseTokensOptions::Trim | UE::String::EParseTokensOptions::SkipEmpty);
-		if (Tokens.Num() >= 1)
-		{
-			FParsedDenyEntry& DenyEntry = ParsedConfigSettings.Emplace_GetRef();
-			DenyEntry.ConfigFileName = Tokens[0];
-			if (Tokens.Num() >= 2) DenyEntry.SectionName = Tokens[1];
-			if (Tokens.Num() >= 3) DenyEntry.ValueName = Tokens[2];
-		}
-	}
-
-	TStringBuilder<128> FullConfigFileName;
-	for (UE::Cook::FIniSettingContainer::TIterator ConfigFile(IniVersionStrings.CreateIterator()); ConfigFile; ++ConfigFile)
-	{
-		ConfigFile.Key().ToString(FullConfigFileName);
-		FStringView FullConfigFileNameView(FullConfigFileName);
-		int32 DotIndex = FullConfigFileNameView.Find(TEXTVIEW("."));
-		FString Platform = FString(FullConfigFileNameView.LeftChop(DotIndex));
-		FString PlatformAndFileName = FString(FullConfigFileNameView.RightChop(DotIndex + 1));
-		FString ConfigFileName = PlatformAndFileName.RightChop(PlatformAndFileName.Find(TEXTVIEW(".")) + 1);
-		FString BaseFileName = FPaths::GetBaseFilename(ConfigFileName);
-		FString PlatformAndBaseFileName = FString::Printf(TEXT("%s.%s"), *Platform, *BaseFileName);
-
-		for (const FParsedDenyEntry& DenyEntry : ParsedConfigSettings)
-		{
-			// FullConfigFileName is of the form "LoadType.Platform.ConfigFile".
-			// Wildcards are written in the form "*.ConfigFile" or "ConfigFile".
-			// We allow a match of the wildcard against either Platform.ConfigFile or just ConfigFile.
-			// We also allow a match of the wildcard against Platform.BaseName or BaseName.
-			if (PlatformAndFileName.MatchesWildcard(DenyEntry.ConfigFileName) ||
-				ConfigFileName.MatchesWildcard(DenyEntry.ConfigFileName) ||
-				PlatformAndBaseFileName.MatchesWildcard(DenyEntry.ConfigFileName) ||
-				BaseFileName.MatchesWildcard(DenyEntry.ConfigFileName))
-			{
-				if (!DenyEntry.SectionName.IsEmpty())
-				{
-					for (TMap<FName,TMap<FName,TArray<FString>>>::TIterator Section(ConfigFile.Value().CreateIterator());
-						Section; ++Section)
-					{
-						if (Section.Key().ToString().MatchesWildcard(DenyEntry.SectionName))
-						{
-							if (!DenyEntry.ValueName.IsEmpty())
-							{
-								for (TMap<FName, TArray<FString>>::TIterator Value(Section.Value().CreateIterator()); Value; ++Value)
-								{
-									if (Value.Key().ToString().MatchesWildcard(DenyEntry.ValueName))
-									{
-										Value.RemoveCurrent();
-									}
-								}
-							}
-							else
-							{
-								Section.RemoveCurrent();
-							}
-						}
-					}
-				}
-				else
-				{
-					ConfigFile.RemoveCurrent();
-					break;
-				}
-			}
-		}
-	}
-	return true;
-#endif // !UE_WITH_CONFIG_TRACKING
-}
-
-bool UCookOnTheFlyServer::GetCookedIniVersionStrings(const ITargetPlatform* TargetPlatform, UE::Cook::FIniSettingContainer& OutIniSettings, TMap<FString,FString>& OutAdditionalSettings) const
-{
-	const FString PlatformSandboxEditorIni = GetCookMetadataOutputFolderInternal(TargetPlatform) / TEXT("CookedIniVersion.txt"); 
-
-	FConfigFile ConfigFile;
-	ConfigFile.Read(*PlatformSandboxEditorIni);
-
-	const static FString NAME_UsedSettings(TEXT("UsedSettings"));
-	const FConfigSection* UsedSettings = ConfigFile.FindSection(NAME_UsedSettings);
-	if (UsedSettings == nullptr)
-	{
-		return false;
-	}
-
-	const static FString NAME_AdditionalSettings(TEXT("AdditionalSettings"));
-	const FConfigSection* AdditionalSettings = ConfigFile.FindSection(NAME_AdditionalSettings);
-	if (AdditionalSettings == nullptr)
-	{
-		return false;
-	}
-
-	TStringBuilder<256> KeyStr;
-	TStringBuilder<128> Filename;
-	TStringBuilder<64> SectionName;
-	TStringBuilder<64> ValueName;
-	TStringBuilder<64> ValueIndexStr;
-	FStringBuilderBase* TokenBuffer[] = { &Filename, &SectionName, &ValueName, &ValueIndexStr };
-	TArrayView<FStringBuilderBase*> Tokens = TokenBuffer;
-
-	using namespace UE::ConfigAccessTracking;
-	for (const auto& UsedSetting : *UsedSettings )
-	{
-		KeyStr.Reset();
-		KeyStr << UsedSetting.Key;
-		if (!TryTokenizeConfigTrackingString(KeyStr, Tokens))
-		{
-			UE_LOGF(LogCook, Warning, "Found unparsable ini setting %ls for platform %ls, invalidating cook.",
-				*KeyStr, *TargetPlatform->PlatformName());
-			return false;
-		}
-
-		auto& OutFile = OutIniSettings.FindOrAdd(FName(Filename));
-		auto& OutSection = OutFile.FindOrAdd(FName(SectionName));
-		auto& ValueArray = OutSection.FindOrAdd(FName(ValueName));
-		const int32 ValueIndex = FCString::Atoi(*ValueIndexStr);
-		if ( ValueArray.Num() < (ValueIndex+1) )
-		{
-			ValueArray.AddZeroed( ValueIndex - ValueArray.Num() +1 );
-		}
-		ValueArray[ValueIndex] = UsedSetting.Value.GetSavedValue();
-	}
-
-	for (const auto& AdditionalSetting : *AdditionalSettings)
-	{
-		const FName& Key = AdditionalSetting.Key;
-		const FString& Value = AdditionalSetting.Value.GetSavedValue();
-		OutAdditionalSettings.Add(Key.ToString(), Value);
-	}
-
-	return true;
-}
-
 FString UCookOnTheFlyServer::GetCookSettingsFileName(const ITargetPlatform* TargetPlatform,
 	const FString& ArtifactName) const
 {
@@ -7267,199 +6830,6 @@ void UCookOnTheFlyServer::SaveCookSettings(const FConfigFile& ConfigFile, const 
 		const_cast<FConfigFile&>(ConfigFile).WriteToString(Text);
 		FFileHelper::SaveStringToFile(Text, *SettingsFileName);
 	}
-}
-
-bool UCookOnTheFlyServer::IniSettingsOutOfDate(const ITargetPlatform* TargetPlatform) const
-{
-#if !UE_WITH_CONFIG_TRACKING
-	return false;
-#else
-	using namespace UE::ConfigAccessTracking;
-
-	FIgnoreScope IgnoreScope;
-
-	UE::Cook::FIniSettingContainer OldIniSettings;
-	TMap<FString, FString> OldAdditionalSettings;
-	if ( GetCookedIniVersionStrings(TargetPlatform, OldIniSettings, OldAdditionalSettings) == false)
-	{
-		UE_LOGF(LogCook, Display, "Invalidating inisettings: Unable to read previous cook inisettings for platform %ls.", *TargetPlatform->PlatformName());
-		return true;
-	}
-
-	// compare against current settings
-	TMap<FString, FString> CurrentAdditionalSettings;
-	GetAdditionalCurrentIniVersionStrings(this, Host, TargetPlatform, CurrentAdditionalSettings);
-
-	for ( const auto& OldIniSetting : OldAdditionalSettings)
-	{
-		const FString* CurrentValue = CurrentAdditionalSettings.Find(OldIniSetting.Key);
-		if ( !CurrentValue )
-		{
-			UE_LOGF(LogCook, Display,
-				"Invalidating inisettings: Unable to find additional ini setting used by platform %ls: %ls was not found.",
-				*TargetPlatform->PlatformName(), *OldIniSetting.Key);
-			return true;
-		}
-
-		if ( *CurrentValue != OldIniSetting.Value )
-		{
-			UE_LOGF(LogCook, Display,
-				"Invalidating inisettings: Additional ini setting used by platform %ls is different for %ls, value '%ls' != '%ls'.",
-				*TargetPlatform->PlatformName(), *OldIniSetting.Key, **CurrentValue, *OldIniSetting.Value );
-			return true;
-		}
-	}
-
-	TStringBuilder<256> ConfigNameKeyStr;
-	for (const auto& OldIniFile : OldIniSettings)
-	{
-		OldIniFile.Key.ToString(ConfigNameKeyStr);
-
-		FConfigAccessData FullFilePathData = FConfigAccessData::Parse(ConfigNameKeyStr);
-		if (!IsLoadableLoadType(FullFilePathData.LoadType))
-		{
-			UE_LOGF(LogCook, Warning,
-				"Invalidating inisettings: Invalid filename key in old ini settings file used by platform %ls: key '%ls' is invalid.",
-				*TargetPlatform->PlatformName(), *ConfigNameKeyStr);
-			return true;
-		}
-
-		FConfigFile Temp;
-		const FConfigFile* ConfigFile = UE::ConfigAccessTracking::FindOrLoadConfigFile(FullFilePathData, Temp);
-		if (!ConfigFile)
-		{
-			UE_LOGF(LogCook, Display,
-				"Invalidating inisettings: Unable to find config file in old ini settings file used by platform %ls: '%ls' was not found.",
-				*TargetPlatform->PlatformName(), *ConfigNameKeyStr);
-			return true;
-		}
-
-		for ( const auto& OldIniSection : OldIniFile.Value )
-		{
-			FName SectionName = OldIniSection.Key;
-			const FConfigSection* IniSection = ConfigFile->FindSection( SectionName.ToString() );
-			auto GetDenyListMessageStart = [&ConfigNameKeyStr, SectionName]()
-				{
-					return FString::Printf(
-						TEXT("To avoid invalidating due to this setting, add a deny list setting")
-						TEXT("\n\tDefaultEditor.ini:[CookSettings]:+CookOnTheFlyConfigSettingDenyList=%s:%s"),
-						*ConfigNameKeyStr, *SectionName.ToString());
-				};
-
-			if ( IniSection == nullptr )
-			{
-				UE_LOGF(LogCook, Display,
-					"Invalidating inisettings: Inisetting used by platform %ls is different for %ls:[%ls]. The section doesn't exist in current config.",
-					*TargetPlatform->PlatformName(), *ConfigNameKeyStr, *SectionName.ToString());
-				UE_LOGF(LogCook, Display, "%ls", *GetDenyListMessageStart());
-				return true;
-			}
-
-			for ( const auto& OldIniValue : OldIniSection.Value )
-			{
-				const FName& ValueName = OldIniValue.Key;
-
-				TArray<FConfigValue> CurrentValues;
-				IniSection->MultiFind( ValueName, CurrentValues, true );
-
-				if ( CurrentValues.Num() != OldIniValue.Value.Num() )
-				{
-					UE_LOGF(LogCook, Display,
-						"Invalidating inisettings: Inisetting used by platform %ls is different for %ls:[%ls]:%ls. Mismatched num array elements %d != %d.",
-						*TargetPlatform->PlatformName(), *ConfigNameKeyStr, *SectionName.ToString(),
-						*ValueName.ToString(), CurrentValues.Num(), OldIniValue.Value.Num());
-					UE_LOGF(LogCook, Display, "%ls:%ls", *GetDenyListMessageStart(), *ValueName.ToString());
-					return true;
-				}
-				for ( int Index = 0; Index < CurrentValues.Num(); ++Index )
-				{
-					const FString FilteredCurrentValue = CurrentValues[Index].GetSavedValue().Replace(TEXT(":"), TEXT(""));
-					if ( FilteredCurrentValue != OldIniValue.Value[Index] )
-					{
-						UE_LOGF(LogCook, Display,
-							"Invalidating inisettings: Inisetting used by platform %ls is different for %ls:[%ls]:%ls%ls. Value '%ls' != '%ls'.",
-							*TargetPlatform->PlatformName(), *ConfigNameKeyStr, *SectionName.ToString(),
-							*ValueName.ToString(),
-							(CurrentValues.Num() == 1 ? TEXT("") : *FString::Printf(TEXT(" %d"), Index)),
-							*CurrentValues[Index].GetSavedValue(),
-							*OldIniValue.Value[Index] );
-						UE_LOGF(LogCook, Display, "%ls:%ls", *GetDenyListMessageStart(), *ValueName.ToString());
-						return true;
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-#endif // UE_WITH_CONFIG_TRACKING
-}
-
-bool UCookOnTheFlyServer::SaveCurrentIniSettings(const ITargetPlatform* TargetPlatform) const
-{
-	UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
-
-	TMap<FString, FString> AdditionalIniSettings;
-	GetAdditionalCurrentIniVersionStrings(this, Host, TargetPlatform, AdditionalIniSettings);
-	AdditionalIniSettings.KeySort(TLess<FString>());
-
-	UE::Cook::FIniSettingContainer CurrentIniSettings;
-	GetCurrentIniVersionStrings(TargetPlatform, CurrentIniSettings);
-
-	const FString PlatformSandboxEditorIni = GetCookMetadataOutputFolderInternal(TargetPlatform) / TEXT("CookedIniVersion.txt");
-
-	FConfigFile ConfigFile;
-	// ConfigFile.Read(*PlatformSandboxEditorIni);
-
-	ConfigFile.Dirty = true;
-	const static TCHAR* NAME_UsedSettings =TEXT("UsedSettings");
-	ConfigFile.Remove(NAME_UsedSettings);
-
-	using namespace UE::ConfigAccessTracking;
-	{
-		TStringBuilder<256> NewKey;
-		TStringBuilder<128> FilenameStr;
-		TStringBuilder<64> SectionStr;
-		TStringBuilder<64> ValueNameStr;
-		UE_SCOPED_HIERARCHICAL_COOKTIMER(ProcessingAccessedStrings)
-		for (const auto& CurrentIniFilename : CurrentIniSettings)
-		{
-			FName Filename = CurrentIniFilename.Key;
-			EscapeConfigTrackingTokenToString(Filename, FilenameStr);
-			for (const auto& CurrentSection : CurrentIniFilename.Value)
-			{
-				FName Section = CurrentSection.Key;
-				EscapeConfigTrackingTokenToString(Section, SectionStr);
-				for (const auto& CurrentValue : CurrentSection.Value)
-				{
-					FName ValueName = CurrentValue.Key;
-					EscapeConfigTrackingTokenToString(ValueName, ValueNameStr);
-
-					const TArray<FString>& Values = CurrentValue.Value;
-					for (int Index = 0; Index < Values.Num(); ++Index)
-					{
-						NewKey.Reset();
-						NewKey.Appendf(TEXT("%s:%s:%s:%d"), *FilenameStr, *SectionStr, *ValueNameStr, Index);
-						ConfigFile.AddToSection(NAME_UsedSettings, FName(NewKey), Values[Index]);
-					}
-				}
-			}
-		}
-	}
-
-
-	const static FString NAME_AdditionalSettings(TEXT("AdditionalSettings"));
-	ConfigFile.Remove(NAME_AdditionalSettings);
-	for (const auto& AdditionalIniSetting : AdditionalIniSettings)
-	{
-		ConfigFile.AddToSection(*NAME_AdditionalSettings, FName(*AdditionalIniSetting.Key), AdditionalIniSetting.Value);
-	}
-
-	ConfigFile.Write(PlatformSandboxEditorIni);
-
-
-	return true;
-
 }
 
 void UCookOnTheFlyServer::OnRequestClusterCompleted(const UE::Cook::FRequestCluster& RequestCluster)
@@ -7559,13 +6929,9 @@ FAsyncIODelete& UCookOnTheFlyServer::GetAsyncIODelete()
 void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatform* const> TargetPlatforms)
 {
 	using namespace UE::Cook;
-	using EDifference = FAssetRegistryGenerator::EDifference;
 	TRACE_CPUPROFILER_EVENT_SCOPE(UCookOnTheFlyServer::PopulateCookedPackages);
 	checkf(!IsCookWorkerMode(), TEXT("Calling PopulateCookedPackages should be impossible in a CookWorker."));
 
-	// TODO: NumPackagesIncrementallySkipped is only counted for the first platform; to count all platforms we would
-	// have to check whether each one is already cooked.
-	bool bFirstPlatform = true;
 	COOK_STAT(DetailedCookStats::NumPackagesIncrementallySkipped = 0);
 	COOK_STAT(DetailedCookStats::NumPackagesIncrementallyModifiedByClass.Empty());
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
@@ -7591,185 +6957,17 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			continue;
 		}
 
+		// Out-of-datedness of the previous packages is tested by FRequestCluster using the TargetDomainKey (which
+		// is built from dependencies), so we do not need to test it here.
 		TMap<FName, FAssetRegistryGenerator::FGeneratorPackageInfo> PreviousGeneratorPackages;
-		if (!bLegacyBuildDependencies)
-		{
-			// Incremental cook does the equivalent operation of bRecurseModifications=true and bRecurseScriptModifications=true,
-			// but checks for out-of-datedness are done by FRequestCluster using the TargetDomainKey (which is built
-			// from dependencies), so we do not need to check for out-of-datedness here
-			int32 NumNeverCookPlaceHolderPackages;
-			PlatformAssetRegistry.ReportGeneratorPackages(*PreviousAssetRegistry, PreviousGeneratorPackages,
-				NumNeverCookPlaceHolderPackages);
+		int32 NumNeverCookPlaceHolderPackages;
+		PlatformAssetRegistry.ReportGeneratorPackages(*PreviousAssetRegistry, PreviousGeneratorPackages,
+			NumNeverCookPlaceHolderPackages);
 
-			// Do not show NeverCookPlaceholder packages in the package counts
-			NumPreviousPackages -= NumNeverCookPlaceHolderPackages;
-			NumPreviousPackages = FMath::Max(0, NumPreviousPackages);
-			UE_LOGF(LogCook, Display, "Found %d cooked package(s) in package store.", NumPreviousPackages);
-		}
-		else
-		{
-			// Without incremental cook, we use the AssetRegistry graph of dependencies to find out of date packages
-			// We also implement other -legacyiterative behaviors:
-			//  *) Remove modified packages from the PackageWriter in addition to the no-longer-exist packages
-			//  *) Skip packages that failed to cook on the previous cook
-			//  *) Cook all modified packages even if the requested cook packages don't reference them
-			FAssetRegistryGenerator::FComputeDifferenceOptions Options;
-			Options.bRecurseModifications = true;
-			Options.bRecurseScriptModifications = !IsCookFlagSet(ECookInitializationFlags::IgnoreScriptPackagesOutOfDate);
-			Options.bLegacyIterativeUseClassFilters = true;
-			GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterativeUseClassFilters"), Options.bLegacyIterativeUseClassFilters, GEditorIni);
-			GConfig->GetBool(TEXT("CookSettings"), TEXT("IterativeUseClassFilters"), Options.bLegacyIterativeUseClassFilters, GEditorIni);
-			FAssetRegistryGenerator::FAssetRegistryDifference Difference;
-			PlatformAssetRegistry.ComputePackageDifferences(Options, *PreviousAssetRegistry, Difference);
-			PreviousGeneratorPackages = MoveTemp(Difference.GeneratorPackages);
-
-			TArray<FName> PackagesToRemove;
-			int32 DeferredEvaluateGeneratedNum = 0;
-			int32 IdenticalCookedNum = 0;
-			int32 ModifiedCookedNum = 0;
-			int32 RemovedCookedNum = 0;
-
-			auto AddPlaceholderPackage =
-				[this, TargetPlatform](const FName PackageName, ECookResult CookResult, bool bLegacyIterativelyUnmodified)
-				{
-					FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName, true /* bRequireExists */);
-					if (PackageData)
-					{
-						if (bLegacyIterativelyUnmodified)
-						{
-							PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
-						}
-						PackageData->SetPlatformCooked(TargetPlatform, CookResult);
-					}
-				};
-			bool bCookByTheBook = IsCookByTheBookMode();
-			auto UpdateCookedPackage = [this, TargetPlatform, bCookByTheBook, &Difference, &IdenticalCookedNum,
-				&ModifiedCookedNum, &PackageWriter, &bFirstPlatform, &PackagesToRemove]
-			(const FName PackageName, bool bRequireExists, bool bLegacyIterativelyUnmodified, bool bGeneratorSkipped)
-			{
-				++(bLegacyIterativelyUnmodified ? IdenticalCookedNum : ModifiedCookedNum);
-				FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName, bRequireExists);
-				if (PackageData)
-				{
-					if (bLegacyIterativelyUnmodified)
-					{
-						PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
-					}
-					ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
-					Context.PackageName = PackageName;
-					Context.bIncrementallyUnmodified = bLegacyIterativelyUnmodified;
-					Context.bPreviouslyCooked = true;
-					PackageWriter.UpdatePackageModifiedStatus(Context);
-					// Only its generator can save a generated package, so it stays skipped with its skipped generator
-					// even if the PackageWriter requested its recook.
-					bool bShouldLegacyIterativeSkip = Context.ShouldSkip() || bGeneratorSkipped;
-					if (bShouldLegacyIterativeSkip && !bLegacyIterativelyUnmodified)
-					{
-						// Override the PackageWriter's request to skip the modified generator package, because we
-						// need to cook the generator packages to evaluate whether their generated packages should be skipped.
-						EDifference* GeneratorDifference = Difference.Packages.Find(PackageName);
-						if (GeneratorDifference)
-						{
-							bShouldLegacyIterativeSkip = false;
-						}
-					}
-					if (bShouldLegacyIterativeSkip)
-					{
-						PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded);
-						if (bFirstPlatform)
-						{
-							COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
-						}
-						// Declare the package to the CookImportsChecker verification so we don't warn about missing exports from it
-						FCookImportsCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageName);
-					}
-					else
-					{
-						if (bCookByTheBook)
-						{
-							// cook on the fly will queue packages when it needs them, but for cook by the book we force cook the modified files
-							// so that the output set of packages is up to date (even if the user is currently cooking only a subset)
-							WorkerRequests->AddStartCookByTheBookRequest(FFilePlatformRequest(PackageData->GetFileName(),
-								EInstigator::LegacyIterativeCook, TConstArrayView<const ITargetPlatform*>{ TargetPlatform }));
-						}
-						PackagesToRemove.Add(PackageName);
-					}
-				}
-			};
-
-			// Add CookedPackages for any identical packages, delete from disk any modified packages
-			for (const TPair<FName, EDifference>& Pair : Difference.Packages)
-			{
-				FName PackageName = Pair.Key;
-				switch (Pair.Value)
-				{
-				case EDifference::IdenticalCooked:
-					UpdateCookedPackage(PackageName, true /* bRequireExists */, true /* bLegacyIterativelyUnmodified */,
-						false /* bGeneratorSkipped */);
-					break;
-				case EDifference::ModifiedCooked:
-					UpdateCookedPackage(PackageName, true /* bRequireExists */, false /* bLegacyIterativelyUnmodified */,
-						false /* bGeneratorSkipped */);
-					break;
-				case EDifference::RemovedCooked:
-					PackagesToRemove.Add(PackageName);
-					++RemovedCookedNum;
-					break;
-				case EDifference::IdenticalUncooked:
-					AddPlaceholderPackage(PackageName, ECookResult::Failed, true /* bLegacyIterativelyUnmodified */);
-					break;
-				case EDifference::ModifiedUncooked:
-					PackagesToRemove.Add(PackageName);
-					break;
-				case EDifference::RemovedUncooked:
-					PackagesToRemove.Add(PackageName);
-					break;
-				case EDifference::IdenticalNeverCookPlaceholder:
-					AddPlaceholderPackage(PackageName, ECookResult::NeverCookPlaceholder, true /* bLegacyIterativelyUnmodified */);
-					PackagesToRemove.Add(PackageName);
-					break;
-				case EDifference::ModifiedNeverCookPlaceholder:
-					PackagesToRemove.Add(PackageName);
-					break;
-				case EDifference::RemovedNeverCookPlaceholder:
-					PackagesToRemove.Add(PackageName);
-					break;
-				default:
-					break;
-				}
-			}
-
-			// Add as identical any generated packages from any identical generator, because we will skip cooking
-			// the generator and therefore will skip cooking the generated. Count the number of generated packages from
-			// modified generators and report that we will evaluate them later.
-			for (TMap<FName, FAssetRegistryGenerator::FGeneratorPackageInfo>::TIterator Iter(PreviousGeneratorPackages);
-				Iter; ++Iter)
-			{
-				FName Generator = Iter->Key;
-				FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(Generator, false /* bRequireExists */);
-				if (PackageData && PackageData->FindOrAddPlatformData(TargetPlatform).IsCookAttempted())
-				{
-					for (const TPair<FName, FAssetPackageData>& GeneratedPair : Iter->Value.Generated)
-					{
-						UpdateCookedPackage(GeneratedPair.Key, false /* bRequireExists */, true /* bLegacyIterativelyUnmodified */,
-							true /* bGeneratorSkipped */);
-					}
-					Iter.RemoveCurrent();
-				}
-				else
-				{
-					DeferredEvaluateGeneratedNum += Iter->Value.Generated.Num();
-				}
-			}
-
-			int32 CookedNum = IdenticalCookedNum + ModifiedCookedNum + RemovedCookedNum + DeferredEvaluateGeneratedNum;
-			UE_LOGF(LogCook, Display, "Found %d cooked package(s) in package store.", CookedNum);
-			UE_LOGF(LogCook, Display, "Keeping %d. Recooking %d. Removing %d. %d generated packages to be evaluated for legacyiterative skipping later.",
-				IdenticalCookedNum, ModifiedCookedNum, RemovedCookedNum, DeferredEvaluateGeneratedNum);
-			bFirstPlatform = false;
-
-			PackageWriter.RemoveCookedPackages(PackagesToRemove);
-		}
+		// Do not show NeverCookPlaceholder packages in the package counts
+		NumPreviousPackages -= NumNeverCookPlaceHolderPackages;
+		NumPreviousPackages = FMath::Max(0, NumPreviousPackages);
+		UE_LOGF(LogCook, Display, "Found %d cooked package(s) in package store.", NumPreviousPackages);
 
 		for (TPair<FName, FAssetRegistryGenerator::FGeneratorPackageInfo> Pair : PreviousGeneratorPackages)
 		{
@@ -9286,7 +8484,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	bool bSaveDevelopmentAssetRegistry = !FParse::Param(FCommandLine::Get(), TEXT("NoSaveDevAR"));
 	bool bForceNoFilterAssetsFromAssetRegistry = IsForceNoFilterAssetsFromAssetRegistry();
 	bool bSaveManifests = true;
-	bool bSaveIniSettings = !FParse::Param(FCommandLine::Get(), TEXT("SkipSaveCookSettings"));
 	bool bSaveCookerOpenOrder = true;
 	// SkipSaveAssetRegistry skips some other optional artifacts, because it is used as a
 	// "cook for testing purposes quickly" flag. They also have dependencies on each other in the current code.
@@ -9299,20 +8496,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 	// Save modified asset registry with all streaming chunk info generated during cook
 	const FString SandboxRegistryFilename = GetSandboxAssetRegistryFilename();
-
-	// Saving the current ini settings. This is only required for legacyiterative cooking and may take seconds.
-	if (bSaveIniSettings)
-	{
-		UE_SCOPED_HIERARCHICAL_COOKTIMER(SavingCurrentIniSettings)
-		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms() )
-		{
-			if (FindOrCreateSaveContext(TargetPlatform).PackageWriterCapabilities.bReadOnly)
-			{
-				continue;
-			}
-			SaveCurrentIniSettings(TargetPlatform);
-		}
-	}
 
 	if (bSaveAssetRegistry)
 	{
@@ -9454,7 +8637,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 			for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
 			{
-				if (!bLegacyBuildDependencies || Artifact == GlobalArtifact)
+				if (bDependencyTrackingEnabled || Artifact == GlobalArtifact)
 				{
 					Artifact->UpdateOplogPackages(OplogContext);
 				}
@@ -9590,7 +8773,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(WriteCookerOpenOrder);
 			// The open order lists loose cooked files in the sandbox; a Zen store cook has none.
-			if (!IsCookFlagSet(ECookInitializationFlags::LegacyIterative) && !IsUsingZenStore())
+			if (!IsUsingZenStore())
 			{
 				Generator.WriteCookerOpenOrder(*SandboxFile);
 			}
@@ -10161,47 +9344,35 @@ struct FDependencyTrackingConfigParser
 	TOptional<bool> bInUsingZenStore;
 
 	// Output environment settings
-	bool bOutLegacyBuildDependencies = false;
-	bool bOutLegacyBuildDependenciesUsedDueToNoZenStore = false;
 	bool bOutDependencyTrackingEnabled = true;
 };
 
 void FDependencyTrackingConfigParser::Parse()
 {
-	const TCHAR* CommandLine = FCommandLine::Get();
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bOutLegacyBuildDependencies, GEditorIni);
-
 	// TODO: Parse bIsUsingZenStore in this function from config and commandline, so that we can have a more accurate result
 	// for bDependencyTrackingEnabled for callers that don't know the value of bInUsingZenStore.
-	if (!bOutLegacyBuildDependencies && bInUsingZenStore.IsSet() && !*bInUsingZenStore)
+	if (bInUsingZenStore.IsSet() && !*bInUsingZenStore)
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
 		UE_CLOGF(bInIssueLogs, LogCook, Display,
 			"INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, "
 			"and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. "
-			"Falling back to legacy iterative cook mode.");
-		bOutLegacyBuildDependencies = true;
-		bOutLegacyBuildDependenciesUsedDueToNoZenStore = true;
-	}
-	else if (!bOutLegacyBuildDependencies)
-	{
-		UE_CLOGF(bInIssueLogs, LogCook, Display,
-			"INCREMENTAL COOK DEPENDENCIES: Enabled. Incremental Cook Dependencies are enabled in Editor.ini:[CookSettings]:LegacyIterative=false.");
-	}
-	else
-	{
-		UE_CLOGF(bInIssueLogs, LogCook, Display,
-			"INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled in Editor.ini:[CookSettings]:LegacyIterative=true.");
+			"Every cook will be a full cook.");
+		bOutDependencyTrackingEnabled = false;
+		return;
 	}
 
-	if (bOutLegacyBuildDependencies)
+	bOutDependencyTrackingEnabled = true;
+	FParse::Bool(FCommandLine::Get(), TEXT("-Cook.DependencyTracking="), bOutDependencyTrackingEnabled);
+	if (bOutDependencyTrackingEnabled)
 	{
-		bOutDependencyTrackingEnabled = false;
+		UE_CLOGF(bInIssueLogs, LogCook, Display, "INCREMENTAL COOK DEPENDENCIES: Enabled.");
 	}
 	else
 	{
-		bOutDependencyTrackingEnabled = true;
-		FParse::Bool(CommandLine, TEXT("-Cook.DependencyTracking="), bOutDependencyTrackingEnabled);
+		UE_CLOGF(bInIssueLogs, LogCook, Display,
+			"INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled by -Cook.DependencyTracking=false. "
+			"Every cook will be a full cook.");
 	}
 }
 bool IsDependencyTrackingEnabled()
@@ -10217,8 +9388,6 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	Parser.bInIssueLogs= true;
 	Parser.bInUsingZenStore.Emplace(BeginContext.COTFS.HasOplogAttachments());
 	Parser.Parse();
-	bLegacyBuildDependencies = Parser.bOutLegacyBuildDependencies;
-	bLegacyBuildDependenciesDueToNoZenStore = Parser.bOutLegacyBuildDependenciesUsedDueToNoZenStore;
 	bDependencyTrackingEnabled = Parser.bOutDependencyTrackingEnabled;
 
 	const TCHAR* CommandLine = FCommandLine::Get();
@@ -10251,8 +9420,6 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings)
 {
 	RequiredReachability = Settings.RequiredReachability;
-	bLegacyBuildDependencies = Settings.bLegacyBuildDependencies;
-	bLegacyBuildDependenciesDueToNoZenStore = Settings.bLegacyBuildDependenciesDueToNoZenStore;
 	bDependencyTrackingEnabled = Settings.bDependencyTrackingEnabled;
 	if (RuntimeDependencyCache) // Null on CookWorkers
 	{
@@ -10364,34 +9531,26 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 	const bool bFullBuildAllowed = DiffModeHelper->IsFullBuildAllowed();
 
 	bool bDefaultIncremental = true;
-	if (!bLegacyBuildDependencies)
-	{
-		GConfig->GetBool(TEXT("CookSettings"), TEXT("CookIncrementalDefaultIncremental"), bDefaultIncremental, GEditorIni);
-	}
-	else
-	{
-		bDefaultIncremental = IsCookFlagSet(ECookInitializationFlags::LegacyIterative);
-	}
+	GConfig->GetBool(TEXT("CookSettings"), TEXT("CookIncrementalDefaultIncremental"), bDefaultIncremental, GEditorIni);
 
 	bool bForceRecook = !bDefaultIncremental;
 	bool bForceRecookCommandLineArgPresent = false;
-	if (FParse::Param(CommandLine, TEXT("CookIncremental")))
-	{
-		bForceRecook = false;
-		bForceRecookCommandLineArgPresent = true;
-	}
-	if (IsCookFlagSet(ECookInitializationFlags::LegacyIterative))
-	{
-		bForceRecook = false;
-		bForceRecookCommandLineArgPresent = true;
-	}
 	FString Text;
-	if (FParse::Value(CommandLine, TEXT("-CookIncremental="), Text))
+	// -Iterate and -Iterative are aliases of -CookIncremental.
+	for (const TCHAR* IncrementalSwitch : { TEXT("CookIncremental"), TEXT("Iterate"), TEXT("Iterative") })
 	{
-		bool bValue = true;
-		LexFromString(bValue, Text);
-		bForceRecook = !bValue;
-		bForceRecookCommandLineArgPresent = true;
+		if (FParse::Param(CommandLine, IncrementalSwitch))
+		{
+			bForceRecook = false;
+			bForceRecookCommandLineArgPresent = true;
+		}
+		if (FParse::Value(CommandLine, *WriteToString<32>(TEXT("-"), IncrementalSwitch, TEXT("=")), Text))
+		{
+			bool bValue = true;
+			LexFromString(bValue, Text);
+			bForceRecook = !bValue;
+			bForceRecookCommandLineArgPresent = true;
+		}
 	}
 	if (FParse::Param(CommandLine, TEXT("fullcook")) || FParse::Param(CommandLine, TEXT("forcerecook")))
 	{
@@ -10466,58 +9625,12 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		ForceRecookChance = FMath::Clamp(ForceRecookChance, 0.f, 1.f);
 	}
 
-	const bool bIncrementalOrLegacyIterative = !bForceRecook &&
-		(!bLegacyBuildDependencies || IsCookFlagSet(ECookInitializationFlags::LegacyIterative));
-	const bool bIsSharedLegacyIterativeCook = bLegacyBuildDependencies &&
-		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild);
-
-	if (bIncrementalOrLegacyIterative && bLegacyBuildDependenciesDueToNoZenStore
-		&& EnumHasAnyFlags(CookFlags, ECookInitializationFlags::Unversioned))
-	{
-		UE_LOGF(LogCook, Warning,
-			"CookIncremental and UnversionedCookedContent were requested, but LegacyIterative is required due to ZenStore not being used. "
-			"LegacyIterative incremental cooks do not robustly support unversioned cooked content due to failure to track dependencies on c++ serialization changes. "
-			"The cooker will cook with these settings, but may fail to recook packages that require it those packages will cause runtime crashes when loaded. "
-			"For robust incremental cooks, set bUseZenStore=true and bUseIoStore=true in ProjectPackagingSettings, or turn off UnversionedCookedContent."
-		);
-	}
+	const bool bIncrementalRequested = !bForceRecook;
 
 	for (FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 	{
 		const ITargetPlatform* TargetPlatform = PlatformContext.TargetPlatform;
 		UE::Cook::FPlatformData* PlatformData = PlatformContext.PlatformData;
-		const ICookedPackageWriter* PackageWriterPtr = FindPackageWriter(TargetPlatform);
-		check(PackageWriterPtr); // PackageContexts should have been created by SelectSessionPlatforms or by FindOrCreateSaveContexts in AddCookOnTheFlyPlatformFromGameThread
-		const ICookedPackageWriter& PackageWriter(*PackageWriterPtr);
-		bool bLegacyIterativeSharedBuild = false;
-		if (bIncrementalOrLegacyIterative && bIsSharedLegacyIterativeCook && !PlatformData->bIsSandboxInitialized
-			&& !FindSaveContext(TargetPlatform)->PackageWriterCapabilities.bReadOnly)
-		{
-			checkf(!IsCookingDLC(), TEXT("SharedLegacyIterativeCook is not implemented for DLC")); // The paths below look in the ProjectSavedDir, we don't have a save dir per dlc
-
-			// see if the shared build is newer then the current cooked content in the local directory
-			FString SharedCookedAssetRegistry = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
-				*TargetPlatform->PlatformName(), TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
-
-			FDateTime PreviousLocalCookedBuild = PackageWriter.GetPreviousCookTime();
-			FDateTime PreviousSharedCookedBuild = IFileManager::Get().GetTimeStamp(*SharedCookedAssetRegistry);
-			if (PreviousSharedCookedBuild != FDateTime::MinValue() &&
-				PreviousSharedCookedBuild >= PreviousLocalCookedBuild)
-			{
-				// copy the ini settings from the shared cooked build. 
-				const FString SharedCookedIniFile = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
-					*TargetPlatform->PlatformName(), TEXT("Metadata"), TEXT("CookedIniVersion.txt"));
-				FString SandboxCookedIniFile = FPaths::ProjectDir() / TEXT("Metadata") / TEXT("CookedIniVersion.txt");
-				SandboxCookedIniFile = ConvertToFullSandboxPath(*SandboxCookedIniFile, true, *TargetPlatform->PlatformName());
-				IFileManager::Get().Copy(*SandboxCookedIniFile, *SharedCookedIniFile);
-				bLegacyIterativeSharedBuild = true;
-				UE_LOGF(LogCook, Display, "Shared legacyiterative build is newer then local cooked build, legacyiteratively cooking from shared build.");
-			}
-			else
-			{
-				UE_LOGF(LogCook, Display, "Local cook is newer then shared cooked build, legacyiteratively cooking from local build.");
-			}
-		}
 		for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
 		{
 			UE::Cook::FCookArtifactsCurrentSettings& CurrentSettings
@@ -10546,56 +9659,41 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 			PlatformContext.bAllowIncrementalResults = false;
 			PlatformContext.bClearMemoryResults = true;
 			PlatformContext.bPopulateMemoryResultsFromDiskResults = false;
-			PlatformContext.bLegacyIterativeSharedBuild = false;
 		}
 		else
 		{
-			bool bIncrementalOrLegacyIterativeAllowed = true;
-			if (!bIncrementalOrLegacyIterative && !PlatformData->bIsSandboxInitialized)
+			bool bIncrementalAllowed = true;
+			if (!bIncrementalRequested && !PlatformData->bIsSandboxInitialized)
 			{
-				if (!bLegacyBuildDependencies)
+				if (!bDefaultIncremental && !bForceRecookCommandLineArgPresent)
 				{
-					if (!bDefaultIncremental && !bForceRecookCommandLineArgPresent)
-					{
-						UE_LOGF(LogCook, Display,
-							"FULL COOK: Incremental Cooks are disabled by default in Editor.ini:[CookSettings]:CookIncrementalDefaultIncremental=false, and commandline did not specify -forcerecook=false. "
-							"Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
-							*TargetPlatform->PlatformName());
-					}
-					else
-					{
-						UE_LOGF(LogCook, Display,
-							"FULL COOK: -forcerecook=true (or an equivalent) was specified. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
-							*TargetPlatform->PlatformName());
-					}
+					UE_LOGF(LogCook, Display,
+						"FULL COOK: Incremental Cooks are disabled by default in Editor.ini:[CookSettings]:CookIncrementalDefaultIncremental=false, and commandline did not specify -forcerecook=false. "
+						"Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
+						*TargetPlatform->PlatformName());
 				}
 				else
 				{
 					UE_LOGF(LogCook, Display,
-						"FULL COOK: Incremental Cook Dependencies are disabled, and -legacyiterative was not specified. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
+						"FULL COOK: -forcerecook=true (or an equivalent) was specified. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
 						*TargetPlatform->PlatformName());
 				}
-				bIncrementalOrLegacyIterativeAllowed = false;
+				bIncrementalAllowed = false;
 			}
 
-			if (bIncrementalOrLegacyIterativeAllowed && !bLegacyBuildDependencies && !bDependencyTrackingEnabled)
+			if (bIncrementalAllowed && !bDependencyTrackingEnabled)
 			{
 				UE_LOGF(LogCook, Display,
-					"FULL COOK: -cookincremental was specified, but -Cook.DependencyTracking=0 was present on commandline and so cookincremental is not supported. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
+					"FULL COOK: -cookincremental was specified, but Incremental Cook Dependencies are disabled and so cookincremental is not supported. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
 					*TargetPlatform->PlatformName());
-				bIncrementalOrLegacyIterativeAllowed = false;
+				bIncrementalAllowed = false;
 			}
 
-			if (bIncrementalOrLegacyIterativeAllowed)
+			if (bIncrementalAllowed)
 			{
 				UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
 				for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact: CookArtifacts)
 				{
-					if (bLegacyBuildDependencies && Artifact != GlobalArtifact)
-					{
-						continue;
-					}
-
 					FString ArtifactName = Artifact->GetArtifactName();
 					FConfigFile Previous = LoadCookSettings(TargetPlatform, ArtifactName);
 					UE::Cook::FCookArtifactsCurrentSettings& Current
@@ -10615,24 +9713,22 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 					}
 
 					UE_LOGF(LogCook, Display,
-						"FULL COOK: %ls was specified, but %ls settings have changed and all previously cooked packages are invalidated. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
-						bLegacyBuildDependencies ? TEXT("-legacyiterative") : TEXT("-cookincremental"), *ArtifactName, *TargetPlatform->PlatformName());
-					bIncrementalOrLegacyIterativeAllowed = false;
+						"FULL COOK: -cookincremental was specified, but %ls settings have changed and all previously cooked packages are invalidated. Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
+						*ArtifactName, *TargetPlatform->PlatformName());
+					bIncrementalAllowed = false;
 					break;
 				}
 			}
 
-			if (bIncrementalOrLegacyIterativeAllowed)
+			if (bIncrementalAllowed)
 			{
 				UE_LOGF(LogCook, Display,
-					"INCREMENTAL COOK: %ls settings are still valid. Keeping previously cooked packages for platform %ls and cooking only packages that have been modified.",
-					bLegacyBuildDependencies ? TEXT("-legacyiterative was specified and global") : TEXT("Global"),
+					"INCREMENTAL COOK: Global settings are still valid. Keeping previously cooked packages for platform %ls and cooking only packages that have been modified.",
 					*TargetPlatform->PlatformName());
 				PlatformContext.bFullBuild = false;
 				PlatformContext.bAllowIncrementalResults = true;
 				PlatformContext.bClearMemoryResults = false;
 				PlatformContext.bPopulateMemoryResultsFromDiskResults = !PlatformContext.bHasMemoryResults;
-				PlatformContext.bLegacyIterativeSharedBuild = bLegacyIterativeSharedBuild;
 			}
 			else
 			{
@@ -10640,13 +9736,11 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 				PlatformContext.bAllowIncrementalResults = false;
 				PlatformContext.bClearMemoryResults = true;
 				PlatformContext.bPopulateMemoryResultsFromDiskResults = false;
-				PlatformContext.bLegacyIterativeSharedBuild = false;
 			}
 		}
 		PlatformData->bFullBuild = PlatformContext.bFullBuild;
 		PlatformData->bAllowIncrementalResults = PlatformContext.bAllowIncrementalResults;
-		PlatformData->bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
-		PlatformData->bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+		PlatformData->bOwnsOplog = PlatformContext.bOwnsOplog;
 
 		COOK_STAT(DetailedCookStats::IsIncrementalCook = IsIncremental());
 		
@@ -10736,12 +9830,6 @@ void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& 
 	{
 		// Nothing further to validate.
 	}
-	else if (bLegacyBuildDependencies)
-	{
-		UE_LOGF(LogCook, Display,
-			"Cook.RequiredReachability downgraded to UsedInGame because incremental cook dependencies are disabled.");
-		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
-	}
 	else if (!bDependencyTrackingEnabled)
 	{
 		UE_LOGF(LogCook, Display,
@@ -10822,8 +9910,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			ICookedPackageWriter::FCookInfo CookInfo;
 			CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 			CookInfo.bFullBuild = PlatformContext.bFullBuild;
-			CookInfo.bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
-			CookInfo.bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+			CookInfo.bOwnsOplog = PlatformContext.bOwnsOplog;
 			CookInfo.bReadOnly = SavePackageContext.PackageWriterCapabilities.bReadOnly;
 			PackageWriter.Initialize(CookInfo);
 			// Refresh PackageWriterCapabilities because they can change during Initialize
@@ -10831,10 +9918,10 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			const bool bReadOnly = SavePackageContext.PackageWriterCapabilities.bReadOnly;
 
 			ICookArtifactView& Reader = *SavePackageContext.ArtifactReader;
-			bool bCleanBuild = CookInfo.bFullBuild && !CookInfo.bWorkerOnSharedSandbox;
+			bool bCleanBuild = CookInfo.bFullBuild && CookInfo.bOwnsOplog;
 			Reader.Initialize(bCleanBuild);
 
-			if (!PlatformContext.bWorkerOnSharedSandbox && !bReadOnly)
+			if (PlatformContext.bOwnsOplog && !bReadOnly)
 			{
 				check(!IsCookWorkerMode());
 				checkf(SandboxFile, TEXT("Cannot begin cooking to a sandbox until after CreateSandboxFile has been called from a StartCook function."));
@@ -10855,7 +9942,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			ResetPlatforms.Emplace(TargetPlatform, bResetResults);
 			// A read-only cook neither cleans artifacts nor records its settings: the next real cook must compare
 			// against the settings of the output that is actually on disk.
-			if (!PlatformContext.bWorkerOnSharedSandbox && !bReadOnly)
+			if (PlatformContext.bOwnsOplog && !bReadOnly)
 			{
 				check(!IsCookWorkerMode());
 				for (const TRefCountPtr<ICookArtifact>& Artifact: CookArtifacts)
@@ -10864,21 +9951,18 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 						= PlatformContext.CookArtifactsCurrentSettings.FindChecked(Artifact.GetReference());
 					FString ArtifactName = Artifact->GetArtifactName();
 
-					if (!bLegacyBuildDependencies || PlatformContext.bFullBuild)
+					if (PlatformContext.bFullBuild)
 					{
-						if (PlatformContext.bFullBuild)
-						{
-							Artifact->OnFullRecook(TargetPlatform);
-						}
-						else if (Current.bRequestInvalidate)
-						{
-							UE_LOGF(LogCook, Display,
-								"COOKINCREMENTAL: CLEARING ARTIFACT: -cookincremental was specified, but %ls settings have changed and the artifact is invalidated. Deleting the artifact; it will be reconstructed from the packags that cook during this session.",
-								*ArtifactName);
-							Artifact->OnInvalidate(TargetPlatform);
-						}
+						Artifact->OnFullRecook(TargetPlatform);
 					}
-					if (!bLegacyBuildDependencies || Artifact == GlobalArtifact)
+					else if (Current.bRequestInvalidate)
+					{
+						UE_LOGF(LogCook, Display,
+							"COOKINCREMENTAL: CLEARING ARTIFACT: -cookincremental was specified, but %ls settings have changed and the artifact is invalidated. Deleting the artifact; it will be reconstructed from the packags that cook during this session.",
+							*ArtifactName);
+						Artifact->OnInvalidate(TargetPlatform);
+					}
+					if (bDependencyTrackingEnabled || Artifact == GlobalArtifact)
 					{
 						SaveCookSettings(Current.Settings, TargetPlatform, ArtifactName);
 					}
@@ -11120,11 +10204,6 @@ ICookedPackageWriter::FCookCapabilities UCookOnTheFlyServer::GetCookCapabilities
 	return PackageWriter ? PackageWriter->GetCookCapabilities() : ICookedPackageWriter::FCookCapabilities();
 }
 
-void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform)
-{
-	FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(TArrayView<FName>(&PackageName, 1));
-}
-
 void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
 	FCookImportsChecker* CookImportsChecker)
 {
@@ -11136,16 +10215,15 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	ICookedPackageWriter::FCookInfo CookInfo;
 	CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 	CookInfo.bFullBuild = PlatformData->bFullBuild;
-	CookInfo.bLegacyIterativeSharedBuild = PlatformData->bLegacyIterativeSharedBuild;
-	CookInfo.bWorkerOnSharedSandbox = PlatformData->bWorkerOnSharedSandbox;
+	CookInfo.bOwnsOplog = PlatformData->bOwnsOplog;
 	CookInfo.bReadOnly = SaveContext.PackageWriterCapabilities.bReadOnly;
 
-	if (GetCookingDLC() == ECookingDLC::Yes && !CookInfo.bWorkerOnSharedSandbox)
+	if (GetCookingDLC() == ECookingDLC::Yes && CookInfo.bOwnsOplog)
 	{
 		CalculateReferencedPlugins(TargetPlatform, CookedPackageNames, CookInfo.ReferencedPlugins.Emplace());
 	}
 
-	if (!CookInfo.bWorkerOnSharedSandbox && !CookInfo.bReadOnly)
+	if (CookInfo.bOwnsOplog && !CookInfo.bReadOnly)
 	{
 		if (CookImportsChecker)
 		{
@@ -12476,8 +11554,7 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 		ICookedPackageWriter::FCookInfo CookInfo;
 		CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 		CookInfo.bFullBuild = Context.bFullBuild;
-		CookInfo.bLegacyIterativeSharedBuild = Context.bLegacyIterativeSharedBuild;
-		CookInfo.bWorkerOnSharedSandbox = Context.bWorkerOnSharedSandbox;
+		CookInfo.bOwnsOplog = Context.bOwnsOplog;
 		CookInfo.bReadOnly = FindOrCreateSaveContext(Context.TargetPlatform).PackageWriterCapabilities.bReadOnly;
 
 		FindOrCreatePackageWriter(Context.TargetPlatform).BeginCook(CookInfo);

@@ -562,7 +562,6 @@ namespace ProjectLauncher
 				.SetValue = [this](bool bValue)	{ BuildCookRun->SetIncrementalCooking(bValue); },
 				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsCookingIncrementally(); },
 				.IsVisible = ForEnabledCooked,
-				.Validation = FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
 			}
 		);
 	}

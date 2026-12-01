@@ -15,7 +15,6 @@
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookRunner.h"
 #include "Cooker/CookTypes.h"
-#include "CookerSettings.h"
 #include "Editor.h"
 #include "EngineGlobals.h"
 #include "GameDelegates.h"
@@ -71,15 +70,10 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 	UE::Cook::FEditorCookHost Host;
 	TUniquePtr<UCookOnTheFlyServer> CookOnTheFlyServer = MakeUnique<UCookOnTheFlyServer>(Host);
 
-	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
-	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
-
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::None;
-	CookFlags |= bLegacyIterativeCooking ? LegacyIterativeFlags : ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
 	CookFlags |= bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None;
 	CookFlags |= bCookEditorOptional ? ECookInitializationFlags::CookEditorOptional : ECookInitializationFlags::None;
-	CookFlags |= bIgnoreIniSettingsOutOfDate || CookerSettings->bIgnoreIniSettingsOutOfDateForIteration ? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
 	CookOnTheFlyServer->Initialize( ECookMode::CookOnTheFly, CookFlags );
 
 	UCookOnTheFlyServer::FCookOnTheFlyStartupOptions CookOnTheFlyStartupOptions;
@@ -177,7 +171,6 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 	bUnversioned = Switches.Contains(TEXT("UNVERSIONED"));   // Save all cooked packages without versions. These are then assumed to be current version on load. This is dangerous but results in smaller patch sizes.
 	bCookEditorOptional = Switches.Contains(TEXT("EDITOROPTIONAL")); // Produce the optional editor package data alongside the cooked data.
 	bGenerateStreamingInstallManifests = Switches.Contains(TEXT("MANIFESTS"));   // Generate manifests for building streaming install packages
-	bLegacyIterativeCooking = Switches.Contains(TEXT("ITERATE")) || Switches.Contains(TEXT("ITERATIVE")) || Switches.Contains(TEXT("LEGACYITERATIVE"));
 	bSkipEditorContent = Switches.Contains(TEXT("SKIPEDITORCONTENT")); // This won't save out any packages in Engine/Content/Editor*
 	bErrorOnEngineContentUse = Switches.Contains(TEXT("ERRORONENGINECONTENTUSE"));
 	bCookSinglePackage = Switches.Contains(TEXT("cooksinglepackagenorefs"));
@@ -187,12 +180,10 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 	bPartialGC = Switches.Contains(TEXT("Partialgc"));
 	ShowErrorCount = !Switches.Contains(TEXT("DIFFONLY")) && !Switches.Contains(TEXT("NoErrorSummary"));
 	ShowProgress = !Switches.Contains(TEXT("DIFFONLY"));
-	bIgnoreIniSettingsOutOfDate = Switches.Contains(TEXT("IgnoreIniSettingsOutOfDate"));
 	bFastCook = Switches.Contains(TEXT("FastCook"));
 
 	COOK_STAT(DetailedCookStats::IsCookAll = bCookAll);
 	COOK_STAT(DetailedCookStats::IsCookOnTheFly = bCookOnTheFly);
-	COOK_STAT(DetailedCookStats::IsIterativeCook = bLegacyIterativeCooking);
 	COOK_STAT(DetailedCookStats::IsFastCook = bFastCook);
 	COOK_STAT(DetailedCookStats::IsUnversioned = bUnversioned);
 

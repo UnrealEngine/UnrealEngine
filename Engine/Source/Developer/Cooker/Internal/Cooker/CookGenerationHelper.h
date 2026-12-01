@@ -104,14 +104,6 @@ public:
 	/** Create the hash for this generated package, based on dependencies and GenerationHash. */
 	void CreatePackageHash();
 
-	/**
-	 * If the package has legacyiterative results from a previous cook that were not invalidated by dependency changes,
-	 * test whether they need to be invalidated now and clear the results if so. Only called in legacyiterative;
-	 * incremental cooks handle invalidation by querying the TargetDomainDigest during the RequestCluster.
-	 */
-	void LegacyIterativeCookValidateOrClear(FGenerationHelper& GeneratorHelper, const ITargetPlatform* TargetPlatform,
-		const FIoHash& PreviousHash, bool& bOutLegacyIterativeUnmodified);
-
 	TConstArrayView<FAssetDependency> GetDependencies() const;
 
 	/** Return the packagename, for use in debug messages. Handles PackageData==nullptr by returning RelativePath. */

@@ -160,7 +160,6 @@ public:
 		Inner.SkipShaderCompilation(bSkip);
 	}
 	virtual void SetAllowForIncompleteShaderMaps(bool bAllow) override { Inner.SetAllowForIncompleteShaderMaps(bAllow); }
-	virtual const FGuid& GetMaterialShaderMapDDCGuid() const override { return Inner.GetMaterialShaderMapDDCGuid(); }
 	virtual void WriteShaderStats() override { Inner.WriteShaderStats(); }
 	virtual void RecompileGlobalShaders(const FString& PlatformName, bool bChangedOnly, const FString& OutputDirectory) override
 	{

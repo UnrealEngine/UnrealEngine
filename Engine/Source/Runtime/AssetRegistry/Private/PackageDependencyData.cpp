@@ -61,7 +61,6 @@ void FPackageDependencyData::LoadDependenciesFromPackageHeader(FName SourcePacka
 	// externalactor's world package so we would ordinarily mark it as UsedInGame in the loop below. But we override
 	// that for AssetRegistry dependencies so that the AssetManager propagation does not pull in the map package when
 	// an actor is referenced from a collector. We implement that here by naming convention.
-	// See also FAssetRegistryGenerator::ComputePackageDifferences.
 	FStringView ExternalActorFolder(FPackagePath::GetExternalActorsFolderName());
 	TStringBuilder<FName::StringBufferSize> SourceStr(InPlace, SourcePackageName);
 	FStringView ExternalActorWorldRelPath;

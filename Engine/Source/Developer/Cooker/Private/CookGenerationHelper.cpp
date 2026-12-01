@@ -1412,7 +1412,6 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 
 	NotifyStartQueueGeneratedPackages(COTFS, FWorkerId::Local());
 
-	bool bLegacyBuildDependencies = COTFS.bLegacyBuildDependencies;
 	bool bHasPreviousResultsForSomePlatform = false;
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
@@ -1447,11 +1446,6 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 				RemainingPreviousPackages.Add(Pair.Key);
 			}
 
-			int32 NumLegacyIterativeUnmodified = 0;
-			int32 NumLegacyIterativeModified = 0;
-			int32 NumLegacyIterativeRemoved = 0;
-			int32 NumLegacyIterativePrevious = RemainingPreviousPackages.Num();
-
 			for (FCookGenerationInfo& GeneratedInfo : PackagesToGenerate)
 			{
 				FName GeneratedPackageName = GeneratedInfo.PackageData->GetPackageName();
@@ -1459,37 +1453,17 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 				RemainingPreviousPackages.Remove(GeneratedPackageName);
 				if (PreviousAssetData)
 				{
-					if (bLegacyBuildDependencies)
-					{
-						bool bLegacyIterativeUnmodified;
-						GeneratedInfo.LegacyIterativeCookValidateOrClear(*this, TargetPlatform,
-							PreviousAssetData->GetPackageSavedHash(), bLegacyIterativeUnmodified);
-						++(bLegacyIterativeUnmodified ? NumLegacyIterativeUnmodified : NumLegacyIterativeModified);
-					}
-					else
-					{
-						// Copy the current value for the package's hash into the PreviousPackageData, for use by
-						// incremental cook's calculation in FRequestCluster::TryCalculateIncrementallyUnmodified
-						PreviousAssetData->SetPackageSavedHash(GeneratedInfo.PackageHash);
-					}
+					// Copy the current value for the package's hash into the PreviousPackageData, for use by
+					// incremental cook's calculation in FRequestCluster::TryCalculateIncrementallyUnmodified
+					PreviousAssetData->SetPackageSavedHash(GeneratedInfo.PackageHash);
 				}
 			}
 			if (!RemainingPreviousPackages.IsEmpty())
 			{
-				NumLegacyIterativeRemoved = RemainingPreviousPackages.Num();
 				// Each RemoveCookedPackages call rebuilds the PackageWriter's entire package list under its
 				// write lock, blocking concurrent commits, so remove all of this platform's packages in one call.
 				TArray<FName> PackagesToRemove = RemainingPreviousPackages.Array();
 				COTFS.FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(PackagesToRemove);
-			}
-
-			if (bLegacyBuildDependencies)
-			{
-				UE_LOGF(LogCook, Display,
-					"Found %d cooked package(s) in package store for generator package %ls.",
-					NumLegacyIterativePrevious, *WriteToString<256>(GetOwner().GetPackageName()));
-				UE_LOGF(LogCook, Display, "Keeping %d. Recooking %d. Removing %d.",
-					NumLegacyIterativeUnmodified, NumLegacyIterativeModified, NumLegacyIterativeRemoved);
 			}
 		}
 	}
@@ -3074,61 +3048,6 @@ void FCookGenerationInfo::CreatePackageHash()
 		}
 	}
 	PackageHash = FIoHash(Blake3.Finalize());
-}
-
-void FCookGenerationInfo::LegacyIterativeCookValidateOrClear(FGenerationHelper& GenerationHelper,
-	const ITargetPlatform* TargetPlatform, const FIoHash& PreviousPackageHash,
-	bool& bOutLegacyIterativeUnmodified)
-{
-	UCookOnTheFlyServer& COTFS = GenerationHelper.GetOwner().GetPackageDatas().GetCookOnTheFlyServer();
-	bOutLegacyIterativeUnmodified = PreviousPackageHash == this->PackageHash;
-	if (bOutLegacyIterativeUnmodified)
-	{
-		// If not directly modified, mark it as indirectly modified if any of its dependencies
-		// were detected as modified during PopulateCookedPackages.
-		for (const FAssetDependency& Dependency : this->PackageDependencies)
-		{
-			FPackageData* DependencyData =
-				COTFS.PackageDatas->FindPackageDataByPackageName(Dependency.AssetId.PackageName);
-			if (!DependencyData)
-			{
-				bOutLegacyIterativeUnmodified = false;
-				break;
-			}
-			FPackagePlatformData* DependencyPlatformData = DependencyData->FindPlatformData(TargetPlatform);
-			if (!DependencyPlatformData || !DependencyPlatformData->IsIncrementallyUnmodified())
-			{
-				bOutLegacyIterativeUnmodified = false;
-				break;
-			}
-		}
-	}
-
-	if (bOutLegacyIterativeUnmodified)
-	{
-		PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
-	}
-	ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(TargetPlatform);
-	ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
-	Context.PackageName = PackageData->GetPackageName();
-	Context.bIncrementallyUnmodified = bOutLegacyIterativeUnmodified;
-	Context.bPreviouslyCooked = true;
-	PackageWriter.UpdatePackageModifiedStatus(Context);
-	if (Context.ShouldSkip())
-	{
-		PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded);
-		TConstArrayView<const ITargetPlatform*> SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
-		if (SessionPlatforms.Num() > 0 && TargetPlatform == SessionPlatforms[0])
-		{
-			COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
-		}
-		// Declare the package to the CookImportsChecker verification so we don't warn about missing exports from it
-		FCookImportsCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageData->GetPackageName());
-	}
-	else
-	{
-		COTFS.DeleteOutputForPackage(PackageData->GetPackageName(), TargetPlatform);
-	}
 }
 
 namespace GenerationHelperPrivate

@@ -133,7 +133,6 @@ TEST_CASE("Cooker::Artifacts::EachServerHasItsOwn", "[Cooker]")
 
 // Records the points of a cook it is called at.
 static FAnsiString GCalls;
-static int32 GNumSettingsVersionsCalls = 0;
 
 class FRecordingArtifact final : public ICookArtifact
 {
@@ -151,10 +150,6 @@ public:
 	virtual void OnEndCookSavePlatform(const ITargetPlatform* TargetPlatform) override { GCalls += TargetPlatform ? "SavePlatform " : "SaveNoPlatform "; }
 	virtual void OnEndCookShutdown() override { GCalls += "EndCookShutdown "; }
 	virtual void OnShutdownCookByTheBook() override { GCalls += "ShutdownCookByTheBook "; }
-	virtual void AddSettingsVersions(const ITargetPlatform* TargetPlatform, TMap<FString, FString>& Versions) const override
-	{
-		GNumSettingsVersionsCalls += TargetPlatform ? 1 : 0;
-	}
 };
 
 // Registers the recording artifact for as long as it exists.
@@ -163,7 +158,6 @@ struct FCallRecorder
 	FCallRecorder()
 	{
 		GCalls.Reset();
-		GNumSettingsVersionsCalls = 0;
 	}
 
 	FAutoCookArtifact Artifact{ [](UCookOnTheFlyServer&) -> TRefCountPtr<ICookArtifact> { return new FRecordingArtifact; } };
@@ -183,7 +177,6 @@ TEST_CASE("Cooker::Artifacts::CookByTheBookCallsThemInOrder", "[Cooker]")
 		FCallRecorder Recorder;
 		REQUIRE(Project.Cook({ TEXT("A") }).Num() == 1);
 		CHECK(GCalls == FAnsiString(GBeginCookCalls) + GEndCookCalls);
-		CHECK(GNumSettingsVersionsCalls > 0);
 	}
 
 	// A cook that finds nothing to do makes the same calls.

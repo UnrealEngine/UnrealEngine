@@ -473,7 +473,6 @@ void FCookImportsChecker::Reset()
 	Nodes.Reset();
 	NodeLookup.Empty();
 	Edges.Empty();
-	PackagesWithUnknownExports.Reset();
 	TargetPlatform = nullptr;
 }
 
@@ -589,17 +588,6 @@ void FCookImportsChecker::AddArc(const ITargetPlatform* InTargetPlatform, UObjec
 	FNodeID ExportID = FindOrAddNode(FNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
 	FNodeID DepID = FindOrAddNode(FNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
 	AddDependency(ExportID, DepID);
-}
-
-void FCookImportsChecker::AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
-{
-	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
-	{
-		return;
-	}
-
-	LLM_SCOPE_BYTAG(CookImportsChecker);
-	PackagesWithUnknownExports.Add(LongPackageName);
 }
 
 bool FCookImportsChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const
@@ -895,20 +883,6 @@ void FCookImportsChecker::Merge(FCookImportsChecker&& Other)
 		Other.NodeLookup.Empty();
 		Other.Nodes.Empty();
 	}
-
-	if (PackagesWithUnknownExports.Num() == 0)
-	{
-		Swap(PackagesWithUnknownExports, Other.PackagesWithUnknownExports);
-	}
-	else
-	{
-		PackagesWithUnknownExports.Reserve(Other.PackagesWithUnknownExports.Num());
-		for (FName PackageName : Other.PackagesWithUnknownExports)
-		{
-			PackagesWithUnknownExports.Add(PackageName);
-		}
-		Other.PackagesWithUnknownExports.Empty();
-	}
 }
 
 FCookImportsChecker FCookImportsChecker::AccumulateAndClear()
@@ -965,19 +939,13 @@ bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheF
 {
 	using namespace UE::Cook;
 
-	if (PackagesWithUnknownExports.Contains(PackageName))
-	{
-		// e.g. Package was skipped by LegacyIterative in the current cook.
-		return true;
-	}
-
 	const FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
 	const FPackagePlatformData* PackagePlatformData =
 		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
 	if (PackagePlatformData && IsAvailableAtRuntimeFromAnotherCook(PackagePlatformData->GetWhereCooked()))
 	{
 		// The node is in a package that was cooked in another cook, e.g. the base game or a plugin dependency;
-		// this is another source of packages with unknown exports. We know the package will be available at
+		// we do not know the exports of these packages. We know the package will be available at
 		// runtime, and we make the assumption that the export within it was cooked and will be available at runtime.
 		return true;
 	}
@@ -1477,7 +1445,7 @@ void FCookImportsChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& b
 	{
 		return;
 	}
-	if (Accumulator.Nodes.IsEmpty() && Accumulator.Edges.IsEmpty() && Accumulator.PackagesWithUnknownExports.IsEmpty())
+	if (Accumulator.Nodes.IsEmpty() && Accumulator.Edges.IsEmpty())
 	{
 		return;
 	}
@@ -1494,9 +1462,7 @@ bool FCookImportsChecker::AppendFromCompactBinary(FCbFieldView Field)
 	{
 		return false;
 	}
-	if (!Instance.Nodes.IsEmpty()
-		|| !Instance.Edges.IsEmpty()
-		|| !Instance.PackagesWithUnknownExports.IsEmpty())
+	if (!Instance.Nodes.IsEmpty() || !Instance.Edges.IsEmpty())
 	{
 		FCookImportsChecker& CurrentChecker = FCookImportsCheckerThreadState::Get().Checker;
 		CurrentChecker.Merge(MoveTemp(Instance));
@@ -1552,12 +1518,6 @@ void FCookImportsChecker::WriteToCompactBinary(FCbWriter& Writer)
 			{
 				Writer << static_cast<uint32>(Dest);
 			}
-		}
-		Writer.EndArray();
-		Writer.BeginArray("PackagesWithUnknownExports");
-		for (FName PackageName : PackagesWithUnknownExports)
-		{
-			Writer << PackageName;
 		}
 		Writer.EndArray();
 	}
@@ -1649,27 +1609,6 @@ bool FCookImportsChecker::ReadFromCompactBinary(FCbFieldView Field)
 			}
 			AddDependency(static_cast<FNodeID>(SourceAsInt), static_cast<FNodeID>(DestAsInt));
 		}
-	}
-
-	FCbFieldView PackagesWithUnknownExportsField = Field["PackagesWithUnknownExports"];
-	const int64 NumPackagesWithUnknownExports = PackagesWithUnknownExportsField.AsArrayView().Num();
-	if (NumPackagesWithUnknownExports > MAX_int32)
-	{
-		return false;
-	}
-	PackagesWithUnknownExports.Reserve(static_cast<int32>(NumPackagesWithUnknownExports));
-	if (PackagesWithUnknownExportsField.HasError())
-	{
-		return false;
-	}
-	for (FCbFieldView PackageNameField : PackagesWithUnknownExportsField)
-	{
-		FName PackageName;
-		if (!LoadFromCompactBinary(PackageNameField, PackageName))
-		{
-			return false;
-		}
-		PackagesWithUnknownExports.Add(PackageName);
 	}
 
 	NodeLookup.Reserve(Nodes.Num());

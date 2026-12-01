@@ -209,7 +209,6 @@ extern UE_API FString TargetPlatforms;
 extern UE_API bool IsCookAll;
 extern UE_API bool IsCookOnTheFly;
 extern UE_API bool IsIncrementalCook;
-extern UE_API bool IsIterativeCook;
 extern UE_API bool IsFastCook;
 extern UE_API bool IsUnversioned;
 

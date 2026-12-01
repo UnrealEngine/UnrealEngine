@@ -15,14 +15,11 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
-#include "HAL/PlatformFileManager.h"
-#include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/StringBuilder.h"
-#include "Modules/ModuleManager.h"
 #include "Serialization/CookedPropertyOrder.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/CookedScriptPathAliases.h"
@@ -44,8 +41,6 @@ FString FGlobalCookArtifact::GetArtifactName() const
 
 static const TCHAR* TEXT_CookSettings(TEXT("CookSettings"));
 static const TCHAR* TEXT_CookInProgress(TEXT("CookInProgress"));
-static FName ExecutableHashName(TEXT("ExecutableHash"));
-static FName ExecutableHashInvalidModuleName(TEXT("ExecutableHashInvalidModule"));
 // Temporary cooked layout lists, stored only when set so that cooks without them are not invalidated
 static FName CookedScriptPathAliasesName(TEXT("CookedScriptPathAliases"));
 static FName CookedPropertyOrderName(TEXT("CookedPropertyOrder"));
@@ -56,63 +51,13 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 	TMap<FName, FString> CookSettingStrings;
 	const FName NAME_CookMode(TEXT("CookMode"));
 
-	TArray<FModuleStatus> Modules;
-	FModuleManager::Get().QueryModules(Modules);
-	Modules.Sort([](const FModuleStatus& A, const FModuleStatus& B)
-		{
-			return A.FilePath.Compare(B.FilePath, ESearchCase::IgnoreCase) < 0;
-		});
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
 	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
-	CookSettingStrings.Add(FName(TEXT("LegacyBuildDependencies")), ::LexToString(COTFS.bLegacyBuildDependencies));
 	CookSettingStrings.Add(FName(TEXT("DependencyTrackingEnabled")), ::LexToString(COTFS.bDependencyTrackingEnabled));
 
-	if (!COTFS.bLegacyBuildDependencies)
-	{
-		// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
-		// when it changes, in addition to invalidating all cooked packages.
-		CookSettingStrings.Add(FName(TEXT("CookIncrementalVersion")), CookIncrementalVersion.ToString());
-		CookSettingStrings.Add(FName(TEXT("ProjectCookIncrementalVersion")), ProjectCookIncrementalVersion.ToString());
-	}
-	else
-	{
-		// Calculate the executable hash by combining the module file hash of every loaded module
-		// TODO: Write the module file hash from UnrealBuildTool into the .modules file and read it
-		// here from the .modules file instead of calculating it on every cook.
-		if (COTFS.bLegacyIterativeCalculateExe)
-		{
-			FString InvalidModule;
-			bool bValid = true;
-			FXxHash64Builder Hasher;
-			TArray<uint8> Buffer;
-			for (FModuleStatus& ModuleStatus : Modules)
-			{
-				TUniquePtr<IFileHandle> FileHandle(PlatformFile.OpenRead(*ModuleStatus.FilePath));
-				if (!FileHandle)
-				{
-					InvalidModule = ModuleStatus.FilePath;
-					break;
-				}
-				int64 FileSize = FileHandle->Size();
-				Buffer.SetNumUninitialized(FileSize, EAllowShrinking::No);
-				if (!FileHandle->Read(Buffer.GetData(), FileSize))
-				{
-					InvalidModule = ModuleStatus.FilePath;
-					break;
-				}
-				Hasher.Update(Buffer.GetData(), FileSize);
-			}
-			if (InvalidModule.IsEmpty())
-			{
-				CookSettingStrings.Add(ExecutableHashName, FString(*WriteToString<64>(Hasher.Finalize())));
-			}
-			else
-			{
-				CookSettingStrings.Add(ExecutableHashInvalidModuleName, InvalidModule);
-			}
-		}
-	}
+	// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
+	// when it changes, in addition to invalidating all cooked packages.
+	CookSettingStrings.Add(FName(TEXT("CookIncrementalVersion")), CookIncrementalVersion.ToString());
+	CookSettingStrings.Add(FName(TEXT("ProjectCookIncrementalVersion")), ProjectCookIncrementalVersion.ToString());
 
 	if (CookInfo.GetCookType() == ECookType::ByTheBook)
 	{
@@ -167,16 +112,13 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		return;
 	}
 
-	TSet<FName> IgnoreKeys;
-	IgnoreKeys.Add(FName(TEXT_CookInProgress));
-	IgnoreKeys.Add(ExecutableHashName);
-	IgnoreKeys.Add(ExecutableHashInvalidModuleName);
+	const FName CookInProgressName(TEXT_CookInProgress);
 
 	const FConfigSection* CurrentSettings = Context.GetCurrent().FindSection(TEXT_CookSettings);
 	check(CurrentSettings);
 	for (const TPair<FName, FConfigValue>& CurrentSetting : *CurrentSettings)
 	{
-		if (IgnoreKeys.Contains(CurrentSetting.Key))
+		if (CurrentSetting.Key == CookInProgressName)
 		{
 			continue;
 		}
@@ -214,42 +156,6 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		}
 	}
 
-	if (!COTFS.bLegacyIterativeIgnoreIni && COTFS.bLegacyBuildDependencies && COTFS.IniSettingsOutOfDate(TargetPlatform))
-	{
-		UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because ini settings have changed. Clearing previously cooked packages.",
-			*TargetPlatform->PlatformName());
-		Context.RequestFullRecook(true);
-		return;
-	}
-
-	if (!COTFS.bLegacyIterativeIgnoreExe && COTFS.bLegacyBuildDependencies)
-	{
-		const FConfigValue* CurrentHash = CurrentSettings->Find(ExecutableHashName);
-		if (!CurrentHash)
-		{
-			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because current executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
-				*TargetPlatform->PlatformName(), *CurrentSettings->FindRef(ExecutableHashInvalidModuleName).GetValue());
-			Context.RequestFullRecook(true);
-			return;
-		}
-		const FConfigValue* PreviousHash = PreviousSettings->Find(ExecutableHashName);
-		if (!PreviousHash)
-		{
-			const FConfigValue* InvalidModuleName = PreviousSettings->Find(ExecutableHashInvalidModuleName);
-			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because old executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
-				*TargetPlatform->PlatformName(), InvalidModuleName ? *InvalidModuleName->GetValue() : TEXT(""));
-			Context.RequestFullRecook(true);
-			return;
-		}
-		if (!CurrentHash->GetValue().Equals(*PreviousHash->GetValue(), ESearchCase::CaseSensitive))
-		{
-			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because executable hash has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
-				*TargetPlatform->PlatformName(), *PreviousHash->GetValue(), *CurrentHash->GetValue());
-			Context.RequestFullRecook(true);
-			return;
-		}
-	}
-
 	if (!TryLoadPreviousAssetRegistry(Context))
 	{
 		// Log and RequestFullRecook was issued by TryLoadPreviousAssetRegistry.
@@ -263,19 +169,8 @@ bool FGlobalCookArtifact::TryLoadPreviousAssetRegistry(UE::Cook::Artifact::FComp
 	// and will need to do a full recook. After loading the PreviousAssetRegistry we hand it over during
 	// PopulateCookedPackages to the AssetRegistryGenerator for update during the cook and writing at end of cook.
 	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
-	FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
-	check(PlatformData);
-	FString PreviousAssetRegistryFile;
-	if (!PlatformData->bLegacyIterativeSharedBuild)
-	{
-		PreviousAssetRegistryFile = FPaths::Combine(Context.GetCookInfo().GetCookMetadataOutputFolder(TargetPlatform),
-			GetDevelopmentAssetRegistryFilename());
-	}
-	else
-	{
-		PreviousAssetRegistryFile = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("SharedIterativeBuild"),
-			*TargetPlatform->PlatformName(), TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
-	}
+	FString PreviousAssetRegistryFile = FPaths::Combine(
+		Context.GetCookInfo().GetCookMetadataOutputFolder(TargetPlatform), GetDevelopmentAssetRegistryFilename());
 
 	TUniquePtr<FArchive> Reader(Context.GetArtifactReader().CreateFileReader(*PreviousAssetRegistryFile));
 

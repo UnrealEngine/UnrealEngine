@@ -420,12 +420,6 @@ public:
 		return FCookCapabilities();
 	}
 
-	/** Return the timestamp of the previous cook, or FDateTime::MaxValue to indicate previous cook should be assumed newer than any other cook data. */
-	virtual FDateTime GetPreviousCookTime() const
-	{
-		return FDateTime::MaxValue();
-	}
-
 	virtual ICookedPackageWriter* AsCookedPackageWriter() override
 	{
 		return this;
@@ -459,8 +453,8 @@ public:
 		TOptional<FReferencedPluginsInfo> ReferencedPlugins;
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
-		bool bLegacyIterativeSharedBuild = false;
-		bool bWorkerOnSharedSandbox = false;
+		/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+		bool bOwnsOplog = true;
 		/**
 		 * The cook must not modify the previous cook's output (e.g. -diffonly, -cooklist). Initialize, BeginCook and
 		 * EndCook must not delete or modify an existing oplog or cooked output directory; they may create them if no

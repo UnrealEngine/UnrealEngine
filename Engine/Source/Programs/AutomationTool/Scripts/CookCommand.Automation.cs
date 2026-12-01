@@ -27,14 +27,9 @@ namespace AutomationScripts
 	/// </remarks>
 	public partial class Project : CommandUtils
 	{
-		private static string GetGenericCookCommandletParams(ProjectParams Params, ConfigHierarchy EditorConfig)
+		private static string GetGenericCookCommandletParams(ProjectParams Params)
 		{
 			string CommandletParams = "";
-
-			if (!EditorConfig.TryGetValue("CookSettings", "LegacyIterative", out bool bLegacyIterative))
-			{
-				bLegacyIterative = false;
-			}
 
 			if (IsBuildMachine)
 			{
@@ -50,17 +45,7 @@ namespace AutomationScripts
 			}
 			if (Params.UnversionedCookedContent)
 			{
-				if (bLegacyIterative && Params.IncrementalCook)
-				{
-					Logger.LogInformation("UnversionedCookedContent was requested, but IncrementalCook is enabled and ini settings specify LegacyIterative "
-						+ "(Editor.ini:[CookSettings]:LegacyIterative=true). "
-						+ "UnversionedCookedContent is not supported with legacy iterative because any serialization change causes the IncrementalCook to crash. "
-						+ "Disabling UnversionedCookedContent.");
-				}
-				else
-				{
-					CommandletParams += " -unversioned";
-				}
+				CommandletParams += " -unversioned";
 			}
 			if (Params.OptionalContent)
 			{
@@ -72,7 +57,7 @@ namespace AutomationScripts
 			}
 			if (Params.IncrementalCook)
 			{
-				CommandletParams += " -iterate";
+				CommandletParams += " -cookincremental";
 			}
 			if (Params.SkipCookingEditorContent)
 			{
@@ -147,9 +132,6 @@ namespace AutomationScripts
 			out string CommandletParams, out string[] Maps, out string[] DirectoriesToCook,
 			out string InternationalizationPreset, out string[] CulturesToCook, out string PlatformsToCook)
 		{
-			ConfigHierarchy EditorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor,
-				Params.RawProjectPath.Directory, HostPlatform.Current.HostEditorPlatform);
-
 			var PlatformsToCookSet = GetPlatformsToCook(Params);
 			PlatformsToCook = CombineCommandletParams(PlatformsToCookSet);
 
@@ -192,7 +174,7 @@ namespace AutomationScripts
 				CulturesToCook = Params.CulturesToCook.ToArray();
 			}
 
-			CommandletParams = GetGenericCookCommandletParams(Params, EditorConfig);
+			CommandletParams = GetGenericCookCommandletParams(Params);
 
 			if (Params.KeepFileOpenLog)
 			{
@@ -202,11 +184,6 @@ namespace AutomationScripts
 			if (Params.Manifests)
 			{
 				CommandletParams += " -manifests";
-			}
-			if (Params.HasIterateSharedCookedBuild)
-			{
-				new SharedCookedBuild(Params).CopySharedCookedBuilds();
-				CommandletParams += " -iteratesharedcookedbuild";
 			}
 
 			if (Params.CookMapsOnly)
@@ -317,9 +294,7 @@ namespace AutomationScripts
 					CreateDirectory(LogFolderOutsideOfSandbox);
 				}
 
-				ConfigHierarchy EditorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor,
-					Params.RawProjectPath.Directory, HostPlatform.Current.HostEditorPlatform);
-				string COTFCommandLine = GetGenericCookCommandletParams(Params, EditorConfig);
+				string COTFCommandLine = GetGenericCookCommandletParams(Params);
 				if (Params.ZenStore)
 				{
 					COTFCommandLine += " -messaging";

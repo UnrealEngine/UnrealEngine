@@ -17,10 +17,8 @@
 #include "ITargetDeviceServicesModule.h"
 #include "Logging/MessageLog.h"
 #include "Misc/CoreMisc.h"
-#include "Misc/ConfigCacheIni.h"
 #include "PlatformInfo.h"
 #include "PlayLevel.h"
-#include "Settings/EditorExperimentalSettings.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Settings/PlatformsMenuSettings.h"
@@ -228,31 +226,14 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	BuildCookRun->SetDeviceIsASimulator(InRequestParams.LauncherTargetDevice->bIsSimulator);
 
 	const UCookerSettings& CookerSettings = *GetDefault<UCookerSettings>();
-	const UEditorExperimentalSettings& ExperimentalSettings = *GetDefault<UEditorExperimentalSettings>();
 
 	const bool bCookOnTheFly = CookerSettings.bCookOnTheFlyForLaunchOn;
 	const ELauncherProfileCookModes::Type CurrentLauncherCookMode =
 		bCookOnTheFly ? ELauncherProfileCookModes::OnTheFly : ELauncherProfileCookModes::ByTheBook;
 
-	bool bLegacyIterative = false;
-	GConfig->GetBool(TEXT("CookSettings"), TEXT("LegacyIterative"), bLegacyIterative, GEditorIni);
+	bool bIncrementalCooking = !bCookOnTheFly && CookerSettings.bIterativeCookingForLaunchOn;
 
-	bool bIncrementalCooking =
-		!bCookOnTheFly
-		&& (CookerSettings.bIterativeCookingForLaunchOn || (bLegacyIterative && ExperimentalSettings.bSharedCookedBuilds));
-
-	TStringBuilder<256> CookOptions;
-	CookOptions << BuildCookRun->GetCookOptions();
-	ensure(CookOptions.Len() == 0);
-	auto SetCookOption = [&CookOptions](FStringView Option, bool bOptionOn)
-	{
-		ensure(CookOptions.ToView().Find(Option) == INDEX_NONE);
-		if (bOptionOn)
-		{
-			CookOptions << (CookOptions.Len() > 0 ? TEXTVIEW(" ") : TEXTVIEW(""));
-			CookOptions << Option;
-		}
-	};
+	ensure(BuildCookRun->GetCookOptions().IsEmpty());
 
 	// content only projects won't have multiple targets to pick from, and pasing -target=UnrealGame will fail if what C++ thinks
 	// is a content only project needs a temporary target.cs file in UBT, 
@@ -268,16 +249,12 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		}
 	}
 	BuildCookRun->SetCookMode(CurrentLauncherCookMode);
-	BuildCookRun->SetUnversionedCooking(!bIncrementalCooking || !bLegacyIterative); // Unversioned cooking is not allowed with legacy incremental cooking
+	BuildCookRun->SetUnversionedCooking(true /* Unversioned */);
 	BuildCookRun->SetIncrementalCooking(bIncrementalCooking);
-	SetCookOption(TEXTVIEW("-IgnoreIniSettingsOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreIniSettingsOutOfDateForIteration);
-	SetCookOption(TEXTVIEW("-IgnoreScriptPackagesOutOfDate"), bIncrementalCooking && CookerSettings.bIgnoreScriptPackagesOutOfDateForIteration);
-	SetCookOption(TEXTVIEW("-IterateSharedCookedbuild"), bIncrementalCooking && ExperimentalSettings.bSharedCookedBuilds);
 	BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 	BuildCookRun->SetIncrementalDeploying(bIncrementalCooking);
 	LauncherProfile->SetEditorExe(FUnrealEdMisc::Get().GetExecutableForCommandlets());
 	LauncherProfile->SetShouldUpdateDeviceFlash(InRequestParams.LauncherTargetDevice->bUpdateDeviceFlash);
-	BuildCookRun->SetCookOptions(*CookOptions);
 
 	if (!InRequestParams.LauncherTargetDevice->Architecture.IsEmpty())
 	{

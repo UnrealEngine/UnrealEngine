@@ -674,12 +674,12 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 	if (!bInitialized)
 	{
-		InitializeConnection(!Info.bWorkerOnSharedSandbox);
-		UE_CLOGF(!OplogShardId.IsEmpty() && bOwnsCookShard == Info.bWorkerOnSharedSandbox, LogZenStoreWriter, Fatal,
+		InitializeConnection(Info.bOwnsOplog);
+		UE_CLOGF(!OplogShardId.IsEmpty() && bOwnsCookShard != Info.bOwnsOplog, LogZenStoreWriter, Fatal,
 			"Oplog shard '%ls/%ls' was established for the cook %ls, but this cook runs as the %ls",
-			*ProjectId, *OplogId, bOwnsCookShard ? TEXT("director") : TEXT("worker"), Info.bWorkerOnSharedSandbox ? TEXT("worker") : TEXT("director"));
+			*ProjectId, *OplogId, bOwnsCookShard ? TEXT("director") : TEXT("worker"), Info.bOwnsOplog ? TEXT("director") : TEXT("worker"));
 
-		bool CleanBuild = Info.bFullBuild && !Info.bWorkerOnSharedSandbox;
+		bool CleanBuild = Info.bFullBuild && Info.bOwnsOplog;
 		if (!OplogShardId.IsEmpty() && CleanBuild)
 		{
 			// An incremental cook uses the clone made in InitializeConnection as is; a clean build needs an empty shard, so
@@ -721,7 +721,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			// This cook writes the legacy oplog, so a shard an earlier sharded cook selected as the group base would
 			// otherwise stay what DLC cooks of child projects read. Group state is the director's to change, and
 			// should also not be modified in read-only cooks.
-			if (!Info.bReadOnly && !Info.bWorkerOnSharedSandbox
+			if (!Info.bReadOnly && Info.bOwnsOplog
 				&& !HttpClient->TryClearOplogGroupBase(ProjectId, OplogId))
 			{
 				UE_LOGF(LogZenStoreWriter, Warning, "Could not make the legacy oplog the base of group '%ls/%ls'; DLC cooks of child projects may read an older shard until a later cook succeeds", *ProjectId, *OplogId);
@@ -876,7 +876,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 	}
 
 	// Every incremental session, not only the first: a post-cook step may have run between two sessions of one writer.
-	if (!Info.bFullBuild && !Info.bWorkerOnSharedSandbox && !Info.bReadOnly && CookMode == ICookedPackageWriter::FCookInfo::CookByTheBookMode)
+	if (!Info.bFullBuild && Info.bOwnsOplog && !Info.bReadOnly && CookMode == ICookedPackageWriter::FCookInfo::CookByTheBookMode)
 	{
 		DropInheritedPostCookOps();
 	}
@@ -901,7 +901,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 {
-	if (Info.bWorkerOnSharedSandbox)
+	if (!Info.bOwnsOplog)
 	{
 		bProvidePerPackageResults = true;
 	}
@@ -929,7 +929,7 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 		CommitPendingEvent.Wait(Token);
 	}
 
-	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
+	if (Info.bOwnsOplog && !Info.bReadOnly)
 	{
 		{
 			UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);

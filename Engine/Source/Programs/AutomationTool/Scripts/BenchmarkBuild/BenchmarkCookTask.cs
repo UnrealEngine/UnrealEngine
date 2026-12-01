@@ -135,7 +135,7 @@ namespace AutomationTool.Benchmark
 		{
 			string Args = base.GetEditorTaskArgs();
 
-			Args += " -iterate";
+			Args += " -cookincremental";
 
 			return Args;
 		}

@@ -3,8 +3,6 @@
 #include "Cooker/LooseCookedPackageWriter.h"
 
 #include "AssetRegistry/AssetRegistryState.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Async/ParallelFor.h"
 #include "CompactBinaryTCP.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookSandbox.h"
@@ -12,6 +10,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "LooseFilesCookArtifactView.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -164,12 +163,6 @@ bool FLooseCookedPackageWriter::GetPreviousCookedBytes(const FPackageInfo& Info,
 	return OutData.Data.IsValid();
 }
 
-FDateTime FLooseCookedPackageWriter::GetPreviousCookTime() const
-{
-	const FString PreviousAssetRegistry = FPaths::Combine(MetadataDirectoryPath, GetDevelopmentAssetRegistryFilename());
-	return IFileManager::Get().GetTimeStamp(*PreviousAssetRegistry);
-}
-
 void FLooseCookedPackageWriter::RegisterDeterminismHelper(UObject* SourceObject,
 	const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)
 {
@@ -181,13 +174,12 @@ void FLooseCookedPackageWriter::RegisterDeterminismHelper(UObject* SourceObject,
 
 void FLooseCookedPackageWriter::Initialize(const FCookInfo& Info)
 {
-	bLegacyIterativeSharedBuild = Info.bLegacyIterativeSharedBuild;
 	checkf(!Info.bReadOnly || !Info.bFullBuild, TEXT("A read-only cook cannot request a full build; it would delete the previous output."));
-	if (Info.bFullBuild && !Info.bWorkerOnSharedSandbox)
+	if (Info.bFullBuild && Info.bOwnsOplog)
 	{
 		DeleteSandboxDirectory();
 	}
-	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
+	if (Info.bOwnsOplog && !Info.bReadOnly)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveScriptObjects);
 		FPackageStoreOptimizer PackageStoreOptimizer;
@@ -276,7 +268,7 @@ TMap<FName, TRefCountPtr<FPackageHashes>>& FLooseCookedPackageWriter::GetPackage
 
 void FLooseCookedPackageWriter::BeginCook(const FCookInfo& Info)
 {
-	if (!Info.bWorkerOnSharedSandbox)
+	if (Info.bOwnsOplog)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPackageStoreManifest);
 		FString PackageStoreManifestFilePath = FPaths::Combine(MetadataDirectoryPath, TEXT("packagestore.manifest"));
@@ -308,7 +300,7 @@ void FLooseCookedPackageWriter::BeginCook(const FCookInfo& Info)
 
 void FLooseCookedPackageWriter::EndCook(const FCookInfo& Info)
 {
-	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
+	if (Info.bOwnsOplog && !Info.bReadOnly)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SavePackageStoreManifest);
 		FScopeLock Lock(&OplogLock);
@@ -350,66 +342,20 @@ void FLooseCookedPackageWriter::EndCook(const FCookInfo& Info)
 
 void FLooseCookedPackageWriter::PopulateOplog(const FAssetRegistryState& PreviousState, int32& OutNumPackagesInOplog)
 {
-	PackageNameToCookedFiles.Reset();
-
-	// If we are legacyiterative from a shared build the cooked files do not exist in the local cooked directory;
-	// we assume they are packaged in the pak file (which we don't want to extract to confirm) and keep them all.
-	if (!bLegacyIterativeSharedBuild)
-	{
-		// Remove from disk the cooked files that no longer exist in the editor.
-		GetAllCookedFiles();
-		TSet<FName> RemoveFromDisk;
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		for (const TPair<FName, TArray<FString>>& Pair : PackageNameToCookedFiles)
-		{
-			FName PackageName = Pair.Key;
-
-			if (!AssetRegistry.DoesPackageExistOnDisk(PackageName))
-			{
-				// Check that the package is not an exception before removing from cooked.
-				// Generated packages do not exist uncooked.
-				bool bIsCookedOnly = false;
-				PreviousState.EnumerateAssetsByPackageName(PackageName, [&bIsCookedOnly](const FAssetData* AssetData)
-					{
-						bIsCookedOnly |= !!(AssetData->PackageFlags & PKG_CookGenerated);
-						return true; // Keep iterating
-					});
-				if (!bIsCookedOnly)
-				{
-					RemoveFromDisk.Add(PackageName);
-				}
-			}
-		}
-		if (RemoveFromDisk.Num())
-		{
-			RemoveCookedPackagesByPackageName(RemoveFromDisk.Array(), true /* bRemoveRecords */);
-		}
-		OutNumPackagesInOplog = PackageNameToCookedFiles.Num();
-	}
-	else
-	{
-		// Clean the sandbox, since we are getting files from the SharedBuild location rather than from the local cook
-		// directory.
-		DeleteSandboxDirectory();
-		// If we are legacyiterative from a shared build the cooked files do not exist in the local cooked directory;
-		// we assume they are packaged in the pak file (which we don't want to extract to confirm) and keep them all.
-		OutNumPackagesInOplog = PreviousState.GetNumPackages();
-	}
+	// FLooseCookedPackageWriter does not support incremental cooks, so it never has results from a previous cook.
+	OutNumPackagesInOplog = 0;
 }
 
 void FLooseCookedPackageWriter::UpdateLastReferenceDateAndPruneStaleOps(
 	UE::Cook::Artifact::FUpdateOplogPackagesContext& OplogContext)
 {
-	// LooseCookedPackageWriter does not support setting LastReferenceDate and pruning stale ops; it only does
-	// pruning based on packages that no longer exist in editor. That more limited pruning was already done in
-	// PopulateOplog.
+	// FLooseCookedPackageWriter does not support incremental cooks, so it has no ops from previous cooks to prune.
 }
 
 TArray<FName> FLooseCookedPackageWriter::GetOplogPackageNames()
 {
-	TArray<FName> Result;
-	PackageNameToCookedFiles.GenerateKeyArray(Result);
-	return Result;
+	// FLooseCookedPackageWriter does not support incremental cooks, so it has no packages from previous cooks.
+	return TArray<FName>();
 }
 
 FCbObject FLooseCookedPackageWriter::GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey)
@@ -454,43 +400,7 @@ IPackageWriter::ECommitStatus FLooseCookedPackageWriter::GetCommitStatus(FName P
 
 void FLooseCookedPackageWriter::RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove)
 {
-	if (PackageNameToCookedFiles.IsEmpty())
-	{
-		FindAndDeleteCookedFilesForPackages(PackageNamesToRemove);
-		return;
-	}
-
-	// if we are going to clear the cooked packages it is conceivable that we will recook the packages which we just cooked 
-	// that means it's also conceivable that we will recook the same package which currently has an outstanding async write request
-	UPackage::WaitForAsyncFileWrites();
-	RemoveCookedPackagesByPackageName(PackageNamesToRemove, false /* bRemoveRecords */);
-	// PackageNameToCookedFiles is no longer used after the RemoveCookedPackages call at the beginning of the cook.
-	PackageNameToCookedFiles.Empty();
-}
-
-void FLooseCookedPackageWriter::RemoveCookedPackagesByPackageName(TArrayView<const FName> PackageNamesToRemove, bool bRemoveRecords)
-{
-	auto DeletePackageLambda = [&PackageNamesToRemove, this](int32 PackageIndex)
-	{
-		FName PackageName = PackageNamesToRemove[PackageIndex];
-		TArray<FString>* CookedFileNames = PackageNameToCookedFiles.Find(PackageName);
-		if (CookedFileNames)
-		{
-			for (const FString& CookedFileName : *CookedFileNames)
-			{
-				IFileManager::Get().Delete(*CookedFileName, true, true, true);
-			}
-		}
-	};
-	ParallelFor(PackageNamesToRemove.Num(), DeletePackageLambda);
-
-	if (bRemoveRecords)
-	{
-		for (FName PackageName : PackageNamesToRemove)
-		{
-			PackageNameToCookedFiles.Remove(PackageName);
-		}
-	}
+	FindAndDeleteCookedFilesForPackages(PackageNamesToRemove);
 }
 
 TFuture<FCbObject> FLooseCookedPackageWriter::WriteMPCookMessageForPackage(FName PackageName)
@@ -606,61 +516,6 @@ void FLooseCookedPackageWriter::DeleteSandboxDirectory()
 	FPaths::NormalizeDirectoryName(SandboxDirectory);
 
 	AsyncIODelete.DeleteDirectory(SandboxDirectory);
-}
-
-class FPackageSearchVisitor : public IPlatformFile::FDirectoryVisitor
-{
-	TArray<FString>& FoundFiles;
-public:
-	FPackageSearchVisitor(TArray<FString>& InFoundFiles)
-		: FoundFiles(InFoundFiles)
-	{}
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
-	{
-		if (bIsDirectory == false)
-		{
-			FString Filename(FilenameOrDirectory);
-			FStringView Extension(FPathViews::GetExtension(Filename, true /* bIncludeDot */));
-			if (!Extension.IsEmpty())
-			{
-				EPackageExtension ExtensionEnum = FPackagePath::ParseExtension(Extension);
-				if (ExtensionEnum != EPackageExtension::Unspecified && ExtensionEnum != EPackageExtension::Custom)
-				{
-					FoundFiles.Add(Filename);
-				}
-			}
-		}
-		return true;
-	}
-};
-
-void FLooseCookedPackageWriter::GetAllCookedFiles()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLooseCookedPackageWriter::GetAllCookedFiles);
-
-	const FString& SandboxRootDir = OutputPath;
-	TArray<FString> CookedFiles;
-	{
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		FPackageSearchVisitor PackageSearch(CookedFiles);
-		PlatformFile.IterateDirectoryRecursively(*SandboxRootDir, PackageSearch);
-	}
-
-	const FString SandboxProjectDir = FPaths::Combine(OutputPath, FApp::GetProjectName()) + TEXT("/");
-
-	UE::Cook::FCookSandboxConvertCookedPathToPackageNameContext Context;
-	Context.SandboxRootDir = SandboxRootDir;
-	Context.SandboxProjectDir = SandboxProjectDir;
-	SandboxFile.FillContext(Context);
-
-	for (const FString& CookedFile : CookedFiles)
-	{
-		const FName PackageName = SandboxFile.ConvertCookedPathToPackageName(CookedFile, Context);
-		if (!PackageName.IsNone())
-		{
-			PackageNameToCookedFiles.FindOrAdd(PackageName).Add(CookedFile);
-		}
-	}
 }
 
 void FLooseCookedPackageWriter::FindAndDeleteCookedFilesForPackages(TConstArrayView<FName> PackageNames)

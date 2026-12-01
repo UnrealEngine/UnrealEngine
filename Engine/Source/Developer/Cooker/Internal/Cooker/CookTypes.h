@@ -141,7 +141,6 @@ namespace UE::Cook
 		int32 SoftGCDenominator = 1;
 		float SoftGCTimeFractionBudget = 0.f;
 		float SoftGCMinimumPeriodSeconds = 0.f;
-		TArray<FString> ConfigSettingDenyList;
 		/** max number of objects of a specific type which are allowed to async cache at once */
 		TMap<FName, int32> MaxAsyncCacheForType;
 		bool bUseSoftGC = false;
@@ -165,8 +164,6 @@ namespace UE::Cook
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
 		ERequiredReachability RequiredReachability = ERequiredReachability::UsedInGame;
-		bool bLegacyBuildDependencies = false;
-		bool bLegacyBuildDependenciesDueToNoZenStore = false;
 		bool bDependencyTrackingEnabled = true;
 		bool bKeepRuntimeDependencyCache = false;
 		bool bCookIncrementalAllowAllClasses = false;
@@ -382,20 +379,12 @@ struct FBeginCookContextPlatform
 	/** If true, we should delete the in-memory results from an earlier cook in the same process, if we have any. */
 	bool bClearMemoryResults = false;
 	/**
-	 * If true, we should load results that previous cooks left on disk into the current cook's results; this is 
-	 * required for incremental cooks and is one way to cook with LegacyIterative cooks.
+	 * If true, we should load results that previous cooks left on disk into the current cook's results; this is
+	 * required for incremental cooks.
 	 */
 	bool bPopulateMemoryResultsFromDiskResults = false;
-	/**
-	 * If true we are cooking with legacyiterative, from results in a shared build (e.g. from buildfarm) rather than
-	 * from our previous cook.
-	 */
-	bool bLegacyIterativeSharedBuild = false;
-	/**
-	 * If true we are a CookWorker, and we are working on a Sandbox directory that has already been populated by a
-	 * remote Director process.
-	 */
-	bool bWorkerOnSharedSandbox = false;
+	/** Whether this process owns the oplog and cooked output; false on a CookWorker, which uses its director's. */
+	bool bOwnsOplog = true;
 };
 FCbWriter& operator<<(FCbWriter& Writer, const FBeginCookContextPlatform& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextPlatform& Value);

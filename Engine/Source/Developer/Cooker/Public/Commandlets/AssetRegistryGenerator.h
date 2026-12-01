@@ -63,80 +63,14 @@ public:
 
 	const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
 
-	/**
-	 * Options when computing the differences between current and previous state.
-	 */
-	struct FComputeDifferenceOptions
-	{
-		/** if true, modified packages are recursed to X in X->Y->Z chains. Otherwise, only Y and Z are seen as modified */
-		bool bRecurseModifications;
-		/** if true, modified script / c++ packages are recursed, if false only asset references are recursed */
-		bool bRecurseScriptModifications;
-		/**
-		 * If true, use the AllowList and DenyList for classes on a package's used classes to decide in
-		 * legacyiterative cooks whether the package can be skipped if unmodified.
-		 */
-		bool bLegacyIterativeUseClassFilters;
-	};
-
 	/** Info about a GeneratorPackage (see ICookPackageSplitter) loaded from previous incremental cooks. */
 	struct FGeneratorPackageInfo
 	{
 		TMap<FName, FAssetPackageData> Generated;
 	};
 
-	enum EDifference
-	{
-		// Cooked packages have files that can be loaded at runtime.
-		IdenticalCooked,
-		ModifiedCooked,
-		RemovedCooked,
-
-		// Uncooked packages either were skipped by the platform (including editor-only packages) or had an error during Save
-		IdenticalUncooked,
-		ModifiedUncooked,
-		RemovedUncooked,
-
-		// NeverCookPlaceholders are packages that were marked NeverCook, so we did not attempt to save them, but they
-		// were also marked as necessary for dependency testing, so we included them in the AssetRegistry
-		IdenticalNeverCookPlaceholder,
-		ModifiedNeverCookPlaceholder,
-		RemovedNeverCookPlaceholder,
-
-		// Scripts have entries in the AssetRegistry for dependency testing, but are embedded in the binary and do not
-		// have their own files
-		IdenticalScript,
-		ModifiedScript,
-		RemovedScript,
-	};
-	/**
-	 * Differences between the current and the previous state.
-	 */
-	struct FAssetRegistryDifference
-	{
-		/** Collection of all non-generated packages contained in the previous cook, and their difference category. */
-		TMap<FName, EDifference> Packages;
-		/**
-		 * Collection of Generator packages and the packages they generated. The keys of the map are Generator
-		 * packages, and these packages exist in this->Packages. But the values include a list of Generated packages,
-		 * which are not present in Packages. Generated packages cannot be given a difference category until the
-		 * Generator runs, or if the Generator is unmodified.
-		 */
-		TMap<FName, FGeneratorPackageInfo> GeneratorPackages;
-	};
-
 	/** Sets asset registry from a previous run that is used for incremental cooking. */
 	void SetPreviousAssetRegistry(TUniquePtr<FAssetRegistryState>&& PreviousState);
-
-	/**
-	 * Computes differences between the current asset registry state and the provided previous state.
-	 *
-	 * @param Options options to use when computing the differences
-	 * @param PreviousAssetPackageDataMap previously cooked asset package data
-	 * @param OutDifference the differences between the current and the previous state
-	 */
-	void ComputePackageDifferences(const FComputeDifferenceOptions& Options, const FAssetRegistryState& PreviousState, 
-		FAssetRegistryDifference& OutDifference);
 
 	/** Reads Generator packages and other cooking data from the previous incrementalcook's DevelopmentAssetRegistry. */
 	void ReportGeneratorPackages(const FAssetRegistryState& PreviousState,
@@ -317,11 +251,9 @@ private:
 		const TArray<FAssetData>& AssetDatasFromSave, bool bCookSucceeded);
 	void SetOverridePackageDependencies(FName PackageName, TConstArrayView<FAssetDependency> OverridePackageDependencies);
 
-	bool ComputePackageDifferences_IsPackageFileUnchanged(const FComputeDifferenceOptions& Options, FName PackageName,
-		const FAssetPackageData& CurrentPackageData, const FAssetPackageData& PreviousPackageData);
 	/**
 	 * When copying AssetPackageData from the previous saved development assetregistry into the
-	 * FGeneratorPackageInfo returned from ComputePackageDifferences that are used for incremental cook,
+	 * FGeneratorPackageInfo returned from ReportGeneratorPackages that are used for incremental cook,
 	 * we only need a subset of the data; we skip copying the portions we don't need to improve performance.
 	 */
 	static FAssetPackageData CopyAssetPackageDataForIncrementalCook(const FAssetPackageData& Source);

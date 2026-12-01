@@ -359,11 +359,6 @@ public:
 	 * cooked platform.
 	 */
 	virtual void RegisterPlatformCVarMappings(const ITargetPlatform* TargetPlatform) {}
-	/**
-	 * Adds the versions and settings the cooked output of the platform depends on. A change of any of them
-	 * invalidates the previous cook.
-	 */
-	virtual void AddSettingsVersions(const ITargetPlatform* TargetPlatform, TMap<FString, FString>& Versions) const {}
 	virtual void PrintDetailedCookStats() {}
 
 	/** The save of each cooked package for each platform. Before the first save of the package for the platform. */
