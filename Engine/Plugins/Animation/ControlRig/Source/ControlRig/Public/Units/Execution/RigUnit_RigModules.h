@@ -27,6 +27,28 @@ struct FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
 };
 
 /**
+ * Shows or hides public variables in the module's settings panel during the Construction Event.
+ * Variables remain public and retain their values and bindings. Visibility resets each construction pass.
+ * This node only affects the editor; it has no effect in a packaged game.
+ */
+USTRUCT(meta=(DisplayName="Set Module Variable Visibility", Keywords="Show,Hide,Settings,Options,Construction"))
+struct FRigUnit_SetModuleVariableVisibility : public FRigUnit_RigModulesBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/** Names of top-level public variables in this module, of any type. Array variables are hidden as a whole. */
+	UPROPERTY(meta=(Input))
+	TArray<FName> VariableNames;
+
+	/** Whether the variables should be visible in the module's settings panel. */
+	UPROPERTY(meta=(Input))
+	bool Visible = true;
+};
+
+/**
 * Returns the resolved item of the connector.
 */
 USTRUCT(meta=(DisplayName="Get Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))

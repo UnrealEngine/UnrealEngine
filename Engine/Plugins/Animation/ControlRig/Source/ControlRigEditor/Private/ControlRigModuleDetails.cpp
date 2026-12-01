@@ -797,7 +797,26 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					: DetailBuilder.EditCategory(FName(*PropertyCategory), FText::FromString(PropertyCategory));
 
 				const bool bShowChildren = true;
-				TargetCategory.AddProperty(DefaultProperty).CustomWidget(bShowChildren)
+				TargetCategory.AddProperty(DefaultProperty)
+				.Visibility(TAttribute<EVisibility>::CreateLambda([WeakThisPtr, VariableName = Property->GetFName()]()
+				{
+					if (const TSharedPtr<FRigModuleInstanceDetails> Details = WeakThisPtr.Pin())
+					{
+						for (const FPerModuleInfo& Info : Details->PerModuleInfos)
+						{
+							const FRigModuleInstance* Module = Info.GetModule();
+							const UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;
+							// For mixed selections, keep the option available if any module shows it.
+							if (!ModuleRig || ModuleRig->IsModuleVariableVisible(VariableName))
+							{
+								return EVisibility::Visible;
+							}
+						}
+						return EVisibility::Collapsed;
+					}
+					return EVisibility::Visible;
+				}))
+				.CustomWidget(bShowChildren)
 				.NameContent()
 				[
 					DefaultProperty->CreatePropertyNameWidget()

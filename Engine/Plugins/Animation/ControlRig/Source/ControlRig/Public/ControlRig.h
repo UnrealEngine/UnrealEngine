@@ -2,6 +2,7 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "UObject/SparseDelegate.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Templates/SubclassOf.h"
@@ -136,6 +137,14 @@ public:
 
 	// Returns the module prefix of this module (for example Arm/ )
 	CONTROLRIG_API const FString& GetRigModulePrefix() const;
+
+#if WITH_EDITOR
+	/** Records a public variable's module-panel visibility for the current construction pass. Returns false for an invalid or non-editable variable. */
+	CONTROLRIG_API bool SetModuleVariableVisibility(const FName& InVariableName, bool bInVisible);
+
+	/** Reads the module-panel visibility published by the last construction pass. */
+	CONTROLRIG_API bool IsModuleVariableVisible(const FName& InVariableName) const;
+#endif
 
 	// Returns the redirector from key to key for this rig
 	CONTROLRIG_API virtual FRigElementKeyRedirector& GetElementKeyRedirector();
@@ -907,6 +916,13 @@ private:
 	FRigModuleSettings RigModuleSettings;
 
 	mutable TPair<FName, FString> RigModulePrefix = {NAME_None, FString()};
+
+#if WITH_EDITOR
+	// Construction writes the pending set; the details panel only reads the completed snapshot.
+	TSet<FName> PendingHiddenModuleVariables;
+	TSet<FName> HiddenModuleVariables;
+	mutable FCriticalSection ModuleVariableVisibilityCriticalSection;
+#endif
 
 public:
 

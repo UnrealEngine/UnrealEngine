@@ -4,8 +4,35 @@
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/RigUnitContext.h"
 #include "ControlRig.h"
+#include "ModularRig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RigModules)
+
+FRigUnit_SetModuleVariableVisibility_Execute()
+{
+#if WITH_EDITOR
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("Set Module Variable Visibility can only run in the Construction Event."));
+		return;
+	}
+
+	const FRigModuleInstance* Module = ExecuteContext.GetRigModuleInstance();
+	UControlRig* ModuleRig = Module ? Module->GetRig() : ExecuteContext.ControlRig;
+	if (!ModuleRig)
+	{
+		return;
+	}
+
+	for (const FName& VariableName : VariableNames)
+	{
+		if (!ModuleRig->SetModuleVariableVisibility(VariableName, Visible))
+		{
+			UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("Variable '%s' was not found or is not public and instance editable."), *VariableName.ToString());
+		}
+	}
+#endif
+}
 
 FRigUnit_ResolveConnector_Execute()
 {

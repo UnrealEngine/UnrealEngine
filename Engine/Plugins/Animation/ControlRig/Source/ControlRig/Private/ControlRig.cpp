@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/RuntimeErrors.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "IControlRigObjectBinding.h"
 #include "HelperUtil.h"
 #include "ObjectTrace.h"
@@ -544,6 +545,14 @@ bool UControlRig::OnShapeExists(const FName& InShapeName) const
 
 bool UControlRig::InitializeVM(const FName& InEventName)
 {
+#if WITH_EDITOR
+	PendingHiddenModuleVariables.Reset();
+	{
+		UE::TScopeLock VisibilityLock(ModuleVariableVisibilityCriticalSection);
+		HiddenModuleVariables.Reset();
+	}
+#endif
+
 	if(!InitializeVMs(InEventName))
 	{
 		return false;
@@ -1818,9 +1827,53 @@ bool UControlRig::ExecuteConstructionEvents()
 	return Execute(FRigUnit_PrepareForExecution::EventName);
 }
 
+#if WITH_EDITOR
+bool UControlRig::SetModuleVariableVisibility(const FName& InVariableName, bool bInVisible)
+{
+	const FProperty* Property = GetVariableProperty(InVariableName);
+	if (!Property || !Property->HasAnyPropertyFlags(CPF_Edit | CPF_EditConst) || Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance))
+	{
+		return false;
+	}
+
+	if (bInVisible)
+	{
+		PendingHiddenModuleVariables.Remove(Property->GetFName());
+	}
+	else
+	{
+		PendingHiddenModuleVariables.Add(Property->GetFName());
+	}
+	return true;
+}
+
+bool UControlRig::IsModuleVariableVisible(const FName& InVariableName) const
+{
+	UE::TScopeLock VisibilityLock(ModuleVariableVisibilityCriticalSection);
+	return !HiddenModuleVariables.Contains(InVariableName);
+}
+#endif
+
 bool UControlRig::Execute_Internal(const FName& InEventName)
 {
 	LLM_SCOPE_BYTAG(ControlRig);
+
+#if WITH_EDITOR
+	const bool bUpdateModuleVariableVisibility = InEventName == FRigUnit_PrepareForExecution::EventName;
+	if (bUpdateModuleVariableVisibility)
+	{
+		PendingHiddenModuleVariables.Reset();
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bUpdateModuleVariableVisibility)
+		{
+			UE::TScopeLock VisibilityLock(ModuleVariableVisibilityCriticalSection);
+			HiddenModuleVariables = MoveTemp(PendingHiddenModuleVariables);
+		}
+	};
+#endif
+
 	if(!SupportsEvent(InEventName))
 	{
 		return false;
