@@ -215,6 +215,43 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
 	static NAVIGATIONSYSTEMEDITOR_API void CleanWorldPartitionNavigation(UWorld* World);
 
+	/**
+	 * Writes the debug snapshot of World's default navigation data generator into the Visual Logger, on World's row under LogNavigation at Log,
+	 * as the LogNavOctree console command does. A Recast generator writes the navigation octree elements inside the default navigation data's
+	 * bounds, once per Recast navmesh of the system, nav areas one verbosity step lower; another generator writes what its GrabDebugSnapshot does.
+	 * An octree with no geometry or modifiers inside those bounds writes an entry with no shapes.
+	 * Read it back with LogVisualizerSubsystem.get_owner_name(World) and get_entries filtered to the LogNavigation category, which needs the
+	 * Log Visualizer window open or its data capture on while the dump is written; an entry with no shapes is not returned by that filter.
+	 * Raises a script error when World is null or destroyed, the Visual Logger is not recording, AI logging is disabled, World has no
+	 * navigation system, its default navigation data is missing or has no generator (a Static Recast navmesh has none in a game world,
+	 * except one the navigation system spawned there to fill missing navigation data, which keeps the generator of its initial rebuild
+	 * until the generator is next reconstructed), there is no navigation octree, the Visual Logger did not take the dump (LogNavigation
+	 * at Log is not recorded, or no entry could be created for the world), or the dump is compiled out (it needs
+	 * UE_DEBUG_RECORDING_USING_VLOG and ENABLE_VISUAL_LOG).
+	 * @param World the world whose default navigation data generator writes the debug snapshot
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API void DumpNavigationDataToVisualLogger(UWorld* World);
+
+	/**
+	 * Turns Visual Logger logging of Detour crowd agents on or off for every crowd manager in the editor process, as the ai.crowd.DebugVisLog
+	 * console variable does: each active agent owned by an actor then writes its path corners, corridor and move segment under
+	 * LogCrowdFollowing on that actor's row. Entries are written only while the Visual Logger records; the switch may be set before.
+	 * The write has console priority, so later writes of lower priority (code, ini, hotfix) are ignored for the session, as after typing it.
+	 * Raises a script error when the console variable is not registered.
+	 * @param bEnabled true to log crowd agents
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API void SetCrowdVisualLoggingEnabled(bool bEnabled);
+
+	/**
+	 * Whether Detour crowd agents are logged to the Visual Logger, the ai.crowd.DebugVisLog console variable.
+	 * Raises a script error when the console variable is not registered.
+	 * @return the console variable's value; false after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Debug")
+	static NAVIGATIONSYSTEMEDITOR_API bool IsCrowdVisualLoggingEnabled();
+
 	/** Hides the tools that write or delete files outside the open world from a restricted provider: export and the World Partition builder runs. */
 	NAVIGATIONSYSTEMEDITOR_API virtual TArray<FName> GetToolsToHide_Implementation(
 		const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

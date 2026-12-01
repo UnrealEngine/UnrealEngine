@@ -25,6 +25,7 @@
 #include "SplineNavModifierComponent.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "VisualLogger/VisualLogger.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/WorldPartitionNavigationDataBuilder.h"
 
@@ -41,6 +42,19 @@ namespace UE::NavigationEditor::Private
 	const TCHAR* const NoNavigationSystemError =
 		TEXT("World has no navigation system; the world settings' navigation system config or a NavSystemConfigOverride actor create one");
 	const TCHAR* const NavigationSystemReplacedError = TEXT("Navigation system was destroyed or replaced before the build completed");
+	const TCHAR* const CrowdVisualLoggingCVarName = TEXT("ai.crowd.DebugVisLog");
+
+	/** The crowd Visual Logger switch; null after raising a script error when it is not registered. */
+	static IConsoleVariable* FindCrowdVisualLoggingVariableOrRaise()
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CrowdVisualLoggingCVarName);
+		if (CVar == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Console variable %s is not registered; it needs the AIModule")
+				, CrowdVisualLoggingCVarName));
+		}
+		return CVar;
+	}
 
 	static FString JoinAgentNames(const TArray<FNavDataConfig>& Agents)
 	{
@@ -558,6 +572,94 @@ TArray<FString> UNavigationEditorSubsystem::ExportNavigationData(UWorld* World, 
 		TEXT("Navigation data export is compiled out; it needs ENABLE_VISUAL_LOG and a build that is neither Shipping nor Test"));
 #endif
 	return WrittenFiles;
+}
+
+void UNavigationEditorSubsystem::DumpNavigationDataToVisualLogger(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World must not be null or destroyed"));
+		return;
+	}
+#if UE_DEBUG_RECORDING_USING_VLOG && ENABLE_VISUAL_LOG
+	if (!FVisualLogger::IsRecording())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The Visual Logger is not recording; the dump is written only into a recording"));
+		return;
+	}
+	if (GEngine && GEngine->bDisableAILogging)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AI logging is disabled (UEngine::bDisableAILogging); the Visual Logger takes no entries"));
+		return;
+	}
+	const UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(World);
+	if (NavSys == nullptr)
+	{
+		return;
+	}
+	const ANavigationData* NavData = NavSys->GetDefaultNavDataInstance();
+	if (!IsValid(NavData))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("World has no default navigation data; build navigation to create it"));
+		return;
+	}
+	if (NavData->GetGenerator() == nullptr)
+	{
+		if (NavData->IsA<ARecastNavMesh>())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Navigation data '%s' has no generator in this world: a Static Recast navmesh has none in a game world, except one ")
+				TEXT("the navigation system spawned there; use Dynamic runtime generation or dump the editor world"), *NavData->GetName()));
+		}
+		else
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Navigation data '%s' (%s) has no generator in this world")
+				, *NavData->GetName(), *NavData->GetClass()->GetName()));
+		}
+		return;
+	}
+	if (NavSys->GetNavOctree() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Navigation system has no navigation octree; nothing to dump"));
+		return;
+	}
+
+	// the Visual Logger's record filter is private, so whether it took the dump is read from its broadcast
+	bool bDumpTaken = false;
+	const FDelegateHandle ProbeHandle = FVisualLogger::NavigationDataDumpDelegate.AddLambda(
+		[&bDumpTaken](const UObject*, const FName&, const ELogVerbosity::Type, const FBox&, const UWorld&, FVisualLogEntry&)
+		{
+			bDumpTaken = true;
+		});
+	// an invalid box makes the handler use the navigation data's bounds, as the console command does
+	FVisualLogger::NavigationDataDump(World, LogNavigation, ELogVerbosity::Log, FBox(ForceInit));
+	FVisualLogger::NavigationDataDumpDelegate.Remove(ProbeHandle);
+	if (!bDumpTaken)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The Visual Logger did not take the dump: LogNavigation at Log verbosity is not recorded ")
+			TEXT("(record filter, block-all or allow-list, recording verbosity cap), or no entry could be created for the world"));
+	}
+#else
+	UKismetSystemLibrary::RaiseScriptError(
+		TEXT("Navigation data dump is compiled out; it needs UE_DEBUG_RECORDING_USING_VLOG and ENABLE_VISUAL_LOG"));
+#endif // UE_DEBUG_RECORDING_USING_VLOG && ENABLE_VISUAL_LOG
+}
+
+void UNavigationEditorSubsystem::SetCrowdVisualLoggingEnabled(const bool bEnabled)
+{
+	IConsoleVariable* CVar = UE::NavigationEditor::Private::FindCrowdVisualLoggingVariableOrRaise();
+	if (CVar == nullptr)
+	{
+		return;
+	}
+	// console priority: a SetByCode write is refused, with only a log line, once anyone has typed the variable
+	CVar->Set(bEnabled ? 1 : 0, ECVF_SetByConsole);
+}
+
+bool UNavigationEditorSubsystem::IsCrowdVisualLoggingEnabled()
+{
+	const IConsoleVariable* CVar = UE::NavigationEditor::Private::FindCrowdVisualLoggingVariableOrRaise();
+	return CVar && CVar->GetInt() != 0;
 }
 
 void UNavigationEditorSubsystem::BuildWorldPartitionNavigation(UWorld* World)

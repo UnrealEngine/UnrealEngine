@@ -344,6 +344,7 @@ enum class EVisualLoggerEntryStep : uint8
 /**
  * Script and MCP access to the Log Visualizer: the editor's store of recorded Visual Logger entries and the window that shows them.
  * Recording itself is controlled through VisualLoggerLibrary (on and off) and VisualLoggerRecordingLibrary (state, file, trace, flush).
+ * Producer triggers live with their producers: NavigationEditorSubsystem dumps the navigation octree and switches Detour crowd logging.
  * The store receives entries while the window is open or data capture is on.
  * Every failure raises a script error.
  * Readers and the recorder: SaveToFile, Refresh, GetOwners, GetOwnerName, GetEntries, GetEntryAtTime, GetHistogramGraphs,
