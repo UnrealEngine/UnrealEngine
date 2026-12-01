@@ -74,6 +74,9 @@ private:
 	/** Removes all the stale entries from ActiveOverlays */
 	void CleanupStaleActiveOverlays();
 
+	/** Called when the viewport overlay mode has changed. */
+	void OnViewportOverlayZOrderChanged();
+
 	/** All the active overlays in the session */
 	TArray<FActiveOverlay> ActiveOverlays;
 
@@ -81,6 +84,7 @@ private:
 	TArray<FName> ExtendedToolbarNames;
 
 	FDelegateHandle PreGenerateWidgetHandle;
+	FDelegateHandle ViewportOverlayZOrderChangedHandle;
 };
 
 } // UE::Doodle

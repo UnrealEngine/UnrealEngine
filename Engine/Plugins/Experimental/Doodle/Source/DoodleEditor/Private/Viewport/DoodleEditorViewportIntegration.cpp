@@ -7,6 +7,7 @@
 #include "Containers/Ticker.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorFunctions.h"
+#include "DoodleEditorSettings.h"
 #include "DoodleEditorToggleOverlayButton.h"
 #include "DoodleEditorViewportContext.h"
 #include "Framework/Application/SlateApplication.h"
@@ -15,6 +16,7 @@
 #include "Modes/DoodleEditorContext.h"
 #include "SEditorViewport.h"
 #include "ToolMenus.h"
+#include "UObject/UObjectGlobals.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/SDoodleEditorOverlay.h"
@@ -56,6 +58,16 @@ bool IsAllowedViewportToolbar(FName InMenuName, const FToolMenuContext& InMenuCo
 	return Menu && (Menu->MenuType == EMultiBoxType::ToolBar || Menu->MenuType == EMultiBoxType::SlimHorizontalToolBar);
 }
 
+// Returns the Z order of the doodle overlay among the other widgets over an editor viewport, or INDEX_NONE if the editor settings can't be found.
+int32 GetViewportOverlayZOrder()
+{
+	if (const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>())
+	{
+		return Settings->GetViewportOverlayZOrder();
+	}
+	return INDEX_NONE;
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -68,6 +80,11 @@ void FEditorViewportIntegration::Register()
 	}
 
 	PreGenerateWidgetHandle = ToolMenus->OnPreGenerateWidget.AddSP(this, &FEditorViewportIntegration::OnPreGenerateMenuWidget);
+
+	if (UDoodleEditorSettings* Settings = GetMutableDefault<UDoodleEditorSettings>())
+	{
+		ViewportOverlayZOrderChangedHandle = Settings->OnViewportOverlayZOrderChanged().AddSP(this, &FEditorViewportIntegration::OnViewportOverlayZOrderChanged);
+	}
 }
 
 void FEditorViewportIntegration::Unregister()
@@ -77,6 +94,15 @@ void FEditorViewportIntegration::Unregister()
 		ToolMenus->OnPreGenerateWidget.Remove(PreGenerateWidgetHandle);
 	}
 	PreGenerateWidgetHandle.Reset();
+
+	if (UObjectInitialized())
+	{
+		if (UDoodleEditorSettings* Settings = GetMutableDefault<UDoodleEditorSettings>())
+		{
+			Settings->OnViewportOverlayZOrderChanged().Remove(ViewportOverlayZOrderChangedHandle);
+		}
+	}
+	ViewportOverlayZOrderChangedHandle.Reset();
 
 	for (const FName& ToolbarName : ExtendedToolbarNames)
 	{
@@ -248,8 +274,7 @@ TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SE
 		.OverlayWeak = Overlay,
 	});
 
-	constexpr int32 ZOrder = INDEX_NONE;
-	InEditorViewport->AddOverlayWidget(Overlay, ZOrder);
+	InEditorViewport->AddOverlayWidget(Overlay, Private::GetViewportOverlayZOrder());
 
 	if (const TSharedPtr<FUICommandList> ViewportCommandList = InEditorViewport->GetCommandList())
 	{
@@ -321,6 +346,23 @@ void FEditorViewportIntegration::CleanupStaleActiveOverlays()
 		{
 			return !InActiveOverlay.ViewportWeak.IsValid() || !InActiveOverlay.OverlayWeak.IsValid();
 		});
+}
+
+void FEditorViewportIntegration::OnViewportOverlayZOrderChanged()
+{
+	CleanupStaleActiveOverlays();
+
+	const int32 ZOrder = Private::GetViewportOverlayZOrder();
+	for (const FActiveOverlay& ActiveOverlay : ActiveOverlays)
+	{
+		const TSharedPtr<SEditorViewport> Viewport = ActiveOverlay.ViewportWeak.Pin();
+		const TSharedPtr<SEditorOverlay> Overlay = ActiveOverlay.OverlayWeak.Pin();
+		if (Viewport.IsValid() && Overlay.IsValid())
+		{
+			Viewport->RemoveOverlayWidget(Overlay.ToSharedRef());
+			Viewport->AddOverlayWidget(Overlay.ToSharedRef(), ZOrder);
+		}
+	}
 }
 
 } // UE::Doodle

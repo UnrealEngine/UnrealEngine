@@ -25,6 +25,18 @@ namespace UE::Doodle
 
 class IEditorContext;
 
+/** Layer that doodles draw in among the other widgets over an editor viewport */
+UENUM()
+enum class EDoodleViewportOverlayLayer : uint8
+{
+	/** Doodles draw under the other widgets over the viewport, such as its stats and, during Play In Editor, the game's UI. */
+	Under,
+	/** Doodles draw over the other widgets that are over the viewport when the doodle overlay opens. */
+	Over,
+	/** Doodles draw at the Z order that Custom Viewport Z Order sets. */
+	Custom,
+};
+
 UCLASS(config=EditorPerProjectUserSettings, DisplayName="Doodle Editor")
 class UDoodleEditorSettings : public UDeveloperSettings
 {
@@ -76,6 +88,15 @@ public:
 		return PressureCurvesChangedDelegate;
 	}
 
+	/** Returns the Z order the doodle overlay takes among the other widgets over an editor viewport */
+	int32 GetViewportOverlayZOrder() const;
+
+	/** Called when the Z order that GetViewportOverlayZOrder returns changes */
+	FSimpleMulticastDelegate::RegistrationType& OnViewportOverlayZOrderChanged()
+	{
+		return ViewportOverlayZOrderChangedDelegate;
+	}
+
 	//~ Begin UObject
 	virtual void PostInitProperties() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -123,8 +144,22 @@ private:
 	UPROPERTY(Config, EditAnywhere, DisplayName="Eraser Size", Category="Stylus Settings", meta=(XAxisName="Pressure", YAxisName="Size"))
 	FRuntimeFloatCurve EraserSizePressureCurve;
 
+	/** Layer that doodles draw in among the other widgets over an editor viewport, such as its stats and, during Play In Editor, the game's UI */
+	UPROPERTY(Config, EditAnywhere, Category="Viewport Settings")
+	EDoodleViewportOverlayLayer ViewportLayer = EDoodleViewportOverlayLayer::Over;
+
+	/**
+	 * Z order of the doodle overlay among the other widgets over an editor viewport. Widgets with a higher Z order draw on top.
+	 * The level editor viewport has its stats at 0, or the game's UI during Play In Editor.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Viewport Settings", meta=(EditCondition="ViewportLayer == EDoodleViewportOverlayLayer::Custom", EditConditionHides))
+	int32 CustomViewportZOrder = 1;
+
 	/** Delegate that OnPressureCurvesChanged returns */
 	FSimpleMulticastDelegate PressureCurvesChangedDelegate;
+
+	/** Delegate that OnViewportOverlayZOrderChanged returns */
+	FSimpleMulticastDelegate ViewportOverlayZOrderChangedDelegate;
 
 	/** Curve assets BindExternalPressureCurves listens to */
 	TArray<TWeakObjectPtr<UCurveBase>> BoundExternalPressureCurves;

@@ -2,6 +2,8 @@
 
 #include "DoodleEditorSettings.h"
 #include "DoodleLog.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Styling/StyleColors.h"
 
@@ -103,6 +105,32 @@ void UDoodleEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		BindExternalPressureCurves();
 		PressureCurvesChangedDelegate.Broadcast();
 	}
+
+	const bool bViewportOverlayZOrderChanged = PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, ViewportLayer)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, CustomViewportZOrder);
+
+	if (bViewportOverlayZOrderChanged)
+	{
+		ViewportOverlayZOrderChangedDelegate.Broadcast();
+	}
+}
+
+int32 UDoodleEditorSettings::GetViewportOverlayZOrder() const
+{
+	switch (ViewportLayer)
+	{
+	case EDoodleViewportOverlayLayer::Under:
+		return TNumericLimits<int32>::Lowest();
+
+	case EDoodleViewportOverlayLayer::Over:
+		return INDEX_NONE;
+
+	case EDoodleViewportOverlayLayer::Custom:
+		return FMath::Clamp(CustomViewportZOrder, 1, TNumericLimits<int32>::Max() - 1);
+	}
+
+	checkNoEntry();
+	return INDEX_NONE;
 }
 
 void UDoodleEditorSettings::BindExternalPressureCurves()
