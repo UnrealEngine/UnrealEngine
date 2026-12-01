@@ -455,7 +455,17 @@ void UImagePlateComponent::UpdateMaterialParametersForMedia()
 {
 	if (!Plate.TextureParameterName.IsNone() && Plate.Material && Plate.RenderTexture)
 	{
-		if (!Plate.DynamicMaterial)
+		if (UMaterialInstanceDynamic* ExistingMID = Cast<UMaterialInstanceDynamic>(Plate.Material))
+		{
+			UMaterialInterface* BaseParent = ExistingMID->Parent;
+			if (!Plate.DynamicMaterial || Plate.DynamicMaterial == ExistingMID || Plate.DynamicMaterial->Parent != BaseParent)
+			{
+				Plate.DynamicMaterial = UMaterialInstanceDynamic::Create(BaseParent, this);
+				Plate.DynamicMaterial->SetFlags(RF_Transient);
+			}
+			Plate.DynamicMaterial->CopyParameterOverrides(ExistingMID);
+		}
+		else if (!Plate.DynamicMaterial || Plate.DynamicMaterial->Parent != Plate.Material)
 		{
 			Plate.DynamicMaterial = UMaterialInstanceDynamic::Create(Plate.Material, this);
 			Plate.DynamicMaterial->SetFlags(RF_Transient);
