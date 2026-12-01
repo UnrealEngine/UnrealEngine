@@ -715,7 +715,7 @@ void FMainMenu::RegisterToolsMenu()
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
-		if (SourceControlModule.GetProvider().UsesCheckout())
+		if (SourceControlModule.GetProvider().UsesCheckout() && (SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetLoreProviderName()))
 		{
 			InSection.AddMenuEntry(
 				FMainFrameCommands::Get().CheckOutModifiedFiles,

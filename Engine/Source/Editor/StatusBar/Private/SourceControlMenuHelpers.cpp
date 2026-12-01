@@ -268,7 +268,7 @@ bool FSourceControlCommands::CheckOutModifiedFiles_CanExecute()
 
 bool FSourceControlCommands::CheckOutModifiedFiles_IsVisible()
 {
-	return ISourceControlModule::Get().GetProvider().UsesCheckout();
+	return ISourceControlModule::Get().GetProvider().UsesCheckout() && (ISourceControlModule::Get().GetProvider().GetName() != SourceControlProviders::GetLoreProviderName());
 }
 
 void FSourceControlCommands::CheckOutModifiedFiles_Clicked()
