@@ -117,7 +117,16 @@ void FSourceCodeAccessModule::SetAccessor(const FName& InName)
 			CurrentSourceCodeAccessor = static_cast<ISourceCodeAccessor*>(Feature);
 			if(FSlateApplication::IsInitialized())
 			{
-				FSlateApplication::Get().SetWidgetReflectorSourceAccessDelegate( FAccessSourceCode::CreateRaw( CurrentSourceCodeAccessor, &ISourceCodeAccessor::OpenFileAtLine ) );
+				FSlateApplication::Get().SetWidgetReflectorSourceAccessDelegate(FAccessSourceCode::CreateLambda(
+					[Accessor = CurrentSourceCodeAccessor](const FString& FileName, int32 InLineNumber, int32 InColumnNumber)
+					{
+						// EngineSourceDir is relative to project dir
+						const FString AbsEngingSource = FPaths::ConvertRelativePathToFull(FPaths::EngineSourceDir());
+						// Source may be relative to EngineSource with some compilers, otherwise it's already absolute
+						const FString AbsSourceFileName = FPaths::ConvertRelativePathToFull(AbsEngingSource, *FileName);
+
+						return Accessor->OpenFileAtLine(AbsSourceFileName, InLineNumber, InColumnNumber);
+					}));
 				FSlateApplication::Get().SetWidgetReflectorQuerySourceAccessDelegate( FQueryAccessSourceCode::CreateRaw( CurrentSourceCodeAccessor, &ISourceCodeAccessor::CanAccessSourceCode ) );
 			}
 			break;
@@ -148,27 +157,7 @@ void FSourceCodeAccessModule::HandleModularFeatureRegistered(const FName& Type, 
 	if(Type == SourceCodeAccessorFeatureName)
 	{
 		CurrentSourceCodeAccessor = &DefaultSourceCodeAccessor;
-
-		const FString PreferredAccessor = GetDefault<USourceCodeAccessSettings>()->PreferredAccessor;
-
-		const int32 FeatureCount = IModularFeatures::Get().GetModularFeatureImplementationCount(Type);
-		for(int32 FeatureIndex = 0; FeatureIndex < FeatureCount; FeatureIndex++)
-		{
-			IModularFeature* Feature = IModularFeatures::Get().GetModularFeatureImplementation(Type, FeatureIndex);
-			check(Feature);
-
-			ISourceCodeAccessor& Accessor = *static_cast<ISourceCodeAccessor*>(Feature);
-			if(PreferredAccessor == Accessor.GetFName().ToString())
-			{
-				CurrentSourceCodeAccessor = static_cast<ISourceCodeAccessor*>(Feature);
-				if(FSlateApplication::IsInitialized())
-				{
-					FSlateApplication::Get().SetWidgetReflectorSourceAccessDelegate( FAccessSourceCode::CreateRaw( CurrentSourceCodeAccessor, &ISourceCodeAccessor::OpenFileAtLine ) );
-					FSlateApplication::Get().SetWidgetReflectorQuerySourceAccessDelegate( FQueryAccessSourceCode::CreateRaw( CurrentSourceCodeAccessor, &ISourceCodeAccessor::CanAccessSourceCode ) );
-				}
-				break;
-			}
-		}
+		SetAccessor(FName(GetDefault<USourceCodeAccessSettings>()->PreferredAccessor));
 	}
 }
 
