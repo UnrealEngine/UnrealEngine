@@ -72,7 +72,7 @@ public:
 		FOnGetInstancePropertyTypeCustomizationInstance Delegate;
 	};
 
-	/** Remove an instance customization to the widget property view. */
+	/** Get all the instance customizations registered for the widget property view. */
 	virtual TArrayView<const FCustomPropertyTypeLayout> GetAllInstancedCustomPropertyTypeLayout() const = 0;
 
 	/** Arguments for the OnBlueprintCreated callback. */

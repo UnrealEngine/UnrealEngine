@@ -653,7 +653,7 @@ public:
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param WidgetClass The widget class to instantiate.
 	 * @param WidgetDisplayName Display name for the new widget instance.
-	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
+	 * @param ParentWidget The panel widget to add to. Pass null only to make this widget the root of an empty tree; fails if the tree already has a root.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")

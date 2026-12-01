@@ -173,12 +173,12 @@ protected:
 protected:
 	FName ExtensionId;
 	TWeakObjectPtr<UWidgetBlueprint> Blueprint;
-	IUMGDesigner* Designer;
+	IUMGDesigner* Designer = nullptr;
 
 	TArray< FWidgetReference > SelectionCache;
 
 private:
-	FScopedTransaction* ScopedTransaction;
+	FScopedTransaction* ScopedTransaction = nullptr;
 };
 
 #undef UE_API

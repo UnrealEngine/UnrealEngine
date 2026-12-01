@@ -83,7 +83,7 @@ private:
 	/** The editor that owns this details view */
 	TWeakPtr<class FWidgetBlueprintEditor> BlueprintEditor;
 
-	/** The container widget for the class link users can click to open another asset */
+	/** The border containing the category, name, variable, class link and component areas; collapsed when no widget is selected */
 	TSharedPtr<SWidget> BorderArea;
 
 	/** The name text box that users can use to rename their widgets */

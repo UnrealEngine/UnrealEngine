@@ -48,7 +48,7 @@ public:
 	/** Get an already-requested extension for an WidgetBlueprint. */
 	static UE_API UWidgetBlueprintExtension* GetExtension(const UWidgetBlueprint* InWidgetBlueprint, TSubclassOf<UWidgetBlueprintExtension> InExtensionType);
 
-	/** Get all subsystems currently present on an WidgetBlueprint */
+	/** Get all extensions currently present on an WidgetBlueprint */
 	static UE_API TArray<UWidgetBlueprintExtension*> GetExtensions(const UWidgetBlueprint* InWidgetBlueprint);
 
 	/** Iterate over all registered WidgetBlueprintExtensions in an WidgetBlueprint */

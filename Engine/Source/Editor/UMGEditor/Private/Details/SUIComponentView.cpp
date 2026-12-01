@@ -47,7 +47,7 @@ class FUIComponentDragDropOp final : public FDecoratedDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FUIComponentDragDropOp, FDecoratedDragDropOp)
 
-	/** The template to create an instance */
+	/** The component list item being dragged */
 	TSharedPtr<FUIComponentListItem> ListItem;
 
 	/** Constructs the drag drop operation */

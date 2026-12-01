@@ -31,7 +31,7 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	/**
-	 * Static: Creates a widget for the main tool bar
+	 * Creates a widget for the main tool bar
 	 *
 	 * @return	New widget
 	 */

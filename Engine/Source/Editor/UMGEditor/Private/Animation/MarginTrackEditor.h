@@ -43,8 +43,6 @@ public:
 		return TArray<FAnimatedPropertyKey, TInlineAllocator<1>>({ FAnimatedPropertyKey::FromStructType("Margin") });
 	}
 
-	/** Virtual destructor. */
-
 	/**
 	 * Creates an instance of this class.  Called by a sequencer 
 	 *

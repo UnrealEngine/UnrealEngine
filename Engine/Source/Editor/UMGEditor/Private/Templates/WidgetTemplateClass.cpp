@@ -88,8 +88,11 @@ UWidget* FWidgetTemplateClass::Create(UWidgetTree* Tree)
 	if (!WidgetClass.Get())
 	{
 		FString AssetPath = WidgetAssetData.GetObjectPathString();
-		UBlueprint* LoadedBP = LoadObject<UBlueprint>(nullptr, *AssetPath);
-		WidgetClass = *LoadedBP->GeneratedClass;
+		// The asset may fail to load (deleted, moved or not a UBlueprint); CreateNamed returns null for an invalid class.
+		if (UBlueprint* LoadedBP = LoadObject<UBlueprint>(nullptr, *AssetPath))
+		{
+			WidgetClass = *LoadedBP->GeneratedClass;
+		}
 	}
 
 	return CreateNamed(Tree, NAME_None);

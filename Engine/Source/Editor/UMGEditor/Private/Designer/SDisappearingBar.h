@@ -15,7 +15,7 @@ class SWidget;
 struct FGeometry;
 
 /**
- * A widget that shows another widget as long as the mouse isn't hovering over it.
+ * A widget that shows another widget, fading it out while a drag and drop operation is hovering over it.
  */
 class SDisappearingBar : public SCompoundWidget
 {

@@ -110,7 +110,7 @@ protected:
 	/** Previous Zoom Level */
 	int32 PreviousZoomLevel;
 
-	/** How zoomed in/out we are. e.g. 0.25f results in quarter-sized nodes. */
+	/** Index of the current zoom level in ZoomLevels; use GetZoomAmount() for the actual scale (e.g. 0.25f results in quarter-sized widgets). */
 	int32 ZoomLevel;
 
 	/** Are we panning the view at the moment? */

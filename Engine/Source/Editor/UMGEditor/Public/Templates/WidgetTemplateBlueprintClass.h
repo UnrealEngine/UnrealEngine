@@ -25,7 +25,6 @@ public:
 	* Constructor
 	* @param InWidgetAssetData The FAssetData for the widget blueprint asset
 	* @param InUserWidgetClass The user-created widget class that will be created by this template
-	* @param bCacheParentClass True means we will search for parent class and cache, this is a slow operation, but useful for BPGCs.
 	*/
 	UE_API FWidgetTemplateBlueprintClass(const FAssetData& InWidgetAssetData, TSubclassOf<UUserWidget> InUserWidgetClass = {});
 

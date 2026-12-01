@@ -35,7 +35,7 @@ protected:
 	UE_API virtual FText GetBaseNodeTitle() const override;
 	/** Gets the node title when a class has been selected. */
 	UE_API virtual FText GetNodeTitleFormat() const override;
-	/** Gets base class to use for the 'class' pin.  UObject by default. */
+	/** Gets base class to use for the 'class' pin.  UUserWidget for this node. */
 	UE_API virtual UClass* GetClassPinBaseClass() const override;
 	/**  */
 	UE_API virtual bool IsSpawnVarPin(UEdGraphPin* Pin) const override;

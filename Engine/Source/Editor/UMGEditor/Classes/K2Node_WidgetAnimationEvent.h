@@ -27,7 +27,7 @@ public:
 	UPROPERTY()
 	EWidgetAnimationEvent Action;
 
-	/** Name of property in Blueprint class that pointer to component we want to bind to */
+	/** Name of the widget animation (its movie scene name) in the Blueprint class that we want to bind to */
 	UPROPERTY()
 	FName AnimationPropertyName;
 

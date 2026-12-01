@@ -184,11 +184,10 @@ public:
 	 * @param WidgetBlueprint    The widget blueprint containing the host widget.
 	 * @param WidgetToReplace    The host widget (must implement INamedSlotInterface and be in WidgetBlueprint's tree).
 	 * @param NamedSlot          The slot whose content will replace WidgetToReplace.
-	 * @param OutErrorMessage    Filled on failure with a description of what went wrong.
 	 * @param DeleteWarningType  Controls whether the user is prompted when the replaced host
-	 *                           is referenced as a Blueprint variable. Defaults to DeleteSilently
-	 *                           (suitable for headless / toolset callers); the editor menu path
-	 *                           passes WarnAndAskUser.
+	 *                           is referenced as a Blueprint variable. There is no default: headless / toolset
+	 *                           callers typically pass DeleteSilently; the editor menu path passes WarnAndAskUser.
+	 * @param OutErrorMessage    Filled on failure with a description of what went wrong.
 	 * @return true on success, false if validation failed (no side effects on failure).
 	 */
 	static UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType, FText& OutErrorMessage);

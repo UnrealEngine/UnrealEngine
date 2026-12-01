@@ -42,7 +42,8 @@ public:
 
 	/** 
 	 * Whether the property (or its parent property, if this is an array/struct element) currently has bindings.
-	 * When bOnlyCompilableBindingsFilter is set to true, only bindings which have there Compile flag enable will be considered.
+	 * When bOnlyEditableValue is set to true, a binding from a property binding extension is only considered
+	 * when the extension's ShouldAllowEditingValue returns true (e.g. MVVM bindings that have their Compile flag enabled).
 	 */
 	static bool HasPropertyBindings(TWeakPtr<FWidgetBlueprintEditor> InEditor, const TSharedRef<IPropertyHandle>& InPropertyHandle, bool bOnlyEditableValue = false);
 

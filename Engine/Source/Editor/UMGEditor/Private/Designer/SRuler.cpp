@@ -79,7 +79,7 @@ struct SRuler::FDrawTickArgs
 	FSlateRect ClippingRect;
 	/** Color of each tick */
 	FLinearColor TickColor;
-	/** Color of each tick */
+	/** Color of the tick labels */
 	FLinearColor TextColor;
 	/** Offset in Y where to start the tick */
 	float TickOffset;

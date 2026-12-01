@@ -47,7 +47,7 @@ public:
 
 public:
 
-	/** If enabled, actor positions will snap to the grid. */
+	/** If enabled, widget positions will snap to the grid. */
 	UPROPERTY(EditAnywhere, config, Category = GridSnapping, meta = (DisplayName = "Enable Grid Snapping"))
 	uint32 GridSnapEnabled:1;
 

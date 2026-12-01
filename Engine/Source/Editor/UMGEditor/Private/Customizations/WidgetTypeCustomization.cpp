@@ -108,16 +108,21 @@ void FWidgetTypeCustomization::OnSelectionChanged(TWeakObjectPtr<UWidget> InItem
 {
 	if (SelectionInfo != ESelectInfo::Direct)
 	{
+		// The list reports a null item when its selection is cleared, e.g. by clicking an empty area of the list.
+		UWidget* SelectedWidget = InItem.Get();
 		TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
-		if (PropertyHandle.IsValid())
+		if (PropertyHandle.IsValid() && SelectedWidget != nullptr)
 		{
-			TArray<FString> Refrences;
+			TArray<FString> References;
 			for (int32 Index = 0; Index < PropertyHandle->GetNumPerObjectValues(); Index++)
 			{
-				Refrences.Add(InItem.Get()->GetPathName());
+				References.Add(SelectedWidget->GetPathName());
 			}
-			PropertyHandle->SetPerObjectValues(Refrences);
+			PropertyHandle->SetPerObjectValues(References);
+		}
 
+		if (WidgetListComboButton.IsValid())
+		{
 			WidgetListComboButton->SetIsOpen(false);
 		}
 	}

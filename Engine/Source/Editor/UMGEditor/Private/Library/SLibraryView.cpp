@@ -323,7 +323,7 @@ void SLibraryView::LoadItemExpansion()
 
 void SLibraryView::SaveItemExpansion()
 {
-	// Restore the expansion state of the widget groups.
+	// Save the expansion state of the widget groups.
 	for ( TSharedPtr<FWidgetViewModel>& ViewModel : LibraryViewModel->GetWidgetViewModels() )
 	{
 		const bool IsExpanded = WidgetTemplatesView->IsItemExpanded(ViewModel);

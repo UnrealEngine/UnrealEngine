@@ -44,7 +44,7 @@ private:
 	TArray<TSharedPtr<IWidgetContextMenuExtension>> Extensions;
 };
 
-/** Indicates that a class can extend drag & drop functionality */
+/** Indicates that a class has a widget context menu that is extensible */
 class IHasWidgetContextMenuExtensibility
 {
 public:

@@ -19,7 +19,7 @@ public:
 	/**
 	 * Customizes given widgets.
 	 * @param InDetailLayout				detail layout builder for customization.
-	 * @param InWidget						widgets to be customized.
+	 * @param InWidgets						widgets to be customized.
 	 * @param InWidgetBlueprintEditor		widget blueprint editor that is used for widgets being customized.
 	 */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout, const TArrayView<UWidget*> InWidgets, const TSharedRef<FWidgetBlueprintEditor>& InWidgetBlueprintEditor) = 0;

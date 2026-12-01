@@ -31,19 +31,19 @@ public:
 class FDesignerExtensibilityManager
 {
 public:
-	UE_DEPRECATED(4.26, "AddDesignerExtension is deprecated, use the IDesignerExtensibilityFactory instead.")
+	UE_DEPRECATED(4.26, "AddDesignerExtension is deprecated, use the IDesignerExtensionFactory instead.")
 	void AddDesignerExtension(const TSharedRef<FDesignerExtension>& Extension)
 	{
 		ExternalExtensions.AddUnique(Extension);
 	}
 
-	UE_DEPRECATED(4.26, "RemoveDesignerExtension is deprecated, use the IDesignerExtensibilityFactory instead.")
+	UE_DEPRECATED(4.26, "RemoveDesignerExtension is deprecated, use the IDesignerExtensionFactory instead.")
 	void RemoveDesignerExtension(const TSharedRef<FDesignerExtension>& Extension)
 	{
 		ExternalExtensions.RemoveSingle(Extension);
 	}
 
-	UE_DEPRECATED(4.26, "RemoveDesignerExtension is deprecated, use the IDesignerExtensibilityFactory instead.")
+	UE_DEPRECATED(4.26, "GetExternalDesignerExtensions is deprecated, use the IDesignerExtensionFactory instead.")
 	const TArray<TSharedRef<FDesignerExtension>>& GetExternalDesignerExtensions() const
 	{
 		return ExternalExtensions;

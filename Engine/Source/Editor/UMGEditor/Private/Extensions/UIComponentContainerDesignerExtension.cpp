@@ -15,7 +15,7 @@ TSharedRef<FDesignerExtension> FUIComponentContainerDesignerExtensionFactory::Cr
 	return StaticCastSharedRef<FUIComponentContainerDesignerExtension>(MakeShared<FUIComponentContainerDesignerExtension>());
 }
 
-/** Called every time the content of the designer changed. */
+/** Called every time the designer creates new preview. */
 void FUIComponentContainerDesignerExtension::PreviewContentCreated(UUserWidget* PreviewWidget)
 {
 	const UWidgetBlueprint* WidgetBlueprint = Blueprint.Get();

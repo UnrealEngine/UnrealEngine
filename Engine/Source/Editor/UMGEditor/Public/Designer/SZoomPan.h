@@ -28,9 +28,9 @@ public:
 	UMGEDITOR_API void Construct(const FArguments& InArgs);
 	
 	/**
-	 * Sets the content for this border
+	 * Sets the content for this zoom pan widget
 	 *
-	 * @param	InContent	The widget to use as content for the border
+	 * @param	InContent	The widget to use as content for the zoom pan widget
 	 */
 	void SetContent( const TSharedRef< SWidget >& InContent );
 

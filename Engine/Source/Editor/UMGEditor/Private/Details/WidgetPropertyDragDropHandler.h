@@ -11,7 +11,7 @@ class IPropertyHandle;
 class UWidget;
 class UWidgetBlueprint;
 
-/** Handler for customizing the drag-and-drop behavior for function entry/result pins, allowing parameters to be reordered */
+/** Handler that lets a widget property row in the details panel be dragged (as an FWidgetPropertyDragDropOp); it never accepts drops */
 class FWidgetPropertyDragDropHandler : public IDetailDragDropHandler
 {
 public:

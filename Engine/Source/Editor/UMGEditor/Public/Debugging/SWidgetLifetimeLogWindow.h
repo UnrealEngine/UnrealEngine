@@ -96,7 +96,7 @@ private:
 	TSharedPtr<SHeaderRow> HeaderRow;
 	FName SortColumn = FName("Seq");
 	bool bSortAscending = true;
-	/** Zero of the Time column: the first retained row. */
+	/** Zero of the Time column: the first row pulled since the last reset. Kept when MaxWindowRows trims that row. */
 	double BaseTimeSeconds = 0.0;
 	TArray<FName> HiddenColumnsCfg;
 

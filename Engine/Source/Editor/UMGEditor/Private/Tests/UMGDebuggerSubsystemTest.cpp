@@ -282,7 +282,10 @@ void FUMGDebuggerSubsystemTest::Define()
 			TArray<FUMGWidgetLifetimeEvent> All;
 			Recorder.GetEventsAfterSeq(INDEX_NONE, All);
 			TestEqual(TEXT("Three events retained"), All.Num(), 3);
-			TestEqual(TEXT("Oldest first"), All[0].Seq, static_cast<int64>(0));
+			if (All.Num() > 0)
+			{
+				TestEqual(TEXT("Oldest first"), All[0].Seq, static_cast<int64>(0));
+			}
 			TestEqual(TEXT("NextSeq points past the newest"), Recorder.GetNextSeq(), static_cast<int64>(3));
 
 			TArray<FUMGWidgetLifetimeEvent> Tail;

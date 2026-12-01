@@ -152,7 +152,7 @@ private:
 	/** Last view type set by user */
 	EAssetViewType::Type LastViewType;
 
-	/** Last view type set by user */
+	/** Last thumbnail size set by user */
 	EThumbnailSize LastThumbnailSize;
 
 };

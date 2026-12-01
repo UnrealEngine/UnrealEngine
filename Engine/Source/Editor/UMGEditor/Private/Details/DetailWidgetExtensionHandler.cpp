@@ -56,7 +56,9 @@ namespace Private
 		}
 
 		const bool bIsEditable = Property->HasAnyPropertyFlags(CPF_Edit | CPF_EditConst);
-		const bool bDoSignaturesMatch = DelegateProperty->SignatureFunction->GetReturnProperty()->SameType(Property);
+		// A delegate signature without a return value (or without a signature function) can never match the property.
+		const FProperty* ReturnProperty = DelegateProperty->SignatureFunction ? DelegateProperty->SignatureFunction->GetReturnProperty() : nullptr;
+		const bool bDoSignaturesMatch = ReturnProperty != nullptr && ReturnProperty->SameType(Property);
 
 		if (!bIsEditable || !bDoSignaturesMatch)
 		{

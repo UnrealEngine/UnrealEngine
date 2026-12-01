@@ -183,7 +183,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Designer|Window")
 	bool bEnableMakeVariable;
 
-	/** Set true to hide widget animation related elements in the UMG editor. */
+	/** Set true to show widget animation related elements in the UMG editor. Set false to hide them. */
 	UPROPERTY(EditAnywhere, Category = "Designer|Window")
 	bool bEnableWidgetAnimationEditor;
 

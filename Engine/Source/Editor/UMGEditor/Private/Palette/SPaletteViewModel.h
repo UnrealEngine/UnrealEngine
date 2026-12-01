@@ -157,7 +157,7 @@ public:
 	/** Register the View Model to events that should trigger a update */
 	void RegisterToEvents();
 
-	/** Update the view model if needed and returns true if it did. */
+	/** Update the view model if a rebuild was requested. */
 	void Update();
 
 	/** Returns true if the view model needs to be updated */

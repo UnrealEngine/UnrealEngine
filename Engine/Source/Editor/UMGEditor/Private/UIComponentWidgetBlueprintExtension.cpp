@@ -46,7 +46,7 @@ void UUIComponentWidgetBlueprintExtension::RemoveComponent(const UClass* Compone
 
 void UUIComponentWidgetBlueprintExtension::MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter)
 {
-	// Remove the Component
+	// Move the Component
 	if (ensure(ComponentContainer))
 	{
 		ComponentContainer->MoveComponent(OwnerName, ComponentClass, RelativeToComponentClass, bMoveAfter);
@@ -158,7 +158,9 @@ bool UUIComponentWidgetBlueprintExtension::VerifyContainer(UUserWidget* UserWidg
 		while(Components.Num() > 0)
 		{
 			FUIComponentTarget& Target = Components[Components.Num()-1];
-			if (!UserWidgetExtension->GetComponent(Target.GetComponent()->GetClass(), Target.GetTargetName()))
+			// A target can hold a null component (e.g. its class failed to load), there is nothing to verify for it.
+			const UUIComponent* TargetComponent = Target.GetComponent();
+			if (TargetComponent && !UserWidgetExtension->GetComponent(TargetComponent->GetClass(), Target.GetTargetName()))
 			{
 				return false;
 			}

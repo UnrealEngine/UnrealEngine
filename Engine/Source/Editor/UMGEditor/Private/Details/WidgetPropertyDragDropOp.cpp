@@ -29,7 +29,7 @@ TSharedRef<FWidgetPropertyDragDropOp> FWidgetPropertyDragDropOp::New(UWidget* In
 {
 	TSharedRef<FWidgetPropertyDragDropOp> Operation = MakeShared<FWidgetPropertyDragDropOp>();
 
-	// Set the display text and the transaction name based on whether we're dragging a single or multiple widgets
+	// Use the dragged property name as the display text and open the transaction (cancelled in OnDrop if the drop is not handled)
 	Operation->CurrentHoverText = Operation->DefaultHoverText = FText::FromName(InPropertyName);
 	Operation->Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("Designer_DragWidgetProperty", "Drag Widget Property"));
 	Operation->OwnerWidget = InOwnerWidget;
