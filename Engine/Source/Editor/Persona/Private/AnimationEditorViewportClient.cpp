@@ -1226,55 +1226,73 @@ void FAnimationViewportClient::SetCameraTargetLocation(const FSphere &BoundSpher
 	SetViewLocation( NewViewLocation );
 }
 
-void FAnimationViewportClient::ShowBoneNames( FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* PreviewMeshComponent )
+void FAnimationViewportClient::GetBoneIndicesToLabel(const UDebugSkelMeshComponent* MeshComponent, const TBitArray<>& InBonesToDraw, int32 InSelectedBoneIndex, TArray<int32>& OutBoneIndices)
 {
-	if (!(PreviewMeshComponent && PreviewMeshComponent->MeshObject))
+	OutBoneIndices.Reset();
+
+	if (!MeshComponent)
 	{
 		return;
 	}
 
-	//Most of the code taken from FASVViewportClient::Draw() in AnimSetViewerMain.cpp
-	FSkeletalMeshRenderData* SkelMeshRenderData = PreviewMeshComponent->GetSkeletalMeshRenderData();
-	check(SkelMeshRenderData);
-	const int32 LODIndex = FMath::Clamp(PreviewMeshComponent->GetPredictedLODLevel(), 0, SkelMeshRenderData->LODRenderData.Num()-1);
-	FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[ LODIndex ];
+	const FReferenceSkeleton& ReferenceSkeleton = MeshComponent->GetReferenceSkeleton();
+
+	// Components that draw their own skeleton (such as the Control Rig editor's preview component) index bones into that
+	// skeleton rather than the mesh, so the mesh's LOD and section bone lists don't apply: label the bones they draw.
+	const USkeletalMesh* SkeletalMesh = MeshComponent->GetSkeletalMeshAsset();
+	if (!SkeletalMesh || &ReferenceSkeleton != &SkeletalMesh->GetRefSkeleton())
+	{
+		for (const FBoneIndexType BoneIndex : MeshComponent->GetDrawBoneIndices())
+		{
+			if (ReferenceSkeleton.IsValidIndex(BoneIndex) && InBonesToDraw.IsValidIndex(BoneIndex) && InBonesToDraw[BoneIndex])
+			{
+				OutBoneIndices.Add(BoneIndex);
+			}
+		}
+		return;
+	}
+
+	const FSkeletalMeshRenderData* SkelMeshRenderData = MeshComponent->GetSkeletalMeshRenderData();
+	if (!SkelMeshRenderData || SkelMeshRenderData->LODRenderData.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 LODIndex = FMath::Clamp(MeshComponent->GetPredictedLODLevel(), 0, SkelMeshRenderData->LODRenderData.Num()-1);
+	const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[ LODIndex ];
 
 	// Check if our reference skeleton is out of synch with the one on the loddata
-	const FReferenceSkeleton& ReferenceSkeleton = PreviewMeshComponent->GetReferenceSkeleton();
 	if (ReferenceSkeleton.GetNum() < LODData.RequiredBones.Num())
 	{
 		return;
 	}
 
-	const int32 HalfX = static_cast<int32>(Viewport->GetSizeXY().X / 2 / GetDPIScale());
-	const int32 HalfY = static_cast<int32>(Viewport->GetSizeXY().Y / 2 / GetDPIScale());
-
 	for (int32 i=0; i< LODData.RequiredBones.Num(); i++)
 	{
 		const int32 BoneIndex = LODData.RequiredBones[i];
 
-		if (!BonesToDraw.IsValidIndex(BoneIndex) || !BonesToDraw[BoneIndex])
+		if (!InBonesToDraw.IsValidIndex(BoneIndex) || !InBonesToDraw[BoneIndex])
 		{
 			continue;
 		}
 
 		// Skip drawing bone name of selected bone, already drawn in SkeletonSelectionEditMode
-		if (PreviewMeshComponent == GetAnimPreviewScene()->GetPreviewMeshComponent() && GetAnimPreviewScene()->GetSelectedBoneIndex() == BoneIndex)
+		if (InSelectedBoneIndex == BoneIndex)
 		{
 			continue;
 		}
 
 		// If previewing a specific section, only show the bone names that belong to it
-		if ((PreviewMeshComponent->GetSectionPreview() >= 0) && !LODData.RenderSections[PreviewMeshComponent->GetSectionPreview()].BoneMap.Contains(BoneIndex))
+		if ((MeshComponent->GetSectionPreview() >= 0) && !LODData.RenderSections[MeshComponent->GetSectionPreview()].BoneMap.Contains(BoneIndex))
 		{
 			continue;
 		}
-		if ((PreviewMeshComponent->GetMaterialPreview() >= 0))
+		if ((MeshComponent->GetMaterialPreview() >= 0))
 		{
 			TArray<int32> FoundSectionIndex;
 			for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
 			{
-				if (LODData.RenderSections[SectionIndex].MaterialIndex == PreviewMeshComponent->GetMaterialPreview())
+				if (LODData.RenderSections[SectionIndex].MaterialIndex == MeshComponent->GetMaterialPreview())
 				{
 					FoundSectionIndex.Add(SectionIndex);
 					break;
@@ -1298,6 +1316,29 @@ void FAnimationViewportClient::ShowBoneNames( FCanvas* Canvas, FSceneView* View,
 			}
 		}
 
+		OutBoneIndices.Add(BoneIndex);
+	}
+}
+
+void FAnimationViewportClient::ShowBoneNames( FCanvas* Canvas, FSceneView* View, UDebugSkelMeshComponent* PreviewMeshComponent )
+{
+	if (!(PreviewMeshComponent && PreviewMeshComponent->MeshObject))
+	{
+		return;
+	}
+
+	// Only the selection mode of the main preview mesh draws the selected bone's name itself
+	const int32 SelectedBoneIndex = (PreviewMeshComponent == GetAnimPreviewScene()->GetPreviewMeshComponent()) ? GetAnimPreviewScene()->GetSelectedBoneIndex() : INDEX_NONE;
+
+	TArray<int32> BoneIndicesToLabel;
+	GetBoneIndicesToLabel(PreviewMeshComponent, BonesToDraw, SelectedBoneIndex, BoneIndicesToLabel);
+
+	const FReferenceSkeleton& ReferenceSkeleton = PreviewMeshComponent->GetReferenceSkeleton();
+	const int32 HalfX = static_cast<int32>(Viewport->GetSizeXY().X / 2 / GetDPIScale());
+	const int32 HalfY = static_cast<int32>(Viewport->GetSizeXY().Y / 2 / GetDPIScale());
+
+	for (const int32 BoneIndex : BoneIndicesToLabel)
+	{
 		const FColor BoneColor = FColor::White;
 		if (BoneColor.A != 0)
 		{

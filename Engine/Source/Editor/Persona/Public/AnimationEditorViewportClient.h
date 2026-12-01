@@ -49,6 +49,16 @@ public:
 	UE_API FAnimationViewportClient(const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class SAnimationEditorViewport>& InAnimationEditorViewport, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex, bool bInShowStats);
 	UE_API virtual ~FAnimationViewportClient() override;
 
+	/**
+	 * Collects the bones ShowBoneNames labels for MeshComponent, as indices into MeshComponent->GetReferenceSkeleton().
+	 * @param MeshComponent			Component whose bone names are drawn. May be null, in which case OutBoneIndices is left empty.
+	 * @param InBonesToDraw			Bones visible under the current bone draw mode, indexed like GetReferenceSkeleton() (see UpdateBonesToDraw).
+	 * @param InSelectedBoneIndex	Mesh bone index whose name the skeleton selection mode already draws, or INDEX_NONE. Ignored for
+	 *								components that draw their own skeleton instead of the mesh's (see UDebugSkelMeshComponent::GetReferenceSkeleton).
+	 * @param OutBoneIndices		Reset on entry, then filled with the bone indices to label.
+	 */
+	static UE_API void GetBoneIndicesToLabel(const UDebugSkelMeshComponent* MeshComponent, const TBitArray<>& InBonesToDraw, int32 InSelectedBoneIndex, TArray<int32>& OutBoneIndices);
+
 	UE_API void Initialize();
 
 	// FEditorViewportClient interface
