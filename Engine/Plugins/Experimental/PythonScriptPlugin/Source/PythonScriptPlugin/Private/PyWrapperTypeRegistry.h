@@ -480,6 +480,18 @@ public:
 	/** Called when an asset that is registered with the type registry is deleted (or unloaded). Retires its type as an empty stub and frees its name for reuse */
 	void RemoveGenerateWrappedTypeForDelete(const FSoftObjectPath& InTypeRegistryName);
 
+	/** Move the wrapped delegate types of a renamed class to the class's new path and name */
+	void UpdateWrappedDelegateTypesForOwnerRename(const FSoftObjectPath& InOldOwnerTypeRegistryName, const UClass* InOwnerClass);
+
+	/** Retire every wrapped delegate type owned by the class at a path */
+	void RemoveWrappedDelegateTypesForOwnerDelete(const FSoftObjectPath& InOwnerTypeRegistryName);
+
+	/** True if any given class delegates have a wrapped type */
+	bool HasWrappedDelegateTypeForOwner(const UClass* InClass) const;
+
+	/** Rebuild the wrapped delegate types the class declares, retire those it dropped */
+	void RegenerateWrappedDelegateTypesForOwner(const UClass* InClass, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules);
+
 	/** Generate a wrapped type for the given object (if it's a valid type to be wrapped) */
 	PyTypeObject* GenerateWrappedTypeForObject(const UObject* InObj, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);
 
@@ -601,6 +613,12 @@ private:
 
 	/** Track the given wrapped type for AddReferencedObjects, unless its meta type is native (and so never collected) and bAlwaysReference is false */
 	void RegisterGCReferencedWrappedType(const FSoftObjectPath& InUnrealTypeName, PyTypeObject* InPyType, const bool bAlwaysReference = false);
+
+	/** Get the registry names of the wrapped delegate types owned by the class at a path */
+	void GetWrappedDelegateTypeNamesForOwner(const FSoftObjectPath& InOwnerTypeRegistryName, TArray<FSoftObjectPath>& OutTypeRegistryNames) const;
+
+	/** Keep a delegate type's meta-data alive until the calls running on it have returned */
+	void RetireDelegateMetaData(const PyGenUtil::FGeneratedWrappedType& InGeneratedWrappedType);
 
 	FPyWrapperTypeRegistry();
 

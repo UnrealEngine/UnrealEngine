@@ -4404,10 +4404,32 @@ void FPythonScriptPlugin::OnAssetRenamed(const FAssetData& Data, const FString& 
 		OldTypeRegistryName = FSoftObjectPath(FTopLevelAssetPath(OldAssetPath.GetLongPackageFName(), FName(*(OldAssetPath.GetAssetName() + TEXT("_C")))));
 	}
 
-	// If this asset has an associated Python type, then we need to rename it
-	if (PyWrapperTypeRegistry.HasWrappedTypeForObjectName(OldTypeRegistryName))
+	const bool bHasWrappedType = PyWrapperTypeRegistry.HasWrappedTypeForObjectName(OldTypeRegistryName);
+	const bool bIsBlueprint = Data.FindTag(FBlueprintTags::GeneratedClassPath);
+	if (!bHasWrappedType && !bIsBlueprint)
 	{
-		if (const UObject* AssetPtr = PyGenUtil::GetAssetTypeRegistryType(Data.GetAsset()))
+		return;
+	}
+
+	const UObject* AssetPtr = PyGenUtil::GetAssetTypeRegistryType(Data.GetAsset());
+
+	// Its delegate types can be wrapped without the class, and move before the class rebuild
+	if (bIsBlueprint)
+	{
+		if (const UClass* Class = Cast<UClass>(AssetPtr))
+		{
+			PyWrapperTypeRegistry.UpdateWrappedDelegateTypesForOwnerRename(OldTypeRegistryName, Class);
+		}
+		else
+		{
+			PyWrapperTypeRegistry.RemoveWrappedDelegateTypesForOwnerDelete(OldTypeRegistryName);
+		}
+	}
+
+	// If this asset has an associated Python type, then we need to rename it
+	if (bHasWrappedType)
+	{
+		if (AssetPtr)
 		{
 			PyWrapperTypeRegistry.UpdateGenerateWrappedTypeForRename(OldTypeRegistryName, AssetPtr);
 			OnAssetUpdated(AssetPtr);
@@ -4440,6 +4462,9 @@ void FPythonScriptPlugin::OnAssetRemoved(const FAssetData& Data)
 		{
 			PyWrapperTypeRegistry.RemoveGenerateWrappedTypeForDelete(GeneratedClassPath);
 		}
+
+		// Its delegate types can be wrapped without the class
+		PyWrapperTypeRegistry.RemoveWrappedDelegateTypesForOwnerDelete(GeneratedClassPath);
 	}
 }
 
@@ -4465,16 +4490,20 @@ void FPythonScriptPlugin::OnAssetUpdated(const UObject* InObj)
 	{
 		// If this asset has an associated Python type, then we need to re-generate it
 		FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
+		FPyWrapperTypeRegistry::FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
+		TSet<FName> DirtyModules;
 		if (PyWrapperTypeRegistry.HasWrappedTypeForObject(AssetPtr))
 		{
-			FPyWrapperTypeRegistry::FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
-			TSet<FName> DirtyModules;
-
 			PyWrapperTypeRegistry.GenerateWrappedTypeForObject(AssetPtr, GeneratedWrappedTypeReferences, DirtyModules, EPyTypeGenerationFlags::IncludeBlueprintGeneratedTypes | EPyTypeGenerationFlags::OverwriteExisting);
-
-			PyWrapperTypeRegistry.GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
-			PyWrapperTypeRegistry.NotifyModulesDirtied(DirtyModules);
 		}
+		else if (const UClass* Class = Cast<UClass>(AssetPtr))
+		{
+			// A class that was never wrapped can still own wrapped delegate types
+			PyWrapperTypeRegistry.RegenerateWrappedDelegateTypesForOwner(Class, GeneratedWrappedTypeReferences, DirtyModules);
+		}
+
+		PyWrapperTypeRegistry.GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
+		PyWrapperTypeRegistry.NotifyModulesDirtied(DirtyModules);
 	}
 }
 
@@ -4484,8 +4513,15 @@ void FPythonScriptPlugin::OnBlueprintPreCompile(UBlueprint* InBlueprint)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnBlueprintPreCompile)
 
-	// Note the wrapped ones now; the completion delegate carries no arguments to identify them by
-	if (InBlueprint && FPyWrapperTypeRegistry::Get().HasWrappedTypeForObject(PyGenUtil::GetAssetTypeRegistryType(InBlueprint)))
+	if (!InBlueprint)
+	{
+		return;
+	}
+
+	const FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
+	const UObject* TypeRegistryType = PyGenUtil::GetAssetTypeRegistryType(InBlueprint);
+	const UClass* Class = Cast<UClass>(TypeRegistryType);
+	if (PyWrapperTypeRegistry.HasWrappedTypeForObject(TypeRegistryType) || (Class && PyWrapperTypeRegistry.HasWrappedDelegateTypeForOwner(Class)))
 	{
 		BlueprintsPendingWrapperRefresh.AddUnique(InBlueprint);
 	}

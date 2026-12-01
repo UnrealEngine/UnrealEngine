@@ -1070,6 +1070,11 @@ PyTypeObject InitializePyWrapperDelegateType()
 			}
 
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperDelegateMetaData::GetDelegateSignature(InSelf);
+			if (!DelegateSignature.Func)
+			{
+				PyUtil::SetPythonError(PyExc_TypeError, InSelf, TEXT("Cannot copy a delegate without a signature"));
+				return nullptr;
+			}
 			return (PyObject*)FPyWrapperDelegateFactory::Get().CreateInstance(DelegateSignature.Func, InSelf->DelegateInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
 		}
 
