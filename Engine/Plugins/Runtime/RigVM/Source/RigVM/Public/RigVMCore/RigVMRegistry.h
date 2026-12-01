@@ -108,6 +108,8 @@ public:
 		ClassAndParents,
 
 		ClassAndChildren,
+
+		ClassAndChildrenIncludingNonNative,
 	};
 
 	// Register a set of allowed object types
@@ -471,6 +473,16 @@ protected:
 	UE_API bool IsAllowedType_NoLock(const UEnum* InEnum) const;
 	UE_API bool IsAllowedType_NoLock(const UStruct* InStruct) const;
 	UE_API bool IsAllowedType_NoLock(const UClass* InClass) const;
+
+	// Whether a class derives from a class registered with ClassAndChildrenIncludingNonNative
+	bool DerivesFromAllowedClassRoot_NoLock(const UClass* InClass) const;
+
+	// Whether a non-native class can be a type: it derives from a class root, or a localized registry lists it
+	bool IsAllowedNonNativeClass_NoLock(const UClass* InClass) const;
+
+	// Removes every type of a non-native class and its entry in AllowedClasses. Returns true if a type was removed
+	bool RemoveNonNativeClassTypes_NoLock(const UClass* InClass);
+
 	static UE_API bool IsTypeOfByName(const UObject* InObject, const FName& InName);
 
 	UE_API void RegisterTypeInCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
@@ -564,6 +576,9 @@ protected:
 
 	// All allowed classes
 	TSet<TObjectPtr<const UClass>> AllowedClasses;
+
+	// Classes registered with ClassAndChildrenIncludingNonNative, whose non-native children are allowed
+	TSet<TObjectPtr<const UClass>> AllowedNonNativeClassRoots;
 
 	// All allowed structs
 	TSet<TObjectPtr<const UScriptStruct>> AllowedStructs;

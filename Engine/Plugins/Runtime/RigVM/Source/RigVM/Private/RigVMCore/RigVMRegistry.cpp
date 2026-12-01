@@ -15,6 +15,7 @@
 #include "Animation/AttributeTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Engine/Blueprint.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectIterator.h"
@@ -127,6 +128,7 @@ TSharedRef<FRigVMRegistry_NoLock> FRigVMRegistry_NoLock::CloneLocalizedRegistry(
 	}
 
 	ClonedRegistry->AllowedClasses = InRegistry->AllowedClasses;
+	ClonedRegistry->AllowedNonNativeClassRoots = InRegistry->AllowedNonNativeClassRoots;
 	ClonedRegistry->AllowedStructs = InRegistry->AllowedStructs;
 
 	return ClonedRegistry;
@@ -385,6 +387,7 @@ void FRigVMRegistry_NoLock::RebuildRegistry_NoLock()
 	TemplatesPerCategory.Reset();
 	SoftObjectPathToTypeIndex.Reset();
 	AllowedClasses.Reset();
+	AllowedNonNativeClassRoots.Reset();
 
 	InitializeBaseTypes_NoLock();
 }
@@ -812,7 +815,10 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 	{
 		UClass* Class = *ClassIt;
-		if (IsAllowedType_NoLock(Class))
+
+		// A non-native class becomes a type only through FindOrAddType, when a pin, variable or binding asks for it.
+		// This refresh can run under a read lock, and would otherwise hold every loaded Blueprint class for the session.
+		if (Class->HasAnyClassFlags(CLASS_Native) && IsAllowedType_NoLock(Class))
 		{
 			// Register both the class and the object type for use
 			FindOrAddType_NoLock(FRigVMTemplateArgumentType(Class, RigVMTypeUtils::EClassArgType::AsClass), false);
@@ -885,6 +891,16 @@ bool FRigVMRegistry_NoLock::OnCleanupUnloadingObjects_NoLock(const TArrayView<UO
 	bool bRemoved = false;
 	for (UObject* Obj : InObjects)
 	{
+		// A non-native class has a type as a class and one as an object, and no soft path entry to find them by
+		if (const UClass* Class = Cast<UClass>(Obj))
+		{
+			if (!Class->HasAnyClassFlags(CLASS_Native))
+			{
+				bRemoved |= RemoveNonNativeClassTypes_NoLock(Class);
+				continue;
+			}
+		}
+
 		const UObject* ObjectOuter = Obj ? Obj->GetOuter() : nullptr;
 		if (ObjectOuter && (ObjectOuter->GetClass() == UPackage::StaticClass()))
 		{
@@ -926,7 +942,33 @@ void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData,
 
 bool FRigVMRegistry_NoLock::OnAssetRemoved_NoLock(const FAssetData& InAssetData)
 {
+#if WITH_EDITOR
+	// The types of a Blueprint belong to its generated class, whose path is not the asset's
+	if (const UBlueprint* Blueprint = Cast<UBlueprint>(InAssetData.FastGetAsset(false)))
+	{
+		if (Blueprint->GeneratedClass && RemoveNonNativeClassTypes_NoLock(Blueprint->GeneratedClass))
+		{
+			return true;
+		}
+	}
+#endif
+
 	return RemoveType_NoLock(InAssetData.ToSoftObjectPath());
+}
+
+bool FRigVMRegistry_NoLock::RemoveNonNativeClassTypes_NoLock(const UClass* InClass)
+{
+	bool bRemoved = false;
+	for (int32 Index = 0; Index < Types.Num(); ++Index)
+	{
+		if (Types[Index].Type.CPPTypeObject == InClass && !IsArrayType_NoLock(Index))
+		{
+			bRemoved |= RemoveType_NoLock(Index);
+		}
+	}
+
+	AllowedClasses.Remove(InClass);
+	return bRemoved;
 }
 
 bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
@@ -1429,6 +1471,19 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 	// thread for execution or async loading all types will have been registered.
 	
 	TRigVMTypeIndex Index = GetTypeIndex_NoLock(InType);
+
+	// Types are keyed by name, and Blueprint classes in different folders can share one
+	if (Index != INDEX_NONE && InType.CPPTypeObject && Types[Index].Type.CPPTypeObject != InType.CPPTypeObject)
+	{
+		const UClass* Class = Cast<UClass>(InType.CPPTypeObject);
+		if (Class && !Class->HasAnyClassFlags(CLASS_Native))
+		{
+			UE_LOGF(LogRigVM, Warning, "'%ls' cannot be a RigVM type because '%ls' already has the same name. Rename one of the Blueprints.",
+				*Class->GetPathName(), *GetPathNameSafe(Types[Index].Type.CPPTypeObject));
+			return INDEX_NONE;
+		}
+	}
+
 	if(Index == INDEX_NONE)
 	{
 		const bool bRegisterAllArrayDimensions = bIsGlobalRegistry;
@@ -1450,6 +1505,12 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 				{
 					return Index;
 				}	
+
+				// A localized registry copies only the classes in AllowedClasses, not the class roots, so it needs the class itself
+				if (!Class->HasAnyClassFlags(CLASS_Native))
+				{
+					AllowedClasses.Add(Class);
+				}
 			}
 			else if(const UEnum* Enum = Cast<UEnum>(CPPTypeObject))
 			{
@@ -1876,6 +1937,12 @@ bool FRigVMRegistry_NoLock::RemoveType_NoLock(TRigVMTypeIndex InTypeIndex)
 				// we remove all user defined types from the table - but we keep the softobject paths for 
 				// C++ defined types. that way we can look up their type indices later in case the types
 				// come back into view. 
+				const UClass* NonNativeClass = Cast<UClass>(Types[Index].Type.CPPTypeObject);
+				if (NonNativeClass && NonNativeClass->HasAnyClassFlags(CLASS_Native))
+				{
+					NonNativeClass = nullptr;
+				}
+
 				if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Types[Index].Type.CPPTypeObject))
 				{
 					SoftObjectPathToTypeIndex.Remove(UserDefinedStruct);
@@ -1883,6 +1950,12 @@ bool FRigVMRegistry_NoLock::RemoveType_NoLock(TRigVMTypeIndex InTypeIndex)
 				else if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Types[Index].Type.CPPTypeObject))
 				{
 					SoftObjectPathToTypeIndex.Remove(UserDefinedEnum);
+				}
+				else if (NonNativeClass)
+				{
+					// A Blueprint class does not come back as the same object, so it is forgotten like a user-defined type
+					SoftObjectPathToTypeIndex.Remove(NonNativeClass);
+					AllowedClasses.Remove(NonNativeClass);
 				}
 				else if (Types[Index].Type.CPPTypeObject && IsValid(Types[Index].Type.CPPTypeObject))
 				{
@@ -2571,10 +2644,10 @@ bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const UClass* InClass) const
 		return false;
 	}
 
-	// Only allow native object types
+	// A non-native class is allowed only through a class registered with ClassAndChildrenIncludingNonNative
 	if (!InClass->HasAnyClassFlags(CLASS_Native))
 	{
-		return false;
+		return IsAllowedNonNativeClass_NoLock(InClass);
 	}
 
 	// disallow verse based classes for now
@@ -2589,7 +2662,49 @@ bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const UClass* InClass) const
 		return false;
 	}
 
-	return AllowedClasses.Contains(InClass);
+	// A native child of a class root can load after the root registered its native children
+	return AllowedClasses.Contains(InClass) || DerivesFromAllowedClassRoot_NoLock(InClass);
+}
+
+bool FRigVMRegistry_NoLock::DerivesFromAllowedClassRoot_NoLock(const UClass* InClass) const
+{
+	for (const TObjectPtr<const UClass>& Root : AllowedNonNativeClassRoots)
+	{
+		if (InClass->IsChildOf(Root))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FRigVMRegistry_NoLock::IsAllowedNonNativeClass_NoLock(const UClass* InClass) const
+{
+	// A localized registry, built from the global one's allowed classes or loaded from disk, has no roots
+	if (!DerivesFromAllowedClassRoot_NoLock(InClass) && (bIsGlobalRegistry || !AllowedClasses.Contains(InClass)))
+	{
+		return false;
+	}
+
+	// A Blueprint compile makes skeleton and reinstancing copies of the class, which must never become types
+	if (InClass->HasAnyClassFlags(CLASS_NewerVersionExists | CLASS_Deprecated) || InClass->HasAnyFlags(RF_Transient))
+	{
+		return false;
+	}
+
+	const FString ClassName = InClass->GetName();
+	if (ClassName.StartsWith(TEXT("SKEL_")) || ClassName.StartsWith(TEXT("REINST_")))
+	{
+		return false;
+	}
+
+	if (FPackageName::IsVersePackage(InClass->GetPackage()->GetName()))
+	{
+		return false;
+	}
+
+	static const FName VerseClassName(TEXT("VerseClass"));
+	return !IsTypeOfByName(InClass, VerseClassName);
 }
 
 bool FRigVMRegistry_NoLock::IsTypeOfByName(const UObject* InObject, const FName& InName)
@@ -2940,7 +3055,7 @@ void FRigVMRegistry_NoLock::RegisterObjectTypes_NoLock(TConstArrayView<TPair<UCl
 		UClass* Class = ClassOpPair.Key;
 		ERegisterObjectOperation Operation = ClassOpPair.Value;
 
-		// Only allow native object types
+		// Only native classes can be registered. ClassAndChildrenIncludingNonNative allows their non-native children later
 		if (Class->HasAnyClassFlags(CLASS_Native))
 		{
 			switch (Operation)
@@ -2966,6 +3081,21 @@ void FRigVMRegistry_NoLock::RegisterObjectTypes_NoLock(TConstArrayView<TPair<UCl
 					for (UClass* DerivedClass : DerivedClasses)
 					{
 						AllowedClasses.Add(DerivedClass);
+					}
+					break;
+				}
+			case ERegisterObjectOperation::ClassAndChildrenIncludingNonNative:
+				{
+					// Native children are known now. Non-native children load later, so IsAllowedType checks them against the root
+					AllowedNonNativeClassRoots.Add(Class);
+					TArray<UClass*> DerivedClasses({ Class });
+					GetDerivedClasses(Class, DerivedClasses, /*bRecursive=*/true);
+					for (UClass* DerivedClass : DerivedClasses)
+					{
+						if (DerivedClass->HasAnyClassFlags(CLASS_Native))
+						{
+							AllowedClasses.Add(DerivedClass);
+						}
 					}
 					break;
 				}
