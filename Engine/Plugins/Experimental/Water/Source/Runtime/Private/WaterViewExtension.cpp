@@ -37,6 +37,13 @@ static TAutoConsoleVariable<int32> CVarWaterInfoRenderMethod(
 	FConsoleVariableDelegate::CreateStatic(OnCVarWaterInfoSceneProxiesValueChanged),
 	ECVF_Default | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarAllowSceneCaptureWaterInfoUpdates(
+	TEXT("r.Water.WaterInfo.AllowSceneCaptureUpdates"),
+	false,
+	TEXT("When enabled, 2D scene capture views are allowed to update the water info texture and water quadtree, the same way commandlets already do.\n")
+	TEXT("Intended for editor tools that render exclusively through scene captures (e.g. automated minimap captures), where no regular view may render the water info beforehand."),
+	ECVF_Default);
+
 static TAutoConsoleVariable<bool> CVarDrawPerViewDebugInfo(
 	TEXT("r.Water.WaterInfo.DrawPerViewDebugInfo"),
 	false,
@@ -795,7 +802,9 @@ bool FWaterViewExtension::ShouldHaveWaterZoneViewData(const FSceneView& InView) 
 	// Don't dirty the water info texture when we're rendering from a scene capture (unless we're in a commandlet in order to support world partition minimap captures).
 	// Due to the frame delay after marking the texture as dirty, scene captures wouldn't have the right texture anyways.
 	// #todo_water [roey]: Once we have no frame-delay for updating the texture and lesser performance impact, we can re-enable updates within scene captures.
-	return (!InView.bIsSceneCapture || IsRunningCommandlet()) && !InView.bIsSceneCaptureCube && !InView.bIsReflectionCapture && !InView.bIsPlanarReflection && !InView.bIsVirtualTexture 
+	// r.Water.WaterInfo.AllowSceneCaptureUpdates extends the commandlet exception to editor tools that capture exclusively via scene captures (e.g. minimap automation).
+	const bool bAllowSceneCaptureUpdates = IsRunningCommandlet() || CVarAllowSceneCaptureWaterInfoUpdates.GetValueOnGameThread();
+	return (!InView.bIsSceneCapture || bAllowSceneCaptureUpdates) && !InView.bIsSceneCaptureCube && !InView.bIsReflectionCapture && !InView.bIsPlanarReflection && !InView.bIsVirtualTexture 
 		// Also don't update water info texture when rendering hit proxies as it bypasses custom render passes 
 		&& !InView.Family->EngineShowFlags.HitProxies;
 }
