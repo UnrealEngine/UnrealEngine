@@ -166,6 +166,25 @@ public:
 	inline float GetInvTimeRange()const { return LUTInvTimeRange; }
 
 protected:
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Hold across a curve's Serialize when cooking. A cook save rebuilds the lookup table and swaps the curves out in place,
+	 * while the cooker may be saving another package on another thread whose objects read this one as their archetype.
+	 */
+	class FCookSaveScope
+	{
+	public:
+		explicit FCookSaveScope(const FArchive& Ar);
+		~FCookSaveScope();
+
+		FCookSaveScope(const FCookSaveScope&) = delete;
+		FCookSaveScope& operator=(const FCookSaveScope&) = delete;
+
+	private:
+		bool bLocked = false;
+	};
+#endif
+
 	NIAGARA_API virtual void PushToRenderThreadImpl() override;
 	NIAGARA_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 	NIAGARA_API virtual bool CompareLUTS(const TArray<float>& OtherLUT) const;

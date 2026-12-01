@@ -4,15 +4,47 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Async/Async.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "NiagaraDataInterfaceCurve.h"
+#include "NiagaraDataInterfaceCurveTestTypes.h"
 #include "NiagaraTestVMFunctionContext.h"
+#include "Serialization/ArchiveSavePackageData.h"
+#include "Serialization/ObjectWriter.h"
+#include "UObject/ArchiveCookContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include <atomic>
+
 namespace NiagaraDataInterfaceCurveTestsLocal
 {
 	using UE::Niagara::Test::FTestVMFunctionContext;
+
+	/** How long the archetype race runs; a failing build usually diverges within a few hundred saves. */
+	constexpr double ArchetypeRaceSeconds = 2.0;
+
+	/** Serializes Object as a cook save for TargetPlatform does, which strips the curve keys and rebuilds the lookup table. */
+	TArray<uint8> CookSave(UObject& Object, const ITargetPlatform& TargetPlatform)
+	{
+		UPackage* Package = Object.GetPackage();
+		FObjectSaveContextData SaveContextData(Package, &TargetPlatform, TEXT(""), SAVE_None);
+		FObjectSavePackageSerializeContext SerializeContext(SaveContextData);
+		FArchiveCookContext CookContext(Package, UE::Cook::ECookType::ByTheBook, UE::Cook::ECookingDLC::No, &TargetPlatform, nullptr);
+		FArchiveSavePackageData SavePackageData(SerializeContext, &TargetPlatform, &CookContext);
+
+		TArray<uint8> Bytes;
+		FObjectWriter Writer(Bytes);
+		Writer.SetSavePackageData(&SavePackageData);
+		Writer.SetFilterEditorOnly(true);
+		Object.Serialize(Writer);
+		return Bytes;
+	}
 
 	/** A linear curve from 1 at time 0 to 3 at time 1, so it reads 2 at time 0.5. */
 	FRichCurve MakeLinearCurve()
@@ -91,6 +123,62 @@ void FNiagaraDataInterfaceCurveSpec::Define()
 		DataInterface->PostEditChangeProperty(Event);
 
 		TestEqual(TEXT("The VM samples the curve through the lookup table"), SampleWithVM(*DataInterface, 0.5f), 2.0f, 0.01f);
+	});
+
+	// The cooker saves packages on worker threads, and delta serialization reads each object's archetype, which another worker may be cook saving.
+	// SavePackage serializes every object twice (name harvesting, then the real save), so any divergence fails the save with "Name is not mapped".
+	It(TEXT("Cook saves the same bytes while its archetype is cook saved on another thread"), [this]()
+	{
+		ITargetPlatformManagerModule* PlatformManager = GetTargetPlatformManager();
+		const ITargetPlatform* TargetPlatform = PlatformManager ? PlatformManager->FindTargetPlatform(TEXT("Windows")) : nullptr;
+		if (!TestNotNull(TEXT("Fixture: the Windows target platform is available"), TargetPlatform) || !TestTrue(TEXT("Fixture: the target platform requires cooked data"), TargetPlatform->RequiresCookedData()))
+		{
+			return;
+		}
+
+		UNiagaraDataInterfaceCurve* Archetype = GetDefault<UNiagaraDataInterfaceCurveTestOwner>()->Curve;
+		Archetype->Curve = MakeLinearCurve();
+		Archetype->UpdateLUT();
+
+		TStrongObjectPtr<UNiagaraDataInterfaceCurveTestOwner> Owner(NewObject<UNiagaraDataInterfaceCurveTestOwner>(GetTransientPackage(), NAME_None, RF_Transient));
+		UNiagaraDataInterfaceCurve* Instance = Owner->Curve;
+		if (!TestEqual(TEXT("Fixture: the instance's archetype is the class default's curve"), Instance->GetArchetype(), static_cast<UObject*>(Archetype)))
+		{
+			return;
+		}
+
+		const TArray<uint8> Expected = CookSave(*Instance, *TargetPlatform);
+
+		std::atomic<bool> bStop = false;
+		TFuture<int32> ArchetypeSaves = Async(EAsyncExecution::Thread, [Archetype, TargetPlatform, &bStop]()
+		{
+			int32 NumSaves = 0;
+			while (!bStop.load())
+			{
+				CookSave(*Archetype, *TargetPlatform);
+				++NumSaves;
+				// Gives the instance saves a turn at the lock, which would otherwise rarely be released long enough.
+				FPlatformProcess::Yield();
+			}
+			return NumSaves;
+		});
+
+		int32 NumSaves = 0;
+		int32 NumDiverged = 0;
+		const double EndTime = FPlatformTime::Seconds() + ArchetypeRaceSeconds;
+		while (FPlatformTime::Seconds() < EndTime)
+		{
+			NumDiverged += CookSave(*Instance, *TargetPlatform) != Expected ? 1 : 0;
+			++NumSaves;
+		}
+		bStop = true;
+		const int32 NumArchetypeSaves = ArchetypeSaves.Get();
+
+		AddInfo(FString::Printf(TEXT("%d instance saves against %d archetype saves, %d diverged"), NumSaves, NumArchetypeSaves, NumDiverged));
+		TestTrue(TEXT("Fixture: both threads saved"), NumSaves > 0 && NumArchetypeSaves > 0);
+		TestEqual(TEXT("Every cook save of the instance writes the same bytes"), NumDiverged, 0);
+
+		Owner->MarkAsGarbage();
 	});
 }
 

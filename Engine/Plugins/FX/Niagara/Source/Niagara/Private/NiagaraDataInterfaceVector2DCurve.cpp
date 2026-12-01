@@ -41,6 +41,8 @@ void UNiagaraDataInterfaceVector2DCurve::PostInitProperties()
 void UNiagaraDataInterfaceVector2DCurve::Serialize(FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
+	FCookSaveScope CookSaveScope(Ar);
+
 	if (bUseLUT && Ar.IsCooking() && Ar.CookingTarget()->RequiresCookedData())
 	{
 		UpdateLUT(true);

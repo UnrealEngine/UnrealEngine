@@ -15,6 +15,7 @@
 #include "NiagaraTypes.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Async/RecursiveMutex.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -51,6 +52,10 @@ static const TCHAR* NDICurve_TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Priva
 
 namespace NiagaraDataInterfaceCurveBaseImpl
 {
+
+#if WITH_EDITORONLY_DATA
+static UE::FRecursiveMutex CookSaveMutex;
+#endif
 
 static bool IsExtrapolationIgnoredByLUT(ERichCurveExtrapolation Extrapolation)
 {
@@ -228,6 +233,25 @@ void UNiagaraDataInterfaceCurveBase::Serialize(FArchive& Ar)
 		MarkRenderDataDirty();
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+UNiagaraDataInterfaceCurveBase::FCookSaveScope::FCookSaveScope(const FArchive& Ar)
+	: bLocked(Ar.IsCooking())
+{
+	if (bLocked)
+	{
+		NiagaraDataInterfaceCurveBaseImpl::CookSaveMutex.Lock();
+	}
+}
+
+UNiagaraDataInterfaceCurveBase::FCookSaveScope::~FCookSaveScope()
+{
+	if (bLocked)
+	{
+		NiagaraDataInterfaceCurveBaseImpl::CookSaveMutex.Unlock();
+	}
+}
+#endif
 
 #if WITH_EDITOR
 void UNiagaraDataInterfaceCurveBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
