@@ -3980,13 +3980,25 @@ void CreateConsoleVariables()
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("VisualizeTexture"),	TEXT("To visualize internal textures"), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("Vis"),	TEXT("short version of visualizetexture"), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("VisRT"),	TEXT("GUI for visualizetexture"), ECVF_Cheat);
-	IConsoleManager::Get().RegisterConsoleCommand(TEXT("HighResShot"),	TEXT("High resolution screenshots ResolutionX(int32)xResolutionY(int32) Or Magnification(float) [CaptureRegionX(int32) CaptureRegionY(int32) CaptureRegionWidth(int32) CaptureRegionHeight(int32) MaskEnabled(int32) DumpBufferVisualizationTargets(int32) CaptureHDR(int32)]\nExample: HighResShot 500x500 50 50 120 500 1 1 1"), ECVF_Cheat);
+	IConsoleManager::Get().RegisterConsoleCommand(TEXT("HighResShot"),	TEXT("High resolution screenshots ResolutionX(int32)xResolutionY(int32) Or Magnification(float) [CaptureRegionX(int32) CaptureRegionY(int32) CaptureRegionWidth(int32) CaptureRegionHeight(int32) MaskEnabled(int32) DumpBufferVisualizationTargets(int32) CaptureHDR(int32)]\nExample: HighResShot 500x500 50 50 120 500 1 1 1\n")
+		TEXT("The image never includes screen-space UI (UMG on the viewport, Slate). ")
+		TEXT("For a screenshot with UI at a chosen path use: Shot showui filename=\"<path>\" -nosuffix"), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpUnbuiltLightInteractions"),	TEXT("Logs all lights and primitives that have an unbuilt interaction."), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("Stat MapBuildData"),	TEXT(""), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("r.ResetViewState"), TEXT("Reset some state (e.g. TemporalAA index) to make rendering more deterministic (for automated screenshot verification)"), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("r.RHI.Name"),		TEXT("Show current RHI's name"), ECVF_Cheat);
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("r.ResetRenderTargetsExtent"), TEXT("To reset internal render target extents"), ECVF_Cheat);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+	// Help only, in every configuration: Execute returns false, so the game viewport still runs the command.
+	const TCHAR* ScreenshotHelp = TEXT("Takes a screenshot of the game viewport. Arguments: [showui] [filename=<path>] [-nosuffix]\n")
+		TEXT("showui includes the UI (UMG and Slate) in the image; in PIE it captures the whole editor window.\n")
+		TEXT("filename= sets the file; quote a path that has spaces. A name without a folder is saved in ")
+		TEXT("GameScreenshotSaveDirectory (Saved/Screenshots/<Platform> by default).\n")
+		TEXT("-nosuffix keeps the name as given instead of adding a number; .png (.exr for HDR) is added when it has no extension.\n")
+		TEXT("From a script, pass a world context such as the player controller so the command reaches the game viewport.");
+	IConsoleManager::Get().RegisterConsoleCommand(TEXT("Shot"), ScreenshotHelp, ECVF_Default);
+	IConsoleManager::Get().RegisterConsoleCommand(TEXT("Screenshot"), ScreenshotHelp, ECVF_Default);
 
 #if WITH_DUMPGPU
 	IConsoleManager::Get().RegisterConsoleCommand(TEXT("DumpGPU"), TEXT("Dump one frame of rendering intermediary resources to disk."), ECVF_Cheat);

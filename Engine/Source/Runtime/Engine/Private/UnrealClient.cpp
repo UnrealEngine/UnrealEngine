@@ -2782,6 +2782,8 @@ ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, u
 {
 	TArray<FString> Arguments;
 	const FString FilenameSearchString = "filename=";
+	const TCHAR* BadInputError = TEXT("Error: Bad input. Input should be in either the form \"HighResShot 1920x1080\" or \"HighResShot 2\". ")
+		TEXT("HighResShot has no UI option; for a screenshot with UI use: Shot showui filename=\"<path>\" -nosuffix");
 
 	// FParse::Value has better handling of escape characters than FParse::Token
 	if (!FParse::Value(Cmd, *FilenameSearchString, OutFilenameOverride))
@@ -2815,7 +2817,7 @@ ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, u
 			}
 			else
 			{
-				Ar.Logf(TEXT("Error: Bad input. Input should be in either the form \"HighResShot 1920x1080\" or \"HighResShot 2\""));
+				Ar.Log(BadInputError);
 				return false;
 			}
 		}
@@ -2847,7 +2849,7 @@ ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, u
 	}
 	else
 	{
-		Ar.Logf(TEXT("Error: Bad input. Input should be in either the form \"HighResShot 1920x1080\" or \"HighResShot 2\""));
+		Ar.Log(BadInputError);
 	}
 
 	return false;
