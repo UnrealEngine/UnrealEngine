@@ -7,13 +7,35 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/DateTime.h"
 #include "Stats/Stats.h"
+
+#if PLATFORM_HAS_BSD_TIME
+#include <time.h>
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogGenericPlatformTime, Log, All);
 
 double FGenericPlatformTime::SecondsPerCycle = 0.0;	
 double FGenericPlatformTime::SecondsPerCycle64 = 0.0;
 double FGenericPlatformTime::LastIntervalCPUTimeInSeconds = 0.0;
+
+int64 FGenericPlatformTime::UnixTimeNanoseconds()
+{
+#if PLATFORM_HAS_BSD_TIME
+	struct timespec Time;
+	if (clock_gettime(CLOCK_REALTIME, &Time) != 0)
+	{
+		return -1;
+	}
+	return static_cast<int64>(Time.tv_sec) * 1'000'000'000 + Time.tv_nsec;
+#else
+	// FDateTime::UtcNow() uses a cycle-counter estimate where the target enables one, which is cheap and has sub-millisecond resolution.
+	static const FDateTime UnixEpoch(1970, 1, 1);
+	const FTimespan SinceEpoch = FDateTime::UtcNow() - UnixEpoch;
+	return SinceEpoch.GetTicks() * ETimespan::NanosecondsPerTick;
+#endif
+}
 
 #if PLATFORM_HAS_BSD_TIME 
 

@@ -50,6 +50,7 @@ struct FWindowsPlatformTime
 
 	static CORE_API void SystemTime( int32& Year, int32& Month, int32& DayOfWeek, int32& Day, int32& Hour, int32& Min, int32& Sec, int32& MSec );
 	static CORE_API void UtcTime( int32& Year, int32& Month, int32& DayOfWeek, int32& Day, int32& Hour, int32& Min, int32& Sec, int32& MSec );
+	[[nodiscard]] AUTORTFM_OPEN static CORE_API int64 UnixTimeNanoseconds();
 
 	static CORE_API bool UpdateCPUTime( float DeltaTime );
 	static CORE_API bool UpdateThreadCPUTime(float = 0.0);
