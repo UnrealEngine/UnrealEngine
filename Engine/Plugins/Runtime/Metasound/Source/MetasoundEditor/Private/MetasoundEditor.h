@@ -712,6 +712,10 @@ namespace Metasound::Editor
 
 		bool bRefreshGraph = false;
 
+		// Refreshed once per Tick() rather than recomputed by IsGraphEditable() on every per-node
+		// IsEditable() query the graph panel makes each frame.
+		bool bCachedIsExternallyReferenceable = false;
+
 		class FDocumentListener : public Frontend::IDocumentBuilderTransactionListener
 		{
 			TWeakPtr<FEditor> Parent;

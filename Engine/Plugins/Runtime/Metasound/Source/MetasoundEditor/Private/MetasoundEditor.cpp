@@ -1680,6 +1680,10 @@ namespace Metasound
 
 			RefreshExecVisibility(Builder->GetConstBuilder().GetBuildPageID());
 
+			// Computed here rather than left at its false default so the menu/tab construction below
+			// (which calls IsGraphEditable()) doesn't briefly see an already-Public asset as editable.
+			bCachedIsExternallyReferenceable = IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
+
 			FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
 			const bool bAssetScanComplete = AssetManager.IsInitialAssetScanComplete();
 			const int32 NumProcessingAssets = AssetManager.GetActiveAsyncLoadRequestCount();
@@ -1889,6 +1893,10 @@ namespace Metasound
 
 		void FEditor::PostUndo(bool bSuccess)
 		{
+			// Covers PostRedo too (it forwards here) - the real undo/redo hook regardless of entry
+			// point, unlike UndoGraphAction()/RedoGraphAction()'s ToolkitCommands-only path.
+			bCachedIsExternallyReferenceable = IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
+
 			if (MetasoundGraphEditor.IsValid())
 			{
 				MetasoundGraphEditor->ClearSelectionSet();
@@ -5010,6 +5018,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			check(GEditor);
 			GEditor->UndoTransaction();
+
+			// Undo can cross the Public/Private boundary (see the known limitation above); refresh
+			// immediately rather than waiting for the next Tick() to pick it up.
+			bCachedIsExternallyReferenceable = IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
 		}
 
 		void FEditor::RedoGraphAction()
@@ -5025,6 +5037,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			check(GEditor);
 			GEditor->RedoTransaction();
+
+			// Redo can cross the Public/Private boundary (see the known limitation above); refresh
+			// immediately rather than waiting for the next Tick() to pick it up.
+			bCachedIsExternallyReferenceable = IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
 		}
 
 		void FEditor::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
@@ -5502,6 +5518,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				return;
 			}
 
+			bCachedIsExternallyReferenceable = IsMetaSoundAssetExternallyReferenceable(MetaSound);
+
 			RefreshEditorContext(*MetaSound);
 
 			GraphConnectionManager->Update(DeltaTime);
@@ -5712,7 +5730,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		{
 			using namespace Metasound::Editor;
 
-			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			if (bCachedIsExternallyReferenceable)
 			{
 				return false;
 			}
