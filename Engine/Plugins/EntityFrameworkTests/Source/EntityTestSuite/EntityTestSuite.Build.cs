@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				[
 					"AssetRegistry",
+					"AutoRTFM",
 					"CoreUObject",
 					"Component",
 					"Engine",

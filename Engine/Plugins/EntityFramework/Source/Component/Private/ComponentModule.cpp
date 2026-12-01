@@ -14,6 +14,7 @@
 #include "SceneGraphMassWorldSupport.h"
 #include "PresentationOrigin.h"
 #include "PlaybackPresentation.h"
+#include "Style/StyleCore.h"
 
 #if WITH_EDITORONLY_DATA
 #include "MetaData/MeshMaterialSlots.h"
@@ -122,6 +123,7 @@ public:
 
 void FComponentModule::StartupModule()
 {
+	UE::SceneGraph::Style::StartupStyles();
 	UE::SceneGraphPlayback::RegisterPlaybackFields();
 
 	UClass* MeshComponentClass = verse::mesh_component::StaticClass();
@@ -172,6 +174,7 @@ void FComponentModule::ShutdownModule()
 #endif // WITH_EDITORONLY_DATA
 
 	FOriginConnectorRegistry::Unregister(PresentationOriginClass);
+	UE::SceneGraph::Style::ShutdownStyles();
 }
 
 IMPLEMENT_MODULE(FComponentModule, Component)
