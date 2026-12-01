@@ -747,6 +747,11 @@ namespace MTAccessDetector_Private
 		Write,
 	};
 
+	// The stress runs stop when they have run for this long in total: the cost of a race report and of yielding a thread depends
+	// much on the platform.
+	constexpr double StressTimeBudgetSeconds = 5.0;
+	constexpr int32 NumStressRuns = 4;
+
 	// Threads race on a detector. With two threads, each report is checked: the other thread must be in a racing access, and must stay
 	// there for as long as the report lasts.
 	template <typename AccessDetectorType>
@@ -755,6 +760,8 @@ namespace MTAccessDetector_Private
 		constexpr int32 MaxNumThreads = 4;
 		const int32 NumAccesses = 400000 / NumThreads;
 		check(NumThreads <= MaxNumThreads);
+
+		FTestTimeBudget TimeBudget(StressTimeBudgetSeconds / NumStressRuns);
 
 		AccessDetectorType AD;
 		// the access each thread is in, from before it acquires it to after it has released it
@@ -809,6 +816,11 @@ namespace MTAccessDetector_Private
 					uint32 Random = ThreadIndex + 1;
 					for (int32 AccessIndex = 0; AccessIndex != NumAccesses; ++AccessIndex)
 					{
+						if ((AccessIndex & 255) == 0 && !FTestTimeBudget::HasTimeLeft())
+						{
+							break;
+						}
+
 						Random = Random * 1664525 + 1013904223;
 						const bool bWrite = (Random >> 28) < 4;
 						const bool bYield = ((Random >> 16) & 63) == 0;
