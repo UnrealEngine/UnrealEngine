@@ -453,7 +453,9 @@ namespace UE::ControlRigEditor::Promises
 			if (!Identity.Contains(TEXT("|")))
 			{
 				AddQualified(SanitizeLabelToken(Identity));
-				if (!bInIdentityShared)
+
+				const bool bIdentityUsableAsLabel = !bInIdentityShared && IsCleanLabel(GetIdentityName(InPromise));
+				if (bIdentityUsableAsLabel)
 				{
 					Candidates.Add(Identity);
 				}
@@ -502,7 +504,10 @@ namespace UE::ControlRigEditor::Promises
 		 * share their unqualified addresses; a module's promise is addressed through its module, so it need not.
 		 *
 		 * A static element keeps its own name. A promise the store remembers a label for takes it again, so a
-		 * derivation never renames what an earlier one named; otherwise the first free candidate, then a count.
+		 * derivation never renames what an earlier one named; otherwise the first free candidate, then a count. A
+		 * label chosen from the candidates or by a count is never the identity of another promise, nor an identity
+		 * several promises share, since an address matches a label before an identity. A label holding a "/" is never
+		 * given, and never taken again from the store, since an address splits its module off at the first "/".
 		 * DerivedName keeps the long name, which addresses still resolve.
 		 */
 		[[nodiscard]] static TMap<FRigPromiseKey, FName> AssignShortLabels(
@@ -528,11 +533,13 @@ namespace UE::ControlRigEditor::Promises
 			{
 				TSet<FName>& Taken = TakenByModule.FindOrAdd(Promise.Key.ModuleName);
 				const FName* const Remembered = InRememberedLabels.Find(Promise.Key);
+				const bool bTakesRememberedLabel = Remembered && IsCleanLabel(*Remembered) && !Taken.Contains(*Remembered);
+
 				if (IsStatic(Promise))
 				{
 					Taken.Add(Promise.Label);
 				}
-				else if (Remembered && !Taken.Contains(*Remembered))
+				else if (bTakesRememberedLabel)
 				{
 					Promise.Label = *Remembered;
 					Taken.Add(Promise.Label);
@@ -555,14 +562,27 @@ namespace UE::ControlRigEditor::Promises
 			for (FRigPromise* const Promise : Pending)
 			{
 				TSet<FName>& Taken = TakenByModule.FindOrAdd(Promise->Key.ModuleName);
-				const bool bIdentityShared = IdentityCountsByModule.FindChecked(Promise->Key.ModuleName).FindChecked(GetIdentityName(*Promise)) > 1;
+				const TMap<FName, int32>& IdentityCounts = IdentityCountsByModule.FindChecked(Promise->Key.ModuleName);
+				const FName IdentityName = GetIdentityName(*Promise);
+				const bool bIdentityShared = IdentityCounts.FindChecked(IdentityName) > 1;
 				const TArray<FString> Candidates = MakeLabelCandidates(*Promise, bIdentityShared);
+
+				// When a name is the identity of another promise, or an identity several promises share, it is not free,
+				// so an address written with it still resolves by identity.
+				const auto IsFree = [&Taken, &IdentityCounts, IdentityName](const FName InName)
+				{
+					const int32* const IdentityCount = IdentityCounts.Find(InName);
+					const bool bOwnUnsharedIdentity = InName == IdentityName && IdentityCount && *IdentityCount == 1;
+					const bool bAddressesAnother = IdentityCount && !bOwnUnsharedIdentity;
+
+					return !InName.IsNone() && !Taken.Contains(InName) && !bAddressesAnother;
+				};
 
 				FName Chosen = NAME_None;
 				for (const FString& Candidate : Candidates)
 				{
 					const FName CandidateName(*Candidate);
-					if (!CandidateName.IsNone() && !Taken.Contains(CandidateName))
+					if (IsFree(CandidateName))
 					{
 						Chosen = CandidateName;
 						break;
@@ -571,7 +591,7 @@ namespace UE::ControlRigEditor::Promises
 				for (int32 Count = 2; Chosen.IsNone(); ++Count)
 				{
 					const FName CountedName(*FString::Printf(TEXT("%s_%d"), *Candidates.Last(), Count));
-					if (!Taken.Contains(CountedName))
+					if (IsFree(CountedName))
 					{
 						Chosen = CountedName;
 					}
