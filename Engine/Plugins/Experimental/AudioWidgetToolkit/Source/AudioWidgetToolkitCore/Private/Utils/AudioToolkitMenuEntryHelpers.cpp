@@ -2,66 +2,558 @@
 
 #include "Utils/AudioToolkitMenuEntryHelpers.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/UserInterfaceActionType.h"
+#include "Framework/MultiBox/MultiBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
 #include "Layout/Geometry.h"
+#include "Math/NumericLimits.h"
 #include "Math/Vector2D.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateTypes.h"
+#include "Utils/AudioToolkitCoreStyle.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/NumericTypeInterface.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "AudioToolkitMenuEntryHelpers"
 
 namespace UE::Audio::WidgetToolkit::MenuEntryHelpers
 {
 	namespace AudioToolkitMenuEntryHelpersPrivate
 	{
-		constexpr float MenuEntryWidth = 80.0f;
+		bool bAlignContextMenuRows = true;
+		FAutoConsoleVariableRef CVarAlignContextMenuRows(
+			TEXT("au.WidgetToolkit.AlignContextMenuRows"),
+			bAlignContextMenuRows,
+			TEXT("1: context menu rows line their labels and controls up in columns. 0: the menu's default layout, with the menu's own labels and check boxes."),
+			ECVF_Default);
+
 		constexpr float ColorSwatchHeight = 16.0f;
+		constexpr float ResetButtonPadding = 4.0f;
+
+		// Less room above and below each option's text than the segmented buttons' style gives, to keep the row compact.
+		const FMargin OptionButtonPadding(8.0f, 1.0f);
+
+		// Room for the check box, with the spacing the menu's own entries use around it.
+		constexpr float GutterWidth = 16.0f;
+		const FMargin GutterPadding(2.0f, 0.0f, 8.0f, 0.0f);
+		const FMargin LabelPadding(2.0f, 0.0f, 0.0f, 0.0f);
+
+		// In its default layout the menu insets labelled widget rows this much further on the right than its own entries;
+		// entries pad their reset button by it so every reset button lines up.
+		constexpr float DefaultLayoutWidgetRowRightInset = 8.0f;
+
+		// The menu's own entries pad their buttons with the block padding; widget rows get it too, plus the button's own side padding, so all rows line up.
+		const FName MenuButtonStyleName = TEXT("Menu.Button");
+		const FName MenuBlockPaddingName = TEXT("Menu.Block.Padding");
+
+		// What fills a row's columns: an optional gutter glyph, the label, an optional control and the reset button.
+		struct FRowContent
+		{
+			TAttribute<FText> Label;
+			TSharedPtr<SWidget> GutterWidget;
+			TSharedPtr<SWidget> ValueWidget;
+			EHorizontalAlignment ValueAlignment = HAlign_Fill;
+			TAttribute<bool> CanReset = false;
+			FSimpleDelegate OnReset;
+		};
+
+		// Shown only while InCanReset holds; hidden rather than collapsed, so the row keeps its width.
+		TSharedRef<SWidget> MakeResetButton(const TAttribute<bool>& InCanReset, const FSimpleDelegate& InOnReset)
+		{
+			const FButtonStyle* ButtonStyle = CoreStyle::GetButtonStyle(CoreStyle::ResetToDefaultButtonStyleName);
+
+			return SNew(SButton)
+				.ButtonStyle(ButtonStyle ? ButtonStyle : &FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+				.Cursor(EMouseCursor::Hand)
+				.ToolTipText(LOCTEXT("ResetToDefaultToolTip", "Reset to default"))
+				.Visibility_Lambda([InCanReset]()
+				{
+					return InCanReset.Get() ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				.OnClicked_Lambda([InOnReset]()
+				{
+					InOnReset.ExecuteIfBound();
+
+					return FReply::Handled();
+				})
+				[
+					SNew(SImage)
+					.Image(CoreStyle::GetBrush(CoreStyle::ResetToDefaultBrushName))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				];
+		}
+
+		TSharedRef<SWidget> MakeRowColumns(const FRowContent& InContent, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+		{
+			return SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(GutterPadding)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.WidthOverride(GutterWidth)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						InContent.GutterWidget.IsValid() ? InContent.GutterWidget.ToSharedRef() : SNullWidget::NullWidget
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(LabelPadding)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.WidthOverride(InLayout.LabelWidth)
+					[
+						SNew(STextBlock)
+						.TextStyle(FCoreStyle::Get(), "Menu.Label")
+						.Text(InContent.Label)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
+				]
+
+				// Fills the rest of the row, so every row's reset button sits on the menu's right edge.
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(InLayout.ValueWidth)
+					.HAlign(InContent.ValueAlignment)
+					[
+						InContent.ValueWidget.IsValid() ? InContent.ValueWidget.ToSharedRef() : SNullWidget::NullWidget
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(ResetButtonPadding, 0.0f, 0.0f, 0.0f)
+				[
+					MakeResetButton(InContent.CanReset, InContent.OnReset)
+				];
+		}
+
+		void AddRowWidget(const TSharedRef<SWidget>& InRow, FMenuBuilder& OutMenuBuilder)
+		{
+			// No label, so the menu adds no indent of its own and the row's padding places every column. The menu's search
+			// matches a label-less row by its first text block, which is the row's label.
+			constexpr bool bNoIndent = true;
+			constexpr bool bSearchable = true;
+
+			OutMenuBuilder.AddWidget(InRow, FText::GetEmpty(), bNoIndent, bSearchable);
+		}
+
+		// The control and its reset button, for a row whose label the menu draws.
+		TSharedRef<SWidget> MakeControlWithResetButton(const FRowContent& InContent, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+		{
+			// The menu stretches this to its right edge; the control fills it, so the reset button sits on that edge.
+			return SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(InLayout.ValueWidth)
+					.HAlign(InContent.ValueAlignment)
+					[
+						InContent.ValueWidget.IsValid() ? InContent.ValueWidget.ToSharedRef() : SNullWidget::NullWidget
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(ResetButtonPadding, 0.0f, 0.0f, 0.0f)
+				[
+					MakeResetButton(InContent.CanReset, InContent.OnReset)
+				];
+		}
+
+		// A row holding a control: not clickable itself, padded to line up with the clickable rows.
+		void AddValueRow(const FRowContent& InContent, const FText& InToolTip, const FAudioToolkitContextMenuLayoutSettings& InLayout, FMenuBuilder& OutMenuBuilder)
+		{
+			if (!bAlignContextMenuRows)
+			{
+				// The menu's default layout: it draws the label, taken once when the menu opens.
+				constexpr bool bNoIndent = false;
+				constexpr bool bSearchable = true;
+
+				OutMenuBuilder.AddWidget(MakeControlWithResetButton(InContent, InLayout), InContent.Label.Get(), bNoIndent, bSearchable, InToolTip);
+
+				return;
+			}
+
+			const FMargin& ButtonPadding = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>(MenuButtonStyleName).NormalPadding;
+			const FMargin RowPadding = FCoreStyle::Get().GetMargin(MenuBlockPaddingName) + FMargin(ButtonPadding.Left, 0.0f, ButtonPadding.Right, 0.0f);
+
+			AddRowWidget(
+				SNew(SBox)
+				.Padding(RowPadding)
+				.ToolTipText(InToolTip)
+				[
+					MakeRowColumns(InContent, InLayout)
+				],
+				OutMenuBuilder
+			);
+		}
+
+		// A row that highlights on hover like the menu's own entries and runs InOnClicked when clicked anywhere but its reset button.
+		// Like the menu's own entries, a click closes a menu built to close after a selection.
+		void AddClickableRow(const FRowContent& InContent, const FText& InToolTip, const FSimpleDelegate& InOnClicked, const FAudioToolkitContextMenuLayoutSettings& InLayout, FMenuBuilder& OutMenuBuilder)
+		{
+			const bool bCloseMenuOnClick = OutMenuBuilder.GetMultiBox()->ShouldCloseWindowAfterMenuSelection();
+
+			AddRowWidget(
+				SNew(SButton)
+				.ButtonStyle(FCoreStyle::Get(), MenuButtonStyleName)
+				.ContentPadding(FCoreStyle::Get().GetMargin(MenuBlockPaddingName))
+				.ToolTipText(InToolTip)
+				.OnClicked_Lambda([InOnClicked, bCloseMenuOnClick]()
+				{
+					// Closed before the click runs, as the menu's own entries do, so a menu the click opens stays open.
+					if (bCloseMenuOnClick)
+					{
+						FSlateApplication::Get().DismissAllMenus();
+					}
+
+					InOnClicked.ExecuteIfBound();
+
+					return FReply::Handled();
+				})
+				[
+					MakeRowColumns(InContent, InLayout)
+				],
+				OutMenuBuilder
+			);
+		}
+
+		// A value passed unbound would never change, so the row keeps it instead and updates it on each change.
+		template <typename ValueType, typename DelegateType>
+		void HoldUnboundValue(TAttribute<ValueType>& InOutValue, DelegateType& InOutOnChanged)
+		{
+			if (InOutValue.IsBound())
+			{
+				return;
+			}
+
+			const TSharedRef<ValueType> HeldValue = MakeShared<ValueType>(InOutValue.Get());
+
+			InOutValue = TAttribute<ValueType>::CreateLambda([HeldValue]()
+			{
+				return *HeldValue;
+			});
+
+			InOutOnChanged = DelegateType::CreateLambda([HeldValue, OnChanged = InOutOnChanged](const ValueType InNewValue)
+			{
+				*HeldValue = InNewValue;
+				OnChanged.ExecuteIfBound(InNewValue);
+			});
+		}
+
+		// Spin boxes take optional bounds and digits; the params give plain ones.
+		template <typename ValueType>
+		TAttribute<TOptional<ValueType>> ToOptionalAttribute(const TAttribute<ValueType>& InAttribute)
+		{
+			if (!InAttribute.IsBound())
+			{
+				return TOptional<ValueType>(InAttribute.Get());
+			}
+
+			return TAttribute<TOptional<ValueType>>::CreateLambda([InAttribute]()
+			{
+				return TOptional<ValueType>(InAttribute.Get());
+			});
+		}
+
+		// The menu's check box, showing InIsChecked. Clicks go to the row, not the glyph.
+		TSharedRef<SWidget> MakeGutterCheckBox(const TAttribute<bool>& InIsChecked)
+		{
+			return SNew(SCheckBox)
+				.Style(FCoreStyle::Get(), "Menu.CheckBox")
+				.Visibility(EVisibility::HitTestInvisible)
+				.IsChecked_Lambda([InIsChecked]()
+				{
+					return InIsChecked.Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+		}
 	}
 
-	void AddColorMenuEntry(const FText& InLabel, const TAttribute<FLinearColor>& InColor, const FOnLinearColorValueChanged& InOnColorCommitted, const TSharedRef<SWidget>& InParentWidget, FMenuBuilder& OutMenuBuilder)
+	void AddColorMenuEntry(
+		const FText& InLabel,
+		const TAttribute<FLinearColor>& InColor,
+		const FOnLinearColorValueChanged& InOnColorCommitted,
+		const TSharedRef<SWidget>& InParentWidget,
+		FMenuBuilder& OutMenuBuilder,
+		const FAudioToolkitContextMenuLayoutSettings& InLayout,
+		const TAttribute<TOptional<FLinearColor>>& InResetColor)
 	{
 		using namespace AudioToolkitMenuEntryHelpersPrivate;
 
-		OutMenuBuilder.AddWidget(
-			SNew(SColorBlock)
-			.Color(InColor)
-			.Size(FVector2D(MenuEntryWidth, ColorSwatchHeight))
-			.OnMouseButtonDown_Lambda([InColor, InOnColorCommitted, InParentWidget](const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+		TAttribute<FLinearColor> Color = InColor;
+		FOnLinearColorValueChanged OnColorCommitted = InOnColorCommitted;
+		HoldUnboundValue(Color, OnColorCommitted);
+
+		FRowContent Content;
+		Content.Label = InLabel;
+
+		Content.ValueWidget = SNew(SColorBlock)
+			.Color(Color)
+			.Size(FVector2D(InLayout.ValueWidth, ColorSwatchHeight))
+			.OnMouseButtonDown_Lambda([Color, OnColorCommitted, InParentWidget](const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 			{
 				if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 				{
 					return FReply::Unhandled();
 				}
 
-				FColorPickerArgs PickerArgs(InColor.Get(), InOnColorCommitted);
+				FColorPickerArgs PickerArgs(Color.Get(), OnColorCommitted);
 				PickerArgs.bUseAlpha = true;
 				PickerArgs.ParentWidget = InParentWidget;
 
 				OpenColorPicker(PickerArgs);
 
 				return FReply::Handled();
-			}),
-			InLabel
-		);
+			});
+
+		Content.CanReset = TAttribute<bool>::CreateLambda([Color, InResetColor]()
+		{
+			const TOptional<FLinearColor> ResetColor = InResetColor.Get();
+
+			return ResetColor.IsSet() && Color.Get() != ResetColor.GetValue();
+		});
+
+		Content.OnReset = FSimpleDelegate::CreateLambda([OnColorCommitted, InResetColor]()
+		{
+			const TOptional<FLinearColor> ResetColor = InResetColor.Get();
+
+			if (ResetColor.IsSet())
+			{
+				OnColorCommitted.ExecuteIfBound(ResetColor.GetValue());
+			}
+		});
+
+		AddValueRow(Content, FText::GetEmpty(), InLayout, OutMenuBuilder);
 	}
 
-	void AddSpinBoxMenuEntry(const FAudioToolkitSpinBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder)
+	void AddSpinBoxMenuEntry(const FAudioToolkitSpinBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout)
 	{
 		using namespace AudioToolkitMenuEntryHelpersPrivate;
 
-		OutMenuBuilder.AddWidget(
-			SNew(SSpinBox<float>)
-			.MinDesiredWidth(MenuEntryWidth)
-			.MinValue(InParams.MinValue)
-			.MaxValue(InParams.MaxValue)
-			.Delta(InParams.Delta)
+		TAttribute<float> Value = InParams.Value;
+		SSpinBox<float>::FOnValueChanged OnValueChanged = InParams.OnValueChanged;
+		HoldUnboundValue(Value, OnValueChanged);
+
+		const TAttribute<float> Delta = InParams.Delta;
+		const TOptional<int32> MaxFractionalDigits = InParams.FractionalDigits;
+		const TOptional<int32> MinFractionalDigits = InParams.MinFractionalDigits.Get(InParams.FractionalDigits);
+		const TAttribute<TOptional<float>> ResetValue = InParams.ResetValue;
+
+		FRowContent Content;
+		Content.Label = InParams.Label;
+
+		// The spin box copies its slider range from MinValue and MaxValue once, when built, so the range is passed as well
+		// for bounds that change while the menu is open.
+		const TAttribute<TOptional<float>> MinValue = ToOptionalAttribute(InParams.MinValue);
+		const TAttribute<TOptional<float>> MaxValue = ToOptionalAttribute(InParams.MaxValue);
+
+		// The compact menu style is part of the aligned layout; the default layout keeps the spin box's own style.
+		const FSpinBoxStyle* SpinBoxStyle = bAlignContextMenuRows ? CoreStyle::GetSpinBoxStyle(CoreStyle::MenuSpinBoxStyleName) : nullptr;
+
+		// The spin box formats its value through this, so the reset button compares values as the spin box shows them.
+		const TSharedRef<TDefaultNumericTypeInterface<float>> NumberFormat = MakeShared<TDefaultNumericTypeInterface<float>>();
+
+		Content.ValueWidget = SNew(SSpinBox<float>)
+			.Style(SpinBoxStyle ? SpinBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+			.TypeInterface(NumberFormat)
+			.MinValue(MinValue)
+			.MaxValue(MaxValue)
+			.MinSliderValue(MinValue)
+			.MaxSliderValue(MaxValue)
+			.Delta(Delta)
 			.AlwaysUsesDeltaSnap(true)
-			.MinFractionalDigits(InParams.FractionalDigits)
-			.MaxFractionalDigits(InParams.FractionalDigits)
-			.Value(InParams.Value)
-			.OnValueChanged(InParams.OnValueChanged),
-			InParams.Label
-		);
+			.MinFractionalDigits(MinFractionalDigits)
+			.MaxFractionalDigits(MaxFractionalDigits)
+			.Value(Value)
+			.OnValueChanged(OnValueChanged);
+
+		// Held to the current bounds, as the spin box holds the values it commits, since both can change while the menu is open.
+		const auto GetBoundedResetValue = [ResetValue, MinValue, MaxValue]() -> TOptional<float>
+		{
+			const TOptional<float> Reset = ResetValue.Get();
+
+			if (!Reset.IsSet())
+			{
+				return Reset;
+			}
+
+			return FMath::Clamp(Reset.GetValue(), MinValue.Get().Get(TNumericLimits<float>::Lowest()), MaxValue.Get().Get(TNumericLimits<float>::Max()));
+		};
+
+		// Values that show the same in the spin box count as the reset value.
+		Content.CanReset = TAttribute<bool>::CreateLambda([Value, GetBoundedResetValue, NumberFormat]()
+		{
+			const TOptional<float> Reset = GetBoundedResetValue();
+
+			return Reset.IsSet() && NumberFormat->ToString(Value.Get()) != NumberFormat->ToString(Reset.GetValue());
+		});
+
+		Content.OnReset = FSimpleDelegate::CreateLambda([OnValueChanged, GetBoundedResetValue]()
+		{
+			const TOptional<float> Reset = GetBoundedResetValue();
+
+			if (Reset.IsSet())
+			{
+				OnValueChanged.ExecuteIfBound(Reset.GetValue());
+			}
+		});
+
+		AddValueRow(Content, InParams.ToolTip, InLayout, OutMenuBuilder);
+	}
+
+	void AddCheckBoxMenuEntry(const FAudioToolkitCheckBoxMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+	{
+		using namespace AudioToolkitMenuEntryHelpersPrivate;
+
+		TAttribute<bool> IsChecked = InParams.IsChecked;
+		TDelegate<void(bool)> OnCheckedChanged = InParams.OnCheckedChanged;
+		HoldUnboundValue(IsChecked, OnCheckedChanged);
+
+		const TAttribute<TOptional<bool>> ResetValue = InParams.ResetValue;
+
+		FRowContent Content;
+		Content.Label = InParams.Label;
+		Content.GutterWidget = MakeGutterCheckBox(IsChecked);
+
+		Content.CanReset = TAttribute<bool>::CreateLambda([IsChecked, ResetValue]()
+		{
+			const TOptional<bool> Reset = ResetValue.Get();
+
+			return Reset.IsSet() && IsChecked.Get() != Reset.GetValue();
+		});
+
+		Content.OnReset = FSimpleDelegate::CreateLambda([OnCheckedChanged, ResetValue]()
+		{
+			const TOptional<bool> Reset = ResetValue.Get();
+
+			if (Reset.IsSet())
+			{
+				OnCheckedChanged.ExecuteIfBound(Reset.GetValue());
+			}
+		});
+
+		const FSimpleDelegate OnClicked = FSimpleDelegate::CreateLambda([IsChecked, OnCheckedChanged]()
+		{
+			OnCheckedChanged.ExecuteIfBound(!IsChecked.Get());
+		});
+
+		if (!bAlignContextMenuRows)
+		{
+			// The menu's default layout: its own toggle entry, with the label and the reset button as the entry's content.
+			const FUIAction ToggleAction(
+				FExecuteAction::CreateLambda([OnClicked]() { OnClicked.ExecuteIfBound(); }),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([IsChecked]() { return IsChecked.Get(); }));
+
+			const TSharedRef<SWidget> EntryContent = SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.TextStyle(FCoreStyle::Get(), "Menu.Label")
+					.Text(InParams.Label)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(ResetButtonPadding, 0.0f, DefaultLayoutWidgetRowRightInset, 0.0f)
+				[
+					MakeResetButton(Content.CanReset, Content.OnReset)
+				];
+
+			OutMenuBuilder.AddMenuEntry(ToggleAction, EntryContent, NAME_None, InParams.ToolTip, EUserInterfaceActionType::ToggleButton);
+
+			return;
+		}
+
+		AddClickableRow(Content, InParams.ToolTip, OnClicked, InLayout, OutMenuBuilder);
+	}
+
+	void AddChoiceMenuEntry(const FAudioToolkitChoiceMenuEntryParams& InParams, FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout)
+	{
+		using namespace AudioToolkitMenuEntryHelpersPrivate;
+
+		TAttribute<int32> SelectedIndex = InParams.SelectedIndex;
+		TDelegate<void(int32)> OnSelected = InParams.OnSelected;
+		HoldUnboundValue(SelectedIndex, OnSelected);
+
+		const TAttribute<TOptional<int32>> ResetIndex = InParams.ResetIndex;
+
+		// The editor's segmented buttons, one per option, spread across the control column.
+		const TSharedRef<SSegmentedControl<int32>> OptionButtons = SNew(SSegmentedControl<int32>)
+			.UniformPadding(OptionButtonPadding)
+			.Value(SelectedIndex)
+			.OnValueChanged(SSegmentedControl<int32>::FOnValueChanged::CreateLambda([OnSelected](const int32 InIndex)
+			{
+				OnSelected.ExecuteIfBound(InIndex);
+			}));
+
+		for (int32 Index = 0; Index < InParams.Options.Num(); ++Index)
+		{
+			constexpr bool bRebuildChildren = false;
+
+			OptionButtons->AddSlot(Index, bRebuildChildren)
+				.Text(InParams.Options[Index]);
+		}
+
+		OptionButtons->RebuildChildren();
+
+		FRowContent Content;
+		Content.Label = InParams.Label;
+		Content.ValueWidget = OptionButtons;
+
+		Content.CanReset = TAttribute<bool>::CreateLambda([SelectedIndex, ResetIndex]()
+		{
+			const TOptional<int32> Reset = ResetIndex.Get();
+
+			return Reset.IsSet() && SelectedIndex.Get() != Reset.GetValue();
+		});
+
+		Content.OnReset = FSimpleDelegate::CreateLambda([OnSelected, ResetIndex]()
+		{
+			const TOptional<int32> Reset = ResetIndex.Get();
+
+			if (Reset.IsSet())
+			{
+				OnSelected.ExecuteIfBound(Reset.GetValue());
+			}
+		});
+
+		AddValueRow(Content, InParams.ToolTip, InLayout, OutMenuBuilder);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
