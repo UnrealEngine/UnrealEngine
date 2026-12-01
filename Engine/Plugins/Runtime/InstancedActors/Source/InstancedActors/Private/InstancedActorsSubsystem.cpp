@@ -987,7 +987,7 @@ AInstancedActorsManager* UInstancedActorsSubsystem::FindInjectionManager(TSubcla
 		if (bLogFailure)
 		{
 			UE_LOGF(LogInstancedActors, Warning, "Ambiguous injection at %ls for %ls between %ls and %ls",
-				*Position.ToString(), *GetNameSafe(SourceActorClass.Get()), *SelectedManager->GetPathName(), *AmbiguousManager->GetPathName());
+				*Position.ToString(), *GetNameSafe(SourceActorClass.Get()), *GetPathNameSafe(SelectedManager), *AmbiguousManager->GetPathName());
 		}
 		return nullptr;
 	}

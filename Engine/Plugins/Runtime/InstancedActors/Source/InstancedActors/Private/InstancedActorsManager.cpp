@@ -613,14 +613,17 @@ void AInstancedActorsManager::MaterializePendingReplicatedInjectedInstanceData()
 			return Current && *Current == InstanceData;
 		};
 		const bool bHasPendingInstances = InstanceData->NumInstances < InstanceData->InjectedLocalTransforms.Num() || InstanceData->PendingReplicatedInjectedSpawns.Contains(true);
-		if (bHasPendingInstances && IsCurrentRequest() && InitializeInjectedInstanceData(*InstanceData) && IsCurrentRequest())
+		if (bHasPendingInstances && IsCurrentRequest() && InitializeInjectedInstanceData(*InstanceData))
 		{
-			// Initialization callbacks can receive newer state
-			if (InstanceData->bReplicatedInjectedTransformsNeedImport)
+			// Initialization callbacks can replace the request or receive newer state
+			if (IsCurrentRequest())
 			{
-				continue;
+				if (InstanceData->bReplicatedInjectedTransformsNeedImport)
+				{
+					continue;
+				}
+				SpawnPendingInjectedInstances(*InstanceData, InstanceData->InjectedLocalTransforms.Num() - InstanceData->NumInstances);
 			}
-			SpawnPendingInjectedInstances(*InstanceData, InstanceData->InjectedLocalTransforms.Num() - InstanceData->NumInstances);
 		}
 		// Callbacks may receive more records, remove the request only after those are consumed too
 		if (IsValid(InstanceData) && IsCurrentRequest() && InstanceData->NumInstances == InstanceData->InjectedLocalTransforms.Num() && InstanceData->AreAllReplicatedInjectedTransformsImported())
