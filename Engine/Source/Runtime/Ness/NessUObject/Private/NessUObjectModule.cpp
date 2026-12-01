@@ -24,6 +24,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
 #include "UObject/FieldPathProperty.h"
@@ -328,31 +329,60 @@ void FNessBindingCapture::DispatchDefaultBinds()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(DispatchDefaultBinds);
 
-	TSet<FBindId> Queued;
-	Swap(Queued, PendingDefaultBinds);
-
-	TArray<FIndexedStruct> Ready;
-	Ready.Reserve(Queued.Num());
-	for (FBindId Id : Queued)
+	TArray<FBindId> Ready;
 	{
-		const UStruct* Struct = FindDynamicStructOwner(Id);
-		if (!Struct)
+		TSet<FBindId> Queued;
+		Swap(Queued, PendingDefaultBinds);
+		Ready.Reserve(Queued.Num());
+		for (FBindId Id : Queued)
 		{
-			continue;
+			const UStruct* Struct = FindDynamicStructOwner(Id);
+			if (!Struct)
+			{
+				continue;
+			}
+			// Bound directly in the meantime, like a property bag the loader rebinds under a dropped id
+			if (GUE.Defaults.IsBound(Id))
+			{
+				continue;
+			}
+			if (Struct->HasAnyFlags(RF_NeedLoad) || Struct->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+			{
+				PendingDefaultBinds.Add(Id);
+				continue;
+			}
+			Ready.Add(Id);
 		}
-		// Bound directly in the meantime, like a property bag the loader rebinds under a dropped id
-		if (GUE.Defaults.IsBound(Id))
-		{
-			continue;
-		}
-		if (Struct->HasAnyFlags(RF_NeedLoad) || Struct->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
-		{
-			PendingDefaultBinds.Add(Id);
-			continue;
-		}
-		Ready.Add({Id, Struct});
 	}
-	BindStructDefaults(Ready);
+
+	// Built apart from the runtime globals: constructors are foreign code, some load or create objects (even though they
+	// probably shouldn't), and a load binds, relinks and drops structs
+	struct FPrepared
+	{
+		FBindId				Id;
+		const UStruct*		Struct;
+		FPreparedDefault	Default;
+	};
+	TArray<FPrepared> Prepared;
+	Prepared.Reserve(Ready.Num());
+	for (FBindId Id : Ready)
+	{
+		// Dropped or rebound by an earlier constructor
+		if (const UStruct* Struct = FindDynamicStructOwner(Id))
+		{
+			Prepared.Add({Id, Struct, PrepareStructDefault(Struct)});
+		}
+	}
+
+	for (FPrepared& Item : Prepared)
+	{
+		// Dropped, rebound or queued again while the defaults were built. A requeued id is built at the next dispatch
+		if (FindDynamicStructOwner(Item.Id) != Item.Struct || PendingDefaultBinds.Contains(Item.Id) || GUE.Defaults.IsBound(Item.Id))
+		{
+			continue;
+		}
+		CommitStructDefault(Item.Id, MoveTemp(Item.Default));
+	}
 }
 
 
