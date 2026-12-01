@@ -18,11 +18,6 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogPixelStreamingBackBufferComposited, Log, VeryVerbose);
 DEFINE_LOG_CATEGORY(LogPixelStreamingBackBufferComposited);
 
-/** Pass to push our texture to the rest of the pixel streaming pipeline */
-BEGIN_SHADER_PARAMETER_STRUCT(FExtractCompositedTextureParameters, )
-RDG_TEXTURE_ACCESS(Input, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
-
 /** Pass to simple copy one texture to another */
 BEGIN_SHADER_PARAMETER_STRUCT(FCopyToStagingParameters, )
 RDG_TEXTURE_ACCESS(Input, ERHIAccess::CopySrc)
@@ -188,14 +183,26 @@ void FPixelStreamingVideoInputBackBufferComposited::CompositeWindows()
 	// composited texture as well as the top-left point
 	FIntPoint TopLeft = FIntPoint(MAX_int32, MAX_int32);
 	FIntPoint BottomRight = FIntPoint(MIN_int32, MIN_int32);
+	bool bHasVisibleWindow = false;
 	for (FTexturedWindow& CurrentWindow : TopLevelWindows)
 	{
 		FIntPoint TextureExtent = VectorMin(CurrentWindow.GetTexture()->GetDesc().Extent, CurrentWindow.GetSizeInScreen().IntPoint());
+		if (TextureExtent.X == 0 || TextureExtent.Y == 0)
+		{
+			continue;
+		}
+
+		bHasVisibleWindow = true;
 		FIntPoint WindowPosition = FIntPoint(CurrentWindow.GetPositionInScreen().X, CurrentWindow.GetPositionInScreen().Y);
 		// Update the top left to be the element-wise minimum
 		TopLeft = VectorMin(TopLeft, WindowPosition);
 		// Update the bottom right to be the element-wise maximum
 		BottomRight = VectorMax(BottomRight, (WindowPosition + TextureExtent));
+	}
+
+	if (!bHasVisibleWindow)
+	{
+		return;
 	}
 
 	// Shader globals used in the conversion pass
@@ -207,7 +214,7 @@ void FPixelStreamingVideoInputBackBufferComposited::CompositeWindows()
 	FModifyAlphaSwizzleRgbaPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FModifyAlphaSwizzleRgbaPS::FConversionOp>(ConversionOperation);
 
-	FTextureRHIRef OutTexture = nullptr;
+	TRefCountPtr<IPooledRenderTarget> ExtractedTexture;
 	{
 		// FRDGBuilder uses a global allocator which can cause race conditions
 		// To prevent issues its lifetime needs to end as soon as it has executed
@@ -266,22 +273,13 @@ void FPixelStreamingVideoInputBackBufferComposited::CompositeWindows()
 			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VideoInputBackBufferCompositedSwizzle"), View, OutputViewport, InputViewport, VertexShader, PixelShader, PixelShaderParameters);
 		}
 
-		// Final pass to extract the composited frames underlying RHI resource for passing to the rest of the pixel streaming pipeline
-		FExtractCompositedTextureParameters* PassParameters = GraphBuilder.AllocParameters<FExtractCompositedTextureParameters>();
-		PassParameters->Input = CompositedTexture;
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("PushCompositedFrame"),
-			PassParameters,
-			ERDGPassFlags::Readback,
-			[CompositedTexture, &OutTexture, this](FRHICommandList&) {
-				// Our composition is complete out the underlying rhi resource
-				OutTexture = CompositedTexture->GetRHI();
-			});
+		// Extract the composited frame for passing to the rest of the pixel streaming pipeline
+		GraphBuilder.QueueTextureExtraction(CompositedTexture, &ExtractedTexture, ERHIAccess::CopySrc);
 
 		GraphBuilder.Execute();
 	}
 
-	OnFrame(FPixelCaptureInputFrameRHI(OutTexture));
+	OnFrame(FPixelCaptureInputFrameRHI(ExtractedTexture->GetRHI()));
 
 	// Update any subscribed streamers to let them know our composited frame size and position. This way it can correctly scale input from the browser
 	*SharedFrameRect.Get() = FIntRect(TopLeft, BottomRight);

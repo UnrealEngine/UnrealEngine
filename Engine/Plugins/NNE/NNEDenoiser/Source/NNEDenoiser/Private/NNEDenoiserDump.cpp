@@ -13,14 +13,11 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphEvent.h"
+#include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
 #include "Tasks/Task.h"
 #include "Windows/WindowsPlatformProcess.h"
-
-BEGIN_SHADER_PARAMETER_STRUCT(FDumpBufferPassParameters, )
-	RDG_BUFFER_ACCESS(Buffer, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace UE::NNEDenoiser::Private
 {
@@ -56,20 +53,16 @@ void ScheduleDumpBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, const F
 	FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*FilePathLocal);
 
 	TSharedRef<FRHIGPUBufferReadback> Readback = MakeShared<FRHIGPUBufferReadback>(FName(Name));
-	FRHIGPUBufferReadback* ReadbackPtr = &Readback.Get();
 
-	auto* PassParameters = GraphBuilder.AllocParameters<FDumpBufferPassParameters>();
-	PassParameters->Buffer = Buffer;
+	AddEnqueueCopyPass(GraphBuilder, &Readback.Get(), Buffer, 0u);
 
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("DebugDumpBuffer(%s)", *Name),
-		PassParameters,
-		ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-		[PassParameters, ReadbackPtr](FRHICommandList& RHICommandList)
-		{
-			ReadbackPtr->EnqueueCopy(RHICommandList, PassParameters->Buffer->GetRHI());
-		}
-	);
+	UE::Tasks::FTaskEvent CopyRecordedEvent(UE_SOURCE_LOCATION);
+	GraphBuilder.AddPostExecuteCallback([CopyRecordedEvent]()
+	{
+		UE::Tasks::FTaskEvent Event = CopyRecordedEvent;
+		Event.AddPrerequisites(FRDGBuilder::GetAsyncExecuteTask());
+		Event.Trigger();
+	});
 
 	Tasks::Launch(UE_SOURCE_LOCATION, [Readback, Name, FilePathLocal]()
 	{
@@ -118,7 +111,7 @@ void ScheduleDumpBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, const F
 		{
 			UE_LOGF(LogNNEDenoiser, Error, "Failed to write dump for '%ls' to %ls", *Name, *Filename);
 		}
-	});
+	}, Tasks::Prerequisites(CopyRecordedEvent));
 }
 
 } // namespace UE::NNEDenoiser::Private

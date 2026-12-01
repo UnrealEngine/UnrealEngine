@@ -4,6 +4,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "PixelShaderUtils.h"
+#include "RenderGraphUtils.h"
+#include "RHIGPUReadback.h"
 #include "SceneView.h"
 #include "SceneRendering.h"
 #include "RendererInterface.h"
@@ -13,6 +15,7 @@
 #include "ShaderCompiler.h"
 #include "LogRenderer.h"
 #include "MegaLights/MegaLights.h"
+#include "Tasks/Task.h"
 
 
 static TAutoConsoleVariable<float> CVarSubstrateOpaqueMaterialRoughRefractionBlurScale(
@@ -407,10 +410,6 @@ class FRoughRefracDataCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, TraceSqrtSampleCount)
 	END_SHADER_PARAMETER_STRUCT()
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FBufferReadBackParam, )
-		RDG_BUFFER_ACCESS(Buffer, ERHIAccess::CopySrc)
-	END_SHADER_PARAMETER_STRUCT()
-
 	static const uint32 ThreadGroupSize = 64;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -433,6 +432,57 @@ class FRoughRefracDataCS : public FGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FRoughRefracDataCS, "/Engine/Private/Substrate/SubstrateRoughRefraction.usf", "RoughRefracDataCS", SF_Compute);
+
+namespace
+{
+	struct FRoughRefracDataReadback
+	{
+		FRHIGPUBufferReadback Readback{ TEXT("Substrate.RoughRefracData") };
+		TOptional<UE::Tasks::FTask> RecordTask;
+	};
+
+	TUniquePtr<FRoughRefracDataReadback> RoughRefracDataReadback;
+	bool bRoughRefracDataDumpDone = false;
+}
+
+static void DumpRoughRefracDataIfReady(uint32 RoughRefracDataByteSize)
+{
+	FRoughRefracDataReadback& Pending = *RoughRefracDataReadback;
+	if (!Pending.RecordTask || !Pending.RecordTask->IsCompleted() || !Pending.Readback.IsReady())
+	{
+		return;
+	}
+
+	const float* RoughRefracDataFloat = static_cast<const float*>(Pending.Readback.Lock(RoughRefracDataByteSize));
+	if (!RoughRefracDataFloat)
+	{
+		RoughRefracDataReadback.Reset();
+		return;
+	}
+
+	FString OutString;
+	const uint32 PointCount = FRoughRefracDataCS::ThreadGroupSize;
+	for (uint32 i = 0; i < PointCount; ++i)
+	{
+		OutString.Appendf(TEXT("%5.5f %5.5f\n"), RoughRefracDataFloat[i * 2 + 0], RoughRefracDataFloat[i * 2 + 1]);
+	}
+
+	Pending.Readback.Unlock();
+	RoughRefracDataReadback.Reset();
+	bRoughRefracDataDumpDone = true;
+
+	FString Filename = "RoughRefracData.txt";
+	FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Filename);
+	FFileHelper::SaveStringToFile( OutString, *FullPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_None);
+
+	// Example of commands to find a fit in Mathematica
+	//	dataRV = Import["D:\\...\\RoughRefracData.txt", "Table"]
+	//	L0 = ListPlot[dataRV]
+	//	fitModel = With[{order = 4, dat = dataRV}, LinearModelFit[dat, Flatten@Outer[Times, Sequence @@	Transpose@Array[Power[{x}, #   - 1] &, order + 1]], { x }]]
+	//	fitModel[x]
+	//	Show[Plot[fitModel[x], {x, 0, 1}, PlotStyle -> Blue], ListPlot[dataRV, PlotStyle->Directive[Red, Opacity[0.5]]]]
+	//	fitModel[0.0]
+}
 
 #endif // SUBSTRATE_ROUGH_REFRACTION_RND
 
@@ -544,72 +594,18 @@ void SubstrateRoughRefractionRnD(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 			}
 
 			// Read back the data on CPU
+			if (RoughRefracDataReadback)
 			{
-				FRoughRefracDataCS::FBufferReadBackParam* PassParameters = GraphBuilder.AllocParameters<FRoughRefracDataCS::FBufferReadBackParam>();
-				PassParameters->Buffer = RoughRefracDataBuffer;
+				DumpRoughRefracDataIfReady(RoughRefracDataByteSize);
+			}
+			else if (!bRoughRefracDataDumpDone)
+			{
+				RoughRefracDataReadback = MakeUnique<FRoughRefracDataReadback>();
+				AddEnqueueCopyPass(GraphBuilder, &RoughRefracDataReadback->Readback, RoughRefracDataBuffer, RoughRefracDataByteSize);
 
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("Substrate::FRoughRefracData ReadBack"),
-					PassParameters,
-					ERDGPassFlags::Readback,
-					[RoughRefracDataBuffer, RoughRefracDataByteSize](FRHICommandListImmediate& RHICmdList)
+				GraphBuilder.AddPostExecuteCallback([Pending = RoughRefracDataReadback.Get()]
 				{
-					check(IsInRenderingThread());
-					FStagingBufferRHIRef StagingBuffer;
-					StagingBuffer = RHICreateStagingBuffer();
-					// Copy memory from GPU to CPU
-					RHICmdList.CopyToStagingBuffer(RoughRefracDataBuffer->GetRHI(), StagingBuffer, 0, RoughRefracDataByteSize);
-
-					// Submit all GPU work so far wait for completion.
-					static const FName FenceName("DumpGPU.BufferFence");
-					FGPUFenceRHIRef Fence = RHICreateGPUFence(FenceName);
-					Fence->Clear();
-					RHICmdList.WriteGPUFence(Fence);
-					RHICmdList.SubmitAndBlockUntilGPUIdle();
-
-					// Lock the buffer for read back
-					void* RoughRefracData = RHICmdList.LockStagingBuffer(StagingBuffer, Fence.GetReference(), 0, RoughRefracDataByteSize);
-					if (RoughRefracData)
-					{
-						// Dump to file
-						RHICmdList.UnlockStagingBuffer(StagingBuffer);
-
-						float* RoughRefracDataFloat = (float*)RoughRefracData;
-
-						static bool bDataDumpDone = false;
-						if (!bDataDumpDone)
-						{
-							bDataDumpDone = true;
-
-							IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-							FString Filename = "RoughRefracData.txt";
-							FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Filename);
-
-							FString OutString;
-							const uint32 PointCount = FRoughRefracDataCS::ThreadGroupSize;
-							for (int i = 0; i < PointCount; ++i)
-							{
-								OutString.Appendf(TEXT("%5.5f %5.5f\n"), RoughRefracDataFloat[i * 2 + 0], RoughRefracDataFloat[i * 2 + 1]);
-							}
-
-							FFileHelper::SaveStringToFile( OutString, *FullPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_None);
-
-							// Example of commands to find a fit in Mathematica
-							//	dataRV = Import["D:\\...\\RoughRefracData.txt", "Table"]
-							//	L0 = ListPlot[dataRV]
-							//	fitModel = With[{order = 4, dat = dataRV}, LinearModelFit[dat, Flatten@Outer[Times, Sequence @@	Transpose@Array[Power[{x}, #   - 1] &, order + 1]], { x }]]
-							//	fitModel[x]
-							//	Show[Plot[fitModel[x], {x, 0, 1}, PlotStyle -> Blue], ListPlot[dataRV, PlotStyle->Directive[Red, Opacity[0.5]]]]
-							//	fitModel[0.0]
-						}
-					}
-					//else
-					//{
-					//	check(false);
-					//}
-
-					StagingBuffer = nullptr;
-					Fence = nullptr;
+					Pending->RecordTask = FRDGBuilder::GetAsyncExecuteTask();
 				});
 			}
 		}

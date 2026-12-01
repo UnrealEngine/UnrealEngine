@@ -27,9 +27,9 @@
 #include "NNETypes.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
-#include "ShaderParameterMacros.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectPtr.h"
@@ -43,10 +43,6 @@ bool FNNEModelTestBase::RunTest(const FString& Parameters) { return false; }
 
 namespace UE::NNEModelTests::Private
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FReadbackPassParameters, )
-		RDG_BUFFER_ACCESS_ARRAY(Buffers)
-	END_SHADER_PARAMETER_STRUCT()
-
 	static FAutoConsoleCommand NNEModelTests_Reload(
 		TEXT("NNEModelTests.Reload"), TEXT("Reload all the NNEModelTests inside this project."),
 		FConsoleCommandDelegate::CreateStatic(
@@ -693,7 +689,6 @@ protected:
 					}
 
 					// Create output bindings
-					UE::NNEModelTests::Private::FReadbackPassParameters* ReadbackParameters = RDGBuilder.AllocParameters<UE::NNEModelTests::Private::FReadbackPassParameters>();
 					TArray<UE::NNE::FTensorBindingRDG> OutputBindings;
 					for (int32 i = 0; i < Outputs.Num(); i++)
 					{
@@ -708,31 +703,24 @@ protected:
 						Binding.Buffer = RDGBuilder.CreateBuffer(Desc, TEXT("NNEModelTests.OutputBuffer"), ERDGBufferFlags::None);
 #endif
 
-						ReadbackParameters->Buffers.Emplace(Binding.Buffer, ERHIAccess::CopySrc);
 						OutputBindings.Add(Binding);
 					}
 
 					// Enqueue the neural network
 					ModelInstanceRDG->EnqueueRDG(RDGBuilder, InputBindings, OutputBindings);
 
-					// Enqueue the copy back pass, passing the output buffers as arguments to be read
+					// Enqueue the copy back passes, reading the output buffers
 					TArray<FRHIGPUBufferReadback> Readbacks;
-					RDGBuilder.AddPass(
-						RDG_EVENT_NAME("FReadbackManager_EnqueueReadbacks"),
-						ReadbackParameters,
-						ERDGPassFlags::Readback | ERDGPassFlags::NeverCull,
-						[&ReadbackParameters, &Readbacks, &ModelName, &Outputs](FRHICommandListImmediate& AddPassRHICmdList)
-						{
-							for (int32 i = 0; i < ReadbackParameters->Buffers.Num(); i++)
-							{
-								FRHIGPUBufferReadback& Readback = Readbacks.Emplace_GetRef(*(ModelName + FString(".BufferReadback.") + FString::FromInt(i)));
-								Readback.EnqueueCopy(AddPassRHICmdList, ReadbackParameters->Buffers[i]->GetRHI(), Outputs[i].Num());
-							}
-						}
-					);
+					Readbacks.Reserve(OutputBindings.Num());
+					for (int32 i = 0; i < OutputBindings.Num(); i++)
+					{
+						FRHIGPUBufferReadback& Readback = Readbacks.Emplace_GetRef(*(ModelName + FString(".BufferReadback.") + FString::FromInt(i)));
+						AddEnqueueCopyPass(RDGBuilder, &Readback, OutputBindings[i].Buffer, Outputs[i].Num());
+					}
 
 					// Execute the graph and wait for it to be done
 					RDGBuilder.Execute();
+					FRDGBuilder::WaitForAsyncExecuteTask();
 					RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 					// Copy the results

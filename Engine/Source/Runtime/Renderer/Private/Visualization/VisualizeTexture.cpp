@@ -13,6 +13,7 @@
 #include "RDGEndpoints.h"
 #include "RenderBroker.h"
 #include "PixelShaderUtils.h"
+#include "RHIGPUReadback.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
@@ -20,6 +21,7 @@
 #include "RenderingThread.h"
 #include "SceneRendering.h"
 #include "ScreenPass.h"
+#include "Tasks/Task.h"
 #include "UnrealEngine.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVisualizeTexture, Log, All);
@@ -693,34 +695,65 @@ namespace UE::Renderer::VisualizeTexture
 
 		void AddSaveBitmapPass(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture, const FIntRect& Rect)
 		{
-			FReadSurfaceDataFlags ReadDataFlags;
-			ReadDataFlags.SetLinearToGamma(false);
+			check(Texture->Desc.Format == PF_B8G8R8A8);
 
-			AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("SaveBitmap"), Texture,
-				[Texture, Rect, ReadDataFlags](FRHICommandListImmediate& RHICmdList)
+			TSharedRef<FRHIGPUTextureReadback> Readback = MakeShared<FRHIGPUTextureReadback>(TEXT("VisualizeTexture.SaveBitmap"));
+			AddEnqueueCopyPass(GraphBuilder, &Readback.Get(), Texture, FResolveRect(Rect));
+
+			GraphBuilder.AddPostExecuteCallback([Readback, Size = Rect.Size()]
 			{
-				TArray<FColor> Bitmap;
-				RHICmdList.ReadSurfaceData(Texture->GetRHI(), Rect, Bitmap, ReadDataFlags);
-
-				// if the format and texture type is supported
-				if (Bitmap.Num())
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [Readback, Size]
 				{
-					// Create screenshot folder if not already present.
-					IFileManager::Get().MakeDirectory(*FPaths::ScreenShotDir(), true);
+					while (!Readback->IsReady())
+					{
+						FPlatformProcess::Sleep(0.01f);
+					}
 
-					const FString Filename(FPaths::ScreenShotDir() / TEXT("VisualizeTexture"));
+					// Mapping the staging texture requires the rendering thread.
+					ENQUEUE_RENDER_COMMAND(VisualizeTextureSaveBitmap)([Readback, Size](FRHICommandListImmediate&)
+					{
+						int32 RowPitchInPixels = 0;
+						const FColor* Data = static_cast<const FColor*>(Readback->Lock(RowPitchInPixels));
+						if (!Data)
+						{
+							UE_LOGF(LogVisualizeTexture, Error, "Failed to save BMP for VisualizeTexture, the readback failed");
+							return;
+						}
 
-					const uint32 ExtendXWithMSAA = Bitmap.Num() / Rect.Height();
+						// OpenGL stores B8G8R8A8 render targets as RGBA rows, bottom row first.
+						const bool bIsOpenGL = IsOpenGLPlatform(GMaxRHIShaderPlatform);
 
-					// Save the contents of the array to a bitmap file. (24bit only so alpha channel is dropped)
-					FFileHelper::CreateBitmap(*Filename, ExtendXWithMSAA, Rect.Height(), Bitmap.GetData());
+						TArray<FColor> Bitmap;
+						Bitmap.SetNumUninitialized(Size.X * Size.Y);
+						for (int32 Y = 0; Y < Size.Y; ++Y)
+						{
+							const int32 SourceRow = bIsOpenGL ? Size.Y - 1 - Y : Y;
+							FMemory::Memcpy(&Bitmap[Y * Size.X], Data + SourceRow * RowPitchInPixels, Size.X * sizeof(FColor));
+						}
 
-					UE_LOGF(LogVisualizeTexture, Display, "Content was saved to \"%ls\"", *FPaths::ScreenShotDir());
-				}
-				else
-				{
-					UE_LOGF(LogVisualizeTexture, Error, "Failed to save BMP for VisualizeTexture, format or texture type is not supported");
-				}
+						Readback->Unlock();
+
+						if (bIsOpenGL)
+						{
+							for (FColor& Color : Bitmap)
+							{
+								Swap(Color.R, Color.B);
+							}
+						}
+
+						// Create screenshot folder if not already present.
+						const FString ScreenShotDir = FPaths::ScreenShotDir();
+						const bool bCreateTree = true;
+						IFileManager::Get().MakeDirectory(*ScreenShotDir, bCreateTree);
+
+						const FString Filename(ScreenShotDir / TEXT("VisualizeTexture"));
+
+						// Save the contents of the array to a bitmap file. (24bit only so alpha channel is dropped)
+						FFileHelper::CreateBitmap(*Filename, Size.X, Size.Y, Bitmap.GetData());
+
+						UE_LOGF(LogVisualizeTexture, Display, "Content was saved to \"%ls\"", *ScreenShotDir);
+					});
+				}, UE::Tasks::Prerequisites(FRDGBuilder::GetAsyncExecuteTask()));
 			});
 		}
 
