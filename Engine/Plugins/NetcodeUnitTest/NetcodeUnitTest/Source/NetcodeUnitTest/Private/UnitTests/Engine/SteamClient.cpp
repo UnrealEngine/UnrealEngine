@@ -48,7 +48,7 @@ void USteamClient::InitializeEnvironmentSettings()
 {
 	Super::InitializeEnvironmentSettings();
 
-	BaseServerParameters += TEXT(" -NetDriverOverrides=OnlineSubsystemSteam.SteamNetDriver");
+	BaseServerParameters += TEXT(" -NetDriverOverrides=SocketSubsystemSteamIP.SteamNetDriver");
 
 	// The base unit test code tries to disable Steam - strip that out
 	BaseServerParameters = BaseServerParameters.Replace(TEXT("-NoSteam"), TEXT(""));
@@ -88,7 +88,7 @@ void USteamClient::NotifyAlterMinClient(FMinClientParms& Parms)
 {
 	Super::NotifyAlterMinClient(Parms);
 
-	Parms.NetDriverClass = TEXT("OnlineSubsystemSteam.SteamNetDriver");
+	Parms.NetDriverClass = TEXT("SocketSubsystemSteamIP.SteamNetDriver");
 	Parms.ServerAddress = FString(TEXT("Steam.")) + ServerSteamAddress + Parms.ServerAddress.Mid(Parms.ServerAddress.Find(TEXT(":")));
 }
 
