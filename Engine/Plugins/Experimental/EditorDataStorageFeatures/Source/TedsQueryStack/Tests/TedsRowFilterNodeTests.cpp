@@ -369,6 +369,67 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowFilterNode_Tests, "Editor::DataStorage::Query
 			UpdateUntilFiltered(Node);
 			CHECK_MESSAGE(TEXT("The rows differ from a single call over the parent."), AreSameRows(Node->GetRows(), Expected.GetRows()));
 		}
+
+		SECTION("No progress is reported when the filtering happens within a single update")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(Fixture.AddRows(RowCount));
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, FTimespan::Zero());
+
+			CHECK_MESSAGE(TEXT("No progress should be reported before the update."), !Node->GetFilterProgress().IsSet());
+			StepNode(Node);
+			CHECK_MESSAGE(TEXT("No progress should be reported after the update."), !Node->GetFilterProgress().IsSet());
+		}
+
+		SECTION("The progress of a spread-out pass grows from zero and is unset once the pass completes")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(Fixture.AddRows(RowCount));
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, OneTick);
+			Node->SetPublishInterval(NeverPublish);
+
+			CHECK_EQUALS(TEXT("Progress before the first update"), Node->GetFilterProgress().Get(-1.0f), 0.0f);
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Progress while the first pass waits"), Node->GetFilterProgress().Get(-1.0f), 0.0f);
+
+			float PreviousProgress = 0.0f;
+			int32 FilteringUpdateCount = 0;
+			do
+			{
+				StepNode(Node);
+				++FilteringUpdateCount;
+				if (Node->IsFiltering())
+				{
+					const float Progress = Node->GetFilterProgress().Get(-1.0f);
+					CHECK_MESSAGE(TEXT("Progress should grow with every update."), Progress > PreviousProgress);
+					CHECK_MESSAGE(TEXT("Progress should stay below one while the pass is under way."), Progress < 1.0f);
+					PreviousProgress = Progress;
+				}
+			} while (Node->IsFiltering() && FilteringUpdateCount <= RowCount);
+
+			CHECK_MESSAGE(TEXT("The pass should have completed."), !Node->IsFiltering());
+			CHECK_MESSAGE(TEXT("No progress should be reported once the pass completed."), !Node->GetFilterProgress().IsSet());
+
+			Node->ForceRefresh();
+			CHECK_EQUALS(TEXT("Progress after a refresh request"), Node->GetFilterProgress().Get(-1.0f), 0.0f);
+		}
+
+		SECTION("A refresh during a spread-out pass resets the progress to zero")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(Fixture.AddRows(RowCount));
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, OneTick);
+			Node->SetPublishInterval(NeverPublish);
+
+			StepNode(Node);
+			StepNode(Node);
+			StepNode(Node);
+			CHECK_MESSAGE(TEXT("The pass should still be under way."), Node->IsFiltering());
+			CHECK_MESSAGE(TEXT("The pass should have made progress."), Node->GetFilterProgress().Get(-1.0f) > 0.0f);
+
+			Node->ForceRefresh();
+			CHECK_EQUALS(TEXT("Progress after a refresh during the pass"), Node->GetFilterProgress().Get(-1.0f), 0.0f);
+		}
 	}
 }
 

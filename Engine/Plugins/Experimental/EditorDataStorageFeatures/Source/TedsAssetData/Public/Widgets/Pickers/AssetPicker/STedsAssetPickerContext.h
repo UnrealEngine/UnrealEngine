@@ -10,6 +10,8 @@
 #include "CoreTypes.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
+#include "Layout/Visibility.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
@@ -92,6 +94,9 @@ namespace UE::Editor::AssetData
 		bool MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const;
 		void OnSearchTextChanged(const FText& InSearchText);
 
+		TOptional<float> GetFilterProgress() const;
+		EVisibility GetFilterProgressVisibility() const;
+
 		// Forwards the table viewer's selection to OnSelectionChanged.
 		void OnAssetPickerSelectionChanged(DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
 
@@ -100,6 +105,7 @@ namespace UE::Editor::AssetData
 		// The data storage feature this context was constructed against.
 		DataStorage::ICoreProvider* Storage = nullptr;
 
+		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> AssetFilterNode;
 		TSharedPtr<DataStorage::QueryStack::FRowFilterNode> SearchFilterNode;
 		// The whitespace-separated search terms, all of which a listed row's virtual path contains.
 		TArray<FString> SearchTokens;

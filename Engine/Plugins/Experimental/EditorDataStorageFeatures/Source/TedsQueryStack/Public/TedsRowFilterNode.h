@@ -5,6 +5,7 @@
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
+#include "Misc/Optional.h"
 #include "TedsQueryStackInterfaces.h"
 
 namespace UE::Editor::DataStorage
@@ -78,6 +79,11 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		/** Whether a filtering pass spread over several updates is under way. */
 		TEDSQUERYSTACK_API bool IsFiltering() const;
+
+		/**
+		 * How far the filtering spread over several updates has got, from 0 to 1.
+		 */
+		TEDSQUERYSTACK_API TOptional<float> GetFilterProgress() const;
 
 		/**
 		 * Spreads the filtering of the parent's rows over several updates.

@@ -172,6 +172,21 @@ namespace UE::Editor::DataStorage::QueryStack
 		return NextParentRowIndex != INDEX_NONE;
 	}
 
+	TOptional<float> FRowFilterNode::GetFilterProgress() const
+	{
+		// A pass made stale by a parent change or a refresh restarts from its first row on the next update.
+		if (!MaxFrameDuration.IsZero() && CachedParentRevisionID != ParentRowNode->GetRevision())
+		{
+			return 0.0f;
+		}
+		if (IsFiltering())
+		{
+			const int32 SnapshotRowCount = ParentRowsSnapshot.Num();
+			return SnapshotRowCount > 0 ? static_cast<float>(NextParentRowIndex) / static_cast<float>(SnapshotRowCount) : 0.0f;
+		}
+		return TOptional<float>();
+	}
+
 	void FRowFilterNode::SetMaxFrameDuration(FTimespan InMaxFrameDuration)
 	{
 		ensureMsgf(InMaxFrameDuration >= FTimespan::Zero(),

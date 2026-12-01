@@ -25,7 +25,10 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Input/Events.h"
+#include "Layout/Visibility.h"
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
@@ -34,6 +37,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -83,7 +88,7 @@ namespace UE::Editor::AssetData
 		// The caller's asset filter; the delegate reports rows to filter out while the node keeps rows its filter accepts, hence the inversion.
 		if (InArgs._OnShouldFilterAsset.IsBound())
 		{
-			const TSharedRef<QueryStack::FRowFilterNode> AssetFilterNode = MakeShared<QueryStack::FRowFilterNode>(Storage, RowSource,
+			AssetFilterNode = MakeShared<QueryStack::FRowFilterNode>(Storage, RowSource,
 				[OnShouldFilterAsset = InArgs._OnShouldFilterAsset](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
 				{
 					return !OnShouldFilterAsset.Execute(Context.GetCurrentRow());
@@ -113,6 +118,19 @@ namespace UE::Editor::AssetData
 				.Padding(4.0f, 4.0f)
 				[
 					MakeToolbar(bSearchingEnabled)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.HeightOverride(2.0f)
+					.Visibility(this, &STedsAssetPickerContext::GetFilterProgressVisibility)
+					[
+						SNew(SProgressBar)
+						.Percent(this, &STedsAssetPickerContext::GetFilterProgress)
+						.BorderPadding(FVector2D::ZeroVector)
+					]
 				]
 
 				+ SVerticalBox::Slot()
@@ -394,6 +412,24 @@ namespace UE::Editor::AssetData
 		{
 			SearchFilterNode->ForceRefresh();
 		}
+	}
+
+	TOptional<float> STedsAssetPickerContext::GetFilterProgress() const
+	{
+		// The search filters the asset filter's rows, so it only reports once the asset filter is done.
+		if (AssetFilterNode)
+		{
+			if (const TOptional<float> AssetFilterProgress = AssetFilterNode->GetFilterProgress(); AssetFilterProgress.IsSet())
+			{
+				return AssetFilterProgress;
+			}
+		}
+		return SearchFilterNode ? SearchFilterNode->GetFilterProgress() : TOptional<float>();
+	}
+
+	EVisibility STedsAssetPickerContext::GetFilterProgressVisibility() const
+	{
+		return GetFilterProgress().IsSet() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 	}
 
 	void STedsAssetPickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
