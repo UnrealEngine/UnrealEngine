@@ -12,6 +12,7 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/PackageLocalizationUtil.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/CoreRedirects.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorValidator_Localization)
 
@@ -93,7 +94,9 @@ EDataValidationResult UEditorValidator_Localization::ValidateLoadedAsset_Impleme
 				}
 
 				// Is the source asset the expected type?
-				if (SourceAssetData.AssetClassPath != InAsset->GetClass()->GetClassPathName())
+				// The asset registry stores the class path without applying class redirects, so resolve them before comparing
+				const FTopLevelAssetPath RedirectedSourceClassPath(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(SourceAssetData.AssetClassPath.ToString())).ToString());
+				if (RedirectedSourceClassPath != InAsset->GetClass()->GetClassPathName())
 				{
 					AssetFails(InAsset, FText::Format(LOCTEXT("LocalizationError_LocalizedTypeMismatchWithSourceAsset", 
 							"Localized asset is of type '{0}', but its source asset is of type '{1}'. A localized asset must have the same type as its source asset!"),
@@ -165,7 +168,9 @@ EDataValidationResult UEditorValidator_Localization::ValidateLoadedAsset_Impleme
 							}
 
 							// Is the localized asset the expected type?
-							if (LocalizedAssetData.AssetClassPath != InAsset->GetClass()->GetClassPathName())
+							// The asset registry stores the class path without applying class redirects, so resolve them before comparing
+							const FTopLevelAssetPath RedirectedLocalizedClassPath(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(LocalizedAssetData.AssetClassPath.ToString())).ToString());
+							if (RedirectedLocalizedClassPath != InAsset->GetClass()->GetClassPathName())
 							{
 								AssetFails(InAsset, FText::Format(LOCTEXT("LocalizationError_SourceTypeMismatchWithLocalizedAsset", 
 									"Source asset is of type '{0}', but its localized asset for '{1}' is of type '{2}'. A localized asset must have the same type as its source asset!"), 
