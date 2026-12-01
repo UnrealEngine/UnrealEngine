@@ -34,6 +34,7 @@ public:
 	UE_API UCharacterMoverComponent();
 	
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData) override;
 
 
 	// Returns whether this component is tasked with handling jump input or not
@@ -92,11 +93,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual bool CanCrouch();
 	
-	// Perform crouch on actor
+	// Perform crouch on actor. Note this only sets the local crouch intent, which needs to be replicated or sent in the input cmd. 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual void Crouch();
 
-	// Perform uncrouch on actor
+	// Perform uncrouch on actor. Same networking requirements as Crouch.
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual void UnCrouch();
 
@@ -143,6 +144,14 @@ protected:
 	/** Current state of replicated montage playback from an active movement mechanism (layered move, etc.) */
 	UPROPERTY(Transient)
 	FMoverAnimMontageState SyncedMontageState;
+
+private:
+	// Last stance reported by OnStanceChanged. A simulated proxy reports replicated stance changes against it.
+	EStanceMode LastReportedStance = EStanceMode::Invalid;
+
+	// Sync state of the tick OnPreSimulate is handling, or null outside of it. Stance handling reads it instead of GetSyncState(), which is
+	// only refreshed when the frame is finalized, so it lags behind when several ticks run per frame or ticks are resimulated.
+	const FMoverSyncState* PreSimulationSyncState = nullptr;
 };
 
 #undef UE_API

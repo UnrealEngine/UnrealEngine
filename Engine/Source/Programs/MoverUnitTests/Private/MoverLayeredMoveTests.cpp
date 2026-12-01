@@ -347,6 +347,106 @@ TEST_CASE("Mover::Workflow::UnregisteredLogicStaysAliveWhileMoveIsActive", "[Mov
 	TestObj->MarkAsGarbage();
 }
 
+TEST_CASE("Mover::Workflow::RetiredLogicReregisteredAndUnregisteredInOneBatchStaysAlive", "[Mover][Workflow][LayeredMove]")
+{
+	// Rooted so this test's GC pass keeps them.
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+	TestObj->AddToRoot();
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->AddToRoot();
+	Liaison->Initialize(TestObj);
+
+	UMoverSimulation* Sim = TestObj->GetSimulation();
+	CHECK(Sim != nullptr);
+	if (Sim)
+	{
+		// Outered to the transient package, so nothing but the simulation and the move reference it.
+		UTestLayeredMoveLogic* Logic = NewObject<UTestLayeredMoveLogic>(GetTransientPackage());
+		const TWeakObjectPtr<UTestLayeredMoveLogic> WeakLogic(Logic);
+
+		Sim->RegisterMoveLogicObject(Logic);
+		Sim->QueueLayeredMoveInstance(UE::Mover::Test::MakeClassOnlyTestMove());
+		Liaison->Tick(0.1f);
+		CHECK(Logic->StartCallCount == 1);
+
+		// A copy that no GC-visible property holds, like prediction history or the component's cached sync state.
+		const FLayeredMoveInstanceGroup History = TestObj->LastSyncState.LayeredMoveInstances;
+		CHECK(History.FindActiveMove<UTestLayeredMoveLogic>() != nullptr);
+
+		Sim->UnregisterMoveLogicClass(UTestLayeredMoveLogic::StaticClass());
+		Liaison->Tick(0.1f);
+		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).IsEmpty());
+
+		// The retired logic is registered again and unregistered in the same batch. The two cancel out, but the history from its
+		// first registration still points at it.
+		Sim->RegisterMoveLogicObject(Logic);
+		Sim->UnregisterMoveLogicClass(UTestLayeredMoveLogic::StaticClass());
+		Liaison->Tick(0.1f);
+		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).IsEmpty());
+
+		// Drop the live move too, so only the retirement keeps the logic alive.
+		TestObj->LastSyncState.LayeredMoveInstances = FLayeredMoveInstanceGroup();
+		Logic = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		CHECK(WeakLogic.IsValid());
+		const FLayeredMoveInstance* HistoryMove = History.FindActiveMove<UTestLayeredMoveLogic>();
+		CHECK(HistoryMove != nullptr);
+		if (HistoryMove)
+		{
+			CHECK(HistoryMove->GetLogicObject() == WeakLogic.Get());
+		}
+	}
+
+	Liaison->Uninitialize();
+	Liaison->RemoveFromRoot();
+	Liaison->MarkAsGarbage();
+	TestObj->RemoveFromRoot();
+	TestObj->MarkAsGarbage();
+}
+
+TEST_CASE("Mover::Workflow::LogicUnregisteredInItsRegistrationBatchIsNotRetained", "[Mover][Workflow][LayeredMove]")
+{
+	// Rooted so this test's GC pass keeps them.
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+	TestObj->AddToRoot();
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->AddToRoot();
+	Liaison->Initialize(TestObj);
+
+	UMoverSimulation* Sim = TestObj->GetSimulation();
+	CHECK(Sim != nullptr);
+	if (Sim)
+	{
+		// Outered to the transient package, so nothing but the simulation references it.
+		UTestLayeredMoveLogic* Logic = NewObject<UTestLayeredMoveLogic>(GetTransientPackage());
+		const TWeakObjectPtr<UTestLayeredMoveLogic> WeakLogic(Logic);
+
+		// Both staged before the tick processes them, so nothing can bind to the logic in between.
+		Sim->RegisterMoveLogicObject(Logic);
+		Sim->UnregisterMoveLogicClass(UTestLayeredMoveLogic::StaticClass());
+		Liaison->Tick(0.1f);
+		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).IsEmpty());
+
+		Logic = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		CHECK_FALSE(WeakLogic.IsValid());
+	}
+
+	Liaison->Uninitialize();
+	Liaison->RemoveFromRoot();
+	Liaison->MarkAsGarbage();
+	TestObj->RemoveFromRoot();
+	TestObj->MarkAsGarbage();
+}
+
 TEST_CASE("Mover::Workflow::DestroyedStagedRegistrationDoesNotUnregister", "[Mover][Workflow][LayeredMove]")
 {
 	// Rooted so this test's GC pass keeps them.

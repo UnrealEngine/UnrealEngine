@@ -21,7 +21,7 @@ struct FMoverDefaultSyncState;
  * 
  * Use this instead of UChaosCharacterAirExecutor when kinematic movement is required.
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, Experimental, EditInlineNew, DefaultToInstanced)
 class UChaosKinematicAirExecutor
 	: public UChaosMoveExecutorBase
 	, public IChaosCharacterFloorInterface
