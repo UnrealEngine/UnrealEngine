@@ -5233,4 +5233,9 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 	return OutBSDF;
 }
 
+// The GBufferAccess.ush readers for the adaptive GBuffer, which read the view's Substrate textures.
+#if GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+#include "../GBufferSubstrateAdaptive.ush"
+#endif
+
 #endif // SUBSTRATE_ENABLED

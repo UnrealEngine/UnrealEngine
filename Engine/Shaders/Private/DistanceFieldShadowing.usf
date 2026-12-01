@@ -10,6 +10,7 @@
 #include "DistanceFieldLightingShared.ush"
 #include "DistanceFieldShadowingShared.ush"
 #include "Substrate/Substrate.ush"
+#include "GBufferAccess.ush"
 
 #ifdef UPSAMPLE_PASS
 #	include "ShadowFactorsUpsampleCommon.ush"
@@ -747,8 +748,9 @@ void DistanceFieldShadowingCS(
 			float SubsurfaceDensity = 0;
 			bool bUseSubsurfaceTransmission = false;
 
-#if !FORWARD_SHADING && DF_SHADOW_QUALITY > 1 && !SHADING_PATH_MOBILE
-		#if SUBSTRATE_GBUFFER_FORMAT==1
+// The mobile GBuffer term is mobile renderer policy (skips the subsurface read for cost), not availability.
+#if PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE && GBUFFER_REPRESENTATION != GBUFFER_REPRESENTATION_MOBILE && DF_SHADOW_QUALITY > 1
+		#if GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE
 			const FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, ScreenPosition);
 			BRANCH
 			if (SubstrateSubSurfaceHeaderGetIsValid(SSSHeader))

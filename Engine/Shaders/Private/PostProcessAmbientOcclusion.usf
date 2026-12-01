@@ -9,6 +9,7 @@
 #include "PostProcessCommon.ush"				
 #include "DeferredShadingCommon.ush"
 #include "Substrate/Substrate.ush"
+#include "GBufferAccess.ush"
 
 // set by C++:
 //
@@ -227,12 +228,7 @@ void MainSetupPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoP
 		// Async compute and forward shading don't have access to the gbuffer.
 		Samples[i].rgb = normalize(ReconstructNormalFromDepthBuffer(float4(UV[i] * ViewPortSize, SvPosition.zw))) * 0.5f + 0.5f;
 #else
-#if SUBSTRATE_GBUFFER_FORMAT==1
-		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(clamp(UV[i] * View.BufferSizeAndInvSize.xy, 0.0f, View.BufferSizeAndInvSize.xy - 1.0f), 0)));
-		Samples[i].rgb = TopLayerData.WorldNormal * 0.5f + 0.5f;
-#else
-		Samples[i].rgb = GetGBufferData(UV[i], true).WorldNormal * 0.5f + 0.5f;
-#endif
+		Samples[i].rgb = GetGBufferWorldNormal(UV[i]) * 0.5f + 0.5f;
 #endif
 		Samples[i].a = CalcSceneDepth(UV[i]);
 	}
@@ -789,14 +785,9 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 
 #if USE_NORMALBUFFER
 
-#if SUBSTRATE_GBUFFER_FORMAT==1
-	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(clamp(UV * View.BufferSizeAndInvSize.xy, 0.0f, View.BufferSizeAndInvSize.xy-1.0f), 0)));
-	float3 WorldNormal = TopLayerData.WorldNormal;
-#else
-	// Get the normal from the normal buffer
-	float3 WorldNormal		= GetGBufferData(UV, false).WorldNormal;
-#endif
-	ViewSpaceNormal	= normalize(mul(WorldNormal, (float3x3)View.TranslatedWorldToView));
+	float3 WorldNormal		= GetGBufferWorldNormal(UV);
+	// GetGBufferWorldNormal is normalized and the view rotation keeps it unit length.
+	ViewSpaceNormal	= mul(WorldNormal, (float3x3)View.TranslatedWorldToView);
 
 #else
 	// Get the normal derived from the depth buffer

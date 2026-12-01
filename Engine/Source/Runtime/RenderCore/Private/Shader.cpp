@@ -29,6 +29,7 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "ShaderPlatformCaps.h"
 #include "ShaderPlatformConfig.h"
 #include "ColorManagement/ColorSpace.h"
 
@@ -3074,6 +3075,9 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	uint64 ShaderPlatformPropertiesHash = FDataDrivenShaderPlatformInfo::GetShaderPlatformPropertiesHash(Platform);
 	KeyGen.AppendSeparator();
 	KeyGen.Append(ShaderPlatformPropertiesHash);
+
+	// The PLATFORM_CAPS_* defines mix DDSPI values with project settings the DDSPI hash doesn't cover.
+	GetShaderPlatformCaps(Platform).AppendKey(KeyGen);
 
 	if (IsSingleLayerWaterDepthPrepassEnabled(Platform, GetMaxSupportedFeatureLevel(Platform)))
 	{

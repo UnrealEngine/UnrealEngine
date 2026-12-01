@@ -11,6 +11,7 @@
 #include "Async/TaskGraphFwd.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BatchedElements.h"
+#include "CompositionLighting/PostProcessAmbientOcclusion.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/IndirectArray.h"
@@ -3018,7 +3019,6 @@ protected:
 
 
 	/** Generate HZB */
-	void RenderHZB(FRHICommandListImmediate& RHICmdList, const TRefCountPtr<IPooledRenderTarget>& SceneDepthZ);
 	void RenderHZB(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture);
 
 	/** Computes how many queries will be issued this frame */
@@ -3080,7 +3080,10 @@ protected:
 	void RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 	bool HasStereoMotionVectorRenderTargets(const FSceneTextures& SceneTextures);
 
-	FRDGTextureRef RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
+	/** Decides the mobile SSAO settings of every view, once per frame in InitViews. */
+	void InitAmbientOcclusionSettings();
+	/** Mobile SSAO of every view. GBufferAccess: whether the GBuffer may be read at this point of the frame. */
+	FRDGTextureRef RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, EGBufferAccess GBufferAccess);
 
 	void ClearMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FLightSceneProxy* LightSceneProxy, FRDGTextureRef ScreenShadowMaskTexture);
 	void RenderMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, FIntPoint Extent, FRDGTextureRef ScreenShadowMaskTexture);
@@ -3113,6 +3116,8 @@ private:
 	bool bAdrenoOcclusionMode;
 	/** How the renderer is set up for this frame (multipass, depth and GBuffer storage, HZB requesters, ...), committed in InitViews. Read with FrameConfiguration->Member. */
 	TPipelineState<FMobileFrameConfiguration> FrameConfiguration;
+	/** Per view SSAO settings decided in InitViews; empty when mobile SSAO isn't rendered this frame. */
+	TArray<FSSAOSettings, TInlineAllocator<2>> ViewSSAOSettings;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
 	const FViewInfo* CachedView = nullptr;

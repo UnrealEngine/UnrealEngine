@@ -58,6 +58,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "HitProxies.h"
+#include "HZB.h"
 #include "IESTextureManager.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -626,37 +627,30 @@ void FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTex
 
 		if (ViewPipelineState.bClosestHZB || ViewPipelineState.bFurthestHZB)
 		{
-			RDG_EVENT_SCOPE(GraphBuilder, "BuildHZB(ViewId=%d)", ViewIndex);
+			FHZBInputs HZBInputs;
+			HZBInputs.SceneDepth = SceneDepthTexture;
+			HZBInputs.ViewRect = GetHZBViewRect(View);
+			HZBInputs.FeatureLevel = View.GetFeatureLevel();
+			HZBInputs.ShaderPlatform = View.GetShaderPlatform();
+			HZBInputs.ViewIndex = ViewIndex;
+			HZBInputs.bClosest = ViewPipelineState.bClosestHZB;
+			HZBInputs.Format = BuildHZBDefaultPixelFormat;
+			HZBInputs.AsyncComputeParams = AsyncComputeParams;
+			HZBInputs.FroxelViewData = FroxelRenderer.GetView(ViewIndex);
 
-			FRDGTextureRef ClosestHZBTexture = nullptr;
-			FRDGTextureRef FurthestHZBTexture = nullptr;
-
-			BuildHZB(
-				GraphBuilder,
-				SceneDepthTexture,
-				/* VisBufferTexture = */ nullptr,
-				GetHZBViewRect(View),
-				View.GetFeatureLevel(),
-				View.GetShaderPlatform(),
-				TEXT("HZBClosest"),
-				/* OutClosestHZBTexture = */ ViewPipelineState.bClosestHZB ? &ClosestHZBTexture : nullptr,
-				TEXT("HZBFurthest"),
-				/* OutFurthestHZBTexture = */ &FurthestHZBTexture,
-				BuildHZBDefaultPixelFormat,
-				AsyncComputeParams,
-				FroxelRenderer.GetView(ViewIndex));
+			const FHZBOutputs HZBOutputs = AddHZBPasses(GraphBuilder, HZBInputs);
 
 			// Update the view.
 			{
-				View.HZBMipmap0Size = FurthestHZBTexture->Desc.Extent;
-				View.HZB = FurthestHZBTexture;
+				View.HZBMipmap0Size = HZBOutputs.Mip0Size;
+				View.HZB = HZBOutputs.Furthest;
 
 				// Extract furthest HZB texture.
 				if (View.ViewState)
 				{
 					if (ShouldRenderNanite() || FInstanceCullingContext::IsOcclusionCullingEnabled())
 					{
-						GraphBuilder.QueueTextureExtraction(FurthestHZBTexture, &View.ViewState->PrevFrameViewInfo.HZB);
+						GraphBuilder.QueueTextureExtraction(HZBOutputs.Furthest, &View.ViewState->PrevFrameViewInfo.HZB);
 					}
 					else
 					{
@@ -667,7 +661,7 @@ void FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTex
 				// Extract closest HZB texture.
 				if (ViewPipelineState.bClosestHZB)
 				{
-					View.ClosestHZB = ClosestHZBTexture;
+					View.ClosestHZB = HZBOutputs.Closest;
 				}
 			}
 		}

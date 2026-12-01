@@ -1616,6 +1616,21 @@ uint WaveGetActiveLaneIndexLast()
 #define PLATFORM_NEEDS_PRECISE_SHADOW_DEPTH 0
 #endif
 
+// Set from FShaderPlatformCaps::SetDefines by the shared compilation environment; these fallbacks are the legacy tests they replace.
+#ifndef PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE
+#define PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE (!(FORWARD_SHADING || (SHADING_PATH_MOBILE && (!MOBILE_DEFERRED_SHADING || ALLOW_FRAMEBUFFER_FETCH))))
+#endif
+#ifndef PLATFORM_CAPS_REDUCED_INTERPOLATORS
+#define PLATFORM_CAPS_REDUCED_INTERPOLATORS SHADING_PATH_MOBILE
+#endif
+// Scene texture GBuffer layout, independent of Substrate (GBUFFER_REPRESENTATION in DeferredShadingCommon.ush adds the Substrate adaptive GBuffer).
+#ifndef SURFACE_GBUFFER_LAYOUT_DESKTOP
+#define SURFACE_GBUFFER_LAYOUT_DESKTOP SHADING_PATH_DEFERRED
+#endif
+#ifndef SURFACE_GBUFFER_LAYOUT_MOBILE
+#define SURFACE_GBUFFER_LAYOUT_MOBILE SHADING_PATH_MOBILE
+#endif
+
 // Little tools to help with packing scalars arrays
 #ifndef CALC_SCALAR_ARRAY_SIZE
 #define CALC_SCALAR_ARRAY_SIZE(ElementCount) ((ElementCount+3)/4)

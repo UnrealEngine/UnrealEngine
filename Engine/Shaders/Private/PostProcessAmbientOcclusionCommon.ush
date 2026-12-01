@@ -104,38 +104,30 @@ float3 GetWorldSpaceNormalFromAOInput(float2 UV, float4 SvPosition, float SceneD
 	#if USE_AO_SETUP_AS_INPUT
 		// Low resolution normal computed in the setup (downscaled) pass.
 		WorldNormal = Texture2DSample(SSAO_SetupTexture, SSAO_Sampler, frac(UV)).xyz * 2 - 1;
-	#elif COMPUTE_SHADER || FORWARD_SHADING || (SHADING_PATH_MOBILE && (!MOBILE_DEFERRED_SHADING || ALLOW_FRAMEBUFFER_FETCH))
-		// Async compute and forward shading don't have access to the gbuffer.
-		// for mobile case only multi-pass defferred can access gbuffer
+	#elif COMPUTE_SHADER || !PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE
+		// Compute runs before or alongside the base pass (async compute), and some configurations don't store a sampleable GBuffer.
 		WorldNormal = ReconstructNormalFromDepthBuffer(SvPosition);
 	#else
-#if SUBSTRATE_GBUFFER_FORMAT==1
-		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(SvPosition.xy, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
-		FSubstratePixelHeader SubstrateHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-		if (SubstrateHeader.SubstrateGetBSDFType() != SUBSTRATE_BSDF_TYPE_HAIR)
-		{
-			const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(SvPosition.xy, 0)));
-			WorldNormal = TopLayerData.WorldNormal;
-		}
-#else
-		// Otherwise sample Gbuffer normals if the shader model has normals.
-		FGBufferData GBuffer = GetGBufferData(UV, false);
-		bool bUseNormal = true;
-		#if	USE_SM_EXCLUDE_MASK
-			bUseNormal = bUseNormal & (((1u << GBuffer.ShadingModelID) & SSAO_ShadingModelsExcludeMask) == 0u);
+		// Sample the GBuffer normal if the shading model has one.
+		const uint2 PixelPos = uint2(SvPosition.xy);
+		const FGBufferSurface Surface = ReadGBufferSurface(UV, PixelPos);
+		bool bUseNormal = Surface.bHasNormal;
+		#if USE_SM_EXCLUDE_MASK && GBUFFER_HAS_SHADING_MODEL_ID
+			bUseNormal = bUseNormal & (((1u << Surface.ShadingModelID) & SSAO_ShadingModelsExcludeMask) == 0u);
 		#endif
 		if (bUseNormal)
 		{
-			WorldNormal = GBuffer.WorldNormal;
-			if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
+			WorldNormal = Surface.WorldNormal;
+		#if GBUFFER_HAS_SHADING_MODEL_ID
+			// Hair stores its tangent in the normal.
+			if (Surface.ShadingModelID == SHADINGMODELID_HAIR)
 			{
 				// Build a normal based on hair tangent
 				const float3 V = normalize(-ScreenToViewPos(UV, SceneDepth));
-				const float3 N = GBuffer.WorldNormal;
-				WorldNormal = normalize(V - N * dot(V, N));
+				WorldNormal = normalize(V - Surface.WorldNormal * dot(V, Surface.WorldNormal));
 			}
+		#endif
 		}
-#endif
 	#endif
 	}
 

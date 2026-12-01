@@ -44,7 +44,7 @@
 #define SceneTexturesStruct_SceneDepthAuxTextureSampler SceneTexturesStruct.SceneDepthAuxTextureSampler
 #endif
 
-#if SHADING_PATH_DEFERRED
+#if SURFACE_GBUFFER_LAYOUT_DESKTOP
 
 #if !SUPPORTS_INDEPENDENT_SAMPLERS
 	#error The deferred shading path only supports independent samplers.
@@ -172,9 +172,9 @@ float CalcSceneAO(float2 ScreenUV)
 #endif
 }
 
-#endif // SHADING_PATH_DEFERRED
+#endif // SURFACE_GBUFFER_LAYOUT_DESKTOP
 
-#if SHADING_PATH_MOBILE
+#if SURFACE_GBUFFER_LAYOUT_MOBILE
 
 float3 CalcSceneColor(float2 ScreenUV)
 {
@@ -328,4 +328,4 @@ float CalcSceneDepth(uint2 PixelPos)
 #endif
 }
 
-#endif // SHADING_PATH_MOBILE
+#endif // SURFACE_GBUFFER_LAYOUT_MOBILE

@@ -61,7 +61,7 @@ struct FSubstrateEvaluateToonResult
 };
 
 // PatternsUVs can only be used in non mobile or in in forward. There is not enough space otherwise to store the UVs for which we favor anisotropic lighting visuals on mobile.
-#define TOON_CAN_USE_PATTERNS_UVS (!SHADING_PATH_MOBILE || !MOBILE_DEFERRED_SHADING)
+#define TOON_CAN_USE_PATTERNS_UVS (!(SURFACE_GBUFFER_LAYOUT_MOBILE && MOBILE_DEFERRED_SHADING))
 
 FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	float3	DiffuseColor,

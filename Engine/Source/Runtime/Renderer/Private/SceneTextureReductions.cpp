@@ -404,3 +404,31 @@ void BuildHZBFurthest(
 		nullptr,
 		ExtraParameters);
 }
+
+FHZBOutputs AddHZBPasses(FRDGBuilder& GraphBuilder, const FHZBInputs& Inputs)
+{
+	check(Inputs.SceneDepth);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "BuildHZB(ViewId=%d)", Inputs.ViewIndex);
+
+	FHZBOutputs Outputs;
+
+	BuildHZB(
+		GraphBuilder,
+		Inputs.SceneDepth,
+		/* VisBufferTexture = */ nullptr,
+		Inputs.ViewRect,
+		Inputs.FeatureLevel,
+		Inputs.ShaderPlatform,
+		Inputs.ClosestName,
+		/* OutClosestHZBTexture = */ Inputs.bClosest ? &Outputs.Closest : nullptr,
+		Inputs.FurthestName,
+		/* OutFurthestHZBTexture = */ &Outputs.Furthest,
+		Inputs.Format,
+		Inputs.AsyncComputeParams,
+		Inputs.FroxelViewData);
+
+	Outputs.Mip0Size = Outputs.Furthest->Desc.Extent;
+
+	return Outputs;
+}

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	GBufferSubstrateAdaptive.ush: The Substrate adaptive GBuffer (GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE): the
+	GBufferAccess.ush readers over the top layer and the material header. It has no FGBufferData; Substrate writes it from
+	the material's closures in the base pass. Included by Substrate/Substrate.ush; don't include it directly.
+=============================================================================*/
+
+#pragma once
+
+#define GBUFFER_HAS_SHADING_MODEL_ID 0
+
+FSubstratePixelHeader GBufferLoadSubstrateHeader(uint2 PixelPos)
+{
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+	return UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+}
+
+float GetGBufferSceneDepth(float2 BufferUV, uint2 PixelPos)
+{
+	return CalcSceneDepth(BufferUV);
+}
+
+float3 GetGBufferWorldNormal(float2 BufferUV, uint2 PixelPos)
+{
+	return SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0))).WorldNormal;
+}
+
+float3 GetGBufferWorldNormal(float2 BufferUV)
+{
+	const uint2 PixelPos = clamp(BufferUV * View.BufferSizeAndInvSize.xy, 0.0f, View.BufferSizeAndInvSize.xy - 1.0f);
+	return GetGBufferWorldNormal(BufferUV, PixelPos);
+}
+
+// The hair BSDF has no usable normal.
+bool GBufferHasNormal(float2 BufferUV, uint2 PixelPos)
+{
+	return GBufferLoadSubstrateHeader(PixelPos).SubstrateGetBSDFType() != SUBSTRATE_BSDF_TYPE_HAIR;
+}
+
+bool GBufferHasDynamicIndirectShadowCasterRepresentation(float2 BufferUV, uint2 PixelPos)
+{
+	return GBufferLoadSubstrateHeader(PixelPos).HasDynamicIndirectShadowCasterRepresentation();
+}
+
+// The fields this representation stores, for ReadGBufferSurface (see GBufferAccess.ush). No ShadingModelID.
+struct FGBufferSurface
+{
+	float	SceneDepth;
+	float3	WorldNormal;
+	bool	bHasNormal;
+	bool	bHasDynamicIndirectShadowCasterRepresentation;
+};
+
+FGBufferSurface ReadGBufferSurface(float2 BufferUV, uint2 PixelPos)
+{
+	const FSubstratePixelHeader Header = GBufferLoadSubstrateHeader(PixelPos);
+	FGBufferSurface Surface;
+	Surface.SceneDepth = CalcSceneDepth(BufferUV);
+	Surface.WorldNormal = GetGBufferWorldNormal(BufferUV, PixelPos);
+	Surface.bHasNormal = Header.SubstrateGetBSDFType() != SUBSTRATE_BSDF_TYPE_HAIR;
+	Surface.bHasDynamicIndirectShadowCasterRepresentation = Header.HasDynamicIndirectShadowCasterRepresentation();
+	return Surface;
+}

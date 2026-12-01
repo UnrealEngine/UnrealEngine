@@ -1,0 +1,204 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	GBufferDesktop.ush: The desktop GBuffer, also written by Substrate blendable: the encode/decode generated from the C++
+	FGBufferInfo of this GBUFFER_LAYOUT, the GetGBufferData readers, and the EncodeGBuffer that decals use.
+	Included by GBufferAccess.ush; don't include it directly.
+=============================================================================*/
+
+#pragma once
+
+#if FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#include "/Engine/Generated/ShaderAutogen/AutogenShaderHeaders.ush"
+#endif
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+	// UE_DEPRECATED 5.7 - Deprecated by Substrate
+	// @param PixelPos relative to left top of the rendertarget (not viewport)
+	FGBufferData GetGBufferDataUint(uint2 PixelPos, bool bGetNormalizedNormal = true)
+	{
+		return DecodeGBufferDataUint(PixelPos,bGetNormalizedNormal);
+	}
+
+	// UE_DEPRECATED 5.7 - Deprecated by Substrate
+	// @param PixelPos relative to left top of the rendertarget (not viewport)
+	FScreenSpaceData GetScreenSpaceDataUint(uint2 PixelPos, bool bGetNormalizedNormal = true)
+	{
+		FScreenSpaceData Out;
+
+		Out.GBuffer = GetGBufferDataUint(PixelPos, bGetNormalizedNormal);
+
+		float4 ScreenSpaceAO = Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, (PixelPos + 0.5f) * View.BufferSizeAndInvSize.zw, 0);
+		Out.AmbientOcclusion = ScreenSpaceAO.r;
+
+		return Out;
+	}
+#endif
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
+// @param UV - UV space in the GBuffer textures (BufferSize resolution)
+// TOOD: need to find a way to make this more convenient.
+FGBufferData GetGBufferDataFromSceneTextures(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
+{
+	return DecodeGBufferDataSceneTextures(UV,bGetNormalizedNormal,bForceUnlitOrDefaultLit);
+}
+
+/** Returns the light channel mask that should be executed for this pixel. */
+uint GetSceneLightingChannel(uint2 PixelCoord)
+{
+	BRANCH
+	if (bSceneLightingChannelsValid)
+	{
+		return SceneLightingChannels.Load(uint3(PixelCoord, 0)).x;
+	}
+	return ~0;
+}
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
+// @param UV - UV space in the GBuffer textures (BufferSize resolution)
+FGBufferData GetGBufferData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
+{
+	return DecodeGBufferDataUV(UV,bGetNormalizedNormal,bForceUnlitOrDefaultLit);
+}
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
+// Minimal path for just the lighting model, used to branch around unlit pixels (skybox)
+uint GetShadingModelId(float2 UV)
+{
+	return DecodeShadingModelId(Texture2DSampleLevel(SceneTexturesStruct.GBufferBTexture, SceneTexturesStruct_GBufferBTextureSampler, UV, 0).a);
+}
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
+// @param UV - UV space in the GBuffer textures (BufferSize resolution)
+FScreenSpaceData GetScreenSpaceData(float2 UV, bool bGetNormalizedNormal = true, bool bForceUnlitOrDefaultLit = false)
+{
+	FScreenSpaceData Out;
+
+	Out.GBuffer = GetGBufferData(UV, bGetNormalizedNormal, bForceUnlitOrDefaultLit);
+	float4 ScreenSpaceAO = Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, UV, 0);
+
+	Out.AmbientOcclusion = ScreenSpaceAO.r;
+
+	return Out;
+}
+
+// UE_DEPRECATED 5.7 - Deprecated by Substrate
+/** Populates OutGBufferA, B and C */
+void EncodeGBuffer(
+	FGBufferData GBuffer,
+	out float4 OutGBufferA,
+	out float4 OutGBufferB,
+	out float4 OutGBufferC,
+	out float4 OutGBufferD,
+	out float4 OutGBufferE,
+	out float4 OutGBufferVelocity,
+	float QuantizationBias = 0		// -0.5 to 0.5 random float. Used to bias quantization.
+	)
+{
+	if (GBuffer.ShadingModelID == SHADINGMODELID_UNLIT)
+	{
+		OutGBufferA = 0;
+		SetGBufferForUnlit(OutGBufferB);
+		OutGBufferC = 0;
+		OutGBufferD = 0;
+		OutGBufferE = 0;
+	}
+	else
+	{
+#if 1
+		OutGBufferA.rgb = EncodeNormal( GBuffer.WorldNormal );
+		OutGBufferA.a = GBuffer.PerObjectGBufferData;
+#else
+		float3 Normal = GBuffer.WorldNormal;
+		uint   NormalFace = 0;
+		EncodeNormal( Normal, NormalFace );
+
+		OutGBufferA.rg = Normal.xy;
+		OutGBufferA.b = 0;
+		OutGBufferA.a = GBuffer.PerObjectGBufferData;
+#endif
+
+		OutGBufferB.r = GBuffer.Metallic;
+		OutGBufferB.g = GBuffer.Specular;
+		OutGBufferB.b = GBuffer.Roughness;
+		OutGBufferB.a = EncodeShadingModelIdAndSelectiveOutputMask(GBuffer.ShadingModelID, GBuffer.SelectiveOutputMask);
+
+		OutGBufferC.rgb = EncodeBaseColor( GBuffer.BaseColor );
+
+#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
+		OutGBufferC.a = float(GBuffer.DiffuseIndirectSampleOcclusion) * (1.0f / 255.0f);
+#elif ALLOW_STATIC_LIGHTING
+		// No space for AO. Multiply IndirectIrradiance by AO instead of storing.
+		OutGBufferC.a = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance * GBuffer.GBufferAO) + QuantizationBias * (1.0 / 255.0);
+#else
+		OutGBufferC.a = GBuffer.GBufferAO;
+#endif
+
+		OutGBufferD = GBuffer.CustomData;
+		OutGBufferE = GBuffer.PrecomputedShadowFactors;
+	}
+
+#if WRITES_VELOCITY_TO_GBUFFER
+	OutGBufferVelocity = GBuffer.Velocity;
+#else
+	OutGBufferVelocity = 0;
+#endif
+}
+
+#if GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_DESKTOP
+// GBufferAccess.ush readers.
+#define GBUFFER_HAS_SHADING_MODEL_ID 1
+
+float GetGBufferSceneDepth(float2 BufferUV, uint2 PixelPos)
+{
+	return CalcSceneDepth(BufferUV);
+}
+
+float3 GetGBufferWorldNormal(float2 BufferUV, uint2 PixelPos)
+{
+	return GetGBufferData(BufferUV).WorldNormal;
+}
+
+float3 GetGBufferWorldNormal(float2 BufferUV)
+{
+	return GetGBufferData(BufferUV).WorldNormal;
+}
+
+bool GBufferHasNormal(float2 BufferUV, uint2 PixelPos)
+{
+	return true;
+}
+
+// Through the generated decoder, which handles the channel width of the GBuffer layout (GetShadingModelId assumes 8 bits).
+uint GetGBufferShadingModelID(float2 BufferUV, uint2 PixelPos)
+{
+	return GetGBufferData(BufferUV).ShadingModelID;
+}
+
+// The fields this representation stores, for ReadGBufferSurface (see GBufferAccess.ush).
+struct FGBufferSurface
+{
+	float	SceneDepth;
+	float3	WorldNormal;
+	bool	bHasNormal;
+	uint	ShadingModelID;
+	bool	bHasDynamicIndirectShadowCasterRepresentation;
+};
+
+FGBufferSurface ReadGBufferSurface(float2 BufferUV, uint2 PixelPos)
+{
+	const FGBufferData GBuffer = GetGBufferData(BufferUV);
+	FGBufferSurface Surface;
+	Surface.SceneDepth = GBuffer.Depth;
+	Surface.WorldNormal = GBuffer.WorldNormal;
+	Surface.bHasNormal = true;
+	Surface.ShadingModelID = GBuffer.ShadingModelID;
+	Surface.bHasDynamicIndirectShadowCasterRepresentation = HasDynamicIndirectShadowCasterRepresentation(GBuffer);
+	return Surface;
+}
+
+bool GBufferHasDynamicIndirectShadowCasterRepresentation(float2 BufferUV, uint2 PixelPos)
+{
+	return HasDynamicIndirectShadowCasterRepresentation(GetGBufferData(BufferUV));
+}
+#endif

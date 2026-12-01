@@ -28,6 +28,7 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "ShaderPlatformConfig.h"
+#include "ShaderPlatformCaps.h"
 
 static TAutoConsoleVariable<bool> CVarDisableSourceStripping(
 	TEXT("r.ShaderCompiler.DisableSourceStripping"),
@@ -1285,6 +1286,9 @@ void GlobalBeginCompileShader(
 		}
 		SET_SHADER_DEFINE(Input.Environment, FORWARD_SHADING, bForwardShading);
 	}
+
+	// PLATFORM_CAPS_* and SURFACE_GBUFFER_LAYOUT_*: the capability set C++ compile gating also reads (ShaderPlatformCaps.h).
+	GetShaderPlatformCaps(ShaderPlatform).SetDefines(Input.Environment);
 
 	{
 		if (VelocityEncodeDepth((EShaderPlatform)Target.Platform))

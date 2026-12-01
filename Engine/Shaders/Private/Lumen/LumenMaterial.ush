@@ -727,7 +727,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(uint2 InPixelPos)
 FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)
 {
 	float DeviceZ = LookupDeviceZ(InUV);
-	return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer, DeviceZ, InUV);
+	return InternalReadMaterialData_GBuffer(GetGBufferData(InUV), DeviceZ, InUV);
 }
 
 // Read material data

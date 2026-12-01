@@ -6,6 +6,7 @@
 #include "DistanceFieldAOShared.ush"
 #include "DistanceField/GlobalDistanceFieldShared.ush"
 #include "Substrate/Substrate.ush"
+#include "GBufferAccess.ush"
 
 // Pass a debug value through the pipeline instead of a bent normal
 #define PASS_THROUGH_DEBUG_VALUE 0
@@ -23,16 +24,7 @@ void ComputeDistanceFieldNormalPS(
 
 	float DeviceZ = LookupDeviceZ(ScreenUV);
 
-#if SUBSTRATE_GBUFFER_FORMAT==1 
-	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
-#else
-#if SHADING_PATH_MOBILE
-	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(ScreenUV, PixelCoord);
-#else
-	FGBufferData GBuffer = GetGBufferData(ScreenUV);
-#endif
-	float3 WorldNormal = GBuffer.WorldNormal.xyz;
-#endif
+	float3 WorldNormal = GetGBufferWorldNormal(ScreenUV, uint2(PixelCoord));
 
 	OutColor = EncodeDownsampledGBuffer(WorldNormal, DeviceZ);
 }
@@ -50,16 +42,7 @@ void ComputeDistanceFieldNormalCS(
 
 	float DeviceZ = LookupDeviceZ(ScreenUV);
 
-#if SUBSTRATE_GBUFFER_FORMAT==1 
-	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
-#else
-#if SHADING_PATH_MOBILE
-	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(ScreenUV, PixelCoord);
-#else
-	FGBufferData GBuffer = GetGBufferData(ScreenUV);
-#endif
-	float3 WorldNormal = GBuffer.WorldNormal.xyz;
-#endif
+	float3 WorldNormal = GetGBufferWorldNormal(ScreenUV, uint2(PixelCoord));
 
 	RWDistanceFieldNormal[DispatchThreadId.xy] = EncodeDownsampledGBuffer(WorldNormal, DeviceZ);
 }

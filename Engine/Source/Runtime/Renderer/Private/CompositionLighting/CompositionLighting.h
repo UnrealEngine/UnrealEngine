@@ -51,6 +51,8 @@ private:
 		uint32 Levels = 0;
 		EGTAOType GTAOType = EGTAOType::EOff;
 		ESSAOLocation SSAOLocation = ESSAOLocation::None;
+		/** Valid when SSAOLocation != None. */
+		FSSAOSettings SSAOSettings;
 		bool bSSAOAsync = false;
 		bool bRequested = false;
 	};

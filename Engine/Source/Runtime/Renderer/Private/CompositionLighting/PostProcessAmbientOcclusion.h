@@ -11,8 +11,10 @@
 #include "RendererInterface.h"
 #include "HZB.h"
 #include "SceneTexturesConfig.h"
+#include "GBufferAccess.h"
 
 class FViewInfo;
+struct FSceneTextures;
 
 struct FRDGSystemTextures;
 
@@ -112,45 +114,54 @@ public:
 
 // SSAO
 
-struct FSSAOCommonParameters
+/** SSAO configuration of one view, decided once by the renderer that schedules SSAO (desktop composition lighting, mobile InitViews). */
+struct FSSAOSettings
 {
-	FSceneTextureShaderParameters SceneTextures;
-	FScreenPassTextureViewport SceneTexturesViewport;
-
-	FScreenPassTexture GBufferA;
-	FScreenPassTexture SceneDepth;
-
+	/** Number of resolution levels, 1..3. */
 	uint32 Levels = 1;
+	/** Shader quality 0..4. */
 	int32 ShaderQuality = 4;
-	int32 MobileHalfResolutionSetting = 0;
-	uint32 MobileShadingModelsExcludeMask = 0;
 	ESSAOType DownscaleType = ESSAOType::EPS;
 	ESSAOType FullscreenType = ESSAOType::EPS;
+	/** Smooth the full resolution result to hide the sampling pattern. */
 	bool bNeedSmoothingPass = true;
+	/** 0: full resolution chain. >0: one half resolution pass + upsample (1 bilinear, 2 and 3 bilateral, 4 bilateral with float depth). */
+	int32 HalfResolution = 0;
+	/** Shading models excluded from SSAO; non-zero only where the AO pixel shader can read the shading model. */
+	uint32 ShadingModelsExcludeMask = 0;
 };
 
-FScreenPassTexture AddAmbientOcclusionSetupPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	FScreenPassTexture Input);
+/** Default SSAO settings for a view; renderers adjust them before storing. */
+FSSAOSettings GetSSAOSettings(const FViewInfo& View, uint32 Levels);
 
-FScreenPassTexture AddAmbientOcclusionStepPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	const FScreenPassTexture& Input0,
-	const FScreenPassTexture& Input1,
-	const FScreenPassTexture& Input2);
+/** Inputs of AddSSAOPasses, built by the caller. */
+struct FSSAOInputs
+{
+	/** The rendered view: view uniform buffer, shader map, view rect and post process settings. */
+	const FViewInfo* View = nullptr;
+	FSSAOSettings Settings;
+	/** Target of the final pass (the AO texture, allocated by the caller). */
+	FScreenPassRenderTarget Output;
+	/** GBuffer bindings and whether the GBuffer may be read at this point of the frame. */
+	FGBufferAccessParameters GBuffer;
+	FScreenPassTextureViewport SceneTexturesViewport;
+	FScreenPassTexture SceneDepth;
+	/** Optional normal source of the full resolution pass (desktop GBufferA when the GBuffer is sampled). */
+	FScreenPassTexture SetupNormal;
+	/** Furthest HZB of the view, remapped for AO. */
+	FHZBParameters HZB;
+};
 
-FScreenPassTexture AddAmbientOcclusionFinalPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	const FScreenPassTexture& Input0,
-	const FScreenPassTexture& Input1,
-	const FScreenPassTexture& Input2,
-	FScreenPassRenderTarget FinalOutput);
+/** Gathers SSAO inputs from the calling renderer's scene textures with the given GBuffer access; the caller sets Settings and Output. */
+FSSAOInputs GetSSAOInputs(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures, EGBufferAccess GBufferAccess);
+
+struct FSSAOOutputs
+{
+	FScreenPassTexture AmbientOcclusion;
+};
+
+/** Adds the SSAO passes of one view (setup/step/final chain, or half resolution + upsample) writing Inputs.Output. Used by both renderers. */
+FSSAOOutputs AddSSAOPasses(FRDGBuilder& GraphBuilder, const FSSAOInputs& Inputs);
 
 // GTAO
 

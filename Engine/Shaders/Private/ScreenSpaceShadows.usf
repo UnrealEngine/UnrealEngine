@@ -93,27 +93,22 @@ float GetContactShadowOcclusion(float2 HitUV)
 {
 	const uint2 HitPixelCoord = uint2(HitUV * View.BufferSizeAndInvSize.xy);
 
-#if SHADING_PATH_MOBILE
-#	if MOBILE_DEFERRED_SHADING
-		FGBufferData SampleGBuffer = MobileFetchAndDecodeGBuffer(HitUV, HitPixelCoord);
-		const bool bHitCastContactShadow = CastContactShadow(SampleGBuffer);
+#if SURFACE_GBUFFER_LAYOUT_MOBILE && !MOBILE_DEFERRED_SHADING
+	// No GBuffer in mobile forward: the base pass writes the contact shadow cast flag to the scene stencil.
+	uint Stencil = StencilTexture.Load(int3(HitPixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
+	const bool bHitCastContactShadow = Stencil & STENCIL_MOBILE_CAST_CONTACT_SHADOW_MASK;
+#elif GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE
+#	if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(HitPixelCoord, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);
+		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(SubstrateRayCast.MaterialTextureArray, SubstrateAddressing, SubstrateRayCast.TopLayerTexture);
+		const bool bHitCastContactShadow = SubstratePixelHeader.DoesCastContactShadow();
 #	else
-		uint Stencil = StencilTexture.Load(int3(HitPixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
-		const bool bHitCastContactShadow = Stencil & STENCIL_MOBILE_CAST_CONTACT_SHADOW_MASK;
+		const bool bHitCastContactShadow = false;
 #	endif
 #else
-#	if SUBSTRATE_GBUFFER_FORMAT==1
-#		if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-			FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(HitPixelCoord, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);
-			FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(SubstrateRayCast.MaterialTextureArray, SubstrateAddressing, SubstrateRayCast.TopLayerTexture);
-			const bool bHitCastContactShadow = SubstratePixelHeader.DoesCastContactShadow();
-#		else
-			const bool bHitCastContactShadow = false;
-#		endif
-#	else
-		FGBufferData SampleGBuffer = GetGBufferData(HitUV);
-		const bool bHitCastContactShadow = CastContactShadow(SampleGBuffer);
-#	endif
+	// Desktop or mobile GBuffer; mobile deferred always writes the blendable Substrate GBuffer.
+	FGBufferData SampleGBuffer = GetGBufferData(HitUV);
+	const bool bHitCastContactShadow = CastContactShadow(SampleGBuffer);
 #endif
 
 	return bHitCastContactShadow ? ContactShadowCastingIntensity : ContactShadowNonCastingIntensity;

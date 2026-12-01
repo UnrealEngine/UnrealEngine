@@ -289,7 +289,7 @@ void HZBBuildCS(
 	{
 		SharedMinDeviceZ[GroupThreadIndex] = asuint(MinDeviceZ);
 		SharedMaxDeviceZ[GroupThreadIndex] = MaxDeviceZ;
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 		const uint LaneCount = WaveGetLaneCount();
 #else
 		// Actual wave size is unknown, assume the worst

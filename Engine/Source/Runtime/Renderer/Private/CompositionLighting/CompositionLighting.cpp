@@ -23,12 +23,6 @@ DECLARE_GPU_STAT_NAMED(CompositionBeforeBasePass, TEXT("Composition BeforeBasePa
 DECLARE_GPU_STAT_NAMED(CompositionPreLighting, TEXT("Composition PreLighting") );
 DECLARE_GPU_STAT_NAMED(CompositionPostLighting, TEXT("Composition PostLighting") );
 
-static TAutoConsoleVariable<int32> CVarSSAOSmoothPass(
-	TEXT("r.AmbientOcclusion.Compute.Smooth"),
-	1,
-	TEXT("Whether to smooth SSAO output when TAA is disabled"),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
 static TAutoConsoleVariable<int32> CVarGTAODownsample(
 	TEXT("r.GTAO.Downsample"),
 	0,
@@ -92,53 +86,6 @@ bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenW
 		&& (FSSAOHelper::IsBasePassAmbientOcclusionRequired(View) || IsAmbientCubemapPassRequired(View) || IsReflectionEnvironmentActive(View) || IsSkylightActive(View) || IsForwardShadingEnabled(View.GetShaderPlatform()) || View.Family->EngineShowFlags.VisualizeBuffer || bLumenWantsSSAO);
 
 	return bEnabled;
-}
-
-static ESSAOType GetDownscaleSSAOType(const FViewInfo& View)
-{
-	return FSSAOHelper::IsAmbientOcclusionCompute() ? ESSAOType::ECS : ESSAOType::EPS;
-}
-
-static ESSAOType GetFullscreenSSAOType(const FViewInfo& View, uint32 Levels)
-{
-	if (FSSAOHelper::IsAmbientOcclusionCompute())
-	{
-		if (FSSAOHelper::IsAmbientOcclusionAsyncCompute(View, Levels))
-		{
-			return ESSAOType::EAsyncCS;
-		}
-
-		return ESSAOType::ECS;
-	}
-
-	return ESSAOType::EPS;
-}
-
-FSSAOCommonParameters GetSSAOCommonParameters(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	uint32 Levels,
-	bool bAllowGBufferRead)
-{
-	const FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, View);
-
-	FSSAOCommonParameters CommonParameters;
-	CommonParameters.SceneTextures = GetSceneTextureShaderParameters(View);
-	CommonParameters.SceneTexturesViewport = FScreenPassTextureViewport(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
-
-	CommonParameters.GBufferA = bAllowGBufferRead ? FScreenPassTexture(SceneTextureParameters.GBufferATexture, View.ViewRect) : FScreenPassTexture();
-	CommonParameters.SceneDepth = FScreenPassTexture(SceneTextureParameters.SceneDepthTexture, View.ViewRect);
-
-	CommonParameters.Levels = Levels;
-	CommonParameters.ShaderQuality = FSSAOHelper::GetAmbientOcclusionShaderLevel(View);
-	CommonParameters.DownscaleType = GetDownscaleSSAOType(View);
-	CommonParameters.FullscreenType = GetFullscreenSSAOType(View, Levels);
-
-	// If there is no temporal upsampling, we need a smooth pass to get rid of the grid pattern.
-	// Pixel shader version has relatively smooth result so no need to do extra work.
-	CommonParameters.bNeedSmoothingPass = CommonParameters.FullscreenType != ESSAOType::EPS && !IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && CVarSSAOSmoothPass.GetValueOnRenderThread();
-
-	return CommonParameters;
 }
 
 FGTAOCommonParameters GetGTAOCommonParameters(
@@ -406,78 +353,6 @@ static FScreenPassTexture AddPostProcessingGTAOPostAsync(
 	return MoveTemp(FinalTarget);
 }
 
-// @param Levels 0..3, how many different resolution levels we want to render
-static FScreenPassTexture AddPostProcessingAmbientOcclusion(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	FScreenPassRenderTarget FinalTarget)
-{
-	check(CommonParameters.Levels >= 0 && CommonParameters.Levels <= 3);
-
-	FScreenPassTexture AmbientOcclusionInMip1;
-	FScreenPassTexture AmbientOcclusionPassMip1;
-	if (CommonParameters.Levels >= 2)
-	{
-		AmbientOcclusionInMip1 =
-			AddAmbientOcclusionSetupPass(
-				GraphBuilder,
-				View,
-				CommonParameters,
-				CommonParameters.SceneDepth);
-
-		FScreenPassTexture AmbientOcclusionPassMip2;
-		if (CommonParameters.Levels >= 3)
-		{
-			FScreenPassTexture AmbientOcclusionInMip2 =
-				AddAmbientOcclusionSetupPass(
-					GraphBuilder,
-					View,
-					CommonParameters,
-					AmbientOcclusionInMip1);
-
-			AmbientOcclusionPassMip2 =
-				AddAmbientOcclusionStepPass(
-					GraphBuilder,
-					View,
-					CommonParameters,
-					AmbientOcclusionInMip2,
-					AmbientOcclusionInMip2,
-					FScreenPassTexture());
-		}
-
-		AmbientOcclusionPassMip1 =
-			AddAmbientOcclusionStepPass(
-				GraphBuilder,
-				View,
-				CommonParameters,
-				AmbientOcclusionInMip1,
-				AmbientOcclusionInMip1,
-				AmbientOcclusionPassMip2);
-	}
-
-	FScreenPassTexture SetupTexture = CommonParameters.GBufferA;
-	if (Substrate::IsSubstrateEnabled())
-	{
-		// For Substrate, we invalidate the setup texture for the final pass:
-		//	- We do not need GBufferA, the Substrate TopLayer texture will fill in for that.
-		//	- Setting it to nullptr will make the AddAmbientOcclusionPass use a valid viewport from SceneTextures.
-		SetupTexture.Texture = nullptr;
-	}
-
-	FScreenPassTexture FinalOutput =
-		AddAmbientOcclusionFinalPass(
-			GraphBuilder,
-			View,
-			CommonParameters,
-			SetupTexture,
-			AmbientOcclusionInMip1,
-			AmbientOcclusionPassMip1,
-			FinalTarget);
-
-	return FinalOutput;
-}
-
 FCompositionLighting::FCompositionLighting(TArrayView<FViewInfo> InViews, const FSceneTextures& InSceneTextures, TUniqueFunction<bool(int32)> RequestSSAOFunction)
 	: Views(InViews)
 	, ViewFamily(*InViews[0].Family)
@@ -527,6 +402,7 @@ void FCompositionLighting::TryInit()
 			ViewConfig.SSAOLocation = IsHZBValid(View, EHZBType::FurthestHZB) && (ViewConfig.bSSAOAsync || bForwardShading)
 				? ESSAOLocation::BeforeBasePass
 				: ESSAOLocation::AfterBasePass;
+			ViewConfig.SSAOSettings = GetSSAOSettings(View, ViewConfig.Levels);
 		}
 	}
 
@@ -571,14 +447,11 @@ void FCompositionLighting::ProcessBeforeBasePass(FRDGBuilder& GraphBuilder, FDBu
 
 		if (bEnableSSAO)
 		{
-			FSSAOCommonParameters Parameters = GetSSAOCommonParameters(GraphBuilder, View, ViewConfig.Levels, false);
-			FScreenPassRenderTarget FinalTarget = FScreenPassRenderTarget(SceneTextures.ScreenSpaceAO, View.ViewRect, ERenderTargetLoadAction::ENoAction);
-
-			AddPostProcessingAmbientOcclusion(
-				GraphBuilder,
-				View,
-				Parameters,
-				FinalTarget);
+			// Before the base pass the GBuffer isn't written yet: normals come from depth.
+			FSSAOInputs Inputs = GetSSAOInputs(GraphBuilder, View, SceneTextures, EGBufferAccess::NotAvailable);
+			Inputs.Settings = ViewConfig.SSAOSettings;
+			Inputs.Output = FScreenPassRenderTarget(SceneTextures.ScreenSpaceAO, View.ViewRect, ERenderTargetLoadAction::ENoAction);
+			AddSSAOPasses(GraphBuilder, Inputs);
 		}
 	}
 }
@@ -654,8 +527,10 @@ void FCompositionLighting::ProcessAfterBasePass(FRDGBuilder& GraphBuilder, EProc
 					}
 					else if (ViewConfig.SSAOLocation == ESSAOLocation::AfterBasePass)
 					{
-						FSSAOCommonParameters Parameters = GetSSAOCommonParameters(GraphBuilder, View, ViewConfig.Levels, true);
-						AmbientOcclusion = AddPostProcessingAmbientOcclusion(GraphBuilder, View, Parameters, FinalTarget);
+						FSSAOInputs Inputs = GetSSAOInputs(GraphBuilder, View, SceneTextures, EGBufferAccess::Sampled);
+						Inputs.Settings = ViewConfig.SSAOSettings;
+						Inputs.Output = FinalTarget;
+						AmbientOcclusion = AddSSAOPasses(GraphBuilder, Inputs).AmbientOcclusion;
 					}
 
 					if (bDecalsEnabled)

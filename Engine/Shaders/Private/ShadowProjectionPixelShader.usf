@@ -102,6 +102,11 @@ float2 ShadowNearAndFarDepth;
 #endif
 
 #include "Substrate/Substrate.ush"
+#include "GBufferAccess.ush"
+
+// Receiver normal (soft transition bias) from the sampleable GBuffer. The mobile GBuffer term is mobile renderer policy
+// (skips the normal-dependent bias for cost), not availability.
+#define SHADOW_RECEIVER_SURFACE_SAMPLEABLE (PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE && GBUFFER_REPRESENTATION != GBUFFER_REPRESENTATION_MOBILE)
 
 /**
 * Entry point for uniform manual PCF that supports lights using normal shadows.
@@ -228,18 +233,12 @@ void Main(
 	}
 	#else // !USE_PCSS
 	{
-		#if SHADING_PATH_DEFERRED && !FORWARD_SHADING && !SUBPIXEL_SHADOW
+		#if SHADOW_RECEIVER_SURFACE_SAMPLEABLE && !SUBPIXEL_SHADOW
 			// Attenuate soft transition based on the angle with the light and the shading normal (acts as a receiver bias)
 			const bool bIsDirectional = LightPositionOrDirection.w == 0;
 			const float3 LightDirection = bIsDirectional ? -LightPositionOrDirection.xyz : normalize(LightPositionOrDirection.xyz - TranslateWorldPosition);
 
-		#if SUBSTRATE_GBUFFER_FORMAT==1
-			const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(SVPos.xy, 0)));
-			const float3 WorldNormal = TopLayerData.WorldNormal;
-		#else
-			FGBufferData GBufferData = GetGBufferData(ScreenUV);
-			const float3 WorldNormal = GBufferData.WorldNormal;
-		#endif
+			const float3 WorldNormal = GetGBufferWorldNormal(ScreenUV, uint2(SVPos.xy));
 
 			const float NoL = saturate(dot(WorldNormal, LightDirection));
 		#endif
@@ -249,7 +248,7 @@ void Main(
 		Settings.ShadowDepthTexture = ShadowDepthTexture;
 		Settings.ShadowDepthTextureSampler = ShadowDepthTextureSampler;
 		Settings.ShadowBufferSize = ShadowBufferSize;
-		#if SHADING_PATH_DEFERRED && !FORWARD_SHADING && !SUBPIXEL_SHADOW
+		#if SHADOW_RECEIVER_SURFACE_SAMPLEABLE && !SUBPIXEL_SHADOW
 		Settings.TransitionScale = SoftTransitionScale.z * lerp(ProjectionDepthBiasParameters.z, 1.0, NoL);
 		#else
 		Settings.TransitionScale = SoftTransitionScale.z;
@@ -496,17 +495,7 @@ void MainOnePassPointLightPS(
 	float SlopeBias = 0;
 #if !SUBPIXEL_SHADOW
 	{
-#if SUBSTRATE_GBUFFER_FORMAT==1
-		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(SVPos.xy, 0)));
-		const float3 WorldNormal = TopLayerData.WorldNormal;
-#else // SUBSTRATE_GBUFFER_FORMAT==1
-	#if SHADING_PATH_MOBILE
-		FGBufferData GBufferData = MobileFetchAndDecodeGBuffer(ScreenUV, SVPos);
-	#else
-		FGBufferData GBufferData = GetGBufferData(ScreenUV);
-	#endif
-		const float3 WorldNormal = GBufferData.WorldNormal;
-#endif // SUBSTRATE_GBUFFER_FORMAT==1
+		const float3 WorldNormal = GetGBufferWorldNormal(ScreenUV, uint2(SVPos.xy));
 
 		const float3 LightDirection = normalize(WorldSampleToLightVec);
 		const float NoL = saturate(dot(WorldNormal, LightDirection));

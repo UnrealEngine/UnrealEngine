@@ -18,14 +18,6 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneTextureParameters.h"
 #include "SceneRenderTargetParameters.h"
-#include "ClearQuad.h"
-#include "PixelShaderUtils.h"
-
-extern FSSAOCommonParameters GetSSAOCommonParameters(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	uint32 Levels,
-	bool bAllowGBufferRead);
 
 static TAutoConsoleVariable<int32> CVarMobileAmbientOcclusion(
 	TEXT("r.Mobile.AmbientOcclusion"),
@@ -55,270 +47,6 @@ static TAutoConsoleVariable<int32> CVarMobileSSAOShadingModelExcludeMask(
 
 // --------------------------------------------------------------------------------------------------------------------
 DECLARE_GPU_STAT_NAMED(MobileSSAO, TEXT("SSAO"));
-
-class FMobileAmbientOcclusionUpsamplePS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FMobileAmbientOcclusionUpsamplePS);
-	SHADER_USE_PARAMETER_STRUCT(FMobileAmbientOcclusionUpsamplePS, FGlobalShader);
-
-	class FUpsampleQualityDim : SHADER_PERMUTATION_INT("UPSAMPLE_QUALITY", 4);
-	using FPermutationDomain = TShaderPermutationDomain <FUpsampleQualityDim>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AOTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, AOSampler)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsMobilePlatform(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("UPSAMPLE_PASS"), 1);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FMobileAmbientOcclusionUpsamplePS, "/Engine/Private/PostProcessAmbientOcclusion.usf", "AmbientOcclusionUpsamplePS", SF_Pixel);
-
-// --------------------------------------------------------------------------------------------------------------------
-static void AddAmbientOcclusionUpsamplePass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	int32 UpsampleQuality,
-	FScreenPassTexture Input,
-	FScreenPassRenderTarget Output)
-{
-	const bool bDepthBoundsTestEnabled = 
-		FSSAOHelper::IsDepthBoundsTestEnabled()
-		&& CommonParameters.SceneDepth.IsValid()
-		&& CommonParameters.SceneDepth.Texture->Desc.NumSamples == 1;
-
-	const FScreenPassTextureViewport OutputViewport(Output);
-
-	FDepthStencilBinding DepthStencilBinding{}; 
-	float DepthFar = 0.0f;
-	if (bDepthBoundsTestEnabled)
-	{
-		DepthStencilBinding = FDepthStencilBinding(CommonParameters.SceneDepth.Texture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
-		
-		const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
-		const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
-		const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
-		DepthFar = FMath::Min(1.0f, Far.Z / Far.W);
-
-		FRenderTargetParameters* ClearParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
-		ClearParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-		ClearParameters->RenderTargets.DepthStencil = DepthStencilBinding;
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DepthBounds ClearQuad(%s)", Output.Texture->Name),
-			ClearParameters,
-			ERDGPassFlags::Raster,
-			[OutputViewport, DepthFar](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				// We must clear all pixels that won't be touched by AO shader.
-				FClearQuadCallbacks Callbacks;
-				Callbacks.PSOModifier = [](FGraphicsPipelineStateInitializer& PSOInitializer)
-				{
-					PSOInitializer.bDepthBounds = true;
-				};
-				Callbacks.PreClear = [DepthFar](FRHICommandList& InRHICmdList)
-				{
-					// This is done by rendering a clear quad over a depth range from AmbientOcclusionFadeDistance to far plane.
-					InRHICmdList.SetDepthBounds(0, DepthFar);	// NOTE: Inverted depth
-				};
-				Callbacks.PostClear = [DepthFar](FRHICommandList& InRHICmdList)
-				{
-					// Set depth bounds test to cover everything from near plane to AmbientOcclusionFadeDistance and run AO pixel shader.
-					InRHICmdList.SetDepthBounds(DepthFar, 1.0f);
-				};
-
-				RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
-
-				DrawClearQuad(RHICmdList, FLinearColor::White, Callbacks);
-			});
-
-		// Make sure the following pass doesn't clear or ignore the data
-		Output.LoadAction = ERenderTargetLoadAction::ELoad;
-	}
-	
-	FMobileAmbientOcclusionUpsamplePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAmbientOcclusionUpsamplePS::FParameters>();
-	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	if (bDepthBoundsTestEnabled)
-	{
-		PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
-	}
-
-	PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->SceneTextures = CommonParameters.SceneTextures;
-	PassParameters->AOTexture = Input.Texture;
-	// Quality 3 samples at texel centers like 1: point is equivalent and avoids half-rate fp32 filtering.
-	// Must stay point: G32R32F is not filterable everywhere.
-	PassParameters->AOSampler = UpsampleQuality == 3 ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
-
-	typename FMobileAmbientOcclusionUpsamplePS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<typename FMobileAmbientOcclusionUpsamplePS::FUpsampleQualityDim>(UpsampleQuality);
-	TShaderMapRef<FMobileAmbientOcclusionUpsamplePS> PixelShader(View.ShaderMap, PermutationVector);
-
-	TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-
-	ClearUnusedGraphResources(PixelShader, PassParameters);
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("UpsamplePS Quality %d", UpsampleQuality),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[PassParameters, &View, Output, OutputViewport, VertexShader, PixelShader, bDepthBoundsTestEnabled, DepthFar](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
-
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			FPixelShaderUtils::InitFullscreenPipelineState(RHICmdList, View.ShaderMap, PixelShader, GraphicsPSOInit);
-			GraphicsPSOInit.bDepthBounds = bDepthBoundsTestEnabled;
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
-
-			if (bDepthBoundsTestEnabled)
-			{
-				RHICmdList.SetDepthBounds(DepthFar, 1.0f);
-			}
-
-			FPixelShaderUtils::DrawFullscreenTriangle(RHICmdList);
-			
-			if (bDepthBoundsTestEnabled)
-			{
-				RHICmdList.SetDepthBounds(0.0f, 1.0f);
-			}
-		});
-}
-
-static FScreenPassTexture AddPostProcessingAmbientOcclusionMobile(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FSSAOCommonParameters& CommonParameters,
-	FScreenPassRenderTarget FinalTarget)
-{
-	if (CommonParameters.MobileHalfResolutionSetting > 0)
-	{
-		const FScreenPassTextureViewport SceneViewport(CommonParameters.SceneTexturesViewport);
-		const FScreenPassTextureViewport HalfResOutputViewport(GetDownscaledViewport(SceneViewport, 2));
-
-		FScreenPassRenderTarget HalfResOutput;
-		{
-			bool bBilateralUpsample = (CommonParameters.MobileHalfResolutionSetting > 1);
-			
-			FRDGTextureDesc OutputDesc = FinalTarget.Texture->Desc;
-			OutputDesc.Reset();
-			// R:AmbientOcclusion, GBA:used for depth (packed) or G:raw depth (float)
-			OutputDesc.Format = bBilateralUpsample ? (CommonParameters.MobileHalfResolutionSetting == 4 ? PF_G32R32F : PF_B8G8R8A8) : PF_R8;
-			OutputDesc.ClearValue = FClearValueBinding::None;
-			OutputDesc.Flags &= ~TexCreate_DepthStencilTargetable;
-			if (bBilateralUpsample)
-			{
-				// Depth (packed or raw) must stay exact, don't inherit lossy compression from the final AO target
-				OutputDesc.Flags &= ~(TexCreate_LossyCompression | TexCreate_LossyCompressionLowBitrate);
-			}
-			OutputDesc.Flags |= TexCreate_RenderTargetable;
-			if (FSSAOHelper::IsAmbientOcclusionCompute())
-			{
-				OutputDesc.Flags |= TexCreate_UAV;
-			}
-			OutputDesc.Extent = HalfResOutputViewport.Extent;
-
-			HalfResOutput.Texture = GraphBuilder.CreateTexture(OutputDesc, TEXT("HalfResAmbientOcclusion"));
-			HalfResOutput.ViewRect = HalfResOutputViewport.Rect;
-			HalfResOutput.LoadAction = ERenderTargetLoadAction::ENoAction;
-			HalfResOutput.UpdateVisualizeTextureExtent();
-		}
-
-		FScreenPassTexture UpsampleInput = AddAmbientOcclusionFinalPass(
-			GraphBuilder,
-			View,
-			CommonParameters,
-			FScreenPassTexture(),
-			FScreenPassTexture(),
-			FScreenPassTexture(),
-			HalfResOutput);
-
-		const int32 UpsampleQuality = CommonParameters.MobileHalfResolutionSetting == 4 ? 3 : FMath::Clamp(CommonParameters.MobileHalfResolutionSetting - 1, 0, 2);
-		AddAmbientOcclusionUpsamplePass(
-			GraphBuilder,
-			View,
-			CommonParameters,
-			UpsampleQuality,
-			UpsampleInput,
-			FinalTarget);
-		
-		return FinalTarget;
-	}
-	else
-	{
-		FScreenPassTexture AmbientOcclusionInMip1;
-		FScreenPassTexture AmbientOcclusionPassMip1;
-		if (CommonParameters.Levels >= 2)
-		{
-			AmbientOcclusionInMip1 =
-				AddAmbientOcclusionSetupPass(
-					GraphBuilder,
-					View,
-					CommonParameters,
-					CommonParameters.SceneDepth);
-
-			FScreenPassTexture AmbientOcclusionPassMip2;
-			if (CommonParameters.Levels >= 3)
-			{
-				FScreenPassTexture AmbientOcclusionInMip2 =
-					AddAmbientOcclusionSetupPass(
-						GraphBuilder,
-						View,
-						CommonParameters,
-						AmbientOcclusionInMip1);
-
-				AmbientOcclusionPassMip2 =
-					AddAmbientOcclusionStepPass(
-						GraphBuilder,
-						View,
-						CommonParameters,
-						AmbientOcclusionInMip2,
-						AmbientOcclusionInMip2,
-						FScreenPassTexture());
-			}
-
-			AmbientOcclusionPassMip1 =
-				AddAmbientOcclusionStepPass(
-					GraphBuilder,
-					View,
-					CommonParameters,
-					AmbientOcclusionInMip1,
-					AmbientOcclusionInMip1,
-					AmbientOcclusionPassMip2);
-		}
-
-		FScreenPassTexture SetupTexture = CommonParameters.GBufferA;
-		if (Substrate::IsSubstrateEnabled())
-		{
-			// For Substrate, we invalidate the setup texture for the final pass:
-			//	- We do not need GBufferA, the Substrate TopLayer texture will fill in for that.
-			//	- Setting it to nullptr will make the AddAmbientOcclusionPass use a valid viewport from SceneTextures.
-			SetupTexture.Texture = nullptr;
-		}
-
-		return AddAmbientOcclusionFinalPass(
-			GraphBuilder,
-			View,
-			CommonParameters,
-			SetupTexture,
-			AmbientOcclusionInMip1,
-			AmbientOcclusionPassMip1,
-			FinalTarget);
-	}
-}
-
 
 static FRDGTextureRef CreateMobileScreenSpaceAOTexture(FRDGBuilder& GraphBuilder, const FSceneTexturesConfig& Config)
 {
@@ -362,14 +90,47 @@ bool MobileSSAOUsesCompute()
 }
 
 // --------------------------------------------------------------------------------------------------------------------
-FRDGTextureRef FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+void FMobileSceneRenderer::InitAmbientOcclusionSettings()
 {
+	ViewSSAOSettings.Reset();
+
 	if (!RequiresMobileAmbientOcclusionPass(Scene, Views[0]))
+	{
+		return;
+	}
+
+	const int32 HalfResolutionSetting = CVarMobileSSAOHalfResolution.GetValueOnRenderThread();
+
+	for (const FViewInfo& View : Views)
+	{
+		const uint32 Levels = HalfResolutionSetting ? 1 : FSSAOHelper::ComputeAmbientOcclusionPassCount(View);
+		FSSAOSettings Settings = GetSSAOSettings(View, Levels);
+
+		// In case TAA is not active and we do not do half-res upsampling, do a smoothing pass to hide a sampling pattern
+		Settings.bNeedSmoothingPass = (Views.Num() == 1) && (!IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && HalfResolutionSetting == 0);
+		// Setting 4 is setting 2 with float depth: 4 tap point sampled, so no fp32 filtering and no depth blending before the bilateral weights.
+		// Pixel shader only, compute falls back to 2.
+		Settings.HalfResolution = (HalfResolutionSetting == 4 && Settings.FullscreenType != ESSAOType::EPS) ? 2 : HalfResolutionSetting;
+		if (Settings.FullscreenType == ESSAOType::EPS
+			&& IsMobileDeferredShadingEnabled(View.GetShaderPlatform())
+			&& MobileUsesGBufferCustomData(View.GetShaderPlatform()))
+		{
+			Settings.ShadingModelsExcludeMask = CVarMobileSSAOShadingModelExcludeMask.GetValueOnRenderThread();
+		}
+
+		ViewSSAOSettings.Add(Settings);
+	}
+}
+
+FRDGTextureRef FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, EGBufferAccess GBufferAccess)
+{
+	if (ViewSSAOSettings.IsEmpty())
 	{
 		return nullptr;
 	}
+	check(ViewSSAOSettings.Num() == Views.Num());
+
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MobileSSAO, "MobileSSAO");
-	const int32 HalfResolutionSetting = CVarMobileSSAOHalfResolution.GetValueOnRenderThread();
 	FRDGTextureRef AmbientOcclusionTexture = CreateMobileScreenSpaceAOTexture(GraphBuilder, SceneTextures.Config);
 	FScreenPassTexture Output;
 
@@ -377,30 +138,13 @@ FRDGTextureRef FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBu
 	{
 		FViewInfo& View = Views[ViewIndex];
 		View.BeginRenderView();
-		
-		uint32 Levels = HalfResolutionSetting ? 1 : FSSAOHelper::ComputeAmbientOcclusionPassCount(View);
-		FSSAOCommonParameters Parameters = GetSSAOCommonParameters(GraphBuilder, View, Levels, false);
-		
-		// In case TAA is not active and we do not do half-res upsampling, do a smoothing pass to hide a sampling pattern 
-		Parameters.bNeedSmoothingPass = (Views.Num() == 1) && (!IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && HalfResolutionSetting == 0);
-		// Setting 4 is setting 2 with float depth: 4 tap point sampled, so no fp32 filtering and no depth blending before the bilateral weights.
-		// Pixel shader only, compute falls back to 2.
-		Parameters.MobileHalfResolutionSetting = (HalfResolutionSetting == 4 && Parameters.FullscreenType != ESSAOType::EPS) ? 2 : HalfResolutionSetting;
-		if (Parameters.FullscreenType == ESSAOType::EPS 
-			&& IsMobileDeferredShadingEnabled(View.GetShaderPlatform()) 
-			&& MobileUsesGBufferCustomData(View.GetShaderPlatform()))
-		{
-			Parameters.MobileShadingModelsExcludeMask = CVarMobileSSAOShadingModelExcludeMask.GetValueOnRenderThread();
-		}
-		
-		FScreenPassRenderTarget FinalTarget = FScreenPassRenderTarget(AmbientOcclusionTexture, View.ViewRect, (ViewIndex == 0 ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::ELoad));
 
-		Output = AddPostProcessingAmbientOcclusionMobile(
-			GraphBuilder,
-			View,
-			Parameters,
-			FinalTarget);
+		FSSAOInputs Inputs = GetSSAOInputs(GraphBuilder, View, SceneTextures, GBufferAccess);
+		Inputs.Settings = ViewSSAOSettings[ViewIndex];
+		Inputs.Output = FScreenPassRenderTarget(AmbientOcclusionTexture, View.ViewRect, (ViewIndex == 0 ? ERenderTargetLoadAction::ENoAction : ERenderTargetLoadAction::ELoad));
+
+		Output = AddSSAOPasses(GraphBuilder, Inputs).AmbientOcclusion;
 	}
-	
+
 	return Output.Texture;
 }

@@ -27,7 +27,7 @@ float CalculateEyeAdaptationLuminanceWithoutMin(float3 Color)
 FExposureMaterial GetExposureMaterial(uint2 InPixelPos)
 {
 	FExposureMaterial Out = (FExposureMaterial)0;
-#if SHADING_PATH_DEFERRED
+#if SURFACE_GBUFFER_LAYOUT_DESKTOP
 	#if SUBSTRATE_GBUFFER_FORMAT==1
 	{	
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InPixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);

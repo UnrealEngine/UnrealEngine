@@ -1798,11 +1798,6 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 	// need to define those here instead of doing that logic inside the shader code macros. Then as a second step, we need to enable/define
 	// the targets based on the FGBufferInfo struct.
 
-	// for now however, we just only set the global enable flag while working on this. Keeping this as a static so it can be changed in debug mode for testing,
-	// but not making it a cvar because the old path will be removed once it is confirmed to work.
-	static bool bUseRefactor = true;
-	OutEnvironment.SetDefine(TEXT("GBUFFER_REFACTOR"), bUseRefactor ? TEXT("1") : TEXT("0"));
-
 	EGBufferLayout Layout = (EGBufferLayout)MaterialDefines.GBUFFER_LAYOUT;
 	FGBufferParams Params = FShaderCompileUtilities::FetchGBufferParamsRuntime(Platform, Layout);
 	FGBufferInfo BufferInfo = FetchFullGBufferInfo(Params);	

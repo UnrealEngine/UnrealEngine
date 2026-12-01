@@ -59,11 +59,7 @@ float ShadowRayCast(
 	if (HitDistance > 0.0)
 	{
 		const uint2 HitPixelCoord = uint2(HitUV * View.BufferSizeAndInvSize.xy);
-#if SHADING_PATH_MOBILE
-		FGBufferData SampleGBuffer = MobileFetchAndDecodeGBuffer(HitUV, HitPixelCoord);
-		bOutHitCastContactShadow = CastContactShadow(SampleGBuffer);
-#else
-#if SUBSTRATE_GBUFFER_FORMAT==1
+#if GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE
 #if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(HitPixelCoord, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(SubstrateRayCast.MaterialTextureArray, SubstrateAddressing, SubstrateRayCast.TopLayerTexture);
@@ -74,7 +70,6 @@ float ShadowRayCast(
 #else
 		FGBufferData SampleGBuffer = GetGBufferData(HitUV);
 		bOutHitCastContactShadow = CastContactShadow(SampleGBuffer);
-#endif
 #endif
 	}
 

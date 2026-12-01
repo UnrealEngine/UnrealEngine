@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	GBufferAccess.ush: Selects how this configuration stores the GBuffer (GBUFFER_REPRESENTATION) and includes that
+	representation's file, which holds its storage, packing and readers. Included by DeferredShadingCommon.ush.
+
+	Readers that work on every representation, for passes shared by the renderers. Whether a pass may read the GBuffer
+	at all is the caller's decision (PLATFORM_CAPS_SURFACE_NORMAL_SAMPLEABLE and its pass placement). BufferUV and
+	PixelPos address the same pixel. Each reader may fetch and decode on its own, and a compiler can't always share that
+	work between them (the mobile decode branches), so a pass that needs several fields should use ReadGBufferSurface.
+
+		GBUFFER_HAS_SHADING_MODEL_ID							1 when the representation stores SHADINGMODELID_*
+		GetGBufferSceneDepth(BufferUV, PixelPos)				Linear scene depth
+		GetGBufferWorldNormal(BufferUV, PixelPos)				World space normal, normalized; the tangent for SHADINGMODELID_HAIR
+		GetGBufferWorldNormal(BufferUV)
+		GBufferHasNormal(BufferUV, PixelPos)					False where the pixel has no usable normal
+		GetGBufferShadingModelID(BufferUV, PixelPos)			GBUFFER_HAS_SHADING_MODEL_ID only
+		GBufferHasDynamicIndirectShadowCasterRepresentation(BufferUV, PixelPos)
+		ReadGBufferSurface(BufferUV, PixelPos)					One read into the representation's FGBufferSurface; unread fields compile away
+
+	Each representation declares FGBufferSurface with only the fields it stores, so reading one it lacks fails to compile.
+	All of them have SceneDepth, WorldNormal, bHasNormal and bHasDynamicIndirectShadowCasterRepresentation, with the
+	meanings of the readers above; ShadingModelID is there when GBUFFER_HAS_SHADING_MODEL_ID.
+
+	The desktop and mobile representations also provide FGBufferData through GetGBufferData and friends.
+=============================================================================*/
+
+#pragma once
+
+#include "DeferredShadingCommon.ush"
+
+#define GBUFFER_REPRESENTATION_DESKTOP				0	// Desktop GBuffer layout, also written by Substrate blendable
+#define GBUFFER_REPRESENTATION_MOBILE				1	// Mobile deferred GBuffer
+#define GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE	2	// Substrate adaptive GBuffer (top layer, header and material buffer)
+
+#if SUBSTRATE_GBUFFER_FORMAT==1
+	#define GBUFFER_REPRESENTATION GBUFFER_REPRESENTATION_SUBSTRATE_ADAPTIVE
+#elif SURFACE_GBUFFER_LAYOUT_MOBILE
+	#define GBUFFER_REPRESENTATION GBUFFER_REPRESENTATION_MOBILE
+#else
+	#define GBUFFER_REPRESENTATION GBUFFER_REPRESENTATION_DESKTOP
+#endif
+
+#if GBUFFER_REPRESENTATION == GBUFFER_REPRESENTATION_MOBILE
+	#include "GBufferMobile.ush"
+#else
+	// Under Substrate adaptive too, for FGBufferData callers that read the desktop scene textures directly.
+	#include "GBufferDesktop.ush"
+#endif
+
+// The Substrate adaptive readers come with Substrate/Substrate.ush, so they follow the pass's Substrate configuration;
+// passes that use them include it.

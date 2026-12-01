@@ -49,6 +49,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HighResScreenshot.h"
 #include "HitProxies.h"
+#include "HZB.h"
 #include "IESTextureManager.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -800,6 +801,8 @@ void FMobileSceneRenderer::InitViews(
 	// No HZB when only rendering a depth prepass. Building it samples scene depth after the main pass (bKeepDepthContent below).
 	FMobileHZBDepthDecision HZBDepthDecision;
 	HZBDepthDecision.Requesters = bRendererOutputFinalSceneColor ? GetHZBRequesters(Views) : EMobileHZBRequesters::None;
+
+	InitAmbientOcclusionSettings();
 
 	// Wait for visibilityTaskData to finish as IsMobileSeparateTranslucencyActive depends on results from SetupMeshPasses.
 	TaskDatas.VisibilityTaskData->Finish();
@@ -1908,7 +1911,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		// Render SSAO after base pass when possible, for GBuffer access. AsyncCompute is suspposed to run with a BasePass
 		if (bRendererOutputFinalSceneColor && FrameConfiguration->bAmbientOcclusionBeforeMainPass)
 		{
-			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
+			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures, GetMobileGBufferAccess(FrameConfiguration->GBufferStorage, /* bAfterBasePass */ false));
 		}
 
 		// The mobile scene textures have no screen space AO texture to modulate, so this doesn't render. It runs before the base pass, so it
@@ -3273,7 +3276,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 	if (!HasBeenProduced(BasePassTextures.AmbientOcclusionTexture))
 	{
-		BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
+		// After the multipass GBuffer decals.
+		BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures, GetMobileGBufferAccess(FrameConfiguration->GBufferStorage, /* bAfterBasePass */ true));
 	}
 
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
@@ -3763,19 +3767,6 @@ EMobileHZBRequesters FMobileSceneRenderer::GetHZBRequesters(TArrayView<FViewInfo
 	return Requesters;
 }
 
-void FMobileSceneRenderer::RenderHZB(FRHICommandListImmediate& RHICmdList, const TRefCountPtr<IPooledRenderTarget>& SceneDepthZ)
-{
-	checkSlow(FrameConfiguration->HZBDepthDecision.ShouldRenderHZB());
-
-	FRDGBuilder GraphBuilder(RHICmdList);
-	{
-		FRDGTextureRef SceneDepthTexture = GraphBuilder.RegisterExternalTexture(SceneDepthZ, TEXT("SceneDepthTexture"));
-
-		RenderHZB(GraphBuilder, SceneDepthTexture);
-	}
-	GraphBuilder.Execute();
-}
-
 void FMobileSceneRenderer::RenderHZB(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
@@ -3792,28 +3783,25 @@ void FMobileSceneRenderer::RenderHZB(FRDGBuilder& GraphBuilder, FRDGTextureRef S
 		{
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 			{
-				RDG_EVENT_SCOPE(GraphBuilder, "BuildHZB(ViewId=%d)", ViewIndex);
+				// Mobile builds the furthest HZB only, without async compute or froxels.
+				FHZBInputs HZBInputs;
+				HZBInputs.SceneDepth = SceneDepthTexture;
+				HZBInputs.ViewRect = GetHZBViewRect(View);
+				HZBInputs.FeatureLevel = View.GetFeatureLevel();
+				HZBInputs.ShaderPlatform = View.GetShaderPlatform();
+				HZBInputs.ViewIndex = ViewIndex;
+				HZBInputs.FurthestName = TEXT("MobileHZBFurthest");
 
-				FRDGTextureRef FurthestHZBTexture = nullptr;
+				const FHZBOutputs HZBOutputs = AddHZBPasses(GraphBuilder, HZBInputs);
 
-				BuildHZBFurthest(
-					GraphBuilder,
-					SceneDepthTexture,
-					/* VisBufferTexture = */ nullptr,
-					GetHZBViewRect(View),
-					View.GetFeatureLevel(),
-					View.GetShaderPlatform(),
-					TEXT("MobileHZBFurthest"),
-					&FurthestHZBTexture);
-
-				View.HZBMipmap0Size = FurthestHZBTexture->Desc.Extent;
-				View.HZB = FurthestHZBTexture;
+				View.HZBMipmap0Size = HZBOutputs.Mip0Size;
+				View.HZB = HZBOutputs.Furthest;
 
 				if (View.ViewState)
 				{
 					if (FInstanceCullingContext::IsOcclusionCullingEnabled() || (AreMobileScreenSpaceReflectionsEnabled(ShaderPlatform) && !bIsFullDepthPrepassEnabled))
 					{
-						GraphBuilder.QueueTextureExtraction(FurthestHZBTexture, &View.ViewState->PrevFrameViewInfo.HZB);
+						GraphBuilder.QueueTextureExtraction(HZBOutputs.Furthest, &View.ViewState->PrevFrameViewInfo.HZB);
 					}
 					else
 					{

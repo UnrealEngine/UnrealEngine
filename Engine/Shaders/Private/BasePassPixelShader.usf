@@ -2478,8 +2478,6 @@ void FPixelShaderInOut_MainPS(
 		GBuffer.IndirectIrradiance = IndirectIrradiance;
 		GBuffer.NormalDistribution = 0.0f;
 
-		// this is the new encode, the older encode is the #else, keeping it around briefly until the new version is confirmed stable.
-		#if 1
 		{
 			// change this so that we can pack everything into the gbuffer, but leave this for now
 			#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
@@ -2529,29 +2527,6 @@ void FPixelShaderInOut_MainPS(
 			}
 		#endif
 		}
-		#else
-		{
-			float4 OutGBufferA = 0;
-			float4 OutGBufferB = 0;
-			float4 OutGBufferC = 0;
-
-			EncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD, OutGBufferE, OutVelocity, QuantizationBias);
-
-			Out.MRT[1] = OutGBufferA;
-			Out.MRT[2] = OutGBufferB;
-			Out.MRT[3] = OutGBufferC;
-
-			#if GBUFFER_HAS_VELOCITY
-				Out.MRT[4] = OutVelocity;
-			#endif
-
-			Out.MRT[GBUFFER_HAS_VELOCITY ? 5 : 4] = OutGBufferD;
-
-			#if GBUFFER_HAS_PRECSHADOWFACTOR
-				Out.MRT[GBUFFER_HAS_VELOCITY ? 6 : 5] = OutGBufferE;
-			#endif
-		}
-		#endif
 
 	#else
 
