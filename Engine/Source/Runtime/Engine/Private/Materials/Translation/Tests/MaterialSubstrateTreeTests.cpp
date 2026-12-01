@@ -4,12 +4,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Algo/Find.h"
 #include "Containers/ArrayView.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionStaticSwitch.h"
@@ -580,6 +582,60 @@ bool FMaterialSubstrateTreeSlabProfilesTest::RunTest(const FString& Parameters)
 		const FMaterialUniformTable Uniforms = TranslateFrontMaterial(*this, *Material, Slab).Uniforms;
 		UTEST_TRUE(TEXT("The parameter of the subsurface profile"), GetScalarParameterDefaults(Uniforms, SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SlabSubsurfaceProfile.Get())) == OneParameterDefaultingToOne);
 		UTEST_TRUE(TEXT("The parameter of the specular profile"), GetScalarParameterDefaults(Uniforms, SpecularProfile::CreateSpecularProfileParameterName(SlabSpecularProfile.Get())) == OneParameterDefaultingToOne);
+	}
+	return true;
+}
+
+// Front material = material attributes converted to single layer water. The water writes emissive whether or not an
+// expression sets the emissive attribute, as material attributes always carry one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeWaterEmissiveTest,
+	"System.Engine.Materials.Substrate.Tree.WaterEmissive",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeWaterEmissiveTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		for (const bool bSetsEmissive : { false, true })
+		{
+			const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+			Material->SetShadingModel(MSM_SingleLayerWater);
+
+			UMaterialExpressionConstant3Vector* Color = AddExpression<UMaterialExpressionConstant3Vector>(*Material);
+			Color->Constant = FLinearColor::Red;
+
+			UMaterialExpressionMakeMaterialAttributes* Attributes = AddExpression<UMaterialExpressionMakeMaterialAttributes>(*Material);
+			Attributes->BaseColor.Connect(0, Color);
+			if (bSetsEmissive)
+			{
+				Attributes->EmissiveColor.Connect(0, Color);
+			}
+
+			UMaterialExpressionSubstrateConvertMaterialAttributes* Convert = AddExpression<UMaterialExpressionSubstrateConvertMaterialAttributes>(*Material);
+			Convert->MaterialAttributes.Connect(0, Attributes);
+			Convert->ShadingModelOverride = MSM_SingleLayerWater;
+			Material->GetEditorOnlyData()->FrontMaterial.Connect(0, Convert);
+			Material->UpdateCachedExpressionData();
+
+			FTranslation Translation;
+			UTEST_TRUE(TEXT("The material translates"), Translation.TranslateOrError(*this, *Material));
+
+			const FSubstrateMaterialCompilationOutput& Output = Translation.CompilationOutput.SubstrateMaterialCompilationOutput;
+			const FSubstrateOperator* Water = Algo::FindByPredicate(Output.Operators, [](const FSubstrateOperator& Operator)
+			{
+				return Operator.OperatorType == SUBSTRATE_OPERATOR_BSDF && Operator.BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
+			});
+			UTEST_NOT_NULL(TEXT("The tree has a single layer water closure"), Water);
+
+			UTEST_TRUE(*FString::Printf(TEXT("Water writes emissive [profile %d, sets emissive %d]"), static_cast<int32>(Profile), bSetsEmissive ? 1 : 0), Water->bBSDFWritesEmissive != 0);
+		}
 	}
 	return true;
 }

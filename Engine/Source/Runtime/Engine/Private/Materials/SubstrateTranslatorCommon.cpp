@@ -1909,7 +1909,8 @@ void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialS
 						*this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
 						BaseMaterial ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()) : 0,
 						EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected(),
-						EditorOnlyData->MaterialAttributes.IsConnected(MP_EmissiveColor));
+						// Connected attributes always carry an emissive color, the default one when no expression sets it.
+						EditorOnlyData->MaterialAttributes.IsConnected());
 				}
 				else if (BaseMaterial &&  (BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_RuntimeVirtualTexture || BaseMaterial->MaterialDomain == MD_DeferredDecal) && EditorOnlyData)
 				{

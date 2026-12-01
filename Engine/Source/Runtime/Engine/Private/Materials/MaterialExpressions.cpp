@@ -4,6 +4,7 @@
 	MaterialExpressions.cpp - Material expressions implementation.
 =============================================================================*/
 
+#include "Algo/Compare.h"
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Field/FieldSystemTypes.h"
@@ -1817,6 +1818,25 @@ bool UMaterialExpression::CanEditChange(const FProperty* InProperty) const
 	}
 
 	return bIsEditable;
+}
+
+/** Whether two outputs are the same, including the case of their names, which the editor displays. */
+static bool IsSameExpressionOutput(const FExpressionOutput& A, const FExpressionOutput& B)
+{
+	return A.OutputName.IsEqual(B.OutputName, ENameCase::CaseSensitive) && A.Mask == B.Mask && A.MaskR == B.MaskR && A.MaskG == B.MaskG && A.MaskB == B.MaskB && A.MaskA == B.MaskA;
+}
+
+/**
+ * Makes Outputs hold NewOutputs. An array that already holds them is not written at all, so a getter that derives its
+ * outputs on every call does not disturb other readers of an expression whose outputs are current.
+ */
+static void SetExpressionOutputs(TArray<FExpressionOutput>& Outputs, TConstArrayView<FExpressionOutput> NewOutputs)
+{
+	if (!Algo::Compare(Outputs, NewOutputs, &IsSameExpressionOutput))
+	{
+		Outputs.Reset(NewOutputs.Num());
+		Outputs.Append(NewOutputs);
+	}
 }
 
 TArray<FExpressionOutput>& UMaterialExpression::GetOutputs() 
@@ -10732,7 +10752,11 @@ TArray<FExpressionOutput>& UMaterialExpressionDynamicParameter::GetOutputs()
 	for (int32 Index = 0; Index < DynamicParameterNameCount; ++Index)
 	{
 		const bool bHasName = ParamNames.IsValidIndex(Index) && !ParamNames[Index].IsEmpty();
-		Outputs[Index].OutputName = bHasName ? FName(*ParamNames[Index]) : FName(*GetDefaultDynamicParameterName(Index));
+		const FName OutputName = bHasName ? FName(*ParamNames[Index]) : FName(*GetDefaultDynamicParameterName(Index));
+		if (!Outputs[Index].OutputName.IsEqual(OutputName, ENameCase::CaseSensitive))
+		{
+			Outputs[Index].OutputName = OutputName;
+		}
 	}
 	return Outputs;
 }
@@ -10786,6 +10810,12 @@ void UMaterialExpressionDynamicParameter::PostLoad()
 	Super::PostLoad();
 
 	NormalizeDynamicParameterNames(ParamNames);
+
+#if WITH_EDITOR
+	// An expression can be saved with output names that differ from ParamNames, when the names were set without an
+	// edit notification. Loading brings them up to date, so the first translations to read them do not write them.
+	GetOutputs();
+#endif // WITH_EDITOR
 
 	if (GetLinkerUEVersion() < VER_UE4_DYNAMIC_PARAMETER_DEFAULT_VALUE)
 	{
@@ -12167,22 +12197,35 @@ void UMaterialExpressionComposite::SetEditableName(const FString& NewName)
 	}
 }
 
-TArray<FExpressionOutput>& UMaterialExpressionComposite::GetOutputs()
-{	
-	Outputs.Reset();
-
-	// OutputExpressions may be null if we are using the default object
-	if (OutputExpressions)
+/** Gives each pin's reroute expression the pin's name and returns the reroute outputs, in pin order. */
+static TArray<FExpressionOutput, TInlineAllocator<8>> GetReroutePinOutputs(TConstArrayView<FCompositeReroute> ReroutePins)
+{
+	TArray<FExpressionOutput, TInlineAllocator<8>> PinOutputs;
+	PinOutputs.Reserve(ReroutePins.Num());
+	for (const FCompositeReroute& ReroutePin : ReroutePins)
 	{
-		for (const FCompositeReroute& ReroutePin : OutputExpressions->ReroutePins)
+		if (ReroutePin.Expression)
 		{
-			if (ReroutePin.Expression)
+			FExpressionOutput& RerouteOutput = ReroutePin.Expression->GetOutputs()[0];
+			if (!RerouteOutput.OutputName.IsEqual(ReroutePin.Name, ENameCase::CaseSensitive))
 			{
-				ReroutePin.Expression->GetOutputs()[0].OutputName = ReroutePin.Name;
-				Outputs.Add(ReroutePin.Expression->GetOutputs()[0]);
+				RerouteOutput.OutputName = ReroutePin.Name;
 			}
+			PinOutputs.Add(RerouteOutput);
 		}
 	}
+	return PinOutputs;
+}
+
+TArray<FExpressionOutput>& UMaterialExpressionComposite::GetOutputs()
+{
+	// OutputExpressions may be null if we are using the default object
+	TConstArrayView<FCompositeReroute> OutputPins;
+	if (OutputExpressions)
+	{
+		OutputPins = OutputExpressions->ReroutePins;
+	}
+	SetExpressionOutputs(Outputs, GetReroutePinOutputs(OutputPins));
 	return Outputs;
 }
 
@@ -12420,15 +12463,7 @@ TArray<FExpressionOutput>& UMaterialExpressionPinBase::GetOutputs()
 	// Re-compute output expressions, since we can and do change via code.
 	if (PinDirection == EGPD_Output)
 	{
-		Outputs.Reset();
-		for (const FCompositeReroute& ReroutePin : ReroutePins)
-		{
-			if (ReroutePin.Expression)
-			{
-				ReroutePin.Expression->GetOutputs()[0].OutputName = ReroutePin.Name;
-				Outputs.Add(ReroutePin.Expression->GetOutputs()[0]);
-			}
-		}
+		SetExpressionOutputs(Outputs, GetReroutePinOutputs(ReroutePins));
 	}
 	return Outputs;
 }
@@ -12590,20 +12625,6 @@ UMaterialExpressionFontSample::UMaterialExpressionFontSample(const FObjectInitia
 int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	int32 Result = -1;
-#if PLATFORM_EXCEPTIONS_DISABLED
-	// if we can't throw the error below, attempt to thwart the error by using the default font
-	if( !Font )
-	{
-		UE_LOGF(LogMaterial, Log, "Using default font instead of real font!");
-		Font = GEngine->GetMediumFont();
-		FontTexturePage = 0;
-	}
-	else if( !Font->Textures.IsValidIndex(FontTexturePage) )
-	{
-		UE_LOGF(LogMaterial, Log, "Invalid font page %d. Max allowed is %d",FontTexturePage,Font->Textures.Num());
-		FontTexturePage = 0;
-	}
-#endif
 	if( !Font )
 	{
 		Result = CompilerError(Compiler, TEXT("Missing input Font"));
@@ -14936,24 +14957,20 @@ static bool IsFunctionCallUpToDate(UMaterialExpressionMaterialFunctionCall& Func
 		const FFunctionExpressionInput& CurrentInput = FunctionCall.FunctionInputs[InputIndex];
 		if (CurrentInput.ExpressionInput != Inputs[InputIndex].ExpressionInput
 			|| CurrentInput.ExpressionInputId != Inputs[InputIndex].ExpressionInputId
-			|| CurrentInput.Input.InputName != Inputs[InputIndex].Input.InputName
+			|| !CurrentInput.Input.InputName.IsEqual(Inputs[InputIndex].Input.InputName, ENameCase::CaseSensitive)
 			|| FindInputById(CurrentInput.ExpressionInputId, FunctionCall.FunctionInputs) != &CurrentInput)
 		{
 			return false;
 		}
 	}
 
-	const auto IsSameOutput = [](const FExpressionOutput& A, const FExpressionOutput& B)
-	{
-		return A.OutputName == B.OutputName && A.Mask == B.Mask && A.MaskR == B.MaskR && A.MaskG == B.MaskG && A.MaskB == B.MaskB && A.MaskA == B.MaskA;
-	};
 	for (int32 OutputIndex = 0; OutputIndex < Outputs.Num(); ++OutputIndex)
 	{
 		const FFunctionExpressionOutput& CurrentOutput = FunctionCall.FunctionOutputs[OutputIndex];
 		if (CurrentOutput.ExpressionOutput != Outputs[OutputIndex].ExpressionOutput
 			|| CurrentOutput.ExpressionOutputId != Outputs[OutputIndex].ExpressionOutputId
-			|| !IsSameOutput(CurrentOutput.Output, Outputs[OutputIndex].Output)
-			|| !IsSameOutput(FunctionCall.Outputs[OutputIndex], Outputs[OutputIndex].Output))
+			|| !IsSameExpressionOutput(CurrentOutput.Output, Outputs[OutputIndex].Output)
+			|| !IsSameExpressionOutput(FunctionCall.Outputs[OutputIndex], Outputs[OutputIndex].Output))
 		{
 			return false;
 		}
@@ -17233,9 +17250,9 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 		MaterialFunction->UpdateFromFunctionResource();
 	}
 
-	// A cook refreshes call nodes in packages that other threads may be saving (called functions, a material instance's
-	// base material), so a node that is already up to date is not rewritten.
-	if (IsRunningCookCommandlet() && IsFunctionCallUpToDate(*this))
+	// Refreshes reach call nodes in objects that other threads may be reading or saving (called functions, a material
+	// instance's base material), so a node that is already up to date is not rewritten.
+	if (IsFunctionCallUpToDate(*this))
 	{
 		return;
 	}
@@ -20253,7 +20270,7 @@ void UMaterialExpressionMaterialCache::ConstructLayout()
 
 void UMaterialExpressionMaterialCache::ConstructOutputs()
 {
-	Outputs.Reset();
+	TArray<FExpressionOutput, TInlineAllocator<16>> NewOutputs;
 
 	for (const FMaterialCacheAttributeDecl& Declaration : TagAttributes)
 	{
@@ -20261,7 +20278,7 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 
 		const FName OutputName = *(Declaration.Name.ToString() + GetMaterialCacheAttributePinSpaceSuffix(TagLayout, Declaration.Name));
 
-		Outputs.Add(FExpressionOutput(
+		NewOutputs.Add(FExpressionOutput(
 			OutputName,
 			1,
 			ComponentCount > 0, //-V547
@@ -20274,8 +20291,10 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 	// The plane axis packed next to a world space normal
 	if (HasGeometricNormalOutput())
 	{
-		Outputs.Add(FExpressionOutput(TEXT("Geometric Normal (WS)"), 1, 1, 1, 1, 0));
+		NewOutputs.Add(FExpressionOutput(TEXT("Geometric Normal (WS)"), 1, 1, 1, 1, 0));
 	}
+
+	SetExpressionOutputs(Outputs, NewOutputs);
 }
 
 bool UMaterialExpressionMaterialCache::HasGeometricNormalOutput() const
@@ -20346,6 +20365,10 @@ void UMaterialExpressionMaterialCache::PostLoad()
 	{
 		RefreshFromTag();
 	}
+
+	// The tag can also change in ways that keep the attribute count, a rename for one. Loading brings the saved outputs
+	// up to date with the tag, so the first translations to read them do not write them.
+	ConstructOutputs();
 }
 
 uint32 UMaterialExpressionMaterialCache::GetPackedAttributeIndex(FName Name) const
@@ -24998,8 +25021,9 @@ void UMaterialExpressionConvert::RegisterAdditionalMenuActions(FGraphActionMenuB
 
 void UMaterialExpressionConvert::RecreateOutputs()
 {
-	Outputs.Reset();
-	Outputs.AddDefaulted(ConvertOutputs.Num());
+	TArray<FExpressionOutput, TInlineAllocator<8>> NewOutputs;
+	NewOutputs.AddDefaulted(ConvertOutputs.Num());
+	SetExpressionOutputs(Outputs, NewOutputs);
 }
 
 bool UMaterialExpressionConvert::IsValidComponentIndex(int32 InComponentIndex, EMaterialExpressionConvertType InType) const

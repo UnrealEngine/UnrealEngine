@@ -14,6 +14,52 @@
 
 RENDERCORE_API EShaderPlatform GetEditorShaderPlatform(EShaderPlatform ShaderPlatform);
 
+namespace UE::ShaderPlatformCachedIniValue::Private
+{
+	/** Returns the console variable with the given name, or null. Does not run while another thread registers a placeholder. */
+	RENDERCORE_API IConsoleVariable* FindCVar(const TCHAR* CVarName);
+
+	/**
+	 * Returns the console variable with the given name, calling RegisterPlaceholder to create it when none is registered.
+	 * Callers on different threads asking for the same name all get the same variable, and RegisterPlaceholder runs at most once for it.
+	 */
+	RENDERCORE_API IConsoleVariable* FindOrRegisterPlaceholderCVar(const TCHAR* CVarName, TFunctionRef<IConsoleVariable*()> RegisterPlaceholder);
+
+	/**
+	 * Returns the console variable a cached ini value reads, looking it up by name on first use.
+	 * Safe to call from several threads at once. Returns null when no variable with that name is registered.
+	 */
+	inline IConsoleVariable* ResolveCVar(std::atomic<IConsoleVariable*>& CVar, const TCHAR* CVarName)
+	{
+		IConsoleVariable* ResolvedCVar = CVar.load(std::memory_order_acquire);
+		if (ResolvedCVar == nullptr)
+		{
+			ResolvedCVar = FindCVar(CVarName);
+			if (ResolvedCVar != nullptr)
+			{
+				CVar.store(ResolvedCVar, std::memory_order_release);
+			}
+		}
+		return ResolvedCVar;
+	}
+
+	/** As ResolveCVar, but registers a read-only placeholder of the given type when no variable with that name exists. */
+	template<typename Type>
+	IConsoleVariable* ResolveOrRegisterPlaceholderCVar(std::atomic<IConsoleVariable*>& CVar, const TCHAR* CVarName)
+	{
+		IConsoleVariable* ResolvedCVar = CVar.load(std::memory_order_acquire);
+		if (ResolvedCVar == nullptr)
+		{
+			ResolvedCVar = FindOrRegisterPlaceholderCVar(CVarName, [CVarName]() -> IConsoleVariable*
+			{
+				return IConsoleManager::Get().RegisterConsoleVariable(CVarName, Type(), TEXT(""), ECVF_ReadOnly);
+			});
+			CVar.store(ResolvedCVar, std::memory_order_release);
+		}
+		return ResolvedCVar;
+	}
+}
+
 template<typename Type>
 struct FShaderPlatformCachedIniValue
 {
@@ -34,11 +80,7 @@ struct FShaderPlatformCachedIniValue
 
 		const EShaderPlatform ActualShaderPlatform = GetEditorShaderPlatform(ShaderPlatform);
 
-		// find the cvar if needed
-		if (CVar == nullptr)
-		{
-			CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
-		}
+		IConsoleVariable* ResolvedCVar = UE::ShaderPlatformCachedIniValue::Private::ResolveCVar(CVar, *CVarName);
 
 		const bool bIsCurrentShaderPlatform = ActualShaderPlatform == GMaxRHIShaderPlatform;
 		FName IniPlatformName = bIsCurrentShaderPlatform ? FName() : ShaderPlatformToPlatformName(ActualShaderPlatform);
@@ -49,13 +91,13 @@ struct FShaderPlatformCachedIniValue
 		if (bIsCurrentShaderPlatform || IniPlatformName == FPlatformProperties::IniPlatformName())
 		{
 			// The Renderer is not linked on a dedicated server or in a target without Engine, so its cvars may never be registered; fall back to the default, which is safe as these cvars are shader-related.
-			if (CVar == nullptr)
+			if (ResolvedCVar == nullptr)
 			{
 				checkf(!WITH_ENGINE || FPlatformProperties::IsServerOnly(), TEXT("Failed to find CVar %s when getting current value for FShaderPlatformCachedIniValue"), *CVarName);
 				return Value;
 			}
 
-			CVar->GetValue(Value);
+			ResolvedCVar->GetValue(Value);
 			return Value;
 		}
 
@@ -77,12 +119,8 @@ struct FShaderPlatformCachedIniValue
 			}
 		}
 
-		// create a dummy cvar if needed
-		if (CVar == nullptr)
-		{
-			// this could be a cvar that only exists on the target platform so create a dummy one
-			CVar = IConsoleManager::Get().RegisterConsoleVariable(*CVarName, Type(), TEXT(""), ECVF_ReadOnly);
-		}
+		// this could be a cvar that only exists on the target platform so create a dummy one if needed
+		ResolvedCVar = UE::ShaderPlatformCachedIniValue::Private::ResolveOrRegisterPlaceholderCVar<Type>(CVar, *CVarName);
 
 		// Use the preview mode device profile instead of deriving the profile name from platform name when ShaderPlatform is chosen for preview
 		FString DeviceProfileName;
@@ -97,7 +135,7 @@ struct FShaderPlatformCachedIniValue
 		}
 
 		// now get the value from the platform that makes sense for this shader platform
-		TSharedPtr<IConsoleVariable> OtherPlatformVar = CVar->GetPlatformValueVariable(IniPlatformName, DeviceProfileName);
+		TSharedPtr<IConsoleVariable> OtherPlatformVar = ResolvedCVar->GetPlatformValueVariable(IniPlatformName, DeviceProfileName);
 		ensureMsgf(OtherPlatformVar.IsValid(), TEXT("Failed to get another platform's version of a cvar (possible name: '%s'). It is probably an esoteric subclass that needs to implement GetPlatformValueVariable."), *CVarName);
 		if (OtherPlatformVar.IsValid())
 		{
@@ -112,7 +150,7 @@ struct FShaderPlatformCachedIniValue
 		{
 			// Get this platform's value, even tho it could be wrong. 
 			// Not cached because host CVar changes do not bump the generation.
-			CVar->GetValue(Value);
+			ResolvedCVar->GetValue(Value);
 		}
 #else
 		checkf(IniPlatformName == FName(FPlatformProperties::IniPlatformName()), TEXT("FShaderPlatformCachedIniValue can only look up the current platform when ALLOW_OTHER_PLATFORM_CONFIG is false"));
@@ -152,7 +190,7 @@ private:
 #endif
 
 	FString CVarName;
-	IConsoleVariable* CVar;
+	std::atomic<IConsoleVariable*> CVar;
 };
 
 /**
@@ -204,32 +242,26 @@ private:
 	{
 		Type Value{};
 
-		if (CVar == nullptr)
-		{
-			CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
-		}
+		IConsoleVariable* ResolvedCVar = UE::ShaderPlatformCachedIniValue::Private::ResolveCVar(CVar, *CVarName);
 
 		if (bIsCurrentPlatform)
 		{
 			// As in FShaderPlatformCachedIniValue: the cvar's module is not linked on a dedicated server or in a target without Engine.
-			if (CVar == nullptr)
+			if (ResolvedCVar == nullptr)
 			{
 				checkf(!WITH_ENGINE || FPlatformProperties::IsServerOnly(), TEXT("Failed to find CVar %s when getting current value for FTargetPlatformCachedIniValue"), *CVarName);
 				return Value;
 			}
 
-			CVar->GetValue(Value);
+			ResolvedCVar->GetValue(Value);
 			return Value;
 		}
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		if (CVar == nullptr)
-		{
-			// CVar may only exist on the target platform. Create a dummy to hang the platform value on
-			CVar = IConsoleManager::Get().RegisterConsoleVariable(*CVarName, Type(), TEXT(""), ECVF_ReadOnly);
-		}
+		// CVar may only exist on the target platform. Create a dummy to hang the platform value on
+		ResolvedCVar = UE::ShaderPlatformCachedIniValue::Private::ResolveOrRegisterPlaceholderCVar<Type>(CVar, *CVarName);
 
-		TSharedPtr<IConsoleVariable> OtherPlatformVar = CVar->GetPlatformValueVariable(IniPlatformName);
+		TSharedPtr<IConsoleVariable> OtherPlatformVar = ResolvedCVar->GetPlatformValueVariable(IniPlatformName);
 		ensureMsgf(OtherPlatformVar.IsValid(), TEXT("Failed to get another platform's version of CVar '%s' for platform '%s'. The CVar subclass may need to implement GetPlatformValueVariable."), *CVarName, *IniPlatformName.ToString());
 		if (OtherPlatformVar.IsValid())
 		{
@@ -237,7 +269,7 @@ private:
 		}
 		else
 		{
-			CVar->GetValue(Value);
+			ResolvedCVar->GetValue(Value);
 		}
 #else
 		checkf(IniPlatformName == FName(FPlatformProperties::IniPlatformName()), TEXT("FTargetPlatformCachedIniValue can only look up the current platform when ALLOW_OTHER_PLATFORM_CONFIG is false"));
@@ -246,5 +278,5 @@ private:
 	}
 
 	FString CVarName;
-	IConsoleVariable* CVar;
+	std::atomic<IConsoleVariable*> CVar;
 };

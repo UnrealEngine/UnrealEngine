@@ -4920,7 +4920,8 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertMaterialAttributes::Subst
 
 	return SubstrateGenerateMaterialTopologyTreeCommon(
 		SubstrateTranslatorData, MaterialExpressionGuid, Parent, OutputIndex,
-		Cached, ShadingModelOverride == MSM_FromMaterialExpression, MaterialAttributes.IsConnected(MP_EmissiveColor));
+		// Connected attributes always carry an emissive color, the default one when no expression sets it.
+		Cached, ShadingModelOverride == MSM_FromMaterialExpression, MaterialAttributes.IsConnected());
 }
 
 bool UMaterialExpressionSubstrateConvertMaterialAttributes::HasSSS() const

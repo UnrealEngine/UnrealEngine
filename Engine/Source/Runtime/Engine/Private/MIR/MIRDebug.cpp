@@ -379,6 +379,7 @@ struct FDebugDumpIRUseGraphState
 	// single visualization node represents the logical output, and the per-stage edges to its
 	// arg(s) merge via the existing edge dedup logic.
 	TMap<FStringView, int32> OutputIdsByName;
+	FString FilePath;
 	int32 NextNodeId = 0;
 	FString NodesJson;
 	bool bFirstNode = true;
@@ -390,7 +391,7 @@ struct FDebugDumpIRUseGraphState
 	TArray<const FValue*> Stack;
 
 	// Crawls the IR graph back from each entry-point's outputs and writes a self-contained
-	// interactive HTML visualization to '{ProjectSavedDir}/Materials/IRDumpUseGraph.html'.
+	// interactive HTML visualization to FilePath.
 	void Run()
 	{
 		const FStringTemplate* Template = GetVisualizerTemplate();
@@ -423,7 +424,6 @@ struct FDebugDumpIRUseGraphState
 		Resolver.SetParameterMap(&Params);
 		const FString Html = Resolver.Finalize();
 
-		const FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Materials"), TEXT("IRDumpUseGraph.html"));
 		FFileHelper::SaveStringToFile(Html, *FilePath);
 	}
 
@@ -593,11 +593,12 @@ struct FDebugDumpIRUseGraphState
 	}
 };
 
-void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module, const IFrontend* Frontend)
+void DebugDumpIRUseGraph(FStringView MaterialName, const MIR::FModule& Module, const FString& FilePath, const IFrontend* Frontend)
 {
 	FDebugDumpIRUseGraphState State;
 	State.Module = &Module;
 	State.MaterialName = MaterialName;
+	State.FilePath = FilePath;
 	State.Frontend = Frontend;
 	State.Run();
 }

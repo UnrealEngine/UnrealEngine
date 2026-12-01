@@ -1077,7 +1077,7 @@ bool UMaterialExpressionLandscapeLayerBlend::IsLegacyBlendBehaviorUserOverridabl
 
 bool UMaterialExpressionLandscapeLayerBlend::UseLegacyBlendBehavior() const
 {
-	const int32 UseLegacyBehaviorCVarValue = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
+	const int32 UseLegacyBehaviorCVarValue = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnAnyThread();
 	if (UseLegacyBehaviorCVarValue == 0)
 	{
 		// Force the new behavior

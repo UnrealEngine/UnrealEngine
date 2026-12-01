@@ -1234,7 +1234,7 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 		MIR::FValueRef MaterialAttributesValue, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
 		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
 		const bool bHasSSS, USubsurfaceProfile* SSSProfile,
-		const bool bShadingModelFromExpression, const bool bEmissiveConnected);
+		const bool bShadingModelFromExpression);
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };

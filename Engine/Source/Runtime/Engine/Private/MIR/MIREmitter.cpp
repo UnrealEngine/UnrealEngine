@@ -1147,7 +1147,7 @@ FValueRef FEmitter::ConstantDouble4(UE::Math::TVector4<TDouble> InValue)
 
 FValueRef FEmitter::Invalid()
 {
-	if (CVarMaterialIRDebugBreakOnInvalid.GetValueOnGameThread())
+	if (CVarMaterialIRDebugBreakOnInvalid.GetValueOnAnyThread())
 	{
 		UE_DEBUG_BREAK();
 	}

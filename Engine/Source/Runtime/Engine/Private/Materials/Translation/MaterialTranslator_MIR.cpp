@@ -978,11 +978,29 @@ static bool BuildMaterialModule(FTranslation& T)
 	return EmitSetMaterialPropertyInstructions(T);
 }
 
+// Returns "{ProjectSavedDir}/Materials/{BaseName}_{material name}_{object path hash}_{shader platform}_{quality level}{Extension}".
+// Translations of different materials, platforms or quality levels each get their own file. The name is cut to a
+// length that keeps the file name within file system limits, and the hash keeps apart materials that share a name.
+static FString GetDebugDumpFilePath(const FTranslation& T, const TCHAR* BaseName, const TCHAR* Extension)
+{
+	const int32 MaxMaterialNameLength = 96;
+	const UMaterialInterface* MaterialInterface = T.Params.MaterialInterface;
+
+	const FString FileName = FString::Printf(TEXT("%s_%s_%08X_%s_%s%s"),
+		BaseName,
+		*FPaths::MakeValidFileName(MaterialInterface->GetName().Left(MaxMaterialNameLength), TEXT('_')),
+		GetTypeHash(MaterialInterface->GetPathName()),
+		*FDataDrivenShaderPlatformInfo::GetName(T.Params.ShaderPlatform).ToString(),
+		*LexToString(T.Params.QualityLevel),
+		Extension);
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Materials"), FileName);
+}
+
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
 	false,
 	TEXT("If true, the material IR translator emits a self-contained interactive HTML use-graph ")
-	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
+	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph_{material name}_{object path hash}_{shader platform}_{quality level}.html' every time a material is built."),
 	ECVF_RenderThreadSafe);
 
 // Reports an error on the source that emitted Value. The frontend dedups it, as outputs shared by several entry points
@@ -1274,7 +1292,7 @@ static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	0,
 	TEXT("Whether the material translator should dump debug information about the translated module IR.\n")
 	TEXT("0 (Default): No debug dump generated.\n")
-	TEXT("1: Dump the material IR instructions to a human-readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n"),
+	TEXT("1: Dump the material IR instructions to a human-readable textual representation (to '{SavedDir}/Materials/IRDump_{material name}_{object path hash}_{shader platform}_{quality level}.txt').\n"),
 	ECVF_RenderThreadSafe);
 
 static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisResult& Result)
@@ -1301,10 +1319,9 @@ static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisRes
 	T.Params.TargetInsights->IRString = MIR::DebugDumpIR(MaterialName, *T.Module, &Result, &ValueOrigins, &T.Frontend);
 
 	// Dump the requested debugging information
-	if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
+	if (CVarMaterialIRDebugDumpLevel.GetValueOnAnyThread() >= 1)
 	{
-		FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-		FFileHelper::SaveStringToFile(T.Params.TargetInsights->IRString, *FilePath);
+		FFileHelper::SaveStringToFile(T.Params.TargetInsights->IRString, *GetDebugDumpFilePath(T, TEXT("IRDump"), TEXT(".txt")));
 	}
 }
 
@@ -1498,7 +1515,7 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 	{
 		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
 		{
-			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), OutModule, &T.Frontend);
+			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), OutModule, GetDebugDumpFilePath(T, TEXT("IRDumpUseGraph"), TEXT(".html")), &T.Frontend);
 		}
 	};
 

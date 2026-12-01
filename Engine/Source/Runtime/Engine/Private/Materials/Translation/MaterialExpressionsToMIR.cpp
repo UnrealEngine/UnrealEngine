@@ -2398,21 +2398,6 @@ void UMaterialExpressionTextureProperty::Build(FMaterialEmitter& Em)
 
 void UMaterialExpressionFontSample::Build(FMaterialEmitter& Em)
 {
-#if PLATFORM_EXCEPTIONS_DISABLED
-	// if we can't throw the error below, attempt to thwart the error by using the default font
-	if (!Font)
-	{
-		UE_LOGF(LogMaterial, Log, "Using default font instead of real font!");
-		Font = GEngine->GetMediumFont();
-		FontTexturePage = 0;
-	}
-	else if (!Font->Textures.IsValidIndex(FontTexturePage))
-	{
-		UE_LOGF(LogMaterial, Log, "Invalid font page %d. Max allowed is %d", FontTexturePage, Font->Textures.Num());
-		FontTexturePage = 0;
-	}
-#endif
-
 	// Nameless uniform so material instance overrides don't bind to it.
 	const FValueRef Texture = Em.FontTextureUniform(NAME_None, Font, FontTexturePage);
 	UE_MIR_CHECK(Em, Texture);

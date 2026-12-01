@@ -1192,7 +1192,7 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 	MIR::FValueRef AttrValue, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
 	FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
 	const bool bHasSSS, USubsurfaceProfile* SubsurfaceProfile,
-	const bool bShadingModelFromExpression, const bool bEmissiveConnected)
+	const bool bShadingModelFromExpression)
 {
 	auto GetAttribute = [&Em, AttrValue](EMaterialProperty Property) -> FValueRef
 	{
@@ -1212,7 +1212,11 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 
 	TOptional<EMaterialShadingModel> InstanceShadingModel;
 	FSubstrateBSDFExtern BSDF = MakeSubstrateLegacyConversionBSDF(Em, bHasShadingModelFromExpression, bHasAnisotropy, true, InstanceShadingModel);
-	BSDF.bWritesEmissive = BSDF.BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER && bEmissiveConnected;
+
+	// Material attributes always carry an emissive color, the default one when no expression sets it, so water converted
+	// from them writes emissive. Legacy does too, for any connected attributes input.
+	const FValueRef EmissiveArg = GetAttribute(MP_EmissiveColor);
+	BSDF.bWritesEmissive = BSDF.BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER && EmissiveArg.IsValid();
 
 	const FValueRef NormalArg = GetDirection(MP_Normal, Em.VertexNormal());
 	const FValueRef TangentArg = GetDirection(MP_Tangent, Em.VertexTangent());
@@ -1245,7 +1249,7 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 		EmitSubsurfaceProfileParameter(Em, bHasSSS ? SubsurfaceProfile : nullptr),
 		GetAttribute(MP_CustomData0),
 		GetAttribute(MP_CustomData1),
-		GetAttribute(MP_EmissiveColor),
+		EmissiveArg,
 		OpacityArg,
 		// The thin translucent attributes are not material attributes, so they take the defaults legacy gives them unconnected.
 		Em.ConstantFloat3(FVector3f(0.5f, 0.5f, 0.5f)),
@@ -1281,7 +1285,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(FMaterialEmitt
 	Em.Output(0, BuildCommon(Em, Material.Get(), AttrValue, ShadingModelOverride,
 		WaterScatteringCoefficients, WaterAbsorptionCoefficients, WaterPhaseG, ColorScaleBehindWater,
 		HasSSS(), SubsurfaceProfile,
-		ShadingModelOverride == MSM_FromMaterialExpression, MaterialAttributes.IsConnected(MP_EmissiveColor)));
+		ShadingModelOverride == MSM_FromMaterialExpression));
 }
 
 void UMaterialExpressionSubstrateEyeBSDF::Build(FMaterialEmitter& Em)
@@ -2158,7 +2162,7 @@ static FValueRef EmitSubstrateHiddenConversion(FMaterialEmitter& Em, FValueRef M
 			? UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommon(Em, Material, MaterialAttributes, ShadingModel,
 				*TranslatorData.GetWaterScatteringCoefficients(), *TranslatorData.GetWaterAbsorptionCoefficients(), *TranslatorData.GetWaterPhaseG(), *TranslatorData.GetColorScaleBehindWater(),
 				SSSProfile != nullptr, SSSProfile,
-				EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected(), EditorOnlyData->MaterialAttributes.IsConnected(MP_EmissiveColor))
+				EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected())
 			: MaterialTranslation::EmitSubstrateDefaultSlab(Em);
 	}
 	if (IsSubstrateShadingModelsDomain(Domain))

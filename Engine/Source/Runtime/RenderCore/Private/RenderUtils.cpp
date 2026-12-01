@@ -2,6 +2,8 @@
 
 #include "RenderUtils.h"
 #include "MaterialQualityLevel.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Containers/StaticBitArray.h"
@@ -927,6 +929,35 @@ EShaderPlatform GetEditorShaderPlatform(EShaderPlatform ShaderPlatform)
 #endif // WITH_EDITOR
 
 	return ActualShaderPlatform;
+}
+
+// Serializes the lookups and placeholder registrations of cached ini values. Registering a name twice makes the
+// console manager warn and rewrite the first variable's flags, and registering a placeholder deletes a variable
+// that so far only had a value from an ini file, which a lookup running at the same time could still be reading.
+static UE::FMutex GCachedIniValueCVarMutex;
+
+IConsoleVariable* UE::ShaderPlatformCachedIniValue::Private::FindCVar(const TCHAR* CVarName)
+{
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Placeholders are registered only to hold other platforms' values, so builds without those have nothing to wait for.
+	UE::TUniqueLock Lock(GCachedIniValueCVarMutex);
+#endif
+
+	// The console manager's bookkeeping of frequent lookups is not thread-safe, so this lookup opts out of it.
+	return IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls*/ false);
+}
+
+IConsoleVariable* UE::ShaderPlatformCachedIniValue::Private::FindOrRegisterPlaceholderCVar(const TCHAR* CVarName, TFunctionRef<IConsoleVariable*()> RegisterPlaceholder)
+{
+	// The find and the register happen as one step for every caller.
+	UE::TUniqueLock Lock(GCachedIniValueCVarMutex);
+
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls*/ false);
+	if (CVar == nullptr)
+	{
+		CVar = RegisterPlaceholder();
+	}
+	return CVar;
 }
 
 RENDERCORE_API int32 GUseForwardShading = 0;
