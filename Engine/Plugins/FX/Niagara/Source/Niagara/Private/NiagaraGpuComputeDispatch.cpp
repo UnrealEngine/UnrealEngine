@@ -561,21 +561,11 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 				FRDGBuilder GraphBuilder(RHICmdList);
 				CreateSystemTextures(GraphBuilder);
 				PreInitViews(GraphBuilder, bAllowGPUParticleUpdate, TArrayView<const FSceneViewFamily*>(), nullptr);
-				AddPass(GraphBuilder, RDG_EVENT_NAME("UpdateDrawIndirectBuffers - PreOpaque"),
-					[this](FRHICommandListImmediate& RHICmdList)
-					{
-						GPUInstanceCounterManager.UpdateDrawIndirectBuffers(this, RHICmdList, ENiagaraGPUCountUpdatePhase::PreOpaque);
-					}
-				);
+				GPUInstanceCounterManager.AddDrawIndirectUpdatePass(GraphBuilder, *this, ENiagaraGPUCountUpdatePhase::PreOpaque);
 				PostInitViews(GraphBuilder, DummyViews, bAllowGPUParticleUpdate);
 				FSceneUniformBuffer &SceneUB = UE::FXRenderingUtils::CreateSceneUniformBuffer(GraphBuilder, GetSceneInterface());
 				PostRenderOpaque(GraphBuilder, DummyViews, SceneUB, bAllowGPUParticleUpdate);
-				AddPass(GraphBuilder, RDG_EVENT_NAME("UpdateDrawIndirectBuffers - PostOpaque"),
-					[this](FRHICommandListImmediate& RHICmdList)
-					{
-						GPUInstanceCounterManager.UpdateDrawIndirectBuffers(this, RHICmdList, ENiagaraGPUCountUpdatePhase::PostOpaque);
-					}
-				);
+				GPUInstanceCounterManager.AddDrawIndirectUpdatePass(GraphBuilder, *this, ENiagaraGPUCountUpdatePhase::PostOpaque);
 				GraphBuilder.Execute();
 			}
 			MaxTicksToFlush = TNumericLimits<int32>::Max();
@@ -773,69 +763,87 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 				const int32 NumTicksToProcess = FMath::Min(ComputeProxy->PendingTicks.Num(), MaxTicksToFlush);
 				for (int32 iTickToProcess=0; iTickToProcess < NumTicksToProcess; ++iTickToProcess)
 				{
-					FNiagaraGPUSystemTick& Tick = ComputeProxy->PendingTicks[iTickToProcess];
-					TotalDispatchCount += (int32)Tick.TotalDispatches;
-
-					for ( FNiagaraComputeInstanceData& InstanceData : Tick.GetInstances() )
-					{
-						if (InstanceData.bResetData)
-						{
-							InstanceData.Context->EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
-						}
-					}
+					TotalDispatchCount += (int32)ComputeProxy->PendingTicks[iTickToProcess].TotalDispatches;
 				}
 			}
 		}
+
+		ClearCountReadbackOfResetInstances();
 
 		GPUInstanceCounterManager.ResizeBuffers(RHICmdList, TotalDispatchCount + ProxyGpuCountBufferEstimate);
-	}
-
-	// Consume any pending readbacks that are ready
-	{
-		SCOPE_CYCLE_COUNTER(STAT_NiagaraGPUReadback_RT);
-		if ( const uint32* Counts = GPUInstanceCounterManager.GetGPUReadback() )
-		{
-			if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
-			{
-				UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d) Readback Complete", GFrameNumberRenderThread);
-			}
-
-			for (int iTickStage=0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
-			{
-				for (FNiagaraSystemGpuComputeProxy* ComputeProxy : ProxiesPerStage[iTickStage])
-				{
-					for ( FNiagaraComputeExecutionContext* ComputeContext : ComputeProxy->ComputeContexts )
-					{
-						if (ComputeContext->EmitterInstanceReadback.GPUCountOffset == INDEX_NONE )
-						{
-							continue;
-						}
-
-						const uint32 DeadInstanceCount = ComputeContext->EmitterInstanceReadback.CPUCount - Counts[ComputeContext->EmitterInstanceReadback.GPUCountOffset];
-						const uint32 CurrentInstanceCount = ComputeContext->GetCurrentNumInstances();
-						if ( DeadInstanceCount <= CurrentInstanceCount)
-						{
-							ComputeContext->SetCurrentNumInstances(CurrentInstanceCount - DeadInstanceCount);
-						}
-						if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
-						{
-							UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls) DeadInstances(%d) CountReleased(0x%08x)", ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, ComputeContext->EmitterInstanceReadback.GPUCountOffset);
-						}
-
-						// Readback complete
-						ComputeContext->EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
-					}
-				}
-			}
-
-			// Release the readback buffer
-			GPUInstanceCounterManager.ReleaseGPUReadback();
-		}
 	}
 
 	//Run instance count Initialization task. Some instance counts must be initialized with values from the CPU before use in GPU sims.
 	{
 		GPUInstanceCounterManager.ProcessInitInstanceCountTasks(this, RHICmdList);
+	}
+}
+
+void FNiagaraGpuComputeDispatch::ClearCountReadbackOfResetInstances()
+{
+	for (int iTickStage = 0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
+	{
+		for (FNiagaraSystemGpuComputeProxy* ComputeProxy : ProxiesPerStage[iTickStage])
+		{
+			const int32 NumTicksToProcess = FMath::Min(ComputeProxy->PendingTicks.Num(), MaxTicksToFlush);
+			for (int32 iTickToProcess = 0; iTickToProcess < NumTicksToProcess; ++iTickToProcess)
+			{
+				for (FNiagaraComputeInstanceData& InstanceData : ComputeProxy->PendingTicks[iTickToProcess].GetInstances())
+				{
+					if (InstanceData.bResetData)
+					{
+						InstanceData.Context->EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
+					}
+				}
+			}
+		}
+	}
+}
+
+void FNiagaraGpuComputeDispatch::ApplyCountReadback(TConstArrayView<uint32> Counts)
+{
+	SCOPE_CYCLE_COUNTER(STAT_NiagaraGPUReadback_RT);
+
+	ClearCountReadbackOfResetInstances();
+
+	if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
+	{
+		UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d) Readback Complete", GFrameNumberRenderThread);
+	}
+
+	for (int iTickStage=0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
+	{
+		for (FNiagaraSystemGpuComputeProxy* ComputeProxy : ProxiesPerStage[iTickStage])
+		{
+			for ( FNiagaraComputeExecutionContext* ComputeContext : ComputeProxy->ComputeContexts )
+			{
+				const uint32 GPUCountOffset = ComputeContext->EmitterInstanceReadback.GPUCountOffset;
+				if (GPUCountOffset == INDEX_NONE)
+				{
+					continue;
+				}
+
+				// Readback complete
+				ComputeContext->EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
+
+				if (!Counts.IsValidIndex(int32(GPUCountOffset)))
+				{
+					continue;
+				}
+
+				const uint32 DeadInstanceCount = ComputeContext->EmitterInstanceReadback.CPUCount - Counts[GPUCountOffset];
+				const uint32 CurrentInstanceCount = ComputeContext->GetCurrentNumInstances();
+				if ( DeadInstanceCount <= CurrentInstanceCount)
+				{
+					ComputeContext->SetCurrentNumInstances(CurrentInstanceCount - DeadInstanceCount);
+				}
+
+				if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
+				{
+					UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls) DeadInstances(%d) CountReleased(0x%08x)", ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, GPUCountOffset);
+				}
+			}
+		}
 	}
 }
 
@@ -2294,7 +2302,7 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 			RDG_EVENT_NAME("Niagara::PostRenderFinish"),
 			PassParameters,
 			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[this, bExecuteReadback=bRequiresReadback, PassParameters, bAllowGPUParticleUpdate](FRHICommandListImmediate& RHICmdList)
+			[this, PassParameters, bAllowGPUParticleUpdate](FRHICommandListImmediate& RHICmdList)
 			{
 				if (bAllowGPUParticleUpdate)
 				{
@@ -2306,14 +2314,21 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 #endif
 					AsyncGpuTraceHelper->EndFrame(RHICmdList, this, PassParameters->Scene->GetRHIRef(), HardwareRayTracingResources);
 				}
+			}
+		);
+	}
 
-				ProcessDebugReadbacks(RHICmdList, false);
+	ProcessDebugReadbacks(GraphBuilder);
 
-				if (bExecuteReadback)
-				{
-					check(!GPUInstanceCounterManager.HasPendingGPUReadback());
-					GPUInstanceCounterManager.EnqueueGPUReadback(RHICmdList);
-				}
+	if (bRequiresReadback)
+	{
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(GraphBuilder.RHICmdList.GetGPUMask().GetFirstIndex()));
+		GPUInstanceCounterManager.EnqueueGPUReadback(
+			GraphBuilder,
+			*GpuReadbackManagerPtr,
+			[this](TConstArrayView<uint32> Counts)
+			{
+				ApplyCountReadback(Counts);
 			}
 		);
 	}
@@ -2381,7 +2396,7 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	}
 }
 
-void FNiagaraGpuComputeDispatch::ProcessDebugReadbacks(FRHICommandList& RHICmdList, bool bWaitCompletion)
+void FNiagaraGpuComputeDispatch::ProcessDebugReadbacks(FRDGBuilder& GraphBuilder)
 {
 #if !UE_BUILD_SHIPPING
 	// Execute any pending readbacks as the ticks have now all been processed
@@ -2407,20 +2422,29 @@ void FNiagaraGpuComputeDispatch::ProcessDebugReadbacks(FRHICommandList& RHICmdLi
 
 		// Execute readback
 		constexpr int32 MaxReadbackBuffers = 4;
-		TArray<FRHIBuffer*, TInlineAllocator<MaxReadbackBuffers>> ReadbackBuffers;
+		TArray<FNiagaraGpuReadbackManager::FBufferRequest, TInlineAllocator<MaxReadbackBuffers>> ReadbackRequests;
 
-		const int32 CountBufferIndex = ReadbackBuffers.Add(GPUInstanceCounterManager.GetInstanceCountBuffer().Buffer);
-		const int32 FloatBufferIndex = (CurrentDataBuffer->GetGPUBufferFloat().NumBytes == 0) ? INDEX_NONE : ReadbackBuffers.Add(CurrentDataBuffer->GetGPUBufferFloat().Buffer);
-		const int32 HalfBufferIndex = (CurrentDataBuffer->GetGPUBufferHalf().NumBytes == 0) ? INDEX_NONE : ReadbackBuffers.Add(CurrentDataBuffer->GetGPUBufferHalf().Buffer);
-		const int32 IntBufferIndex = (CurrentDataBuffer->GetGPUBufferInt().NumBytes == 0) ? INDEX_NONE : ReadbackBuffers.Add(CurrentDataBuffer->GetGPUBufferInt().Buffer);
+		FRHIBuffer* CountBuffer = GPUInstanceCounterManager.GetInstanceCountBuffer().Buffer;
+		const FRWBuffer& FloatBuffer = CurrentDataBuffer->GetGPUBufferFloat();
+		const FRWBuffer& HalfBuffer = CurrentDataBuffer->GetGPUBufferHalf();
+		const FRWBuffer& IntBuffer = CurrentDataBuffer->GetGPUBufferInt();
+
+		const int32 CountBufferIndex = ReadbackRequests.Emplace(CountBuffer, 0, CountBuffer->GetSize());
+		const int32 FloatBufferIndex = (FloatBuffer.NumBytes == 0) ? INDEX_NONE : ReadbackRequests.Emplace(FloatBuffer.Buffer, 0, FloatBuffer.Buffer->GetSize());
+		const int32 HalfBufferIndex = (HalfBuffer.NumBytes == 0) ? INDEX_NONE : ReadbackRequests.Emplace(HalfBuffer.Buffer, 0, HalfBuffer.Buffer->GetSize());
+		const int32 IntBufferIndex = (IntBuffer.NumBytes == 0) ? INDEX_NONE : ReadbackRequests.Emplace(IntBuffer.Buffer, 0, IntBuffer.Buffer->GetSize());
 
 		const int32 FloatBufferStride = CurrentDataBuffer->GetFloatStride();
 		const int32 HalfBufferStride = CurrentDataBuffer->GetHalfStride();
 		const int32 IntBufferStride = CurrentDataBuffer->GetInt32Stride();
 
+		const TConstArrayView<FRHITransitionInfo> NoTransitions;
 		GpuReadbackManagerPtr->EnqueueReadbacks(
-			RHICmdList,
-			MakeArrayView(ReadbackBuffers),
+			GraphBuilder,
+			RDG_EVENT_NAME("NiagaraDebugReadback"),
+			MakeArrayView(ReadbackRequests),
+			NoTransitions,
+			NoTransitions,
 			[=, DebugInfo=DebugReadback.DebugInfo](TConstArrayView<TPair<void*, uint32>> BufferData)
 			{
 				checkf(4 + (CountOffset * 4) <= BufferData[CountBufferIndex].Value, TEXT("CountOffset %d is out of bounds (%d)"), CountOffset, BufferData[CountBufferIndex].Value);
@@ -2435,11 +2459,6 @@ void FNiagaraGpuComputeDispatch::ProcessDebugReadbacks(FRHICommandList& RHICmdLi
 		);
 	}
 	GpuDebugReadbackInfos.Empty();
-
-	if (bWaitCompletion)
-	{
-		GpuReadbackManagerPtr->WaitCompletion(RHICmdList.GetAsImmediate());
-	}
 #endif
 }
 

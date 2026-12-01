@@ -22,6 +22,7 @@
 #include "VolumeCache.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIGPUReadback.h"
 #include "RHIStaticStates.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"

@@ -27,8 +27,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraGpuReadbackManagerRDGOverloadTest, "Nia
 /**
  * Contract: EnqueueReadbacks(FRDGBuilder&, ...) copies the requested range of a non graph buffer inside a pass of the graph,
  * between the given transitions. The readback is not delivered before the graph executes, and WaitCompletion delivers it
- * exactly once with the requested bytes. Catches a readback delivered before the graph executes, a wrong offset,
- * or a callback that runs twice.
+ * exactly once with the requested bytes, also when the graph records its passes on worker tasks. Catches a readback delivered
+ * before the graph executes or before its copy is recorded, a wrong offset, or a callback that runs twice.
  */
 bool FNiagaraGpuReadbackManagerRDGOverloadTest::RunTest(const FString& Parameters)
 {
@@ -64,7 +64,7 @@ bool FNiagaraGpuReadbackManagerRDGOverloadTest::RunTest(const FString& Parameter
 
 			FNiagaraGpuReadbackManager Manager;
 			{
-				FRDGBuilder GraphBuilder(RHICmdList);
+				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NiagaraGpuReadbackManagerRDGOverloadTest"), ERDGBuilderFlags::Parallel);
 				Manager.EnqueueReadbacks(
 					GraphBuilder,
 					RDG_EVENT_NAME("NiagaraTestReadback"),

@@ -10,8 +10,9 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "GPUSortManager.h" // CopyUIntBufferToTargets
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "NiagaraGpuReadbackManager.h"
 #include "PipelineStateCache.h"
-#include "RHIGPUReadback.h"
+#include "RenderGraphBuilder.h"
 
 int32 GNiagaraMinGPUInstanceCount = 2048;
 static FAutoConsoleVariableRef CVarNiagaraMinGPUInstanceCount(
@@ -87,7 +88,6 @@ static FAutoConsoleVariableRef CVarNiagaraIndirectArgsPoolLowWaterFrames(
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Used GPU Instance Counters"), STAT_NiagaraUsedGPUInstanceCounters, STATGROUP_Niagara);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Indirect Draw Calls"), STAT_NiagaraIndirectDraws, STATGROUP_Niagara);
-DECLARE_CYCLE_STAT(TEXT("GPU Readback Lock"), STAT_NiagaraGPUReadbackLock, STATGROUP_Niagara);
 
 #ifndef ENABLE_NIAGARA_INDIRECT_ARG_POOL_LOG
 #define ENABLE_NIAGARA_INDIRECT_ARG_POOL_LOG 0
@@ -98,6 +98,11 @@ DECLARE_CYCLE_STAT(TEXT("GPU Readback Lock"), STAT_NiagaraGPUReadbackLock, STATG
 #else
 #define INDIRECT_ARG_POOL_LOG(Format, ...) do {} while(0)
 #endif
+
+static FRHIUnorderedAccessView* AllocateEmptyBufferUAV(const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, FRHICommandList& RHICmdList)
+{
+	return ComputeDispatchInterface.GetEmptyUAVFromPool(RHICmdList, PF_R32_UINT, ENiagaraEmptyUAVType::Buffer);
+}
 
 //*****************************************************************************
 
@@ -137,13 +142,6 @@ void FNiagaraGPUInstanceCountManager::ReleaseCounts()
 
 	AllocatedInstanceCounts = 0;
 	AllocatedCulledCounts = 0;
-
-	if (CountReadback)
-	{
-		delete CountReadback;
-		CountReadback = nullptr;
-		CountReadbackSize = 0;
-	}
 }
 
 uint32 FNiagaraGPUInstanceCountManager::AcquireEntry()
@@ -280,6 +278,8 @@ void FNiagaraGPUInstanceCountManager::ResizeBuffers(FRHICommandListImmediate& RH
 		// If we need to increase the buffer size to RecommendedInstanceCounts because the buffer is too small.
 		else if (RequiredInstanceCounts > AllocatedInstanceCounts)
 		{
+			checkf(NumDrawIndirectUpdatePassesPendingExecute == 0, TEXT("Can't grow the instance count buffer while %d draw indirect update pass(es) hold its views."), NumDrawIndirectUpdatePassesPendingExecute);
+
 			SCOPED_DRAW_EVENT(RHICmdList, ResizeNiagaraGPUCounts);
 
 			// Init a bigger buffer filled with 0.
@@ -397,275 +397,357 @@ FNiagaraGPUInstanceCountManager::FIndirectArgSlot FNiagaraGPUInstanceCountManage
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FNiagaraGPUInstanceCountManager::UpdateDrawIndirectBuffers(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, FRHICommandList& RHICmdList, ENiagaraGPUCountUpdatePhase::Type CountPhase)
+/** Everything one draw indirect update records. Built by PrepareDrawIndirectUpdate, then read only. Owns its task buffer. */
+struct FNiagaraDrawIndirectUpdate
+{
+	struct FDispatch
+	{
+		FRHIUnorderedAccessView* ArgsUAV = nullptr;
+		uint32 ArgGenTaskOffset = 0;
+		uint32 NumArgGenTasks = 0;
+		uint32 NumClearTasks = 0;
+	};
+
+	TArray<FRHITransitionInfo, TInlineAllocator<10>> TransitionsBefore;
+	TArray<FRHITransitionInfo, TInlineAllocator<10>> TransitionsAfter;
+	/** Empty when there is nothing to record. */
+	TArray<FDispatch, TInlineAllocator<4>> Dispatches;
+
+	FRHIUnorderedAccessView* CountsUAV = nullptr;
+	bool bOverlapCounts = false;
+	FRHIShaderResourceView* CulledCountsSRV = nullptr;
+	FReadBuffer TaskInfosBuffer;
+	TShaderRef<FNiagaraDrawIndirectArgsGenCS> ArgsGenCS;
+	TShaderRef<FNiagaraDrawIndirectResetCountsCS> ResetCountsCS;
+	bool bSupportsRWTextureBuffers = false;
+
+	/** Records the update. Reads only members. No-op when Dispatches is empty. */
+	void Record(FRHIComputeCommandList& RHICmdList) const;
+};
+
+void FNiagaraDrawIndirectUpdate::Record(FRHIComputeCommandList& RHICmdList) const
+{
+	if (Dispatches.IsEmpty())
+	{
+		return;
+	}
+
+	SCOPED_DRAW_EVENT(RHICmdList, NiagaraUpdateDrawIndirectBuffers);
+
+	RHICmdList.Transition(TransitionsBefore);
+
+	if (bOverlapCounts)
+	{
+		RHICmdList.BeginUAVOverlap(CountsUAV);
+	}
+
+	for (const FDispatch& Dispatch : Dispatches)
+	{
+		const uint32 NumTasks = Dispatch.NumArgGenTasks + Dispatch.NumClearTasks;
+
+		FNiagaraDrawIndirectArgsGenCS::FParameters ArgsGenParameters;
+		ArgsGenParameters.TaskInfos				= TaskInfosBuffer.SRV;
+		ArgsGenParameters.CulledInstanceCounts	= CulledCountsSRV;
+		ArgsGenParameters.RWInstanceCounts		= CountsUAV;
+		ArgsGenParameters.RWDrawIndirectArgs	= Dispatch.ArgsUAV;
+		ArgsGenParameters.TaskCount.X			= Dispatch.ArgGenTaskOffset;
+		ArgsGenParameters.TaskCount.Y			= Dispatch.NumArgGenTasks;
+		ArgsGenParameters.TaskCount.Z			= Dispatch.NumClearTasks;
+		ArgsGenParameters.TaskCount.W			= NumTasks;
+
+		// If the device supports RW Texture buffers then we can use a single compute pass, otherwise we need to split into two passes
+		if (bSupportsRWTextureBuffers)
+		{
+			FComputeShaderUtils::Dispatch(RHICmdList, ArgsGenCS, ArgsGenParameters, FIntVector(FMath::DivideAndRoundUp(NumTasks, uint32(NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT)), 1, 1));
+			continue;
+		}
+
+		if (Dispatch.NumArgGenTasks > 0)
+		{
+			FComputeShaderUtils::Dispatch(RHICmdList, ArgsGenCS, ArgsGenParameters, FIntVector(FMath::DivideAndRoundUp(Dispatch.NumArgGenTasks, uint32(NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT)), 1, 1));
+		}
+
+		if (Dispatch.NumClearTasks > 0)
+		{
+			FNiagaraDrawIndirectResetCountsCS::FParameters ClearCountParameters;
+			ClearCountParameters.TaskInfos			= ArgsGenParameters.TaskInfos;
+			ClearCountParameters.RWInstanceCounts	= ArgsGenParameters.RWInstanceCounts;
+			ClearCountParameters.TaskCount			= ArgsGenParameters.TaskCount;
+
+			FComputeShaderUtils::Dispatch(RHICmdList, ResetCountsCS, ClearCountParameters, FIntVector(FMath::DivideAndRoundUp(Dispatch.NumClearTasks, uint32(NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT)), 1, 1));
+		}
+	}
+
+	if (bOverlapCounts)
+	{
+		RHICmdList.EndUAVOverlap(CountsUAV);
+	}
+
+	RHICmdList.Transition(TransitionsAfter);
+}
+
+void FNiagaraGPUInstanceCountManager::PrepareDrawIndirectUpdate(FRHICommandList& RHICmdList, const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, ENiagaraGPUCountUpdatePhase::Type CountPhase, FNiagaraDrawIndirectUpdate& OutUpdate)
 {
 	check(IsInRenderingThread());
 
 	// Anything to process?
 	TArray<FNiagaraDrawIndirectArgGenTaskInfo>& ArgTasks = DrawIndirectArgGenTasks[CountPhase];
-	const bool bClearCounts = (CountPhase == ENiagaraGPUCountUpdatePhase::PreOpaque) && (InstanceCountClearTasks.Num() > 0) && ComputeDispatchInterface->IsFirstViewFamily();
-	if ( (ArgTasks.Num() > 0 || bClearCounts) && FNiagaraUtilities::AllowComputeShaders(ComputeDispatchInterface->GetShaderPlatform()) )
+	const int32 NumArgTasks = ArgTasks.Num();
+	const int32 NumClearTasks = InstanceCountClearTasks.Num();
+	const bool bIsFirstViewFamily = ComputeDispatchInterface.IsFirstViewFamily();
+	const EShaderPlatform DispatchShaderPlatform = ComputeDispatchInterface.GetShaderPlatform();
+	const bool bClearCounts = (CountPhase == ENiagaraGPUCountUpdatePhase::PreOpaque) && (NumClearTasks > 0) && bIsFirstViewFamily;
+	if ((NumArgTasks > 0 || bClearCounts) && FNiagaraUtilities::AllowComputeShaders(DispatchShaderPlatform))
 	{
-		INC_DWORD_STAT_BY(STAT_NiagaraIndirectDraws, ArgTasks.Num());
-
-		SCOPED_DRAW_EVENT(RHICmdList, NiagaraUpdateDrawIndirectBuffers);
+		INC_DWORD_STAT_BY(STAT_NiagaraIndirectDraws, NumArgTasks);
 
 		// Allocate task buffer
-		FReadBuffer TaskInfosBuffer;
-		{
-			const uint32 ArgGenSize = ArgTasks.Num() * sizeof(FNiagaraDrawIndirectArgGenTaskInfo);
-			const uint32 InstanceCountClearSize = bClearCounts ? InstanceCountClearTasks.Num() * sizeof(uint32) : 0;
-			const uint32 TaskBufferSize = ArgGenSize + InstanceCountClearSize;
-			TaskInfosBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraTaskInfosBuffer"), sizeof(uint32), TaskBufferSize / sizeof(uint32), EPixelFormat::PF_R32_UINT, BUF_Volatile,
-				[&](FRHIBufferInitializer& Initializer)
+		const uint32 ArgGenSize = NumArgTasks * sizeof(FNiagaraDrawIndirectArgGenTaskInfo);
+		const uint32 InstanceCountClearSize = bClearCounts ? NumClearTasks * sizeof(uint32) : 0;
+		const uint32 TaskBufferSize = ArgGenSize + InstanceCountClearSize;
+		OutUpdate.TaskInfosBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraTaskInfosBuffer"), sizeof(uint32), TaskBufferSize / sizeof(uint32), EPixelFormat::PF_R32_UINT, BUF_Volatile,
+			[&](FRHIBufferInitializer& Initializer)
+			{
+				if (ArgGenSize > 0)
 				{
-					if (ArgGenSize > 0)
-					{
-						Initializer.WriteData(ArgTasks.GetData(), ArgGenSize);
-					}
-					if (InstanceCountClearSize > 0)
-					{
-						Initializer.WriteDataOffset(ArgGenSize, InstanceCountClearTasks.GetData(), InstanceCountClearSize);
-					}
-				});
-		}
+					Initializer.WriteData(ArgTasks.GetData(), ArgGenSize);
+				}
 
-		FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(ComputeDispatchInterface->GetEmptyUAVPool());
-		TArray<FRHITransitionInfo, TInlineAllocator<10>> Transitions;
-		Transitions.Reserve(DrawIndirectPool.Num() + 2);
+				if (InstanceCountClearSize > 0)
+				{
+					Initializer.WriteDataOffset(ArgGenSize, InstanceCountClearTasks.GetData(), InstanceCountClearSize);
+				}
+			});
 
-		FRWBuffer& CurrentCountBuffer = ComputeDispatchInterface->IsFirstViewFamily() || CountPhase == ENiagaraGPUCountUpdatePhase::PostOpaque ? CountBuffer : MultiViewCountBuffer;
+		const int32 NumPools = DrawIndirectPool.Num();
+		FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(ComputeDispatchInterface.GetEmptyUAVPool());
+		OutUpdate.TransitionsBefore.Reserve(NumPools + 2);
+		OutUpdate.TransitionsAfter.Reserve(NumPools + 1);
+
+		FRWBuffer& CurrentCountBuffer = bIsFirstViewFamily || CountPhase == ENiagaraGPUCountUpdatePhase::PostOpaque ? CountBuffer : MultiViewCountBuffer;
+		FRHIUnorderedAccessView* CurrentCountUAV = CurrentCountBuffer.UAV;
 
 		// Get counts buffer
-		FUnorderedAccessViewRHIRef CountsUAV = nullptr;
-		const bool bCountBufferIsValid = CurrentCountBuffer.UAV.IsValid();
-		if (bCountBufferIsValid)
+		OutUpdate.bOverlapCounts = CurrentCountUAV != nullptr;
+		if (OutUpdate.bOverlapCounts)
 		{
 			// treat the incoming UAV as being unknown to be sure a barrier is inserted in the case
 			// where the preceding dispatch wrote to the counts buffer
-			Transitions.Emplace(CurrentCountBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute);
-			CountsUAV = CurrentCountBuffer.UAV;
+			OutUpdate.TransitionsBefore.Emplace(CurrentCountUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute);
+			OutUpdate.CountsUAV = CurrentCountUAV;
 		}
 		else
 		{
 			// This can happen if there are no InstanceCountClearTasks and all DrawIndirectArgGenTasks_PreOpaque are using culled counts
-			CountsUAV = ComputeDispatchInterface->GetEmptyUAVFromPool(RHICmdList, PF_R32_UINT, ENiagaraEmptyUAVType::Buffer);
+			OutUpdate.CountsUAV = AllocateEmptyBufferUAV(ComputeDispatchInterface, RHICmdList);
 		}
 
 		// Get culled counts buffer
-		FShaderResourceViewRHIRef CulledCountsSRV = nullptr;
-		if (CulledCountBuffer.SRV.IsValid())
+		FRHIShaderResourceView* CulledCountsSRV = CulledCountBuffer.SRV;
+		if (CulledCountsSRV != nullptr)
 		{
 			if (CulledCountsRHIAccess != ERHIAccess::SRVCompute)
 			{
-				Transitions.Emplace(CulledCountBuffer.UAV, CulledCountsRHIAccess, ERHIAccess::SRVCompute);
+				OutUpdate.TransitionsBefore.Emplace(CulledCountBuffer.UAV, CulledCountsRHIAccess, ERHIAccess::SRVCompute);
 				CulledCountsRHIAccess = ERHIAccess::SRVCompute;
 			}
-			CulledCountsSRV = CulledCountBuffer.SRV.GetReference();
+
+			OutUpdate.CulledCountsSRV = CulledCountsSRV;
 		}
 		else
 		{
-			CulledCountsSRV = FNiagaraRenderer::GetDummyUIntBuffer();
+			OutUpdate.CulledCountsSRV = FNiagaraRenderer::GetDummyUIntBuffer();
 		}
 
-		// Execute transitions
-		for (auto& PoolEntry : DrawIndirectPool)
+		for (const FIndirectArgsPoolEntryPtr& PoolEntry : DrawIndirectPool)
 		{
-			Transitions.Emplace(PoolEntry->Buffer.UAV, kIndirectArgsDefaultState, ERHIAccess::UAVCompute);
+			FRHIUnorderedAccessView* PoolUAV = PoolEntry->Buffer.UAV;
+			OutUpdate.TransitionsBefore.Emplace(PoolUAV, kIndirectArgsDefaultState, ERHIAccess::UAVCompute);
+			OutUpdate.TransitionsAfter.Emplace(PoolUAV, ERHIAccess::UAVCompute, kIndirectArgsDefaultState);
 		}
-		RHICmdList.Transition(Transitions);
 
-		// Execute tasks
+		OutUpdate.TransitionsAfter.Emplace(CurrentCountUAV, ERHIAccess::UAVCompute, kCountBufferDefaultState);
+
+		OutUpdate.bSupportsRWTextureBuffers = GRHISupportsRWTextureBuffers;
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(DispatchShaderPlatform);
 		FNiagaraDrawIndirectArgsGenCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FNiagaraDrawIndirectArgsGenCS::FSupportsTextureRW>(GRHISupportsRWTextureBuffers ? 1 : 0);
-		TShaderMapRef<FNiagaraDrawIndirectArgsGenCS> DrawIndirectArgsGenCS(GetGlobalShaderMap(ComputeDispatchInterface->GetShaderPlatform()), PermutationVector);
-
-		if (bCountBufferIsValid)
+		PermutationVector.Set<FNiagaraDrawIndirectArgsGenCS::FSupportsTextureRW>(OutUpdate.bSupportsRWTextureBuffers ? 1 : 0);
+		OutUpdate.ArgsGenCS = TShaderMapRef<FNiagaraDrawIndirectArgsGenCS>(GlobalShaderMap, PermutationVector);
+		if (!OutUpdate.bSupportsRWTextureBuffers)
 		{
-			RHICmdList.BeginUAVOverlap(CountsUAV);
+			FNiagaraDrawIndirectResetCountsCS::FPermutationDomain PermutationVectorResetCounts;
+			OutUpdate.ResetCountsCS = TShaderMapRef<FNiagaraDrawIndirectResetCountsCS>(GlobalShaderMap, PermutationVectorResetCounts);
 		}
 
-		const int32 NumDispatches = FMath::Max(DrawIndirectPool.Num(), 1);
+		const int32 NumDispatches = FMath::Max(NumPools, 1);
 		uint32 ArgGenTaskOffset = 0;
 		for (int32 DispatchIdx = 0; DispatchIdx < NumDispatches; ++DispatchIdx)
 		{
 			// Get draw indirect pool UAV
 			// Note: If we have counts to clear but no indirect args we won't have a DrawIndirectPool entry
-			FRHIUnorderedAccessView* ArgsUAV = nullptr;
-			int32 NumArgGenTasks = 0;
-			if (DrawIndirectPool.IsValidIndex(DispatchIdx))
+			FNiagaraDrawIndirectUpdate::FDispatch Dispatch;
+			if (DispatchIdx < NumPools)
 			{
-				FIndirectArgsPoolEntryPtr& PoolEntry = DrawIndirectPool[DispatchIdx];
-				ArgsUAV = PoolEntry->Buffer.UAV;
-				NumArgGenTasks = PoolEntry->UsedEntries[CountPhase];
+				const FIndirectArgsPoolEntryPtr& PoolEntry = DrawIndirectPool[DispatchIdx];
+				Dispatch.ArgsUAV = PoolEntry->Buffer.UAV;
+				Dispatch.NumArgGenTasks = PoolEntry->UsedEntries[CountPhase];
 			}
 			else
 			{
-				ArgsUAV = ComputeDispatchInterface->GetEmptyUAVFromPool(RHICmdList, PF_R32_UINT, ENiagaraEmptyUAVType::Buffer);
+				Dispatch.ArgsUAV = AllocateEmptyBufferUAV(ComputeDispatchInterface, RHICmdList);
 			}
 
 			const bool bIsLastDispatch = DispatchIdx == (NumDispatches - 1);
-			const int32 NumInstanceCountClearTasks = bIsLastDispatch && bClearCounts ? InstanceCountClearTasks.Num() : 0;
+			Dispatch.NumClearTasks = bIsLastDispatch && bClearCounts ? uint32(NumClearTasks) : 0u;
 
 			// Do we have anything to do for this pool?
-			if (NumArgGenTasks + NumInstanceCountClearTasks == 0)
+			if (Dispatch.NumArgGenTasks + Dispatch.NumClearTasks == 0)
 			{
 				continue;
 			}
 
-			FNiagaraDrawIndirectArgsGenCS::FParameters ArgsGenParameters;
-			ArgsGenParameters.TaskInfos				= TaskInfosBuffer.SRV;
-			ArgsGenParameters.CulledInstanceCounts	= CulledCountsSRV;
-			ArgsGenParameters.RWInstanceCounts		= CountsUAV;
-			ArgsGenParameters.RWDrawIndirectArgs	= ArgsUAV;
-			ArgsGenParameters.TaskCount.X			= ArgGenTaskOffset;
-			ArgsGenParameters.TaskCount.Y			= NumArgGenTasks;
-			ArgsGenParameters.TaskCount.Z			= NumInstanceCountClearTasks;
-			ArgsGenParameters.TaskCount.W			= NumArgGenTasks + NumInstanceCountClearTasks;
-
-			// If the device supports RW Texture buffers then we can use a single compute pass, otherwise we need to split into two passes
-			if (GRHISupportsRWTextureBuffers)
-			{
-				FComputeShaderUtils::Dispatch(RHICmdList, DrawIndirectArgsGenCS, ArgsGenParameters, FIntVector(FMath::DivideAndRoundUp(NumArgGenTasks + NumInstanceCountClearTasks, NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT), 1, 1));
-			}
-			else
-			{
-				if (NumArgGenTasks > 0)
-				{
-					FComputeShaderUtils::Dispatch(RHICmdList, DrawIndirectArgsGenCS, ArgsGenParameters, FIntVector(FMath::DivideAndRoundUp(NumArgGenTasks, NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT), 1, 1));
-				}
-
-				if (NumInstanceCountClearTasks > 0)
-				{
-					FNiagaraDrawIndirectResetCountsCS::FParameters ClearCountParameters;
-					ClearCountParameters.TaskInfos			= ArgsGenParameters.TaskInfos;
-					ClearCountParameters.RWInstanceCounts	= ArgsGenParameters.RWInstanceCounts;
-					ClearCountParameters.TaskCount			= ArgsGenParameters.TaskCount;
-
-					FNiagaraDrawIndirectResetCountsCS::FPermutationDomain PermutationVectorResetCounts;
-					TShaderMapRef<FNiagaraDrawIndirectResetCountsCS> DrawIndirectResetCountsArgsGenCS(GetGlobalShaderMap(ComputeDispatchInterface->GetShaderPlatform()), PermutationVectorResetCounts);
-					FComputeShaderUtils::Dispatch(RHICmdList, DrawIndirectResetCountsArgsGenCS, ClearCountParameters, FIntVector(FMath::DivideAndRoundUp(NumInstanceCountClearTasks, NIAGARA_DRAW_INDIRECT_ARGS_GEN_THREAD_COUNT), 1, 1));
-				}
-			}
-
-			ArgGenTaskOffset += NumArgGenTasks;
+			Dispatch.ArgGenTaskOffset = ArgGenTaskOffset;
+			ArgGenTaskOffset += Dispatch.NumArgGenTasks;
+			OutUpdate.Dispatches.Add(Dispatch);
 		}
-
-		if (bCountBufferIsValid)
-		{
-			RHICmdList.EndUAVOverlap(CountsUAV);
-		}
-
-		// Generate and execute transitions
-		Transitions.Reset();
-		for (auto& PoolEntry : DrawIndirectPool)
-		{
-			Transitions.Emplace(PoolEntry->Buffer.UAV, ERHIAccess::UAVCompute, kIndirectArgsDefaultState);
-		}
-		Transitions.Emplace(CurrentCountBuffer.UAV, ERHIAccess::UAVCompute, kCountBufferDefaultState);
-		RHICmdList.Transition(Transitions);
 	}
 
-	// Add free counts back to list as we have cleared them
-	if ( bClearCounts )
+	// Add free counts back to list as they are cleared by the update
+	if (bClearCounts)
 	{
 		FreeEntries.Append(InstanceCountClearTasks);
 		InstanceCountClearTasks.Empty();
 	}
 
-	DrawIndirectArgGenTasks[CountPhase].Empty();
+	ArgTasks.Empty();
+
+	// Consumed with ArgTasks so that a draw added after this update keeps its own count for the next one
+	for (const FIndirectArgsPoolEntryPtr& PoolEntry : DrawIndirectPool)
+	{
+		PoolEntry->UsedEntries[CountPhase] = 0;
+	}
 
 	// Final phase we can do some booking keeping / clearing of data
-	if ( CountPhase == ENiagaraGPUCountUpdatePhase::PostOpaque )
+	if (CountPhase != ENiagaraGPUCountUpdatePhase::PostOpaque)
 	{
-		// Clear indirect arg map
-		DrawIndirectArgMap.Empty();
+		return;
+	}
 
-		// Release culled count buffers
-		bAcquiredCulledCounts = false;
-		RequiredCulledCounts = 0;
+	// Tasks still queued hold args slots that are released below
+	for (TArray<FNiagaraDrawIndirectArgGenTaskInfo>& PhaseArgTasks : DrawIndirectArgGenTasks)
+	{
+		PhaseArgTasks.Empty();
+	}
 
-		// Optionally shrink the indirect arg pool
-		if (GNiagaraIndirectArgsPoolAllowShrinking)
+	// Clear indirect arg map
+	DrawIndirectArgMap.Empty();
+
+	// Release culled count buffers
+	bAcquiredCulledCounts = false;
+	RequiredCulledCounts = 0;
+
+	// Optionally shrink the indirect arg pool
+	if (GNiagaraIndirectArgsPoolAllowShrinking)
+	{
+		if (DrawIndirectPool.Num() == 1 && DrawIndirectPool[0]->AllocatedEntries > uint32(GNiagaraIndirectArgsPoolMinSize))
 		{
-			if (DrawIndirectPool.Num() == 1 && DrawIndirectPool[0]->AllocatedEntries > uint32(GNiagaraIndirectArgsPoolMinSize))
+			// See if this was a low water mark frame
+			FIndirectArgsPoolEntryPtr& PoolEntry = DrawIndirectPool[0];
+			const uint32 LowWaterCount = FMath::Max<uint32>(GNiagaraIndirectArgsPoolMinSize, FMath::CeilToInt(float(PoolEntry->AllocatedEntries) * GNiagaraIndirectArgsPoolLowWaterAmount));
+			if (PoolEntry->UsedEntriesTotal < LowWaterCount)
 			{
-				// See if this was a low water mark frame
-				FIndirectArgsPoolEntryPtr& PoolEntry = DrawIndirectPool[0];
-				const uint32 LowWaterCount = FMath::Max<uint32>(GNiagaraIndirectArgsPoolMinSize, FMath::CeilToInt(float(PoolEntry->AllocatedEntries) * GNiagaraIndirectArgsPoolLowWaterAmount));
-				if (PoolEntry->UsedEntriesTotal < LowWaterCount)
-				{
-					++DrawIndirectLowWaterFrames;
-				}
-				else
-				{
-					// We've allocated above the low water amount, reset the timer
-					DrawIndirectLowWaterFrames = 0;
-				}
+				++DrawIndirectLowWaterFrames;
 			}
 			else
 			{
-				// Either the pool is empty, at the min size, or we had to increase the pool size this frame. Either way, reset the shrink timer
+				// We've allocated above the low water amount, reset the timer
 				DrawIndirectLowWaterFrames = 0;
 			}
 		}
-
-		// Clear indirect args pool counts
-		for (auto& Pool : DrawIndirectPool)
+		else
 		{
-			Pool->UsedEntriesTotal = 0;
-			for ( uint32& UsedEntry : Pool->UsedEntries )
-			{
-				UsedEntry = 0;
-			}
+			// Either the pool is empty, at the min size, or we had to increase the pool size this frame. Either way, reset the shrink timer
+			DrawIndirectLowWaterFrames = 0;
+		}
+	}
+
+	// Clear indirect args pool counts
+	for (auto& Pool : DrawIndirectPool)
+	{
+		Pool->UsedEntriesTotal = 0;
+		for (uint32& UsedEntry : Pool->UsedEntries)
+		{
+			UsedEntry = 0;
 		}
 	}
 }
 
-const uint32* FNiagaraGPUInstanceCountManager::GetGPUReadback()
+void FNiagaraGPUInstanceCountManager::UpdateDrawIndirectBuffers(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, FRHICommandList& RHICmdList, ENiagaraGPUCountUpdatePhase::Type CountPhase)
 {
-	check(IsInRenderingThread());
-
-	if (CountReadback && CountReadbackSize && CountReadback->IsReady())
-	{
-		SCOPE_CYCLE_COUNTER(STAT_NiagaraGPUReadbackLock);
-		return (uint32*)(CountReadback->Lock(CountReadbackSize * sizeof(uint32)));
-	}
-	else
-	{
-		return nullptr;
-	}
+	FNiagaraDrawIndirectUpdate Update;
+	PrepareDrawIndirectUpdate(RHICmdList, *ComputeDispatchInterface, CountPhase, Update);
+	Update.Record(RHICmdList);
 }
 
-void FNiagaraGPUInstanceCountManager::ReleaseGPUReadback()
+void FNiagaraGPUInstanceCountManager::AddDrawIndirectUpdatePass(FRDGBuilder& GraphBuilder, const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, ENiagaraGPUCountUpdatePhase::Type CountPhase)
 {
-	check(IsInRenderingThread());
-	check(CountReadback && CountReadbackSize);
-	CountReadback->Unlock();
-	// Readback can only ever be done once, to prevent misusage with index lifetime
-	CountReadbackSize = 0;
-}
-
-void FNiagaraGPUInstanceCountManager::EnqueueGPUReadback(FRHICommandListImmediate& RHICmdList)
-{
-	check(IsInRenderingThread());
-	if (UsedInstanceCounts > 0 && (UsedInstanceCounts != FreeEntries.Num()))
+	FNiagaraDrawIndirectUpdate* Update = GraphBuilder.AllocObject<FNiagaraDrawIndirectUpdate>();
+	PrepareDrawIndirectUpdate(GraphBuilder.RHICmdList, ComputeDispatchInterface, CountPhase, *Update);
+	if (Update->Dispatches.IsEmpty())
 	{
-		if (!CountReadback)
+		return;
+	}
+
+	const TCHAR* PhaseName = CountPhase == ENiagaraGPUCountUpdatePhase::PreOpaque ? TEXT("PreOpaque") : TEXT("PostOpaque");
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("UpdateDrawIndirectBuffers(%s)", PhaseName),
+		ERDGPassFlags::NeverCull,
+		[Update](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			CountReadback = new FRHIGPUBufferReadback(TEXT("Niagara GPU Instance Count Readback"));
+			Update->Record(RHICmdList);
 		}
-		CountReadbackSize = UsedInstanceCounts;
+	);
 
-		// No need for a transition, FNiagaraGpuComputeDispatch ensures that the buffer is left in the correct state after the simulation.
-		CountReadback->EnqueueCopy(RHICmdList, CountBuffer.Buffer);
-	}
+	++NumDrawIndirectUpdatePassesPendingExecute;
+	GraphBuilder.AddPostExecuteCallback([this]
+	{
+		--NumDrawIndirectUpdatePassesPendingExecute;
+	});
 }
 
-bool FNiagaraGPUInstanceCountManager::HasPendingGPUReadback() const
+void FNiagaraGPUInstanceCountManager::EnqueueGPUReadback(FRDGBuilder& GraphBuilder, FNiagaraGpuReadbackManager& ReadbackManager, TFunction<void(TConstArrayView<uint32>)>&& OnCounts)
 {
 	check(IsInRenderingThread());
-	return CountReadback && CountReadbackSize;
+	check(!bCountReadbackInFlight);
+
+	if (UsedInstanceCounts == 0 || UsedInstanceCounts == FreeEntries.Num())
+	{
+		return;
+	}
+
+	bCountReadbackInFlight = true;
+
+	// No need for a transition, FNiagaraGpuComputeDispatch ensures that the buffer is left in the correct state after the simulation.
+	const uint32 NumBytes = UsedInstanceCounts * sizeof(uint32);
+	const FNiagaraGpuReadbackManager::FBufferRequest Request(CountBuffer.Buffer, 0, NumBytes);
+	const TConstArrayView<FRHITransitionInfo> NoTransitions;
+	ReadbackManager.EnqueueReadbacks(
+		GraphBuilder,
+		RDG_EVENT_NAME("NiagaraInstanceCountReadback"),
+		MakeArrayView(&Request, 1),
+		NoTransitions,
+		NoTransitions,
+		[this, OnCounts = MoveTemp(OnCounts)](TConstArrayView<TPair<void*, uint32>> BufferData)
+		{
+			bCountReadbackInFlight = false;
+
+			const TPair<void*, uint32>& CountData = BufferData[0];
+			const uint32* Counts = static_cast<const uint32*>(CountData.Key);
+			// The readback manager also calls back when it fails to lock the staging buffer
+			const int32 NumCounts = Counts != nullptr ? CountData.Value / sizeof(uint32) : 0;
+			OnCounts(MakeArrayView(Counts, NumCounts));
+		}
+	);
 }
 
 void FNiagaraGPUInstanceCountManager::CopyToMultiViewCountBuffer(FRHICommandListImmediate& RHICmdList)

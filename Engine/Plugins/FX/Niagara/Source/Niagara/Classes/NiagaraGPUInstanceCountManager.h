@@ -9,10 +9,11 @@ NiagaraGPUInstanceCountManager.h: GPU particle count handling
 #include "NiagaraCommon.h"
 #include "RHI.h"
 #include "NiagaraDrawIndirect.h"
-#include "RHIGPUReadback.h"
 
-class FRHIGPUBufferReadback;
 class FNiagaraGpuComputeDispatchInterface;
+class FNiagaraGpuReadbackManager;
+class FRDGBuilder;
+struct FNiagaraDrawIndirectUpdate;
 
 // The number of GPU renderers registered in the instance count manager.
 // Shared between the manager and the renderers.
@@ -92,10 +93,14 @@ public:
 
 	FRWBuffer* AcquireCulledCountsBuffer(FRHICommandListImmediate& RHICmdList);
 
-	const uint32* GetGPUReadback();
-	void ReleaseGPUReadback();
-	void EnqueueGPUReadback(FRHICommandListImmediate& RHICmdList);
-	bool HasPendingGPUReadback() const;
+	/**
+	 * Call during graph setup. Registers a readback of the used counts on ReadbackManager, copied by a pass of GraphBuilder.
+	 * OnCounts runs from FNiagaraGpuReadbackManager::Tick or WaitCompletion. Does nothing when no count is in use.
+	 */
+	void EnqueueGPUReadback(FRDGBuilder& GraphBuilder, FNiagaraGpuReadbackManager& ReadbackManager, TFunction<void(TConstArrayView<uint32>)>&& OnCounts);
+
+	/** True from EnqueueGPUReadback until its counts are delivered. */
+	bool HasPendingGPUReadback() const { return bCountReadbackInFlight; }
 
 	/** Add a draw indirect task to generate the draw indirect args. Returns the draw indirect arg buffer offset. */
 	NIAGARA_API FIndirectArgSlot AddDrawIndirect(FRHICommandListBase& RHICmdList, uint32 InstanceCountBufferOffset, uint32 NumIndicesPerInstance, uint32 StartIndexLocation, bool bIsInstancedStereoEnabled, bool bCulled, ENiagaraGpuComputeTickStage::Type ReadyTickStage);
@@ -107,6 +112,12 @@ public:
 
 	// Generate the draw indirect buffers, and reset all release counts.
 	void UpdateDrawIndirectBuffers(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, FRHICommandList& RHICmdList, ENiagaraGPUCountUpdatePhase::Type CountPhase);
+
+	/**
+	 * Call during graph setup. Consumes the CPU state of CountPhase now and adds a pass that records its update. Adds no pass when there is
+	 * nothing to record. The count buffer can't be resized until the graph executes.
+	 */
+	void AddDrawIndirectUpdatePass(FRDGBuilder& GraphBuilder, const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, ENiagaraGPUCountUpdatePhase::Type CountPhase);
 
 	static const ERHIAccess kCountBufferDefaultState;
 	static const ERHIAccess kIndirectArgsDefaultState;
@@ -132,6 +143,14 @@ protected:
 
 	void ReleaseCounts();
 
+	/**
+	 * Consumes the CPU state of CountPhase now (its draw indirect tasks; PreOpaque on the first view family: the pending
+	 * count clears, which return to the free list; PostOpaque: the draw indirect map, the culled counts, the args pool counters and the tasks still queued for any phase) and
+	 * resolves every resource OutUpdate records. RHICmdList is only used to create resources, so OutUpdate must be recorded after it in
+	 * submission order, and before the count buffer is resized.
+	 */
+	void PrepareDrawIndirectUpdate(FRHICommandList& RHICmdList, const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, ENiagaraGPUCountUpdatePhase::Type CountPhase, FNiagaraDrawIndirectUpdate& OutUpdate);
+
 	UE::FMutex AddDrawIndirectGuard;
 
 	EShaderPlatform ShaderPlatform;
@@ -154,14 +173,16 @@ protected:
 	FRWBuffer CountBuffer;
 	FRWBuffer CulledCountBuffer;
 	TArray<uint32> FreeEntries;
-	FRHIGPUBufferReadback* CountReadback = nullptr;
-	int32 CountReadbackSize = 0;
+	bool bCountReadbackInFlight = false;
+
+	/** Draw indirect update passes whose graph hasn't executed yet. They hold the count buffer's views, so it can't be resized meanwhile. */
+	int32 NumDrawIndirectUpdatePassesPendingExecute = 0;
 
 	/** Mirrored copy of CountBuffer for multi-view rendering. */
 	int32 MultiViewAllocatedInstanceCounts = 0;
 	FRWBuffer MultiViewCountBuffer;
 
-	/** The list of all draw indirected tasks that are to be run in UpdateDrawIndirectBuffers() */
+	/** The list of all draw indirected tasks that are to be run in PrepareDrawIndirectUpdate() */
 	TArray<FNiagaraDrawIndirectArgGenTaskInfo> DrawIndirectArgGenTasks[ENiagaraGPUCountUpdatePhase::Max];
 
 	/** Set to allow de-duplication of FNiagaraDrawIndirectArgGenTaskInfo. */
@@ -172,7 +193,7 @@ protected:
 	};
 	TMap<FNiagaraDrawIndirectArgGenTaskInfo, FNiagaraDrawIndirectArgGenSlotInfo> DrawIndirectArgMap;
 
-	/** The list of all instance count clear tasks that are to be run in UpdateDrawIndirectBuffers() */
+	/** The list of all instance count clear tasks that are to be run in PrepareDrawIndirectUpdate() */
 	TArray<uint32> InstanceCountClearTasks;
 
 	struct FInstanceCountInitTask

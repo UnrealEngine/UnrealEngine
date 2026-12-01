@@ -10,6 +10,7 @@
 #include "GPUSortManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
@@ -27,27 +28,25 @@ namespace NiagaraGPUInstanceCountTests
 {
 	constexpr int32 MaxReadbackAttempts = 100;
 
-	/** Reads the manager's count buffer through its own readback path. Returns false if the readback never completed. */
+	/** Reads the first NumCounts entries of the manager's count buffer. Returns false if the readback never completed. */
 	bool ReadBackCounts(FRHICommandListImmediate& RHICmdList, FNiagaraGPUInstanceCountManager& Manager, int32 NumCounts, TArray<uint32>& OutCounts)
 	{
-		Manager.EnqueueGPUReadback(RHICmdList);
-		if (!Manager.HasPendingGPUReadback())
+		const uint32 NumBytes = NumCounts * sizeof(uint32);
+		FRHIGPUBufferReadback Readback(TEXT("NiagaraTestInstanceCountReadback"));
+		Readback.EnqueueCopy(RHICmdList, Manager.GetInstanceCountBuffer().Buffer, NumBytes);
+		for (int32 Attempt = 0; Attempt < MaxReadbackAttempts && !Readback.IsReady(); ++Attempt)
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		}
+
+		if (!Readback.IsReady())
 		{
 			return false;
 		}
 
-		const uint32* Counts = nullptr;
-		for (int32 Attempt = 0; Attempt < MaxReadbackAttempts && Counts == nullptr; ++Attempt)
-		{
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-			Counts = Manager.GetGPUReadback();
-		}
-		if (Counts == nullptr)
-		{
-			return false;
-		}
+		const uint32* Counts = static_cast<const uint32*>(Readback.Lock(NumBytes));
 		OutCounts.Append(Counts, NumCounts);
-		Manager.ReleaseGPUReadback();
+		Readback.Unlock();
 		return true;
 	}
 
@@ -420,6 +419,7 @@ bool FNiagaraGPUInstanceCountsDrawIndirectArgsTest::RunTest(const FString& Param
 			{
 				Result.bPreOpaqueReadback &= ReadBackDrawIndirectArgs(RHICmdList, ShaderPlatform, Slots[CaseIndex], Result.ArgsAfterPreOpaque[CaseIndex]);
 			}
+
 			Manager.UpdateDrawIndirectBuffers(DispatchInterface, RHICmdList, ENiagaraGPUCountUpdatePhase::PostOpaque);
 			for (int32 CaseIndex = 0; CaseIndex < Slots.Num(); ++CaseIndex)
 			{
@@ -465,6 +465,186 @@ bool FNiagaraGPUInstanceCountsDrawIndirectArgsTest::RunTest(const FString& Param
 			}
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraGPUInstanceCountsGraphUpdateTest, "Niagara.Runtime.Gpu.InstanceCounts.GraphUpdateSnapshotsAtSetup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+/**
+ * Contract: AddDrawIndirectUpdatePass consumes the manager state when it is called. A count freed or a draw added after the call,
+ * while the graph is still being set up, is left for the next update even though the pass records later, and the next update
+ * processes it. Catches a pass that reads the live manager state when it records (the late free would be cleared and the late draw
+ * would get args), and pool task counts that do not follow the consumed tasks (the next update would skip the late draw and read
+ * the late free from the wrong task offset).
+ */
+bool FNiagaraGPUInstanceCountsGraphUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraGPUInstanceCountTests;
+
+	const bool bBeginPlay = false;
+	UE::Niagara::RuntimeTest::FNiagaraRuntimeTestWorld TestWorld(EWorldType::Game, bBeginPlay);
+	FNiagaraGpuComputeDispatchInterface* DispatchInterface = FNiagaraGpuComputeDispatchInterface::Get(TestWorld.GetWorld());
+	if (!TestNotNull(TEXT("World has a Niagara GPU dispatcher"), DispatchInterface))
+	{
+		return false;
+	}
+
+	if (!TestTrue(TEXT("Compute shaders are allowed on this platform"), FNiagaraUtilities::AllowComputeShaders(DispatchInterface->GetShaderPlatform())))
+	{
+		return false;
+	}
+
+	const uint32 SlotCounts[] = { 11u, 22u, 33u };
+	constexpr int32 NumSlots = UE_ARRAY_COUNT(SlotCounts);
+	constexpr int32 EarlyFreeIndex = 0;
+	constexpr int32 DrawIndex = 1;
+	constexpr int32 LateFreeIndex = 2;
+	constexpr uint32 EarlyIndicesPerInstance = 6u;
+	constexpr uint32 LateIndicesPerInstance = 3u;
+
+	struct FResult
+	{
+		bool bFirstViewFamily = false;
+		bool bAllSlotsAcquired = false;
+		bool bLateFreePendingAfterSetup = false;
+		bool bCountsReadback = false;
+		bool bArgsReadback = false;
+		bool bLateFreeClearedByNextUpdate = false;
+		bool bNextCountsReadback = false;
+		bool bNextArgsReadback = false;
+		TArray<uint32> Counts;
+		TArray<uint32> EarlyArgs;
+		TArray<uint32> LateArgs;
+		TArray<uint32> NextCounts;
+		TArray<uint32> NextLateArgs;
+	};
+	FResult Result;
+
+	RunInNativeResetMode(
+		[&Result, &SlotCounts, DispatchInterface](FRHICommandListImmediate& RHICmdList, int32 ModeIndex)
+		{
+			Result.bFirstViewFamily = DispatchInterface->IsFirstViewFamily();
+			if (!Result.bFirstViewFamily)
+			{
+				return;
+			}
+
+			const EShaderPlatform ShaderPlatform = DispatchInterface->GetShaderPlatform();
+			FNiagaraGPUInstanceCountManager Manager(ShaderPlatform);
+			Manager.InitRHI(RHICmdList);
+			Manager.ResizeBuffers(RHICmdList, NumSlots);
+
+			TArray<uint32> Slots;
+			Slots.Reserve(NumSlots);
+			Result.bAllSlotsAcquired = true;
+			for (int32 Index = 0; Index < NumSlots; ++Index)
+			{
+				const uint32 Slot = Manager.AcquireEntry();
+				Result.bAllSlotsAcquired &= Slot != INDEX_NONE;
+				Slots.Add(Slot);
+				if (Slot != INDEX_NONE)
+				{
+					Manager.AddInstanceCountInitTask(Slot, SlotCounts[Index]);
+				}
+			}
+
+			if (!Result.bAllSlotsAcquired)
+			{
+				Manager.ReleaseRHI();
+				return;
+			}
+
+			Manager.ProcessInitInstanceCountTasks(DispatchInterface, RHICmdList);
+
+			const bool bInstancedStereo = false;
+			const bool bCulled = false;
+			const uint32 StartIndexLocation = 0u;
+			uint32 EarlyFreed = Slots[EarlyFreeIndex];
+			Manager.FreeEntry(EarlyFreed);
+			const FNiagaraGPUInstanceCountManager::FIndirectArgSlot EarlySlot = Manager.AddDrawIndirect(RHICmdList, Slots[DrawIndex], EarlyIndicesPerInstance, StartIndexLocation, bInstancedStereo, bCulled, ENiagaraGpuComputeTickStage::PreInitViews);
+
+			FNiagaraGPUInstanceCountManager::FIndirectArgSlot LateSlot;
+			{
+				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NiagaraGPUInstanceCountGraphUpdateTest"), ERDGBuilderFlags::Parallel);
+				Manager.AddDrawIndirectUpdatePass(GraphBuilder, *DispatchInterface, ENiagaraGPUCountUpdatePhase::PreOpaque);
+
+				uint32 LateFreed = Slots[LateFreeIndex];
+				Manager.FreeEntry(LateFreed);
+				LateSlot = Manager.AddDrawIndirect(RHICmdList, Slots[DrawIndex], LateIndicesPerInstance, StartIndexLocation, bInstancedStereo, bCulled, ENiagaraGpuComputeTickStage::PreInitViews);
+				Result.bLateFreePendingAfterSetup = Manager.HasEntriesPendingFree();
+
+				GraphBuilder.Execute();
+			}
+
+			FRDGBuilder::WaitForAsyncExecuteTask();
+
+			Result.bCountsReadback = ReadBackCounts(RHICmdList, Manager, NumSlots, Result.Counts);
+			const bool bEarlyArgsReadback = ReadBackDrawIndirectArgs(RHICmdList, ShaderPlatform, EarlySlot, Result.EarlyArgs);
+			const bool bLateArgsReadback = ReadBackDrawIndirectArgs(RHICmdList, ShaderPlatform, LateSlot, Result.LateArgs);
+			Result.bArgsReadback = bEarlyArgsReadback && bLateArgsReadback;
+
+			{
+				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NiagaraGPUInstanceCountGraphNextUpdateTest"), ERDGBuilderFlags::Parallel);
+				Manager.AddDrawIndirectUpdatePass(GraphBuilder, *DispatchInterface, ENiagaraGPUCountUpdatePhase::PreOpaque);
+				Result.bLateFreeClearedByNextUpdate = !Manager.HasEntriesPendingFree();
+				GraphBuilder.Execute();
+			}
+
+			FRDGBuilder::WaitForAsyncExecuteTask();
+
+			Result.bNextCountsReadback = ReadBackCounts(RHICmdList, Manager, NumSlots, Result.NextCounts);
+			Result.bNextArgsReadback = ReadBackDrawIndirectArgs(RHICmdList, ShaderPlatform, LateSlot, Result.NextLateArgs);
+
+			Manager.ReleaseRHI();
+		});
+
+	if (!TestTrue(TEXT("Dispatcher is on the first view family, so freed counts are cleared"), Result.bFirstViewFamily)
+		|| !TestTrue(TEXT("Count slots are acquired"), Result.bAllSlotsAcquired))
+	{
+		return true;
+	}
+
+	TestTrue(TEXT("A count freed after the pass was added stays pending for the next update"), Result.bLateFreePendingAfterSetup);
+
+	if (TestTrue(TEXT("Count readback completes"), Result.bCountsReadback) && TestEqual(TEXT("Readback covers every slot"), Result.Counts.Num(), NumSlots))
+	{
+		TestEqual(TEXT("The update clears the count freed before the pass was added"), Result.Counts[EarlyFreeIndex], 0u);
+		TestEqual(TEXT("The update keeps the live count"), Result.Counts[DrawIndex], SlotCounts[DrawIndex]);
+		TestEqual(TEXT("The update keeps the count freed after the pass was added"), Result.Counts[LateFreeIndex], SlotCounts[LateFreeIndex]);
+	}
+
+	if (!TestTrue(TEXT("Args readback completes"), Result.bArgsReadback))
+	{
+		return true;
+	}
+
+	const uint32 ExpectedEarlyArgs[NIAGARA_DRAW_INDIRECT_ARGS_SIZE] = { EarlyIndicesPerInstance, SlotCounts[DrawIndex], 0u, 0u, 0u };
+	for (int32 Arg = 0; Arg < NIAGARA_DRAW_INDIRECT_ARGS_SIZE; ++Arg)
+	{
+		TestEqual(FString::Printf(TEXT("Draw added before the pass: arg %d"), Arg), Result.EarlyArgs[Arg], ExpectedEarlyArgs[Arg]);
+		TestEqual(FString::Printf(TEXT("Draw added after the pass is not written: arg %d"), Arg), Result.LateArgs[Arg], 0u);
+	}
+
+	TestTrue(TEXT("The next update returns the count freed after the first pass to the free list"), Result.bLateFreeClearedByNextUpdate);
+
+	if (TestTrue(TEXT("Count readback after the next update completes"), Result.bNextCountsReadback) && TestEqual(TEXT("Readback after the next update covers every slot"), Result.NextCounts.Num(), NumSlots))
+	{
+		TestEqual(TEXT("The next update clears the count freed after the first pass was added"), Result.NextCounts[LateFreeIndex], 0u);
+		TestEqual(TEXT("The next update keeps the live count"), Result.NextCounts[DrawIndex], SlotCounts[DrawIndex]);
+	}
+
+	if (!TestTrue(TEXT("Args readback after the next update completes"), Result.bNextArgsReadback))
+	{
+		return true;
+	}
+
+	const uint32 ExpectedLateArgs[NIAGARA_DRAW_INDIRECT_ARGS_SIZE] = { LateIndicesPerInstance, SlotCounts[DrawIndex], 0u, 0u, 0u };
+	for (int32 Arg = 0; Arg < NIAGARA_DRAW_INDIRECT_ARGS_SIZE; ++Arg)
+	{
+		TestEqual(FString::Printf(TEXT("Draw added after the first pass is written by the next update: arg %d"), Arg), Result.NextLateArgs[Arg], ExpectedLateArgs[Arg]);
+	}
+
 	return true;
 }
 

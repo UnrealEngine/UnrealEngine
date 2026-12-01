@@ -59,6 +59,8 @@ void FNiagaraGpuReadbackManager::TickInternal(FRHICommandListImmediate& RHICmdLi
 // Wait for all pending readbacks to complete
 void FNiagaraGpuReadbackManager::WaitCompletion(FRHICommandListImmediate& RHICmdList)
 {
+	FRDGBuilder::WaitForAsyncExecuteTask();
+
 	// Ensure all GPU commands have been executed as we will ignore the fence
 	// This is because the fence may be implemented as a simple counter rather than a real fence
 	RHICmdList.SubmitAndBlockUntilGPUIdle();

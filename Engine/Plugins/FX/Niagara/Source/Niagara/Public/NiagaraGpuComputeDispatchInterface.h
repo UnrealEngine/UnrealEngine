@@ -177,8 +177,8 @@ public:
 	/** Debug only function to readback data. */
 	virtual void AddDebugReadback(FNiagaraSystemInstanceID InstanceID, TSharedPtr<FNiagaraScriptDebuggerInfo, ESPMode::ThreadSafe> DebugInfo, FNiagaraComputeExecutionContext* Context) = 0;
 
-	/** Processes all pending debug readbacks */
-	virtual void ProcessDebugReadbacks(FRHICommandList& RHICmdList, bool bWaitCompletion) = 0;
+	/** Registers every pending debug readback on the GPU readback manager, copied by passes of GraphBuilder. Results arrive when the readback manager delivers them. */
+	virtual void ProcessDebugReadbacks(FRDGBuilder& GraphBuilder) = 0;
 
 	virtual FNiagaraAsyncGpuTraceHelper& GetAsyncGpuTraceHelper() const = 0;
 

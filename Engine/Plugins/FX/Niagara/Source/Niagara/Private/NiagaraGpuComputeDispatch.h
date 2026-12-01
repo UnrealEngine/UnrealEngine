@@ -131,7 +131,7 @@ public:
 	void ProcessPendingTicksFlush(FRHICommandListImmediate& RHICmdList, bool bForceFlush);
 
 	/** Processes all pending readbacks */
-	virtual void ProcessDebugReadbacks(FRHICommandList& RHICmdList, bool bWaitCompletion) override;
+	virtual void ProcessDebugReadbacks(FRDGBuilder& GraphBuilder) override;
 
 	virtual bool AddSortedGPUSimulation(FRHICommandListBase& RHICmdList, FNiagaraGPUSortInfo& SortInfo) override;
 	virtual const FGlobalDistanceFieldParameterData* GetGlobalDistanceFieldData() const override;
@@ -177,6 +177,13 @@ public:
 private:
 	void DumpDebugFrame();
 	void UpdateInstanceCountManager(FRHICommandListImmediate& RHICmdList);
+
+	/** Stops the pending count readback of every instance that the pending ticks reset. */
+	void ClearCountReadbackOfResetInstances();
+
+	/** Applies a count readback to the CPU instance counts of the contexts waiting for it. Counts is indexed by count buffer offset. */
+	void ApplyCountReadback(TConstArrayView<uint32> Counts);
+
 	void PrepareTicksForProxy(FRHICommandListImmediate& RHICmdList, FNiagaraSystemGpuComputeProxy* ComputeProxy, FNiagaraGpuDispatchList& GpuDispatchList);
 	void PrepareAllTicks(FRHICommandListImmediate& RHICmdList);
 	void ExecuteTicks(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, ENiagaraGpuComputeTickStage::Type TickStage);

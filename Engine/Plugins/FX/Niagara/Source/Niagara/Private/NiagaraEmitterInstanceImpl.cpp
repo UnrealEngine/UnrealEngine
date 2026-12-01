@@ -11,11 +11,13 @@
 #include "NiagaraComputeExecutionContext.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraGpuReadbackManager.h"
 #include "NiagaraScriptExecutionContext.h"
 #include "NiagaraParameterCollection.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraComponentSettings.h"
 #include "NiagaraSystemSimulation.h"
+#include "RenderGraphBuilder.h"
 #include "RenderUtils.h"
 #include "RHIDefinitions.h"
 
@@ -1253,7 +1255,14 @@ bool FNiagaraEmitterInstanceImpl::WaitForDebugInfo()
 		FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface = ComputeDispatchInterfacePtr.Get();
 		if (ComputeDispatchInterface)
 		{
-			ENQUEUE_RENDER_COMMAND(CaptureCommand)([ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList) { ComputeDispatchInterface->ProcessDebugReadbacks(RHICmdList, true); });
+			ENQUEUE_RENDER_COMMAND(CaptureCommand)([ComputeDispatchInterface](FRHICommandListImmediate& RHICmdList)
+			{
+				FRDGBuilder GraphBuilder(RHICmdList);
+				ComputeDispatchInterface->ProcessDebugReadbacks(GraphBuilder);
+				GraphBuilder.Execute();
+
+				ComputeDispatchInterface->GetGpuReadbackManager()->WaitCompletion(RHICmdList);
+			});
 		}
 		else
 		{
