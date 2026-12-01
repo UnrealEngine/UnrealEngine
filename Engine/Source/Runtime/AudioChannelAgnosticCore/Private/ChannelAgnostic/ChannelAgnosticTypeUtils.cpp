@@ -90,6 +90,13 @@ namespace Audio
 			return;
 		}
 
+		// Transcoding an absent source would write zeros and stop the absence propagating.
+		if (InSource.IsFullyAbsent())
+		{
+			InOutDestination.Zero();
+			return;
+		}
+
 		// A source still on another table reads as absent in the transcoders, so only the destination's table matters.
 
 		TStackAudioBufferHandles<> SourceHandles;

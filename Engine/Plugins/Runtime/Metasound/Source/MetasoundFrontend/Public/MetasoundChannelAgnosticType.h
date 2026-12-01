@@ -88,7 +88,24 @@ namespace Metasound
 
 			return false;
 		}
-		
+
+		// A channel whose row another buffer also holds, so writing it would clone rather than write in place.
+		[[nodiscard]] bool SharesAnyRow() const
+		{
+			if (const Audio::FAudioBufferTable* ChannelTable = GetTable())
+			{
+				for (int32 Channel = 0; Channel < NumChannels(); ++Channel)
+				{
+					if (ChannelTable->GetShareCount(GetChannelHandle(Channel)) > 1)
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
 		UE_EXPERIMENTAL(6.0, "Channel Agnostic Types are Experimental")
 		UE_API static const Audio::FChannelTypeFamily* FindConcreteFormat(const FName InDerivedType);
 

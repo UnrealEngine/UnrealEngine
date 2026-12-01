@@ -208,7 +208,8 @@ namespace Metasound
 			}
 
 			OutputCat->Zero();
-			const TArrayView<const float> Source = InputAudio->GetView();
+			// Never written reads as silence, but is absent: the output channels stay released.
+			const TArrayView<const float> Source = InputAudio->IsAbsent() ? TArrayView<const float>() : InputAudio->GetView();
 			if (!Source.IsEmpty())
 			{
 				for (int32 Channel = 0; Channel < TargetGains.Num(); ++Channel)

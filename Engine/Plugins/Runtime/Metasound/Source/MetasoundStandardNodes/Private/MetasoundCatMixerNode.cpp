@@ -328,6 +328,14 @@ namespace Metasound
 				// Mix scratch buffer into results. (lerp previous gain and current to avoid zippering).
 				MixInDiscreteCat(*TranscodeScratch, *Outputs , PrevGainValue, GainValue);
 
+				// When the formats match, the transcode lends the scratch this input's own rows rather than copying them.
+				// Give them back now: writing into a borrowed row for the next input would force a copy, and holding it stops
+				// a downstream node taking the row over. Rows the transcode wrote itself stay for the next input to reuse.
+				if (TranscodeScratch->SharesAnyRow())
+				{
+					TranscodeScratch->Zero();
+				}
+
 				PrevGains[i] = GainValue;
 			}
 		}
