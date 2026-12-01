@@ -3901,7 +3901,7 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 			if (RequestedRevisionNumber > 0 && SyncPointRevisionNumber > 0 && RequestedRevisionNumber < SyncPointRevisionNumber)
 			{
 				const FText Error = FText::Format(
-					LOCTEXT("SyncOlderRevisionWithLocalChanges", "Cannot sync to revision {0} because your local changes already include revision {1}. Revert or check in your local changes, then sync again."),
+					LOCTEXT("SyncOlderRevisionWithLocalChanges", "Cannot sync to revision {0} because your local changes already include revision {1}. Revert or commit your local changes, then sync again."),
 					FText::AsNumber(RequestedRevisionNumber),
 					FText::AsNumber(SyncPointRevisionNumber)
 				);

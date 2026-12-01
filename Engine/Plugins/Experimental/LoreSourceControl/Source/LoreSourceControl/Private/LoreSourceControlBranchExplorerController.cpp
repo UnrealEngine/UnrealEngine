@@ -853,7 +853,7 @@ public:
 		// With a personal branch the sync becomes a merge of already merged history, which changes nothing
 		if (LoreSourceControlPersonalBranch::IsActive(CurrentRepositoryRoot) || FUnsavedAssetsTrackerModule::Get().GetUnsavedAssetNum() > 0)
 		{
-			return NotValid(LOCTEXT("CanSyncToRevisionPendingChanges", "Can't sync while there are pending changes. Check in or revert them first."));
+			return NotValid(LOCTEXT("CanSyncToRevisionPendingChanges", "Can't sync while there are pending changes. Commit or revert them first."));
 		}
 
 		return true;

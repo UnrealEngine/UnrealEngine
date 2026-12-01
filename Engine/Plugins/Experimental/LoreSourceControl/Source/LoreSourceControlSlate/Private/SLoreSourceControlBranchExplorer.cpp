@@ -763,7 +763,7 @@ public:
 			SCustomDialog::FButton(LOCTEXT("MergeBranch_Cancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel));
 
 		const FText TextTitle = LOCTEXT("MergeBranch_Title", "Merge Branch From");
-		const FText TextMessage = FText::Format(LOCTEXT("MergeBranch_Message", "Select the branch to merge into '{0}'.\n\nMerged changes will land on a personal backup first, so you can test them before checking them into the destination branch."), FText::FromString(LocalBranch->Name));
+		const FText TextMessage = FText::Format(LOCTEXT("MergeBranch_Message", "Select the branch to merge into '{0}'.\n\nMerged changes will land on a personal backup first, so you can test them before committing them to the destination branch."), FText::FromString(LocalBranch->Name));
 
 		SAssignNew(Dialog, SCustomDialog)
 		.Title(TextTitle)
