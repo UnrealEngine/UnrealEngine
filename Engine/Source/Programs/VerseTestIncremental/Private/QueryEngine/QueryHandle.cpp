@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "QueryEngine/QueryHandle.h"
+
+#include "QueryEngine/QueryContext.h"
+#include "QueryEngine/QuerySession.h"
+
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
+
+IQuerySession* GCurrentQuerySession = nullptr;
+
+FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
+{
+	FIoHashBuilder Builder;
+	Builder.Update(QueryIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(&Index, sizeof(Index));
+	return Builder.Finalize();
+}
+
+// The handle at the end of the forwarding chain, which is the one that gets the value.
+static TQueryHandleUntyped FollowForwards(const TQueryHandleUntyped& Handle)
+{
+	TQueryHandleUntyped End = Handle;
+	for (FIoHash Next = GCurrentQuerySession->GetDataItemForward(End.Identity); !Next.IsZero(); Next = GCurrentQuerySession->GetDataItemForward(End.Identity))
+	{
+		End.Identity = Next;
+	}
+	return End;
+}
+
+// Suspends the calling query until the handle is finalized, through any forwards.
+static void WaitUntilFinalized(const TQueryHandleUntyped& Handle, const FDataItemType* ReaderType = nullptr)
+{
+	check(!Handle.Identity.IsZero());
+	check(GCurrentQuerySession != nullptr);
+
+	// The chain can grow while the query is suspended, so it is followed again each time.
+	while (GCurrentQuerySession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
+	{
+		// The context is only null for the host, which cannot suspend.
+		checkf(GCurrentQueryContext != nullptr, TEXT("Handle %ls was read by the host before it was finalized."), *LexToString(Handle.Identity));
+		GCurrentQueryContext->Suspend(FollowForwards(Handle));
+	}
+
+	if (GCurrentQueryContext != nullptr)
+	{
+		// Every handle in the chain is a dependency: a change to any of them changes what was read.
+		for (FIoHash Link = Handle.Identity; !Link.IsZero(); Link = GCurrentQuerySession->GetDataItemForward(Link))
+		{
+			GCurrentQueryContext->NotifyHandleOpened(Link, ReaderType);
+		}
+	}
+}
+
+const void* TQueryHandleUntyped::GetUntyped(const FDataItemType* ReaderType) const
+{
+	if (Identity.IsZero())
+	{
+		return nullptr;
+	}
+
+	WaitUntilFinalized(*this, ReaderType);
+	return GCurrentQuerySession->GetDataItem(Identity);
+}
+
+bool TQueryHandleUntyped::IsEmpty() const
+{
+	WaitUntilFinalized(*this);
+	return GCurrentQuerySession->IsDataItemEmpty(Identity);
+}
+
+FMemoryView TQueryHandleUntyped::GetBytes() const
+{
+	WaitUntilFinalized(*this);
+	return GCurrentQuerySession->GetDataItemBytes(Identity);
+}
+
+FIoHash TQueryHandleUntyped::GetContentHash() const
+{
+	WaitUntilFinalized(*this);
+	return GCurrentQuerySession->GetDataItemContentHash(Identity);
+}
+
+void FOutputHandleUntyped::FinalizeBytes(TArray64<uint8>&& Bytes) const
+{
+	check(!Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandleBytes(Identity, MoveTemp(Bytes));
+}
+
+void FOutputHandleUntyped::FinalizeEmpty() const
+{
+	check(!Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandleEmpty(Identity);
+}
+
+void FOutputHandleUntyped::FinalizeForward(const TQueryHandleUntyped& Target) const
+{
+	check(!Identity.IsZero() && !Target.Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandleForward(Identity, Target.Identity);
+}
+
+void FOutputHandleUntyped::FinalizeUntyped(void* Object, const FDataItemType* Type) const
+{
+	check(!Identity.IsZero());
+	check(GCurrentQueryContext != nullptr);
+	GCurrentQueryContext->FinalizeHandle(Identity, Object, Type);
+}

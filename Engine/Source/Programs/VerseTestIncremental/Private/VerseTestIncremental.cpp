@@ -2,15 +2,13 @@
 
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
-#include "CompileContext.h"
-#include "CompileFileSystemImpl.h"
-#include "CompileSessionImpl.h"
-#include "FileQueries.h"
-#include "FilterQueries.h"
-#include "GlitchRecord.h"
+#include "Compiler/BuildQueries.h"
+#include "Compiler/GlitchRecord.h"
 #include "NessCtti.h"
-#include "ParseQueries.h"
-#include "ProjectQueries.h"
+#include "QueryEngine/FileQueries.h"
+#include "QueryEngine/QueryContext.h"
+#include "QueryEngine/QuerySessionImpl.h"
+#include "QueryFileSystemImpl.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -39,40 +37,13 @@
 #include "uLang/HostServices/FileSystem.h"
 #include "uLang/Parser/ParserPass.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
-#include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/SourceFileProject.h"
-#include "uLang/SourceProject/UploadedAtFNVersion.h"
-#include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Toolchain/CommandLine.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 
 #include <stdio.h>
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseTestIncremental, Display, All);
-
-// Reflected for Ness so that they can be held in typed slots.
-struct FBuildRecord
-{
-	bool bSucceeded = false;
-	int32 NumErrors = 0;
-	int32 NumWarnings = 0;
-	int32 NumPackages = 0;
-	int32 NumSnippets = 0;
-
-	// Everything the build reported, in the order it was reported
-	TArray<FGlitchRecord> Glitches;
-};
-NESS_REFLECT_STRUCT(, FBuildRecord, void, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets, Glitches);
-
-// The build-wide inputs of a build. Per-package settings are read from the project.
-struct FBuildSettings
-{
-	bool bTargetVerseVM = true;
-	bool bUObjectLeniency = false;
-	bool bQualifyIdentifiers = false;
-	uint32 UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest;
-};
-NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion);
 
 // One `build` command: the result it got, and what the session did to get it. Not part of any query's output.
 struct FBuildCommand
@@ -82,6 +53,7 @@ struct FBuildCommand
 	FQueryCounters Queries;
 };
 
+// Reflected for Ness so that it can be held in a typed slot.
 struct FReadRecord
 {
 	bool bRead = false;
@@ -131,12 +103,12 @@ class FSession
 {
 public:
 	FSession()
-		: FileSystem(uLang::TSRef<FCompileFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
-		, CompileSession(*FileSystem)
-		, BuildManager(MakeBuildManager())
+		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
+		, QuerySession(*FileSystem)
+		, BuildHost{FileSystem, MakeBuildManager(), nullptr}
 	{
-		check(Current == nullptr);
-		Current = this;
+		check(GCurrentBuildHost == nullptr);
+		GCurrentBuildHost = &BuildHost;
 		FindSearchDirectories();
 	}
 
@@ -248,7 +220,7 @@ public:
 			if (FPaths::FileExists(Candidate))
 			{
 				ProjectFilePath = uLang::FilePathUtils::NormalizePath(ToUtf8String(Candidate));
-				LastProject.Reset();
+				BuildHost.LastProject.Reset();
 				FileSystem->ClearOverlay();
 				UE_LOGF(LogVerseTestIncremental, Display, "Opened %s", ProjectFilePath.AsCString());
 				return true;
@@ -344,16 +316,16 @@ private:
 
 		UE_LOGF(LogVerseTestIncremental, Display, "Build %d", Builds.Num() + 1);
 
-		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
+		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		CompileSession.BeginSession();
-		const TCompileHandle<FBuildRecord> Handle = CompileSession.RequestQuery(&FSession::BuildQuery, ProjectFilePath, FBuildSettings());
-		CompileSession.Execute(Handle);
+		QuerySession.BeginSession();
+		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&BuildQuery, ProjectFilePath, FBuildSettings());
+		QuerySession.Execute(Handle);
 
 		FBuildCommand Build;
 		Build.Record = *Handle.Get();
 		Build.FileSystem = FileSystem->GetCounters() - FileSystemBefore;
-		Build.Queries = CompileSession.GetQueryCounters() - QueriesBefore;
+		Build.Queries = QuerySession.GetQueryCounters() - QueriesBefore;
 		Builds.Add(Build);
 
 		PrintBuild(Build.Record);
@@ -361,165 +333,6 @@ private:
 		PrintQueryCounters(Build.Queries);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
 		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
-	}
-
-	// The project path is what names a build. The host session is reached through Current, as a pointer cannot be
-	// part of a query's identity.
-	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
-	{
-		check(Current != nullptr && Current->ProjectFilePath == ProjectPath);
-		FBuildRecord Record;
-		Current->RunBuild(Context, Settings, Record);
-		OutHandle.Finalize(MoveTemp(Record));
-	}
-
-	// 1 - initial version
-	// 2 - takes FBuildSettings, and gives the toolchain Vsts from the parse and filter queries
-	// 3 - reports the glitches of the parse and filter queries, and does not compile after a syntax error
-	// 4 - FBuildRecord carries every glitch of the build
-	// 5 - makes the source project from the project layout query
-	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 5};
-
-	// Gives every source snippet its Vst from the parse and filter queries, so that the toolchain does not parse it,
-	// and reports the glitches of those queries to Diagnostics.
-	// A snippet whose file cannot be parsed is left alone, for the toolchain to report. Digests are left alone too.
-	static void SetSnippetVsts(ICompileContext& Context, const uLang::CSourceProject& Project, const FBuildSettings& Settings, uLang::CDiagnostics& Diagnostics)
-	{
-		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
-
-		for (const uLang::CSourceProject::SPackage& Package : Project._Packages)
-		{
-			const uLang::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
-			if (PackageSettings._Role == uLang::ExternalPackageRole && Package._Package->_Digest.IsSet())
-			{
-				continue;
-			}
-
-			// As CToolchain::FillInVst works them out
-			const FParseSettings ParseSettings{
-				PackageSettings._VerseVersion.Get(Verse::Version::Default),
-				PackageSettings.GetUploadedAtFNVersion(Settings.UploadedAtFNVersion)};
-			const bool bFilter = PackageSettings._VerseScope != uLang::EVerseScope::PublicUser;
-
-			Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const uLang::CSourceModule& Module)
-			{
-				for (const uLang::TSRef<uLang::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
-				{
-					TCompileHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
-					if (bFilter)
-					{
-						Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
-					}
-
-					const FParsedSnippet* Snippet = Parsed.Get();
-					if (Snippet == nullptr)
-					{
-						continue;
-					}
-
-					for (const FGlitchRecord& Glitch : Snippet->Glitches)
-					{
-						Diagnostics.AppendGlitch(MakeGlitch(Glitch));
-					}
-
-					// The toolchain clones it, so the one in the handle is not changed.
-					SourceSnippet->SetVst(Snippet->Vst.AsRef());
-				}
-				return true;
-			});
-		}
-	}
-
-	// The source project of the project layout query's packages, which name their files, so nothing is scanned.
-	// Null if the project file could not be used.
-	uLang::TSPtr<uLang::CSourceFileProject> MakeProject(ICompileContext& Context, uLang::CDiagnostics& Diagnostics)
-	{
-		const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectFilePath).Get();
-		for (const FGlitchRecord& Glitch : Layout->Glitches)
-		{
-			Diagnostics.AppendGlitch(MakeGlitch(Glitch));
-		}
-		if (Diagnostics.HasErrors())
-		{
-			return nullptr;
-		}
-
-		uLang::TArray<uLang::SPackageDesc> PackageDescs;
-		TArray<bool> PackagesReadOnly;
-		for (const TCompileHandle<FPackageLayout>& PackageHandle : Layout->Packages)
-		{
-			if (const FPackageLayout* Package = PackageHandle.Get())
-			{
-				PackageDescs.Add(Package->Desc);
-				PackagesReadOnly.Add(Package->bReadOnly);
-			}
-		}
-
-		const uLang::TSRef<uLang::CDiagnostics> ProjectDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-		const uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(
-			uLang::FilePathUtils::GetNameFromFileOrDir(ProjectFilePath), FileSystem, PackageDescs, ProjectDiagnostics, /*bValkyrieSource =*/false);
-		for (const uLang::TSRef<uLang::SGlitch>& Glitch : ProjectDiagnostics->GetGlitches())
-		{
-			Diagnostics.AppendGlitch(Glitch);
-		}
-
-		for (int32 Index = 0; Index < PackagesReadOnly.Num(); ++Index)
-		{
-			Project->_Packages[Index]._bReadonly = PackagesReadOnly[Index];
-		}
-		return Project;
-	}
-
-	void RunBuild(ICompileContext& Context, const FBuildSettings& Settings, FBuildRecord& Record)
-	{
-		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-
-		const uLang::TSPtr<uLang::CSourceFileProject> Project = MakeProject(Context, *Diagnostics);
-		if (Project)
-		{
-			Record.NumPackages = Project->_Packages.Num();
-			Record.NumSnippets = Project->GetNumSnippets();
-		}
-
-		bool bCompiled = false;
-		if (Project && !Diagnostics->HasErrors())
-		{
-			uLang::SBuildParams Params;
-			Params._bSemanticAnalysisOnly = true;
-			Params._bGenerateDigests = false;
-			Params._bGenerateCode = false;
-			Params._LinkType = uLang::SBuildParams::ELinkParam::Skip;
-			Params._TargetVM = Settings.bTargetVerseVM ? uLang::SBuildParams::EWhichVM::VerseVM : uLang::SBuildParams::EWhichVM::BPVM;
-			Params._bUObjectLeniency = Settings.bUObjectLeniency;
-			Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
-			Params._UploadedAtFNVersion = Settings.UploadedAtFNVersion;
-
-			SetSnippetVsts(Context, *Project, Settings, *Diagnostics);
-
-			// As CToolchain::BuildProject, nothing is compiled if a snippet has a syntax error.
-			if (!Diagnostics->HasErrors())
-			{
-				// CProgramBuildManager::Build, with the toolchain told to use the Vsts set above
-				uLang::SBuildContext BuildContext(Diagnostics);
-				BuildContext._Params = Params;
-				BuildContext.bCloneValidSnippetVsts = true;
-
-				BuildManager->SetSourceProject(Project.AsRef());
-				BuildManager->ResetSemanticProgram();
-				const uLang::SBuildResults Results = BuildManager->BuildProject(*Project, BuildContext);
-				bCompiled = !Results.HasFailure();
-			}
-		}
-
-		Record.NumErrors = Diagnostics->GetErrorNum();
-		Record.NumWarnings = Diagnostics->GetWarningNum();
-		Record.bSucceeded = bCompiled && Record.NumErrors == 0;
-		for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics->GetGlitches())
-		{
-			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
-		}
-
-		LastProject = Project;
 	}
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
@@ -587,11 +400,11 @@ private:
 		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath); });
 		const uLang::CUTF8String FullPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(FoundPath != nullptr ? *FoundPath : SearchPaths[0]));
 
-		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
+		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		CompileSession.BeginSession();
-		const TCompileHandle<FReadRecord> Handle = CompileSession.RequestQuery(&FSession::ReadQuery, FullPath);
-		CompileSession.Execute(Handle);
+		QuerySession.BeginSession();
+		const TQueryHandle<FReadRecord> Handle = QuerySession.RequestQuery(&FSession::ReadQuery, FullPath);
+		QuerySession.Execute(Handle);
 		const FReadRecord* Record = Handle.Get();
 
 		if (Record->bRead)
@@ -603,17 +416,17 @@ private:
 			UE_LOGF(LogVerseTestIncremental, Display, "Could not read `%s`", FullPath.AsCString());
 		}
 		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
-		PrintQueryCounters(CompileSession.GetQueryCounters() - QueriesBefore);
+		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Record->ContentHash));
 		UE_LOGF(LogVerseTestIncremental, Display, "  File data identity %ls", *LexToString(Record->ContentIdentity));
 		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
 	}
 
-	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
+	static void ReadQuery(IQueryContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
 	{
 		FReadRecord Record;
 
-		const TCompileHandleUntyped Contents = Context.ReadFile(Path);
+		const TQueryHandleUntyped Contents = Context.ReadFile(Path);
 		Record.ContentHash = Contents.GetContentHash();
 		Record.ContentIdentity = Contents.Identity;
 		if (!Contents.IsEmpty())
@@ -668,13 +481,13 @@ private:
 
 	void PrintFiles() const
 	{
-		if (!LastProject)
+		if (!BuildHost.LastProject)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Nothing has been built yet. Use `build` first.");
 			return;
 		}
 
-		for (const uLang::CSourceProject::SPackage& Package : LastProject->_Packages)
+		for (const uLang::CSourceProject::SPackage& Package : BuildHost.LastProject->_Packages)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "%s  (%s, %d source files)",
 				Package._Package->GetName().AsCString(),
@@ -728,15 +541,13 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  exit           End the session.");
 	}
 
-	// The one host session, for BuildQuery
-	static inline FSession* Current = nullptr;
-
-	uLang::TSRef<FCompileFileSystem> FileSystem;
+	uLang::TSRef<FQueryFileSystem> FileSystem;
 
 	// Lives as long as the host, so results survive between commands.
-	FCompileSession CompileSession;
+	FQuerySession QuerySession;
 
-	uLang::TSRef<uLang::CProgramBuildManager> BuildManager;
+	// What BuildQuery reaches through GCurrentBuildHost
+	FBuildHost BuildHost;
 
 	// Where a relative path is looked for, in this order. Empty if not found.
 	FString TestProjectsDirectory;
@@ -745,7 +556,6 @@ private:
 
 	// Absolute path of the open project file.
 	uLang::CUTF8String ProjectFilePath;
-	uLang::TSPtr<uLang::CSourceFileProject> LastProject;
 	TArray<FBuildCommand> Builds;
 };
 

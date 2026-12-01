@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Lets Ness save the uLang types that describe a package, where they are defined.
+
+#include "QueryEngine/NessBlob.h"
+
+#include "HAL/Platform.h"
+#include "Misc/AssertionMacros.h"
+#include "NessBind.h"
+#include "NessCtti.h"
+
+#include "uLang/Common/Containers/Array.h"
+#include "uLang/Common/Misc/Optional.h"
+#include "uLang/CompilerPasses/VerseDialect.h"
+#include "uLang/SourceProject/PackageRole.h"
+#include "uLang/SourceProject/SourceProject.h"
+#include "uLang/SourceProject/SourceProjectWriter.h"
+#include "uLang/SourceProject/VerseScope.h"
+
+#include <string_view>
+
+namespace Ness
+{
+template <typename T>
+struct TULangArrayBinding : IItemRangeBinding
+{
+	using SizeType = int32;
+	using ItemType = T;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view RangeBindName = "ULangArray";
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		uLang::TArray<T>& Array = Ctx.Request.template GetRange<uLang::TArray<T>>();
+		const int32 Num = IntCastChecked<int32>(Ctx.Request.NumTotal());
+
+		// Items are made again, as a struct item may leave out members that equal their default.
+		Array.Empty(Num);
+		Array.AddDefaulted(Num);
+		Ctx.Items.Set(Array.GetData(), Ctx.Request.NumTotal());
+	}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		const uLang::TArray<T>& Array = Ctx.Request.template GetRange<uLang::TArray<T>>();
+		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()));
+	}
+};
+
+// No items if the optional is unset, one if it is set
+template <typename T>
+struct TULangOptionalBinding : IItemRangeBinding
+{
+	using SizeType = bool;
+	using ItemType = T;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view RangeBindName = "ULangOptional";
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		uLang::TOptional<T>& Optional = Ctx.Request.template GetRange<uLang::TOptional<T>>();
+		if (Ctx.Request.NumTotal() == 0)
+		{
+			Optional.Reset();
+			return;
+		}
+
+		Optional.Emplace();
+		Ctx.Items.Set(&Optional.GetValue(), 1);
+	}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		const uLang::TOptional<T>& Optional = Ctx.Request.template GetRange<uLang::TOptional<T>>();
+		Ctx.Items.SetAll(Optional.IsSet() ? &Optional.GetValue() : nullptr, Optional.IsSet() ? 1 : 0);
+	}
+};
+
+template <typename T> struct TRangeBind<uLang::TArray<T>> { using Type = TULangArrayBinding<T>; };
+template <typename T> struct TRangeBind<uLang::TOptional<T>> { using Type = TULangOptionalBinding<T>; };
+} // namespace Ness
+
+template <typename TElement>
+struct TBindNessMember<uLang::TArray<TElement>>
+{
+	static void Bind() { TBindNessMember<TElement>::Bind(); }
+};
+
+template <typename TValue>
+struct TBindNessMember<uLang::TOptional<TValue>>
+{
+	static void Bind() { TBindNessMember<TValue>::Bind(); }
+};
+
+// Ness finds a type's reflection in the type's namespace.
+namespace uLang
+{
+NESS_REFLECT_ENUM(uLang, EVerseScope, PublicAPI, InternalAPI, PublicUser, InternalUser);
+NESS_REFLECT_ENUM(uLang, EVerseDialect, Standard, BPVerse);
+NESS_REFLECT_ENUM(uLang, EPackageRole, Source, External, GeneralCompatConstraint, PersistenceCompatConstraint, PersistenceSoftCompatConstraint);
+NESS_REFLECT_ENUM(uLang, EAssetAccessSpecifier, Private, EpicInternal);
+
+// The reflection macro needs an unqualified name.
+// A member added to the settings has to be added to the list below, or it is not saved.
+using SPackageSettings = CSourcePackage::SSettings;
+NESS_REFLECT_STRUCT(uLang, SPackageSettings, void,
+	_VersePath,
+	_VerseScope,
+	_Dialect,
+	_Role,
+	_VerseVersion,
+	_UploadedAtFNVersion,
+	_bTreatModulesAsImplicit,
+	_DependencyPackages,
+	_VniDestDir,
+	_bAllowExperimental,
+	_bEnableSceneGraph,
+	_bEnableSceneGraphAnimation,
+	_bEnableSkeletalMeshAsComponent,
+	_bEnableAssetRedirectorReflection,
+	_DefaultAssetAccessSpecifier,
+	_AdditionalScopedAccessPaths,
+	_bDefsInClassesInAssetManifests,
+	_bEnableVNI,
+	_RootModuleScopes);
+
+NESS_REFLECT_STRUCT(uLang, SPackageDesc, void, _Name, _PublicName, _DirPath, _FilePaths, _Settings);
+} // namespace uLang

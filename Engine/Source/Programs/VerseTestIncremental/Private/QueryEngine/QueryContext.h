@@ -1,0 +1,68 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "QueryEngine/QueryHandle.h"
+#include "QueryEngine/QuerySession.h"
+
+#include "Containers/Array.h"
+#include "HAL/Platform.h"
+#include "Templates/UnrealTemplate.h"
+
+#include "uLang/Common/Text/UTF8String.h"
+
+class IQueryContext;
+class IQueryFileSystem;
+class IQuerySession;
+struct FDirectoryListing;
+
+extern IQueryContext* GCurrentQueryContext;
+
+class IQueryContext
+{
+public:
+	virtual ~IQueryContext() = default;
+
+	/**
+	 * Asks for the output of a sub-query. If it is queued, it runs after the calling query returns or suspends.
+	 * See IQuerySession::RequestQuery.
+	 */
+	template <typename... TParams, typename... TArgs>
+	auto Execute(void (*Function)(IQueryContext&, TParams...), TArgs&&... Args)
+	{
+		return GetSession().RequestQuery(Function, Forward<TArgs>(Args)...);
+	}
+
+	template <typename T>
+	TOutputHandle<T> CreateHandle()
+	{
+		TOutputHandle<T> Handle;
+		Handle.Identity = CreateHandleIdentity();
+		return Handle;
+	}
+
+	// Bytes of the file at its current hash, empty if it cannot be opened. Does not suspend.
+	TQueryHandleUntyped ReadFile(const uLang::CUTF8String& Path);
+
+	// Entries of the directory at its current hash, empty if it cannot be enumerated. Does not suspend.
+	TQueryHandle<FDirectoryListing> ListDirectory(const uLang::CUTF8String& Path, bool bRecurse);
+
+	virtual IQueryFileSystem& GetFileSystem() = 0;
+
+	virtual IQuerySession& GetSession() = 0;
+
+	/** The query read the handle, which is finalized. ReaderType is the type it read the value as, null if it did not read a typed value. */
+	virtual void NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType) = 0;
+
+	/** See IQuerySession::FinalizeDataItem. */
+	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;
+	virtual void FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) = 0;
+	virtual void FinalizeHandleEmpty(const FIoHash& Identity) = 0;
+	virtual void FinalizeHandleForward(const FIoHash& Identity, const FIoHash& Target) = 0;
+
+	virtual void Suspend(const TQueryHandleUntyped& WaitingOnHandle) = 0;
+
+protected:
+	/** Makes the slot of the query's next handle. */
+	virtual FIoHash CreateHandleIdentity() = 0;
+};

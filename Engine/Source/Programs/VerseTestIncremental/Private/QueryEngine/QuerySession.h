@@ -1,0 +1,227 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "QueryEngine/QueryArguments.h"
+#include "QueryEngine/QueryHandle.h"
+#include "QueryEngine/QueryRegistry.h"
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "HAL/Platform.h"
+#include "Memory/MemoryView.h"
+#include "Templates/Tuple.h"
+#include "Templates/UnrealTemplate.h"
+
+#include <type_traits>
+
+class IQueryContext;
+class IQueryFileSystem;
+
+enum class EDataItemState : uint8
+{
+	Pending, // Not filled in yet
+	Finalized, // Readable. Empty if it was finalized with no value.
+};
+
+enum class EQueryExecutionState : uint8
+{
+	NotRequested, // Never asked for
+	Queued,       // Waiting for its inputs
+	Executing,    // Started, running or suspended
+	Completed,
+	Stale,        // Invalidated, has no result. Runs when next requested.
+	Suspect,      // Invalidated, kept its result. Checked when next requested.
+	Checking,     // Was suspect. Reused if every handle it opened has the content hash it saw, queued to run otherwise.
+};
+
+struct FQueryRequest
+{
+	FIoHash BaseIdentity; // corresponds to FQueryRegistration::BaseIdentity
+	FIoHash Identity; // Hash of the BaseIdentity and its input argument values
+	TArray<FIoHash> InputHandleDependencies; // Handles passed as direct arguments. Must all be finalized before the query can start
+	TArray64<uint8> Arguments; //The input argument data blob (TQueryArguments)
+};
+
+struct FOpenedHandle
+{
+	FIoHash Identity;
+	FIoHash ContentHash;
+};
+
+// A type the query read a handle as, and its layout at the time
+struct FOpenedSchema
+{
+	FString TypeName; // Ness name
+	FIoHash Hash; // See HashNessSchema
+};
+
+struct FQueryResult
+{
+	uint32 NumHandles = 0;
+	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index. Zero for a forwarded one.
+	TArray<FIoHash> HandleForwards; // Handle each was forwarded to, by index. Zero if it was finalized.
+	TArray<FOpenedHandle> OpenedHandles;
+	TArray<FOpenedSchema> OpenedSchemas;
+};
+
+struct FExecutionRecord
+{
+	EQueryExecutionState State = EQueryExecutionState::Queued;
+
+	FQueryRequest Request;
+	FQueryResult Result;
+};
+
+struct FQueryCounters
+{
+	uint64 NumRun = 0;
+	uint64 NumRevalidated = 0;
+	uint64 NumReusedFinished = 0;
+	uint64 NumReusedInProgress = 0;
+
+	FQueryCounters operator-(const FQueryCounters& Other) const
+	{
+		return FQueryCounters{NumRun - Other.NumRun, NumRevalidated - Other.NumRevalidated, NumReusedFinished - Other.NumReusedFinished, NumReusedInProgress - Other.NumReusedInProgress};
+	}
+};
+
+class IQuerySession
+{
+public:
+	virtual ~IQuerySession() = default;
+
+	/**
+	 * Asks for the output of a query. The query's parameter after the context is its output handle, the rest are its
+	 * inputs and are what is passed here. Returns the handle to read the output from.
+	 * If a query with the same function and inputs was asked for before and is not stale or suspect, nothing is
+	 * queued. Otherwise the query is queued, for Execute() to check or run.
+	 */
+	template <typename TOutput, typename... TInputs, typename... TArgs>
+	auto RequestQuery(void (*Function)(IQueryContext&, TOutput, TInputs...), TArgs&&... Args)
+	{
+		static_assert(std::is_base_of_v<FOutputHandleUntyped, std::decay_t<TOutput>>, "A query's parameter after the context must be its output handle.");
+		static_assert(sizeof...(TArgs) == sizeof...(TInputs), "Pass one argument per input parameter of the query.");
+
+		const TQueryArguments<std::decay_t<TInputs>...> Arguments{{Forward<TArgs>(Args)...}};
+
+		FQueryRequest Query;
+		Query.BaseIdentity = FindQueryRegistration(Function).BaseIdentity;
+
+		VisitTupleElements([&Query](const auto& Argument)
+		{
+			NoteInputHandle(Query, Argument);
+		}, Arguments.Values);
+
+		if constexpr (sizeof...(TInputs) > 0)
+		{
+			Query.Arguments = SaveNessBlob(Arguments);
+		}
+
+		FIoHashBuilder IdentityBuilder;
+		IdentityBuilder.Update(Query.BaseIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
+		IdentityBuilder.Update(Query.Arguments.GetData(), static_cast<uint64>(Query.Arguments.Num()));
+		Query.Identity = IdentityBuilder.Finalize();
+
+		std::decay_t<TOutput> OutHandle;
+		OutHandle.Identity = MakeHandleIdentity(Query.Identity, 0);
+
+		switch (GetQueryExecutionState(Query.Identity))
+		{
+		case EQueryExecutionState::NotRequested:
+			EnqueueQuery(MoveTemp(Query));
+			break;
+		case EQueryExecutionState::Stale:
+		case EQueryExecutionState::Suspect:
+			RequeueQuery(Query.Identity);
+			break;
+		case EQueryExecutionState::Queued:
+		case EQueryExecutionState::Checking:
+		case EQueryExecutionState::Executing:
+		case EQueryExecutionState::Completed:
+			CountReusedRequest(Query.Identity);
+			break;
+		}
+
+		return ToReadHandle(OutHandle);
+	}
+
+	/**
+	 * Call before the requests of a build, with no query in progress.
+	 * Destroys every live object; one is loaded again when its handle is read. Then runs the stale check, see InvalidateQueries.
+	 */
+	virtual void BeginSession() = 0;
+
+	/**
+	 * Resolves Target: checks or runs the query that produces it and whatever that asks for, until nothing is left
+	 * to do. Target is finalized when this returns.
+	 */
+	virtual void Execute(const TQueryHandleUntyped& Target) = 0;
+
+	virtual IQueryFileSystem& GetFileSystem() = 0;
+
+	virtual EQueryExecutionState GetQueryExecutionState(const FIoHash& QueryIdentity) = 0;
+
+	/** Totals since the session was created. */
+	virtual FQueryCounters GetQueryCounters() const = 0;
+
+	/** A request found a query that was asked for before. */
+	virtual void CountReusedRequest(const FIoHash& QueryIdentity) = 0;
+
+	/** Makes a pending slot that the query fills in. The slot may be left from an earlier run of the query. */
+	virtual void CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery) = 0;
+
+	/** Pending to finalized, with a typed value. Takes ownership of Object, which must be allocated with FMemory::Malloc. */
+	virtual void FinalizeDataItem(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;
+
+	/** Pending to finalized, with raw bytes. */
+	virtual void FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) = 0;
+
+	/** Pending to finalized, with no value. */
+	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) = 0;
+
+	/**
+	 * Pending to finalized, with a forward: the slot gets no value, and reads of it go to Target. Target may be pending or forwarded itself.
+	 * The accessors below, except the producing query, read the slot at the end of the forwarding chain.
+	 */
+	virtual void ForwardDataItem(const FIoHash& Identity, const FIoHash& Target) = 0;
+
+	/** The slot this one was forwarded to, zero if it was not forwarded. */
+	virtual FIoHash GetDataItemForward(const FIoHash& Identity) = 0;
+
+	virtual EDataItemState GetDataItemState(const FIoHash& Identity) = 0;
+
+	/** Identity of the query that fills the handle in. */
+	virtual FIoHash GetDataItemProducingQuery(const FIoHash& Identity) = 0;
+
+	/** The slot must be finalized. Null if it is empty. */
+	virtual void* GetDataItem(const FIoHash& Identity) = 0;
+
+	/** The slot must be finalized. */
+	virtual bool IsDataItemEmpty(const FIoHash& Identity) = 0;
+
+	/** The slot must be finalized and hold raw bytes, not a typed value. No bytes if it is empty. */
+	virtual FMemoryView GetDataItemBytes(const FIoHash& Identity) = 0;
+
+	/** The slot must be finalized. Zero if it is empty. */
+	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) = 0;
+
+protected:
+	/** Makes the execution record of the query, queues it, and creates the slot of its output. */
+	virtual void EnqueueQuery(FQueryRequest&& Query) = 0;
+
+	/** A stale query is queued to run. A suspect one is queued to be checked. */
+	virtual void RequeueQuery(const FIoHash& QueryIdentity) = 0;
+
+private:
+	// A handle passed directly as an argument must be filled in before the query runs.
+	template <typename TArgument>
+	static void NoteInputHandle(FQueryRequest& Query, const TArgument& Argument)
+	{
+		if constexpr (std::is_base_of_v<TQueryHandleUntyped, TArgument>)
+		{
+			check(!Argument.Identity.IsZero());
+			Query.InputHandleDependencies.Add(Argument.Identity);
+		}
+	}
+};
