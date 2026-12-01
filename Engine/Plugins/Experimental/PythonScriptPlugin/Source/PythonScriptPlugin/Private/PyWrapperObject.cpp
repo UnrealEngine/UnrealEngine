@@ -2340,6 +2340,11 @@ public:
 			FuncDuplicationParams.DestName = FuncName;
 			FuncDuplicationParams.InternalFlagMask &= ~EInternalObjectFlags::Native;
 			Func = CastChecked<UFunction>(StaticDuplicateObjectEx(FuncDuplicationParams));
+
+			// The function runs natively through CallPythonFunction, which reads its parameters from the frame
+			// only when the function has no script. A Blueprint super-function, such as a Blueprint Interface
+			// event, carries script bytecode that must not be copied.
+			Func->Script.Empty();
 		}
 		else
 		{
