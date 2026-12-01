@@ -8,7 +8,9 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/Spawn/ParticleModuleSpawnPerUnit.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 
 class FCascadeSpawnConverter : public IFXModuleConverter
 {
@@ -25,18 +27,125 @@ public:
 		// reused singleton, so a converter-instance counter would leak across emitters and conversions.
 		const int32 SpawnIndex = Emitter->NextModuleInstanceIndex(TEXT("Spawn")) + 1;
 
-		if (Module->bProcessSpawnRate)
+		// On CPU sprite and mesh emitters any other enabled spawning module can switch off the rate or the burst list
+		// (FParticleEmitterInstance::Tick_SpawnParticles); Spawn Per Unit with Ignore Spawn Rate When Moving switches off the
+		// rate only while the emitter moves. GPU, beam and trail emitters spawn through their own paths, which this does not model.
+		bool bProcessSpawnRate = Module->bProcessSpawnRate;
+		bool bProcessBurstList = Module->bProcessBurstList;
+		TArray<const UParticleModuleSpawnPerUnit*> MovingRateGates;
+		if (Args.TypeDataModule == nullptr || Args.TypeDataModule->IsA<UParticleModuleTypeDataMesh>())
 		{
-			ConvertSpawnRate(Module->Rate.Distribution, Module->RateScale.Distribution, Emitter, SpawnIndex);
+			for (const UParticleModule* OtherModule : Args.AllModules)
+			{
+				const UParticleModuleSpawnBase* SpawningModule = Cast<UParticleModuleSpawnBase>(OtherModule);
+				if (SpawningModule == nullptr || SpawningModule->IsA<UParticleModuleSpawn>() || !SpawningModule->bEnabled)
+				{
+					continue;
+				}
+				bProcessBurstList = bProcessBurstList && SpawningModule->bProcessBurstList;
+				const UParticleModuleSpawnPerUnit* PerUnit = Cast<UParticleModuleSpawnPerUnit>(SpawningModule);
+				if (PerUnit != nullptr && PerUnit->bIgnoreSpawnRateWhenMoving)
+				{
+					MovingRateGates.Add(PerUnit);
+				}
+				else
+				{
+					bProcessSpawnRate = bProcessSpawnRate && SpawningModule->bProcessSpawnRate;
+				}
+			}
 		}
-		if (Module->bProcessBurstList)
+
+		if (bProcessSpawnRate)
+		{
+			ConvertSpawnRate(Module->Rate.Distribution, Module->RateScale.Distribution, Emitter, SpawnIndex, MovingRateGates);
+		}
+		if (bProcessBurstList)
 		{
 			ConvertSpawnBurst(Module->BurstScale.Distribution, Module->BurstList, Emitter, Args.TypeDataModule, SpawnIndex);
 		}
 	}
 
 private:
-	void ConvertSpawnRate(UDistribution* RateDistribution, UDistribution* RateScaleDistribution, UCascadeConvEmitterContext* Emitter, int32 SpawnIndex)
+	// 1.0 or 0.0 from Distance compared against Threshold.
+	UCascadeConvScriptInput* MakeComparisonFactor(UCascadeConvScriptInput* Distance, float Threshold, float FactorWhenGreater)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* CompareScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+		CompareScript->SetParameter(TEXT("A"), Distance);
+		CompareScript->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+		CompareScript->SetParameter(TEXT("B"), CreateScriptInputFloat(Threshold));
+
+		UCascadeConvScriptContext* FactorScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeCustomFloatFromBool)));
+		FactorScript->SetParameter(TEXT("Bool"), CreateScriptInputDynamic(CompareScript, ECascadeConvScriptInputType::Bool));
+		FactorScript->SetParameter(TEXT("True Float"), CreateScriptInputFloat(FactorWhenGreater));
+		FactorScript->SetParameter(TEXT("False Float"), CreateScriptInputFloat(1.0f - FactorWhenGreater));
+		return CreateScriptInputDynamic(FactorScript, ECascadeConvScriptInputType::Float);
+	}
+
+	// The owner's travel this frame, without the axes Spawn Per Unit ignores.
+	UCascadeConvScriptInput* MakeFrameDistance(const UParticleModuleSpawnPerUnit& PerUnit)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptInput* Velocity = CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Velocity"), ECascadeConvScriptInputType::Vec3);
+		if (PerUnit.bIgnoreMovementAlongX || PerUnit.bIgnoreMovementAlongY || PerUnit.bIgnoreMovementAlongZ)
+		{
+			UCascadeConvScriptContext* MaskScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+			MaskScript->SetParameter(TEXT("A"), Velocity);
+			MaskScript->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(PerUnit.bIgnoreMovementAlongX ? 0.0 : 1.0, PerUnit.bIgnoreMovementAlongY ? 0.0 : 1.0, PerUnit.bIgnoreMovementAlongZ ? 0.0 : 1.0)));
+			Velocity = CreateScriptInputDynamic(MaskScript, ECascadeConvScriptInputType::Vec3);
+		}
+
+		UCascadeConvScriptContext* SpeedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
+		SpeedScript->SetParameter(TEXT("Vector"), Velocity);
+
+		UCascadeConvScriptContext* DistanceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+		DistanceScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(SpeedScript, ECascadeConvScriptInputType::Float));
+		DistanceScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.DeltaTime"), ECascadeConvScriptInputType::Float));
+		return CreateScriptInputDynamic(DistanceScript, ECascadeConvScriptInputType::Float);
+	}
+
+	// 0 while the owner counts as moving for Spawn Per Unit (UParticleModuleSpawnPerUnit::GetSpawnAmount), else 1. Moving means
+	// travelling further than Movement Tolerance x Unit Scalar, and more than 0, in a frame, while Spawn Per Unit is not negative;
+	// a frame over Max Frame Distance counts as no travel.
+	UCascadeConvScriptInput* MakeNotMovingFactor(const UParticleModuleSpawnPerUnit& PerUnit)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptInput* NotMoving = MakeComparisonFactor(MakeFrameDistance(PerUnit), FMath::Max(0.0f, PerUnit.MovementTolerance * PerUnit.UnitScalar), 0.0f);
+		if (PerUnit.MaxFrameDistance > 0.0f)
+		{
+			NotMoving = MakeOverride(NotMoving, MakeComparisonFactor(MakeFrameDistance(PerUnit), PerUnit.MaxFrameDistance, 1.0f));
+		}
+
+		bool bHasRange = false;
+		FVector PerUnitMin;
+		FVector PerUnitMax;
+		GetDistributionMinMaxValues(PerUnit.SpawnPerUnit.Distribution, bHasRange, PerUnitMin, PerUnitMax);
+		if (!bHasRange || PerUnitMin.X < 0.0)
+		{
+			UCascadeConvScriptContext* NegatedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			NegatedScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(PerUnit.SpawnPerUnit.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+			NegatedScript->SetParameter(TEXT("B"), CreateScriptInputFloat(-1.0f));
+			NotMoving = MakeOverride(NotMoving, MakeComparisonFactor(CreateScriptInputDynamic(NegatedScript, ECascadeConvScriptInputType::Float), 0.0f, 1.0f));
+		}
+		return NotMoving;
+	}
+
+	// Factor, or 1 where Override is 1.
+	UCascadeConvScriptInput* MakeOverride(UCascadeConvScriptInput* Factor, UCascadeConvScriptInput* Override)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* LerpScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_LerpFloat)));
+		LerpScript->SetParameter(TEXT("A"), Factor);
+		LerpScript->SetParameter(TEXT("B"), CreateScriptInputFloat(1.0f));
+		LerpScript->SetParameter(TEXT("Alpha"), Override);
+		return CreateScriptInputDynamic(LerpScript, ECascadeConvScriptInputType::Float);
+	}
+
+	void ConvertSpawnRate(UDistribution* RateDistribution, UDistribution* RateScaleDistribution, UCascadeConvEmitterContext* Emitter, int32 SpawnIndex, TConstArrayView<const UParticleModuleSpawnPerUnit*> MovingRateGates)
 	{
 		using namespace CascadeConv;
 
@@ -59,6 +168,14 @@ private:
 			MultiplyScript->SetParameter(TEXT("A"), RateInput);
 			MultiplyScript->SetParameter(TEXT("B"), RateScaleInput);
 			RateInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Float);
+		}
+
+		for (const UParticleModuleSpawnPerUnit* MovingRateGate : MovingRateGates)
+		{
+			UCascadeConvScriptContext* GateScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			GateScript->SetParameter(TEXT("A"), RateInput);
+			GateScript->SetParameter(TEXT("B"), MakeNotMovingFactor(*MovingRateGate));
+			RateInput = CreateScriptInputDynamic(GateScript, ECascadeConvScriptInputType::Float);
 		}
 
 		SpawnRateScript->SetParameter(TEXT("SpawnRate"), RateInput);

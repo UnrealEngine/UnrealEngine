@@ -14,7 +14,11 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterInstance.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeFunctionCall.h"
+#include "NiagaraNodeOutput.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptSource.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -23,12 +27,17 @@
 #include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/Location/ParticleModuleLocation.h"
+#include "Particles/Location/ParticleModuleLocationEmitter.h"
+#include "Particles/Location/ParticleModuleSourceMovement.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/Trail/ParticleModuleTrailSource.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
@@ -108,6 +117,72 @@ namespace CascadeConvEventTestsPrivate
 			}
 		}
 		return nullptr;
+	}
+
+	// Script asset names of one stage's modules, top to bottom.
+	TArray<FString> GetModuleScriptNames(const FVersionedNiagaraEmitterData& Data, ENiagaraScriptUsage Usage)
+	{
+		TArray<FString> Names;
+		const UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Data.GraphSource);
+		const UNiagaraNode* Node = ScriptSource != nullptr && ScriptSource->NodeGraph != nullptr ? ScriptSource->NodeGraph->FindEquivalentOutputNode(Usage) : nullptr;
+		while (Node != nullptr)
+		{
+			const UEdGraphPin* MapPin = nullptr;
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin->Direction == EGPD_Input && Pin->PinType.PinSubCategoryObject == FNiagaraTypeDefinition::GetParameterMapStruct())
+				{
+					MapPin = Pin;
+					break;
+				}
+			}
+			Node = MapPin != nullptr && MapPin->LinkedTo.Num() == 1 && MapPin->LinkedTo[0] != nullptr ? Cast<UNiagaraNode>(MapPin->LinkedTo[0]->GetOwningNode()) : nullptr;
+			if (const UNiagaraNodeFunctionCall* FunctionCall = Cast<UNiagaraNodeFunctionCall>(Node))
+			{
+				Names.Insert(FunctionCall->FunctionScript != nullptr ? FunctionCall->FunctionScript->GetName() : FunctionCall->GetFunctionName(), 0);
+			}
+		}
+		return Names;
+	}
+
+	UParticleModuleLocation* MakeLocation(UParticleSystem* Source, const FVector& Location)
+	{
+		UParticleModuleLocation* LocationModule = NewObject<UParticleModuleLocation>(Source);
+		UDistributionVectorConstant* Value = NewObject<UDistributionVectorConstant>(LocationModule);
+		Value->Constant = Location;
+		LocationModule->StartLocation.Distribution = Value;
+		return LocationModule;
+	}
+
+	// Each Streaks spawn at (300,0,0) spawns one Sparkle, whose Location Emitter then reads ParentName. Parent particles sit at
+	// (0,500,0) and EmptyParent never spawns any.
+	UParticleSystem* MakeEventWithLocationEmitterSource(const FString& Folder, FName ParentName)
+	{
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 30.0f, 2.0f);
+		Streaks->GetLODLevel(0)->Modules.Add(MakeLocation(Source, FVector(300.0, 0.0, 0.0)));
+		UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
+		FParticleEvent_GenerateInfo& EventInfo = Generator->Events.AddDefaulted_GetRef();
+		EventInfo.Type = EPET_Spawn;
+		EventInfo.CustomName = TEXT("ParentSpawn");
+		Streaks->GetLODLevel(0)->Modules.Add(Generator);
+
+		UParticleSpriteEmitter* Parent = AddEmitter(Source, TEXT("Parent"), 30.0f, 2.0f);
+		Parent->GetLODLevel(0)->Modules.Add(MakeLocation(Source, FVector(0.0, 500.0, 0.0)));
+		AddEmitter(Source, TEXT("EmptyParent"), 0.0f, 2.0f);
+
+		// The Location Emitter comes first, as the receiver's later place in the module list must not matter.
+		UParticleSpriteEmitter* Sparkle = AddEmitter(Source, TEXT("Sparkle"), 0.0f, 2.0f);
+		UParticleModuleLocationEmitter* LocationEmitter = NewObject<UParticleModuleLocationEmitter>(Source);
+		LocationEmitter->EmitterName = ParentName;
+		Sparkle->GetLODLevel(0)->Modules.Add(LocationEmitter);
+		UParticleModuleEventReceiverSpawn* Receiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
+		Receiver->EventName = TEXT("ParentSpawn");
+		Receiver->EventGeneratorType = EPET_Spawn;
+		Receiver->SpawnCount.Distribution = MakeConstant(Receiver, 1.0f);
+		Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
+		return Source;
 	}
 
 	// Runs one component per origin side by side and returns each one's Sparkle positions after a second.
@@ -661,6 +736,139 @@ bool FCascadeConvSpawnEventTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSpawnEventWithLocationEmitterTest, "CascadeConvV2.Events.SpawnEventWithLocationEmitter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvSpawnEventWithLocationEmitterTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	const FVector EventPosition(300.0, 0.0, 0.0);
+	const FVector ParentPosition(0.0, 500.0, 0.0);
+
+	// Cascade seeds the event position, then a Location Emitter that finds a live particle replaces it; without one, the
+	// event position stays. A source that isn't in the system leaves the particle untouched too.
+	for (const TCHAR* ParentName : { TEXT("Parent"), TEXT("EmptyParent"), TEXT("Missing") })
+	{
+		const bool bParentHasParticles = FCString::Strcmp(ParentName, TEXT("Parent")) == 0;
+		const bool bParentMissing = FCString::Strcmp(ParentName, TEXT("Missing")) == 0;
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = MakeEventWithLocationEmitterSource(Folder, ParentName);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_EventLocation"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), ParentName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+		const FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr;
+		if (!TestNotNull(FString::Printf(TEXT("%s: Sparkle data"), ParentName), SparkleData))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+
+		const TArray<FString> SpawnModules = GetModuleScriptNames(*SparkleData, ENiagaraScriptUsage::ParticleSpawnScript);
+		AddInfo(FString::Printf(TEXT("%s: Sparkle spawn modules %s"), ParentName, *FString::Join(SpawnModules, TEXT(", "))));
+		const int32 ReceiveIndex = SpawnModules.IndexOfByKey(TEXT("CascadeEventReceive"));
+		const int32 LocationIndex = SpawnModules.IndexOfByKey(TEXT("EmitterInitialLocation"));
+		TestTrue(FString::Printf(TEXT("%s: Sparkle receives the event"), ParentName), ReceiveIndex != INDEX_NONE);
+		if (bParentMissing)
+		{
+			TestEqual(FString::Printf(TEXT("%s: no Location Emitter module without its source"), ParentName), LocationIndex, int32(INDEX_NONE));
+			const bool bWarned = Report.Emitters.ContainsByPredicate([](const FCascadeConvEmitterReport& EmitterReport)
+			{
+				return EmitterReport.Messages.ContainsByPredicate([](const FCascadeConvMessage& Message) { return Message.Message.Contains(TEXT("was not found in the particle system")); });
+			});
+			TestTrue(FString::Printf(TEXT("%s: the missing source is reported"), ParentName), bWarned);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: the event is received above the Location Emitter (%d, %d)"), ParentName, ReceiveIndex, LocationIndex), ReceiveIndex != INDEX_NONE && ReceiveIndex < LocationIndex);
+		}
+
+		const FVector Origins[] = { FVector::ZeroVector };
+		const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins);
+		int32 NumAtParent = 0;
+		for (const FVector& Position : Positions[0])
+		{
+			const bool bAtParent = Position.Equals(ParentPosition, 0.5);
+			const bool bAtEvent = Position.Equals(EventPosition, 0.5);
+			NumAtParent += bAtParent ? 1 : 0;
+			// A first-frame Sparkle can find no Parent particle yet, which also keeps the event position.
+			TestTrue(FString::Printf(TEXT("%s: Sparkle at %s is at the %s"), ParentName, *Position.ToString(), bParentHasParticles ? TEXT("parent or the event") : TEXT("event")), bAtEvent || (bParentHasParticles && bAtParent));
+		}
+		AddInfo(FString::Printf(TEXT("%s: %d Sparkle, %d at the parent"), ParentName, Positions[0].Num(), NumAtParent));
+		// 30 Streaks a second for a second, less the frames an event takes to arrive.
+		TestTrue(FString::Printf(TEXT("%s: one Sparkle per Streaks spawn (%d)"), ParentName, Positions[0].Num()), Positions[0].Num() >= 26);
+		if (bParentHasParticles)
+		{
+			TestTrue(FString::Printf(TEXT("%s: only first-frame Sparkle miss the parent (%d of %d at it)"), ParentName, NumAtParent, Positions[0].Num()), NumAtParent >= Positions[0].Num() - 2);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvTrailSourceEventOrderTest, "CascadeConvV2.Events.TrailSourceSendsSolvedPosition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvTrailSourceEventOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+	UParticleSpriteEmitter* Head = AddEmitter(Source, TEXT("Head"), 10.0f, 2.0f);
+	UParticleModuleVelocity* HeadVelocity = NewObject<UParticleModuleVelocity>(Source);
+	UDistributionVectorConstant* HeadVelocityValue = NewObject<UDistributionVectorConstant>(HeadVelocity);
+	HeadVelocityValue->Constant = FVector(100.0, 0.0, 0.0);
+	HeadVelocity->StartVelocity.Distribution = HeadVelocityValue;
+	HeadVelocity->StartVelocityRadial.Distribution = MakeConstant(HeadVelocity, 0.0f);
+	Head->GetLODLevel(0)->Modules.Add(HeadVelocity);
+	UParticleModuleSourceMovement* SourceMovement = NewObject<UParticleModuleSourceMovement>(Source);
+	UDistributionVectorConstant* SourceMovementScale = NewObject<UDistributionVectorConstant>(SourceMovement);
+	SourceMovementScale->Constant = FVector(1.0);
+	SourceMovement->SourceMovementScale.Distribution = SourceMovementScale;
+	Head->GetLODLevel(0)->Modules.Add(SourceMovement);
+
+	UParticleSpriteEmitter* Trail = AddEmitter(Source, TEXT("Trail"), 0.0f, 1.0f);
+	Trail->GetLODLevel(0)->TypeDataModule = NewObject<UParticleModuleTypeDataRibbon>(Source);
+	UParticleModuleTrailSource* TrailSource = NewObject<UParticleModuleTrailSource>(Source);
+	TrailSource->SourceMethod = PET2SRCM_Particle;
+	TrailSource->SourceName = TEXT("Head");
+	Trail->GetLODLevel(0)->Modules.Add(TrailSource);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_TrailOrder"), &Report, FCascadeConvOptions());
+	const FNiagaraEmitterHandle* HeadHandle = Converted != nullptr ? FindHandle(Converted, TEXT("Head")) : nullptr;
+	const FVersionedNiagaraEmitterData* HeadData = HeadHandle != nullptr ? HeadHandle->GetEmitterData() : nullptr;
+	if (!TestNotNull(TEXT("Head data"), HeadData))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	// Cascade's trail reads the source particle after its update, so the event must carry the solved position.
+	const TArray<FString> UpdateModules = GetModuleScriptNames(*HeadData, ENiagaraScriptUsage::ParticleUpdateScript);
+	AddInfo(FString::Printf(TEXT("Head update modules %s"), *FString::Join(UpdateModules, TEXT(", "))));
+	const int32 SolveIndex = UpdateModules.IndexOfByKey(TEXT("SolveForcesAndVelocity"));
+	const int32 SourceMovementIndex = UpdateModules.IndexOfByKey(TEXT("SourceMovementModule"));
+	const int32 GenerateIndex = UpdateModules.IndexOfByKey(TEXT("GenerateLocationEvent"));
+	TestTrue(TEXT("Head solves forces and applies source movement"), SolveIndex != INDEX_NONE && SourceMovementIndex != INDEX_NONE);
+	TestTrue(FString::Printf(TEXT("Head sends the location event after solving and source movement (%d, %d, %d)"), SolveIndex, SourceMovementIndex, GenerateIndex), GenerateIndex != INDEX_NONE && GenerateIndex > SolveIndex && GenerateIndex > SourceMovementIndex);
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
 	return true;

@@ -49,8 +49,9 @@ namespace CascadeConvShapeLocation
 	 * Build the radial-velocity base vector from Particles.ShapeLocation.ShapeVector, emulating the old converter's
 	 * "Fix Shape Vector" module. Computes ShapeVector - Offset (via a Subtract_Vector dynamic input), removing the
 	 * shape-location Offset baked into ShapeVector so the velocity is relative to the shape centre, not the offset origin.
-	 * The result stays in shape/local space: the caller applies TransformLocalToSimulation (plus any cylinder up-axis
-	 * mask and VelocityScale) to it, matching the old converter. OffsetInput is the same StartLocation offset fed to the
+	 * The result is in the emitter's local frame (a world-space emitter's simulation-space ShapeVector is brought back
+	 * first): the caller applies any cylinder up-axis mask and VelocityScale, then TransformLocalToSimulation, and must set
+	 * Add Velocity's Rotation Coordinate Space to Simulation so it is not rotated again. OffsetInput is the same StartLocation offset fed to the
 	 * ShapeLocation module; pass null when there is no offset, in which case ShapeVector is returned unchanged.
 	 */
 	UCascadeConvScriptInput* BuildRadialVelocityVector(UCascadeConvScriptContext* ShapeScript, UCascadeConvScriptInput* OffsetInput, bool bLocalSpace);

@@ -34,11 +34,13 @@ void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterCon
 	QuatScript->SetParameter(TEXT("Z"), Component(EComp::Z));
 	UCascadeConvScriptInput* QuatInput = CreateScriptInputDynamic(QuatScript, ECascadeConvScriptInputType::Quaternion);
 
+	// Cascade adds the component's euler angles to the start rotation. Applying the start rotation first, then the owner's, is the
+	// same for a roll-only start rotation, and keeps the mesh pointing along the owner when the roll is random.
 	if (bInheritParent)
 	{
 		UCascadeConvScriptContext* OwnerScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyQuaternions)));
-		OwnerScript->SetParameter(TEXT("Quaternion A"), QuatInput);
-		OwnerScript->SetParameter(TEXT("Quaternion B"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Rotation"), ECascadeConvScriptInputType::Quaternion));
+		OwnerScript->SetParameter(TEXT("Quaternion A"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Rotation"), ECascadeConvScriptInputType::Quaternion));
+		OwnerScript->SetParameter(TEXT("Quaternion B"), QuatInput);
 		QuatInput = CreateScriptInputDynamic(OwnerScript, ECascadeConvScriptInputType::Quaternion);
 	}
 

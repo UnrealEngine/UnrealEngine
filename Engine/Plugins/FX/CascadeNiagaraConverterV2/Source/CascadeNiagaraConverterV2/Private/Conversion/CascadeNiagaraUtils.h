@@ -18,6 +18,7 @@ namespace CascadeConv::Utils
 	int32 GetQualityLevelSpawnRateScaleReferenceLevel();
 
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input);
+	UCascadeConvScriptInput* TransformSimulationToLocal(UCascadeConvScriptInput* Input);
 
 	/** True when the Required module's EmitterRotation is not identity. */
 	bool HasEmitterRotation(const UParticleModuleRequired* Required);

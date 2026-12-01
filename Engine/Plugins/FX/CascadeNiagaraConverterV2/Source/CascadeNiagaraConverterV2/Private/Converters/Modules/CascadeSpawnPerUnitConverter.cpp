@@ -27,7 +27,9 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SpawnPerUnit), FCascadeConvScriptVersion(1, 1)),
 			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 
-		Script->SetParameter(TEXT("Movement Tolerance"), CreateScriptInputFloat(Module->MovementTolerance), true, true);
+		// Cascade's Movement Tolerance only decides whether Ignore Spawn Rate When Moving applies (see the Spawn converter); it
+		// never stops spawning by distance, as Niagara's does.
+		Script->SetParameter(TEXT("Movement Tolerance"), CreateScriptInputFloat(0.0f), true, false);
 
 		// Cascade specifies "particles per unit"; Niagara specifies "distance between spawned particles", so
 		// Spawn Spacing = 1 / (SpawnPerUnit / UnitScalar).
@@ -45,9 +47,17 @@ public:
 
 		Script->SetParameter(TEXT("Spawn Spacing"), SpawnPerUnitInput);
 
-		if (Module->MaxFrameDistance != 0.0f)
+		// Cascade drops a frame that moved further than this, Niagara compares speed.
+		if (Module->MaxFrameDistance > 0.0f)
 		{
-			Script->SetParameter(TEXT("Max Movement Threshold"), CreateScriptInputFloat(Module->MaxFrameDistance));
+			UCascadeConvScriptContext* SpeedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			SpeedScript->SetParameter(TEXT("A"), CreateScriptInputFloat(Module->MaxFrameDistance));
+			SpeedScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.InverseDeltaTime"), ECascadeConvScriptInputType::Float));
+			Script->SetParameter(TEXT("Max Movement Threshold"), CreateScriptInputDynamic(SpeedScript, ECascadeConvScriptInputType::Float), true, true);
+		}
+		else
+		{
+			Script->SetParameter(TEXT("Max Movement Threshold"), CreateScriptInputFloat(0.0f), true, false);
 		}
 
 		// Optionally mask out ignored movement axes.

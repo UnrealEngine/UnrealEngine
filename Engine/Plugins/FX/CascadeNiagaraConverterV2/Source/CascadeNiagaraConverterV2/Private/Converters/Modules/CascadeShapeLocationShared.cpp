@@ -12,12 +12,22 @@ namespace CascadeShapeLocationSharedPrivate
 	const TCHAR* const GShapeLocationOffset = TEXT("Particles.ShapeLocationOffset");
 	const TCHAR* const GShapeLocationFoldedVector = TEXT("Particles.ShapeLocationFoldedVector");
 
-	// The shape vector without the StartLocation offset: Cascade restricts axes before adding the offset.
-	UCascadeConvScriptInput* MakeUnoffsetShapeVector(const FString& ShapeVectorName, bool bHasOffset)
+	// Shape Location's ShapeVector is in simulation space, so a world-space emitter's carries the owner's rotation. Cascade
+	// works in the emitter's frame.
+	UCascadeConvScriptInput* MakeLocalShapeVector(const FString& ShapeVectorName, bool bLocalSpace)
 	{
 		using namespace CascadeConv;
 
 		UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3);
+		return bLocalSpace ? ShapeVector : Utils::TransformSimulationToLocal(ShapeVector);
+	}
+
+	// The local shape vector without the StartLocation offset: Cascade restricts axes before adding the offset.
+	UCascadeConvScriptInput* MakeUnoffsetShapeVector(const FString& ShapeVectorName, bool bHasOffset, bool bLocalSpace)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptInput* ShapeVector = MakeLocalShapeVector(ShapeVectorName, bLocalSpace);
 		if (!bHasOffset)
 		{
 			return ShapeVector;
@@ -64,11 +74,13 @@ void CascadeConvShapeLocation::ApplyEmitterRotation(UCascadeConvEmitterContext* 
 		return;
 	}
 
+	using namespace CascadeShapeLocationSharedPrivate;
+
 	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
 
 	UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
-	DeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3), Required));
-	DeltaScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3));
+	DeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(MakeLocalShapeVector(ShapeVectorName, Emitter->GetLocalSpace()), Required));
+	DeltaScript->SetParameter(TEXT("B"), MakeLocalShapeVector(ShapeVectorName, Emitter->GetLocalSpace()));
 
 	UCascadeConvScriptContext* AddPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVectorToPosition)));
 	AddPosScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
@@ -79,12 +91,12 @@ void CascadeConvShapeLocation::ApplyEmitterRotation(UCascadeConvEmitterContext* 
 UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCascadeConvScriptContext* ShapeScript, UCascadeConvScriptInput* OffsetInput, bool bLocalSpace)
 {
 	using namespace CascadeConv;
+	using namespace CascadeShapeLocationSharedPrivate;
 
 	check(ShapeScript);
 
 	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
-
-	UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3);
+	UCascadeConvScriptInput* ShapeVector = MakeLocalShapeVector(ShapeVectorName, bLocalSpace);
 	if (OffsetInput == nullptr)
 	{
 		return ShapeVector;
@@ -149,8 +161,10 @@ UCascadeConvScriptInput* CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCas
 	using namespace CascadeConv;
 	using namespace CascadeShapeLocationSharedPrivate;
 
+	// Folds in the emitter's frame, as Cascade restricts the local direction before moving it into simulation space.
+	const bool bLocalSpace = Emitter->GetLocalSpace();
 	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
-	auto ShapeVector = [&ShapeVectorName]() { return CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3); };
+	auto ShapeVector = [&ShapeVectorName, bLocalSpace]() { return MakeLocalShapeVector(ShapeVectorName, bLocalSpace); };
 
 	auto KeepAxis = [](bool P, bool N) { return P && N; };
 	auto AbsSign = [](bool P, bool N) -> double { return (P && !N) ? 1.0 : (!P && N) ? -1.0 : 0.0; };
@@ -160,15 +174,15 @@ UCascadeConvScriptInput* CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCas
 
 	// SignPart keeps the components of fully-enabled axes; restricted axes contribute 0 here.
 	UCascadeConvScriptContext* SignPartScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-	SignPartScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset));
+	SignPartScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset, bLocalSpace));
 	SignPartScript->SetParameter(TEXT("B"), CreateScriptInputVector(SignMask));
 
 	// |component| for each one-sided axis (0 otherwise), via length((c,0,0)) since there is no componentwise abs DI.
-	auto AbsComponent = [&ShapeVectorName, bHasOffset](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
+	auto AbsComponent = [&ShapeVectorName, bHasOffset, bLocalSpace](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
 	{
 		if (!bNeeded) { return CreateScriptInputFloat(0.0f); }
 		UCascadeConvScriptContext* AxisScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-		AxisScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset));
+		AxisScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset, bLocalSpace));
 		AxisScript->SetParameter(TEXT("B"), CreateScriptInputVector(AxisUnit));
 		UCascadeConvScriptContext* LengthScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
 		LengthScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(AxisScript, ECascadeConvScriptInputType::Vec3));
@@ -225,6 +239,10 @@ UCascadeConvScriptInput* CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCas
 		DeltaScript->SetParameter(TEXT("A"), FoldedInput);
 		DeltaScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(NegShapeScript, ECascadeConvScriptInputType::Vec3));
 		DeltaInput = CreateScriptInputDynamic(DeltaScript, ECascadeConvScriptInputType::Vec3);
+		if (!bLocalSpace)
+		{
+			DeltaInput = Utils::TransformLocalToSimulation(DeltaInput);
+		}
 	}
 
 	// Particles.Position += delta, after ShapeLocation has written the full-shape position.

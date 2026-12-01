@@ -61,13 +61,6 @@ public:
 		if (bFolded)
 		{
 			FoldedVelocityVector = CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, Offset.VelocityOffset != nullptr, Module->Velocity, PX, NX, PY, NY, PZ, NZ);
-			if (!Emitter->GetLocalSpace())
-			{
-				Emitter->LogWithTitle(
-					TEXT("Cylinder location has Positive/Negative XYZ axis restrictions on a world-space emitter. The restriction is folded in simulation space, so a rotated emitter's spawn region may not match Cascade. Verify visually."),
-					TEXT("Cylinder axis restriction may not match Cascade (world space)"),
-					ENiagaraMessageSeverity::Warning);
-			}
 		}
 
 		// Cascade counts every zero-height sample as a cap hit, which fills the disc.
@@ -96,8 +89,7 @@ public:
 			// into the shape vector. Transformed into simulation space below (up-axis mask/VelocityScale applied first).
 			UCascadeConvScriptInput* VelocityInput = FoldedVelocityVector != nullptr ? FoldedVelocityVector : CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
 
-			// Radial velocity zeroes the component along the cylinder's up axis (applied to the sim-space vector, matching
-			// the old converter which masked the FixShapeVector output).
+			// Radial velocity zeroes the component along the cylinder's up axis, in the emitter's frame as Cascade does.
 			if (Module->RadialVelocity)
 			{
 				FVector Mask(1.0, 1.0, 1.0);
@@ -128,6 +120,11 @@ public:
 			}
 
 			AddVelocityScript->SetParameter(TEXT("Velocity"), Utils::TransformLocalToSimulation(Utils::RotateByEmitterRotation(VelocityInput, Args.RequiredModule)));
+			if (!Emitter->GetLocalSpace())
+			{
+				// The velocity is already in simulation space; Add Velocity would rotate it by the owner again.
+				AddVelocityScript->SetParameter(TEXT("Rotation Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+			}
 
 			Emitter->FindOrAddModuleScript(
 				TEXT("SolveForcesAndVelocity"),

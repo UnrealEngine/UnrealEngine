@@ -53,13 +53,6 @@ public:
 			{
 				FoldedVelocityVector = CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, Offset.VelocityOffset != nullptr, Module->Velocity, PX, NX, PY, NY, PZ, NZ);
 				bFolded = true;
-				if (!Emitter->GetLocalSpace())
-				{
-					Emitter->LogWithTitle(
-						TEXT("Sphere location has Positive/Negative XYZ axis restrictions on a world-space emitter. The restriction is folded in simulation space, so a rotated emitter's spawn region may not match Cascade. Verify visually."),
-						TEXT("Sphere axis restriction may not match Cascade (world space)"),
-						ENiagaraMessageSeverity::Warning);
-				}
 			}
 		}
 
@@ -99,6 +92,11 @@ public:
 			}
 
 			AddVelocityScript->SetParameter(TEXT("Velocity"), Utils::TransformLocalToSimulation(Utils::RotateByEmitterRotation(VelocityInput, Args.RequiredModule)));
+			if (!Emitter->GetLocalSpace())
+			{
+				// The velocity is already in simulation space; Add Velocity would rotate it by the owner again.
+				AddVelocityScript->SetParameter(TEXT("Rotation Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+			}
 
 			Emitter->FindOrAddModuleScript(
 				TEXT("SolveForcesAndVelocity"),

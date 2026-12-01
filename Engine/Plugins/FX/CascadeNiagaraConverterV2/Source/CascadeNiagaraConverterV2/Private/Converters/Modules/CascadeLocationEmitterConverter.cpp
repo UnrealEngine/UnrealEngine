@@ -28,12 +28,6 @@ public:
 		UParticleModuleLocationEmitter* Module = CastChecked<UParticleModuleLocationEmitter>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptContext* LocationEmitterScript = Emitter->AddUniqueModuleScript(
-			TEXT("EmitterInitialLocation"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
-			ECascadeConvScriptExecutionCategory::ParticleSpawn
-		);
-
 		// The Particle Attribute Reader can't read across sim targets, Cascade had no such restriction.
 		UParticleEmitter* SourceEmitter = nullptr;
 		if (const UParticleSystem* ParticleSystem = Module->GetTypedOuter<UParticleSystem>())
@@ -48,20 +42,26 @@ public:
 			}
 		}
 
+		// Cascade's module does nothing without its source emitter, and a reader bound to a missing emitter only adds a warning.
 		if (SourceEmitter == nullptr)
 		{
-			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" was not found in the particle system."), *Module->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" was not found in the particle system; the module was not converted, as Cascade leaves the particle untouched."), *Module->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+			return;
 		}
-		else
+
+		const UParticleLODLevel* SourceLod = SourceEmitter->GetLODLevel(0);
+		const bool bSourceGpu = SourceLod != nullptr && SourceLod->TypeDataModule != nullptr && SourceLod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const bool bReaderGpu = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		if (bSourceGpu != bReaderGpu)
 		{
-			const UParticleLODLevel* SourceLod = SourceEmitter->GetLODLevel(0);
-			const bool bSourceGpu = SourceLod != nullptr && SourceLod->TypeDataModule != nullptr && SourceLod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-			const bool bReaderGpu = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-			if (bSourceGpu != bReaderGpu)
-			{
-				Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is %ls but this emitter is %ls; the Particle Attribute Reader can't read across sim targets. Put both emitters on the same sim target."), *Module->EmitterName.ToString(), bSourceGpu ? TEXT("GPU") : TEXT("CPU"), bReaderGpu ? TEXT("GPU") : TEXT("CPU")), ENiagaraMessageSeverity::Error);
-			}
+			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is %ls but this emitter is %ls; the Particle Attribute Reader can't read across sim targets. Put both emitters on the same sim target."), *Module->EmitterName.ToString(), bSourceGpu ? TEXT("GPU") : TEXT("CPU"), bReaderGpu ? TEXT("GPU") : TEXT("CPU")), ENiagaraMessageSeverity::Error);
 		}
+
+		UCascadeConvScriptContext* LocationEmitterScript = Emitter->AddUniqueModuleScript(
+			TEXT("EmitterInitialLocation"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
+			ECascadeConvScriptExecutionCategory::ParticleSpawn
+		);
 
 		UNiagaraDataInterfaceParticleRead* ParticleReader = NewObject<UNiagaraDataInterfaceParticleRead>();
 		ParticleReader->EmitterBinding.EmitterName = Module->EmitterName;

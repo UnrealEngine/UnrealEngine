@@ -59,6 +59,15 @@ namespace CascadeConv::Utils
 		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 	}
 
+	UCascadeConvScriptInput* TransformSimulationToLocal(UCascadeConvScriptInput* Input)
+	{
+		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
+		TransformScript->SetParameter(TEXT("Vector"), Input);
+		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
+		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
+	}
+
 	bool HasEmitterRotation(const UParticleModuleRequired* Required)
 	{
 		return Required != nullptr && !Required->EmitterRotation.IsZero();
