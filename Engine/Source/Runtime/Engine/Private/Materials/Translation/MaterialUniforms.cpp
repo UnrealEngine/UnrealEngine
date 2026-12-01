@@ -578,8 +578,7 @@ MIR::FPrimitiveUniformId MaterialTranslation::ReadPackedUniform(MIR::FExternAnal
 	}
 	else
 	{
-		// MIR_TODO: an extern should name the uniform table it reads from, this is the one table of the module.
-		Uniform = Context.PrimitiveUniform(UniformSources.Table, Source.Type);
+		Uniform = Context.PrimitiveUniform(Source.Type);
 		UniformSources.AddDeclared(Source, Uniform);
 	}
 	return Uniform;
@@ -603,8 +602,7 @@ MIR::FTextureUniformId MaterialTranslation::ReadTextureUniform(MIR::FExternAnaly
 	}
 	else
 	{
-		// MIR_TODO: an extern should name the uniform table it reads from, this is the one table of the module.
-		Uniform = Context.TextureUniform(UniformSources.Table, Type);
+		Uniform = Context.TextureUniform(Type);
 		UniformSources.AddDeclared(Source, Uniform);
 	}
 	return Uniform;

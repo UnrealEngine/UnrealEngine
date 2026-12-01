@@ -75,6 +75,9 @@ public:
 
 		// An array of terminal values this entry point evaluates.
 		TArray<MIR::FInstruction*> Outputs;
+
+		// The uniform table of the uniforms this entry point reads.
+		FUniformTableId UniformTable{ 0 };
 	};
 
 public:
@@ -121,7 +124,7 @@ public:
 	// return the same descriptor, so tuple types compare by address. Elements must be storable and not column vectors.
 	const FTupleType* FindOrAddTupleType(TConstArrayView<FType> Elements);
 
-	// Adds a uniform table to declare uniforms on.
+	// Adds a uniform table, which entry points read their uniforms.
 	FUniformTableId AddUniformTable(const FUniformTableSettings& Settings);
 
 	// Returns the number of uniform tables in the module.

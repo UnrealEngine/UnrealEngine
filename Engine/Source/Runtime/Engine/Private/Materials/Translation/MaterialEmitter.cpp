@@ -870,7 +870,7 @@ FMaterialParameterInfo FMaterialEmitter::GetUniformParameterInfo(FName Name) con
 	return ParameterInfo;
 }
 
-// Returns the uniform that reads Source, declaring it with Declare on the uniform table of the module on first use.
+// Returns the uniform that reads Source, declaring it with Declare on first use.
 template <typename DeclareType>
 static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterialUniformSource& Source, DeclareType&& Declare, EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX)
 {
@@ -882,7 +882,7 @@ static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterial
 		return Uniform;
 	}
 
-	MIR::FValueRef Uniform = Declare(UniformSources.Table);
+	MIR::FValueRef Uniform = Declare();
 	if (!Uniform.IsNullOrPoison())
 	{
 		UniformSources.Add(Source, Uniform, SamplerType);
@@ -907,9 +907,9 @@ MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRe
 		return Error(TEXT("Default value is expected to be constant."));
 	}
 
-	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value, .ParameterType = ParameterType }, [this, &DefaultConstant](MIR::FUniformTableId Table)
+	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value, .ParameterType = ParameterType }, [this, &DefaultConstant]()
 	{
-		return PrimitiveUniform(Table, DefaultConstant->Type);
+		return PrimitiveUniform(DefaultConstant->Type);
 	});
 }
 
@@ -953,9 +953,9 @@ MIR::FValueRef FMaterialEmitter::UserTypeTextureCollectionUniform(FName Name, UT
 MIR::FValueRef FMaterialEmitter::EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element)
 {
 	// A texture is one uniform whatever sampler type declares it. The first sampler type is kept.
-	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureObject, .Element = Element }, [this, Type, TextureObject](MIR::FUniformTableId Table)
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureObject, .Element = Element }, [this, Type, TextureObject]()
 	{
-		return MIR::FEmitter::TextureUniform(Table, Type, TextureObject);
+		return MIR::FEmitter::TextureUniform(Type, TextureObject);
 	}, SamplerType);
 }
 
@@ -969,9 +969,9 @@ EMaterialSamplerType FMaterialEmitter::GetTextureSamplerType(MIR::FValueRef Text
 
 MIR::FValueRef FMaterialEmitter::EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type)
 {
-	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection](MIR::FUniformTableId Table)
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection]()
 	{
-		return MIR::FEmitter::TextureCollectionUniform(Table, Type, TextureCollection);
+		return MIR::FEmitter::TextureCollectionUniform(Type, TextureCollection);
 	});
 }
 
@@ -994,9 +994,9 @@ MIR::FValueRef FMaterialEmitter::TextureValueUniform(MIR::FType Type, EMaterialU
 		return Error(TEXT("Missing default texture from source parameter"));
 	}
 
-	MIR::FValueRef Value = FindOrDeclareUniform(*this, { .Type = Type, .Kind = Kind, .Owner = Uniform, .Element = Element }, [this, Type](MIR::FUniformTableId Table)
+	MIR::FValueRef Value = FindOrDeclareUniform(*this, { .Type = Type, .Kind = Kind, .Owner = Uniform, .Element = Element }, [this, Type]()
 	{
-		return PrimitiveUniform(Table, Type);
+		return PrimitiveUniform(Type);
 	});
 
 	// A value read from a texture (its size, a virtual texture transform) is kept at full precision.

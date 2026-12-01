@@ -60,8 +60,8 @@ namespace UE::MIRTests
 		// Returns the entry point of the given stage, adding it on first use.
 		int32 GetStageEntryPoint(MIR::EStage Stage);
 
-		// Returns the uniform table the named uniforms of the module are declared on, adding it with UniformTableSettings on
-		// first use.
+		// Returns the uniform table of the module, the one its entry points read their uniforms from unless told otherwise,
+		// adding it with UniformTableSettings on first use.
 		MIR::FUniformTableId GetUniformTable();
 
 		MIR::FUniformTableSettings UniformTableSettings;
@@ -98,7 +98,8 @@ namespace UE::MIRTests
 
 		MIR::FModule Module;
 
-		// The uniform table the named uniforms of the module are declared on. Set by Build.
+		// The uniform table of the module, the one its entry points read their uniforms from unless told otherwise. Set by
+		// Build.
 		MIR::FUniformTableId UniformTable;
 
 		// What the analysis of the module produced.

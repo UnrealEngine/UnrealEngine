@@ -69,18 +69,18 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 		&& !Value->IsA(MIR::VK_TextureCollectionUniformRef);
 }
 
-// Returns the uniform table a uniform ref is declared on.
+// Returns the uniform table the analysis allocated a uniform ref in.
 static MIR::FUniformTableId GetUniformRefTable(const MIR::FValue* Uniform)
 {
 	if (const MIR::FPrimitiveUniformRef* PrimitiveUniform = Uniform->As<MIR::FPrimitiveUniformRef>())
 	{
-		return PrimitiveUniform->Table;
+		return PrimitiveUniform->Analysis_Uniform.Table;
 	}
 	if (const MIR::FTextureUniformRef* TextureUniform = Uniform->As<MIR::FTextureUniformRef>())
 	{
-		return TextureUniform->Table;
+		return TextureUniform->Analysis_Uniform.Table;
 	}
-	return Uniform->As<MIR::FTextureCollectionUniformRef>()->Table;
+	return Uniform->As<MIR::FTextureCollectionUniformRef>()->Analysis_Uniform.Table;
 }
 
 // Returns the preshader evaluating a preshader candidate: the one of its uniform table.
@@ -960,28 +960,77 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
+	// Returns the allocator of the uniform table of the entry point being analyzed, the one its uniforms are allocated in.
+	MIR::FUniformAllocator& GetCurrentUniformAllocator()
+	{
+		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(CurrentEntryPointIndex);
+		checkf(UniformAllocators.IsValidIndex(EntryPoint.UniformTable.Index), TEXT("Entry point '%.*s' reads uniforms but its uniform table %d is not one of the module."),
+			EntryPoint.Name.Len(), EntryPoint.Name.GetData(), EntryPoint.UniformTable.Index);
+		return UniformAllocators[EntryPoint.UniformTable.Index];
+	}
+
+	// Reports a uniform, or an extern reading uniforms, read by the entry point being analyzed while its uniforms are in
+	// the table of another entry point. The error names the uniform of a uniform ref.
+	void ReportUniformTableLeak(const MIR::FValue* Value)
+	{
+		const FString Name = Value->IsUniformRef() ? Params.Frontend->GetUniformName(Value) : FString();
+		const FString Uniform = Name.IsEmpty() ? FString(TEXT("A uniform")) : FString::Printf(TEXT("Uniform '%s'"), *Name);
+		ReportError(Value, FString::Printf(TEXT("%s is read by the code of two uniform tables. The code of an entry point only reads the uniforms of its own table."), *Uniform));
+	}
+
+	// Checks a use of a value live in the entry point being analyzed. Uniform refs and externs reading uniforms are the
+	// only values naming a table of their own, everything else uniform is computed from them in the same entry point.
+	// The first entry point analyzing them gave them its table, a use from an entry point of another table is a leak.
+	void CheckUniformTable(const MIR::FValue* Use)
+	{
+		const MIR::FUniformTableId Table = Use->Analysis_UniformTable();
+		if (!Table.IsValid() || Table == Module->GetEntryPoint(CurrentEntryPointIndex).UniformTable)
+		{
+			return;
+		}
+		if (Use->IsUniformRef() || Use->IsA(MIR::VK_Extern))
+		{
+			ReportUniformTableLeak(Use);
+		}
+	}
+
+	// Records a uniform an extern reads. The extern takes the table of the entry point analyzing it, the one of the
+	// uniforms it reads.
+	void ReadExternUniform(MIR::FExtern* Extern, bool bTexture, MIR::FUniformTableId Table, int32 Index)
+	{
+		const MIR::FUniformTableId CurrentTable = Module->GetEntryPoint(CurrentEntryPointIndex).UniformTable;
+		if (Table != CurrentTable)
+		{
+			ReportUniformTableLeak(Extern);
+		}
+		Extern->Analysis_UniformTableIndex = IntCastChecked<uint16>(CurrentTable.Index + 1);
+		ExternUniformReads.Add({ Extern, bTexture, Table, Index });
+	}
+
 	void PrimitiveUniformRef_Analyze(MIR::FPrimitiveUniformRef* PrimitiveUniform)
 	{
+		MIR::FUniformAllocator& UniformAllocator = GetCurrentUniformAllocator();
+
 		// Allocate the space for the uniform on the preshader buffer.  Bool uniforms load as packed bits.
-		FPreshaderEmitter& Preshader = Preshaders[PrimitiveUniform->Table.Index];
+		FPreshaderEmitter& Preshader = Preshaders[UniformAllocator.TableId.Index];
 		const int32 PreshaderIndex = Preshader.AddValueInfo(PrimitiveUniform);
 		Preshader.ValueInfos[PreshaderIndex].bPackedBool = PrimitiveUniform->Type.IsBoolean();
 
-		PrimitiveUniform->Analysis_Uniform = UniformAllocators[PrimitiveUniform->Table.Index].AddPrimitiveUniform(PrimitiveUniform->Type, PrimitiveUniform);
+		PrimitiveUniform->Analysis_Uniform = UniformAllocator.AddPrimitiveUniform(PrimitiveUniform->Type, PrimitiveUniform);
 	}
 
 	void TextureUniformRef_Analyze(MIR::FTextureUniformRef* TextureUniform)
 	{
-		TextureUniform->Analysis_Uniform = UniformAllocators[TextureUniform->Table.Index].AddTextureUniform(TextureUniform->Type, TextureUniform);
+		TextureUniform->Analysis_Uniform = GetCurrentUniformAllocator().AddTextureUniform(TextureUniform->Type, TextureUniform);
 	}
 
 	void TextureCollectionUniformRef_Analyze(MIR::FTextureCollectionUniformRef* TextureCollectionUniform)
 	{
-		TextureCollectionUniform->Analysis_Uniform = UniformAllocators[TextureCollectionUniform->Table.Index].AddTextureUniform(TextureCollectionUniform->Type, TextureCollectionUniform);
+		TextureCollectionUniform->Analysis_Uniform = GetCurrentUniformAllocator().AddTextureUniform(TextureCollectionUniform->Type, TextureCollectionUniform);
 	}
 
-	// Gives a uniform value the uniform table of the uniforms it is computed from. A value computed from uniforms of
-	// different tables is reported.
+	// Gives a uniform value the uniform table of the uniforms it is computed from.
+	// They are all of one table: the entry point analyzing the value reads only the uniforms of its own table, CheckUniformTable reports the others.
 	void ResolveUniformTable(MIR::FValue* Value)
 	{
 		if (!Value->HasFlags(MIR::EValueFlags::Uniform) || Value->IsConstant())
@@ -1010,9 +1059,10 @@ struct MIR::Internal::FModuleAnalyzer
 				break;
 			}
 
+			// Uniforms of different tables only meet in a value through a leak CheckUniformTable reported, the shader
+			// computes the value then, as no preshader reads both tables.
 			if (TableIndex != 0 && TableIndex != Use->Analysis_UniformTableIndex)
 			{
-				ReportError(Value, TEXT("Internal translator error: a value is computed from uniforms of different uniform tables."));
 				TableIndex = 0;
 				break;
 			}
@@ -1223,7 +1273,7 @@ struct MIR::Internal::FModuleAnalyzer
 			ResolveTupleUnboundedElements(Value);
 		}
 		const MIR::FPrimitiveUniformRef* PrimitiveUniform = Value->As<MIR::FPrimitiveUniformRef>();
-		const bool bDefaultUniformsHalf = PrimitiveUniform && UniformAllocators[PrimitiveUniform->Table.Index].Table.Settings.bDefaultUniformsHalf;
+		const bool bDefaultUniformsHalf = PrimitiveUniform && UniformAllocators[PrimitiveUniform->Analysis_Uniform.Table.Index].Table.Settings.bDefaultUniformsHalf;
 		ResolveAnalysisPrecision(Value, bDefaultUniformsHalf, ReadsUnboundedTupleElement(Value));
 
 		ResolveUniformTable(Value);
@@ -1596,6 +1646,9 @@ struct MIR::Internal::FModuleAnalyzer
 				FedBackComponents |= GetVisitedComponents(UseValue, EntryPointIndex, Stage) & ~(AllComponentsVisited | NewComponentsToVisit);
 			}
 
+			// A use analyzed in an earlier entry point may read uniforms of another table.
+			CheckUniformTable(UseValue);
+
 			// Compute the components that we need from this use but haven't been analyzed yet.
 			const MIR::FComponentMask UseComponentsNeededAndMissing = UseComponentsNeeded & ~GetVisitedComponents(UseValue, EntryPointIndex, Stage);
 			if (UseComponentsNeededAndMissing != 0)
@@ -1661,9 +1714,6 @@ struct MIR::Internal::FModuleAnalyzer
 				CommitScopes(TopInstr, Uses, NewComponentsToVisit, EntryPointIndex);
 			}
 		}
-
-		// Some instructions (e.g. SetMaterialOutput) need to have this information.
-		CurrentEntryPointIndex = EntryPointIndex;
 
 		// If value hasn't been analyzed in any stage yet, do so.
 		if (!TopValue->IsAnalyzedInAnyStage())
@@ -1762,10 +1812,12 @@ struct MIR::Internal::FModuleAnalyzer
 		AnalyzedEntryPointsMask |= 1ull << EntryPointIndex;
 		ScopeBitOwners.Reset();
 		ClosedScopeBits = 0;
+		CurrentEntryPointIndex = EntryPointIndex;
 		while (!DependencyStack.IsEmpty())
 		{
 			AnalyzeTopDependency(DependencyStack, EntryPointIndex);
 		}
+		CurrentEntryPointIndex = INDEX_NONE;
 
 		// Values only available in the pixel stage cannot be output by a vertex stage entry point.
 		if (EntryPoint.Stage == MIR::Stage_Vertex)
@@ -2608,28 +2660,33 @@ void FExternAnalysisContext::Error(FString Message)
 	Analyzer_Internal->ReportError(Extern_Internal, MoveTemp(Message));
 }
 
-FPrimitiveUniformId FExternAnalysisContext::PrimitiveUniform(FUniformTableId Table, FType Type)
+FUniformTableId FExternAnalysisContext::GetUniformTable() const
 {
-	const FPrimitiveUniformId Uniform = Analyzer_Internal->UniformAllocators[Table.Index].AddPrimitiveUniform(Type);
+	return Module->GetEntryPoint(Analyzer_Internal->CurrentEntryPointIndex).UniformTable;
+}
+
+FPrimitiveUniformId FExternAnalysisContext::PrimitiveUniform(FType Type)
+{
+	const FPrimitiveUniformId Uniform = Analyzer_Internal->GetCurrentUniformAllocator().AddPrimitiveUniform(Type);
 	ReadUniform(Uniform);
 	return Uniform;
 }
 
-FTextureUniformId FExternAnalysisContext::TextureUniform(FUniformTableId Table, FType Type)
+FTextureUniformId FExternAnalysisContext::TextureUniform(FType Type)
 {
-	const FTextureUniformId Uniform = Analyzer_Internal->UniformAllocators[Table.Index].AddTextureUniform(Type);
+	const FTextureUniformId Uniform = Analyzer_Internal->GetCurrentUniformAllocator().AddTextureUniform(Type);
 	ReadUniform(Uniform);
 	return Uniform;
 }
 
 void FExternAnalysisContext::ReadUniform(FPrimitiveUniformId Uniform)
 {
-	Analyzer_Internal->ExternUniformReads.Add({ Extern_Internal, false, Uniform.Table, Uniform.Index });
+	Analyzer_Internal->ReadExternUniform(Extern_Internal, false, Uniform.Table, Uniform.Index);
 }
 
 void FExternAnalysisContext::ReadUniform(FTextureUniformId Uniform)
 {
-	Analyzer_Internal->ExternUniformReads.Add({ Extern_Internal, true, Uniform.Table, Uniform.Index });
+	Analyzer_Internal->ReadExternUniform(Extern_Internal, true, Uniform.Table, Uniform.Index);
 }
 
 void FExternAnalysisContext::MarkLive(FRootOutput* Output)

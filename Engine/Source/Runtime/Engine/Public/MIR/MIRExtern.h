@@ -35,6 +35,9 @@ struct FExternAnalysisContext
 	// For internal use only. The analysis running.
 	Internal::FModuleAnalyzer* Analyzer_Internal{};
 
+	// Returns the uniform table of the entry point analyzing the extern, the one the uniforms the extern reads are in.
+	UE_API FUniformTableId GetUniformTable() const;
+
 	// Makes Output an output of its entry point, which must not be analyzed yet. Use this to enable an output that starts
 	// dead (see ERootOutputLiveness) once a value of a later stage needs it. Entry points are analyzed in reverse stage
 	// order, so a later stage can mark vertex stage outputs live.
@@ -49,11 +52,12 @@ struct FExternAnalysisContext
 	void AddGraphProperties(MIR::EGraphProperties GraphProperties);
 
 	// MIR_TODO: find a better way for an extern to declare the uniforms it reads than through its analysis context.
-	// Declares a new uniform the extern reads on the given uniform table.
-	UE_API FPrimitiveUniformId PrimitiveUniform(FUniformTableId Table, FType Type);
-	UE_API FTextureUniformId TextureUniform(FUniformTableId Table, FType Type);
+	// Declares a new uniform the extern reads, in the uniform table of the entry point analyzing it.
+	UE_API FPrimitiveUniformId PrimitiveUniform(FType Type);
+	UE_API FTextureUniformId TextureUniform(FType Type);
 
 	// Marks a uniform another extern declared as read by this extern too.
+	//  Reading a uniform of another table than the one of the entry point analyzing the extern is an error.
 	UE_API void ReadUniform(FPrimitiveUniformId Uniform);
 	UE_API void ReadUniform(FTextureUniformId Uniform);
 

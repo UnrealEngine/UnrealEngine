@@ -1171,10 +1171,8 @@ FValueRef FEmitter::Builtin(EBuiltin Id)
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::PrimitiveUniform(FUniformTableId Table, FType Type)
+FValueRef FEmitter::PrimitiveUniform(FType Type)
 {
-	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
-
 	// The preshader buffer has no layout for matrices and column vectors.
 	const TOptional<FPrimitive> Primitive = Type.AsPrimitive();
 	if (!Primitive || !(Primitive->IsScalar() || Primitive->IsRowVector()))
@@ -1183,19 +1181,15 @@ FValueRef FEmitter::PrimitiveUniform(FUniformTableId Table, FType Type)
 	}
 
 	FPrimitiveUniformRef Proto = MakePrototype<FPrimitiveUniformRef>(Type);
-	Proto.Table = Table;
 	Proto.Analysis_Uniform = {};
 	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
 
-FValueRef FEmitter::TextureUniform(FUniformTableId Table, FType Type, UObject* Texture)
+FValueRef FEmitter::TextureUniform(FType Type, UObject* Texture)
 {
-	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
-
 	FTextureUniformRef Proto = MakePrototype<FTextureUniformRef>(Type);
-	Proto.Table = Table;
 	Proto.Analysis_Uniform = {};
 	Proto.Texture = Texture;
 	Proto.SetFlags(EValueFlags::Uniform);
@@ -1220,17 +1214,14 @@ static bool IsValidTextureCollectionMemberType(const FType& Type)
 	}
 }
 
-FValueRef FEmitter::TextureCollectionUniform(FUniformTableId Table, FType Type, UTextureCollection* TextureCollection)
+FValueRef FEmitter::TextureCollectionUniform(FType Type, UTextureCollection* TextureCollection)
 {
-	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
-
 	if (!TextureCollection)
 	{
 		return Error(TEXT("Missing texture collection."));
 	}
 
 	FTextureCollectionUniformRef Proto = MakePrototype<FTextureCollectionUniformRef>(Type);
-	Proto.Table = Table;
 	Proto.Analysis_Uniform = {};
 	Proto.TextureCollection = TextureCollection;
 	Proto.SetFlags(EValueFlags::Uniform);

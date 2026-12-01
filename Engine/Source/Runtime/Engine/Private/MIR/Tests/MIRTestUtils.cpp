@@ -21,7 +21,7 @@ namespace UE::MIRTests
 		TMap<FName, MIR::FValue*> TextureUniforms;
 		TMap<const MIR::FValue*, MIR::FValue*> Defaults;
 
-		// The uniform table they are declared on.
+		// The uniform table of the module, the one of its entry points.
 		MIR::FUniformTableId Table;
 	};
 
@@ -45,7 +45,9 @@ namespace UE::MIRTests
 			return ReuseUniform(*this, Uniform);
 		}
 
-		MIR::FValueRef Uniform = PrimitiveUniform(GetUniformTable(), DefaultConstant->Type);
+		// The analysis allocates the uniform in the table of the entry points reading it, the one of the module.
+		(void)GetUniformTable();
+		MIR::FValueRef Uniform = PrimitiveUniform(DefaultConstant->Type);
 		if (!Uniform.IsNullOrPoison())
 		{
 			TestUniforms.PrimitiveUniforms.Add(Name, Uniform);
@@ -62,7 +64,8 @@ namespace UE::MIRTests
 			return ReuseUniform(*this, Uniform);
 		}
 
-		MIR::FValueRef Uniform = MIR::FEmitter::TextureUniform(GetUniformTable(), Type, Texture);
+		(void)GetUniformTable();
+		MIR::FValueRef Uniform = MIR::FEmitter::TextureUniform(Type, Texture);
 		if (!Uniform.IsNullOrPoison())
 		{
 			TestUniforms.TextureUniforms.Add(Name, Uniform);

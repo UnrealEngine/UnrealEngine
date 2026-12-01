@@ -113,6 +113,9 @@ void InitializeBuild(FTranslation& T)
 		.bPadUniforms = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(T.Params.ShaderPlatform),
 	});
 
+	// Every entry point reads its uniforms from table 0 unless it names another (see FModule::FEntryPoint::UniformTable).
+	check(T.ModuleData.UniformSources.Table.Index == 0);
+
 	// The emitter starts in the root scope for values emitted at the material level.
 	T.Graph->ResetToRootScope();
 

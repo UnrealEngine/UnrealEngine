@@ -48,10 +48,9 @@ struct FErrorTestExtern
 	}
 };
 
-// Declares a uniform on a uniform table when analyzed.
+// Declares a uniform when analyzed, in the table of the entry point analyzing it.
 struct FDeclareUniformTestExtern
 {
-	MIR::FUniformTableId Table;
 	MIR::FPrimitiveUniformId* Uniform;
 
 	MIR::FExternInfo GetInfo() const
@@ -64,7 +63,7 @@ struct FDeclareUniformTestExtern
 
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
-		*Uniform = Context.PrimitiveUniform(Table, MIR::FType::MakeIntVector(4));
+		*Uniform = Context.PrimitiveUniform(MIR::FType::MakeIntVector(4));
 	}
 
 	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
@@ -73,7 +72,34 @@ struct FDeclareUniformTestExtern
 
 	void CopyTo(FDeclareUniformTestExtern& Other) const
 	{
-		Other.Table = Table;
+		Other.Uniform = Uniform;
+	}
+};
+
+// Reads a uniform another extern declared when analyzed.
+struct FReadUniformTestExtern
+{
+	const MIR::FPrimitiveUniformId* Uniform;
+
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name = TEXT("ReadUniformTest"),
+			.Type = MIR::FType::MakeFloatScalar(),
+		};
+	}
+
+	void Analyze(MIR::FExternAnalysisContext& Context)
+	{
+		Context.ReadUniform(*Uniform);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+	}
+
+	void CopyTo(FReadUniformTestExtern& Other) const
+	{
 		Other.Uniform = Uniform;
 	}
 };
@@ -109,7 +135,7 @@ struct FStageUniforms
 	FValueRef Pixel;
 };
 
-// Names every tagged value "the test input" and records errors.
+// Names every tagged value "the test input" and the uniforms in UniformNames, and records errors.
 struct FTestFrontend : MIR::FNullFrontend
 {
 	struct FError
@@ -119,6 +145,12 @@ struct FTestFrontend : MIR::FNullFrontend
 	};
 
 	TArray<FError> Errors;
+	TMap<const MIR::FValue*, FString> UniformNames;
+
+	virtual FString GetUniformName(const MIR::FValue* Uniform) const override
+	{
+		return UniformNames.FindRef(Uniform);
+	}
 
 	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) override
 	{
@@ -269,10 +301,9 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 		MIR::FModule Module;
 		FTestFrontend Frontend;
 		MIR::FEmitter Emitter{ { .Module = &Module, .Frontend = &Frontend } };
-		const MIR::FUniformTableId Table = Module.AddUniformTable({});
-		UTEST_TRUE(TEXT("A matrix uniform is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 4, 4)).IsPoison());
-		UTEST_TRUE(TEXT("A column vector uniform is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 3, 1)).IsPoison());
-		UTEST_TRUE(TEXT("A uniform of a type that is not primitive is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakeTexture2D()).IsPoison());
+		UTEST_TRUE(TEXT("A matrix uniform is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 4, 4)).IsPoison());
+		UTEST_TRUE(TEXT("A column vector uniform is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 3, 1)).IsPoison());
+		UTEST_TRUE(TEXT("A uniform of a type that is not primitive is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakeTexture2D()).IsPoison());
 	}
 
 	MIR::FModule Module;
@@ -283,22 +314,22 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	const MIR::FUniformTableId Table = Em.GetUniformTable();
 
 	const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
-	const FValueRef Uniform = CoreEm.PrimitiveUniform(Table, Float4);
-	const FValueRef OtherUniform = CoreEm.PrimitiveUniform(Table, Float4);
+	const FValueRef Uniform = CoreEm.PrimitiveUniform(Float4);
+	const FValueRef OtherUniform = CoreEm.PrimitiveUniform(Float4);
 	UTEST_TRUE(TEXT("Every declaration is another uniform"), OtherUniform != Uniform);
 
 	// Two uniforms of the same type stay different values when an operation on vectors of them folds per component.
 	{
-		const FValueRef ScalarA = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeFloatScalar());
-		const FValueRef ScalarB = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeFloatScalar());
+		const FValueRef ScalarA = CoreEm.PrimitiveUniform(MIR::FType::MakeFloatScalar());
+		const FValueRef ScalarB = CoreEm.PrimitiveUniform(MIR::FType::MakeFloatScalar());
 		const FValueRef Selected = Em.Select(Em.Vector2(Em.ConstantBool(true), Em.ConstantBool(false)), Em.Vector2(ScalarA, ScalarA), Em.Vector2(ScalarB, ScalarB));
 		UTEST_TRUE(TEXT("A fold per component keeps the uniform of each component"), Em.Subscript(Selected, 0) == ScalarA && Em.Subscript(Selected, 1) == ScalarB);
 	}
 
-	const FValueRef DeadUniform = CoreEm.PrimitiveUniform(Table, Float4);
+	const FValueRef DeadUniform = CoreEm.PrimitiveUniform(Float4);
 
-	const FValueRef Texture = CoreEm.TextureUniform(Table, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
-	UTEST_TRUE(TEXT("Every declaration is another texture uniform"), CoreEm.TextureUniform(Table, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture) != Texture);
+	const FValueRef Texture = CoreEm.TextureUniform(MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
+	UTEST_TRUE(TEXT("Every declaration is another texture uniform"), CoreEm.TextureUniform(MIR::FType::MakeTexture2D(), GEngine->DefaultTexture) != Texture);
 
 	// Only the first two components of the first uniform are read.
 	const FValueRef Input = Em.TestInput();
@@ -307,15 +338,15 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(Texture, Input, false, {}));
 
 	// A uniform can be of any scalar kind.
-	const FValueRef IntUniform = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeIntScalar());
-	const FValueRef BoolVectorUniform = CoreEm.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Boolean, 1, 3));
+	const FValueRef IntUniform = CoreEm.PrimitiveUniform(MIR::FType::MakeIntScalar());
+	const FValueRef BoolVectorUniform = CoreEm.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Boolean, 1, 3));
 	const FDynamicValues Values(Em, Input);
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Int"), Em.Add(IntUniform, Em.CastToInt(Em.Subscript(Input, 0), 1)));
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("BoolVector"), Em.Select(BoolVectorUniform, Values.B, Values.D));
 
 	// An extern declares a uniform of its own when it is analyzed.
 	MIR::FPrimitiveUniformId DeclaredUniform;
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ Table, &DeclaredUniform }));
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ &DeclaredUniform }));
 
 	MIR::FModuleAnalysisResult Result;
 	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
@@ -370,7 +401,9 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A module has the uniform tables its frontend adds. Each one has its own uniforms, settings, buffer and preshader.
+// A module has the uniform tables its frontend adds. Each one has its own uniforms, settings, buffer and preshader. An
+// entry point reads the uniforms of its table only: a uniform, or an extern reading uniforms, read by entry points of
+// different tables is an error.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRUniformTablesTest, "System.Engine.MIR.UniformTables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMIRUniformTablesTest::RunTest(const FString& Parameters)
@@ -381,36 +414,40 @@ bool FMIRUniformTablesTest::RunTest(const FString& Parameters)
 
 	const MIR::FType Float = MIR::FType::MakeFloatScalar();
 
+	// Two pixel entry points, one per table.
 	MIR::FModule Module;
-	const int32 EntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 4);
 	const MIR::FUniformTableId TableA = Module.AddUniformTable({});
 	const MIR::FUniformTableId TableB = Module.AddUniformTable({ .bDefaultUniformsHalf = true });
+	const int32 EntryPointIndexA = Module.AddEntryPoint(TEXTVIEW("PixelA"), MIR::Stage_Pixel, 1);
+	const int32 EntryPointIndexB = Module.AddEntryPoint(TEXTVIEW("PixelB"), MIR::Stage_Pixel, 3);
+	Module.GetEntryPoint(EntryPointIndexB).UniformTable = TableB;
 	UTEST_EQUAL(TEXT("The module has the tables added to it"), Module.GetNumUniformTables(), 2);
 	UTEST_TRUE(TEXT("A table keeps its settings"), !Module.GetUniformTable(TableA).Settings.bDefaultUniformsHalf && Module.GetUniformTable(TableB).Settings.bDefaultUniformsHalf);
+	UTEST_TRUE(TEXT("An entry point reads the first table by default"), Module.GetEntryPoint(EntryPointIndexA).UniformTable == TableA);
 
 	FTestFrontend Frontend;
 	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 	MIR::FEmitter& CoreEm = Em;
 
-	const FValueRef UniformA = CoreEm.PrimitiveUniform(TableA, Float);
-	const FValueRef UniformB = CoreEm.PrimitiveUniform(TableB, Float);
-	const FValueRef TextureB = CoreEm.TextureUniform(TableB, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
+	const FValueRef UniformA = CoreEm.PrimitiveUniform(Float);
+	const FValueRef UniformB = CoreEm.PrimitiveUniform(Float);
+	const FValueRef TextureB = CoreEm.TextureUniform(MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
 
-	// One entry point reads values the preshader of each table computes.
+	// Each entry point reads values the preshader of its table computes.
 	const FValueRef Input = Em.TestInput();
 	const FValueRef SumA = Em.Add(UniformA, Em.ConstantFloat(1.0f));
 	const FValueRef ProductB = Em.Multiply(UniformB, Em.ConstantFloat(3.0f));
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("A"), Em.Multiply(SumA, Em.Subscript(Input, 0)));
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("B"), Em.Add(ProductB, Em.Subscript(Input, 1)));
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(TextureB, Input, false, {}));
+	Em.RootOutput(EntryPointIndexA, TEXTVIEW("A"), Em.Multiply(SumA, Em.Subscript(Input, 0)));
+	Em.RootOutput(EntryPointIndexB, TEXTVIEW("B"), Em.Add(ProductB, Em.Subscript(Input, 1)));
+	Em.RootOutput(EntryPointIndexB, TEXTVIEW("Sample"), Em.TextureSample(TextureB, Input, false, {}));
 
 	MIR::FPrimitiveUniformId DeclaredUniform;
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ TableB, &DeclaredUniform }));
+	Em.RootOutput(EntryPointIndexB, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ &DeclaredUniform }));
 
 	MIR::FModuleAnalysisResult Result;
 	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
 
-	// A uniform is allocated in the table it is declared on.
+	// A uniform is allocated in the table of the entry point reading it.
 	const MIR::FPrimitiveUniformId IdA = UniformA->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform;
 	const MIR::FPrimitiveUniformId IdB = UniformB->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform;
 	const MIR::FTextureUniformId TextureIdB = TextureB->As<MIR::FTextureUniformRef>()->Analysis_Uniform;
@@ -450,31 +487,65 @@ bool FMIRUniformTablesTest::RunTest(const FString& Parameters)
 	UTEST_EQUAL(TEXT("The preshader of the first table computes its value"), Evaluate(TableA, UniformA, 2.0f, SumA), 3.0f);
 	UTEST_EQUAL(TEXT("The preshader of the second table computes its value"), Evaluate(TableB, UniformB, 2.0f, ProductB), 6.0f);
 
-	// A value computed from uniforms of different tables is an error, whether it reads the uniforms or values computed
-	// from them.
-	for (const bool bComputedOperands : { false, true })
+	// A uniform read by two entry points of the same stage with different tables, directly, through a value computed
+	// from it, or through an extern reading it, is an error reported once, on the uniform or on the extern. The second
+	// entry point is analyzed after the first one gave the uniform its table. Mixed computes a value from the leaked
+	// uniform and a uniform of the second table, which no preshader can evaluate.
+	enum class ELeak { Uniform, Computed, DeclaringExtern, ReadingExtern, Mixed };
+	for (const ELeak Leak : { ELeak::Uniform, ELeak::Computed, ELeak::DeclaringExtern, ELeak::ReadingExtern, ELeak::Mixed })
 	{
-		MIR::FModule MixedModule;
-		const int32 MixedEntryPointIndex = MixedModule.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 1);
-		const MIR::FUniformTableId First = MixedModule.AddUniformTable({});
-		const MIR::FUniformTableId Second = MixedModule.AddUniformTable({});
-		FTestFrontend MixedFrontend;
-		FTestEmitter MixedEm{ { .Module = &MixedModule, .Frontend = &MixedFrontend }, /*bCompatibilityMode*/ false };
-		MIR::FEmitter& MixedCoreEm = MixedEm;
+		MIR::FModule LeakModule;
+		LeakModule.AddUniformTable({});
+		const MIR::FUniformTableId Other = LeakModule.AddUniformTable({});
+		const int32 FirstEntryPointIndex = LeakModule.AddEntryPoint(TEXTVIEW("First"), MIR::Stage_Pixel, 1);
+		const int32 SecondEntryPointIndex = LeakModule.AddEntryPoint(TEXTVIEW("Second"), MIR::Stage_Pixel, 1);
+		LeakModule.GetEntryPoint(SecondEntryPointIndex).UniformTable = Other;
+		FTestFrontend LeakFrontend;
+		FTestEmitter LeakEm{ { .Module = &LeakModule, .Frontend = &LeakFrontend }, /*bCompatibilityMode*/ false };
+		MIR::FEmitter& LeakCoreEm = LeakEm;
 
-		FValueRef FirstOperand = MixedCoreEm.PrimitiveUniform(First, Float);
-		FValueRef SecondOperand = MixedCoreEm.PrimitiveUniform(Second, Float);
-		if (bComputedOperands)
+		MIR::FPrimitiveUniformId Declared;
+		const FValueRef Shared = LeakCoreEm.PrimitiveUniform(Float);
+		LeakFrontend.UniformNames.Add(Shared.Value, TEXT("Shared"));
+		const FValueRef Dynamic = LeakEm.Subscript(LeakEm.TestInput(), 0);
+		FValueRef First;
+		FValueRef Second;
+		switch (Leak)
 		{
-			FirstOperand = MixedEm.Multiply(FirstOperand, MixedEm.ConstantFloat(2.0f));
-			SecondOperand = MixedEm.Multiply(SecondOperand, MixedEm.ConstantFloat(3.0f));
+			case ELeak::Uniform:
+				First = Shared;
+				Second = Shared;
+				break;
+			case ELeak::Computed:
+				First = LeakEm.Multiply(Shared, LeakEm.ConstantFloat(2.0f));
+				Second = First;
+				break;
+			case ELeak::DeclaringExtern:
+				First = LeakEm.Extern<FDeclareUniformTestExtern>({ &Declared });
+				Second = First;
+				break;
+			case ELeak::ReadingExtern:
+				First = LeakEm.Extern<FDeclareUniformTestExtern>({ &Declared });
+				Second = LeakEm.Extern<FReadUniformTestExtern>({ &Declared });
+				break;
+			case ELeak::Mixed:
+				First = Shared;
+				Second = LeakEm.Add(Shared, LeakCoreEm.PrimitiveUniform(Float));
+				break;
 		}
-		const FValueRef Sum = MixedEm.Add(FirstOperand, SecondOperand);
-		MixedEm.RootOutput(MixedEntryPointIndex, TEXTVIEW("Mixed"), MixedEm.Multiply(MixedEm.Multiply(Sum, MixedEm.ConstantFloat(2.0f)), MixedEm.Subscript(MixedEm.TestInput(), 0)));
-		UTEST_FALSE(TEXT("The analysis rejects a value computed from uniforms of different tables"), Analyze(MixedModule, MixedFrontend));
-		UTEST_EQUAL(TEXT("The value is reported once"), MixedFrontend.Errors.Num(), 1);
-		UTEST_TRUE(TEXT("The error is about the uniform tables"), MixedFrontend.Errors[0].Message.Contains(TEXT("different uniform tables")));
-		UTEST_TRUE(TEXT("The error is attributed to the value"), MixedFrontend.Errors[0].Value == Sum.Value);
+		LeakEm.RootOutput(FirstEntryPointIndex, TEXTVIEW("First"), LeakEm.Multiply(First, Dynamic));
+		LeakEm.RootOutput(SecondEntryPointIndex, TEXTVIEW("Second"), LeakEm.Add(Second, Dynamic));
+
+		const bool bExtern = Leak == ELeak::DeclaringExtern || Leak == ELeak::ReadingExtern;
+		UTEST_FALSE(TEXT("The analysis rejects a uniform read by entry points of different tables"), Analyze(LeakModule, LeakFrontend));
+		UTEST_EQUAL(TEXT("The uniform is reported once"), LeakFrontend.Errors.Num(), 1);
+		UTEST_TRUE(TEXT("The error names the uniform of a uniform ref"), LeakFrontend.Errors[0].Message.StartsWith(bExtern ? TEXT("A uniform is read by the code of two uniform tables.") : TEXT("Uniform 'Shared' is read by the code of two uniform tables.")));
+		UTEST_TRUE(TEXT("The error is attributed to the uniform or the extern"), LeakFrontend.Errors[0].Value == (bExtern ? Second.Value : Shared.Value));
+		UTEST_TRUE(TEXT("The first entry point gave the uniform its table"), bExtern ? Declared.Table.Index == 0 : Shared->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform.Table.Index == 0);
+		if (Leak == ELeak::Mixed)
+		{
+			UTEST_FALSE(TEXT("A value computed from uniforms of two tables is computed by the shader"), Second->HasFlags(MIR::EValueFlags::Uniform));
+		}
 	}
 
 	return true;
@@ -493,8 +564,6 @@ bool FMIRUniformTableLayoutsTest::RunTest(const FString& Parameters)
 	const MIR::FType Texture2D = MIR::FType::MakeTexture2D();
 
 	MIR::FModule Module;
-	const int32 VertexEntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Vertex"), MIR::Stage_Vertex, 3);
-	const int32 PixelEntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 6);
 	const MIR::FUniformTableId Packed = Module.AddUniformTable({});
 	const MIR::FUniformTableId Padded = Module.AddUniformTable({ .bPadUniforms = true });
 	const MIR::FUniformTableId VertexFirst = Module.AddUniformTable({ .bVertexStageUniformsFirst = true });
@@ -504,31 +573,34 @@ bool FMIRUniformTableLayoutsTest::RunTest(const FString& Parameters)
 	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 	MIR::FEmitter& CoreEm = Em;
 
-	// Each table in use has a uniform the vertex stage reads and one the pixel stage reads.
-	auto DeclareUniforms = [&Em, &CoreEm, VertexEntryPointIndex, PixelEntryPointIndex, Float](MIR::FUniformTableId Table, FStringView VertexOutput, FStringView PixelOutput)
+	// Each table in use has a vertex and a pixel entry point, reading a uniform each. Returns the pixel entry point.
+	auto DeclareUniforms = [&Em, &CoreEm, &Module, Float](MIR::FUniformTableId Table, FStringView VertexOutput, FStringView PixelOutput, FStageUniforms& OutUniforms)
 	{
-		const FStageUniforms Uniforms{ CoreEm.PrimitiveUniform(Table, Float), CoreEm.PrimitiveUniform(Table, Float) };
-		Em.RootOutput(VertexEntryPointIndex, VertexOutput, Uniforms.Vertex);
-		Em.RootOutput(PixelEntryPointIndex, PixelOutput, Uniforms.Pixel);
-		return Uniforms;
+		const int32 VertexEntryPointIndex = Module.AddEntryPoint(VertexOutput, MIR::Stage_Vertex, 1);
+		const int32 PixelEntryPointIndex = Module.AddEntryPoint(PixelOutput, MIR::Stage_Pixel, 3);
+		Module.GetEntryPoint(VertexEntryPointIndex).UniformTable = Table;
+		Module.GetEntryPoint(PixelEntryPointIndex).UniformTable = Table;
+		OutUniforms = { CoreEm.PrimitiveUniform(Float), CoreEm.PrimitiveUniform(Float) };
+		Em.RootOutput(VertexEntryPointIndex, VertexOutput, OutUniforms.Vertex);
+		Em.RootOutput(PixelEntryPointIndex, PixelOutput, OutUniforms.Pixel);
+		return PixelEntryPointIndex;
 	};
 	const MIR::FUniformTableId UsedTables[] = { Packed, Padded, VertexFirst };
-	const FStageUniforms UsedUniforms[] = {
-		DeclareUniforms(Packed, TEXTVIEW("PackedVertex"), TEXTVIEW("PackedPixel")),
-		DeclareUniforms(Padded, TEXTVIEW("PaddedVertex"), TEXTVIEW("PaddedPixel")),
-		DeclareUniforms(VertexFirst, TEXTVIEW("VertexFirstVertex"), TEXTVIEW("VertexFirstPixel")),
-	};
+	FStageUniforms UsedUniforms[UE_ARRAY_COUNT(UsedTables)];
+	const int32 PackedPixelEntryPointIndex = DeclareUniforms(Packed, TEXTVIEW("PackedVertex"), TEXTVIEW("PackedPixel"), UsedUniforms[0]);
+	const int32 PaddedPixelEntryPointIndex = DeclareUniforms(Padded, TEXTVIEW("PaddedVertex"), TEXTVIEW("PaddedPixel"), UsedUniforms[1]);
+	DeclareUniforms(VertexFirst, TEXTVIEW("VertexFirstVertex"), TEXTVIEW("VertexFirstPixel"), UsedUniforms[2]);
 
 	// Two tables have textures of the same type.
 	const FValueRef Input = Em.TestInput();
-	const FValueRef PackedTextures[] = { CoreEm.TextureUniform(Packed, Texture2D, GEngine->DefaultTexture), CoreEm.TextureUniform(Packed, Texture2D, GEngine->DefaultTexture) };
-	const FValueRef PaddedTexture = CoreEm.TextureUniform(Padded, Texture2D, GEngine->DefaultTexture);
-	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PackedSample0"), Em.TextureSample(PackedTextures[0], Input, false, {}));
-	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PackedSample1"), Em.TextureSample(PackedTextures[1], Input, false, {}));
-	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PaddedSample"), Em.TextureSample(PaddedTexture, Input, false, {}));
+	const FValueRef PackedTextures[] = { CoreEm.TextureUniform(Texture2D, GEngine->DefaultTexture), CoreEm.TextureUniform(Texture2D, GEngine->DefaultTexture) };
+	const FValueRef PaddedTexture = CoreEm.TextureUniform(Texture2D, GEngine->DefaultTexture);
+	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample0"), Em.TextureSample(PackedTextures[0], Input, false, {}));
+	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample1"), Em.TextureSample(PackedTextures[1], Input, false, {}));
+	Em.RootOutput(PaddedPixelEntryPointIndex, TEXTVIEW("PaddedSample"), Em.TextureSample(PaddedTexture, Input, false, {}));
 
-	// Nothing reads the uniform of the last table.
-	const FValueRef UnusedUniform = CoreEm.PrimitiveUniform(Unused, Float);
+	// No entry point reads the last table.
+	const FValueRef UnusedUniform = CoreEm.PrimitiveUniform(Float);
 
 	MIR::FModuleAnalysisResult Result;
 	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
@@ -655,7 +727,7 @@ bool FMIRIdempotentOperatorsTest::RunTest(const FString& Parameters)
 	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 
 	// Idempotent operators fold, e.g. floor(floor(x)) is floor(x), for uniform, shader, vector and scalar operands.
-	const FValueRef Operands[] = { Em.PrimitiveUniform(Em.GetUniformTable(), MIR::FType::MakeFloatVector(3)), Em.TestInput(), Em.Subscript(Em.TestInput(), 0) };
+	const FValueRef Operands[] = { Em.PrimitiveUniform(MIR::FType::MakeFloatVector(3)), Em.TestInput(), Em.Subscript(Em.TestInput(), 0) };
 	for (const FValueRef& X : Operands)
 	{
 		for (const MIR::EOperator Op : { MIR::UO_Abs, MIR::UO_Ceil, MIR::UO_Floor, MIR::UO_Round, MIR::UO_Saturate, MIR::UO_Sign, MIR::UO_Truncate })

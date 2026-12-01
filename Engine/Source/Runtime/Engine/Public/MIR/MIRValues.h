@@ -163,7 +163,8 @@ struct FValueAnalysisData
 	// or a tuple. Zero if it keeps none.
 	uint16 Analysis_LeafComponentStateIndex;
 
-	// Index plus one of the uniform table of the uniforms this value is computed from. Zero if it is computed from none.
+	// Index plus one of the uniform table of the uniforms this value is computed from, or that an extern reads.
+	// Zero if it is computed from none.
 	uint16 Analysis_UniformTableIndex;
 
 	// Offset where this value will be written in the Preshader buffer plus one, with zero
@@ -173,7 +174,7 @@ struct FValueAnalysisData
 	// account lifetimes and aliasing of the registers.
 	int32 Analysis_PreshaderOffset;
 
-	// Returns the uniform table of the uniforms this value is computed from, invalid if it is computed from none.
+	// Returns the uniform table of the uniforms this value is computed from or an extern reads, invalid if none.
 	FUniformTableId Analysis_UniformTable() const { return { (int32)Analysis_UniformTableIndex - 1 }; }
 };
 
@@ -523,10 +524,7 @@ struct FBuiltin : TValue<VK_Builtin>
 // A primitive value provided from outside the module when it runs.
 struct FPrimitiveUniformRef : TValue<VK_PrimitiveUniformRef>
 {
-	// The uniform table the uniform is declared on.
-	FUniformTableId Table;
-
-	// The uniform analysis allocates for the value, invalid when it is not live.
+	// The uniform analysis allocates for the value, in the uniform table of the entry points reading it. Invalid when it is not live.
 	FPrimitiveUniformId Analysis_Uniform;
 
 	// Mask of which components of this uniform are actually used.
@@ -550,10 +548,7 @@ enum class ETextureUniformPrecision : uint8
 // A texture-like value bound from outside the module when it runs.
 struct FTextureUniformRef : TValue<VK_TextureUniformRef>
 {
-	// The uniform table the uniform is declared on.
-	FUniformTableId Table;
-
-	// The uniform analysis allocates for the value, invalid when it is not live.
+	// The uniform analysis allocates for the value, in the uniform table of the entry points reading it. Invalid when it is not live.
 	FTextureUniformId Analysis_Uniform;
 
 	// The texture-like UObject this uniform is declared with.
@@ -566,10 +561,7 @@ struct FTextureUniformRef : TValue<VK_TextureUniformRef>
 // A texture collection bound from outside the module when it runs.
 struct FTextureCollectionUniformRef : TValue<VK_TextureCollectionUniformRef>
 {
-	// The uniform table the uniform is declared on.
-	FUniformTableId Table;
-
-	// The uniform analysis allocates for the value, invalid when it is not live.
+	// The uniform analysis allocates for the value, in the uniform table of the entry points reading it. Invalid when it is not live.
 	FTextureUniformId Analysis_Uniform;
 
 	// The texture collection asset this uniform is declared with.
