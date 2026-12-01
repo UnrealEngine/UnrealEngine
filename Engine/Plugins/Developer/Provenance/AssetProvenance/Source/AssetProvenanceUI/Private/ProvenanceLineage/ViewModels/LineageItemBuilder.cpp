@@ -6,6 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Provenance/Data/Generic/AI/AIUsageDisclosure.h"
 #include "Provenance/Data/Generic/AI/EHumanOversightLevel.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Provenance/Data/Generic/EProvenanceActionType.h"
 #include "Provenance/Interface/Read/IGenericManifestReader.h"
 #include "Provenance/Interface/Read/IProvenanceReader.h"
@@ -478,6 +479,66 @@ static AssetProvenance::FBaseActionData ReadActionData(
 	return InGeneric.GetActionData(InActionIndex);
 }
 
+/** Empty when the manifest does not say. */
+static FText MakeAllActionsIncludedText(AssetProvenance::EAllActionsIncluded InAllIncluded)
+{
+	using namespace AssetProvenance;
+
+	static_assert(static_cast<int32>(EAllActionsIncluded::Count) == 3, "Name the new all actions included statement.");
+	switch (InAllIncluded)
+	{
+	case EAllActionsIncluded::Unstated:
+		return FText::GetEmpty();
+	case EAllActionsIncluded::Yes:
+		return LOCTEXT("AllActionsIncludedYes", "stated complete");
+	case EAllActionsIncluded::No:
+		return LOCTEXT("AllActionsIncludedNo", "stated incomplete");
+	default:
+		checkNoEntry();
+		return FText::GetEmpty();
+	}
+}
+
+/** Empty when the manifest does not say. Ends with the C2PA allActionsIncluded value the statement corresponds to. */
+static FText MakeAllActionsIncludedTooltip(AssetProvenance::EAllActionsIncluded InAllIncluded)
+{
+	using namespace AssetProvenance;
+
+	FText Statement;
+	const TCHAR* C2paValue = nullptr;
+	static_assert(static_cast<int32>(EAllActionsIncluded::Count) == 3, "Explain the new all actions included statement.");
+	switch (InAllIncluded)
+	{
+	case EAllActionsIncluded::Unstated:
+		return FText::GetEmpty();
+	case EAllActionsIncluded::Yes:
+		Statement = LOCTEXT(
+			"AllActionsIncludedYesTooltip",
+			"The manifest states that these are all the actions performed on the asset since the version it continues. "
+			"This is a claim by the signer; Unreal does not verify it."
+			);
+		C2paValue = TEXT("true");
+		break;
+	case EAllActionsIncluded::No:
+		Statement = LOCTEXT(
+			"AllActionsIncludedNoTooltip",
+			"The manifest states that actions may have been performed on the asset that it does not list."
+			);
+		C2paValue = TEXT("false");
+		break;
+	default:
+		checkNoEntry();
+		return FText::GetEmpty();
+	}
+
+	const FText C2paReference = FText::Format(
+		LOCTEXT("AllActionsIncludedC2paTooltip", "C2PA equivalent: {0} = {1}"),
+		FText::AsCultureInvariant(TEXT("allActionsIncluded")),
+		FText::AsCultureInvariant(C2paValue)
+		);
+	return FText::Join(FText::FromString(TEXT("\n")), Statement, C2paReference);
+}
+
 static FLineageManifestItem BuildManifest(const AssetProvenance::IProvenanceReader& InReader, int32 InManifestIndex, int32 InPosition, int32 InCount)
 {
 	using namespace AssetProvenance;
@@ -499,6 +560,10 @@ static FLineageManifestItem BuildManifest(const AssetProvenance::IProvenanceRead
 	{
 		Manifest.Title = FText::FromString(*Title);
 	}
+
+	const EAllActionsIncluded AllIncluded = Unreal ? Unreal->GetAllActionsIncluded() : Generic->GetAllActionsIncluded();
+	Manifest.AllActionsIncluded = MakeAllActionsIncludedText(AllIncluded);
+	Manifest.AllActionsIncludedTooltip = MakeAllActionsIncludedTooltip(AllIncluded);
 
 	const int32 NumActions = Unreal ? Unreal->NumActions() : Generic->NumActions();
 	for (int32 ActionIndex = NumActions - 1; ActionIndex >= 0; --ActionIndex)

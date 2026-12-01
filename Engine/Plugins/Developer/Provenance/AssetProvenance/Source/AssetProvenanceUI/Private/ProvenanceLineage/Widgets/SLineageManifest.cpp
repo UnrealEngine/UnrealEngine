@@ -89,7 +89,10 @@ TSharedRef<SWidget> SLineageManifest::MakeBody(const FLineageManifestItem& Manif
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 	const TConstArrayView<FLineageActionItem> Actions = Manifest.Actions;
-	const FText Subtitle = FText::Format(LOCTEXT("ActionsSubtitle", "{0} {0}|plural(one=action,other=actions) contained"), Actions.Num());
+	const FText ActionCount = FText::Format(LOCTEXT("ActionsSubtitle", "{0} {0}|plural(one=action,other=actions) contained"), Actions.Num());
+	const FText Subtitle = Manifest.AllActionsIncluded.IsEmpty()
+		? ActionCount
+		: FText::Format(LOCTEXT("ActionsSubtitleWithAllIncluded", "{0} \u00B7 {1}"), ActionCount, Manifest.AllActionsIncluded);
 
 	const TSharedRef<SVerticalBox> ActionList = SNew(SVerticalBox);
 	if (Manifest.bIsUnsigned)
@@ -114,6 +117,7 @@ TSharedRef<SWidget> SLineageManifest::MakeBody(const FLineageManifestItem& Manif
 		SNew(SSectionHeader)
 		.Title(LOCTEXT("ActionsTitle", "Actions"))
 		.Subtitle(Subtitle)
+		.SubtitleToolTip(Manifest.AllActionsIncludedTooltip)
 		.TitleFont(Style.GetFontStyle("ProvenanceLineage.Manifest.ActionsHeaderFont"))
 	];
 

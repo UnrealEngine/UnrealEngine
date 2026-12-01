@@ -24,6 +24,10 @@ struct FLineageManifestItem
 	/** Whether this is the manifest still being built, whose changes no signature covers yet. */
 	bool bIsUnsigned = false;
 
+	/** What the manifest states about listing every action, e.g. "stated complete". Empty hides it, as for an unstated claim. */
+	FText AllActionsIncluded;
+	FText AllActionsIncludedTooltip;
+
 	/** Newest first. Excludes hidden action types. */
 	TArray<FLineageActionItem> Actions;
 };

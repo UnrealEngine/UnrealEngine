@@ -17,6 +17,8 @@ public:
 	SLATE_BEGIN_ARGS(SSectionHeader) {}
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(FText, Subtitle)
+		/** Empty shows no tooltip. */
+		SLATE_ARGUMENT(FText, SubtitleToolTip)
 		SLATE_ARGUMENT(FSlateFontInfo, TitleFont)
 	SLATE_END_ARGS()
 

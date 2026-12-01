@@ -27,6 +27,7 @@ void SSectionHeader::Construct(const FArguments& InArgs)
 		[
 			SNew(STextBlock)
 			.Text(InArgs._Subtitle)
+			.ToolTipText(InArgs._SubtitleToolTip)
 			.ColorAndOpacity(FProvenanceStyle::Get().GetSlateColor("SubduedText.Color"))
 		]
 	];
