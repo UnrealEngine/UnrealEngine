@@ -3704,7 +3704,7 @@ void FCadenceReportsSpec::Define()
 				TestTrue(TEXT("The repeat of the first write, behind the stream by now, does not wait"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingAtRepeat);
 				Fixture.Tick(4);
 				int32 NumRepeats = 0;
-				for (const FCadenceCorrectionReport& Correction : Corrections)
+				for (const FCadenceCorrectionReport& Correction : Corrections) //-V1078
 				{
 					NumRepeats += (Correction.ServerFrame == TransformServer && Correction.Dropped == ECadenceDroppedArrival::Repeat) ? 1 : 0;
 				}

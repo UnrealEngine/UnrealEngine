@@ -2086,7 +2086,7 @@ void FMispredictTimeoutTest::Define()
 			CallOn(Fixture.ServerContext.World, [this]() { ServerMover->NudgeServer(verse::FExecutionContext::GetActiveContext()); });
 			Fixture.Tick(30);
 			uint64 RealSlot = TNumericLimits<uint64>::Max();
-			for (const FCadenceCorrectionReport& Report : ClientCorrections)
+			for (const FCadenceCorrectionReport& Report : ClientCorrections) //-V1078
 			{
 				if (Report.Object == ClientTransform && !Report.bOpaque && !Report.bTimeoutCorrected && Report.Dropped == ECadenceDroppedArrival::None)
 				{
@@ -2289,7 +2289,7 @@ void FMispredictTimeoutTest::Define()
 			const int64 Stamp = UCadenceSubsystem::EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds);
 			const bool bTaken = ClientStateCache->TryConsumeAuthoritativeState(ClientTransform, static_cast<int32>(Stamp), Predicted.Summary.X, Predicted.Summary.R, &Predicted.Summary.S, nullptr, nullptr, nullptr);
 			uint64 RealSlot = TNumericLimits<uint64>::Max();
-			for (const FCadenceCorrectionReport& Report : ClientCorrections)
+			for (const FCadenceCorrectionReport& Report : ClientCorrections) //-V1078
 			{
 				if (Report.Object == ClientTransform && !Report.bOpaque && !Report.bTimeoutCorrected && Report.Dropped == ECadenceDroppedArrival::None)
 				{
