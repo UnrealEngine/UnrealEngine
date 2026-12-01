@@ -692,6 +692,7 @@ public:
 			FWriteScopeLock _(BackendsLock);
 			Index = Algo::LowerBoundBy(Backends, Priority, &FBackendAndPriority::Key, TGreater<>());
 			Backends.Insert(MakeTuple(Priority, Backend), Index);
+			MountedBackendCount.store(Backends.Num(), std::memory_order_relaxed);
 		}
 		UE_LOGF(LogIoDispatcher, Log, "Mounted I/O dispatcher backend '%ls', Priority=%d, Index=%d",
 			Backend->GetName(), Priority, Index);
@@ -928,8 +929,7 @@ public:
 
 	bool HasMountedBackend() const
 	{
-		FReadScopeLock _(BackendsLock);
-		return Backends.Num() > 0;
+		return MountedBackendCount.load(std::memory_order_relaxed) > 0;
 	}
 
 private:
@@ -982,37 +982,37 @@ private:
 		//TRACE_CPUPROFILER_EVENT_SCOPE(ProcessCompletedRequests);
 
 		// Completion callbacks can issue requests, which locks BackendsLock, and it does not support recursive locking.
-		TArray<FIoRequestImpl*, TInlineAllocator<8>> CompletedRequestLists;
+		FIoRequestList CompletedRequests;
 		{
 			FReadScopeLock _(BackendsLock);
 			for (const FBackendAndPriority& Backend : Backends)
 			{
 				if (FIoRequestImpl* CompletedRequestsHead = Backend.Value->GetCompletedIoRequests())
 				{
-					CompletedRequestLists.Add(CompletedRequestsHead);
+					FIoRequestImpl* CompletedRequestsTail = CompletedRequestsHead;
+					while (CompletedRequestsTail->NextRequest)
+					{
+						CompletedRequestsTail = CompletedRequestsTail->NextRequest;
+					}
+					CompletedRequests.AddTail(CompletedRequestsHead, CompletedRequestsTail);
 				}
 			}
 		}
 
-		for (FIoRequestImpl* CompletedRequestsHead : CompletedRequestLists)
+		while (FIoRequestImpl* CompletedRequest = CompletedRequests.PopHead())
 		{
-			while (CompletedRequestsHead)
+			if (CompletedRequest->LastBackendError != EIoErrorCode::Ok)
 			{
-				FIoRequestImpl* NextRequest = CompletedRequestsHead->NextRequest;
-				if (CompletedRequestsHead->LastBackendError != EIoErrorCode::Ok)
-				{
-					CompleteRequest(CompletedRequestsHead, CompletedRequestsHead->LastBackendError);
-				}
-				else
-				{
-					UE_CLOGF(!CompletedRequestsHead->HasBuffer(), LogStreaming, Fatal, "Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer");
-					TotalLoaded.fetch_add(CompletedRequestsHead->GetBuffer().DataSize(), std::memory_order_relaxed);
-					CompleteRequest(CompletedRequestsHead, EIoErrorCode::Ok);
-				}
-				CompletedRequestsHead->ReleaseRef();
-				CompletedRequestsHead = NextRequest;
-				--PendingIoRequestsCount;
+				CompleteRequest(CompletedRequest, CompletedRequest->LastBackendError);
 			}
+			else
+			{
+				UE_CLOGF(!CompletedRequest->HasBuffer(), LogStreaming, Fatal, "Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer");
+				TotalLoaded.fetch_add(CompletedRequest->GetBuffer().DataSize(), std::memory_order_relaxed);
+				CompleteRequest(CompletedRequest, EIoErrorCode::Ok);
+			}
+			CompletedRequest->ReleaseRef();
+			--PendingIoRequestsCount;
 		}
 	}
 
@@ -1244,6 +1244,7 @@ private:
 	FDelegateHandle MemoryTrimDelegateHandle;
 	mutable FRWLock BackendsLock;
 	TArray<FBackendAndPriority> Backends;
+	std::atomic<int32> MountedBackendCount = 0;
 	FIoRequestAllocator* RequestAllocator = nullptr;
 	FBatchAllocator BatchAllocator;
 	FRunnableThread* Thread = nullptr;
