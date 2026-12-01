@@ -2154,6 +2154,10 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 		case MP_ShadingModel:
 			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
 
+		case MP_Displacement:
+			// Initialize with an out-of-range sentinel (-1) rather than the registered pin default (0.5), so an unconnected pin is distinguishable from a legitimately authored value in [0,1] during usage detection
+			return Em.ConstantFloat(-1.0f);
+
 		case MP_SubsurfaceColor:
 			// TWOSIDEDFOLIAGE_SUBSURFACECOLOR_HACK
 			if (Em.GetMaterialInterface()->GetShadingModels().HasShadingModel(MSM_TwoSidedFoliage))
