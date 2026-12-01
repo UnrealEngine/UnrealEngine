@@ -19,8 +19,9 @@ public:
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InAttachment An optional message attachment.
+	 * @param bInReceivedOverLoopback Whether the connection's peer address is a loopback address.
 	 */
-	FTcpDeserializedMessage(const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& InAttachment);
+	FTcpDeserializedMessage(const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& InAttachment, bool bInReceivedOverLoopback);
 
 	/** Virtual destructor. */
 	virtual ~FTcpDeserializedMessage() override;
@@ -51,6 +52,7 @@ public:
 	virtual const FMessageAddress& GetSender() const override;
 	virtual const FMessageAddress& GetForwarder() const override;
 	virtual ENamedThreads::Type GetSenderThread() const override;
+	virtual bool IsReceivedOverLoopback() const override;
 	virtual const FDateTime& GetTimeForwarded() const override;
 	virtual const FDateTime& GetTimeSent() const override;
 
@@ -82,5 +84,8 @@ private:
 
 	/** Holds the message's type information. */
 	TWeakObjectPtr<UScriptStruct> TypeInfo;
+
+	/** Whether the message was received from a loopback address. Set from the connection's peer address, not from message data. */
+	bool bReceivedOverLoopback;
 };
 

@@ -60,6 +60,7 @@ public:
 bool FUdpDeserializedMessage::Deserialize(const FUdpReassembledMessage& ReassembledMessage)
 {
 	SCOPED_MESSAGING_TRACE(FUdpDeserializedMessage_Deserialize);
+	bReceivedOverLoopback = ReassembledMessage.IsReceivedOverLoopbackOnly();
 	return FUdpDeserializedMessageDetails::Deserialize(*this, ReassembledMessage);
 }
 
@@ -147,6 +148,12 @@ const FDateTime& FUdpDeserializedMessage::GetTimeForwarded() const
 const FDateTime& FUdpDeserializedMessage::GetTimeSent() const
 {
 	return TimeSent;
+}
+
+
+bool FUdpDeserializedMessage::IsReceivedOverLoopback() const
+{
+	return bReceivedOverLoopback;
 }
 
 

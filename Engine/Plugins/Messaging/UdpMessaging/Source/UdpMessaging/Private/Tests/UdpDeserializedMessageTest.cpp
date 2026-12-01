@@ -36,7 +36,22 @@ namespace UE::UdpMessaging::Private::DeserializedMessageTest
 	bool Deserialize(uint8 ProtocolVersion, const TArray<uint8>& Bytes, TSharedRef<FUdpDeserializedMessage, ESPMode::ThreadSafe>& OutMessage)
 	{
 		FUdpReassembledMessage Reassembled(ProtocolVersion, EMessageFlags::None, Bytes.Num(), 1, 0, FIPv4Endpoint::Any);
-		Reassembled.Reassemble(0, 0, Bytes, FUdpMessagingTime::Now());
+		Reassembled.Reassemble(0, 0, Bytes, FUdpMessagingTime::Now(), FIPv4Endpoint::Any);
+
+		OutMessage = MakeShared<FUdpDeserializedMessage, ESPMode::ThreadSafe>(nullptr);
+		return OutMessage->Deserialize(Reassembled);
+	}
+
+	/** Delivers the bytes as a two-segment reassembled message, each segment from its own address, and deserializes them. */
+	bool DeserializeFromTwoSenders(uint8 ProtocolVersion, const TArray<uint8>& Bytes, const FIPv4Endpoint& FirstSender, const FIPv4Endpoint& SecondSender, TSharedRef<FUdpDeserializedMessage, ESPMode::ThreadSafe>& OutMessage)
+	{
+		const int32 FirstSize = Bytes.Num() / 2;
+		const TArray<uint8> FirstSegment(Bytes.GetData(), FirstSize);
+		const TArray<uint8> SecondSegment(Bytes.GetData() + FirstSize, Bytes.Num() - FirstSize);
+
+		FUdpReassembledMessage Reassembled(ProtocolVersion, EMessageFlags::None, Bytes.Num(), 2, 0, FirstSender);
+		Reassembled.Reassemble(0, 0, FirstSegment, FUdpMessagingTime::Now(), FirstSender);
+		Reassembled.Reassemble(1, FirstSize, SecondSegment, FUdpMessagingTime::Now(), SecondSender);
 
 		OutMessage = MakeShared<FUdpDeserializedMessage, ESPMode::ThreadSafe>(nullptr);
 		return OutMessage->Deserialize(Reassembled);
@@ -78,6 +93,23 @@ bool FUdpDeserializedMessageTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("v%u: CBOR message is accepted"), ProtocolVersion), Deserialize(ProtocolVersion, *Bytes, Message));
 			TestTrue(FString::Printf(TEXT("v%u: CBOR message has the mock type"), ProtocolVersion), Message->GetMessageTypeInfo().Get() == FUdpMockMessage::StaticStruct());
 			TestNotNull(FString::Printf(TEXT("v%u: CBOR message body is allocated"), ProtocolVersion), Message->GetMessage());
+			TestFalse(FString::Printf(TEXT("v%u: message from a non-loopback address is not loopback"), ProtocolVersion), Message->IsReceivedOverLoopback());
+		}
+
+		// Loopback origin is reported only when every segment came from a loopback address
+		{
+			const FIPv4Endpoint Loopback(FIPv4Address(127, 0, 0, 1), 6666);
+			const FIPv4Endpoint OtherLoopback(FIPv4Address(127, 1, 2, 3), 6666);
+			const FIPv4Endpoint Network(FIPv4Address(10, 0, 0, 5), 6666);
+
+			TestTrue(FString::Printf(TEXT("v%u: all-loopback message is accepted"), ProtocolVersion), DeserializeFromTwoSenders(ProtocolVersion, PlatformBytes, Loopback, OtherLoopback, Message));
+			TestTrue(FString::Printf(TEXT("v%u: all-loopback message is loopback"), ProtocolVersion), Message->IsReceivedOverLoopback());
+
+			TestTrue(FString::Printf(TEXT("v%u: mixed-origin message is accepted"), ProtocolVersion), DeserializeFromTwoSenders(ProtocolVersion, PlatformBytes, Loopback, Network, Message));
+			TestFalse(FString::Printf(TEXT("v%u: loopback first segment, network second segment is not loopback"), ProtocolVersion), Message->IsReceivedOverLoopback());
+
+			TestTrue(FString::Printf(TEXT("v%u: network-first message is accepted"), ProtocolVersion), DeserializeFromTwoSenders(ProtocolVersion, PlatformBytes, Network, Loopback, Message));
+			TestFalse(FString::Printf(TEXT("v%u: network first segment, loopback second segment is not loopback"), ProtocolVersion), Message->IsReceivedOverLoopback());
 		}
 
 		// Formats no sender produces on 11+ must be rejected before the message struct is created

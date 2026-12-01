@@ -615,7 +615,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 			RecvMessageDataRemaining -= BytesRead;
 			if (RecvMessageDataRemaining == 0)
 			{
-				TSharedPtr<FTcpDeserializedMessage, ESPMode::ThreadSafe> DeserializedMessage = MakeShareable(new FTcpDeserializedMessage(nullptr));
+				TSharedPtr<FTcpDeserializedMessage, ESPMode::ThreadSafe> DeserializedMessage = MakeShareable(new FTcpDeserializedMessage(nullptr, RemoteEndpoint.Address.IsLoopbackAddress()));
 				if (DeserializedMessage->Deserialize(RecvMessageData))
 				{
 					Inbox.Enqueue(DeserializedMessage);

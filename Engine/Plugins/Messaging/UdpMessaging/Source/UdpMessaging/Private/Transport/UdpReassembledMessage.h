@@ -42,6 +42,7 @@ public:
 		, DeliveryStatus(EDeliveryStatus::NotDelivered)
 		, RetransmitRequestsCount(0)
 		, Sender(InSender)
+		, bReceivedOverLoopbackOnly(InSender.Address.IsLoopbackAddress())
 		, Sequence(InSequence)
 	{
 		// Containers only use int32 for indices, so we can't actually allow sizes greater than that
@@ -91,6 +92,19 @@ public:
 	EMessageFlags GetFlags() const
 	{
 		return MessageFlags;
+	}
+
+	/**
+	 * Checks whether every segment of this message so far was received from a loopback address.
+	 *
+	 * Segments are matched to a message by sender node id and message id, which the sender chooses, so segments from
+	 * different addresses can end up in one message. A single segment from a non-loopback address clears this.
+	 *
+	 * @return true if all segments came from a loopback address, false otherwise.
+	 */
+	bool IsReceivedOverLoopbackOnly() const
+	{
+		return bReceivedOverLoopbackOnly;
 	}
 
 	/**
@@ -286,8 +300,9 @@ public:
 	 * @param SegmentOffset The segment's offset within the message.
 	 * @param SegmentData The segment data.
 	 * @param CurrentTime The current time.
+	 * @param SegmentSender The address the segment was received from.
 	 */
-	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FUdpMessagingTime CurrentTime)
+	void Reassemble(int32 SegmentNumber, int32 SegmentOffset, const TArray<uint8>& SegmentData, const FUdpMessagingTime CurrentTime, const FIPv4Endpoint& SegmentSender)
 	{
 		if (IsPendingDelivery() || IsMalformed() || !IsInitialized() || SegmentData.Num() == 0)
 		{
@@ -299,6 +314,10 @@ public:
 				*Describe(), SegmentNumber);
 			return;
 		}
+
+		// Counted even for segments that are not written, such as duplicates: whether this message is local is decided
+		// by every address that contributed to it, and a false negative only costs a refused request.
+		bReceivedOverLoopbackOnly = bReceivedOverLoopbackOnly && SegmentSender.Address.IsLoopbackAddress();
 
 		if (PendingSegments[SegmentNumber])
 		{
@@ -419,6 +438,9 @@ private:
 
 	/** Holds the sender. */
 	FIPv4Endpoint Sender;
+
+	/** Whether every segment received so far came from a loopback address. */
+	bool bReceivedOverLoopbackOnly;
 
 	/** Holds the message sequence. */
 	uint64 Sequence;

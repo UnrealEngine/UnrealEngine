@@ -11,9 +11,10 @@
 /* FTcpDeserializedMessage structors
 *****************************************************************************/
 
-FTcpDeserializedMessage::FTcpDeserializedMessage(const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& InAttachment)
+FTcpDeserializedMessage::FTcpDeserializedMessage(const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& InAttachment, bool bInReceivedOverLoopback)
 	: Attachment(InAttachment)
 	, MessageData(nullptr)
+	, bReceivedOverLoopback(bInReceivedOverLoopback)
 { }
 
 
@@ -221,4 +222,10 @@ const FDateTime& FTcpDeserializedMessage::GetTimeForwarded() const
 const FDateTime& FTcpDeserializedMessage::GetTimeSent() const
 {
 	return TimeSent;
+}
+
+
+bool FTcpDeserializedMessage::IsReceivedOverLoopback() const
+{
+	return bReceivedOverLoopback;
 }

@@ -6,9 +6,45 @@
 #include "Engine/Engine.h"
 #include "EngineServiceMessages.h"
 #include "MessageEndpointBuilder.h"
+#include "MessageOrigin.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogEngineService, Log, All)
+
+
+namespace UE::EngineServicePrivate
+{
+	/** Checks whether a request may be acted on, and logs the refusal if not. Called on the game thread only. */
+	static bool AcceptsRequest(const IMessageContext& Context)
+	{
+		if (UE::Messaging::IsSentFromLocalHost(Context) || UE::Messaging::IsRemoteControlAllowed())
+		{
+			return true;
+		}
+
+		// Anyone on the network can cause this, so only the first refusal is reported at a visible level.
+		static bool bWarned = false;
+		if (bWarned)
+		{
+			UE_LOGF(LogEngineService, Verbose, "Refused a %ls request that did not come from this process or over loopback (sender %ls).",
+				*Context.GetMessageTypePathName().ToString(), *Context.GetSender().ToString());
+		}
+		else
+		{
+			bWarned = true;
+			UE_LOGF(LogEngineService, Warning, "Refused a %ls request that did not come from this process or over loopback. Remote control of this instance is off; "
+				"start it with -Messaging or -MessagingAllowRemoteControl, or set bAllowRemoteControl=True under [Messaging] in the engine ini "
+				"to allow it. Further refusals are logged as Verbose.",
+				*Context.GetMessageTypePathName().ToString());
+		}
+
+		return false;
+	}
+
+	// Session Frontend does not handle FEngineServiceNotification yet (nor the existing "not authorized" reply), so the
+	// target's own Warning log, which names the opt-in, is where a user finds the reason.
+	static const TCHAR* const RemoteControlDisabledText = TEXT("Remote control of this instance is disabled.");
+}
 
 
 /* FEngineService structors
@@ -122,6 +158,12 @@ void FEngineService::SendPong( const TSharedRef<IMessageContext, ESPMode::Thread
 
 void FEngineService::HandleAuthGrantMessage( const FEngineServiceAuthGrant& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
+	if (!UE::EngineServicePrivate::AcceptsRequest(*Context))
+	{
+		SendNotification(UE::EngineServicePrivate::RemoteControlDisabledText, Context->GetSender());
+		return;
+	}
+
 	if (FApp::IsAuthorizedUser(Message.UserName))
 	{
 		FApp::AuthorizeUser(Message.UserToGrant);
@@ -137,6 +179,12 @@ void FEngineService::HandleAuthGrantMessage( const FEngineServiceAuthGrant& Mess
 
 void FEngineService::HandleAuthDenyMessage( const FEngineServiceAuthDeny& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
+	if (!UE::EngineServicePrivate::AcceptsRequest(*Context))
+	{
+		SendNotification(UE::EngineServicePrivate::RemoteControlDisabledText, Context->GetSender());
+		return;
+	}
+
 	if (FApp::IsAuthorizedUser(Message.UserName))
 	{
 		FApp::DenyUser(Message.UserToDeny);
@@ -152,6 +200,12 @@ void FEngineService::HandleAuthDenyMessage( const FEngineServiceAuthDeny& Messag
 
 void FEngineService::HandleExecuteCommandMessage( const FEngineServiceExecuteCommand& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
+	if (!UE::EngineServicePrivate::AcceptsRequest(*Context))
+	{
+		SendNotification(UE::EngineServicePrivate::RemoteControlDisabledText, Context->GetSender());
+		return;
+	}
+
 	if (FApp::IsAuthorizedUser(Message.UserName))
 	{
 		if (GEngine != nullptr)
@@ -180,6 +234,12 @@ void FEngineService::HandlePingMessage( const FEngineServicePing& Message, const
 
 void FEngineService::HandleTerminateMessage( const FEngineServiceTerminate& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context )
 {
+	if (!UE::EngineServicePrivate::AcceptsRequest(*Context))
+	{
+		SendNotification(UE::EngineServicePrivate::RemoteControlDisabledText, Context->GetSender());
+		return;
+	}
+
 	if (FApp::IsAuthorizedUser(Message.UserName))
 	{
 		if (GEngine != nullptr)

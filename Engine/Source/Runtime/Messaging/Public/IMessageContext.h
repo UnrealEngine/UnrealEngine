@@ -331,6 +331,20 @@ public:
 	 */
 	virtual const FDateTime& GetTimeSent() const = 0;
 
+	/**
+	 * Checks whether a transport received this message from a loopback address (127.0.0.0/8).
+	 *
+	 * Only a transport sets this, from the peer address of the socket the message arrived on, never from data in the
+	 * message. Transports that do not report it return false, so their messages are never treated as coming from this host.
+	 *
+	 * @return true if the message arrived over loopback, false otherwise.
+	 * @see UE::Messaging::IsSentFromLocalHost
+	 */
+	virtual bool IsReceivedOverLoopback() const
+	{
+		return false;
+	}
+
 public:
 
 	/**

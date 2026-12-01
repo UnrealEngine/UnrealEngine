@@ -66,9 +66,13 @@ public:
 	virtual ENamedThreads::Type GetSenderThread() const override;
 	virtual const FDateTime& GetTimeForwarded() const override;
 	virtual const FDateTime& GetTimeSent() const override;
+	virtual bool IsReceivedOverLoopback() const override;
 
 private:
 	friend class FUdpDeserializedMessageDetails;
+
+	/** Whether the message was received from a loopback address. Set from the socket's peer address, not from message data. */
+	bool bReceivedOverLoopback = false;
 
 	/** Holds the optional message annotations. */
 	TMap<FName, FString> Annotations;
