@@ -1464,7 +1464,7 @@ static class UhtCodeGeneratorClass
 							builder
 								.Append($"\t\t{{ .NameUTF8 = UTF8TEXT({function.EngineName.Utf8Literal}), .Pointer = &")
 								.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}")
-								.Append($"::exec{function.EngineName} }},\r\n");
+								.Append($"::exec{function.SourceName} }},\r\n");
 						}
 
 						if (hasVerseCallableFunctions)
