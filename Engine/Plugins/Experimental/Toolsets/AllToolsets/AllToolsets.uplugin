@@ -108,6 +108,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MeshPartitionToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaSoundToolset",
 			"Enabled": true
 		},
