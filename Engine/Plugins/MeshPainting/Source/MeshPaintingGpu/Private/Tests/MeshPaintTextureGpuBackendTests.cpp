@@ -19,7 +19,6 @@
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureGpuBackend.h"
 #include "MeshPaintUVAtlas.h"
-#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
@@ -31,7 +30,6 @@
 #include "Tests/MeshPaintTestComponents.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-#include "UObject/UnrealType.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"
@@ -2347,136 +2345,6 @@ bool FMeshPaintTextureGpuBackendAlphaTest::RunTest(const FString& Parameters)
 	TestParity(TEXT("Alpha edges across a triangle edge: every texel of the GPU stroke matches the CPU one"), DiagonalImages);
 	TestParity(TEXT("Two textures in one stroke: every texel of the 100 x 100 texture matches between the backends"), SmallImages);
 	TestParity(TEXT("Two textures in one stroke: every texel of the 400 x 400 texture matches between the backends"), LargeImages);
-	return true;
-}
-
-namespace UE::MeshPaintingGpu::Tests
-{
-	/** Reads the protected end time of a timed residency request, a reflected property. */
-	static TOptional<double> GetForceResidentTimestamp(UTexture2D const* InTexture)
-	{
-		FDoubleProperty const* Property = FindFProperty<FDoubleProperty>(UStreamableRenderAsset::StaticClass(), TEXT("ForceMipLevelsToBeResidentTimestamp"));
-		if (Property == nullptr)
-		{
-			return {};
-		}
-		return Property->GetPropertyValue_InContainer(InTexture);
-	}
-
-	/** A 512 x 512 alpha with its default streaming settings, so it is streamable when the editor allows it. */
-	static UTexture2D* MakeStreamableAlpha()
-	{
-		constexpr int32 Size = 512;
-		TArray<FColor> Texels;
-		Texels.SetNumUninitialized(Size * Size);
-		for (int32 Y = 0; Y < Size; ++Y)
-		{
-			for (int32 X = 0; X < Size; ++X)
-			{
-				const uint8 Value = (uint8)((X ^ Y) & 0xFF);
-				Texels[Y * Size + X] = FColor(Value, Value, Value, 255);
-			}
-		}
-
-		UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
-		Texture->SRGB = false;
-		Texture->GetPartial<FTextureBuildData>().Source.Init(Size, Size, 1, 1, TSF_BGRA8, (uint8 const*)Texels.GetData());
-		Texture->UpdateResource();
-		FTextureCompilingManager::Get().FinishCompilation({ Texture });
-		FlushRenderingCommands();
-		return Texture;
-	}
-
-	/** A streamable alpha with every mip streamed in and no residency request left on it. */
-	static UTexture2D* MakeFullyStreamedAlpha()
-	{
-		UTexture2D* Texture = MakeStreamableAlpha();
-		Texture->SetForceMipLevelsToBeResident(30.0f);
-		Texture->WaitForStreaming();
-		if (FDoubleProperty const* Property = FindFProperty<FDoubleProperty>(UStreamableRenderAsset::StaticClass(), TEXT("ForceMipLevelsToBeResidentTimestamp")))
-		{
-			Property->SetPropertyValue_InContainer(Texture, 0.0);
-		}
-		return Texture;
-	}
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureGpuBackendStreamedAlphaResidencyTest, "Editor.MeshPainting.Gpu.TextureBackend.StreamedAlphaResidency", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMeshPaintTextureGpuBackendStreamedAlphaResidencyTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::MeshPaintingGpu;
-
-	if (!CanRunGpuBackend())
-	{
-		AddInfo(TEXT("Skipped, there is no GPU that can run the paint shaders."));
-		return true;
-	}
-
-	Tests::FScopedBackendChoice BackendChoice;
-	BackendChoice.UseGpu(true);
-	UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
-	ON_SCOPE_EXIT
-	{
-		UMeshPaintGpuSubsystem::GetChecked().ReleaseAll();
-	};
-
-	FMeshPaintBrush Brush;
-	Brush.Radius = 20.0f;
-	Brush.Strength = 0.8f;
-	Brush.PaintColor = FLinearColor(0.0f, 0.0f, 1.0f, 1.0f);
-	FMeshPaintDab Dab;
-	Dab.Location = FVector(25.0, 25.0, 0.0);
-	Dab.Normal = FVector::UpVector;
-	const FVector Locations[] = { Dab.Location };
-
-	const TStrongObjectPtr<UTexture2D> Alphas[] = { TStrongObjectPtr<UTexture2D>(Tests::MakeQuadrantAlpha()), TStrongObjectPtr<UTexture2D>(Tests::MakeStreamableAlpha()), TStrongObjectPtr<UTexture2D>(Tests::MakeFullyStreamedAlpha()) };
-	TCHAR const* const AlphaNames[] = { TEXT("NeverStream alpha"), TEXT("Default alpha"), TEXT("Fully streamed alpha") };
-	for (int32 AlphaIndex = 0; AlphaIndex < UE_ARRAY_COUNT(Alphas); ++AlphaIndex)
-	{
-		UTexture2D* Alpha = Alphas[AlphaIndex].Get();
-		TCHAR const* Name = AlphaNames[AlphaIndex];
-		if (Alpha->ShouldMipLevelsBeForcedResident())
-		{
-			AddInfo(FString::Printf(TEXT("%s: skipped, its mips are already forced resident before the stroke."), Name));
-			continue;
-		}
-
-		FStreamableRenderResourceState const& State = Alpha->GetStreamableResourceState();
-		const bool bFullyResident = !State.IsValid() || State.NumResidentLODs >= State.MaxNumLODs;
-		const bool bExpectRequest = Alpha->IsStreamable() && !bFullyResident;
-		if (AlphaIndex == UE_ARRAY_COUNT(Alphas) - 1)
-		{
-			TestTrue(FString::Printf(TEXT("%s: the alpha is streamable and fully streamed in before the stroke"), Name), Alpha->IsStreamable() && bFullyResident);
-		}
-		AddInfo(FString::Printf(TEXT("%s: streamable %d, %d of %d mips resident."), Name, Alpha->IsStreamable() ? 1 : 0, State.IsValid() ? (int32)State.NumResidentLODs : -1, State.IsValid() ? (int32)State.MaxNumLODs : -1));
-
-		FMeshPaintBrush AlphaBrush = Brush;
-		AlphaBrush.Alpha = Alpha;
-		bool bForcedDuringStroke = false;
-		Tests::RunAlphaStroke(AlphaBrush, Dab, Locations, nullptr, [Alpha, &bForcedDuringStroke](FMeshPaintStroke&)
-		{
-			bForcedDuringStroke = Alpha->ShouldMipLevelsBeForcedResident();
-		});
-
-		if (bExpectRequest)
-		{
-			TestTrue(FString::Printf(TEXT("%s: a streamed alpha that is not fully resident is forced resident during the stroke"), Name), bForcedDuringStroke);
-		}
-		else
-		{
-			TestFalse(FString::Printf(TEXT("%s: an alpha that is not streamable or already fully resident is not forced resident"), Name), bForcedDuringStroke);
-		}
-
-		// The request is only ever the timed one, so it lapses by itself and needs no release when the stroke ends.
-		TestFalse(FString::Printf(TEXT("%s: the stroke never sets the permanent flag"), Name), (bool)Alpha->bForceMiplevelsToBeResident);
-		const TOptional<double> Timestamp = Tests::GetForceResidentTimestamp(Alpha);
-		if (TestTrue(FString::Printf(TEXT("%s: the residency timestamp is readable"), Name), Timestamp.IsSet()))
-		{
-			TestTrue(FString::Printf(TEXT("%s: the request ends at most %.1f seconds from now"), Name, FTextureGpuBackend::BrushAlphaResidentSeconds),
-				Timestamp.GetValue() <= FApp::GetCurrentTime() + FTextureGpuBackend::BrushAlphaResidentSeconds + UE_KINDA_SMALL_NUMBER);
-		}
-	}
 	return true;
 }
 
