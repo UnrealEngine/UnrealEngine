@@ -1903,12 +1903,15 @@ public:
 				FObjectDuplicationParameters StubDuplicationParams(const_cast<UFunction*>(InterfaceFunc), NewClass);
 				StubDuplicationParams.DestName = InterfaceFunc->GetFName();
 				StubDuplicationParams.InternalFlagMask &= ~EInternalObjectFlags::Native;
+				// PostLoad binds the function, which must wait until it is no longer marked native: the class has
+				// no native implementation for it to bind to.
+				StubDuplicationParams.bSkipPostLoad = true;
 				UFunction* StubFunc = CastChecked<UFunction>(StaticDuplicateObjectEx(StubDuplicationParams));
 				StubFunc->FunctionFlags &= ~FUNC_Native;
 				StubFunc->SetNativeFunc(nullptr);
 				StubFunc->Script.Empty();
 				NewClass->AddFunctionToFunctionMap(StubFunc, StubFunc->GetFName());
-				StubFunc->Bind();
+				StubFunc->ConditionalPostLoad();
 				StubFunc->StaticLink(true);
 			}
 		}
@@ -2314,6 +2317,11 @@ public:
 			FuncDuplicationParams.DestName = FuncName;
 			FuncDuplicationParams.InternalFlagMask &= ~EInternalObjectFlags::Native;
 			Func = CastChecked<UFunction>(StaticDuplicateObjectEx(FuncDuplicationParams));
+
+			// The function runs natively through CallPythonFunction, which reads its parameters from the frame
+			// only when the function has no script. A Blueprint super-function, such as a Blueprint Interface
+			// event, carries script bytecode that must not be copied.
+			Func->Script.Empty();
 		}
 		else
 		{
