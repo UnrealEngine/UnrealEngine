@@ -43,6 +43,7 @@ public class LevelEditor : ModuleRules
 				"LevelSequence",
 				"Analytics",
 				"ApplicationCore",
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"LauncherPlatform",

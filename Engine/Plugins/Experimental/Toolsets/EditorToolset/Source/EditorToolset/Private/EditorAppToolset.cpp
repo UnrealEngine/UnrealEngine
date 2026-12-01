@@ -40,6 +40,7 @@
 #include "IAssetViewport.h"
 #include "Misc/App.h"
 #include "LevelEditor.h"
+#include "LevelEditorSubsystem.h"
 #include "LevelEditorViewport.h"
 #include "LevelUtils.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -2032,6 +2033,40 @@ bool UEditorAppToolset::IsPIERunning()
 	return GEditor && GEditor->IsPlayingSessionInEditor();
 }
 
+void UEditorAppToolset::SetPIEPaused(bool bPaused)
+{
+	ULevelEditorSubsystem* LevelEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+	if (!LevelEditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	LevelEditorSubsystem->SetPlaySessionPaused(bPaused);
+}
+
+bool UEditorAppToolset::IsPIEPaused()
+{
+	ULevelEditorSubsystem* LevelEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+	if (!LevelEditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return false;
+	}
+	return LevelEditorSubsystem->IsPlaySessionPaused();
+}
+
+UAsyncFunctionResultVoid* UEditorAppToolset::StepPIEFrames(int32 NumFrames)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	ULevelEditorSubsystem* LevelEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
+	if (!LevelEditorSubsystem)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Editor not found."));
+	}
+	return LevelEditorSubsystem->StepPlaySessionFrames(NumFrames);
+}
+
 void UEditorAppToolset::ShowNotification(const FString& Message, EEditorNotificationState State, float ExpireDuration)
 {
 	// Map the toolset enum onto Slate's completion state, which drives the icon.
@@ -2259,7 +2294,10 @@ TArray<FName> UEditorAppToolset::GetToolsToHide_Implementation(const TScriptInte
 		return {
 			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StartPIE),
 			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StopPIE),
-			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIERunning)
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIERunning),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, SetPIEPaused),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIEPaused),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StepPIEFrames)
 		};
 	}
 

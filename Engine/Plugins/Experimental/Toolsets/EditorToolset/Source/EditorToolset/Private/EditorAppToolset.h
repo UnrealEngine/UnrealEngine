@@ -534,6 +534,28 @@ public:
 	static bool IsPIERunning();
 
 	/*
+	 * Pauses or resumes PIE or simulation, like the toolbar's Pause and Resume buttons.
+	 * Does nothing if the session is already in that state.
+	 * @param bPaused True to pause, false to resume.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static void SetPIEPaused(bool bPaused);
+
+	/*
+	 * True if PIE or simulation is paused by the editor (SetPIEPaused or the toolbar), not by gameplay.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	static bool IsPIEPaused();
+
+	/*
+	 * Advances paused PIE or simulation by NumFrames frames, then leaves it paused. Every world of the session
+	 * in the editor process advances, and physics steps with it. Errors if the session isn't paused.
+	 * @param NumFrames How many frames to advance, at least 1.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static UAsyncFunctionResultVoid* StepPIEFrames(int32 NumFrames = 1);
+
+	/*
 	 * Requests a shutdown of the editor application. The request is queued for the next editor tick so
 	 * this call can return first; the process then exits and no further tool calls are possible.
 	 * Errors if any level or content package has unsaved changes and bDiscardUnsavedChanges is false.

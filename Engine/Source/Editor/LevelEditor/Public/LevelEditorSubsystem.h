@@ -13,6 +13,7 @@
 
 #define UE_API LEVELEDITOR_API
 
+class UAsyncFunctionResultVoid;
 class ULevelEditorPlaySettings;
 class UTypedElementSelectionSet;
 struct FToolMenuContext;
@@ -122,6 +123,31 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API bool IsInPlayInEditor() const;
+
+	/**
+	 * Pauses or resumes the current play session, like the toolbar's Pause and Resume buttons, so physics and the debuggers
+	 * follow. Does nothing if the session is already as asked. Raises a script error if no play session is running.
+	 * @param	bPaused	True to pause the session, false to resume it.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API void SetPlaySessionPaused(bool bPaused);
+
+	/**
+	 * Whether the current play session is paused by the editor, through SetPlaySessionPaused or the toolbar. A gameplay pause,
+	 * such as GameplayStatics.set_game_paused, doesn't count. Raises a script error if no play session is running.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API bool IsPlaySessionPaused() const;
+
+	/**
+	 * Advances the paused play session by NumFrames frames. Every world of the session in the editor process advances, including
+	 * the clients of a multiplayer session, and physics steps with it.
+	 * @param	NumFrames	How many frames to advance, at least 1.
+	 * @return	A result that completes with the session paused after the last frame, or with an error if the step can't start or
+	 *			is interrupted. Canceling it stops the step after the frame in progress.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API UAsyncFunctionResultVoid* StepPlaySessionFrames(int32 NumFrames = 1);
 
 	/**
 	 * Whether the dedicated server process of the current play session is listening for client connections.

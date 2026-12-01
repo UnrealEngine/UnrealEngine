@@ -1920,6 +1920,97 @@ void FEditorAppToolsetSpec::Define()
 		Result->Error.Contains(TEXT("not currently running")));
 	});
 
+	It(TEXT("SetPIEPaused, IsPIEPaused and StepPIEFrames error when no session is running"), [this]()
+	{
+		if (UEditorAppToolset::IsPIERunning())
+		{
+			AddInfo(TEXT("Skipped: PIE is already running from a prior test."));
+			return;
+		}
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler PauseHandler;
+		PauseHandler.CaptureErrorsIn([]() { UEditorAppToolset::SetPIEPaused(true); });
+		TestTrue(TEXT("SetPIEPaused raises 'No play session is running'"), PauseHandler.GetException().Contains(TEXT("No play session is running")));
+
+		bool bIsPaused = true;
+		UE::ToolsetRegistry::FToolCallExceptionHandler IsPausedHandler;
+		IsPausedHandler.CaptureErrorsIn([&bIsPaused]() { bIsPaused = UEditorAppToolset::IsPIEPaused(); });
+		TestTrue(TEXT("IsPIEPaused raises 'No play session is running'"), IsPausedHandler.GetException().Contains(TEXT("No play session is running")));
+		TestFalse(TEXT("IsPIEPaused returns false without a session"), bIsPaused);
+
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::StepPIEFrames(1);
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		TestTrue(TEXT("StepPIEFrames completes synchronously"), Result->bIsComplete);
+		TestTrue(FString::Printf(TEXT("StepPIEFrames error mentions 'No play session is running': '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("No play session is running")));
+	});
+
+	It(TEXT("SetPIEPaused, IsPIEPaused and StepPIEFrames control a running session"), [this]()
+	{
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.1f;
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
+			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[this]()
+			{
+				const UAsyncFunctionResultVoid* NotPausedResult = UEditorAppToolset::StepPIEFrames(1);
+				TestEqual(TEXT("StepPIEFrames fails on a running session"), NotPausedResult->Error, FString(TEXT("The play session isn't paused.")));
+
+				UE::ToolsetRegistry::FToolCallExceptionHandler PauseHandler;
+				PauseHandler.CaptureErrorsIn([]() { UEditorAppToolset::SetPIEPaused(true); });
+				TestEqual(TEXT("Pausing raises nothing"), PauseHandler.GetException(), FString());
+
+				UE::ToolsetRegistry::FToolCallExceptionHandler PausedHandler;
+				bool bIsPausedAfterPause = false;
+				PausedHandler.CaptureErrorsIn([&bIsPausedAfterPause]() { bIsPausedAfterPause = UEditorAppToolset::IsPIEPaused(); });
+				TestEqual(TEXT("IsPIEPaused raises nothing once paused"), PausedHandler.GetException(), FString());
+				TestTrue(TEXT("IsPIEPaused is true once paused"), bIsPausedAfterPause);
+
+				TStrongObjectPtr<UAsyncFunctionResultVoid> StepResult(UEditorAppToolset::StepPIEFrames(1));
+				TestFalse(TEXT("StepPIEFrames is pending on a paused session"), StepResult->bIsComplete);
+
+				UE::ToolsetRegistry::FToolCallExceptionHandler SteppingHandler;
+				bool bIsPausedWhileStepping = true;
+				SteppingHandler.CaptureErrorsIn([&bIsPausedWhileStepping]() { bIsPausedWhileStepping = UEditorAppToolset::IsPIEPaused(); });
+				TestEqual(TEXT("IsPIEPaused raises nothing while a step runs"), SteppingHandler.GetException(), FString());
+				TestFalse(TEXT("IsPIEPaused is false while a step runs"), bIsPausedWhileStepping);
+
+				UE::ToolsetRegistry::FToolCallExceptionHandler ResumeWhileSteppingHandler;
+				ResumeWhileSteppingHandler.CaptureErrorsIn([]() { UEditorAppToolset::SetPIEPaused(false); });
+				TestTrue(TEXT("SetPIEPaused raises while a step runs"), ResumeWhileSteppingHandler.GetException().Contains(TEXT("A frame step is running")));
+
+				AddCommand(new FFunctionLatentCommand([this, StepResult]() -> bool
+				{
+					if (!StepResult->bIsComplete)
+					{
+						return false;
+					}
+
+					TestEqual(TEXT("StepPIEFrames succeeds"), StepResult->Error, FString());
+
+					UE::ToolsetRegistry::FToolCallExceptionHandler SteppedHandler;
+					bool bIsPausedAfterStep = false;
+					SteppedHandler.CaptureErrorsIn([&bIsPausedAfterStep]() { bIsPausedAfterStep = UEditorAppToolset::IsPIEPaused(); });
+					TestEqual(TEXT("IsPIEPaused raises nothing after the step"), SteppedHandler.GetException(), FString());
+					TestTrue(TEXT("IsPIEPaused is true after the step"), bIsPausedAfterStep);
+
+					UE::ToolsetRegistry::FToolCallExceptionHandler ResumeHandler;
+					ResumeHandler.CaptureErrorsIn([]() { UEditorAppToolset::SetPIEPaused(false); });
+					TestEqual(TEXT("Resuming raises nothing"), ResumeHandler.GetException(), FString());
+
+					UE::ToolsetRegistry::FToolCallExceptionHandler ResumedHandler;
+					bool bIsPausedAfterResume = true;
+					ResumedHandler.CaptureErrorsIn([&bIsPausedAfterResume]() { bIsPausedAfterResume = UEditorAppToolset::IsPIEPaused(); });
+					TestEqual(TEXT("IsPIEPaused raises nothing once resumed"), ResumedHandler.GetException(), FString());
+					TestFalse(TEXT("IsPIEPaused is false once resumed"), bIsPausedAfterResume);
+					return true;
+				}));
+			});
+	});
+
 	It(TEXT("StartPIE in Simulate mode reflects IsSimulatingInEditor"), [this]()
 	{
 		FPIESessionOptions Options;

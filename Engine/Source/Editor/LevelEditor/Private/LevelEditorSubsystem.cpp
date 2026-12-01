@@ -33,7 +33,10 @@
 #include "LevelEditorInternalTools.h"
 #include "EditorState/EditorStateSubsystem.h"
 #include "LevelEditorCameraEditorState.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "LevelEditorPlaySession.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -273,6 +276,8 @@ void ULevelEditorSubsystem::Deinitialize()
 
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FEditorDelegates::OnMapOpened.RemoveAll(this);
+
+	UE::LevelEditor::Private::FinishPlaySessionFrameStep(TEXT("The editor shut down during the step."));
 
 	UEditorStateSubsystem::UnregisterEditorStateType<ULevelEditorCameraEditorState>();
 }
@@ -534,6 +539,84 @@ void ULevelEditorSubsystem::EditorRequestEndPlay()
 bool ULevelEditorSubsystem::IsInPlayInEditor() const
 {
 	return GUnrealEd && GUnrealEd->IsPlayingSessionInEditor();
+}
+
+void ULevelEditorSubsystem::SetPlaySessionPaused(bool bPaused)
+{
+	using namespace UE::LevelEditor::Private;
+
+	const FString ControlError = GetPlaySessionControlError();
+	if (!ControlError.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(ControlError);
+		return;
+	}
+	if (IsPlaySessionFrameStepRunning())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("A frame step is running. Wait for it to complete first."));
+		return;
+	}
+
+	const bool bIsAlreadyAsAsked = bPaused ? AreAllPlaySessionWorldsPaused() : !IsAnyPlaySessionWorldPaused();
+	if (bIsAlreadyAsAsked)
+	{
+		return;
+	}
+
+	GUnrealEd->SetPIEWorldsPaused(bPaused);
+	if (bPaused)
+	{
+		GUnrealEd->PlaySessionPaused();
+	}
+	else
+	{
+		GUnrealEd->PlaySessionResumed();
+	}
+}
+
+bool ULevelEditorSubsystem::IsPlaySessionPaused() const
+{
+	using namespace UE::LevelEditor::Private;
+
+	const FString StateError = GetPlaySessionStateError();
+	if (!StateError.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(StateError);
+		return false;
+	}
+	return !IsPlaySessionFrameStepRunning() && AreAllPlaySessionWorldsPaused();
+}
+
+UAsyncFunctionResultVoid* ULevelEditorSubsystem::StepPlaySessionFrames(int32 NumFrames)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::LevelEditor::Private;
+
+	const FString ControlError = GetPlaySessionControlError();
+	if (!ControlError.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(ControlError);
+	}
+	if (NumFrames < 1)
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("NumFrames must be at least 1, got %d."), NumFrames));
+	}
+	if (IsPlaySessionFrameStepRunning())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A frame step is already running."));
+	}
+	if (!AreAllPlaySessionWorldsPaused())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("The play session isn't paused."));
+	}
+	if (!HasTickingPlaySessionWorld())
+	{
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("No world of the play session is ticking."));
+	}
+
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	StartPlaySessionFrameStep(*Result, NumFrames);
+	return Result;
 }
 
 bool ULevelEditorSubsystem::IsDedicatedServerProcessReady() const
