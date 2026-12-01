@@ -94,6 +94,12 @@ public class VerseTestScriptCmdTarget : TargetRules
 		// Disable crashreporter to improve startup time.
 		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 
+		// Every run pays for these, and test runs are short and numerous: the external profiler integrations probe for
+		// their DLLs from static initializers, and mimalloc frees every heap at exit, which only matters for a library
+		// that is unloaded before its process ends.
+		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+		GlobalDefinitions.Add("MI_SKIP_COLLECT_ON_EXIT=1");
+
 		// Allow for handling test mocking in runtime codepaths
 		GlobalDefinitions.Add("WITH_VERSE_TEST=1");
 

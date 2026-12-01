@@ -25,6 +25,8 @@ public:
     virtual TOptional<CUTF8String> GetText() const override { return _Text; }
     virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
     virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; }
+    // The text never changes after construction, so a VST parsed from it stays valid; only a rename can stale it.
+    virtual bool IsSnippetValid(Verse::Vst::Snippet& Snippet) const override { return Snippet.GetSnippetPath() == _Path; }
     //~ End ISourceSnippet interface
 
 private:

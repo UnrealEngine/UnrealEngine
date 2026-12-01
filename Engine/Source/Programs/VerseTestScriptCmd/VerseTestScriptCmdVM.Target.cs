@@ -13,6 +13,10 @@ public class VerseTestScriptCmdVMTarget : VerseTestScriptCmdTarget
 		AutoRTFM.EnableModuleDefaults = true;
 
 		bEnableTrace = true;
+		// Trace is here for the Verse sampling profiler's channel. Callstack tracing scans the executable's unwind tables at
+		// startup, and the control listener starts a thread and prints its port to stdout, on every run.
+		GlobalDefinitions.Add("UE_CALLSTACK_TRACE_ENABLED=0");
+		GlobalDefinitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");
 
 		// Force libpas to always log on an assert to better find issues.
 		GlobalDefinitions.Add("PAS_LOG_VERBOSE=1");

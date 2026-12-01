@@ -47,9 +47,14 @@ public class EpicGamesEngineRestricted : ModuleRules
 			}
 			);
 
-		SetupModulePhysicsSupport(Target);
+		// This module uses neither physics nor Iris. Engine targets keep both as public dependencies, which dependents may
+		// rely on transitively; programs without the engine would otherwise link all of Chaos for nothing.
+		if (Target.bCompileAgainstEngine)
+		{
+			SetupModulePhysicsSupport(Target);
 
-		const bool bIrisAddAsPublicDependency = true;
-		SetupIrisSupport(Target, bIrisAddAsPublicDependency);
+			const bool bIrisAddAsPublicDependency = true;
+			SetupIrisSupport(Target, bIrisAddAsPublicDependency);
+		}
 	}
 }

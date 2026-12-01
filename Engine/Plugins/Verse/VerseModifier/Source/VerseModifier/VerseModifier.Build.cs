@@ -18,9 +18,14 @@ public class VerseModifier : ModuleRules
 				"VerseRestricted",
 				"VerseSimulationMetadata",
 				"EpicGamesEngineRestricted",
-				"IrisCore"
 			});
-		
+
+		// Nothing here uses Iris directly; programs without the engine skip linking it.
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateDependencyModuleNames.Add("IrisCore");
+		}
+
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Verse",

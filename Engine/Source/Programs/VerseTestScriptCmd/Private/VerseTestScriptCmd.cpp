@@ -305,7 +305,9 @@ struct SState
     };
     ENextTickGC NextTickGC{ENextTickGC::None};
 };
-SState GState;
+// Never destroyed: tearing down the compiled project and test state at exit costs every run several milliseconds, and the
+// process is about to release it all anyway.
+SState& GState = *new SState;
 
 constexpr const char* DefaultVersePath = "/Verse.org/VerseTests";
 constexpr uLang::EVerseScope DefaultVerseScope = uLang::EVerseScope::InternalAPI;
@@ -9092,6 +9094,9 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
                                         ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
                                         ._bUObjectLeniency = Settings.bUObjectLeniency};
         SolarisIde->GetBuildManager()->SetPathToSource(&GState.PathToSource);
+        // Every test file's build parses the same library digests, so reuse the previous parse. Auto-qualification
+        // pretty-prints and re-parses every snippet, digests included, so that variant parses them as before.
+        SolarisIde->GetBuildManager()->EnableVstReuse(!GState.bQualifyIdentifiers);
         if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
         {
             ReportError(STextRange{}, CUTF8String("Failed to compile: %s", SourceFilePath.AsCString()).AsCString());
@@ -9225,12 +9230,13 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     GFastPathUniqueNameGeneration = false;
 #endif
 
-    // Suppress AssetRegistry file system scan on init.
+    // Skip startup work this program never uses: the AssetRegistry file system scan, and the editor preview platforms, whose
+    // config hierarchies are otherwise loaded on every run.
 #if WITH_EDITORONLY_DATA
-    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0");
+    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0 -NoPreviewPlatforms");
 #else
     // Verse types created after init are referenced by objects in the disregard-for-GC pool, which cooked platforms enable.
-    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0 -ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.MaxObjectsNotConsideredByGC=0");
+    const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0 -NoPreviewPlatforms -ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.MaxObjectsNotConsideredByGC=0");
 #endif
 
     using namespace UE::MainLoop;
@@ -9717,8 +9723,9 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                                 Verse::CVarUseIncrementalBuildFingerprints.GetValueOnAnyThread();
 
         bool bUseFingerprintsDebugging = CmdLine._Switches.Contains("-fingerprints-debugging");
-        // Enable fingerprint tests if fingerprinting is enabled
-        const bool bTestFingerprints = CmdLine._Switches.Contains("-test-fingerprints") || bUseFingerprints;
+        // The dependency re-check rebuilds the library and every test script a second time, so only variants that ask for it
+        // pay for it; BPVM builds fingerprint by default, which would otherwise put every BPVM variant through it.
+        const bool bTestFingerprints = CmdLine._Switches.Contains("-test-fingerprints");
         if (bTestFingerprints)
         {
             bUseFingerprints = true;
