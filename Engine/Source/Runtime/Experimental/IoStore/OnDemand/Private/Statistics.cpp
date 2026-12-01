@@ -1361,6 +1361,12 @@ struct FHostGroupStatRow
 
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 
+void GetIaxHttpDownloadedBytes(uint64& OutIasBytes, uint64& OutIadBytes)
+{
+	OutIasBytes = uint64(GHttpDownloadedBytes[(uint8)EHttpRequestType::Streaming].Get());
+	OutIadBytes = uint64(GHttpDownloadedBytes[(uint8)EHttpRequestType::Installed].Get());
+}
+
 bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options)
 {
 #if UE_ENABLE_ONSCREEN_STATISTICS

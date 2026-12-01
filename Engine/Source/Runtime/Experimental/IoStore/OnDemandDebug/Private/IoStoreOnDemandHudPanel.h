@@ -80,6 +80,21 @@ private:
 	/** HTTP rate limit cap recorded for each entry in ThroughputHistory, kept in lockstep. A non-positive value means uncapped. */
 	TArray<int32> RateLimitHistory;
 
+	/** Split view: KiB of the IAS / IAD requests that completed in each entry's second, kept in lockstep with ThroughputHistory. */
+	TArray<uint32> IasCompletedHistory;
+	TArray<uint32> IadCompletedHistory;
+
+	/** IAS / IAD HTTP downloaded byte totals read at the previous push. */
+	uint64 LastIasBytes = 0;
+	uint64 LastIadBytes = 0;
+
+	/** Streaming "in bad" state of each entry in ThroughputHistory (0 good, 1 bad, 2 more than 2 mips short), kept in lockstep. */
+	TArray<uint8> BadHistory;
+
+	/** Streaming time-in-bad totals (all slots summed, and the Within2Mip part) read at the previous push. */
+	double LastTimeInBad = 0.0;
+	double LastTimeInBad2Mip = 0.0;
+
 	/** Sample marker read at the previous poll. The delta against the current marker is how many buckets to push. */
 	uint32 LastRecvSampleMarker = 0;
 

@@ -3222,6 +3222,15 @@ void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const
 	FHttpIoDispatcher::GetHttpStats(Out);
 }
 
+void FOnDemandIoStore::GetHttpDownloadedBytes(uint64& OutIasBytes, uint64& OutIadBytes) const
+{
+#if IAS_WITH_STATISTICS
+	GetIaxHttpDownloadedBytes(OutIasBytes, OutIadBytes);
+#else
+	OutIasBytes = OutIadBytes = 0;
+#endif
+}
+
 bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options) const
 {
 #if IAS_WITH_STATISTICS

@@ -339,6 +339,9 @@ public:
  * in which case OutLines is left empty.
  */
 bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLineOptions& Options);
+
+/** Bytes downloaded over HTTP so far by IAS (streaming) and IAD (installed) requests. */
+void GetIaxHttpDownloadedBytes(uint64& OutIasBytes, uint64& OutIadBytes);
 #endif // IAS_WITH_STATISTICS
 
 } // namespace UE::IoStore

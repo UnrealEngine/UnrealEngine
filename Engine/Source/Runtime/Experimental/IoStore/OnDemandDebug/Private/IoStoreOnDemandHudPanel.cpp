@@ -2,6 +2,7 @@
 
 #include "IoStoreOnDemandHudPanel.h"
 
+#include "Analytics/EngineStreamingAnalytics.h"
 #include "CanvasItem.h"
 #include "Containers/ArrayView.h"
 #include "Debug/DebugDrawService.h"
@@ -94,6 +95,14 @@ static FAutoConsoleVariableRef CVar_IaxHudShowDataRateValues(
 	TEXT("Show the Y-axis scale value labels on the data rate graph."),
 	ECVF_Default);
 
+static bool GIaxHudDataRateSplit = false;
+static FAutoConsoleVariableRef CVar_IaxHudDataRateSplit(
+	TEXT("iax.HudDataRateSplit"),
+	GIaxHudDataRateSplit,
+	TEXT("Data rate graph view. 0 (default) = legacy: single-colour bars of all IAX HTTP bytes received each second. ")
+	TEXT("1 = split: stacked bars of the IAD (green, bottom) and IAS (blue, top) requests that completed in each second, at their full size; a second with no completions has no bar, and there is no rate cap line."),
+	ECVF_Default);
+
 static int32 GIaxHudDataRateSampleCount = 30;
 static FAutoConsoleVariableRef CVar_IaxHudDataRateSampleCount(
 	TEXT("iax.HudDataRateSampleCount"),
@@ -139,6 +148,7 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudShowDataRate"),
 	TEXT("iax.HudShowDataRateCap"),
 	TEXT("iax.HudShowDataRateValues"),
+	TEXT("iax.HudDataRateSplit"),
 	TEXT("iax.HudDataRateSampleCount"),
 	TEXT("iax.HudStatDetail"),
 	TEXT("iax.HudHostGroupDetail"),
@@ -223,6 +233,16 @@ struct FGraphData
 	TConstArrayView<int32> RateLimitSamples;
 
 	/**
+	 * Split view: KiB of the IAS / IAD requests that completed in each entry's second, kept in lockstep with Samples. When
+	 * set, the bars show these stacked (IAD at the bottom, IAS on top) instead of Samples. Empty draws the legacy bars.
+	 */
+	TConstArrayView<uint32> IasCompletedKiB;
+	TConstArrayView<uint32> IadCompletedKiB;
+
+	/** Streaming "in bad" state of each entry in Samples (0 good, 1 bad, 2 more than 2 mips short), kept in lockstep. Empty draws no strip. */
+	TConstArrayView<uint8> BadStates;
+
+	/**
 	 * Number of slots the plot is laid out for, independent of how many samples are present. Samples.Num() may be
 	 * fewer while the history fills, so the slot geometry stays fixed and the plot fills in from the right edge.
 	 */
@@ -245,6 +265,14 @@ static double SnapSlotEdgeX(double GraphLeft, double GraphWidth, int32 NumSlots,
 	return FMath::RoundToDouble(GraphLeft + double(SlotFromLeft) * GraphWidth / double(NumSlots));
 }
 
+// Stacked bar colours match the EVO IAS / IAD telemetry traces (Content Delivery Metrics): IAS blue, IAD green, and the
+// telemetry's "time in bad" red for the in-bad strip. Shared by the bars and the legend under the graph.
+static const FColor IasBarColor(0x39, 0x87, 0xE5, 217);
+static const FColor IadBarColor(0x3F, 0xB9, 0x50, 217);
+static const FColor InBadColor(0xB3, 0x3A, 0x3A, 255);
+// The single-colour bars of all HTTP traffic (legacy view, the default).
+static const FLinearColor TotalBarColor(0.5f, 1.0f, 1.0f, 0.85f);
+
 /** Renders an evenly-spaced bar chart, one bar per sample. Bars sit in fixed slots so each value reads as a discrete time block. Slot boundaries snap to whole pixels (see SnapSlotEdgeX) so the gaps stay uniform at any sample count. */
 static void DrawGraphBars(
 	UCanvas* Canvas,
@@ -266,7 +294,15 @@ static void DrawGraphBars(
 	const double RightInset = BarGap - LeftInset;
 	const double Bottom = Origin.Y + Size.Y;
 
-	const FLinearColor BarColor = WithScaledAlpha(FLinearColor(0.5f, 1.0f, 1.0f, 0.85f), GraphData.OpacityScale);
+	const FLinearColor BarColor = WithScaledAlpha(TotalBarColor, GraphData.OpacityScale);
+	const FLinearColor IasColor = WithScaledAlpha(FLinearColor(IasBarColor), GraphData.OpacityScale);
+	const FLinearColor IadColor = WithScaledAlpha(FLinearColor(IadBarColor), GraphData.OpacityScale);
+	auto DrawTile = [Canvas](double Left, double Top, double Width, double Height, const FLinearColor& Color)
+	{
+		FCanvasTileItem Tile(FVector2D(Left, Top), FVector2D(Width, Height), Color);
+		Tile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Tile);
+	};
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
 	{
@@ -277,15 +313,35 @@ static void DrawGraphBars(
 
 		const double BarLeft = SlotLeft + LeftInset;
 		const double BarWidth = FMath::Max(1.0, (SlotRight - RightInset) - BarLeft);
-		const double BarHeight = Size.Y * double(GraphData.Samples[SampleIndex]) / MaxSample;
+		// Split view: the bar is the IAS + IAD bytes that completed in this second; legacy: all bytes received.
+		const bool bSplit = GraphData.IasCompletedKiB.IsValidIndex(SampleIndex) && GraphData.IadCompletedKiB.IsValidIndex(SampleIndex);
+		const double IasValue = bSplit ? double(GraphData.IasCompletedKiB[SampleIndex]) : 0.0;
+		const double IadValue = bSplit ? double(GraphData.IadCompletedKiB[SampleIndex]) : 0.0;
+		const double BarValue = bSplit ? IasValue + IadValue : double(GraphData.Samples[SampleIndex]);
+		const double BarHeight = Size.Y * FMath::Min(BarValue / MaxSample, 1.0);
 		const double BarTop = Bottom - BarHeight;
 
-		FCanvasTileItem Bar(
-			FVector2D(BarLeft, BarTop),
-			FVector2D(BarWidth, BarHeight),
-			BarColor);
-		Bar.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(Bar);
+		// In bad: a thin red strip just under the graph, in the telemetry's "time in bad" red, solid when more than 2 mips short.
+		if (GraphData.BadStates.IsValidIndex(SampleIndex) && GraphData.BadStates[SampleIndex] > 0)
+		{
+			const uint8 BadAlpha = GraphData.BadStates[SampleIndex] > 1 ? 255 : 153;
+			DrawTile(BarLeft, Bottom + 1.0, BarWidth, 3.0, WithScaledAlpha(FLinearColor(FColor(InBadColor.R, InBadColor.G, InBadColor.B, BadAlpha)), GraphData.OpacityScale));
+		}
+
+		if (!bSplit)
+		{
+			DrawTile(BarLeft, BarTop, BarWidth, BarHeight, BarColor);
+			continue;
+		}
+
+		// Stacked: IAD (green) at the bottom, IAS (blue) on top of it. Nothing completed: no bar.
+		if (BarValue <= 0.0)
+		{
+			continue;
+		}
+		const double IasHeight = BarHeight * (IasValue / BarValue);
+		DrawTile(BarLeft, BarTop, BarWidth, IasHeight, IasColor);
+		DrawTile(BarLeft, BarTop + IasHeight, BarWidth, BarHeight - IasHeight, IadColor);
 	}
 }
 
@@ -460,7 +516,10 @@ static void DrawGraph(
 
 	DrawGraphBars(Canvas, Origin, Size, GraphData);
 
-	if (GIaxHudShowDataRateCap)
+	// The cap limits the bytes received, so it goes on the legacy bars only: split-view bars are the full sizes of the
+	// requests that completed in each second and can rise above it.
+	const bool bSplitView = !GraphData.IasCompletedKiB.IsEmpty() || !GraphData.IadCompletedKiB.IsEmpty();
+	if (GIaxHudShowDataRateCap && !bSplitView)
 	{
 		DrawRateLimitLine(Canvas, Origin, Size, GraphData);
 	}
@@ -470,6 +529,9 @@ static void DrawGraph(
 static FGraphData BuildDataRateGraphData(
 	TConstArrayView<uint32> Samples,
 	TConstArrayView<int32> RateLimitSamples,
+	TConstArrayView<uint32> IasCompletedKiB,
+	TConstArrayView<uint32> IadCompletedKiB,
+	TConstArrayView<uint8> BadStates,
 	int32 MaxSamples,
 	uint32 PeakValue,
 	float BackgroundAlpha,
@@ -478,6 +540,9 @@ static FGraphData BuildDataRateGraphData(
 	FGraphData GraphData;
 	GraphData.Samples = Samples;
 	GraphData.RateLimitSamples = RateLimitSamples;
+	GraphData.IasCompletedKiB = IasCompletedKiB;
+	GraphData.IadCompletedKiB = IadCompletedKiB;
+	GraphData.BadStates = BadStates;
 	GraphData.MaxSamples = MaxSamples;
 	GraphData.PeakValue = PeakValue;
 	GraphData.BackgroundAlpha = BackgroundAlpha;
@@ -652,6 +717,28 @@ static void DrawStatText(UCanvas* Canvas, const UFont* Font, const FString& Text
 	Canvas->DrawItem(TextItem);
 }
 
+/** Draws one graph legend entry at Position (top left of the text line): a colour swatch, then Label. Returns the X where the next entry starts. */
+static float DrawLegendEntry(
+	UCanvas* Canvas,
+	const UFont* Font,
+	FVector2D Position,
+	float LineHeight,
+	float ScaleFactor,
+	const FLinearColor& SwatchColor,
+	const FString& Label,
+	const FLinearColor& TextColor)
+{
+	const float SwatchSize = FMath::Max(FMath::RoundToFloat(LineHeight * 0.6f), 1.0f);
+	const float SwatchTop = float(Position.Y) + FMath::RoundToFloat((LineHeight - SwatchSize) * 0.5f);
+	FCanvasTileItem Swatch(FVector2D(Position.X, SwatchTop), FVector2D(SwatchSize, SwatchSize), SwatchColor);
+	Swatch.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Swatch);
+
+	const float TextX = float(Position.X) + SwatchSize + 4.0f * ScaleFactor;
+	DrawStatText(Canvas, Font, Label, FVector2D(TextX, Position.Y), ScaleFactor, TextColor);
+	return TextX + MeasureTextWidth(Canvas, Font, Label) * ScaleFactor + 12.0f * ScaleFactor;
+}
+
 /** Draws the gathered IAX stat lines top-to-bottom from TopLeft, fading each by OpacityScale. */
 static void DrawStatLines(
 	UCanvas* Canvas,
@@ -762,9 +849,20 @@ float FIoStoreOnDemandHudPanel::FFade::Update(bool bWantsVisible, float TargetHo
 FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThroughputHistory()
 {
 	FOnDemandHttpStats HttpStats;
+	uint64 IasBytes = 0, IadBytes = 0;
 	if (const IOnDemandIoStore* Store = TryGetOnDemandIoStore())
 	{
 		Store->GetHttpStats(HttpStats);
+		Store->GetHttpDownloadedBytes(IasBytes, IadBytes);
+	}
+
+	// Streaming time-in-bad totals summed over every slot (textures, static and skeletal meshes): any slot in bad counts.
+	double TimeInBad = 0.0, TimeInBad2Mip = 0.0;
+	for (int32 Slot = 0; Slot < int32(UE::Analytics::Streaming::EStreamingQualitySlot::Num); ++Slot)
+	{
+		const UE::Analytics::Streaming::FStreamingQualityMetrics Metrics = UE::Analytics::Streaming::GetStreamingQualityStats(UE::Analytics::Streaming::EStreamingQualitySlot(Slot)).Metrics;
+		TimeInBad += Metrics.TimeInBadSec;
+		TimeInBad2Mip += Metrics.TimeInBadWithin2MipSec;
 	}
 
 	uint32 ThroughputSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
@@ -780,6 +878,10 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	{
 		// Seed the marker without pushing, so buckets that predate the hud opening are not treated as a catch-up burst.
 		LastRecvSampleMarker = Marker;
+		LastIasBytes = IasBytes;
+		LastIadBytes = IadBytes;
+		LastTimeInBad = TimeInBad;
+		LastTimeInBad2Mip = TimeInBad2Mip;
 		bHasThroughputBaseline = true;
 	}
 
@@ -793,12 +895,33 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 		const uint32 RecoverableCount = FOnDemandHttpStats::SAMPLE_COUNT - 1;
 		const uint32 InsertCount = FMath::Min(Delta, uint32(MaxSamples));
 
+		// Split view (iax.HudDataRateSplit): the IAS / IAD bytes of the requests that completed since the last push, at
+		// their full size. They count when a request completes, so they go on the newest bucket only; nothing completed
+		// is zero. After a stats reset the counter restarted from zero, so its whole value is new.
+		const uint64 IasDelta = IasBytes >= LastIasBytes ? IasBytes - LastIasBytes : IasBytes;
+		const uint64 IadDelta = IadBytes >= LastIadBytes ? IadBytes - LastIadBytes : IadBytes;
+		LastIasBytes = IasBytes;
+		LastIadBytes = IadBytes;
+		const uint32 IasCompleted = uint32(FMath::Min<uint64>(IasDelta >> 10, MAX_uint32));
+		const uint32 IadCompleted = uint32(FMath::Min<uint64>(IadDelta >> 10, MAX_uint32));
+
+		// In bad when any streaming slot's time in bad grew since the last push (as the EVO telemetry reads the
+		// TimeToStable totals); more than 2 mips short when the Within2Mip total grew too. A reset restarts from zero.
+		const double BadDelta = TimeInBad >= LastTimeInBad ? TimeInBad - LastTimeInBad : TimeInBad;
+		const double Bad2MipDelta = TimeInBad2Mip >= LastTimeInBad2Mip ? TimeInBad2Mip - LastTimeInBad2Mip : TimeInBad2Mip;
+		LastTimeInBad = TimeInBad;
+		LastTimeInBad2Mip = TimeInBad2Mip;
+		const uint8 BadState = BadDelta > 0.0 ? (Bad2MipDelta > 0.0 ? 2 : 1) : 0;
+
 		// Insert oldest first so the newest bucket ends up at the front. Offset doubles as the snapshot index.
 		for (uint32 Offset = InsertCount; Offset > 0; --Offset)
 		{
 			const uint32 SampleValue = (Offset <= RecoverableCount) ? ThroughputSamples[Offset] : 0;
 			ThroughputHistory.Insert(SampleValue, 0);
 			RateLimitHistory.Insert(CurrentCapKiBps, 0);
+			IasCompletedHistory.Insert(Offset == 1 ? IasCompleted : 0u, 0);
+			IadCompletedHistory.Insert(Offset == 1 ? IadCompleted : 0u, 0);
+			BadHistory.Insert(BadState, 0);
 		}
 
 		if (Delta > RecoverableCount)
@@ -814,13 +937,28 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	{
 		ThroughputHistory.SetNum(MaxSamples);
 		RateLimitHistory.SetNum(MaxSamples);
+		IasCompletedHistory.SetNum(MaxSamples);
+		IadCompletedHistory.SetNum(MaxSamples);
+		BadHistory.SetNum(MaxSamples);
 	}
 
 	// Peak across the retained history. Recomputed every frame so the scale shrinks once an older high rolls off.
+	// The scale follows what the bars show: bytes received (legacy) or IAS + IAD completed (split view).
 	uint32 PeakThroughputKiBps = 0;
-	for (uint32 Sample : ThroughputHistory)
+	if (GIaxHudDataRateSplit)
 	{
-		PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, Sample);
+		for (int32 Index = 0; Index < IasCompletedHistory.Num() && Index < IadCompletedHistory.Num(); ++Index)
+		{
+			const uint64 Completed = uint64(IasCompletedHistory[Index]) + uint64(IadCompletedHistory[Index]);
+			PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, uint32(FMath::Min<uint64>(Completed, MAX_uint32)));
+		}
+	}
+	else
+	{
+		for (uint32 Sample : ThroughputHistory)
+		{
+			PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, Sample);
+		}
 	}
 
 	FOnDemandHttpActiveStats Active;
@@ -917,8 +1055,14 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	}
 	const float BoxWidth = StableBoxWidth;
 
+	// The legend under the graph names the bar colours (and the in-bad strip) of whichever view is drawn.
+	// The gap leaves room for the 1 + 3 px in-bad strip drawn just under the graph.
+	const bool bShowLegend = GIaxHudShowDataRate;
+	const float LegendGap = FMath::Max(6.0f * ScaleFactor, 6.0f);
+	const float LegendHeight = bShowLegend ? LegendGap + LineHeight : 0.0f;
+
 	const float BoxHeight = GIaxHudShowDataRate
-		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
+		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + LegendHeight + Padding
 		: Padding + TotalTextHeight + Padding;
 
 	const float ViewW = float(Canvas->ClipX);
@@ -1000,7 +1144,10 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 
 		const float GraphBackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HudOpacityScale;
 		const FGraphData GraphData = BuildDataRateGraphData(
-			ThroughputHistory, RateLimitHistory, Readout.MaxSamples, Readout.NicePeak, GraphBackgroundAlpha, HudOpacityScale);
+			ThroughputHistory, RateLimitHistory,
+			GIaxHudDataRateSplit ? TConstArrayView<uint32>(IasCompletedHistory) : TConstArrayView<uint32>(),
+			GIaxHudDataRateSplit ? TConstArrayView<uint32>(IadCompletedHistory) : TConstArrayView<uint32>(),
+			TConstArrayView<uint8>(BadHistory), Readout.MaxSamples, Readout.NicePeak, GraphBackgroundAlpha, HudOpacityScale);
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
 
 		if (GIaxHudShowDataRateValues)
@@ -1009,6 +1156,30 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 				? double(BoxX + Padding + ScaleLabelReserveWidth)
 				: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
 			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, Readout.NicePeak, TextScale);
+		}
+
+		if (bShowLegend)
+		{
+			const FLinearColor LegendTextColor = WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), TextScale);
+			FVector2D LegendPos(GraphOrigin.X, GraphOrigin.Y + GraphSize.Y + LegendGap);
+			if (GIaxHudDataRateSplit)
+			{
+				LegendPos.X = DrawLegendEntry(Canvas, Font, LegendPos, LineHeight, ScaleFactor, WithScaledAlpha(FLinearColor(IasBarColor), HudOpacityScale), TEXT("IAS completed"), LegendTextColor);
+				LegendPos.X = DrawLegendEntry(Canvas, Font, LegendPos, LineHeight, ScaleFactor, WithScaledAlpha(FLinearColor(IadBarColor), HudOpacityScale), TEXT("IAD completed"), LegendTextColor);
+			}
+			else
+			{
+				LegendPos.X = DrawLegendEntry(Canvas, Font, LegendPos, LineHeight, ScaleFactor, WithScaledAlpha(TotalBarColor, HudOpacityScale), TEXT("IAX received"), LegendTextColor);
+			}
+
+			// The in-bad strip needs the streaming quality sampler: show its entry while the sampler is on, or while strips
+			// recorded before it was turned off are still in the history.
+			static const IConsoleVariable* StreamingAnalyticsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Analytics.Streaming.Enabled"));
+			const bool bSamplerOn = StreamingAnalyticsEnabled && StreamingAnalyticsEnabled->GetInt() != 0;
+			if (bSamplerOn || BadHistory.ContainsByPredicate([](uint8 State) { return State > 0; }))
+			{
+				DrawLegendEntry(Canvas, Font, LegendPos, LineHeight, ScaleFactor, WithScaledAlpha(FLinearColor(InBadColor), HudOpacityScale), TEXT("In bad"), LegendTextColor);
+			}
 		}
 	}
 }

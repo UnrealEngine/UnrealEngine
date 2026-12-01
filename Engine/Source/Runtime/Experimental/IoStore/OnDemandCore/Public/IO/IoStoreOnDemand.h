@@ -1012,6 +1012,8 @@ public:
 
 	/** Returns statistics about the network */
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
+	/** Bytes downloaded over HTTP so far by IAS (streaming) and IAD (installed) requests, counted as each request completes. */
+	virtual void GetHttpDownloadedBytes(uint64& OutIasBytes, uint64& OutIadBytes) const = 0;
 	/**
 	 * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
 	 * Options selects how much of each section is emitted.
