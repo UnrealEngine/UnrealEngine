@@ -951,8 +951,7 @@ FMetaSoundNodeClassPins UMetaSoundEditorSubsystem::DescribeNodeClass(const FMeta
 	if (!Match.IsSet() || !Metasound::Frontend::IsNodeClassOffered(Match->Metadata.GetAccessFlags()))
 	{
 		UE::Audio::EditorScripting::RaiseError(TEXT("DescribeNodeClass"), FString::Printf(
-			TEXT("No registered MetaSound class '%s.%s.%s'. Call FindNodeClasses to discover the exact ")
-			TEXT("class triple."),
+			TEXT("No registered MetaSound class '%s.%s.%s'. FindNodeClasses lists each group's classes in ClassNames."),
 			*NodeClass::SegmentName(ClassName.Namespace), *NodeClass::SegmentName(ClassName.Name),
 			*NodeClass::SegmentName(ClassName.Variant)));
 		return FMetaSoundNodeClassPins();

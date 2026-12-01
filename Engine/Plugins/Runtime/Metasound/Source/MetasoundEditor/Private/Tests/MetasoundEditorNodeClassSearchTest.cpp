@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "MetasoundEditorModule.h"
+#include "MetasoundEditorNodeClassSearch.h"
 #include "MetasoundEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/StrongObjectPtr.h"
@@ -104,6 +105,55 @@ void FMetaSoundEditorNodeClassQuerySpec::Define()
 			});
 		});
 
+		LatentIt(TEXT("lists one class name per variant"), [this](const FDoneDelegate& Done)
+		{
+			WhenComplete(Subsystem->FindNodeClasses(TEXT("Wave Player"), {}, {}), Done, [this](const UMetaSoundNodeClassSearchAsyncResult& Result)
+			{
+				if (!TestFalse(TEXT("Has results"), Result.Value.Results.IsEmpty()))
+				{
+					return;
+				}
+				const FMetaSoundNodeClassGroup& Best = Result.Value.Results[0];
+				if (!TestEqual(TEXT("One class name per variant"), Best.ClassNames.Num(), Best.Variants.Num()))
+				{
+					return;
+				}
+				for (int32 Index = 0; Index < Best.ClassNames.Num(); ++Index)
+				{
+					const FMetasoundFrontendClassName& ClassName = Best.ClassNames[Index];
+					TestEqual(TEXT("Name"), ClassName.Name.ToString(), Best.Name);
+					TestEqual(TEXT("Variant"), Metasound::Editor::NodeClass::SegmentName(ClassName.Variant), Best.Variants[Index]);
+				}
+			});
+		});
+
+		LatentIt(TEXT("lists class names a suffix group's classes resolve by"), [this](const FDoneDelegate& Done)
+		{
+			WhenComplete(Subsystem->FindNodeClasses(TEXT("Audio Mixer"), {}, {}, false, 0, 0, 0), Done, [this](const UMetaSoundNodeClassSearchAsyncResult& Result)
+			{
+				const FMetaSoundNodeClassGroup* Mixers = Result.Value.Results.FindByPredicate([](const FMetaSoundNodeClassGroup& Group)
+				{
+					return Group.Namespace == TEXT("AudioMixer") && Group.Name == TEXT("Audio Mixer");
+				});
+				if (!TestNotNull(TEXT("Audio Mixer group"), Mixers)
+					|| !TestEqual(TEXT("One class name per suffix"), Mixers->ClassNames.Num(), Mixers->Suffixes.Num())
+					|| !TestTrue(TEXT("Lists the mono and stereo mixers"), Mixers->ClassNames.Num() > 1))
+				{
+					return;
+				}
+				for (int32 Index = 0; Index < Mixers->ClassNames.Num(); ++Index)
+				{
+					const FMetasoundFrontendClassName& ClassName = Mixers->ClassNames[Index];
+					TestEqual(TEXT("Name is prefix and suffix"), ClassName.Name.ToString(), FString::Printf(TEXT("Audio Mixer %s"), *Mixers->Suffixes[Index]));
+
+					FMetaSoundNodeClassPins Pins;
+					const FString Raised = CaptureErrors([this, &Pins, &ClassName]() { Pins = Subsystem->DescribeNodeClass(ClassName); });
+					TestEqual(*FString::Printf(TEXT("'%s' describes without raising"), *ClassName.ToString()), Raised, FString());
+					TestFalse(*FString::Printf(TEXT("'%s' has inputs"), *ClassName.ToString()), Pins.Inputs.IsEmpty());
+				}
+			});
+		});
+
 		LatentIt(TEXT("reports the category a class declares"), [this](const FDoneDelegate& Done)
 		{
 			WhenComplete(Subsystem->FindNodeClasses(TEXT("Noise"), {}, {}), Done, [this](const UMetaSoundNodeClassSearchAsyncResult& Result)
@@ -169,7 +219,12 @@ void FMetaSoundEditorNodeClassQuerySpec::Define()
 
 		It(TEXT("rejects an unregistered class"), [this]()
 		{
-			ExpectRaise(TEXT("DescribeNodeClass: No registered MetaSound class 'UE.NoSuchNode.'"), [this]() { Subsystem->DescribeNodeClass(FMetasoundFrontendClassName(TEXT("UE"), TEXT("NoSuchNode"))); });
+			ExpectRaise(TEXT("DescribeNodeClass: No registered MetaSound class 'UE.NoSuchNode.'. FindNodeClasses lists each group's classes in ClassNames."), [this]() { Subsystem->DescribeNodeClass(FMetasoundFrontendClassName(TEXT("UE"), TEXT("NoSuchNode"))); });
+		});
+
+		It(TEXT("rejects a suffix group's name"), [this]()
+		{
+			ExpectRaise(TEXT("DescribeNodeClass: No registered MetaSound class 'AudioMixer.Audio Mixer.'. FindNodeClasses lists each group's classes in ClassNames."), [this]() { Subsystem->DescribeNodeClass(FMetasoundFrontendClassName(TEXT("AudioMixer"), TEXT("Audio Mixer"))); });
 		});
 
 		It(TEXT("rejects a call in restricted mode"), [this]()

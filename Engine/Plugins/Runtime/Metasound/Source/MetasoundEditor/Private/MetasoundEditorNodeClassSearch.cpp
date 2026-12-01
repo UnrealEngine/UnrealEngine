@@ -610,9 +610,11 @@ namespace Metasound::Editor::NodeClass::Private
 			const int32 Listed = CountToList(Members.Num(), MaxPerGroup);
 			Group.TotalClasses = Members.Num();
 			Discriminators.Reserve(Listed);
+			Group.ClassNames.Reserve(Listed);
 			for (int32 Index = 0; Index < Listed; ++Index)
 			{
 				Discriminators.Add(SegmentName(Members[Index].Discriminator));
+				Group.ClassNames.Add(Members[Index].Info.ClassName);
 			}
 
 			Ranked.Add(FRankedGroup{ Members[0].Rank, Entry.Key, MoveTemp(Group) });

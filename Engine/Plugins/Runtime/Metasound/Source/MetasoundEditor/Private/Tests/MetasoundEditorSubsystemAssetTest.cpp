@@ -1226,8 +1226,22 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 
 		It(TEXT("AddNode raises on a class that can't be added"), [this]()
 		{
-			ExpectRaise(TEXT("No node class 'UE.NoSuchNode.Audio' can be added. FindNodeClasses lists the classes that can"),
+			ExpectRaise(TEXT("No node class 'UE.NoSuchNode.Audio' can be added. FindNodeClasses lists each group's classes in ClassNames"),
 				[this]() { UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, FMetasoundFrontendClassName(TEXT("UE"), TEXT("NoSuchNode"), TEXT("Audio"))); });
+		});
+
+		It(TEXT("AddNode raises on a suffix group's name"), [this]()
+		{
+			ExpectRaise(TEXT("No node class 'AudioMixer.Audio Mixer' can be added. FindNodeClasses lists each group's classes in ClassNames"),
+				[this]() { UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, FMetasoundFrontendClassName(TEXT("AudioMixer"), TEXT("Audio Mixer"))); });
+		});
+
+		It(TEXT("AddNode adds a class a suffix group lists"), [this]()
+		{
+			const FMetasoundFrontendClassName StereoMixer(TEXT("AudioMixer"), TEXT("Audio Mixer (Stereo, 2)"));
+			FMetaSoundNodeInstance Added;
+			ExpectNoRaise([this, &Added, &StereoMixer]() { Added = UMetaSoundEditorSubsystem::AddNode(MetaSound.Get(), DefaultPage, StereoMixer); });
+			TestEqual(TEXT("Class"), Added.ClassName.ToString(), StereoMixer.ToString());
 		});
 
 		It(TEXT("AddNode raises when the page has no graph"), [this]()

@@ -106,6 +106,10 @@ struct FMetaSoundNodeClassGroup
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FString> Suffixes;
 
+	/** The listed classes, best first, in the form AddNode and DescribeNodeClass take. One per listed suffix or variant. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FMetasoundFrontendClassName> ClassNames;
+
 	/** Classes matched. More than listed when the list was capped. */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 TotalClasses = 0;

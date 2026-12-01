@@ -1082,7 +1082,7 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddNode(UObject* MetaSound, FN
 		&& Metasound::Frontend::IsNodeClassOffered(ClassInfo.AccessFlags);
 	if (!bIsOffered)
 	{
-		RaiseError(FunctionName, FString::Printf(TEXT("No node class '%s' can be added. FindNodeClasses lists the classes that can"), *ClassName.ToString()));
+		RaiseError(FunctionName, FString::Printf(TEXT("No node class '%s' can be added. FindNodeClasses lists each group's classes in ClassNames"), *ClassName.ToString()));
 		return { };
 	}
 
