@@ -243,6 +243,10 @@ private:
 
 	TWeakPtr<FOnDemandIoStore>	OnDemandIoStore;
 	TArray<FContainer>			Containers;
+#if WITH_EDITOR
+	/** Manual optional segment entry of each package, from the first optional segment (.o) container that has one, like the file package store. */
+	TMap<FPackageId, const FFilePackageStoreEntry*> OptionalSegmentEntries;
+#endif // WITH_EDITOR
 	UE::FSharedMutex			EntriesMutex;
 	UE::FMutex					UpdateMutex;
 	std::atomic<bool>			bNeedsUpdate{false};
@@ -349,6 +353,11 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 				IsDevModeEnabled()); Override == EPackageStoreEntryStatus::Missing)
 			{
 				EntryStatus = Override;
+#if WITH_EDITOR
+				// The package store asks the next backend with the same entry, and a backend sets these only when it has a segment
+				OutPackageStoreEntry.OptionalSegmentImportedPackageIds = TConstArrayView<FPackageId>();
+				OutPackageStoreEntry.bHasOptionalSegment = false;
+#endif // WITH_EDITOR
 			}
 		}
 	}
@@ -553,6 +562,16 @@ bool FOnDemandPackageStoreBackend::FindPackageEntry(
 		}
 #endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITOR
+		// The loader reads a manual optional segment as a second export bundle of the package, so it has to be told about it
+		if (const FFilePackageStoreEntry* OptionalSegmentEntry = OptionalSegmentEntries.FindRef(PackageId))
+		{
+			OutPackageStoreEntry.OptionalSegmentImportedPackageIds =
+				MakeArrayView(OptionalSegmentEntry->ImportedPackages.Data(), OptionalSegmentEntry->ImportedPackages.Num());
+			OutPackageStoreEntry.bHasOptionalSegment = true;
+		}
+#endif // WITH_EDITOR
+
 		if (bIsReferenced != nullptr)
 		{
 			if (ChunkEntryIndex == INDEX_NONE)
@@ -691,6 +710,19 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	OptionalSegmentEntries.Reset();
+	for (const FContainer& Container : Containers)
+	{
+		const FIoContainerHeaderView& ContainerHeader = Container.Container->ContainerHeader;
+		for (int32 EntryIndex = 0; EntryIndex < ContainerHeader.OptionalSegmentPackageIds.Num(); ++EntryIndex)
+		{
+			OptionalSegmentEntries.FindOrAdd(ContainerHeader.OptionalSegmentPackageIds[EntryIndex], &ContainerHeader.OptionalSegmentStoreEntries[EntryIndex]);
+		}
+	}
+	OptionalSegmentEntries.Shrink();
+#endif // WITH_EDITOR
 }
 
 #if WITH_IOSTORE_ONDEMAND_TESTS

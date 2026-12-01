@@ -458,6 +458,31 @@ static FIoStatus ValidatePackageTables(const FIoContainerHeader& Header, const F
 	return FIoStatus::Ok;
 }
 
+/** The optional segment tables are copied out of the raw header, so only the entries' own lists need checking. */
+static FIoStatus ValidateOptionalSegmentTables(const FIoContainerHeader& Header)
+{
+	const TConstArrayView<uint8> StoreEntriesBuffer = Header.OptionalSegmentStoreEntries;
+	const int32 NumPackages = Header.OptionalSegmentPackageIds.Num();
+	if (StoreEntriesBuffer.Num() < int64(NumPackages) * int64(sizeof(FFilePackageStoreEntry))
+		|| !IsAligned(StoreEntriesBuffer.GetData(), alignof(FFilePackageStoreEntry)))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header optional segment store entries are smaller than expected or misaligned");
+	}
+
+	const FFilePackageStoreEntry* StoreEntries = reinterpret_cast<const FFilePackageStoreEntry*>(StoreEntriesBuffer.GetData());
+	for (int32 Index = 0; Index < NumPackages; ++Index)
+	{
+		const FFilePackageStoreEntry& Entry = StoreEntries[Index];
+		if (!IsArrayViewInBoundsAndAligned(Entry.ImportedPackages, StoreEntriesBuffer)
+			|| !IsArrayViewInBoundsAndAligned(Entry.ShaderMapHashes, StoreEntriesBuffer))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header optional segment store entry ") << LexToString(Index) << TEXT(" is out of bounds or misaligned");
+		}
+	}
+
+	return FIoStatus::Ok;
+}
+
 static FIoStatus LoadInPlace(
 	FMemoryView RawHeader,
 	bool bLoadSoftPackageReferences,
@@ -491,7 +516,7 @@ static FIoStatus LoadInPlace(
 	{
 		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Container header package arrays are out of bounds or misaligned");
 	}
-	// Copied since the runtime does not use them
+	// Copied out of the raw header, so the view of the optional segment tables points at the copies
 	OutHeader.OptionalSegmentPackageIds = OptionalSegmentPackageIds;
 	OutHeader.OptionalSegmentStoreEntries = OptionalSegmentStoreEntries;
 	OutHeader.RedirectsNameMap = LoadNameBatch(Ar);
@@ -846,6 +871,13 @@ FIoContainerHeaderView FIoContainerHeader::AsView() const
 	View.ContainerId = ContainerId;
 	View.PackageIds = PackageIds;
 	View.StoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(StoreEntries.GetData()), PackageIds.Num());
+	// Deserialization does not check the table against the package count like Read does, so a table that is too small is not exposed
+	if (OptionalSegmentStoreEntries.Num() >= int64(OptionalSegmentPackageIds.Num()) * int64(sizeof(FFilePackageStoreEntry)))
+	{
+		View.OptionalSegmentPackageIds = OptionalSegmentPackageIds;
+		View.OptionalSegmentStoreEntries = MakeArrayView(
+			reinterpret_cast<const FFilePackageStoreEntry*>(OptionalSegmentStoreEntries.GetData()), OptionalSegmentPackageIds.Num());
+	}
 	View.SoftPackageIds = SoftPackageReferences.PackageIds;
 	if (SoftPackageReferences.bContainsSoftPackageReferences)
 	{
@@ -884,6 +916,10 @@ FIoStatus FIoContainerHeaderView::Read(
 	{
 		return Status;
 	}
+	if (FIoStatus Status = ValidateOptionalSegmentTables(Header); !Status.IsOk())
+	{
+		return Status;
+	}
 	if (!Header.RefOnlyPackages.PackageIds.IsEmpty())
 	{
 		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Container header reference-only packages cannot be read in place");
@@ -894,6 +930,9 @@ FIoStatus FIoContainerHeaderView::Read(
 	View.ContainerId = Header.ContainerId;
 	View.PackageIds = Arrays.PackageIds;
 	View.StoreEntries = MakeArrayView(reinterpret_cast<const FFilePackageStoreEntry*>(Arrays.StoreEntries.GetData()), Arrays.PackageIds.Num());
+	View.OptionalSegmentPackageIds = Header.OptionalSegmentPackageIds;
+	View.OptionalSegmentStoreEntries = MakeArrayView(
+		reinterpret_cast<const FFilePackageStoreEntry*>(Header.OptionalSegmentStoreEntries.GetData()), Header.OptionalSegmentPackageIds.Num());
 	if (Header.SoftPackageReferences.bContainsSoftPackageReferences)
 	{
 		View.SoftPackageIds = Arrays.SoftPackageIds;

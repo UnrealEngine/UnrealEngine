@@ -445,6 +445,125 @@ TEST_CASE("Core::IO::IoContainerHeader::AlignedArrays", "[Core][IO]")
 	}
 }
 
+TEST_CASE("Core::IO::IoContainerHeader::OptionalSegmentPackages", "[Core][IO]")
+{
+	// Values found once in the saved header, so the corruption section can locate the entry
+	static constexpr uint64 FirstImport = 0x0FEDCBA987654321ull;
+	static constexpr uint64 SecondImport = 0x0FEDCBA987654322ull;
+
+	FIoContainerHeader Source = MakeHeader();
+	Source.OptionalSegmentPackageIds = { FPackageId::FromValue(20) };
+	// {ImportedPackages, ShaderMapHashes}, an optional segment has no shader maps
+	const TArray<uint64> OptionalLists[] = { { FirstImport, SecondImport }, {} };
+	Source.OptionalSegmentStoreEntries = WriteListTable<uint64>(OptionalLists);
+
+	FLargeMemoryWriter SizeAr(0, true);
+	SizeAr << Source;
+	const int64 RawSize = SizeAr.TotalSize();
+	TArray<uint64> Saved = Save(Source);
+	const FMemoryView Raw = MakeMemoryView(Saved.GetData(), uint64(RawSize));
+
+	auto CheckOptionalSegment = [&Source](const FIoContainerHeaderView& View)
+	{
+		REQUIRE(View.OptionalSegmentPackageIds.Num() == 1);
+		CHECK(View.OptionalSegmentPackageIds[0] == Source.OptionalSegmentPackageIds[0]);
+		REQUIRE(View.OptionalSegmentStoreEntries.Num() == 1);
+		const FFilePackageStoreEntry& Entry = View.OptionalSegmentStoreEntries[0];
+		REQUIRE(Entry.ImportedPackages.Num() == 2);
+		CHECK(Entry.ImportedPackages[0] == FPackageId::FromValue(FirstImport));
+		CHECK(Entry.ImportedPackages[1] == FPackageId::FromValue(SecondImport));
+		CHECK(Entry.ShaderMapHashes.Num() == 0);
+	};
+
+	SECTION("Read views the optional segment entries")
+	{
+		FIoContainerHeaderView View;
+		FIoContainerHeaderStorage Storage;
+		REQUIRE(FIoContainerHeaderView::Read(FIoBuffer(FIoBuffer::Wrap, Raw), EIoContainerHeaderReadOptions::None, View, Storage).IsOk());
+		CheckOptionalSegment(View);
+		CHECK(TArray<FPackageId>(View.PackageIds) == Source.PackageIds);
+	}
+
+	SECTION("AsView views the optional segment entries of a deserialized header")
+	{
+		FMemoryReaderView Ar(Raw);
+		FIoContainerHeader Loaded;
+		Ar << Loaded;
+		REQUIRE(!Ar.IsError());
+		CheckOptionalSegment(Loaded.AsView());
+	}
+
+	SECTION("A header without optional segment packages has empty optional segment views")
+	{
+		FIoContainerHeader Header = MakeHeader();
+		const FIoContainerHeaderView View = Header.AsView();
+		CHECK(View.OptionalSegmentPackageIds.IsEmpty());
+		CHECK(View.OptionalSegmentStoreEntries.IsEmpty());
+	}
+
+	// Reads the saved header with the entry's ImportedPackages {Num, Offset} view replaced
+	auto ReadWithPatchedImportsView = [&Saved, &Raw, RawSize](uint32 Num, uint32 Offset)
+	{
+		const int64 FirstImportOffset = FindUniqueValue(Raw, FirstImport);
+		REQUIRE(FirstImportOffset != INDEX_NONE);
+		// The entry's two {Num, Offset} views come right before its lists
+		const int64 EntryOffset = FirstImportOffset - int64(2 * 2 * sizeof(uint32));
+		TArray<uint64> Corrupt = Saved;
+		uint8* ImportsView = reinterpret_cast<uint8*>(Corrupt.GetData()) + EntryOffset;
+		uint32 ImportsViewFields[2];
+		FMemory::Memcpy(ImportsViewFields, ImportsView, sizeof(ImportsViewFields));
+		REQUIRE(ImportsViewFields[0] == 2);
+		REQUIRE(ImportsViewFields[1] == 2 * 2 * sizeof(uint32));
+		const uint32 PatchedFields[2] = { Num, Offset };
+		FMemory::Memcpy(ImportsView, PatchedFields, sizeof(PatchedFields));
+		FIoContainerHeaderView View;
+		FIoContainerHeaderStorage Storage;
+		return FIoContainerHeaderView::Read(
+			FIoBuffer(FIoBuffer::Wrap, MakeMemoryView(Corrupt.GetData(), uint64(RawSize))), EIoContainerHeaderReadOptions::None, View, Storage);
+	};
+
+	SECTION("Read rejects an optional segment entry with out of bounds imports")
+	{
+		CHECK(ReadWithPatchedImportsView(2, 1u << 20).GetErrorCode() == EIoErrorCode::CorruptToc);
+	}
+
+	SECTION("Read rejects an optional segment entry with misaligned imports")
+	{
+		// One import one byte past the first one stays inside the 32 byte table, so only the alignment check fails
+		const uint32 MisalignedOffset = uint32(2 * 2 * sizeof(uint32) + 1);
+		REQUIRE(int32(MisalignedOffset + sizeof(FPackageId)) <= Source.OptionalSegmentStoreEntries.Num());
+		CHECK(ReadWithPatchedImportsView(1, MisalignedOffset).GetErrorCode() == EIoErrorCode::CorruptToc);
+	}
+
+	// Three entries need 48 bytes, more than the 32 byte table of one entry and its two imports
+	FIoContainerHeader Mismatched = MakeHeader();
+	Mismatched.OptionalSegmentPackageIds = { FPackageId::FromValue(20), FPackageId::FromValue(21), FPackageId::FromValue(22) };
+	Mismatched.OptionalSegmentStoreEntries = Source.OptionalSegmentStoreEntries;
+	REQUIRE(Mismatched.OptionalSegmentStoreEntries.Num() < Mismatched.OptionalSegmentPackageIds.Num() * int32(sizeof(FFilePackageStoreEntry)));
+
+	SECTION("Read rejects optional segment store entries smaller than the package count")
+	{
+		FLargeMemoryWriter MismatchedSizeAr(0, true);
+		MismatchedSizeAr << Mismatched;
+		TArray<uint64> MismatchedSaved = Save(Mismatched);
+		FIoContainerHeaderView View;
+		FIoContainerHeaderStorage Storage;
+		const FIoStatus Status = FIoContainerHeaderView::Read(
+			FIoBuffer(FIoBuffer::Wrap, MakeMemoryView(MismatchedSaved.GetData(), uint64(MismatchedSizeAr.TotalSize()))),
+			EIoContainerHeaderReadOptions::None, View, Storage);
+		CHECK(Status.GetErrorCode() == EIoErrorCode::CorruptToc);
+		CHECK(Status.ToString().Contains(TEXT("smaller than expected")));
+	}
+
+	SECTION("AsView exposes no optional segment entries when the store entries are smaller than the package count")
+	{
+		const FIoContainerHeaderView View = Mismatched.AsView();
+		CHECK(View.OptionalSegmentPackageIds.IsEmpty());
+		CHECK(View.OptionalSegmentStoreEntries.IsEmpty());
+		CHECK(TArray<FPackageId>(View.PackageIds) == Mismatched.PackageIds);
+	}
+}
+
 TEST_CASE("Core::IO::IoContainerHeader::RefOnlyPackages", "[Core][IO]")
 {
 	SECTION("operator<< reads a RefOnlyPackages (v6) header")

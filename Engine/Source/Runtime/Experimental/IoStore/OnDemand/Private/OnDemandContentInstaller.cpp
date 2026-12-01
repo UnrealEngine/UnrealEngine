@@ -605,6 +605,27 @@ void VisitPackageDependencies(
 				Enqueue(MoveTemp(Import));
 			}
 
+#if WITH_EDITOR
+			// A manual optional segment holds only editor-only data, so its imports get the same tolerance as the
+			// editor-only imports of a .o entry. The package itself can be local while its optional imports are on-demand.
+			for (const FPackageId& ImportedPackageId : PackageStoreEntry.OptionalSegmentImportedPackageIds)
+			{
+				FQueuedPackage Import
+				{
+					.PackageId = ImportedPackageId,
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+					.ReachedFrom = PackageId,
+					.Reason = EPackageVisitReason::Import
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+				};
+				if (bAllowMissingEditorOnlyDependencies)
+				{
+					Import.EditorOnlyReferencer = PackageId;
+				}
+				Enqueue(MoveTemp(Import));
+			}
+#endif // WITH_EDITOR
+
 			if (bIncludeSoftReferences)
 			{
 				// Soft references get no editor-only handling: IoStore writes no soft reference graph into optional segment (.o)
@@ -988,10 +1009,19 @@ void ResolveChunksToInstall(
 		for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
 		{
 			ContainerChunks.SharedContainer->ForEachPackageChunk(PackageId,
-				[&ContainerChunks, &PackageId](const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
+				[&ContainerChunks, &PackageId
+#if WITH_EDITOR
+				, &PackageChunkId
+#endif // WITH_EDITOR
+				](const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
 				{
 					const EIoChunkType ChunkType = ChunkId.GetChunkType();
-					if (ChunkType == EIoChunkType::BulkData || ChunkType == EIoChunkType::MemoryMappedBulkData)
+					bool bInstallChunk = ChunkType == EIoChunkType::BulkData || ChunkType == EIoChunkType::MemoryMappedBulkData;
+#if WITH_EDITOR
+					// The package's manual optional segment, stored in a .o container under its own chunk index
+					bInstallChunk = bInstallChunk || (ChunkType == EIoChunkType::ExportBundleData && ChunkId != PackageChunkId);
+#endif // WITH_EDITOR
+					if (bInstallChunk)
 					{
 						ContainerChunks.Add(ChunkEntryIndex);
 						LogResolvedChunk(ChunkId, ContainerChunks, &PackageId);

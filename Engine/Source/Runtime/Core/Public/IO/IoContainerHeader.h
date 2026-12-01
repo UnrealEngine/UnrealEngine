@@ -272,6 +272,10 @@ struct FIoContainerHeaderView
 	TConstArrayView<FPackageId>								PackageIds;
 	/** [PackageIds.Num()] */
 	TConstArrayView<FFilePackageStoreEntry>					StoreEntries;
+	/** Packages with a manual optional segment, only set in the header of an optional segment (.o) container */
+	TConstArrayView<FPackageId>								OptionalSegmentPackageIds;
+	/** [OptionalSegmentPackageIds.Num()], the imports of each optional segment */
+	TConstArrayView<FFilePackageStoreEntry>					OptionalSegmentStoreEntries;
 	TConstArrayView<FPackageId>								SoftPackageIds;
 	/** [PackageIds.Num()], or empty if absent or not read */
 	TConstArrayView<FFilePackageStoreEntrySoftReferences>	SoftReferences;
