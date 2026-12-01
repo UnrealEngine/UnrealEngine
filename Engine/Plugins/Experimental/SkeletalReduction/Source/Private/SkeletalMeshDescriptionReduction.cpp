@@ -690,7 +690,7 @@ namespace SkeletalSimplifier
 			};
 			const SIZE_T NumBytesPerVert = NumFloatsPerVert * sizeof(float);
 
-			float Combined[MaxBlendedFloatsPerVert];
+			float Combined[MaxBlendedFloatsPerVert] = {};
 
 			// The combined values of every pair of a collapse, NumFloatsPerVert floats each.
 			TArray<float> CombinedOfPairs;
