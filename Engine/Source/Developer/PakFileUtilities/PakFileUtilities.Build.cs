@@ -17,7 +17,7 @@ public class PakFileUtilities : ModuleRules
 			"DerivedDataCache",
 		});
 
-		if (Target.bBuildWithEditorOnlyData && Target.bCompileAgainstEngine)
+		if (Target.bBuildWithEditorOnlyData)
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 				"NetworkCacheStores",
