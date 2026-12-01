@@ -30,6 +30,7 @@ FSlateTextLayout::FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTe
 	, Children(InOwner, false)
 	, bIsPassword(false)
 	, FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
+	, bReportCulledContent(false)
 {
 
 }
@@ -183,7 +184,10 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		if (!IsAtLeastPartiallyVisible(LineDisplayOffset + FVector2f(0.f, LineView.OffsetY), LineView.Size))
 		{
 			// Let the render transform fast path know this text left content out, it can't be restored by moving cached drawing.
-			OutDrawElements.NotifyContentCulledInOnPaint();
+			if (bReportCulledContent)
+			{
+				OutDrawElements.NotifyContentCulledInOnPaint();
+			}
 			continue;
 		}
 		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
@@ -259,7 +263,10 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
 			if (!IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize()))
 			{
-				OutDrawElements.NotifyContentCulledInOnPaint();
+				if (bReportCulledContent)
+				{
+					OutDrawElements.NotifyContentCulledInOnPaint();
+				}
 				continue;
 			}
 
@@ -527,4 +534,9 @@ EFontFacesLoadingPaintPolicy FSlateTextLayout::GetFontFacesLoadingPaintPolicy() 
 void FSlateTextLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
 	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
+}
+
+void FSlateTextLayout::SetReportCulledContent(bool bInReportCulledContent)
+{
+	bReportCulledContent = bInReportCulledContent;
 }

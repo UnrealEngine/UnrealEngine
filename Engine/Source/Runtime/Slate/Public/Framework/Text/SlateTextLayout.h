@@ -45,6 +45,12 @@ public:
 	/** Sets the paint policy to use for text if the font faces are still async loading. */
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
+	/**
+	 * Sets whether OnPaint reports content it culls, so the render transform fast path repaints the owning widget
+	 * once it moves into view. Only needed when part of the layout can be culled while the rest stays cached.
+	 */
+	SLATE_API void SetReportCulledContent(bool bInReportCulledContent);
+
 protected:
 	SLATE_API FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle, bool bInLazyViewGeneration = false);
 
@@ -78,5 +84,9 @@ private:
 
 	/** The paint policy to use for the text layout if any of the font faces are still async loading. */
 	EFontFacesLoadingPaintPolicy FontFacesLoadingPaintPolicy;
+
+	/** Whether OnPaint reports culled lines and blocks to the render transform fast path. */
+	bool bReportCulledContent;
+
 	friend class FSlateTextLayoutFactory;
 };
