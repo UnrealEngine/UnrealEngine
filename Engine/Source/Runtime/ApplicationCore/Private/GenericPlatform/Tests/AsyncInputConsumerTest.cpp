@@ -695,9 +695,11 @@ bool FAsyncInputConsumerDrainStampConcurrentReadTest::RunTest(const FString& /*P
 	std::atomic<uint64> ObservedDrainCount { 0 };
 	std::atomic<bool> bStopReader { false };
 
-	TFuture<FReaderResult> Reader = Async(EAsyncExecution::Thread, [&Consumer, &ObservedDrainCount, &bStopReader]()
+	// The reader writes Result and this thread reads it only after Reader.Wait(). The future returns void
+	// because a function-local result type makes the Async work item AutoRTFM-disabled, which does not compile.
+	FReaderResult Result;
+	TFuture<void> Reader = Async(EAsyncExecution::Thread, [&Consumer, &ObservedDrainCount, &bStopReader, &Result]()
 	{
-		FReaderResult Result;
 		FAsyncInputDrainStamp Previous;
 		while (!bStopReader.load(std::memory_order_relaxed))
 		{
@@ -716,7 +718,6 @@ bool FAsyncInputConsumerDrainStampConcurrentReadTest::RunTest(const FString& /*P
 			}
 			Previous = Stamp;
 		}
-		return Result;
 	});
 
 	// Drain until the reader has seen enough drains. Bounded so a stuck reader fails instead of hanging.
@@ -729,7 +730,7 @@ bool FAsyncInputConsumerDrainStampConcurrentReadTest::RunTest(const FString& /*P
 		Consumer.ProcessQueuedEvents();
 	}
 	bStopReader.store(true, std::memory_order_relaxed);
-	const FReaderResult Result = Reader.Get();
+	Reader.Wait();
 
 	TestTrue(TEXT("The owner drained enough times"), DrainCount >= MinDrainCount);
 	TestTrue(TEXT("The reader saw enough different drains while the owner drained"), ObservedDrainCount.load(std::memory_order_relaxed) >= MinObservedDrainCount);
