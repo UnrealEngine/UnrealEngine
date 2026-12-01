@@ -92,7 +92,8 @@ public class MetaHumanPerformance : ModuleRules
 			"SpeechAnimationSolver",
 			"MetaHumanBodyTrackerInterface",
 			"EditorScriptingUtilities",
-			"OutputLog"
+			"OutputLog",
+			"RHI"
 		});
 	}
 }
