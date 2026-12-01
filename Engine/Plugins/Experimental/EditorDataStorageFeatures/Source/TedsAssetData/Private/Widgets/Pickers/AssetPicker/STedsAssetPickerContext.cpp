@@ -44,6 +44,12 @@ namespace UE::Editor::AssetData
 {
 	using namespace UE::Editor::DataStorage;
 
+	namespace Private
+	{
+		static const FTimespan PickerFilterFrameDuration = FTimespan::FromMilliseconds(5);
+		static const FTimespan PickerFilterPublishInterval = FTimespan::FromMilliseconds(100);
+	} // namespace Private
+
 	void STedsAssetPickerContext::Construct(const FArguments& InArgs)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
@@ -77,11 +83,14 @@ namespace UE::Editor::AssetData
 		// The caller's asset filter; the delegate reports rows to filter out while the node keeps rows its filter accepts, hence the inversion.
 		if (InArgs._OnShouldFilterAsset.IsBound())
 		{
-			RowSource = MakeShared<QueryStack::FRowFilterNode>(Storage, RowSource,
+			const TSharedRef<QueryStack::FRowFilterNode> AssetFilterNode = MakeShared<QueryStack::FRowFilterNode>(Storage, RowSource,
 				[OnShouldFilterAsset = InArgs._OnShouldFilterAsset](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
 				{
 					return !OnShouldFilterAsset.Execute(Context.GetCurrentRow());
 				});
+			AssetFilterNode->SetMaxFrameDuration(Private::PickerFilterFrameDuration);
+			AssetFilterNode->SetPublishInterval(Private::PickerFilterPublishInterval);
+			RowSource = AssetFilterNode;
 		}
 
 		TSharedPtr<QueryStack::IRowNode> ViewerRowsNode = RowSource;
@@ -346,7 +355,7 @@ namespace UE::Editor::AssetData
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		return MakeShared<QueryStack::FRowFilterNode>(Storage, InRowSource,
+		TSharedRef<QueryStack::FRowFilterNode> Node = MakeShared<QueryStack::FRowFilterNode>(Storage, InRowSource,
 			[PickerContext = SharedThis(this).ToWeakPtr()](TConstQueryContext<CurrentRowInfo> /*Context*/, const FVirtualPathColumn_Experimental& VirtualPathColumn)
 			{
 				if (const TSharedPtr<STedsAssetPickerContext> PickerContextPtr = PickerContext.Pin())
@@ -355,6 +364,9 @@ namespace UE::Editor::AssetData
 				}
 				return true;
 			});
+		Node->SetMaxFrameDuration(Private::PickerFilterFrameDuration);
+		Node->SetPublishInterval(Private::PickerFilterPublishInterval);
+		return Node;
 	}
 
 	bool STedsAssetPickerContext::MatchesSearchText(const FVirtualPathColumn_Experimental& VirtualPathColumn) const
