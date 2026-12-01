@@ -59,7 +59,7 @@ namespace UE::UAF::Tests::ApplyAdditiveBlendMask
 
 	// A live evaluator bound to the given skeleton, which applies a one unit translation additive onto an identity base.
 	// The base translation is zero, so the output translation of a bone equals the weight its additive was applied with.
-	// Curves work the same way, with a base of zero and an additive of one.
+	// Curves and the unbound vector work the same way, with a base of zero and an additive of one.
 	struct FApplyAdditiveFixture
 	{
 		explicit FApplyAdditiveFixture(TNotNull<USkeleton*> InSkeleton)
@@ -88,6 +88,7 @@ namespace UE::UAF::Tests::ApplyAdditiveBlendMask
 			REQUIRE(Base.FindBoneTransforms() != nullptr);
 			Base.FindBoneTransforms()->FillWithValue(FBoneTransformAnimationAttribute{ FTransform::Identity });
 			FillCurves(Base, 0.0f);
+			AddUnboundVector(Base, 0.0f);
 
 			// The additive identity has a zero scale, so only the translation is applied.
 			FPoseValueBundleStack Additive(InEvaluator.GetActiveNamedSet());
@@ -95,6 +96,7 @@ namespace UE::UAF::Tests::ApplyAdditiveBlendMask
 			REQUIRE(Additive.FindBoneTransforms() != nullptr);
 			Additive.FindBoneTransforms()->FillWithValue(FBoneTransformAnimationAttribute{ FTransform(FQuat::Identity, FVector(1.0, 0.0, 0.0), FVector::ZeroVector) });
 			FillCurves(Additive, 1.0f);
+			AddUnboundVector(Additive, 1.0f);
 
 			InEvaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Base)));
 			InEvaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Additive)));
@@ -111,6 +113,12 @@ namespace UE::UAF::Tests::ApplyAdditiveBlendMask
 			{
 				Curves->FillWithValue(FFloatAnimationAttribute{ Value });
 			}
+		}
+
+		// Adds the unbound vector of the per-value fixture to the pose.
+		static void AddUnboundVector(FPoseValueBundle& Pose, float Value)
+		{
+			REQUIRE(Pose.GetUnboundValueMaps().FindOrAdd<FVectorAnimationAttribute>()->Add(UnboundVectorName, FVectorAnimationAttribute{ FVector(Value, 0.0, 0.0) }));
 		}
 
 		TStrongObjectPtr<UAbstractSkeletonSetBinding> Binding;
@@ -196,6 +204,37 @@ TEST_CASE("FUAFApplyAdditiveAnimOp.BlendMaskFromSameSkeleton", "[UAF][UAFAnimNod
 	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.5));
 	CHECK(GetBoneWeightB(Output, SpineBoneName) == ApproxWeight(0.0));
 	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.25));
+}
+
+// A mask value of M applies the additive at M times the additive weight, so the additive weight must be applied exactly once.
+TEST_CASE("FUAFApplyAdditiveAnimOp.BlendMaskFromSameSkeletonAtHalfWeight", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+
+	// This evaluator binds curves as well as bones.
+	FPerValueEvaluatorFixture Fixture;
+	FSkeletonBlendMaskTable Table(Fixture.Skeleton.Get());
+	Table.SetValue(PelvisBoneName, 0.5f);
+	Table.SetValue(SpineBoneName, 0.5f);
+	Table.SetValue(HeadBoneName, 0.0f);
+	Table.AddCurve(CurveWithEntryName, RootBoneName);
+	Table.SetValue(CurveWithEntryName, 0.5f);
+	const TStrongObjectPtr<UUAFSkeletonBlendMask> BlendMask = Table.MakeBlendMask();
+
+	FUAFApplyAdditiveAnimOp Op;
+	Op.SetAdditiveWeight(0.5f);
+	Op.SetBlendMask(BlendMask.Get());
+	const FPoseValueBundleCoWRef OutputRef = FApplyAdditiveFixture::Apply(*Fixture.Evaluator, Op);
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(GetBoneWeightB(Output, RootBoneName) == ApproxWeight(0.5));
+	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.25));
+	CHECK(GetBoneWeightB(Output, SpineBoneName) == ApproxWeight(0.25));
+	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.0));
+	CHECK(GetCurveWeightB(Output, CurveWithEntryName) == ApproxWeight(0.25));
+
+	// The mask can't address unbound values, so they use the additive weight.
+	CHECK(GetUnboundVectorWeightB(Output, UnboundVectorName) == ApproxWeight(0.5));
 }
 
 // Weights cached before the mask skeleton gained bones are not used, so no bone receives the additive.
