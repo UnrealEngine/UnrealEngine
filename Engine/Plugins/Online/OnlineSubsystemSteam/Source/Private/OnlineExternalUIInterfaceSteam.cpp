@@ -22,6 +22,11 @@ void FOnlineAsyncEventSteamExternalUITriggered::TriggerDelegates()
 {
 	FOnlineAsyncEvent::TriggerDelegates();
 	IOnlineExternalUIPtr ExternalUIInterface = Subsystem->GetExternalUIInterface();
+	if (!ExternalUIInterface.IsValid())
+	{
+		return;
+	}
+
 	ExternalUIInterface->TriggerOnExternalUIChangeDelegates(bIsActive);
 
 	// Calling this to mimic behavior as close as possible with other platforms where this delegate is passed in (such as PS4/Xbox).
