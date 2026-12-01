@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DSP/FloatArrayMath.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundExecutableOperator.h"
@@ -115,6 +116,13 @@ namespace Metasound
 		{
 			static void GetClamped(const FAudioBuffer& InValue, const FAudioBuffer& InMin, const FAudioBuffer& InMax, FAudioBuffer& OutClamped)
 			{
+				// Clamp(0, Min, Max) is 0 exactly when Min <= 0 <= Max. An absent bound is 0, so it always qualifies.
+				if (InValue.IsAbsent() && Audio::ArrayBoundsContain(InMin.GetViewOrSilence(), InMax.GetViewOrSilence(), 0.0f))
+				{
+					OutClamped.Zero();
+					return;
+				}
+
 				// An absent input is silence, and a clamp of silence still has to honour the bounds.
 				const TArrayView<const float> InBuffer = InValue.GetViewOrSilence();
 				const TArrayView<const float> MinBuffer = InMin.GetViewOrSilence();

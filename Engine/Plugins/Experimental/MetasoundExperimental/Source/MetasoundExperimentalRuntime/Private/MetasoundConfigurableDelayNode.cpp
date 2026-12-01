@@ -251,12 +251,22 @@ namespace Metasound::Experimental
 
 			if constexpr (bIsAudioRateDelayTime)
 			{
+				// An absent delay time is no delay for the whole block, so it is set once rather than looked up per frame.
+				const bool bDelayTimeAbsent = Inputs.DelayTime->IsAbsent();
+				if (bDelayTimeAbsent && EndFrame > StartFrame)
+				{
+					DelayBuffer.SetDelayMsec(GetClampedDelayTimeMsec(0.0f));
+				}
+
 				if (FMath::IsNearlyZero(CurrentFeedbackAmount))
 				{
 					FeedbackSample = 0.0f;
 					for (int32 FrameIndex = StartFrame; FrameIndex < EndFrame; ++FrameIndex)
 					{
-						DelayBuffer.SetDelayMsec(GetClampedDelayTimeMsec(GetDelayTimeSeconds(FrameIndex)));
+						if (!bDelayTimeAbsent)
+						{
+							DelayBuffer.SetDelayMsec(GetClampedDelayTimeMsec(GetDelayTimeSeconds(FrameIndex)));
+						}
 						OutputAudio[FrameIndex] = CurrentWetLevel * DelayBuffer.ProcessAudioSample(InputAudio[FrameIndex]) + CurrentDryLevel * InputAudio[FrameIndex];
 					}
 				}
@@ -264,7 +274,10 @@ namespace Metasound::Experimental
 				{
 					for (int32 FrameIndex = StartFrame; FrameIndex < EndFrame; ++FrameIndex)
 					{
-						DelayBuffer.SetDelayMsec(GetClampedDelayTimeMsec(GetDelayTimeSeconds(FrameIndex)));
+						if (!bDelayTimeAbsent)
+						{
+							DelayBuffer.SetDelayMsec(GetClampedDelayTimeMsec(GetDelayTimeSeconds(FrameIndex)));
+						}
 						OutputAudio[FrameIndex] = CurrentWetLevel * DelayBuffer.ProcessAudioSample(InputAudio[FrameIndex] + FeedbackSample * CurrentFeedbackAmount) + CurrentDryLevel * InputAudio[FrameIndex];
 						FeedbackSample = OutputAudio[FrameIndex];
 					}

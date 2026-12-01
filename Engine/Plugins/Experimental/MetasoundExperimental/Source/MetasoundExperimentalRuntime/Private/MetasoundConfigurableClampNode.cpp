@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DSP/FloatArrayMath.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundAudioBuffer.h"
@@ -147,6 +148,13 @@ namespace Metasound::Experimental
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{
+				// Clamp(0, Min, Max) is 0 exactly when Min <= 0 <= Max. An absent bound is 0, so it always qualifies.
+				if (InputValue->IsAbsent() && Audio::ArrayBoundsContain(InputMinValue->GetViewOrSilence(), InputMaxValue->GetViewOrSilence(), 0.0f))
+				{
+					OutputValue->Zero();
+					return;
+				}
+
 				// An absent input is silence, and a clamp of silence still has to honour the bounds.
 				const TArrayView<const float> InView = InputValue->GetViewOrSilence();
 				const TArrayView<const float> MinView = InputMinValue->GetViewOrSilence();

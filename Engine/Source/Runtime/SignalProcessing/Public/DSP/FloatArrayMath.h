@@ -116,6 +116,9 @@ namespace Audio
 	 */
 	SIGNALPROCESSING_API float ArrayMaxAbsValue(const TArrayView<const float> InView);
 
+	/** Returns true if InMinView[i] <= InValue <= InMaxView[i] for every i, in one pass over both bounds. The views must be equal length. */
+	SIGNALPROCESSING_API bool ArrayBoundsContain(TArrayView<const float> InMinView, TArrayView<const float> InMaxView, float InValue);
+
 	/** Multiply the second buffer by the first buffer. */
 	SIGNALPROCESSING_API void ArrayMultiply(TArrayView<const float> InFloatBufferA, TArrayView<const float> InFloatBufferB, TArrayView<float> OutBuffer);
 

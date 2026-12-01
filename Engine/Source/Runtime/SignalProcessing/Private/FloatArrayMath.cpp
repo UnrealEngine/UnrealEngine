@@ -921,6 +921,44 @@ namespace Audio
 		}
 	}
 
+	bool ArrayBoundsContain(TArrayView<const float> InMinView, TArrayView<const float> InMaxView, float InValue)
+	{
+		checkf(InMinView.Num() == InMaxView.Num(), TEXT("Input buffers must be equal length"));
+
+		const int32 Num = InMinView.Num();
+		const float* MinData = InMinView.GetData();
+		const float* MaxData = InMaxView.GetData();
+		const int32 NumToSimd = Num & MathIntrinsics::SimdMask;
+
+		// AND the comparisons rather than reducing with min/max, which would drop a NaN bound instead of failing on it.
+		if (NumToSimd)
+		{
+			const VectorRegister4Float ValueVector = VectorSetFloat1(InValue);
+			VectorRegister4Float ContainedMask = VectorCompareEQ(ValueVector, ValueVector);
+
+			for (int32 i = 0; i < NumToSimd; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			{
+				ContainedMask = VectorBitwiseAnd(ContainedMask, VectorCompareLE(VectorLoad(&MinData[i]), ValueVector));
+				ContainedMask = VectorBitwiseAnd(ContainedMask, VectorCompareGE(VectorLoad(&MaxData[i]), ValueVector));
+			}
+
+			if (VectorMaskBits(ContainedMask) != 0xF)
+			{
+				return false;
+			}
+		}
+
+		for (int32 i = NumToSimd; i < Num; ++i)
+		{
+			if (!(MinData[i] <= InValue && MaxData[i] >= InValue))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	void ArrayMultiply(TArrayView<const float> InFloatBufferA, TArrayView<const float> InFloatBufferB, TArrayView<float> OutBuffer)
 	{
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayMultiply);

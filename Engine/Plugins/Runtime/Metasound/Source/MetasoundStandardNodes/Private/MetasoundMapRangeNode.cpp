@@ -253,15 +253,22 @@ namespace Metasound
 
 			void DoMapping()
 			{
-				// An absent input is silence, which still maps into the output range.
+				FVector2f InputRange = { *InRangeA, *InRangeB };
+				FVector2f OutputRange = { *OutRangeA, *OutRangeB };
+
+				// An absent input is silence, which maps to one value. When that value is zero the output is silence too.
+				if (Value->IsAbsent() && FMath::GetMappedRangeValueClamped(InputRange, OutputRange, 0.0f) == 0.0f)
+				{
+					OutputValue->Zero();
+					return;
+				}
+
+				// Otherwise an absent input is silence, which still maps into the output range.
 				const TArrayView<const float> InBuffer = Value->GetViewOrSilence();
 				const int32 NumSamples = InBuffer.Num();
 
 				float* OutBufferPtr = OutputValue->GetOrCreateView().GetData();
 				const float* InBufferPtr = InBuffer.GetData();
-
-				FVector2f InputRange = { *InRangeA, *InRangeB };
-				FVector2f OutputRange = { *OutRangeA, *OutRangeB };
 
 				// TODO: SIMD this
 				for (int32 i = 0; i < NumSamples; ++i)

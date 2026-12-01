@@ -114,6 +114,13 @@ namespace Metasound
 
 	void FWaveShaperOperator::Execute()
 	{
+		// Every shape is zero at zero, so silence with no bias shapes to silence. Infinite gain or amount would make it NaN.
+		if (AudioInput->IsAbsent() && *Bias == 0.0f && FMath::IsFinite(*Amount) && FMath::IsFinite(*OutputGain))
+		{
+			AudioOutput->Zero();
+			return;
+		}
+
 		// The shaper reads its input by block length, so an absent input is a block of silence.
 		const TArrayView<const float> InputAudio = AudioInput->GetViewOrSilence();
 		const TArrayView<float> OutputAudio = AudioOutput->GetOrCreateView();
