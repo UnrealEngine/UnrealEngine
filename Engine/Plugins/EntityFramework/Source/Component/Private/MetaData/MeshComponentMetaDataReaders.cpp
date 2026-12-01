@@ -124,6 +124,48 @@ bool Read::BuildMeshComponentValues(const FEntityMetaDataComposedRecord& InRecor
 	return true;
 }
 
+void Read::ReadLiveMeshComponentCollision(const verse::mesh_component& InComponent, FEntityMetaDataMeshComponentCollision& Out)
+{
+	Out.CollidableInternal = InComponent.IsCollidable();
+	Out.QueryableInternal = InComponent.IsQueryable(Eaccessor{});
+	Out.CanAffectNavigationInternal = InComponent.CanAffectNavigation();
+}
+
+bool Read::BuildMeshComponentCollision(const FEntityMetaDataComposedRecord& InRecord, FEntityMetaDataMeshComponentCollision& Out, TArray<FName>* OutStaleSources)
+{
+	// The steps of BuildMeshComponentValues, with the collision mapping
+	const FEntityMetaDataComposedComponent* Component = InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	const verse::mesh_component* Defaults = Component != nullptr && Component->Class != nullptr ? Cast<verse::mesh_component>(Component->Class->GetDefaultObject()) : nullptr;
+	if (Defaults == nullptr || !Rules::IsMeshCollisionMappingUsable())
+	{
+		return false;
+	}
+
+	const UScriptStruct* PayloadStruct = Component->Payload.GetScriptStruct();
+	const Rules::FPayloadMapping* Mapping = Rules::FindPayloadMapping(Rules::GetMeshCollisionMappingName());
+	if (PayloadStruct == nullptr || Mapping == nullptr)
+	{
+		return false;
+	}
+
+	FEntityMetaDataMeshComponentCollision Values;
+	ReadLiveMeshComponentCollision(*Defaults, Values);
+	const Rules::FPayloadMappingApplyResult Applied = Mapping->ApplyTo(*PayloadStruct, Component->Payload.GetMemory(), Values);
+	if (Applied.bNotApplied)
+	{
+		return false;
+	}
+	if (OutStaleSources != nullptr)
+	{
+		for (const FName Source : Applied.FailedSources)
+		{
+			OutStaleSources->AddUnique(Source);
+		}
+	}
+	Out = Values;
+	return true;
+}
+
 FSoftObjectPath Read::GetMeshAssetPathFromRecord(const FEntityMetaDataComposedRecord& InRecord)
 {
 	// The mesh follows from the component's class: Verse generates one class per mesh asset and Mesh is not a var, so no level can change
@@ -296,11 +338,57 @@ static Read::FComponentReader MakeMaterialsReader()
 	return MaterialsReader;
 }
 
+/**
+ * The "MeshCollision" component reader, of FEntityMetaDataMeshComponentCollision.
+ *
+ * Results:
+ *   - Read: BuildMeshComponentCollision, with the stale sources it reports;
+ *   - GetFieldSources: each field from the mesh_component property of its name;
+ *   - IsFieldUsed: the collision fields (IsMeshCollisionField);
+ *   - RefineStatus: RecordMappingDrift when the "MeshComponentCollision" mapping no longer fits. No MeshNotFromAsset: the settings hold
+ *     for a class that draws a mesh of its own too.
+ */
+static Read::FComponentReader MakeCollisionReader()
+{
+	Read::FComponentReader CollisionReader;
+	CollisionReader.Name = FName(TEXT("MeshCollision"));
+	CollisionReader.GetValuesStruct = &FEntityMetaDataMeshComponentCollision::StaticStruct;
+	CollisionReader.FindComponent = [](const FEntityMetaDataComposedRecord& InRecord)
+	{
+		return InRecord.FindComponentOfKeyType<verse::mesh_component>();
+	};
+	CollisionReader.Read = [](const FEntityMetaDataComposedRecord& InRecord, void* OutValues, TArray<FName>* OutStaleSources)
+	{
+		return Read::BuildMeshComponentCollision(InRecord, *static_cast<FEntityMetaDataMeshComponentCollision*>(OutValues), OutStaleSources);
+	};
+	CollisionReader.GetFieldSources = [](FStringView InField, TArray<FName>& OutSources, bool& bOutFromClass)
+	{
+		OutSources.Reset();
+		OutSources.Add(FName(InField));
+		bOutFromClass = false;
+	};
+	CollisionReader.IsFieldUsed = [](const UClass&, FName InField)
+	{
+		return Read::IsMeshCollisionField(InField);
+	};
+	CollisionReader.RefineStatus = [](const FEntityMetaDataComposedRecord&, const FEntityMetaDataComposedComponent&, Read::FReadResult& InOutResult)
+	{
+		if (!Rules::IsMeshCollisionMappingUsable())
+		{
+			InOutResult.Status = Read::EReadStatus::Unavailable;
+			InOutResult.Issues |= EIssue::RecordMappingDrift;
+			InOutResult.ResetStaleEntries();
+		}
+	};
+	return CollisionReader;
+}
+
 /** The mesh component's entries in the registry of component readers, at the module's static initialization. */
 static const bool bComponentReadersRegistered = []()
 {
 	Read::RegisterComponentReader(MakeMeshReader());
 	Read::RegisterComponentReader(MakeMaterialsReader());
+	Read::RegisterComponentReader(MakeCollisionReader());
 	return true;
 }();
 

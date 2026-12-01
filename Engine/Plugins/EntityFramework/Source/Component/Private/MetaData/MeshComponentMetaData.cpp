@@ -68,6 +68,39 @@ namespace verse
 			return true;
 		}
 
+		/**
+		 * How a reader fills FEntityMetaDataMeshComponentCollision from a mesh component's composed payload (BuildMeshComponentCollision):
+		 * every field from the component property of the same name. None of them is public: each is named here, checked at compile time.
+		 */
+		static bool RegisterCollision()
+		{
+			(void)GET_MEMBER_NAME_CHECKED(mesh_component, CollidableInternal);
+			(void)GET_MEMBER_NAME_CHECKED(mesh_component, QueryableInternal);
+			(void)GET_MEMBER_NAME_CHECKED(mesh_component, CanAffectNavigationInternal);
+
+			UE::EntityMetaData::Rules::FPayloadMapping Mapping;
+			Mapping.Name = UE::EntityMetaData::Rules::GetMeshCollisionMappingName();
+			Mapping.GetSourceClass = []() -> const UClass* { return mesh_component::StaticClass(); };
+			Mapping.GetDestinationStruct = []() -> const UScriptStruct* { return FEntityMetaDataMeshComponentCollision::StaticStruct(); };
+			UE::EntityMetaData::Rules::RegisterPayloadMapping(MoveTemp(Mapping));
+			return true;
+		}
+
+		/** Verse names of the properties the override record holds for the component's collision: every source of the collision mapping. */
+		static const FVerseNameSet& GetRecordedCollisionProperties()
+		{
+			static const FVerseNameSet Properties = []()
+			{
+				TArray<FName> Sources;
+				if (const UE::EntityMetaData::Rules::FPayloadMapping* Mapping = UE::EntityMetaData::Rules::FindPayloadMapping(UE::EntityMetaData::Rules::GetMeshCollisionMappingName()))
+				{
+					Mapping->GetSourceProperties(Sources);
+				}
+				return FVerseNameSet(Sources);
+			}();
+			return Properties;
+		}
+
 		/** The property the component's visibility is stored in; a hidden mesh draws nothing, whatever its visualization settings say. */
 		static FName GetVisibilityProperty()
 		{
@@ -99,6 +132,7 @@ namespace verse
 	namespace VisualizationMetaData
 	{
 		static const bool bMappingRegistered = FMeshComponentRecordMappings::RegisterVisualization();
+		static const bool bCollisionMappingRegistered = FMeshComponentRecordMappings::RegisterCollision();
 	} // namespace VisualizationMetaData
 } // namespace verse
 
@@ -140,7 +174,9 @@ static Rules::FComponentRecordRules MakeMeshComponentRecordRules()
 			{
 				return true;
 			}
-			return verse::FMeshComponentRecordMappings::GetRecordedVisualizationProperties().Contains(Rules::GetVerseNameOfRecordKey(Property.GetFName()));
+			const FName VerseName = Rules::GetVerseNameOfRecordKey(Property.GetFName());
+			return verse::FMeshComponentRecordMappings::GetRecordedVisualizationProperties().Contains(VerseName)
+				|| verse::FMeshComponentRecordMappings::GetRecordedCollisionProperties().Contains(VerseName);
 		}
 		return Object.IsA<verse::material>() && MaterialReflectionMirror::IsMaterialParameterProperty(Property);
 	};
@@ -182,6 +218,23 @@ FName Rules::GetMeshVisualizationMappingName()
 bool Read::IsMeshVisualizationField(FName InField)
 {
 	return verse::FMeshComponentRecordMappings::GetRecordedVisualizationProperties().Contains(Rules::GetVerseNameOfRecordKey(InField));
+}
+
+bool Rules::IsMeshCollisionMappingUsable()
+{
+	return IsPayloadMappingUsable(GetMeshCollisionMappingName());
+}
+
+FName Rules::GetMeshCollisionMappingName()
+{
+	// A function-local static, as GetMeshVisualizationMappingName
+	static const FName Name(TEXT("MeshComponentCollision"));
+	return Name;
+}
+
+bool Read::IsMeshCollisionField(FName InField)
+{
+	return verse::FMeshComponentRecordMappings::GetRecordedCollisionProperties().Contains(Rules::GetVerseNameOfRecordKey(InField));
 }
 
 } // namespace UE::EntityMetaData

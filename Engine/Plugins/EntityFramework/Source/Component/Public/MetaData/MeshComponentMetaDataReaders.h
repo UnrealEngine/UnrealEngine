@@ -90,6 +90,21 @@ COMPONENT_API void ReadLiveMeshComponentValues(const verse::mesh_component& InCo
  */
 COMPONENT_API bool BuildMeshComponentValues(const FEntityMetaDataComposedRecord& InRecord, FEntityMetaDataMeshComponentValues& Out, TArray<FName>* OutStaleSources = nullptr);
 
+/** A mesh component's recorded collision values (FEntityMetaDataMeshComponentCollision), read from the component object through its getters. */
+COMPONENT_API void ReadLiveMeshComponentCollision(const verse::mesh_component& InComponent, FEntityMetaDataMeshComponentCollision& Out);
+
+/**
+ * Builds the values of the record's mesh component's collision properties (FEntityMetaDataMeshComponentCollision), as
+ * BuildMeshComponentValues builds the visualization: seeded from the component class's default object, then filled from the composed
+ * payload through the "MeshComponentCollision" payload mapping. OutStaleSources gets the sources the mapping could not fill.
+ * A record saved before the collision was recorded reads the inherited values (the class defaults when no level sets them) and is not
+ * reported here: compose lists its fields in the component's StaleFields (Compose::CollectStaleFields), which the "MeshCollision" reader
+ * reports (FReadResult::StaleFields).
+ * False, Out untouched, when the record has no mesh component, its class is not in memory, the mapping no longer fits
+ * (IsMeshCollisionMappingUsable) or the component's values could not be read.
+ */
+COMPONENT_API bool BuildMeshComponentCollision(const FEntityMetaDataComposedRecord& InRecord, FEntityMetaDataMeshComponentCollision& Out, TArray<FName>* OutStaleSources = nullptr);
+
 /**
  * The path of the mesh asset an entity's mesh component draws: its component class's mesh, read from the class default's mesh wrapper
  * without loading the mesh.

@@ -19,6 +19,9 @@ namespace UE::EntityMetaData::Rules
 /** The name the visualization mapping is registered under, and its record validation (registered by the tests). */
 COMPONENT_API FName GetMeshVisualizationMappingName();
 
+/** The name the collision mapping is registered under. */
+COMPONENT_API FName GetMeshCollisionMappingName();
+
 } // namespace UE::EntityMetaData::Rules
 
 #endif // WITH_EDITORONLY_DATA

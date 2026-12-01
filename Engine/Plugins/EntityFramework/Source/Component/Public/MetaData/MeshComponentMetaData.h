@@ -165,6 +165,35 @@ struct FEntityMetaDataMeshComponentValues
 };
 
 /**
+ * The values of a mesh component's recorded collision properties, read from its entity's metadata (BuildMeshComponentCollision,
+ * UE::EntityMetaData::Read::ReadComponentValues) or from a live component (ReadLiveMeshComponentCollision).
+ *
+ * When: a consumer colliding the mesh as the live component does (verse::FVerseRigidBody): the collision mode of its body
+ * (verse::MakeCollisionEnabled of Collidable and Queryable), and whether it is relevant to navigation.
+ *
+ * Why mesh_component's names: the payload mapping fills each field from the component property of its name.
+ */
+USTRUCT()
+struct FEntityMetaDataMeshComponentCollision
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool CollidableInternal = true;
+
+	UPROPERTY()
+	bool QueryableInternal = true;
+
+	UPROPERTY()
+	bool CanAffectNavigationInternal = true;
+
+	// mesh_component's getters for the same properties
+	bool IsCollidable() const { return CollidableInternal; }
+	bool IsQueryable() const { return QueryableInternal; }
+	bool CanAffectNavigation() const { return CanAffectNavigationInternal; }
+};
+
+/**
  * What one material slot of a mesh component draws with, as values with no UObject (BuildMeshComponentMaterials); BuildMaterialInstances
  * turns them into the slots' materials.
  *
@@ -258,6 +287,9 @@ namespace UE::EntityMetaData::Read
  */
 COMPONENT_API bool IsMeshVisualizationField(FName InField);
 
+/** Whether a recorded field of a mesh component is one BuildMeshComponentCollision reads: a source of the collision mapping. */
+COMPONENT_API bool IsMeshCollisionField(FName InField);
+
 } // namespace UE::EntityMetaData::Read
 
 namespace UE::EntityMetaData::Rules
@@ -273,6 +305,9 @@ namespace UE::EntityMetaData::Rules
  * Why: a field the mapping does not fill would keep its seed.
  */
 COMPONENT_API bool IsMeshVisualizationMappingUsable();
+
+/** The same for the "MeshComponentCollision" payload mapping and FEntityMetaDataMeshComponentCollision. */
+COMPONENT_API bool IsMeshCollisionMappingUsable();
 
 } // namespace UE::EntityMetaData::Rules
 
