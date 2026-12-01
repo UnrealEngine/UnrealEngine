@@ -72,7 +72,7 @@ public:
 
 	TArray<FItem> DraggedWidgets;
 
-	/** The widget being dragged and dropped */
+	/** The transaction wrapping the move, cancelled if the drop is not handled */
 	FScopedTransaction* Transaction;
 
 	/** Constructs a new drag/drop operation */
@@ -778,7 +778,7 @@ FWidgetReference FNamedSlotModelBase::AsDraggedWidgetReference() const
 {
 	if (INamedSlotInterface* NamedSlotHost = GetNamedSlotHost())
 	{
-		// Only assign content to the named slot if it is null.
+		// Only a named slot that has content can be dragged; the dragged reference is that content.
 		if (UWidget* Content = NamedSlotHost->GetContentForSlot(SlotName))
 		{
 			return BlueprintEditor.Pin()->GetReferenceFromTemplate(Content);

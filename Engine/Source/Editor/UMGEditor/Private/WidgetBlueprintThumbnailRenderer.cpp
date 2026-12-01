@@ -74,7 +74,12 @@ public:
 	void RemoveThumbnail(const UClass* InClass)
 	{
 		check(InClass);
-		InstancedThumbnails.Remove(InClass->GetFName());
+		FInstance* RemovedThumbnail = nullptr;
+		if (InstancedThumbnails.RemoveAndCopyValue(InClass->GetFName(), RemovedThumbnail))
+		{
+			// The pool owns the instances, see Clear().
+			delete RemovedThumbnail;
+		}
 	}
 
 	void Clear()
@@ -183,8 +188,10 @@ void UWidgetBlueprintThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, 
 			FWidgetBlueprintThumbnailPool::FInstance& ThumbnailInstance = ThumbnailPool->EnsureThumbnail(ClassToGenerate);
 
 			WidgetInstance = ThumbnailInstance.Widget.Get();
-			if (!WidgetInstance)
+			// The pool is keyed by class name only, so a cached instance can belong to another class with the same name in a different package.
+			if (!WidgetInstance || WidgetInstance->GetClass() != ClassToGenerate)
 			{
+				ThumbnailInstance.WidgetClass = ClassToGenerate;
 				UWorld* World = GEditor->GetEditorWorldContext().World();
 				ThumbnailInstance.Widget = NewObject<UUserWidget>(World, ClassToGenerate, NAME_None, RF_Transient);
 				ThumbnailInstance.Widget->SetDesignerFlags(EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct);

@@ -408,10 +408,10 @@ private:
 	/** Handles clicking the locked toggle */
 	FReply OnToggleLockedInDesigner();
 
-	/** Returns a brush representing the lock item of the widget's lock button */
+	/** Returns the font glyph text representing the lock state of the widget's lock button */
 	FText GetLockBrushForWidget() const;
 
-	/** Returns a brush representing the visibility item of the widget's visibility button */
+	/** Returns the font glyph text representing the visibility state of the widget's visibility button */
 	FText GetVisibilityBrushForWidget() const;
 
 private:

@@ -56,7 +56,11 @@ namespace UE::UMGEditor::Tests
 			}
 			// Collect the deleted packages before the root goes away; unmounting with packages
 			// still live under it makes later name resolution fail for the rest of the run.
-			GEngine->ForceGarbageCollection(true);
+			// GEngine is null when the static sandbox is only destroyed at shutdown because UnregisterTestMountPoint never ran.
+			if (GEngine)
+			{
+				GEngine->ForceGarbageCollection(true);
+			}
 			FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
 		}
 

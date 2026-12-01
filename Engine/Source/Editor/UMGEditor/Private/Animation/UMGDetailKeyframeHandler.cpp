@@ -12,19 +12,38 @@ FUMGDetailKeyframeHandler::FUMGDetailKeyframeHandler(TSharedPtr<FWidgetBlueprint
 
 bool FUMGDetailKeyframeHandler::IsPropertyKeyable(const UClass* InObjectClass, const IPropertyHandle& InPropertyHandle) const
 {
-	return BlueprintEditor.Pin()->GetSequencer()->CanKeyProperty(FCanKeyPropertyParams(InObjectClass, InPropertyHandle));
+	TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = BlueprintEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return false;
+	}
+
+	TSharedPtr<ISequencer> Sequencer = PinnedEditor->GetSequencer();
+	return Sequencer.IsValid() && Sequencer->CanKeyProperty(FCanKeyPropertyParams(InObjectClass, InPropertyHandle));
 }
 
 bool FUMGDetailKeyframeHandler::IsPropertyKeyingEnabled() const
 {
+	TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = BlueprintEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return false;
+	}
 
-	UMovieSceneSequence* Sequence = BlueprintEditor.Pin()->GetSequencer()->GetRootMovieSceneSequence();
+	TSharedPtr<ISequencer> Sequencer = PinnedEditor->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	UMovieSceneSequence* Sequence = Sequencer->GetRootMovieSceneSequence();
 	return Sequence != nullptr && Sequence != UWidgetAnimation::GetNullAnimation();
 }
 
 bool FUMGDetailKeyframeHandler::IsPropertyAnimated(const IPropertyHandle& PropertyHandle, UObject *ParentObject) const
 {
-	TSharedPtr<ISequencer> Sequencer = BlueprintEditor.Pin()->GetSequencer();
+	TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = BlueprintEditor.Pin();
+	TSharedPtr<ISequencer> Sequencer = PinnedEditor.IsValid() ? PinnedEditor->GetSequencer() : TSharedPtr<ISequencer>();
 	if (Sequencer.IsValid() && Sequencer->GetFocusedMovieSceneSequence())
 	{
 		constexpr bool bCreateHandleIfMissing = false;
@@ -45,7 +64,8 @@ bool FUMGDetailKeyframeHandler::IsPropertyAnimated(const IPropertyHandle& Proper
 
 EPropertyKeyedStatus FUMGDetailKeyframeHandler::GetPropertyKeyedStatus(const IPropertyHandle& PropertyHandle) const
 {
-	TSharedPtr<ISequencer> Sequencer = BlueprintEditor.Pin()->GetSequencer();
+	TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = BlueprintEditor.Pin();
+	TSharedPtr<ISequencer> Sequencer = PinnedEditor.IsValid() ? PinnedEditor->GetSequencer() : TSharedPtr<ISequencer>();
 	if (Sequencer.IsValid())
 	{
 		return Sequencer->GetPropertyKeyedStatus(PropertyHandle);
@@ -60,5 +80,14 @@ void FUMGDetailKeyframeHandler::OnKeyPropertyClicked(const IPropertyHandle& Keye
 
 	FKeyPropertyParams KeyPropertyParams(Objects, KeyedPropertyHandle, ESequencerKeyMode::ManualKeyForced);
 
-	BlueprintEditor.Pin()->GetSequencer()->KeyProperty(KeyPropertyParams);
+	TSharedPtr<FWidgetBlueprintEditor> PinnedEditor = BlueprintEditor.Pin();
+	if (!PinnedEditor.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<ISequencer> Sequencer = PinnedEditor->GetSequencer())
+	{
+		Sequencer->KeyProperty(KeyPropertyParams);
+	}
 }

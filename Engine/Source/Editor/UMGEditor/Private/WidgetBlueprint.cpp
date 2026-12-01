@@ -941,7 +941,7 @@ bool UWidgetBlueprint::FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults&
 					SlotArgs.Add(TEXT("WidgetPath"), FText::FromString(Pair.Key));
 					SlotDiff.ToolTip = FText::Format(LOCTEXT("DIF_RequestSlotTooltip", "Slot for {WidgetTitle}\nPath: {WidgetPath}"), SlotArgs);
 					SlotDiff.DisplayString = FText::Format(LOCTEXT("DIF_RequestSlotLabel", "Slot for {WidgetTitle}"), SlotArgs);
-					Diff.Category = EDiffType::CONTROL;
+					SlotDiff.Category = EDiffType::CONTROL;
 
 					Results.Add(SlotDiff);
 				}
@@ -1390,7 +1390,7 @@ bool TryBuildSetNameForWidgets(const UClass* CurrentClass, TSet<FName>& InOutWid
 	if (const UWidgetBlueprint* WidgetBP = GetGeneratedWidgetBlueprintFromClass(CurrentClass))
 	{
 		// only search in parent class if this class isn't overwriting the root
-		if (WidgetBP->WidgetTree->RootWidget == nullptr)
+		if (WidgetBP->WidgetTree == nullptr || WidgetBP->WidgetTree->RootWidget == nullptr)
 		{
 			if (!TryBuildSetNameForWidgets(WidgetBP->ParentClass, InOutWidgetNames, InOutConflictingWidgets))
 			{
@@ -1604,7 +1604,8 @@ void UWidgetBlueprint::UpdateTickabilityStatsAndInputRegistration(bool& OutHasLa
 
 			if (bHasScriptImplementedTick || bClassRequiresNativeTick)
 			{
-				// Widget has an implemented tick or the generated class is not a direct child of UUserWidget (means it could have a native tick) then it will definitely tick
+				// Widget has an implemented script tick, or its native parent class does not opt out of native tick
+				// (no DisableNativeTick metadata, so it could have a native tick), then it will definitely tick
 				TickPrediction = EWidgetCompileTimeTickPrediction::WillTick;
 			}
 			else if (bHasAnimations || bHasLatentActions)

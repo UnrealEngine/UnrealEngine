@@ -118,13 +118,23 @@ FReply FGridSlotExtension::HandleShiftColumn(int32 ShiftAmount)
 
 void FGridSlotExtension::ShiftRow(UWidget* Widget, int32 ShiftAmount)
 {
-	UGridSlot* Slot = Cast<UGridSlot>(Widget->Slot);
+	// The preview widget may not exist (e.g. while the preview is being rebuilt).
+	UGridSlot* Slot = Widget ? Cast<UGridSlot>(Widget->Slot) : nullptr;
+	if (Slot == nullptr)
+	{
+		return;
+	}
 	Slot->SetRow(FMath::Max(Slot->GetRow() + ShiftAmount, 0));
 }
 
 void FGridSlotExtension::ShiftColumn(UWidget* Widget, int32 ShiftAmount)
 {
-	UGridSlot* Slot = Cast<UGridSlot>(Widget->Slot);
+	// The preview widget may not exist (e.g. while the preview is being rebuilt).
+	UGridSlot* Slot = Widget ? Cast<UGridSlot>(Widget->Slot) : nullptr;
+	if (Slot == nullptr)
+	{
+		return;
+	}
 	Slot->SetColumn(FMath::Max(Slot->GetColumn() + ShiftAmount, 0));
 }
 

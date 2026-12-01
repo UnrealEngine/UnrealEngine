@@ -1778,8 +1778,10 @@ FReply SDesignerView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEve
 				bool bIsRootWidgetSelected = false;
 				for (const auto& SelectedWidget : SelectedWidgets)
 				{
-					UWidget* ParentWidget = SelectedWidget.GetTemplate()->GetParent();
-					if (!ParentWidget || Cast<UNamedSlot>(ParentWidget))
+					// The template is held weakly; a stale selection must not be dragged (or dereferenced).
+					UWidget* SelectedTemplate = SelectedWidget.GetTemplate();
+					UWidget* ParentWidget = SelectedTemplate ? SelectedTemplate->GetParent() : nullptr;
+					if (!SelectedTemplate || !ParentWidget || Cast<UNamedSlot>(ParentWidget))
 					{
 						bIsRootWidgetSelected = true;
 						break;
@@ -1947,7 +1949,9 @@ FReply SDesignerView::NudgeSelectedWidget(FVector2D Nudge)
 					const UWidgetDesignerSettings* const WidgetDesignerSettings = GetDefault<UWidgetDesignerSettings>();
 
 					// Attempt to nudge the slot. 
-					if (TemplateSlot->NudgeByDesigner(Nudge, WidgetDesignerSettings->GridSnapEnabled ? TOptional<int32>(WidgetDesignerSettings->GridSnapSize) : TOptional<int32>()))
+					// The slot snaps with an integer modulo, so a non-positive GridSnapSize (hand-edited config) must not be passed.
+					const bool bCanGridSnap = WidgetDesignerSettings->GridSnapEnabled && WidgetDesignerSettings->GridSnapSize > 0;
+					if (TemplateSlot->NudgeByDesigner(Nudge, bCanGridSnap ? TOptional<int32>(WidgetDesignerSettings->GridSnapSize) : TOptional<int32>()))
 					{
 						PreviewSlot->SynchronizeFromTemplate(TemplateSlot);
 						
@@ -2378,14 +2382,20 @@ void SDesignerView::Tick( const FGeometry& AllottedGeometry, const double InCurr
 	}
 
 	TArray< TFunction<void()> >& QueuedActions = BlueprintEditor.Pin()->GetQueuedDesignerActions();
-	for ( TFunction<void()>& Action : QueuedActions )
+	// An action can queue more actions (AddPostDesignerLayoutAction); those run on the next tick.
+	const int32 NumActionsToRun = QueuedActions.Num();
+	for ( int32 ActionIndex = 0; ActionIndex < NumActionsToRun && ActionIndex < QueuedActions.Num(); ++ActionIndex )
 	{
-		Action();
+		TFunction<void()> Action = MoveTemp(QueuedActions[ActionIndex]);
+		if ( Action )
+		{
+			Action();
+		}
 	}
 
-	if ( QueuedActions.Num() > 0 )
+	if ( NumActionsToRun > 0 )
 	{
-		QueuedActions.Reset();
+		QueuedActions.RemoveAt(0, FMath::Min(NumActionsToRun, QueuedActions.Num()));
 
 		CachedWidgetGeometry.Reset();
 		FArrangedWidget WindowWidgetGeometry(PreviewHitTestRoot.ToSharedRef(), GetDesignerGeometry());
@@ -2544,7 +2554,11 @@ FReply SDesignerView::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 
 					FDragWidget DraggingWidget;
 					DraggingWidget.Widget = SelectedWidget;
-					DraggingWidget.DraggedOffset = SelectedWidgetContextMenuLocation / FVector2D(ArrangedWidget.Geometry.GetLocalSize());
+					// Zero-sized (or collapsed) widgets have no local size, don't let a division by zero propagate NaN/Inf into the drop position.
+					const FVector2D DraggedWidgetLocalSize = FVector2D(ArrangedWidget.Geometry.GetLocalSize());
+					DraggingWidget.DraggedOffset = FVector2D(
+						FMath::IsNearlyZero(DraggedWidgetLocalSize.X) ? 0.0 : SelectedWidgetContextMenuLocation.X / DraggedWidgetLocalSize.X,
+						FMath::IsNearlyZero(DraggedWidgetLocalSize.Y) ? 0.0 : SelectedWidgetContextMenuLocation.Y / DraggedWidgetLocalSize.Y);
 					DraggingWidgetCandidates.Add(DraggingWidget);
 				}
 			}
@@ -2573,7 +2587,7 @@ FReply SDesignerView::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 
 		ClearExtensionWidgets();
 
-		TSharedRef<FSelectedWidgetDragDropOp> DragOp = FSelectedWidgetDragDropOp::New(BlueprintEditor.Pin(), this, DraggingWidgets);
+		TSharedRef<FSelectedWidgetDragDropOp> DragOp = FSelectedWidgetDragDropOp::New(BlueprintEditor.Pin(), SharedThis(this), DraggingWidgets);
 		TWeakPtr<SDesignerView> WeakDesignerView = SharedThis(this);
 		DragOp->OnDragDropEnded.AddLambda([WeakDesignerView, WeakDragOp = DragOp.ToWeakPtr()]()
 			{
@@ -2748,7 +2762,7 @@ void SDesignerView::ProcessDropAndAddWidget(const FGeometry& MyGeometry, const F
 	FScopedTransaction DragAndDropTransaction(LOCTEXT("Designer_DragAddDrop", "Drag and Drop Widget"));
 	TArray<UWidget*> DragDropPreviewWidgets;
 
-	if ( SelectedDragDropOp.IsValid() && SelectedDragDropOp->Designer != this)
+	if ( SelectedDragDropOp.IsValid() && SelectedDragDropOp->Designer.Pin().Get() != this)
 	{
 		// Only accept drag drop from the same editor
 		SelectedDragDropOp.Reset();
@@ -2825,7 +2839,9 @@ void SDesignerView::ProcessDropAndAddWidget(const FGeometry& MyGeometry, const F
 				if (UPanelSlot* Slot = Parent->AddChild(Widget))
 				{
 					const UWidgetDesignerSettings* const WidgetDesignerSettings = GetDefault<UWidgetDesignerSettings>();
-					const TOptional<int32> GridSnapSize = WidgetDesignerSettings->GridSnapEnabled ? TOptional<int32>(WidgetDesignerSettings->GridSnapSize) : TOptional<int32>();
+					// The slot snaps with an integer modulo, so a non-positive GridSnapSize (hand-edited config) must not be passed.
+					const bool bCanGridSnap = WidgetDesignerSettings->GridSnapEnabled && WidgetDesignerSettings->GridSnapSize > 0;
+					const TOptional<int32> GridSnapSize = bCanGridSnap ? TOptional<int32>(WidgetDesignerSettings->GridSnapSize) : TOptional<int32>();
 					Slot->DragDropPreviewByDesigner(LocalPosition, GridSnapSize, GridSnapSize);
 
 					FDropPreview DropPreview;
@@ -3120,11 +3136,12 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 
 									}
 									// Perform grid snapping on X and Y if we need to.
-									if (bGridSnapX)
+									// A non-positive GridSnapSize can only come from a hand-edited config, skip snapping to avoid a modulo by zero.
+									if (bGridSnapX && DesignerSettings->GridSnapSize > 0)
 									{
 										NewPosition.X = ((int32)NewPosition.X) - (((int32)NewPosition.X) % DesignerSettings->GridSnapSize);
 									}
-									if (bGridSnapY)
+									if (bGridSnapY && DesignerSettings->GridSnapSize > 0)
 									{
 										NewPosition.Y = ((int32)NewPosition.Y) - (((int32)NewPosition.Y) % DesignerSettings->GridSnapSize);
 									}
@@ -3137,8 +3154,10 @@ void SDesignerView::MoveWidgets(const FGeometry& MyGeometry, const FDragDropEven
 						}
 						else
 						{
-							const TOptional<int32> XGridSnapSize = bGridSnapX ? TOptional<int32>(DesignerSettings->GridSnapSize) : TOptional<int32>();
-							const TOptional<int32> YGridSnapSize = bGridSnapY ? TOptional<int32>(DesignerSettings->GridSnapSize) : TOptional<int32>();
+							// The slot snaps with an integer modulo, so a non-positive GridSnapSize must not be passed (see the inline snapping above).
+							const bool bHasValidGridSnapSize = DesignerSettings->GridSnapSize > 0;
+							const TOptional<int32> XGridSnapSize = (bGridSnapX && bHasValidGridSnapSize) ? TOptional<int32>(DesignerSettings->GridSnapSize) : TOptional<int32>();
+							const TOptional<int32> YGridSnapSize = (bGridSnapY && bHasValidGridSnapSize) ? TOptional<int32>(DesignerSettings->GridSnapSize) : TOptional<int32>();
 							HasChangedLayout = Slot->DragDropPreviewByDesigner(LocalPosition, XGridSnapSize, YGridSnapSize);
 						}
 

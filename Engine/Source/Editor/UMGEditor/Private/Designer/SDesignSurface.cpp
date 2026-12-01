@@ -189,7 +189,7 @@ void SDesignSurface::Tick( const FGeometry& AllottedGeometry, const double InCur
 
 		if (!ActiveTimerHandle.IsValid())
 		{
-			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SDesignSurface::HandleZoomToFit));
+			ActiveTimerHandle = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SDesignSurface::HandleZoomToFit));
 		}
 	}
 }
@@ -462,8 +462,8 @@ FSlateRect SDesignSurface::ComputeSensibleBounds() const
 	FSlateRect Bounds = ComputeAreaBounds();
 	Bounds.Left -= Padding;
 	Bounds.Top -= Padding;
-	Bounds.Right -= Padding;
-	Bounds.Bottom -= Padding;
+	Bounds.Right += Padding;
+	Bounds.Bottom += Padding;
 
 	return Bounds;
 }
@@ -607,17 +607,27 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 
 	float ZoomFactor = RawZoomFactor;
 	float Inflation = 1.0f;
-	while ( ZoomFactor*Inflation*NominalGridSize <= GraphSmallestGridSize )
+	// A non-positive grid size (e.g. GridSnapSize = 0 in the config) would never satisfy this loop and hang the editor.
+	if ( ZoomFactor * NominalGridSize > 0.0f )
 	{
-		Inflation *= 2.0f;
+		while ( ZoomFactor*Inflation*NominalGridSize <= GraphSmallestGridSize )
+		{
+			Inflation *= 2.0f;
+		}
 	}
 
 	const float GridCellSize = NominalGridSize * ZoomFactor * Inflation;
 
 	FVector2f LocalGridOrigin = AllottedGeometry.AbsoluteToLocal(FVector2f(GridOrigin));
 
-	float ImageOffsetX = LocalGridOrigin.X - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.X / (GridCellSize*RulePeriod)), 0));
-	float ImageOffsetY = LocalGridOrigin.Y - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.Y / (GridCellSize*RulePeriod)), 0));
+	// Without a positive cell size the division below is inf/NaN, and no grid line is drawn anyway.
+	float ImageOffsetX = 0.0f;
+	float ImageOffsetY = 0.0f;
+	if (GridCellSize > 0.0f)
+	{
+		ImageOffsetX = LocalGridOrigin.X - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.X / (GridCellSize*RulePeriod)), 0));
+		ImageOffsetY = LocalGridOrigin.Y - ((GridCellSize*RulePeriod) * FMath::Max(FMath::CeilToInt(LocalGridOrigin.Y / (GridCellSize*RulePeriod)), 0));
+	}
 
 	// Fill the background
 	FSlateDrawElement::MakeBox(
@@ -627,7 +637,8 @@ void SDesignSurface::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, 
 		BackgroundImage
 		);
 
-	if (bDrawGridLines)
+	// The line loops below only terminate if they advance by a positive cell size.
+	if (bDrawGridLines && GridCellSize > 0.0f)
 	{
 		TArray<FVector2f> LinePoints;
 		new (LinePoints)FVector2f(0.0f, 0.0f);

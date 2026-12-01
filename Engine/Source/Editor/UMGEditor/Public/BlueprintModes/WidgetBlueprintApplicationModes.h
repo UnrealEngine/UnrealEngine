@@ -23,8 +23,6 @@ struct FWidgetBlueprintApplicationModes
 
 	static UE_API FText GetLocalizedMode(const FName InMode);
 
-	UE_DEPRECATED(5.3, "IsDebugModeEnabled is deprecated. Use IsPreviewModeEnabled instead.")
-	static UE_API bool IsDebugModeEnabled();
 	static UE_API bool IsPreviewModeEnabled();	
 
 private:

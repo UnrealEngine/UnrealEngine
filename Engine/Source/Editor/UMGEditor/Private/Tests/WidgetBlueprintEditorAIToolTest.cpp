@@ -117,7 +117,7 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 	It("CreateWidgetBlueprint sets correct parent class", [this]()
 	{
 		TestNotNull(TEXT("BP exists"), BP);
-		TestTrue(TEXT("Parent is UserWidget"), BP->ParentClass == UUserWidget::StaticClass());
+		TestTrue(TEXT("Parent is UserWidget"), BP && BP->ParentClass == UUserWidget::StaticClass());
 	});
 
 	It("CreateWidgetBlueprint creates no root", [this]()
@@ -135,7 +135,7 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 	{
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MyText"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
-		TestTrue(TEXT("Is TextBlock"), Info.Widget->IsA<UTextBlock>());
+		TestTrue(TEXT("Is TextBlock"), Info.Widget && Info.Widget->IsA<UTextBlock>());
 		TestEqual(TEXT("Name matches"), Info.WidgetName, FName("MyText"));
 	});
 
@@ -158,13 +158,13 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotTest"), RootPanelWidget);
 		TestNotNull(TEXT("Has slot"), Info.Slot.Get());
-		TestTrue(TEXT("Slot is CanvasPanelSlot"), Info.Slot->GetClass()->GetName().Contains(TEXT("CanvasPanel")));
+		TestTrue(TEXT("Slot is CanvasPanelSlot"), Info.Slot && Info.Slot->GetClass()->GetName().Contains(TEXT("CanvasPanel")));
 
 		// Add VBox, then child - VBox child should get VerticalBoxSlot
 		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), RootPanelWidget);
 		FUMGWidgetInfo VChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VChild"), VBoxInfo.Widget);
 		TestNotNull(TEXT("VChild created"), VChildInfo.Widget.Get());
-		TestTrue(TEXT("Slot is VerticalBoxSlot"), VChildInfo.Slot->GetClass()->GetName().Contains(TEXT("VerticalBox")));
+		TestTrue(TEXT("Slot is VerticalBoxSlot"), VChildInfo.Slot && VChildInfo.Slot->GetClass()->GetName().Contains(TEXT("VerticalBox")));
 	});
 
 	It("AddWidget WidgetClassPath is populated", [this]()
@@ -197,6 +197,11 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), nullptr);
 		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 
+		TestTrue(TEXT("Tree has widgets"), TreeInfo.Widgets.Num() > 0);
+		if (TreeInfo.Widgets.IsEmpty())
+		{
+			return;
+		}
 		// Root has no parent
 		TestNull(TEXT("Root parent is null"), TreeInfo.Widgets[0].Parent.Get());
 		// Child's parent is root
@@ -274,7 +279,7 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 	{
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VarTest"), nullptr);
 		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
-		TestTrue(TEXT("Is variable"), Info.Widget->bIsVariable);
+		TestTrue(TEXT("Is variable"), Info.Widget && Info.Widget->bIsVariable);
 		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles with variable"), bCompiled);
 	});
@@ -476,7 +481,7 @@ void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 
 		// ChildFocusPolicy is overriden: the parent's text is overridden with the subclass's own text.
 		TestTrue(TEXT("ChildFocusPolicy overrides the base text"), !Override.ChildFocusPolicy.Contains(Parent.ChildFocusPolicy));
-		TestTrue(TEXT("ChildFocusPolicy appends subclass text"), Override.ChildFocusPolicy.Contains(TEXT("TestChildFocusPolicyOverride")));
+		TestTrue(TEXT("ChildFocusPolicy uses subclass text"), Override.ChildFocusPolicy.Contains(TEXT("TestChildFocusPolicyOverride")));
 
 		// Fields the subclass doesn't set are inherited unchanged.
 		TestEqual(TEXT("Notes inherited"), Override.Notes, Parent.Notes);
@@ -890,7 +895,7 @@ void FWidgetBlueprintEditorAIToolTest_Resilience::Define()
 		TestFalse(TEXT("Removed widget not in GetWidgets"), bFound);
 	});
 
-	It("Null WidgetTree handled by GetWidgets", [this]()
+	It("WidgetTree without root handled by GetWidgets", [this]()
 	{
 		UWidgetBlueprint* EmptyBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
 			UE::UMGEditor::Tests::TestMountPoint, TEXT("WBP_NullTree"),
@@ -1011,23 +1016,28 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 	It("Fix2: GUID only registered after successful construct", [this]()
 	{
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("ValidWidget"), nullptr);
-		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
+		if (!TestNotNull(TEXT("Widget created"), Info.Widget.Get())) return;
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(Info.Widget.Get()->GetFName()));
 	});
 
 	It("Fix3: AddWidget + SetWidgetVariable no double GUID registration", [this]()
 	{
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("DoubleGuid"), nullptr);
-		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
+		if (!TestNotNull(TEXT("Widget created"), Info.Widget.Get())) return;
 		TestTrue(TEXT("GUID registered by AddWidget"), BP->WidgetVariableNameToGuidMap.Contains(Info.Widget.Get()->GetFName()));
 
-		FGuid GuidBefore = BP->WidgetVariableNameToGuidMap.FindChecked(Info.WidgetName);
+		const FGuid* GuidBefore = BP->WidgetVariableNameToGuidMap.Find(Info.WidgetName);
+		if (!TestNotNull(TEXT("GUID found before toggle"), GuidBefore)) return;
+		const FGuid GuidBeforeValue = *GuidBefore;
 
 		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
 		TestTrue(TEXT("Widget is now variable"), Info.Widget->bIsVariable);
 
-		FGuid GuidAfter = BP->WidgetVariableNameToGuidMap.FindChecked(Info.WidgetName);
-		TestEqual(TEXT("GUID unchanged (no double-register)"), GuidAfter, GuidBefore);
+		const FGuid* GuidAfter = BP->WidgetVariableNameToGuidMap.Find(Info.WidgetName);
+		if (TestNotNull(TEXT("GUID found after toggle"), GuidAfter))
+		{
+			TestEqual(TEXT("GUID unchanged (no double-register)"), *GuidAfter, GuidBeforeValue);
+		}
 
 		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles clean"), bCompiled);
@@ -1091,7 +1101,7 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 		TestNull(TEXT("Rename to existing name rejected"), Renamed.Widget.Get());
 
 		// Original widget unchanged
-		TestEqual(TEXT("W1 still has original name"), W1.WidgetName, OriginalW1Name);
+		TestEqual(TEXT("W1 still has original name"), W1.Widget ? W1.Widget->GetFName() : FName(NAME_None), OriginalW1Name);
 	});
 
 	It("MoveWidget reparents to new panel", [this]()
@@ -1153,7 +1163,9 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 		TestNotNull(TEXT("D created"), D.Widget.Get());
 
 		// Verify order: Root children should be A(0), D(1), B(2), C(3)
+		if (!TestNotNull(TEXT("Root panel created"), RootPanelWidget)) return;
 		TestEqual(TEXT("4 children"), RootPanelWidget->GetChildrenCount(), 4);
+		if (RootPanelWidget->GetChildrenCount() != 4) return;
 		TestEqual(TEXT("Index 0 is A"), RootPanelWidget->GetChildAt(0)->GetFName(), A.WidgetName);
 		TestEqual(TEXT("Index 1 is D"), RootPanelWidget->GetChildAt(1)->GetFName(), D.WidgetName);
 		TestEqual(TEXT("Index 2 is B"), RootPanelWidget->GetChildAt(2)->GetFName(), B.WidgetName);
@@ -1168,6 +1180,9 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("First"), RootPanelWidget);
 		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Second"), RootPanelWidget, -1);
 
+		if (!TestNotNull(TEXT("Root panel created"), RootPanelWidget)) return;
+		TestEqual(TEXT("2 children"), RootPanelWidget->GetChildrenCount(), 2);
+		if (RootPanelWidget->GetChildrenCount() != 2) return;
 		TestEqual(TEXT("First at 0"), RootPanelWidget->GetChildAt(0)->GetFName(), A.WidgetName);
 		TestEqual(TEXT("Second at 1"), RootPanelWidget->GetChildAt(1)->GetFName(), B.WidgetName);
 	});
@@ -1189,6 +1204,9 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 		TestNotNull(TEXT("Move succeeded"), Moved.Widget.Get());
 
 		// Root should be: D(0), A(1), B(2), C(3), VBox(4)
+		if (!TestNotNull(TEXT("Root panel created"), RootPanelWidget)) return;
+		TestEqual(TEXT("5 children"), RootPanelWidget->GetChildrenCount(), 5);
+		if (RootPanelWidget->GetChildrenCount() < 2) return;
 		TestEqual(TEXT("Index 0 is MD"), RootPanelWidget->GetChildAt(0)->GetFName(), D.WidgetName);
 		TestEqual(TEXT("Index 1 is MA"), RootPanelWidget->GetChildAt(1)->GetFName(), A.WidgetName);
 	});
@@ -1197,7 +1215,7 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 	{
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NonVarWidget"), nullptr);
 		FName NonVariableWidgetName = Info.WidgetName;
-		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
+		if (!TestNotNull(TEXT("Widget created"), Info.Widget.Get())) return;
 		// All widgets get GUIDs, even non-variables
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(NonVariableWidgetName));
 		TestFalse(TEXT("Not a variable"), Info.Widget->bIsVariable);
@@ -1217,7 +1235,7 @@ void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VarWidget"), nullptr);
 		FName VariableWidgetName = Info.WidgetName;
 
-		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
+		if (!TestNotNull(TEXT("Widget created"), Info.Widget.Get())) return;
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(VariableWidgetName));
 
 		// Set variable true then false - GUID must survive both transitions
@@ -1655,7 +1673,7 @@ void FWidgetBlueprintEditorAIToolTest_BindWidget::Define()
 		BP = nullptr;
 	});
 
-	It("AddWidget accepts BindWidget name with compatible class", [this]()
+	It("RenameWidget accepts BindWidget name with compatible class", [this]()
 	{
 		if (!BP) return;
 
@@ -1666,7 +1684,7 @@ void FWidgetBlueprintEditorAIToolTest_BindWidget::Define()
 		TestNotNull(TEXT("BindWidget name accepted with compatible class"), Renamed.Widget.Get());
 	});
 
-	It("AddWidget rejects BindWidget name with incompatible class", [this]()
+	It("RenameWidget rejects BindWidget name with incompatible class", [this]()
 	{
 		if (!BP) return;
 
@@ -2542,9 +2560,12 @@ void FWidgetBlueprintEditorAIToolTest_WrapWidgets::Define()
 		if (VBox && Result.Num() == 1)
 		{
 			TestEqual(TEXT("VBox still has 3 children"), VBox->GetChildrenCount(), 3);
-			TestEqual(TEXT("Index 0 is A"), VBox->GetChildAt(0)->GetFName(), A.WidgetName);
-			TestTrue(TEXT("Index 1 is the wrapper"), VBox->GetChildAt(1) == Result[0].Widget.Get());
-			TestEqual(TEXT("Index 2 is C"), VBox->GetChildAt(2)->GetFName(), C.WidgetName);
+			if (VBox->GetChildrenCount() == 3)
+			{
+				TestEqual(TEXT("Index 0 is A"), VBox->GetChildAt(0)->GetFName(), A.WidgetName);
+				TestTrue(TEXT("Index 1 is the wrapper"), VBox->GetChildAt(1) == Result[0].Widget.Get());
+				TestEqual(TEXT("Index 2 is C"), VBox->GetChildAt(2)->GetFName(), C.WidgetName);
+			}
 		}
 	});
 

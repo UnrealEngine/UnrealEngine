@@ -24,7 +24,7 @@ void FDynamicEntryBoxBaseDetails::CustomizeDetails(IDetailLayoutBuilder& DetailL
 	{
 		return;
 	}
-	EntryBox = Cast<UDynamicEntryBox>(Objects[0].Get());
+	EntryBox = Cast<UDynamicEntryBoxBase>(Objects[0].Get());
 	if (!EntryBox.IsValid())
 	{
 		return;
@@ -59,7 +59,8 @@ bool FDynamicEntryBoxBaseDetails::CanEditEntrySpacing() const
 {
 	if (EntryBox.IsValid())
 	{
-		return EntryBox->SpacingPattern.Num() == 0;
+		// Only overlay boxes use SpacingPattern, and they ignore EntrySpacing when it is not empty.
+		return EntryBox->GetBoxType() != EDynamicBoxType::Overlay || EntryBox->SpacingPattern.Num() == 0;
 	}
 	return false;
 }
@@ -68,7 +69,8 @@ bool FDynamicEntryBoxBaseDetails::CanEditAlignment() const
 {
 	if (EntryBox.IsValid())
 	{
-		return EntryBox->GetBoxType() != EDynamicBoxType::Overlay || CanEditEntrySpacing();
+		// Overlay boxes without a SpacingPattern derive the alignment from the sign of EntrySpacing.
+		return EntryBox->GetBoxType() != EDynamicBoxType::Overlay || EntryBox->SpacingPattern.Num() > 0;
 	}
 	return false;
 }

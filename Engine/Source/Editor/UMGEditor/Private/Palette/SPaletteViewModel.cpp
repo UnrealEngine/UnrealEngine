@@ -188,9 +188,13 @@ void FWidgetCatalogViewModel::BuildWidgetList()
 		}
 
 		// Remove all Favorites that may be left in the list.Typically happening when the list of favorite contains widget that were deleted since the last opening.
-		for (const FString& FavoriteName : FavoritesList)
+		// An empty catalog means the templates could not be listed (no editor or blueprint class), so it says nothing about stale favorites.
+		if (WidgetTemplateCategories.Num() > 0)
 		{
-			FavoritesPalette->Remove(FavoriteName);
+			for (const FString& FavoriteName : FavoritesList)
+			{
+				FavoritesPalette->Remove(FavoriteName);
+			}
 		}
 	}
 
@@ -218,14 +222,16 @@ void FWidgetCatalogViewModel::BuildWidgetList()
 
 void FWidgetCatalogViewModel::BuildClassWidgetList()
 {
-	const UClass* ActiveWidgetBlueprintClass = GetBlueprint()->GeneratedClass;
-	FName ActiveWidgetBlueprintClassName = ActiveWidgetBlueprintClass->GetFName();
 	TSharedPtr<FWidgetBlueprintEditor> PinnedBPEditor = BlueprintEditor.Pin();
+	const UWidgetBlueprint* ActiveWidgetBlueprint = GetBlueprint();
 
-	if (!PinnedBPEditor)
+	if (!PinnedBPEditor || !ActiveWidgetBlueprint || !ActiveWidgetBlueprint->GeneratedClass)
 	{
 		return;
 	}
+
+	const UClass* ActiveWidgetBlueprintClass = ActiveWidgetBlueprint->GeneratedClass;
+	FName ActiveWidgetBlueprintClassName = ActiveWidgetBlueprintClass->GetFName();
 
 	// Locate all UWidget classes from code and loaded widget BPs
 	TArray<UClass*> Widgets;

@@ -110,7 +110,7 @@ void UAssetThumbnailWidget::UpdateNativeAssetThumbnailWidget()
 	}
 	else
 	{
-		DisplayedWidget->SetContent(SNew(STextBlock).Text(LOCTEXT("NoAssetData", "Call SetThumbnailAsset")));
+		DisplayedWidget->SetContent(SNew(STextBlock).Text(LOCTEXT("NoAssetData", "Call SetAsset or SetAssetByObject")));
 	}
 }
 

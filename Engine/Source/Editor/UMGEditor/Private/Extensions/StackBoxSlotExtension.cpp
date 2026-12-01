@@ -115,6 +115,12 @@ FReply FStackBoxSlotExtension::HandleShiftDirection(int32 ShiftAmount)
 
 void FStackBoxSlotExtension::ShiftDirection(UWidget* Widget, int32 ShiftAmount)
 {
+	// The preview widget may not exist (e.g. while the preview is being rebuilt).
+	if (Widget == nullptr)
+	{
+		return;
+	}
+
 	UStackBox* Parent = CastChecked<UStackBox>(Widget->GetParent());
 
 	Parent->Modify();

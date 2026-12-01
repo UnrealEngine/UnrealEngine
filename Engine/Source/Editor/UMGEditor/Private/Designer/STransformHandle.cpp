@@ -27,7 +27,6 @@ void STransformHandle::Construct(const FArguments& InArgs, IUMGDesigner* InDesig
 	Designer = InDesigner;
 
 	Action = ETransformAction::None;
-	ScopedTransaction = nullptr;
 
 	DragDirection = ComputeDragDirection(InTransformDirection);
 	DragOrigin = ComputeOrigin(InTransformDirection);
@@ -89,13 +88,27 @@ FReply STransformHandle::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 
 		MouseDownPosition = FVector2D(MouseEvent.GetScreenSpacePosition());
 
-		ScopedTransaction = new FScopedTransaction(LOCTEXT("ResizeWidget", "Resize Widget"));
+		// End a previous resize that got no mouse up before the new transaction begins, so the two do not nest.
+		ScopedTransaction.Reset();
+		ScopedTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("ResizeWidget", "Resize Widget"));
 		Template->Modify();
 
 		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 
 	return FReply::Unhandled();
+}
+
+// Destroying the handle mid-resize (the selection changed) ends the resize transaction; FScopedTransaction is complete here.
+STransformHandle::~STransformHandle() = default;
+
+void STransformHandle::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	// A resize that loses the mouse capture (e.g. the window loses focus) gets no mouse up: end its transaction here
+	ScopedTransaction.Reset();
+	Action = ETransformAction::None;
+
+	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
 FReply STransformHandle::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -105,11 +118,7 @@ FReply STransformHandle::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoi
 		const bool bRequiresRecompile = false;
 		Designer->MarkDesignModifed(bRequiresRecompile);
 
-		if ( ScopedTransaction )
-		{
-			delete ScopedTransaction;
-			ScopedTransaction = nullptr;
-		}
+		ScopedTransaction.Reset();
 
 		Action = ETransformAction::None;
 		return FReply::Handled().ReleaseMouseCapture();

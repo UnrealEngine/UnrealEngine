@@ -82,6 +82,12 @@ FReply FHorizontalSlotExtension::HandleShift(int32 ShiftAmount)
 
 void FHorizontalSlotExtension::ShiftHorizontal(UWidget* Widget, int32 ShiftAmount)
 {
+	// The preview widget may not exist (e.g. while the preview is being rebuilt).
+	if (Widget == nullptr)
+	{
+		return;
+	}
+
 	UHorizontalBox* Parent = CastChecked<UHorizontalBox>(Widget->GetParent());
 
 	Parent->Modify();

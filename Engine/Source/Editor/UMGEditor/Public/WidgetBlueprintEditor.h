@@ -208,7 +208,7 @@ public:
 	/** Removes external widget whose lifetime should be managed by this editor */
 	UE_API int32 RemoveExternalEditorWidget(FName ID);
 
-	/** Gets external widget whose lifetime should be managed by this editor, NullWidget if not found */
+	/** Gets external widget whose lifetime should be managed by this editor, nullptr if not found */
 	UE_API TSharedPtr<SWidget> GetExternalEditorWidget(FName ID);
 
 	/** Toggles Anim Drawer, only used for keyboard shortcut */
@@ -307,7 +307,7 @@ public:
 	TArray< TSharedPtr<FUICommandInfo>> ToolPaletteCommands;
 
 	/** Paste Metadata */
-	FVector2D PasteDropLocation;
+	FVector2D PasteDropLocation = FVector2D::ZeroVector;
 
 protected:
 	UE_API virtual void InitializeExtenders() override;
@@ -521,7 +521,7 @@ private:
 	FWidgetReference HoveredWidget;
 
 	/** The preview becomes invalid and needs to be rebuilt on the next tick. */
-	bool bPreviewInvalidated;
+	bool bPreviewInvalidated = false;
 
 	/**  */
 	bool bIsSimulateEnabled;

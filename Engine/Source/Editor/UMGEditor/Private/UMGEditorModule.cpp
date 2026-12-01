@@ -191,7 +191,7 @@ public:
 
 		FModuleManager::Get().OnModulesChanged().Remove(ModuleChangedHandle);
 
-		if (UObjectInitialized() && bThumbnailRenderersRegistered && IConsoleManager::Get().FindConsoleVariable(TEXT("UMGEditor.ThumbnailRenderer.Enable"))->GetBool())
+		if (UObjectInitialized() && bThumbnailRenderersRegistered && CVarThumbnailRenderEnable.GetValueOnGameThread())
 		{
 			UThumbnailManager::Get().UnregisterCustomRenderer(UWidgetBlueprint::StaticClass());
 		}

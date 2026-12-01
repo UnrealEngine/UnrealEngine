@@ -537,7 +537,7 @@ void FWidgetBlueprintEditorUtils::FindAllAncestorNamedSlotHostWidgetsForContent(
 					WidgetTemplate = WidgetTemplate->GetParent();
 				}
 
-				SlotHostWidget = FindNamedSlotHostWidgetForContent(WidgetRef.GetTemplate(), WidgetTree);
+				SlotHostWidget = FindNamedSlotHostWidgetForContent(WidgetTemplate, WidgetTree);
 			}
 		}
 	}
@@ -864,6 +864,12 @@ bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBl
 	if (!ExistingPanel)
 	{
 		return true;
+	}
+
+	// Neither a loadable selected user widget nor a selected template class is available.
+	if (!WidgetClass)
+	{
+		return false;
 	}
 
 	const bool bNewWidgetClassIsAPanel = WidgetClass->IsChildOf(UPanelWidget::StaticClass());

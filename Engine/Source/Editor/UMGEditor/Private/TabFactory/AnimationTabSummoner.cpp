@@ -35,6 +35,7 @@
 #include "GraphEditorActions.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
 #include "Engine/MemberReference.h"
+#include "TabFactory/WidgetAnimationListItem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -60,19 +61,6 @@ FAnimationTabSummoner::FAnimationTabSummoner(TSharedPtr<class FWidgetBlueprintEd
 	ViewMenuTooltip = LOCTEXT("Animations_ViewMenu_ToolTip", "Opens a tab to manage animations");
 }
 
-
-struct FWidgetAnimationListItem
-{
-	FWidgetAnimationListItem(UWidgetAnimation* InAnimation, bool bInRenameRequestPending = false, bool bInNewAnimation = false )
-		: Animation(InAnimation)
-		, bRenameRequestPending(bInRenameRequestPending)
-		, bNewAnimation( bInNewAnimation )
-	{}
-
-	UWidgetAnimation* Animation;
-	bool bRenameRequestPending;
-	bool bNewAnimation;
-};
 
 /**
  * This drag drop operation allows us to move around animations in the widget tree
@@ -181,7 +169,13 @@ private:
 
 	void OnNameTextCommited(const FText& InText, ETextCommit::Type CommitInfo)
 	{
-		UWidgetAnimation* WidgetAnimation = ListItem.Pin()->Animation;
+		// Pinned once: AddWidgetAnimation refreshes the animation list, which drops the list's reference to this item
+		const TSharedPtr<FWidgetAnimationListItem> PinnedItem = ListItem.Pin();
+		if (!PinnedItem.IsValid())
+		{
+			return;
+		}
+		UWidgetAnimation* WidgetAnimation = PinnedItem->Animation;
 		UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
 
 		// Name has already been checked in OnVerifyNameTextChanged
@@ -194,7 +188,7 @@ private:
 		const bool bValidName = !OldFName.IsEqual(NewFName) && !InText.IsEmpty();
 		const bool bCanRename = (bValidName || bBindWidgetAnim);
 
-		const bool bNewAnimation = ListItem.Pin()->bNewAnimation;
+		const bool bNewAnimation = PinnedItem->bNewAnimation;
 		if (bCanRename)
 		{
 			const FString NewNameStr = NewFName.ToString();
@@ -207,8 +201,8 @@ private:
 
 				if (bNewAnimation)
 				{
-					ListItem.Pin()->bNewAnimation = false;
 					UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint, WidgetAnimation);
+					PinnedItem->MarkNewAnimationAdded();
 				}
 				else
 				{
@@ -222,8 +216,8 @@ private:
 		else if (bNewAnimation)
 		{
 			const FScopedTransaction Transaction(LOCTEXT("NewAnimation", "New Animation"));
-			ListItem.Pin()->bNewAnimation = false;
 			UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint, WidgetAnimation);
+			PinnedItem->MarkNewAnimationAdded();
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		}
 	}
@@ -481,8 +475,12 @@ private:
 
 		RefreshCurrentAnimationSelection();
 
-		UWidgetAnimation* CurrentAnim = WidgetBlueprintEditorPin->GetCurrentAnimation();
-		WidgetBlueprintEditorPin->ChangeViewedAnimation(*CurrentAnim);
+		// The current animation is weakly held and can be null once garbage collected, fall back to the null animation like a removed animation does.
+		if (WidgetBlueprintEditorPin.IsValid())
+		{
+			UWidgetAnimation* CurrentAnim = WidgetBlueprintEditorPin->GetCurrentAnimation();
+			WidgetBlueprintEditorPin->ChangeViewedAnimation(CurrentAnim ? *CurrentAnim : *UWidgetAnimation::GetNullAnimation());
+		}
 	}
 
 	void OnWidgetBlueprintTransaction()

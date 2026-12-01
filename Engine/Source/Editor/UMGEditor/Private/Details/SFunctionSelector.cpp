@@ -192,7 +192,7 @@ void SFunctionSelector::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* Own
 	// Get the current skeleton class, think header for the blueprint.
 	UBlueprintGeneratedClass* SkeletonClass = Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass);
 
-	if ( bFoundEntry == false && OwnerStruct != SkeletonClass )
+	if ( bFoundEntry == false && OwnerStruct != nullptr && OwnerStruct != SkeletonClass )
 	{
 		MenuBuilder.BeginSection("None", OwnerStruct->GetDisplayNameText());
 		MenuBuilder.AddWidget(SNew(STextBlock).Text(LOCTEXT("None", "None")), FText::GetEmpty());

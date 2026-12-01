@@ -13,8 +13,6 @@ class FWidgetPreviewApplicationMode : public FWidgetBlueprintApplicationMode
 public:
 	FWidgetPreviewApplicationMode(TSharedPtr<FWidgetBlueprintEditor> InWidgetEditor);
 
-	static bool IsDebugModeEnabled();
-
 	// FApplicationMode interface
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
 	virtual void PostActivateMode() override;

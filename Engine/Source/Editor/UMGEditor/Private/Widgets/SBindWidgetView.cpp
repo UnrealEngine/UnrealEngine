@@ -121,7 +121,7 @@ public:
 					Image = FAppStyle::GetBrush("Icons.ErrorWithColor");
 					Tooltip = LOCTEXT("BoundWidgetWrongClassTooltip", "The bound widget is not of the correct type.");
 				}
-				else if (Requirement.bIsOptional) // is not of the correct class
+				else if (Requirement.bIsOptional) // is not bound, but optional
 				{
 					Image = FAppStyle::GetBrush("Icons.FilledCircle");
 					Tooltip = LOCTEXT("BoundOptionalTooltip", "The widget is not bound but it is optional.");
@@ -351,6 +351,7 @@ void SBindWidgetView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBlue
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &SBindWidgetView::HandleObjectsReplaced);
 
 	UWidgetBlueprint* Blueprint = CastChecked<UWidgetBlueprint>(InBlueprintEditor->GetBlueprintObj());
+	WeakBlueprint = Blueprint;
 	Blueprint->OnChanged().AddRaw(this, &SBindWidgetView::HandleBlueprintChanged);
 	Blueprint->OnCompiled().AddRaw(this, &SBindWidgetView::HandleBlueprintChanged);
 
@@ -372,7 +373,8 @@ void SBindWidgetView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBlue
 
 SBindWidgetView::~SBindWidgetView()
 {
-	if (UWidgetBlueprint* Blueprint = UE::UMG::GetWidgetBlueprint(BlueprintEditor))
+	// Unbind through the blueprint registered in Construct: the editor can already be gone here.
+	if (UWidgetBlueprint* Blueprint = WeakBlueprint.Get())
 	{
 		Blueprint->OnChanged().RemoveAll(this);
 		Blueprint->OnCompiled().RemoveAll(this);

@@ -7,9 +7,11 @@
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
 #include "Math/Vector2D.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FScopedTransaction;
 class IUMGDesigner;
 class UCanvasPanelSlot;
 class UPanelSlot;
@@ -51,10 +53,12 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, IUMGDesigner* InDesigner, ETransformDirection::Type InTransformDirection);
+	virtual ~STransformHandle() override;
 
 	// SWidget interface
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 	// End SWidget interface
@@ -82,5 +86,5 @@ protected:
 	FVector2D MouseDownPosition;
 	FMargin StartingOffsets;
 
-	class FScopedTransaction* ScopedTransaction;
+	TUniquePtr<FScopedTransaction> ScopedTransaction;
 };

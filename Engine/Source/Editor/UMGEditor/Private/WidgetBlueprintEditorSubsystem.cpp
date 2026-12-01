@@ -1326,6 +1326,12 @@ bool UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(UWidgetBlu
 		}
 
 		UWidget* NewReplacementWidget = TemplateClass->Create(BP->WidgetTree);
+		if (!NewReplacementWidget)
+		{
+			// The template could not create a widget (e.g. abstract or deprecated class, or an asset that failed to load).
+			bReplacedAll = false;
+			continue;
+		}
 
 		TMap<FName, FString> ExportedProperties;
 		FWidgetBlueprintEditorUtils::ExportPropertiesToText(WidgetToReplace, ExportedProperties);
@@ -2042,7 +2048,7 @@ TArray<UWidget*> UWidgetBlueprintEditorSubsystem::PasteWidgetsInternal(FWidgetBl
 				}
 			}
 
-			FVector2D FirstWidgetPosition;
+			FVector2D FirstWidgetPosition = FVector2D::ZeroVector;
 			ParentWidget->Modify();
 			for ( UWidget* NewWidget : RootPasteWidgets )
 			{
@@ -2216,6 +2222,14 @@ TArray<FUMGWidgetInfo> UWidgetBlueprintEditorSubsystem::WrapWidgets(UWidgetBluep
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("WrapWidgets: WrapperClass '%s' is not permitted in this project."), *WrapperClass->GetName()));
+		return Result;
+	}
+
+	// The wrapper template returns null for these classes, and the wrappers below are created with CastChecked.
+	if (WrapperClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("WrapWidgets: WrapperClass '%s' is abstract or deprecated and cannot be instantiated."), *WrapperClass->GetName()));
 		return Result;
 	}
 

@@ -19,7 +19,6 @@
 #include "DragDrop/WidgetTemplateDragDropOp.h"
 
 #include "Templates/WidgetTemplateClass.h"
-#include "Templates/WidgetTemplateBlueprintClass.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -258,13 +257,9 @@ void SPaletteView::WidgetPalette_OnSelectionChanged(TSharedPtr<FWidgetViewModel>
 			}
 			else
 			{
-				TSharedPtr<FWidgetTemplateBlueprintClass> UserCreatedTemplate = StaticCastSharedPtr<FWidgetTemplateBlueprintClass>(TemplateClass);
-				if (UserCreatedTemplate.IsValid())
-				{
-					// Then pass in the asset data of selected widget
-					FAssetData UserCreatedWidget = UserCreatedTemplate->GetWidgetAssetData();
-					BlueprintEditor.Pin()->SetSelectedUserWidget(UserCreatedWidget);
-				}
+				// Unloaded blueprints can use a plain FWidgetTemplateClass, so read the asset data from the base class.
+				FAssetData UserCreatedWidget = TemplateClass->GetWidgetAssetData();
+				BlueprintEditor.Pin()->SetSelectedUserWidget(UserCreatedWidget);
 			}
 		}
 	}
@@ -299,7 +294,7 @@ void SPaletteView::LoadItemExpansion()
 
 void SPaletteView::SaveItemExpansion()
 {
-	// Restore the expansion state of the widget groups.
+	// Save the expansion state of the widget groups.
 	for ( TSharedPtr<FWidgetViewModel>& ViewModel : PaletteViewModel->GetWidgetViewModels() )
 	{
 		const bool IsExpanded = WidgetTemplatesView->IsItemExpanded(ViewModel);

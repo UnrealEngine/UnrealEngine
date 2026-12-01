@@ -198,10 +198,14 @@ private:
 		{
 			TArray<void*> RawOffsetData;
 			OffsetsHandle->AccessRawData(RawOffsetData);
-			FMargin* Offsets = reinterpret_cast<FMargin*>( RawOffsetData[0] );
+			const FMargin* Offsets = RawOffsetData.Num() > 0 ? reinterpret_cast<const FMargin*>( RawOffsetData[0] ) : nullptr;
 
-			const FString Value = FString::Printf(TEXT("(Left=%f,Top=%f,Right=%f,Bottom=%f)"), 0.0f, 0.0f, Anchors.IsStretchedHorizontal() ? 0.0f : Offsets->Right, Anchors.IsStretchedVertical() ? 0.0f : Offsets->Bottom);
-			OffsetsHandle->SetValueFromFormattedString(Value);
+			// The raw data can be empty or null when the edited objects are no longer valid.
+			if ( Offsets != nullptr )
+			{
+				const FString Value = FString::Printf(TEXT("(Left=%f,Top=%f,Right=%f,Bottom=%f)"), 0.0f, 0.0f, Anchors.IsStretchedHorizontal() ? 0.0f : Offsets->Right, Anchors.IsStretchedVertical() ? 0.0f : Offsets->Bottom);
+				OffsetsHandle->SetValueFromFormattedString(Value);
+			}
 		}
 
 		// Close the menu

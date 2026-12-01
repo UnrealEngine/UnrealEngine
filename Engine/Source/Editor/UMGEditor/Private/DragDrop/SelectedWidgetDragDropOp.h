@@ -59,7 +59,8 @@ public:
 
 	bool bShowingMessage;
 
-	IUMGDesigner* Designer;
+	/** The designer the drag started from. Held weakly: the designer view can be destroyed while the operation is still alive. */
+	TWeakPtr<IUMGDesigner> Designer;
 
-	static TSharedRef<FSelectedWidgetDragDropOp> New(TSharedPtr<FWidgetBlueprintEditor> Editor, IUMGDesigner* InDesigner, const TArray<FDraggingWidgetReference>& InWidgets);
+	static TSharedRef<FSelectedWidgetDragDropOp> New(TSharedPtr<FWidgetBlueprintEditor> Editor, const TSharedRef<IUMGDesigner>& InDesigner, const TArray<FDraggingWidgetReference>& InWidgets);
 };

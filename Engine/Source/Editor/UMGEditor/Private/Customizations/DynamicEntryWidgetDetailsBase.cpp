@@ -20,7 +20,8 @@ const UClass* FDynamicEntryWidgetDetailsBase::GetSelectedEntryClass() const
 
 void FDynamicEntryWidgetDetailsBase::HandleNewEntryClassSelected(const UClass* NewEntryClass) const
 {
-	if (EntryClassHandle.IsValid())
+	// The class picker reports null when a dropped class path fails to load.
+	if (EntryClassHandle.IsValid() && NewEntryClass != nullptr)
 	{
 		EntryClassHandle->SetValueFromFormattedString(NewEntryClass->GetPathName());
 	}

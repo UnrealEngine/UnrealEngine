@@ -82,6 +82,12 @@ FReply FVerticalSlotExtension::HandleShiftVertical(int32 ShiftAmount)
 
 void FVerticalSlotExtension::ShiftVertical(UWidget* Widget, int32 ShiftAmount)
 {
+	// The preview widget may not exist (e.g. while the preview is being rebuilt).
+	if (Widget == nullptr)
+	{
+		return;
+	}
+
 	UVerticalBox* Parent = CastChecked<UVerticalBox>(Widget->GetParent());
 
 	Parent->Modify();

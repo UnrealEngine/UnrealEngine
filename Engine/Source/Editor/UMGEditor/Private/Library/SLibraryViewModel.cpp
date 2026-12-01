@@ -32,7 +32,7 @@
 
 void FLibraryViewModel::BuildWidgetTemplateCategory(FString& Category, TArray<TSharedPtr<FWidgetTemplate>>& Templates, TArray<FString>& FavoritesList)
 {
-	//This function do not handle Favorites. So we empty the Favorite Array. See FLibraryViewModel::BuildWidgetTemplateCategory to implement favorite cleaning.
+	//This function do not handle Favorites. So we empty the Favorite Array. See FPaletteViewModel::BuildWidgetTemplateCategory to implement favorite cleaning.
 	FavoritesList.Empty();
 
 	TSharedPtr<FWidgetHeaderViewModel> Header = MakeShareable(new FWidgetHeaderViewModel());
@@ -104,7 +104,7 @@ void FWidgetTemplateListViewModel::ConstructListView(TArray<TSharedPtr<FWidgetTe
 					TemplateString.RemoveFromEnd(TEXT("_C"));
 					FilterString += bHasFilters ? "|+" : "+";
 					FilterString += TemplateString;
-					bHasFilters = false;
+					bHasFilters = true;
 				}
 			}
 		}

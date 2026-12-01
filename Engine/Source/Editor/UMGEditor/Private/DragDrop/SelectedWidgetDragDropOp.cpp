@@ -12,7 +12,10 @@ FSelectedWidgetDragDropOp::~FSelectedWidgetDragDropOp()
 {
 	if (bShowingMessage)
 	{
-		Designer->PopDesignerMessage();
+		if (TSharedPtr<IUMGDesigner> PinnedDesigner = Designer.Pin())
+		{
+			PinnedDesigner->PopDesignerMessage();
+		}
 	}
 }
 
@@ -22,7 +25,7 @@ void FSelectedWidgetDragDropOp::OnDrop(bool bDropWasHandled, const FPointerEvent
 	OnDragDropEnded.Broadcast();
 }
 
-TSharedRef<FSelectedWidgetDragDropOp> FSelectedWidgetDragDropOp::New(TSharedPtr<FWidgetBlueprintEditor> Editor, IUMGDesigner* InDesigner, const TArray<FDraggingWidgetReference>& InWidgets)
+TSharedRef<FSelectedWidgetDragDropOp> FSelectedWidgetDragDropOp::New(TSharedPtr<FWidgetBlueprintEditor> Editor, const TSharedRef<IUMGDesigner>& InDesigner, const TArray<FDraggingWidgetReference>& InWidgets)
 {
 	TSharedRef<FSelectedWidgetDragDropOp> Operation = MakeShareable(new FSelectedWidgetDragDropOp());
 	Operation->bShowingMessage = false;

@@ -849,6 +849,12 @@ void FBlueprintWidgetCustomization::ResetToDefault_RemoveBinding(TSharedPtr<IPro
 		PropertyHandle->GetOuterObjects(OuterObjects);
 		for (UObject* SelectedObject : OuterObjects)
 		{
+			// Ignore null outer objects
+			if (SelectedObject == nullptr)
+			{
+				continue;
+			}
+
 			FDelegateEditorBinding Binding;
 			Binding.ObjectName = SelectedObject->GetName();
 			Binding.PropertyName = PropertyHandle->GetProperty()->GetFName();
@@ -999,11 +1005,19 @@ void FBlueprintWidgetCustomization::CustomizeDetails( IDetailLayoutBuilder& Deta
 	CustomizedWidgets.Reserve(OutObjects.Num());
 
 	UClass* SlotBaseClasses = nullptr;
+	bool bSlotClassesMatch = true;
 	for (const TWeakObjectPtr<UObject>& Obj : OutObjects)
 	{
 		if (UWidget* Widget = Cast<UWidget>(Obj.Get()))
 		{
+			// Every selected widget is collected, even after the slot classes stop matching,
+			// so the binding customization and the extenders see the whole selection.
 			CustomizedWidgets.Add(Widget);
+			if (!bSlotClassesMatch)
+			{
+				continue;
+			}
+
 			if (Widget->Slot)
 			{
 				UClass* SlotClass = Widget->Slot->GetClass();
@@ -1014,13 +1028,13 @@ void FBlueprintWidgetCustomization::CustomizeDetails( IDetailLayoutBuilder& Deta
 				else if (SlotBaseClasses != SlotClass)
 				{
 					SlotBaseClasses = nullptr;
-					break;
+					bSlotClassesMatch = false;
 				}
 			}
 			else
 			{
 				SlotBaseClasses = nullptr;
-				break;
+				bSlotClassesMatch = false;
 			}
 		}
 	}

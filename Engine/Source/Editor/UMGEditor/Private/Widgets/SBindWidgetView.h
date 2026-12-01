@@ -12,6 +12,7 @@ class FWidgetBlueprintEditor;
 class FUICommandInfo;
 class UBlueprint;
 class UObject;
+class UWidgetBlueprint;
 
 namespace UE
 {
@@ -55,6 +56,8 @@ private:
 
 private:
 	TWeakPtr<FWidgetBlueprintEditor> BlueprintEditor;
+	/** The blueprint whose delegates we registered to, so they can be removed even if the editor is already gone. */
+	TWeakObjectPtr<UWidgetBlueprint> WeakBlueprint;
 	TWeakPtr<UE::UMG::SBindWidgetView> ListView;
 	bool bRefreshRequested;
 };

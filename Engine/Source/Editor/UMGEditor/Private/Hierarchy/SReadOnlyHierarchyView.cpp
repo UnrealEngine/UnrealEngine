@@ -348,7 +348,11 @@ void SReadOnlyHierarchyView::BuildWidgetChildren(const UWidget* Widget, TSharedP
 	{
 		for (const UWidget* Child : PanelWidget->GetAllChildren())
 		{
-			BuildWidgetChildren(Child, Parent);
+			// A slot can have null content (e.g. the content class failed to load).
+			if (Child)
+			{
+				BuildWidgetChildren(Child, Parent);
+			}
 		}
 	}
 }

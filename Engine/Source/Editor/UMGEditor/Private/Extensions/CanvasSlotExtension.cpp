@@ -335,12 +335,20 @@ FReply FCanvasSlotExtension::HandleAnchorBeginDrag(const FGeometry& Geometry, co
 {
 	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && AnchorWidgets[(int32)AnchorType].IsValid())
 	{ 
+		// The preview widget can be missing or reparented (e.g. while the preview is being rebuilt);
+		// do not start a drag (or a transaction) if there is no canvas slot to edit.
+		UWidget* PreviewWidget = SelectionCache.Num() > 0 ? SelectionCache[0].GetPreview() : nullptr;
+		UCanvasPanelSlot* PreviewCanvasSlot = PreviewWidget ? Cast<UCanvasPanelSlot>(PreviewWidget->Slot) : nullptr;
+		if (PreviewCanvasSlot == nullptr)
+		{
+			return FReply::Unhandled();
+		}
+
 		BeginTransaction(LOCTEXT("MoveAnchor", "Move Anchor"));
 
 		bMovingAnchor = true;
 		MouseDownPosition = FVector2D(Event.GetScreenSpacePosition());
 
-		UCanvasPanelSlot* PreviewCanvasSlot = Cast<UCanvasPanelSlot>(SelectionCache[0].GetPreview()->Slot);
 		BeginAnchors = PreviewCanvasSlot->GetLayout().Anchors;
 
 		Designer->PushDesignerMessage(LOCTEXT("CenterAnchorControls", "Hold [Ctrl] to update widget position"));
@@ -388,12 +396,12 @@ FReply FCanvasSlotExtension::HandleAnchorDragging(const FGeometry& Geometry, con
 		{
 			FWidgetReference& Selection = SelectionCache[0];
 			UWidget* PreviewWidget = Selection.GetPreview();
-			if ( UCanvasPanel* Canvas = Cast<UCanvasPanel>(PreviewWidget->GetParent()) )
+			if ( UCanvasPanel* Canvas = PreviewWidget ? Cast<UCanvasPanel>(PreviewWidget->GetParent()) : nullptr )
 			{
 				UCanvasPanelSlot* PreviewCanvasSlot = Cast<UCanvasPanelSlot>(PreviewWidget->Slot);
 
 				FGeometry GeometryForSlot;
-				if ( Canvas->GetGeometryForSlot(PreviewCanvasSlot, GeometryForSlot) )
+				if ( PreviewCanvasSlot && Canvas->GetGeometryForSlot(PreviewCanvasSlot, GeometryForSlot) )
 				{
 					FGeometry CanvasGeometry = Canvas->GetCanvasWidget()->GetCachedGeometry();
 					FVector2D StartLocalPosition = FVector2D(CanvasGeometry.AbsoluteToLocal(FVector2f(MouseDownPosition)));
@@ -668,14 +676,14 @@ void FCanvasSlotExtension::PaintLineWithText(FVector2D Start, FVector2D End, FTe
 		// If the lines run horizontally due to the Y's being the same:
 
 		Offset.X += ((End - Start).X - TextSize.X) * TextTransform.X;
-		// Plus a little padding (2).
+		// Plus a little padding (20).
 		Offset.Y += (TextSize.Y * TextTransform.Y) + (20.f * (TextTransform.Y >= 0.f ? 1.f : -1.f));
 	}
 	else
 	{
 		// If the lines are running vertically: 
 
-		// Plus a little padding (2).
+		// Plus a little padding (20).
 		Offset.X += (TextSize.X * TextTransform.X) + (20.f * (TextTransform.X >= 0.f ? 1.f : -1.f));
 		Offset.Y += ((End - Start).Y - TextSize.Y) * TextTransform.Y;
 	}

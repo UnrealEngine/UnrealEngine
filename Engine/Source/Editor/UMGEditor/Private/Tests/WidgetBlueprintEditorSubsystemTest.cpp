@@ -18,6 +18,7 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/ContentWidget.h"
 #include "Components/ExpandableArea.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -136,6 +137,10 @@ namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
 	/** Builds the widget with a fixed name and adds it through the production AddWidget path. */
 	inline UWidget* AddNamed(UWidgetBlueprint* Blueprint, TSubclassOf<UWidget> WidgetClass, const TCHAR* Name, UWidget* Parent)
 	{
+		if (!Blueprint || !Blueprint->WidgetTree)
+		{
+			return nullptr;
+		}
 		UWidget* Widget = Blueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass, FName(Name));
 		FText Error;
 		if (!UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Widget, Parent, INDEX_NONE, Error))
@@ -147,6 +152,10 @@ namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
 
 	inline UWidget* AddToSlot(UWidgetBlueprint* Blueprint, UWidget* Host, FName SlotName, TSubclassOf<UWidget> WidgetClass, const TCHAR* Name)
 	{
+		if (!Blueprint || !Blueprint->WidgetTree)
+		{
+			return nullptr;
+		}
 		UWidget* Widget = Blueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass, FName(Name));
 		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Host), SlotName, Widget);
 		return Widget;
@@ -191,12 +200,12 @@ namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
 
 	inline FString DescribeTree(UWidgetBlueprint* Blueprint)
 	{
-		return Describe(Blueprint->WidgetTree->RootWidget);
+		return (Blueprint && Blueprint->WidgetTree) ? Describe(Blueprint->WidgetTree->RootWidget) : FString(TEXT("<null>"));
 	}
 
 	inline UWidget* Find(UWidgetBlueprint* Blueprint, const TCHAR* Name)
 	{
-		return Blueprint->WidgetTree->FindWidget(FName(Name));
+		return (Blueprint && Blueprint->WidgetTree) ? Blueprint->WidgetTree->FindWidget(FName(Name)) : nullptr;
 	}
 
 	inline UPanelWidget* FindPanel(UWidgetBlueprint* Blueprint, const TCHAR* Name)
@@ -2214,6 +2223,21 @@ void FWidgetBlueprintEditorSubsystemSpec_WrapWidgets::Define()
 		}
 	});
 
+	It("returns nothing for an abstract wrapper class and leaves the tree unchanged", [this]()
+	{
+		// UPanelWidget is abstract: the wrapper template cannot create it, so the wrap must be refused up front.
+		UWidget* A = OpTest::Find(Blueprint, TEXT("A"));
+		if (!TestNotNull(TEXT("fixture widget A"), A))
+		{
+			return;
+		}
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		TestEqual(TEXT("abstract class"), OpTest::Wrap(Blueprint, { A }, UPanelWidget::StaticClass()).Num(), 0);
+		TestEqual(TEXT("tree unchanged"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
 	It("returns nothing for a null blueprint, a null class or an empty list", [this]()
 	{
 		const OpTest::FUndoProbe Probe;
@@ -2940,6 +2964,23 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate::Define()
 	AfterEach([this]()
 	{
 		Blueprint = nullptr;
+	});
+
+	It("fails for an abstract template class and leaves the tree unchanged", [this]()
+	{
+		// UContentWidget is abstract, so the template cannot create a replacement widget.
+		// Named slot content is used because clearing a named slot succeeds, which reaches the null replacement path.
+		UWidget* H = OpTest::Find(Blueprint, TEXT("H"));
+		if (!TestNotNull(TEXT("fixture named slot content H"), H))
+		{
+			return;
+		}
+		const FString Before = OpTest::DescribeTree(Blueprint);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, H, UContentWidget::StaticClass(), Error));
+		TestFalse(TEXT("error set"), Error.IsEmpty());
+		TestEqual(TEXT("tree unchanged"), OpTest::DescribeTree(Blueprint), Before);
 	});
 
 	It("rejects a single-child template for a panel with several children", [this]()
