@@ -167,11 +167,14 @@ struct FPlayCheckCaptureOptions
 	int32 PlaybackFps;
 
 	// Discard the first N captured frames so TSR/Lumen temporal history converges before the clip
-	// starts. Default 0.
+	// starts. Default 0. A capture that resizes a filmed viewport (its Resolution differs from the viewport's size)
+	// discards at least 8, and one whose lighting needs settling at least the settle's frames (a Realtime one starts
+	// recording once the settle ends instead); manifest.json records warmup_frames_requested and the warmup_frames used.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 WarmupFrames;
 
-	// Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: the warm-up
+	// Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: unless every
+	// filmed world has settled since its last new content (a play session's start, a level streaming in), the warm-up
 	// runs a few frames that force Lumen to converge before frame 0 (none of them is saved), and lighting that re-settles
 	// mid-capture (a level streaming into a filmed world, a client leaving Headless) flags its frames "lighting_unsettled"
 	// in manifest.json. Turn it off only to film Lumen's own convergence.
@@ -199,10 +202,13 @@ struct FPlayCheckCaptureOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bInputData;
 
-	// Inputs in this capture's pixels. Default true. A Realtime capture turns PlayCheck's live input display on for its
+	// Inputs in this capture's pixels. Default false, so reviewers never take it for game UI; manifest.json records the
+	// inputs either way (InputData). A Realtime capture turns PlayCheck's live input display on for its
 	// duration (even with capture.InputDisplay 0) in the window of every filmed player PlayCheck drives, so the mp4
 	// records it: composited into the frames with bShowUI off, filmed off the screen with it on. So does a Fixed or
-	// Dilation capture; with capture.GpuRecorder 0 it burns the input display into its saved frames after capture.
+	// Dilation capture; with capture.GpuRecorder 0 it burns the input display into its saved frames after capture. Off,
+	// frames composited at Resolution leave the live display out even while a window shows it; footage filmed off the
+	// screen shows what the window shows.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bInputBurnIn;
 
@@ -369,6 +375,17 @@ struct FPlayCheckCaptureResult
 	// True when the frames landed, or a recorder's mp4 did. An mp4 failure does not clear it.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	bool bSuccess = false;
+
+	// True when a bounded wait ran out before the run delivered: the run is still in flight, in StillRunningState, and
+	// nothing else here but RunToken is filled in. Not a failure: wait again for the same run.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bStillRunning = false;
+
+	// The capture engine's state when a bounded wait ran out, as GetCaptureStatus reports it: Capturing, FlushingFrames,
+	// ComposingSheets or EncodingMp4 while the run works, Completed or Failed while its result is being delivered. Idle on
+	// a delivered result.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	EPlayCheckCaptureState StillRunningState = EPlayCheckCaptureState::Idle;
 
 	// Why the run failed, e.g. "world_teardown" when play ended mid-capture, or "no_frames_delivered"
 	// when it ended with no frame and no realtime mp4. Empty on success.

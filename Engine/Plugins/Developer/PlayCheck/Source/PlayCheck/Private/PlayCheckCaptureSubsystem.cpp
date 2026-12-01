@@ -53,6 +53,25 @@ void UPlayCheckCaptureSubsystem::Deinitialize()
 		Failing->SetError(FString::Printf(
 			TEXT("the capture subsystem shut down before run %lld delivered its result"), RunToken));
 	}
+	if (BoundedWaitTickHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(BoundedWaitTickHandle);
+		BoundedWaitTickHandle.Reset();
+	}
+	// Failed one at a time out of the map, as above.
+	while (!BoundedWaits.IsEmpty())
+	{
+		TStrongObjectPtr<UPlayCheckCaptureAsyncResult> Failing;
+		{
+			TMap<TObjectPtr<UPlayCheckCaptureAsyncResult>, double>::TIterator Bounded = BoundedWaits.CreateIterator();
+			Failing.Reset(Bounded.Key().Get());
+			Bounded.RemoveCurrent();
+		}
+		check(Failing);
+		UE_LOGF(LogPlayCheck, Warning, "Deinitialize: failing a bounded wait on run %lld, which had not delivered", Failing->RunToken);
+		Failing->SetError(FString::Printf(
+			TEXT("the capture subsystem shut down before run %lld delivered its result"), Failing->RunToken));
+	}
 #endif
 
 	Super::Deinitialize();
@@ -187,6 +206,20 @@ void UPlayCheckCaptureSubsystem::HandleCaptureCompleted(const FPlayCheckBurstRes
 		check(Completing);
 		CompleteAsyncResult(*Completing, Delivered);
 	}
+	// Out of the map first and held strongly, for the same reason.
+	TArray<TStrongObjectPtr<UPlayCheckCaptureAsyncResult>> BoundedCompleting;
+	for (TMap<TObjectPtr<UPlayCheckCaptureAsyncResult>, double>::TIterator Bounded = BoundedWaits.CreateIterator(); Bounded; ++Bounded)
+	{
+		if (Bounded.Key()->RunToken == Delivered.RunToken)
+		{
+			BoundedCompleting.Emplace(Bounded.Key().Get());
+			Bounded.RemoveCurrent();
+		}
+	}
+	for (const TStrongObjectPtr<UPlayCheckCaptureAsyncResult>& Completing : BoundedCompleting)
+	{
+		CompleteAsyncResult(*Completing, Delivered);
+	}
 #endif
 }
 
@@ -246,6 +279,83 @@ UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::WaitForCaptureAsync(co
 	return MakeRefusedAsyncResult(FString::Printf(
 		TEXT("run %lld is neither in flight nor one of the last %d runs delivered (last delivered: %lld)"),
 		RunToken, MaxRecentResults, LastResult.RunToken));
+}
+
+UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::WaitForCaptureWithin(const TOptional<int64> RunToken, const double MaxWaitSeconds)
+{
+	// Written so a NaN fails it too.
+	if (!(MaxWaitSeconds >= 0.0 && MaxWaitSeconds <= MaxBoundedWaitSeconds))
+	{
+		return MakeRefusedAsyncResult(FString::Printf(TEXT("MaxWaitSeconds must be 0..%.0f, got %s"), MaxBoundedWaitSeconds,
+			*FString::SanitizeFloat(MaxWaitSeconds)));
+	}
+	const int64 ActiveRunToken = static_cast<int64>(FPlayCheckModule::Get().GetActiveRunToken());
+	const int64 WaitedToken = RunToken.IsSet() ? RunToken.GetValue() : (ActiveRunToken != 0 ? ActiveRunToken : LastResult.RunToken);
+	if (WaitedToken == 0)
+	{
+		return MakeRefusedAsyncResult(TEXT("no capture is in flight and none has delivered yet -- StartCapture starts one"));
+	}
+	// Delivered, refused, or the run's shared awaitable, which only its delivery completes.
+	UPlayCheckCaptureAsyncResult* const Unbounded = WaitForCaptureAsync(WaitedToken);
+	if (Unbounded->bIsComplete)
+	{
+		return Unbounded;
+	}
+	UPlayCheckCaptureAsyncResult* const Bounded = NewObject<UPlayCheckCaptureAsyncResult>(GetTransientPackage());
+	Bounded->RunToken = WaitedToken;
+	if (MaxWaitSeconds == 0.0)
+	{
+		CompleteStillRunning(*Bounded);
+		return Bounded;
+	}
+	BoundedWaits.Add(Bounded, FPlatformTime::Seconds() + MaxWaitSeconds);
+	if (!BoundedWaitTickHandle.IsValid())
+	{
+		BoundedWaitTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UPlayCheckCaptureSubsystem::TickBoundedWaits));
+	}
+	UE_LOGF(LogPlayCheck, Log, "WaitForCapture: waiting at most %.1f s for run %lld", MaxWaitSeconds, WaitedToken);
+	return Bounded;
+}
+
+bool UPlayCheckCaptureSubsystem::TickBoundedWaits(const float /*DeltaSeconds*/)
+{
+	const double NowSeconds = FPlatformTime::Seconds();
+	// Out of the map first and held strongly: completing one runs script listeners, which may start another wait.
+	TArray<TStrongObjectPtr<UPlayCheckCaptureAsyncResult>> Expired;
+	for (TMap<TObjectPtr<UPlayCheckCaptureAsyncResult>, double>::TIterator Bounded = BoundedWaits.CreateIterator(); Bounded; ++Bounded)
+	{
+		if (NowSeconds >= Bounded.Value())
+		{
+			Expired.Emplace(Bounded.Key().Get());
+			Bounded.RemoveCurrent();
+		}
+	}
+	for (const TStrongObjectPtr<UPlayCheckCaptureAsyncResult>& Completing : Expired)
+	{
+		CompleteStillRunning(*Completing);
+	}
+	if (BoundedWaits.IsEmpty())
+	{
+		// Returning false removes this ticker, so it must not be removed again.
+		BoundedWaitTickHandle.Reset();
+		return false;
+	}
+	return true;
+}
+
+void UPlayCheckCaptureSubsystem::CompleteStillRunning(UPlayCheckCaptureAsyncResult& AsyncResult) const
+{
+	FPlayCheckCaptureResult StillRunning;
+	StillRunning.RunToken = AsyncResult.RunToken;
+	StillRunning.bStillRunning = true;
+	StillRunning.StillRunningState = GetCaptureState();
+	UE_LOGF(LogPlayCheck, Log, "WaitForCapture: run %lld is still in flight (%ls); returned so the caller can wait again",
+		StillRunning.RunToken, *UEnum::GetValueAsString(StillRunning.StillRunningState));
+	if (!AsyncResult.SetValue(StillRunning))
+	{
+		UE_LOGF(LogPlayCheck, Warning, "WaitForCapture: the bounded wait on run %lld was already completed by its caller -- error='%ls'",
+			StillRunning.RunToken, *AsyncResult.Error);
+	}
 }
 
 UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::MakeRefusedAsyncResult(const FString& Error) const

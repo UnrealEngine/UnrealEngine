@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "PlayCheckCaptureTypes.h"
 #include "Misc/EngineVersionComparison.h"
@@ -116,6 +117,17 @@ public:
 	// delivered. Completed at once with an Error for any other token.
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
 	UE_API UPlayCheckCaptureAsyncResult* WaitForCaptureAsync(int64 RunToken);
+
+	// UE6: WaitForCaptureAsync bounded in time, for callers whose own client gives up on a call that sends nothing for a
+	// while. Waits on RunToken's run, or when it is unset on the run in flight, else the last run delivered. Completes as
+	// WaitForCaptureAsync's result does once that run delivers, or once MaxWaitSeconds (0..MaxBoundedWaitSeconds) have
+	// passed with a value whose bStillRunning is set and whose StillRunningState says where the run is, never an error,
+	// so the caller can wait again. 0 reports at once. Refused at once for a MaxWaitSeconds out of range, for a token
+	// WaitForCaptureAsync refuses, and when no run is in flight and none has been delivered.
+	UE_API UPlayCheckCaptureAsyncResult* WaitForCaptureWithin(TOptional<int64> RunToken, double MaxWaitSeconds);
+
+	// The longest WaitForCaptureWithin waits, below the idle timeouts tool clients commonly have.
+	static constexpr double MaxBoundedWaitSeconds = 240.0;
 #endif
 
 	// Fires on the game thread when a capture started through this subsystem (or the
@@ -158,6 +170,18 @@ private:
 	// until it completes even when nothing else references it.
 	UPROPERTY(Transient)
 	TMap<int64, TObjectPtr<UPlayCheckCaptureAsyncResult>> PendingAsyncResults;
+
+	// Every WaitForCaptureWithin result not completed yet, with the FPlatformTime::Seconds at which it gives up. Each has
+	// its own deadline, so none is shared; the run with its RunToken completes it if it delivers first.
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UPlayCheckCaptureAsyncResult>, double> BoundedWaits;
+	FTSTicker::FDelegateHandle BoundedWaitTickHandle;
+
+	// Completes every bounded wait whose deadline has passed with its run's state.
+	bool TickBoundedWaits(float DeltaSeconds);
+
+	// Completes a bounded wait whose run has not delivered: bStillRunning, and the capture engine's state.
+	void CompleteStillRunning(UPlayCheckCaptureAsyncResult& AsyncResult) const;
 #endif
 };
 

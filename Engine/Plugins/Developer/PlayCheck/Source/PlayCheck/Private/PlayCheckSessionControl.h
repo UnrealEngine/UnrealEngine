@@ -37,6 +37,10 @@ namespace UE::PlayCheckScene { class FLogSubscription; }
 // (logged out) and the client has arrived there. There is no dropped-connection variant: a client's network failure
 // broadcasts the process-wide disconnect delegate, and in one process AGameMode on the server aborts its match on it.
 //
+// Owners: agents sharing one editor share its one play session. StartSession records who the session is for (its Owner, or a
+// generated name) and when it was requested, until the session shuts down; refusals and GetSessionStatus name them, and
+// StopSession refuses to end a named owner's session for another caller unless forced.
+//
 // Window positions (Pitfall 6): the engine saves every PIE window's last position and size into the play settings CDO and
 // its ini when play ends. The first time PlayCheck changes a window in a session (places, minimizes or restores it), the
 // CDO's window fields are snapshotted, and each window it changes is noted by the engine's slot for it. Once the session
@@ -56,7 +60,8 @@ public:
 	FPlayCheckSessionControl& operator=(const FPlayCheckSessionControl&) = delete;
 
 	void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
-	void StopSession(TFunction<void(const FString&)> OnDone);
+	void StopSession(const FString& Owner, bool bForce, TFunction<void(const FString&)> OnDone);
+	FPlayCheckSessionStatus GetSessionStatus();
 	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 	void RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
 
@@ -110,6 +115,9 @@ public:
 	// The most lines of each kind a failed StartSession quotes from the log (the latest), and the most characters of each.
 	static constexpr int32 MaxQuotedLogLines = 8;
 	static constexpr int32 MaxQuotedLogChars = 400;
+
+	// The longest Owner StartSession takes.
+	static constexpr int32 MaxOwnerChars = 128;
 
 private:
 	// A placed window whose viewport has not yet been measured at its rect's size.
@@ -260,6 +268,26 @@ private:
 	// engine holds the class in its queued request and its session info, which the garbage collector does not see, and
 	// sets it again on each late joiner's world settings; a class loaded only for the call would otherwise be collected.
 	TStrongObjectPtr<UClass> SessionGameMode;
+
+	// Who StartSession started the session for, from its request until the session has ended and no start is pending: set
+	// whenever StartRequest is. A toolset call carries no caller identity, so the owner is the name the caller gave, and
+	// only a named owner's session is refused to other callers.
+	struct FSessionOwner
+	{
+		FString Name;
+		bool bNamed = false;
+		FDateTime StartedUtc;
+		double StartedSeconds = 0.0;
+	};
+	TOptional<FSessionOwner> SessionOwner;
+	int32 UnownedSessionCount = 0;
+
+	// Lets the owner go once its session has ended without UE::Editor::PIE::OnShutdown (a queued request the engine
+	// cancelled, a session that failed as it began) and no start is pending.
+	void ForgetEndedSessionOwner();
+
+	// "'Name' (started by StartSession at <UTC time>, <N> s ago)", for refusals and logs; SessionOwner is set.
+	FString DescribeSessionOwner() const;
 
 	// The pending re-minimize of a preset's Headless clients (ScheduleHeadlessReminimize).
 	FTSTicker::FDelegateHandle PresetReminimizeTickHandle;

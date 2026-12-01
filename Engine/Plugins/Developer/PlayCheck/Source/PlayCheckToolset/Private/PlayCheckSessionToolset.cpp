@@ -81,10 +81,10 @@ UPlayCheckSessionAsyncResult* UPlayCheckSessionToolset::RemoveClient(const FPlay
 	return Result;
 }
 
-UAsyncFunctionResultVoid* UPlayCheckSessionToolset::StopSession()
+UAsyncFunctionResultVoid* UPlayCheckSessionToolset::StopSession(const FString& Owner, const bool bForce)
 {
 	UAsyncFunctionResultVoid* const Result = NewObject<UAsyncFunctionResultVoid>();
-	UE::PlayCheck::StopSession([StrongResult = TStrongObjectPtr<UAsyncFunctionResultVoid>(Result)](const FString& Error)
+	UE::PlayCheck::StopSession(Owner, bForce, [StrongResult = TStrongObjectPtr<UAsyncFunctionResultVoid>(Result)](const FString& Error)
 	{
 		if (Error.IsEmpty())
 		{
@@ -96,6 +96,11 @@ UAsyncFunctionResultVoid* UPlayCheckSessionToolset::StopSession()
 		}
 	});
 	return Result;
+}
+
+FPlayCheckSessionStatus UPlayCheckSessionToolset::GetSessionStatus()
+{
+	return UE::PlayCheck::GetSessionStatus();
 }
 
 FPlayCheckDesktop UPlayCheckSessionToolset::DescribeDesktop()

@@ -34,7 +34,8 @@ class UWorld;
 // off nothing reads these cvars. A fixed frame count is a measured heuristic: Lumen's pending-work counts are not
 // exposed outside the renderer, so "every card captured" cannot be checked from here.
 // Camera cuts do not need it: every loaded level is already in Lumen's world caches, and only per-view history (TSR,
-// screen probes) resets, which recovers in 1-2 frames on its own.
+// screen probes) resets, which recovers in 1-2 frames on its own. For the same reason a capture requests no settle of its
+// own while every world it films is still settled (IsSettled): nothing new has entered it since the last settle ended.
 //
 // The settle is shared: StartSession, a capture and a render-mode switch all request the same one, which runs once, so
 // overlapping requests never fight over the cvars. OnSettle and OnSettleEnded tell a running capture about every settle,
@@ -59,6 +60,12 @@ namespace UE::PlayCheck::LightingSettle
 
 	// Whether a settle is running: the recipe applied, or its history frames still accumulating.
 	bool IsActive();
+
+	// Whether no settle is running and every world in Worlds that a game viewport draws has settled since its last new
+	// content: a settle ended with it counted, and no level has been added to it since. False until the first settle of a
+	// play session ends, and for a world no viewport drew while one ran. Content that arrives without a level (an actor
+	// spawned) is not tracked.
+	bool IsSettled(TConstArrayView<const UWorld*> Worlds);
 
 	// Whether settles run without the recipe: true from the first over-budget reading until the play session ends.
 	bool IsRecipeSuppressed();

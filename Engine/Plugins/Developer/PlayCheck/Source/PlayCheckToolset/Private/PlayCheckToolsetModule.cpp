@@ -44,16 +44,19 @@ class FPlayCheckToolsetModule : public IModuleInterface
 
 	static void GatherInstructions(TArray<FString>& OutInstructions)
 	{
-		// Skills are listed by a toolset only the editor registers, so -game and cooked processes get the line without them.
-		const FString SkillClause = GIsEditor
+		// Skills are listed by a toolset only the editor registers, and only the editor starts play sessions, so -game and cooked
+		// processes get the line without either.
+		const FString EditorClause = GIsEditor
 			? FString(TEXT(" Load both skills first with ToolsetRegistry.AgentSkillToolset GetSkills: /Script/PlayCheckToolset.PlayCheckSkill "
-				"(how to drive and film) and /Script/PlayCheckToolset.PlayCheckHygieneSkill (what counts as a check, and the verdict helper)."))
+				"(how to drive and film) and /Script/PlayCheckToolset.PlayCheckHygieneSkill (what counts as a check, and the verdict helper). "
+				"Other agents may share this editor's one play session: check GetSessionStatus before StartSession, and pass StartSession and "
+				"StopSession the same owner name."))
 			: FString();
 		OutInstructions.Add(FString(TEXT(
 			"PlayCheck is available: after changing gameplay, animation, UI, cameras, VFX or multiplayer, drive and film the running "
 			"game yourself (PlayCheckToolset.PlayCheckSessionToolset, PlayCheckToolset.PlayCheckCameraToolset, "
 			"PlayCheckToolset.PlayCheckDriveToolset, PlayCheckToolset.PlayCheckCaptureToolset and PlayCheckSceneToolset.SceneQueryToolset) "
-			"and read the frames and logs before calling the change done. A check counts only if it could have failed.")) + SkillClause);
+			"and read the frames and logs before calling the change done. A check counts only if it could have failed.")) + EditorClause);
 	}
 
 	FDelegateHandle GatherInstructionsHandle;

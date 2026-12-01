@@ -106,6 +106,7 @@ void FPlayCheckToolsetSpec::Define()
 			{
 				TestTrue(TEXT("it names the skill to load"), PlayCheckLine->Contains(TEXT("/Script/PlayCheckToolset.PlayCheckSkill")));
 				TestTrue(TEXT("it names the hygiene skill"), PlayCheckLine->Contains(TEXT("/Script/PlayCheckToolset.PlayCheckHygieneSkill")));
+				TestTrue(TEXT("it asks agents sharing the editor to name themselves"), PlayCheckLine->Contains(TEXT("GetSessionStatus")) && PlayCheckLine->Contains(TEXT("owner name")));
 				TestEqual(TEXT("it is gathered once"), Instructions.FilterByPredicate([](const FString& Instruction) { return Instruction.StartsWith(TEXT("PlayCheck is available")); }).Num(), 1);
 			}
 		});
@@ -442,6 +443,52 @@ void FPlayCheckToolsetSpec::Define()
 			const UPlayCheckSessionAsyncResult* const Removed = UPlayCheckSessionToolset::RemoveClient(Options);
 			TestTrue(TEXT("remove complete"), Removed->bIsComplete);
 			TestTrue(FString::Printf(TEXT("remove error names the missing session (got: %s)"), *Removed->Error), Removed->Error.Contains(TEXT("no Play In Editor session is running")));
+		});
+
+		It("reports no session and no owner from GetSessionStatus when nothing plays", [this]()
+		{
+			if (!UE::PlayCheck::ListLivePlayers().IsEmpty())
+			{
+				AddError(FString::Printf(TEXT("a play session is live (%s) -- run this with no PIE session open"), *UE::PlayCheck::DescribeLivePlayers()));
+				return;
+			}
+			const FPlayCheckSessionStatus Status = UPlayCheckSessionToolset::GetSessionStatus();
+			// A play request with no world yet lists no players.
+			if (Status.State != EPlayCheckSessionState::None)
+			{
+				AddError(FString::Printf(TEXT("a play session is %s -- run this with no PIE session open or queued"), *UEnum::GetDisplayValueAsText(Status.State).ToString()));
+				return;
+			}
+			TestFalse(TEXT("bStartedBySession"), Status.bStartedBySession);
+			TestTrue(FString::Printf(TEXT("no owner (got '%s')"), *Status.Owner), Status.Owner.IsEmpty() && !Status.bOwnerNamed && Status.StartedUtc.IsEmpty());
+			TestFalse(TEXT("bHasPlayWorld"), Status.bHasPlayWorld);
+			TestTrue(TEXT("no players"), Status.Players.IsEmpty());
+		});
+
+		It("refuses a WaitForCapture whose MaxWaitSeconds is out of range, or whose run is unknown, at once", [this]()
+		{
+			for (const double MaxWaitSeconds : { -1.0, 240.5, static_cast<double>(std::numeric_limits<float>::quiet_NaN()) })
+			{
+				const UPlayCheckCaptureAsyncResult* const Waited = UPlayCheckCaptureToolset::WaitForCapture(TOptional<int64>(1), MaxWaitSeconds);
+				TestTrue(FString::Printf(TEXT("MaxWaitSeconds %s is refused (got: %s)"), *FString::SanitizeFloat(MaxWaitSeconds), *Waited->Error),
+					Waited->bIsComplete && Waited->Error.Contains(TEXT("MaxWaitSeconds must be 0..240")));
+			}
+			const UPlayCheckCaptureAsyncResult* const Unknown = UPlayCheckCaptureToolset::WaitForCapture(TOptional<int64>(MAX_int64), 0.0);
+			TestTrue(FString::Printf(TEXT("an unknown run is refused (got: %s)"), *Unknown->Error),
+				Unknown->bIsComplete && Unknown->Error.Contains(TEXT("is neither in flight nor one of the last")));
+		});
+
+		It("reports no warm-up from GetCaptureStatus while nothing is filmed", [this]()
+		{
+			const FPlayCheckCaptureStatus Status = UPlayCheckCaptureToolset::GetCaptureStatus();
+			if (Status.ActiveRunToken != 0)
+			{
+				AddError(FString::Printf(TEXT("run %lld is in flight -- run this with no capture running"), Status.ActiveRunToken));
+				return;
+			}
+			TestFalse(TEXT("bWarmingUp"), Status.bWarmingUp);
+			TestEqual(TEXT("WarmupFrames"), Status.WarmupFrames, 0);
+			TestEqual(TEXT("WarmupFramesRequested"), Status.WarmupFramesRequested, 0);
 		});
 	});
 

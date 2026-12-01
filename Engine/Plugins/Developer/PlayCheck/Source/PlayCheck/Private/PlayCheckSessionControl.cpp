@@ -260,14 +260,39 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 		Refuse(TEXT("StartSession needs the editor"));
 		return;
 	}
+	ForgetEndedSessionOwner();
+	const FString Owner = Options.Owner.TrimStartAndEnd();
 	if (StartRequest.IsSet())
 	{
-		Refuse(TEXT("another StartSession is still starting its session"));
+		check(SessionOwner.IsSet());
+		Refuse(FString::Printf(TEXT("another StartSession, for %s, is still starting its session -- GetSessionStatus shows where it is"), *DescribeSessionOwner()));
 		return;
 	}
 	if (GEditor->IsPlaySessionInProgress())
 	{
-		Refuse(TEXT("a play session is already running or queued -- StopSession ends it first"));
+		if (!SessionOwner.IsSet())
+		{
+			Refuse(TEXT("a play session StartSession did not start (the editor's Play button, or another tool) is already running or queued -- StopSession ends it first, if it is yours to end"));
+		}
+		else if (SessionOwner->bNamed && Owner.Equals(SessionOwner->Name, ESearchCase::IgnoreCase))
+		{
+			Refuse(FString::Printf(TEXT("your play session, %s, is already running -- play in it, or end it first with StopSession and your Owner \"%s\""),
+				*DescribeSessionOwner(), *SessionOwner->Name));
+		}
+		else if (SessionOwner->bNamed)
+		{
+			Refuse(FString::Printf(TEXT("a play session for %s is already running -- it is not yours to end: wait until GetSessionStatus shows it gone, or StopSession with bForce if its owner has left it"),
+				*DescribeSessionOwner()));
+		}
+		else
+		{
+			Refuse(FString::Printf(TEXT("an unowned play session, %s, is already running -- StopSession ends it first, if it is yours to end"), *DescribeSessionOwner()));
+		}
+		return;
+	}
+	if (Owner.Len() > MaxOwnerChars)
+	{
+		Refuse(FString::Printf(TEXT("Owner must be at most %d characters, got %d"), MaxOwnerChars, Owner.Len()));
 		return;
 	}
 	if (Options.NumClients < 1 || Options.NumClients > MaxSessionClients)
@@ -337,6 +362,11 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 	// The engine sets it on every in-process instance's world settings, late joiners included.
 	Params.GameModeOverride = Options.GameMode;
 	SessionGameMode.Reset(GameModeClass);
+	SessionOwner.Emplace();
+	SessionOwner->bNamed = !Owner.IsEmpty();
+	SessionOwner->Name = SessionOwner->bNamed ? Owner : FString::Printf(TEXT("unowned session %d"), ++UnownedSessionCount);
+	SessionOwner->StartedUtc = FDateTime::UtcNow();
+	SessionOwner->StartedSeconds = FPlatformTime::Seconds();
 
 	StartRequest.Emplace();
 	StartRequest->Options = Options;
@@ -346,21 +376,25 @@ void FPlayCheckSessionControl::StartSession(const FPlayCheckSessionOptions& Opti
 	StartRequest->Log = UE::PlayCheckScene::FLogCapture::Get().Subscribe(INDEX_NONE, ELogVerbosity::Warning);
 	bPostStartedFired = false;
 	StartTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPlayCheckSessionControl::TickStart));
-	UE_LOGF(LogPlayCheck, Log, "StartSession: requesting %ls with NumClients %d, %ls, %ls, %d client setup(s), warmup %.1f s, timeout %.0f s",
+	UE_LOGF(LogPlayCheck, Log, "StartSession: requesting %ls with NumClients %d, %ls, %ls, %d client setup(s), warmup %.1f s, timeout %.0f s, for %ls%ls",
 		GetPlayNetModeName(ToPlayNetMode(Options.NetMode)), Options.NumClients,
 		Options.bFirstClientInLevelViewport ? TEXT("the first client in the level editor viewport") : TEXT("every client in a floating window"),
 		GameModeClass != nullptr ? *FString::Printf(TEXT("game mode %s"), *GameModeClass->GetPathName()) : TEXT("the map's own game mode"),
-		Options.Clients.Num(), Options.WarmupSeconds, Options.TimeoutSeconds);
+		Options.Clients.Num(), Options.WarmupSeconds, Options.TimeoutSeconds, *SessionOwner->Name,
+		SessionOwner->bNamed ? TEXT("") : TEXT(" (no Owner given, so any caller may stop it)"));
 	GEditor->RequestPlaySession(Params);
 #else
 	Refuse(TEXT("StartSession needs the editor"));
 #endif
 }
 
-void FPlayCheckSessionControl::StopSession(TFunction<void(const FString&)> OnDone)
+void FPlayCheckSessionControl::StopSession(const FString& Owner, const bool bForce, TFunction<void(const FString&)> OnDone)
 {
 	check(IsInGameThread());
 #if WITH_EDITOR
+	ForgetEndedSessionOwner();
+	const FString Caller = Owner.TrimStartAndEnd();
+	const bool bOtherOwner = SessionOwner.IsSet() && SessionOwner->bNamed && !Caller.Equals(SessionOwner->Name, ESearchCase::IgnoreCase);
 	FString Error;
 	if (GEditor == nullptr)
 	{
@@ -374,6 +408,11 @@ void FPlayCheckSessionControl::StopSession(TFunction<void(const FString&)> OnDon
 	{
 		Error = TEXT("no play session is running");
 	}
+	else if (bOtherOwner && !bForce)
+	{
+		Error = FString::Printf(TEXT("the play session belongs to %s, and this StopSession %s -- pass Owner \"%s\" if that is you; otherwise wait for it to end (GetSessionStatus), and pass bForce only when its owner has left it or the user asked you to end it"),
+			*DescribeSessionOwner(), Caller.IsEmpty() ? TEXT("names no Owner") : *FString::Printf(TEXT("is for \"%s\""), *Caller), *SessionOwner->Name);
+	}
 	if (!Error.IsEmpty())
 	{
 		UE_LOGF(LogPlayCheck, Warning, "StopSession: refused -- %ls", *Error);
@@ -382,7 +421,15 @@ void FPlayCheckSessionControl::StopSession(TFunction<void(const FString&)> OnDon
 	}
 	// Refused above without an editor.
 	check(GEditor);
-	UE_LOGF(LogPlayCheck, Log, "StopSession: ending the play session");
+	if (bOtherOwner)
+	{
+		UE_LOGF(LogPlayCheck, Warning, "StopSession: ending the play session of %ls by force, for %ls", *DescribeSessionOwner(),
+			Caller.IsEmpty() ? TEXT("a caller naming no Owner") : *FString::Printf(TEXT("\"%s\""), *Caller));
+	}
+	else
+	{
+		UE_LOGF(LogPlayCheck, Log, "StopSession: ending the play session%ls", SessionOwner.IsSet() ? *FString::Printf(TEXT(" of %s"), *DescribeSessionOwner()) : TEXT(""));
+	}
 	// Done at once: no shutdown follows a cancel, and a stop left pending would end whatever session is requested next.
 	if (CancelQueuedPlaySession())
 	{
@@ -1189,8 +1236,10 @@ bool FPlayCheckSessionControl::TickStart(const float /*DeltaSeconds*/)
 		UE_LOGF(LogPlayCheck, Warning, "StartSession: the setups of players %ls were not fully applied: no client had that number, or the client plays in the level editor's viewport",
 			*FString::JoinBy(Result.UnappliedClientSetups, TEXT(", "), [](const int32 Number) { return FString::FromInt(Number); }));
 	}
-	UE_LOGF(LogPlayCheck, Log, "StartSession: %ls session ready after %.1f s with %d player(s)", GetPlayNetModeName(ToPlayNetMode(Request.Options.NetMode)), ElapsedSeconds,
-		Result.Players.Num());
+	check(SessionOwner.IsSet());
+	Result.Owner = SessionOwner->Name;
+	UE_LOGF(LogPlayCheck, Log, "StartSession: %ls session for %ls ready after %.1f s with %d player(s)", GetPlayNetModeName(ToPlayNetMode(Request.Options.NetMode)),
+		*SessionOwner->Name, ElapsedSeconds, Result.Players.Num());
 	CompleteStart(Result, FString());
 	return false;
 }
@@ -1244,6 +1293,7 @@ void FPlayCheckSessionControl::CompleteStart(const FPlayCheckSessionResult& Resu
 		{
 			FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("StartSession failed and no session is running"));
 			SessionGameMode.Reset();
+			SessionOwner.Reset();
 		}
 	}
 	OnDone(Result, Error);
@@ -1502,6 +1552,7 @@ bool FPlayCheckSessionControl::TickStop(const float /*DeltaSeconds*/)
 	{
 		// The engine's cancel paths end a session that never fully started without UE::Editor::PIE::OnShutdown.
 		UE_LOGF(LogPlayCheck, Log, "StopSession: the play session is gone without a shutdown (its start was cancelled or failed)");
+		ForgetEndedSessionOwner();
 	}
 	else if (CancelQueuedPlaySession())
 	{
@@ -1544,6 +1595,11 @@ bool FPlayCheckSessionControl::CancelQueuedPlaySession()
 		bStartWaiting ? TEXT("; the StartSession waiting on it fails") : TEXT(""));
 	FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("StopSession cancelled the queued play session"));
 	SessionGameMode.Reset();
+	// A start still pending lets its owner go as it fails (CompleteStart), here or on its next tick.
+	if (!StartRequest.IsSet())
+	{
+		SessionOwner.Reset();
+	}
 	if (bStartWaiting)
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(StartTickHandle);
@@ -1670,6 +1726,12 @@ void FPlayCheckSessionControl::OnShutdown(const bool /*bIsSimulating*/)
 	ViewportSlots.Reset();
 	FPlayCheckModule::GetRenderModes().ClearPendingSetups(TEXT("the play session shut down"));
 	SessionGameMode.Reset();
+	// A start still waiting fails on its next tick, which lets its owner go then.
+	if (SessionOwner.IsSet() && !StartRequest.IsSet())
+	{
+		UE_LOGF(LogPlayCheck, Log, "PlayCheck: the play session for %ls has shut down", *DescribeSessionOwner());
+		SessionOwner.Reset();
+	}
 }
 
 void FPlayCheckSessionControl::RestoreWindowFields()
@@ -1729,7 +1791,67 @@ void FPlayCheckSessionControl::RestoreWindowFields()
 			*FString::JoinBy(OpenedSlots, TEXT(" "), [](const int32 Slot) { return FString::FromInt(Slot); })),
 		*DescribeWindowFields(*PlaySettings), *SavedByEngine);
 }
+
+void FPlayCheckSessionControl::ForgetEndedSessionOwner()
+{
+	if (SessionOwner.IsSet() && !StartRequest.IsSet() && (GEditor == nullptr || !GEditor->IsPlaySessionInProgress()))
+	{
+		UE_LOGF(LogPlayCheck, Log, "PlayCheck: the play session for %ls ended without a shutdown; it has no owner now", *DescribeSessionOwner());
+		SessionOwner.Reset();
+	}
+}
+
+FString FPlayCheckSessionControl::DescribeSessionOwner() const
+{
+	check(SessionOwner.IsSet());
+	return FString::Printf(TEXT("\"%s\" (started by StartSession at %s UTC, %.0f s ago)"), *SessionOwner->Name,
+		*SessionOwner->StartedUtc.ToString(TEXT("%Y-%m-%d %H:%M:%S")), FPlatformTime::Seconds() - SessionOwner->StartedSeconds);
+}
 #endif
+
+FPlayCheckSessionStatus FPlayCheckSessionControl::GetSessionStatus()
+{
+	check(IsInGameThread());
+#if WITH_EDITOR
+	ForgetEndedSessionOwner();
+#endif
+	FPlayCheckSessionStatus Status;
+	for (const FPlayCheckPlayer& LivePlayer : UE::PlayCheck::ListLivePlayers())
+	{
+		Status.Players.Add(UE::PlayCheck::DescribePlayerInfo(LivePlayer));
+	}
+	Status.bHasPlayWorld = !Status.Players.IsEmpty();
+	Status.State = Status.bHasPlayWorld ? EPlayCheckSessionState::Running : EPlayCheckSessionState::None;
+#if WITH_EDITOR
+	if (GEditor != nullptr)
+	{
+		if (StopRequest.IsSet())
+		{
+			Status.State = EPlayCheckSessionState::Stopping;
+		}
+		else if (StartRequest.IsSet())
+		{
+			Status.State = EPlayCheckSessionState::Starting;
+		}
+		else if (GEditor->IsPlaySessionInProgress())
+		{
+			Status.State = GEditor->PlayWorld == nullptr && GEditor->IsPlaySessionRequestQueued() ? EPlayCheckSessionState::Queued : EPlayCheckSessionState::Running;
+		}
+	}
+	if (SessionOwner.IsSet())
+	{
+		Status.bStartedBySession = true;
+		Status.Owner = SessionOwner->Name;
+		Status.bOwnerNamed = SessionOwner->bNamed;
+		Status.StartedUtc = SessionOwner->StartedUtc.ToIso8601();
+		Status.SecondsSinceStart = FPlatformTime::Seconds() - SessionOwner->StartedSeconds;
+	}
+#endif
+	UE_LOGF(LogPlayCheck, Verbose, "GetSessionStatus: %ls%ls, %d live player(s)", *UEnum::GetDisplayValueAsText(Status.State).ToString(),
+		Status.bStartedBySession ? *FString::Printf(TEXT(" for \"%s\"%s"), *Status.Owner, Status.bOwnerNamed ? TEXT("") : TEXT(" (unowned)")) : TEXT(""),
+		Status.Players.Num());
+	return Status;
+}
 
 namespace UE::PlayCheck
 {
@@ -1738,9 +1860,19 @@ namespace UE::PlayCheck
 		FPlayCheckModule::GetSessionControl().StartSession(Options, MoveTemp(OnDone));
 	}
 
+	void StopSession(const FString& Owner, const bool bForce, TFunction<void(const FString& Error)> OnDone)
+	{
+		FPlayCheckModule::GetSessionControl().StopSession(Owner, bForce, MoveTemp(OnDone));
+	}
+
 	void StopSession(TFunction<void(const FString& Error)> OnDone)
 	{
-		FPlayCheckModule::GetSessionControl().StopSession(MoveTemp(OnDone));
+		FPlayCheckModule::GetSessionControl().StopSession(FString(), false, MoveTemp(OnDone));
+	}
+
+	FPlayCheckSessionStatus GetSessionStatus()
+	{
+		return FPlayCheckModule::GetSessionControl().GetSessionStatus();
 	}
 
 	void AddClient(const FPlayCheckAddClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone)

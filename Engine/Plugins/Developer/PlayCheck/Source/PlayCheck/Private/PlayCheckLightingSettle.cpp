@@ -81,6 +81,10 @@ namespace UE::PlayCheck::LightingSettle
 			// The scene frame number last seen, and the engine frames in this phase in which it moved.
 			uint32 LastSceneFrame = 0;
 			int32 RenderedFrames = 0;
+			// Whether it rendered every frame of the recipe phase, rather than being given up on.
+			bool bRecipeRendered = false;
+			// Whether a level was added to it while the settle ran, which the recipe may not have covered.
+			bool bLevelAddedMidSettle = false;
 		};
 
 		struct FState
@@ -101,8 +105,12 @@ namespace UE::PlayCheck::LightingSettle
 			// Set by the first over-budget reading; cleared only when a play session begins.
 			bool bRecipeSuppressed = false;
 			bool bShutDown = false;
+			// The worlds the last settle ended with, each rendered through both its phases with no level added meanwhile,
+			// less any a level was added to since; emptied when a settle starts and when a play session begins.
+			TArray<TWeakObjectPtr<const UWorld>> SettledWorlds;
 			FTSTicker::FDelegateHandle TickerHandle;
 			FDelegateHandle PlaySessionBeginHandle;
+			FDelegateHandle LevelAddedHandle;
 			FOnSettle OnSettle;
 			FOnSettleEnded OnSettleEnded;
 		};
@@ -251,6 +259,10 @@ namespace UE::PlayCheck::LightingSettle
 				UpdateCVars(State);
 				if (IsPhaseDone(State, SettleFrames))
 				{
+					for (FWorldCount& Count : State.Worlds)
+					{
+						Count.bRecipeRendered = Count.RenderedFrames >= SettleFrames;
+					}
 					RestoreCVars(State);
 					BeginPhase(State, EPhase::History);
 				}
@@ -260,7 +272,17 @@ namespace UE::PlayCheck::LightingSettle
 			{
 				return true;
 			}
-			UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: settled (%ls)", *State.Reason);
+			// A world the timeout gave up on in either phase has not settled, nor has one that took in a level meanwhile, and no
+			// world has once the recipe was suppressed: Lumen then converges at its own pace, well past the settle's frames.
+			State.SettledWorlds.Reset();
+			for (const FWorldCount& Count : State.Worlds)
+			{
+				if (!State.bRecipeSuppressed && Count.bRecipeRendered && Count.RenderedFrames >= HistoryFrames && !Count.bLevelAddedMidSettle)
+				{
+					State.SettledWorlds.Add(Count.World);
+				}
+			}
+			UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: settled (%ls), %d of %d world(s) fully", *State.Reason, State.SettledWorlds.Num(), State.Worlds.Num());
 			State.Phase = EPhase::Idle;
 			State.Worlds.Reset();
 			// Returning false removes this ticker, so it must not be removed again.
@@ -268,6 +290,25 @@ namespace UE::PlayCheck::LightingSettle
 			// The ticker may run after this frame's views were rendered, so this frame is counted as the settle's too.
 			State.OnSettleEnded.Broadcast(static_cast<int64>(GFrameCounter) + 1);
 			return false;
+		}
+
+		// New content in a world: its lighting converges again from here, so it is not settled, nor will the settle running
+		// now leave it settled, unless that settle was started in this same frame (a capture's level_streamed restart, whose
+		// handler can run before this one), which counts it from the start.
+		void OnLevelAddedToWorld(ULevel* const /*Level*/, UWorld* const World)
+		{
+			FState& State = GetState();
+			if (State.SettledWorlds.Remove(TWeakObjectPtr<const UWorld>(World)) > 0)
+			{
+				UE_LOGF(LogPlayCheck, Verbose, "PlayCheck lighting settle: a level was added to %ls, so its lighting is no longer settled", *GetNameSafe(World));
+			}
+			for (FWorldCount& Count : State.Worlds)
+			{
+				if (Count.World.Get() == World && State.RequestFrame != GFrameCounter)
+				{
+					Count.bLevelAddedMidSettle = true;
+				}
+			}
 		}
 	}
 
@@ -294,7 +335,8 @@ namespace UE::PlayCheck::LightingSettle
 			State.RequestFrame = GFrameCounter;
 		}
 		// The recipe is process-wide: it resets every drawn world's temporal history, not only the new content's, so
-		// every world a viewport draws is counted.
+		// every world a viewport draws is counted, and none counts as settled until it ends.
+		State.SettledWorlds.Reset();
 		State.Worlds.Reset();
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
@@ -325,6 +367,24 @@ namespace UE::PlayCheck::LightingSettle
 		return Private::GetState().Phase != Private::EPhase::Idle;
 	}
 
+	bool IsSettled(const TConstArrayView<const UWorld*> Worlds)
+	{
+		using namespace Private;
+		const FState& State = GetState();
+		if (State.Phase != EPhase::Idle)
+		{
+			return false;
+		}
+		for (const UWorld* const World : Worlds)
+		{
+			if (RendersWorld(World) && !State.SettledWorlds.Contains(TWeakObjectPtr<const UWorld>(World)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool IsRecipeSuppressed()
 	{
 		return Private::GetState().bRecipeSuppressed;
@@ -338,6 +398,7 @@ namespace UE::PlayCheck::LightingSettle
 			UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: a play session begins, so the recipe is back on");
 		}
 		State.bRecipeSuppressed = false;
+		State.SettledWorlds.Reset();
 	}
 
 	const FString* GetActiveReason()
@@ -360,6 +421,10 @@ namespace UE::PlayCheck::LightingSettle
 	{
 		Private::FState& State = Private::GetState();
 		State.bShutDown = false;
+		if (!State.LevelAddedHandle.IsValid())
+		{
+			State.LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddStatic(&Private::OnLevelAddedToWorld);
+		}
 #if WITH_EDITOR
 		if (!State.PlaySessionBeginHandle.IsValid())
 		{
@@ -376,9 +441,12 @@ namespace UE::PlayCheck::LightingSettle
 		UE::Editor::PIE::OnBegin.Remove(State.PlaySessionBeginHandle);
 		State.PlaySessionBeginHandle.Reset();
 #endif
+		FWorldDelegates::LevelAddedToWorld.Remove(State.LevelAddedHandle);
+		State.LevelAddedHandle.Reset();
 		State.bShutDown = true;
 		State.Phase = EPhase::Idle;
 		State.Worlds.Reset();
+		State.SettledWorlds.Reset();
 		if (State.TickerHandle.IsValid())
 		{
 			FTSTicker::GetCoreTicker().RemoveTicker(State.TickerHandle);

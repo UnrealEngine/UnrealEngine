@@ -62,7 +62,7 @@ bool FPlayCheckCaptureOptionsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("documented warmup_frames"), Options.WarmupFrames, 0);
 	TestFalse(TEXT("documented show_ui"), Options.bShowUI);
 	TestTrue(TEXT("documented input_data"), Options.bInputData);
-	TestTrue(TEXT("documented input_burn_in"), Options.bInputBurnIn);
+	TestFalse(TEXT("documented input_burn_in: delivered footage is clean"), Options.bInputBurnIn);
 	TestTrue(TEXT("documented players: empty films the first client"), Options.Players.IsEmpty());
 	return true;
 }

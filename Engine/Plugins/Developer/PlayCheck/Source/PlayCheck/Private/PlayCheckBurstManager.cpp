@@ -1291,7 +1291,7 @@ bool FPlayCheckBurstManager::PrepareForNewRun(FString& OutError)
 		&& State != EPlayCheckBurstState::Failed)
 	{
 		OutError = FString::Printf(
-			TEXT("a capture is still in flight (token=%llu state=%s) -- stop it, or wait until the capture state is Idle"),
+			TEXT("a capture is still in flight (token=%llu state=%s) -- WaitForCapture returns it once its files exist, and StopCapture first ends one still Capturing (capture.status and capture.stop in the console)"),
 			ActiveRunToken, GetPlayCheckBurstStateName(State));
 		return false;
 	}
@@ -1587,6 +1587,7 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	FilmingTicksOffExpectedTimeDilation = 0;
 	bThrottleOverrideEngaged = false;
 	WarmupFramesRemaining = FMath::Max(0, Options.WarmupFrames);
+	RequestedWarmupFrames = WarmupFramesRemaining;
 	// Inputs a drive injects from here on are this capture's; the window closes when capture ends.
 	InputWindowFirstEngineFrame = static_cast<int64>(GFrameCounter);
 	InputWindowLastEngineFrame = INDEX_NONE;
@@ -1690,16 +1691,6 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	LightingSettleEndedHandle = UE::PlayCheck::LightingSettle::OnSettleEnded().AddRaw(this, &FPlayCheckBurstManager::OnLightingSettleEnded);
 	if (ActiveOptions.bSettleLighting)
 	{
-		// A Realtime recorder instead starts recording where the settle ends (see its FirstFrameCounter).
-		const int32 SettleFrames = UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames;
-		if (!ActiveOptions.bRealtime && ActiveOptions.WarmupFrames < SettleFrames)
-		{
-			UE_LOGF(LogPlayCheck, Log,
-				"FPlayCheckBurstManager: settle_lighting raises warm-up from %d to %d frames so frame 0 is filmed with settled lighting (token %llu)",
-				ActiveOptions.WarmupFrames, SettleFrames, ActiveRunToken);
-			ActiveOptions.WarmupFrames = SettleFrames;
-			WarmupFramesRemaining = ActiveOptions.WarmupFrames;
-		}
 		LightingLevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddRaw(this, &FPlayCheckBurstManager::OnLevelAddedToWorld);
 		TArray<const UWorld*> FilmedWorlds;
 		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
@@ -1709,8 +1700,29 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 				FilmedWorlds.AddUnique(FilmedWorld);
 			}
 		}
-		// A settle already running restarts as this one.
-		UE::PlayCheck::LightingSettle::Request(TEXT("capture_start"), FilmedWorlds);
+		// Lighting that has settled since its world's last new content (the session's start, a level streaming in) has
+		// nothing left to converge, so the run films from its own warm-up: warmup_frames 0 starts at once there.
+		if (UE::PlayCheck::LightingSettle::IsSettled(FilmedWorlds))
+		{
+			UE_LOGF(LogPlayCheck, Log,
+				"FPlayCheckBurstManager: every filmed world's lighting has settled since its last new content, so this capture requests no settle and keeps warm-up at %d frames (token %llu)",
+				ActiveOptions.WarmupFrames, ActiveRunToken);
+		}
+		else
+		{
+			// A Realtime recorder instead starts recording where the settle ends (see its FirstFrameCounter).
+			const int32 SettleFrames = UE::PlayCheck::LightingSettle::SettleFrames + UE::PlayCheck::LightingSettle::HistoryFrames;
+			if (!ActiveOptions.bRealtime && ActiveOptions.WarmupFrames < SettleFrames)
+			{
+				UE_LOGF(LogPlayCheck, Log,
+					"FPlayCheckBurstManager: settle_lighting raises warm-up from %d to %d frames so frame 0 is filmed with settled lighting (token %llu)",
+					ActiveOptions.WarmupFrames, SettleFrames, ActiveRunToken);
+				ActiveOptions.WarmupFrames = SettleFrames;
+				WarmupFramesRemaining = ActiveOptions.WarmupFrames;
+			}
+			// A settle already running restarts as this one.
+			UE::PlayCheck::LightingSettle::Request(TEXT("capture_start"), FilmedWorlds);
+		}
 	}
 	// A settle already running (a StartSession finishing, a client just out of Headless) was announced before this run
 	// listened, so unless capture_start took it over it is recorded from now until it ends.
@@ -1919,17 +1931,21 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		// added now, before any recorder starts, and a display fading out is made opaque again. Every recorder skips the
 		// presents before the last Deck not yet surely presented opaque is, so each clip and its first still open on the
 		// Deck rather than gaining it a few frames in, and every recorder leaves out the same engine frames for it.
+		// Recorders filming the render target without input_burn_in composite no Deck, so they wait for none.
 		FPlayCheckInputDisplay& InputDisplay = FPlayCheckModule::GetInputDisplay();
 		InputDisplay.Tick();
-		for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+		if (!RecorderOptions.bFilmRenderTarget || ActiveOptions.bInputBurnIn)
 		{
-			const TOptional<uint64> FirstFrameWithDeck = InputDisplay.FindFirstOpaqueFrame(FilmedClient.Player.Number);
-			if (FirstFrameWithDeck.IsSet() && FirstFrameWithDeck.GetValue() > GFrameCounter)
+			for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 			{
-				RecorderOptions.FirstFrameCounter = FMath::Max(RecorderOptions.FirstFrameCounter, FirstFrameWithDeck.GetValue());
-				UE_LOGF(LogPlayCheck, Log,
-					"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- the recordings start no earlier than engine frame %llu, the first drawn with it",
-					ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
+				const TOptional<uint64> FirstFrameWithDeck = InputDisplay.FindFirstOpaqueFrame(FilmedClient.Player.Number);
+				if (FirstFrameWithDeck.IsSet() && FirstFrameWithDeck.GetValue() > GFrameCounter)
+				{
+					RecorderOptions.FirstFrameCounter = FMath::Max(RecorderOptions.FirstFrameCounter, FirstFrameWithDeck.GetValue());
+					UE_LOGF(LogPlayCheck, Log,
+						"FPlayCheckBurstManager: token=%llu player %d's input display was shown or made opaque just before it began -- the recordings start no earlier than engine frame %llu, the first drawn with it",
+						ActiveRunToken, FilmedClient.Player.Number, FirstFrameWithDeck.GetValue());
+				}
 			}
 		}
 		// A recorder cannot be held for the settle Begin requested, so it starts where that settle ends when every world
@@ -1960,8 +1976,9 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 			else
 			{
 				FilmedClient.FrameSource = RecorderOptions.bFilmRenderTarget ? PlayCheckFrameSourceRenderTarget : PlayCheckFrameSourceOnScreen;
-				// The display was ticked above, so the first frame kept already carries the Deck.
-				FilmedClient.Recorder->UpdateDeck(InputDisplay.FindShownDeck(FilmedClient.Player.Number));
+				// The display was ticked above, so the first frame kept already carries the Deck. Without input_burn_in the
+				// render-target footage stays clean even while the window shows the live display.
+				FilmedClient.Recorder->UpdateDeck(ActiveOptions.bInputBurnIn ? InputDisplay.FindShownDeck(FilmedClient.Player.Number) : TOptional<FPlayCheckShownDeck>());
 				bAnyRenderTargetRecorder |= RecorderOptions.bFilmRenderTarget;
 				UE_LOGF(LogPlayCheck, Log,
 					"FPlayCheckBurstManager: realtime recorder started for player %d (source=%ls fps=%d bitrate=%dkbps warmup=%d) into %ls",
@@ -2547,7 +2564,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				if (FilmedClient.Recorder.IsValid())
 				{
 					FilmedClient.Recorder->Pump();
-					FilmedClient.Recorder->UpdateDeck(InputDisplay.FindShownDeck(FilmedClient.Player.Number));
+					FilmedClient.Recorder->UpdateDeck(ActiveOptions.bInputBurnIn ? InputDisplay.FindShownDeck(FilmedClient.Player.Number) : TOptional<FPlayCheckShownDeck>());
 				}
 				// The recorder films its own frames, never through the draw the screenshot path resolves the controller on,
 				// so the filmed player is resolved here: the manifest names the controller and pawn of the last tick filmed.
@@ -2618,7 +2635,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 					if (ActiveOptions.bInputBurnIn && FilmedClient.Recorder.IsValid())
 					{
 						// The frame now due takes this tick's Deck, as a Realtime frame does.
-						FilmedClient.Recorder->UpdateDeck(FPlayCheckModule::GetInputDisplay().FindShownDeck(FilmedClient.Player.Number));
+						FilmedClient.Recorder->UpdateDeck(ActiveOptions.bInputBurnIn ? FPlayCheckModule::GetInputDisplay().FindShownDeck(FilmedClient.Player.Number) : TOptional<FPlayCheckShownDeck>());
 					}
 				}
 				if (bGpuRecorderRun)
@@ -4727,6 +4744,7 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	JsonObj->SetNumberField(TEXT("fixed_fps"), FMath::Max(1, ActiveOptions.FixedFps));
 	JsonObj->SetNumberField(TEXT("interval_render_frames"), ActiveOptions.IntervalRenderFrames);
 	JsonObj->SetNumberField(TEXT("warmup_frames"), FMath::Max(0, ActiveOptions.WarmupFrames));
+	JsonObj->SetNumberField(TEXT("warmup_frames_requested"), RequestedWarmupFrames);
 	// Only written when a settle ran while the run filmed. Each window flags the frame_timings[] rows rendered inside it
 	// with "lighting_unsettled" (capture_start normally ends before frame 0); a settled row carries nothing.
 	if (!LightingSettleWindows.IsEmpty())
@@ -6044,6 +6062,7 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 	RequestedFrameCount = 0;
 	FramesUntilNextRequest = 0;
 	WarmupFramesRemaining = 0;
+	RequestedWarmupFrames = 0;
 	bEndRequested = false;
 	bGpuRecorderRun = false;
 	RecorderFps = 30;

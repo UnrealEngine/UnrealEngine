@@ -100,6 +100,10 @@ struct FPlayCheckSessionOptions
 	/** Seconds from the request until StartSession gives up, naming how many clients were ready; the warmup counts toward it. A session that started is left running. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
 	float TimeoutSeconds = 120.0f;
+
+	/** Who the session is for: a short name that other agents sharing this editor will see, such as your task's. GetSessionStatus and every refusal name it, and StopSession then refuses a caller that does not pass the same Owner unless it sets bForce. Empty starts an unowned session that any caller may stop, which GetSessionStatus lists under a generated name. At most 128 characters. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	FString Owner;
 };
 
 /** Everything one AddClient call sets up. */
@@ -161,6 +165,65 @@ struct FPlayCheckSessionResult
 	/** The number of the client RemoveClient took out, which Players still lists as a Standalone player of its own; INDEX_NONE otherwise. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
 	int32 RemovedPlayer = INDEX_NONE;
+
+	/** From StartSession, the session's owner: its Owner, or the generated name of an unowned session. Empty otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FString Owner;
+};
+
+/** Where the editor's play session is. */
+UENUM(BlueprintType)
+enum class EPlayCheckSessionState : uint8
+{
+	/** Nothing plays and nothing is requested. */
+	None,
+	/** A play request is queued and has no play world yet: the editor's Play button's, another tool's, or one a StartSession gave up waiting for. */
+	Queued,
+	/** A StartSession is waiting for its clients, their warmup and the lighting settle. */
+	Starting,
+	/** A play session runs. */
+	Running,
+	/** A StopSession is waiting for the session to shut down. */
+	Stopping
+};
+
+/** Who holds the editor's play session, and where it is. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckSessionStatus
+{
+	GENERATED_BODY()
+
+	/** Where the session is. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	EPlayCheckSessionState State = EPlayCheckSessionState::None;
+
+	/** Whether StartSession started it, or is starting it. False for a session from the editor's Play button or another tool, which has no owner. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	bool bStartedBySession = false;
+
+	/** The Owner its StartSession named, or the generated name of an unowned session; empty when StartSession did not start it. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FString Owner;
+
+	/** Whether its StartSession named Owner: only then does StopSession refuse another caller without bForce. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	bool bOwnerNamed = false;
+
+	/** When StartSession was called for it, in UTC (ISO 8601); empty when StartSession did not start it. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FString StartedUtc;
+
+	/** Seconds since StartSession was called for it; 0 when StartSession did not start it. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	double SecondsSinceStart = 0.0;
+
+	/** Whether anything is playing, as ListPlayers reports it. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	bool bHasPlayWorld = false;
+
+	/** Every live player as ListPlayers reports it, ascending by number. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	TArray<FPlayCheckPlayerInfo> Players;
 };
 
 /** One window change for ArrangeWindows. */
@@ -268,8 +331,18 @@ namespace UE::PlayCheck
 	// or travelling), the server travelling, invalid options, or a timeout naming what it waited for.
 	UE_API void RemoveClient(const FPlayCheckRemoveClientOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
 
-	// Ends the running play session; OnDone runs once it has shut down, with an empty error, or with the reason it could not.
+	// Ends the running play session for Owner; OnDone runs once it has shut down, with an empty error, or with the reason it
+	// could not. A session whose StartSession named an owner other than Owner (compared ignoring case) is refused, naming that
+	// owner and when it started, unless bForce.
+	UE_API void StopSession(const FString& Owner, bool bForce, TFunction<void(const FString& Error)> OnDone);
+
+	// StopSession for a caller that names no owner and does not force: it ends any session but one whose StartSession named
+	// an owner.
 	UE_API void StopSession(TFunction<void(const FString& Error)> OnDone);
+
+	// Who holds the editor's play session and where it is, with every live player. Outside the editor only the players and
+	// whether they play are known.
+	UE_API FPlayCheckSessionStatus GetSessionStatus();
 
 	// Every monitor's display rect, work area and DPI scale, and which one the editor is on. False with the reason in OutError
 	// in a process that has not started Slate (one with no UI).

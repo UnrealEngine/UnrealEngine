@@ -211,7 +211,10 @@ struct FPlayCheckBurstOptions
 	// mp4 and its stills record it; a Fixed or Dilation capture burns the input display into its saved frames after
 	// capture. Saved frames never contain the live display itself.
 	// With capture.GpuRecorder 1 a Fixed or Dilation capture films the live display instead, as a Realtime capture does.
-	bool bInputBurnIn = true;
+	// Off, a recorder filming the render target composites no Deck, though the window shows one; a recorder filming the
+	// window records what it shows. Off by default: reviewers took the display for the game's own UI, and input_data
+	// records the inputs either way.
+	bool bInputBurnIn = false;
 
 	// Fixed-timestep screenshot capture (opts.timing = "fixed"). Advances the sim by exactly
 	// 1/FixedFps per captured frame regardless of how long each frame's readback takes -- "hitchy
@@ -699,7 +702,12 @@ public:
 
 	// Whether RunToken is still capturing and has kept no frame for its warm-up yet (the first frames at a size Begin fixed,
 	// or warmup_frames): a wall-clock run's seconds are counted from the end of it.
-	bool IsWarmingUp(const uint64 RunToken) const;
+	UE_API bool IsWarmingUp(const uint64 RunToken) const;
+
+	// The warm-up frames the run in flight discards (its warmup_frames once Begin raised it for a resize, or for a lighting
+	// settle on a run that is not Realtime), and the warmup_frames it was asked for; both 0 when no run is in flight.
+	int32 GetActiveWarmupFrames() const { return ActiveRunToken != 0 ? FMath::Max(0, ActiveOptions.WarmupFrames) : 0; }
+	int32 GetRequestedWarmupFrames() const { return ActiveRunToken != 0 ? RequestedWarmupFrames : 0; }
 
 	// Whether RunToken's result is ready, and collect it. Served for the active run and for any run
 	// that was set aside before its owner collected it (a finished run cleared out of the way of a
@@ -1315,6 +1323,8 @@ private:
 	// Fixed/screenshot-path warm-up frames still to discard before frame 0 (opts.warmup_frames). The
 	// realtime path carries its own counter inside FPlayCheckRealtimeRecorder.
 	int32 WarmupFramesRemaining = 0;
+	// The warmup_frames the run was asked for, before Begin raised it; manifest.json's warmup_frames_requested.
+	int32 RequestedWarmupFrames = 0;
 
 	// The engine-frame windows settles spanned this run ([FirstEngineFrame, EndEngineFrame); MAX_int64 while still open),
 	// published as manifest.json's lighting_settle and as "lighting_unsettled" on the frame_timings[] rows rendered inside

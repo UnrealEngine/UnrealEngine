@@ -53,8 +53,8 @@ public:
  * takes clients out as players leaving do: net mode, client count, each client's window size (the on-screen size, which a
  * bShowUI capture films; others film at its Resolution) and render mode (Light or Headless to save video memory). Lists
  * players by their PIE window title number ("Client 2" is 2; 0 is the server or listen host), the number PlayCheck
- * tools take; none means the first client (the host in a Listen Server session). Starting, stopping, adding and removing
- * clients and arranging need the editor.
+ * tools take; none means the first client (the host in a Listen Server session). Reports who holds the session, for agents
+ * sharing one editor. Starting, stopping, adding and removing clients and arranging need the editor.
  */
 UCLASS(MinimalAPI)
 class UPlayCheckSessionToolset : public UToolsetDefinition
@@ -99,9 +99,11 @@ public:
 	 * both. A plugin that refuses play (unresolved Verse script errors, for one) fails it, and the error quotes the editor's
 	 * play warnings (the plugin's reason, when it gives one) and the errors logged meanwhile: fix those and start again, as
 	 * a tool call cannot answer the editor's prompt to continue. The user's own play settings are untouched, and saved
-	 * window positions are put back when the session ends.
-	 * @param Options The client count, net mode, game mode, per-client setups, warmup and timeout.
-	 * @return The players as ListPlayers reports them, and the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport).
+	 * window positions are put back when the session ends. Agents sharing an editor share its one session: name yourself
+	 * with Owner, and the refusal another caller gets names you and when you started, and StopSession from them is refused
+	 * unless they force it. Refused while a session runs, naming its owner when StartSession started it.
+	 * @param Options The client count, net mode, game mode, per-client setups, warmup, timeout and owner.
+	 * @return The players as ListPlayers reports them, the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport), and the session's Owner (a generated name when none was given).
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* StartSession(const FPlayCheckSessionOptions& Options);
@@ -142,14 +144,29 @@ public:
 	static UPlayCheckSessionAsyncResult* RemoveClient(const FPlayCheckRemoveClientOptions& Options);
 
 	/**
-	 * Ends whatever Play In Editor session is running, whoever started it, and completes once it has shut down (editor only). A
-	 * session requested but not started yet is cancelled at once, failing the StartSession waiting on it. Refused when nothing is
-	 * running or requested. If ListPlayers shows bHasPlayWorld true and you did not start that session, it may be the
-	 * user's or another agent's: leave it running unless asked. A session only queued does not show there.
+	 * Ends the running Play In Editor session and completes once it has shut down (editor only). A session requested but not
+	 * started yet is cancelled at once, failing the StartSession waiting on it. Refused when nothing is running or requested,
+	 * and when the session's StartSession named an Owner other than yours, naming that owner and when it started: it is
+	 * another agent's, so wait for it (GetSessionStatus) and force it only when its owner has clearly left it. An unowned
+	 * session, or one the editor's Play button started, is ended for any caller: GetSessionStatus says whose a session is;
+	 * leave one you did not start running unless asked.
+	 * @param Owner The Owner you gave StartSession (compared ignoring case); empty when you gave none.
+	 * @param bForce End the session even though another caller owns it.
 	 * @return Completes with no value once the session has shut down.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
-	static UAsyncFunctionResultVoid* StopSession();
+	static UAsyncFunctionResultVoid* StopSession(const FString& Owner = TEXT(""), bool bForce = false);
+
+	/**
+	 * Reports who holds the editor's play session and where it is, so agents sharing one editor can tell a session in use
+	 * from an abandoned one: None, Queued (a Play request StartSession did not make, with no world yet), Starting (a
+	 * StartSession waiting for its clients), Running or Stopping; for a session StartSession started, its Owner (a generated
+	 * name when none was given), whether that owner was named, and when it started; and every live player as ListPlayers
+	 * reports it. Starts and changes nothing.
+	 * @return The session's state, owner, start time and players.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSessionStatus GetSessionStatus();
 
 	/**
 	 * Reports the desktop: every monitor's display rect, work area (place windows inside it) and DPI scale, which is the

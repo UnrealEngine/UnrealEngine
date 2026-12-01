@@ -76,16 +76,20 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> PlaybackFps;
 
-	/** Discard the first N captured frames so temporal history (TSR) converges first. Default 0; bSettleLighting already
-	 * settles Lumen before frame 0. */
+	/** Discard the first N captured frames so temporal history (TSR) converges first. Default 0, which starts filming at
+	 * once when the capture neither resizes a filmed viewport nor needs to settle lighting. A capture at a Resolution other
+	 * than the viewport's size discards at least 8; one whose lighting must settle discards at least that settle's frames
+	 * under Fixed and Dilation timing, and under Realtime starts recording once the settle ends. GetCaptureStatus says while
+	 * it warms up, and manifest.json records warmup_frames_requested and warmup_frames. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> WarmupFrames;
 
 	/**
-	 * Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: the warm-up
-	 * forces Lumen to converge before frame 0 (none of its frames is saved), and lighting that re-settles mid-capture (a
-	 * level streaming in, a client leaving Headless) flags its frames "lighting_unsettled" in manifest.json. Leave it on
-	 * unless filming Lumen's own convergence.
+	 * Settle Lumen lighting so frames are not washed out or dark after new content appears. Default true: unless every
+	 * filmed world has settled since its last new content (the session's start, a level streaming in), the warm-up forces
+	 * Lumen to converge before frame 0 (none of its frames is saved), and lighting that re-settles mid-capture (a level
+	 * streaming in, a client leaving Headless) flags its frames "lighting_unsettled" in manifest.json. Leave it on unless
+	 * filming Lumen's own convergence.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bSettleLighting;
@@ -110,7 +114,7 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputData;
 
-	/** Inputs in this capture's pixels. Default true. Realtime timing turns PlayCheck's live input display on for the capture's duration in every filmed window PlayCheck drives, and its mp4 carries it (composited into the frames, or filmed off the screen with bShowUI). Fixed and Dilation timing film it the same way; with capture.GpuRecorder 0 they burn it into the saved frames after capture. */
+	/** Inputs in this capture's pixels. Default false, so reviewers never take it for game UI; bInputData records the inputs either way. Realtime timing turns PlayCheck's live input display on for the capture's duration in every filmed window PlayCheck drives, and its mp4 carries it (composited into the frames, or filmed off the screen with bShowUI). Fixed and Dilation timing film it the same way; with capture.GpuRecorder 0 they burn it into the saved frames after capture. Off, frames at Resolution leave it out even while a window shows it, but footage filmed off the screen (bShowUI, -game) shows what the window shows: SetInputDisplay false hides it there. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputBurnIn;
 
@@ -134,6 +138,18 @@ struct FPlayCheckCaptureStatus
 	/** The run in flight, or 0 when nothing is. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int64 ActiveRunToken = 0;
+
+	/** Whether the run in flight is still discarding warm-up frames: it has kept no frame yet, so nothing driven now is filmed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bWarmingUp = false;
+
+	/** The warm-up frames the run in flight discards: its WarmupFrames, raised to 8 when it resized a filmed viewport and, under Fixed and Dilation timing, to the lighting settle's frames when lighting had to settle (a Realtime run instead waits for the settle, while bWarmingUp stays true). 0 when nothing is in flight. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 WarmupFrames = 0;
+
+	/** The WarmupFrames the run in flight was started with. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 WarmupFramesRequested = 0;
 
 	/** The most recent run delivered; its RunToken is 0 when none has finished yet. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
@@ -454,16 +470,22 @@ public:
 	static bool StopCapture();
 
 	/**
-	 * Completes when the run's files exist -- at once when the run is one of the last 16 delivered.
-	 * @param RunToken The token StartCapture returned.
-	 * @return The run's result, as Capture returns it.
+	 * Completes when the run's files exist -- at once when the run is one of the last 16 delivered -- or once MaxWaitSeconds
+	 * have passed, whichever is first. A run still filming or still writing its mp4 then returns a result
+	 * with bStillRunning true and StillRunningState saying where it is, and nothing else filled in: that is not a failure,
+	 * so check bStillRunning before reading the files and call WaitForCapture again with the RunToken it returned. Keep each
+	 * wait shorter than your tool client's own timeout, since nothing is sent while it waits.
+	 * @param RunToken The token StartCapture returned; unset waits on the run in flight, or else the last run delivered.
+	 * @param MaxWaitSeconds The longest this call waits, 0..240; 0 reports at once.
+	 * @return The run's result, as Capture returns it, or the still-running result.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
-	static UPlayCheckCaptureAsyncResult* WaitForCapture(int64 RunToken);
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_RunToken = ""), Category = "PlayCheck")
+	static UPlayCheckCaptureAsyncResult* WaitForCapture(TOptional<int64> RunToken, double MaxWaitSeconds = 60.0);
 
 	/**
-	 * Reports where the capture engine is and the last run it delivered. Starts and changes nothing.
-	 * @return The state, the run in flight and the last result.
+	 * Reports where the capture engine is, whether the run in flight is still discarding its warm-up frames (drive the
+	 * action you film once it is not, or its opening is lost), and the last run it delivered. Starts and changes nothing.
+	 * @return The state, the run in flight, its warm-up and the last result.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckCaptureStatus GetCaptureStatus();

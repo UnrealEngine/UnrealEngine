@@ -292,17 +292,21 @@ bool UPlayCheckCaptureToolset::StopCapture()
 	return UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem()->StopCapture();
 }
 
-UPlayCheckCaptureAsyncResult* UPlayCheckCaptureToolset::WaitForCapture(const int64 RunToken)
+UPlayCheckCaptureAsyncResult* UPlayCheckCaptureToolset::WaitForCapture(const TOptional<int64> RunToken, const double MaxWaitSeconds)
 {
-	return UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem()->WaitForCaptureAsync(RunToken);
+	return UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem()->WaitForCaptureWithin(RunToken, MaxWaitSeconds);
 }
 
 FPlayCheckCaptureStatus UPlayCheckCaptureToolset::GetCaptureStatus()
 {
 	const UPlayCheckCaptureSubsystem* const Subsystem = UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem();
+	const FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
 	FPlayCheckCaptureStatus Status;
 	Status.State = Subsystem->GetCaptureState();
-	Status.ActiveRunToken = static_cast<int64>(FPlayCheckModule::Get().GetActiveRunToken());
+	Status.ActiveRunToken = static_cast<int64>(Manager.GetActiveRunToken());
+	Status.bWarmingUp = Manager.IsWarmingUp(Manager.GetActiveRunToken());
+	Status.WarmupFrames = Manager.GetActiveWarmupFrames();
+	Status.WarmupFramesRequested = Manager.GetRequestedWarmupFrames();
 	Status.LastResult = Subsystem->GetLastResult();
 	return Status;
 }
