@@ -610,76 +610,117 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 	const UObject* EditorAssetObject = EditorAsset->GetObject();
 
 	static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
+	static constexpr TCHAR VariablesBeforeScriptVariableName[] = TEXT("variables_before_script");
+	static constexpr TCHAR RestoreVariablesFunctionName[] = TEXT("restore_variables_before_script");
+	static constexpr TCHAR ScriptVariablesExpression[] = TEXT("(lambda: None).__builtins__['locals']()");
 	const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
 	const UClass* AssetClass = EditorAssetObject->GetClass();
 	const FString SetAutoVMRecompilePythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, SetAutoVMRecompile);
 
 	constexpr bool bCreateAsset = true;
-	TArray<FString> Commands = EditorAsset->GeneratePythonContextCommands(InNewPackagePath, bCreateAsset);
+	const TArray<FString> ContextCommands = EditorAsset->GeneratePythonContextCommands(InNewPackagePath, bCreateAsset);
 
 	// Refuse an asset type without context commands, so the script never uses the asset variable without defining it
-	if (Commands.IsEmpty())
+	if (ContextCommands.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not support Python script generation."), *EditorAssetObject->GetPathName()));
 		return TArray<FString>();
 	}
 
+	static constexpr int32 PythonIndentWidth = 4;
+	TArray<FString> Commands;
+	const auto AddIndentedCommand = [&Commands](const int32 InIndentDepth, const FString& InCommand)
+	{
+		const FString Indent = FString::ChrN(InIndentDepth * PythonIndentWidth, TEXT(' '));
+		Commands.Add(Indent + InCommand.Replace(TEXT("\n"), *(TEXT("\n") + Indent)));
+	};
+
+	// Copy the variables before the first command, and restore them in the outer finally block, so a variable of the script doesn't hold the asset after the script ends, also after an exception.
+	// When the script runs with a separate locals dict, its variables are stored there, so read the variables with the locals builtin.
+	// Read locals from the __builtins__ of a lambda, so a console variable named locals can't replace it.
+	// The copy and the restore don't look up another builtin name, so a console variable named like a builtin, such as dict or __import__, can't replace one.
+	Commands.Add(FString::Printf(TEXT("%s = {**%s}"), VariablesBeforeScriptVariableName, ScriptVariablesExpression));
+	Commands.Add(TEXT("try:"));
+	for (const FString& ContextCommand : ContextCommands)
+	{
+		AddIndentedCommand(1, ContextCommand);
+	}
+
 	// Turn auto recompile off around the asset's commands, so the VM compiles once after the last command
-	Commands.Add(FString::Printf(TEXT("%s = %s.%s()"),
+	AddIndentedCommand(1, FString::Printf(TEXT("%s = %s.%s()"),
 		AutoVMRecompileVariableName,
 		AssetVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetAutoVMRecompile)));
-	Commands.Add(FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
 
-	// Create a single transaction for the entire script
+	// Record the changes of every command in one transaction, which the finally block below cancels, so the undo history doesn't hold the new asset
+	static constexpr TCHAR TransactionIndexVariableName[] = TEXT("transaction_index");
 	const FString SystemLibraryPythonName = RigVMPythonUtils::ClassToPythonName(UKismetSystemLibrary::StaticClass());
-	Commands.Add(FString::Printf(TEXT("%s.%s('', '%s', %s)"),
+	AddIndentedCommand(1, FString::Printf(TEXT("%s = %s.%s('', '%s', %s)"),
+		TransactionIndexVariableName,
 		*SystemLibraryPythonName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, BeginTransaction),
 		*InNewPackagePath,
 		AssetVariableName));
 
 	const TCHAR* LibraryControllerVariableName = RigVMPythonUtils::ScriptVariableNames::LibraryController;
-	Commands.Add(FString::Printf(TEXT("%s.%s('%s')"),
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s('%s')"),
 		LibraryControllerVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, OpenUndoBracket),
 		*InNewPackagePath));
 
-	// Run the asset's commands in a try block, and close the undo bracket, end the transaction and restore auto recompile in its finally block, so these also run after an exception in a command
-	static constexpr TCHAR PythonIndent[] = TEXT("    ");
-	const FString IndentedLineBreak = FString(TEXT("\n")) + PythonIndent;
-	Commands.Add(TEXT("try:"));
+	// Run the asset's commands in a try block, and close the undo bracket, cancel the transaction and restore auto recompile in its finally block, so these also run after an exception in a command
+	AddIndentedCommand(1, TEXT("try:"));
 
 	const TArray<FString> AssetCommands = EditorAsset->GeneratePythonCommands();
 	for (const FString& AssetCommand : AssetCommands)
 	{
-		Commands.Add(PythonIndent + AssetCommand.Replace(TEXT("\n"), *IndentedLineBreak));
+		AddIndentedCommand(2, AssetCommand);
 	}
 
 	// When the asset has no commands, add a pass statement, so the try block is valid Python
 	if (AssetCommands.IsEmpty())
 	{
-		Commands.Add(FString(PythonIndent) + TEXT("pass"));
+		AddIndentedCommand(2, TEXT("pass"));
 	}
 
-	Commands.Add(TEXT("finally:"));
-	Commands.Add(FString::Printf(TEXT("%s%s.%s()"),
-		PythonIndent,
+	AddIndentedCommand(1, TEXT("finally:"));
+	AddIndentedCommand(2, FString::Printf(TEXT("%s.%s()"),
 		LibraryControllerVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, CloseUndoBracket)));
-	Commands.Add(FString::Printf(TEXT("%s%s.%s()"),
-		PythonIndent,
+
+	// Cancel the transaction when the script began it, which keeps the changes and removes the transaction from the undo history.
+	// When the script runs inside another transaction, its index is above 0 and canceling would remove that transaction too, so end it instead.
+	AddIndentedCommand(2, FString::Printf(TEXT("if %s == 0:"), TransactionIndexVariableName));
+	AddIndentedCommand(3, FString::Printf(TEXT("%s.%s(%s)"),
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, CancelTransaction),
+		TransactionIndexVariableName));
+	AddIndentedCommand(2, FString::Printf(TEXT("elif %s > 0:"), TransactionIndexVariableName));
+	AddIndentedCommand(3, FString::Printf(TEXT("%s.%s()"),
 		*SystemLibraryPythonName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, EndTransaction)));
-	Commands.Add(FString::Printf(TEXT("%s%s.%s(%s)"),
-		PythonIndent,
+	AddIndentedCommand(2, FString::Printf(TEXT("%s.%s(%s)"),
 		AssetVariableName,
 		*SetAutoVMRecompilePythonName,
 		AutoVMRecompileVariableName));
 
-	Commands.Add(FString::Printf(TEXT("%s.%s()"),
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s()"),
 		AssetVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
+
+	// Remove each variable the script added, then restore each one it overwrote, so the scope the script ran in holds what it held before.
+	// The function reads the scope and the copy from default arguments, which are evaluated once where the function is defined.
+	// So a copy of the same name from before the script doesn't break the restore.
+	Commands.Add(TEXT("finally:"));
+	AddIndentedCommand(1, FString::Printf(TEXT("def %s(script_variables=%s, variables_before=%s):"),
+		RestoreVariablesFunctionName,
+		ScriptVariablesExpression,
+		VariablesBeforeScriptVariableName));
+	AddIndentedCommand(2, TEXT("for name in {*script_variables}.difference(variables_before):"));
+	AddIndentedCommand(3, TEXT("del script_variables[name]"));
+	AddIndentedCommand(2, TEXT("script_variables.update(variables_before)"));
+	AddIndentedCommand(1, FString::Printf(TEXT("%s()"), RestoreVariablesFunctionName));
 
 	return Commands;
 }

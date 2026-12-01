@@ -2612,7 +2612,7 @@ void IControlRigEditorAssetInterface::PatchRigElementKeyCacheOnLoad()
 {
 	if (GetObject()->GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigElementKeyCache)
 	{
-		for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetAllModels())
+		for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetModelsOwnedByAsset())
 		{
 			URigVMController* Controller = GetRigVMAssetInterface()->GetOrCreateController(Graph);
 			TGuardValue<bool> DisablePinDefaultValueValidation(Controller->bValidatePinDefaults, false);
@@ -2706,7 +2706,7 @@ void IControlRigEditorAssetInterface::PatchPropagateToChildren()
 		return nullptr;
 	};
 
-	for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetAllModels())
+	for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetModelsOwnedByAsset())
 	{
 		TArray< const URigVMPin* > PinsToUpdate;
 		for (const URigVMNode* Node : Graph->GetNodes())

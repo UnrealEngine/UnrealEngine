@@ -6609,7 +6609,8 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 		UMovieSceneControlRigParameterEvaluatorSystem* ControlRigSystem   = Interrogator.GetLinker()->FindSystem<UMovieSceneControlRigParameterEvaluatorSystem>();
 		const FControlRigParameterBuffer*              ParameterBufferPtr = ControlRigSystem ? ControlRigSystem->FindParameters(CastChecked<UMovieSceneControlRigParameterTrack>(Track)) : nullptr;
 
-		if (!ensure(ParameterBufferPtr))
+		// When Track or the row of its section is eval disabled, or no active section covers EvaluateTime, ParameterBufferPtr is null, so the generated keys stay unmodified.
+		if (!ParameterBufferPtr)
 		{
 			return false;
 		}
@@ -6805,7 +6806,8 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(
 		UMovieSceneControlRigParameterEvaluatorSystem* ControlRigSystem   = Interrogator.GetLinker()->FindSystem<UMovieSceneControlRigParameterEvaluatorSystem>();
 		const FControlRigParameterBuffer*              ParameterBufferPtr = ControlRigSystem ? ControlRigSystem->FindParameters(CastChecked<UMovieSceneControlRigParameterTrack>(Track)) : nullptr;
 
-		if (!ensure(ParameterBufferPtr))
+		// When Track or the row of its section is eval disabled, or no active section covers EvaluateTime, ParameterBufferPtr is null, so the generated keys stay unmodified.
+		if (!ParameterBufferPtr)
 		{
 			return false;
 		}

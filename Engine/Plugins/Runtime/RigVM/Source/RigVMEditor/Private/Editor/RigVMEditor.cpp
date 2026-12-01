@@ -90,8 +90,13 @@ void FRigVMEditorBase::UnbindEditor()
 	
 	UE::Editor::PIE::OnEnd.RemoveAll(this);
 	UE::Editor::PIE::OnCancel.RemoveAll(this);
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestedOpen().RemoveAll(this);
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetEditorRequestClose().RemoveAll(this);
+
+	// When Slate closes this editor after UEditorEngine::PreExit, the editor subsystems are deinitialized, so the lookup returns null
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		AssetEditorSubsystem->OnAssetEditorRequestedOpen().RemoveAll(this);
+		AssetEditorSubsystem->OnAssetEditorRequestClose().RemoveAll(this);
+	}
 
 	UnbindCommands();
 

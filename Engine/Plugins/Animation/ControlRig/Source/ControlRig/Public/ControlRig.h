@@ -973,6 +973,18 @@ public:
 			if(Keys.Num() > 0)
 			{
 				CachedPose = ControlRig->GetHierarchy()->GetPose(false, ERigElementType::Control, TArrayView<FRigElementKey>(Keys));
+
+				// When a control has no parent, clear its active parent, so SetPose restores its transform
+				// only and doesn't add the world space reference. A control with a parent keeps its active
+				// parent, so SetPose switches it back to the space it had before ResetPoseToInitial.
+				for(FRigPoseElement& PoseElement : CachedPose)
+				{
+					const bool bHasParent = ControlRig->GetHierarchy()->GetNumberOfParents(PoseElement.Index.GetKey()) > 0;
+					if(!bHasParent)
+					{
+						PoseElement.ActiveParent = FRigElementKey();
+					}
+				}
 			}
 		}
 		~FTransientControlPoseScope()
