@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Misc/FrameRate.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorData.h"
@@ -207,8 +208,11 @@ private:
 	NIAGARAEDITOR_API void UpdatePlaybackRangeFromEmitters(UNiagaraSystem& OwnerSystem);
 	void PostLoad_TransferModuleStackNotesToNewFormat(UObject* InOwner);
 	void PostUndoRedo(TConstArrayView<UObject*> Objects);
+	void RegisterPostUndoRedo();
 
 private:
+	FDelegateHandle PostUndoRedoHandle;
+
 	UPROPERTY(Instanced)
 	TObjectPtr<UNiagaraSystemEditorFolder> RootFolder;
 

@@ -86,9 +86,10 @@ UNiagaraSystemEditorData::UNiagaraSystemEditorData(const FObjectInitializer& Obj
 void UNiagaraSystemEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();
-	if (!IsTemplate())
+	// The loader can construct this on a loading thread, and the delegate is not thread safe. PostLoadFromOwner registers those.
+	if (!HasAnyFlags(RF_NeedLoad))
 	{
-		FEditorDelegates::PostUndoRedo.AddUObject(this, &UNiagaraSystemEditorData::PostUndoRedo);
+		RegisterPostUndoRedo();
 	}
 
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
@@ -100,8 +101,16 @@ void UNiagaraSystemEditorData::PostInitProperties()
 
 void UNiagaraSystemEditorData::BeginDestroy()
 {
-	FEditorDelegates::PostUndoRedo.RemoveAll(this);
+	FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoHandle);
 	Super::BeginDestroy();
+}
+
+void UNiagaraSystemEditorData::RegisterPostUndoRedo()
+{
+	if (!IsTemplate() && !PostUndoRedoHandle.IsValid())
+	{
+		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddUObject(this, &UNiagaraSystemEditorData::PostUndoRedo);
+	}
 }
 
 void UNiagaraSystemEditorData::PostUndoRedo(TConstArrayView<UObject*> Objects)
@@ -141,6 +150,8 @@ void UNiagaraSystemEditorData::PostUndoRedo(TConstArrayView<UObject*> Objects)
 void UNiagaraSystemEditorData::PostLoadFromOwner(UObject* InOwner)
 {
 	UNiagaraSystem* OwningSystem = CastChecked<UNiagaraSystem>(InOwner, ECastCheckedType::NullChecked);
+
+	RegisterPostUndoRedo();
 
 	if (RootFolder == nullptr)
 	{
