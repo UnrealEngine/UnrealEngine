@@ -22,7 +22,7 @@
 #include "Assets.control_rig_blueprint.gen.h"
 #include "Assets.uaf_system.gen.h"
 #include "Assets.uaf_shared_variables.gen.h"
-#include "Assets.font.gen.h"
+#include "Assets.font_family.gen.h"
 #include "Assets.image_dimensions.gen.h"
 #include "Assets.input_action.gen.h"
 #include "Assets.input_mapping.gen.h"
@@ -606,9 +606,9 @@ public:
 	UE_API virtual UClass* GetAssetStaticClass() const override;
 };
 
-class font : public client_asset
+class font_family : public client_asset
 {
-	FONT_DEF()
+	FONT_FAMILY_DEF()
 
 public:
 

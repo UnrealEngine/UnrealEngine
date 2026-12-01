@@ -102,8 +102,62 @@ sound_wave<native><public> := class<epic_internal><computes><final>(client_asset
 @predicts_compatible
 metasound<native><epic_internal> := class<epic_internal><computes><final>(client_asset) {}
 
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
 @predicts_compatible
-font<native><epic_internal> := class<computes><final><epic_internal>(client_asset) {}
+@doc("A font family: the faces of a font asset, selected by weight, style and width.")
+font_family<native><epic_internal> := class<computes><final><epic_internal>(client_asset) {}
+
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
+@doc("Font metrics recorded as exact proportions of em.")
+font_metrics<native><epic_internal> := struct<computes>:
+    @doc("Distance between consecutive baselines.")
+    LineHeight<native><public>:rational
+    @doc("Height of flat capital letters above the baseline.")
+    CapHeight<native><public>:rational
+    @doc("Height of lowercase x above the baseline.")
+    ExHeight<native><public>:rational
+    @doc("Advance width of the 0 glyph.")
+    ZeroAdvance<native><public>:rational
+
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
+@doc("One face of a font family. Metrics are in font design units; UnitsPerEm = 0 means they are unknown.")
+font_face_desc<native><epic_internal> := struct<computes>:
+    @doc("Name of the face's typeface entry in the font asset, such as \"Bold Italic\".")
+    TypefaceName<native><public>:string
+    @doc("Weight from 1.0 to 1000.0: 400.0 is regular, 700.0 is bold.")
+    Weight<native><public>:float = 400.0
+    @doc("Whether the face is italic or oblique rather than upright.")
+    Italic<native><public>:logic = false
+    @doc("Width as a proportion of the normal width: 0.75 is condensed, 1.0 is normal.")
+    Width<native><public>:float = 1.0
+    @doc("Font design units per em; 0 when the metrics are unknown.")
+    UnitsPerEm<native><public>:int = 0
+    @doc("Distance between consecutive baselines.")
+    LineHeight<native><public>:int = 0
+    @doc("Height of flat capital letters above the baseline.")
+    CapHeight<native><public>:int = 0
+    @doc("Height of lowercase x above the baseline.")
+    ExHeight<native><public>:int = 0
+    @doc("Advance width of the 0 glyph.")
+    ZeroAdvance<native><public>:int = 0
+
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
+@doc("Create a font family asset reference with face data sourced at manifest-generation time")
+MakeFontFamilyAsset<native><epic_internal>(FamilyType:subtype(font_family), AssetPath:string, Faces:[]font_face_desc)<converges>:font_family
+
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
+@doc("Font family used when no font family is specified.")
+DefaultFontFamily<epic_internal>:font_family = MakeAsset(font_family, "/Engine/EngineFonts/Roboto.Roboto")
+
+@available{MinUploadedAtFNVersion := 4500}
+@experimental
+@doc("Monospace font family.")
+DefaultMonospaceFontFamily<epic_internal>:font_family = MakeAsset(font_family, "/Engine/EngineFonts/DroidSansMono.DroidSansMono")
 
 
 @predicts_compatible

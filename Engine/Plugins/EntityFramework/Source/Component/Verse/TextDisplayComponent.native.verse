@@ -1,6 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
  
-using { /Verse.org/Assets }
 using { /Verse.org/Colors }
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
@@ -56,12 +55,6 @@ text_display_component<native><epic_internal> := class<final_super>(component, e
     @replicated("RepNotify")
     var Message<public><native>:message = EmptyMessage
 
-    @experimental
-    @editable{EditorIgnoreAccessSpecifiers := true}
-    @doc("The font with which to display the text.")
-    @replicated("RepNotify")
-    var Font<native>:font = MakeAsset(font, "/Engine/EngineFonts/RobotoDistanceField.RobotoDistanceField")
- 
     @editable
     @doc("The color with which to display the text.")
     @replicated("RepNotify")
@@ -84,7 +77,6 @@ text_display_component<native><epic_internal> := class<final_super>(component, e
 
     OnRep_Enabled<private><native>():void
     OnRep_Message<private><native>():void
-    OnRep_Font<private><native>():void
     OnRep_Color<private><native>():void
     OnRep_VisibleDistance<private><native>():void
     OnRep_FadeInTime<private><native>():void

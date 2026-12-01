@@ -502,6 +502,10 @@ public:
 	};
 
 	AUTORTFM_DISABLE virtual TOptional<FAssetManifestResult> GenerateAssetManifest(const FAssetData& Asset) const = 0;
+
+	// Generates one manifest for Assets, which must all be under the same mount point, as a package build reflects them
+	// together: module paths are split and checked across all of them.
+	AUTORTFM_DISABLE virtual TOptional<FAssetManifestResult> GenerateAssetManifest(TConstArrayView<FAssetData> Assets) const = 0;
 #endif
 };
 

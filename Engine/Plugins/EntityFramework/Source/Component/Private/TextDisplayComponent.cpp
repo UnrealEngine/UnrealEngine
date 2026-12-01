@@ -3,7 +3,6 @@
 #include "TextDisplayComponent.h"
 
 #include "Components/TextRenderComponent.h"
-#include "Engine/Font.h"
 #include "Entity.h"
 #include "EntityTypedElementSupport.h"
 #include "ExecutionEngine.h"
@@ -165,14 +164,6 @@ namespace verse
 		//}
 	}
 
-	void text_display_component::OnRep_Font()
-	{
-		if (TextDisplayProxy)
-		{
-			TextDisplayProxy->SetFont(Cast<UFont>(Font.Get()->Get()));
-		}
-	}
-
 	void text_display_component::OnRep_Color()
 	{
 		if (TextDisplayProxy)
@@ -244,7 +235,6 @@ namespace verse
 			// Call SetText here. It will correctly call the localization functions to pass the right value to the proxy.
 			SetMessage(Message.Get());
 
-			TextDisplayProxy->SetFont(Cast<UFont>(Font.Get()->Get()));
 			TextDisplayProxy->SetColor(verse::Colors::ToFColor(Color.Get()));
 
 			TextDisplayProxy->SetVisibleDistance(VisibleDistance.Get());
@@ -422,21 +412,6 @@ void ATextDisplayProxyActor::SetLocalizableMessage(FLocalizableMessage&& InLocal
 			TextRenderComponent->SetText(Processor.Localize(LocalizableMessage, LocContext));
 			UpdateTextRenderVisibility();
 		}
-	}
-}
-
-void ATextDisplayProxyActor::SetFont(TObjectPtr<UFont> InputFont)
-{
-	if (Font == InputFont)
-	{
-		return;
-	}
-
-	Font = InputFont;
-
-	if (TextRenderComponent)
-	{
-		TextRenderComponent->SetFont(Font);
 	}
 }
 

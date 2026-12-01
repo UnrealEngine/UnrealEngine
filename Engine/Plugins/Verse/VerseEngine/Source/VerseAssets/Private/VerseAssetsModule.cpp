@@ -6,6 +6,7 @@
 #include "Assets/VerseParticleReflectionUtils.h"
 #include "Assets/VersePropertyReflectionCache.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/Fonts/EngineFontFamilies.h"
 #include "Engine/World.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
 #include "Replication/VersePropertyInterfaceClientRegistrySubsystem.h"
@@ -150,6 +151,8 @@ void FVerseAssetsModule::StartupModule()
 	verse::IPropertyReflection::OutputCache::StartTrackingReflectionPasses();
 	verse::ParticleReflection::StartupParticleSystemKeyState();
 #endif
+
+	UE::VerseAssets::Fonts::RegisterEngineFontFamilies();
 }
 
 void FVerseAssetsModule::ShutdownModule()

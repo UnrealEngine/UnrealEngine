@@ -6,6 +6,8 @@
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
+#include "Assets/VerseFontFamily.h"
+#include "Assets/VerseFontTypes.h"
 #include "Assets/VerseMaterialInstanceDynamic.h"
 #include "Colors/VerseColor.h"
 #include "Components/DecalComponent.h"
@@ -59,7 +61,9 @@
 #include "Assets.asset_base.gen.ipp"
 #include "Assets.camera_rig_asset.gen.ipp"
 #include "Assets.client_asset.gen.ipp"
-#include "Assets.font.gen.ipp"
+#include "Assets.font_face_desc.gen.ipp"
+#include "Assets.font_family.gen.ipp"
+#include "Assets.font_metrics.gen.ipp"
 #include "Assets.image_dimensions.gen.ipp"
 #include "Assets.control_rig.gen.ipp"
 #include "Assets.control_rig_blueprint.gen.ipp"
@@ -160,7 +164,7 @@ namespace verse {
 	SOUND_IMPL()
 	METASOUND_IMPL()
 	SOUND_WAVE_IMPL()
-	FONT_IMPL()
+	FONT_FAMILY_IMPL()
 	LEVEL_IMPL();
 	TEXTURE_BASE_IMPL()
 	TEXTURE_IMPL()
@@ -1689,7 +1693,7 @@ UClass* verse::metasound::GetAssetStaticClass() const
 	return UMetaSoundSource::StaticClass();
 }
 
-UClass* verse::font::GetAssetStaticClass() const
+UClass* verse::font_family::GetAssetStaticClass() const
 {
 	return UFont::StaticClass();
 }
@@ -1839,6 +1843,50 @@ TNonNullPtr<verse::texture> verse::Assets::MakeTextureAsset(verse::string const&
 	Texture->Height.Init(Height, Texture);
 
 	return Texture;
+}
+
+TNonNullPtr<verse::font_family> verse::Assets::MakeFontFamilyAsset(verse::subtype<verse::font_family> FamilyType,
+	verse::string const& AssetPath, TArray<verse::font_face_desc> const& Faces)
+{
+	using namespace UE::VerseAssets::Fonts;
+
+	UClass* Class = FamilyType.AsUEClassChecked();
+	UObject* Outer = verse::GetInstantiationOuter();
+	EObjectFlags SetFlags = verse::GetInstantiationFlags();
+
+	FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+	{
+		Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+	}
+#endif
+
+	font_family* FontFamily = NewObject<font_family>(Outer, Class, Name, SetFlags);
+	checkf(FontFamily, TEXT("Expecting the font family to be created."));
+	const FString AssetPathString(AssetPath);
+	FontFamily->SetAssetPath(AssetPathString);
+
+	TSharedRef<FFontFamilyDesc> Desc = MakeShared<FFontFamilyDesc>();
+	Desc->Faces.Reserve(Faces.Num());
+	for (const verse::font_face_desc& Face : Faces)
+	{
+		FFontFaceDesc& FaceDesc = Desc->Faces.AddDefaulted_GetRef();
+		FaceDesc.TypefaceName = FName(FString(Face.TypefaceName));
+		FaceDesc.Weight = static_cast<float>(Face.Weight);
+		FaceDesc.Style = Face.Italic ? EVerseFontStyle::Italic : EVerseFontStyle::Normal;
+		FaceDesc.Width = static_cast<float>(Face.Width);
+		FaceDesc.Metrics.UnitsPerEm = static_cast<int32>(Face.UnitsPerEm);
+		FaceDesc.Metrics.LineHeight = static_cast<int32>(Face.LineHeight);
+		FaceDesc.Metrics.CapHeight = static_cast<int32>(Face.CapHeight);
+		FaceDesc.Metrics.ExHeight = static_cast<int32>(Face.ExHeight);
+		FaceDesc.Metrics.ZeroAdvance = static_cast<int32>(Face.ZeroAdvance);
+	}
+	FNameBuilder FontFamilyPath;
+	FontFamily->GetSoftObjectPath().AppendString(FontFamilyPath);
+	RegisterFontFamily(FName(FontFamilyPath.ToView()), MoveTemp(Desc));
+
+	return FontFamily;
 }
 
 void verse::Assets::CollectReferencedAssets(TNonNullPtr<const UObject> InRootObject, TArray<TObjectPtr<UVerseAssetPtr>>& OutReferencedAssets, const EReferencedAssetsFlags Flags)

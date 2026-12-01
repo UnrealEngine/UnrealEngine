@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Assets/AssetTypes.h"
 #include "Colors/VerseColor.h"
 #include "Component.h"
 #include "IForwardsSelectionToTypedElement.h"
@@ -72,7 +71,6 @@ namespace verse
 
 		void OnRep_Enabled();
 		void OnRep_Message();
-		void OnRep_Font();
 		void OnRep_Color();
 		void OnRep_VisibleDistance();
 		void OnRep_FadeInTime();
@@ -90,7 +88,6 @@ namespace verse
 		TPtr<bool> Enabled;
 		// TODO: Use a message instead of a string once messages can be exposed to the editor. (FORT-733643)
 		TPtr<TNonNullPtr<verse::message>> Message{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
-		TPtr<TNonNullPtr<verse::font>> Font{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TPtr<verse::color> Color;
 		TPtr<float_range> VisibleDistance;
 		TPtr<double> FadeInTime;
@@ -131,7 +128,6 @@ public:
 
 	UE_API void SetEnabled(bool Enabled);
 	UE_API void SetLocalizableMessage(FLocalizableMessage&& InLocalizableMessage);
-	UE_API void SetFont(TObjectPtr<UFont> InputFont);
 	UE_API void SetColor(const FColor& Color);
 	UE_API void SetVisibleDistance(const verse::float_range& VisibleDistance);
 	UE_API void SetFadeInTime(float FadeInTime);
@@ -152,9 +148,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> TextMaterialInstanceDynamic;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UFont> Font;
 
 	FColor Color = FColor::White;
 

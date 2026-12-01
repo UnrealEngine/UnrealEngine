@@ -1026,15 +1026,27 @@ void FSolarisModule::UnregisterInstancedAssetReflection(Verse::AssetReflection::
 
 TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetManifest(const FAssetData& Asset) const
 {
-	if (!KnownAssetTypes || !Asset.IsValid())
+	return GenerateAssetManifest(MakeConstArrayView(&Asset, 1));
+}
+
+TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetManifest(TConstArrayView<FAssetData> Assets) const
+{
+	if (!KnownAssetTypes || Assets.IsEmpty())
 	{
 		return {};
 	}
 
-	const FName MountPoint = FPackageName::GetPackageMountPoint(Asset.PackageName.ToString());
+	const FName MountPoint = FPackageName::GetPackageMountPoint(Assets[0].PackageName.ToString());
 	if (MountPoint.IsNone())
 	{
 		return {};
+	}
+	for (const FAssetData& Asset : Assets)
+	{
+		if (!Asset.IsValid() || FPackageName::GetPackageMountPoint(Asset.PackageName.ToString()) != MountPoint)
+		{
+			return {};
+		}
 	}
 	const FString MountPointName = MountPoint.ToString();
 
@@ -1071,8 +1083,8 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	const bool bRequiresInternalAPI = Verse::FPackageName::PackageRequiresInternalAPI(PackageName.AsCString(), static_cast<EVersePackageScope>(Descriptor.VerseScope));
 
 	FAssetManifestResult Result;
-	const Verse::AssetReflection::FScopedReflectionPass ReflectionPass(MakeConstArrayView(&Asset, 1));
-	Result.Manifest = KnownAssetTypes->GenerateAssetManifest({ Asset }, PackageName, Settings, bRequiresInternalAPI, Result.DependencyPackages, Result.ClassImports, Result.DigestNotes);
+	const Verse::AssetReflection::FScopedReflectionPass ReflectionPass(Assets);
+	Result.Manifest = KnownAssetTypes->GenerateAssetManifest(TArray<FAssetData>(Assets), PackageName, Settings, bRequiresInternalAPI, Result.DependencyPackages, Result.ClassImports, Result.DigestNotes);
 	return Result;
 }
 #endif // WITH_VERSE_COMPILER

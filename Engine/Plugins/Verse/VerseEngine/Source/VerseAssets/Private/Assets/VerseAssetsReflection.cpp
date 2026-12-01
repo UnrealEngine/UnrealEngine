@@ -13,6 +13,7 @@
 #include "PropertyInterface/PropertyInterfaceReflection.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
 #include "Assets/VerseControlRigReflection.h"
+#include "Assets/VerseFontReflection.h"
 #include "Assets/VerseTextureReflection.h"
 
 namespace verse
@@ -50,6 +51,7 @@ namespace VerseAssetsReflection
 				MakeShared<TextureReflection::FTextureReflection>(texture::StaticClass()->GetName()),
 				MakeShared<ControlRigReflection::FControlRigReflection>(control_rig::StaticClass()->GetName()),
 				MakeShared<ControlRigReflection::FControlRigReflection>(control_rig_blueprint::StaticClass()->GetName()),
+				MakeShared<FontReflection::FFontFamilyReflection>(font_family::StaticClass()->GetName()),
 			});
 #endif
 	}

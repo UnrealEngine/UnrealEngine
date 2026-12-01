@@ -34,6 +34,7 @@ public class VerseAssets : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"AutoRTFM",
 				"CoreUObject",
 				"CoreOnline",
 				"Engine",

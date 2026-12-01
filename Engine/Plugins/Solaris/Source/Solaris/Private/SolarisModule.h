@@ -418,6 +418,7 @@ private:
 	AUTORTFM_DISABLE virtual void UnregisterInstancedAssetReflection(Verse::AssetReflection::IInstancedAsset* InstancedAsset) override;
 
 	AUTORTFM_DISABLE virtual TOptional<FAssetManifestResult> GenerateAssetManifest(const FAssetData& Asset) const override;
+	AUTORTFM_DISABLE virtual TOptional<FAssetManifestResult> GenerateAssetManifest(TConstArrayView<FAssetData> Assets) const override;
 #endif // WITH_VERSE_COMPILER
 
 	void RefreshAdditionalOverriddenDependencies(FVersePluginContentInfo& MountedPlugin) const;
