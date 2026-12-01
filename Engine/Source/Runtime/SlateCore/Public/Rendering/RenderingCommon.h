@@ -144,8 +144,10 @@ enum class ESlateBatchDrawFlag : uint16
 	ReverseGamma		= 1 << 7,
 	/** Potentially apply to HDR batch when composition is active*/
 	HDR					= 1 << 8,
-	/** The batch only erases UI drawn beneath an HDR-composited viewport and can be skipped when nothing was drawn yet */
-	ViewportHoldout		= 1 << 9
+	/** The batch only erases UI drawn beneath a composited scene viewport and can be skipped when nothing was drawn yet */
+	ViewportHoldout		= 1 << 9,
+	/** The batch draws the window's scene viewport, which SDR composite mode draws into the scene instead of the UI */
+	SceneViewport		= 1 << 10
 };
 
 ENUM_CLASS_FLAGS(ESlateBatchDrawFlag);
@@ -894,6 +896,8 @@ public:
 		float DisplayGamma = 2.2f;
 		ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 		bool bOutputIsHDRDisplay = false;
+		/** SceneViewportTexture is a separate SDR scene that OutputTexture is later composited over. */
+		bool bSceneViewportIsSDR = false;
 		bool bWireFrame = false;
 	};
 

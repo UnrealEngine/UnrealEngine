@@ -14,7 +14,7 @@ void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuild
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "SlatePostBufferBlur");
 
-	// In HDR the input texture is the SDR UI only; process the HDR scene instead and composite the UI into it.
+	// In SDR/HDR composite modes the input texture is the UI only; process the scene instead and composite the UI into it.
 	FRDGTexture* const HDRSceneViewportTexture = HDRContext.HDRSceneViewportTexture;
 	const FScreenPassTexture ProcessInput = HDRSceneViewportTexture
 		? FScreenPassTexture(HDRSceneViewportTexture, InputTexture.ViewRect)
@@ -28,6 +28,7 @@ void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuild
 		CopyInputs.SDRCompositeUITexture = HDRContext.SDRCompositeUITexture;
 		CopyInputs.HDRPaperWhiteInNits = HDRContext.HDRPaperWhiteInNits;
 		CopyInputs.HDRMaximumLuminanceInNits = HDRContext.HDRMaximumLuminanceInNits;
+		CopyInputs.bSceneIsSDR = HDRContext.bSceneIsSDR;
 		AddSlatePostProcessCopy(GraphBuilder, CopyInputs);
 	}
 	else
@@ -38,6 +39,7 @@ void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuild
 		BlurInputs.Strength = GaussianBlurStrength_RenderThread;
 		BlurInputs.SDRCompositeUITexture = HDRContext.SDRCompositeUITexture;
 		BlurInputs.HDRPaperWhiteInNits = HDRContext.HDRPaperWhiteInNits;
+		BlurInputs.bSceneIsSDR = HDRContext.bSceneIsSDR;
 		AddSlatePostProcessBlurPass(GraphBuilder, BlurInputs);
 	}
 }

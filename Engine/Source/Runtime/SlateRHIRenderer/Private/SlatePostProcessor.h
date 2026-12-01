@@ -80,6 +80,9 @@ struct FSlatePostProcessBlurPassInputs
 	// When SDRCompositeUITexture is set, also reset its output rect to transparent ("punch out") on upsample.
 	// Disable this when the composite UI texture must be preserved for later use (e.g. capturing into a post buffer).
 	bool bClearCompositeUITexture = true;
+
+	// Scene and UI share an encoding; skip HDR conversion.
+	bool bSceneIsSDR = false;
 };
 
 extern ETextureCreateFlags GetSlateTransientRenderTargetFlags();
@@ -91,7 +94,7 @@ SLATERHIRENDERER_API void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FSc
 SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessBlurPassInputs& Inputs);
 
 // UI material blend modes that must be combined against the composited scene, not the separate SDR UI layer.
-// (In HDR composite mode the UI is drawn to its own texture, so these would otherwise blend against empty UI.)
+// (In SDR/HDR composite modes the UI is drawn to its own texture, so these would otherwise blend against empty UI.)
 enum class ESlateSceneTintMode
 {
 	None,
@@ -121,10 +124,12 @@ struct FSlateSceneTintComposeInputs
 	FIntRect UnionRect;
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+	// Scene and UI share an encoding; skip HDR conversion.
+	bool bSceneIsSDR = false;
 };
 
 /**
- * Composites scene + UI into a UnionRect-sized linear texture.
+ * Composites scene + UI into a UnionRect-sized texture: linear, or in the scene's encoding when the scene is SDR.
  * Texels outside Regions are undefined.
  */
 FRDGTexture* AddSlateSceneTintComposePass(FRDGBuilder& GraphBuilder, const FSlateSceneTintComposeInputs& Inputs);
@@ -147,6 +152,8 @@ struct FSlateSceneTintWriteBackInputs
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	// Display peak (nits); clamps the combined result in both blend modes, and the Additive luminance scale.
 	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+	// Scene and UI share an encoding; skip HDR conversion.
+	bool bSceneIsSDR = false;
 	// Each region is written back with its own clipping. Stencil clipping needs ClippingStencilBinding.
 	TConstArrayView<FSlateSceneTintRegion> Regions;
 	FIntRect UnionRect;

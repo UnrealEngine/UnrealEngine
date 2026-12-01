@@ -16,12 +16,12 @@
 class USlateRHIPostBufferProcessor;
 
 /**
- * Optional HDR context for post buffer processing.
+ * Optional scene/UI compositing context for post buffer processing.
  *
- * When the display is in HDR, the scene and UI are rendered to separate targets and the post
+ * In SDR/HDR composite modes, the scene and UI are rendered to separate targets and the post
  * buffer input (the UI elements texture) does not yet contain the scene. Processors use this
- * context to composite the SDR UI into the HDR scene before processing, matching the SDR result
- * where the scene and UI are already composited together.
+ * context to composite the UI into the scene before processing, matching the result of drawing
+ * the UI directly into the scene.
  */
 struct FSlatePostBufferHDRContext
 {
@@ -34,6 +34,9 @@ struct FSlatePostBufferHDRContext
 	/** Paper white level used when compositing the SDR UI into the HDR scene. */
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+
+	/** Scene and UI share an encoding; skip HDR conversion. */
+	bool bSceneIsSDR = false;
 };
 
 /**
@@ -51,7 +54,7 @@ public:
 	/**
 	 * Called on the render thread to run a post processing operation on the input texture and produce the output texture.
 	 *
-	 * @param HDRContext  Optional HDR scene / UI compositing context, populated when the display is in HDR.
+	 * @param HDRContext  Optional scene/UI compositing context, populated in SDR/HDR composite modes.
 	 */
 	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture, const FSlatePostBufferHDRContext& HDRContext = FSlatePostBufferHDRContext())
 	{

@@ -86,7 +86,8 @@ public:
 
 	class FUseSRGBEncoding : SHADER_PERMUTATION_BOOL("SCRGB_ENCODING");
 	class FUseSRGBGamma : SHADER_PERMUTATION_BOOL("SRGB_GAMMA");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSRGBEncoding, FUseSRGBGamma>;
+	class FSDRScene : SHADER_PERMUTATION_BOOL("SDR_SCENE");
+	using FPermutationDomain = TShaderPermutationDomain<FUseSRGBEncoding, FUseSRGBGamma, FSDRScene>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UITexture)
@@ -103,6 +104,13 @@ public:
 		SHADER_PARAMETER(FVector2f, UITextureSize)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// An SDR scene takes no HDR conversion, so the HDR options don't apply to it.
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return !PermutationVector.Get<FSDRScene>() || (!PermutationVector.Get<FUseSRGBEncoding>() && !PermutationVector.Get<FUseSRGBGamma>());
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -122,10 +130,13 @@ struct FSlateCompositeHDRForBlurPassInputs
 	float HDRPaperWhiteInNits;
 	float HDRMaximumLuminanceInNits;
 	bool bSRGBGamma;
+	// Scene and UI share an encoding; skip HDR conversion.
+	bool bSceneIsSDR = false;
 
 	// Optional: composite directly into this texture (e.g. a post buffer) instead of a transient render target,
 	// in which case OutputExtent is unused.
 	FScreenPassTexture Output;
+	ERenderTargetLoadAction OutputLoadAction = ERenderTargetLoadAction::ELoad;
 };
 
 FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, const FSlateCompositeHDRForBlurPassInputs& Inputs)
@@ -139,10 +150,12 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 		FRenderTargetWriteMask::Decode(GraphBuilder, ShaderMap, MakeArrayView({ Inputs.InputCompositeTexture }), UIWriteMaskTexture, TexCreate_None, TEXT("UIRTWriteMask"));
 	}
 
-	const bool bSRGBGamma = Inputs.bSRGBGamma;
-	const EPixelFormat OutputFormat = bSRGBGamma ? PF_A2B10G10R10 : PF_FloatR11G11B10;
+	const bool bSRGBGamma = Inputs.bSRGBGamma && !Inputs.bSceneIsSDR;
+	const EPixelFormat OutputFormat = Inputs.bSceneIsSDR
+		? Inputs.InputTexture->Desc.Format
+		: bSRGBGamma ? PF_A2B10G10R10 : PF_FloatR11G11B10;
 	const FScreenPassRenderTarget Output = Inputs.Output.IsValid()
-		? FScreenPassRenderTarget(Inputs.Output, ERenderTargetLoadAction::ELoad)
+		? FScreenPassRenderTarget(Inputs.Output, Inputs.OutputLoadAction)
 		: FScreenPassRenderTarget(
 			GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(Inputs.OutputExtent, OutputFormat, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
@@ -152,9 +165,28 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	const FScreenPassTextureViewport InputViewport = FScreenPassTextureViewport(Inputs.InputCompositeTexture, Inputs.InputRect);
 	const FScreenPassTextureViewport OutputViewport = FScreenPassTextureViewport(Output);
 
+	// Composite before resizing: filtering scene and UI separately changes the result.
+	if (Inputs.bSceneIsSDR && Inputs.Output.IsValid() && OutputViewport.Rect.Size() != Inputs.InputRect.Size())
+	{
+		FSlateCompositeHDRForBlurPassInputs UnscaledInputs = Inputs;
+		UnscaledInputs.OutputExtent = Inputs.InputRect.Size();
+		UnscaledInputs.Output = FScreenPassTexture();
+		const FScreenPassTexture UnscaledComposite = AddSlateCompositeHDRForBlurPass(GraphBuilder, UnscaledInputs);
+
+		FCopyRectPS::FParameters* ResampleParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+		ResampleParameters->InputTexture = UnscaledComposite.Texture;
+		ResampleParameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		ResampleParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+		TShaderMapRef<FCopyRectPS> ResampleShader(ShaderMap);
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("ResampleCompositeUI"), FeatureLevel, OutputViewport, FScreenPassTextureViewport(UnscaledComposite), ResampleShader, ResampleParameters);
+		return Output;
+	}
+
 	FCompositeHDRForBlurPS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(Inputs.InputTexture->Desc.Format == PF_FloatRGBA);
+	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(!Inputs.bSceneIsSDR && Inputs.InputTexture->Desc.Format == PF_FloatRGBA);
 	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBGamma>(bSRGBGamma);
+	PermutationVector.Set<FCompositeHDRForBlurPS::FSDRScene>(Inputs.bSceneIsSDR);
 
 	FCompositeHDRForBlurPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeHDRForBlurPS::FParameters>();
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
@@ -273,8 +305,23 @@ enum class ESlatePostProcessUpsampleOutputFormat
 	SDR = 0,
 	HDR_SCRGB,
 	HDR_PQ10,
+	// Unconverted like SDR, but also resets the separate UI texture through a second render target.
+	SDR_COMPOSITE,
 	MAX
 };
+
+/** The output format for a pass that writes the scene and resets the separate UI texture over the same area. */
+static ESlatePostProcessUpsampleOutputFormat GetSlateSceneWriteBackOutputFormat(const FRDGTexture* SceneTexture, bool bSceneIsSDR)
+{
+	if (bSceneIsSDR)
+	{
+		return ESlatePostProcessUpsampleOutputFormat::SDR_COMPOSITE;
+	}
+
+	return SceneTexture->Desc.Format == PF_FloatRGBA
+		? ESlatePostProcessUpsampleOutputFormat::HDR_SCRGB
+		: ESlatePostProcessUpsampleOutputFormat::HDR_PQ10;
+}
 
 class FSlatePostProcessUpsamplePS : public FGlobalShader
 {
@@ -291,6 +338,8 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ElementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ElementTextureSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneTintTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UnblurredCompositeTexture)
+		SHADER_PARAMETER(FVector4f, UnblurredCompositeUVScaleBias)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SceneTintTextureSampler)
 		SHADER_PARAMETER(int32, UICompositeEOTF)
 		SHADER_PARAMETER(float, UICompositeEOTFGamma)
@@ -302,6 +351,7 @@ public:
 		SHADER_PARAMETER(float, MaxLuminanceOver80)
 		SHADER_PARAMETER(FVector4f, ShaderParams)
 		SHADER_PARAMETER(FVector4f, ShaderParams2)
+		SHADER_PARAMETER(FVector2f, UpsampleUVViewportMin)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -321,6 +371,12 @@ struct FSlatePostProcessUpsampleInputs
 
 	FIntRect OutputRect;
 	FVector4f CornerRadius = FVector4f::Zero();
+
+	// Scene and UI share an encoding; skip HDR conversion.
+	bool bSceneIsSDR = false;
+
+	// SDR scene only: the unblurred scene + UI, with its view rect starting where OutputRect does. The output keeps it outside the rounded shape.
+	FScreenPassTexture UnblurredComposite;
 };
 
 void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePostProcessUpsampleInputs& Inputs)
@@ -340,9 +396,7 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	// even when an HDR scene was composited into the blur input.
 	if (Inputs.OutputTextureToClear)
 	{
-		OutputFormat = Inputs.OutputTexture->Desc.Format == PF_FloatRGBA
-			? ESlatePostProcessUpsampleOutputFormat::HDR_SCRGB
-			: ESlatePostProcessUpsampleOutputFormat::HDR_PQ10;
+		OutputFormat = GetSlateSceneWriteBackOutputFormat(Inputs.OutputTexture, Inputs.bSceneIsSDR);
 		PassParameters->RenderTargets[1] = FRenderTargetBinding(Inputs.OutputTextureToClear, ERenderTargetLoadAction::ELoad);
 	}
 
@@ -368,11 +422,19 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 
 	PassParameters->ShaderParams = FVector4f(InputParameters.ViewportSize, InputParameters.UVViewportSize);
 	PassParameters->ShaderParams2 = Inputs.CornerRadius;
+	PassParameters->UpsampleUVViewportMin = InputParameters.UVViewportMin;
+	if (Inputs.UnblurredComposite.IsValid())
+	{
+		const FVector2f InvExtent = FVector2f::One() / FVector2f(Inputs.UnblurredComposite.Texture->Desc.Extent);
+		PassParameters->UnblurredCompositeTexture = Inputs.UnblurredComposite.Texture;
+		PassParameters->UnblurredCompositeUVScaleBias = FVector4f(FVector2f(Inputs.OutputRect.Size()) * InvExtent, FVector2f(Inputs.UnblurredComposite.ViewRect.Min) * InvExtent);
+	}
 
 	// RT0: overwrite when no rounded corners (skip dst read), alpha blend otherwise
 	// RT1 (punch-out only): reset UI render target by (1 - src.a). Omit the RT1 slot when not punching out so the
 	// blend state matches the bound render targets and the shader's output count.
-	const bool bCornerRadius = Inputs.CornerRadius != FVector4f::Zero();
+	// An SDR scene applies the rounded shape in the shader, so the UI under its edge is not composited a second time.
+	const bool bCornerRadius = Inputs.CornerRadius != FVector4f::Zero() && OutputFormat != ESlatePostProcessUpsampleOutputFormat::SDR_COMPOSITE;
 	FRHIBlendState* BlendState = nullptr;
 	if (Inputs.OutputTextureToClear)
 	{
@@ -693,6 +755,7 @@ public:
 		SHADER_PARAMETER(uint32, SampleCount)
 		SHADER_PARAMETER(FVector4f, BufferSizeAndDirection)
 		SHADER_PARAMETER(FVector4f, UVBounds)
+		SHADER_PARAMETER(uint32, bKeepAlpha)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -766,6 +829,7 @@ FScreenPassTexture AddSlatePostProcessOldGaussianBlur(FRDGBuilder& GraphBuilder,
 		PassParameters->SampleCount = SampleCount;
 		PassParameters->BufferSizeAndDirection = FVector4f(BlurInputParameters.ExtentInverse, FVector2f(1.0f, 0.0f));
 		PassParameters->UVBounds = FVector4f(BlurInputParameters.UVViewportBilinearMin, BlurInputParameters.UVViewportBilinearMax);
+		PassParameters->bKeepAlpha = Inputs.bSceneIsSDR;
 
 		check(PassParameters->WeightAndOffsets.Num() * sizeof(PassParameters->WeightAndOffsets[0]) >= WeightsAndOffsets.Num() * sizeof(WeightsAndOffsets[0]));
 		FPlatformMemory::Memcpy(PassParameters->WeightAndOffsets.GetData(), WeightsAndOffsets.GetData(), WeightsAndOffsets.Num() * sizeof(WeightsAndOffsets[0]));
@@ -789,6 +853,7 @@ FScreenPassTexture AddSlatePostProcessOldGaussianBlur(FRDGBuilder& GraphBuilder,
 		PassParameters->SampleCount = SampleCount;
 		PassParameters->BufferSizeAndDirection = FVector4f(BlurInputParameters.ExtentInverse, FVector2f(0.0f, 1.0f));
 		PassParameters->UVBounds = FVector4f(BlurInputParameters.UVViewportBilinearMin, BlurInputParameters.UVViewportBilinearMax);
+		PassParameters->bKeepAlpha = Inputs.bSceneIsSDR;
 
 		check(PassParameters->WeightAndOffsets.Num() * sizeof(PassParameters->WeightAndOffsets[0]) >= WeightsAndOffsets.Num() * sizeof(WeightsAndOffsets[0]));
 		FPlatformMemory::Memcpy(PassParameters->WeightAndOffsets.GetData(), WeightsAndOffsets.GetData(), WeightsAndOffsets.Num() * sizeof(WeightsAndOffsets[0]));
@@ -812,11 +877,25 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	FIntRect UnscaledRect(Inputs.OutputRect);
 	FScreenPassTexture BlurInputTexture(Inputs.InputTexture, Inputs.InputRect);
 	FScreenPassTexture BlurOutputTexture;
+	FScreenPassTexture UnblurredComposite;
 	FScreenPassTextureViewport OutputTextureViewport(Inputs.InputRect.Size());
 	if (Inputs.DownsampleAmount > 1)
 	{
 		OutputTextureViewport = FScreenPassTextureViewport(GetDownscaledExtent(Inputs.InputRect.Size(), Inputs.DownsampleAmount));
 	}
+
+	// An SDR composite keeps the input resolution and is downsampled below, like directly drawn UI.
+	// It includes the pixels the downsample pads the rect with.
+	FIntRect CompositeRect = Inputs.InputRect;
+	if (Inputs.DownsampleAmount > 1)
+	{
+		CompositeRect.Max = CompositeRect.Min + OutputTextureViewport.Extent * (int32)Inputs.DownsampleAmount;
+	}
+
+	FIntRect VisibleCompositeRect = CompositeRect;
+	VisibleCompositeRect.Clip(FIntRect(FIntPoint::ZeroValue, Inputs.InputTexture->Desc.Extent));
+	// IsEmpty() misses 0 x N and N x 0 rectangles, which have no pixels to composite.
+	const bool bUnscaledComposite = Inputs.bSceneIsSDR && VisibleCompositeRect.Width() > 0 && VisibleCompositeRect.Height() > 0;
 
 	// Need to composite the HDR scene texture with a separate SDR UI texture (which also does a downsample).
 	if (Inputs.SDRCompositeUITexture)
@@ -830,11 +909,43 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 		CompositeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
 		// Preserving the composite UI texture implies capture into a post buffer, which is sampled with sRGB gamma; the normal blur path stays in linear HDR.
 		CompositeInputs.bSRGBGamma = !Inputs.bClearCompositeUITexture;
+		CompositeInputs.bSceneIsSDR = Inputs.bSceneIsSDR;
 
-		BlurInputTexture = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
+		if (bUnscaledComposite && VisibleCompositeRect != CompositeRect)
+		{
+			// A rect reaching outside the scene keeps the scene's extent, so it reads the same edge texels there as the scene itself would.
+			FRDGTexture* CompositeTexture = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(Inputs.InputTexture->Desc.Extent, Inputs.InputTexture->Desc.Format, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
+				TEXT("CompositeHDRUI"));
+
+			CompositeInputs.InputRect = VisibleCompositeRect;
+			CompositeInputs.Output = FScreenPassTexture(CompositeTexture, VisibleCompositeRect);
+			CompositeInputs.OutputLoadAction = ERenderTargetLoadAction::ENoAction;
+
+			AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
+			BlurInputTexture = FScreenPassTexture(CompositeTexture, Inputs.InputRect);
+		}
+		else if (bUnscaledComposite)
+		{
+			CompositeInputs.InputRect = CompositeRect;
+			CompositeInputs.OutputExtent = CompositeRect.Size();
+
+			const FScreenPassTexture Composite = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
+			BlurInputTexture = FScreenPassTexture(Composite.Texture, FIntRect(FIntPoint::ZeroValue, Inputs.InputRect.Size()));
+		}
+		else
+		{
+			BlurInputTexture = AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
+		}
+
+		if (Inputs.bSceneIsSDR)
+		{
+			UnblurredComposite = BlurInputTexture;
+		}
 	}
+
 	// Need to do an explicit downsample pass.
-	else if (Inputs.DownsampleAmount > 1)
+	if (Inputs.DownsampleAmount > 1 && (!Inputs.SDRCompositeUITexture || bUnscaledComposite))
 	{
 		FSlatePostProcessDownsamplePassInputs DownsampleInputs;
 		DownsampleInputs.InputTexture = BlurInputTexture;
@@ -879,6 +990,8 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	UpsampleInputs.ClippingStencilBinding = Inputs.ClippingStencilBinding;
 	UpsampleInputs.ClippingElementsViewRect = Inputs.ClippingElementsViewRect;
 	UpsampleInputs.CornerRadius = Inputs.CornerRadius;
+	UpsampleInputs.bSceneIsSDR = Inputs.bSceneIsSDR;
+	UpsampleInputs.UnblurredComposite = UnblurredComposite;
 
 	AddSlatePostProcessUpsamplePass(GraphBuilder, UpsampleInputs);
 }
@@ -894,12 +1007,14 @@ FRDGTexture* AddSlateSceneTintComposePass(FRDGBuilder& GraphBuilder, const FSlat
 	}
 
 	// UnionRect-sized, at origin: the material tints and the write-back address it by Rect - UnionRect.Min.
+	const EPixelFormat ComposeFormat = Inputs.bSceneIsSDR ? Inputs.SceneTexture->Desc.Format : PF_FloatR11G11B10;
 	FRDGTexture* ComposeTexture = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(Inputs.UnionRect.Size(), PF_FloatR11G11B10, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
+		FRDGTextureDesc::Create2D(Inputs.UnionRect.Size(), ComposeFormat, FClearValueBinding::Black, GetSlateTransientRenderTargetFlags()),
 		TEXT("SlateSceneTintCompose"));
 
 	FCompositeHDRForBlurPS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(Inputs.SceneTexture->Desc.Format == PF_FloatRGBA);
+	PermutationVector.Set<FCompositeHDRForBlurPS::FUseSRGBEncoding>(!Inputs.bSceneIsSDR && Inputs.SceneTexture->Desc.Format == PF_FloatRGBA);
+	PermutationVector.Set<FCompositeHDRForBlurPS::FSDRScene>(Inputs.bSceneIsSDR);
 
 	FCompositeHDRForBlurPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeHDRForBlurPS::FParameters>();
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(ComposeTexture, ERenderTargetLoadAction::ENoAction);
@@ -971,9 +1086,7 @@ void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateScene
 		PassParameters->RenderTargets.DepthStencil = *Inputs.ClippingStencilBinding;
 	}
 
-	const ESlatePostProcessUpsampleOutputFormat OutputFormat = Inputs.OutputTexture->Desc.Format == PF_FloatRGBA
-		? ESlatePostProcessUpsampleOutputFormat::HDR_SCRGB
-		: ESlatePostProcessUpsampleOutputFormat::HDR_PQ10;
+	const ESlatePostProcessUpsampleOutputFormat OutputFormat = GetSlateSceneWriteBackOutputFormat(Inputs.OutputTexture, Inputs.bSceneIsSDR);
 
 	FSlatePostProcessUpsamplePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSlatePostProcessUpsamplePS::FUpsampleOutputFormat>(OutputFormat);
@@ -990,6 +1103,7 @@ void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateScene
 	PassParameters->ElementTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->ShaderParams = FVector4f(IntermediateParameters.ViewportSize, IntermediateParameters.UVViewportSize);
 	PassParameters->ShaderParams2 = FVector4f::Zero();
+	PassParameters->UpsampleUVViewportMin = IntermediateParameters.UVViewportMin;
 	PassParameters->SceneTintTexture = Inputs.TintTexture;
 	PassParameters->SceneTintTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
@@ -1090,7 +1204,7 @@ void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, FScreenPassTexture Input
 
 void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleCopyPassInputs& Inputs)
 {
-	// In HDR the scene and UI are separate, so composite them directly into the output (as SDR) instead of copying.
+	// The scene and UI are separate, so composite them directly into the output (as SDR) instead of copying.
 	if (Inputs.SDRCompositeUITexture)
 	{
 		FSlateCompositeHDRForBlurPassInputs CompositeInputs;
@@ -1101,6 +1215,7 @@ void AddSlatePostProcessCopy(FRDGBuilder& GraphBuilder, const FSlatePostProcessS
 		CompositeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 		CompositeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
 		CompositeInputs.bSRGBGamma = true;
+		CompositeInputs.bSceneIsSDR = Inputs.bSceneIsSDR;
 		CompositeInputs.Output = Inputs.OutputTexture;
 
 		AddSlateCompositeHDRForBlurPass(GraphBuilder, CompositeInputs);
@@ -1159,6 +1274,7 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	Inputs.SDRCompositeUITexture    = SimpleInputs.SDRCompositeUITexture;
 	Inputs.HDRPaperWhiteInNits      = SimpleInputs.HDRPaperWhiteInNits;
 	Inputs.bClearCompositeUITexture = false;
+	Inputs.bSceneIsSDR              = SimpleInputs.bSceneIsSDR;
 
 	AddSlatePostProcessBlurPass(GraphBuilder, Inputs);
 }

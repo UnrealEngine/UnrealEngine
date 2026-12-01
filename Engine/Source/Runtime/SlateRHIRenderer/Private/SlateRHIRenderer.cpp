@@ -127,6 +127,14 @@ static TAutoConsoleVariable<int32> CVarUICompositeMode(
 	TEXT("1: Shader pass to improve HDR blending\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSDRUICompositeMode(
+	TEXT("r.SDR.UI.CompositeMode"),
+	0,
+	TEXT("Mode used when compositing the UI layer in SDR:\n")
+	TEXT("0: Draw the UI directly into the output (default)\n")
+	TEXT("1: Draw the UI into a separate texture and composite it over the scene in a shader pass\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarUICompositeSkipEmptyPixels(
 	TEXT("r.HDR.UI.CompositeSkipEmptyPixels"),
 	1,
@@ -248,6 +256,9 @@ struct FSlateViewportInfo final : public FRenderResource, public ISlateViewportP
 	bool bFullscreen = false;
 
 	FHDRMetaData HDRMetaData;
+
+	/** The scene viewport render target last batched as the scene in SDR composite mode. Only accessed by the thread drawing Slate. */
+	const FSlateShaderResource* SDRCompositeSceneViewportResource = nullptr;
 
 	FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSharedRef<SWindow> InWindow, FIntPoint InExtent);
 
@@ -689,6 +700,8 @@ struct FSlateDrawWindowPassInputs
 	bool bLockToVsync = false;
 	bool bClear = false;
 	bool bPresent = true;
+	// Decided with the batching so viewports were batched as the scene exactly when the UI is composited.
+	bool bCompositeUIWithSceneSDR = false;
 };
 
 struct FSlateDrawWindowPassOutputs
@@ -980,6 +993,30 @@ bool CompositeUIWithSceneHDR()
 	return GRHISupportsHDROutput && CVarUICompositeMode.GetValueOnAnyThread() != 0;
 }
 
+static bool CompositeUIWithSceneSDR(bool bHDRSupported, bool bHasViewport, bool bClear, bool bOutputIsViewportTexture)
+{
+#if WITH_SLATE_VISUALIZERS
+	const bool bShowVisualizer = CVarShowSlateBatching.GetValueOnAnyThread() != 0 || CVarShowSlateOverdraw.GetValueOnAnyThread() != 0;
+#else
+	const bool bShowVisualizer = false;
+#endif
+
+	// Only a window with a scene viewport has a scene to composite the UI over.
+	// A window that clears its output has no scene underneath to composite the UI over.
+	// A viewport drawn as the scene cannot be drawn into its own render target.
+	// The SDR composite reads the UI texture without decoding a render target write mask.
+	// Blur and scene-dependent blends sample the output as the scene.
+	return !bHDRSupported
+		&& bHasViewport
+		&& !bClear
+		&& !GSlateWireframe
+		&& !bShowVisualizer
+		&& !bOutputIsViewportTexture
+		&& CVarSDRUICompositeMode.GetValueOnAnyThread() != 0
+		&& !RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform)
+		&& FPlatformMisc::SupportsBackbufferSampling();
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UITexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, UISampler)
@@ -1213,7 +1250,11 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	bClearElementsTexture |= CVarShowSlateBatching.GetValueOnRenderThread() != 0 || CVarShowSlateOverdraw.GetValueOnRenderThread() != 0;
 #endif
 
-	if (bCompositeUIWithSceneHDR)
+	const bool bCompositeUIWithSceneSDR = Inputs.bCompositeUIWithSceneSDR;
+
+	const bool bRunCompositeUISDR = bCompositeUIWithSceneSDR && !BatchData.GetRenderBatches().IsEmpty();
+
+	if (bCompositeUIWithSceneHDR || bCompositeUIWithSceneSDR)
 	{
 		const ETextureCreateFlags WriteMaskFlags = RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform) ? ETextureCreateFlags::NoFastClearFinalize | ETextureCreateFlags::DisableDCC : ETextureCreateFlags::None;
 
@@ -1324,6 +1365,12 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		DrawElementsInputs.bElementsTextureIsHDRDisplay = false;
 		DrawElementsInputs.bElementsTextureIsHDRComposite = true;
 	}
+	else if (bCompositeUIWithSceneSDR)
+	{
+		// Color deficiency correction is performed on the composited output instead.
+		DrawElementsInputs.bAllowColorDeficiencyCorrection = false;
+		DrawElementsInputs.bElementsTextureIsSDRComposite = true;
+	}
 
 	DrawElementsInputs.ElementsTexture = ElementsTexture;
 	DrawElementsInputs.ElementsLoadAction = bClearElementsTexture ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
@@ -1427,6 +1474,48 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 
 			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeUI"), FScreenPassViewInfo(), Viewport, Viewport, PixelShader, PassParameters);
 		}
+	}
+	else if (bRunCompositeUISDR)
+	{
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+		const FScreenPassTextureViewport Viewport(OutputTexture);
+
+		FCopyRectPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+		PassParameters->InputTexture = ElementsTexture;
+		PassParameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
+
+		TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
+		TShaderMapRef<FCopyRectPS> PixelShader(ShaderMap);
+
+		// The UI texture is premultiplied; this matches drawing the UI directly into the output.
+		FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CompositeUI"), FScreenPassViewInfo(), Viewport, Viewport, VertexShader, PixelShader, BlendState, PassParameters);
+	}
+
+#if !(PLATFORM_IOS || PLATFORM_ANDROID)
+	// The scene is corrected even when no UI was drawn over it.
+	if (bCompositeUIWithSceneSDR && GSlateColorDeficiencyType != EColorVisionDeficiency::NormalVision && GSlateColorDeficiencySeverity > 0)
+	{
+		FSlatePostProcessColorDeficiencyPassInputs ColorDeficiencyInputs;
+		ColorDeficiencyInputs.InputTexture = FScreenPassTexture(OutputTexture);
+		ColorDeficiencyInputs.OutputTexture = FScreenPassTexture(OutputTexture);
+
+		AddSlatePostProcessColorDeficiencyPass(GraphBuilder, ColorDeficiencyInputs);
+	}
+#endif
+
+	// With a render target write mask, UI texels the mask leaves unset hold undefined data.
+	if ((bCompositeUIWithSceneHDR || bCompositeUIWithSceneSDR)
+		&& !RHISupportsRenderTargetWriteMask(GMaxRHIShaderPlatform)
+		&& OnUICompositedWithSceneDelegate.IsBound())
+	{
+		FUICompositeTextures CompositeTextures;
+		CompositeTextures.OutputTexture = OutputTexture;
+		CompositeTextures.UITexture = ElementsTexture;
+
+		OnUICompositedWithSceneDelegate.Broadcast(GraphBuilder, *Inputs.Window, CompositeTextures);
 	}
 
 	if (bCompositeStereoToSwapChain)
@@ -1770,6 +1859,8 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 		FIntPoint CursorPosition;
 		bool bLockToVsync;
 		bool bPresent;
+		bool bClear;
+		bool bCompositeUIWithSceneSDR;
 	};
 
 	TArray<FWindowToRender, FConcurrentLinearArrayAllocator> WindowsToRender;
@@ -1852,7 +1943,26 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 				Window->SetIsHDR(ViewportInfo->HDRMetaData.bHDRSupported);
 				Window->ResetViewportScaleUIOverride();
 
+#if ALPHA_BLENDED_WINDOWS
+				const bool bClear = Window->GetTransparencySupport() == EWindowTransparency::PerPixel;
+#else
+				const bool bClear = false;
+#endif
+				const bool bOutputIsViewportTexture = WindowViewport && WindowViewport->UseSeparateRenderTarget()
+					&& GEngine && GEngine->StereoRenderingDevice.IsValid() && WindowViewport->IsStereoscopic3D();
+				const bool bCompositeUIWithSceneSDR = CompositeUIWithSceneSDR(ViewportInfo->HDRMetaData.bHDRSupported, WindowViewport != nullptr, bClear, bOutputIsViewportTexture);
+
 				ElementBatcher->SetCompositeHDRViewports(ViewportInfo->HDRMetaData.bHDRSupported && CompositeUIWithSceneHDR());
+				const FSlateShaderResource* SDRCompositeSceneViewportResource = bCompositeUIWithSceneSDR ? WindowViewport->GetViewportRenderTargetTexture() : nullptr;
+
+				// Cached viewport batches keep the classification they were batched with until their widgets repaint.
+				if (SDRCompositeSceneViewportResource != ViewportInfo->SDRCompositeSceneViewportResource)
+				{
+					ViewportInfo->SDRCompositeSceneViewportResource = SDRCompositeSceneViewportResource;
+					FSlateApplication::Get().InvalidateAllWidgets(false);
+				}
+
+				ElementBatcher->SetCompositeSDRSceneViewport(SDRCompositeSceneViewportResource);
 				ElementBatcher->AddElements(*WindowElementList);
 
 				const bool bWindowCanRenderPostProcess       = bAppCanRender && ViewportExtent != FIntPoint::ZeroValue;
@@ -1863,6 +1973,7 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 
 				ElementBatcher->ResetBatches();
 				ElementBatcher->SetCompositeHDRViewports(false);
+				ElementBatcher->SetCompositeSDRSceneViewport(nullptr);
 
 				WindowsToRender.Emplace(FWindowToRender
 				{
@@ -1879,6 +1990,8 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 					, .CursorPosition            = FIntPoint(ViewportCursorPosition.X, ViewportCursorPosition.Y)
 					, .bLockToVsync              = bLockToVsync
 					, .bPresent					 = bPresent
+					, .bClear                    = bClear
+					, .bCompositeUIWithSceneSDR  = bCompositeUIWithSceneSDR
 				});
 
 				PostProcessAnyUsedBits |= PostProcessUsedBits;
@@ -1967,10 +2080,9 @@ FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& Window
 			#endif
 				, .Time                      = AppDilatedTime
 				, .bLockToVsync              = WindowToRender.bLockToVsync
-			#if ALPHA_BLENDED_WINDOWS
-				, .bClear                    = WindowToRender.Window->GetTransparencySupport() == EWindowTransparency::PerPixel
-			#endif
+				, .bClear                    = WindowToRender.bClear
 				, .bPresent                  = WindowToRender.bPresent
+				, .bCompositeUIWithSceneSDR  = WindowToRender.bCompositeUIWithSceneSDR
 			});
 		}
 	}

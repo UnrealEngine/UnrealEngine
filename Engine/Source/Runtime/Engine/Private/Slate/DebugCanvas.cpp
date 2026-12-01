@@ -330,6 +330,9 @@ void FDebugCanvasDrawer::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			RenderThreadCanvas->SetRenderTargetRect(RenderTarget->GetViewRect_RenderThread());
 		}
 
+		// A separate SDR UI texture is composited over the scene by the alpha drawn into it.
+		RenderThreadCanvas->SetWriteAlphaCoverage(Inputs.bSceneViewportIsSDR && OutputTexture == Inputs.OutputTexture);
+
 		RenderThreadCanvas->Flush_RenderThread(GraphBuilder, true);
 
 		RenderTarget->ClearRenderTargetTexture();

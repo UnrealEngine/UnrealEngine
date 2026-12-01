@@ -604,6 +604,14 @@ public:
 
 	inline bool IsWriteDestinationAlphaSet() const { return bWriteDestinationAlpha; }
 
+	/** Accumulate alpha coverage when flushing batched elements on the render thread, for later composition. */
+	inline void SetWriteAlphaCoverage(const bool bInWriteAlphaCoverage)
+	{
+		bWriteAlphaCoverage = bInWriteAlphaCoverage;
+	}
+
+	inline bool IsWritingAlphaCoverage() const { return bWriteAlphaCoverage; }
+
 	inline void SetParentCanvasSize(FIntPoint InParentSize)
 	{
 		ParentSize = InParentSize;
@@ -664,6 +672,8 @@ private:
 
 	/** true, if the destination alpha channel must be written */
 	bool bWriteDestinationAlpha;
+
+	bool bWriteAlphaCoverage = false;
 
 	FIntPoint ParentSize;
 

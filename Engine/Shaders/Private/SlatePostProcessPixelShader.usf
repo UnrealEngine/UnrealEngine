@@ -17,6 +17,8 @@ SamplerState ElementTextureSampler;
 
 float4 BufferSizeAndDirection;
 float4 UVBounds;
+// An SDR scene's alpha is written back with the blur.
+uint bKeepAlpha;
 float4 ShaderParams;
 float4 ShaderParams2;
 
@@ -36,6 +38,8 @@ float4 GetSample(float Weight, float Offset, float2 UV)
 float4 GaussianBlurMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput) : SV_Target0
 {
 	float4 OutColor = Texture2DSample(ElementTexture, ElementTextureSampler, clamp(InUVAndScreenPos.xy, UVBounds.xy, UVBounds.zw)) * WeightAndOffsets[0].x;
+	// The truncated kernel does not sum to 1; kept alpha is normalized by it.
+	float WeightSum = WeightAndOffsets[0].x + 2. * WeightAndOffsets[0].z;
 	// First offset is in zw
 	{
 		float Weight = WeightAndOffsets[0].z;
@@ -61,9 +65,10 @@ float4 GaussianBlurMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in
 			OutColor += GetSample(Weight, Offset, InUVAndScreenPos.xy);
 		}
 
+		WeightSum += 2. * (WeightAndOffsets[Index].x + WeightAndOffsets[Index].z);
 	}
 
-	return float4(OutColor.rgb, 1);
+	return float4(OutColor.rgb, bKeepAlpha ? OutColor.a / WeightSum : 1);
 }
 
 float4 OptimizedKawaseUpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, in float4 SvPosition : SV_POSITION) : SV_Target0
@@ -116,6 +121,7 @@ float2 Map(float2 value, float2 min1, float2 max1, float2 min2, float2 max2)
 #define UPSAMPLE_OUTPUT_FORMAT_SDR 0
 #define UPSAMPLE_OUTPUT_FORMAT_HDR_SCRGB 1
 #define UPSAMPLE_OUTPUT_FORMAT_HDR_PQ10 2
+#define UPSAMPLE_OUTPUT_FORMAT_SDR_COMPOSITE 3
 
 #define SCENE_TINT_BLEND_NONE 0
 #define SCENE_TINT_BLEND_MODULATE 1
@@ -147,6 +153,14 @@ float3 LinearizeSceneTint(float3 EncodedColor)
 // Combine the SDR material tint with the linear composited scene+UI base, in gamma or linear space per r.HDR.UI.CompositeBlend.
 float3 ApplySceneTint(float3 BaseLinear, float3 Tint)
 {
+#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_SDR_COMPOSITE
+	// Base and tint share an encoding; skip HDR conversion.
+#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+	return BaseLinear + Tint;
+#else
+	return BaseLinear * Tint;
+#endif
+#else
 #if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
 	// Bring the base from scRGB-white-relative into UI-luminance-relative units so the tint (authored relative to UI
 	// luminance) adds in a common scale; the sum is converted back below. (For Modulate this factor would cancel.)
@@ -183,8 +197,18 @@ float3 ApplySceneTint(float3 BaseLinear, float3 Tint)
 #endif
 	Result = min(Result, MaxLuminanceOver80);
 	return Result;
+#endif
 }
 #endif
+
+#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_SDR_COMPOSITE && SCENE_TINT_BLEND == SCENE_TINT_BLEND_NONE
+// Unblurred scene + UI. xy scales and zw offsets the output rect UV into it.
+Texture2D UnblurredCompositeTexture;
+float4 UnblurredCompositeUVScaleBias;
+#endif
+
+// The input viewport need not start at the texture origin, e.g. when a blur too weak to run passes its input through.
+float2 UpsampleUVViewportMin;
 
 void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 	, in FStereoPSInput StereoInput
@@ -199,13 +223,34 @@ void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 	const float Thickness = 0;
 	const float4 CornerRadii = ShaderParams2;
 	const float4 FillColor = Texture2DSample(ElementTexture, ElementTextureSampler, UV);
-	Color0 = GetRoundedBoxElementColorInternal(LocalSize, Map(UV, float2(0,0), ShaderParams.zw, float2(0,0),float2(1,1)), Thickness, CornerRadii, FillColor, FillColor);
+	const float2 RectUV = Map(UV, UpsampleUVViewportMin, UpsampleUVViewportMin + ShaderParams.zw, float2(0,0),float2(1,1));
+	Color0 = GetRoundedBoxElementColorInternal(LocalSize, RectUV, Thickness, CornerRadii, FillColor, FillColor);
+
+#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_SDR_COMPOSITE && SCENE_TINT_BLEND == SCENE_TINT_BLEND_NONE
+	// The UI is reset over every written pixel, so a rounded shape blends over the unblurred scene + UI here instead of in the blend state.
+	if (any(CornerRadii != 0.))
+	{
+		// Shape coverage alone: the fill's alpha is the scene's.
+		const float Coverage = GetRoundedBoxElementColorInternal(LocalSize, RectUV, Thickness, CornerRadii, float4(1., 1., 1., 1.), float4(1., 1., 1., 1.)).a;
+		clip(Coverage - .001);
+		const float4 Unblurred = Texture2DSample(UnblurredCompositeTexture, ElementTextureSampler, RectUV * UnblurredCompositeUVScaleBias.xy + UnblurredCompositeUVScaleBias.zw);
+		Color0 = lerp(Unblurred, FillColor, Coverage);
+	}
+#endif
 
 #if SCENE_TINT_BLEND != SCENE_TINT_BLEND_NONE
 	// Combine the material's tint with the composited scene+UI before the output encode. The base is linear in
 	// and out; the combine itself runs in gamma or linear space per r.HDR.UI.CompositeBlend.
-	const float3 SceneTint = Texture2DSample(SceneTintTexture, SceneTintTextureSampler, UV).rgb;
-	Color0.rgb = ApplySceneTint(Color0.rgb, SceneTint);
+	const float4 SceneTint = Texture2DSample(SceneTintTexture, SceneTintTextureSampler, UV);
+	Color0.rgb = ApplySceneTint(Color0.rgb, SceneTint.rgb);
+#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_SDR_COMPOSITE
+	// The tint alpha holds what the material blends did to alpha.
+#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
+	Color0.a += SceneTint.a;
+#else
+	Color0.a *= SceneTint.a;
+#endif
+#endif
 #endif
 
 #if UPSAMPLE_OUTPUT_FORMAT != UPSAMPLE_OUTPUT_FORMAT_SDR
@@ -226,7 +271,7 @@ void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 
 	const float3x3 Rec2020_2_sRGB = mul(XYZ_2_sRGB_MAT, Rec2020_2_XYZ_MAT);
 	Color0.rgb = mul(Rec2020_2_sRGB, Color0.rgb);
-#else
+#elif UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_HDR_PQ10
 	Color0.rgb *= UE_SCRGB_WHITE_NITS / UE_PQ_WHITE_NITS;
 	Color0.rgb = LinearToST2084Normalized(Color0.rgb);
 #endif

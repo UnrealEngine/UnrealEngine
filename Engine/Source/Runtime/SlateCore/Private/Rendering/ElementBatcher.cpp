@@ -291,6 +291,7 @@ FSlateElementBatcher::FSlateElementBatcher( TSharedRef<FSlateRenderingPolicy> In
 	, bSRGBVertexColor( !InRenderingPolicy->IsVertexColorInLinearSpace() )
 	, bRequiresVsync(false)
 	, bCompositeHDRViewports(false)
+	, CompositeSDRSceneViewportResource(nullptr)
 	, UsedSlatePostBuffers(ESlatePostRT::None)
 	, ResourceUpdatingPostBuffers(ESlatePostRT::None)
 {
@@ -2745,14 +2746,18 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 	bool bIsHDRViewport = EnumHasAnyFlags(DrawFlags, ESlateBatchDrawFlag::HDR);
 	bool bUseBatchDataHDR = (bCompositeHDRViewports && bIsHDRViewport);
 
-	FSlateBatchData* UsedBatchData = bUseBatchDataHDR ? BatchDataHDR : BatchData;
-	FSlateRenderBatch& RenderBatch = CreateRenderBatch(UsedBatchData, Layer, FShaderParams(), ViewportResource, ESlateDrawPrimitive::TriangleList, ShaderType, InDrawEffects, DrawFlags, DrawElement);
-
-	// Tag this batch as requiring vsync if the viewport requires it.
-	if( ViewportResource != nullptr && !DrawElement.bAllowViewportScaling )
-	{
-		bRequiresVsync |= DrawElement.bRequiresVSync;
-	}
+	// A scene viewport without its own render target was already rendered to the output. Only an opaque viewport
+	// replaces the UI beneath it.
+	const bool bIsOpaqueViewport = !EnumHasAnyFlags(InDrawEffects, ESlateDrawEffect::InvertAlpha)
+		&& (EnumHasAnyFlags(InDrawEffects, ESlateDrawEffect::NoBlending)
+			|| (EnumHasAnyFlags(InDrawEffects, ESlateDrawEffect::IgnoreTextureAlpha)
+				&& !EnumHasAnyFlags(InDrawEffects, ESlateDrawEffect::DisabledEffect)
+				&& FinalColor.A == 255));
+	const bool bIsSDRSceneViewport = !bUseBatchDataHDR
+		&& ViewportResource != nullptr
+		&& ViewportResource == CompositeSDRSceneViewportResource
+		&& !DrawElement.bViewportTextureAlphaOnly
+		&& bIsOpaqueViewport;
 
 	// Do pixel snapping
 	FVector2f TopLeft(0.f, 0.f);
@@ -2770,6 +2775,44 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 
 	// The start index of these vertices in the index buffer
 	const uint32 IndexStart = 0;
+
+	// Erases the UI beneath the viewport so that the UI texture shows the scene there. Contrast would lift its transparent black.
+	const auto AddViewportHoldout = [this, &RenderTransform, &TopLeft, &TopRight, &BotLeft, &BotRight, &DrawElement, Layer, ShaderType, InDrawEffects]()
+	{
+		const ESlateBatchDrawFlag HoldoutDrawFlags = ESlateBatchDrawFlag::NoBlending | ESlateBatchDrawFlag::ViewportHoldout | ESlateBatchDrawFlag::NoGamma;
+		const FColor TransparentBlackColor(0, 0, 0, 0);
+		FSlateRenderBatch& HoldoutBatch = CreateRenderBatch(Layer, FShaderParams(), nullptr, ESlateDrawPrimitive::TriangleList, ShaderType, InDrawEffects, HoldoutDrawFlags, DrawElement);
+		HoldoutBatch.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, TopLeft, FVector2f(0.0f, 0.0f), TransparentBlackColor));
+		HoldoutBatch.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, TopRight, FVector2f(1.0f, 0.0f), TransparentBlackColor));
+		HoldoutBatch.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, BotLeft, FVector2f(0.0f, 1.0f), TransparentBlackColor));
+		HoldoutBatch.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, BotRight, FVector2f(1.0f, 1.0f), TransparentBlackColor));
+
+		// Add 6 indices to the vertex buffer.  (2 tri's per quad, 3 indices per tri)
+		HoldoutBatch.AddIndex(0);
+		HoldoutBatch.AddIndex(1);
+		HoldoutBatch.AddIndex(2);
+
+		HoldoutBatch.AddIndex(2);
+		HoldoutBatch.AddIndex(1);
+		HoldoutBatch.AddIndex(3);
+	};
+
+	if (bIsSDRSceneViewport)
+	{
+		// The viewport is drawn into the scene in layer order, after the holdout, so it still covers the holdout if a
+		// cached batch outlives SDR composite mode.
+		AddViewportHoldout();
+		EnumAddFlags(DrawFlags, ESlateBatchDrawFlag::SceneViewport);
+	}
+
+	FSlateBatchData* UsedBatchData = bUseBatchDataHDR ? BatchDataHDR : BatchData;
+	FSlateRenderBatch& RenderBatch = CreateRenderBatch(UsedBatchData, Layer, FShaderParams(), ViewportResource, ESlateDrawPrimitive::TriangleList, ShaderType, InDrawEffects, DrawFlags, DrawElement);
+
+	// Tag this batch as requiring vsync if the viewport requires it.
+	if( ViewportResource != nullptr && !DrawElement.bAllowViewportScaling )
+	{
+		bRequiresVsync |= DrawElement.bRequiresVSync;
+	}
 
 	// Add four vertices to the list of verts to be added to the vertex buffer
 	RenderBatch.AddVertex( FSlateVertex::Make<Rounding>( RenderTransform, TopLeft,	FVector2f(0.0f,0.0f),	FinalColor ) );
@@ -2792,22 +2835,7 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 		// The problem is that in editor mode, there's already a few quads already drawn below the viewport that we actually don't want. If we had an easy way to split
 		// in-game UI from tool UI, we could have prevented this with colorwritemask, but it doesn't seem to be the case. Instead, we force to draw
 		// an alpha=0 quad to allow the scene RT to be composited properly. AFAICT, game UI is rendered on top of it
-		DrawFlags = ESlateBatchDrawFlag::NoBlending | ESlateBatchDrawFlag::ViewportHoldout;
-		const FColor TransparentBlackColor(0, 0, 0, 0);
-		FSlateRenderBatch& RenderBatch2 = CreateRenderBatch(Layer, FShaderParams(), nullptr, ESlateDrawPrimitive::TriangleList, ShaderType, InDrawEffects, DrawFlags, DrawElement);
-		RenderBatch2.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, TopLeft, FVector2f(0.0f, 0.0f), TransparentBlackColor));
-		RenderBatch2.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, TopRight, FVector2f(1.0f, 0.0f), TransparentBlackColor));
-		RenderBatch2.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, BotLeft, FVector2f(0.0f, 1.0f), TransparentBlackColor));
-		RenderBatch2.AddVertex(FSlateVertex::Make<Rounding>(RenderTransform, BotRight, FVector2f(1.0f, 1.0f), TransparentBlackColor));
-
-		// Add 6 indices to the vertex buffer.  (2 tri's per quad, 3 indices per tri)
-		RenderBatch2.AddIndex(IndexStart + 0);
-		RenderBatch2.AddIndex(IndexStart + 1);
-		RenderBatch2.AddIndex(IndexStart + 2);
-
-		RenderBatch2.AddIndex(IndexStart + 2);
-		RenderBatch2.AddIndex(IndexStart + 1);
-		RenderBatch2.AddIndex(IndexStart + 3);
+		AddViewportHoldout();
 	}
 
 }
@@ -3978,6 +4006,7 @@ void FSlateElementBatcher::ResetBatches()
 {
 	bRequiresVsync = false;
 	bCompositeHDRViewports = false;
+	CompositeSDRSceneViewportResource = nullptr;
 	UsedSlatePostBuffers = ESlatePostRT::None;
 	ResourceUpdatingPostBuffers = ESlatePostRT::None;
 	NumPostProcessPasses = 0;

@@ -274,6 +274,13 @@ public:
 
 	void SetCompositeHDRViewports(bool bInCompositeHDRViewports) { bCompositeHDRViewports = bInCompositeHDRViewports; }
 
+	/**
+	 * Batches the window's scene viewport as the scene beneath the UI, for SDR composite mode.
+	 * Other viewports, such as UMG viewport widgets and thumbnails, remain UI.
+	 * @param InSceneViewportResource	The render target of the window's scene viewport, or nullptr to batch every viewport as UI.
+	 */
+	void SetCompositeSDRSceneViewport(const FSlateShaderResource* InSceneViewportResource) { CompositeSDRSceneViewportResource = InSceneViewportResource; }
+
 	/** 
 	 * Resets all stored data accumulated during the batching process
 	 */
@@ -517,6 +524,9 @@ private:
 
 	// true if viewports get composited as a separate pass, instead of being rendered directly to the render target. Useful for HDR displays
 	bool bCompositeHDRViewports;
+
+	// The render target of the viewport drawn as the scene beneath SDR composited UI, if any
+	const FSlateShaderResource* CompositeSDRSceneViewportResource;
 
 	// true if we added a resource that is using a slate post buffer 
 	ESlatePostRT UsedSlatePostBuffers;

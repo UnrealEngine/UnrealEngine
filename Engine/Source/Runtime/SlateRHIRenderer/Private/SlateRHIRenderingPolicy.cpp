@@ -1038,8 +1038,11 @@ enum class ESlateRenderBatchType
 	CustomDrawer,
 	PostProcess,
 	// A Modulate/Additive-blend material batch that must be blended against the scene when the UI is drawn to a separate
-	// texture (HDR composite mode). Only produced by the batch loop, never returned by GetSlateRenderBatchType.
+	// texture (SDR/HDR composite modes). Only produced by the batch loop, never returned by GetSlateRenderBatchType.
 	SceneTintComposite,
+	// The window's scene viewport, drawn into the scene in SDR composite mode. Only produced by the batch loop, never
+	// returned by GetSlateRenderBatchType.
+	SceneViewport,
 	Primitive,
 	MAX
 };
@@ -1463,10 +1466,11 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		}
 
 		PixelShader->SetShaderParams(*PixelBindings, ShaderParams);
-		// A viewport holdout overwrites with transparent black to show the scene.
+		// Holdouts need transparent alpha to expose the scene. Scene viewports draw into the scene, not the UI texture,
+		// so they keep their own alpha.
 		const bool bOpaqueAlpha = Inputs.bOverwriteNeedsOpaqueAlpha
 			&& EnumHasAllFlags(DrawFlags, ESlateBatchDrawFlag::NoBlending)
-			&& !EnumHasAnyFlags(DrawFlags, ESlateBatchDrawFlag::ViewportHoldout);
+			&& !EnumHasAnyFlags(DrawFlags, ESlateBatchDrawFlag::ViewportHoldout | ESlateBatchDrawFlag::SceneViewport);
 		const ESlateElementAlphaMode AlphaMode = bOpaqueAlpha
 			? ESlateElementAlphaMode::Opaque
 			: EnumHasAllFlags(DrawEffects, ESlateDrawEffect::InvertAlpha) ? ESlateElementAlphaMode::Invert : ESlateElementAlphaMode::Keep;
@@ -1734,7 +1738,7 @@ void AddSlateDrawElementsPass(
 		, .DisplayGamma          = DisplayGamma
 		, .DisplayContrast       = GSlateContrast
 		, .EngineGamma           = EngineGamma
-		, .bOverwriteNeedsOpaqueAlpha = Inputs.bElementsTextureIsHDRComposite
+		, .bOverwriteNeedsOpaqueAlpha = Inputs.bElementsTextureIsSDRComposite || Inputs.bElementsTextureIsHDRComposite
 #if WITH_SLATE_VISUALIZERS
 		, .BatchColor            = FLinearColor(BatchColors.GetUnitVector())
 #endif
@@ -1873,7 +1877,7 @@ void AddSlateDrawElementsPass(
 
 	// Overlaps require a shared clip and gamma-space Additive blending.
 	// Other modes need per-tint conversion or peak clamping.
-	const bool bGammaBlendSpace = GetSlateHDRUICompositeBlend() == 0;
+	const bool bGammaBlendSpace = Inputs.bElementsTextureIsSDRComposite || GetSlateHDRUICompositeBlend() == 0;
 	const auto CanJoinPendingSceneTints = [&PendingSceneTints, bGammaBlendSpace](const FIntRect& Rect, const FSlateClippingOp* ClippingOp, ESlateSceneTintMode Mode)
 	{
 		const bool bAccumulatesExactly = bGammaBlendSpace && Mode == ESlateSceneTintMode::Additive;
@@ -1902,9 +1906,12 @@ void AddSlateDrawElementsPass(
 		// Tints that overlap within a run share a clip, which the write-back applies to their combined value.
 		FSlateRenderBatchOp* TintHeadOp = nullptr;
 		FSlateRenderBatchOp* TintTailOp = nullptr;
-		FRHIBlendState* TintBlendState = SceneTintMode == ESlateSceneTintMode::Additive
-			? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI()
-			: TStaticBlendState<CW_RGB, BO_Add, BF_Zero, BF_SourceColor>::GetRHI();
+		// An SDR scene also captures what each blend does to alpha, which the write-back applies to the scene alpha.
+		FRHIBlendState* TintBlendState = SceneTintMode != ESlateSceneTintMode::Additive
+			? TStaticBlendState<CW_RGB, BO_Add, BF_Zero, BF_SourceColor>::GetRHI()
+			: Inputs.bElementsTextureIsSDRComposite
+				? TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI()
+				: TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI();
 
 		TArray<FSlateSceneTintRegion, TInlineAllocator<8>> Regions;
 
@@ -1975,13 +1982,20 @@ void AddSlateDrawElementsPass(
 		ComposeInputs.UnionRect = UnionRect;
 		ComposeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 		ComposeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		ComposeInputs.bSceneIsSDR = Inputs.bElementsTextureIsSDRComposite;
 		FRDGTexture* ComposeTexture = AddSlateSceneTintComposePass(GraphBuilder, ComposeInputs);
 
 		// Identity fills under each region preserve uncovered pixels; nothing outside a region is read. Float storage
-		// preserves additive values above 1.
-		const FLinearColor TintIdentity = SceneTintMode == ESlateSceneTintMode::Additive ? FLinearColor::Black : FLinearColor::White;
+		// preserves additive values above 1. An SDR scene keeps the range a direct blend into it has: its own float format, or 8 bits per channel.
+		const FLinearColor TintIdentity = SceneTintMode != ESlateSceneTintMode::Additive
+			? FLinearColor::White
+			: Inputs.bElementsTextureIsSDRComposite ? FLinearColor::Transparent : FLinearColor::Black;
+		const EPixelFormat SceneFormat = Inputs.SceneViewportTexture->Desc.Format;
+		const EPixelFormat TintFormat = !Inputs.bElementsTextureIsSDRComposite
+			? PF_FloatR11G11B10
+			: IsFloatFormat(SceneFormat) ? SceneFormat : PF_B8G8R8A8;
 		FRDGTexture* TintTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(UnionRect.Size(), PF_FloatR11G11B10, FClearValueBinding::None, GetSlateTransientRenderTargetFlags()),
+			FRDGTextureDesc::Create2D(UnionRect.Size(), TintFormat, FClearValueBinding::None, GetSlateTransientRenderTargetFlags()),
 			TEXT("SlateSceneTint"));
 
 		FSlateRenderBatchParameters* MaterialPassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NoneStencilActionPassParameters);
@@ -2021,6 +2035,7 @@ void AddSlateDrawElementsPass(
 		WriteBackInputs.bTintIsCoverage = bPendingSceneTintIsCoverage;
 		WriteBackInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 		WriteBackInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		WriteBackInputs.bSceneIsSDR = Inputs.bElementsTextureIsSDRComposite;
 		WriteBackInputs.Regions = Regions;
 		WriteBackInputs.UnionRect = UnionRect;
 		WriteBackInputs.ClippingStencilBinding = StencilBinding;
@@ -2086,7 +2101,7 @@ void AddSlateDrawElementsPass(
 
 		ESlateRenderBatchType NextRenderBatchType = GetSlateRenderBatchType(NextRenderBatch);
 
-		// Modulate and Additive materials blend against their render target. In HDR composite mode the UI is drawn into a
+		// Modulate and Additive materials blend against their render target. In SDR/HDR composite modes the UI is drawn into a
 		// separate SDR texture, so a direct draw would blend against the (near-empty) UI instead of the scene. Route
 		// those through the same composite / hole-punch path the background blur uses.
 		ESlateSceneTintMode SceneTintMode = ESlateSceneTintMode::None;
@@ -2102,8 +2117,19 @@ void AddSlateDrawElementsPass(
 			}
 		}
 
-		// A stencil clear restarts the masking ids, so pending tints must apply their masks before it.
-		if (NextRenderBatchType == ESlateRenderBatchType::CustomDrawer || NextRenderBatchType == ESlateRenderBatchType::PostProcess || NextPassParameters == ClearStencilActionPassParameters)
+		// Drawn into the scene at its place in the batch order, so blurs and tints beneath the viewport don't modify it.
+		if (NextRenderBatchType == ESlateRenderBatchType::Primitive
+			&& Inputs.bElementsTextureIsSDRComposite
+			&& Inputs.SceneViewportTexture
+			&& Inputs.SceneViewportTexture != Inputs.ElementsTexture
+			&& EnumHasAnyFlags(NextRenderBatch.DrawFlags, ESlateBatchDrawFlag::SceneViewport))
+		{
+			NextRenderBatchType = ESlateRenderBatchType::SceneViewport;
+		}
+
+		// A stencil clear restarts the masking ids, so pending tints must apply their masks before it. Pending tints
+		// also read the scene that a scene viewport overwrites.
+		if (NextRenderBatchType == ESlateRenderBatchType::CustomDrawer || NextRenderBatchType == ESlateRenderBatchType::PostProcess || NextRenderBatchType == ESlateRenderBatchType::SceneViewport || NextPassParameters == ClearStencilActionPassParameters)
 		{
 			FlushSceneTintRun();
 		}
@@ -2139,6 +2165,7 @@ void AddSlateDrawElementsPass(
 			DrawInputs.DisplayGamma = DisplayGamma;
 			DrawInputs.UsedSlatePostBuffers = Inputs.UsedSlatePostBuffers;
 			DrawInputs.bOutputIsHDRDisplay = Inputs.bElementsTextureIsHDRDisplay;
+			DrawInputs.bSceneViewportIsSDR = Inputs.bElementsTextureIsSDRComposite;
 			DrawInputs.bWireFrame = Inputs.bWireframe;
 
 			NextRenderBatch.CustomDrawer->Draw_RenderThread(GraphBuilder, DrawInputs);
@@ -2158,6 +2185,13 @@ void AddSlateDrawElementsPass(
 			{
 				// Blur uses the scene viewport texture output as blur input and composites UI separately.
 				BlurInputs.InputTexture = Inputs.SceneViewportTexture;
+				BlurInputs.bSceneIsSDR = Inputs.bElementsTextureIsSDRComposite;
+
+				// An SDR scene applies the blur's shape against the composite, so a blur ahead of any UI composites the cleared UI.
+				if (Inputs.bElementsTextureIsSDRComposite && ConsumeLoadAction(ElementsLoadAction) == ERenderTargetLoadAction::EClear)
+				{
+					AddClearRenderTargetPass(GraphBuilder, Inputs.ElementsTexture);
+				}
 
 				if (HasBeenProduced(Inputs.ElementsTexture))
 				{
@@ -2226,6 +2260,31 @@ void AddSlateDrawElementsPass(
 				{
 					FlushSceneTintRun();
 				}
+			}
+			break;
+		}
+		case ESlateRenderBatchType::SceneViewport:
+		{
+			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp))
+			{
+				FSlateRenderBatchParameters* ScenePassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NextPassParameters);
+				ScenePassParameters->RenderTargets[0] = FRenderTargetBinding(Inputs.SceneViewportTexture, ERenderTargetLoadAction::ELoad);
+
+				GraphBuilder.AddPass(RDG_EVENT_NAME("SceneViewport"), ScenePassParameters, ERDGPassFlags::Raster, [Inputs = RenderBatchDrawInputs, RenderBatchOp] (FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					RHICmdList.SetViewport(Inputs->ElementsViewRect.Min.X, Inputs->ElementsViewRect.Min.Y, 0.0f, Inputs->ElementsViewRect.Max.X, Inputs->ElementsViewRect.Max.Y, 1.0f);
+					RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
+
+					FSlateRenderBatchDrawState DrawState;
+					RHICmdList.ApplyCachedRenderTargets(DrawState.GraphicsPSOInit);
+					DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+
+					DrawSlateRenderBatch(RHICmdList, DrawState, *Inputs, *RenderBatchOp);
+				});
+
+				// Inserted passes invalidate the cached clipping state.
+				LastClippingState = nullptr;
+				LastClippingOp = nullptr;
 			}
 			break;
 		}

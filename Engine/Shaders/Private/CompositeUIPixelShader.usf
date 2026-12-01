@@ -267,7 +267,12 @@ void CompositeUIForBlur(FCompositeVertexInput Input, out float4 OutColor : SV_Ta
 		UIColor = float4(0,0,0,0);
 	}
 #endif
-	float3 SceneColor = Texture2DSample(SceneTexture, UISampler, Input.UV.xy).xyz;
+	const float4 Scene = Texture2DSample(SceneTexture, UISampler, Input.UV.xy);
+	float3 SceneColor = Scene.xyz;
+#if SDR_SCENE
+	// Scene and UI share an encoding; skip HDR conversion.
+	OutColor.xyz = UIColor.rgb + (1. - UIColor.a) * SceneColor;
+#else
 	SceneColor = ComputeHDRSceneColor(SceneColor);
 	OutColor.xyz = ComposeUIAndScene(SceneColor.xyz, UIColor, UILevel);
 #if SRGB_GAMMA
@@ -281,7 +286,12 @@ void CompositeUIForBlur(FCompositeVertexInput Input, out float4 OutColor : SV_Ta
 #else
 	OutColor.xyz /= UE_SCRGB_WHITE_NITS;
 #endif
+#endif
+#if SDR_SCENE
+	OutColor.a = UIColor.a + (1. - UIColor.a) * Scene.a;
+#else
 	OutColor.a = 1;
+#endif
 }
 
 #endif

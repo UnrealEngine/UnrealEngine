@@ -12,6 +12,8 @@
 #include "Types/SlateVector2.h"
 #include "PixelFormat.h"
 
+class FRDGBuilder;
+class FRDGTexture;
 class FRenderTarget;
 class FSlateDrawBuffer;
 class FSlateUpdatableTexture;
@@ -392,6 +394,23 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, class ISlateViewportProvider& );
 	FOnBackBufferReadyToPresent& OnBackBufferReadyToPresent() { return OnBackBufferReadyToPresentDelegate; }
 
+	struct FUICompositeTextures
+	{
+		/** The window's output, with the UI composited over the scene. */
+		FRDGTexture* OutputTexture = nullptr;
+
+		/** Premultiplied UI at output resolution. Regions baked into the scene by blur or scene-dependent blends are cleared here. */
+		FRDGTexture* UITexture = nullptr;
+	};
+
+	/**
+	 * Render-thread hook for adding RDG passes after UI composition.
+	 * Called only in SDR/HDR composite modes. Textures belong to the current graph.
+	 * Not called on platforms that composite the UI through a render target write mask.
+	 */
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnUICompositedWithScene, FRDGBuilder&, SWindow&, const FUICompositeTextures&);
+	FOnUICompositedWithScene& OnUICompositedWithScene() { return OnUICompositedWithSceneDelegate; }
+
 	/** 
 	 * Sets which color vision filter to use
 	 */
@@ -670,6 +689,8 @@ protected:
 	FOnWindowHDRChanged WindowHDRChanged;
 
 	FOnBackBufferReadyToPresent OnBackBufferReadyToPresentDelegate;
+
+	FOnUICompositedWithScene OnUICompositedWithSceneDelegate;
 
 	/**
 	 * Necessary to grab before flushing the resource pool, as it may be being 

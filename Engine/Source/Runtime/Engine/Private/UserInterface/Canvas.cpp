@@ -502,11 +502,12 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 		const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
 		const EShaderPlatform ShaderPlatform = Canvas->GetShaderPlatform();
 		const bool bHitTesting = Canvas->IsHitTesting();
+		const bool bWriteAlphaCoverage = Canvas->IsWritingAlphaCoverage();
 		const FBatchedElementsHDROutput HDROutput = GetCanvasHDROutput(*CanvasRenderTarget);
 
 		RenderContext.AddPass(
 			RDG_EVENT_NAME("CanvasBatchedElements"),
-			[LocalData = Data, DrawRenderState, CanvasRenderTarget, ShaderPlatform, bHitTesting, HDROutput](FRHICommandList& RHICmdList)
+			[LocalData = Data, DrawRenderState, CanvasRenderTarget, ShaderPlatform, bHitTesting, bWriteAlphaCoverage, HDROutput](FRHICommandList& RHICmdList)
 		{
 			const float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
 
@@ -520,7 +521,8 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 				Gamma,
 				EBlendModeFilter::All,
 				1,
-				HDROutput
+				HDROutput,
+				bWriteAlphaCoverage
 			);
 		});
 	}

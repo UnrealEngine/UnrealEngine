@@ -133,9 +133,9 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			FScreenPassTexture InputTexture(Inputs.OutputTexture, Inputs.SceneViewRect);
 			FScreenPassTexture OutputTexture(ActivePostBuffer.Texture);
 
-			// In HDR the scene and UI render to separate targets, so the provided input texture (the UI
-			// elements texture) does not yet contain the scene. Provide the HDR scene plus the UI drawn so
-			// far so they can be composited, matching the SDR result.
+			// In SDR/HDR composite modes the scene and UI render to separate targets, so the provided input
+			// texture (the UI elements texture) does not yet contain the scene. Provide the scene plus the UI
+			// drawn so far so they can be composited, matching the result of drawing the UI directly.
 			FSlatePostBufferHDRContext HDRContext;
 			if (Inputs.SceneViewportTexture && (Inputs.SceneViewportTexture != Inputs.OutputTexture))
 			{
@@ -143,6 +143,7 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 				HDRContext.SDRCompositeUITexture = HasBeenProduced(Inputs.OutputTexture) ? Inputs.OutputTexture : nullptr;
 				HDRContext.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 				HDRContext.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+				HDRContext.bSceneIsSDR = Inputs.bSceneViewportIsSDR;
 			}
 
 			if (ActivePostBuffer.Proxy)
@@ -195,6 +196,7 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 				CopyInputs.SDRCompositeUITexture = HDRContext.SDRCompositeUITexture;
 				CopyInputs.HDRPaperWhiteInNits = HDRContext.HDRPaperWhiteInNits;
 				CopyInputs.HDRMaximumLuminanceInNits = HDRContext.HDRMaximumLuminanceInNits;
+				CopyInputs.bSceneIsSDR = HDRContext.bSceneIsSDR;
 
 				AddSlatePostProcessCopy(GraphBuilder, CopyInputs);
 			}
