@@ -448,7 +448,7 @@ namespace UEPushModelPrivate
 
 	FAutoConsoleCommand PushModelPrintHandles(
 		TEXT("Net.PushModelPrintHandles"),
-		TEXT("Prints the list of replicated objects relevant to a specific connection"),
+		TEXT("Prints every object currently assigned a push model handle by the legacy replication system, objects replicated by Iris are not listed. Empty unless Net.IsPushModelEnabled was set before the classes of the objects started replicating."),
 		FConsoleCommandDelegate::CreateLambda([]() { PushObjectManager.PrintAssignedHandles(); })
 	);
 

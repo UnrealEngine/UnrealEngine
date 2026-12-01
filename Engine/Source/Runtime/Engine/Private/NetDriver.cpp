@@ -3827,6 +3827,31 @@ bool UNetDriver::HandlePackageMapCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	return true;
 }
 
+#if WITH_SERVER_CODE
+// Client connections selected by the optional ConnectionId= argument, all of them when it is absent.
+static TArray<UNetConnection*> GetClientConnectionsForCommand(const UNetDriver& NetDriver, const TCHAR* Cmd, FOutputDevice& Ar)
+{
+	uint32 ConnectionId = 0U;
+	const bool bHasConnectionId = FParse::Value(Cmd, TEXT("ConnectionId="), ConnectionId);
+
+	TArray<UNetConnection*> Connections;
+	for (UNetConnection* Connection : NetDriver.ClientConnections)
+	{
+		if (Connection && (!bHasConnectionId || Connection->GetConnectionHandle().GetParentConnectionId() == ConnectionId))
+		{
+			Connections.Add(Connection);
+		}
+	}
+
+	if (bHasConnectionId && Connections.IsEmpty())
+	{
+		Ar.Logf(TEXT("%s has no client connection with ConnectionId=%u"), *NetDriver.GetDescription(), ConnectionId);
+	}
+
+	return Connections;
+}
+#endif // WITH_SERVER_CODE
+
 bool UNetDriver::HandleNetFloodCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	UNetConnection* TestConn = NULL;
@@ -3835,20 +3860,28 @@ bool UNetDriver::HandleNetFloodCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		TestConn = ServerConnection;
 	}
 #if WITH_SERVER_CODE
-	else if (ClientConnections.Num() > 0)
+	else
 	{
-		TestConn = ClientConnections[0];
+		const TArray<UNetConnection*> Connections = GetClientConnectionsForCommand(*this, Cmd, Ar);
+		if (Connections.Num() > 0)
+		{
+			TestConn = Connections[0];
+		}
 	}
 #endif
 	if (TestConn != NULL)
 	{
-		Ar.Logf(TEXT("Flooding connection 0 with control messages"));
+		Ar.Logf(TEXT("%s flooding [%s] with control messages"), *GetDescription(), *TestConn->LowLevelDescribe());
 
 		for (int32 i = 0; i < 256 && TestConn->GetConnectionState() == USOCK_Open; i++)
 		{
 			FNetControlMessage<NMT_Netspeed>::Send(TestConn, TestConn->CurrentNetSpeed);
 			TestConn->FlushNet();
 		}
+	}
+	else
+	{
+		Ar.Logf(TEXT("%s has no connection to flood"), *GetDescription());
 	}
 	return true;
 }
@@ -3859,27 +3892,28 @@ bool UNetDriver::HandleNetDebugTextCommand( const TCHAR* Cmd, FOutputDevice& Ar 
 	FString TestStr = FParse::Token(Cmd,false);
 	if (ServerConnection != NULL)
 	{
-		UE_LOGF(LogNet, Log, "%ls sending NMT_DebugText [%ls] to [%ls]", 
+		UE_LOGF(LogNet, Log, "%ls sending NMT_DebugText [%ls] to [%ls]",
 			*GetDescription(),*TestStr, *ServerConnection->LowLevelDescribe());
 
 		FNetControlMessage<NMT_DebugText>::Send(ServerConnection,TestStr);
 		ServerConnection->FlushNet(true);
+
+		Ar.Logf(TEXT("%s sent NMT_DebugText [%s] to host [%s]"), *GetDescription(), *TestStr, *ServerConnection->LowLevelDescribe());
 	}
 #if WITH_SERVER_CODE
 	else
 	{
-		for (int32 ClientIdx=0; ClientIdx < ClientConnections.Num(); ClientIdx++)
+		const TArray<UNetConnection*> Connections = GetClientConnectionsForCommand(*this, Cmd, Ar);
+		for (UNetConnection* Connection : Connections)
 		{
-			UNetConnection* Connection = ClientConnections[ClientIdx];
-			if (Connection)
-			{
-				UE_LOGF(LogNet, Log, "%ls sending NMT_DebugText [%ls] to [%ls]", 
-					*GetDescription(),*TestStr, *Connection->LowLevelDescribe());
+			UE_LOGF(LogNet, Log, "%ls sending NMT_DebugText [%ls] to [%ls]",
+				*GetDescription(), *TestStr, *Connection->LowLevelDescribe());
 
-				FNetControlMessage<NMT_DebugText>::Send(Connection,TestStr);
-				Connection->FlushNet(true);
-			}
+			FNetControlMessage<NMT_DebugText>::Send(Connection,TestStr);
+			Connection->FlushNet(true);
 		}
+
+		Ar.Logf(TEXT("%s sent NMT_DebugText [%s] to %d client connection(s)"), *GetDescription(), *TestStr, Connections.Num());
 	}
 #endif // WITH_SERVER_CODE
 	return true;
@@ -3890,41 +3924,40 @@ bool UNetDriver::HandleNetDisconnectCommand( const TCHAR* Cmd, FOutputDevice& Ar
 	FString Msg = NSLOCTEXT("NetworkErrors", "NETDISCONNECTMSG", "NETDISCONNECT MSG").ToString();
 	if (ServerConnection != NULL)
 	{
-		UE_LOGF(LogNet, Log, "%ls disconnecting connection from host [%ls]", 
-			*GetDescription(),*ServerConnection->LowLevelDescribe());
+		const FString HostDescription = ServerConnection->LowLevelDescribe();
+
+		UE_LOGF(LogNet, Log, "%ls disconnecting connection from host [%ls]",
+			*GetDescription(), *HostDescription);
 
 		ServerConnection->SendCloseReason(ENetCloseResult::Disconnect);
 		FNetControlMessage<NMT_Failure>::Send(ServerConnection, Msg);
 		ServerConnection->FlushNet(true);
 		ServerConnection->Close(ENetCloseResult::Disconnect);
+
+		Ar.Logf(TEXT("%s disconnected from host [%s]"), *GetDescription(), *HostDescription);
 	}
 #if WITH_SERVER_CODE
 	else
 	{
-		for (int32 ClientIdx=0; ClientIdx < ClientConnections.Num(); ClientIdx++)
-		{
-			UNetConnection* Connection = ClientConnections[ClientIdx];
-			if (Connection)
-			{
-				UE_LOGF(LogNet, Log, "%ls disconnecting from client [%ls]", 
-					*GetDescription(),*Connection->LowLevelDescribe());
+		// Copied up front, closing a connection can modify ClientConnections
+		const TArray<UNetConnection*> Connections = GetClientConnectionsForCommand(*this, Cmd, Ar);
 
-				Connection->SendCloseReason(ENetCloseResult::Disconnect);
-				FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
-				Connection->FlushNet(true);
-			}
+		for (UNetConnection* Connection : Connections)
+		{
+			UE_LOGF(LogNet, Log, "%ls disconnecting from client [%ls]",
+				*GetDescription(), *Connection->LowLevelDescribe());
+
+			Connection->SendCloseReason(ENetCloseResult::Disconnect);
+			FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
+			Connection->FlushNet(true);
 		}
 
-		// Copy ClientConnections to close each connection, in case closing modifies the ClientConnnection list
-		const TArray<UNetConnection*> ClientConnCopy = ClientConnections;
-
-		for (UNetConnection* Connection : ClientConnCopy)
+		for (UNetConnection* Connection : Connections)
 		{
-			if (Connection != nullptr)
-			{
-				Connection->Close(ENetCloseResult::Disconnect);
-			}
+			Connection->Close(ENetCloseResult::Disconnect);
 		}
+
+		Ar.Logf(TEXT("%s disconnected %d client connection(s)"), *GetDescription(), Connections.Num());
 	}
 #endif
 	return true;
@@ -4241,7 +4274,12 @@ bool UNetDriver::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar 
 #if !UE_BUILD_SHIPPING
 	int32 PacketLossBurstMilliseconds = 0;
 
-	if( FParse::Command(&Cmd,TEXT("SOCKETS")) )
+	if (FParse::Command(&Cmd, TEXT("HELP")))
+	{
+		Ar.Logf(TEXT("%s NET [SOCKETS | PACKAGEMAP | NETFLOOD [ConnectionId=<Id>] | NETDEBUGTEXT <Text> [ConnectionId=<Id>] | NETDISCONNECT [ConnectionId=<Id>] | DUMPSERVERRPC | DUMPDORMANCY | PKTLOSSBURST=<Milliseconds> | FLUSHALLNETDORMANCY | DUMPSUBOBJECTS | DUMPREPLAYOUTFLAGS | PUSHMODELMEM | PROPERTYCONDITIONMEM | Pkt<Setting>=<Value>]"), *GetDescription());
+		return true;
+	}
+	else if( FParse::Command(&Cmd,TEXT("SOCKETS")) )
 	{
 		return HandleSocketsCommand( Cmd, Ar );
 	}
@@ -7844,16 +7882,214 @@ void UNetDriver::InitNetTraceId()
 }
 
 #if NET_DEBUG_RELEVANT_ACTORS
-static void	DumpRelevantActors( UWorld* InWorld )
+static void	DumpRelevantActors( const TArray<FString>& Args, UWorld* InWorld, FOutputDevice& Ar )
 {
+	if (!InWorld)
+	{
+		Ar.Logf(TEXT("net.DumpRelevantActors: No world to run in."));
+		return;
+	}
+
 	UNetDriver *NetDriver = InWorld->NetDriver;
 	if (!NetDriver)
 	{
+		Ar.Logf(TEXT("net.DumpRelevantActors: World %s has no NetDriver."), *InWorld->GetName());
+		return;
+	}
+
+	if (!NetDriver->IsServer())
+	{
+		Ar.Logf(TEXT("net.DumpRelevantActors: %s is a client, nothing will be printed. Run the command on the server."), *NetDriver->GetDescription());
+		return;
+	}
+
+	if (NetDriver->IsUsingIrisReplication() || NetDriver->GetReplicationDriver() != nullptr)
+	{
+		Ar.Logf(TEXT("net.DumpRelevantActors: %s does not run the legacy server replication path, nothing will be printed. With Iris use Net.Iris.PrintRelevantObjectsToConnection."), *NetDriver->GetDescription());
 		return;
 	}
 
 	NetDriver->DebugRelevantActors = true;
+	Ar.Logf(TEXT("net.DumpRelevantActors: Armed on %s with %d client connection(s), prints during the next network update that has one."), *NetDriver->GetDescription(), NetDriver->ClientConnections.Num());
 }
+
+#if WITH_SERVER_CODE
+// Explains per client connection why the legacy server replication path does or does not replicate an actor.
+static void PrintActorRelevancy(const TArray<FString>& Args, UWorld* InWorld, FOutputDevice& Ar)
+{
+	if (Args.IsEmpty())
+	{
+		Ar.Logf(TEXT("Usage: net.PrintActorRelevancy <ActorName> [ConnectionId=<Id>]"));
+		return;
+	}
+
+	if (!InWorld)
+	{
+		Ar.Logf(TEXT("net.PrintActorRelevancy: No world to run in."));
+		return;
+	}
+
+	UNetDriver* NetDriver = InWorld->NetDriver;
+	if (!NetDriver || !NetDriver->IsServer())
+	{
+		Ar.Logf(TEXT("net.PrintActorRelevancy: World %s has no server NetDriver. Run the command on the server."), *InWorld->GetName());
+		return;
+	}
+
+	if (NetDriver->IsUsingIrisReplication() || NetDriver->GetReplicationDriver() != nullptr)
+	{
+		Ar.Logf(TEXT("net.PrintActorRelevancy: World %s does not run the legacy server replication path. With Iris use Net.Iris.PrintNetInfoOfObject."), *InWorld->GetName());
+		return;
+	}
+
+	uint32 ConnectionId = 0U;
+	bool bHasConnectionId = false;
+	for (const FString& Arg : Args)
+	{
+		bHasConnectionId |= FParse::Value(*Arg, TEXT("ConnectionId="), ConnectionId);
+	}
+
+	// Same viewer rule as ServerReplicateActors_ForConnection
+	auto ShouldUseConnectionAsViewer = [](const UNetConnection* Connection)
+	{
+		const ANoPawnPlayerController* NoPawnPlayerController = Cast<ANoPawnPlayerController>(Connection->PlayerController);
+		return NoPawnPlayerController == nullptr || NoPawnPlayerController->IsEnableReplicationToConnection();
+	};
+
+	const int32 MaxActorsToPrint = 8;
+	int32 NumMatchingActors = 0;
+	for (FActorIterator It(InWorld); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!Actor->GetName().Contains(Args[0]))
+		{
+			continue;
+		}
+
+		if (++NumMatchingActors > MaxActorsToPrint)
+		{
+			continue;
+		}
+
+		Ar.Logf(TEXT("%s: Replicates=%d RemoteRole=%s NetDormancy=%s bAlwaysRelevant=%d bOnlyRelevantToOwner=%d bNetUseOwnerRelevancy=%d Hidden=%d NetOwner=%s"),
+			*Actor->GetName(),
+			Actor->GetIsReplicated() ? 1 : 0,
+			*UEnum::GetValueAsString(Actor->GetRemoteRole()),
+			*UEnum::GetValueAsString(Actor->NetDormancy),
+			Actor->bAlwaysRelevant ? 1 : 0,
+			Actor->bOnlyRelevantToOwner ? 1 : 0,
+			Actor->bNetUseOwnerRelevancy ? 1 : 0,
+			Actor->IsHidden() ? 1 : 0,
+			*GetNameSafe(Actor->GetNetOwner()));
+
+		const TSharedPtr<FNetworkObjectInfo> ActorInfo = NetDriver->GetNetworkObjectList().Find(Actor);
+		if (!ActorInfo.IsValid())
+		{
+			Ar.Logf(TEXT("\tNot replicating: the actor is not in the network object list of %s."), *NetDriver->GetDescription());
+			continue;
+		}
+
+		for (UNetConnection* Connection : NetDriver->ClientConnections)
+		{
+			if (!Connection || (bHasConnectionId && Connection->GetConnectionHandle().GetParentConnectionId() != ConnectionId))
+			{
+				continue;
+			}
+
+			const uint32 PrintedConnectionId = Connection->GetConnectionHandle().GetParentConnectionId();
+			if (!Connection->ViewTarget || !Connection->OwningActor)
+			{
+				Ar.Logf(TEXT("\tConnectionId=%u: Not replicating: the connection has no view target."), PrintedConnectionId);
+				continue;
+			}
+
+			TArray<FNetViewer> ConnectionViewers;
+			if (ShouldUseConnectionAsViewer(Connection))
+			{
+				ConnectionViewers.Emplace(Connection, 0.0f);
+			}
+			for (UNetConnection* ChildConnection : Connection->Children)
+			{
+				if (ChildConnection && ChildConnection->ViewTarget && ChildConnection->OwningActor && ShouldUseConnectionAsViewer(ChildConnection))
+				{
+					ConnectionViewers.Emplace(ChildConnection, 0.0f);
+				}
+			}
+
+			if (ConnectionViewers.IsEmpty())
+			{
+				Ar.Logf(TEXT("\tConnectionId=%u: Not replicating: replication to this connection is disabled on its player controller."), PrintedConnectionId);
+				continue;
+			}
+
+			const bool bHasChannel = Connection->FindActorChannelRef(Actor) != nullptr;
+			const bool bIsLevelInitialized = NetDriver->IsLevelInitializedForActor(Actor, Connection);
+			const bool bIsNetRelevant = IsActorRelevantToConnection(Actor, ConnectionViewers);
+			const bool bIsDormant = ActorInfo->DormantConnections.Contains(Connection);
+
+			bool bHasNullViewTarget = false;
+			const bool bIsOwnedByConnection = IsActorOwnedByAndRelevantToConnection(Actor, ConnectionViewers, bHasNullViewTarget) != nullptr;
+
+			// Mirrors ServerReplicateActors_PrioritizeActors and ServerReplicateActors_ProcessPrioritizedActors, owner before relevancy as the more specific reason
+			const TCHAR* Result = TEXT("Replicating.");
+			if (!bHasChannel && !bIsLevelInitialized)
+			{
+				Result = TEXT("Not replicating: the actor's level is not visible on the client.");
+			}
+			else if (Actor->bOnlyRelevantToOwner && !bIsOwnedByConnection)
+			{
+				Result = TEXT("Not replicating: only relevant to its owner, which is not this connection.");
+			}
+			else if (!bHasChannel && !bIsNetRelevant)
+			{
+				Result = TEXT("Not replicating: IsNetRelevantFor is false and no channel is open.");
+			}
+			else if (!Actor->bOnlyRelevantToOwner && GSetNetDormancyEnabled != 0 && bIsDormant)
+			{
+				Result = TEXT("Not replicating: dormant on this connection.");
+			}
+			else if (!bHasChannel && Actor->bNetTemporary && Connection->SentTemporaries.Contains(Actor))
+			{
+				Result = TEXT("Not replicating: temporary actor that has already been sent to this connection.");
+			}
+			else if (!bHasChannel)
+			{
+				Result = TEXT("Relevant, no channel is open yet.");
+			}
+			else if (!bIsLevelInitialized)
+			{
+				Result = TEXT("Channel open but the actor's level is not visible on the client, the channel closes after the relevancy timeout.");
+			}
+			else if (!bIsNetRelevant && Actor->IsNetStartupActor())
+			{
+				Result = TEXT("Channel open but IsNetRelevantFor is false, updates stop after the relevancy timeout. A startup actor keeps its channel.");
+			}
+			else if (!bIsNetRelevant)
+			{
+				Result = TEXT("Channel open but IsNetRelevantFor is false, the channel closes after the relevancy timeout.");
+			}
+
+			Ar.Logf(TEXT("\tConnectionId=%u Channel=%d LevelInitialized=%d NetRelevant=%d OwnedByConnection=%d Dormant=%d: %s"),
+				PrintedConnectionId,
+				bHasChannel ? 1 : 0,
+				bIsLevelInitialized ? 1 : 0,
+				bIsNetRelevant ? 1 : 0,
+				bIsOwnedByConnection ? 1 : 0,
+				bIsDormant ? 1 : 0,
+				Result);
+		}
+	}
+
+	if (NumMatchingActors == 0)
+	{
+		Ar.Logf(TEXT("net.PrintActorRelevancy: No actor in world %s has a name containing %s."), *InWorld->GetName(), *Args[0]);
+	}
+	else if (NumMatchingActors > MaxActorsToPrint)
+	{
+		Ar.Logf(TEXT("net.PrintActorRelevancy: %d actors matched, printed the first %d."), NumMatchingActors, MaxActorsToPrint);
+	}
+}
+#endif // WITH_SERVER_CODE
 #endif // NET_DEBUG_RELEVANT_ACTORS
 
 TSharedPtr<FRepChangedPropertyTracker> UNetDriver::FindOrCreateRepChangedPropertyTracker(UObject* Obj)
@@ -9365,11 +9601,19 @@ void UNetDriver::AssignNetIDToObject(UE::Net::FNetIDVariant NetID, const UObject
 }
 
 #if NET_DEBUG_RELEVANT_ACTORS
-FAutoConsoleCommandWithWorld	DumpRelevantActorsCommand(
-	TEXT("net.DumpRelevantActors"), 
-	TEXT( "Dumps information on relevant actors during next network update" ), 
-	FConsoleCommandWithWorldDelegate::CreateStatic(DumpRelevantActors)
+FAutoConsoleCommandWithWorldArgsAndOutputDevice	DumpRelevantActorsCommand(
+	TEXT("net.DumpRelevantActors"),
+	TEXT( "Dumps information on relevant actors during next network update. Legacy server replication path only." ),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(DumpRelevantActors)
 	);
+
+#if WITH_SERVER_CODE
+FAutoConsoleCommandWithWorldArgsAndOutputDevice PrintActorRelevancyCommand(
+	TEXT("net.PrintActorRelevancy"),
+	TEXT("Prints per client connection why actors whose name contains <ActorName> are or are not replicating. Legacy server replication path only. Usage: net.PrintActorRelevancy <ActorName> [ConnectionId=<Id>]"),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(PrintActorRelevancy)
+	);
+#endif // WITH_SERVER_CODE
 #endif // NET_DEBUG_RELEVANT_ACTORS
 
 /**
@@ -9428,7 +9672,7 @@ namespace UE::Net::Private
 
 FAutoConsoleCommand PrintNetConnectionInfoCommand(
 TEXT("net.PrintNetConnections"),
-TEXT("Prints information on all net connections of a NetDriver.  Defaults to the GameNetDriver. Choose a different driver via NetDriverName= or NetDriverDefinition="),
+TEXT("Prints information on all net connections of every NetDriver matching the filter, in all worlds.  Defaults to the GameNetDriver. Choose a different driver via NetDriverName= or NetDriverDef="),
 FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	FName NetDriverName;
@@ -9451,16 +9695,18 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 		{
 			UE_LOGF(LogNet, Display, "Printing Server Connection for: %ls (Definition=%ls)", *NetDriver->NetDriverName.ToString(), *NetDriver->GetNetDriverDefinition().ToString());
 
-			UE_LOGF(LogNet, Display, "\tServerConnection: ConnectionId=%u ViewTarget=%ls FullDescription=%ls Child=false", 
-				NetDriver->ServerConnection->GetConnectionHandle().GetParentConnectionId(), 
+			UE_LOGF(LogNet, Display, "\tServerConnection: ConnectionId=%u State=%ls ViewTarget=%ls FullDescription=%ls Child=false",
+				NetDriver->ServerConnection->GetConnectionHandle().GetParentConnectionId(),
+				LexToString(NetDriver->ServerConnection->GetConnectionState()),
 				*GetNameSafe(NetDriver->ServerConnection->ViewTarget),
 				*NetDriver->ServerConnection->Describe()
 			);
 
 			for (UNetConnection* ChildNetConnection : NetDriver->ServerConnection->Children)
 			{
-				UE_LOGF(LogNet, Display, "\tServerConnection: ConnectionId=%u ViewTarget=%ls FullDescription=%ls Child=true", 
-					   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(), 
+				UE_LOGF(LogNet, Display, "\tServerConnection: ConnectionId=%u State=%ls ViewTarget=%ls FullDescription=%ls Child=true",
+					   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(),
+					   LexToString(ChildNetConnection->GetConnectionState()),
 					   *GetNameSafe(ChildNetConnection->ViewTarget),
 					   *ChildNetConnection->Describe()
 				);
@@ -9472,8 +9718,9 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 
 			for (UNetConnection* NetConnection : NetDriver->ClientConnections)
 			{
-				UE_LOGF(LogNet, Display, "\tClientConnection: ConnectionId=%u ViewTarget=%ls NetId=%ls FullDescription=%ls Child=false", 
-					NetConnection->GetConnectionHandle().GetParentConnectionId(), 
+				UE_LOGF(LogNet, Display, "\tClientConnection: ConnectionId=%u State=%ls ViewTarget=%ls NetId=%ls FullDescription=%ls Child=false",
+					NetConnection->GetConnectionHandle().GetParentConnectionId(),
+					LexToString(NetConnection->GetConnectionState()),
 					*GetNameSafe(NetConnection->ViewTarget),
 					*NetConnection->PlayerId.ToDebugString(), 
 					*NetConnection->Describe()
@@ -9481,8 +9728,9 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 
 				for (UNetConnection* ChildNetConnection : NetConnection->Children)
 				{
-					UE_LOGF(LogNet, Display, "\tClientConnection: ConnectionId=%u ViewTarget=%ls NetId=%ls FullDescription=%ls Child=true", 
-						   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(), 
+					UE_LOGF(LogNet, Display, "\tClientConnection: ConnectionId=%u State=%ls ViewTarget=%ls NetId=%ls FullDescription=%ls Child=true",
+						   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(),
+						   LexToString(ChildNetConnection->GetConnectionState()),
 						   *GetNameSafe(ChildNetConnection->ViewTarget),
 						   *ChildNetConnection->PlayerId.ToDebugString(), 
 						   *ChildNetConnection->Describe()
