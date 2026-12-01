@@ -5155,7 +5155,12 @@ bool FCharacterTextureSynthesisClearKeepsOtherOverridesTest::RunTest(const FStri
 	Character.Create(SynthesisAppearanceName, FCharacterTextureSynthesisState(), FCharacterEditTextureSynthesisToolTestInputs(), {},
 		[&Character, UseAlbedoName](UCharacterMaterialEditConfigSet&)
 		{
-			FCharacterTextureSynthesisScalarParameter& Scalar = Character.Mappings->Mappings[0].TextureBindings[0].ScalarParameters.AddDefaulted_GetRef();
+			UCharacterMaterialEditTextureSynthesisMappings* SynthesisMappings = Character.Mappings;
+			if (!ensure(SynthesisMappings))
+			{
+				return;
+			}
+			FCharacterTextureSynthesisScalarParameter& Scalar = SynthesisMappings->Mappings[0].TextureBindings[0].ScalarParameters.AddDefaulted_GetRef();
 			Scalar.Name = UseAlbedoName;
 			Scalar.Value = 1.0f;
 		});

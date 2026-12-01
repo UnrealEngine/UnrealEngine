@@ -129,7 +129,7 @@ namespace UE::CharacterEditTools::TextureSynthesisMappings::Private
 			}
 
 			const FStructProperty* StructField = CastField<FStructProperty>(Field);
-			Struct = StructField ? StructField->Struct : nullptr;
+			Struct = StructField ? StructField->Struct.Get() : nullptr;
 		}
 		return Field;
 	}

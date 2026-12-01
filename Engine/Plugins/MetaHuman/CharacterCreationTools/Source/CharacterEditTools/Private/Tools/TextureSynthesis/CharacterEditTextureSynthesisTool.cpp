@@ -360,7 +360,7 @@ namespace UE::CharacterEditTextureSynthesisTool::Private
 	{
 		FBlake3 Hasher;
 		Hasher.Update(InPrefix.GetData(), InPrefix.Num());
-		Hasher.Update(InSettingsHash.GetBytes(), sizeof(InSettingsHash.GetBytes()));
+		Hasher.Update(InSettingsHash.GetBytes(), sizeof(FBlake3Hash::ByteArray));
 		return LexToString(Hasher.Finalize());
 	}
 
