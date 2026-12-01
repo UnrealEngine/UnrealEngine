@@ -268,7 +268,6 @@ float GetLightWeight(FLumenLight LumenLight, float3 TranslatedWorldPosition)
 		else
 		{
 			FCapsuleLight Capsule = GetCapsule(ToLight, LightData);
-			Capsule.DistBiasSqr = 0;
 			Attenuation = IntegrateLight(Capsule, LightData.bInverseSquared);
 		}
 		Weight *= Attenuation;

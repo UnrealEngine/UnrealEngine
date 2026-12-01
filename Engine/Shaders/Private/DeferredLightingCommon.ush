@@ -665,7 +665,6 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal, f
 		else
 		{
 			FCapsuleLight Capsule = GetCapsule(ToLight, LightData);
-			Capsule.DistBiasSqr = 0;
 			AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Capsule, LightData.bInverseSquared);
 			Attenuation = IntegrateLight(Capsule, LightData.bInverseSquared);
 		}
