@@ -3042,6 +3042,7 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 
 	// Normalize the found path for consistency (as the absolute path may vary)
 	FString TypePackageName;
+	bool bIsStablePackageName = false;
 	if (!TypeFilename.IsEmpty())
 	{
 		FPaths::NormalizeFilename(TypeFilename);
@@ -3063,6 +3064,7 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 				}
 			}
 		}
+		bIsStablePackageName = !TypePackageName.IsEmpty();
 	}
 
 	if (TypePackageName.IsEmpty() && !TypeFilename.IsEmpty())
@@ -3092,11 +3094,26 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 		UPackage* TypePackage = FindObject<UPackage>(nullptr, *TypePackageName);
 		if (!TypePackage)
 		{
-			TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, RF_Public | RF_Transient);
+			TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, bIsStablePackageName ? RF_Public : RF_Public | RF_Transient);
 			TypePackage->SetPackageFlags(PKG_ContainsScript);
+		}
+		if (bIsStablePackageName)
+		{
+			// This is a script package that is created in memory each session: editor-only assets can save references to its types
+			// (which resolve if the types were declared before the asset is loaded). PKG_CompiledIn makes it behave like a native
+			// script package: it is never saved or dirtied, and the linker treats its types as native imports
+			TypePackage->ClearFlags(RF_Transient);
+			TypePackage->SetPackageFlags(PKG_CompiledIn | PKG_RuntimeGenerated | PKG_EditorOnly);
+			TypePackage->ClearPackageFlags(PKG_NotExternallyReferenceable);
 		}
 		OutOuter = TypePackage;
 	}
+}
+
+EObjectFlags GetGeneratedTypeObjectFlags(const UObject* InOuter)
+{
+	// The types in a transient package (eg, of a script that isn't a file) can't be referenced by saved assets
+	return InOuter->GetPackage()->HasAnyFlags(RF_Transient) ? RF_Public | RF_Transient : RF_Public;
 }
 
 FString GetGeneratedTypeDisplayName(PyTypeObject* InPyType)

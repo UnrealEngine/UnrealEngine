@@ -1766,7 +1766,7 @@ public:
 
 		// Create a new struct with a temporary name; we will rename it as part of Finalize
 		const FString NewStructName = MakeUniqueObjectName(StructOuter, UPythonGeneratedStruct::StaticClass(), *FString::Printf(TEXT("%s_NEWINST"), *StructName)).ToString();
-		NewStruct = NewObject<UPythonGeneratedStruct>(StructOuter, *NewStructName, RF_Public | RF_Transient);
+		NewStruct = NewObject<UPythonGeneratedStruct>(StructOuter, *NewStructName, PyUtil::GetGeneratedTypeObjectFlags(StructOuter));
 		NewStruct->SetMetaData(TEXT("DisplayName"), *PyUtil::GetGeneratedTypeDisplayName(PyType));
 		NewStruct->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		NewStruct->SetSuperStruct(InSuperStruct);
@@ -1832,7 +1832,7 @@ public:
 		{
 			NewStruct->StructRedirector->DestinationObject = NewStruct;
 		}
-		NewStruct->Rename(*StructName, nullptr, REN_DontCreateRedirectors);
+		NewStruct->Rename(*StructName, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty);
 
 		// Finalize the struct
 		NewStruct->Bind();
@@ -1929,7 +1929,7 @@ private:
 		const FString OldStructName = MakeUniqueObjectName(OldStruct->GetOuter(), OldStruct->GetClass(), *FString::Printf(TEXT("%s_REINST"), *OldStruct->GetName())).ToString();
 		OldStruct->SetFlags(RF_NewerVersionExists);
 		OldStruct->ClearFlags(RF_Public | RF_Standalone);
-		OldStruct->Rename(*OldStructName, nullptr, REN_DontCreateRedirectors);
+		OldStruct->Rename(*OldStructName, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty);
 		OldStruct->UnregisterGeneratedType();
 	}
 

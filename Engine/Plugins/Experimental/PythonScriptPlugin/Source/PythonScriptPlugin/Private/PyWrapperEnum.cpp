@@ -805,9 +805,14 @@ public:
 
 		// Enum instances are re-used if they already exist
 		NewEnum = FindObject<UPythonGeneratedEnum>(EnumOuter, *EnumName);
-		if (!NewEnum)
+		if (NewEnum)
 		{
-			NewEnum = NewObject<UPythonGeneratedEnum>(EnumOuter, *EnumName, RF_Public | RF_Transient);
+			// A purge or a failed redefinition clears RF_Public, but a saved asset that references the enum can keep it alive
+			NewEnum->SetFlags(PyUtil::GetGeneratedTypeObjectFlags(EnumOuter));
+		}
+		else
+		{
+			NewEnum = NewObject<UPythonGeneratedEnum>(EnumOuter, *EnumName, PyUtil::GetGeneratedTypeObjectFlags(EnumOuter));
 			NewEnum->SetMetaData(TEXT("DisplayName"), *PyUtil::GetGeneratedTypeDisplayName(PyType));
 			NewEnum->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		}

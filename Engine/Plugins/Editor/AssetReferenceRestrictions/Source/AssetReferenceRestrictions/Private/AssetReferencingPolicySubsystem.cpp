@@ -15,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetReferencingPolicySubsystem)
 
@@ -319,12 +320,18 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 					const int32 NumMissingDependencyAssets = FixupRedirectedRefs(DependencyAssets);
 					if (DependencyAssets.Num() == NumMissingDependencyAssets)
 					{
+						const UPackage* ExistingPackage = FindObjectFast<UPackage>(nullptr, PackageDependency);
+						if (ExistingPackage && ExistingPackage->HasAllPackagesFlags(PKG_CompiledIn | PKG_RuntimeGenerated))
+						{
+							// Script packages generated in memory at runtime (eg, of the types a Python file declares) are skipped too: like a Verse package, they never exist on disk
+							continue;
+						}
+
 						if (bReportErrors && !ShouldSkipError(PackageDependency, PackageDependencyStr))
 						{
 							FText ErrorMsg = MissingRefMsg;
 							FText SuffixMsg = MissingRefSuffix;
-							if (const UPackage* ExistingPackage = FindObjectFast<UPackage>(nullptr, PackageDependency);
-								ExistingPackage && ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+							if (ExistingPackage && ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 							{
 								ErrorMsg = UnsavedRefMsg;
 								SuffixMsg = UnsavedRefSuffix;

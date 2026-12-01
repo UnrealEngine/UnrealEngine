@@ -1713,10 +1713,16 @@ public:
 
 		// Create a new class with a temporary name; we will rename it as part of Finalize
 		const FString NewClassName = MakeUniqueObjectName(ClassOuter, UPythonGeneratedClass::StaticClass(), *FString::Printf(TEXT("%s_NEWINST"), *ClassName)).ToString();
-		NewClass = NewObject<UPythonGeneratedClass>(ClassOuter, *NewClassName, RF_Public | RF_Transient);
+		NewClass = NewObject<UPythonGeneratedClass>(ClassOuter, *NewClassName, PyUtil::GetGeneratedTypeObjectFlags(ClassOuter));
 		NewClass->SetMetaData(TEXT("DisplayName"), *PyUtil::GetGeneratedTypeDisplayName(PyType));
 		NewClass->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		NewClass->SetSuperStruct(InSuperClass);
+		// Inherit the class flags, config name and within class from the parent as the Blueprint compiler does
+		// (@see FBlueprintClassFlagUtils::PropagateParentClassFlags_FinishCompilingClass), eg, so that a subclass of an EditInlineNew
+		// class can be picked for an instanced property (and only for an owner its parent can be within)
+		NewClass->ClassFlags |= (InSuperClass->ClassFlags & CLASS_ScriptInherit);
+		NewClass->ClassConfigName = InSuperClass->ClassConfigName;
+		NewClass->ClassWithin = InSuperClass->ClassWithin;
 	}
 
 	FPythonGeneratedClassBuilder(UPythonGeneratedClass* InOldClass, UClass* InSuperClass)
@@ -1729,10 +1735,16 @@ public:
 
 		// Create a new class with a temporary name; we will rename it as part of Finalize
 		const FString NewClassName = MakeUniqueObjectName(ClassOuter, UPythonGeneratedClass::StaticClass(), *FString::Printf(TEXT("%s_NEWINST"), *ClassName)).ToString();
-		NewClass = NewObject<UPythonGeneratedClass>(ClassOuter, *NewClassName, RF_Public | RF_Transient);
+		NewClass = NewObject<UPythonGeneratedClass>(ClassOuter, *NewClassName, PyUtil::GetGeneratedTypeObjectFlags(ClassOuter));
 		NewClass->SetMetaData(TEXT("DisplayName"), *PyUtil::GetGeneratedTypeDisplayName(PyType));
 		NewClass->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		NewClass->SetSuperStruct(InSuperClass);
+		// Inherit the class flags, config name and within class from the parent as the Blueprint compiler does
+		// (@see FBlueprintClassFlagUtils::PropagateParentClassFlags_FinishCompilingClass), eg, so that a subclass of an EditInlineNew
+		// class can be picked for an instanced property (and only for an owner its parent can be within)
+		NewClass->ClassFlags |= (InSuperClass->ClassFlags & CLASS_ScriptInherit);
+		NewClass->ClassConfigName = InSuperClass->ClassConfigName;
+		NewClass->ClassWithin = InSuperClass->ClassWithin;
 	}
 
 	/** What AddImplementedInterfacesFromBases does with an interface the class isn't allowed to implement. */
@@ -2051,7 +2063,7 @@ public:
 				ExistingCDORedirector->Rename(*FString::Printf(TEXT("%s_DELETED"), *CleanCDOName), nullptr, REN_DontCreateRedirectors);
 			}
 		}
-		NewClass->Rename(*ClassName, nullptr, REN_DontCreateRedirectors);
+		NewClass->Rename(*ClassName, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty);
 
 		// Finalize the class
 		NewClass->Bind();
@@ -2658,7 +2670,7 @@ private:
 		OldClass->ClassFlags |= CLASS_NewerVersionExists;
 		OldClass->SetFlags(RF_NewerVersionExists);
 		OldClass->ClearFlags(RF_Public | RF_Standalone);
-		OldClass->Rename(*OldClassName, nullptr, REN_DontCreateRedirectors);
+		OldClass->Rename(*OldClassName, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty);
 		OldClass->UnregisterGeneratedType();
 	}
 

@@ -908,6 +908,11 @@ namespace PyUtil
 	void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FString& OutName);
 
 	/**
+	 * Get the object flags for a generated type created in the given outer (@see GetGeneratedTypeOuterAndName).
+	 */
+	EObjectFlags GetGeneratedTypeObjectFlags(const UObject* InOuter);
+
+	/**
 	 * Get the generated display name to use for the given Python type.
 	 */
 	FString GetGeneratedTypeDisplayName(PyTypeObject* InPyType);
