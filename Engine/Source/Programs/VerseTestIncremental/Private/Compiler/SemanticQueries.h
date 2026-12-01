@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Compiler/BuildQueries.h"
+#include "Compiler/GlitchRecord.h"
+#include "NessCtti.h"
+#include "QueryEngine/QueryContext.h"
+
+#include "Containers/Array.h"
+#include "HAL/Platform.h"
+
+#include "uLang/Common/Text/UTF8String.h"
+
+struct FSemanticRecord
+{
+	/** Whether semantic analysis ran without failing */
+	bool bSucceeded = false;
+
+	/** Diagnostics of semantic analysis */
+	TArray<FGlitchRecord> Glitches;
+};
+NESS_REFLECT_STRUCT(, FSemanticRecord, void, bSucceeded, Glitches);
+
+/** Semantic analysis of the project at ProjectPath, which needs GCurrentBuildHost */
+void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings);

@@ -11,6 +11,7 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/SourceProject/IFileSystem.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
@@ -56,3 +57,6 @@ extern FBuildHost* GCurrentBuildHost;
 
 // Compiles the project at ProjectPath, front end only. Needs GCurrentBuildHost.
 void BuildQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings);
+
+/** The source project of the project layout query's packages, or null if the project file could not be used */
+uLang::TSPtr<uLang::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, uLang::CDiagnostics& Diagnostics);
