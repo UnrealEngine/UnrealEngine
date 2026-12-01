@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IAudioAnalyzerNRTInterface.h"
-#include "ConstantQAnalyzer.h"
+#include "DSP/ConstantQAnalyzer.h"
 
 namespace Audio { template <typename InSampleType> class TSlidingBuffer; }
 

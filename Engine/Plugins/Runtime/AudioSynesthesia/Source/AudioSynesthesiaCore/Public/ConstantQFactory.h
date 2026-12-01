@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IAudioAnalyzerInterface.h"
-#include "ConstantQAnalyzer.h"
+#include "DSP/ConstantQAnalyzer.h"
 #include "ConstantQNRTFactory.h"
 
 namespace Audio
