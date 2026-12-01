@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Async.h"
+#include "Async/Fundamental/Scheduler.h"
 #include "Async/Future.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformProcess.h"
@@ -11,6 +12,7 @@
 #include "Misc/Timespan.h"
 #include "Online/Trace/SpanContext.h"
 #include "Online/Trace/TraceIds.h"
+#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "TestHarness.h"
 
@@ -50,6 +52,54 @@ void RequireFinished(const TFuture<ResultType>& Future)
 		LowLevelFatalError(TEXT("Work on another thread did not finish within %.0f seconds and may still use the test's stack; stopping the run."), MaxWait.GetTotalSeconds());
 	}
 }
+
+/**
+ * Waits for Task as RequireFinished waits for a future, stopping the run if it does not finish within MaxWait. The wait
+ * may run Task on this thread, so a test of what a task sees on a worker waits under a context of its own.
+ */
+template <typename ResultType>
+void RequireFinished(const UE::Tasks::TTask<ResultType>& Task)
+{
+	if (!Task.Wait(MaxWait))
+	{
+		LowLevelFatalError(TEXT("A task did not finish within %.0f seconds and may still use the test's stack; stopping the run."), MaxWait.GetTotalSeconds());
+	}
+}
+
+/**
+ * Gives UE::Tasks worker threads while it lives, when it has none, as in this test program: a task launched without
+ * workers runs at once on the launching thread. Skips the test on a platform without threads.
+ */
+class FScopedTaskWorkers
+{
+public:
+	FScopedTaskWorkers()
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			SKIP("This platform runs no other threads.");
+		}
+		if (LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0)
+		{
+			LowLevelTasks::FScheduler::Get().StartWorkers(/*NumForegroundWorkers*/ 2);
+			bStarted = true;
+		}
+	}
+
+	~FScopedTaskWorkers()
+	{
+		if (bStarted)
+		{
+			LowLevelTasks::FScheduler::Get().StopWorkers();
+		}
+	}
+
+	FScopedTaskWorkers(const FScopedTaskWorkers&) = delete;
+	FScopedTaskWorkers& operator=(const FScopedTaskWorkers&) = delete;
+
+private:
+	bool bStarted = false;
+};
 
 /**
  * Runs Work on a new thread and waits for it to finish, stopping the run if it does not finish within MaxWait. Skips

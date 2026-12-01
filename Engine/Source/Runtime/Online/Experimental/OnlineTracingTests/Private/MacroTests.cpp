@@ -50,7 +50,7 @@ namespace
 		UE_ONLINE_TRACE_SET_ATTR(Counter.Span(Span), TestAttributes::Count, Counter.Value(1));
 		UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Counter.Span(Span), TestAttributes::Count, Counter.Value(2));
 		UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Span), "macro.event");
-		UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Span), "macro.event_with_attributes", { TestAttributes::Count, Counter.Value(3) }, { TestAttributes::Flag, Counter.Value(4) > 0 });
+		UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Span), "macro.event_with_attributes", TestAttributes::Count, Counter.Value(3), TestAttributes::Flag, Counter.Value(4) > 0);
 		UE_ONLINE_TRACE_SET_ERROR(Counter.Span(Span), Counter.Code("macro.error"));
 		UE_ONLINE_TRACE_SET_OK(Counter.Span(Span));
 		const bool bRecording = UE_ONLINE_TRACE_IS_RECORDING(Counter.Span(Span));
@@ -213,7 +213,7 @@ TEST_CASE("Macros - SET_ATTR and ADD_EVENT take temporary strings, which the pro
 		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Temporaries");
 		REQUIRE(Span.IsRecording());
 		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, MakeTemporaryText(TEXT("from.set_attr"), NumCalls));
-		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.temporaries", { TestAttributes::Label, MakeTemporaryText(TEXT("from.add_event"), NumCalls) }, { TestAttributes::Count, 3 });
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.temporaries", TestAttributes::Label, MakeTemporaryText(TEXT("from.add_event"), NumCalls), TestAttributes::Count, 3);
 		Span.End();
 	}
 
@@ -226,11 +226,41 @@ TEST_CASE("Macros - SET_ATTR and ADD_EVENT take temporary strings, which the pro
 	CHECK(IsText(Started.Writes[1], TEXT("event macro.temporaries test.label=from.add_event test.count=3")));
 }
 
-// A named attribute cannot reach a write. An event's list would have to copy or move it, which FSpanAttribute refuses,
-// and SET_ATTR takes a key and a value, not an attribute. Only an attribute built inside the write's own braces, which
-// ends with the write, reaches the provider.
+TEST_CASE("Macros - ADD_EVENT reads its values in argument order", "[OnlineTracing][Macro]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	{
+		FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.Order");
+		REQUIRE(Span.IsRecording());
+		int32 Counter = 0;
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.increments", TestAttributes::Count, Counter++, TestAttributes::Ratio, Counter++);
+		// A number is copied as it is read, so a later argument that changes the variable leaves the earlier value.
+		Counter = 0;
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.variable", TestAttributes::Count, Counter, TestAttributes::Ratio, ++Counter);
+		Span.End();
+	}
+
+	REQUIRE(Provider.GetNumStarted() == 1);
+	const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
+	REQUIRE(Started.Writes.Num() == 2);
+	CHECK(IsText(Started.Writes[0], TEXT("event macro.increments test.count=0 test.ratio=1")));
+	CHECK(IsText(Started.Writes[1], TEXT("event macro.variable test.count=0 test.ratio=1")));
+}
+
+// A named attribute cannot reach a write. ADD_EVENT and SET_ATTR take keys and values, never an attribute, and only
+// the write path can build one, inside the call, so a temporary string a value views lives until the write returns.
+template <typename... ArgTypes>
+concept CEventTakes = requires(const FSpanHandle& Span, const FSpanName& Name, ArgTypes&&... Args)
+{
+	Private::FSpanAccess::AddEvent(Span, Name, Private::TEventArguments{ Forward<ArgTypes>(Args)... });
+};
+constexpr bool bEventTakesNoAttributes = requires(const FSpanHandle& Span, const FSpanName& Name)
+{
+	Private::FSpanAccess::AddEvent(Span, Name);
+};
 template <typename AttributeType>
-concept CEventTakesAttribute = requires(const FSpanHandle& Span, const FSpanName& Name, AttributeType&& Attribute)
+concept CEventTakesBracedAttribute = requires(const FSpanHandle& Span, const FSpanName& Name, AttributeType&& Attribute)
 {
 	Private::FSpanAccess::AddEvent(Span, Name, { Forward<AttributeType>(Attribute) });
 };
@@ -240,15 +270,44 @@ concept CSetAttributeTakesAttribute = requires(const FSpanHandle& Span, Attribut
 	Private::FSpanAccess::SetAttribute(Span, TestAttributes::Label, Forward<AttributeType>(Attribute));
 };
 template <typename KeyType, typename ValueType>
-concept CEventTakesKeyAndValue = requires(const FSpanHandle& Span, const FSpanName& Name, const KeyType& Key, ValueType&& Value)
+concept CEventTakesBracedPair = requires(const FSpanHandle& Span, const FSpanName& Name, const KeyType& Key, ValueType&& Value)
+{
+	Private::FSpanAccess::AddEvent(Span, Name, { Key, Forward<ValueType>(Value) });
+};
+template <typename KeyType, typename ValueType>
+concept CEventTakesBracedPairs = requires(const FSpanHandle& Span, const FSpanName& Name, const KeyType& Key, ValueType&& Value)
 {
 	Private::FSpanAccess::AddEvent(Span, Name, { { Key, Forward<ValueType>(Value) } });
 };
 
-static_assert(!CEventTakesAttribute<FSpanAttribute&> && !CEventTakesAttribute<const FSpanAttribute&> && !CEventTakesAttribute<FSpanAttribute>);
+using FCountKey = decltype((TestAttributes::Count));
+using FFlagKey = decltype((TestAttributes::Flag));
+using FLabelKey = decltype((TestAttributes::Label));
+
+// What the macro passes: no attributes, or its flat arguments in one holder, such as a temporary string or two pairs.
+// An empty holder is refused, as the macro passes none for an event without attributes.
+static_assert(bEventTakesNoAttributes && !CEventTakes<>);
+static_assert(CEventTakes<FLabelKey, FString> && CEventTakes<FCountKey, int32, FFlagKey, bool>);
+// The braced forms do not compile, one pair or a list of them.
+static_assert(!CEventTakesBracedPair<decltype(TestAttributes::Label), FString> && !CEventTakesBracedPair<decltype(TestAttributes::Count), int32>);
+static_assert(!CEventTakesBracedPairs<decltype(TestAttributes::Label), FString> && !CEventTakesBracedPairs<decltype(TestAttributes::Count), int32>);
+// A trailing key without a value, a value of another type, and a value where a key belongs.
+static_assert(!CEventTakes<FCountKey> && !CEventTakes<FCountKey, int32, FLabelKey>);
+static_assert(!CEventTakes<FCountKey, FString> && !CEventTakes<FFlagKey, int32> && !CEventTakes<FLabelKey, int64>);
+static_assert(!CEventTakes<int32, FCountKey>);
+// ADD_EVENT names only the first rule a mistake breaks, so one mistake raises one message.
+template <typename... ArgTypes>
+using TMistake = Private::TEventAttributeMistake<ArgTypes...>;
+static_assert(TMistake<FCountKey, FCountKey, int32>::bOddCount && !TMistake<FCountKey, FCountKey, int32>::bNotAKey && !TMistake<FCountKey, FCountKey, int32>::bWrongType);
+static_assert(TMistake<FCountKey, int32, FCountKey>::bOddCount && !TMistake<FCountKey, int32, FCountKey>::bNotAKey && !TMistake<FCountKey, int32, FCountKey>::bWrongType);
+static_assert(!TMistake<int32, bool>::bOddCount && TMistake<int32, bool>::bNotAKey && !TMistake<int32, bool>::bWrongType);
+static_assert(!TMistake<FFlagKey, int32>::bOddCount && !TMistake<FFlagKey, int32>::bNotAKey && TMistake<FFlagKey, int32>::bWrongType);
+static_assert(!TMistake<FCountKey, int32>::bOddCount && !TMistake<FCountKey, int32>::bNotAKey && !TMistake<FCountKey, int32>::bWrongType);
+// An attribute, named or not, reaches no write, in an event or as a value.
+static_assert(!CEventTakes<FSpanAttribute&> && !CEventTakes<const FSpanAttribute&> && !CEventTakes<FSpanAttribute>);
+static_assert(!CEventTakes<FLabelKey, const FSpanAttribute&> && !CEventTakes<FCountKey, FSpanAttribute>);
+static_assert(!CEventTakesBracedAttribute<FSpanAttribute&> && !CEventTakesBracedAttribute<const FSpanAttribute&> && !CEventTakesBracedAttribute<FSpanAttribute>);
 static_assert(!CSetAttributeTakesAttribute<FSpanAttribute&> && !CSetAttributeTakesAttribute<FSpanAttribute>);
-// Positive controls: the braced pairs the macro passes, with a temporary string and with a number.
-static_assert(CEventTakesKeyAndValue<decltype(TestAttributes::Label), FString> && CEventTakesKeyAndValue<decltype(TestAttributes::Count), int32>);
 
 // The write macros' own handle has a name no caller expression spells, so a caller may name a variable after its prefix.
 TEST_CASE("Macros - a caller's variable named OnlineTracePrivateSpan is the one a write reads", "[OnlineTracing][Macro]")
@@ -265,7 +324,7 @@ TEST_CASE("Macros - a caller's variable named OnlineTracePrivateSpan is the one 
 			REQUIRE(Target.IsRecording());
 			REQUIRE_FALSE(Target.IsSampled());
 			UE_ONLINE_TRACE_SET_ATTR(Target, TestAttributes::Flag, OnlineTracePrivateSpan.IsSampled());
-			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.caller_span", { TestAttributes::Flag, OnlineTracePrivateSpan.IsSampled() });
+			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.caller_span", TestAttributes::Flag, OnlineTracePrivateSpan.IsSampled());
 			UE_ONLINE_TRACE_SET_ATTR_SAMPLED(OnlineTracePrivateSpan, TestAttributes::Count, 7);
 			UE_ONLINE_TRACE_SET_OK(OnlineTracePrivateSpan);
 		}
@@ -290,7 +349,7 @@ TEST_CASE("Macros - a caller's variable named OnlineTracePrivateSpan is the one 
 			REQUIRE(Target.IsRecording());
 			const ANSICHAR* const OnlineTracePrivateSpan = "macro.caller_value";
 			UE_ONLINE_TRACE_SET_ATTR(Target, TestAttributes::Label, OnlineTracePrivateSpan);
-			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.event", { TestAttributes::Label, OnlineTracePrivateSpan });
+			UE_ONLINE_TRACE_ADD_EVENT(Target, "macro.event", TestAttributes::Label, OnlineTracePrivateSpan);
 			UE_ONLINE_TRACE_SET_ERROR(Target, OnlineTracePrivateSpan);
 		}
 
@@ -338,7 +397,7 @@ namespace
 	FString WriteEnclosingFunctionName(const FSpanHandle& Span)
 	{
 		UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Label, __FUNCTION__);
-		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.function", { TestAttributes::Label, __func__ });
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "macro.function", TestAttributes::Label, __func__);
 		return FString(__FUNCTION__);
 	}
 }

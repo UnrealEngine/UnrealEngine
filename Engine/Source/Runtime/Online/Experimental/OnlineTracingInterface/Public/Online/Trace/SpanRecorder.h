@@ -68,8 +68,7 @@ private:
 
 	/**
 	 * Adds a timestamped event with its attributes, after the events already added; a key repeated within the event
-	 * keeps its last value. When the span's event storage is full the event is dropped and counted. An FName event
-	 * name compares ignoring case, so export one canonical form of it, as for span names.
+	 * keeps its last value. When the span's event storage is full the event is dropped and counted.
 	 */
 	virtual void AddEvent(FSpanRecordId Id, FSpanName Name, TConstArrayView<FSpanAttribute> Attributes) = 0;
 };

@@ -16,8 +16,7 @@ namespace
 	/** The span's name and scope, for a report about what a provider returned. */
 	FString DescribeSpan(const FTraceScope& Scope, const FSpanName Name)
 	{
-		const FString NameText = Name.IsLiteral() ? FString(Name.GetLiteral()) : Name.GetFName().ToString();
-		return FString::Printf(TEXT("%s in scope %s"), *NameText, *FString(Scope.GetName()));
+		return FString::Printf(TEXT("%s in scope %s"), *FString(Name.GetLiteral()), *FString(Scope.GetName()));
 	}
 }
 

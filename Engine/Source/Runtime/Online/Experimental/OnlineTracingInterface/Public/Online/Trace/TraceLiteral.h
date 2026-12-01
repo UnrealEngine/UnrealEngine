@@ -9,8 +9,8 @@ namespace UE::Online::Trace::Private
 {
 
 /**
- * Not constexpr: reaching it while checking a literal at compile time makes that compilation fail. Where consteval
- * is not available the check can run when the program runs instead, and fails there in builds with checks.
+ * Not constexpr: reaching it while a consteval constructor checks a literal makes that compilation fail. A check
+ * called at run time reaches it then, and fails there in builds with checks.
  */
 inline void TraceNameMustBePrintableAsciiAndNotEmpty()
 {

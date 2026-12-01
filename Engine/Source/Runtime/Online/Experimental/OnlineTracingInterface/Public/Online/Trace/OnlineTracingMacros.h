@@ -17,6 +17,11 @@
 // UE_ONLINE_TRACING_ENABLED at 0 the macros evaluate nothing, but their arguments are still type-checked and count as
 // used.
 
+// Asserts, with a message naming the rule broken, that an event's attributes are Key, Value pairs of matching types.
+// It evaluates nothing.
+#define UE_ONLINE_TRACE_PRIVATE_CHECK_EVENT_ATTRIBUTES(...) \
+	static_assert(decltype(::UE::Online::Trace::Private::CheckEventAttributeArguments(__VA_ARGS__))::bChecked)
+
 #if UE_ONLINE_TRACING_ENABLED
 
 /**
@@ -66,9 +71,18 @@
 #define UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Span, Key, ...) \
 	UE_ONLINE_TRACE_PRIVATE_WRITE_IF_RECORDING(Span, 1, SetAttribute, Key, __VA_ARGS__)
 
-/** Adds a timestamped event named by a string literal or an FSpanName, with optional { Key, Value } attribute pairs. */
+/**
+ * Adds a timestamped event named by a string literal or an FSpanName, with optional attributes as plain arguments:
+ * Key1, Value1, Key2, Value2, and so on, read in that order. A key without a value, or a value of another type, does
+ * not compile.
+ */
 #define UE_ONLINE_TRACE_ADD_EVENT(Span, Name, ...) \
-	UE_ONLINE_TRACE_PRIVATE_WRITE_IF_RECORDING(Span, 0, AddEvent, Name, { __VA_ARGS__ })
+	do \
+	{ \
+		UE_ONLINE_TRACE_PRIVATE_CHECK_EVENT_ATTRIBUTES(__VA_ARGS__); \
+		UE_ONLINE_TRACE_PRIVATE_WRITE_IF_RECORDING(Span, 0, AddEvent, Name __VA_OPT__(, ::UE::Online::Trace::Private::TEventArguments{ __VA_ARGS__ })); \
+	} \
+	while (false)
 
 /** Marks the span Ok, which is final. */
 #define UE_ONLINE_TRACE_SET_OK(Span) \
@@ -116,7 +130,8 @@
 #define UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Span, Key, ...) \
 	UE_ONLINE_TRACE_PRIVATE_COMPILED_OUT_WRITE(Span, SetAttribute(::UE::Online::Trace::Private::GetSpanHandle(Span), Key, __VA_ARGS__))
 #define UE_ONLINE_TRACE_ADD_EVENT(Span, Name, ...) \
-	UE_ONLINE_TRACE_PRIVATE_COMPILED_OUT_WRITE(Span, AddEvent(::UE::Online::Trace::Private::GetSpanHandle(Span), Name, { __VA_ARGS__ }))
+	UE_ONLINE_TRACE_PRIVATE_COMPILED_OUT(UE_ONLINE_TRACE_PRIVATE_CHECK_EVENT_ATTRIBUTES(__VA_ARGS__); \
+		::UE::Online::Trace::Private::FSpanAccess::AddEvent(::UE::Online::Trace::Private::GetSpanHandle(Span), Name __VA_OPT__(, ::UE::Online::Trace::Private::TEventArguments{ __VA_ARGS__ })))
 #define UE_ONLINE_TRACE_SET_OK(Span) \
 	UE_ONLINE_TRACE_PRIVATE_COMPILED_OUT(static_cast<void>(::UE::Online::Trace::Private::GetSpanHandle(Span)))
 #define UE_ONLINE_TRACE_SET_ERROR(Span, Code) \

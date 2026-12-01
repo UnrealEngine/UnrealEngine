@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ContractFactories.h"
+#include "Math/NumericLimits.h"
 #include "Misc/Optional.h"
 #include "Online/Trace/OnlineTracingMacros.h"
 #include "Online/Trace/Span.h"
@@ -345,7 +346,10 @@ void ErrorKeepsItsCode()
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Error", { .Parent = FSpanParent::Root() });
+	UE_ONLINE_TRACE_SET_ERROR(Span, "contract.first");
 	UE_ONLINE_TRACE_SET_ERROR(Span, "contract.error");
+	// Unset changes nothing; no macro writes it, so it goes through the write path directly.
+	::UE::Online::Trace::Private::FSpanAccess::SetStatus(Span.GetHandle(), ESpanStatus::Unset, "contract.unset");
 	const FSpanContext Context = Span.GetContext();
 	Span.End();
 
@@ -387,9 +391,9 @@ void EventsKeepTheirOrderAndAttributes()
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Events", { .Parent = FSpanParent::Root() });
-	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.first", { TestAttributes::Count, 1 });
+	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.first", TestAttributes::Count, 1);
 	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.second");
-	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.third", { TestAttributes::Count, 3 }, { TestAttributes::Count, 4 });
+	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.third", TestAttributes::Count, 3, TestAttributes::Count, 4);
 	const FSpanContext Context = Span.GetContext();
 	Span.End();
 
@@ -419,7 +423,7 @@ void ValuesAreComputedOnlyWhileRecording()
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Values", { .Parent = FSpanParent::Root() });
 	REQUIRE(Span.IsRecording() == bExpectRecording);
 	UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Count, (++NumEvaluated, 1));
-	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.event", { TestAttributes::Count, (++NumEvaluated, 2) });
+	UE_ONLINE_TRACE_ADD_EVENT(Span, "contract.event", TestAttributes::Count, (++NumEvaluated, 2));
 	UE_ONLINE_TRACE_SET_ERROR(Span, (++NumEvaluated, "contract.error"));
 	if (UE_ONLINE_TRACE_IS_RECORDING(Span))
 	{
@@ -478,6 +482,7 @@ void FullStorageDropsAndCountsNewWrites()
 	// The status needs no new slot, so it is never dropped.
 	CHECK(Recorded->Status == ESpanStatus::Error);
 	CHECK(Recorded->ErrorCode.Equals(TEXT("contract.still_written"), ESearchCase::CaseSensitive));
+	CHECK(Recorded->bEnded);
 }
 
 template <typename FactoryType>
@@ -488,13 +493,16 @@ void OutOfCapacityStillCarriesTheTrace()
 	const bool bLimited = Factory.LimitSpans(0);
 
 	const FSpanContext Parent = TestUtils::MakeContext(12, ETraceFlags::Sampled);
+	const FSpanContext UnsampledParent = TestUtils::MakeContext(13, ETraceFlags::None);
 	const FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Contract.NoRoom", { .Parent = Parent });
+	const FOwnedSpan UnsampledChild = StartSpan(OnlineTracingTestScope, "Contract.NoRoomUnsampled", { .Parent = UnsampledParent });
 	const FOwnedSpan Root = StartSpan(OnlineTracingTestScope, "Contract.NoRoomRoot", { .Parent = FSpanParent::Root() });
 	// A recording provider has a span store that can fill, so its factory must be able to limit it.
 	REQUIRE((bLimited || Factory.GetRootState() != EExpectedSpanState::Recording));
 	if (!bLimited)
 	{
 		Private::CheckSpanState(Factory, Child, Factory.GetChildState(), Parent);
+		Private::CheckSpanState(Factory, UnsampledChild, Factory.GetChildState(), UnsampledParent);
 		Private::CheckSpanState(Factory, Root, Factory.GetRootState(), FSpanContext());
 		return;
 	}
@@ -505,12 +513,24 @@ void OutOfCapacityStillCarriesTheTrace()
 	CHECK(Child.GetContext().GetTraceId() == Parent.GetTraceId());
 	CHECK_FALSE(Child.GetContext().GetSpanId() == Parent.GetSpanId());
 	CHECK(Child.IsSampled());
+	CHECK_FALSE(UnsampledChild.IsRecording());
+	CHECK(UnsampledChild.GetContext().GetTraceId() == UnsampledParent.GetTraceId());
+	CHECK_FALSE(UnsampledChild.IsSampled());
 
 	// At a root: a new trace that is not sampled.
 	CHECK(Root.IsValid());
 	CHECK_FALSE(Root.IsRecording());
 	CHECK_FALSE(Root.IsSampled());
 	CHECK(Factory.GetNumRecorded() == 0);
+
+	// Once there is room again, a dropped span's children still join its trace.
+	REQUIRE(Factory.LimitSpans(TNumericLimits<int32>::Max()));
+	const FOwnedSpan Grandchild = StartSpan(OnlineTracingTestScope, "Contract.ChildOfNoRoom", { .Parent = Child });
+	CHECK(Grandchild.IsRecording());
+	CHECK(Grandchild.GetContext().GetTraceId() == Child.GetContext().GetTraceId());
+	const TOptional<FRecordedSpanView> Recorded = Private::FindExpected(Factory, Grandchild.GetContext(), EExpectedSpanState::Recording);
+	REQUIRE(Recorded.IsSet());
+	CHECK(Recorded->ParentSpanId == Child.GetContext().GetSpanId());
 }
 
 } // UE::Online::Trace::Contract

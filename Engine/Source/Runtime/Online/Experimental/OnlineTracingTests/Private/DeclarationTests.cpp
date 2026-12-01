@@ -8,13 +8,17 @@
 #include "Misc/StringBuilder.h"
 #include "Online/Trace/AttributeKey.h"
 #include "Online/Trace/OnlineTracingConfig.h"
+#include "Online/Trace/SpanHandle.h"
 #include "Online/Trace/SpanName.h"
+#include "Online/Trace/SpanRecorder.h"
 #include "Online/Trace/TraceLiteral.h"
 #include "Online/Trace/TraceProvider.h"
 #include "Online/Trace/TraceScope.h"
 #include "Online/Trace/TraceTypes.h"
 #include "TestDeclarations.h"
 #include "TestHarness.h"
+#include "Templates/Function.h"
+#include "Templates/UnrealTemplate.h"
 #include "TestMacros/Assertions.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/NameTypes.h"
@@ -28,7 +32,12 @@ static_assert(UE_ONLINE_TRACING_ENABLED == 1, "The test target builds with traci
 
 // A scope and a span name are usable in constant expressions, so their construction never runs at startup.
 static_assert(FTraceScope("Constant.Scope").GetName().Len() == 14);
-static_assert(FSpanName("Constant.Span").IsLiteral());
+static_assert(FSpanName("Constant.Span").GetLiteral().Len() == 13);
+
+// Span and event names leave the process, so they are string literals only: an FName's text keeps the casing of
+// whichever code made it first, so two processes could name one span differently.
+static_assert(!std::is_constructible_v<FSpanName, FName>);
+static_assert(!std::is_constructible_v<FSpanName, const FName&>);
 
 // Scope names use only letters, digits, '.', '_' and '-', so each can name a configuration section.
 static_assert(FTraceScope("Scope.With_All-Allowed.Characters09").GetName().Len() == 35);
@@ -99,22 +108,40 @@ static_assert(!CAttributeValueOf<FName, EAttributeType::String>);
 static_assert(std::is_same_v<Private::FTraceScopeRegistration, Private::CompiledIn::FTraceScopeRegistration>);
 static_assert(!std::is_constructible_v<Private::FTraceScopeRegistration, FTraceScope&, const void*>);
 
-// A key and a value of another type do not make an attribute, so a wrong-typed write does not compile.
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Count), int32>);
-static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Count), FString>);
-static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Flag), int32>);
-static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), int64>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const FString&>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), FString>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), TStringBuilder<16>&>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const ANSICHAR*>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const TCHAR*>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const ANSICHAR (&)[4]>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), FStringView>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), FUtf8StringView>);
-// Views take the overload that is not bound by lifetime, which would bind the attribute to the view itself.
+/** True when the write path takes Value for Key, as SET_ATTR passes them. */
+template <typename KeyType, typename ValueType>
+concept CWriteTakes = requires(const FSpanHandle& Span, const KeyType& Key, ValueType&& Value)
+{
+	Private::FSpanAccess::SetAttribute(Span, Key, Forward<ValueType>(Value));
+};
+
+// A key and a value of another type are not written, so a wrong-typed write does not compile.
+static_assert(CWriteTakes<decltype(TestAttributes::Count), int32>);
+static_assert(!CWriteTakes<decltype(TestAttributes::Count), FString>);
+static_assert(!CWriteTakes<decltype(TestAttributes::Flag), int32>);
+static_assert(!CWriteTakes<decltype(TestAttributes::Label), int64>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), const FString&>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), FString>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), TStringBuilder<16>&>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), const ANSICHAR*>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), const TCHAR*>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), const ANSICHAR (&)[4]>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), FStringView>);
+static_assert(CWriteTakes<decltype(TestAttributes::Label), FUtf8StringView>);
+// Views take the attribute's overload that is not bound by lifetime, which would bind the attribute to the view itself.
 static_assert(std::is_trivially_copyable_v<FStringView> && std::is_trivially_copyable_v<FUtf8StringView> && !std::is_trivially_copyable_v<FString>);
-static_assert(std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Ratio), float>);
+static_assert(CWriteTakes<decltype(TestAttributes::Ratio), float>);
+// An FName is not text a write takes, for the reason a span name cannot be one.
+static_assert(!CWriteTakes<decltype(TestAttributes::Label), FName> && !CWriteTakes<decltype(TestAttributes::Label), const FName&>);
+
+// Only the write path builds an attribute, so no other code can make one, or return one from a helper, that views a
+// string gone before the write.
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Count), int32>);
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Flag), bool>);
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), FString>);
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const FString&>);
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), const ANSICHAR*>);
+static_assert(!std::is_constructible_v<FSpanAttribute, decltype(TestAttributes::Label), FStringView>);
 
 // An attribute views its text for one write, so it can be neither copied nor moved: nothing can keep one past the write.
 static_assert(!std::is_copy_constructible_v<FSpanAttribute>);
@@ -202,9 +229,9 @@ TEST_CASE("FTraceScope - a scope named like a listed one is reported and still l
 	CHECK(Private::CountRegistrations(OtherCase) == 1);
 }
 
-TEST_CASE("Trace names - a name that is not a literal is still checked when the program runs", "[OnlineTracing][SpanName]")
+TEST_CASE("Trace names - the literal check still fails when called directly with a runtime buffer", "[OnlineTracing][SpanName]")
 {
-	// A runtime buffer reaches the checks only where consteval is not available; they must still fail there.
+	// The consteval constructors run these checks at compile time; called directly with a runtime buffer, they must still fail.
 	ANSICHAR Runtime[16] = "Valid.Name";
 	REQUIRE_CHECK(Private::CheckTraceLiteral(Runtime, 0));
 	Runtime[2] = '\n';
@@ -214,27 +241,11 @@ TEST_CASE("Trace names - a name that is not a literal is still checked when the 
 	Private::CheckTraceScopeName("Fine.Scope", 10);
 }
 
-TEST_CASE("FSpanName - a None FName is reported and named unnamed, not fatal", "[OnlineTracing][SpanName]")
-{
-	TOptional<FSpanName> FromNone;
-	ResetEnsureState();
-	CHECK_ENSURE(FromNone.Emplace(FName()));
-	REQUIRE(FromNone.IsSet());
-	CHECK(FromNone->IsLiteral());
-	CHECK(FromNone->GetLiteral().Equals(ANSITEXTVIEW("unnamed"), ESearchCase::CaseSensitive));
-	CHECK(FromNone->GetFName().IsNone());
-
-	ResetEnsureState();
-	CHECK_ENSURE(FSpanName(NAME_None));
-
-	const FSpanName Named(FName("Fixed.Name"));
-	CHECK_FALSE(Named.IsLiteral());
-}
 
 TEST_CASE("FAttributeKey - a key must be classified None, Pii or Sensitive", "[OnlineTracing][AttributeKey]")
 {
 	// A declared key runs this check at compile time, where an Unclassified key fails to compile, a case a test cannot
-	// host; a runtime value reaches it only where consteval is not available, and must still fail there.
+	// host. Called directly with a runtime value, as here, it must still fail.
 	REQUIRE_CHECK(Private::CheckAttributeSensitivity(EAttributeSensitivity::Unclassified));
 	REQUIRE_CHECK(Private::CheckAttributeSensitivity(static_cast<EAttributeSensitivity>(200)));
 	Private::CheckAttributeSensitivity(EAttributeSensitivity::None);
@@ -259,57 +270,170 @@ TEST_CASE("FAttributeKey - keeps its name, type and class", "[OnlineTracing][Att
 	CHECK(TestAttributes::Ratio.GetSensitivity() == EAttributeSensitivity::Pii);
 }
 
+namespace
+{
+	/**
+	 * A recorder that keeps nothing: it hands each attribute written to it to the test while the write runs, the only
+	 * time an attribute exists, so the test reads it as a provider does.
+	 */
+	class FAttributeInspector final : public ITraceProvider, public ISpanRecorder
+	{
+	public:
+		using FInspect = TFunctionRef<void(const FSpanAttribute&)>;
+
+		/** Writes Value for Key through the write path, and runs Inspect on the attribute the recorder receives. */
+		template <EAttributeType Type, typename ValueType>
+		void Write(const TAttributeKey<Type>& Key, ValueType&& Value, FInspect Inspect)
+		{
+			const TGuardValue<FInspect*> Guard(CurrentInspect, &Inspect);
+			Private::FSpanAccess::SetAttribute(MakeSpanHandle(FSpanContext(), *this, FSpanRecordId()), Key, Forward<ValueType>(Value));
+		}
+
+		/** Adds an event with Args through the write path, and runs Inspect on each attribute the recorder receives. */
+		template <typename... ArgTypes>
+		void WriteEvent(FInspect Inspect, ArgTypes&&... Args)
+		{
+			const TGuardValue<FInspect*> Guard(CurrentInspect, &Inspect);
+			Private::FSpanAccess::AddEvent(MakeSpanHandle(FSpanContext(), *this, FSpanRecordId()), "test.inspected", Private::TEventArguments{ Forward<ArgTypes>(Args)... });
+		}
+
+		int32 GetNumInspected() const
+		{
+			return NumInspected;
+		}
+
+	private:
+		//~ Begin ITraceProvider
+		virtual bool ShouldEnableScope(const FTraceScope& Scope) const override
+		{
+			return false;
+		}
+
+		virtual FSpanHandle StartSpan(const FSpanStartRequest& Request) override
+		{
+			return FSpanHandle();
+		}
+		//~ End ITraceProvider
+
+		//~ Begin ISpanRecorder
+		virtual bool IsRecording(const FSpanRecordId Id) const override
+		{
+			return true;
+		}
+
+		virtual void SetStatus(const FSpanRecordId Id, const ESpanStatus Status, const FAnsiStringView ErrorCode) override
+		{
+		}
+
+		virtual void End(const FSpanRecordId Id) override
+		{
+		}
+
+		virtual void SetAttribute(const FSpanRecordId Id, const FSpanAttribute& Attribute) override
+		{
+			++NumInspected;
+			(*CurrentInspect)(Attribute);
+		}
+
+		virtual void AddEvent(const FSpanRecordId Id, const FSpanName Name, const TConstArrayView<FSpanAttribute> Attributes) override
+		{
+			for (const FSpanAttribute& Attribute : Attributes)
+			{
+				++NumInspected;
+				(*CurrentInspect)(Attribute);
+			}
+		}
+		//~ End ISpanRecorder
+
+		FInspect* CurrentInspect = nullptr;
+		int32 NumInspected = 0;
+	};
+}
+
 TEST_CASE("FSpanAttribute - stores the value in the key's type", "[OnlineTracing][AttributeKey]")
 {
+	FAttributeInspector Inspector;
+
 	SECTION("Int64 from a narrower integer.")
 	{
 		const int32 Value = -42;
-		const FSpanAttribute Attribute(TestAttributes::Count, Value);
-		CHECK(&Attribute.GetKey() == &TestAttributes::Count);
-		REQUIRE(Attribute.GetValue().GetType() == EAttributeType::Int64);
-		CHECK(Attribute.GetValue().GetInt64() == -42);
+		Inspector.Write(TestAttributes::Count, Value, [](const FSpanAttribute& Attribute)
+		{
+			CHECK(&Attribute.GetKey() == &TestAttributes::Count);
+			REQUIRE(Attribute.GetValue().GetType() == EAttributeType::Int64);
+			CHECK(Attribute.GetValue().GetInt64() == -42);
+		});
+		CHECK(Inspector.GetNumInspected() == 1);
 	}
 
 	SECTION("Bool.")
 	{
-		const FSpanAttribute Attribute(TestAttributes::Flag, true);
-		REQUIRE(Attribute.GetValue().GetType() == EAttributeType::Bool);
-		CHECK(Attribute.GetValue().GetBool());
+		Inspector.Write(TestAttributes::Flag, true, [](const FSpanAttribute& Attribute)
+		{
+			REQUIRE(Attribute.GetValue().GetType() == EAttributeType::Bool);
+			CHECK(Attribute.GetValue().GetBool());
+		});
+		CHECK(Inspector.GetNumInspected() == 1);
 	}
 
 	SECTION("Double from a float and from an integer.")
 	{
-		const FSpanAttribute FromFloat(TestAttributes::Ratio, 0.5f);
-		REQUIRE(FromFloat.GetValue().GetType() == EAttributeType::Double);
-		CHECK(FromFloat.GetValue().GetDouble() == 0.5);
-
-		const FSpanAttribute FromInteger(TestAttributes::Ratio, 3);
-		REQUIRE(FromInteger.GetValue().GetType() == EAttributeType::Double);
-		CHECK(FromInteger.GetValue().GetDouble() == 3.0);
+		Inspector.Write(TestAttributes::Ratio, 0.5f, [](const FSpanAttribute& FromFloat)
+		{
+			REQUIRE(FromFloat.GetValue().GetType() == EAttributeType::Double);
+			CHECK(FromFloat.GetValue().GetDouble() == 0.5);
+		});
+		Inspector.Write(TestAttributes::Ratio, 3, [](const FSpanAttribute& FromInteger)
+		{
+			REQUIRE(FromInteger.GetValue().GetType() == EAttributeType::Double);
+			CHECK(FromInteger.GetValue().GetDouble() == 3.0);
+		});
+		CHECK(Inspector.GetNumInspected() == 2);
 	}
 
-	SECTION("String from TCHAR text is kept as TCHAR text.")
+	SECTION("String from TCHAR text is kept as TCHAR text, viewed and not copied.")
 	{
 		const FString Text(TEXT("Hello"));
-		const FSpanAttribute Attribute(TestAttributes::Label, Text);
-		REQUIRE(Attribute.GetValue().GetType() == EAttributeType::String);
-		REQUIRE(Attribute.GetValue().IsTcharString());
-		CHECK(Attribute.GetValue().GetTcharString().Equals(TEXT("Hello"), ESearchCase::CaseSensitive));
-		CHECK(Attribute.GetValue().GetTcharString().GetData() == *Text);
+		Inspector.Write(TestAttributes::Label, Text, [&Text](const FSpanAttribute& Attribute)
+		{
+			REQUIRE(Attribute.GetValue().GetType() == EAttributeType::String);
+			REQUIRE(Attribute.GetValue().IsTcharString());
+			CHECK(Attribute.GetValue().GetTcharString().Equals(TEXT("Hello"), ESearchCase::CaseSensitive));
+			CHECK(Attribute.GetValue().GetTcharString().GetData() == *Text);
+		});
+		CHECK(Inspector.GetNumInspected() == 1);
 	}
 
 	SECTION("String from narrow and UTF-8 text is kept as UTF-8.")
 	{
-		const FSpanAttribute FromLiteral(TestAttributes::Label, "narrow");
-		REQUIRE(FromLiteral.GetValue().GetType() == EAttributeType::String);
-		REQUIRE_FALSE(FromLiteral.GetValue().IsTcharString());
-		CHECK(FromLiteral.GetValue().GetUtf8String().Equals(UTF8TEXTVIEW("narrow"), ESearchCase::CaseSensitive));
+		Inspector.Write(TestAttributes::Label, "narrow", [](const FSpanAttribute& FromLiteral)
+		{
+			REQUIRE(FromLiteral.GetValue().GetType() == EAttributeType::String);
+			REQUIRE_FALSE(FromLiteral.GetValue().IsTcharString());
+			CHECK(FromLiteral.GetValue().GetUtf8String().Equals(UTF8TEXTVIEW("narrow"), ESearchCase::CaseSensitive));
+		});
 
 		const FUtf8StringView Utf8 = UTF8TEXTVIEW("utf8");
-		const FSpanAttribute FromUtf8(TestAttributes::Label, Utf8);
-		REQUIRE_FALSE(FromUtf8.GetValue().IsTcharString());
-		CHECK(FromUtf8.GetValue().GetUtf8String().Equals(UTF8TEXTVIEW("utf8"), ESearchCase::CaseSensitive));
-		CHECK(FromUtf8.GetValue().GetUtf8String().GetData() == Utf8.GetData());
+		Inspector.Write(TestAttributes::Label, Utf8, [&Utf8](const FSpanAttribute& FromUtf8)
+		{
+			REQUIRE_FALSE(FromUtf8.GetValue().IsTcharString());
+			CHECK(FromUtf8.GetValue().GetUtf8String().Equals(UTF8TEXTVIEW("utf8"), ESearchCase::CaseSensitive));
+			CHECK(FromUtf8.GetValue().GetUtf8String().GetData() == Utf8.GetData());
+		});
+		CHECK(Inspector.GetNumInspected() == 2);
+	}
+
+	SECTION("An event's attributes are built in the order given, each in its key's type, a temporary string included.")
+	{
+		TArray<FString> Seen;
+		Inspector.WriteEvent([&Seen](const FSpanAttribute& Attribute)
+		{
+			const FAttributeValue& Value = Attribute.GetValue();
+			Seen.Add(FString(Attribute.GetKey().GetName()) + TEXT("=") + (Value.GetType() == EAttributeType::String ? FString(Value.GetTcharString()) : FString::Printf(TEXT("%lld"), Value.GetInt64())));
+		}, TestAttributes::Count, int8(5), TestAttributes::Label, FString(TEXT("temporary")));
+		REQUIRE(Seen.Num() == 2);
+		CHECK(Seen[0].Equals(TEXT("test.count=5"), ESearchCase::CaseSensitive));
+		CHECK(Seen[1].Equals(TEXT("test.label=temporary"), ESearchCase::CaseSensitive));
 	}
 }
 
@@ -370,44 +494,41 @@ TEST_CASE("FAttributeValue - Visit passes the value as its own type", "[OnlineTr
 
 TEST_CASE("FSpanAttribute - narrow text must be ASCII; UTF-8 and TCHAR text may hold any character", "[OnlineTracing][AttributeKey]")
 {
+	FAttributeInspector Inspector;
 #if DO_CHECK
 	const ANSICHAR* const NotAscii = "caf\xC3\xA9";
 	ResetEnsureState();
-	CHECK_ENSURE(FSpanAttribute(TestAttributes::Label, NotAscii));
+	CHECK_ENSURE(Inspector.Write(TestAttributes::Label, NotAscii, [](const FSpanAttribute& Attribute) {}));
 #endif
 
 	ResetEnsureState();
 	FEnsureScope Ensures;
-	const FSpanAttribute Ascii(TestAttributes::Label, "cafe");
+	int32 AsciiLength = 0;
+	int32 Utf8Length = 0;
+	int32 TcharLength = 0;
+	Inspector.Write(TestAttributes::Label, "cafe", [&AsciiLength](const FSpanAttribute& Ascii)
+	{
+		AsciiLength = Ascii.GetValue().GetUtf8String().Len();
+	});
 	const FUtf8StringView Utf8Text = UTF8TEXTVIEW("caf\u00E9");
-	const FSpanAttribute Utf8(TestAttributes::Label, Utf8Text);
-	const FSpanAttribute Tchar(TestAttributes::Label, TEXT("caf\u00E9"));
+	Inspector.Write(TestAttributes::Label, Utf8Text, [&Utf8Length](const FSpanAttribute& Utf8)
+	{
+		Utf8Length = Utf8.GetValue().GetUtf8String().Len();
+	});
+	Inspector.Write(TestAttributes::Label, TEXT("caf\u00E9"), [&TcharLength](const FSpanAttribute& Tchar)
+	{
+		TcharLength = Tchar.GetValue().GetTcharString().Len();
+	});
 	CHECK(Ensures.GetCount() == 0);
-	CHECK(Ascii.GetValue().GetUtf8String().Len() == 4);
-	CHECK(Utf8.GetValue().GetUtf8String().Len() == 5);
-	CHECK(Tchar.GetValue().GetTcharString().Len() == 4);
+	CHECK(AsciiLength == 4);
+	CHECK(Utf8Length == 5);
+	CHECK(TcharLength == 4);
 }
 
-TEST_CASE("FSpanName - a literal or an FName", "[OnlineTracing][SpanName]")
+TEST_CASE("FSpanName - a literal keeps its text", "[OnlineTracing][SpanName]")
 {
-	SECTION("Literal.")
-	{
-		const FSpanName Name("Profile.ApplyDelta");
-		CHECK(Name.IsLiteral());
-		CHECK(Name.GetLiteral().Equals(ANSITEXTVIEW("Profile.ApplyDelta"), ESearchCase::CaseSensitive));
-		CHECK(Name.GetFName().IsNone());
-	}
-
-	SECTION("FName.")
-	{
-		const FName Fixed("Mcp.QueryProfile");
-		const FSpanName Name(Fixed);
-		CHECK_FALSE(Name.IsLiteral());
-		CHECK(Name.GetLiteral().IsEmpty());
-		CHECK(Name.GetFName() == Fixed);
-		// The text of an FName keeps the casing of whichever use made it first, so compare the names, not that text.
-		CHECK(Name.GetFName().IsEqual(Fixed, ENameCase::CaseSensitive));
-	}
+	const FSpanName Name("Profile.ApplyDelta");
+	CHECK(Name.GetLiteral().Equals(ANSITEXTVIEW("Profile.ApplyDelta"), ESearchCase::CaseSensitive));
 }
 
 } // UE::Online::Trace

@@ -30,7 +30,6 @@
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include "Tests/EnsureScope.h"
-#include "UObject/NameTypes.h"
 
 #include <atomic>
 
@@ -220,6 +219,14 @@ namespace
 	static_assert(Contract::CSetAttributeCallableOutsideWritePath<FPublicWritesRecorder> && Contract::CAddEventCallableOutsideWritePath<FPublicWritesRecorder>);
 	static_assert(!Contract::CRecorderWritesArePrivate<FPublicWritesRecorder>);
 
+	/** Has no write calls to reach, but is no recorder: the control for the check that a recorder derives from ISpanRecorder. */
+	struct FNotARecorder
+	{
+	};
+
+	static_assert(!Contract::CSetAttributeCallableOutsideWritePath<FNotARecorder> && !Contract::CAddEventCallableOutsideWritePath<FNotARecorder>);
+	static_assert(!Contract::CRecorderWritesArePrivate<FNotARecorder> && !Contract::CRecorderWritesArePrivate<FCountingProvider>);
+
 	// Only a provider can make a span handle, so only a handle a provider made can reach a recorder.
 	template <typename ProviderType>
 	concept CUnrecordedHandleCanBeMade = requires(const FSpanContext& Context) { ProviderType::MakeSpanHandle(Context); };
@@ -254,6 +261,23 @@ namespace
 	static_assert(!CUnrecordedHandleCanBeMade<ITraceProvider> && !CRecordedHandleCanBeMade<ITraceProvider>);
 	static_assert(!CUnrecordedHandleCanBeMade<FHandleMakingProvider> && !CRecordedHandleCanBeMade<FHandleMakingProvider>);
 	static_assert(!CUnrecordedHandleCanBeMade<Test::FFakeTraceProvider> && !CRecordedHandleCanBeMade<Test::FFakeTraceProvider>);
+
+	/** Its unrecorded MakeSpanHandle returns a context, not a handle: the control for the first return type check. */
+	struct FMakesContextNotHandle
+	{
+		static FSpanContext MakeSpanHandle(const FSpanContext& Context);
+		static FSpanHandle MakeSpanHandle(const FSpanContext& Context, ISpanRecorder& Recorder, FSpanRecordId Id);
+	};
+
+	/** Its recorded MakeSpanHandle returns a reference to a handle: the control for the second, which takes no conversion. */
+	struct FMakesHandleReference
+	{
+		static FSpanHandle MakeSpanHandle(const FSpanContext& Context);
+		static const FSpanHandle& MakeSpanHandle(const FSpanContext& Context, ISpanRecorder& Recorder, FSpanRecordId Id);
+	};
+
+	static_assert(!FHandleMakingProvider::bCanMakeHandles<FMakesContextNotHandle, ISpanRecorder>);
+	static_assert(!FHandleMakingProvider::bCanMakeHandles<FMakesHandleReference, ISpanRecorder>);
 }
 
 TEST_CASE("Provider seam - installing returns the previous provider and removing restores it", "[OnlineTracing][Provider]")
@@ -374,10 +398,10 @@ TEST_CASE("Provider seam - a start request carries the scope, name, kind and res
 		CHECK(TestUtils::IsSameContext(Span.GetContext(), Started.Context));
 	}
 
-	SECTION("An explicit remote parent, an FName and a kind.")
+	SECTION("An explicit remote parent and a kind.")
 	{
 		const FSpanContext Remote = TestUtils::MakeContext(2, ETraceFlags::None, ESpanContextOrigin::UntrustedRemote);
-		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, FSpanName(FName("Seam.Named")), { .Kind = ESpanKind::Server, .Parent = Remote });
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Named", { .Kind = ESpanKind::Server, .Parent = Remote });
 
 		REQUIRE(Provider.GetNumStarted() == 1);
 		const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
@@ -640,7 +664,7 @@ TEST_CASE("Provider seam - the fake provider counts calls for spans it never sta
 	CHECK(GetTraceProvider() == nullptr);
 }
 
-TEST_CASE("Provider seam - the fake provider gives every span its own id and names FName events", "[OnlineTracing][Provider]")
+TEST_CASE("Provider seam - the fake provider gives every span its own id and names its events", "[OnlineTracing][Provider]")
 {
 	Test::FFakeTraceProvider Provider;
 	Provider.EnableScope(OnlineTracingTestScope);
@@ -652,7 +676,7 @@ TEST_CASE("Provider seam - the fake provider gives every span its own id and nam
 		FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Seam.Many");
 		REQUIRE(Span.IsValid());
 		SpanIds.Add(LexToString(Span.GetContext().GetSpanId()));
-		UE_ONLINE_TRACE_ADD_EVENT(Span, FSpanName(FName("Seam.NamedEvent")));
+		UE_ONLINE_TRACE_ADD_EVENT(Span, "Seam.NamedEvent");
 	}
 	CHECK(SpanIds.Num() == NumSpans);
 	REQUIRE(Provider.GetNumStarted() == NumSpans);

@@ -18,10 +18,6 @@ namespace UE::Online::Trace
 struct FSpanStartRequest
 {
 	const FTraceScope& Scope;
-	/**
-	 * A literal or an FName. FNames compare ignoring case and their text keeps the casing of whichever use made the
-	 * name first, so a provider that exports names exports one canonical form of each.
-	 */
 	FSpanName Name;
 	ESpanKind Kind = ESpanKind::Internal;
 	/** The explicit parent or the thread's current span; invalid for a new trace, and remote when it came from another process, trusted or not. */

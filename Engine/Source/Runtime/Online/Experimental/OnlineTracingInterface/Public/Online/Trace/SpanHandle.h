@@ -5,14 +5,16 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
+#include "Delegates/IntegerSequence.h"
 #include "Online/Trace/AttributeKey.h"
 #include "Online/Trace/SpanContext.h"
 #include "Online/Trace/SpanName.h"
 #include "Online/Trace/SpanRecorder.h"
 #include "Online/Trace/TraceTypes.h"
+#include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
-#include <initializer_list>
+#include <type_traits>
 
 namespace UE::Online::Trace
 {
@@ -22,6 +24,33 @@ class ITraceProvider;
 namespace Private
 {
 	struct FSpanAccess;
+
+	/** How an event argument is held until its attribute is built: a number by value, a key or text by reference. */
+	template <typename ArgType>
+	using TEventArgumentHolder_T = std::conditional_t<std::is_arithmetic_v<std::remove_cv_t<std::remove_reference_t<ArgType>>>,
+		std::remove_cv_t<std::remove_reference_t<ArgType>>, ArgType&&>;
+
+	/**
+	 * An event's Key, Value arguments, built from one braced list, which is read left to right: a bool or a number is
+	 * copied as its argument is read, so a later argument that changes it does not change it here. Text is viewed, so
+	 * a holder is built and passed to the write in one full expression, and never kept.
+	 */
+	template <typename... ArgTypes>
+	struct TEventArguments
+	{
+		TEventArguments(TEventArgumentHolder_T<ArgTypes>... InValues)
+			: Values(Forward<TEventArgumentHolder_T<ArgTypes>>(InValues)...)
+		{
+		}
+
+		TEventArguments(const TEventArguments&) = delete;
+		TEventArguments& operator=(const TEventArguments&) = delete;
+
+		TTuple<TEventArgumentHolder_T<ArgTypes>...> Values;
+	};
+
+	template <typename... ArgTypes>
+	TEventArguments(ArgTypes&&...) -> TEventArguments<ArgTypes...>;
 }
 
 /**
@@ -83,8 +112,8 @@ private:
 };
 
 /**
- * Owns a span on one thread at a time and ends it when destroyed, so an abandoned span still ends. Move-only. Like a
- * handle it keeps its recorder after End(), and the recorder ignores the later calls.
+ * Owns a span on one thread at a time and ends it when destroyed, so an abandoned span still ends. Move-only. End()
+ * lets go of the recorder, so an ended owned span never reaches it again and may outlive it; its handles do not.
  */
 class FOwnedSpan
 {
@@ -150,11 +179,8 @@ public:
 	/** A reference into a temporary span would dangle once the statement ends, so it is refused. */
 	void GetContext() const&& = delete;
 
-	/** Ends the span. Safe to call more than once, and from whichever thread owns the span now. */
-	void End()
-	{
-		Handle.End();
-	}
+	/** Ends the span, keeping its context. Safe to call more than once, and from whichever thread owns the span now. */
+	void End();
 
 private:
 	friend struct Private::FSpanAccess;
@@ -205,11 +231,27 @@ namespace Private
 			}
 		}
 
-		static void AddEvent(const FSpanHandle& Span, const FSpanName Name, const std::initializer_list<FSpanAttribute> Attributes)
+		/** An event with no attributes. */
+		static void AddEvent(const FSpanHandle& Span, const FSpanName Name)
 		{
 			if (Span.Recorder)
 			{
-				Span.Recorder->AddEvent(Span.RecordId, Name, MakeArrayView(Attributes));
+				Span.Recorder->AddEvent(Span.RecordId, Name, TConstArrayView<FSpanAttribute>());
+			}
+		}
+
+		/**
+		 * Arguments holds the event's attributes as Key, Value pairs, built in this call's full expression, so a
+		 * temporary string a value views lives until the recorder returns. Constrained so a direct caller gets the
+		 * check that UE_ONLINE_TRACE_ADD_EVENT asserts with a message.
+		 */
+		template <typename... ArgTypes>
+			requires (sizeof...(ArgTypes) > 0) && CEventAttributeArguments<ArgTypes...>
+		static void AddEvent(const FSpanHandle& Span, const FSpanName Name, TEventArguments<ArgTypes...>&& Arguments)
+		{
+			if (Span.Recorder)
+			{
+				AddEventWithAttributes(Span, Name, TMakeIntegerSequence<uint32, sizeof...(ArgTypes) / 2>(), Arguments);
 			}
 		}
 
@@ -219,6 +261,18 @@ namespace Private
 			{
 				Span.Recorder->SetStatus(Span.RecordId, Status, ErrorCode);
 			}
+		}
+
+	private:
+		/** Builds pair N of Arguments, key 2N and value 2N + 1, in an array that outlives the recorder's call. */
+		template <uint32... PairIndices, typename... ArgTypes>
+		static void AddEventWithAttributes(const FSpanHandle& Span, const FSpanName Name, TIntegerSequence<uint32, PairIndices...>, TEventArguments<ArgTypes...>& Arguments)
+		{
+			const FSpanAttribute Attributes[] =
+			{
+				FSpanAttribute(Arguments.Values.template Get<2 * PairIndices>(), Arguments.Values.template Get<2 * PairIndices + 1>())...
+			};
+			Span.Recorder->AddEvent(Span.RecordId, Name, MakeArrayView(Attributes));
 		}
 	};
 
@@ -239,6 +293,12 @@ namespace Private
 	}
 
 	void GetSpanHandle(const FOwnedSpan&& Span) = delete;
+}
+
+inline void FOwnedSpan::End()
+{
+	Handle.End();
+	Handle = Private::FSpanAccess::MakeUnrecordedHandle(Handle.GetContext());
 }
 
 } // UE::Online::Trace

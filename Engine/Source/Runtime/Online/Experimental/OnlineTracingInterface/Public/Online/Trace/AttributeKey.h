@@ -286,11 +286,14 @@ namespace Private
 			return FAttributeValue(FUtf8StringView(Value));
 		}
 	}
+
+	struct FSpanAccess;
 }
 
 /**
  * Carries one write's key and value to the provider, which copies what it keeps. It views text without copying it,
- * so it can be neither copied nor moved: it is built inside the write and ends with it, and nothing keeps it longer.
+ * so only the write path builds one, inside the write, and it can be neither copied nor moved: it ends with the write
+ * and nothing keeps it longer. Providers read it through const references.
  */
 class FSpanAttribute
 {
@@ -299,6 +302,21 @@ public:
 	FSpanAttribute(FSpanAttribute&&) = delete;
 	FSpanAttribute& operator=(const FSpanAttribute&) = delete;
 	FSpanAttribute& operator=(FSpanAttribute&&) = delete;
+
+	const FAttributeKey& GetKey() const
+	{
+		return *Key;
+	}
+
+	/** A String value is valid only until the write returns, so a provider copies the text it keeps. */
+	const FAttributeValue& GetValue() const
+	{
+		return Value;
+	}
+
+private:
+	/** Builds each attribute inside the call that writes it, so a temporary string it views outlives it. */
+	friend struct Private::FSpanAccess;
 
 	/** A Bool, Int64 or Double value, held by value. */
 	template <EAttributeType Type, typename ValueType>
@@ -334,20 +352,89 @@ public:
 	{
 	}
 
-	const FAttributeKey& GetKey() const
-	{
-		return *Key;
-	}
-
-	const FAttributeValue& GetValue() const
-	{
-		return Value;
-	}
-
-private:
 	const FAttributeKey* Key;
 	FAttributeValue Value;
 };
+
+namespace Private
+{
+	template <typename KeyType>
+	inline constexpr bool TIsAttributeKey_V = false;
+
+	template <EAttributeType Type>
+	inline constexpr bool TIsAttributeKey_V<TAttributeKey<Type>> = true;
+
+	/** True when KeyType, already stripped of references and const, is an attribute key that takes ValueType. */
+	template <typename KeyType, typename ValueType>
+	inline constexpr bool TIsEventAttribute_V = false;
+
+	template <EAttributeType Type, typename ValueType>
+	inline constexpr bool TIsEventAttribute_V<TAttributeKey<Type>, ValueType> = CAttributeValueOf<ValueType, Type>;
+
+	/** Reads an event's flat argument list as Key, Value pairs. */
+	template <typename... ArgTypes>
+	struct TEventAttributeArguments
+	{
+		static constexpr bool bPaired = true;
+		static constexpr bool bKeysAreKeys = true;
+		static constexpr bool bValuesMatchKeys = true;
+	};
+
+	template <typename KeyType>
+	struct TEventAttributeArguments<KeyType>
+	{
+		static constexpr bool bPaired = false;
+		static constexpr bool bKeysAreKeys = TIsAttributeKey_V<std::remove_cv_t<std::remove_reference_t<KeyType>>>;
+		static constexpr bool bValuesMatchKeys = true;
+	};
+
+	template <typename KeyType, typename ValueType, typename... RestTypes>
+	struct TEventAttributeArguments<KeyType, ValueType, RestTypes...>
+	{
+		using FKey = std::remove_cv_t<std::remove_reference_t<KeyType>>;
+		using FRest = TEventAttributeArguments<RestTypes...>;
+
+		static constexpr bool bPaired = FRest::bPaired;
+		static constexpr bool bKeysAreKeys = TIsAttributeKey_V<FKey> && FRest::bKeysAreKeys;
+		static constexpr bool bValuesMatchKeys = TIsEventAttribute_V<FKey, ValueType> && FRest::bValuesMatchKeys;
+	};
+
+	/**
+	 * An event's attributes as UE_ONLINE_TRACE_ADD_EVENT takes them: Key, Value pairs, each value of its key's type.
+	 * A value matches only a key, so bValuesMatchKeys implies bKeysAreKeys.
+	 */
+	template <typename... ArgTypes>
+	concept CEventAttributeArguments = TEventAttributeArguments<ArgTypes...>::bPaired && TEventAttributeArguments<ArgTypes...>::bValuesMatchKeys;
+
+	/** The rule an event's arguments break, if any: only the first, so one mistake raises one message. */
+	template <typename... ArgTypes>
+	struct TEventAttributeMistake
+	{
+		using FArguments = TEventAttributeArguments<ArgTypes...>;
+
+		static constexpr bool bOddCount = !FArguments::bPaired;
+		static constexpr bool bNotAKey = FArguments::bPaired && !FArguments::bKeysAreKeys;
+		static constexpr bool bWrongType = FArguments::bPaired && FArguments::bKeysAreKeys && !FArguments::bValuesMatchKeys;
+	};
+
+	/** Says which rule an event's attributes break; UE_ONLINE_TRACE_ADD_EVENT asserts it, compiled in or out. */
+	template <typename... ArgTypes>
+	struct TCheckEventAttributeArguments
+	{
+		static_assert(!TEventAttributeMistake<ArgTypes...>::bOddCount,
+			"UE_ONLINE_TRACE_ADD_EVENT takes Key, Value pairs: there is an odd number of arguments after the event name.");
+		static_assert(!TEventAttributeMistake<ArgTypes...>::bNotAKey,
+			"UE_ONLINE_TRACE_ADD_EVENT: each pair starts with a key declared by UE_ONLINE_TRACE_DECLARE_ATTRIBUTE.");
+		static_assert(!TEventAttributeMistake<ArgTypes...>::bWrongType,
+			"UE_ONLINE_TRACE_ADD_EVENT: a value does not match the type its key was declared with.");
+
+		static constexpr bool bChecked = true;
+	};
+
+	/** Never called: names the check for an event's arguments, in an unevaluated operand. */
+	template <typename... ArgTypes>
+	TCheckEventAttributeArguments<ArgTypes...> CheckEventAttributeArguments(ArgTypes&&... Args);
+}
 
 } // UE::Online::Trace
 

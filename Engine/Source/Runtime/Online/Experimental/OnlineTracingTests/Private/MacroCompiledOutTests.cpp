@@ -40,6 +40,15 @@ template <typename ValueType>
 concept CCountKeyTakes = requires(const FSpanHandle& Span, const ValueType& Value) { Private::FSpanAccess::SetAttribute(Span, TestAttributes::Count, Value); };
 static_assert(CCountKeyTakes<int32> && !CCountKeyTakes<FString>);
 
+// ADD_EVENT names its check and its call here too: the check reports a mistyped pair, and the call refuses it.
+template <typename ValueType>
+concept CCountEventTakes = requires(const FSpanHandle& Span, ValueType&& Value)
+{
+	Private::FSpanAccess::AddEvent(Span, "CompiledOut.Concept", Private::TEventArguments{ TestAttributes::Count, Forward<ValueType>(Value) });
+};
+static_assert(CCountEventTakes<int32> && !CCountEventTakes<FString> && !CCountEventTakes<bool>);
+static_assert(Private::TEventAttributeMistake<decltype((TestAttributes::Count)), FString>::bWrongType);
+
 namespace
 {
 	/** Counts every argument the macros would evaluate. */
@@ -97,7 +106,7 @@ TEST_CASE("Compiled out - no macro evaluates its arguments", "[OnlineTracing][Co
 
 	UE_ONLINE_TRACE_SET_ATTR(Counter.Span(Owned), TestAttributes::Count, Counter.Pass(1));
 	UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Counter.Span(Owned), TestAttributes::Count, Counter.Pass(2));
-	UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Owned), "CompiledOut.Event", { TestAttributes::Count, Counter.Pass(3) });
+	UE_ONLINE_TRACE_ADD_EVENT(Counter.Span(Owned), "CompiledOut.Event", TestAttributes::Count, Counter.Pass(3));
 	UE_ONLINE_TRACE_SET_OK(Counter.Span(Scoped));
 	UE_ONLINE_TRACE_SET_ERROR(Counter.Span(Scoped), Counter.Pass("compiled_out.error"));
 	const bool bRecording = UE_ONLINE_TRACE_IS_RECORDING(Counter.Span(Owned));
@@ -129,7 +138,7 @@ TEST_CASE("Compiled out - a value written only through the macros is still used,
 	const FOwnedSpan* const OnlyQueried = &Owned;
 	UE_ONLINE_TRACE_SET_ATTR(Owned, TestAttributes::Count, OnlyTraced);
 	UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Owned, TestAttributes::Flag, bOnlyTraced);
-	UE_ONLINE_TRACE_ADD_EVENT(Owned, "CompiledOut.Event", { TestAttributes::Count, Counter.Pass(OnlyTraced) });
+	UE_ONLINE_TRACE_ADD_EVENT(Owned, "CompiledOut.Event", TestAttributes::Count, Counter.Pass(OnlyTraced));
 	UE_ONLINE_TRACE_SET_ERROR(Owned, OnlyTracedCode);
 	UE_ONLINE_TRACE_ACTIVATE(OnlyActivated);
 	const bool bRecording = UE_ONLINE_TRACE_IS_RECORDING(*OnlyQueried);

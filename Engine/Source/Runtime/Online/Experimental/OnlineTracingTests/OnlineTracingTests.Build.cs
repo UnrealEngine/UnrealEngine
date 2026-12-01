@@ -13,7 +13,8 @@ public class OnlineTracingTests : TestModuleRules
 
 	public OnlineTracingTests(ReadOnlyTargetRules Target) : base(Target)
 	{
-		OptimizeCode = CodeOptimization.Never;
+		// Optimized as instrumented game code is, so the benchmarks measure real call sites; Debug stays unoptimized.
+		OptimizeCode = CodeOptimization.InNonDebugBuilds;
 
 		// TestModuleRules already turns unity and precompiled headers off; this keeps unity off, because
 		// MacroCompiledOutTests.cpp sets UE_ONLINE_TRACING_ENABLED to 0 for itself and must never share a unity file
@@ -24,7 +25,8 @@ public class OnlineTracingTests : TestModuleRules
 			new string[]
 			{
 				"Core",
-				"OnlineTracingInterface"
+				"OnlineTracingInterface",
+				"OnlineTracingTestSupport"
 			});
 	}
 }

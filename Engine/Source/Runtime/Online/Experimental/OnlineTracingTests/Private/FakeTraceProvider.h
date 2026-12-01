@@ -263,7 +263,7 @@ private:
 
 	static FString ToName(const FSpanName Name)
 	{
-		return Name.IsLiteral() ? FString(Name.GetLiteral()) : Name.GetFName().ToString();
+		return FString(Name.GetLiteral());
 	}
 
 	static FString DescribeValue(const FAttributeValue& Value)

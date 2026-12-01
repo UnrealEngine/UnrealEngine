@@ -15,6 +15,7 @@
 #include "Online/Trace/SpanContext.h"
 #include "Online/Trace/SpanName.h"
 #include "Online/Trace/SpanRecorder.h"
+#include "Online/Trace/Test/ScopedTestTraceProvider.h"
 #include "Online/Trace/TraceIds.h"
 #include "Online/Trace/TraceProvider.h"
 #include "Online/Trace/TraceScope.h"
@@ -177,6 +178,98 @@ public:
 
 private:
 	ITraceProvider* PreviousProvider;
+};
+
+/** The in-memory test recorder, installed with every scope disabled until a case enables one. */
+class FRecorderFactory
+{
+public:
+	using RecorderType = Test::FRecordingTraceProvider;
+
+	FRecorderFactory()
+	{
+		Fixture->SetAllScopesEnabled(false);
+	}
+
+	FRecorderFactory(const FRecorderFactory&) = delete;
+	FRecorderFactory& operator=(const FRecorderFactory&) = delete;
+
+	static const ANSICHAR* GetName()
+	{
+		return "Recorder";
+	}
+
+	void EnableScope(const FTraceScope& Scope)
+	{
+		Fixture->SetScopeEnabled(Scope.GetName(), true);
+	}
+
+	EExpectedSpanState GetRootState() const
+	{
+		return EExpectedSpanState::Recording;
+	}
+
+	EExpectedSpanState GetChildState() const
+	{
+		return EExpectedSpanState::Recording;
+	}
+
+	TOptional<FRecordedSpanView> FindRecorded(const FSpanContext& Context) const
+	{
+		const Test::FRecordedSpan* const Span = Fixture.Get().FindSpan(Context);
+		if (!Span)
+		{
+			return {};
+		}
+
+		FRecordedSpanView View;
+		View.ParentSpanId = Span->ParentSpanId;
+		View.Status = Span->Status;
+		View.ErrorCode = Span->ErrorCode;
+		View.bEnded = Span->bEnded;
+		View.Int64Attributes = GetInt64Attributes(Span->Attributes);
+		View.NumAttributes = Span->Attributes.Num();
+		for (const Test::FRecordedEvent& Event : Span->Events)
+		{
+			View.Events.Add(FRecordedEventView{ Event.Name, GetInt64Attributes(Event.Attributes) });
+		}
+		View.NumDroppedAttributes = Span->NumDroppedAttributes;
+		View.NumDroppedEvents = Span->NumDroppedEvents;
+		return View;
+	}
+
+	int32 GetNumRecorded() const
+	{
+		return Fixture.Get().GetNumSpans();
+	}
+
+	bool LimitStorage(const int32 MaxAttributesPerSpan, const int32 MaxEventsPerSpan)
+	{
+		Fixture->SetPerSpanCapacity(MaxAttributesPerSpan, MaxEventsPerSpan);
+		return true;
+	}
+
+	bool LimitSpans(const int32 MaxSpans)
+	{
+		Fixture->SetMaxSpans(MaxSpans);
+		return true;
+	}
+
+private:
+	static TArray<TTuple<FString, int64>> GetInt64Attributes(const TArray<Test::FRecordedAttribute>& Attributes)
+	{
+		TArray<TTuple<FString, int64>> Int64Attributes;
+		for (const Test::FRecordedAttribute& Attribute : Attributes)
+		{
+			if (Attribute.Value.IsType<int64>())
+			{
+				Int64Attributes.Emplace(Attribute.Name, Attribute.Value.Get<int64>());
+			}
+		}
+		return Int64Attributes;
+	}
+
+	Test::FScopedTestTraceProvider Fixture;
 };
 
 } // UE::Online::Trace::Contract

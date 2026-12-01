@@ -1,165 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Async/Async.h"
-#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "HAL/PlatformProcess.h"
+#include "Misc/StringBuilder.h"
 #include "Online/Trace/OnlineTracing.h"
 #include "Online/Trace/TraceProvider.h"
 #include "SpanTestUtils.h"
+#include "Tasks/Task.h"
+#include "Templates/SharedPointer.h"
 #include "TestHarness.h"
-#include "Templates/Tuple.h"
-#include "Templates/UnrealTemplate.h"
+#include "UsageExamples.h"
 
-// Usage examples 1 to 4 from the OnlineTracing design page, written against the API as a game module would write
-// them. They run with no provider installed, so they record nothing. HTTP and task types are replaced by small local
-// stand-ins.
-
-// Example 1: declare a scope and keys.
-UE_ONLINE_TRACE_DECLARE_SCOPE_EXTERN(ONLINETRACINGTESTS_API, ProfileTrace);
-UE_ONLINE_TRACE_DECLARE_SCOPE_EXTERN(ONLINETRACINGTESTS_API, ReplayTrace);
-
-namespace UE::MyGame::ProfileAttributes
-{
-	UE_ONLINE_TRACE_DECLARE_ATTRIBUTE(HttpStatus, Int64, "http.response.status_code", None);
-	UE_ONLINE_TRACE_DECLARE_ATTRIBUTE(ItemCount, Int64, "fn.profile.item_count", None);
-}
-
-UE_ONLINE_TRACE_DEFINE_SCOPE(ProfileTrace, "Profile");
-UE_ONLINE_TRACE_DEFINE_SCOPE(ReplayTrace, "Replay");
+// The usage examples with no provider installed: they record nothing, and pass the caller's trace through.
+// RecordedUsageTests.cpp runs them against the recorder.
 
 namespace UE::MyGame
 {
-
-namespace
-{
-	/** Stands in for IHttpRequest. */
-	class FExampleHttpRequest
-	{
-	public:
-		void SetHeader(const FString& HeaderName, const FString& HeaderValue)
-		{
-			Headers.Emplace(HeaderName, HeaderValue);
-		}
-
-		const FString* FindHeader(const TCHAR* HeaderName) const
-		{
-			const TPair<FString, FString>* const Header = Headers.FindByPredicate([HeaderName](const TPair<FString, FString>& Candidate)
-			{
-				return Candidate.Key.Equals(HeaderName, ESearchCase::CaseSensitive);
-			});
-			return Header ? &Header->Value : nullptr;
-		}
-
-	private:
-		TArray<TPair<FString, FString>> Headers;
-	};
-
-	/** Stands in for IHttpResponse. */
-	struct FExampleHttpResponse
-	{
-		int32 ResponseCode = 0;
-
-		int32 GetResponseCode() const
-		{
-			return ResponseCode;
-		}
-	};
-
-	bool IsOk(const int32 Status)
-	{
-		return Status >= 200 && Status < 300;
-	}
-
-	struct FProfileDelta
-	{
-		TArray<int32> Items;
-	};
-
-	// Example 2: trace synchronous work.
-	class FProfileCache
-	{
-	public:
-		void ApplyDelta(const FProfileDelta& Delta)
-		{
-			UE_ONLINE_TRACE_SCOPED_SPAN(Span, ProfileTrace, "Profile.ApplyDelta");
-			UE_ONLINE_TRACE_SET_ATTR(Span, UE::MyGame::ProfileAttributes::ItemCount, Delta.Items.Num());
-			ApplyItems(Delta);
-		}
-
-		int32 NumApplied = 0;
-		UE::Online::Trace::FSpanContext ContextDuringApply;
-
-	private:
-		void ApplyItems(const FProfileDelta& Delta)
-		{
-			NumApplied += Delta.Items.Num();
-			ContextDuringApply = UE::Online::Trace::GetCurrentSpanContext();
-		}
-	};
-
-	// Example 3: trace an async request; the owner holds the span.
-	class FProfileFetch
-	{
-		UE::Online::Trace::FOwnedSpan Span;
-
-	public:
-		void Start(FExampleHttpRequest& Request)
-		{
-			using namespace UE::Online::Trace;
-			Span = UE_ONLINE_TRACE_START_SPAN(ProfileTrace, "Profile.Fetch", { .Kind = ESpanKind::Client });
-			InjectTraceparent(Request, Span.GetContext());
-		}
-
-		void OnComplete(const FExampleHttpResponse* Response, const bool bProcessed)
-		{
-			const int32 Status = Response ? Response->GetResponseCode() : 0;
-			UE_ONLINE_TRACE_SET_ATTR(Span, UE::MyGame::ProfileAttributes::HttpStatus, Status);
-			if (bProcessed && IsOk(Status))
-			{
-				UE_ONLINE_TRACE_SET_OK(Span);
-			}
-			else
-			{
-				UE_ONLINE_TRACE_SET_ERROR(Span, bProcessed ? "http.error_status" : "http.no_response");
-			}
-			Span.End();
-		}
-
-		const UE::Online::Trace::FSpanContext& GetContext() const
-		{
-			return Span.GetContext();
-		}
-	};
-
-	struct FReplayChunk
-	{
-		int32 Size = 0;
-	};
-
-	// Example 4: hand work to another thread. A dedicated thread stands in for UE::Tasks::Launch.
-	class FReplayIndexer
-	{
-	public:
-		TFuture<UE::Online::Trace::FSpanContext> Rebuild(TArray<FReplayChunk>&& Chunks)
-		{
-			UE_ONLINE_TRACE_SCOPED_SPAN(Span, ReplayTrace, "Replay.Rebuild");
-			return Async(EAsyncExecution::Thread, [Parent = Span.GetContext(), Chunks = MoveTemp(Chunks)]()
-			{
-				UE_ONLINE_TRACE_ACTIVATE(Parent);
-				UE_ONLINE_TRACE_SPAN(ReplayTrace, "Replay.Index");
-				return IndexReplayChunks(Chunks);
-			});
-		}
-
-	private:
-		static UE::Online::Trace::FSpanContext IndexReplayChunks(const TArray<FReplayChunk>& Chunks)
-		{
-			return UE::Online::Trace::GetCurrentSpanContext();
-		}
-	};
-}
 
 TEST_CASE("Usage - example 1: a declared scope and keys", "[OnlineTracing][Usage]")
 {
@@ -223,19 +79,124 @@ TEST_CASE("Usage - example 4: a captured context activated on a worker thread", 
 	using namespace UE::Online::Trace;
 	REQUIRE(GetTraceProvider() == nullptr);
 
-	// Without threads Async would run the work right here, where the caller's context is already current.
-	if (!FPlatformProcess::SupportsMultithreading())
-	{
-		SKIP("This platform runs no other threads.");
-	}
+	// Without workers the task would run as it is launched, under the caller's context, activated or not.
+	const TestUtils::FScopedTaskWorkers Workers;
 	const FSpanContext Caller = TestUtils::MakeContext(3, ETraceFlags::Sampled);
 	const FSpanActivation Activation(Caller);
 
 	FReplayIndexer Indexer;
-	TFuture<FSpanContext> OnWorker = Indexer.Rebuild(TArray<FReplayChunk>{ FReplayChunk{ 10 }, FReplayChunk{ 20 } });
-	TestUtils::RequireFinished(OnWorker);
-	CHECK(TestUtils::IsSameContext(OnWorker.Get(), Caller));
+	UE::Tasks::TTask<FSpanContext> OnWorker = Indexer.Rebuild(TArray<FReplayChunk>{ FReplayChunk{ 10 }, FReplayChunk{ 20 } });
+	{
+		// The wait may run the task on this thread, so another context is current meanwhile: only the task's own
+		// activation gives it the caller's context, wherever it runs.
+		const FSpanActivation Other(TestUtils::MakeContext(9, ETraceFlags::Sampled));
+		TestUtils::RequireFinished(OnWorker);
+	}
+	CHECK(TestUtils::IsSameContext(OnWorker.GetResult(), Caller));
 	CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Caller));
+}
+
+namespace
+{
+	/** The context a request's traceparent carries, or the invalid context when it has none. */
+	UE::Online::Trace::FSpanContext ReadTraceparent(const FExampleHttpRequest& Request)
+	{
+		const FString* const Traceparent = Request.FindHeader(TEXT("traceparent"));
+		return Traceparent ? UE::Online::Trace::ParseTraceparent(*Traceparent, UE::Online::Trace::EPeerTrust::Trusted) : UE::Online::Trace::FSpanContext();
+	}
+
+	/** True when Remote, read back from a request, carries Local's ids and sampled flag. */
+	bool CarriesContext(const UE::Online::Trace::FSpanContext& Remote, const UE::Online::Trace::FSpanContext& Local)
+	{
+		return Remote.IsValid() && Remote.GetTraceId() == Local.GetTraceId() && Remote.GetSpanId() == Local.GetSpanId() && Remote.IsSampled() == Local.IsSampled();
+	}
+}
+
+TEST_CASE("Usage - example 5: a login traced through layers that take no span", "[OnlineTracing][Usage]")
+{
+	using namespace UE::Online::Trace;
+	REQUIRE(GetTraceProvider() == nullptr);
+
+	FExampleHttpModule HttpModule;
+	FExampleIdentityMcp OnlineIdentity(HttpModule);
+	FExampleAccountCommon AccountCommon(OnlineIdentity, /*ControllerId*/ 0);
+
+	SECTION("With nothing current, no request carries a traceparent.")
+	{
+		const TSharedRef<FExampleLoginStepContext> Step = MakeShared<FExampleLoginStepContext>(StartSpan(LoginStepTrace, "LoggingIn"));
+		AccountCommon.LoginStep_LoggingIn(Step);
+		REQUIRE(HttpModule.GetRequests().Num() == 1);
+		CHECK(HttpModule.GetRequests()[0]->FindHeader(TEXT("traceparent")) == nullptr);
+
+		HttpModule.GetRequests()[0]->Complete(200, true, 60);
+		REQUIRE(HttpModule.GetRequests().Num() == 3);
+		CHECK(HttpModule.GetRequests()[1]->FindHeader(TEXT("traceparent")) == nullptr);
+		CHECK(HttpModule.GetRequests()[2]->FindHeader(TEXT("traceparent")) == nullptr);
+		HttpModule.GetRequests()[1]->Complete(200, true);
+		HttpModule.GetRequests()[2]->Complete(200, true);
+		REQUIRE(OnlineIdentity.LoginCompletions.Num() == 1);
+		CHECK(OnlineIdentity.LoginCompletions[0].Get<1>());
+		Step->Complete();
+	}
+
+	SECTION("Under a caller's trace, every request carries the caller's context.")
+	{
+		const FSpanContext Caller = TestUtils::MakeContext(4, ETraceFlags::Sampled);
+		const TSharedRef<FExampleLoginStepContext> Step = MakeShared<FExampleLoginStepContext>(StartSpan(LoginStepTrace, "LoggingIn", { .Parent = Caller }));
+		AccountCommon.LoginStep_LoggingIn(Step);
+		CHECK_FALSE(GetCurrentSpanContext().IsValid());
+		REQUIRE(HttpModule.GetRequests().Num() == 1);
+		CHECK(CarriesContext(ReadTraceparent(*HttpModule.GetRequests()[0]), Caller));
+
+		HttpModule.GetRequests()[0]->Complete(200, true, 60);
+		REQUIRE(HttpModule.GetRequests().Num() == 3);
+		CHECK(CarriesContext(ReadTraceparent(*HttpModule.GetRequests()[1]), Caller));
+		CHECK(CarriesContext(ReadTraceparent(*HttpModule.GetRequests()[2]), Caller));
+		HttpModule.GetRequests()[1]->Complete(200, true);
+		HttpModule.GetRequests()[2]->Complete(200, true);
+		REQUIRE(OnlineIdentity.LoginCompletions.Num() == 1);
+		CHECK(OnlineIdentity.LoginCompletions[0].Get<1>());
+		Step->Complete();
+	}
+}
+
+TEST_CASE("Usage - example 6: a server continues a client's trace", "[OnlineTracing][Usage]")
+{
+	using namespace UE::Online::Trace;
+	REQUIRE(GetTraceProvider() == nullptr);
+
+	FExampleHttpModule HttpModule;
+	FPlayerAdmission Admission(HttpModule);
+	const FExamplePlayerId Player{ TEXT("player-1") };
+	Admission.Reservations.Add(Player);
+	TArray<bool> Results;
+	const auto OnDone = [&Results](const bool bAdmitted)
+	{
+		Results.Add(bAdmitted);
+	};
+
+	SECTION("The verify request passes the client's ids on, without the sampled flag the server does not trust.")
+	{
+		const FSpanContext ClientJoin = TestUtils::MakeContext(5, ETraceFlags::Sampled);
+		TStringBuilder<64> Traceparent;
+		FormatTraceparent(ClientJoin, Traceparent);
+		Admission.Admit(FString(TEXT("?Name=Player?traceparent=")) + Traceparent.ToView() + TEXT("?Team=1"), Player, OnDone);
+		REQUIRE(HttpModule.GetRequests().Num() == 1);
+		CHECK(CarriesContext(ReadTraceparent(*HttpModule.GetRequests()[0]), TestUtils::MakeContext(5, ETraceFlags::None)));
+		HttpModule.GetRequests()[0]->Complete(200, true);
+		CHECK(Results == TArray<bool>{ true });
+	}
+
+	SECTION("Without a traceparent nothing is passed on, and a player without a reservation is still rejected.")
+	{
+		Admission.Admit(TEXT("?Name=Player"), Player, OnDone);
+		REQUIRE(HttpModule.GetRequests().Num() == 1);
+		CHECK(HttpModule.GetRequests()[0]->FindHeader(TEXT("traceparent")) == nullptr);
+		HttpModule.GetRequests()[0]->Complete(200, true);
+		Admission.Admit(TEXT("?Name=Other"), FExamplePlayerId{ TEXT("player-2") }, OnDone);
+		CHECK(Results == TArray<bool>{ true, false });
+		CHECK(HttpModule.GetRequests().Num() == 1);
+	}
 }
 
 } // UE::MyGame

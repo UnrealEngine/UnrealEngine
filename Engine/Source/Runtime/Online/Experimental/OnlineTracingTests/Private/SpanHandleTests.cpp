@@ -187,8 +187,8 @@ TEST_CASE("FSpanHandle - End() repeated and from another thread is harmless", "[
 		REQUIRE(Provider.GetNumStarted() == 1);
 		const Test::FFakeTraceProvider::FStartedSpan Started = Provider.GetStarted(0);
 		CHECK(Started.bEnded);
-		// The other thread, Span.End(), Handle.End() and the owner's destructor each reach the provider once.
-		CHECK(Started.NumEndCalls == 4);
+		// The other thread, Span.End() and Handle.End() each reach the provider once; the owner, once ended, lets go of it.
+		CHECK(Started.NumEndCalls == 3);
 		CHECK(Started.Writes.IsEmpty());
 		CHECK(Started.NumWritesAfterEnd == 0);
 	}
@@ -270,6 +270,22 @@ TEST_CASE("FOwnedSpan - an empty span is inert", "[OnlineTracing][SpanHandle]")
 		CHECK_FALSE(Empty.IsValid());
 	}
 	CHECK(Provider.GetNumStarted() == 0);
+}
+
+TEST_CASE("FOwnedSpan - once ended it never calls its recorder again and may outlive it", "[OnlineTracing][SpanHandle]")
+{
+	Test::FFakeTraceProvider Provider;
+	Provider.EnableScope(OnlineTracingTestScope);
+	{
+		FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Handle.EndedOwner");
+		REQUIRE(Span.IsRecording());
+		Span.End();
+		CHECK_FALSE(Span.IsRecording());
+		CHECK(Span.IsValid());
+		Span.End();
+	}
+	REQUIRE(Provider.GetNumStarted() == 1);
+	CHECK(Provider.GetStarted(0).NumEndCalls == 1);
 }
 
 } // UE::Online::Trace
