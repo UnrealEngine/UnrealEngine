@@ -168,18 +168,15 @@ inline void DispatchAndWait(
 				FSceneTexturesConfig::Set(Config);
 			}
 
-			{
-				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CompositeTestDispatch"), ERDGBuilderFlags::ParallelExecute);
-				Work(GraphBuilder, *ViewPtr);
-				GraphBuilder.Execute();
-			}
+			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CompositeTestDispatch"), ERDGBuilderFlags::ParallelExecute);
+			Work(GraphBuilder, *ViewPtr);
+			GraphBuilder.Execute();
 
 			if (bOverrideColorFormat)
 			{
 				FSceneTexturesConfig::Set(SavedConfig);
 			}
 
-			FRDGBuilder::WaitForAsyncExecuteTask();
 			RHICmdList.SubmitAndBlockUntilGPUIdle();
 			if (PostWork) { PostWork(RHICmdList); }
 			Signal->Trigger();
