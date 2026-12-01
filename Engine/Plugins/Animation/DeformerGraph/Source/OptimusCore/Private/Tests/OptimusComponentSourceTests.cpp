@@ -20,6 +20,7 @@
 #include "RenderingThread.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RHIGPUReadback.h"
 #include "SceneInterface.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
@@ -297,6 +298,227 @@ bool FOptimusSkinnedMeshReadOnlyGraphTest::RunTest(const FString& Parameters)
 	FlushRenderingCommands();
 
 	TestTrue(TEXT("The read-only graph has deformed positions to read"), bHasDeformedPositions);
+	return true;
+}
+
+namespace
+{
+	struct FDeformerOutputSnapshot
+	{
+		FRHIBuffer* PositionRHI = nullptr;
+		FRHIBuffer* TangentRHI = nullptr;
+		FRHIBuffer* ColorRHI = nullptr;
+		uint32 PositionValue = 0;
+		uint16 TangentValue = 0;
+		uint32 ColorValue = 0;
+		bool bHasSourceCopyUsage = false;
+		bool bReadbacksReady = false;
+	};
+}
+
+static FDeformerOutputSnapshot AllocateAndReadBackDeformerOutputs(FSceneInterface* Scene, FSkeletalMeshObject* MeshObject, uint32 PositionPattern, uint16 TangentPattern, uint32 ColorPattern, bool bWritePatterns, bool bClobberPooledPositionBuffer)
+{
+	FDeformerOutputSnapshot Result;
+
+	ENQUEUE_SCENE_UPDATE(OptimusDeformerOutputReadback, Scene)([Scene, MeshObject, PositionPattern, TangentPattern, ColorPattern, bWritePatterns, bClobberPooledPositionBuffer, &Result](FRHICommandListImmediate& RHICmdList)
+	{
+		Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+		const int32 LodIndex = MeshObject->GetLOD();
+		FRDGBufferDesc PositionDesc;
+
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGExternalAccessQueue ExternalAccessQueue;
+			FRDGBuffer* PositionBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(GraphBuilder, ExternalAccessQueue, MeshObject, LodIndex, TEXT("OptimusTest.Position"));
+			FRDGBuffer* TangentBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(GraphBuilder, ExternalAccessQueue, MeshObject, LodIndex, TEXT("OptimusTest.Tangent"));
+			FRDGBuffer* ColorBuffer = FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(GraphBuilder, ExternalAccessQueue, MeshObject, LodIndex, TEXT("OptimusTest.Color"));
+
+			if (PositionBuffer && TangentBuffer && ColorBuffer)
+			{
+				PositionDesc = PositionBuffer->Desc;
+				Result.bHasSourceCopyUsage =
+					EnumHasAnyFlags(PositionBuffer->Desc.Usage, EBufferUsageFlags::SourceCopy) &&
+					EnumHasAnyFlags(TangentBuffer->Desc.Usage, EBufferUsageFlags::SourceCopy) &&
+					EnumHasAnyFlags(ColorBuffer->Desc.Usage, EBufferUsageFlags::SourceCopy);
+
+				if (bWritePatterns)
+				{
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PositionBuffer, PF_R32_UINT), PositionPattern);
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TangentBuffer, PF_R16G16B16A16_UINT), uint32(TangentPattern));
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ColorBuffer, PF_R32_UINT), ColorPattern);
+				}
+			}
+
+			ExternalAccessQueue.Submit(GraphBuilder);
+			GraphBuilder.Execute();
+		}
+
+		if (bClobberPooledPositionBuffer && PositionDesc.GetSize() > 0)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGBuffer* Scratch = GraphBuilder.CreateBuffer(PositionDesc, TEXT("OptimusTest.PooledPositionScratch"));
+			TRefCountPtr<FRDGPooledBuffer> PooledScratch = GraphBuilder.ConvertToExternalBuffer(Scratch);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Scratch, PF_R32_UINT), 0xdeadbeefu);
+			GraphBuilder.Execute();
+		}
+
+		FRHIGPUBufferReadback PositionReadback(TEXT("OptimusTest.PositionReadback"));
+		FRHIGPUBufferReadback TangentReadback(TEXT("OptimusTest.TangentReadback"));
+		FRHIGPUBufferReadback ColorReadback(TEXT("OptimusTest.ColorReadback"));
+		uint32 PositionSize = 0;
+		uint32 TangentSize = 0;
+		uint32 ColorSize = 0;
+
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FRDGBuffer* PositionBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(GraphBuilder, MeshObject, LodIndex);
+			FRDGBuffer* TangentBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(GraphBuilder, MeshObject, LodIndex);
+			FRDGBuffer* ColorBuffer = FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(GraphBuilder, MeshObject, LodIndex);
+
+			if (PositionBuffer && TangentBuffer && ColorBuffer)
+			{
+				Result.PositionRHI = PositionBuffer->GetRHIUnchecked();
+				Result.TangentRHI = TangentBuffer->GetRHIUnchecked();
+				Result.ColorRHI = ColorBuffer->GetRHIUnchecked();
+
+				PositionSize = PositionBuffer->Desc.GetSize();
+				TangentSize = TangentBuffer->Desc.GetSize();
+				ColorSize = ColorBuffer->Desc.GetSize();
+
+				AddEnqueueCopyPass(GraphBuilder, &PositionReadback, PositionBuffer, PositionSize);
+				AddEnqueueCopyPass(GraphBuilder, &TangentReadback, TangentBuffer, TangentSize);
+				AddEnqueueCopyPass(GraphBuilder, &ColorReadback, ColorBuffer, ColorSize);
+			}
+
+			GraphBuilder.Execute();
+		}
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		Result.bReadbacksReady =
+			PositionSize >= sizeof(uint32) && PositionReadback.IsReady() &&
+			TangentSize >= sizeof(uint16) && TangentReadback.IsReady() &&
+			ColorSize >= sizeof(uint32) && ColorReadback.IsReady();
+
+		if (!Result.bReadbacksReady)
+		{
+			return;
+		}
+
+		if (const void* Data = PositionReadback.Lock(sizeof(uint32)))
+		{
+			FMemory::Memcpy(&Result.PositionValue, Data, sizeof(uint32));
+		}
+
+		PositionReadback.Unlock();
+
+		if (const void* Data = TangentReadback.Lock(sizeof(uint16)))
+		{
+			FMemory::Memcpy(&Result.TangentValue, Data, sizeof(uint16));
+		}
+
+		TangentReadback.Unlock();
+
+		if (const void* Data = ColorReadback.Lock(sizeof(uint32)))
+		{
+			FMemory::Memcpy(&Result.ColorValue, Data, sizeof(uint32));
+		}
+
+		ColorReadback.Unlock();
+	});
+	FlushRenderingCommands();
+
+	return Result;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusSkinnedMeshOutputReadbackTest, "System.Plugins.DeformerGraph.SkinnedMeshWrite.OutputBuffersSupportReadbackCopy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FOptimusSkinnedMeshOutputReadbackTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: this process doesn't render."));
+		return true;
+	}
+
+	USkeletalMesh* SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	if (!TestNotNull(TEXT("The engine skeletal cube loads"), SkeletalMesh))
+	{
+		return false;
+	}
+
+	FTestWorldWrapper WorldWrapper;
+	if (!WorldWrapper.CreateTestWorld(EWorldType::Editor))
+	{
+		AddError(TEXT("Failed to create the test world."));
+		return false;
+	}
+
+	UWorld* World = WorldWrapper.GetTestWorld();
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(World, NAME_None, RF_Transient);
+	Component->SetSkeletalMeshAsset(SkeletalMesh);
+	Component->RegisterComponentWithWorld(World);
+	ON_SCOPE_EXIT
+	{
+		Component->UnregisterComponent();
+	};
+
+	if (!TestNotNull(TEXT("The registered component has a mesh object"), Component->MeshObject))
+	{
+		return false;
+	}
+
+	if (!TestFalse(TEXT("The mesh is skinned on the GPU, so it has deformed buffers"), Component->MeshObject->IsCPUSkinned()))
+	{
+		return false;
+	}
+
+	auto AdvanceComponentFrame = [World, Component]()
+	{
+		++GFrameCounter;
+		Component->ForceMotionVector();
+		World->SendAllEndOfFrameUpdates();
+		FlushRenderingCommands();
+	};
+
+	AdvanceComponentFrame();
+
+	FSceneInterface* Scene = Component->GetScene();
+	FSkeletalMeshObject* MeshObject = Component->MeshObject;
+
+	const uint32 PositionPattern = 0x3f800000u;
+	const uint16 TangentPattern = 0x1234u;
+	const uint32 ColorPattern = 0x11223344u;
+	const bool bWritePatterns = true;
+	const bool bNoWritePatterns = false;
+	const bool bClobberPool = true;
+	const bool bNoClobberPool = false;
+
+	const FDeformerOutputSnapshot Frame0 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, PositionPattern, TangentPattern, ColorPattern, bWritePatterns, bNoClobberPool);
+	TestTrue(TEXT("Position, tangent and color buffers carry SourceCopy usage"), Frame0.bHasSourceCopyUsage);
+	TestTrue(TEXT("Position, tangent and color buffers copy to CPU readbacks"), Frame0.bReadbacksReady);
+	TestEqual(TEXT("Position readback returns the written pattern"), Frame0.PositionValue, PositionPattern);
+	TestEqual(TEXT("Tangent readback returns the written pattern"), Frame0.TangentValue, TangentPattern);
+	TestEqual(TEXT("Color readback returns the written pattern"), Frame0.ColorValue, ColorPattern);
+
+	const uint32 SameFramePositionPattern = 0x3fc00000u;
+	const FDeformerOutputSnapshot Frame0Repeat = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, SameFramePositionPattern, TangentPattern, ColorPattern, bWritePatterns, bNoClobberPool);
+	TestEqual(TEXT("Same-frame allocation reuses the position buffer"), Frame0Repeat.PositionRHI, Frame0.PositionRHI);
+	TestEqual(TEXT("Same-frame rewrite reads back the updated position pattern"), Frame0Repeat.PositionValue, SameFramePositionPattern);
+
+	AdvanceComponentFrame();
+	const FDeformerOutputSnapshot Frame1 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, 0x40000000u, 0x2345u, 0x22334455u, bWritePatterns, bClobberPool);
+	TestTrue(TEXT("Second frame allocates a second position buffer for ping-pong"), Frame1.PositionRHI != nullptr && Frame1.PositionRHI != Frame0.PositionRHI);
+	TestEqual(TEXT("Tangent buffer is reused across frames"), Frame1.TangentRHI, Frame0.TangentRHI);
+	TestEqual(TEXT("Color buffer is reused across frames"), Frame1.ColorRHI, Frame0.ColorRHI);
+
+	AdvanceComponentFrame();
+	const FDeformerOutputSnapshot Frame2 = AllocateAndReadBackDeformerOutputs(Scene, MeshObject, 0u, 0u, 0u, bNoWritePatterns, bNoClobberPool);
+	TestEqual(TEXT("Third frame reuses the first frame's position buffer"), Frame2.PositionRHI, Frame0.PositionRHI);
+	TestEqual(TEXT("Third frame position buffer keeps Frame0's data across ping-pong"), Frame2.PositionValue, SameFramePositionPattern);
+	TestEqual(TEXT("Third frame keeps reusing the tangent buffer"), Frame2.TangentRHI, Frame0.TangentRHI);
+	TestEqual(TEXT("Third frame keeps reusing the color buffer"), Frame2.ColorRHI, Frame0.ColorRHI);
 	return true;
 }
 
