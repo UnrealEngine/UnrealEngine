@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Containers/BinaryHeap.h"
+#include "Containers/BitArray.h"
+#include "SkeletalSimplifierCollapseLog.h"
 #include "SkeletalSimplifierQuadricCache.h"
+#include "Templates/UniquePtr.h"
 
 
 namespace SkeletalSimplifier
@@ -100,13 +103,46 @@ namespace SkeletalSimplifier
 	};
 
 	/**
+	* What a simplifier can be asked to do, whatever the size of the quadrics it works with.
+	* Made by MakeMeshSimplifier. The methods are documented on TMeshSimplifier.
+	*/
+	class IMeshSimplifier
+	{
+	public:
+		typedef MeshVertType::BasicAttrContainerType::DenseVecDType          DenseVecDType;
+		typedef MeshVertType::BasicAttrContainerType::WeightArrayType        WeightArrayType;
+		typedef UniformWeights                                               SparseWeightContainerType;
+
+		virtual ~IMeshSimplifier() = default;
+
+		virtual void        SetBoundaryConstraintWeight(const double Weight) = 0;
+		virtual void        SetAttributeWeights(const DenseVecDType& Weights) = 0;
+		virtual void        SetSparseAttributeWeights(const SparseWeightContainerType& SparseWeights) = 0;
+		virtual void        SetBoundaryLocked() = 0;
+		virtual void        SetColorEdgeLocked(float Threshold = 1.e-3) = 0;
+		virtual void        SetBoxCornersLocked() = 0;
+		virtual void        SetCollapseLog(FCollapseLog* InCollapseLog) = 0;
+
+		virtual float       SimplifyMesh(FSimplifierTerminator TerminationCriterion) = 0;
+
+		virtual int         GetNumVerts() const = 0;
+		virtual int         GetNumTris() const = 0;
+		virtual float       FractionNonManifoldEdges() = 0;
+
+		virtual void        OutputMesh(MeshVertType* Verts, uint32* Indexes, bool bWeldVtxColorAttrs = true, TArray<int32>* LockedVerts = nullptr, TArray<int32>* OutSourceVertIndices = nullptr, TArray<int32>* OutSourceTriIndices = nullptr) = 0;
+	};
+
+	/**
 	*  The core simplifier.  This does all the work
 	*
+	*  NumDenseAttrs is the number of leading basic attributes of the verts that the quadrics have room for.
+	*  The basic attributes after those can't be weighted.
 	*/
-	class FMeshSimplifier
+	template <int32 NumDenseAttrs>
+	class TMeshSimplifier final : public IMeshSimplifier
 	{
 		typedef typename SimpVertType::TriIterator	                         TriIterator;
-		typedef Quadrics::TFaceQuadric<MeshVertType, UniformWeights>         WedgeQuadricType;
+		typedef Quadrics::TFaceQuadric<MeshVertType, UniformWeights, Quadrics::TDenseAttrTypes<NumDenseAttrs> >  WedgeQuadricType;
 		typedef TQuadricCache<WedgeQuadricType>                              QuadricCacheType;
 		typedef typename MeshVertType::BasicAttrContainerType                BasicAttrContainerType;
 
@@ -122,57 +158,63 @@ namespace SkeletalSimplifier
 		typedef TArray<SimpVertType*, TInlineAllocator<16> >                 VertPtrArray;
 
 
-	public:
-		typedef typename BasicAttrContainerType::DenseVecDType               DenseVecDType;
-		typedef typename BasicAttrContainerType::WeightArrayType             WeightArrayType;
-		typedef typename WedgeQuadricType::SparseWeightContainerType         SparseWeightContainerType;
+		// The weights of the basic attributes that the quadrics have room for.
+		typedef typename WedgeQuadricType::D1VectorType                      QuadricWeightArrayType;
 
 
 	public:
 
-		FMeshSimplifier(const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
+		TMeshSimplifier(const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
 			const uint32* InSrcIndexes, const uint32 InNumSrcIndexes,
 			const float CoAlignmentLimit,
 			const float VolumeImportance,
 			const bool bVolumePreservation,
 			const bool bEnforceBoundaries,
 			const bool bMergeCoincidentVertBones,
-			const bool bUseLegacyAttrGradient);
+			const bool bUseLegacyAttrGradient,
+			const bool bInDeferEdgeCosts);
 
-		~FMeshSimplifier();
+		virtual ~TMeshSimplifier() override;
 
 
 		/**
 		* Weight used to insure that when a boundary edge collapses, the resulting vertex wont be far from that edge.
 		*/
-		void                SetBoundaryConstraintWeight(const double Weight);
+		virtual void                SetBoundaryConstraintWeight(const double Weight) override;
 
 		/**
 		* Set Quadric weights for the standard attributes ( the attributes that are stored in TBasicVertexAttrs<NumTexCoords> )
 		* The order of the weights corresponds to the order of the attributes :
-		*  Normal (3 weights), Tangent (3 weights ), BiTangent (3 weights), Color (3 weights), TextureCoords( 2 * NumTexCoords weights).
+		*  Normal (3 weights), Tangent (3 weights ), BiTangent (3 weights), Color (4 weights), TextureCoords( 2 * NumTexCoords weights).
+		* The weights past the first NumDenseAttrs have to be zero.
 		*/
-		void				SetAttributeWeights(const DenseVecDType& Weights);
+		virtual void				SetAttributeWeights(const DenseVecDType& Weights) override;
 
 		/**
 		* Set Quadric weights for sparse attributes
 		*/
-		void                SetSparseAttributeWeights(const SparseWeightContainerType& SparseWeights);
+		virtual void                SetSparseAttributeWeights(const SparseWeightContainerType& SparseWeights) override;
 
 		/**
 		* Lock mesh boundary edges to prevent simplification by using the vertex tag ESimpElementFlags::SIMP_LOCKED
 		*/
-		void				SetBoundaryLocked();
+		virtual void				SetBoundaryLocked() override;
 
 		/**
 		* Lock edges that connect different colors to prevent simplification by using the vertex tag ESimpElementFlags::SIMP_LOCKED
 		*/
-		void                SetColorEdgeLocked(float Threshold = 1.e-3);
+		virtual void                SetColorEdgeLocked(float Threshold = 1.e-3) override;
 
 		/**
 		* Lock vertices at corners of very simple 8-vert boxes.
 		*/
-		void                SetBoxCornersLocked();
+		virtual void                SetBoxCornersLocked() override;
+
+		/**
+		* Record every edge collapse performed by SimplifyMesh in the given log. The log must outlive the call to SimplifyMesh.
+		* Pass nullptr to stop recording.
+		*/
+		virtual void                SetCollapseLog(FCollapseLog* InCollapseLog) override;
 
 		/**
 		* Simplify the mesh.  Termination of the simplification is controlled by the TiminationCriterion class
@@ -180,26 +222,29 @@ namespace SkeletalSimplifier
 		*
 		*             struct Terminator
 		*             {
-		*                inline bool operator()(const int32 TriNum, const float SqrError);
+		*                inline bool operator()(const int32 TriNum, const int32 VertNum, const float SqrError);
+		*                float MaxDistance;
 		*             };
 		*/
 		template <typename TerminationCriterionType>
-		float				SimplifyMesh(TerminationCriterionType TerminationCriterion);
+		float				SimplifyMeshUntil(TerminationCriterionType TerminationCriterion);
+
+		virtual float		SimplifyMesh(FSimplifierTerminator TerminationCriterion) override { return SimplifyMeshUntil(TerminationCriterion); }
 
 		/**
 		* The number of verts of the mesh once simplified  (or at any stage)
 		*/
-		int					GetNumVerts() const { return MeshManager.ReducedNumVerts; }
+		virtual int					GetNumVerts() const override { return MeshManager.ReducedNumVerts; }
 
 		/**
 		* The number of tris in the mesh once simplified (or at any stage)
 		*/
-		int					GetNumTris() const { return MeshManager.ReducedNumTris; }
+		virtual int					GetNumTris() const override { return MeshManager.ReducedNumTris; }
 
 		/**
 		*  The fraction of non-manifold edges (edges with more than 2 adjacent tris).
 		*/
-		float               FractionNonManifoldEdges() { return MeshManager.FractionNonManifoldEdges(); }
+		virtual float               FractionNonManifoldEdges() override { return MeshManager.FractionNonManifoldEdges(); }
 
 		/**
 		* Export a copy of the simplified mesh.
@@ -209,8 +254,12 @@ namespace SkeletalSimplifier
 		* @param  bWeldVtxColorAttrs   - Weld verts attributes (colors) that may have been artificially split by the reduction algorithm.
 		*                                note: this could be extended to the other attributes (e.g. normals, uvs )  
 		* @param LockedVerts           - optional pointer to array.  On return the array will hold the indices of any locked verts.
+		* @param OutSourceVertIndices  - optional pointer to array.  On return the array will hold, for each exported vert, the index of the
+		*                                vert it was exported from in the vertex buffer the simplifier was constructed with.
+		* @param OutSourceTriIndices   - optional pointer to array.  On return the array will hold, for each exported tri, the index of the
+		*                                tri it is what is left of in the index buffer the simplifier was constructed with.
 		*/
-		void				OutputMesh(MeshVertType* Verts, uint32* Indexes, bool bWeldVtxColorAttrs = true, TArray<int32>* LockedVerts = NULL);
+		virtual void				OutputMesh(MeshVertType* Verts, uint32* Indexes, bool bWeldVtxColorAttrs = true, TArray<int32>* LockedVerts = NULL, TArray<int32>* OutSourceVertIndices = nullptr, TArray<int32>* OutSourceTriIndices = nullptr) override;
 
 
 	protected:
@@ -234,7 +283,8 @@ namespace SkeletalSimplifier
 		double				ComputeEdgeCollapseCost(SimpEdgeType* edge);
 
 		// Quadric based on attributes and position (see section 4 in Hoppe's "New Quadric Metric for Simplifying Meshes.")
-		WedgeQuadricType    GetWedgeQuadric(SimpVertType* v);
+		const WedgeQuadricType& GetWedgeQuadric(SimpVertType* v);
+		WedgeQuadricType    ComputeTriQuadric(const SimpTriType& tri) const;
 
 		// Quadric based on sharp edges. (See section 5 in Hoppe's "New Quadric Metric for Simplifying Meshes.")
 		// This includes an edge quadric for every single-sided edge that shares this vert
@@ -247,8 +297,14 @@ namespace SkeletalSimplifier
 		// 
 		void                UpdateEdgeCollapseCost(EdgePtrArray& DirtyEdges);
 
+		// Computes the cost of the edge and gives it to every edge of its group that is in the heap.
+		void                UpdateEdgeGroupCollapseCost(SimpEdgeType* Edge);
+
 		int32               CountDegenerates() const; // Included for testing.
 
+
+		// Append the collapse of the given edge to the collapse log.  Must be called before the verts are moved to the collapsed position.
+		void                RecordEdgeCollapse(const SimpEdgeType& Edge, const EdgeUpdateTupleArray& VertexUpdateArray);
 
 		// Snap the interpolated vertex color in the third tuple element to the closest of the other two
 		void                SnapToClosestSourceVertexColor(EdgeUpdateTuple& UpdateTuple);
@@ -262,7 +318,7 @@ namespace SkeletalSimplifier
 		// --- Weights for quadric simplification
 
 		// The weights for the standard attributes
-		DenseVecDType             BasicAttrWeights;
+		QuadricWeightArrayType    BasicAttrWeights;
 
 		// The weights for the bones
 		SparseWeightContainerType AdditionalAttrWeights;
@@ -277,7 +333,7 @@ namespace SkeletalSimplifier
 		// prevent edge folding 
 		double               invalidPenalty = 1.e6;
 
-		// critical angle by which the normal of a triangle is allowed to changed during a collapse.
+		// critical angle by which the normal of a triangle is allowed to change during a collapse.
 		double               coAlignmentLimit = .0871557f;
 
 		double               VolumeImportance;
@@ -291,12 +347,25 @@ namespace SkeletalSimplifier
 
 		// --- End Magic numbers
 
-		// forces the simplifier to use the old attribute interpolation gradient method.  Needed for backward compatibilty with certain cloth assets
+		// forces the simplifier to use the old attribute interpolation gradient method.  Needed for backward compatibility with certain cloth assets
 		bool bUseLegacyAttrGrad;
+
+		// Optional record of the collapses performed.  Not owned.
+		FCollapseLog* CollapseLog = nullptr;
 
 
 		// Heap that maps edges to the cost of collapse
 		FBinaryHeap<double>		CollapseCostHeap;
+
+		// Whether the cost of an edge that a collapse has changed is only computed again when the edge is the cheapest one left,
+		// going by the cost it had, instead of straight after the collapse. Most edges change several times before their turn
+		// comes, or never get a turn, so this computes far fewer costs. An edge that a collapse made cheaper waits until the cost
+		// it had comes up, so the edges collapse in a different order and the simplified mesh is not the same. For the same
+		// reason, a terminator with a limit on the cost can stop the simplification while such an edge is still under the limit.
+		bool					bDeferEdgeCosts;
+
+		// With bDeferEdgeCosts, the edges whose cost in the heap is from before a collapse next to them.
+		TBitArray<>				StaleEdgeCosts;
 
 		// Manage the quadrics
 		// Linear arrays that map quadrics to vertices, faces and edges.
@@ -307,12 +376,30 @@ namespace SkeletalSimplifier
 
 
 	private:
-		FMeshSimplifier();
+		TMeshSimplifier();
 
 	};
 
+	/**
+	* Makes a simplifier for a mesh that has the given number of texture coordinates. The quadrics of the simplifier only have room
+	* for the attributes that such a mesh can weight, which makes them cheaper to add and copy than quadrics with room for every
+	* texture coordinate that a vert can hold. The weights of the texture coordinates past NumTexCoords have to be zero.
+	* The other parameters are those of the constructor of TMeshSimplifier.
+	*/
+	TUniquePtr<IMeshSimplifier> MakeMeshSimplifier(const int32 NumTexCoords,
+		const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
+		const uint32* InSrcIndexes, const uint32 InNumSrcIndexes,
+		const float CoAlignmentLimit,
+		const float VolumeImportance,
+		const bool bVolumePreservation,
+		const bool bEnforceBoundaries,
+		const bool bMergeCoincidentVertBones,
+		const bool bUseLegacyAttrGradient,
+		const bool bInDeferEdgeCosts);
 
-	FORCEINLINE void  FMeshSimplifier::DirtyTriQuadricCache(TriPtrArray& DirtyTriArray)
+
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void  TMeshSimplifier<NumDenseAttrs>::DirtyTriQuadricCache(TriPtrArray& DirtyTriArray)
 	{
 		for (SimpTriType* tri : DirtyTriArray)
 		{
@@ -321,7 +408,8 @@ namespace SkeletalSimplifier
 			QuadricCache.DirtyTriQuadric(tri);
 		}
 	}
-	FORCEINLINE void  FMeshSimplifier::DirtyVertAndEdgeQuadricsCache(VertPtrArray& DirtyVertArray)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void  TMeshSimplifier<NumDenseAttrs>::DirtyVertAndEdgeQuadricsCache(VertPtrArray& DirtyVertArray)
 	{
 		for (SimpVertType* vert : DirtyVertArray)
 		{
@@ -333,21 +421,29 @@ namespace SkeletalSimplifier
 		}
 	}
 
-	FORCEINLINE  FMeshSimplifier::WedgeQuadricType FMeshSimplifier::GetWedgeQuadric(SimpVertType* v)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE  typename TMeshSimplifier<NumDenseAttrs>::WedgeQuadricType TMeshSimplifier<NumDenseAttrs>::ComputeTriQuadric(const SimpTriType& tri) const
+	{
+		return WedgeQuadricType(
+			tri.verts[0]->vert, tri.verts[1]->vert, tri.verts[2]->vert,
+			BasicAttrWeights, AdditionalAttrWeights, bUseLegacyAttrGrad);
+	}
+
+	template <int32 NumDenseAttrs>
+	FORCEINLINE  const typename TMeshSimplifier<NumDenseAttrs>::WedgeQuadricType& TMeshSimplifier<NumDenseAttrs>::GetWedgeQuadric(SimpVertType* v)
 	{
 
-		const auto 	TriQuadricFatory = [this](const SimpTriType& tri)->FMeshSimplifier::WedgeQuadricType
+		const auto 	TriQuadricFatory = [this](const SimpTriType& tri)->WedgeQuadricType
 		{
-			return FMeshSimplifier::WedgeQuadricType(
-				tri.verts[0]->vert, tri.verts[1]->vert, tri.verts[2]->vert,
-				this->BasicAttrWeights, this->AdditionalAttrWeights, bUseLegacyAttrGrad);
+			return ComputeTriQuadric(tri);
 		};
 
 		return QuadricCache.GetWedgeQuadric(v, TriQuadricFatory);
 	}
 
 
-	FORCEINLINE Quadrics::FEdgeQuadric FMeshSimplifier::GetEdgeQuadric(SimpVertType* v)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE Quadrics::FEdgeQuadric TMeshSimplifier<NumDenseAttrs>::GetEdgeQuadric(SimpVertType* v)
 	{
 		const double Weight = BoundaryConstraintWeight;
 		const auto EdgeQuadricFactory = [this, Weight](const FVector& Pos0, const FVector& Pos1, const FVector& Normal)->Quadrics::FEdgeQuadric
@@ -362,7 +458,8 @@ namespace SkeletalSimplifier
 
 
 
-	FORCEINLINE void FMeshSimplifier::ComputeEdgeCollapseVertsAndQuadrics(SimpEdgeType* edge,
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseVertsAndQuadrics(SimpEdgeType* edge,
 		EdgeUpdateTupleArray& EdgeAndNewVertArray,
 		Quadrics::FEdgeQuadric& newEdgeQuadric,
 		TArray< WedgeQuadricType, TInlineAllocator<16> >& newWedgeQuadrics)
@@ -381,14 +478,16 @@ namespace SkeletalSimplifier
 				// calculate vert attributes from the new position
 				newWedgeQuadrics[i].CalcAttributes(simpVert, BasicAttrWeights, AdditionalAttrWeights);
 
-				simpVert.Correct();
+				// The new verts are without bones, see ComputeEdgeCollapseVertsPos.
+				simpVert.CorrectAttributes();
 			}
 		}
 
 
 	}
 
-	FORCEINLINE const FLinearColor& FMeshSimplifier::SnapToClosestColor(const FLinearColor& AColor, const FLinearColor& BColor, const FLinearColor& SampleColor) const
+	template <int32 NumDenseAttrs>
+	FORCEINLINE const FLinearColor& TMeshSimplifier<NumDenseAttrs>::SnapToClosestColor(const FLinearColor& AColor, const FLinearColor& BColor, const FLinearColor& SampleColor) const
 	{
 		// compute the squared distance in linear space - ignoring the alpha channel.
 		float ADistSqrd = (AColor.R - SampleColor.R)*(AColor.R - SampleColor.R) + (AColor.G - SampleColor.G)*(AColor.G - SampleColor.G) + (AColor.B - SampleColor.B)*(AColor.B - SampleColor.B);
@@ -399,7 +498,8 @@ namespace SkeletalSimplifier
 
 	}
 
-	FORCEINLINE void FMeshSimplifier::SnapToClosestSourceVertexColor(EdgeUpdateTuple& UpdateTuple)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void TMeshSimplifier<NumDenseAttrs>::SnapToClosestSourceVertexColor(EdgeUpdateTuple& UpdateTuple)
 	{
 		MeshVertType&  VertAttributes = UpdateTuple.Get<2>();
 		FLinearColor& InterpolatedColor = VertAttributes.BasicAttributes.Color;
@@ -415,7 +515,8 @@ namespace SkeletalSimplifier
 		
 	}
 
-	FORCEINLINE void FMeshSimplifier::UpdateEdgeCollapseCost(EdgePtrArray& DirtyEdges)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void TMeshSimplifier<NumDenseAttrs>::UpdateEdgeCollapseCost(EdgePtrArray& DirtyEdges)
 	{
 		uint32 NumEdges = DirtyEdges.Num();
 		// update edges
@@ -426,27 +527,54 @@ namespace SkeletalSimplifier
 			if (edge->TestFlags(SIMP_REMOVED))
 				continue;
 
-			double cost = ComputeEdgeCollapseCost(edge);
-
-			SimpEdgeType* e = edge;
-			do {
-				uint32 EdgeIndex = MeshManager.GetEdgeIndex(e);
-				if (CollapseCostHeap.IsPresent(EdgeIndex))
-				{
-					CollapseCostHeap.Update(cost, EdgeIndex);
-				}
-				e = e->next;
-			} while (e != edge);
+			if (bDeferEdgeCosts)
+			{
+				SimpEdgeType* e = edge;
+				do {
+					StaleEdgeCosts[MeshManager.GetEdgeIndex(e)] = true;
+					e = e->next;
+				} while (e != edge);
+			}
+			else
+			{
+				UpdateEdgeGroupCollapseCost(edge);
+			}
 		}
 	}
 
-	template< typename TerminationCriterionType>
-	float FMeshSimplifier::SimplifyMesh(TerminationCriterionType TerminationCriterion)
+	template <int32 NumDenseAttrs>
+	FORCEINLINE void TMeshSimplifier<NumDenseAttrs>::UpdateEdgeGroupCollapseCost(SimpEdgeType* Edge)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshSimplifier::SimplifyMesh);
+		const double Cost = ComputeEdgeCollapseCost(Edge);
+
+		SimpEdgeType* e = Edge;
+		do {
+			const uint32 EdgeIndex = MeshManager.GetEdgeIndex(e);
+			if (CollapseCostHeap.IsPresent(EdgeIndex))
+			{
+				CollapseCostHeap.Update(Cost, EdgeIndex);
+			}
+			if (bDeferEdgeCosts)
+			{
+				StaleEdgeCosts[EdgeIndex] = false;
+			}
+			e = e->next;
+		} while (e != Edge);
+	}
+
+	template <int32 NumDenseAttrs>
+	template< typename TerminationCriterionType>
+	float TMeshSimplifier<NumDenseAttrs>::SimplifyMeshUntil(TerminationCriterionType TerminationCriterion)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkeletalSimplifier::SimplifyMesh);
 
 		// Build the cost heap
 		InitCosts();
+
+		if (bDeferEdgeCosts)
+		{
+			StaleEdgeCosts.Init(false, MeshManager.TotalNumEdges());
+		}
 
 		// Do the distance check?
 		const bool bCheckDistance = (TerminationCriterion.MaxDistance < FLT_MAX);
@@ -464,6 +592,19 @@ namespace SkeletalSimplifier
 
 			// get the next vertex to collapse
 			uint32 TopIndex = CollapseCostHeap.Top();
+
+			if (bDeferEdgeCosts && StaleEdgeCosts[TopIndex])
+			{
+				// The cheapest edge is only that by the cost it had. With its cost of now, it may no longer be.
+				StaleEdgeCosts[TopIndex] = false;
+
+				SimpEdgeType* StaleEdgePtr = MeshManager.GetEdgePtr(TopIndex);
+				if (!StaleEdgePtr->TestFlags(SIMP_REMOVED))
+				{
+					UpdateEdgeGroupCollapseCost(StaleEdgePtr);
+					continue;
+				}
+			}
 
 			const double error = CollapseCostHeap.GetKey(TopIndex);
 
@@ -545,6 +686,11 @@ namespace SkeletalSimplifier
 				// 3) Elements from TopEdge->v1 vert group not already added
 				EdgeUpdateTupleArray VertexUpdateArray;
 				ComputeEdgeCollapseVertsAndFixBones(TopEdgePtr, VertexUpdateArray); // re-targets using closest bone
+
+				if (CollapseLog != nullptr)
+				{
+					RecordEdgeCollapse(*TopEdgePtr, VertexUpdateArray);
+				}
 			
 				// Compute the distance of the new vertex to each plane of the affected triangles. 
 			
@@ -678,7 +824,7 @@ namespace SkeletalSimplifier
 				CollapseCostHeap.Remove(InvalidCostIdxArray[i]);
 			}
 			// update the Quadric Caches associated with the dirty edges 
-			// and update the heap.
+			// and update the heap. With bDeferEdgeCosts this only marks the edges, and both are left for when an edge is next in line.
 			UpdateEdgeCollapseCost(DirtyEdges);
 
 			DirtyTris.Reset();

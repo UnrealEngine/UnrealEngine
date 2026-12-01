@@ -493,17 +493,37 @@ namespace SkeletalSimplifier
 			BoneContainer& GetSparseBones() { return SparseBones; }
 			const BoneContainer&  GetSparseBones() const { return SparseBones; }
 
-			// Insure that the attribute values are valid
+			// Ensure that the attribute values are valid
 			// by correcting any invalid ones.
 
-			void Correct()
+			void Correct(int32 MaxBoneNumber = 8)
+			{
+				CorrectAttributes();
+
+				SparseBones.Correct(MaxBoneNumber);
+			}
+
+			// Corrects everything but the bones.
+
+			void CorrectAttributes()
 			{
 				// This fixes the normal, tangent, and bi-tangent.
 				BasicAttributes.Correct();
 
 				AdditionalAttributes.Correct();
+			}
 
-				SparseBones.Correct();
+			// Copies everything but the bones of the other vert, and leaves this vert without bones.
+
+			void CopyWithoutBones(const TSkeletalSimpVert& Other)
+			{
+				ClosestSrcVertIndex  = Other.ClosestSrcVertIndex;
+				MaterialIndex        = Other.MaterialIndex;
+				Position             = Other.Position;
+				SpecializedWeight    = Other.SpecializedWeight;
+				BasicAttributes      = Other.BasicAttributes;
+				AdditionalAttributes = Other.AdditionalAttributes;
+				SparseBones          = BoneContainer();
 			}
 
 

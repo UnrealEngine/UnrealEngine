@@ -70,9 +70,12 @@ namespace SkeletalSimplifier
 
 		~FSimplifierMeshManager() = default;
 
-		// Extract the currently valid verts / indices from this object.  If LockedVerts != NULL
+		// Extract the currently valid verts / indices from this object.  If LockedVerts != nullptr
 		// then the indices of verts that had locked state will be passed out too.
-		void OutputMesh(MeshVertType* verts, uint32* indexes, TArray<int32>* LockedVerts = NULL);
+		// If OutSourceVertIndices != nullptr it will hold, for each extracted vert, the index of the vert it was extracted from
+		// in the source vertex buffer.  Verts that compare equal are extracted once, from the first of them encountered.
+		// If OutSourceTriIndices != nullptr it will hold, for each extracted tri, the index of the tri of the source index buffer that it is what is left of.
+		void OutputMesh(MeshVertType* verts, uint32* indexes, TArray<int32>* LockedVerts = nullptr, TArray<int32>* OutSourceVertIndices = nullptr, TArray<int32>* OutSourceTriIndices = nullptr);
 
 
 

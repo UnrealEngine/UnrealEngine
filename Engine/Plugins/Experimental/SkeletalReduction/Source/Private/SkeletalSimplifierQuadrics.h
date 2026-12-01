@@ -68,6 +68,18 @@ namespace SkeletalSimplifier
 
 		};
 
+		/**
+		* The dense matrix and vector types of a quadric with room for the given number of basic attributes.
+		* A quadric that leaves out the trailing basic attributes of a vert, which it can when they are not weighted,
+		* is smaller and so cheaper to add and copy than one with room for all of them.
+		*/
+		template <int32 NumAttrs>
+		struct TDenseAttrTypes
+		{
+			typedef TDenseBMatrix<NumAttrs>   DenseBMatrixType;
+			typedef TDenseVecD<NumAttrs>      DenseVecDType;
+		};
+
 		// Base class for the more general Quadric that includes two arrays of attributes.
 		// The first array is dense, and the second array is optionally sparse.
 		template <typename BasicAttrContainerType, typename AdditionalAttrContainerType>
@@ -150,11 +162,14 @@ namespace SkeletalSimplifier
 
 		// Wedge type Quadric that contains two arrays of attributes.
 		// The first is dense, and the second may be sparse.
-		template <typename SimpVertexType_, typename SparseWeightArrayType_>
-		class TFaceQuadric : public TQuadricBase<typename SimpVertexType_::BasicAttrContainerType, typename SimpVertexType_::AttrContainerType>
+		// DenseAttrTypes_ gives the dense types that hold the basic attributes, see TDenseAttrTypes. They can have room for
+		// fewer attributes than the verts have, in which case the quadric covers the leading attributes of the verts.
+		template <typename SimpVertexType_, typename SparseWeightArrayType_, typename DenseAttrTypes_ = typename SimpVertexType_::BasicAttrContainerType>
+		class TFaceQuadric : public TQuadricBase<DenseAttrTypes_, typename SimpVertexType_::AttrContainerType>
 		{
 		public:
-			typedef TQuadricBase<typename SimpVertexType_::BasicAttrContainerType, typename SimpVertexType_::AttrContainerType>   MyBase;
+			typedef TQuadricBase<DenseAttrTypes_, typename SimpVertexType_::AttrContainerType>   MyBase;
+			typedef DenseAttrTypes_                                            DenseAttrTypes;
 
 			typedef SimpVertexType_                                            SimpVertexType;
 			typedef typename SimpVertexType::DenseAttrAccessor                 DenseAttrAccessor;
@@ -282,12 +297,12 @@ namespace SkeletalSimplifier
 		// Tool used to accumulate the quadric values and find the optimal position.
 	
 		template <typename FaceQuadricType>
-		class TQuadricOptimizer : public TQuadricBase<typename FaceQuadricType::BasicAttrContainerType, typename FaceQuadricType::AttrContainerType>
+		class TQuadricOptimizer : public TQuadricBase<typename FaceQuadricType::DenseAttrTypes, typename FaceQuadricType::AttrContainerType>
 		{
 		public:
 			typedef typename FaceQuadricType::SimpVertexType                           SimpVertexType;
 			typedef typename FaceQuadricType::AttrContainerType                        AttrContainerType;
-			typedef typename FaceQuadricType::BasicAttrContainerType                   BaseAttrContainerType;
+			typedef typename FaceQuadricType::DenseAttrTypes                           BaseAttrContainerType;
 			typedef TQuadricBase<BaseAttrContainerType, AttrContainerType>             MyBase;
 			typedef FaceQuadricType                                                    FFaceQuadric;
 
@@ -473,8 +488,8 @@ namespace SkeletalSimplifier
 			// This test exists largely to catch the case where the normal failed.
 			// NB: this threshold is only 0.01  
 			{
-				double LenghtSqrd = FaceNormal.LengthSqrd();
-				bool bIsUnitLenght = (FMath::Abs(LenghtSqrd - 1.) < THRESH_VECTOR_NORMALIZED);
+				double LengthSqrd = FaceNormal.LengthSqrd();
+				bool bIsUnitLenght = (FMath::Abs(LengthSqrd - 1.) < THRESH_VECTOR_NORMALIZED);
 				if (!bIsUnitLenght)
 				{
 					return;
@@ -549,8 +564,8 @@ namespace SkeletalSimplifier
 
 		// --- Face Quadric
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		TFaceQuadric<SimpVertexType, SparseWeightArrayType>::TFaceQuadric(const SimpVertexType& TriVert0, const SimpVertexType& TriVert1, const SimpVertexType& TriVert2,
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::TFaceQuadric(const SimpVertexType& TriVert0, const SimpVertexType& TriVert1, const SimpVertexType& TriVert2,
 			                                                              const D1VectorType& BasicWeights, const SparseWeightContainerType& AdditionalWeights,
 																		  const bool bUseLegacyAttrGrad)
 		{
@@ -669,9 +684,9 @@ namespace SkeletalSimplifier
 
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
 		template <typename VectorType, typename MatrixType, typename WeightsArrayType>
-		bool   TFaceQuadric<SimpVertexType, SparseWeightArrayType>::EncodeAttrGradient( const InverseGradientProjection& GradientTool,
+		bool   TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::EncodeAttrGradient( const InverseGradientProjection& GradientTool,
 			                                                                            const VectorType& Vert0Attrs,
 			                                                                            const VectorType& Vert1Attrs,
 			                                                                            const VectorType& Vert2Attrs,
@@ -756,8 +771,8 @@ namespace SkeletalSimplifier
 			return bCanFindGradients;
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::WeightByArea(double Area)
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::WeightByArea(double Area)
 		{
 			// Weight by area
 
@@ -775,11 +790,11 @@ namespace SkeletalSimplifier
 
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::ComputeAttrs(const double Area, const B1MatrixType&  GradientMatrix, const D1VectorType&  DistVector, const Vec3d& Pos, const D1VectorType&  Weights, DenseAttrAccessor& Attrs)
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::ComputeAttrs(const double Area, const B1MatrixType&  GradientMatrix, const D1VectorType&  DistVector, const Vec3d& Pos, const D1VectorType&  Weights, DenseAttrAccessor& Attrs)
 		{
 
-			checkSlow(Attrs.Num() == DistVector.Num());
+			checkSlow(Attrs.Num() >= DistVector.Num());
 
 			for (int32 i = 0; i < DistVector.Num(); ++i)
 			{
@@ -793,10 +808,16 @@ namespace SkeletalSimplifier
 
 				Attrs[i] = -AttrValue;
 			}
+
+			// The attributes that the quadric has no room for are not weighted, and get the value that the loop above gives such an attribute.
+			for (int32 i = DistVector.Num(); i < Attrs.Num(); ++i)
+			{
+				Attrs[i] = -0.f;
+			}
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::ComputeAttrs(const double Area, const SparseBMatrix& GradientMatrix, const SparseVecD& DistVector, const Vec3d& Pos, const SparseWeightContainerType& Weights, SparseVecD& Attrs)
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::ComputeAttrs(const double Area, const SparseBMatrix& GradientMatrix, const SparseVecD& DistVector, const Vec3d& Pos, const SparseWeightContainerType& Weights, SparseVecD& Attrs)
 		{
 			Attrs.Reset(); // Empty this sparse data structure.
 			for (auto citer = GradientMatrix.GetData().CreateConstIterator(); citer; ++citer)
@@ -815,8 +836,8 @@ namespace SkeletalSimplifier
 			}
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::CalcAttributes(SimpVertexType& Vert, const D1VectorType& BasicWeights, const SparseWeightArrayType& AdditionalWeights) const
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::CalcAttributes(SimpVertexType& Vert, const D1VectorType& BasicWeights, const SparseWeightArrayType& AdditionalWeights) const
 		{
 			// convert to double precision.
 
@@ -838,8 +859,8 @@ namespace SkeletalSimplifier
 			ComputeAttrs(Gamma, B2Matrix, D2Vector, Pos, AdditionalWeights, AddionalAttrs);
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline double TFaceQuadric<SimpVertexType, SparseWeightArrayType>::Evaluate(const SimpVertexType& Vert, const D1VectorType& BasicWeights, const SparseWeightArrayType& AdditionalWeights) const
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline double TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::Evaluate(const SimpVertexType& Vert, const D1VectorType& BasicWeights, const SparseWeightArrayType& AdditionalWeights) const
 		{
 
 			// Convert position to double
@@ -851,8 +872,8 @@ namespace SkeletalSimplifier
 			const auto BasicAttrsAccessor = Vert.GetBasicAttrAccessor();
 			D1VectorType S1;
 
-			checkSlow(BasicAttrsAccessor.Num() == BasicWeights.Num());
-			checkSlow(S1.Num() == BasicAttrsAccessor.Num());
+			checkSlow(BasicAttrsAccessor.Num() >= BasicWeights.Num());
+			checkSlow(S1.Num() <= BasicAttrsAccessor.Num());
 
 			for (int32 i = 0; i < S1.Num(); ++i)
 			{
@@ -876,8 +897,8 @@ namespace SkeletalSimplifier
 			return MyBase::EvaluateQaudric(Pos, S1, S2);
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::SumOuterProducts(const B1MatrixType& GradientArray, const D1VectorType& DistArray, SymmetricMatrix& OuterProductSum, Vec3d& DistGradientSum)
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::SumOuterProducts(const B1MatrixType& GradientArray, const D1VectorType& DistArray, SymmetricMatrix& OuterProductSum, Vec3d& DistGradientSum)
 		{
 
 			checkSlow(DistArray.Num() == GradientArray.NumCols());
@@ -895,8 +916,8 @@ namespace SkeletalSimplifier
 			}
 		}
 
-		template <typename SimpVertexType, typename SparseWeightArrayType>
-		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType>::SumOuterProducts(const SparseBMatrix& GradientArray, const SparseVecD& DistArray, SymmetricMatrix& OuterProductSum, Vec3d& DistGradientSum)
+		template <typename SimpVertexType, typename SparseWeightArrayType, typename DenseAttrTypes>
+		inline void TFaceQuadric<SimpVertexType, SparseWeightArrayType, DenseAttrTypes>::SumOuterProducts(const SparseBMatrix& GradientArray, const SparseVecD& DistArray, SymmetricMatrix& OuterProductSum, Vec3d& DistGradientSum)
 		{
 
 			const auto&  SparseData = DistArray.GetData();

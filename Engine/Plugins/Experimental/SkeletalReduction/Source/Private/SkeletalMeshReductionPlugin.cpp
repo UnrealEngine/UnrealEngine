@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
+#include "SkeletalMeshReductionPlugin.h"
 
 #include "AnimationRuntime.h"
 #include "Animation/AttributesRuntime.h"
@@ -9,8 +9,11 @@
 #include "Features/IModularFeatures.h"
 #include "ISkeletalMeshReduction.h"
 #include "MeshBoneReduction.h"
+#include "MeshDescription.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshAttributes.h"
 #include "SkeletalSimplifier.h"
+#include "SkeletalMeshDescriptionReduction.h"
 #include "SkeletalMeshReductionSkinnedMesh.h"
 #include "ClothingAsset.h"
 #include "LODUtilities.h"
@@ -18,7 +21,6 @@
 #include "Animation/AnimSequenceHelpers.h"
 #include "Async/Async.h"
 
-#include "Animation/AnimSequence.h"
 #include "BonePose.h"
 #include "BoneWeights.h"
 
@@ -125,6 +127,13 @@ public:
 		                                const FOverlappingCorners& InOverlappingCorners,
 		                                const struct FMeshReductionSettings& ReductionSettings
 										) override {};
+
+	virtual bool ReduceSkeletalMeshDescription( FMeshDescription& OutReducedMesh,
+		                                        const FMeshDescription& InMesh,
+		                                        const FSkeletalMeshOptimizationSettings& ReductionSettings,
+		                                        const FSkeletalMeshDescriptionReductionParams& Params,
+		                                        FSkeletalMeshDescriptionReductionResult* OutResult = nullptr
+	                                           ) const override;
 
 	
 
@@ -255,10 +264,19 @@ private:
 	* @param Settings         - the settings that control the simplifier
 	* @param Bounds           - the radius of the source mesh
 	* @param InOutSkinnedMesh - the skinned mesh 
+	* @param bDeferEdgeCosts  - whether the cost of an edge that a collapse has changed is only computed again when the edge is next in line to collapse.
+	*                           Faster, but the simplified mesh is not the one that computing the costs straight away gives.
+	* @param OutCollapseLog   - if provided, on return this holds the edge collapses that were performed, in terms of the verts of the input mesh.
+	* @param OutSourceVertIndices - if provided, on return this array maps each vert of the simplified mesh to the vert of the input mesh it was simplified from.
+	* @param OutSourceTriIndices - if provided, on return this array maps each tri of the simplified mesh to the tri of the input mesh it is what is left of.
 	*/
 	float SimplifyMesh( const FSkeletalMeshOptimizationSettings& Settings,
 		                const FBoxSphereBounds& Bounds,
-		                SkeletalSimplifier::FSkinnedSkeletalMesh& InOutSkinnedMesh ) const ;
+		                SkeletalSimplifier::FSkinnedSkeletalMesh& InOutSkinnedMesh,
+		                const bool bDeferEdgeCosts,
+		                SkeletalSimplifier::FCollapseLog* OutCollapseLog = nullptr,
+		                TArray<int32>* OutSourceVertIndices = nullptr,
+		                TArray<int32>* OutSourceTriIndices = nullptr ) const ;
 
 
 	/**
@@ -299,6 +317,24 @@ private:
 	* Likewise if the section ID for the vert is in a prioritized section, associate the prioritized weight 
 	*/
 	void UpdateSpecializedVertWeights(const FPrioritizedFeatures& PrioritizedFeatures, const TArray<int32>& VertToSectionId, SkeletalSimplifier::FSkinnedSkeletalMesh& SkinnedSkeletalMesh) const;
+
+	/**
+	* Simplify a skeletal mesh description, keeping what is needed to transfer the data the simplifier does not carry onto the result.
+	* @param MeshDescription     - the source mesh.
+	* @param Settings            - settings that control the reduction.
+	* @param ConversionSettings  - the pose to simplify in and the polygon groups to leave out.
+	* @param PrioritizedFeatures - bones and polygon groups to inhibit the collapse of. SectionIds holds FPolygonGroupID values.
+	* @param MeshName            - name of the mesh, used when reporting problems with the source.
+	* @param OutSimplifiedMesh   - the simplified mesh and how it relates to MeshDescription.
+	* @return false if the mesh description can't be simplified, for having no skin weights or no triangles to simplify, or if nothing is left of it.
+	*         A mesh that the settings ask no reduction of is not simplified, which still returns true.
+	*/
+	bool SimplifyMeshDescription( const FMeshDescription& MeshDescription,
+		                          const FSkeletalMeshOptimizationSettings& Settings,
+		                          const SkeletalSimplifier::FMeshDescriptionConversionSettings& ConversionSettings,
+		                          const FPrioritizedFeatures& PrioritizedFeatures,
+		                          const FString& MeshName,
+		                          SkeletalSimplifier::FSimplifiedMeshDescription& OutSimplifiedMesh ) const;
 
 
 };
@@ -394,7 +430,7 @@ private:
 	FQuadricSkeletalMeshReduction  SkeletalMeshReducer;
 };
 
-DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshReduction, Log, All);
+DEFINE_LOG_CATEGORY(LogSkeletalMeshReduction);
 
 IMPLEMENT_MODULE(FSkeletalMeshReduction, SkeletalMeshReduction)
 
@@ -1032,7 +1068,11 @@ void FQuadricSkeletalMeshReduction::ClampUVBounds( const FVector2f(&UVBounds)[2 
 
 float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizationSettings& Settings,
 	                                               const FBoxSphereBounds& Bounds,
-	                                               SkeletalSimplifier::FSkinnedSkeletalMesh& Mesh
+	                                               SkeletalSimplifier::FSkinnedSkeletalMesh& Mesh,
+	                                               const bool bDeferEdgeCosts,
+	                                               SkeletalSimplifier::FCollapseLog* OutCollapseLog,
+	                                               TArray<int32>* OutSourceVertIndices,
+	                                               TArray<int32>* OutSourceTriIndices
                                                   ) const
 {
 
@@ -1117,7 +1157,7 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 	ComputeUVBounds(Mesh, UVBounds);
 	
 	// Set up weights for the Basic Attributes (e.g. not the bones)
-	SkeletalSimplifier::FMeshSimplifier::WeightArrayType  BasicAttrWeights; // by default constructs to zeros.
+	SkeletalSimplifier::IMeshSimplifier::WeightArrayType  BasicAttrWeights; // by default constructs to zeros.
 	{
 
 		// Normal
@@ -1182,11 +1222,13 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 	// Create the simplifier
 	
-	SkeletalSimplifier::FMeshSimplifier  Simplifier(Mesh.VertexBuffer, (uint32)Mesh.NumVertices(),
+	const TUniquePtr<SkeletalSimplifier::IMeshSimplifier> SimplifierPtr = SkeletalSimplifier::MakeMeshSimplifier(Mesh.TexCoordCount(),
+		                                            Mesh.VertexBuffer, (uint32)Mesh.NumVertices(),
 		                                            Mesh.IndexBuffer, (uint32)Mesh.NumIndices(), 
 		                                            CoAlignmentLimit, VolumeImportance, bPreserveVolume,  
 													bEnforceBoneBoundaries, bMergeCoincidentVertBones,
-													bUseLegacyAttrGrad);
+													bUseLegacyAttrGrad, bDeferEdgeCosts);
+	SkeletalSimplifier::IMeshSimplifier& Simplifier = *SimplifierPtr;
 
 	// The simplifier made a deep copy of the mesh.  
 
@@ -1212,7 +1254,7 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 		// Set the bone weight.
 
-		SkeletalSimplifier::FMeshSimplifier::SparseWeightContainerType BoneWeights(BoneWeight);
+		SkeletalSimplifier::IMeshSimplifier::SparseWeightContainerType BoneWeights(BoneWeight);
 		Simplifier.SetSparseAttributeWeights(BoneWeights);
 
 
@@ -1230,6 +1272,12 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 	}
 
+	if (OutCollapseLog != nullptr)
+	{
+		OutCollapseLog->Reset();
+		Simplifier.SetCollapseLog(OutCollapseLog);
+	}
+
 	// Do the actual simplification
 
 	const float ResultError = Simplifier.SimplifyMesh(Terminator);
@@ -1240,11 +1288,27 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 	// Copy the simplified mesh back into Mesh
 
-	Simplifier.OutputMesh(Mesh.VertexBuffer, Mesh.IndexBuffer, bWeldVertexColorAttributes, nullptr);
+	Simplifier.OutputMesh(Mesh.VertexBuffer, Mesh.IndexBuffer, bWeldVertexColorAttributes, nullptr, OutSourceVertIndices, OutSourceTriIndices);
 
 	// There might have some unused verts at the end of the vertex buffer that were generated by the possible duplicates
 
-	Mesh.Compact();
+	if (OutSourceVertIndices != nullptr)
+	{
+		TArray<int32> CompactVertMap;
+		Mesh.Compact(&CompactVertMap);
+
+		TArray<int32> CompactSourceVertIndices;
+		CompactSourceVertIndices.Reserve(CompactVertMap.Num());
+		for (const int32 OutputVertIndex : CompactVertMap)
+		{
+			CompactSourceVertIndices.Add((*OutSourceVertIndices)[OutputVertIndex]);
+		}
+		*OutSourceVertIndices = MoveTemp(CompactSourceVertIndices);
+	}
+	else
+	{
+		Mesh.Compact();
+	}
 
 	return ResultError;
 }
@@ -1795,6 +1859,161 @@ void FQuadricSkeletalMeshReduction::ConvertToFSkeletalMeshLODModel(
 	}
 }
 
+bool FQuadricSkeletalMeshReduction::SimplifyMeshDescription( const FMeshDescription& MeshDescription,
+	                                                         const FSkeletalMeshOptimizationSettings& Settings,
+	                                                         const SkeletalSimplifier::FMeshDescriptionConversionSettings& ConversionSettings,
+	                                                         const FPrioritizedFeatures& PrioritizedFeatures,
+	                                                         const FString& MeshName,
+	                                                         SkeletalSimplifier::FSimplifiedMeshDescription& OutSimplifiedMesh ) const
+{
+	SkeletalSimplifier::FSkinnedSkeletalMesh& Mesh = OutSimplifiedMesh.Mesh;
+	OutSimplifiedMesh.CollapseLog.Reset();
+	OutSimplifiedMesh.SourceVertIndices.Reset();
+	OutSimplifiedMesh.SourceTriIndices.Reset();
+
+	if (!SkeletalSimplifier::ConvertMeshDescriptionToSkinnedSkeletalMesh(MeshDescription, ConversionSettings, MeshName, Mesh, OutSimplifiedMesh.SourceVertexMap))
+	{
+		return false;
+	}
+
+	const int32 NumSourceVerts = Mesh.NumVertices();
+	const int32 NumSourceTriangles = Mesh.NumIndices() / 3;
+	const int32 MaxBonesPerVert = FMath::Clamp(Settings.MaxBonesPerVertex, 0, MAX_TOTAL_INFLUENCES);
+	
+	// The reducer requires a minimum of four triangles to work. Anything less will potentially collapse to nothingness.
+	const bool bProcessGeometry = IsReductionActive(Settings, NumSourceVerts, NumSourceTriangles) && NumSourceTriangles > 3;
+	const bool bProcessBones = (MaxBonesPerVert < MAX_TOTAL_INFLUENCES);
+	OutSimplifiedMesh.bGeometryWasSimplified = bProcessGeometry;
+
+	if (bProcessGeometry)
+	{
+		// Add specialized weights for verts associated with "important" bones or polygon groups
+		UpdateSpecializedVertWeights(PrioritizedFeatures, OutSimplifiedMesh.SourceVertexMap.PolygonGroupIndices, Mesh);
+
+		// Capture the UV bounds from the source mesh.
+		FVector2f  UVBounds[2 * SkeletalSimplifier::MeshVertType::BasicAttrContainerType::NumUVs];
+		ComputeUVBounds(Mesh, UVBounds);
+
+		FBox BoundingBox(ForceInit);
+		for (int32 VertIndex = 0; VertIndex < NumSourceVerts; ++VertIndex)
+		{
+			BoundingBox += FVector(Mesh.VertexBuffer[VertIndex].Position);
+		}
+
+		// Use the bone-aware simplifier
+		// Reducing a mesh description doesn't have to give the mesh that reducing a LOD model gives, so it can take the faster way.
+		// The mesh passed to this function, only has room for 4 UV spaces, so UV spaces beyond that do not participate in collapse
+		// calculations, so UVs that differ between neighboring triangles will not prevent a weld for those triangles/vertices. 
+		constexpr bool bDeferEdgeCosts = true;
+		SimplifyMesh(Settings, FBoxSphereBounds(BoundingBox), Mesh, bDeferEdgeCosts, &OutSimplifiedMesh.CollapseLog, &OutSimplifiedMesh.SourceVertIndices, &OutSimplifiedMesh.SourceTriIndices);
+
+		// Clamp the UVs of the simplified mesh to match the source mesh.
+		ClampUVBounds(UVBounds, Mesh);
+	}
+	else
+	{
+		OutSimplifiedMesh.SourceVertIndices.Reserve(NumSourceVerts);
+		for (int32 VertIndex = 0; VertIndex < NumSourceVerts; ++VertIndex)
+		{
+			OutSimplifiedMesh.SourceVertIndices.Add(VertIndex);
+		}
+
+		OutSimplifiedMesh.SourceTriIndices.Reserve(NumSourceTriangles);
+		for (int32 TriIndex = 0; TriIndex < NumSourceTriangles; ++TriIndex)
+		{
+			OutSimplifiedMesh.SourceTriIndices.Add(TriIndex);
+		}
+	}
+
+	// Reduce the number of bones per-vert
+	if (bProcessBones)
+	{
+		TrimBonesPerVert(Mesh, MaxBonesPerVert);
+	}
+
+	return (Mesh.NumVertices() > 0 && Mesh.NumIndices() > 0);
+}
+
+bool FQuadricSkeletalMeshReduction::ReduceSkeletalMeshDescription(
+	FMeshDescription& OutReducedMesh,
+	const FMeshDescription& InMesh,
+	const FSkeletalMeshOptimizationSettings& ReductionSettings,
+	const FSkeletalMeshDescriptionReductionParams& Params,
+	FSkeletalMeshDescriptionReductionResult* OutResult ) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FQuadricSkeletalMeshReduction::ReduceSkeletalMeshDescription);
+
+	const FSkeletalMeshConstAttributes Attributes(InMesh);
+	const int32 NumBones = Attributes.HasBones() ? Attributes.GetNumBones() : 0;
+
+	if (!Params.BakePoseBoneTransforms.IsEmpty() && Params.BakePoseBoneTransforms.Num() != NumBones)
+	{
+		UE_LOGF(LogSkeletalMeshReduction, Warning, "Mesh %ls was given %d bake pose transforms but has %d bones. Vertices weighted to bones without a transform are left in the reference pose.",
+			*Params.MeshName, Params.BakePoseBoneTransforms.Num(), NumBones);
+	}
+
+	FPrioritizedFeatures PrioritizedFeatures;
+	PrioritizedFeatures.Weight = Params.WeightOfPrioritization;
+
+	if (!Params.BonesToPrioritize.IsEmpty() && NumBones > 0)
+	{
+		// Skin weights refer to bones by their index in the bone elements of the mesh description.
+		const FSkeletalMeshAttributes::FBoneNameAttributesConstRef BoneNames = Attributes.GetBoneNames();
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			if (Params.BonesToPrioritize.Contains(BoneNames.Get(FBoneID(BoneIndex))))
+			{
+				PrioritizedFeatures.BoneIds.Add(BoneIndex);
+			}
+		}
+	}
+
+	for (const FPolygonGroupID PolygonGroupID : Params.PolygonGroupsToPrioritize)
+	{
+		if (InMesh.IsPolygonGroupValid(PolygonGroupID))
+		{
+			PrioritizedFeatures.SectionIds.AddUnique(PolygonGroupID.GetValue());
+		}
+	}
+
+	SkeletalSimplifier::FMeshDescriptionConversionSettings ConversionSettings;
+	ConversionSettings.BoneTransforms = Params.BakePoseBoneTransforms;
+	ConversionSettings.ExcludedPolygonGroups = Params.PolygonGroupsToExclude;
+	ConversionSettings.OverlappingThresholds = Params.OverlappingThresholds;
+
+	SkeletalSimplifier::FSimplifiedMeshDescription SimplifiedMesh;
+	if (!SimplifyMeshDescription(InMesh, ReductionSettings, ConversionSettings, PrioritizedFeatures, Params.MeshName, SimplifiedMesh))
+	{
+		return false;
+	}
+
+	if (OutResult)
+	{
+		OutResult->NumSourceVertices = static_cast<uint32>(SimplifiedMesh.SourceVertexMap.VertexIDs.Num());
+		OutResult->NumSourceTriangles = static_cast<uint32>(SimplifiedMesh.SourceVertexMap.TriangleIDs.Num());
+		OutResult->bGeometryWasReduced = SimplifiedMesh.bGeometryWasSimplified;
+	}
+
+	if (Params.bRequireActiveReduction && !SimplifiedMesh.bGeometryWasSimplified)
+	{
+		return true;
+	}
+
+	SkeletalSimplifier::FMeshDescriptionOutputSettings OutputSettings;
+	OutputSettings.bInterpolateInfluences = (Params.InfluenceTransfer == ESkeletalMeshReductionInfluenceTransfer::Interpolated);
+	OutputSettings.MaxBonesPerVertex = ReductionSettings.MaxBonesPerVertex;
+	OutputSettings.BoneTransforms = Params.BakePoseBoneTransforms;
+	OutputSettings.BonesToRemove = Params.BonesToRemove;
+	OutputSettings.NearestVertexUVChannels = Params.NearestVertexUVChannels;
+
+	// Built on the side so that the source can also be the destination, and so that a failure leaves the destination alone.
+	FMeshDescription ReducedMesh;
+	SkeletalSimplifier::BuildSimplifiedMeshDescription(InMesh, SimplifiedMesh, OutputSettings, ReducedMesh);
+	OutReducedMesh = MoveTemp(ReducedMesh);
+
+	return true;
+}
+
 bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshLODModel& SrcModel,
 														    FSkeletalMeshLODModel& OutSkeletalMeshLODModel,
 														    const FString& SkeletalMeshName,
@@ -1864,7 +2083,9 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 				ComputeUVBounds(SkinnedSkeletalMesh, UVBounds);
 			
 				// Use the bone-aware simplifier
-				SimplifyMesh(Settings, Bounds, SkinnedSkeletalMesh);
+				// Costs are computed straight away, so that existing meshes reduce to what they did before.
+				const bool bDeferEdgeCosts = false;
+				SimplifyMesh(Settings, Bounds, SkinnedSkeletalMesh, bDeferEdgeCosts);
 
 				// Clamp the UVs of the simplified mesh to match the source mesh.
 				ClampUVBounds(UVBounds, SkinnedSkeletalMesh);

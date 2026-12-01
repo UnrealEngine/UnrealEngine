@@ -10,12 +10,13 @@ const int32 SkeletalSimplifier::LinearAlgebra::SymmetricMatrix::Mapping[9] = { 0
 
 
 //=============
-// FMeshSimplifier
+// TMeshSimplifier
 //=============
-SkeletalSimplifier::FMeshSimplifier::FMeshSimplifier(const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
+template <int32 NumDenseAttrs>
+SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::TMeshSimplifier(const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
 	const uint32* InSrcIndexes, const uint32 InNumSrcIndexes,
 	const float CoAlignmentLimit, const float VolumeImportanceValue, const bool VolumeConservation, const bool bEnforceBoundaries, 
-	const bool bMergeCoincidentVertBones, const bool bUseLegacyAttrGradient)
+	const bool bMergeCoincidentVertBones, const bool bUseLegacyAttrGradient, const bool bInDeferEdgeCosts)
 	:
 	coAlignmentLimit(CoAlignmentLimit),
 	VolumeImportance(VolumeImportanceValue),
@@ -23,15 +24,16 @@ SkeletalSimplifier::FMeshSimplifier::FMeshSimplifier(const MeshVertType* InSrcVe
 	bCheckBoneBoundaries(bEnforceBoundaries),
 	bMergeBonesOnCoincidentVerts(bMergeCoincidentVertBones),
 	bUseLegacyAttrGrad(bUseLegacyAttrGradient),
+	bDeferEdgeCosts(bInDeferEdgeCosts),
 	MeshManager(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes, bMergeCoincidentVertBones)
 {
 
-	// initialize the weights to be unit
-	int32 NumBaseAttrs = MeshVertType::NumBaseAttributes();
-	BasicAttrWeights.Reset();
-	checkSlow(NumBaseAttrs == BasicAttrWeights.Num());
+	static_assert(NumDenseAttrs <= IMeshSimplifier::DenseVecDType::Size, "The quadrics can't have room for more basic attributes than the verts have.");
 
-	for (int32 i = 0; i < MeshVertType::NumBaseAttributes(); ++i)
+	// initialize the weights to be unit
+	BasicAttrWeights.Reset();
+
+	for (int32 i = 0; i < BasicAttrWeights.Num(); ++i)
 	{
 		BasicAttrWeights.SetElement(i, 1.);
 	}
@@ -49,36 +51,51 @@ SkeletalSimplifier::FMeshSimplifier::FMeshSimplifier(const MeshVertType* InSrcVe
 
 
 
-SkeletalSimplifier::FMeshSimplifier::~FMeshSimplifier()
+template <int32 NumDenseAttrs>
+SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::~TMeshSimplifier()
 {
 }
 
-void SkeletalSimplifier::FMeshSimplifier::SetBoundaryConstraintWeight(const double Weight)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetBoundaryConstraintWeight(const double Weight)
 {
 	BoundaryConstraintWeight = Weight;
 }
 
-void SkeletalSimplifier::FMeshSimplifier::SetAttributeWeights(const DenseVecDType& Weights)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetAttributeWeights(const DenseVecDType& Weights)
 {
 	// Make sure we have enough weights for the basic attrs.
 	check(Weights.Num() == MeshVertType::BasicAttrContainerType::Size());
 
-	BasicAttrWeights = Weights;
+	for (int32 i = 0; i < NumDenseAttrs; ++i)
+	{
+		BasicAttrWeights[i] = Weights[i];
+	}
+
+	// The quadrics have no room for the rest of the attributes, which is only the same as having room for them when they have no weight at all.
+	for (int32 i = NumDenseAttrs; i < Weights.Num(); ++i)
+	{
+		check(Weights[i] == 0.);
+	}
 }
 
-void SkeletalSimplifier::FMeshSimplifier::SetSparseAttributeWeights(const SparseWeightContainerType& SparseWeights)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetSparseAttributeWeights(const SparseWeightContainerType& SparseWeights)
 {
 	AdditionalAttrWeights = SparseWeights;
 }
 
 
-void SkeletalSimplifier::FMeshSimplifier::SetBoundaryLocked()
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetBoundaryLocked()
 {
 	MeshManager.FlagBoundary(ESimpElementFlags::SIMP_LOCKED);
 
 }
 
-void SkeletalSimplifier::FMeshSimplifier::SetColorEdgeLocked(float ColorDistThreshold)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetColorEdgeLocked(float ColorDistThreshold)
 {
 
 	auto IsDifferntColor = [ColorDistThreshold](const SimpVertType* ASimpVert, const SimpVertType* BSimpVert)->bool
@@ -100,16 +117,65 @@ void SkeletalSimplifier::FMeshSimplifier::SetColorEdgeLocked(float ColorDistThre
 
 }
 
-void SkeletalSimplifier::FMeshSimplifier::SetBoxCornersLocked()
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetBoxCornersLocked()
 {
 
 	MeshManager.FlagBoxCorners(ESimpElementFlags::SIMP_LOCKED);
 }
 
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::SetCollapseLog(FCollapseLog* InCollapseLog)
+{
+	CollapseLog = InCollapseLog;
+}
 
-void SkeletalSimplifier::FMeshSimplifier::InitCosts()
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::RecordEdgeCollapse(const SimpEdgeType& Edge, const EdgeUpdateTupleArray& VertexUpdateArray)
+{
+	checkSlow(CollapseLog != nullptr);
+	checkSlow(VertexUpdateArray.Num() > 0);
+
+	const FVector3f& Position0 = Edge.v0->vert.GetPos();
+	const FVector3f& Position1 = Edge.v1->vert.GetPos();
+	const FVector3f CollapsedPosition = VertexUpdateArray[0].Get<2>().GetPos();
+
+	const FVector3f EdgeVector = Position1 - Position0;
+	const float EdgeLengthSquared = EdgeVector.SizeSquared();
+
+	FCollapseLog::FEdgeCollapse& EdgeCollapse = CollapseLog->EdgeCollapses.AddDefaulted_GetRef();
+	EdgeCollapse.FirstVertexPairIndex = CollapseLog->VertexPairs.Num();
+	EdgeCollapse.NumVertexPairs = VertexUpdateArray.Num();
+	EdgeCollapse.Vertex0Index = static_cast<int32>(MeshManager.GetVertIndex(Edge.v0));
+	EdgeCollapse.Vertex1Index = static_cast<int32>(MeshManager.GetVertIndex(Edge.v1));
+	if (EdgeLengthSquared > UE_SMALL_NUMBER)
+	{
+		EdgeCollapse.Alpha = FMath::Clamp(FVector3f::DotProduct(CollapsedPosition - Position0, EdgeVector) / EdgeLengthSquared, 0.0f, 1.0f);
+	}
+
+	for (const EdgeUpdateTuple& EdgeUpdate : VertexUpdateArray)
+	{
+		const SimpVertType* Vertex0 = EdgeUpdate.Get<0>();
+		const SimpVertType* Vertex1 = EdgeUpdate.Get<1>();
+
+		FCollapseLog::FVertexPair& VertexPair = CollapseLog->VertexPairs.AddDefaulted_GetRef();
+		VertexPair.Vertex0Index = (Vertex0 != nullptr) ? static_cast<int32>(MeshManager.GetVertIndex(Vertex0)) : INDEX_NONE;
+		VertexPair.Vertex1Index = (Vertex1 != nullptr) ? static_cast<int32>(MeshManager.GetVertIndex(Vertex1)) : INDEX_NONE;
+	}
+}
+
+
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::InitCosts()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkeletalSimplifier::InitCosts);
+
+	// The cost of an edge can't be computed in parallel, as it marks the verts and tris around the edge while it works.
+	// The quadrics that the costs are computed from only read the mesh, and so can.
+	QuadricCache.ComputeAllWedgeQuadrics([this](const SimpTriType& Tri) -> WedgeQuadricType
+	{
+		return ComputeTriQuadric(Tri);
+	});
 
 	const int32 NumEdges = MeshManager.TotalNumEdges();
 	for (int i = 0; i < NumEdges; ++i)
@@ -123,7 +189,8 @@ void SkeletalSimplifier::FMeshSimplifier::InitCosts()
 
 
 
-FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray, TArray< WedgeQuadricType, TInlineAllocator<16> >& wedgeQuadricArray, Quadrics::FEdgeQuadric& edgeQuadric)
+template <int32 NumDenseAttrs>
+FVector SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseVertsPos(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray, TArray< WedgeQuadricType, TInlineAllocator<16> >& wedgeQuadricArray, Quadrics::FEdgeQuadric& edgeQuadric)
 {
 
 	typedef SkeletalSimplifier::Quadrics::TQuadricOptimizer<WedgeQuadricType>      OptimizerType;
@@ -140,6 +207,14 @@ FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdg
 
 	OptimizerType  Optimizer;
 
+	// The new verts are left without bones, which saves copying them for every edge whose cost is computed.
+	// Bones take no part in the quadrics, and a collapse sets the bones of its new verts afterwards.
+	const auto AddNewVert = [&EdgeAndNewVertArray](SimpVertType* Vert0, SimpVertType* Vert1, const MeshVertType& SourceVert)
+	{
+		EdgeUpdateTuple& NewVert = EdgeAndNewVertArray.Emplace_GetRef(Vert0, Vert1, MeshVertType());
+		NewVert.Get<2>().CopyWithoutBones(SourceVert);
+	};
+
 	//LockVertFlags(SIMP_MARK1);
 
 	edge->v0->EnableFlagsGroup(SIMP_MARK1);
@@ -152,11 +227,10 @@ FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdg
 		checkSlow(e->v0->adjTris.Num() > 0);
 		checkSlow(e->v1->adjTris.Num() > 0);
 
-		EdgeAndNewVertArray.Emplace(e->v0, e->v1, e->v1->vert);
+		AddNewVert(e->v0, e->v1, e->v1->vert);
 
-		WedgeQuadricType quadric = GetWedgeQuadric(e->v0);
-		                 quadric += GetWedgeQuadric(e->v1);
-		wedgeQuadricArray.Add(quadric);
+		WedgeQuadricType& quadric = wedgeQuadricArray.Emplace_GetRef(GetWedgeQuadric(e->v0));
+		quadric += GetWedgeQuadric(e->v1);
 
 
 		e->v0->DisableFlags(SIMP_MARK1);
@@ -171,10 +245,9 @@ FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdg
 		if (v->TestFlags(SIMP_MARK1))
 		{
 			//newVerts.Add(v->vert);
-			EdgeAndNewVertArray.Emplace(v, nullptr, v->vert);
+			AddNewVert(v, nullptr, v->vert);
 
-			WedgeQuadricType quadric = GetWedgeQuadric(v);
-			wedgeQuadricArray.Add(quadric);
+			wedgeQuadricArray.Add(GetWedgeQuadric(v));
 
 
 			v->DisableFlags(SIMP_MARK1);
@@ -186,10 +259,9 @@ FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdg
 	do {
 		if (v->TestFlags(SIMP_MARK1))
 		{
-			EdgeAndNewVertArray.Emplace(nullptr, v, v->vert);
+			AddNewVert(nullptr, v, v->vert);
 
-			WedgeQuadricType quadric = GetWedgeQuadric(v);
-			wedgeQuadricArray.Add(quadric);
+			wedgeQuadricArray.Add(GetWedgeQuadric(v));
 
 
 			v->DisableFlags(SIMP_MARK1);
@@ -271,7 +343,8 @@ FVector SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsPos(SimpEdg
 }
 
 
-void SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVerts(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseVerts(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
 {
 	// The newVerts are going to be populated by this function.
 
@@ -284,7 +357,8 @@ void SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVerts(SimpEdgeType*
 	ComputeEdgeCollapseVertsAndQuadrics(edge, EdgeAndNewVertArray, edgeQuadric, wedgeQuadricArray);
 }
 
-void SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsAndFixBones(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseVertsAndFixBones(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
 {
 	ComputeEdgeCollapseVerts(edge, EdgeAndNewVertArray);
 
@@ -320,7 +394,8 @@ void SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsAndFixBones(Si
 }
 
 
-double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsAndCost(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
+template <int32 NumDenseAttrs>
+double SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseVertsAndCost(SimpEdgeType* edge, EdgeUpdateTupleArray& EdgeAndNewVertArray)
 {
 	// The newVerts are going to be populated by this function.
 
@@ -349,7 +424,8 @@ double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseVertsAndCost(Simp
 
 
 
-float SkeletalSimplifier::FMeshSimplifier::CalculateNormalShift(const SimpTriType& tri, const SimpVertType* oldVert, const FVector& Pos) const 
+template <int32 NumDenseAttrs>
+float SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::CalculateNormalShift(const SimpTriType& tri, const SimpVertType* oldVert, const FVector& Pos) const 
 {
 	uint32 k;
 	if ( oldVert== tri.verts[0])
@@ -379,7 +455,8 @@ float SkeletalSimplifier::FMeshSimplifier::CalculateNormalShift(const SimpTriTyp
 	return (bValid) ? FVector::DotProduct(n0, n1) : 1.f;
 }
 
-double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseCost(SimpEdgeType* edge)
+template <int32 NumDenseAttrs>
+double SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::ComputeEdgeCollapseCost(SimpEdgeType* edge)
 {
 
 
@@ -622,13 +699,15 @@ double SkeletalSimplifier::FMeshSimplifier::ComputeEdgeCollapseCost(SimpEdgeType
 }
 
 
-int32 SkeletalSimplifier::FMeshSimplifier::CountDegenerates() const
+template <int32 NumDenseAttrs>
+int32 SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::CountDegenerates() const
 {
 	return MeshManager.CountDegeneratesTris();
 }
 
 
-void SkeletalSimplifier::FMeshSimplifier::OutputMesh(MeshVertType* verts, uint32* indexes, bool bWeldVtxColorAttrs, TArray<int32>* LockedVerts)
+template <int32 NumDenseAttrs>
+void SkeletalSimplifier::TMeshSimplifier<NumDenseAttrs>::OutputMesh(MeshVertType* verts, uint32* indexes, bool bWeldVtxColorAttrs, TArray<int32>* LockedVerts, TArray<int32>* OutSourceVertIndices, TArray<int32>* OutSourceTriIndices)
 {
 
 	if(bMergeBonesOnCoincidentVerts)
@@ -665,6 +744,37 @@ void SkeletalSimplifier::FMeshSimplifier::OutputMesh(MeshVertType* verts, uint32
 		MeshManager.WeldNonSplitBasicAttributes(FSimplifierMeshManager::EVtxElementWeld::Color);
 	}
 
-	MeshManager.OutputMesh(verts, indexes, LockedVerts);
+	MeshManager.OutputMesh(verts, indexes, LockedVerts, OutSourceVertIndices, OutSourceTriIndices);
 
+}
+
+TUniquePtr<SkeletalSimplifier::IMeshSimplifier> SkeletalSimplifier::MakeMeshSimplifier(const int32 NumTexCoords,
+	const MeshVertType* InSrcVerts, const uint32 InNumSrcVerts,
+	const uint32* InSrcIndexes, const uint32 InNumSrcIndexes,
+	const float CoAlignmentLimit, const float VolumeImportanceValue, const bool VolumeConservation, const bool bEnforceBoundaries,
+	const bool bMergeCoincidentVertBones, const bool bUseLegacyAttrGradient, const bool bInDeferEdgeCosts)
+{
+	// The texture coordinates are the last of the basic attributes, with two attributes each.
+	constexpr int32 MaxNumTexCoords = MeshVertType::BasicAttrContainerType::NumUVs;
+	constexpr int32 NumBasicAttrs = IMeshSimplifier::DenseVecDType::Size;
+	static_assert(MaxNumTexCoords == 4, "A simplifier has to be made for each number of texture coordinates.");
+
+	switch (NumTexCoords)
+	{
+	case 0:
+		return MakeUnique<TMeshSimplifier<NumBasicAttrs - 8>>(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes,
+			CoAlignmentLimit, VolumeImportanceValue, VolumeConservation, bEnforceBoundaries, bMergeCoincidentVertBones, bUseLegacyAttrGradient, bInDeferEdgeCosts);
+	case 1:
+		return MakeUnique<TMeshSimplifier<NumBasicAttrs - 6>>(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes,
+			CoAlignmentLimit, VolumeImportanceValue, VolumeConservation, bEnforceBoundaries, bMergeCoincidentVertBones, bUseLegacyAttrGradient, bInDeferEdgeCosts);
+	case 2:
+		return MakeUnique<TMeshSimplifier<NumBasicAttrs - 4>>(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes,
+			CoAlignmentLimit, VolumeImportanceValue, VolumeConservation, bEnforceBoundaries, bMergeCoincidentVertBones, bUseLegacyAttrGradient, bInDeferEdgeCosts);
+	case 3:
+		return MakeUnique<TMeshSimplifier<NumBasicAttrs - 2>>(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes,
+			CoAlignmentLimit, VolumeImportanceValue, VolumeConservation, bEnforceBoundaries, bMergeCoincidentVertBones, bUseLegacyAttrGradient, bInDeferEdgeCosts);
+	default:
+		return MakeUnique<TMeshSimplifier<NumBasicAttrs>>(InSrcVerts, InNumSrcVerts, InSrcIndexes, InNumSrcIndexes,
+			CoAlignmentLimit, VolumeImportanceValue, VolumeConservation, bEnforceBoundaries, bMergeCoincidentVertBones, bUseLegacyAttrGradient, bInDeferEdgeCosts);
+	}
 }

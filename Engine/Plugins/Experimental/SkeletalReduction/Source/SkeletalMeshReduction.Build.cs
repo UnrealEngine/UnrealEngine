@@ -50,7 +50,10 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"AnimationBlueprintLibrary",
                     "MeshBoneReduction",
-                    "ClothingSystemRuntimeCommon"
+                    "ClothingSystemRuntimeCommon",
+					"MeshDescription",
+					"StaticMeshDescription",
+					"SkeletalMeshDescription"
 					// ... add private dependencies that you statically link with here ...
                     // QuadricMeshReduction is only for testing
 				}

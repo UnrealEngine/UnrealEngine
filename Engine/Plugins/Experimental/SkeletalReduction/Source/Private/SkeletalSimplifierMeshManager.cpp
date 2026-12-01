@@ -20,8 +20,7 @@ SkeletalSimplifier::FSimplifierMeshManager::FSimplifierMeshManager(const MeshVer
 	NumSrcVerts(InNumSrcVerts),
 	NumSrcTris(InNumSrcIndexes / 3),
 	ReducedNumVerts(InNumSrcVerts),
-	ReducedNumTris(InNumSrcIndexes / 3),
-	EdgeVertIdHashMap(1 << FMath::Min(16u, FMath::FloorLog2(InNumSrcVerts)))
+	ReducedNumTris(InNumSrcIndexes / 3)
 {
 	// Allocate verts and tris
 	VertArray.Empty();
@@ -86,7 +85,12 @@ SkeletalSimplifier::FSimplifierMeshManager::FSimplifierMeshManager(const MeshVer
 	GroupEdges(EdgeArray);
 
 	{
-		EdgeVertIdHashMap.Resize(EdgeArray.Num());
+		// One bucket or more per edge, so that the chain of edges walked to look one up stays short, however large the mesh is.
+		const uint32 NumEdges = static_cast<uint32>(EdgeArray.Num());
+		if (NumEdges > 0)
+		{
+			EdgeVertIdHashMap.Clear(FMath::RoundUpToPowerOfTwo(NumEdges), NumEdges);
+		}
 		{
 			TArray<int32> HashValues;
 			ResizeArray(HashValues, EdgeArray.Num());
@@ -1742,8 +1746,16 @@ bool SkeletalSimplifier::FSimplifierMeshManager::CollapseEdge(SimpEdgeType * Edg
 	return true;
 }
 
-void SkeletalSimplifier::FSimplifierMeshManager::OutputMesh(MeshVertType* verts, uint32* indexes, TArray<int32>* LockedVerts)
+void SkeletalSimplifier::FSimplifierMeshManager::OutputMesh(MeshVertType* verts, uint32* indexes, TArray<int32>* LockedVerts, TArray<int32>* OutSourceVertIndices, TArray<int32>* OutSourceTriIndices)
 {
+	if (OutSourceVertIndices != nullptr)
+	{
+		OutSourceVertIndices->Reset();
+	}
+	if (OutSourceTriIndices != nullptr)
+	{
+		OutSourceTriIndices->Reset();
+	}
 
 
 
@@ -1762,6 +1774,11 @@ void SkeletalSimplifier::FSimplifierMeshManager::OutputMesh(MeshVertType* verts,
 	{
 		if (TriArray[i].TestFlags(SIMP_REMOVED))
 			continue;
+
+		if (OutSourceTriIndices != nullptr)
+		{
+			OutSourceTriIndices->Add(i);
+		}
 
 		// TODO this is sloppy. There should be no duped verts. Alias by index.
 		for (int j = 0; j < 3; j++)
@@ -1789,6 +1806,10 @@ void SkeletalSimplifier::FSimplifierMeshManager::OutputMesh(MeshVertType* verts,
 
 				HashTable.Add(hash, numV);
 				verts[numV] = vert->vert;
+				if (OutSourceVertIndices != nullptr)
+				{
+					OutSourceVertIndices->Add(static_cast<int32>(GetVertIndex(vert)));
+				}
 				indexes[numI++] = numV;
 				numV++;
 			}

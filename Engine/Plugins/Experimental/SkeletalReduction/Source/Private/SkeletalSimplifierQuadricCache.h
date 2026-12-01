@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Async/ParallelFor.h"
 #include "SkeletalSimplifierMeshManager.h"
 #include "SkeletalSimplifierQuadrics.h"
 
@@ -39,9 +40,19 @@ namespace SkeletalSimplifier
 		*
 		* @param v                  The vert
 		* @param TriQuadricFactor   Method to compute new quadric from a triangle
+		* @return The quadric held by the cache, which is the one to copy from. It changes when the quadric of the vert is next computed.
 		*/
 		template <typename TriQuadricFatoryType>
-		WedgeQuadricType GetWedgeQuadric(SimpVertType* v, const TriQuadricFatoryType& TriQuadricFactory);
+		const WedgeQuadricType& GetWedgeQuadric(SimpVertType* v, const TriQuadricFatoryType& TriQuadricFactory);
+
+		/**
+		* Compute the quadric of every triangle and vert of the mesh in parallel, as GetWedgeQuadric would on demand.
+		* The functor is called from several threads at once.
+		*
+		* @param TriQuadricFactor   Method to compute new quadric from a triangle
+		*/
+		template <typename TriQuadricFatoryType>
+		void ComputeAllWedgeQuadrics(const TriQuadricFatoryType& TriQuadricFactory);
 
 
 		/**
@@ -161,7 +172,7 @@ namespace SkeletalSimplifier
 
 	template <typename WedgeQuadricType>
 	template <typename TriQuadricFatoryType>
-	WedgeQuadricType TQuadricCache< WedgeQuadricType>::GetWedgeQuadric(SimpVertType* v, const TriQuadricFatoryType& TriQuadricFactory)
+	const WedgeQuadricType& TQuadricCache< WedgeQuadricType>::GetWedgeQuadric(SimpVertType* v, const TriQuadricFatoryType& TriQuadricFactory)
 	{
 		// checks to verify the cache has been registered
 		checkSlow(sVerts != NULL);
@@ -189,18 +200,50 @@ namespace SkeletalSimplifier
 			}
 			else
 			{
-				WedgeQuadricType triQuadric = TriQuadricFactory(*tri);
-				vertQuadric += triQuadric;
-
 				TriQuadricsValid[TriIndex] = true;
-				TriQuadrics[TriIndex] = triQuadric;
+				TriQuadrics[TriIndex] = TriQuadricFactory(*tri);
+
+				vertQuadric += TriQuadrics[TriIndex];
 			}
 		}
 
 		VertQuadricsValid[VertIndex] = true;
 		VertQuadrics[VertIndex] = vertQuadric;
 
-		return vertQuadric;
+		return VertQuadrics[VertIndex];
+	}
+
+
+	template <typename WedgeQuadricType>
+	template <typename TriQuadricFatoryType>
+	void TQuadricCache< WedgeQuadricType>::ComputeAllWedgeQuadrics(const TriQuadricFatoryType& TriQuadricFactory)
+	{
+		// checks to verify the cache has been registered
+		checkSlow(sVerts != nullptr);
+		checkSlow(sTris != nullptr);
+
+		constexpr int32 MinBatchSize = 1024;
+
+		ParallelFor(TEXT("SkeletalSimplifier.TriQuadrics"), TriQuadrics.Num(), MinBatchSize, [this, &TriQuadricFactory](int32 TriIndex)
+		{
+			TriQuadrics[TriIndex] = TriQuadricFactory(sTris[TriIndex]);
+		});
+		TriQuadricsValid.Init(true, TriQuadrics.Num());
+
+		// The tri quadrics are summed in the order that GetWedgeQuadric sums them, so that the result is the same to the last bit.
+		ParallelFor(TEXT("SkeletalSimplifier.VertQuadrics"), VertQuadrics.Num(), MinBatchSize, [this](int32 VertIndex)
+		{
+			// need this cast because the const version is missing on the vert..
+			SimpVertType& Vert = const_cast<SimpVertType&>(sVerts[VertIndex]);
+
+			WedgeQuadricType VertQuadric;
+			for (auto TriIter = Vert.adjTris.Begin(); TriIter != Vert.adjTris.End(); ++TriIter)
+			{
+				VertQuadric += TriQuadrics[GetTriIndex(*TriIter)];
+			}
+			VertQuadrics[VertIndex] = VertQuadric;
+		});
+		VertQuadricsValid.Init(true, VertQuadrics.Num());
 	}
 
 

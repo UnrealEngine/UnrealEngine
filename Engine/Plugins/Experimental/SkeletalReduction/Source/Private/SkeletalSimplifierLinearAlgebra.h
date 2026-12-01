@@ -972,12 +972,12 @@ namespace SkeletalSimplifier
 			}
 
 			/**
-			* Construct from Wrapped  Array.
+			* Construct from the leading elements of a Wrapped Array.
 			*/
 			TDenseVecD(const TDenseArrayWrapper<float>& FloatArrayWrapper)
 			{
 				int32 NumElements = FloatArrayWrapper.Num();
-				checkSlow(NumElements == SIZE);
+				checkSlow(NumElements >= SIZE);
 
 				for (int32 i = 0; i < SIZE; ++i)
 				{
@@ -1298,8 +1298,8 @@ namespace SkeletalSimplifier
 
 		/**
 		* Construct the outer product Va . Transpose(Va)
-		* This will result in a operator that will give the scaled projection of a vector
-		* onto Va.  (scaled by va.lenghtsqrd)
+		* This will result in an operator that will give the scaled projection of a vector
+		* onto Va.  (scaled by va.lengthsqrd)
 		*/
 		static SymmetricMatrix ScaledProjectionOperator(const Vec3d& Vect)
 		{
