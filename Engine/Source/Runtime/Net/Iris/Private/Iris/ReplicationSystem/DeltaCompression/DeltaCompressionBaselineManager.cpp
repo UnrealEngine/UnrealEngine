@@ -482,6 +482,34 @@ FDeltaCompressionBaseline FDeltaCompressionBaselineManager::CreateBaseline(uint3
 	return Baseline;
 }
 
+bool FDeltaCompressionBaselineManager::IsCreateBaselineNoOp(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex) const
+{
+	if (!DeltaCompressionEnabledObjects.GetBit(ObjectIndex))
+	{
+		return true;
+	}
+
+	const ObjectInfoIndexType ObjectInfoIndex = ObjectIndexToObjectInfoIndex[ObjectIndex];
+	if (ObjectInfoIndex == InvalidObjectInfoIndex)
+	{
+		return true;
+	}
+
+	// CreateBaseline releases a valid baseline in the slot before it decides whether to create a new one.
+	const FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
+	if (ObjectInfo->BaselinesForConnections[ConnId].Baselines[BaselineIndex].IsValid())
+	{
+		return false;
+	}
+
+	if (BaselineSharingContext.ObjectInfoIndicesWithNewBaseline.GetBit(ObjectInfoIndex))
+	{
+		return false;
+	}
+
+	return !IsAllowedToCreateBaselineForObject(ConnId, ObjectIndex, ObjectInfo, ObjectInfoIndex);
+}
+
 void FDeltaCompressionBaselineManager::DestroyBaseline(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex)
 {
 	DestroyBaseline(ConnId, ObjectIndex, BaselineIndex, EChangeMaskBehavior::Discard);

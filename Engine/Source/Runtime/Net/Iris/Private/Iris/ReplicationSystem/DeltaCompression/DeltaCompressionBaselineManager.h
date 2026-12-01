@@ -93,6 +93,9 @@ public:
 	 */
 	FDeltaCompressionBaseline CreateBaseline(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex);
 
+	/** Returns true if CreateBaseline with the same arguments would return an invalid baseline and leave the manager untouched. */
+	bool IsCreateBaselineNoOp(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex) const;
+
 	/** Destroys a baseline if it's valid. */
 	void DestroyBaseline(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex);
 	/**

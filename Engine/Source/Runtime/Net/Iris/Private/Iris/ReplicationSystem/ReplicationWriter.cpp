@@ -99,6 +99,9 @@ static int32 GReplicationWriterReplicationRecordStarvationThreshold = 1000;
 static FAutoConsoleVariableRef CVarReplicationWriterReplicationRecordStarvationThreshold(TEXT("net.Iris.ReplicationWriterReplicationRecordStarvationThreshold"), GReplicationWriterReplicationRecordStarvationThreshold,
 	TEXT("How many ReplicationRecords need to be left in order to proceed with replication as normal. Below this threshold replication will be limited to OOB attachments and huge objects until there are more ReplicationRecords available."));
 
+static bool bUseSharedBaselineLock = true;
+static FAutoConsoleVariableRef CVarUseSharedBaselineLock(TEXT("net.Iris.ReplicationWriter.UseSharedBaselineLock"), bUseSharedBaselineLock, TEXT("When writing a delta compressed object, take the baseline manager lock shared to look up the baseline and to find out whether one would be created, and exclusive only to create or invalidate one. If false, the lock is always taken exclusive."));
+
 static bool bValidateObjectsWithDirtyChanges = true;
 static FAutoConsoleVariableRef CvarValidateObjectsWithDirtyChanges(TEXT("net.Iris.ReplicationWriter.ValidateObjectsWithDirtyChanges"), bValidateObjectsWithDirtyChanges, TEXT("Ensure that we don't try to mark invalid objects as dirty when they shouldn't."));
 
@@ -2969,37 +2972,61 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			// If the last transmitted baseline is acknowledged we can request a new baseline to be stored for the current state, we cannot compress against it until it has been acknowledged
 			if (Info.IsDeltaCompressionEnabled)
 			{
-				UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
-				// Lookup current baseline that we should compress against
-				if (Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
+				// Only CreateBaseline modifies the baseline manager, and an invalidated baseline always leads to one.
+				const bool bWantsNewBaseline = Info.PendingBaselineIndex == FDeltaCompressionBaselineManager::InvalidBaselineIndex;
+				const bool bHasAckedBaseline = Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex;
+				bool bNeedsBaselineWriteAccess = !bUseSharedBaselineLock;
+				if (!bNeedsBaselineWriteAccess && (bHasAckedBaseline || bWantsNewBaseline))
 				{
-					CurrentBaseline = BaselineManager->GetBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
-
-					// If we cannot find the baseline it has become invalidated, if that is the case we must invalidate all tracking and request a new baseline to be created
-					if (!CurrentBaseline.IsValid())
+					UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineReadOnly(BaselineManager, false));
+					if (bHasAckedBaseline)
 					{
-						InvalidateBaseline(InternalIndex, Info);
+						CurrentBaseline = BaselineManager->GetBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
+						bNeedsBaselineWriteAccess = !CurrentBaseline.IsValid();
+					}
+
+					// The creation policy often declines. That is known without modifying the manager.
+					if (!bNeedsBaselineWriteAccess && bWantsNewBaseline)
+					{
+						const uint32 NextBaselineIndex = bIsInitialState ? 0U : (Info.LastAckedBaselineIndex + 1U) % FDeltaCompressionBaselineManager::MaxBaselineCount;
+						bNeedsBaselineWriteAccess = !BaselineManager->IsCreateBaselineNoOp(Parameters.ConnectionId, InternalIndex, NextBaselineIndex);
 					}
 				}
 
-				if (Info.PendingBaselineIndex == FDeltaCompressionBaselineManager::InvalidBaselineIndex)
+				if (bNeedsBaselineWriteAccess)
 				{
-					// For new objects we start with baselineindex 0
-					const uint32 NextBaselineIndex = bIsInitialState ? 0U : (Info.LastAckedBaselineIndex + 1U) % FDeltaCompressionBaselineManager::MaxBaselineCount;
-					FDeltaCompressionBaseline NewBaseline = BaselineManager->CreateBaseline(Parameters.ConnectionId, InternalIndex, NextBaselineIndex);				
-					if (NewBaseline.IsValid())
+					UE_IRIS_PARALLEL_EXPR(FScopedBaselineAccess BaselineRW(BaselineManager, true));
+					// Lookup current baseline that we should compress against
+					if (Info.LastAckedBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
 					{
-						CreatedBaselineIndex = NextBaselineIndex;
+						CurrentBaseline = BaselineManager->GetBaseline(Parameters.ConnectionId, InternalIndex, Info.LastAckedBaselineIndex);
 
-						// $IRIS: $TODO: Currently due to how repnotifies are implemented we might have to write an extra changemask when sending a new baseline to avoid extra calls to repnotifies
-						// Modify changemask to include any data we have in flight to ensure baseline integrity on receiving end
-						if (PatchupObjectChangeMaskWithInflightChanges(InternalIndex, Info))
+						// If we cannot find the baseline it has become invalidated, if that is the case we must invalidate all tracking and request a new baseline to be created
+						if (!CurrentBaseline.IsValid())
 						{
-							// Mask off changemasks that may have been disabled due to conditionals.
-							ApplyFilterToChangeMask(OutBatchInfo.ParentInternalIndex, InternalIndex, Info, ObjectData.Protocol, ReplicatedObjectStateBuffer, bIsInitialState);
+							InvalidateBaseline(InternalIndex, Info);
 						}
+					}
 
-						UE_LOG_REPWRITER(VeryVerbose, "Created new baseline %u for ( InternalIndex: %u )", CreatedBaselineIndex, InternalIndex);
+					if (Info.PendingBaselineIndex == FDeltaCompressionBaselineManager::InvalidBaselineIndex)
+					{
+						// For new objects we start with baselineindex 0
+						const uint32 NextBaselineIndex = bIsInitialState ? 0U : (Info.LastAckedBaselineIndex + 1U) % FDeltaCompressionBaselineManager::MaxBaselineCount;
+						FDeltaCompressionBaseline NewBaseline = BaselineManager->CreateBaseline(Parameters.ConnectionId, InternalIndex, NextBaselineIndex);				
+						if (NewBaseline.IsValid())
+						{
+							CreatedBaselineIndex = NextBaselineIndex;
+
+							// $IRIS: $TODO: Currently due to how repnotifies are implemented we might have to write an extra changemask when sending a new baseline to avoid extra calls to repnotifies
+							// Modify changemask to include any data we have in flight to ensure baseline integrity on receiving end
+							if (PatchupObjectChangeMaskWithInflightChanges(InternalIndex, Info))
+							{
+								// Mask off changemasks that may have been disabled due to conditionals.
+								ApplyFilterToChangeMask(OutBatchInfo.ParentInternalIndex, InternalIndex, Info, ObjectData.Protocol, ReplicatedObjectStateBuffer, bIsInitialState);
+							}
+
+							UE_LOG_REPWRITER(VeryVerbose, "Created new baseline %u for ( InternalIndex: %u )", CreatedBaselineIndex, InternalIndex);
+						}
 					}
 				}
 			}
