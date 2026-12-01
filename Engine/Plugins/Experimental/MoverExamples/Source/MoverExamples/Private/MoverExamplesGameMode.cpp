@@ -49,7 +49,7 @@ AActor* AMoverExamplesGameMode::ChoosePlayerStart_Implementation(AController* Pl
 
 bool AMoverExamplesGameMode::CanPlayerPawnFit(const APlayerStart* SpawnPoint, const AController* Player) const
 {
-	APawn* MyDefaultPawn = DefaultPawnClass->GetDefaultObject<APawn>();
+	const APawn* MyDefaultPawn = DefaultPawnClass ? DefaultPawnClass->GetDefaultObject<APawn>() : nullptr;
 
 	static constexpr float OtherPawnCheckRadiusSq = 60.f * 60.f;
 
