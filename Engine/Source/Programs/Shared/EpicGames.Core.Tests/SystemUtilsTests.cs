@@ -2,7 +2,6 @@
 
 using System;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -219,30 +218,6 @@ public class SystemUtilsTests
 	#region GetTotalCpuUtilization
 
 	[TestMethod]
-	public void GetTotalCpuUtilization_ReturnsValidValue()
-	{
-		if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-		{
-			// The first call on Linux and Mac only takes a baseline and returns false
-			bool success = SystemUtils.GetTotalCpuUtilization(out float utilization);
-			if (OperatingSystem.IsWindows())
-			{
-				Assert.IsTrue(success, "Expected the first GetTotalCpuUtilization call to return true");
-				Assert.IsGreaterThanOrEqualTo(0.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
-				Assert.IsLessThanOrEqualTo(100.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
-			}
-
-			// Mac counters update about once per second
-			Thread.Sleep(OperatingSystem.IsMacOS() ? 1100 : 100);
-
-			success = SystemUtils.GetTotalCpuUtilization(out utilization);
-			Assert.IsTrue(success, "Expected the second GetTotalCpuUtilization call to return true");
-			Assert.IsGreaterThanOrEqualTo(0.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
-			Assert.IsLessThanOrEqualTo(100.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
-		}
-	}
-
-	[TestMethod]
 	public async Task GetTotalCpuUtilizationAsync_ReturnsValidValueAsync()
 	{
 		if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
@@ -285,6 +260,34 @@ public class SystemUtilsTests
 	public void TryCalculateCpuUtilization_FailsWithoutTicks()
 	{
 		Assert.IsFalse(SystemUtils.TryCalculateCpuUtilization(0, 0, out _));
+	}
+
+	[TestMethod]
+	public void TryCalculateWindowsCpuUtilization_ReturnsBusyShareOfTime()
+	{
+		// Half the processors busy at 150% of their nominal clock speed
+		Assert.IsTrue(SystemUtils.TryCalculateWindowsCpuUtilization(75.0, 150.0, out float utilization));
+		Assert.AreEqual(50.0f, utilization);
+
+		// Utility equals Performance when every processor is busy
+		Assert.IsTrue(SystemUtils.TryCalculateWindowsCpuUtilization(120.0, 120.0, out utilization));
+		Assert.AreEqual(100.0f, utilization);
+
+		Assert.IsTrue(SystemUtils.TryCalculateWindowsCpuUtilization(0.0, 140.0, out utilization));
+		Assert.AreEqual(0.0f, utilization);
+	}
+
+	[TestMethod]
+	public void TryCalculateWindowsCpuUtilization_ClampsToOneHundred()
+	{
+		Assert.IsTrue(SystemUtils.TryCalculateWindowsCpuUtilization(120.5, 120.0, out float utilization));
+		Assert.AreEqual(100.0f, utilization);
+	}
+
+	[TestMethod]
+	public void TryCalculateWindowsCpuUtilization_FailsWithoutPerformance()
+	{
+		Assert.IsFalse(SystemUtils.TryCalculateWindowsCpuUtilization(10.0, 0.0, out _));
 	}
 
 	[TestMethod]

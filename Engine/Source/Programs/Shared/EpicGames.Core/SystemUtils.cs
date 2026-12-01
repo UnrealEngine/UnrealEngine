@@ -485,7 +485,7 @@ public static class SystemUtils
 
 	[SupportedOSPlatform("windows")]
 	[DllImport("pdh.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-	static extern uint PdhAddCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+	static extern uint PdhAddEnglishCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
 
 	[SupportedOSPlatform("windows")]
 	[DllImport("pdh.dll", SetLastError = true)]
@@ -520,14 +520,15 @@ public static class SystemUtils
 	static extern int host_statistics(IntPtr hostPriv, int flavor, out HostCpuLoadInfo hostInfoOut, ref uint hostInfoCount);
 
 	static IntPtr s_cpuQuery;
-	static IntPtr s_cpuTotal;
+	static IntPtr s_cpuUtilityCounter;
+	static IntPtr s_cpuPerformanceCounter;
 	static bool s_cpuInitialized = false;
 	static IntPtr s_machHost;
 	static ulong s_lastCpuBusyTicks;
 	static ulong s_lastCpuIdleTicks;
 
 	/// <summary>
-	/// Gives the CPU utilization since the previous call. On Linux and Mac the first call only takes a baseline and returns false, and Mac counters update about once per second; <see cref="GetTotalCpuUtilizationAsync"/> waits for a value.
+	/// Gives the CPU utilization since the previous call. The first call only takes a baseline and returns false, and Mac counters update about once per second; <see cref="GetTotalCpuUtilizationAsync"/> waits for a value.
 	/// </summary>
 	/// <param name="utilization">Percentage of CPU utilization currently.</param>
 	/// <returns>Whether or not it was successful in getting the CPU utilization.</returns>
@@ -539,39 +540,68 @@ public static class SystemUtils
 			const uint ERROR_SUCCESS = 0;
 			if (!s_cpuInitialized)
 			{
-				if (PdhOpenQueryW(null, UIntPtr.Zero, out s_cpuQuery) == ERROR_SUCCESS)
+				// Handles are only stored once created, so a failed step is retried later without opening another query
+				if (s_cpuQuery == IntPtr.Zero)
 				{
-					if (PdhAddCounter(s_cpuQuery, "\\Processor(_Total)\\% Processor Time", IntPtr.Zero, out s_cpuTotal) != ERROR_SUCCESS)
+					if (PdhOpenQueryW(null, UIntPtr.Zero, out IntPtr query) != ERROR_SUCCESS)
 					{
 						return false;
 					}
 
-					if (PdhCollectQueryData(s_cpuQuery) != ERROR_SUCCESS)
-					{
-						return false;
-					}
-
-					s_cpuInitialized = true;
+					s_cpuQuery = query;
 				}
-			}
 
-			if (s_cpuInitialized)
-			{
-				const uint PDH_FMT_DOUBLE = 0x00000200;
+				// The Processor object covers only one processor group, and its % Processor Time often has no value over short intervals
+				if (s_cpuUtilityCounter == IntPtr.Zero)
+				{
+					if (PdhAddEnglishCounter(s_cpuQuery, "\\Processor Information(_Total)\\% Processor Utility", IntPtr.Zero, out IntPtr utilityCounter) != ERROR_SUCCESS)
+					{
+						return false;
+					}
+
+					s_cpuUtilityCounter = utilityCounter;
+				}
+
+				if (s_cpuPerformanceCounter == IntPtr.Zero)
+				{
+					if (PdhAddEnglishCounter(s_cpuQuery, "\\Processor Information(_Total)\\% Processor Performance", IntPtr.Zero, out IntPtr performanceCounter) != ERROR_SUCCESS)
+					{
+						return false;
+					}
+
+					s_cpuPerformanceCounter = performanceCounter;
+				}
 
 				if (PdhCollectQueryData(s_cpuQuery) != ERROR_SUCCESS)
 				{
 					return false;
 				}
 
-				if (PdhGetFormattedCounterValue(s_cpuTotal, PDH_FMT_DOUBLE, IntPtr.Zero, out PdhFmtCounterValue counterVal) != ERROR_SUCCESS)
-				{
-					return false;
-				}
-
-				utilization = (float)counterVal.doubleValue;
-				return true;
+				// The counters are rates, so the first sample is only a baseline
+				s_cpuInitialized = true;
+				return false;
 			}
+
+			const uint PDH_FMT_DOUBLE = 0x00000200;
+			// Both counters can exceed 100% while the processors run above their nominal clock speed
+			const uint PDH_FMT_NOCAP100 = 0x00008000;
+
+			if (PdhCollectQueryData(s_cpuQuery) != ERROR_SUCCESS)
+			{
+				return false;
+			}
+
+			if (PdhGetFormattedCounterValue(s_cpuUtilityCounter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, IntPtr.Zero, out PdhFmtCounterValue utilityValue) != ERROR_SUCCESS)
+			{
+				return false;
+			}
+
+			if (PdhGetFormattedCounterValue(s_cpuPerformanceCounter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, IntPtr.Zero, out PdhFmtCounterValue performanceValue) != ERROR_SUCCESS)
+			{
+				return false;
+			}
+
+			return TryCalculateWindowsCpuUtilization(utilityValue.doubleValue, performanceValue.doubleValue, out utilization);
 		}
 		else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
 		{
@@ -589,7 +619,7 @@ public static class SystemUtils
 	}
 
 	/// <summary>
-	/// Gives the CPU utilization since the previous call, waiting for a second sample when <see cref="GetTotalCpuUtilization"/> has no value.
+	/// Gives the CPU utilization since the previous call, waiting for up to three more samples when <see cref="GetTotalCpuUtilization"/> has no value.
 	/// </summary>
 	/// <param name="cancellationToken">Cancellation token for the wait</param>
 	/// <returns>Percentage of CPU utilization, or NaN if it could not be read.</returns>
@@ -600,9 +630,20 @@ public static class SystemUtils
 			return utilization;
 		}
 
-		// Mac counters update about once per second
-		await Task.Delay(OperatingSystem.IsMacOS() ? 1100 : 100, cancellationToken);
-		return GetTotalCpuUtilization(out utilization) ? utilization : Single.NaN;
+		// Mac counters update about once per second, Windows performance counters aren't meant to be sampled more than
+		// once per second, and a Windows sample occasionally has no value
+		const int MaxSamples = 3;
+		int sampleIntervalMs = OperatingSystem.IsMacOS() ? 1100 : OperatingSystem.IsWindows() ? 1000 : 100;
+		for (int sample = 0; sample < MaxSamples; sample++)
+		{
+			await Task.Delay(sampleIntervalMs, cancellationToken);
+			if (GetTotalCpuUtilization(out utilization))
+			{
+				return utilization;
+			}
+		}
+
+		return Single.NaN;
 	}
 
 	/// <summary>
@@ -685,6 +726,32 @@ public static class SystemUtils
 		}
 
 		utilization = (float)(busyTicks * 100.0 / totalTicks);
+		return true;
+	}
+
+	/// <summary>
+	/// Converts the Windows % Processor Utility and % Processor Performance counters into a utilization percentage.
+	/// </summary>
+	/// <param name="processorUtility">Uncapped % Processor Utility over the interval</param>
+	/// <param name="processorPerformance">Uncapped % Processor Performance over the interval</param>
+	/// <param name="utilization">Busy percentage, from 0 to 100</param>
+	/// <returns>False if the performance counter has no value.</returns>
+	/// <remarks>
+	/// Utility is busy time weighted by clock speed relative to nominal, and Performance is the clock speed while
+	/// busy, so their ratio is the share of time the processors were busy.
+	/// </remarks>
+	internal static bool TryCalculateWindowsCpuUtilization(
+		double processorUtility,
+		double processorPerformance,
+		out float utilization)
+	{
+		if (processorPerformance <= 0.0)
+		{
+			utilization = 0.0f;
+			return false;
+		}
+
+		utilization = (float)Math.Clamp(processorUtility * 100.0 / processorPerformance, 0.0, 100.0);
 		return true;
 	}
 
