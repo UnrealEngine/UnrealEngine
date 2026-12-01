@@ -166,6 +166,12 @@ namespace UnrealBuildTool
 					}
 					namePrefixes.Add(target.Name);
 
+					// Module tests targets build into the intermediate folder and binaries of their shared family, such as ModuleTests
+					if (target.InnerTestTargetRules?.ModuleTestsFamily is string moduleTestsFamily)
+					{
+						namePrefixes.Add(moduleTestsFamily);
+					}
+
 					// Get the suffixes for this configuration
 					List<string> nameSuffixes = [];
 					if (target.Configuration == target.UndecoratedConfiguration)

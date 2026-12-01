@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 		bool _cleanTests = false;
 
 		/// <summary>
-		/// Whether we're rebuilding tests instead of just building
+		/// Whether we're rebuilding tests instead of just building. -Rebuild, read by TargetDescriptor, rebuilds the targets it applies to.
 		/// </summary>
 		[CommandLine("-RebuildTests")]
 		bool _rebuildTests = false;
@@ -164,15 +164,19 @@ namespace UnrealBuildTool
 					logger.LogInformation("Cleaning tests for {Targets}...", targetNames);
 					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
 				}
-				else if (_rebuildTests)
-				{
-					logger.LogInformation("Rebuilding tests for {Targets}...", targetNames);
-					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
-					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
-				}
 				else
 				{
-					logger.LogInformation("Building tests for {Targets}...", targetNames);
+					// -RebuildTests rebuilds every target, -Rebuild the targets it was given to
+					List<TargetDescriptor> rebuildTargets = _rebuildTests ? targetDescriptors : [.. targetDescriptors.Where(x => x.Rebuild)];
+					if (rebuildTargets.Count > 0)
+					{
+						logger.LogInformation("Rebuilding tests for {Targets}...", String.Join(", ", rebuildTargets.Select(x => x.Name)));
+						new CleanMode().Clean(rebuildTargets, buildConfiguration, logger);
+					}
+					if (rebuildTargets.Count < targetDescriptors.Count)
+					{
+						logger.LogInformation("Building tests for {Targets}...", String.Join(", ", targetDescriptors.Except(rebuildTargets).Select(x => x.Name)));
+					}
 					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
 				}
 			}
