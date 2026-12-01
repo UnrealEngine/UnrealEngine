@@ -2234,56 +2234,6 @@ void FUtils::GetAssetWorkspaceExports(const UUAFRigVMAssetEditorData* EditorData
 
 	const int32 RootExportIndex = OutExports.Exports.Num() - 1;
 
-	int32 SharedVariablesGroupIndex = INDEX_NONE;
-	auto AddSharedVariablesGroupEntry = [&SharedVariablesGroupIndex, &OutExports, RootExportIndex]()
-	{
-		const FWorkspaceOutlinerItemExport& ParentExport = OutExports.Exports[RootExportIndex];
-		FWorkspaceOutlinerItemExport& GroupExport = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName("SharedVariablesGroup"), ParentExport));
-		GroupExport.GetData().InitializeAs<FWorkspaceOutlinerGroupItemData>();
-		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupName = TEXT("Shared Variables");
-		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupIcon = *FSlateIconFinder::FindIconBrushForClass(UUAFSharedVariables::StaticClass());
-
-		SharedVariablesGroupIndex = OutExports.Exports.Num() - 1;
-	};
-
-	// Referred SharedVariables
-	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&OutExports, &SharedVariablesGroupIndex, AddSharedVariablesGroupEntry](const UUAFSharedVariablesEntry* SharedVariablesEntry)
-	{
-		if(SharedVariablesEntry)
-		{
-			if (SharedVariablesGroupIndex == INDEX_NONE)
-			{
-				AddSharedVariablesGroupEntry();
-			}
-
-			const FSoftObjectPath ObjectPath = [SharedVariablesEntry]() -> FSoftObjectPath
-			{
-				switch(SharedVariablesEntry->Type)
-				{
-				case EAnimNextSharedVariablesType::Asset:
-					{
-						const UUAFRigVMAsset* Asset = SharedVariablesEntry->Asset;
-						return Asset;
-					}
-				case EAnimNextSharedVariablesType::Struct:
-					{
-						const UScriptStruct* Struct = SharedVariablesEntry->Struct;
-						return Struct;
-					}
-				}
-				
-				return nullptr;
-			}();
-
-			if (ObjectPath.IsValid())
-			{
-				OutExports.Exports.Add(MakeAssetReferenceExport(ObjectPath, OutExports.Exports[SharedVariablesGroupIndex], false));
-			}
-		}
-		return true;
-	});
-
-
 	int32 GraphsGroupIndex = INDEX_NONE;
 	auto AddGraphsGroupEntry = [&GraphsGroupIndex, &OutExports, RootExportIndex]()
 	{
