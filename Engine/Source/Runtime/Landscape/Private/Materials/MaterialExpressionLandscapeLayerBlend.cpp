@@ -349,8 +349,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	int32 DefaultCode = INDEX_NONE;
 	EMaterialValueType LayerInputCastType = MCT_Unknown;
 	bool bIsShadingModel = false;
-	bool bIsLegacyDisplacementZeroBase = false;
-	bool bAnyLayerProvidesDisplacement = false;
+	bool bHasUserDefaultInput = false;
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
 	if (Property == MP_ShadingModel)
 	{
@@ -371,6 +370,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		{
 			// If the default input is valid then set DefaultCode to it so as to accumulate deltas from the default (LayerCode - DefaultCode), this way the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
 			DefaultCode = OutputCode;
+			bHasUserDefaultInput = true;
 		}
 
 		// Ensure all MA properties have proper default values compiled
@@ -392,7 +392,6 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 				// In the legacy behavior, material attributes were blended against a zero base, like the non-MA path. The attribute's value type is still honored, so that the blend
 				//  operates on the proper number of components.
 				OutputCode = UE::Landscape::Private::CompileZeroValue(Compiler, Compiler->GetMaterialAttribute());
-				bIsLegacyDisplacementZeroBase = (Property == MP_Displacement);
 				// Leave DefaultCode to INDEX_NONE : no need for the extra (LayerCode - DefaultCode) operation since we know DefaultCode is the 0 value
 			}
 
@@ -467,41 +466,83 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	// Any other type of blending is a 2-step thing : weight(/height) blended layers first, alpha blended layers one
 	else
 	{
-		// Blend weight and height blended layers first :
+		TArray<int32, TInlineAllocator<16>> LayerCodes;
+		LayerCodes.Init(INDEX_NONE, Layers.Num());
 		for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
 		{
-			FLayerBlendInput& Layer = Layers[LayerIdx];
-			const int32 WeightCode = WeightCodes[LayerIdx];
-			if ((Layer.BlendType != LB_AlphaBlend) && (WeightCode != INDEX_NONE))
+			if (WeightCodes[LayerIdx] != INDEX_NONE)
 			{
-				// Layer input
-				const int32 LayerCode = GetLayerCode(Layer);
-				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
-				const int32 ContributionCode = (DefaultCode != INDEX_NONE) ? Compiler->Sub(LayerCode, DefaultCode) : LayerCode;
-				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(ContributionCode, Compiler->Mul(InvWeightSumCode, WeightCode)));
+				LayerCodes[LayerIdx] = GetLayerCode(Layers[LayerIdx]);
+			}
+		}
+
+		// A displacement that is unconnected or a negative constant (the "not connected" sentinel) isn't provided. If no layer (nor the default input) provides one, keep the sentinel so that displacement
+		//  stays disabled (and matches the cached expression data). Otherwise, the inputs that don't provide one count as 0 :
+		bool bSkipBlend = false;
+		if ((Property == MP_Displacement) && IsResultMaterialAttributes(OutputIndex))
+		{
+			const bool bDefaultProvidesDisplacement = bHasUserDefaultInput && Compiler->IsMaterialPropertyUsed(MP_Displacement, DefaultCode);
+			bool bAnyLayerProvidesDisplacement = false;
+			for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
+			{
+				bAnyLayerProvidesDisplacement |= (WeightCodes[LayerIdx] != INDEX_NONE) && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCodes[LayerIdx]);
+			}
+
+			if (!bDefaultProvidesDisplacement && !bAnyLayerProvidesDisplacement)
+			{
+				OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+				bSkipBlend = true;
+			}
+			else
+			{
+				if (!bDefaultProvidesDisplacement)
+				{
+					OutputCode = Compiler->Constant(0.0f);
+					DefaultCode = INDEX_NONE;
+				}
+				for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
+				{
+					if ((WeightCodes[LayerIdx] != INDEX_NONE) && !Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCodes[LayerIdx]))
+					{
+						LayerCodes[LayerIdx] = Compiler->Constant(0.0f);
+					}
+				}
+			}
+		}
+
+		// Blend weight and height blended layers first :
+		if (!bSkipBlend)
+		{
+			for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
+			{
+				FLayerBlendInput& Layer = Layers[LayerIdx];
+				const int32 WeightCode = WeightCodes[LayerIdx];
+				if ((Layer.BlendType != LB_AlphaBlend) && (WeightCode != INDEX_NONE))
+				{
+					// Layer input
+					const int32 LayerCode = LayerCodes[LayerIdx];
+					const int32 ContributionCode = (DefaultCode != INDEX_NONE) ? Compiler->Sub(LayerCode, DefaultCode) : LayerCode;
+					OutputCode = Compiler->Add(OutputCode, Compiler->Mul(ContributionCode, Compiler->Mul(InvWeightSumCode, WeightCode)));
+				}
 			}
 		}
 
 		// Blend in LB_AlphaBlend layers last
-		for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
+		if (!bSkipBlend)
 		{
-			FLayerBlendInput& Layer = Layers[LayerIdx];
-			const int32 WeightCode = WeightCodes[LayerIdx];
-			if ((Layer.BlendType == LB_AlphaBlend) && (WeightCode != INDEX_NONE))
+			for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
 			{
-				// Layer input
-				const int32 LayerCode = GetLayerCode(Layer);
-				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
-				// Blend in the layer using the alpha value
-				OutputCode = Compiler->Lerp(OutputCode, LayerCode, WeightCode);
+				FLayerBlendInput& Layer = Layers[LayerIdx];
+				const int32 WeightCode = WeightCodes[LayerIdx];
+				if ((Layer.BlendType == LB_AlphaBlend) && (WeightCode != INDEX_NONE))
+				{
+					// Layer input
+					const int32 LayerCode = LayerCodes[LayerIdx];
+					// Blend in the layer using the alpha value
+					OutputCode = Compiler->Lerp(OutputCode, LayerCode, WeightCode);
+				}
 			}
 		}
-	}
-
-	// The zero base makes displacement look connected even when no layer provides one : fall back to its default (-1, "not connected") so that it matches the cached expression data
-	if (bIsLegacyDisplacementZeroBase && !bAnyLayerProvidesDisplacement)
-	{
-		OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
 	}
 
 	if (OutputCode != INDEX_NONE)
@@ -575,18 +616,38 @@ MIR::FType TryGetPromotedCommonType(MIR::FEmitter& Em, const MIR::FType& InTypeA
 	return MIR::FType::MakePoison();
 }
 
-// Returns whether any layer provides a displacement, i.e. a value that isn't the constant negative "not connected" sentinel (see MIR::FModuleAnalyzer's displacement usage detection)
+// Returns whether the displacement value is the constant negative "not connected" sentinel (see the displacement usage detection in MIRModuleBuilder.cpp)
+bool IsUnconnectedDisplacement(const MIR::FValueRef& InValueRef)
+{
+	const MIR::FConstant* Constant = MIR::As<MIR::FConstant>(InValueRef);
+	return (Constant != nullptr) && (Constant->Get<MIR::TFloat>() < 0.0f);
+}
+
+// Returns whether any layer provides a displacement, i.e. a value that isn't the constant negative "not connected" sentinel
 bool AnyLayerProvidesDisplacement(MIR::FEmitter& Em, const TArrayView<MIR::FValueRef>& InLayerInputRefs, int32 InAttributeIndex)
 {
 	for (const MIR::FValueRef& LayerInputRef : InLayerInputRefs)
 	{
-		const MIR::FConstant* Constant = MIR::As<MIR::FConstant>(Em.Subscript(LayerInputRef, InAttributeIndex));
-		if ((Constant == nullptr) || (Constant->Get<MIR::TFloat>() >= 0.0f))
+		if (!IsUnconnectedDisplacement(Em.Subscript(LayerInputRef, InAttributeIndex)))
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+// Returns whether every layer leaves this attribute to its default value (e.g. unconnected Make Material Attributes pin)
+bool AllLayersUseDefaultAttributeValue(MIR::FEmitter& Em, const TArrayView<MIR::FValueRef>& InLayerInputRefs, const MIR::FValueRef& InDefaultAggregate, int32 InAttributeIndex)
+{
+	const MIR::FValueRef DefaultAttributeRef = Em.Subscript(InDefaultAggregate, InAttributeIndex);
+	for (const MIR::FValueRef& LayerInputRef : InLayerInputRefs)
+	{
+		if (Em.Subscript(LayerInputRef, InAttributeIndex) != DefaultAttributeRef)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 MIR::FValueRef BlendMany(
@@ -695,8 +756,29 @@ MIR::FValueRef BlendMany(
 				DefaultValue = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
 			}
 
-			// The legacy zero base makes displacement look connected even when no layer provides one : keep its default (-1, "not connected") so that it matches the cached expression data
-			if (!DefaultValue.IsValid() && (AttributeProperty == MP_Displacement) && !UE::Landscape::Private::AnyLayerProvidesDisplacement(Em, InLayerInputRefs, MaterialAggregateIndex))
+			// A displacement that is the negative "not connected" sentinel isn't provided. If no layer (nor the default input) provides one, keep the sentinel so that displacement stays disabled (and matches
+			//  the cached expression data). Otherwise, the inputs that don't provide one count as 0 :
+			bool bReplaceUnconnectedDisplacement = false;
+			if (AttributeProperty == MP_Displacement)
+			{
+				const bool bDefaultProvidesDisplacement = InOptionalDefaultValue.IsValid() && !UE::Landscape::Private::IsUnconnectedDisplacement(Em.Subscript(InOptionalDefaultValue, MaterialAggregateIndex));
+				if (!bDefaultProvidesDisplacement && !UE::Landscape::Private::AnyLayerProvidesDisplacement(Em, InLayerInputRefs, MaterialAggregateIndex))
+				{
+					AttributeValues[MaterialAggregateIndex] = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+					continue;
+				}
+
+				bReplaceUnconnectedDisplacement = true;
+				if (DefaultValue.IsValid() && UE::Landscape::Private::IsUnconnectedDisplacement(DefaultValue))
+				{
+					DefaultValue = Em.ConstantFloat(0.0f);
+				}
+			}
+
+			// The old translator doesn't blend an attribute that no layer provides (unconnected pins compile to nothing, so the attribute falls back to its default) : do the same rather than blending the defaults against the legacy zero base
+			//  Non-float attributes (i.e. shading model) are left to the dominant layer selection
+			const MIR::FType AttributeType = MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType());
+			if (!DefaultValue.IsValid() && bIsMaterialAttributes && (AttributeProperty != MP_CustomOutput) && AttributeType.IsAnyFloat() && UE::Landscape::Private::AllLayersUseDefaultAttributeValue(Em, InLayerInputRefs, DefaultAggregate, MaterialAggregateIndex))
 			{
 				AttributeValues[MaterialAggregateIndex] = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
 				continue;
@@ -705,14 +787,18 @@ MIR::FValueRef BlendMany(
 			AttributeValues[MaterialAggregateIndex] = BlendMany(
 				Em,
 				bInUseLegacyBehavior,
-				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType()),
+				AttributeType,
 				InLayerWeightRefs,
 				InLayerInputRefs,
 				InIsWeightBlendedLayer,
 				InInvWeightBlendedSumRef,
 				InMaxWeightRef,
 				/*InOptionalDefaultValue = */DefaultValue,
-				/*InOptionalGetLayerInputRef = */{ [SubscriptIndex = MaterialAggregateIndex, &Em](const MIR::FValueRef& InLayerInputRef) { return Em.Subscript(InLayerInputRef, SubscriptIndex); } });
+				/*InOptionalGetLayerInputRef = */{ [SubscriptIndex = MaterialAggregateIndex, bReplaceUnconnectedDisplacement, &Em](const MIR::FValueRef& InLayerInputRef) -> MIR::FValueRef
+				{
+					const MIR::FValueRef AttributeRef = Em.Subscript(InLayerInputRef, SubscriptIndex);
+					return (bReplaceUnconnectedDisplacement && UE::Landscape::Private::IsUnconnectedDisplacement(AttributeRef)) ? Em.ConstantFloat(0.0f) : AttributeRef;
+				} });
 		}
 
 		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);

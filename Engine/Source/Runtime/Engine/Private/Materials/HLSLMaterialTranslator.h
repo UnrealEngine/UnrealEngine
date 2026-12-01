@@ -574,6 +574,8 @@ protected:
 	bool GetParameterOverrideValueForCurrentFunction(EMaterialParameterType ParameterType, FName ParameterName, FMaterialParameterMetadata& OutResult) const;
 
 	bool IsMaterialPropertyUsed(EMaterialProperty Property, int32 PropertyChunkIndex, const FLinearColor& ReferenceValue, int32 NumComponents) const;
+	bool TryGetConstantChunkValue(const FShaderCodeChunk& Chunk, FLinearColor& OutValue) const;
+	bool IsConstantChunkEqualTo(const FShaderCodeChunk& Chunk, const FLinearColor& ReferenceValue, int32 NumComponents) const;
 
 	// only used by GetMaterialShaderCode()
 	// @param Index ECompiledMaterialProperty or EMaterialProperty
