@@ -3,9 +3,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
-#include "HAL/UnrealMemory.h"
 #include "Math/Color.h"
-#include "Math/Float16Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
 #include "Math/UnrealMathUtility.h"
@@ -13,9 +11,11 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHIGPUReadback.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
-#include "ShaderParameterMacros.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/CompositeTestHelpers.h"
 #include "UObject/UObjectGlobals.h"
@@ -28,14 +28,6 @@ namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-BEGIN_SHADER_PARAMETER_STRUCT(FBlurTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FBlurTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace Blur  // unique name prevents symbol collision in unity builds
 {
@@ -90,9 +82,11 @@ bool FCompositeBlurPassTest::RunTest(const FString& Parameter)
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 
+	TArray<TUniquePtr<FRHIGPUTextureReadback>> Readbacks;
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Readbacks, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
 
@@ -110,29 +104,12 @@ bool FCompositeBlurPassTest::RunTest(const FString& Parameter)
 					FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("BlurTest.Output"));
 
-				{
-					FBlurTestUploadParameters* Params = GraphBuilder.AllocParameters<FBlurTestUploadParameters>();
-					Params->InputTexture = InputTexture;
-
-					const FLinearColor PixelValue = S.Input;
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("BlurTest.Upload[%d]", Index), Params,
-						ERDGPassFlags::Readback,
-						[PixelValue, Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-							{
-								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-								for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-								{
-									RowPtr[Col] = PixelValue;
-								}
-							}
-							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-						});
-				}
+				const FLinearColor PixelValue = S.Input;
+				UploadPixels(GraphBuilder, InputTexture,
+					[PixelValue](int32, int32)
+					{
+						return PixelValue;
+					}, TEXT("BlurTest"));
 
 				FPassInputArray Inputs;
 				{
@@ -148,24 +125,15 @@ bool FCompositeBlurPassTest::RunTest(const FString& Parameter)
 
 				Proxies[Index].Add(GraphBuilder, View, Inputs, PassContext);
 
-				{
-					FBlurTestDownloadParameters* Params = GraphBuilder.AllocParameters<FBlurTestDownloadParameters>();
-					Params->OutputTexture = OutputTexture;
-
-					FLinearColor* ResultPtr = &ResultRDG[Index];
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("BlurTest.Download[%d]", Index), Params,
-						ERDGPassFlags::Readback,
-						[ResultPtr, Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-								static_cast<const uint8*>(Data) + (GTestViewSize.Y / 2) * Stride);
-							FMemory::Memcpy(ResultPtr, &RowPtr[GTestViewSize.X / 2], sizeof(FLinearColor));
-							RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-						});
-				}
+				FRHIGPUTextureReadback* Readback = Readbacks.Add_GetRef(MakeUnique<FRHIGPUTextureReadback>(TEXT("BlurTest.Download"))).Get();
+				AddEnqueueCopyPass(GraphBuilder, Readback, OutputTexture);
+			}
+		},
+		[&ResultRDG, &Readbacks](FRHICommandListImmediate&)
+		{
+			for (int32 Index = 0; Index < Readbacks.Num(); ++Index)
+			{
+				ResultRDG[Index] = ReadbackTexel(*Readbacks[Index], GTestViewSize / 2);
 			}
 		});
 
@@ -222,9 +190,10 @@ static FLinearColor RunResizeScenario(
 	Proxy.bAlphaOnly = bAlphaOnly;
 
 	FLinearColor Result = FLinearColor::Black;
+	FRHIGPUTextureReadback Readback(TEXT("BlurResizeTest.Download"));
 	FCompositeTestView TestView(DisplayGamma);
 	DispatchAndWait(TestView.Get(),
-		[&Result, OutputSize, bRows, bPadded, bInverted, Encoding, ReadTexel, InputFormat,
+		[&Readback, OutputSize, bRows, bPadded, bInverted, Encoding, InputFormat,
 			Proxy = MoveTemp(Proxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntPoint Offset = bPadded ? FIntPoint(3, 5) : FIntPoint::ZeroValue;
@@ -240,39 +209,16 @@ static FLinearColor RunResizeScenario(
 				OutputSize, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("BlurResizeTest.Output"));
 
-			{
-				FBlurTestUploadParameters* Params = GraphBuilder.AllocParameters<FBlurTestUploadParameters>();
-				Params->InputTexture = InputTexture;
-
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurResizeTest.Upload"), Params, ERDGPassFlags::Readback,
-					[Params, InputExtent, InputRect, Offset, bRows, bInverted, InputFormat](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-						for (int32 Row = 0; Row < InputExtent.Y; ++Row)
-						{
-							uint8* RowPtr = static_cast<uint8*>(Data) + Row * Stride;
-							for (int32 Col = 0; Col < InputExtent.X; ++Col)
-							{
-								const int32 Axis = bRows ? Row - Offset.Y : Col - Offset.X;
-								const float Value = Axis % 2 == 0 ? Dark : Bright;
-								FLinearColor Color = InputRect.Contains(FIntPoint(Col, Row))
-									? FLinearColor(Value, Value, Value, Value) : FLinearColor(10, 10, 10, 0.95f);
-								Color.A = bInverted ? 1.0f - Color.A : Color.A;
-								if (InputFormat == PF_FloatRGBA)
-								{
-									reinterpret_cast<FFloat16Color*>(RowPtr)[Col] = FFloat16Color(Color);
-								}
-								else
-								{
-									reinterpret_cast<FLinearColor*>(RowPtr)[Col] = Color;
-								}
-							}
-						}
-						RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-					});
-			}
+			UploadPixels(GraphBuilder, InputTexture,
+				[InputRect, Offset, bRows, bInverted](int32 Row, int32 Col)
+				{
+					const int32 Axis = bRows ? Row - Offset.Y : Col - Offset.X;
+					const float Value = Axis % 2 == 0 ? Dark : Bright;
+					FLinearColor Color = InputRect.Contains(FIntPoint(Col, Row))
+						? FLinearColor(Value, Value, Value, Value) : FLinearColor(10, 10, 10, 0.95f);
+					Color.A = bInverted ? 1.0f - Color.A : Color.A;
+					return Color;
+				}, TEXT("BlurResizeTest"));
 
 			FPassInputArray Inputs;
 			{
@@ -293,24 +239,12 @@ static FLinearColor RunResizeScenario(
 
 			Proxy.Add(GraphBuilder, View, Inputs, PassContext);
 
-			{
-				FBlurTestDownloadParameters* Params = GraphBuilder.AllocParameters<FBlurTestDownloadParameters>();
-				Params->OutputTexture = OutputTexture;
-
-				FLinearColor* ResultPtr = &Result;
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurResizeTest.Download"), Params, ERDGPassFlags::Readback,
-					[ResultPtr, Params, ReadTexel, bInverted](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-						const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-							static_cast<const uint8*>(Data) + ReadTexel.Y * Stride);
-						FMemory::Memcpy(ResultPtr, &RowPtr[ReadTexel.X], sizeof(FLinearColor));
-						ResultPtr->A = bInverted ? 1.0f - ResultPtr->A : ResultPtr->A;
-						RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-					});
-			}
+			AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+		},
+		[&Result, &Readback, ReadTexel, bInverted](FRHICommandListImmediate&)
+		{
+			Result = ReadbackTexel(Readback, ReadTexel);
+			Result.A = bInverted ? 1.0f - Result.A : Result.A;
 		});
 
 	return Result;
@@ -404,12 +338,13 @@ bool FCompositeBlurStepPassTest::RunTest(const FString& Parameter)
 	BlurProxy.Radius     = FIntPoint(BlurRadius, BlurRadius);
 	BlurProxy.bAlphaOnly = false;
 
+	FRHIGPUTextureReadback Readback(TEXT("BlurStepTest.Download"));
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Readback, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
-			const int32 CenterRow = GTestViewSize.Y / 2;
 
 			const FRDGTextureDesc InputDesc = FRDGTextureDesc::Create2D(
 				GTestViewSize, PF_A32B32G32R32F,
@@ -422,30 +357,13 @@ bool FCompositeBlurStepPassTest::RunTest(const FString& Parameter)
 			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("BlurStepTest.Output"));
 
 			// Upload: left half (cols 0-31) = black, right half (cols 32-63) = white.
-			{
-				FBlurTestUploadParameters* Params = GraphBuilder.AllocParameters<FBlurTestUploadParameters>();
-				Params->InputTexture = InputTexture;
-
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurStepTest.Upload"), Params,
-					ERDGPassFlags::Readback,
-					[Params](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-						for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-						{
-							FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-							for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-							{
-								RowPtr[Col] = (Col < GTestViewSize.X / 2)
-									? FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)
-									: FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-							}
-						}
-						RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-					});
-			}
+			UploadPixels(GraphBuilder, InputTexture,
+				[](int32, int32 Col)
+				{
+					return (Col < GTestViewSize.X / 2)
+						? FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)
+						: FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
+				}, TEXT("BlurStepTest"));
 
 			FPassInputArray Inputs;
 			{
@@ -461,25 +379,14 @@ bool FCompositeBlurStepPassTest::RunTest(const FString& Parameter)
 
 			Proxy.Add(GraphBuilder, View, Inputs, PassContext);
 
+			AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+		},
+		[&ResultRDG, &Readback](FRHICommandListImmediate&)
+		{
+			const int32 CenterRow = GTestViewSize.Y / 2;
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
-				FBlurTestDownloadParameters* Params = GraphBuilder.AllocParameters<FBlurTestDownloadParameters>();
-				Params->OutputTexture = OutputTexture;
-
-				FLinearColor* ResultPtr = &ResultRDG[Index];
-				const int32 Col = ReadCols[Index];
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurStepTest.Download[%d]", Index), Params,
-					ERDGPassFlags::Readback,
-					[ResultPtr, Params, CenterRow, Col](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-						const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-							static_cast<const uint8*>(Data) + CenterRow * Stride);
-						FMemory::Memcpy(ResultPtr, &RowPtr[Col], sizeof(FLinearColor));
-						RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-					});
+				ResultRDG[Index] = ReadbackTexel(Readback, FIntPoint(ReadCols[Index], CenterRow));
 			}
 		});
 
@@ -531,12 +438,13 @@ bool FCompositeBlurAlphaOnlyPassTest::RunTest(const FString& Parameter)
 	BlurProxy.Radius     = FIntPoint(BlurRadius, BlurRadius);
 	BlurProxy.bAlphaOnly = true;
 
+	FRHIGPUTextureReadback Readback(TEXT("BlurAlphaOnlyTest.Download"));
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Readback, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
-			const int32 CenterRow = GTestViewSize.Y / 2;
 
 			const FRDGTextureDesc InputDesc = FRDGTextureDesc::Create2D(
 				GTestViewSize, PF_A32B32G32R32F,
@@ -549,30 +457,13 @@ bool FCompositeBlurAlphaOnlyPassTest::RunTest(const FString& Parameter)
 			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("BlurAlphaOnlyTest.Output"));
 
 			// Upload: left half (cols 0-31) = black (0,0,0,0), right half (cols 32-63) = white (1,1,1,1).
-			{
-				FBlurTestUploadParameters* Params = GraphBuilder.AllocParameters<FBlurTestUploadParameters>();
-				Params->InputTexture = InputTexture;
-
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurAlphaOnlyTest.Upload"), Params,
-					ERDGPassFlags::Readback,
-					[Params](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-						for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-						{
-							FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-							for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-							{
-								RowPtr[Col] = (Col < GTestViewSize.X / 2)
-									? FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)
-									: FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-							}
-						}
-						RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-					});
-			}
+			UploadPixels(GraphBuilder, InputTexture,
+				[](int32, int32 Col)
+				{
+					return (Col < GTestViewSize.X / 2)
+						? FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)
+						: FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
+				}, TEXT("BlurAlphaOnlyTest"));
 
 			FPassInputArray Inputs;
 			{
@@ -588,25 +479,14 @@ bool FCompositeBlurAlphaOnlyPassTest::RunTest(const FString& Parameter)
 
 			Proxy.Add(GraphBuilder, View, Inputs, PassContext);
 
+			AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+		},
+		[&ResultRDG, &Readback](FRHICommandListImmediate&)
+		{
+			const int32 CenterRow = GTestViewSize.Y / 2;
 			for (int32 Index = 0; Index < 4; ++Index)
 			{
-				FBlurTestDownloadParameters* Params = GraphBuilder.AllocParameters<FBlurTestDownloadParameters>();
-				Params->OutputTexture = OutputTexture;
-
-				FLinearColor* ResultPtr = &ResultRDG[Index];
-				const int32 Col = ReadCols[Index];
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("BlurAlphaOnlyTest.Download[%d]", Index), Params,
-					ERDGPassFlags::Readback,
-					[ResultPtr, Params, CenterRow, Col](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-						const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-							static_cast<const uint8*>(Data) + CenterRow * Stride);
-						FMemory::Memcpy(ResultPtr, &RowPtr[Col], sizeof(FLinearColor));
-						RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-					});
+				ResultRDG[Index] = ReadbackTexel(Readback, FIntPoint(ReadCols[Index], CenterRow));
 			}
 		});
 
@@ -682,9 +562,11 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 		BlurProxy.bAlphaOnly           = bAlphaOnly;
 		BlurProxy.bFilterInLinearSpace = bFilterInLinearSpace;
 
+		FRHIGPUTextureReadback Readback(TEXT("BlurLinearSpaceTest.Download"));
+
 		FCompositeTestView TestView;
 		DispatchAndWait(TestView.Get(),
-			[&Result, Encoding, bRows, bPadded, Read, InputScale, RGBOffset, bOverrideOutput,
+			[&Readback, Encoding, bRows, bPadded, InputScale, RGBOffset, bOverrideOutput,
 				InputFormat, OutputSize, OutOutputFormat, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 			{
 				const FIntRect PixelRect(FIntPoint::ZeroValue, OutputSize);
@@ -705,44 +587,19 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 				// Alternating columns. Alpha alternates on a different pair: it carries no encoding, so
 				// it must land on the same weighted mean in every run -- a bracket applied to the whole
 				// float4 rather than to .rgb would move it.
-				{
-					FBlurTestUploadParameters* Params = GraphBuilder.AllocParameters<FBlurTestUploadParameters>();
-					Params->InputTexture = InputTexture;
-
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("BlurLinearSpaceTest.Upload"), Params,
-						ERDGPassFlags::Readback,
-						[Params, bRows, Offset, Extent, InputScale, RGBOffset, InputFormat](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < Extent.Y; ++Row)
-							{
-								uint8* RowPtr = static_cast<uint8*>(Data) + Row * Stride;
-								for (int32 Col = 0; Col < Extent.X; ++Col)
-								{
-									const int32 X = Col - Offset.X;
-									const int32 Y = Row - Offset.Y;
-									const bool bInside = X >= 0 && X < GTestViewSize.X && Y >= 0 && Y < GTestViewSize.Y;
-									FLinearColor Color = !bInside ? FLinearColor(8, 16, 32, 0.95f)
-										: ((bRows ? Y : X) % 2 == 0 ? FLinearColor(0.2f, 0.2f, 0.2f, 0.2f) : FLinearColor(0.8f, 0.8f, 0.8f, 0.6f));
-									Color.R = Color.R * InputScale + RGBOffset.R;
-									Color.G = Color.G * InputScale + RGBOffset.G;
-									Color.B = Color.B * InputScale + RGBOffset.B;
-
-									if (InputFormat == PF_FloatRGBA)
-									{
-										reinterpret_cast<FFloat16Color*>(RowPtr)[Col] = FFloat16Color(Color);
-									}
-									else
-									{
-										reinterpret_cast<FLinearColor*>(RowPtr)[Col] = Color;
-									}
-								}
-							}
-							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-						});
-				}
+				UploadPixels(GraphBuilder, InputTexture,
+					[bRows, Offset, InputScale, RGBOffset](int32 Row, int32 Col)
+					{
+						const int32 X = Col - Offset.X;
+						const int32 Y = Row - Offset.Y;
+						const bool bInside = X >= 0 && X < GTestViewSize.X && Y >= 0 && Y < GTestViewSize.Y;
+						FLinearColor Color = !bInside ? FLinearColor(8, 16, 32, 0.95f)
+							: ((bRows ? Y : X) % 2 == 0 ? FLinearColor(0.2f, 0.2f, 0.2f, 0.2f) : FLinearColor(0.8f, 0.8f, 0.8f, 0.6f));
+						Color.R = Color.R * InputScale + RGBOffset.R;
+						Color.G = Color.G * InputScale + RGBOffset.G;
+						Color.B = Color.B * InputScale + RGBOffset.B;
+						return Color;
+					}, TEXT("BlurLinearSpaceTest"));
 
 				FPassInputArray Inputs;
 				{
@@ -775,24 +632,11 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 					AddDrawTexturePass(GraphBuilder, View, Output.Texture, FScreenPassTexture{ OutputTexture, PixelRect });
 				}
 
-				{
-					FBlurTestDownloadParameters* Params = GraphBuilder.AllocParameters<FBlurTestDownloadParameters>();
-					Params->OutputTexture = OutputTexture;
-
-					FLinearColor* ResultPtr = &Result;
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("BlurLinearSpaceTest.Download"), Params,
-						ERDGPassFlags::Readback,
-						[ResultPtr, Params, Read](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-								static_cast<const uint8*>(Data) + Read.Y * Stride);
-							FMemory::Memcpy(ResultPtr, &RowPtr[Read.X], sizeof(FLinearColor));
-							RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-						});
-				}
+				AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+			},
+			[&Result, &Readback, Read](FRHICommandListImmediate&)
+			{
+				Result = ReadbackTexel(Readback, Read);
 			});
 
 		return Result;

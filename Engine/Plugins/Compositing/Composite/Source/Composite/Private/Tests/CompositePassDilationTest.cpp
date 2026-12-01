@@ -20,10 +20,6 @@ namespace UE::Composite::Tests
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_SHADER_PARAMETER_STRUCT(FDilationTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
 namespace Dilation  // unique name prevents symbol collision in unity builds
 {
 using namespace UE::Composite::Private;
@@ -31,40 +27,6 @@ using namespace UE::CompositeCore;
 
 constexpr uint32 kAlphaMask = static_cast<uint32>(ECompositeDilationChannel::Alpha);
 constexpr uint32 kRgbMask   = 0x1u | 0x2u | 0x4u;
-
-// CPU-side pixel-data upload helper shared by the strip/ramp/rgb variants below.
-// The Fill functor receives (Row, Col) and returns the color that pixel should have.
-template <typename FillFn>
-void UploadPixels(FRDGBuilder& GraphBuilder, FRDGTextureRef Tex, FillFn&& Fill, const TCHAR* PassName)
-{
-	TArray<FLinearColor> PixelData;
-	PixelData.SetNumUninitialized(GTestViewSize.X * GTestViewSize.Y);
-	for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-	{
-		for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-		{
-			PixelData[Row * GTestViewSize.X + Col] = Fill(Row, Col);
-		}
-	}
-
-	FDilationTestUploadParameters* Params = GraphBuilder.AllocParameters<FDilationTestUploadParameters>();
-	Params->InputTexture = Tex;
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("DilationTest.Upload(%s)", PassName), Params,
-		ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-		[Params, PixelData = MoveTemp(PixelData)](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			const uint32 SrcPitch = GTestViewSize.X * sizeof(FLinearColor);
-			RHICmdList.UpdateTexture2D(
-				Params->InputTexture->GetRHI(),
-				0,
-				FUpdateTextureRegion2D(0, 0, 0, 0, GTestViewSize.X, GTestViewSize.Y),
-				SrcPitch,
-				reinterpret_cast<const uint8*>(PixelData.GetData())
-			);
-		});
-}
 
 // Fill a texture with vertical strips: left half = opaque red, right half = transparent black.
 // bInvertedAlpha=true  (UE convention): opaque=A=0, transparent=A=1.

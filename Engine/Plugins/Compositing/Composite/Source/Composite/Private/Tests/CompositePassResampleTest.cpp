@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/Color.h"
-#include "Math/Float16Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
 #include "Math/UnrealMathUtility.h"
@@ -14,13 +13,13 @@
 #include "Passes/CompositePassResample.h"
 #include "RHI.h"
 #include "RHICommandList.h"
+#include "RHIGPUReadback.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "SceneRenderingAllocator.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "SceneTexturesConfig.h"
-#include "ShaderParameterStruct.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/CompositeTestHelpers.h"
@@ -35,14 +34,6 @@ namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-BEGIN_SHADER_PARAMETER_STRUCT(FResampleTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FResampleTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace Resample  // unique name prevents symbol collision in unity builds
 {
@@ -88,9 +79,13 @@ static void RunResampleScenario(
 {
 	using namespace UE::CompositeCore;
 
+	FRHIGPUTextureReadback Readback(TEXT("ResampleTest.Download"));
+	FIntPoint OutputOrigin = FIntPoint::ZeroValue;
+	EPixelFormat OutputFormat = PF_Unknown;
+
 	FCompositeTestView TestView(InOptions.DisplayGamma);
 	DispatchAndWait(TestView.Get(),
-		[&OutResult, &InProxy, &InGenerator, InReadTexel, InDebugName, &InOptions, OutOutputFormat](FRDGBuilder& GraphBuilder, const FSceneView& View)
+		[&Readback, &OutputOrigin, &OutputFormat, &InProxy, &InGenerator, InDebugName, &InOptions, OutOutputFormat](FRDGBuilder& GraphBuilder, const FSceneView& View)
 		{
 			const FIntRect PixelRect(InOptions.OutputViewOffset, InOptions.OutputViewOffset + GTestViewSize);
 
@@ -108,55 +103,31 @@ static void RunResampleScenario(
 				FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 			FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("ResampleTest.Output"));
 
-			{
-				FResampleTestUploadParameters* Params = GraphBuilder.AllocParameters<FResampleTestUploadParameters>();
-				Params->InputTexture = InputTexture;
+			UploadPixels(GraphBuilder, InputTexture,
+				[&InGenerator, &InOptions](int32 Row, int32 Col)
+				{
+					const int32 ViewCol = Col - InOptions.InputViewOffset.X;
+					const int32 ViewRow = Row - InOptions.InputViewOffset.Y;
 
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("ResampleTest.Upload[%s]", InDebugName), Params,
-					ERDGPassFlags::Readback,
-					[Params, &InGenerator, &InOptions, InputExtent](FRHICommandListImmediate& RHICmdList)
+					FLinearColor Value;
+					if (ViewCol >= 0 && ViewCol < InOptions.InputViewSize.X && ViewRow >= 0 && ViewRow < InOptions.InputViewSize.Y)
 					{
-						uint32 Stride = 0;
-						void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-						for (int32 Row = 0; Row < InputExtent.Y; ++Row)
-						{
-							uint8* RowData = static_cast<uint8*>(Data) + Row * Stride;
-							for (int32 Col = 0; Col < InputExtent.X; ++Col)
-							{
-								const int32 ViewCol = Col - InOptions.InputViewOffset.X;
-								const int32 ViewRow = Row - InOptions.InputViewOffset.Y;
+						Value = InGenerator(ViewCol, ViewRow);
+					}
+					else
+					{
+						// Poison outside the view rect. Any of this bleeding into the result
+						// means the UV clamp or the transform chain is wrong.
+						Value = FLinearColor(8.0f, 16.0f, 32.0f, 0.95f);
+					}
 
-								FLinearColor Value;
-								if (ViewCol >= 0 && ViewCol < InOptions.InputViewSize.X && ViewRow >= 0 && ViewRow < InOptions.InputViewSize.Y)
-								{
-									Value = InGenerator(ViewCol, ViewRow);
-								}
-								else
-								{
-									// Poison outside the view rect. Any of this bleeding into the result
-									// means the UV clamp or the transform chain is wrong.
-									Value = FLinearColor(8.0f, 16.0f, 32.0f, 0.95f);
-								}
+					if (InOptions.bInvertedAlpha)
+					{
+						Value.A = 1.0f - Value.A;
+					}
 
-								if (InOptions.bInvertedAlpha)
-								{
-									Value.A = 1.0f - Value.A;
-								}
-
-								if (InOptions.InputFormat == PF_FloatRGBA)
-								{
-									reinterpret_cast<FFloat16Color*>(RowData)[Col] = FFloat16Color(Value);
-								}
-								else
-								{
-									reinterpret_cast<FLinearColor*>(RowData)[Col] = Value;
-								}
-							}
-						}
-						RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-					});
-			}
+					return Value;
+				}, InDebugName);
 
 			FPassInputArray Inputs;
 			{
@@ -189,42 +160,24 @@ static void RunResampleScenario(
 				FSceneTexturesConfig::Set(SavedConfig);
 			}
 			OutputTexture = PassResult.Texture.Texture;
-			const FIntPoint OutputOrigin = PassResult.Texture.ViewRect.Min;
+			OutputOrigin = PassResult.Texture.ViewRect.Min;
+			OutputFormat = OutputTexture->Desc.Format;
 			if (OutOutputFormat)
 			{
-				*OutOutputFormat = OutputTexture->Desc.Format;
+				*OutOutputFormat = OutputFormat;
 			}
 
+			AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+		},
+		[&OutResult, &Readback, &OutputOrigin, &OutputFormat, InReadTexel, &InOptions](FRHICommandListImmediate&)
+		{
+			OutResult = ReadbackTexel(Readback, InReadTexel + OutputOrigin, OutputFormat);
+
+			// Return alpha in the logical convention so every test asserts the same way; the
+			// pass is expected to emit it in whichever convention it received.
+			if (InOptions.bInvertedAlpha)
 			{
-				FResampleTestDownloadParameters* Params = GraphBuilder.AllocParameters<FResampleTestDownloadParameters>();
-				Params->OutputTexture = OutputTexture;
-
-				FLinearColor* ResultPtr = &OutResult;
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("ResampleTest.Download[%s]", InDebugName), Params,
-					ERDGPassFlags::Readback,
-					[ResultPtr, Params, InReadTexel, OutputOrigin, &InOptions](FRHICommandListImmediate& RHICmdList)
-					{
-						uint32 Stride = 0;
-						const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-						const uint8* RowData = static_cast<const uint8*>(Data) + (InReadTexel.Y + OutputOrigin.Y) * Stride;
-						if (Params->OutputTexture->Desc.Format == PF_FloatRGBA)
-						{
-							*ResultPtr = reinterpret_cast<const FFloat16Color*>(RowData)[InReadTexel.X + OutputOrigin.X].GetFloats();
-						}
-						else
-						{
-							*ResultPtr = reinterpret_cast<const FLinearColor*>(RowData)[InReadTexel.X + OutputOrigin.X];
-						}
-						RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-
-						// Return alpha in the logical convention so every test asserts the same way; the
-						// pass is expected to emit it in whichever convention it received.
-						if (InOptions.bInvertedAlpha)
-						{
-							ResultPtr->A = 1.0f - ResultPtr->A;
-						}
-					});
+				OutResult.A = 1.0f - OutResult.A;
 			}
 		});
 }
@@ -787,9 +740,10 @@ bool FCompositeResampleEmptyInputTest::RunTest(const FString& Parameter)
 			bool bReturnedInputWithoutOverride = false;
 			TArray<FLinearColor> Pixels;
 			Pixels.SetNumUninitialized(Extent.X * Extent.Y);
+			FRHIGPUTextureReadback Readback(TEXT("ResampleEmpty.Readback"));
 			FCompositeTestView TestView;
 			DispatchAndWait(TestView.Get(),
-				[&Proxy, &Pixels, &bReturnedOverride, &bReturnedInputWithoutOverride, InputSize, bInvertedAlpha, Poison, Extent, OutputRect](FRDGBuilder& GraphBuilder, const FSceneView& View)
+				[&Proxy, &Readback, &bReturnedOverride, &bReturnedInputWithoutOverride, InputSize, bInvertedAlpha, Poison, Extent, OutputRect](FRDGBuilder& GraphBuilder, const FSceneView& View)
 				{
 					const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
 						Extent, PF_A32B32G32R32F, FClearValueBinding::Black,
@@ -814,19 +768,18 @@ bool FCompositeResampleEmptyInputTest::RunTest(const FString& Parameter)
 					const FPassTexture Result = Proxy.Add(GraphBuilder, View, Inputs, Context);
 					bReturnedOverride = Result.Texture == Inputs.OverrideOutput && Result.Metadata == Input.Metadata;
 
-					FResampleTestDownloadParameters* Parameters = GraphBuilder.AllocParameters<FResampleTestDownloadParameters>();
-					Parameters->OutputTexture = OutputTexture;
-					GraphBuilder.AddPass(RDG_EVENT_NAME("ResampleEmpty.Readback"), Parameters, ERDGPassFlags::Readback,
-						[Parameters, &Pixels, Extent](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Parameters->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							for (int32 Row = 0; Row < Extent.Y; ++Row)
-							{
-								FMemory::Memcpy(Pixels.GetData() + Row * Extent.X, static_cast<const uint8*>(Data) + Row * Stride, Extent.X * sizeof(FLinearColor));
-							}
-							RHICmdList.UnlockTexture2D(Parameters->OutputTexture->GetRHI(), 0, false);
-						});
+					AddEnqueueCopyPass(GraphBuilder, &Readback, OutputTexture);
+				},
+				[&Readback, &Pixels, Extent](FRHICommandListImmediate&)
+				{
+					int32 RowPitchInPixels = 0;
+					const FLinearColor* Data = static_cast<const FLinearColor*>(Readback.Lock(RowPitchInPixels));
+					for (int32 Row = 0; Row < Extent.Y; ++Row)
+					{
+						FMemory::Memcpy(Pixels.GetData() + Row * Extent.X, Data + Row * RowPitchInPixels, Extent.X * sizeof(FLinearColor));
+					}
+
+					Readback.Unlock();
 				});
 
 			const FString Label = FString::Printf(TEXT("Input %dx%d, inverted alpha %d"), InputSize.X, InputSize.Y, bInvertedAlpha);

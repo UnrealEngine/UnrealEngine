@@ -14,10 +14,6 @@ namespace UE::Composite::Tests
 using namespace UE::CompositeCore;
 using namespace UE::Composite::Private;
 
-BEGIN_SHADER_PARAMETER_STRUCT(FChromaticUploadParameters, )
-	RDG_TEXTURE_ACCESS(Texture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
 namespace Chromatic
 {
 struct FScenario
@@ -72,25 +68,14 @@ static TArray<FLinearColor> Render(
 		const FIntRect OutputRect(OutputOffset, OutputOffset + Scenario.Size);
 		FRDGTextureRef Input = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(InputExtent, PF_A32B32G32R32F,FClearValueBinding::Black, ETextureCreateFlags::None), TEXT("Chromatic.Input"));
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputRect.Max, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable), TEXT("Chromatic.Output"));
-		FChromaticUploadParameters* Upload = GraphBuilder.AllocParameters<FChromaticUploadParameters>();
-		Upload->Texture = Input;
-		GraphBuilder.AddPass(RDG_EVENT_NAME("Chromatic.Upload"), Upload, ERDGPassFlags::Readback,
-			[Upload, Generator, &Scenario, InputOffset, InputExtent](FRHICommandListImmediate& RHICmdList)
+		UploadPixels(GraphBuilder, Input,
+			[Generator, &Scenario, InputOffset](int32 Y, int32 X)
 		{
-			uint32 Stride = 0;
-			uint8* Data = static_cast<uint8*>(RHICmdList.LockTexture2D(Upload->Texture->GetRHI(), 0, RLM_WriteOnly, Stride, false));
-			for (int32 Y = 0; Y < InputExtent.Y; ++Y)
-			{
-				FLinearColor* Row = reinterpret_cast<FLinearColor*>(Data + Y * Stride);
-				for (int32 X = 0; X < InputExtent.X; ++X)
-				{
-					const FIntPoint Pixel = FIntPoint(X, Y) - InputOffset;
-					Row[X] = Pixel.X >= 0 && Pixel.Y >= 0 && Pixel.X < Scenario.Size.X && Pixel.Y < Scenario.Size.Y
-						? ConvertColor(Generator(Pixel.X, Pixel.Y), Scenario, true) : FLinearColor(8, 16, 32, 0.95f);
-				}
-			}
-			RHICmdList.UnlockTexture2D(Upload->Texture->GetRHI(), 0, false);
-		});
+			const FIntPoint Pixel = FIntPoint(X, Y) - InputOffset;
+			const bool bEncode = true;
+			return Pixel.X >= 0 && Pixel.Y >= 0 && Pixel.X < Scenario.Size.X && Pixel.Y < Scenario.Size.Y
+				? ConvertColor(Generator(Pixel.X, Pixel.Y), Scenario, bEncode) : FLinearColor(8, 16, 32, 0.95f);
+		}, TEXT("Chromatic"));
 		FPassInputArray Inputs;
 		FPassInput& InputPass = Inputs.GetInputs().AddDefaulted_GetRef();
 		InputPass.Texture = FScreenPassTexture(Input, InputRect);

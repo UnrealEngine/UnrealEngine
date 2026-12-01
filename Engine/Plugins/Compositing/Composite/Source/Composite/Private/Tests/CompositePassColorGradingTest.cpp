@@ -2,8 +2,11 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RHI.h"
+#include "RHIGPUReadback.h"
 #include "ScreenPass.h"
+#include "Templates/UniquePtr.h"
 
 #include "Passes/CompositePassColorGrading.h"
 #include "Tests/CompositeTestHelpers.h"
@@ -16,16 +19,6 @@ namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-// -- Upload/download parameter structs --
-
-BEGIN_SHADER_PARAMETER_STRUCT(FColorGradingTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FColorGradingTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace ColorGrading  // unique name prevents symbol collision in unity builds
 {
@@ -112,9 +105,11 @@ bool FCompositeColorGradingPassTest::RunTest(const FString& Parameter)
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 
+	TArray<TUniquePtr<FRHIGPUTextureReadback>> Readbacks;
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Readbacks, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
 
@@ -132,29 +127,12 @@ bool FCompositeColorGradingPassTest::RunTest(const FString& Parameter)
 					FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("ColorGradingTest.Output"));
 
-				{
-					FColorGradingTestUploadParameters* Params = GraphBuilder.AllocParameters<FColorGradingTestUploadParameters>();
-					Params->InputTexture = InputTexture;
-
-					const FLinearColor PixelValue = S.Input;
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("ColorGradingTest.Upload[%d]", i), Params,
-						ERDGPassFlags::Readback,
-						[PixelValue, Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-							{
-								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-								for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-								{
-									RowPtr[Col] = PixelValue;
-								}
-							}
-							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-						});
-				}
+				const FLinearColor PixelValue = S.Input;
+				UploadPixels(GraphBuilder, InputTexture,
+					[PixelValue](int32, int32)
+					{
+						return PixelValue;
+					}, TEXT("ColorGradingTest"));
 
 				FPassInputArray Inputs;
 				{
@@ -170,24 +148,15 @@ bool FCompositeColorGradingPassTest::RunTest(const FString& Parameter)
 
 				Proxies[i].Add(GraphBuilder, View, Inputs, PassContext);
 
-				{
-					FColorGradingTestDownloadParameters* Params = GraphBuilder.AllocParameters<FColorGradingTestDownloadParameters>();
-					Params->OutputTexture = OutputTexture;
-
-					FLinearColor* ResultPtr = &ResultRDG[i];
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("ColorGradingTest.Download[%d]", i), Params,
-						ERDGPassFlags::Readback,
-						[ResultPtr, Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-								static_cast<const uint8*>(Data) + (GTestViewSize.Y / 2) * Stride);
-							FMemory::Memcpy(ResultPtr, &RowPtr[GTestViewSize.X / 2], sizeof(FLinearColor));
-							RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-						});
-				}
+				FRHIGPUTextureReadback* Readback = Readbacks.Add_GetRef(MakeUnique<FRHIGPUTextureReadback>(TEXT("ColorGradingTest.Download"))).Get();
+				AddEnqueueCopyPass(GraphBuilder, Readback, OutputTexture);
+			}
+		},
+		[&ResultRDG, &Readbacks](FRHICommandListImmediate&)
+		{
+			for (int32 i = 0; i < Readbacks.Num(); ++i)
+			{
+				ResultRDG[i] = ReadbackTexel(*Readbacks[i], GTestViewSize / 2);
 			}
 		});
 

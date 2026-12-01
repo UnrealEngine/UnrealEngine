@@ -2,8 +2,11 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RHI.h"
+#include "RHIGPUReadback.h"
 #include "ScreenPass.h"
+#include "Templates/UniquePtr.h"
 
 #include "Passes/CompositePassRenderTargetExtraction.h"
 #include "Passes/CompositePassMasking.h"
@@ -17,14 +20,6 @@ namespace UE::Composite::Tests
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-BEGIN_SHADER_PARAMETER_STRUCT(FRTExtractTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FRTExtractTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace RTExtract  // unique name prevents symbol collision in unity builds
 {
@@ -72,9 +67,11 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 	TArray<FLinearColor> ResultRDG;
 	ResultRDG.SetNumZeroed(NumScenarios * 2);
 
+	TArray<TUniquePtr<FRHIGPUTextureReadback>> Readbacks;
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, NumScenarios](FRDGBuilder& GraphBuilder, const FSceneView& View)
+		[&Readbacks, NumScenarios](FRDGBuilder& GraphBuilder, const FSceneView& View)
 		{
 			const FIntRect InputRect(FIntPoint(2, 3), GTestViewSize + FIntPoint(2, 3));
 			const FIntPoint InputExtent = GTestViewSize + FIntPoint(4, 6);
@@ -92,37 +89,23 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("RTExtractTest.Output"));
 
 				{
-					FRTExtractTestUploadParameters* Params = GraphBuilder.AllocParameters<FRTExtractTestUploadParameters>();
-					Params->InputTexture = InputTexture;
 					const float Alpha = S.InputAlpha;
 					const bool bStripes = S.bStripes;
 					const bool bRows = S.bRows;
 
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("RTExtractTest.Upload[%d]", i), Params,
-						ERDGPassFlags::Copy,
-						[Params, Alpha, bStripes, bRows, InputRect, InputExtent](FRHICommandListImmediate& RHICmdList)
+					UploadPixels(GraphBuilder, InputTexture,
+						[Alpha, bStripes, bRows, InputRect](int32 Row, int32 Col)
 						{
-							uint32 Stride = 0;
-							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < InputExtent.Y; ++Row)
-							{
-								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-								for (int32 Col = 0; Col < InputExtent.X; ++Col)
-								{
-									const int32 X = Col - InputRect.Min.X;
-									const int32 Y = Row - InputRect.Min.Y;
-									const float Red = bStripes
-										? (((bRows ? Y : X) & 1) ? 0.8f : 0.2f)
-										: X / (GTestViewSize.X - 1.0f);
+							const int32 X = Col - InputRect.Min.X;
+							const int32 Y = Row - InputRect.Min.Y;
+							const float Red = bStripes
+								? (((bRows ? Y : X) & 1) ? 0.8f : 0.2f)
+								: X / (GTestViewSize.X - 1.0f);
 
-									RowPtr[Col] = InputRect.Contains(FIntPoint(Col, Row))
-										? FLinearColor(Red, bStripes ? -Red : 0.0f, 0.0f, Alpha)
-										: FLinearColor(100.0f, 100.0f, 100.0f, 100.0f);
-								}
-							}
-							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-						});
+							return InputRect.Contains(FIntPoint(Col, Row))
+								? FLinearColor(Red, bStripes ? -Red : 0.0f, 0.0f, Alpha)
+								: FLinearColor(100.0f, 100.0f, 100.0f, 100.0f);
+						}, TEXT("RTExtractTest"));
 				}
 
 				FScreenPassTexture Input(InputTexture, InputRect);
@@ -160,24 +143,16 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 					GraphBuilder, View, ExtractionInput, S.Filter,
 					S.bInvertAlpha, S.SourceEncoding, FVector2f(2.2f, 1.0f / 2.2f), Output);
 
-				{
-					FRTExtractTestDownloadParameters* Params = GraphBuilder.AllocParameters<FRTExtractTestDownloadParameters>();
-					Params->OutputTexture = OutputTexture;
-					FLinearColor* ResultPtr = &ResultRDG[i];
-					const FIntPoint Size = S.OutputSize;
-
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("RTExtractTest.Download[%d]", i), Params,
-						ERDGPassFlags::Readback,
-						[ResultPtr, Params, Size](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(static_cast<const uint8*>(Data) + (Size.Y / 2) * Stride);
-							FMemory::Memcpy(ResultPtr, &RowPtr[Size.X / 2], sizeof(FLinearColor));
-							RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-						});
-				}
+				FRHIGPUTextureReadback* Readback = Readbacks.Add_GetRef(MakeUnique<FRHIGPUTextureReadback>(TEXT("RTExtractTest.Download"))).Get();
+				AddEnqueueCopyPass(GraphBuilder, Readback, OutputTexture);
+			}
+		},
+		[&ResultRDG, &Readbacks, NumScenarios](FRHICommandListImmediate&)
+		{
+			for (int32 i = 0; i < Readbacks.Num(); ++i)
+			{
+				const FIntPoint Size = GScenarios[i % NumScenarios].OutputSize;
+				ResultRDG[i] = ReadbackTexel(*Readbacks[i], Size / 2);
 			}
 		});
 

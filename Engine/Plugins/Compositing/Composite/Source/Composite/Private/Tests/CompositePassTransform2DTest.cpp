@@ -2,8 +2,11 @@
 
 #include "CoreTypes.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RHI.h"
+#include "RHIGPUReadback.h"
 #include "ScreenPass.h"
+#include "Templates/UniquePtr.h"
 
 #include "Passes/CompositePassTransform2D.h"
 #include "Tests/CompositeTestHelpers.h"
@@ -115,16 +118,6 @@ bool FCompositeTransform2DSequencerScaleSetterTest::RunTest(const FString& Param
 		FVector2f(UCompositePassTransform2D::MinManualScale, -UCompositePassTransform2D::MaxManualScale));
 	return true;
 }
-
-// -- Upload/download parameter structs --
-
-BEGIN_SHADER_PARAMETER_STRUCT(FTransform2DTestUploadParameters, )
-	RDG_TEXTURE_ACCESS(InputTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FTransform2DTestDownloadParameters, )
-	RDG_TEXTURE_ACCESS(OutputTexture, ERHIAccess::CopySrc)
-END_SHADER_PARAMETER_STRUCT()
 
 namespace Transform2D  // unique name prevents symbol collision in unity builds
 {
@@ -239,9 +232,11 @@ bool FCompositeTransform2DPassTest::RunTest(const FString& Parameter)
 		Proxies.Emplace(MoveTemp(Proxy));
 	}
 
+	TArray<TUniquePtr<FRHIGPUTextureReadback>> Readbacks;
+
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
-		[&ResultRDG, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Readbacks, NumScenarios, Proxies = MoveTemp(Proxies)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
 
@@ -257,28 +252,11 @@ bool FCompositeTransform2DPassTest::RunTest(const FString& Parameter)
 					FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("Transform2DTest.Output"));
 
-				{
-					FTransform2DTestUploadParameters* Params = GraphBuilder.AllocParameters<FTransform2DTestUploadParameters>();
-					Params->InputTexture = InputTexture;
-
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("Transform2DTest.Upload[%d]", i), Params,
-						ERDGPassFlags::Readback,
-						[Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
-							{
-								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-								for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
-								{
-									RowPtr[Col] = FLinearColor(Col / (GTestViewSize.X - 1.0f), 0.0f, 0.0f, 1.0f);
-								}
-							}
-							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
-						});
-				}
+				UploadPixels(GraphBuilder, InputTexture,
+					[](int32, int32 Col)
+					{
+						return FLinearColor(Col / (GTestViewSize.X - 1.0f), 0.0f, 0.0f, 1.0f);
+					}, TEXT("Transform2DTest"));
 
 				FPassInputArray Inputs;
 				{
@@ -294,24 +272,15 @@ bool FCompositeTransform2DPassTest::RunTest(const FString& Parameter)
 
 				Proxies[i].Add(GraphBuilder, View, Inputs, PassContext);
 
-				{
-					FTransform2DTestDownloadParameters* Params = GraphBuilder.AllocParameters<FTransform2DTestDownloadParameters>();
-					Params->OutputTexture = OutputTexture;
-
-					FLinearColor* ResultPtr = &ResultRDG[i];
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("Transform2DTest.Download[%d]", i), Params,
-						ERDGPassFlags::Readback,
-						[ResultPtr, Params](FRHICommandListImmediate& RHICmdList)
-						{
-							uint32 Stride = 0;
-							const void* Data = RHICmdList.LockTexture2D(Params->OutputTexture->GetRHI(), 0, RLM_ReadOnly, Stride, false);
-							const FLinearColor* RowPtr = reinterpret_cast<const FLinearColor*>(
-								static_cast<const uint8*>(Data) + (GTestViewSize.Y / 2) * Stride);
-							FMemory::Memcpy(ResultPtr, &RowPtr[GTestViewSize.X / 4], sizeof(FLinearColor));
-							RHICmdList.UnlockTexture2D(Params->OutputTexture->GetRHI(), 0, false);
-						});
-				}
+				FRHIGPUTextureReadback* Readback = Readbacks.Add_GetRef(MakeUnique<FRHIGPUTextureReadback>(TEXT("Transform2DTest.Download"))).Get();
+				AddEnqueueCopyPass(GraphBuilder, Readback, OutputTexture);
+			}
+		},
+		[&ResultRDG, &Readbacks](FRHICommandListImmediate&)
+		{
+			for (int32 i = 0; i < Readbacks.Num(); ++i)
+			{
+				ResultRDG[i] = ReadbackTexel(*Readbacks[i], FIntPoint(GTestViewSize.X / 4, GTestViewSize.Y / 2));
 			}
 		});
 
