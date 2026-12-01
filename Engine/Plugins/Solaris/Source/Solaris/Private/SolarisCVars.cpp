@@ -119,7 +119,7 @@ TAutoConsoleVariable<bool> Verse::CVarUseExportMetadata(
 
 TAutoConsoleVariable<bool> Verse::CVarUseRootModuleScopes(
 	TEXT("Verse.UseRootModuleScopes"),
-	true,
+	false,
 	TEXT("Scopes the root module of packages that specify root module scopes. When false, their root modules stay public.")
 );
 

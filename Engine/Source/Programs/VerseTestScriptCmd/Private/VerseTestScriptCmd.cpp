@@ -9515,6 +9515,16 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                 static_cast<int32>(ISolarisModule::EReportVerseRuntimeErrors::GenerateCrashReportOnly));
         }
 
+        // Making sure the root module scope feature is tested even when the feature is disabled by default.
+        IConsoleVariable* UseRootModuleScopesCVar =
+            IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UseRootModuleScopes"));
+        ULANG_ASSERTF(UseRootModuleScopesCVar,
+                      "`Verse.UseRootModuleScopes` console variable not found. Did its name change?");
+        if (UseRootModuleScopesCVar)
+        {
+            UseRootModuleScopesCVar->Set(true);
+        }
+
         // TODO: (yiliang.siew) This is a HACK because `vpackage` macros are not usable with `assert`s right now.
         // in `DebugStackTrace.versetest`, the code is `epic_internal`, which normally would mean that no debug data
         // would be generated for it, but we need to make an exception since the test relies on that debug data being
