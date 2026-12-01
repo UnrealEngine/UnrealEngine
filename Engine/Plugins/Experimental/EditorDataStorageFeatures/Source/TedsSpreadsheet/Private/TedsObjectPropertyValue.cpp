@@ -25,6 +25,8 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMInstantiationContext.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #define LOCTEXT_NAMESPACE "TedsObjectPropertyValue"
 
@@ -1551,12 +1553,41 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 			[&Helper](int32 Index) { return Helper.IsValidIndex(Index); }, GetPtr);
 	}
 
+	bool InvokeVerseDefaultFactories(const UStruct& Struct, void* Value)
+	{
+		for (TFieldIterator<FStructProperty> It(&Struct); It; ++It)
+		{
+			for (int32 Index = 0; Index < It->ArrayDim; ++Index)
+			{
+				if (!InvokeVerseDefaultFactories(*It->Struct, It->ContainerPtrToValuePtr<void>(Value, Index)))
+				{
+					return false;
+				}
+			}
+		}
+		const UVerseStruct* VerseStruct = Cast<UVerseStruct>(&Struct);
+		return !VerseStruct || VerseStruct->InvokeDefaultFactoryFunction(static_cast<uint8*>(Value));
+	}
+
 	// Reverts denied fields in EditedPtr against a fresh default instance of Struct, for when there's no
 	// original entry to compare against
 	void RevertStructFieldsToDefault(const UObject* Object, const UStruct* Struct, void* EditedPtr,
 		FFieldPath& ParentChain, const FTedsIsStructFieldWritable& IsFieldWritable, bool* bOutRejected)
 	{
-		const FStructOnScope DefaultInstance(Struct);
+		FStructOnScope DefaultInstance(Struct);
+		{
+			UObject* Outer = const_cast<UObject*>(Object);
+			const Verse::FInstantiationScope InstantiationScope(
+				{ 
+					.Outer = Outer, 
+					.Flags = Outer ? Outer->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags 
+				});
+			if (!InvokeVerseDefaultFactories(*Struct, DefaultInstance.GetStructMemory()) && bOutRejected)
+			{
+				*bOutRejected = true;
+				return;
+			}
+		}
 		RevertDisallowedStructFields(Object, Struct, EditedPtr, DefaultInstance.GetStructMemory(), 
 			ParentChain, IsFieldWritable, /*bIsNewEntry=*/true, bOutRejected);
 	}
@@ -1753,7 +1784,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 		{
 			const FTierMatchInfo Info = ComputeTierMatches(Object, ElementStruct, EditedPtr, OriginalMaxIndex, IsValidOriginalIndex,
 				GetOriginalPtr, OriginalIndices, ParentChain, IsFieldWritable);
-			if (Info.bEditableUnique && Info.bDeniedUnique && Info.EditableMatchIndex != Info.DeniedMatchIndex)
+			if (Info.bEditableUnique && Info.bDeniedUnique && Info.EditableMatchIndex != Info.DeniedMatchIndex && !bIsNewEntry)
 			{
 				// Each signal uniquely points to a different entry, not safe to guess
 				OutMatchedIndex = INDEX_NONE;
@@ -1812,7 +1843,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 						ParentChain, IsFieldWritable, true);
 				});
 			})));
-		if (!RemainingIndices.IsEmpty() && !bPairInOrder)
+		if (!RemainingIndices.IsEmpty() && !bPairInOrder && !bIsNewEntry)
 		{
 			bOutFailedClosed = true;
 			return false;
@@ -2140,9 +2171,10 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 				{
 					uint8* EditedKeyPtr = EditedHelper.GetKeyPtr(InternalIndex);
 					int32 OriginalIndex = INDEX_NONE;
+					bool bKeyPending = false;
 					if (KeyStruct)
 					{
-						const EMatchResult Result = RevertMatchedElement(Object, KeyStruct->Struct, EditedKeyPtr, 
+						const EMatchResult Result = RevertMatchedElement(Object, KeyStruct->Struct, EditedKeyPtr,
 							OriginalHelper.GetMaxIndex(), IsValidOriginal, GetOriginalKey, OriginalIndices, 
 							ParentChain, IsFieldWritable, OriginalIndex, bIsNewEntry, &bFailedClosed);
 						if (Result == EMatchResult::Ambiguous)
@@ -2152,6 +2184,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 						}
 						if (Result == EMatchResult::Unmatched)
 						{
+							bKeyPending = true;
 							UnmatchedKeyPtrs.Add(EditedKeyPtr);
 							UnmatchedKeyInternalIndices.Add(InternalIndex);
 						}
@@ -2166,6 +2199,12 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 						if (OriginalIndex != INDEX_NONE)
 						{
 							bChanged |= RevertValue(EditedHelper.GetValuePtr(InternalIndex), OriginalIndex);
+						}
+						else if (bIsNewEntry && !bKeyPending)
+						{
+							RevertStructFieldsToDefault(Object, ValueStruct->Struct, EditedHelper.GetValuePtr(InternalIndex), ParentChain,
+								IsFieldWritable, &bFailedClosed);
+							bChanged = true;
 						}
 						else
 						{
@@ -2187,6 +2226,16 @@ namespace UE::Editor::DataStorage::ObjectPropertyValue::Private
 						void* PairedValuePtr = EditedHelper.GetValuePtr(UnmatchedKeyInternalIndices[0]);
 						bChanged |= RevertValue(PairedValuePtr, SolePairedKeyOriginalIndex);
 						DeferredValuePtrs.RemoveSingle(PairedValuePtr);
+					}
+					else if (ValueStruct)
+					{
+						// The keys were defaulted, so their values are too rather than pairing with another entry's value
+						for (int32 InternalIndex : UnmatchedKeyInternalIndices)
+						{
+							void* ValuePtr = EditedHelper.GetValuePtr(InternalIndex);
+							RevertStructFieldsToDefault(Object, ValueStruct->Struct, ValuePtr, ParentChain, IsFieldWritable, &bFailedClosed);
+							DeferredValuePtrs.RemoveSingle(ValuePtr);
+						}
 					}
 				}
 				if (!bFailedClosed && ValueStruct && !DeferredValuePtrs.IsEmpty())
