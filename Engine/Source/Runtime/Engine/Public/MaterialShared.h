@@ -28,7 +28,9 @@
 #include "Misc/Optional.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ArchiveProxy.h"
+#if WITH_EDITOR
 #include "MaterialKeyIncludeEnum.h"
+#endif
 #include "MaterialSceneTextureId.h"
 #include "MaterialShaderPrecompileMode.h"
 #include "MaterialValueType.h"
@@ -52,7 +54,9 @@ struct FExtraShaderCompilerSettings;
 class FCbFieldView;
 class FCbWriter;
 class FMaterial;
+#if WITH_EDITOR
 class FMaterialCompiler;
+#endif
 class FMaterialRenderProxy;
 class FMaterialShaderType;
 struct FMaterialShaderParameters;
@@ -2749,7 +2753,9 @@ public:
 
 		EShaderPlatform Platform = EShaderPlatform::SP_NumPlatforms;
 		const ITargetPlatform* TargetPlatform = nullptr;
+#if WITH_EDITOR
 		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All;
+#endif
 		FString BaseMaterialPath;
 	};
 
@@ -2762,17 +2768,31 @@ public:
 
 	/** Returns the ShaderMapId used in DDC and IncrementalCook for the ShaderMap created for this FMaterial. */
 	UE_DEPRECATED(5.7, "Call BuildShaderMapId without EShaderPlatform as its now cached inside the FMaterial")
-	void BuildShaderMapId(FMaterialShaderMapId& OutId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform,
-		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
+	void BuildShaderMapId(FMaterialShaderMapId& OutId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform
+#if WITH_EDITOR
+		, EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All
+#endif
+		) const
 	{
-		BuildShaderMapId(OutId, TargetPlatform, IncludeFlags);
+		BuildShaderMapId(OutId, TargetPlatform
+#if WITH_EDITOR
+			, IncludeFlags
+#endif
+			);
 	}
 	
-	void BuildShaderMapId(FMaterialShaderMapId& OutId, const ITargetPlatform* TargetPlatform,
-		EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All) const
+	void BuildShaderMapId(FMaterialShaderMapId& OutId, const ITargetPlatform* TargetPlatform
+#if WITH_EDITOR
+		, EMaterialKeyInclude IncludeFlags = EMaterialKeyInclude::All
+#endif
+		) const
 	{
 		BuildShaderMapIdOverride({
-			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform, .IncludeFlags = IncludeFlags, .BaseMaterialPath = GetBaseMaterialPathName()}
+			.OutId = &OutId, .Platform = GetShaderPlatform(), .TargetPlatform = TargetPlatform,
+#if WITH_EDITOR
+			.IncludeFlags = IncludeFlags,
+#endif
+			.BaseMaterialPath = GetBaseMaterialPathName()}
 			);
 	}
 
@@ -3438,7 +3458,6 @@ protected:
 	 * @return whether no errors occurred.
 	 */
 	virtual bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const { return true; }
-#endif // WITH_EDITOR
 
 	/**
 	 * Entry point for compiling a specific material property.  This must call SetMaterialProperty. 
@@ -3449,6 +3468,7 @@ protected:
 	
 	/** Used to translate code for custom output attributes such as ClearCoatBottomNormal  */
 	virtual int32 CompileCustomAttribute(const FGuid& AttributeID, class FMaterialCompiler* Compiler) const {return INDEX_NONE;}
+#endif // WITH_EDITOR
 
 	/** Retrieves the full path of the base UMaterial associated with this FMaterial */
 	virtual FString GetBaseMaterialPathName() const { return TEXT(""); }
@@ -3940,10 +3960,12 @@ protected:
 
 	FMaterialLayersFunctions MaterialLayersFunctions;
 
+#if WITH_EDITOR
 	/** Entry point for compiling a specific material property.  This must call SetMaterialProperty. */
 	ENGINE_API virtual int32 CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, class FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const override;
 	/** Used to translate code for custom output attributes such as ClearCoatBottomNormal  */
 	ENGINE_API virtual int32 CompileCustomAttribute(const FGuid& AttributeID, FMaterialCompiler* Compiler) const override;
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 	/* Gives the material a chance to compile any custom output nodes it has added */

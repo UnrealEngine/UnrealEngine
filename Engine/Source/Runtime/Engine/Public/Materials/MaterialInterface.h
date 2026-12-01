@@ -6,7 +6,6 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "MaterialQualityLevel.h"
 #include "Async/RecursiveMutex.h"
-#include "Async/TransactionallySafeSharedMutex.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Materials/MaterialParameters.h"
@@ -423,7 +422,7 @@ struct FDefaultToonProfileEntry
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBaseMaterialIsSet, UMaterialInterface*);
 
-UCLASS(abstract, BlueprintType, MinimalAPI, HideCategories = (Thumbnail))
+UCLASS(abstract, BlueprintType, MinimalAPI, Partial, HideCategories = (Thumbnail))
 class UMaterialInterface : public UObject, public IBlendableInterface, public IInterface_AssetUserData, public IMaterial
 {
 	GENERATED_UCLASS_BODY()
@@ -683,21 +682,6 @@ public:
 	/** Importing data and options used for this material */
 	UPROPERTY(EditAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
-	
-protected:
-#if WITH_EDITOR
-		/** Material resources being cached for cooking. */
-		TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
-
-		/**
-		 * Guards CachedMaterialResourcesForCooking. Only the game thread modifies it, holding the lock exclusively. Multithreaded cook
-		 * saves read it off the game thread, both from this object's own package and from child material instances in other
-		 * packages saving shader stable keys; those reads hold the lock shared, and so must any new read made during a save.
-		 * It guards the map, not the state of the resources in it: the cooker does not finish their shader compilation while
-		 * other packages are saving.
-		 */
-		mutable UE::FTransactionallySafeSharedMutex CachedMaterialResourcesForCookingMutex;
-#endif
 
 private:
 	/** Unique ID for this material, used for caching during distributed lighting */

@@ -106,6 +106,7 @@ void IMaterial::UnregisterImplementer(UClass* Class)
 #include "UObject/ObjectKey.h"
 
 #if WITH_EDITOR
+#include "Materials/MaterialInterfaceCookData.h"
 #include "ObjectCacheEventSink.h"
 #include "Misc/AssetAccessRestrictions.h"
 #include "Misc/PackageName.h"
@@ -2364,8 +2365,9 @@ bool UMaterialInterface::ShouldStripUnusedDefaultTextures()
 TArray<const FMaterialResource*, TInlineAllocator<4>> UMaterialInterface::GetCookedCacheMaterialResources() const
 {
 	TArray<const FMaterialResource*, TInlineAllocator<4>> CookedResources;
-	UE::TSharedLock Lock(CachedMaterialResourcesForCookingMutex);
-	for (const auto& KVP : CachedMaterialResourcesForCooking)
+	const FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
+	UE::TSharedLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+	for (const auto& KVP : CookData.CachedMaterialResourcesForCooking)
 	{
 		const TArray<FMaterialResourceForCooking>& PlatformResources = KVP.Value;
 

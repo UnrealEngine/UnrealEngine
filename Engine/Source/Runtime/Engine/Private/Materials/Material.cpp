@@ -128,6 +128,7 @@
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "Materials/MaterialEditorBridge.h"
+#include "Materials/MaterialInterfaceCookData.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #endif
 #include "ShaderCodeLibrary.h"
@@ -217,9 +218,9 @@ FMaterialResource::~FMaterialResource()
 {
 }
 
+#if WITH_EDITOR
 int32 FMaterialResource::CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const
 {
-#if WITH_EDITOR
 	if (Compiler->ShouldStopTranslating())
 	{
 		return INDEX_NONE;
@@ -326,22 +327,13 @@ int32 FMaterialResource::CompilePropertyAndSetMaterialProperty(EMaterialProperty
 		Ret = Compiler->ForceCast(Ret, AttributeType);
 	}
 	return Ret;
-
-#else // WITH_EDITOR
-	check(0); // This is editor-only function
-	return INDEX_NONE;
-#endif // WITH_EDITOR
 }
 
 int32 FMaterialResource::CompileCustomAttribute(const FGuid& AttributeID, FMaterialCompiler* Compiler) const
 {
-#if WITH_EDITOR
 	return Material->CompilePropertyEx(Compiler, AttributeID);
-#else // WITH_EDITOR
-	check(0); // This is editor-only function
-	return INDEX_NONE;
-#endif // WITH_EDITOR
 }
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 void FMaterialResource::GatherCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
@@ -1387,7 +1379,7 @@ void UMaterial::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEvent
 		const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
 		check(TargetPlatform);
 
-		TArray<FMaterialResourceForCooking>* Resources = CachedMaterialResourcesForCooking.Find(TargetPlatform);
+		TArray<FMaterialResourceForCooking>* Resources = GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking.Find(TargetPlatform);
 		UE::MaterialInterface::Private::RecordMaterialDependenciesForCook(CookContext,
 			Resources ? *Resources : TArray<FMaterialResourceForCooking>());
 
@@ -3484,7 +3476,8 @@ void UMaterial::Serialize(FArchive& Ar)
 	if (Ar.UEVer() >= VER_UE4_PURGED_FMATERIAL_COMPILE_OUTPUTS)
 	{
 #if WITH_EDITOR
-		UE::TDynamicSharedLock CookingResourcesLock(CachedMaterialResourcesForCookingMutex, UE::DeferLock);
+		FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
+		UE::TDynamicSharedLock CookingResourcesLock(CookData.CachedMaterialResourcesForCookingMutex, UE::DeferLock);
 		if (Ar.IsSaving())
 		{
 			CookingResourcesLock.Lock();
@@ -3494,7 +3487,7 @@ void UMaterial::Serialize(FArchive& Ar)
 			Ar, LoadedMaterialResources
 #if WITH_EDITOR
 			, NAME_None
-			, &CachedMaterialResourcesForCooking
+			, &CookData.CachedMaterialResourcesForCooking
 #else
 			, GetFName()
 #endif
@@ -5365,7 +5358,7 @@ void UMaterial::DumpDebugInfo(FOutputDevice& OutputDevice) const
 	}
 
 #if WITH_EDITOR
-	for (const TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : CachedMaterialResourcesForCooking)
+	for (const TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking)
 	{
 		for (const FMaterialResourceForCooking& ResourceForCooking : It.Value)
 		{
@@ -5408,8 +5401,9 @@ void UMaterial::SaveShaderStableKeysInner(const class ITargetPlatform* TP, const
 	FStableShaderKeyAndValue SaveKeyVal(InSaveKeyVal);
 	SaveKeyVal.MaterialDomain = FName(*MaterialDomainString(MaterialDomain));
 	// Child material instances call this while saving their own package, possibly on a save thread
-	UE::TSharedLock Lock(CachedMaterialResourcesForCookingMutex);
-	const TArray<FMaterialResourceForCooking>* MatRes = CachedMaterialResourcesForCooking.Find(TP);
+	const FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
+	UE::TSharedLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+	const TArray<FMaterialResourceForCooking>* MatRes = CookData.CachedMaterialResourcesForCooking.Find(TP);
 	if (MatRes)
 	{
 		for (const FMaterialResourceForCooking& Mat : *MatRes)
@@ -5443,9 +5437,10 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 void UMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const
 {
-	if (!CachedMaterialResourcesForCooking.IsEmpty())
+	const FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
+	if (!CookData.CachedMaterialResourcesForCooking.IsEmpty())
 	{
-		for (auto Iter = CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
+		for (auto Iter = CookData.CachedMaterialResourcesForCooking.CreateConstIterator(); Iter; ++Iter)
 		{
 			for (const FMaterialResourceForCooking& Resource : Iter.Value())
 			{
@@ -5540,15 +5535,16 @@ void UMaterial::PropagateDataToMaterialProxy()
 void UMaterial::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPlatform )
 {
 	LLM_SCOPE(ELLMTag::Materials);
-	if (!CachedMaterialResourcesForCooking.Contains(TargetPlatform))
+	FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
+	if (!CookData.CachedMaterialResourcesForCooking.Contains(TargetPlatform))
 	{
 		TArray<FName> DesiredShaderFormats;
 		TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 		GetCmdLineFilterShaderFormats(DesiredShaderFormats);
 
 		{
-			UE::TUniqueLock Lock(CachedMaterialResourcesForCookingMutex);
-			CachedMaterialResourcesForCooking.Add(TargetPlatform);
+			UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+			CookData.CachedMaterialResourcesForCooking.Add(TargetPlatform);
 		}
 
 		// Begin caching shaders for all the shader formats that the cooking target requires, then publish the material
@@ -5560,15 +5556,15 @@ void UMaterial::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPl
 			CacheResourceShadersForCooking(LegacyShaderPlatform, NewResources, TargetPlatform);
 		}
 
-		UE::TUniqueLock Lock(CachedMaterialResourcesForCookingMutex);
-		CachedMaterialResourcesForCooking.FindOrAdd(TargetPlatform).Append(MoveTemp(NewResources));
+		UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+		CookData.CachedMaterialResourcesForCooking.FindOrAdd(TargetPlatform).Append(MoveTemp(NewResources));
 	}
 }
 
 bool UMaterial::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform ) 
 {
 	LLM_SCOPE(ELLMTag::Materials);
-	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform = CachedMaterialResourcesForCooking.Find(TargetPlatform);
+	const TArray<FMaterialResourceForCooking>* CachedMaterialResourcesForPlatform = GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking.Find(TargetPlatform);
 
 	if (UE_LOG_ACTIVE(LogMaterial, VeryVerbose))
 	{
@@ -5623,12 +5619,13 @@ void UMaterial::ClearCachedCookedPlatformData( const ITargetPlatform *TargetPlat
 		}
 	}
 
+	FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
 	TArray<TRefCountPtr<FMaterialResource>> MaterialsToDelete;
 	{
 		TArray<FMaterialResourceForCooking> CachedMaterialResourcesForPlatform;
 		{
-			UE::TUniqueLock Lock(CachedMaterialResourcesForCookingMutex);
-			CachedMaterialResourcesForCooking.RemoveAndCopyValue(TargetPlatform, CachedMaterialResourcesForPlatform);
+			UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+			CookData.CachedMaterialResourcesForCooking.RemoveAndCopyValue(TargetPlatform, CachedMaterialResourcesForPlatform);
 		}
 		MaterialsToDelete.Reserve(CachedMaterialResourcesForPlatform.Num());
 		for (FMaterialResourceForCooking& MaterialToDelete : CachedMaterialResourcesForPlatform)
@@ -5641,11 +5638,12 @@ void UMaterial::ClearCachedCookedPlatformData( const ITargetPlatform *TargetPlat
 
 void UMaterial::ClearAllCachedCookedPlatformData()
 {
+	FMaterialInterfaceCookData& CookData = GetPartial<FMaterialInterfaceCookData>();
 	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> ResourcesToClear;
 	{
-		UE::TUniqueLock Lock(CachedMaterialResourcesForCookingMutex);
-		ResourcesToClear = MoveTemp(CachedMaterialResourcesForCooking);
-		CachedMaterialResourcesForCooking.Empty();
+		UE::TUniqueLock Lock(CookData.CachedMaterialResourcesForCookingMutex);
+		ResourcesToClear = MoveTemp(CookData.CachedMaterialResourcesForCooking);
+		CookData.CachedMaterialResourcesForCooking.Empty();
 	}
 
 	TArray<TRefCountPtr<FMaterialResource>> MaterialsToDelete;
@@ -6757,7 +6755,7 @@ void UMaterial::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	}
 
 #if WITH_EDITOR
-	for (TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : This->CachedMaterialResourcesForCooking)
+	for (TPair<const ITargetPlatform*, TArray<FMaterialResourceForCooking>>& It : This->GetPartial<FMaterialInterfaceCookData>().CachedMaterialResourcesForCooking)
 	{
 		for (FMaterialResourceForCooking& CurrentResource : It.Value)
 		{
