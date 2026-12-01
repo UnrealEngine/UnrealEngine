@@ -691,6 +691,70 @@ export async function runTests(parentLogger: ContextualLogger) {
 				['-__FeatureAll__', '-Feature'], 'expands to a skip of Feature')
 			assertEq(selfErrors('Feature', '#robomerge -FeatureAll'), [], 'from a macro')
 		})
+
+		// ---------------- a node sharing its stream with another node ----------------
+
+		// Main -> Staging -> Dev; Staging -> __MainAuto__ -> Side, __MainAuto__ a uniqueBranch in Main's stream
+		const sameStreamBot = (mainOptions: object = {}, autoOptions: object = {}): BotText => ({name: 'SAME', config: {
+			isDefaultBot: true,
+			macros: {'ToDev': ['#robomerge[SAME] Dev']},
+			branches: [
+				{name: 'Main', rootPath: '//Same/Main/...', flowsTo: ['Staging'], ...mainOptions},
+				{name: '__MainAuto__', rootPath: '//Same/Main/...', uniqueBranch: true, flowsTo: ['Side'], ...autoOptions},
+				{name: 'Side', rootPath: '//Same/Side/...'},
+				{name: 'Staging', rootPath: '//Same/Staging/...', flowsTo: ['Dev', 'Main', '__MainAuto__']},
+				{name: 'Dev', rootPath: '//Same/Dev/...', aliases: ['DevAlias'], flowsTo: ['Staging']},
+				{name: 'Island', rootPath: '//Same/Island/...'}
+			]
+		}})
+		const sameStream = await buildUbergraph(logger, [sameStreamBot()])
+		// as parseChangeTargets does: a reconsider's typed commands are not passed as seen by other nodes
+		const targetsFrom = (world: World, node: string, description: string, typedByUser = false) => {
+			const branch = branchOf(world, 'SAME', node)
+			const parsed = parse(logger, world, 'SAME', description, node, branch.isDefaultBot)
+			const info: any = {}
+			const result = computeTargets(branch, world.ubergraph, 1, info, parsed.arguments, [], logger, null,
+				typedByUser ? [] : parsed.writtenArguments)
+			return {errors: info.errors || [], merges: (result ? result[0] : []).map(a =>
+				[a.branch.name, ...a.furtherMerges.map(fm => fm.branchName)].join('>'))}
+		}
+		const devUnreachable = [`Branch 'Dev' is not reachable from '__MainAuto__'`]
+
+		await check('a target only another node in the stream reaches is left to that node', async () => {
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge Dev'), {errors: [], merges: []}, 'no error, no merge')
+			assertEq(targetsFrom(sameStream, 'Main', '#robomerge Dev'), {errors: [], merges: ['Staging>Dev']}, 'Main merges it')
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge !devalias').errors, [], 'a null merge, by alias')
+		})
+
+		await check('the targets this node reaches are still merged alongside', async () => {
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge Dev, Side'), {errors: [], merges: ['Side']}, 'Side still merged')
+		})
+
+		await check('a target no node in the stream reaches is still an error', async () => {
+			const expected = (from: string) => [`Branch 'Island' is not reachable from '${from}'`]
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge Dev, Island').errors, expected('__MainAuto__'), 'from the autoflow node')
+			assertEq(targetsFrom(sameStream, 'Main', '#robomerge Island').errors, expected('Main'), 'from Main')
+		})
+
+		await check('a target from this node\'s macro or typed into a reconsider is not left to another node', async () => {
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge ToDev').errors, devUnreachable, 'macro')
+			assertEq(targetsFrom(sameStream, '__MainAuto__', '#robomerge Dev', true).errors, devUnreachable, 'reconsider')
+		})
+
+		await check('a node that would not act on the command does not take the target', async () => {
+			const notDefault = await buildUbergraph(logger, [sameStreamBot({isDefaultBot: false}, {isDefaultBot: true})])
+			assertEq(targetsFrom(notDefault, '__MainAuto__', '#robomerge Dev').errors, devUnreachable, 'Main does not read untagged commands')
+			const ignoring = await buildUbergraph(logger, [sameStreamBot({branchNamesToIgnore: ['devalias']})])
+			assertEq(targetsFrom(ignoring, '__MainAuto__', '#robomerge DevAlias').errors, devUnreachable, 'Main ignores the name')
+			assertEq(targetsFrom(ignoring, '__MainAuto__', '#robomerge Dev').errors, [], 'but not another name for it')
+			const subpath = await buildUbergraph(logger, [sameStreamBot({}, {rootPath: '//Same/Main/Sub/...'})])
+			assertEq(targetsFrom(subpath, '__MainAuto__', '#robomerge Dev').errors, devUnreachable, 'Main watches a different path')
+		})
+
+		await check('a default node takes the target from a non-default one', async () => {
+			const autoNotDefault = await buildUbergraph(logger, [sameStreamBot({isDefaultBot: true}, {isDefaultBot: false})])
+			assertEq(targetsFrom(autoNotDefault, '__MainAuto__', '#robomerge[SAME] Dev').errors, [], 'no error')
+		})
 	}
 	catch (err) {
 		assert(false, `suite threw: ${err instanceof Error ? err.stack : err}`)

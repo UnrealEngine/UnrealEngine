@@ -1090,8 +1090,9 @@ function computeTargetsImpl(
 	ubergraph: GraphAPI,
 	cl: number,
 	commandArguments: Readonly<string[]>,
-	defaultTargets: Readonly<string[]>, 
-	logger: ContextualLogger
+	defaultTargets: Readonly<string[]>,
+	logger: ContextualLogger,
+	namesOtherNodesSee: Readonly<string[]>
 ): ComputeTargetsResult {
 
 	// list of branch names and merge mode (default targets first, so merge mode gets overwritten if added explicitly)
@@ -1160,11 +1161,13 @@ function computeTargetsImpl(
 	const requestedMerges = new Map<string, MergeMode>(requestedMergesArray)
 
 	const requestedTargets = new Map<Node, MergeMode>()
+	const targetNameOfNode = new Map<Node, string>()
 	for (const [targetName, mergeMode] of requestedMerges) {
 		const node = ubergraph.getNode(makeTargetName(botname, targetName))
 		if (node) {
 			if (node !== sourceNode) {
 				requestedTargets.set(node, mergeMode)
+				targetNameOfNode.set(node, targetName)
 			}
 		}
 		else {
@@ -1176,7 +1179,30 @@ function computeTargetsImpl(
 		return { computeResult: null, errors }
 	}
 
-	const {status, integrations, unreachable} = ubergraph.computeImplicitTargets(sourceNode, requestedTargets, [botname])
+	let {status, integrations, unreachable} = ubergraph.computeImplicitTargets(sourceNode, requestedTargets, [botname])
+
+	// a name written in the description that another node of this bot watching the same path
+	// reaches is that node's to merge, not an error here
+	if (status !== 'succeeded' && unreachable && namesOtherNodesSee.length > 0) {
+		const seen = new Set(namesOtherNodesSee.map(arg => ('-!~'.indexOf(arg[0]) >= 0 ? arg.substring(1) : arg).toUpperCase()))
+		const rootPath = sourceBranch.rootPath.toLowerCase()
+		const otherNodes = branchGraph.branches.filter(other =>
+			other !== sourceBranch && other.rootPath.toLowerCase() === rootPath &&
+			(other.isDefaultBot || !sourceBranch.isDefaultBot))
+		const forOtherNode = unreachable.filter(node => {
+			const name = targetNameOfNode.get(node)
+			const target = name && seen.has(name.toUpperCase()) && branchGraph.getBranch(name)
+			return target && otherNodes.some(other =>
+				nodeBranchNamesToIgnore(other).indexOf(name.toUpperCase()) < 0 &&
+				(other === target || (other.reachable || []).indexOf(target.upperName) >= 0))
+		})
+		if (forOtherNode.length > 0) {
+			for (const node of forOtherNode) {
+				requestedTargets.delete(node)
+			}
+			({status, integrations, unreachable} = ubergraph.computeImplicitTargets(sourceNode, requestedTargets, [botname]))
+		}
+	}
 
 	// send errors if we had any
 	if (status !== 'succeeded') {
@@ -1284,9 +1310,11 @@ export function computeTargets(
 	commandArguments: Readonly<string[]>,
 	defaultTargets: Readonly<string[]>,
 	logger: ContextualLogger,
-	optTargetBranch?: Branch | null
+	optTargetBranch?: Branch | null,
+	// commands as written in the description, which other nodes watching the same path read too
+	namesOtherNodesSee: Readonly<string[]> = []
 ) : [MergeAction[], Set<ChangeFlag>] | null {
-	const { computeResult, errors } = computeTargetsImpl(sourceBranch, ubergraph, cl, commandArguments, defaultTargets, logger)
+	const { computeResult, errors } = computeTargetsImpl(sourceBranch, ubergraph, cl, commandArguments, defaultTargets, logger, namesOtherNodesSee)
 
 	if (errors.length > 0) {
 		info.errors = errors
@@ -1465,6 +1493,7 @@ export async function parseChangeTargets(ctx: ChangeTargetsContext, change: Chan
 	let selfCheckArguments = parsedLines.source || parsedLines.isBackout ? [] : parsedLines.writtenArguments
 
 	const commandOverride = (change.commandOverride || '').trim()
+	const namesOtherNodesSee = commandOverride && !change.accumulateCommandOverride ? [] : parsedLines.writtenArguments
 	if (commandOverride) {
 
 		// When commandOverride comes from the reconsider box (a user request), the user is
@@ -1576,7 +1605,7 @@ export async function parseChangeTargets(ctx: ChangeTargetsContext, change: Chan
 
 	const args = parsedLines.arguments
 	if (optTargetBranch || (args.length + defaultTargets.length) > 0) {
-		const computeResult = computeTargets(sourceBranch, ctx.ubergraph, change.change, info, args, defaultTargets, logger, optTargetBranch)
+		const computeResult = computeTargets(sourceBranch, ctx.ubergraph, change.change, info, args, defaultTargets, logger, optTargetBranch, namesOtherNodesSee)
 		if (computeResult) {
 			const [computedMergeActions, flags] = computeResult
 
