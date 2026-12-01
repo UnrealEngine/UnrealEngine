@@ -9,9 +9,9 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
-#include "Mass/EntityView.h"
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
+#include "MassNavMeshCustomNavLinkUtils.h"
 #include "MassNavMeshNavigationUtils.h"
 #include "MassSignalSubsystem.h"
 #include "MassStateTreeDependency.h"
@@ -268,21 +268,6 @@ namespace UE::MassBehavior::Private
 		return NumPathPoints - PathPoints.Num();
 	}
 
-	/**
-	 * The entity's feet, like the path, whatever point of the agent its transform is at, see UE::MassNavigation::GetAgentFeetLocation.
-	 * Only for the game thread, e.g. in deferred commands, as it reads fragments through the entity manager.
-	 */
-	FVector GetAgentFeetLocation(const FMassEntityManager& EntityManager, const FMassEntityHandle Entity, const FVector& TransformLocation)
-	{
-		return UE::MassNavigation::GetAgentFeetLocation(FMassEntityView(EntityManager, Entity), TransformLocation);
-	}
-
-	/** Same from the task, which can run on worker threads, so from the fragment it declares as external data. */
-	FVector GetAgentFeetLocation(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet, const FVector& TransformLocation)
-	{
-		return TransformLocation - FVector(0., 0., UE::MassNavigation::GetTransformHeightAboveFeet(HeightAboveFeet));
-	}
-
 	/** The custom nav link section not entered yet that starts at PortalIndex of the path corridor, if any. */
 	const FMassNavMeshPathSection* FindCustomNavLinkStartingAt(const FMassNavMeshCachedPathFragment& CachedPathFragment, const int32 PortalIndex)
 	{
@@ -388,7 +373,7 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 		return false;
 	}
 		
-	const FVector AgentNavLocation = UE::MassBehavior::Private::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
+	const FVector AgentNavLocation = UE::MassNavigation::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
 		AgentLocation);
 
 	FPathFindingQuery Query(NavMeshSubsystem, *NavData, AgentNavLocation, InTargetLocation.EndOfPathPosition.GetValue());
@@ -713,12 +698,22 @@ void FMassNavMeshPathFollowTask::StartUsingCustomNavLink(FStateTreeExecutionCont
 			// The reach condition is the link's for the actor that uses it, so ask it again for another one than it was asked for, e.g. one
 			// the entity only got since. Where the link doesn't take that actor as at its start, the entity walks the link like one without
 			// an actor, as it has already started on it.
-			if (bReachChecked && ReachCheckedAgent.Get() != Agent && CustomNavLink->IsLinkUsingCustomReachCondition(Agent))
+			if (bReachChecked && ReachCheckedAgent.Get() != Agent)
 			{
-				const FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(Entity);
-				if (TransformFragment == nullptr
-					|| !CustomNavLink->HasReachedLinkStart(Agent, UE::MassBehavior::Private::GetAgentFeetLocation(EntityManager, Entity,
-						TransformFragment->GetTransform().GetLocation()), LinkStart, LinkEnd))
+				bool bRefused = false;
+				if (const FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(Entity))
+				{
+					const FMassNavMeshCustomNavLinkReachCheck::EResult Result = UE::MassNavigation::AskCustomNavLinkReach(CustomNavLink, Agent,
+						TransformFragment->GetTransform().GetLocation(),
+						EntityManager.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>(Entity), LinkStart, LinkEnd);
+					bRefused = Result == FMassNavMeshCustomNavLinkReachCheck::EResult::NotReached;
+				}
+				else
+				{
+					bRefused = CustomNavLink->IsLinkUsingCustomReachCondition(Agent);
+				}
+
+				if (bRefused)
 				{
 					UE_LOGF(LogMassBehavior, Verbose,
 						"Entity [%ls] has another actor than custom nav link %ls was asked for, which it doesn't take as at its start, not notified",
@@ -727,25 +722,25 @@ void FMassNavMeshPathFollowTask::StartUsingCustomNavLink(FStateTreeExecutionCont
 				}
 			}
 
-			const bool bCustomMove = CustomNavLink->OnLinkMoveStarted(Agent, DestPoint);
+			// Only a link that takes a custom move is finished later, so a UNavLinkCustomComponent without a move delegate keeps the agent in
+			// its MovingAgents, as it does for actors, which is that component's behavior to change rather than this task's.
+			FMassNavMeshCustomNavLinkUse StartedUse;
+			const bool bCustomMove = UE::MassNavigation::StartUsingCustomNavLink(CustomNavLink, Agent, DestPoint, StartedUse);
 			UE_LOGF(LogMassBehavior, Verbose, "Entity [%ls] %ls custom nav link %ls", *Entity.DebugGetDescription(),
 				bCustomMove ? TEXT("custom move using") : TEXT("notified"), *GetNameSafe(CustomNavLinkObject));
 
-			// Like UPathFollowingComponent, which forgets a link that returns false, only a link that accepted a custom move is sent
-			// OnLinkMoveFinished. A UNavLinkCustomComponent without a move delegate then keeps the agent in its MovingAgents, as it does
-			// for actors, which is that component's behavior to change rather than this task's.
-			if (bCustomMove)
+			// The link runs game code, which can destroy the entity, and without it the task won't finish the custom move later. That code
+			// can destroy the actor too, which the link still holds, e.g. in UNavLinkCustomComponent::MovingAgents, so it is told even then.
+			// BH-RULE: A custom move whose actor is destroyed while its entity lives on is never finished, which matches
+			// UPathFollowingComponent, as it sends no OnLinkMoveFinished when it is destroyed, so UNavLinkCustomComponent::MovingAgents keeps
+			// such a dead entry for actors too.
+			if (EntityManager.IsEntityActive(Entity))
 			{
-				// The link runs game code, which can destroy the entity, and without it the task won't finish the custom move later.
-				if (EntityManager.IsEntityActive(Entity))
-				{
-					CustomNavLinkUse->CustomNavLink = CustomNavLinkObject;
-					CustomNavLinkUse->Agent = Agent;
-				}
-				else
-				{
-					CustomNavLink->OnLinkMoveFinished(Agent);
-				}
+				*CustomNavLinkUse = StartedUse;
+			}
+			else if (bCustomMove)
+			{
+				UE::MassNavigation::FinishUsingCustomNavLink(StartedUse, UE::MassNavigation::EGoneCustomNavLinkUse::FinishUntilCollected);
 			}
 		});
 
@@ -771,38 +766,31 @@ void FMassNavMeshPathFollowTask::FinishUsingCustomNavLink(FStateTreeExecutionCon
 	MassContext.GetMassEntityExecutionContext().Defer().PushCommand<FMassDeferredSetCommand>(
 		[Entity, CustomNavLinkUse, WeakWorld](FMassEntityManager& EntityManager)
 		{
-			// Links dereference the mover they are given, so once the actor is gone, skip the call. Links keep only weak references to their
-			// movers, e.g. UNavLinkCustomComponent, so nothing is left dangling.
 			UObject* CustomNavLinkObject = CustomNavLinkUse->CustomNavLink.Get();
-			INavLinkCustomInterface* CustomNavLink = Cast<INavLinkCustomInterface>(CustomNavLinkObject);
-			UObject* Agent = CustomNavLinkUse->Agent.Get();
-			CustomNavLinkUse->CustomNavLink.Reset();
-			CustomNavLinkUse->Agent.Reset();
-			if (CustomNavLink == nullptr || Agent == nullptr)
-			{
-				return;
-			}
+			const AActor* AgentActor = Cast<AActor>(CustomNavLinkUse->Agent.Get());
 
 			// Mass representation pools actors, so by now the actor can be another entity's. Links know movers only by object, so if that
 			// entity is using this link too, finishing here would take it off the link, and its own finish will do that instead.
-			if (UMassActorSubsystem* ActorSubsystem = UWorld::GetSubsystem<UMassActorSubsystem>(WeakWorld.Get()))
+			UMassActorSubsystem* ActorSubsystem = UWorld::GetSubsystem<UMassActorSubsystem>(WeakWorld.Get());
+			if (ActorSubsystem != nullptr && CustomNavLinkObject != nullptr && AgentActor != nullptr)
 			{
-				const AActor* AgentActor = Cast<AActor>(Agent);
-				const FMassEntityHandle AgentEntity = AgentActor ? ActorSubsystem->GetEntityHandleFromActor(AgentActor) : FMassEntityHandle();
+				const FMassEntityHandle AgentEntity = ActorSubsystem->GetEntityHandleFromActor(AgentActor);
 				const FMassNavMeshCachedPathFragment* AgentCachedPathFragment = AgentEntity.IsSet() && AgentEntity != Entity
 					&& EntityManager.IsEntityActive(AgentEntity)
 					? EntityManager.GetFragmentDataPtr<FMassNavMeshCachedPathFragment>(AgentEntity) : nullptr;
 				if (AgentCachedPathFragment != nullptr && AgentCachedPathFragment->CustomNavLinkUse.IsValid()
 					&& AgentCachedPathFragment->CustomNavLinkUse->CustomNavLink.Get() == CustomNavLinkObject
-					&& AgentCachedPathFragment->CustomNavLinkUse->Agent.Get() == Agent)
+					&& AgentCachedPathFragment->CustomNavLinkUse->Agent.Get() == AgentActor)
 				{
+					*CustomNavLinkUse = FMassNavMeshCustomNavLinkUse();
 					return;
 				}
 			}
 
-			UE_LOGF(LogMassBehavior, Verbose, "Entity [%ls] finished custom move using nav link %ls", *Entity.DebugGetDescription(),
-				*GetNameSafe(CustomNavLinkObject));
-			CustomNavLink->OnLinkMoveFinished(Agent);
+			// Logged before the link is told, as the link runs game code that can log too.
+			UE_CLOGF(CustomNavLinkObject != nullptr && CustomNavLinkUse->Agent.IsValid(), LogMassBehavior, Verbose,
+				"Entity [%ls] finished custom move using nav link %ls", *Entity.DebugGetDescription(), *GetNameSafe(CustomNavLinkObject));
+			UE::MassNavigation::FinishUsingCustomNavLink(*CustomNavLinkUse, UE::MassNavigation::EGoneCustomNavLinkUse::Skip);
 		});
 }
 
@@ -862,7 +850,7 @@ bool FMassNavMeshPathFollowTask::HasReachedCustomNavLinkStart(FStateTreeExecutio
 
 	// Like the block detection of the short path, only time without getting closer to the link start counts.
 	const double CurrentTime = Context.GetWorld()->GetTimeSeconds();
-	const FVector::FReal DistanceToLinkStart = FVector::Dist(UE::MassBehavior::Private::GetAgentFeetLocation(
+	const FVector::FReal DistanceToLinkStart = FVector::Dist(UE::MassNavigation::GetAgentFeetLocation(
 		Context.GetExternalDataPtr(HeightAboveFeetHandle), Context.GetExternalData(TransformHandle).GetTransform().GetLocation()),
 		LinkSection->LinkStart.Location);
 	if (DistanceToLinkStart < ReachCheck->ClosestDistance - FMassNavMeshShortPathFragment::UpdatePointBlockDistance)
@@ -912,20 +900,18 @@ void FMassNavMeshPathFollowTask::AskCustomNavLinkReachCondition(FStateTreeExecut
 			const FTransformFragment* TransformFragment = bIsEntityActive ? EntityManager.GetFragmentDataPtr<FTransformFragment>(Entity) : nullptr;
 			const AActor* Agent = ActorFragment ? ActorFragment->Get() : nullptr;
 
-			ReachCheck->Agent = Agent;
 			ReachCheck->CustomNavLinkName = CustomNavLink ? GetFNameSafe(Cast<const UObject>(CustomNavLink)) : NAME_None;
-			if (CustomNavLink == nullptr || Agent == nullptr || TransformFragment == nullptr
-				|| !CustomNavLink->IsLinkUsingCustomReachCondition(Agent))
+			if (CustomNavLink != nullptr && Agent != nullptr && TransformFragment != nullptr)
 			{
-				ReachCheck->Result = FMassNavMeshCustomNavLinkReachCheck::EResult::NoCustomCondition;
+				ReachCheck->Agent = Agent;
+				ReachCheck->Result = UE::MassNavigation::AskCustomNavLinkReach(CustomNavLink, Agent, TransformFragment->GetTransform().GetLocation(),
+					EntityManager.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>(Entity), LinkStart, LinkEnd);
 			}
 			else
 			{
-				// The agent's feet, which is what UPathFollowingComponent passes.
-				ReachCheck->Result = CustomNavLink->HasReachedLinkStart(Agent, UE::MassBehavior::Private::GetAgentFeetLocation(EntityManager,
-					Entity, TransformFragment->GetTransform().GetLocation()), LinkStart, LinkEnd)
-					? FMassNavMeshCustomNavLinkReachCheck::EResult::Reached
-					: FMassNavMeshCustomNavLinkReachCheck::EResult::NotReached;
+				// No actor the link answered for, so a start with an actor asks it then.
+				ReachCheck->Agent = nullptr;
+				ReachCheck->Result = FMassNavMeshCustomNavLinkReachCheck::EResult::NoCustomCondition;
 			}
 
 			// The task is only ticked when signaled, like when a short path is done. A refusal, or an answer that doesn't count yet, is asked
@@ -1052,7 +1038,7 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::Tick(FStateTreeExecutionContext&
 		MASSBEHAVIOR_LOGF(Log, "blocked before reaching a nav link.");
 		FMassMoveTargetFragment& MoveTarget = Context.GetExternalData(MoveTargetHandle);
 		MoveTarget.CreateNewAction(EMassMovementAction::Stand, *Context.GetWorld());
-		MoveTarget.Center = UE::MassBehavior::Private::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
+		MoveTarget.Center = UE::MassNavigation::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
 			Context.GetExternalData(TransformHandle).GetTransform().GetLocation());
 		UE::MassNavigation::ActivateActionStand(Context.GetOwner(), MassContext.GetEntity(), /*DesiredSpeed*/0.f, MoveTarget, ShortPathFragment);
 		return EStateTreeRunStatus::Failed;

@@ -37,6 +37,13 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			// The custom nav link calls MassNavMeshNavigation makes take INavLinkCustomInterface, which the tests' link implements.
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"NavigationSystem"
+				}
+			);
+
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
                     // ... add any modules that your module loads dynamically here ...

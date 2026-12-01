@@ -200,8 +200,12 @@ namespace UE::MassNavigation
 
 	FVector GetAgentFeetLocation(const FMassEntityView& EntityView, const FVector& TransformLocation)
 	{
-		return TransformLocation - FVector(0., 0.,
-			GetTransformHeightAboveFeet(EntityView.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>()));
+		return GetAgentFeetLocation(EntityView.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>(), TransformLocation);
+	}
+
+	FVector GetAgentFeetLocation(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet, const FVector& TransformLocation)
+	{
+		return TransformLocation - FVector(0., 0., GetTransformHeightAboveFeet(HeightAboveFeet));
 	}
 
 	bool HasAgentPassedPoint(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex, const FVector& EntityLocation,

@@ -36,6 +36,13 @@ namespace UE::MassNavigation
 	MASSNAVMESHNAVIGATION_API FVector GetAgentFeetLocation(const FMassEntityView& EntityView, const FVector& TransformLocation);
 
 	/**
+	 * The agent's feet from its transform's TransformLocation and the entity's fragment, e.g. one a StateTree task declares as external data.
+	 * @param HeightAboveFeet The entity's fragment, null when it has none, which leaves the transform at the feet.
+	 */
+	MASSNAVMESHNAVIGATION_API FVector GetAgentFeetLocation(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet,
+		const FVector& TransformLocation);
+
+	/**
 	 * Whether the agent has passed a point of the short path before its update point, as UMassNavMeshPathFollowProcessor tests it: crossed
 	 * the gate there, the line through the point halfway between the segments into and out of it. The gate reaches across as far as the
 	 * portal there, plus a little, and on the inside of the turn, as steering cuts it, as far as the segment out of the point is long, or

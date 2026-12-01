@@ -300,8 +300,9 @@ struct FMassNavMeshCustomNavLinkReachCheck
 	bool bAskedFromSegmentIntoLink = false;
 
 	/**
-	 * The entity's actor the link answered for, null when it had none. Mass can change an entity's actor, so should the entity have another
-	 * one by the time it starts using the link, the link is asked again then, see FMassNavMeshPathFollowTask::StartUsingCustomNavLink.
+	 * The entity's actor the link answered for, null when it wasn't asked, e.g. the entity had no actor. Mass can change an entity's actor,
+	 * so should the entity have another one by the time it starts using the link, the link is asked again then, see
+	 * FMassNavMeshPathFollowTask::StartUsingCustomNavLink.
 	 */
 	TWeakObjectPtr<const UObject> Agent;
 
