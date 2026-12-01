@@ -20,6 +20,8 @@ enum class ERefCountIsQueryable : bool
 
 template <typename IntType, ERefCountIsQueryable Queryable> struct TQueryableTransactionalType;
 
+// Counts deferred releases across threads. Updates run in open code or commit/abort handlers.
+// Relaxed atomic operations suffice: each decrement follows its matching increment on the same thread.
 template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCountIsQueryable::Yes>
 {
 	TQueryableTransactionalType(IntType Init)
@@ -29,20 +31,20 @@ template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCoun
 
 	IntType operator++(int)
 	{
-		return Payload++;
+		return Payload.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	IntType operator--(int)
 	{
-		return Payload--;
+		return Payload.fetch_sub(1, std::memory_order_relaxed);
 	}
 
 	operator IntType() const
 	{
-		return Payload;
+		return Payload.load(std::memory_order_relaxed);
 	}
 private:
-	IntType Payload = 0;
+	std::atomic<IntType> Payload = 0;
 };
 
 template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCountIsQueryable::No>
@@ -82,10 +84,13 @@ public:
 		}
 
 		IntType Refs;
+		IntType DeferredReleases;
 
 		UE_AUTORTFM_OPEN
 		{
-			Refs = RefCount.fetch_add(1, std::memory_order_relaxed);
+			// Acquire RefCount before reading deferred releases; see TransactionallyDeferredReleaseCount.
+			Refs = RefCount.fetch_add(1, std::memory_order_acquire);
+			DeferredReleases = TransactionallyDeferredReleaseCount;
 		};
 
 		// As we are inside a transaction, the rollback must undo our refcount bump.
@@ -113,7 +118,7 @@ public:
 			};
 		}
 
-		return Refs + 1 - TransactionallyDeferredReleaseCount;
+		return Refs + 1 - DeferredReleases;
 	}
 
 	template <auto DeleteFn>
@@ -136,20 +141,22 @@ public:
 				{
 					TransactionallyDeferredReleaseCount++;
 				}
-				Refs = RefCount.load(std::memory_order_relaxed) - TransactionallyDeferredReleaseCount;
+				// Acquire RefCount before reading deferred releases; see TransactionallyDeferredReleaseCount.
+				const IntType CurrentRefCount = RefCount.load(std::memory_order_acquire);
+				Refs = CurrentRefCount - TransactionallyDeferredReleaseCount;
 			};
 
 			if constexpr (Queryable == ERefCountIsQueryable::Yes)
 			{
 				UE_AUTORTFM_ONABORT(this)
 				{
+					[[maybe_unused]] const IntType DeferredReleasesBefore = TransactionallyDeferredReleaseCount--;
 				#if DO_GUARD_SLOW
-					if (TransactionallyDeferredReleaseCount == 0)
+					if (DeferredReleasesBefore == 0)
 					{
 						CheckRefCountIsNonZero();
 					}
 				#endif
-					TransactionallyDeferredReleaseCount--;
 				};
 			}
 
@@ -158,13 +165,13 @@ public:
 			{
 				if constexpr (Queryable == ERefCountIsQueryable::Yes)
 				{
+					[[maybe_unused]] const IntType DeferredReleasesBefore = TransactionallyDeferredReleaseCount--;
 				#if DO_GUARD_SLOW
-					if (TransactionallyDeferredReleaseCount == 0)
+					if (DeferredReleasesBefore == 0)
 					{
 						CheckRefCountIsNonZero();
 					}
 				#endif
-					TransactionallyDeferredReleaseCount--;
 				}
 				ImmediatelyRelease<DeleteFn>();
 			};
@@ -189,7 +196,9 @@ public:
 			IntType Refs;
 			UE_AUTORTFM_OPEN
 			{
-				Refs = RefCount.load(std::memory_order_relaxed) - TransactionallyDeferredReleaseCount;
+				// Acquire RefCount before reading deferred releases; see TransactionallyDeferredReleaseCount.
+				const IntType CurrentRefCount = RefCount.load(std::memory_order_acquire);
+				Refs = CurrentRefCount - TransactionallyDeferredReleaseCount;
 			};
 			return Refs;
 		}
@@ -227,6 +236,12 @@ private:
 	}
 
 	mutable std::atomic<IntType> RefCount = 0;
+
+	// Pending releases from transactions on all threads. Transactional AddRef, Release and GetRefCount subtract this
+	// count from RefCount. Other threads' uncommitted releases can make an object appear uniquely owned even if
+	// those releases later abort. Concurrent changes between the two reads can also affect the result.
+	// Read RefCount first with acquire. Commit decrements this count before releasing RefCount (acq_rel), so a reader
+	// that observes the release also observes the decrement. Reversing the reads can subtract a release twice.
 	UE_NO_UNIQUE_ADDRESS mutable TQueryableTransactionalType<IntType, Queryable> TransactionallyDeferredReleaseCount = 0;
 };
 
