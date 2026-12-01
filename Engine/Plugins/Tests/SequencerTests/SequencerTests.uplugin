@@ -1,0 +1,31 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Sequencer Tests",
+	"Description": "Modular Test Framework tests for core Sequencer: tracks, sections, playback and editor workflows (one spec per QMetry case).",
+	"Category": "Testing",
+	"IsExperimentalVersion": true,
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"ExplicitlyLoaded": true,
+	"TestPlugin": true,
+	"Modules": [
+		{
+			"Name": "SequencerTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModularTestFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "LevelSequenceEditor",
+			"Enabled": true
+		}
+	]
+}
