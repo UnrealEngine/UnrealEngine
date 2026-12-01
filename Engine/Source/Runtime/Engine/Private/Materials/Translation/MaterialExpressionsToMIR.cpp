@@ -1015,6 +1015,22 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(FMaterialEmitter& Em
 	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
+static FValueRef CompileStaticSwitchActiveBranch(FMaterialEmitter& Em, UMaterialExpression* InSwitchExpression, FValueRef InActiveValue)
+{
+	if (!Em.IsCompatibilityMode() || !InActiveValue || !InActiveValue->Type.IsPrimitive() || !InSwitchExpression->IsResultMaterialAttributes(0, {}))
+	{
+		return InActiveValue;
+	}
+
+	// Compatibility profile matches legacy CompileStaticSwitchBranch
+	// When a static switch yields MaterialAttributes but its active branch is a non-MaterialAttributes value, 
+	// the value only sets BaseColor and the other attributes keep their defaults.
+	// Passed through, consumers such as BlendMaterialAttributes would broadcast it to every attribute.
+	// So for example a 0 would mark Displacement as used while legacy and the cached expression data see it as unset.
+	const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), InActiveValue };
+	return Em.Aggregate(Em.GetMaterialAttributesAggregate(), {}, MakeArrayView(&BaseColorAssignment, 1));
+}
+
 void UMaterialExpressionStaticSwitch::Build(FMaterialEmitter& Em)
 {
 	const FValueRef ConditionValue = Em.CheckIsBoolean(Em.CompileWithDefaultBool(&Value, DefaultValue));
@@ -1033,7 +1049,7 @@ void UMaterialExpressionStaticSwitch::Build(FMaterialEmitter& Em)
 			return;
 		}
 
-		Em.Output(0, ActiveValue);
+		Em.Output(0, CompileStaticSwitchActiveBranch(Em, this, ActiveValue));
 		return;
 	}
 
@@ -1090,7 +1106,7 @@ void UMaterialExpressionStaticSwitchParameter::Build(FMaterialEmitter& Em)
 	{
 		bool bCondition;
 		UE_MIR_CHECK(Em, Em.ToConstantBool(Condition, bCondition));
-		Result = Em.Input(bCondition ? &A : &B);
+		Result = CompileStaticSwitchActiveBranch(Em, this, Em.Input(bCondition ? &A : &B));
 	}
 	else if (Em.IsCompatibilityMode())
 	{
