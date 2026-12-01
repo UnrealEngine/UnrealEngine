@@ -408,15 +408,22 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 							return;
 						}
 
+						// Only hold the filter list while horizontal; SContentBrowser::OnFilterBarLayoutChanging moves it in and out
+						const bool bIsHorizontalLayout = ContentBrowser->GetFilterLayout() == EFilterBarLayout::Horizontal;
+						const TSharedRef<SBox> FilterListContainer = SNew(SBox)
+							.Padding(FMargin(-3))
+							[
+								bIsHorizontalLayout
+									? ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()
+									: SNullWidget::NullWidget
+							];
+						ContentBrowser->LegacyContentSourceWidgets->HorizontalFilterViewContainer = FilterListContainer;
+
 						FToolMenuEntry& FilterListEntry =
 							InSection.AddEntry(
 							FToolMenuEntry::InitWidget(
 								"FilterList",
-								SNew(SBox)
-								.Padding(FMargin(-3))
-								[
-									ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()											
-								],
+								FilterListContainer,
 								FText::GetEmpty()));
 
 						const TAttribute<EVisibility> FilterListVisibility = TAttribute<EVisibility>::Create(

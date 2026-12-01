@@ -725,9 +725,21 @@ void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 		{
 			LegacyContentSourceWidgets->PathAssetSplitterPtr->RemoveAt(FoundVerticalFilterViewSlotIndex);
 		}
+
+		// The filter list has a single parent at a time, so the toolbar box only holds it in horizontal layout
+		if (const TSharedPtr<SBox> HorizontalContainer = LegacyContentSourceWidgets->HorizontalFilterViewContainer.Pin();
+			HorizontalContainer && LegacyContentSourceWidgets->FilterListPtr.IsValid())
+		{
+			HorizontalContainer->SetContent(LegacyContentSourceWidgets->FilterListPtr.ToSharedRef());
+		}
 	}
 	else
 	{
+		if (const TSharedPtr<SBox> HorizontalContainer = LegacyContentSourceWidgets->HorizontalFilterViewContainer.Pin())
+		{
+			HorizontalContainer->SetContent(SNullWidget::NullWidget);
+		}
+
 		const int32 HorizontalFilterViewSlotIndex = UE::Editor::ContentBrowser::Private::FindSlotByWidgetTag(
 			LegacyContentSourceWidgets->PathAssetSplitterPtr.ToSharedRef(),
 			HorizontalFilterViewTagName);

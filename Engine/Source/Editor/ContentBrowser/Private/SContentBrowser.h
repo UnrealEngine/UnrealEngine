@@ -750,6 +750,9 @@ private:
 
 		/** The containing widget for the vertical filter view */
 		TSharedPtr<SBox> VerticalFilterViewContainer;
+
+		/** The toolbar box that holds the filter list while the filter layout is horizontal */
+		TWeakPtr<SBox> HorizontalFilterViewContainer;
 	};
 
 	TUniquePtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
