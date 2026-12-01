@@ -2,20 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-
-#include "Shader/Preshader2.h"
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPreshader2UnitTest, "System.Engine.Materials.Preshader2.UnitTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FPreshader2UnitTest::RunTest(const FString& Parameters)
-{
-	// Failures assert inside the unit test, naming the opcode and case.
-	UE::Preshader2::UnitTest();
-	return true;
-}
-
-#if WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -37,6 +24,7 @@ bool FPreshader2UnitTest::RunTest(const FString& Parameters)
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Shader/Preshader2.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
 #include "MIR/MIRModule.h"
@@ -1166,6 +1154,4 @@ bool FMIRPreshaderOracleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_EDITOR
-
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

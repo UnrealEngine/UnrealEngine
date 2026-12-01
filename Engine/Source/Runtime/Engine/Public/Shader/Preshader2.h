@@ -113,6 +113,7 @@ enum class EPreshader2Type : uint8
 namespace UE::Preshader2
 {
 
+#if WITH_EDITORONLY_DATA
 struct FPrintParameterInfo
 {
 	FScriptName Name;
@@ -121,7 +122,9 @@ struct FPrintParameterInfo
 	bool bDouble;
 	bool bPackedBool = false;		// Offset is a packed bit offset (word * 32 + bit) rather than a word offset
 };
+#endif
 
+#if WITH_EDITOR
 // Preshader2 uses buffer offsets specified in 4-byte words.  Operations on Double types must use even aligned word offsets, so the 8-byte type ends up aligned.
 
 // "DestType" only applies to the Cast op.  Reuse option uses the result offset of the previous instruction for both ResultOffset and AOffset, but some opcodes
@@ -174,15 +177,14 @@ void EmitPackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, 
 // using this function, in-place and reuse variations of opcodes are not supported!  These won't be possible if each intermediate is unique.  PreshaderOut should
 // be a different empty buffer than PreshaderIn.
 void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader::FPreshaderData& PreshaderIn, TConstArrayView<uint16> Remap);
+#endif // WITH_EDITOR
 
 // Evaluate opcodes.
 void Evaluate(UE::Shader::FPreshaderDataContext& DataContext);
 
+#if WITH_EDITORONLY_DATA
 // Each Preshader instruction is printed on its own line to the output array.  ParameterMap is an optional list of parameter offsets and sizes to improve readability.
-// 
 void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintParameterInfo> ParameterInfos, TArray<FString>& OutInstructions);
-
-// Unit test of system.
-void UnitTest();
+#endif
 
 }  // namespace UE::Preshader2

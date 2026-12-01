@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Set.h"
 #include "Hash/ShaderHash.h"
 #include "RHIDefinitions.h"
 #include "Templates/Function.h"
@@ -51,6 +52,24 @@ public:
 	/** Only available if AllowShaderCompiling(). Includes all of ShaderMapHash, plus hash of the shader source files. */
 	FShaderHash ShaderCompileHash;
 #endif
+};
+
+/**
+ * Helper class to identify and remove shader types that are going to be used by the pipelines.
+ * Standalone shaders of that type should no longer be required, but removing them from the shadermap layout is a bigger endeavour.
+ */
+class FPipelinedShaderFilter
+{
+	TSet<const FShaderType*> PipelinedShaderTypes;
+	bool bAnyTypesExcluded = false;
+
+public:
+	FPipelinedShaderFilter(EShaderPlatform ShaderPlatform, TArray<FShaderPipelineType*> Pipelines, const FMaterialShaderMapId& ShaderMapId);
+
+	inline bool IsPipelinedType(const FShaderType* Type) const
+	{
+		return bAnyTypesExcluded ? PipelinedShaderTypes.Contains(Type) : false;
+	}
 };
 
 const FMaterialShaderMapLayout& AcquireMaterialShaderMapLayout(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters);

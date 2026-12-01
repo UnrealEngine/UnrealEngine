@@ -25,6 +25,9 @@ bool IsHDRTexture(const UObject* TextureObject);
 class FMaterial;
 class FMaterialShaderMapId;
 
+template<typename RegisteredType>
+bool IsMissingLateType(const FMaterialShaderMapId& ShaderMapId, const RegisteredType* Type);
+
 /**
  * Late shader registration (EnableLateShaderRegistration): when ShaderMapId lacks the late Type, queues the material to
  * recompile with a fresh id and returns true. A material without a UMaterialInterface cannot be recompiled from here and
@@ -34,6 +37,9 @@ template<typename RegisteredType>
 bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, const FMaterial* Material, const RegisteredType* Type);
 
 #if WITH_EDITOR
+/** Returns true if the current thread is deserializing a material shader map on its DDC completion callback. */
+bool IsDeserializingMaterialShaderMapOnCompletion();
+
 /** Drops cached material shader map layouts, keeping them alive for existing shader maps. */
 void RetireMaterialShaderMapLayouts();
 int32 GetNumRetiredMaterialShaderMapLayouts();
@@ -74,6 +80,29 @@ void ResumeDeserializingMaterialShaderMapsOnCompletion();
 #include "ShaderParameterMetadata.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+
+#if ALLOW_SHADERMAP_DEBUG_DATA
+#include "HAL/CriticalSection.h"
+/** RW lock held shared while DDC completion threads deserialize shader maps, exclusive when iterating AllMaterialShaderMaps. */
+FRWLock& GetDeserializingMaterialShaderMapsLock();
+#endif
+
+struct FAllowCachingStaticParameterValues
+{
+	explicit FAllowCachingStaticParameterValues(FMaterial& InMaterial)
+		: Material(InMaterial)
+	{
+		Material.BeginAllowCachingStaticParameterValues();
+	}
+
+	~FAllowCachingStaticParameterValues()
+	{
+		Material.EndAllowCachingStaticParameterValues();
+	}
+
+private:
+	FMaterial& Material;
+};
 
 /** Records that the bytes of SrcMember are copied to DestMember when a uniform buffer is compacted. */
 void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments, const FShaderParametersMetadata::FMember& SrcMember, const FShaderParametersMetadata::FMember& DestMember, uint32 DestMemberSize);
@@ -320,5 +349,12 @@ UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(EMaterialQualityLevel::Type, uint8,
 UE_DEFINEINLINE_COMPACTBINARY_ENUM_INT(ERHIFeatureLevel::Type, uint8,
 	ERHIFeatureLevel::Num, ERHIFeatureLevel::ES3_1);
 
+
+#else // WITH_EDITOR
+
+struct FAllowCachingStaticParameterValues
+{
+	explicit FAllowCachingStaticParameterValues(FMaterial&) {}
+};
 
 #endif // WITH_EDITOR
