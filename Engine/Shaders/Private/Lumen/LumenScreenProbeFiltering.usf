@@ -208,7 +208,6 @@ void ScreenProbeTemporallyAccumulateTraceRadianceCS(
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
 	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
-	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 
 	if (ScreenProbeIndex < GetNumScreenProbes() && ScreenProbeAtlasCoord.x < ScreenProbeAtlasViewSize.x)
 	{

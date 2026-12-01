@@ -346,7 +346,6 @@ void ScatterScreenProbeBRDFToRadianceProbesCS(
 		if (SceneDepth > 0)
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 			uint ClipmapIndex = GetRadianceProbeClipmap(TranslatedWorldPosition, 0);
 
 			if (ClipmapIndex < NumRadianceProbeClipmaps)

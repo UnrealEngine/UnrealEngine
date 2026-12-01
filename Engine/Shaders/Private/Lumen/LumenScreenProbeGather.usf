@@ -238,7 +238,8 @@ float2 GetAdaptiveProbeInterpolationWeight(float2 ScreenCoord, float4 ScenePlane
 	}
 
 	float2 DistanceToScreenProbe = abs(AdaptiveProbeScreenPosition - ScreenCoord);
-	float NewCornerWeight = 1.0f - saturate(min(DistanceToScreenProbe.x, DistanceToScreenProbe.y) / (float)ScreenProbeDownsampleFactor);
+	const float2 Tent = 1.0f - saturate(DistanceToScreenProbe / (float)ScreenProbeDownsampleFactor);
+	const float NewCornerWeight = Tent.x * Tent.y;
 
 	return float2(NewDepthWeight * NewCornerWeight, NewFallbackDepthWeight * NewCornerWeight);
 }
@@ -265,6 +266,7 @@ void CalculateUpsampleInterpolationWeights(
 	if (bUseAdaptiveProbes)
 	{		
 		float4 ScenePlane = float4(WorldNormal, dot(WorldPosition, WorldNormal));
+		const float2 AdaptiveWeightScreenCoord = clamp(ScreenCoord + NoiseOffset, View.ViewRectMin.xy, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f);
 
 		UNROLL
 		for (uint CornerIndex = 0; CornerIndex < 4; CornerIndex++)
@@ -285,7 +287,7 @@ void CalculateUpsampleInterpolationWeights(
 					float ProbeDepth = bIsUpsamplePass ? GetScreenProbeDepth(ScreenProbeAtlasCoord) : GetScreenProbeDepthFromUAV(ScreenProbeAtlasCoord);
 
 					const float2 NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
-						ScreenCoord,
+						AdaptiveWeightScreenCoord,
 						ScenePlane,
 						SceneDepth,
 						bFoliage,
@@ -1734,7 +1736,7 @@ uint2 GetAdaptiveSampleCoord(uint2 UniformScreenProbeCoord, uint SampleIndex)
 {
 	uint2 UniformSampleScreenCoord = UniformScreenProbeCoord * ScreenProbeDownsampleFactor + GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + View.ViewRectMinAndSize.xy;
 	uint2 SampleSeed = Rand3DPCG16(int3(UniformScreenProbeCoord, SCREEN_TEMPORAL_INDEX)).xy;
-	uint2 AdaptiveSampleScreenCoord = UniformSampleScreenCoord + clamp(Hammersley16(SampleIndex, NUM_SAMPLES_PER_UNIFORM_PROBE, SampleSeed) * ScreenProbeDownsampleFactor, 0, ScreenProbeDownsampleFactor - 1);
+	uint2 AdaptiveSampleScreenCoord = UniformSampleScreenCoord - ScreenProbeDownsampleFactor / 2 + clamp(Hammersley16(SampleIndex, NUM_SAMPLES_PER_UNIFORM_PROBE, SampleSeed) * ScreenProbeDownsampleFactor, 0, ScreenProbeDownsampleFactor - 1);
 	return AdaptiveSampleScreenCoord;
 }
 #endif
@@ -1776,7 +1778,7 @@ void ScreenProbeAdaptivePlacementMarkCS(
 	bool bAllocateProbe = false;
 
 	// Find probes to allocate
-	if (all(AdaptiveSampleScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+	if (all(AdaptiveSampleScreenCoord - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
 	{
 		FScreenProbeMaterial ScreenProbeMaterial = GetScreenProbeMaterial(AdaptiveSampleScreenCoord);
 		if (ScreenProbeMaterial.bIsValid)
@@ -1957,7 +1959,7 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 	if (bPlaceProbe && AdaptiveProbeIndex < MaxNumAdaptiveProbes)
 	{ 
 		RWAdaptiveScreenProbeData[AdaptiveProbeIndex] = EncodeScreenProbeData(AdaptiveSampleScreenCoord);
-		uint2 ScreenTileCoord = GetScreenTileCoord(AdaptiveSampleScreenCoord);
+		uint2 ScreenTileCoord = UniformScreenProbeCoord;
 
 		uint TileProbeIndex;
 #if COMPILER_WGSL

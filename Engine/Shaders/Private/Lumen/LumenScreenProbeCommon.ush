@@ -132,9 +132,10 @@ uint2 GetScreenProbeScreenPosition(uint ScreenProbeIndex)
 	return ScreenProbeScreenPosition;
 }
 
-uint2 GetScreenTileCoord(uint2 ScreenProbeScreenPosition)
+uint2 GetScreenTileCoord(uint2 ScreenPosition)
 {
-	return (ScreenProbeScreenPosition - GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) - View.ViewRectMinAndSize.xy) / ScreenProbeDownsampleFactor;
+	const int2 TileOffset = int2(ScreenPosition) - int2(GetScreenTileJitter(SCREEN_TEMPORAL_INDEX)) - int2(View.ViewRectMinAndSize.xy) + int(ScreenProbeDownsampleFactor / 2);
+	return uint2(clamp(TileOffset / int(ScreenProbeDownsampleFactor), 0, int2(ScreenProbeViewSize) - 1));
 }
 
 uint2 GetUniformScreenProbeScreenPosition(uint2 ScreenTileCoord)

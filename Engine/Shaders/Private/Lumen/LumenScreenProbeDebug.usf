@@ -83,7 +83,7 @@ void ScreenProbeGatherDebugCS(
 						uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 						float2 ProbeScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
 						float ProbeSceneDepth = GetScreenProbeDepth(ScreenProbeAtlasCoord);
-						float3 ProbeWorldNormal = GetScreenProbeNormal(ScreenTileCoord);
+						float3 ProbeWorldNormal = GetScreenProbeNormal(ScreenProbeAtlasCoord);
 						float3 ProbeTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ProbeScreenUV, ProbeSceneDepth);
 						AddCrossTWS(Context, ProbeTranslatedWorldPosition, 2.0f, float4(1, 0, 1, 1));
 						AddLineTWS(Context, ProbeTranslatedWorldPosition, ProbeTranslatedWorldPosition + 10.0f * ProbeWorldNormal, float4(1, 0, 1, 1));						

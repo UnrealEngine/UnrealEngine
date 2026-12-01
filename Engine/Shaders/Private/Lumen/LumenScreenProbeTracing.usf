@@ -914,15 +914,15 @@ void ScreenProbeSetupVisualizeTraces(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? uint2(View.CursorPosition * View.ViewResolutionFraction) : ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
-	uint2 ScreenTileCoord = clamp(GetScreenTileCoord(QueryProbeScreenPosition), (uint2)0, ScreenProbeViewSize - 1);
+	uint2 QueryProbeScreenPosition = all(View.CursorPosition >= 0) ? uint2(View.CursorPosition * View.ViewResolutionFraction) : View.ViewRectMinAndSize.xy + ScreenProbeViewSize / 2 * ScreenProbeDownsampleFactor;
+	uint2 ScreenTileCoord = GetScreenTileCoord(QueryProbeScreenPosition);
 
 	uint2 ScreenProbeAtlasCoord = ScreenTileCoord;
 	uint2 UniformScreenProbeScreenPosition = GetUniformScreenProbeScreenPosition(ScreenTileCoord);
 	uint2 ScreenProbeScreenPosition = UniformScreenProbeScreenPosition;
 	{
 		
-		float MinDistance = length(QueryProbeScreenPosition - UniformScreenProbeScreenPosition);
+		float MinDistance = length(float2(QueryProbeScreenPosition) - float2(UniformScreenProbeScreenPosition));
 		uint NumAdaptiveProbes = ScreenTileAdaptiveProbeHeader[ScreenTileCoord];
 
 		for (uint AdaptiveProbeListIndex = 0; AdaptiveProbeListIndex < NumAdaptiveProbes; AdaptiveProbeListIndex++)
@@ -932,7 +932,7 @@ void ScreenProbeSetupVisualizeTraces(
 			uint ScreenProbeIndex = AdaptiveProbeIndex + NumUniformScreenProbes;
 
 			uint2 AdaptiveProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
-			float AdaptiveProbeDistance = length(QueryProbeScreenPosition - AdaptiveProbeScreenPosition);
+			float AdaptiveProbeDistance = length(float2(QueryProbeScreenPosition) - float2(AdaptiveProbeScreenPosition));
 
 			if (AdaptiveProbeDistance < MinDistance)
 			{
