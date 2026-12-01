@@ -589,7 +589,7 @@ private:
 		void ReleaseVertexFactories();
 
 		/** Refreshes the VertexFactor::FDataType to rebind any vertex buffers */
-		void UpdateVertexFactoryData(const FVertexFactoryBuffers& VertexBuffers);
+		void UpdateVertexFactoryData(FRHICommandList& RHICmdList, const FVertexFactoryBuffers& VertexBuffers);
 
 		uint64 GetResourceSize() const
 		{

@@ -1951,7 +1951,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const
 			{
 				Self->MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
 
-				Self->GPUSkinVertexFactories.UpdateVertexFactoryData(VertexBuffers);
+				Self->GPUSkinVertexFactories.UpdateVertexFactoryData(RHICmdList, VertexBuffers);
 			});
 		}
 	}
@@ -2560,7 +2560,9 @@ FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::CreateStaticVertexFactory(
 	return nullptr;
 }
 
+// Runs inline in the caller's render command: a nested enqueue from the render thread can run after the mesh object is deleted.
 void UpdateVertexFactory(
+	FRHICommandList& RHICmdList,
 	TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
 	const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& InVertexBuffers)
 {
@@ -2568,29 +2570,18 @@ void UpdateVertexFactory(
 	{
 		FGPUBaseSkinVertexFactory* VertexFactory = FactoryPtr.Get();
 
-		if (VertexFactory != nullptr)
+		// Do not recreate the factory if it's been released
+		if (VertexFactory == nullptr || !VertexFactory->IsInitialized())
 		{
-			// Setup the update data for enqueue
-			FDynamicUpdateVertexFactoryData VertexUpdateData(VertexFactory, InVertexBuffers);
-
-			// update vertex factory components and sync it
-			ENQUEUE_RENDER_COMMAND(UpdateGPUSkinVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
-				[VertexUpdateData](FRHICommandList& RHICmdList)
-			{
-				// Do not recreate the factory if it's been released, given the loose scheduling this may result in dangling factories
-				if (!VertexUpdateData.VertexFactory->IsInitialized())
-				{
-					return;
-				}
-
-				// Use the cloth data type for both variants since the base version will just ignore the cloth parts.
-				FGPUSkinAPEXClothDataType Data;
-				InitGPUSkinVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers, VertexUpdateData.VertexFactory);
-				InitAPEXClothVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers);
-				VertexUpdateData.VertexFactory->SetData(RHICmdList, &Data);
-				VertexUpdateData.VertexFactory->InitResource(RHICmdList);
-			});
+			continue;
 		}
+
+		// Use the cloth data type for both variants since the base version will just ignore the cloth parts.
+		FGPUSkinAPEXClothDataType Data;
+		InitGPUSkinVertexFactoryComponents(&Data, InVertexBuffers, VertexFactory);
+		InitAPEXClothVertexFactoryComponents(&Data, InVertexBuffers);
+		VertexFactory->SetData(RHICmdList, &Data);
+		VertexFactory->InitResource(RHICmdList);
 	}
 }
 
@@ -2873,9 +2864,9 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
 	}
 }
 
-void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::UpdateVertexFactoryData(const FVertexFactoryBuffers& VertexBuffers)
+void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::UpdateVertexFactoryData(FRHICommandList& RHICmdList, const FVertexFactoryBuffers& VertexBuffers)
 {
-	UpdateVertexFactory(VertexFactories, VertexBuffers);
+	UpdateVertexFactory(RHICmdList, VertexFactories, VertexBuffers);
 }
 
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
