@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "Async/RecursiveMutex.h"
-#include "Async/SharedMutex.h"
 #include "HAL/PlatformMutex.h"
 
 namespace UE
@@ -46,16 +44,16 @@ public:
 	}
 
 private:
-	FSharedMutex Mutex;
+	FPlatformSharedMutex Mutex;
 };
 
 } // UE
 
-/** DO NOT USE. Prefer UE::FRecursiveMutex. Alias for a mutex that supports recursive locking and may not be fair. */
-using FCriticalSection = UE::FRecursiveMutex;
+/** Alias for a mutex that supports recursive locking and may not be fair. */
+using FCriticalSection = UE::FPlatformRecursiveMutex;
 
-/** DO NOT USE. Prefer UE::FSharedMutex. Alias for a shared mutex that does not support recursive locking and may not be fair. */
+/** Alias for a shared mutex that does not support recursive locking and may not be fair. */
 using FRWLock = UE::FPlatformRWLock;
 
-/** DO NOT USE. Prefer UE::FPlatformSystemWideMutex. Alias for a system-wide (cross-process) mutex that does not support recursive locking and may not be fair. */
+/** Alias for a system-wide (cross-process) mutex that does not support recursive locking and may not be fair. */
 using FSystemWideCriticalSection = UE::FPlatformSystemWideMutex;
