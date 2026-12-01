@@ -80,6 +80,9 @@ CADENCETESTS_API const TCHAR* LexToString(ECadenceMode Mode);
  */
 CADENCETESTS_API void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode);
 
+/** Whether the client takes each server state at its own instant: cadence.VariableFrame.Alignment.FromClientState under the variable frame model. A spec whose counts or ceilings differ under it asks while its fixture is set up. */
+CADENCETESTS_API bool IsAlignmentFromClientState();
+
 /** Cadence replays only the input of a UCadencePlayerInput: swaps it in as the default player input class and returns the previous one. Unset when it can't be loaded. */
 CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput();
 
@@ -93,10 +96,11 @@ CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
  * VariableSlow is the clients at 50 to 100 ms against that server; HitchClient and HitchServer are VariableIndependent with one 400 ms frame on that side every
  * 90 frames; ConstantSlow is the clients at 120 ms flat against that server. Under p.AsyncPhysicsBlockMode 2 the fixture waits out each world's solver after
  * its tick, so the per-frame step cap is exactly min(asked, p.MaxPhysicsStepsPerGameTick) and a run reproduces: stricter than the shipped mode, never looser.
+ * ServerAtStep is the server at ServerStepSeconds flat, one physics step a frame as a game server at the physics rate runs, the clients at 11 to 25 ms inside each of its frames, their last one cut to its end.
  */
 struct FFrameTimes
 {
-	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter, VariableFast, VariableSlow, HitchClient, HitchServer, ConstantSlow };
+	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter, VariableFast, VariableSlow, HitchClient, HitchServer, ConstantSlow, ServerAtStep };
 
 	static constexpr float FixedSeconds = 0.0166f;
 	static constexpr float MinSeconds = 0.011f;
@@ -117,6 +121,8 @@ struct FFrameTimes
 	}
 	static constexpr float HitchSeconds = 0.4f;
 	static constexpr int32 HitchEveryFrames = 90;
+	/** ServerAtStep: the server's frame time, the physics step a spec's worlds run; the default is the testbed's. */
+	float ServerStepSeconds = 1.0f / 30.0f;
 
 	/** What one tick does with each side's outgoing packets. */
 	struct FNetworkTick
@@ -150,7 +156,7 @@ struct FFrameTimes
 	/** True for the modes whose sides have unequal frame lengths: the fixture runs the side with shorter frames through several of them in the other side's span. */
 	bool IsSpanned() const
 	{
-		return Mode == EMode::VariableSlow || Mode == EMode::HitchClient || Mode == EMode::HitchServer || Mode == EMode::ConstantSlow;
+		return Mode == EMode::VariableSlow || Mode == EMode::HitchClient || Mode == EMode::HitchServer || Mode == EMode::ConstantSlow || Mode == EMode::ServerAtStep;
 	}
 
 	/** One more frame of a side inside a span, from that side's range in this mode. */

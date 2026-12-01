@@ -698,7 +698,9 @@ void FCadenceReportsSpec::Define()
 			}
 			TestEqual(TEXT("The resim rewinds to the corrected frame"), Resim->RewindFrame, LocalFrame);
 			TestTrue(TEXT("The head is at or past the rewind frame"), Resim->HeadFrame + 1 >= Resim->RewindFrame);
-			TestEqual(TEXT("Replays every recorded frame from the rewind frame to the head"), static_cast<uint64>(Resim->ReplayedFrames), Resim->HeadFrame + 1 - Resim->RewindFrame);
+			/** With the FromClientState alignment the resim starts a capture before the rewind frame, on the client's own state. */
+			const uint64 FramesBeforeRewind = UE::Cadence::Tests::IsAlignmentFromClientState() ? 1 : 0;
+			TestEqual(TEXT("Replays every recorded frame from where the resim starts to the head"), static_cast<uint64>(Resim->ReplayedFrames), Resim->HeadFrame + 1 - Resim->RewindFrame + FramesBeforeRewind);
 			TestTrue(TEXT("At least the corrected actor is a target"), Resim->NumTargets >= 1);
 			TestTrue(TEXT("Measured some CPU time, under a second"), Resim->CpuSeconds > 0.0 && Resim->CpuSeconds < 1.0);
 			AddInfo(FString::Printf(TEXT("Resim over %d frame(s) took %.9f s"), Resim->ReplayedFrames, Resim->CpuSeconds));

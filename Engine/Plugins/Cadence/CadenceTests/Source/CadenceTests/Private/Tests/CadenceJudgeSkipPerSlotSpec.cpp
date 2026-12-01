@@ -129,6 +129,8 @@ bool FCadenceJudgeSkipPerSlotSpec::SetUpMovers(int32 JudgeSkipPerSlot, int32 Max
 	{
 		return false;
 	}
+	/** The judge per slot is the partial step's: the FromClientState alignment's resim applies each later state at its own instant. */
+	Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.Alignment.FromClientState"), 0);
 	UWorld* ClientWorld = Fixture.ClientContext.World;
 	const bool bEngaged = Fixture.TickUntil([this, ClientWorld]()
 	{

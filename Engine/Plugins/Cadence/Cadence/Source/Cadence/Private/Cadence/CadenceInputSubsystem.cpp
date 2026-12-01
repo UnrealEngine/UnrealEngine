@@ -1166,6 +1166,36 @@ APlayerController* UCadenceInputSubsystem::FindLocalController(int32 SourcePlaye
 	return nullptr;
 }
 
+bool UCadenceInputSubsystem::HoldsRemoteLevelAtFrame(int32 SourcePlayerId, uint64 LocalFrame) const
+{
+	const FSourceBuffer* SourceBuffer = IsLocalSourcePlayerId(SourcePlayerId) ? nullptr : SourceBuffers.Find(SourcePlayerId);
+	if (SourceBuffer == nullptr)
+	{
+		return false;
+	}
+	const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
+	for (const TPair<TObjectKey<const UInputAction>, FActionRing>& Pair : SourceBuffer->Actions)
+	{
+		const UInputAction* Action = Pair.Key.ResolveObjectPtr();
+		FCadenceInputEntry Entry;
+		uint64 SourceFrame = RingFrame;
+		/** An amount is a frame's own, never held forward; an entry that ends its action holds nothing, and neither does one whose value is zero. */
+		if (Action == nullptr || IsCumulativeAction(Action) || !ResolveInputForRingFrame(SourcePlayerId, RingFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, SourceFrame)
+			|| !Entry.Value.IsNonZero() || EntryEndsLevel(Entry) || SourceFrame == 0)
+		{
+			continue;
+		}
+		/** One step's press may yet be a tap: a hold is a level the step before its newest entry held too. */
+		FCadenceInputEntry Before;
+		uint64 BeforeSourceFrame = SourceFrame - 1;
+		if (ResolveInputForRingFrame(SourcePlayerId, SourceFrame - 1, Action, ECadenceInputExtrapolation::Unbounded, Before, BeforeSourceFrame) && Before.Value.IsNonZero() && !EntryEndsLevel(Before))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 uint64 UCadenceInputSubsystem::ToRingFrame(int32 SourcePlayerId, uint64 LocalFrame) const
 {
 	/** Own ring is local-frame keyed; no conversion. */

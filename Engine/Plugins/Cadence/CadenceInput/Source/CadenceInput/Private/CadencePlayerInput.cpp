@@ -203,6 +203,30 @@ FCadenceSpanEventPlan CadencePlanSpanEvents(const FCadenceSpanEventTimes& Times,
 	return Plan;
 }
 
+bool CadenceSpanLevelStands(const FCadenceSpanEventTimes& Times, const FCadenceSpanEventPlan& Plan, int32 EventIndex, bool bEndReleasePending)
+{
+	const int32 LevelPlace = Plan.Order.IndexOfByKey(EventIndex);
+	if (LevelPlace == INDEX_NONE)
+	{
+		return false;
+	}
+	for (int32 Place = LevelPlace + 1; Place < Plan.Order.Num(); ++Place)
+	{
+		const int32 LaterIndex = Plan.Order[Place];
+		const ETriggerEvent Later = FCadenceSpanEventTimes::EventAt(LaterIndex);
+		const bool bRelease = Later == ETriggerEvent::Completed || Later == ETriggerEvent::Canceled;
+		/** A press in a later frame began another activation; one in the level's own frame is its own press, which another component's binding raised after it. */
+		const bool bPressedAgain = Later == ETriggerEvent::Started && Times.FrameAt[LaterIndex] > Times.FrameAt[EventIndex];
+		/** An Ongoing the action went on to Triggered from, or the other way, is no longer its level. */
+		const bool bOtherLevel = Later == ETriggerEvent::Triggered || Later == ETriggerEvent::Ongoing;
+		if (bPressedAgain || bOtherLevel || (bRelease && !(bEndReleasePending && Plan.bAfterStep[LaterIndex])))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame)
 {
 	return ResimulateFrame(CadenceFrame, [](const FCadenceInputEventRecord&) { return true; });
@@ -225,7 +249,9 @@ bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame, TFunctionRef<bool
 
 bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative, ECadenceSpanInputPhase Phase)
 {
-	if (LastFrame <= FirstFrame)
+	/** A later part of a step run in parts resolves its levels as a span does, of one frame too: each binding once, by its action's plan. */
+	const bool bLevels = CadenceIsLevelsPhase(Phase);
+	if (LastFrame <= FirstFrame && !bLevels)
 	{
 		/** One frame has no span to end on: everything is raised before the step. */
 		return Phase != ECadenceSpanInputPhase::AfterStep && ResimulateFrame(FirstFrame, Filter);
@@ -304,7 +330,7 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 				Actions[ActionIndex].bLevelCarriesTiming = EventRecord.Action == nullptr || EventRecord.Action->ValueType != EInputActionValueType::Boolean || IsCumulative(EventRecord.Action);
 			}
 			Merged->ActionIndex = ActionIndex;
-			Actions[ActionIndex].Times.Note(EventRecord.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame);
+			Actions[ActionIndex].Times.Note(EventRecord.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame, Frame);
 			if (EventRecord.TriggerEvent == ETriggerEvent::Triggered || EventRecord.TriggerEvent == ETriggerEvent::Ongoing)
 			{
 				/** The Axis3D getter is the raw storage whatever the action's type, and the typed constructor at dispatch clears the components past the type, so a Boolean reads and rebuilds as X alone. */
@@ -359,6 +385,25 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 		}
 	}
 
+	/** 1 when Frame's record holds a level of the binding, 0 when it holds none, INDEX_NONE when the frame has no record. */
+	auto LevelHeldIn = [this, &Filter](uint64 Frame, const FMergedBinding& Binding) -> int32
+	{
+		const FCadenceInputFrameRecord* Record = FindFrameRecord(Frame);
+		if (Record == nullptr)
+		{
+			return INDEX_NONE;
+		}
+		for (const FCadenceInputEventRecord& EventRecord : Record->Events)
+		{
+			const bool bLevelEvent = EventRecord.TriggerEvent == ETriggerEvent::Triggered || EventRecord.TriggerEvent == ETriggerEvent::Ongoing;
+			if (bLevelEvent && EventRecord.BindingHandle == Binding.BindingHandle && EventRecord.InputComponent == Binding.InputComponent && Filter(EventRecord))
+			{
+				return 1;
+			}
+		}
+		return 0;
+	};
+
 	/** Dispatch from the merged copies: a resimulated delegate can run gameplay code that changes the record buffer. */
 	TGuardValue<bool> ResimGuard(bIsResimulating, true);
 	for (const int32 BindingIndex : DispatchOrder)
@@ -369,9 +414,27 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 			continue;
 		}
 		const ETriggerEvent Event = Merged.Template.TriggerEvent;
-		if (Phase != ECadenceSpanInputPhase::All)
+		const int32 EventIndex = FCadenceSpanEventTimes::IndexOf(Event);
+		if (bLevels)
 		{
-			const int32 EventIndex = FCadenceSpanEventTimes::IndexOf(Event);
+			/** A held level alone, and only one the input before the step left standing: an amount was the first part's, and so was a level neither neighbouring frame holds, which can be the action's one press. */
+			const UInputAction* Action = Merged.Template.Action;
+			const bool bLevel = Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing;
+			const bool bAmount = Action == nullptr || IsCumulative(Action);
+			if (!bLevel || bAmount || !CadenceSpanLevelStands(Actions[Merged.ActionIndex].Times, Plans[Merged.ActionIndex], EventIndex, Phase == ECadenceSpanInputPhase::LevelsOnlyBeforeEnd))
+			{
+				continue;
+			}
+			/** Until the frame after is recorded a first frame cannot be told from a one-shot: an axis is taken as held, a button as pressed once. */
+			const int32 HeldAfter = LevelHeldIn(LastFrame + 1, Merged);
+			const bool bHeldBefore = FirstFrame > 0 && LevelHeldIn(FirstFrame - 1, Merged) == 1;
+			if (!bHeldBefore && HeldAfter != 1 && (HeldAfter != INDEX_NONE || Action->ValueType == EInputActionValueType::Boolean))
+			{
+				continue;
+			}
+		}
+		else if (Phase != ECadenceSpanInputPhase::All)
+		{
 			const bool bAfterStep = EventIndex != INDEX_NONE && Plans[Merged.ActionIndex].bAfterStep[EventIndex];
 			if (bAfterStep != (Phase == ECadenceSpanInputPhase::AfterStep))
 			{

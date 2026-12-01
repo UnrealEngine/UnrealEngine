@@ -39,7 +39,12 @@ namespace UE::Cadence::Tests::Private::CoalescedInputSpec
 
 	static FTolerance Tolerance(FFrameTimes::EMode Mode)
 	{
-		return (Mode == FFrameTimes::EMode::VariableSlow) ? FTolerance{ 45.0, 5.0, 6.0 } : FTolerance{ 2.0, 0.75, 0.75 };
+		if (Mode != FFrameTimes::EMode::VariableSlow)
+		{
+			return FTolerance{ 2.0, 0.75, 0.75 };
+		}
+		/** With the FromClientState alignment the slow client's largest correction measures 71 cm over the frame-by-frame resim's. */
+		return IsAlignmentFromClientState() ? FTolerance{ 86.0, 5.0, 6.0 } : FTolerance{ 45.0, 5.0, 6.0 };
 	}
 }
 

@@ -685,8 +685,16 @@ void FCadenceCoalescingSpec::Define()
 		AddInfo(FString::Printf(TEXT("SUPERSEDED|offTruth=%d,%d|end=%.3f,%.3f|steps=%llu|threeSetSteps=%llu|foldedOverLanded=%llu|threeSetFoldedOverLanded=%llu|cuts=%s"),
 			Superseded.TicksOffTruth[0], Superseded.TicksOffTruth[2], Superseded.TruthErrorAtEndCm[0], Superseded.TruthErrorAtEndCm[2], static_cast<unsigned long long>(Superseded.ReplayFrames), static_cast<unsigned long long>(ThreeSets.ReplayFrames),
 			static_cast<unsigned long long>(Superseded.BoundaryCapturesMarkedStale), static_cast<unsigned long long>(ThreeSets.BoundaryCapturesMarkedStale), *Superseded.LastCuts));
-		TestTrue(FString::Printf(TEXT("groups folded over the superseded landings (%llu captures with a landing in them)"), static_cast<unsigned long long>(Superseded.BoundaryCapturesMarkedStale)), Superseded.BoundaryCapturesMarkedStale > 0);
-		TestTrue(FString::Printf(TEXT("and took fewer steps than with the in-between landing on its own objects, where the group ends for it (%llu vs %llu)"), static_cast<unsigned long long>(Superseded.ReplayFrames), static_cast<unsigned long long>(ThreeSets.ReplayFrames)), Superseded.ReplayFrames < ThreeSets.ReplayFrames);
+		/** With the FromClientState alignment the frame a state landed in is a step of its own: a group ends before each landing and folds over none. */
+		if (!IsAlignmentFromClientState())
+		{
+			TestTrue(FString::Printf(TEXT("groups folded over the superseded landings (%llu captures with a landing in them)"), static_cast<unsigned long long>(Superseded.BoundaryCapturesMarkedStale)), Superseded.BoundaryCapturesMarkedStale > 0);
+			TestTrue(FString::Printf(TEXT("and took fewer steps than with the in-between landing on its own objects, where the group ends for it (%llu vs %llu)"), static_cast<unsigned long long>(Superseded.ReplayFrames), static_cast<unsigned long long>(ThreeSets.ReplayFrames)), Superseded.ReplayFrames < ThreeSets.ReplayFrames);
+		}
+		else
+		{
+			TestEqual(TEXT("With the FromClientState alignment: captures with a landing in them a group folded over"), Superseded.BoundaryCapturesMarkedStale, static_cast<uint64>(0));
+		}
 		TestTrue(FString::Printf(TEXT("the set landing oldest stays on the truth (%d ticks off, %.3f cm at the end)"), Superseded.TicksOffTruth[0], Superseded.TruthErrorAtEndCm[0]), Superseded.TicksOffTruth[0] == 0 && Superseded.TruthErrorAtEndCm[0] < 0.1);
 		TestTrue(FString::Printf(TEXT("the set with the superseded landing stays on the truth (%d ticks off, %.3f cm at the end)"), Superseded.TicksOffTruth[2], Superseded.TruthErrorAtEndCm[2]), Superseded.TicksOffTruth[2] == 0 && Superseded.TruthErrorAtEndCm[2] < 0.1);
 	});
@@ -863,7 +871,9 @@ void FCadenceCoalescingSpec::Define()
 		TestTrue(FString::Printf(TEXT("the force sized steps (%llu)"), static_cast<unsigned long long>(Forced.ForcedGroups)), Forced.ForcedGroups > 0);
 		TestTrue(FString::Printf(TEXT("frames were folded (%llu)"), static_cast<unsigned long long>(Forced.CoalescedFrames)), Forced.CoalescedFrames > 0);
 		TestTrue(FString::Printf(TEXT("no group stands for more than the forced time (%.4f s of %.4f)"), Forced.LargestGroupSeconds, 2.0 * Forced.StepSeconds), Forced.LargestGroupSeconds <= 2.0 * Forced.StepSeconds + 1.0e-6);
-		TestTrue(FString::Printf(TEXT("the first step is a group, no accurate head (%d frames)"), Forced.LastGroups.IsEmpty() ? 0 : Forced.LastGroups[0]), !Forced.LastGroups.IsEmpty() && Forced.LastGroups[0] > 1);
+		/** With the FromClientState alignment the groups start after the frame the state was received in and the one that follows it, each a step of its own. */
+		const int32 FirstGroup = IsAlignmentFromClientState() ? 2 : 0;
+		TestTrue(FString::Printf(TEXT("the first step a group can start at is one, no accurate head (steps of %s frames, cut by %s)"), *FString::JoinBy(Forced.LastGroups, TEXT(","), [](int32 Frames) { return FString::FromInt(Frames); }), *Forced.LastCuts), Forced.LastGroups.IsValidIndex(FirstGroup) && Forced.LastGroups[FirstGroup] > 1);
 		const double MaxDiff = LargestDifference(Forced.FinalX, Plain.FinalX);
 		TestTrue(FString::Printf(TEXT("the sources end where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
 	});

@@ -3587,6 +3587,132 @@ void FBridgeTransformPolicyTests::Define()
 			TestEqual(TEXT("tracked ordinary mirror sends no prediction read"), Handler.Reads, 0);
 		});
 
+		It("a frame resimulated in parts poses the movement-driven root at the server's instant in the part that ends there", [this]()
+		{
+			if (!SetUpWorlds() || CadenceMode != UE::Cadence::Tests::ECadenceMode::VariableTick)
+			{
+				return;
+			}
+			UE::Cadence::Tests::FScopedGWorld Scope(Fixture.ClientContext.World);
+			UWorld* World = Fixture.ClientContext.World;
+			USceneComponent* Root = ClientCharacter->GetRootComponent();
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+			UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
+			APlayerController* Controller = Cast<APlayerController>(ClientCharacter->GetController());
+			if (!TestTrue(TEXT("fixture has its autonomous root, state cache and driver"), Root && StateCache && Cadence && Controller) || !Root || !StateCache || !Cadence || !Controller)
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.ExternalPoseCache"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.Alignment.FromClientState"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.Alignment.FromClientState.Compare"), 3);
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.Alignment.FromClientState.CompareHistoryFirst"), 1);
+
+			/** A client-only actor whose server state lands inside a frame: the resim runs that frame in two parts. */
+			AActor* Unit = World->SpawnActor<AActor>();
+			USceneComponent* UnitRoot = Unit ? NewObject<USceneComponent>(Unit, TEXT("Root")) : nullptr;
+			if (!TestNotNull(TEXT("client-only actor"), UnitRoot) || !Unit || !UnitRoot)
+			{
+				return;
+			}
+			Unit->SetRootComponent(UnitRoot);
+			UnitRoot->RegisterComponent();
+			if (!TestTrue(TEXT("client-only actor is tracked"), StateCache->RegisterActorSource(Unit) != INDEX_NONE))
+			{
+				return;
+			}
+			StateCache->TrackPredictedState(ClientTransform, IReplicatedMovementHandler::EPredictedAccess::Read);
+			StateCache->SyncTrackedObjects();
+
+			/** What the probe's handler finds on the root's transform as it starts, forward by frame and in resimulated runs in order. */
+			TMap<uint64, FVector> ForwardPoses;
+			TArray<TPair<uint64, FVector>> ResimPoses;
+			const FTransform OriginalRootPose = Root->GetComponentTransform();
+			APawn* SavedAcknowledgedPawn = Controller->AcknowledgedPawn;
+			/** No move of the movement component's own: the root is moved below, and nothing is sent for the server to correct. */
+			Controller->AcknowledgedPawn = nullptr;
+			ON_SCOPE_EXIT
+			{
+				ClientProbe->OnRunBegin = nullptr;
+				Controller->AcknowledgedPawn = SavedAcknowledgedPawn;
+				Root->SetWorldTransform(OriginalRootPose, false, nullptr, ETeleportType::TeleportPhysics);
+			};
+			ClientProbe->OnRunBegin = [this, &ForwardPoses, &ResimPoses](uint64 Frame, bool bResimulating)
+			{
+				const FVector Location = ClientTransform->GetLocalFTransformDirect().GetLocation();
+				if (bResimulating)
+				{
+					ResimPoses.Emplace(Frame, Location);
+				}
+				else
+				{
+					ForwardPoses.Add(Frame, Location);
+				}
+			};
+			auto MoveAndTick = [this, Root]()
+			{
+				Root->SetWorldLocation(Root->GetComponentLocation() + FVector(3.0, 0.0, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+				Fixture.Tick();
+			};
+			for (int32 Index = 0; Index < 12; ++Index)
+			{
+				MoveAndTick();
+			}
+
+			/** The actor's state halfway into the frame that ended four captures back, 50 cm from where the actor stands. */
+			const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(World);
+			const uint64 Slot = UCadenceSubsystem::GetCadenceFrameNumber(World) + 1 - 4;
+			const FCadenceFrameMeta* Meta = StateCache->FindFrameMeta(Slot);
+			const FCadenceFrameMeta* Previous = StateCache->FindFrameMeta(Slot - 1);
+			FCadenceSourceState FrameStart;
+			FCadenceSourceState FrameEnd;
+			if (!TestTrue(TEXT("stamped captures either side of the frame, each with the root's pose"), StepSeconds > 0.0 && Meta && Previous && Meta->ServerStamp != INDEX_NONE && Previous->ServerStamp != INDEX_NONE
+				&& StateCache->ReadCapturedState(ClientTransform, Slot - 1, FrameStart) && StateCache->ReadCapturedState(ClientTransform, Slot, FrameEnd) && !FrameEnd.Opaque.IsEmpty()) || !Meta || !Previous)
+			{
+				return;
+			}
+			const FVector* ForwardPose = ForwardPoses.Find(Slot - 1);
+			if (!TestTrue(TEXT("the root moved over the frame and the forward handler read the pose the frame ended with"), ForwardPose && !FrameStart.Summary.X.Equals(FrameEnd.Summary.X, 1.0) && ForwardPose->Equals(FrameEnd.Summary.X, 0.01)) || !ForwardPose)
+			{
+				return;
+			}
+			const double PreviousInstant = static_cast<double>(Previous->ServerStamp) + Previous->CarrySeconds / StepSeconds;
+			const double SlotInstant = static_cast<double>(Meta->ServerStamp) + Meta->CarrySeconds / StepSeconds;
+			const double Instant = SlotInstant - 0.5 * (SlotInstant - PreviousInstant);
+			const int64 Encoded = UCadenceSubsystem::EncodeStamp(FMath::FloorToInt64(Instant), Instant - FMath::FloorToDouble(Instant));
+			int64 ServerStep = 0;
+			double ServerFraction = 0.0;
+			UCadenceSubsystem::DecodeStamp(Encoded, ServerStep, ServerFraction);
+			const double Alpha = (static_cast<double>(ServerStep) + ServerFraction - PreviousInstant) / (SlotInstant - PreviousInstant);
+			uint64 Mapped = 0;
+			if (!TestTrue(TEXT("the server's instant maps onto the frame's capture"), StateCache->MapServerFrameToLocal(Encoded, Mapped) && Mapped == Slot)
+				|| !TestTrue(TEXT("the state cache takes the actor's state"), StateCache->TryConsumeAuthoritativeState(Unit, static_cast<int32>(Encoded), Unit->GetActorLocation() + FVector(50.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr)))
+			{
+				return;
+			}
+			ResimPoses.Reset();
+			MoveAndTick();
+
+			TArray<FVector> PartPoses;
+			FString Runs;
+			for (const TPair<uint64, FVector>& Run : ResimPoses)
+			{
+				Runs += FString::Printf(TEXT(" %llu:%.2f"), static_cast<unsigned long long>(Run.Key), Run.Value.X);
+				if (Run.Key == Slot - 1)
+				{
+					PartPoses.Add(Run.Value);
+				}
+			}
+			const FVector AtInstant = FMath::Lerp(FrameStart.Summary.X, FrameEnd.Summary.X, Alpha);
+			AddInfo(FString::Printf(TEXT("POSEINPARTS|frame=%llu|alpha=%.3f|start=%.2f|end=%.2f|atInstant=%.2f|resimRuns=%s"), static_cast<unsigned long long>(Slot - 1), Alpha, FrameStart.Summary.X.X, FrameEnd.Summary.X.X, AtInstant.X, *Runs));
+			if (!TestEqual(TEXT("handler runs of the frame the state landed in: one per part"), PartPoses.Num(), 2))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the part that ends at the server's instant reads the root where it stood at that instant (%.2f, read %.2f)"), AtInstant.X, PartPoses[0].X), PartPoses[0].Equals(AtInstant, 0.2));
+			TestTrue(FString::Printf(TEXT("the part that ends the frame reads the pose the forward frame read (%.2f, read %.2f)"), ForwardPose->X, PartPoses[1].X), PartPoses[1].Equals(*ForwardPose, 0.05));
+		});
+
 		It("actor movement mirrors with actor callback access isolation", [this]()
 		{
 			if (!SetUpWorlds())

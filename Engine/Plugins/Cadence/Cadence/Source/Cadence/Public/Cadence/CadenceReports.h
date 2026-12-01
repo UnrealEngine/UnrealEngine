@@ -58,7 +58,7 @@ struct FCadenceResimReport
 	const UWorld* World = nullptr;
 	uint64 RewindFrame = 0;
 	uint64 HeadFrame = 0;
-	/** Recorded frames replayed to get back to the head; 0 when the correction landed on the live slot. */
+	/** Recorded frames replayed to get back to the head; 0 when the correction landed on the live slot. A FromClientState resim (cadence.VariableFrame.Alignment.FromClientState) counts the frames from the capture before RewindFrame, which it starts at. */
 	int32 ReplayedFrames = 0;
 	int32 NumTargets = 0;
 	/** Wall-clock time the rewind, partial step and replay took. */

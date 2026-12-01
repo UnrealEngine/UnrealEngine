@@ -476,6 +476,20 @@ void FCadenceEntityTransformStateSource::PoseReplayedPhase(ETickingGroup Phase) 
 	const verse::transform_component* TransformComponent = Transform.Get();
 	const UWorld* World = TransformComponent->GetWorld();
 	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	/** A part of the frame that ends at a server's instant reads the pose at that instant, between the frame's two captures, as the partial step's handlers do; the part that ends the frame reads the phase's. */
+	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
+	const double PartEndAlpha = (Cadence != nullptr) ? Cadence->GetReplayedPartEndAlpha() : 1.0;
+	const UCadenceStateCacheSubsystem* PartStateCache = (PartEndAlpha < 1.0) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr;
+	FCadenceSourceState FrameStart;
+	FCadenceSourceState FrameEnd;
+	if (PartStateCache != nullptr && PartStateCache->ReadCapturedState(TransformComponent, Frame, FrameStart) && PartStateCache->ReadCapturedState(TransformComponent, Frame + 1, FrameEnd))
+	{
+		FMovementSlot EndSlot;
+		EndSlot.Read(FrameEnd.Opaque);
+		const double Alpha = EndSlot.bDiscontinuous ? 0.0 : PartEndAlpha;
+		SetLocalPose(FMath::Lerp(FrameStart.Summary.X, FrameEnd.Summary.X, Alpha), FQuat::Slerp(FrameStart.Summary.R, FrameEnd.Summary.R, Alpha).GetNormalized());
+		return;
+	}
 	if (!Movement->ReplayedFrame.IsSet() || *Movement->ReplayedFrame != Frame)
 	{
 		TArray<uint8> Bytes;

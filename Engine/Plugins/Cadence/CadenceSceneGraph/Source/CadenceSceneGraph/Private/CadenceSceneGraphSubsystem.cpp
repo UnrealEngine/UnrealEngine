@@ -459,7 +459,9 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 
 	/** Copied: a signalled handler runs Verse that can touch the records. One frame re-raises what it executed, in order. */
 	TArray<FRecordedVerseInput, TInlineAllocator<8>> Inputs;
-	if (LastFrame <= FirstFrame)
+	/** A later part of a step run in parts resolves its levels as a span does, of one frame too. */
+	const bool bLevels = CadenceIsLevelsPhase(Phase);
+	if (LastFrame <= FirstFrame && !bLevels)
 	{
 		/** One frame has no span to end on: everything is raised before the step. */
 		if (Phase == ECadenceSpanInputPhase::AfterStep)
@@ -532,7 +534,7 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 					Entry = &Merged.AddDefaulted_GetRef();
 					Entry->Action = Input.Action;
 				}
-				Entry->Times.Note(Input.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame);
+				Entry->Times.Note(Input.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame, Frame);
 				Entry->EdgeValue[Order] = Input.Value;
 				Entry->ElapsedTime[Order] = Input.ElapsedTime;
 				if (Input.TriggerEvent == ETriggerEvent::Triggered || Input.TriggerEvent == ETriggerEvent::Ongoing)
@@ -548,6 +550,21 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 				}
 			}
 		}
+		/** 1 when Frame's record holds Action's Event, 0 when the frame ran without it, INDEX_NONE while the frame has no recorded clock and its record can still come. */
+		auto LevelHeldIn = [Ring, StateCache](uint64 Frame, const UInputAction* Action, ETriggerEvent Event) -> int32
+		{
+			const FRecordedVerseInputFrame& Slot = (*Ring)[Frame % Ring->Num()];
+			if (Slot.Frame != Frame)
+			{
+				const FCadenceFrameMeta* Meta = (StateCache != nullptr) ? StateCache->FindFrameMeta(Frame) : nullptr;
+				return (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? 0 : INDEX_NONE;
+			}
+			const bool bHeld = Slot.Inputs.ContainsByPredicate([Action, Event](const FRecordedVerseInput& Input)
+			{
+				return Input.Action.Get() == Action && Input.TriggerEvent == Event;
+			});
+			return bHeld ? 1 : 0;
+		};
 		for (const FMergedAction& Entry : Merged)
 		{
 			const UInputAction* Action = Entry.Action.Get();
@@ -569,11 +586,27 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 			/** An axis' mean and a summed amount carry in their value how long the action was held; a button's level does not, so its release is placed by the span's time. */
 			const bool bLevelCarriesTiming = Action->ValueType != EInputActionValueType::Boolean || UCadenceInputSubsystem::IsCumulativeInputAction(Action);
 			const FCadenceSpanEventPlan Plan = CadencePlanSpanEvents(Entry.Times, SpanWeight, bLevelCarriesTiming);
+			const bool bAmount = UCadenceInputSubsystem::IsCumulativeInputAction(Action);
 			for (const int32 Order : Plan.Order)
 			{
 				const ETriggerEvent Event = FCadenceSpanEventTimes::EventAt(Order);
 				const bool bLevel = Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing;
-				if (Phase != ECadenceSpanInputPhase::All && Plan.bAfterStep[Order] != (Phase == ECadenceSpanInputPhase::AfterStep))
+				if (bLevels)
+				{
+					/** A held level alone, and only one the input before the step left standing: an amount was the first part's, and so was a level neither neighbouring frame holds, which can be the action's one press. */
+					if (!bLevel || bAmount || !CadenceSpanLevelStands(Entry.Times, Plan, Order, Phase == ECadenceSpanInputPhase::LevelsOnlyBeforeEnd))
+					{
+						continue;
+					}
+					/** The same event in a neighbouring frame makes it a held level; until the frame after is recorded a first frame cannot be told from a one-shot, and an axis is taken as held, a button as pressed once. */
+					const int32 HeldAfter = LevelHeldIn(LastFrame + 1, Action, Event);
+					const bool bHeldBefore = FirstFrame > 0 && LevelHeldIn(FirstFrame - 1, Action, Event) == 1;
+					if (!bHeldBefore && HeldAfter != 1 && (HeldAfter != INDEX_NONE || Action->ValueType == EInputActionValueType::Boolean))
+					{
+						continue;
+					}
+				}
+				else if (Phase != ECadenceSpanInputPhase::All && Plan.bAfterStep[Order] != (Phase == ECadenceSpanInputPhase::AfterStep))
 				{
 					continue;
 				}

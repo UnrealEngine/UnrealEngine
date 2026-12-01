@@ -162,6 +162,13 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 	}
 }
 
+bool IsAlignmentFromClientState()
+{
+	const IConsoleVariable* FromClientState = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.Alignment.FromClientState"));
+	const IConsoleVariable* FrameModel = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.FrameModel"));
+	return FromClientState != nullptr && FrameModel != nullptr && FromClientState->GetInt() != 0 && FrameModel->GetInt() != 0;
+}
+
 TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
 {
 	UClass* CadencePlayerInputClass = LoadClass<UPlayerInput>(nullptr, TEXT("/Script/CadenceInput.CadencePlayerInput"));
@@ -186,6 +193,7 @@ const TCHAR* FFrameTimes::Name(EMode InMode)
 	case EMode::HitchClient: return TEXT("variable tick with a client hitch");
 	case EMode::HitchServer: return TEXT("variable tick with a server hitch");
 	case EMode::ConstantSlow: return TEXT("variable tick with clients at 120 ms");
+	case EMode::ServerAtStep: return TEXT("variable tick with the server at the physics step");
 	default: return TEXT("fixed tick");
 	}
 }
@@ -222,6 +230,14 @@ FFrameTimes::FFrameSet FFrameTimes::NextSet()
 		Set.Server = ServerStream.FRandRange(FastServerMinSeconds, FastServerMaxSeconds);
 		Set.Client = (Mode == EMode::VariableSlow) ? ClientStream.FRandRange(SlowMinSeconds, SlowMaxSeconds) : ConstantSlowFrameSeconds();
 		Set.Observer = (Mode == EMode::VariableSlow) ? ObserverStream.FRandRange(SlowMinSeconds, SlowMaxSeconds) : ConstantSlowFrameSeconds();
+		return Set;
+	}
+	if (Mode == EMode::ServerAtStep)
+	{
+		/** The server at the physics rate, one step a frame; the fixture runs the clients through its frame in frames of their own. */
+		Set.Server = ServerStepSeconds;
+		Set.Client = ClientStream.FRandRange(MinSeconds, MaxSeconds);
+		Set.Observer = ObserverStream.FRandRange(MinSeconds, MaxSeconds);
 		return Set;
 	}
 	const bool bIndependent = (Mode == EMode::VariableIndependent || Mode == EMode::HitchClient || Mode == EMode::HitchServer);
@@ -514,7 +530,8 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float Observer
 	{
 		/** Unequal frame lengths: the tick spans the longest frame, and a side with shorter frames runs several inside it, each its own engine frame, as a machine does while the other side's long frame runs. */
 		const bool bSpanned = FrameTimes.IsSpanned();
-		const float Span = bSpanned ? FMath::Max3(ServerSeconds, ClientSeconds, ObserverSeconds) : ServerSeconds;
+		/** With the server at the physics step its one frame is the span, whatever the clients drew. */
+		const float Span = (bSpanned && FrameTimes.Mode != FFrameTimes::EMode::ServerAtStep) ? FMath::Max3(ServerSeconds, ClientSeconds, ObserverSeconds) : ServerSeconds;
 		for (float Remaining = Span, Dt = FMath::Min(Span, ServerSeconds); Remaining > UE_KINDA_SMALL_NUMBER; Dt = FMath::Min(Remaining, FrameTimes.NextServerFrame()))
 		{
 			TickServerWorld(Dt, Network);

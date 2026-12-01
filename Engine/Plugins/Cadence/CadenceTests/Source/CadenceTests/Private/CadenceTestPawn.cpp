@@ -71,13 +71,22 @@ namespace UE::Cadence::Tests::Private
 		{
 			ACadenceTestPawn* Tracked = Pawn.Get();
 			double Values[3] = { 0.0, 0.0, 0.0 };
-			if (Tracked == nullptr || Bytes.Num() != sizeof(Values))
+			/** A stick kept outside the state leaves the velocity alone in the bytes. */
+			const int32 NumBytes = (Tracked != nullptr && Tracked->IsStickInState()) ? sizeof(Values) : sizeof(double);
+			if (Tracked == nullptr || Bytes.Num() != NumBytes)
 			{
 				return;
 			}
-			FMemory::Memcpy(Values, Bytes.GetData(), sizeof(Values));
-			Tracked->HeldInput = FVector2D(Values[0], Values[1]);
-			Tracked->Velocity = Values[2];
+			FMemory::Memcpy(Values, Bytes.GetData(), NumBytes);
+			if (Tracked->IsStickInState())
+			{
+				Tracked->HeldInput = FVector2D(Values[0], Values[1]);
+				Tracked->Velocity = Values[2];
+			}
+			else
+			{
+				Tracked->Velocity = Values[0];
+			}
 		}
 
 		virtual const APlayerState* GetDrivingPlayer_GameThread() const override
@@ -101,6 +110,59 @@ namespace UE::Cadence::Tests::Private
 	private:
 		TWeakObjectPtr<ACadenceTestPawn> Pawn;
 	};
+
+	/** A link's position in the summary: what another object's tick moves, and its own. */
+	class FTestLinkStateSource : public ICadenceStateSource
+	{
+	public:
+		FTestLinkStateSource(ACadenceTestPawn* InPawn, UCadenceTestLink* InLink)
+			: Pawn(InPawn)
+			, Link(InLink)
+		{
+		}
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			const UCadenceTestLink* Tracked = Link.Get();
+			if (Tracked == nullptr)
+			{
+				return false;
+			}
+			OutState.X = Tracked->Location;
+			return true;
+		}
+
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			UCadenceTestLink* Tracked = Link.Get();
+			if (Tracked == nullptr)
+			{
+				return false;
+			}
+			Tracked->Location = State.X;
+			return true;
+		}
+
+		virtual bool IsValid_GameThread() const override
+		{
+			return Link.IsValid();
+		}
+
+		virtual const APlayerState* GetDrivingPlayer_GameThread() const override
+		{
+			const ACadenceTestPawn* Owner = Pawn.Get();
+			return Owner ? Owner->GetPlayerState() : nullptr;
+		}
+
+		virtual FString GetDebugName() const override
+		{
+			return GetNameSafe(Link.Get());
+		}
+
+	private:
+		TWeakObjectPtr<ACadenceTestPawn> Pawn;
+		TWeakObjectPtr<UCadenceTestLink> Link;
+	};
 }
 
 ACadenceTestPawn::ACadenceTestPawn()
@@ -114,6 +176,8 @@ ACadenceTestPawn::ACadenceTestPawn()
 
 	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+	Links[0] = CreateDefaultSubobject<UCadenceTestLink>(TEXT("Link0"));
+	Links[1] = CreateDefaultSubobject<UCadenceTestLink>(TEXT("Link1"));
 
 	PredictedTick.bCanEverTick = true;
 	PredictedTick.bStartWithTickEnabled = false;
@@ -139,8 +203,30 @@ const UInputAction* ACadenceTestPawn::GetMoveAction()
 	return Action;
 }
 
+const UInputAction* ACadenceTestPawn::GetButtonAction()
+{
+	static const FName ActionName(TEXT("IA_CadenceTestsButton"));
+	UPackage* Package = CreatePackage(TEXT("/Temp/CadenceTests"));
+	Package->SetFlags(RF_Transient);
+	if (UInputAction* Existing = FindObject<UInputAction>(Package, *ActionName.ToString()))
+	{
+		return Existing;
+	}
+	UInputAction* Action = NewObject<UInputAction>(Package, ActionName, RF_Public | RF_Standalone | RF_Transient);
+	Action->ValueType = EInputActionValueType::Boolean;
+	Action->SetFlags(RF_WasLoaded);
+	Action->AddToRoot();
+	return Action;
+}
+
 void ACadenceTestPawn::WriteOpaque(TArray<uint8>& OutBytes) const
 {
+	if (!IsStickInState())
+	{
+		OutBytes.SetNumUninitialized(sizeof(double));
+		FMemory::Memcpy(OutBytes.GetData(), &Velocity, sizeof(double));
+		return;
+	}
 	const double Values[3] = { HeldInput.X, HeldInput.Y, Velocity };
 	OutBytes.SetNumUninitialized(sizeof(Values));
 	FMemory::Memcpy(OutBytes.GetData(), Values, sizeof(Values));
@@ -187,13 +273,36 @@ void ACadenceTestPawn::FPredictedTick::ExecuteTick(float DeltaTime, ELevelTick T
 
 void ACadenceTestPawn::ReplayStep(float DeltaTime)
 {
-	/** During a partial step only the step's objects move, as an entity's predicted handler does. */
+	/** During a partial step only the step's objects move, as an entity's predicted handler does: the pawn's tick and each link's are handlers of their own. */
 	const UCadenceSubsystem* Cadence = EnrolledWith.Get();
-	if (Cadence != nullptr && Cadence->IsPartialStepActive() && !Cadence->GetPartialStepObjects().Contains(this))
+	const bool bPartialStep = Cadence != nullptr && Cadence->IsPartialStepActive();
+	if (!bPartialStep || Cadence->GetPartialStepObjects().Contains(this))
+	{
+		Integrate(DeltaTime);
+	}
+	for (int32 Index = 0; Params.bChain && Index < FCadenceTestPawnParams::NumLinks; ++Index)
+	{
+		if (!bPartialStep || Cadence->GetPartialStepObjects().Contains(Links[Index].Get()))
+		{
+			StepLink(Index, DeltaTime);
+		}
+	}
+}
+
+void ACadenceTestPawn::StepLink(int32 Index, float DeltaTime)
+{
+	UCadenceTestLink* Link = Links[Index].Get();
+	if (Link == nullptr)
 	{
 		return;
 	}
-	Integrate(DeltaTime);
+	Link->Location += Params.LinkDrift[Index] * DeltaTime;
+	/** Link 0's tick places link 1 as well, from where link 0 stands: a handler that writes another object's state from its own. */
+	if (UCadenceTestLink* Next = (Index == 0) ? Links[1].Get() : nullptr)
+	{
+		Next->Location.X = Link->Location.X * Params.ChainFollow;
+		Next->Location.Y = Link->Location.Y * Params.ChainFollow;
+	}
 }
 
 FString ACadenceTestPawn::FPredictedTick::DiagnosticMessage()
@@ -223,10 +332,21 @@ void ACadenceTestPawn::Integrate(float DeltaTime)
 {
 	FVector Location = GetActorLocation();
 	FQuat Rotation = GetActorQuat();
+	const FVector LocationBefore = Location;
 	IntegrateModel(Params, HeldInput, DeltaTime, Velocity, Location, Rotation);
-	if (USceneComponent* Root = GetRootComponent())
+	if (USceneComponent* Root = Params.bMovesSelf ? GetRootComponent() : nullptr)
 	{
 		Root->SetWorldLocationAndRotationNoPhysics(Location, Rotation.Rotator());
+	}
+	/** The pawn's tick moves link 0 too, by the move the stick gave: a manager's handler moving another object. */
+	if (UCadenceTestLink* Link = Params.bChain ? Links[0].Get() : nullptr)
+	{
+		Link->Location += (Location - LocationBefore) * Params.ChainDrag;
+	}
+	/** A stick the tick consumes: the next tick integrates nothing unless an input event comes first. */
+	if (Params.Stick == ECadenceTestPawnStick::ZeroedInState || Params.Stick == ECadenceTestPawnStick::ZeroedOutsideState)
+	{
+		HeldInput = FVector2D::ZeroVector;
 	}
 	++NumPredictedTicks;
 	if (Trace)
@@ -240,6 +360,25 @@ void ACadenceTestPawn::PushServerState()
 	/** No client gets replicated movement for the pawn, so the server pawn hands each the frame's state after the step. */
 	const UCadenceSubsystem* Cadence = EnrolledWith.Get();
 	if (!HasAuthority() || !Params.bPushToOwner || Cadence == nullptr || Cadence->IsResimulatingFrame(GetWorld()))
+	{
+		return;
+	}
+	const int32 PushFrame = NumPushFrames++;
+	/** Each link's position goes out on its own period, stamped like the pawn's state, so the states of objects that move each other reach a client in different frames. */
+	for (int32 Index = 0; Params.bChain && Index < FCadenceTestPawnParams::NumLinks; ++Index)
+	{
+		const UCadenceTestLink* Link = Links[Index].Get();
+		if (Link != nullptr && PushFrame >= Params.LinkPushPhase[Index] && ((PushFrame - Params.LinkPushPhase[Index]) % FMath::Max(Params.LinkPushEveryFrames[Index], 1)) == 0)
+		{
+			const int32 LinkFrame = Cadence->GetReplicatedStateFrame(this);
+			ClientReceiveLinkState(Index, Link->Location, LinkFrame);
+			if (Params.bPushToProxies)
+			{
+				MulticastReceiveLinkState(Index, Link->Location, LinkFrame);
+			}
+		}
+	}
+	if ((PushFrame % FMath::Max(Params.PushEveryFrames, 1)) != 0)
 	{
 		return;
 	}
@@ -302,6 +441,29 @@ void ACadenceTestPawn::ConsumeServerState(const FVector& Location, const FQuat& 
 	}
 }
 
+void ACadenceTestPawn::ClientReceiveLinkState_Implementation(int32 LinkIndex, FVector Location, int32 ServerFrame)
+{
+	ConsumeLinkState(LinkIndex, Location, ServerFrame);
+}
+
+void ACadenceTestPawn::MulticastReceiveLinkState_Implementation(int32 LinkIndex, FVector Location, int32 ServerFrame)
+{
+	/** The owner took the same state from its own push; the server wrote it. */
+	if (GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		ConsumeLinkState(LinkIndex, Location, ServerFrame);
+	}
+}
+
+void ACadenceTestPawn::ConsumeLinkState(int32 LinkIndex, const FVector& Location, int32 ServerFrame)
+{
+	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
+	if (UCadenceTestLink* Link = (StateCache != nullptr) ? GetLink(LinkIndex) : nullptr)
+	{
+		StateCache->ReceiveOwnerState(Link, Location, FQuat::Identity, FVector::OneVector, ServerFrame);
+	}
+}
+
 void ACadenceTestPawn::HandleMove(const FInputActionInstance& Instance)
 {
 	if (HasAuthority() && Params.bServerIgnoresInput)
@@ -328,6 +490,15 @@ void ACadenceTestPawn::HandleMoveStopped(const FInputActionInstance& Instance)
 	if (Trace)
 	{
 		Trace(*this, TEXT("Stop"), 0.0f);
+	}
+}
+
+void ACadenceTestPawn::HandleButton(const FInputActionInstance& Instance)
+{
+	++NumButtonEvents;
+	if (Trace)
+	{
+		Trace(*this, TEXT("Button"), 0.0f);
 	}
 }
 
@@ -360,6 +531,14 @@ void ACadenceTestPawn::EnsureEnrolled()
 	{
 		SourceId = StateCache->RegisterSource(MakeShared<UE::Cadence::Tests::Private::FTestPawnStateSource>(this), this);
 	}
+	for (int32 Index = 0; Params.bChain && Index < FCadenceTestPawnParams::NumLinks; ++Index)
+	{
+		UCadenceTestLink* Link = Links[Index].Get();
+		if (Link != nullptr && LinkSourceIds[Index] == INDEX_NONE && !StateCache->IsTracked(Link))
+		{
+			LinkSourceIds[Index] = StateCache->RegisterSource(MakeShared<UE::Cadence::Tests::Private::FTestLinkStateSource>(this, Link), Link);
+		}
+	}
 
 	if (Receiver == nullptr)
 	{
@@ -368,6 +547,7 @@ void ACadenceTestPawn::EnsureEnrolled()
 		const UInputAction* MoveAction = GetMoveAction();
 		Receiver->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ACadenceTestPawn::HandleMove);
 		Receiver->BindAction(MoveAction, ETriggerEvent::Completed, this, &ACadenceTestPawn::HandleMoveStopped);
+		Receiver->BindAction(GetButtonAction(), ETriggerEvent::Triggered, this, &ACadenceTestPawn::HandleButton);
 	}
 
 	/** Where the player is local its input stack drives the receiver; elsewhere Cadence fires the player's input into it. */
@@ -393,13 +573,14 @@ void ACadenceTestPawn::Unenroll()
 		PredictedTick.UnRegisterTickFunction();
 	}
 
-	if (SourceId != INDEX_NONE)
+	UCadenceStateCacheSubsystem* StateCache = GetWorld() ? GetWorld()->GetSubsystem<UCadenceStateCacheSubsystem>() : nullptr;
+	for (int32* RegisteredId : { &SourceId, &LinkSourceIds[0], &LinkSourceIds[1] })
 	{
-		if (UCadenceStateCacheSubsystem* StateCache = GetWorld() ? GetWorld()->GetSubsystem<UCadenceStateCacheSubsystem>() : nullptr)
+		if (*RegisteredId != INDEX_NONE && StateCache != nullptr)
 		{
-			StateCache->UnregisterSource(SourceId);
+			StateCache->UnregisterSource(*RegisteredId);
 		}
-		SourceId = INDEX_NONE;
+		*RegisteredId = INDEX_NONE;
 	}
 
 	if (APlayerController* PC = PushedOn.Get(); PC != nullptr && Receiver != nullptr)

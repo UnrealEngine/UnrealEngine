@@ -764,8 +764,12 @@ void FPredictsDeltaTimeVarsTest::Define()
 			{
 				return;
 			}
-			TestTrue(FString::Printf(TEXT("the coalesced steps interpolated the captures they passed over (%s)"), *Describe(Window)), Window.CapturesInterpolated > 0);
-			TestTrue(FString::Printf(TEXT("landings in those captures were judged against the blended vars (%s)"), *Describe(Window)), Window.JudgedAgainstBlend > 0);
+			/** With the FromClientState alignment (cadence.VariableFrame.Alignment.FromClientState) every landing confirms at the history or at the server's instant, so no resim runs on to fold frames and there is no folded capture to judge. */
+			if (!UE::Cadence::Tests::IsAlignmentFromClientState())
+			{
+				TestTrue(FString::Printf(TEXT("the coalesced steps interpolated the captures they passed over (%s)"), *Describe(Window)), Window.CapturesInterpolated > 0);
+				TestTrue(FString::Printf(TEXT("landings in those captures were judged against the blended vars (%s)"), *Describe(Window)), Window.JudgedAgainstBlend > 0);
+			}
 			ExpectConfirmed(Window);
 		});
 
@@ -777,7 +781,15 @@ void FPredictsDeltaTimeVarsTest::Define()
 				return;
 			}
 			TestTrue(FString::Printf(TEXT("the coalesced steps interpolated the captures they passed over (%s)"), *Describe(Window)), Window.CapturesInterpolated > 0);
-			TestTrue(FString::Printf(TEXT("the landings judged against the starting vars resim at nearly every landing (%s)"), *Describe(Window)), Window.OpaqueLandings > 0 && Window.Replayed > Window.Wraps + 1 && Window.Replayed * 2 >= Window.OpaqueLandings);
+			/** With the FromClientState alignment a landing the starting vars differ from is judged again at the server's instant, where most confirm: more resim than the wraps ask for, fewer than half the landings. */
+			if (UE::Cadence::Tests::IsAlignmentFromClientState())
+			{
+				TestTrue(FString::Printf(TEXT("the landings judged against the starting vars resim more than the wraps ask for, at fewer than half the landings, and others are skipped (%s)"), *Describe(Window)), Window.OpaqueLandings > 0 && Window.Replayed > Window.Wraps + 1 && Window.Replayed * 2 < Window.OpaqueLandings && Window.Skipped > 0);
+			}
+			else
+			{
+				TestTrue(FString::Printf(TEXT("the landings judged against the starting vars resim at nearly every landing (%s)"), *Describe(Window)), Window.OpaqueLandings > 0 && Window.Replayed > Window.Wraps + 1 && Window.Replayed * 2 >= Window.OpaqueLandings);
+			}
 		});
 	});
 }

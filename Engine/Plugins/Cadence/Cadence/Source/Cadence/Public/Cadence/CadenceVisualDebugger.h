@@ -544,11 +544,12 @@ namespace UE::Cadence::VD
 	 * The stage names Cadence's frame drivers pass to FScopedGameThreadStage, in the order of FCadenceVDStats::StageCounts. A frame driver
 	 * without the step a name stands for never traces it, and its count stays 0.
 	 */
-	inline constexpr int32 NumGameThreadStageNames = 12;
+	inline constexpr int32 NumGameThreadStageNames = 14;
 	inline constexpr const TCHAR* GameThreadStageNames[NumGameThreadStageNames] = {
 		TEXT("ServerInput"), TEXT("SimProxyInput"), TEXT("WorldTick"), TEXT("CaptureInput"), TEXT("PredictedStep"), TEXT("SnapshotPush"), TEXT("CaptureFrame"),
 		TEXT("RefireInput"), TEXT("ReplayPredictedStep"), TEXT("Recapture"),
 		TEXT("PartialStep"), TEXT("ForwardCompare"),
+		TEXT("ServerStateCompare"), TEXT("ServerStateApply"),
 	};
 
 	/** Half the side of the default box TraceTrackedSourceParticles gives a source that has neither body geometry nor bounds. */
@@ -824,8 +825,8 @@ namespace UE::Cadence::VD
 
 	/**
 	 * One explicit stage of the open game-thread frame, named from GameThreadStageNames: the frame driver's steps in a forward frame (ServerInput,
-	 * WorldTick, CaptureFrame and the like), RefireInput, ReplayPredictedStep and Recapture in a replay frame, and the partial step's own steps
-	 * in a partial-step frame. CVD stages do not nest (the viewer ensures on a stage started inside an open explicit one), so stages are siblings within a
+	 * WorldTick, CaptureFrame and the like), RefireInput, ReplayPredictedStep and Recapture in a replay frame, ServerStateCompare and
+	 * ServerStateApply between the parts of a FromClientState resim's step, and the partial step's own steps in a partial-step frame. CVD stages do not nest (the viewer ensures on a stage started inside an open explicit one), so stages are siblings within a
 	 * frame, and a stage that started is always ended, even if the channel was switched off in between. No-op when no game-thread frame is open.
 	 */
 	struct FScopedGameThreadStage

@@ -85,7 +85,17 @@ enum class ECadenceSpanInputPhase : uint8
 	BeforeStep,
 	/** The release the span ends on, alone. */
 	AfterStep,
+	/** The held levels again (Triggered, Ongoing), for a later part of a step a resim ran in parts at a server state whose first part raised All: no press, release or amount, no level a release of its action followed, and a button only when a neighbouring frame holds it too. */
+	LevelsOnly,
+	/** The same for a step whose first part raised BeforeStep: the release the span ends on is still to come, so the level before it stands. */
+	LevelsOnlyBeforeEnd,
 };
+
+/** Whether Phase is that of a later part of a step run in parts. */
+inline bool CadenceIsLevelsPhase(ECadenceSpanInputPhase Phase)
+{
+	return Phase == ECadenceSpanInputPhase::LevelsOnly || Phase == ECadenceSpanInputPhase::LevelsOnlyBeforeEnd;
+}
 
 /** Where one action's records last occurred in a folded span, per trigger event in Enhanced Input's firing order: Started, Ongoing, Triggered, Canceled, Completed. */
 struct FCadenceSpanEventTimes
@@ -97,17 +107,20 @@ struct FCadenceSpanEventTimes
 	/** Where each event's last record lies in the span, the largest value while it has none: its frame, or a finer order when the caller records one (events at one place keep the firing order); and the span's time before that record's frame, frames without a record counted. */
 	uint64 LastAt[NumEvents] = { TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max() };
 	double WeightBefore[NumEvents] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
+	/** The frame each event's last record lies in: a press in a later frame than a level began another activation, whatever time the frames between were left. */
+	uint64 FrameAt[NumEvents] = { TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max(), TNumericLimits<uint64>::Max() };
 
 	/** The event's place in the firing order, INDEX_NONE for one a span does not raise. */
 	UE_API static int32 IndexOf(ETriggerEvent Event);
 	UE_API static ETriggerEvent EventAt(int32 Index);
 
-	void Note(ETriggerEvent Event, uint64 At, double WeightBeforeFrame)
+	void Note(ETriggerEvent Event, uint64 At, double WeightBeforeFrame, uint64 Frame)
 	{
 		if (const int32 Index = IndexOf(Event); Index != INDEX_NONE)
 		{
 			LastAt[Index] = At;
 			WeightBefore[Index] = WeightBeforeFrame;
+			FrameAt[Index] = Frame;
 		}
 	}
 };
@@ -122,6 +135,9 @@ struct FCadenceSpanEventPlan
 
 /** Plans one action's events over a folded span. A Completed or Canceled that no press or level of the action follows is the release the span ends on, raised after the step: whenever a press or level precedes it and the level carries the release's timing in its value (bLevelCarriesTiming: an axis' mean, a summed amount); else, for a button and for an action held on entry with no record before the release, when at least half the span's time (SpanWeight, every frame counted) lies before its frame. Every other event is raised before the step. */
 UE_API FCadenceSpanEventPlan CadencePlanSpanEvents(const FCadenceSpanEventTimes& Times, double SpanWeight, bool bLevelCarriesTiming = true);
+
+/** Whether the level at EventIndex of an action's plan stands once the input before the step was raised: no press in a later frame, no other level, and no Completed or Canceled raised there, lies after it. bEndReleasePending leaves out the release the plan raises after the step. */
+UE_API bool CadenceSpanLevelStands(const FCadenceSpanEventTimes& Times, const FCadenceSpanEventPlan& Plan, int32 EventIndex, bool bEndReleasePending);
 
 /** Fired around each recorded input dispatch, with the frame being recorded; never during a resimulation. */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCadenceInputDispatchDelegate, const UCadencePlayerInput& /*PlayerInput*/, uint64 /*CadenceFrame*/);
@@ -223,6 +239,7 @@ public:
 	 * counts once with its last value), an amount IsCumulative accepts summed, a button held whole. An action's bindings fire in the
 	 * order its events last occurred (CadencePlanSpanEvents), in the places its bindings were first recorded in among the others.
 	 * The caller keeps a press or a release at the first frame of a range. Returns true when any frame of the range is in the buffer.
+	 * A levels phase raises the held axes' standing levels alone (CadenceSpanLevelStands), of one frame or of a range.
 	 */
 	UE_API bool ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative, ECadenceSpanInputPhase Phase = ECadenceSpanInputPhase::All);
 

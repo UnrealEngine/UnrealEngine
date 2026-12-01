@@ -416,6 +416,9 @@ public:
 	/** Map LOCAL sim frame to ring key for SourcePlayerId (every ring read/write goes through this): LOCAL player ring keyed by LOCAL frame; REMOTE ring keyed by SERVER frame (immutable wire stamp, same on every machine); remote entries NOT converted at ingest (would bake the moving tick offset into a permanent key); RULE: never persist frame derived from tick offset. */
 	CADENCE_API uint64 ToRingFrame(int32 SourcePlayerId, uint64 LocalFrame) const;
 
+	/** Client: whether another player's input holds a level at LocalFrame, its own entry or the newest before it held forward, that the step before that entry held too (one step's press may yet be a tap); never for a player local to this machine, whose input is recorded. */
+	CADENCE_API bool HoldsRemoteLevelAtFrame(int32 SourcePlayerId, uint64 LocalFrame) const;
+
 protected:
 	/** Server-authority check for one received entry, run once at ingest so apply, fan-out and owner echo all see its result; may modify InOutEntry; false drops the entry; default runs ValidateServerInputHook, then cadence.Debug.ForceInputCorrection. */
 	CADENCE_API virtual bool ValidateServerInput(int32 SourcePlayerId, const UInputAction* Action, uint64 Frame, FCadenceInputEntry& InOutEntry) const;

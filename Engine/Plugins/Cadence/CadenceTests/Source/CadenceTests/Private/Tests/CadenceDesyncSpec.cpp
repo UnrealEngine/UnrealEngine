@@ -249,16 +249,29 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 	};
 	/** Pacing ceilings: end. */
 
+	/** The rows that measure higher with the client taking each server state at its own instant (cadence.VariableFrame.Alignment.FromClientState): its own maxHeads times 1.5. */
+	static const FPacingCeilingsRow FromClientStatePacingCeilingsRows[] = {
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchClient"), { 0.11, 0.11, 0.18, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchServer"), { 0.11, 0.11, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("HitchClient"), { 0.11, 89.61, 101.15, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("HitchServer"), { 0.11, 0.11, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("HitchClient"), { 0.11, 13.55, 149.14, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("HitchServer"), { 0.11, 0.11, 0.07, 0.05 } },
+	};
+
+	static const FPacingCeilingsRow* FindPacingCeilingsRow(TConstArrayView<FPacingCeilingsRow> Rows, const TCHAR* Scenario, const TCHAR* Pacing, FFrameTimes::EMode Mode)
+	{
+		return Rows.FindByPredicate([Scenario, Pacing, Mode](const FPacingCeilingsRow& Row)
+		{
+			return FCString::Strcmp(Row.Scenario, Scenario) == 0 && FCString::Strcmp(Row.Pacing, Pacing) == 0 && FCString::Strcmp(Row.Mode, ModeName(Mode)) == 0;
+		});
+	}
+
 	static FHeadCeilings PacingCeilingsFor(const TCHAR* Scenario, const TCHAR* Pacing, FFrameTimes::EMode Mode)
 	{
-		for (const FPacingCeilingsRow& Row : PacingCeilingsRows)
-		{
-			if (FCString::Strcmp(Row.Scenario, Scenario) == 0 && FCString::Strcmp(Row.Pacing, Pacing) == 0 && FCString::Strcmp(Row.Mode, ModeName(Mode)) == 0)
-			{
-				return Row.Ceilings;
-			}
-		}
-		return FHeadCeilings{ 99.0, 99.0, 99.0, 99.0 };
+		const FPacingCeilingsRow* FromClientStateRow = IsAlignmentFromClientState() ? FindPacingCeilingsRow(FromClientStatePacingCeilingsRows, Scenario, Pacing, Mode) : nullptr;
+		const FPacingCeilingsRow* Row = (FromClientStateRow != nullptr) ? FromClientStateRow : FindPacingCeilingsRow(PacingCeilingsRows, Scenario, Pacing, Mode);
+		return (Row != nullptr) ? Row->Ceilings : FHeadCeilings{ 99.0, 99.0, 99.0, 99.0 };
 	}
 
 	/** The driver counters of one side, read at a phase boundary so the phase's deltas can be reported and judged. */

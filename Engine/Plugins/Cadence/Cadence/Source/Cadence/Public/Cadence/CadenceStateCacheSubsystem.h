@@ -156,6 +156,8 @@ struct FCadenceAuthoritativeSlot
 	bool bOpaqueMatched = true;
 	/** The prediction the server's summary replaced; unset when the slot never held one. */
 	TOptional<FCadenceBodyState> PredictedSummary;
+	/** FromClientState alignment: a step of the resim places the slot's received state at the server's instant; false for a state of flags and counts alone, which takes its place at the capture. */
+	bool bPlacedAtInstant = false;
 	/** The stamp of the server state the object's own source consumed into the slot; INDEX_NONE where none was noted. */
 	int64 AuthoritativeStamp = INDEX_NONE;
 	/** The authoritative state was synthesized from the source's last real state once its change went unconfirmed (CorrectTimedOutPredictions), not received. */
@@ -164,6 +166,27 @@ struct FCadenceAuthoritativeSlot
 	ECadenceStateFields ComparedFields = ECadenceStateFields::None;
 	/** How far the server's summary moved per step since its previous landing for this source, the move divided by the steps between the two landings; negative without an authoritative summary or a previous landing. */
 	double ServerMovedCm = -1.0;
+};
+
+/** Which state a capture stands for where the server's state landed in it: the server's, at the server's instant, or the client's own at the capture's instant. */
+enum class ECadenceCaptureView : uint8
+{
+	ServerWhereLanded,
+	ClientAtCapture,
+};
+
+/** A received server state a resim step applies at the server's own instant (UCadenceStateCacheSubsystem::GetLandedStatesForStep). */
+struct FCadenceLandedState
+{
+	TWeakObjectPtr<UObject> Object;
+	/** The capture that holds the state. */
+	uint64 CaptureFrame = TNumericLimits<uint64>::Max();
+	/** Where the server's instant lies in the step's span, 0 its start and 1 its end. */
+	double Alpha = 1.0;
+	/** The server's instant in steps. */
+	double Instant = 0.0;
+	/** The rewind found the source played back: the state waits for the end of the step its capture ends, and is applied there only once a handler of the resim has written the source. */
+	bool bPlayedBack = false;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -301,7 +324,7 @@ public:
 		return Predicted.Num() == Authoritative.Num() && FMemory::Memcmp(Predicted.GetData(), Authoritative.GetData(), Predicted.Num()) == 0;
 	}
 
-	/** Base, the opaque state a capture a coalesced step passed over holds, with what the source can blend set between Start and End at Alpha in 0..1: what a landing there is judged against. It is never restored, so it need not be a state the source could hold. False, the default, when the source blends nothing, and the landing is judged against Base. */
+	/** Base with what the source can blend set between Start and End at Alpha in 0..1: what a landing in a capture a coalesced step passed over is judged against, Base being what that capture holds, and what the FromClientState alignment reads as the client's state at a server instant between two captures, Base being the later one. It is never restored, so it need not be a state the source could hold. False, the default, when the source blends nothing, and Base stands. */
 	virtual bool InterpolateOpaqueState_GameThread(TConstArrayView<uint8> Base, TConstArrayView<uint8> Start, TConstArrayView<uint8> End, double Alpha, TArray<uint8>& OutBytes) const
 	{
 		return false;
@@ -849,6 +872,18 @@ public:
 	CADENCE_API bool ReadAuthoritativeSlot(const UObject* Object, uint64 Frame, FCadenceAuthoritativeSlot& OutSlot) const;
 	/** Judges Object's opaque state at Frame after the partial step aligned it: the live state against the prediction the landing replaced, through the source; the verdict replaces the slot's bOpaqueMatched. Unset without a kept prediction, for a timeout-corrected slot, or when the source has nothing to read. GT. */
 	CADENCE_API TOptional<bool> JudgeAlignedOpaqueState(const UObject* Object, uint64 Frame, double FractionTolerance, FString* OutDifferences = nullptr);
+	/** FromClientState alignment: the capture a resim for the states received at TargetFrame's capture starts from, the fresh capture before it; TargetFrame itself when its capture holds no received state of a recomputed source, or, with bOutNoCaptureBefore set, when it holds one and no capture before it is fresh, at or past OldestRestorableFrame and holding every object TargetFrame's holds. GT. */
+	CADENCE_API uint64 FindFromClientStateResimStartFrame(uint64 TargetFrame, uint64 OldestRestorableFrame, bool& bOutNoCaptureBefore) const;
+	/** FromClientState alignment: the received states a resim step over FirstFrame..LastFrame applies, those of the capture the step ends in or the first after it whose server instant lies in the step's span (StartInstant, EndInstant], in steps, ordered by instant; an instant outside the frames that capture stands for, or more than MaxGapSteps before it, is taken to the nearer end, and without a span (bSpanKnown false, the frames' clocks unstamped) every state of the capture the step ends in to its end. GT. */
+	CADENCE_API void GetLandedStatesForStep(uint64 FirstFrame, uint64 LastFrame, bool bSpanKnown, double StartInstant, double EndInstant, double MaxGapSteps, TArray<FCadenceLandedState>& OutStates);
+	/** FromClientState alignment: puts the server's summary and opaque state CaptureFrame's capture received for Object onto its source, the capture's dependent first as a rewind to it would, a channel the server did not send left as it is; false when it holds none or the source is attached. GT. */
+	CADENCE_API bool ApplyLandedState(const UObject* Object, uint64 CaptureFrame, uint64 LiveSlotFrame);
+	/** FromClientState alignment: Object's own summary at the instant of the server state CaptureFrame's capture received for it, read between the client's side of that capture, at EndInstant, and of the capture just before it, BeforeFrame's, at StartInstant (instants in steps); a state the resim would apply at the capture's instant (see GetLandedStatesForStep) reads there. False unless the two are neighbouring captures that both hold the client's state of the object. GT. */
+	CADENCE_API bool ReadClientSummaryAtLandedInstant(const UObject* Object, uint64 BeforeFrame, uint64 CaptureFrame, double StartInstant, double EndInstant, double MaxGapSteps, FCadenceBodyState& OutClient) const;
+	/** FromClientState alignment: judges the opaque state CaptureFrame's capture received for Object against the client's own at the server's instant, read between the same two captures as the source interpolates it (ICadenceStateSource::InterpolateOpaqueState_GameThread), within FractionTolerance of the server's move per step; the slot's bOpaqueMatched keeps the landing's verdict. Unset where JudgeAlignedOpaqueState is, or without the two captures. GT. */
+	CADENCE_API TOptional<bool> CompareOpaqueAtLandedInstant(const UObject* Object, uint64 BeforeFrame, uint64 CaptureFrame, double StartInstant, double EndInstant, double MaxGapSteps, double FractionTolerance, FString* OutDifferences = nullptr);
+	/** FromClientState alignment: judges Object's live opaque state against the one CaptureFrame's capture received, both at the server's instant, through the source: within FractionTolerance of the server's move per step where the source judges floats so, else as OpaqueStatesMatch_GameThread; the verdict replaces the slot's bOpaqueMatched. Unset when the capture received none. GT. */
+	CADENCE_API TOptional<bool> CompareOpaqueAtServerInstant(const UObject* Object, uint64 CaptureFrame, double FractionTolerance, FString* OutDifferences = nullptr);
 	/** Whether cadence.StateCache.Debug.ForceMispredict is on: every server state then drives its resim, which no judge may skip. */
 	CADENCE_API static bool ForcesMispredicts();
 	/** The summary Object's slot at Frame holds, predicted or authoritative; false if untracked or not at Frame. GT. */
@@ -908,8 +943,9 @@ public:
 	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set.
 	 * OutRestored keeps the tracked order, parents before children, the order replay, re-capture and re-assert walk.
 	 * At LiveSlotFrame, the slot the head frame left, a played-back source is restored from its own capture:
-	 * the head is the stock path's. */
-	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max());
+	 * the head is the stock path's.
+	 * View ClientAtCapture restores, where the server's state landed, the client's own state at the capture's instant in its place. */
+	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max(), ECadenceCaptureView View = ECadenceCaptureView::ServerWhereLanded);
 
 	/** An input misprediction: queue a GT resim from LocalFrame for every source Driver drives that has a cached slot there, so the replay re-derives what followed from the corrected input; returns the count queued. */
 	CADENCE_API int32 QueueResimForDriver(const APlayerState* Driver, uint64 LocalFrame);
@@ -932,8 +968,13 @@ public:
 	 * Takes the replayed set explicitly, so an object the rewind could not restore keeps its slot.
 	 * At LiveSlotFrame, the slot the head frame left, a played-back source is restored from its own capture:
 	 * the head is the stock path's.
+	 * View ClientAtCapture records, where the server's state landed, the resim's state as the client's own at the capture's instant
+	 * and leaves the object on it: the resim applied the server's state at the server's instant already.
 	 */
-	CADENCE_API void RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max());
+	CADENCE_API void RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max(), ECadenceCaptureView View = ECadenceCaptureView::ServerWhereLanded);
+
+	/** A resim that restores the server's state where it landed goes on from Frame for Objects: the predictions kept at those landings are no longer the client's own state at that capture, which a FromClientState rewind reads. */
+	CADENCE_API void NoteResimFromLandedSlots(uint64 Frame, TConstArrayView<UObject*> Objects);
 
 	/** Bring each given tracked object's overlap state up to date with its current pose (see ICadenceStateSource::RefreshOverlaps_GameThread). */
 	CADENCE_API void RefreshOverlaps(TConstArrayView<UObject*> Objects);
@@ -979,6 +1020,13 @@ private:
 
 		/** Whether the authoritative opaque state matched the prediction it replaced: the landing's byte compare until the judge after alignment replaces it. */
 		bool bOpaqueMatched = true;
+		/** A resim that restores the server's state where it landed has passed this capture since the prediction of that channel was kept: the client's own state here is the slot's, which a FromClientState rewind then starts from. */
+		bool bPredictedSummaryCorrected = false;
+		bool bPredictedOpaqueCorrected = false;
+		/** The fields the channel carried when the summary landed, None when the landing did not say: a FromClientState step that applies the state at the server's instant leaves the others as the resim has them. */
+		ECadenceStateFields SummaryCarried = ECadenceStateFields::None;
+		/** The summary is a replicated state older than the frames this capture stands for, landed here because no resim starts before the payload it is queued with: the partial step integrates it from its own stamp. */
+		bool bSummaryBeforeSpan = false;
 
 		/** The stamp of the server state this slot holds for the source, the last consumed; INDEX_NONE while it holds prediction only. */
 		int64 AuthoritativeStamp = INDEX_NONE;
@@ -1067,6 +1115,9 @@ private:
 		 */
 		uint64 PlaybackLandedFrame = TNumericLimits<uint64>::Max();
 
+		/** Whether the last rewind found nothing had written the source, so the replay plays its received states back. */
+		bool bPlayedBackAtRewind = false;
+
 		/**
 		 * Render smoothing: the jump the last correction made as the eye would have seen it, shown as a render-only offset that fades with age.
 		 * It is in the space of the source's GetVisualLocalTransform_GameThread.
@@ -1143,6 +1194,33 @@ private:
 	{
 		return Slot.SummaryProvenance != ECadenceProvenance::Predicted && Slot.SummaryProvenance != ECadenceProvenance::TimeoutCorrected;
 	}
+
+	/** The same for the opaque blob. */
+	static bool IsLandedOpaque(const FStateFrameEntry& Slot)
+	{
+		return Slot.OpaqueProvenance != ECadenceProvenance::Predicted && Slot.OpaqueProvenance != ECadenceProvenance::TimeoutCorrected;
+	}
+
+	/** FromClientState alignment: whether the opaque state Slot received for Source takes its place at the server's instant; a source of flags and counts alone has nothing an instant places, and takes it at the capture, as the partial step leaves such a source out. */
+	static bool IsOpaquePlacedAtInstant(const ICadenceStateSource& Source, const FStateFrameEntry& Slot)
+	{
+		return IsLandedOpaque(Slot) && Source.HasStateToAlign_GameThread();
+	}
+
+	/** FromClientState alignment: the instant, in steps, of the received state Slot holds in CaptureFrame's capture, from the slot's own stamp, else the frame's; false when neither is stamped. */
+	bool LandedInstant(const FStateFrameEntry& Slot, uint64 CaptureFrame, double& OutInstant) const;
+	/** FromClientState alignment: where the resim since the last rewind places a received state, by source and capture, and whether a step took it. */
+	enum class ELandedPlacement : uint8
+	{
+		AtCapture,
+		AtInstant,
+		Taken,
+	};
+	TMap<TPair<int32, uint64>, ELandedPlacement> LandedPlacements;
+	/** FromClientState alignment: the instant, in steps, of Frame's own clock; false before it has one. */
+	bool FrameInstant(uint64 Frame, double& OutInstant) const;
+	/** FromClientState alignment: where between StartInstant and EndInstant, 0 to 1, the received state Slot holds in CaptureFrame's capture stands: 1, the capture's own instant, for a state no stamp places, one past the capture, or one more than MaxGapSteps before it. */
+	double LandedAlpha(const FStateFrameEntry& Slot, uint64 CaptureFrame, double StartInstant, double EndInstant, double MaxGapSteps) const;
 
 	/**
 	 * Whether a replay plays Reg's source back from its landed history instead of recomputing it:
