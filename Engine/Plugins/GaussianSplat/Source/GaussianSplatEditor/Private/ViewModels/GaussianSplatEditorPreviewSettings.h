@@ -15,10 +15,6 @@ class UGaussianSplatEditorPreviewSettings : public UObject
 	GENERATED_BODY()
 
 public:
-	// For viewing splats imported with an awkward orientation
-	UPROPERTY(EditAnywhere, Category = "Gaussian Splat")
-	FRotator Rotation = FRotator::ZeroRotator;
-
 	// Renders the splat as cooked for a platform with this Min LOD
 	UPROPERTY(EditAnywhere, Category = "Gaussian Splat", meta = (DisplayName = "Min LOD", ClampMin = 0))
 	int32 MinLOD = 0;

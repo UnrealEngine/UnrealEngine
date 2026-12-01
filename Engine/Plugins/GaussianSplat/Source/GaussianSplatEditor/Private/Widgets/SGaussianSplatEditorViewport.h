@@ -4,11 +4,14 @@
 #include "AdvancedPreviewScene.h"
 #include "SEditorViewport.h"
 
+class FEditorModeTools;
 class FGaussianSplatEditorViewModel;
 
 class SGaussianSplatEditorViewport : public SEditorViewport
 {
 	SLATE_BEGIN_ARGS(SGaussianSplatEditorViewport) {}
+		// Mode manager shared with the owning toolkit
+		SLATE_ARGUMENT(TSharedPtr<FEditorModeTools>, ModeTools)
 	SLATE_END_ARGS()
 	
 public:
@@ -36,4 +39,5 @@ private:
 	TSharedPtr<FAdvancedPreviewScene>						AdvancedPreviewScene;
 	TSharedPtr<class FGaussianSplatEditorViewportClient>	ViewportClient;
 	TSharedPtr<FGaussianSplatEditorViewModel>				ViewModel;
+	TSharedPtr<FEditorModeTools>							ModeTools;
 };

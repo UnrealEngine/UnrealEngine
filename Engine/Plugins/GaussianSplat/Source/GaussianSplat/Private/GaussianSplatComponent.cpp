@@ -26,6 +26,15 @@ bool UGaussianSplatComponent::HasValidSplatData() const
 	return IsValid(Asset) && (Asset->GetNumSplats() > 0);
 }
 
+void UGaussianSplatComponent::ApplyAssetLocalTransform()
+{
+	if (IsValid(Asset))
+	{
+		SetRelativeRotation(Asset->GetLocalRotation());
+		SetRelativeScale3D(Asset->GetLocalScale());
+	}
+}
+
 void UGaussianSplatComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -59,5 +68,20 @@ void UGaussianSplatComponent::OnUnregister()
 		ActiveRenderer = nullptr;
 	}
 }
+
+#if WITH_EDITOR
+void UGaussianSplatComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Applied before Super, which can rerun construction scripts and replace this component with one
+	// that copies its current values
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplatComponent, Asset))
+	{
+		ApplyAssetLocalTransform();
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

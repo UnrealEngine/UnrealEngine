@@ -79,7 +79,19 @@ public:
 
 	UE_API TSharedPtr<FGaussianSplatRenderResource> GetResource() const;
 
+	/** Gets the splat's local rotation, which is applied to the splat component when set as its asset */
+	FRotator GetLocalRotation() const { return LocalRotation; }
+
+	/** Gets the splat's local scale, which is applied to the splat component when set as its asset */
+	FVector GetLocalScale() const { return LocalScale; }
+
 #if WITH_EDITORONLY_DATA
+	/** Sets the splat's local rotation, which is applied to the splat component when set as its asset */
+	void SetLocalRotation(const FRotator& InRotation) { LocalRotation = InRotation; }
+
+	/** Sets the splat's local scale, which is applied to the splat component when set as its asset */
+	void SetLocalScale(const FVector& InScale) { LocalScale = InScale; }
+
 	// Get / set using quantized data or not
 	bool GetUseQuantizedFormat() const { return bUseQuantizedFormat; }
 	UE_API void SetUseQuantizedFormat(bool bValue);
@@ -130,6 +142,14 @@ private:
 	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)
 	TObjectPtr<class UAssetImportData> AssetImportData;
 #endif
+
+	// Relative rotation given to a component when this asset is assigned to it.
+	UPROPERTY(EditAnywhere, Category = "Transform", meta=(DisplayName = "Rotation"))
+	FRotator LocalRotation = FRotator::ZeroRotator;
+
+	// Relative scale given to a component when this asset is assigned to it.
+	UPROPERTY(EditAnywhere, Category = "Transform", meta=(DisplayName = "Scale"))
+	FVector LocalScale = FVector::OneVector;
 
 	UPROPERTY()
 	FBox3f Bounds = FBox3f(EForceInit::ForceInit);

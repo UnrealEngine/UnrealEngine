@@ -147,6 +147,43 @@ TEST_CLASS_WITH_FLAGS(FGaussianSplatComponentTransformTests, "GaussianSplat.Comp
 			}
 		}
 	}
+
+	TEST_METHOD(ApplyAssetLocalTransform_AssetWithLocalTransform_SetsRelativeRotationAndScale)
+	{
+		FGaussianSplatBuilder Builder = GaussianSplatTests::MakeSyntheticBuilder(/*NumSplats=*/8, /*SHDegree=*/1);
+		TStrongObjectPtr<UGaussianSplat> Asset(NewObject<UGaussianSplat>(GetTransientPackage(), NAME_None, RF_Transient));
+		Asset->SetData(Builder);
+
+		const FRotator LocalRotation(-90.0, 0.0, 180.0);
+		const FVector LocalScale(2.0, 2.0, 0.5);
+		Asset->SetLocalRotation(LocalRotation);
+		Asset->SetLocalScale(LocalScale);
+
+		AActor& Actor = Spawner.SpawnActor<AActor>();
+		UGaussianSplatComponent* Component = SpawnGaussianSplatComponent(Actor);
+		ASSERT_THAT(IsNotNull(Component));
+		Component->Asset = Asset.Get();
+		Component->ApplyAssetLocalTransform();
+
+		ASSERT_THAT(IsTrue(Component->GetRelativeRotation().Quaternion().Equals(LocalRotation.Quaternion(), 0.0001)));
+		ASSERT_THAT(IsTrue(Component->GetRelativeScale3D().Equals(LocalScale, 0.001)));
+	}
+
+	TEST_METHOD(ApplyAssetLocalTransform_NoAsset_LeavesRelativeTransformUnchanged)
+	{
+		AActor& Actor = Spawner.SpawnActor<AActor>();
+		UGaussianSplatComponent* Component = SpawnGaussianSplatComponent(Actor);
+		ASSERT_THAT(IsNotNull(Component));
+
+		const FRotator ExistingRotation(10.0, 20.0, 30.0);
+		const FVector ExistingScale(3.0, 3.0, 3.0);
+		Component->SetRelativeRotation(ExistingRotation);
+		Component->SetRelativeScale3D(ExistingScale);
+		Component->ApplyAssetLocalTransform();
+
+		ASSERT_THAT(IsTrue(Component->GetRelativeRotation().Equals(ExistingRotation, 0.001)));
+		ASSERT_THAT(IsTrue(Component->GetRelativeScale3D().Equals(ExistingScale, 0.001)));
+	}
 };
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA

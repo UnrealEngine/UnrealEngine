@@ -6,12 +6,14 @@
 #include "ViewModels/GaussianSplatEditorPreviewSettings.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatComponent.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "GaussianSplatEditorViewModel"
 
 FGaussianSplatEditorViewModel::~FGaussianSplatEditorViewModel()
 {
 	UGaussianSplat::GetOnDataChanged().Remove(OnDataChangedHandle);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 	if (PreviewSettings)
 	{
 		PreviewSettings->OnChanged.Unbind();
@@ -28,6 +30,7 @@ void FGaussianSplatEditorViewModel::Initialize(FGaussianSplatEditorToolkit* Edit
 	PreviewSettings->OnChanged.BindRaw(this, &FGaussianSplatEditorViewModel::OnPreviewSettingsChanged);
 	PreviewMaxSHDegree = PreviewSettings->MaxSHDegree;
 	OnDataChangedHandle = UGaussianSplat::GetOnDataChanged().AddRaw(this, &FGaussianSplatEditorViewModel::OnSplatDataChanged);
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGaussianSplatEditorViewModel::OnObjectPropertyChanged);
 }
 
 void FGaussianSplatEditorViewModel::SetupPreviewComponent()
@@ -40,6 +43,19 @@ void FGaussianSplatEditorViewModel::SetupPreviewComponent()
 
 	GaussianSplatComponent = NewObject<UGaussianSplatComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 	GaussianSplatComponent->Asset = Asset;
+	UpdatePreviewTransform();
+}
+
+void FGaussianSplatEditorViewModel::UpdatePreviewTransform()
+{
+	const UGaussianSplat* Asset = WeakAsset.Get();
+	if (Asset == nullptr || GaussianSplatComponent == nullptr)
+	{
+		return;
+	}
+
+	GaussianSplatComponent->SetRelativeRotation(Asset->GetLocalRotation());
+	GaussianSplatComponent->SetRelativeScale3D(Asset->GetLocalScale());
 }
 
 void FGaussianSplatEditorViewModel::UpdatePreviewAsset(bool bAssetChanged)
@@ -73,10 +89,16 @@ void FGaussianSplatEditorViewModel::OnSplatDataChanged(UGaussianSplat* ChangedAs
 	}
 }
 
+void FGaussianSplatEditorViewModel::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (Object != nullptr && Object == WeakAsset.Get())
+	{
+		UpdatePreviewTransform();
+	}
+}
+
 void FGaussianSplatEditorViewModel::OnPreviewSettingsChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	SetPreviewRotation(PreviewSettings->Rotation);
-
 	// Disables preview update when actively modifying values
 	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
@@ -113,14 +135,6 @@ FBox3f FGaussianSplatEditorViewModel::GetBounds() const
 	return Asset ? Asset->GetBounds() : FBox3f(ForceInit);
 }
 
-void FGaussianSplatEditorViewModel::SetPreviewRotation(const FRotator& Rotation)
-{
-	if (GaussianSplatComponent)
-	{
-		GaussianSplatComponent->SetRelativeRotation(Rotation);
-	}
-}
-
 FBox FGaussianSplatEditorViewModel::GetPreviewBounds() const
 {
 	const FBox3f Bounds = GetBounds();
@@ -129,6 +143,29 @@ FBox FGaussianSplatEditorViewModel::GetPreviewBounds() const
 		return FBox(ForceInit);
 	}
 	return FBox(Bounds).TransformBy(GaussianSplatComponent->GetComponentTransform());
+}
+
+void FGaussianSplatEditorViewModel::SetAssetLocalTransform(const FRotator& Rotation, const FVector& Scale, EPropertyChangeType::Type ChangeType)
+{
+	UGaussianSplat* Asset = WeakAsset.Get();
+	if (Asset == nullptr)
+	{
+		return;
+	}
+
+	FProperty* RotationProperty = FindFProperty<FProperty>(UGaussianSplat::StaticClass(), "LocalRotation");
+	FProperty* ScaleProperty = FindFProperty<FProperty>(UGaussianSplat::StaticClass(), "LocalScale");
+
+	Asset->Modify();
+	Asset->PreEditChange(RotationProperty);
+	Asset->PreEditChange(ScaleProperty);
+	Asset->SetLocalRotation(Rotation);
+	Asset->SetLocalScale(Scale);
+
+	FPropertyChangedEvent RotationEvent(RotationProperty, ChangeType);
+	Asset->PostEditChangeProperty(RotationEvent);
+	FPropertyChangedEvent ScaleEvent(ScaleProperty, ChangeType);
+	Asset->PostEditChangeProperty(ScaleEvent);
 }
 
 void FGaussianSplatEditorViewModel::AddReferencedObjects(FReferenceCollector& Collector)

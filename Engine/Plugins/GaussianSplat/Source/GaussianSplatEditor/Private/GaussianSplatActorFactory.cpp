@@ -40,6 +40,7 @@ void UGaussianSplatActorFactory::PostSpawnActor(UObject* InAsset, AActor* InActo
 	if (UGaussianSplatComponent* Component = Actor->GaussianSplatComponent)
 	{
 		Component->Asset = Asset;
+		Component->ApplyAssetLocalTransform();
 	}
 }
 

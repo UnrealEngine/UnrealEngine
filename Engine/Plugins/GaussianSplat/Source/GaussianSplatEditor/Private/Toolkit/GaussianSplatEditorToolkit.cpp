@@ -2,14 +2,18 @@
 
 #include "GaussianSplatEditorToolkit.h"
 #include "GaussianSplat.h"
+#include "GaussianSplatEditorEdMode.h"
 
 #include "ViewModels/GaussianSplatEditorPreviewSettings.h"
 #include "ViewModels/GaussianSplatEditorViewModel.h"
 #include "Widgets/SGaussianSplatEditorViewport.h"
 
+#include "AssetEditorModeManager.h"
+#include "EditorModeManager.h"
 #include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "GaussianSplatEditorToolkit"
@@ -82,6 +86,9 @@ void FGaussianSplatEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 	ViewModel = MakeShared<FGaussianSplatEditorViewModel>();
 	ViewModel->Initialize(this, Asset);
 
+	// Created before InitAssetEditor so the viewport spawned during it shares this manager
+	EditorModeManager = MakeShared<FAssetEditorModeManager>();
+
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_GaussianSplatEditor_Layout_V5")
 		->AddArea
 		(
@@ -113,6 +120,13 @@ void FGaussianSplatEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 	constexpr bool bCreateDefaultStandaloneMenu = true;
 	constexpr bool bCreateDefaultToolbar = true;
 	InitAssetEditor(Mode, InitToolkitHost, GaussianSplatEditorAppName, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, Asset);
+
+	EditorModeManager->SetDefaultMode(FGaussianSplatEditorEdMode::Id);
+	EditorModeManager->ActivateDefaultMode();
+	if (UModeManagerInteractiveToolsContext* ToolsContext = EditorModeManager->GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
 }
 
 FName FGaussianSplatEditorToolkit::GetToolkitFName() const
@@ -145,6 +159,7 @@ TSharedRef<SDockTab> FGaussianSplatEditorToolkit::SpawnTab_Viewport(const FSpawn
 		SNew(SDockTab)
 		[
 			SNew(SGaussianSplatEditorViewport, ViewModel)
+			.ModeTools(EditorModeManager)
 		];
 }
 

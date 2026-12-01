@@ -11,8 +11,12 @@
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "AdvancedPreviewScene.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
+#include "SnappingUtils.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "UnrealWidget.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -24,8 +28,9 @@
 class FGaussianSplatEditorViewportClient : public FEditorViewportClient
 {
 public:
-	FGaussianSplatEditorViewportClient(FAdvancedPreviewScene& InPreviewScene, const TSharedRef<SGaussianSplatEditorViewport>& InEditorViewport)
-		: FEditorViewportClient(nullptr, &InPreviewScene, StaticCastSharedRef<SEditorViewport>(InEditorViewport))
+	FGaussianSplatEditorViewportClient(FEditorModeTools* InModeTools, FAdvancedPreviewScene& InPreviewScene, const TSharedRef<SGaussianSplatEditorViewport>& InEditorViewport, const TSharedRef<FGaussianSplatEditorViewModel>& InViewModel)
+		: FEditorViewportClient(InModeTools, &InPreviewScene, StaticCastSharedRef<SEditorViewport>(InEditorViewport))
+		, ViewModel(InViewModel)
 	{
 		// Setup defaults for the common draw helper.
 		DrawHelper.bDrawPivot = false;
@@ -36,7 +41,6 @@ public:
 		DrawHelper.GridColorMajor = FColor(72, 72, 72);
 		DrawHelper.GridColorMinor = FColor(64, 64, 64);
 		DrawHelper.PerspectiveGridSize = UE_OLD_HALF_WORLD_MAX1;
-		ShowWidget(false);
 
 		FEditorViewportClient::SetViewMode(VMI_Lit);
 
@@ -64,13 +68,118 @@ public:
 
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override
 	{
-		return false;
+		return !Widget->IsDragging() && (NewMode == UE::Widget::WM_None || NewMode == UE::Widget::WM_Rotate || NewMode == UE::Widget::WM_Scale);
 	}
 
 	virtual bool CanCycleWidgetMode() const override
 	{
-		return false;
+		return !Widget->IsDragging();
 	}
+
+	virtual FVector GetWidgetLocation() const override
+	{
+		const UGaussianSplatComponent* Component = ViewModel->GetGaussianSplatComponent();
+		return Component ? Component->GetComponentLocation() : FVector::ZeroVector;
+	}
+
+	virtual FMatrix GetWidgetCoordSystem() const override
+	{
+		const UGaussianSplatComponent* Component = ViewModel->GetGaussianSplatComponent();
+		return (Component && GetWidgetCoordSystemSpace() == COORD_Local) ? FRotationMatrix(Component->GetComponentRotation()) : FMatrix::Identity;
+	}
+
+	virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale) override
+	{
+		UGaussianSplatComponent* Component = ViewModel->GetGaussianSplatComponent();
+		if (!bIsManipulating || CurrentAxis == EAxisList::None || Component == nullptr)
+		{
+			return false;
+		}
+
+		FVector ModifiedScale = Scale;
+		if (!Scale.IsNearlyZero())
+		{
+			FSnappingUtils::AdjustPercentageBasedScale(ModifiedScale);
+		}
+		else
+		{
+			ModifiedScale = FVector::ZeroVector;
+		}
+
+		GEditor->ApplyDeltaToComponent(Component, true, nullptr, &Rot, &ModifiedScale, Component->GetComponentLocation());
+		ViewModel->SetAssetLocalTransform(Component->GetRelativeRotation(), Component->GetRelativeScale3D(), EPropertyChangeType::Interactive);
+		bTransformChanged = true;
+
+		Invalidate();
+		return true;
+	}
+
+	virtual void TrackingStarted(const FInputEventState& InInputState, bool bIsDraggingWidget, bool bNudge) override
+	{
+		if (bIsDraggingWidget)
+		{
+			HandleBeginTransform();
+		}
+	}
+
+	virtual void TrackingStopped() override
+	{
+		HandleEndTransform();
+	}
+
+	virtual bool BeginTransform(const FGizmoState& InState) override
+	{
+		return HandleBeginTransform();
+	}
+
+	virtual bool EndTransform(const FGizmoState& InState) override
+	{
+		return HandleEndTransform();
+	}
+
+private:
+	bool HandleBeginTransform()
+	{
+		if (bIsManipulating)
+		{
+			return false;
+		}
+
+		Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("TransformGaussianSplat", "Transform Gaussian Splat"));
+		bIsManipulating = true;
+		bTransformChanged = false;
+		return true;
+	}
+
+	bool HandleEndTransform()
+	{
+		if (!bIsManipulating)
+		{
+			return false;
+		}
+
+		if (bTransformChanged)
+		{
+			if (const UGaussianSplatComponent* Component = ViewModel->GetGaussianSplatComponent())
+			{
+				ViewModel->SetAssetLocalTransform(Component->GetRelativeRotation(), Component->GetRelativeScale3D(), EPropertyChangeType::ValueSet);
+			}
+		}
+		else
+		{
+			Transaction->Cancel();
+		}
+
+		Transaction.Reset();
+		bIsManipulating = false;
+		bTransformChanged = false;
+		return true;
+	}
+
+	TSharedRef<FGaussianSplatEditorViewModel> ViewModel;
+	TUniquePtr<FScopedTransaction> Transaction;
+	bool bIsManipulating = false;
+	bool bTransformChanged = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -80,6 +189,7 @@ void SGaussianSplatEditorViewport::Construct(FArguments InArgs, TSharedPtr<FGaus
 	check(InViewModel.IsValid());
 
 	ViewModel = InViewModel;
+	ModeTools = InArgs._ModeTools;
 
 	AdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 	AdvancedPreviewScene->SetFloorVisibility(false, true);
@@ -116,7 +226,7 @@ void SGaussianSplatEditorViewport::Tick(const FGeometry& AllottedGeometry, const
 
 TSharedRef<FEditorViewportClient> SGaussianSplatEditorViewport::MakeEditorViewportClient()
 {
-	ViewportClient = MakeShareable( new FGaussianSplatEditorViewportClient(*AdvancedPreviewScene.Get(), SharedThis(this)));
+	ViewportClient = MakeShareable( new FGaussianSplatEditorViewportClient(ModeTools.Get(), *AdvancedPreviewScene.Get(), SharedThis(this), ViewModel.ToSharedRef()));
 
 	ViewportClient->SetViewLocation(FVector::ZeroVector);
 	ViewportClient->SetViewRotation(FRotator::ZeroRotator);
@@ -138,6 +248,13 @@ TSharedPtr<SWidget> SGaussianSplatEditorViewport::BuildViewportToolbar()
 		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar);
 
 		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+
+		// Add the left-aligned part of the viewport toolbar.
+		{
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
+		}
 
 		// Add the right-aligned part of the viewport toolbar.
 		{

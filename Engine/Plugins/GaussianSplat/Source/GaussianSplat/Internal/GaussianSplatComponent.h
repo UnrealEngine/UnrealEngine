@@ -48,10 +48,19 @@ public:
 
 	UE_API bool HasValidSplatData() const;
 
+	/** Sets the relative rotation and scale to the Asset's LocalRotation and LocalScale. Does nothing if Asset is not valid. */
+	UE_API void ApplyAssetLocalTransform();
+
 	//~ Begin UActorComponent interface
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
 	//~ End UActorComponent interface
+
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+#endif
 
 private:
 	/** The renderer chosen at OnRegister; cleared on OnUnregister. Lifetime owned by the renderer's module. */

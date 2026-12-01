@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 
 class FGaussianSplatEditorToolkit;
@@ -24,6 +25,8 @@ private:
 	void UpdatePreviewAsset(bool bAssetChanged);
 	void OnSplatDataChanged(UGaussianSplat* ChangedAsset);
 	void OnPreviewSettingsChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	void UpdatePreviewTransform();
 
 public:
 	UGaussianSplat* GetAsset() const { return WeakAsset.Get(); }
@@ -37,11 +40,11 @@ public:
 	int32 GetSHDegree() const;
 	FBox3f GetBounds() const;
 
-	// Preview-only rotation, for viewing splats imported with an awkward orientation. Not saved to the asset.
-	void SetPreviewRotation(const FRotator& Rotation);
-
 	// Asset bounds with the preview transform applied
 	FBox GetPreviewBounds() const;
+
+	// Writes the asset's LocalRotation and LocalScale as a property edit, so the change is undoable and notifies listeners
+	void SetAssetLocalTransform(const FRotator& Rotation, const FVector& Scale, EPropertyChangeType::Type ChangeType);
 
 	int32 GetPreviewMinLOD() const { return PreviewMinLOD; }
 	int32 GetPreviewSHDegree() const;
@@ -65,4 +68,5 @@ private:
 	int32 PreviewMaxSHDegree = 0;
 
 	FDelegateHandle OnDataChangedHandle;
+	FDelegateHandle OnObjectPropertyChangedHandle;
 };
