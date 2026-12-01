@@ -2637,6 +2637,8 @@ protected:
 		}
 
 		FPSOPrecacheRequestResult Result;
+		// Every Cached return path takes or inherits one RefCount (IsCachedOrCompiling, the uncached-entry path or a new entry)
+		Result.bHoldsReference = InMemoryMode == EPSOPrecacheInMemoryMode::Cached;
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 
 		// Fast check first with read lock

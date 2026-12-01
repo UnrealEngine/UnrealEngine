@@ -112,7 +112,7 @@ struct FPSOPrecacheRequestResult
 	bool IsValid() const { return RequestID.IsValid(); }
 	bool operator==(const FPSOPrecacheRequestResult& Other) const
 	{
-		return RequestID == Other.RequestID && AsyncCompileEvent == Other.AsyncCompileEvent;
+		return RequestID == Other.RequestID && AsyncCompileEvent == Other.AsyncCompileEvent && bHoldsReference == Other.bHoldsReference;
 	}
 	bool operator!=(const FPSOPrecacheRequestResult& rhs) const
 	{
@@ -121,6 +121,7 @@ struct FPSOPrecacheRequestResult
 
 	FPSOPrecacheRequestID RequestID;
 	FGraphEventRef AsyncCompileEvent;
+	bool bHoldsReference = false;
 };
 
 // Statistics about PSOs created at runtime, including stats for PSOs which took over a pre-defined threshold to be created. 
@@ -157,6 +158,9 @@ inline void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComp
 {
 	SetComputePipelineState(RHICmdList, FComputePipelineStateInitializer(ComputeShader));
 }
+
+/** True when r.PSOPrecache.KeepInMemoryUntilUsed is active on this GPU: precache requests are then always Uncached. Valid after RHI init. */
+extern RHI_API bool ShouldKeepPrecachedPSOsInMemory();
 
 namespace PipelineStateCache
 {

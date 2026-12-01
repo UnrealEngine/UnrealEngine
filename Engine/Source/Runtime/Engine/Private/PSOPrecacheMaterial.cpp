@@ -405,13 +405,12 @@ public:
 		FPrecacheData* FindResult = RequestLifecycleID == LifecycleID ? MaterialPSORequestData.Find(Params) : nullptr;
 		if (FindResult == nullptr)
 		{
-			// Only Cached requests hold a reference: otherwise CollectPrecacheDataAndStartCompiles makes them Uncached,
-			// and ReleasePrecachedPSO would drop a reference another Cached requester of the same PSO holds.
+			// Only results with bHoldsReference took a reference: a Cached material can still make Uncached requests (e.g. Slate).
 			if (KeepPrecachedPSOsInMemoryForActiveMaterials())
 			{
 				for (const FPSOPrecacheRequestResult& RequestResult : PrecacheRequestResults)
 				{
-					if (RequestResult.RequestID.IsValid())
+					if (RequestResult.bHoldsReference)
 					{
 						PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
 					}
@@ -427,7 +426,7 @@ public:
 			{
 				FindResult->ActivePSOPrecacheRequests.Add(RequestResult);
 			}
-			else if (RequestResult.RequestID.IsValid())
+			else if (RequestResult.bHoldsReference)
 			{
 				FindResult->CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
 			}
@@ -484,7 +483,7 @@ public:
 					// Request release for all active and finished PSOs - preloaded shaders have no PSO request to release
 					for (const FPSOPrecacheRequestResult& RequestResult : FindResult->ActivePSOPrecacheRequests)
 					{
-						if (RequestResult.RequestID.IsValid())
+						if (RequestResult.bHoldsReference)
 						{
 							PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
 						}
@@ -601,7 +600,7 @@ public:
 				FPrecacheData& PrecachData = Iter.Value;
 				for (const FPSOPrecacheRequestResult& RequestResult : PrecachData.ActivePSOPrecacheRequests)
 				{
-					if (RequestResult.RequestID.IsValid())
+					if (RequestResult.bHoldsReference)
 					{
 						PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
 					}
@@ -861,7 +860,7 @@ private:
 					: !RequestResult.AsyncCompileEvent || RequestResult.AsyncCompileEvent->IsCompleted();
 				if (bRequestComplete)
 				{
-					if (RequestResult.RequestID.IsValid())
+					if (RequestResult.bHoldsReference)
 					{
 						PrecacheData.CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
 					}
@@ -1218,10 +1217,8 @@ void WaitForPendingMaterialPSOCollectionTasks()
 
 bool KeepPrecachedPSOsInMemoryForActiveMaterials()
 {
-	// Don't check only our cvar: with r.PSOPrecache.KeepInMemoryUntilUsed set, TryAddNewState in PipelineStateCache.cpp
-	// makes every request Uncached and PipelineStateCache::ReleasePrecachedPSO asserts.
-	static const IConsoleVariable* CVarKeepInMemoryUntilUsed = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.KeepInMemoryUntilUsed"));
-	return GPSOPrecacheKeepInMemoryForActiveMaterials > 0 && (CVarKeepInMemoryUntilUsed == nullptr || CVarKeepInMemoryUntilUsed->GetInt() == 0);
+	// Same check as TryAddNewState in PipelineStateCache.cpp: when ShouldKeepPrecachedPSOsInMemory, every request is Uncached.
+	return GPSOPrecacheKeepInMemoryForActiveMaterials > 0 && !ShouldKeepPrecachedPSOsInMemory();
 }
 
 #if PSO_PRECACHING_TRACKING

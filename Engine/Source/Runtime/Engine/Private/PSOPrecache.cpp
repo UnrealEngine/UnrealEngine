@@ -438,7 +438,15 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 		}
 		if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
 		{
-			Results.AddUnique(PSOPrecacheResult);
+			const int32 NumResults = Results.Num();
+			const int32 ResultIndex = Results.AddUnique(PSOPrecacheResult);
+			const bool bAlreadyInResults = ResultIndex < NumResults;
+			if (bAlreadyInResults && PSOPrecacheResult.bHoldsReference)
+			{
+				// TryAddNewState took a RefCount for each Cached request, but callers release only the results in Results:
+				// AddUnique dropped this equal result, so release its own reference now or the PSO is never freed.
+				PipelineStateCache::ReleasePrecachedPSO(PSOPrecacheResult.RequestID);
+			}
 		}
 			
 #if PSO_PRECACHING_VALIDATE
