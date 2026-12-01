@@ -855,6 +855,37 @@ public: // Convenience functions
 	static UE_API void MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start = 0.0f, const float Stop = 1.0f, const int32 Num = 10);
 	static UE_API void MakeLinearlySpacedFloatArrayView(TArrayView<float> OutValues, const float Start = 0.0f, const float Stop = 1.0f);
 
+	/**
+	 * Convenience function for computing a histogram from a set of samples. The bins are evenly spaced between Min and Max, the last bin includes Max, 
+	 * and samples outside of the range are ignored. The output can be drawn with DrawDebugGraphHistogram. The bin edges can be made with
+	 * MakeLinearlySpacedFloatArray using BinNum + 1 values.
+	 *
+	 * @param OutBinValues		Output value for each bin, of size BinNum
+	 * @param Samples			Samples to compute the histogram of
+	 * @param BinNum			Number of bins
+	 * @param Min				Lower edge of the first bin
+	 * @param Max				Upper edge of the last bin
+	 * @param bDensity			If true the bin values are a probability density, normalized so they integrate to one over the range,
+	 *							otherwise they are the number of samples in each bin
+	 * @returns					The number of samples which fell within the range
+	 */
+	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library")
+	static UE_API int32 MakeHistogram(
+		TArray<float>& OutBinValues,
+		const TArray<float>& Samples,
+		const int32 BinNum = 10,
+		const float Min = 0.0f,
+		const float Max = 1.0f,
+		const bool bDensity = false);
+
+	/** Version of MakeHistogram which takes the number of bins from the size of OutBinValues */
+	static UE_API int32 MakeHistogramArrayView(
+		TArrayView<float> OutBinValues,
+		const TArrayView<const float> Samples,
+		const float Min = 0.0f,
+		const float Max = 1.0f,
+		const bool bDensity = false);
+
 	/** Convenience function that adds a float to the end of an array, popping values from the front once the max is reached */
 	UFUNCTION(BlueprintPure = false, Category = "Draw Debug Library", meta = (NotBlueprintThreadSafe))
 	static UE_API void AddToFloatHistoryArray(UPARAM(ref) TArray<float>& InOutValues, const float NewValue = 0.0f, const int32 MaxHistoryNum = 60);
@@ -1573,6 +1604,64 @@ public: // Graphs
 		const TArrayView<const float> Yvalues,
 		const float Xmin = 0.0f,
 		const float Xmax = 1.0f,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true);
+
+	/** Debug Draw a simple histogram graph. BinValues gives the height of each bin, with the bins evenly spaced between Xmin and Xmax. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, BinValues, TextLineStyle, AxesLineStyle, BarLineStyle, AxesSettings"))
+	static UE_API void DrawDebugGraphHistogram(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArray<float>& BinValues,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FDrawDebugLineStyle& TextLineStyle = FDrawDebugLineStyle(),
+		const FDrawDebugLineStyle& AxesLineStyle = FDrawDebugLineStyle(),
+		const FDrawDebugLineStyle& BarLineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const FDrawDebugGraphAxesSettings& AxesSettings = FDrawDebugGraphAxesSettings());
+
+	static UE_API void DrawDebugGraphHistogramArrayView(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArrayView<const float> BinValues,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FDrawDebugLineStyle& TextLineStyle = FDrawDebugLineStyle(),
+		const FDrawDebugLineStyle& AxesLineStyle = FDrawDebugLineStyle(),
+		const FDrawDebugLineStyle& BarLineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true,
+		const FDrawDebugGraphAxesSettings& AxesSettings = FDrawDebugGraphAxesSettings());
+
+	/** Debug Draw the bars of a histogram on a simple graph. BinValues gives the height of each bin, with the bins spanning the whole X axis. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, BinValues, LineStyle"))
+	static UE_API void DrawDebugGraphHistogramBars(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArray<float>& BinValues,
+		const float Ymin = 0.0f,
+		const float Ymax = 1.0f,
+		const float XaxisLength = 100.0f,
+		const float YaxisLength = 100.0f,
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(),
+		const bool bDepthTest = true);
+
+	static UE_API void DrawDebugGraphHistogramBarsArrayView(
+		const FDebugDrawer& Drawer,
+		const FVector& Location,
+		const FRotator& Rotation,
+		const TArrayView<const float> BinValues,
 		const float Ymin = 0.0f,
 		const float Ymax = 1.0f,
 		const float XaxisLength = 100.0f,

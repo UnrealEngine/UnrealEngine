@@ -1192,6 +1192,59 @@ void UDrawDebugLibrary::MakeLinearlySpacedFloatArrayView(TArrayView<float> OutVa
 	}
 }
 
+int32 UDrawDebugLibrary::MakeHistogram(
+	TArray<float>& OutBinValues,
+	const TArray<float>& Samples,
+	const int32 BinNum,
+	const float Min,
+	const float Max,
+	const bool bDensity)
+{
+	OutBinValues.SetNumUninitialized(FMath::Max(BinNum, 0));
+	return MakeHistogramArrayView(OutBinValues, Samples, Min, Max, bDensity);
+}
+
+int32 UDrawDebugLibrary::MakeHistogramArrayView(
+	TArrayView<float> OutBinValues,
+	const TArrayView<const float> Samples,
+	const float Min,
+	const float Max,
+	const bool bDensity)
+{
+	const int32 BinNum = OutBinValues.Num();
+
+	if (BinNum == 0) { return 0; }
+
+	for (int32 BinIdx = 0; BinIdx < BinNum; BinIdx++)
+	{
+		OutBinValues[BinIdx] = 0.0f;
+	}
+
+	const float BinWidth = (Max - Min) / BinNum;
+
+	if (BinWidth <= 0.0f) { return 0; }
+
+	int32 InRangeNum = 0;
+	for (const float Sample : Samples)
+	{
+		if (Sample < Min || Sample > Max) { continue; }
+
+		const int32 BinIdx = FMath::Min(FMath::FloorToInt32((Sample - Min) / BinWidth), BinNum - 1);
+		OutBinValues[BinIdx] += 1.0f;
+		InRangeNum++;
+	}
+
+	if (bDensity && InRangeNum > 0)
+	{
+		for (int32 BinIdx = 0; BinIdx < BinNum; BinIdx++)
+		{
+			OutBinValues[BinIdx] /= InRangeNum * BinWidth;
+		}
+	}
+
+	return InRangeNum;
+}
+
 void UDrawDebugLibrary::AddToFloatHistoryArray(TArray<float>& InOutValues, const float NewValue, const int32 MaxHistoryNum)
 {
 	if (MaxHistoryNum <= 0)
@@ -3925,6 +3978,136 @@ void UDrawDebugLibrary::DrawDebugGraphLineArrayView(
 		LineSegments.Add({
 			Location + Rotation.RotateVector(FVector(0.0, Xloc0, Yloc0)),
 			Location + Rotation.RotateVector(FVector(0.0, Xloc1, Yloc1)) });
+	}
+
+	DrawDebugLinesPairsArrayView(Drawer, LineSegments, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugGraphHistogram(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const TArray<float>& BinValues,
+	const float Ymin,
+	const float Ymax,
+	const float XaxisLength,
+	const float YaxisLength,
+	const FDrawDebugLineStyle& TextLineStyle,
+	const FDrawDebugLineStyle& AxesLineStyle,
+	const FDrawDebugLineStyle& BarLineStyle,
+	const bool bDepthTest,
+	const FDrawDebugGraphAxesSettings& AxesSettings)
+{
+	DrawDebugGraphHistogramArrayView(
+		Drawer,
+		Location,
+		Rotation,
+		BinValues,
+		Ymin,
+		Ymax,
+		XaxisLength,
+		YaxisLength,
+		TextLineStyle,
+		AxesLineStyle,
+		BarLineStyle,
+		bDepthTest,
+		AxesSettings);
+}
+
+void UDrawDebugLibrary::DrawDebugGraphHistogramArrayView(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const TArrayView<const float> BinValues,
+	const float Ymin,
+	const float Ymax,
+	const float XaxisLength,
+	const float YaxisLength,
+	const FDrawDebugLineStyle& TextLineStyle,
+	const FDrawDebugLineStyle& AxesLineStyle,
+	const FDrawDebugLineStyle& BarLineStyle,
+	const bool bDepthTest,
+	const FDrawDebugGraphAxesSettings& AxesSettings)
+{
+	DrawDebugGraphAxes(
+		Drawer,
+		Location,
+		Rotation,
+		XaxisLength,
+		YaxisLength,
+		TextLineStyle,
+		AxesLineStyle,
+		bDepthTest,
+		AxesSettings);
+
+	DrawDebugGraphHistogramBarsArrayView(
+		Drawer,
+		Location,
+		Rotation,
+		BinValues,
+		Ymin,
+		Ymax,
+		XaxisLength,
+		YaxisLength,
+		BarLineStyle,
+		bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugGraphHistogramBars(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const TArray<float>& BinValues,
+	const float Ymin,
+	const float Ymax,
+	const float XaxisLength,
+	const float YaxisLength,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest)
+{
+	DrawDebugGraphHistogramBarsArrayView(Drawer, Location, Rotation, BinValues, Ymin, Ymax, XaxisLength, YaxisLength, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugGraphHistogramBarsArrayView(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const TArrayView<const float> BinValues,
+	const float Ymin,
+	const float Ymax,
+	const float XaxisLength,
+	const float YaxisLength,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest)
+{
+	const int32 BinNum = BinValues.Num();
+	if (BinNum == 0) { return; }
+
+	TArray<TPair<FVector, FVector>> LineSegments;
+	LineSegments.Reserve(3 * BinNum);
+
+	const float YScale = FMath::Max(Ymax - Ymin, UE_SMALL_NUMBER);
+	const float BinWidth = XaxisLength / BinNum;
+
+	// Bars start from zero, or from the closest edge of the graph if zero is outside the Y range
+	const float Ybase = YaxisLength * FMath::Clamp((0.0f - Ymin) / YScale, 0.0f, 1.0f);
+
+	for (int32 BinIdx = 0; BinIdx < BinNum; BinIdx++)
+	{
+		const float Xloc0 = BinIdx * BinWidth;
+		const float Xloc1 = (BinIdx + 1) * BinWidth;
+		const float Yloc = YaxisLength * FMath::Clamp((BinValues[BinIdx] - Ymin) / YScale, 0.0f, 1.0f);
+
+		if (Yloc == Ybase) { continue; }
+
+		const FVector BottomLeft = Location + Rotation.RotateVector(FVector(0.0, Xloc0, Ybase));
+		const FVector TopLeft = Location + Rotation.RotateVector(FVector(0.0, Xloc0, Yloc));
+		const FVector TopRight = Location + Rotation.RotateVector(FVector(0.0, Xloc1, Yloc));
+		const FVector BottomRight = Location + Rotation.RotateVector(FVector(0.0, Xloc1, Ybase));
+
+		LineSegments.Add({ BottomLeft, TopLeft });
+		LineSegments.Add({ TopLeft, TopRight });
+		LineSegments.Add({ TopRight, BottomRight });
 	}
 
 	DrawDebugLinesPairsArrayView(Drawer, LineSegments, LineStyle, bDepthTest);
