@@ -170,8 +170,9 @@ async function markViaBranches(viaClStrings: string[], badgeFunc: BadgeFunc, bra
 
 		for (const line of result.desc.split('\n')) {
 			const botLineMatch = line.match(BOT_DESCRIPTION_LINE_REGEX)
-			if (botLineMatch) {
-				// 1: bot, 2: origin, 3: stream committed to
+			// 1: bot, 2: origin, 3: stream committed to
+			// branch names are per bot, so skip lines from other bots
+			if (botLineMatch && botLineMatch[1].toUpperCase() === branchGraph.botname) {
 				const branchName = botLineMatch[3]
 				const branch = branchGraph.getBranch(branchName)
 				if (!branch) {
