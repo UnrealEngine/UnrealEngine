@@ -26,12 +26,29 @@ public:
 	 * Measures each wave's imported audio after its transformations (trims, fades, gain, normalize), as it cooks and as
 	 * UWaveformEditorSubsystem::AnalyzeLoudness measures it. Nothing is played or rendered, so wave volume, pitch and
 	 * sound class don't apply, and neither does codec loss. Reports come back in the order of Waves. Raises before doing
-	 * any work if an entry is None, can't be read, or has no imported audio (procedural waves have none), and while the
-	 * editor shuts down; the result fails, naming the reason, if a wave's imported audio can't be loaded or is damaged, or
-	 * if its transformations change its sample rate or channel count.
+	 * any work if an entry is None, can't be read, or has no imported audio (procedural waves have none; AnalyzeRenderedSounds
+	 * measures what they play), and while the editor shuts down; the result fails, naming the reason, if a wave's imported
+	 * audio can't be loaded or is damaged, or if its transformations change its sample rate or channel count.
 	 */
 	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
 	UE_API UAudioAnalysisReportsResult* AnalyzeSoundWaves(const TArray<USoundWave*>& Waves, const FAudioAnalysisSettings& Settings);
+
+	/**
+	 * Renders each sound offline as RenderSounds does, then measures the render: what the mixer outputs for the sound,
+	 * including its volume, pitch, sound class, submix effects (the main submix's unless RenderSettings.bBypassMainSubmixEffects
+	 * is set) and MetaSound graph, rather than a wave's imported audio as AnalyzeSoundWaves measures it. The render is
+	 * measured in float, before any conversion to 16 bits, so a peak over full scale reads as it is. Nothing is saved or
+	 * created. Reports come back in the order of Sounds, with bRendered set.
+	 * In these reports NumFrames and DurationSeconds are the render's length, a peak over 0 dBFS is mixer output over full
+	 * scale, Channels and the loudness weights follow the mixer's output channels, and LoopSeamJumpDb compares the
+	 * render's last frame with its first, which says nothing about how the sound loops.
+	 *
+	 * Raises before doing any work for the reasons RenderSounds raises without a DestinationFolder, for an out-of-range
+	 * setting, and while the editor shuts down. The result fails, naming each sound, for the reasons a RenderSounds result
+	 * fails, and for a render with more than two channels or with samples that aren't finite numbers (NaN or infinity).
+	 */
+	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
+	UE_API UAudioAnalysisReportsResult* AnalyzeRenderedSounds(const TArray<USoundBase*>& Sounds, const FAudioRenderSettings& RenderSettings, const FAudioAnalysisSettings& Settings);
 
 	/**
 	 * Null test: subtracts Reference from Other sample by sample and measures what's left, to tell whether two renders or

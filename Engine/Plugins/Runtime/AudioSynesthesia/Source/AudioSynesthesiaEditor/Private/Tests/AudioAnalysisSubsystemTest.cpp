@@ -263,9 +263,13 @@ BEGIN_DEFINE_SPEC(
 			Result = Subsystem->AnalyzeSoundWaves(Waves, Settings);
 		});
 		TestNull(TEXT("Result"), Result);
-		for (const FString& Part : Expected)
+		// Kept free of the expected text, which AddExpectedMessagePlain would otherwise match against a failure message.
+		for (int32 Index = 0; Index < Expected.Num(); ++Index)
 		{
-			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Part), Raised.Contains(Part));
+			if (!Raised.Contains(Expected[Index]))
+			{
+				AddError(FString::Printf(TEXT("The error lacks expected part %d. It was: %s"), Index, *Raised.Replace(*Expected[0], TEXT("<expected part 0>"))));
+			}
 		}
 	}
 
@@ -1160,13 +1164,13 @@ void FAudioAnalysisSubsystemSpec::Define()
 		It(TEXT("raises for a procedural wave"), [this]()
 		{
 			USoundWaveProcedural* Procedural = NewTransient<USoundWaveProcedural>();
-			ExpectRaise({ Procedural }, FAudioAnalysisSettings(), { FString::Printf(TEXT("AnalyzeSoundWaves: '%s' is procedural, so it has no imported audio"), *UE::Audio::EditorScripting::ToDisplayPath(Procedural)) });
+			ExpectRaise({ Procedural }, FAudioAnalysisSettings(), { FString::Printf(TEXT("AnalyzeSoundWaves: '%s' is procedural, so it has no imported audio (AnalyzeRenderedSounds measures what it plays)"), *UE::Audio::EditorScripting::ToDisplayPath(Procedural)) });
 		});
 
 		It(TEXT("raises for a wave with no imported audio"), [this]()
 		{
 			USoundWave* Empty = NewTransient<USoundWave>();
-			ExpectRaise({ Empty }, FAudioAnalysisSettings(), { FString::Printf(TEXT("AnalyzeSoundWaves: '%s' has no imported audio"), *UE::Audio::EditorScripting::ToDisplayPath(Empty)) });
+			ExpectRaise({ Empty }, FAudioAnalysisSettings(), { FString::Printf(TEXT("AnalyzeSoundWaves: '%s' has no imported audio (AnalyzeRenderedSounds measures what it plays)"), *UE::Audio::EditorScripting::ToDisplayPath(Empty)) });
 		});
 
 		It(TEXT("raises for a wave in a folder the user cannot see"), [this]()
