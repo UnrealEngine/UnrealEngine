@@ -25,6 +25,20 @@
 
 namespace Verse
 {
+template <typename TBinaryFunction>
+bool VObject::AllFields(FAllocationContext Context, TBinaryFunction F)
+{
+	VEmergentType* EmergentType = GetEmergentType();
+	for (auto I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
+	{
+		if (!::Invoke(F, I->Key->AsStringView(), LoadField(Context, *EmergentType, &I->Value)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self, FLoadFieldCacheCase* OutCacheCase)
 {
 	VEmergentType* EmergentType = GetEmergentType();

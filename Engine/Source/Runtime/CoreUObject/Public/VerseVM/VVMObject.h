@@ -29,6 +29,10 @@ struct AUTORTFM_DISABLE VObject : VHeapValue
 	bool IsStruct() { return IsDeeplyMutable(); }
 	void SetIsStruct() { SetIsDeeplyMutable(); }
 
+	// `TBinaryFunction` should be invocable with `(declval<FUtf8StringView>(), declval<FOpResult>())`.
+	template <typename TBinaryFunction>
+	bool AllFields(FAllocationContext Context, TBinaryFunction);
+
 	VClass& GetClass() const
 	{
 		return GetEmergentType()->Type->StaticCast<VClass>();
