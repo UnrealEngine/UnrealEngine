@@ -661,7 +661,7 @@ public:
 
 	// First, try and parse the keys from a supplied crypto key cache file
 	FString CryptoKeysCacheFilename;
-	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename, false))
 	{
 		if(IFileManager::Get().FileExists(*CryptoKeysCacheFilename))
 		{
@@ -6009,7 +6009,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 
 	UE_LOGF(LogIoStore, Display, "Creating disk layout...");
 	FString ClusterCSVPath;
-	if (FParse::Value(FCommandLine::Get(), TEXT("ClusterCSV="), ClusterCSVPath))
+	if (FParse::Value(FCommandLine::Get(), TEXT("ClusterCSV="), ClusterCSVPath, false))
 	{
 		IOSTORE_CPU_SCOPE(CreateClusterCSV);
 		ClusterStatsCsv.CreateOutputFile(ClusterCSVPath);
@@ -6324,7 +6324,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	if (Arguments.CsvPath.Len() > 0)
 	{
 		FString AllChunksInfoFilename;
-		if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename, false))
 		{
 			LoadAllChunksInfoMap(AllChunksInfoFilename, CsvAllChunksInfoMap);
 		}
@@ -6978,7 +6978,7 @@ int32 ListContainer(
 
 	FString AllChunksInfoFilename;
 	TMap<FPackageId, TPair<FName,FName>> AllChunksInfoMap;
-	if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename))
+	if (FParse::Value(FCommandLine::Get(), TEXT("AllChunksInfo="), AllChunksInfoFilename, false))
 	{
 		LoadAllChunksInfoMap(AllChunksInfoFilename, AllChunksInfoMap);
 	}
@@ -7029,14 +7029,14 @@ bool ListIoStoreContainer(const TCHAR* CmdLine)
 	}
 
 	FString ContainerPathOrWildcard;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainer="), ContainerPathOrWildcard))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainer="), ContainerPathOrWildcard, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainer=<ContainerFileOrWildCard>");
 		return false;
 	}
 
 	FString CsvPath;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("csv="), CsvPath))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("csv="), CsvPath, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Missing argument -Csv=<Path>");
 		return false;
@@ -7239,14 +7239,14 @@ bool ListIoStoreContainerBulkData(const TCHAR* CmdLine)
 	}
 
 	FString ContainerPathOrWildcard;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerBulkData="), ContainerPathOrWildcard))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerBulkData="), ContainerPathOrWildcard, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainerBulkData=<ContainerFileOrWildCard>");
 		return false;
 	}
 
 	FString OutFile;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Missing argument -Out=<Path.[json|csv]>");
 		return false;
@@ -7318,14 +7318,14 @@ bool ListIoStoreContainerMetadataFile(const FString& ContainerPathOrWildcard, co
 bool ListIoStoreContainerMetadataFile(const TCHAR* CmdLine)
 {
 	FString ContainerPathOrWildcard;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerMetadataFile="), ContainerPathOrWildcard))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ListContainerMetadataFile="), ContainerPathOrWildcard, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Missing argument -ListContainerMetadataFile=<ContainerFileOrWildCard>");
 		return false;
 	}
 
 	FString OutFile;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("Out="), OutFile, false))
 	{
 		OutFile.Empty();
 	}
@@ -9173,7 +9173,7 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 	FString SourcePath, TargetPath, OutPath;
 	FKeyChain SourceKeyChain, TargetKeyChain;
 
-	if (!FParse::Value(CmdLine, TEXT("DiffContainer="), SourcePath))
+	if (!FParse::Value(CmdLine, TEXT("DiffContainer="), SourcePath, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>");
 		return false;
@@ -9185,7 +9185,7 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 		return false;
 	}
 
-	if (!FParse::Value(CmdLine, TEXT("Target="), TargetPath))
+	if (!FParse::Value(CmdLine, TEXT("Target="), TargetPath, false))
 	{
 		UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -DiffContainer=<Path> -Target=<Path>");
 	}
@@ -9196,16 +9196,16 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 		return false;
 	}
 
-	FParse::Value(CmdLine, TEXT("DumpToFile="), OutPath);
+	FParse::Value(CmdLine, TEXT("DumpToFile="), OutPath, false);
 
 	FString CryptoKeysCacheFilename;
-	if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename, false))
 	{
 		UE_LOGF(LogIoStore, Display, "Parsing source crypto keys from '%ls'", *CryptoKeysCacheFilename);
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, SourceKeyChain);
 	}
 
-	if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename, false))
 	{
 		UE_LOGF(LogIoStore, Display, "Parsing target crypto keys from '%ls'", *CryptoKeysCacheFilename);
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, TargetKeyChain);
@@ -10304,21 +10304,21 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	// This should be a path to your last released containers. If those containers are encrypted, be sure to
 	// provide keys via -ReferenceContainerCryptoKeys.
 	//
-	if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerGlobalFileName="), Arguments.ReferenceChunkGlobalContainerFileName))
+	if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerGlobalFileName="), Arguments.ReferenceChunkGlobalContainerFileName, false))
 	{
 		FString CryptoKeysCacheFilename;
-		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerCryptoKeys="), CryptoKeysCacheFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerCryptoKeys="), CryptoKeysCacheFilename, false))
 		{
 			UE_LOGF(LogIoStore, Display, "Parsing reference container crypto keys from a crypto key cache file '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, Arguments.ReferenceChunkKeys);
 		}
 
-		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerChangesCSVFileName="), Arguments.ReferenceChunkChangesCSVFileName))
+		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerChangesCSVFileName="), Arguments.ReferenceChunkChangesCSVFileName, false))
 		{
 			UE_LOGF(LogIoStore, Display, "ReferenceCache will write the list of changed/new packages to %ls", *Arguments.ReferenceChunkChangesCSVFileName);
 		}
 
-		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerAdditionalPath="), Arguments.ReferenceChunkAdditionalContainersPath))
+		if (FParse::Value(FCommandLine::Get(), TEXT("-ReferenceContainerAdditionalPath="), Arguments.ReferenceChunkAdditionalContainersPath, false))
 		{
 			UE_LOGF(LogIoStore, Display, "ReferenceCache will read additional containers from %ls", *Arguments.ReferenceChunkAdditionalContainersPath);
 		}
@@ -10418,10 +10418,10 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceMaxChainLength="), WriterSettings.PatchInPlaceMaxChainLength);
 		FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceParetoFrontHeuristic="), WriterSettings.PatchInPlaceParetoFrontHeuristic);
 
-		if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerPathOverride="), Arguments.PatchInPlaceReferenceContainerPathOverride))
+		if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerPathOverride="), Arguments.PatchInPlaceReferenceContainerPathOverride, false))
 		{
 			FString CryptoKeysCacheFilename;
-			if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerCryptoOverride="), CryptoKeysCacheFilename))
+			if (FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceContainerCryptoOverride="), CryptoKeysCacheFilename, false))
 			{
 				if (IFileManager::Get().FileExists(*CryptoKeysCacheFilename))
 				{
@@ -10440,7 +10440,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 				}
 			}
 
-			FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceAdditionalContainersPath="), Arguments.PatchInPlaceReferenceAdditionalContainersPath);
+			FParse::Value(FCommandLine::Get(), TEXT("-patchInPlaceReferenceAdditionalContainersPath="), Arguments.PatchInPlaceReferenceAdditionalContainersPath, false);
 		}
 	}
 
@@ -10508,7 +10508,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	}
 
 	FString CommandListFile;
-	if (FParse::Value(FCommandLine::Get(), TEXT("Commands="), CommandListFile))
+	if (FParse::Value(FCommandLine::Get(), TEXT("Commands="), CommandListFile, false))
 	{
 		UE_LOGF(LogIoStore, Display, "Using command list file: '%ls'", *CommandListFile);
 		TArray<FString> Commands;
@@ -10529,13 +10529,13 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		{
 			FContainerSourceSpec& ContainerSpec = Arguments.Containers.AddDefaulted_GetRef();
 
-			if (FParse::Value(*Command, TEXT("Output="), ContainerSpec.OutputPath))
+			if (FParse::Value(*Command, TEXT("Output="), ContainerSpec.OutputPath, false))
 			{
 				ContainerSpec.OutputPath = FPaths::ChangeExtension(ContainerSpec.OutputPath, TEXT(""));
 			}
 			ContainerSpec.bOnDemand = FParse::Param(*Command, TEXT("OnDemand"));
 			ContainerSpec.bIsIAD = FParse::Param(*Command, TEXT("IAD"));
-			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath);
+			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath, false);
 
 			FString ContainerName;
 			if (FParse::Value(*Command, TEXT("ContainerName="), ContainerName))
@@ -10544,7 +10544,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 			}
 
 			FString PatchSourceWildcard;
-			if (FParse::Value(*Command, TEXT("PatchSource="), PatchSourceWildcard))
+			if (FParse::Value(*Command, TEXT("PatchSource="), PatchSourceWildcard, false))
 			{
 				IFileManager::Get().FindFiles(ContainerSpec.PatchSourceContainerFiles, *PatchSourceWildcard, true, false);
 				FString PatchSourceContainersDirectory = FPaths::GetPath(*PatchSourceWildcard);
@@ -10557,10 +10557,10 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 
 			ContainerSpec.bGenerateDiffPatch = FParse::Param(*Command, TEXT("GenerateDiffPatch"));
 
-			FParse::Value(*Command, TEXT("PatchTarget="), ContainerSpec.PatchTargetFile);
+			FParse::Value(*Command, TEXT("PatchTarget="), ContainerSpec.PatchTargetFile, false);
 
 			FString ResponseFilePath;
-			if (FParse::Value(*Command, TEXT("ResponseFile="), ResponseFilePath))
+			if (FParse::Value(*Command, TEXT("ResponseFile="), ResponseFilePath, false))
 			{
 				if (!ParsePakResponseFile(*ResponseFilePath, ContainerSpec.SourceFiles))
 				{
@@ -10589,7 +10589,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	UE_CLOGF(Arguments.bIncludeNonAssetFiles, LogIoStore, Display, "Including non-asset files");
 
 	FString PatchReferenceCryptoKeysFilename;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename))
+	if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename, false))
 	{
 		KeyChainUtilities::LoadKeyChainFromFile(PatchReferenceCryptoKeysFilename, Arguments.PatchKeyChain);
 	}
@@ -10628,10 +10628,10 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 	}
 
-	FParse::Value(FCommandLine::Get(), TEXT("csv="), Arguments.CsvPath);
+	FParse::Value(FCommandLine::Get(), TEXT("csv="), Arguments.CsvPath, false);
 
 	FString ArgumentValue;
-	if (FParse::Value(FCommandLine::Get(), TEXT("List="), ArgumentValue))
+	if (FParse::Value(FCommandLine::Get(), TEXT("List="), ArgumentValue, false))
 	{
 		FString ContainerPathOrWildcard = MoveTemp(ArgumentValue);
 		if (Arguments.CsvPath.Len() == 0)
@@ -10641,7 +10641,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 		return ListContainer(Arguments.KeyChain, ContainerPathOrWildcard, Arguments.CsvPath);
 	}
-	else if (FParse::Value(FCommandLine::Get(), TEXT("FindAndExtract="), ArgumentValue))
+	else if (FParse::Value(FCommandLine::Get(), TEXT("FindAndExtract="), ArgumentValue, false))
 	{
 		// Often we know the package we want but not what container it's in, so this lets us
 		// just pass in the package and it'll load all the containers and pull it out wherever it is.
@@ -10657,7 +10657,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 
 		FString OutPath;
-		FParse::Value(FCommandLine::Get(), TEXT("OutPath="), OutPath);
+		FParse::Value(FCommandLine::Get(), TEXT("OutPath="), OutPath, false);
 		if (OutPath.Len() == 0)
 		{
 			UE_LOGF(LogIoStore, Error, "-OutPath=/path/to/out is required");
@@ -10666,23 +10666,23 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 		return FindAndExtractPackages(Arguments.KeyChain, ContainerPathOrWildcard, OutPath, PackageFilter);
 	}
-	else if (FParse::Value(FCommandLine::Get(), TEXT("Describe="), ArgumentValue))
+	else if (FParse::Value(FCommandLine::Get(), TEXT("Describe="), ArgumentValue, false))
 	{
 		FString ContainerPathOrWildcard = ArgumentValue;
 		FString PackageFilter;
 		FParse::Value(FCommandLine::Get(), TEXT("PackageFilter="), PackageFilter);
 		FString OutPath;
-		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath);
+		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath, false);
 		bool bIncludeExportHashes = FParse::Param(FCommandLine::Get(), TEXT("IncludeExportHashes"));
 		return Describe(ContainerPathOrWildcard, Arguments.KeyChain, PackageFilter, OutPath, bIncludeExportHashes);
 	}
-	else if (FParse::Value(FCommandLine::Get(), TEXT("ValidateCrossContainerRefs="), ArgumentValue))
+	else if (FParse::Value(FCommandLine::Get(), TEXT("ValidateCrossContainerRefs="), ArgumentValue, false))
 	{
 		FString ContainerPathOrWildcard = ArgumentValue;
 		FString ConfigPath;
-		FParse::Value(FCommandLine::Get(), TEXT("Config="), ConfigPath);
+		FParse::Value(FCommandLine::Get(), TEXT("Config="), ConfigPath, false);
 		FString OutPath;
-		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath);
+		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath, false);
 		return ValidateCrossContainerRefs(ContainerPathOrWildcard, Arguments.KeyChain, ConfigPath, OutPath);
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("ProfileReadSpeed")))
@@ -10695,7 +10695,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FString SourcePath, TargetPath, OutPath;
 		FKeyChain SourceKeyChain, TargetKeyChain;
 
-		if (!FParse::Value(FCommandLine::Get(), TEXT("Source="), SourcePath))
+		if (!FParse::Value(FCommandLine::Get(), TEXT("Source="), SourcePath, false))
 		{
 			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>");
 			return -1;
@@ -10707,7 +10707,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			return -1;
 		}
 
-		if (!FParse::Value(FCommandLine::Get(), TEXT("Target="), TargetPath))
+		if (!FParse::Value(FCommandLine::Get(), TEXT("Target="), TargetPath, false))
 		{
 			UE_LOGF(LogIoStore, Error, "Incorrect arguments. Expected: -Diff -Source=<Path> -Target=<path>");
 		}
@@ -10718,17 +10718,17 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			return -1;
 		}
 
-		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath);
+		FParse::Value(FCommandLine::Get(), TEXT("DumpToFile="), OutPath, false);
 
 		FString CryptoKeysCacheFilename;
-		if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename) ||
-			FParse::Value(CmdLine, TEXT("SourceCryptoKeys="), CryptoKeysCacheFilename))
+		if (FParse::Value(CmdLine, TEXT("CryptoKeys="), CryptoKeysCacheFilename, false) ||
+			FParse::Value(CmdLine, TEXT("SourceCryptoKeys="), CryptoKeysCacheFilename, false))
 		{
 			UE_LOGF(LogIoStore, Display, "Parsing source crypto keys from '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, SourceKeyChain);
 		}
 
-		if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename))
+		if (FParse::Value(CmdLine, TEXT("TargetCryptoKeys="), CryptoKeysCacheFilename, false))
 		{
 			UE_LOGF(LogIoStore, Display, "Parsing target crypto keys from '%ls'", *CryptoKeysCacheFilename);
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, TargetKeyChain);
@@ -10754,7 +10754,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	{
 		FString BuildPath;
 		FString ProjectName;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("BuildPath="), BuildPath) ||
+		if (!FParse::Value(FCommandLine::Get(), TEXT("BuildPath="), BuildPath, false) ||
 			!FParse::Value(FCommandLine::Get(), TEXT("ProjectName="), ProjectName) ||
 			!TargetPlatform)
 		{
@@ -10800,7 +10800,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		}
 
 		FString MarkerFilename;
-		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), MarkerFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), MarkerFilename, false))
 		{
 			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*MarkerFilename));
 			if (Ar)
@@ -10834,7 +10834,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		UE_LOGF(LogIoStore, Error, "Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>");
 		return -1;
 	}
-	else if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), Arguments.DLCPluginPath))
+	else if (FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="), Arguments.DLCPluginPath, false))
 	{
 		if (!ParseContainerGenerationArguments(Arguments, WriterSettings))
 		{
@@ -10849,7 +10849,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 		bool bAssetRegistryLoaded = false;
 		FString BasedOnReleaseVersionPath;
-		if (FParse::Value(FCommandLine::Get(), TEXT("BasedOnReleaseVersionPath="), BasedOnReleaseVersionPath))
+		if (FParse::Value(FCommandLine::Get(), TEXT("BasedOnReleaseVersionPath="), BasedOnReleaseVersionPath, false))
 		{
 			UE_LOGF(LogIoStore, Display, "Based on release version path: '%ls'", *BasedOnReleaseVersionPath);
 			FString DevelopmentAssetRegistryPath = FPaths::Combine(BasedOnReleaseVersionPath, TEXT("Metadata"), GetDevelopmentAssetRegistryFilename());
@@ -10894,7 +10894,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			}
 		}
 	}
-	else if (FParse::Value(FCommandLine::Get(), TEXT("CreateGlobalContainer="), Arguments.GlobalContainerPath))
+	else if (FParse::Value(FCommandLine::Get(), TEXT("CreateGlobalContainer="), Arguments.GlobalContainerPath, false))
 	{
 		Arguments.GlobalContainerPath = FPaths::ChangeExtension(Arguments.GlobalContainerPath, TEXT(""));
 
@@ -10913,7 +10913,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	}
 
 	// Common path for creating containers
-	FParse::Value(FCommandLine::Get(), TEXT("CookedDirectory="), Arguments.CookedDir);
+	FParse::Value(FCommandLine::Get(), TEXT("CookedDirectory="), Arguments.CookedDir, false);
 	if (Arguments.CookedDir.IsEmpty())
 	{
 		UE_LOGF(LogIoStore, Error, "CookedDirectory must be specified");
@@ -11008,7 +11008,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	};
 
 	FString PackageStoreManifestFilename;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename))
+	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename, false))
 	{
 		TUniquePtr<FCookedPackageStore> PackageStore =
 			MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
@@ -11030,7 +11030,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	else
 	{
 		FString ProjectStoreFilename;
-		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), ProjectStoreFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), ProjectStoreFilename, false))
 		{
 			TUniquePtr<FCookedPackageStore> PackageStore =
 				MakeUnique<FCookedPackageStore>(Arguments.CookedDir, InlineAttachmentKeys, OpKeys);
@@ -11069,8 +11069,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		FString StagedContainerDir;
 		{
 			FString GlobalContainerArg;
-			if (FParse::Value(FCommandLine::Get(), TEXT("CreateGlobalContainer="), GlobalContainerArg) ||
-				FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="),    GlobalContainerArg))
+			if (FParse::Value(FCommandLine::Get(), TEXT("CreateGlobalContainer="), GlobalContainerArg, false) ||
+				FParse::Value(FCommandLine::Get(), TEXT("CreateDLCContainer="),    GlobalContainerArg, false))
 			{
 				StagedContainerDir = FPaths::GetPath(GlobalContainerArg);
 			}
@@ -11201,7 +11201,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	}
 
 	FString ScriptObjectsFile;
-	if (FParse::Value(FCommandLine::Get(), TEXT("ScriptObjects="), ScriptObjectsFile))
+	if (FParse::Value(FCommandLine::Get(), TEXT("ScriptObjects="), ScriptObjectsFile, false))
 	{
 		TArray<uint8> ScriptObjectsData;
 		if (!FFileHelper::LoadFileToArray(ScriptObjectsData, *ScriptObjectsFile))
