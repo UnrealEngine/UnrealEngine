@@ -108,7 +108,8 @@ class FStore::FMount::FDirWatcher
 {
 	typedef std::function<void(asio::error_code error)> HandlerType;
 public:
-	FDirWatcher(const char* InStoreDir)
+	FDirWatcher(asio::io_context& InIoContext, const char* InStoreDir)
+	: IoContext(InIoContext)
 	{
 		std::error_code ErrorCode;
 		StoreDir = std::filesystem::absolute(InStoreDir, ErrorCode);
@@ -130,10 +131,12 @@ public:
 	}
 	void close()
 	{
+		Alive->store(false);
 		if (bIsRunning)
 		{
 			FSEventStreamStop(EventStream);
 			FSEventStreamInvalidate(EventStream); // Also removed from dispatch queue
+			dispatch_sync_f(DispatchQueue, nullptr, [] (void*) {});
 			FSEventStreamRelease(EventStream);
 			dispatch_release(DispatchQueue);
 			bIsRunning = false;
@@ -169,7 +172,12 @@ public:
 		}
 		if (bWatchedEvent)
 		{
-			Handler(asio::error_code());
+			asio::post(IoContext, [Handler = Handler, Alive = Alive] () {
+				if (Alive->load())
+				{
+					Handler(asio::error_code());
+				}
+			});
 		}
 	}
 
@@ -183,6 +191,8 @@ private:
 					void* EventPaths,
 					const FSEventStreamEventFlags EventFlags[],
 					const FSEventStreamEventId EventIDs[]);
+	asio::io_context& IoContext;
+	std::shared_ptr<std::atomic<bool>> Alive = std::make_shared<std::atomic<bool>>(true);
 	bool bIsRunning = false;
 	FPath StoreDir;
 };
@@ -209,6 +219,9 @@ void FStore::FMount::FDirWatcher::async_wait(HandlerType InHandler)
 	{
 		return;
 	}
+
+	Handler = InHandler;
+	Alive = std::make_shared<std::atomic<bool>>(true);
 
 	CFAbsoluteTime Latency = 0.2;	// seconds
 
@@ -252,8 +265,6 @@ void FStore::FMount::FDirWatcher::async_wait(HandlerType InHandler)
 	{
 		printf("Failed to start watcher for %s\n", StoreDir.c_str());
 	}
-
-	Handler = InHandler;
 }
 #endif
 
@@ -382,10 +393,22 @@ FStore::FMount::FMount(FStore* InParent, asio::io_context& InIoContext, const fs
 : Dir(InDir)
 , Id(QuickStoreHash(InDir.c_str()))
 , Parent(InParent)
-#if TS_USING(TS_PLATFORM_WINDOWS) || TS_USING(TS_PLATFORM_LINUX)
 , IoContext(InIoContext)
-#endif
 {
+	StartWatching();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FStore::FMount::StartWatching()
+{
+	++WatchGeneration;
+	bWatchStopped = false;
+
+	if (DirWatcher != nullptr)
+	{
+		delete DirWatcher;
+		DirWatcher = nullptr;
+	}
 
 #if TS_USING(TS_PLATFORM_WINDOWS)
 	std::wstring StoreDirW = Dir;
@@ -400,7 +423,7 @@ FStore::FMount::FMount(FStore* InParent, asio::io_context& InIoContext, const fs
 	int watch_desc = inotify_add_watch(inotfd, Dir.c_str(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
 	DirWatcher = new FDirWatcher(IoContext, inotfd);
 #elif TS_USING(TS_PLATFORM_MAC)
-	DirWatcher = new FDirWatcher(Dir.c_str());
+	DirWatcher = new FDirWatcher(IoContext, Dir.c_str());
 #endif
 
 	WatchDir();
@@ -607,9 +630,9 @@ void FStore::FMount::WatchDir()
 		return;
 	}
 
-	DirWatcher->async_wait([this] (asio::error_code ErrorCode)
+	DirWatcher->async_wait([this, Generation = WatchGeneration.load()] (asio::error_code ErrorCode)
 	{
-		if (ErrorCode)
+		if (ErrorCode || Generation != WatchGeneration)
 		{
 			return;
 		}
@@ -620,23 +643,37 @@ void FStore::FMount::WatchDir()
 		// later). This is a not-so-pretty "wait for a little bit" workaround.
 		auto* DelayTimer = new asio::steady_timer(IoContext);
 		DelayTimer->expires_after(std::chrono::seconds(2));
-		DelayTimer->async_wait([this, DelayTimer] (const asio::error_code& ErrorCode)
+		DelayTimer->async_wait([this, DelayTimer, Generation] (const asio::error_code& ErrorCode)
 		{
 			delete DelayTimer;
 
+			if (Generation != WatchGeneration)
+			{
+				return;
+			}
+
+			Parent->Refresh();
+
 			if (std::filesystem::exists(Dir))
 			{
-				Parent->Refresh();
-
 				FindNextChangeNotification(DirWatcher->native_handle());
 				WatchDir();
 			}
+			else
+			{
+				bWatchStopped = true;
+			}
 		});
 #else
+	Parent->Refresh();
+
 	if (std::filesystem::exists(Dir))
 	{
-		Parent->Refresh();
 		WatchDir();
+	}
+	else
+	{
+		bWatchStopped = true;
 	}
 #endif
 	});
@@ -710,6 +747,24 @@ FStore::FNewTrace FStore::CreateTrace()
 	std::strftime(Prefix, TS_ARRAY_COUNT(Prefix), "%Y%m%d_%H%M%S", LocalNow);
 
 	FMount* DefaultMount = Mounts[0];
+
+	bool bRestartWatching = DefaultMount->bWatchStopped;
+	if (!std::filesystem::is_directory(DefaultMount->GetPath()))
+	{
+		std::error_code ErrorCode;
+		std::filesystem::create_directories(DefaultMount->GetPath(), ErrorCode);
+		if (ErrorCode)
+		{
+			return {};
+		}
+		bRestartWatching = true;
+	}
+
+	if (bRestartWatching)
+	{
+		DefaultMount->StartWatching();
+		Refresh();
+	}
 
 	FPath TracePath(*DefaultMount->GetDir());
 	TracePath /= Prefix;

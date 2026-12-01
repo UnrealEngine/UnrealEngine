@@ -69,16 +69,17 @@ public:
 		FTrace*			AddTrace(const FPath& Path);
 		void			ClearTraces();
 		uint32			Refresh();
+		void			StartWatching();
 		void			WatchDir();
 		
 		FPath			Dir;
 		TArray<FTrace*>	Traces;
 		uint32			Id;
 		FDirWatcher*	DirWatcher = nullptr;
+		std::atomic<uint32>	WatchGeneration = 0;
+		std::atomic<bool>	bWatchStopped = false;
 		FStore*			Parent = nullptr;
-#if TS_USING(TS_PLATFORM_WINDOWS) || TS_USING(TS_PLATFORM_LINUX)
 		asio::io_context& IoContext;
-#endif
 	};
 
 	void SetupMounts();

@@ -52,13 +52,21 @@ Optionally IDE files can be generated, for example Visual Studio solution, by us
 > xmake project -k vsxmake -m "debug,release"
 ```
 
-# Making a release
+# Development and releases
+This project is developed on the internal Epic GitHub instance. The Unreal Engine tree source is a mirror provided to licensees for reference. Precompiled and signed binaries are deployed.
+
+## Making changes
+Do not edit the UnrealEngine source directly. Clone the GitHub repository and make a pull request.
+
+## Making a release
 
 1. Bump `TS_VERSION_MINOR` so the auto-update mechanisms activate when users receive the newer version. 
-2. Make sure release mode is active (default) by running `xmake config -m release`.
-3. Run the install script `xmake install`. 
+2. Commit the version change and push a tag named `v[major].[minor]`.
+3. CI will build, sign and publish a release.
 
-The install script will check out the binaries deployed in the Unreal Engine tree. Submit the binaries together with the `Version.h`.
+## Deploying in Unreal Engine
+
+Download binaries for all platfoms, copy into `Engine/Binaries/[platform]`. Copy the source into `Engine/Source/Programs/UnrealTraceServer`.
 
 ## Building a universal binary on MacOS
 
