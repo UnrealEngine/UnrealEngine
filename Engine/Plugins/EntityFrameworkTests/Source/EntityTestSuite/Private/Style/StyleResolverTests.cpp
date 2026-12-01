@@ -263,7 +263,8 @@ bool FStyleClassInfoTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("style_scope_component is a scope"), ScopeInfo.bIsScope);
 	TestFalse(TEXT("style_scope_component is no style object"), ScopeInfo.bIsStyleObject);
 	TestFalse(TEXT("An entity is no scope"), GetStyleClassInfo(*verse::entity::StaticClass()).bIsScope);
-	TestTrue(TEXT("The class info is cached"), &GetStyleClassInfo(*Types.ClassA) == &GetStyleClassInfo(*Types.ClassA));
+	const FStyleClassInfo* const FirstClassAInfo = &GetStyleClassInfo(*Types.ClassA);
+	TestTrue(TEXT("The class info is cached"), &GetStyleClassInfo(*Types.ClassA) == FirstClassAInfo);
 
 	ResetStyleClassInfoCache();
 	TestTrue(TEXT("A reset rebuilds the class info"), GetStyleClassInfo(*Types.ClassA).bIsStyleObject);
