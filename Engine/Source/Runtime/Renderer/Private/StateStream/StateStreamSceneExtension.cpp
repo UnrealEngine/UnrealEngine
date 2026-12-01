@@ -26,8 +26,8 @@ FStateStreamSceneExtension::FStateStreamSceneExtension(FScene& InScene) : IScene
 
 bool FStateStreamSceneExtension::ShouldCreateExtension(FScene& Scene)
 {
-	// A scene consumes the stream exactly when its world produces it: r.StateStream.EnableStateStream is read when the
-	// world creates its subsystem, so a scene recreated after the CVar changed still pairs with the world's producer.
+	// A scene consumes the stream exactly when its world produces it: the world has a subsystem whenever the process can
+	// render and supports its world type, so a recreated scene still pairs with the world's producer.
 	UWorld* World = Scene.GetWorld();
 	return World && World->GetSubsystem<UStateStreamSubsystem>();
 }
@@ -42,7 +42,8 @@ void FStateStreamSceneExtension::InitExtension(FScene& InScene)
 	// No stream is subscribed here: each reader subscribes its own through AddStateStreams.
 	if (!StateStreamConsumer)
 	{
-		// Only expected with r.StateStream.EnableStateStream off: such a scene gets no primitive (see FPrimitiveSceneExtension).
+		// Only expected once the world's subsystem has released its manager in Deinitialize: such a scene gets no primitive
+		// (see FPrimitiveSceneExtension).
 		UE_LOGF(LogStateStream, Log,
 			"[Scene=%p]-No state stream manager at scene extension init; this scene will not consume state streams",
 			&InScene);
