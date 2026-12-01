@@ -17,6 +17,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "RHIDefinitions.h"
 #include "Serialization/Archive.h"
 #include "Texture/TextureTranslatorUtilities.h"
 
