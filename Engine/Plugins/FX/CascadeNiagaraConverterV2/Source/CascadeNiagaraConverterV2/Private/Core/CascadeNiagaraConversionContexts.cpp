@@ -75,6 +75,30 @@ namespace CascadeNiagaraConversionContextsPrivate
 		}
 		return AllowedName;
 	}
+
+	// Spawn modules that set the position outright, matched by prefix since repeated modules get an index suffix.
+	bool IsSpawnPositionSetter(const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		static const TCHAR* const SetterNames[] = { TEXT("CascadeBoneSocketLocation"), TEXT("CascadeSkelSurfaceCentroid"), TEXT("EmitterInitialLocation"), TEXT("SkeletalMeshLocation") };
+		if (AddAction.Mode != ECascadeConvStackEntryAddActionMode::Module || AddAction.StackEntryID.ScriptExecutionCategory != ECascadeConvScriptExecutionCategory::ParticleSpawn)
+		{
+			return false;
+		}
+		const FString ModuleName = AddAction.ModuleName.ToString();
+		for (const TCHAR* SetterName : SetterNames)
+		{
+			if (ModuleName.StartsWith(SetterName))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool IsSetParameterOf(const FCascadeConvStackEntryAddAction& AddAction, FName ParameterName)
+	{
+		return AddAction.Mode == ECascadeConvStackEntryAddActionMode::SetParameter && AddAction.ClipboardFunction != nullptr && AddAction.ClipboardFunction->Inputs.Num() > 0 && AddAction.ClipboardFunction->Inputs[0]->InputName == ParameterName;
+	}
 }
 
 
@@ -566,6 +590,8 @@ void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContex
 
 void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 {
+	using namespace CascadeNiagaraConversionContextsPrivate;
+
 	TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = EmitterHandleViewModel->GetOwningSystemViewModel();
 	TArray<UNiagaraStackItemGroup*> StackItemGroups;
 	EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType<UNiagaraStackItemGroup>(StackItemGroups);
@@ -807,32 +833,61 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 
 	// Cascade seeds a received event's position before any spawn module runs, so a module that sets the position outright
 	// replaces it. The receive adds the event offset, so it goes above the first such module rather than at the bottom.
-	static const TArray<FName> SpawnPositionSetters = {
-		FName(TEXT("EmitterInitialLocation")),
-		FName(TEXT("CascadeBoneSocketLocation")),
-		FName(TEXT("SkeletalMeshLocation")),
-	};
 	const FName EventReceiveName(TEXT("CascadeEventReceive"));
 	const FCascadeConvStackEntryAddAction* EventReceiveAction = StackEntryAddActions.FindByPredicate([&EventReceiveName](const FCascadeConvStackEntryAddAction& AddAction)
 	{
 		return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.ModuleName == EventReceiveName;
 	});
-	const bool bPlaceEventReceiveEarly = EventReceiveAction != nullptr && StackEntryAddActions.ContainsByPredicate([EventReceiveAction](const FCascadeConvStackEntryAddAction& AddAction)
+	const bool bPlaceEventReceiveEarly = EventReceiveAction != nullptr && StackEntryAddActions.ContainsByPredicate([](const FCascadeConvStackEntryAddAction& AddAction)
 	{
-		return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.StackEntryID.ScriptExecutionCategory == EventReceiveAction->StackEntryID.ScriptExecutionCategory && SpawnPositionSetters.Contains(AddAction.ModuleName);
+		return IsSpawnPositionSetter(AddAction);
 	});
 	bool bEventReceivePlaced = false;
+
+	// A death-event handler's records: Keeps starts above the first spawn position setter, Pre and the Keeps update wrap each.
+	const FCascadeConvStackEntryAddAction* PreSetterAction = StackEntryAddActions.FindByPredicate([](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return IsSetParameterOf(AddAction, CascadeConvPaths::Attr_CascadeEventPreSetterPosition);
+	});
+	const FCascadeConvStackEntryAddAction* KeepsInitAction = StackEntryAddActions.FindByPredicate([](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return IsSetParameterOf(AddAction, CascadeConvPaths::Attr_CascadeEventKeepsPosition);
+	});
+	const int32 KeepsUpdateIndex = StackEntryAddActions.FindLastByPredicate([](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return IsSetParameterOf(AddAction, CascadeConvPaths::Attr_CascadeEventKeepsPosition);
+	});
+	const FCascadeConvStackEntryAddAction* KeepsUpdateAction = KeepsUpdateIndex != INDEX_NONE && &StackEntryAddActions[KeepsUpdateIndex] != KeepsInitAction ? &StackEntryAddActions[KeepsUpdateIndex] : nullptr;
+	bool bKeepsInitPlaced = false;
+	int32 NumSettersWrapped = 0;
+	const TFunction<void(const FCascadeConvStackEntryAddAction&)> AddSetParameterCopyToBatch =[&AddSetParameterToBatch, &NumSettersWrapped](const FCascadeConvStackEntryAddAction& SetParameterAction)
+	{
+		if (NumSettersWrapped == 0)
+		{
+			AddSetParameterToBatch(SetParameterAction);
+			return;
+		}
+		FCascadeConvStackEntryAddAction Copy = SetParameterAction;
+		Copy.ClipboardFunction = DuplicateObject<UNiagaraClipboardFunction>(SetParameterAction.ClipboardFunction, SetParameterAction.ClipboardFunction->GetOuter());
+		AddSetParameterToBatch(Copy);
+	};
 
 	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
 	for (FCascadeConvStackEntryAddAction& AddAction : StackEntryAddActions)
 	{
+		if (&AddAction == PreSetterAction || &AddAction == KeepsInitAction || &AddAction == KeepsUpdateAction)
+		{
+			continue;
+		}
+
 		if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::SetParameter)
 		{
 			AddSetParameterToBatch(AddAction);
 		}
 		else if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module)
 		{
-			if (bPlaceEventReceiveEarly && (&AddAction == EventReceiveAction || (AddAction.StackEntryID.ScriptExecutionCategory == EventReceiveAction->StackEntryID.ScriptExecutionCategory && SpawnPositionSetters.Contains(AddAction.ModuleName))))
+			const bool bSpawnPositionSetter = IsSpawnPositionSetter(AddAction);
+			if (bPlaceEventReceiveEarly && (&AddAction == EventReceiveAction || bSpawnPositionSetter))
 			{
 				if (!bEventReceivePlaced)
 				{
@@ -846,6 +901,17 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 				}
 			}
 
+			const bool bWrapSetter = bSpawnPositionSetter && KeepsInitAction != nullptr && PreSetterAction != nullptr && KeepsUpdateAction != nullptr;
+			if (bWrapSetter)
+			{
+				if (!bKeepsInitPlaced)
+				{
+					AddSetParameterToBatch(*KeepsInitAction);
+					bKeepsInitPlaced = true;
+				}
+				AddSetParameterCopyToBatch(*PreSetterAction);
+			}
+
 			if (DeferredModuleOrder.Contains(AddAction.ModuleName))
 			{
 				DeferredModuleActions.Add(&AddAction);
@@ -854,7 +920,18 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 			{
 				AddModuleToBatch(AddAction);
 			}
+
+			if (bWrapSetter)
+			{
+				AddSetParameterCopyToBatch(*KeepsUpdateAction);
+				++NumSettersWrapped;
+			}
 		}
+	}
+	// Without a setter (e.g. a skipped Location Emitter) the event position always applies.
+	if (KeepsInitAction != nullptr && !bKeepsInitPlaced)
+	{
+		AddSetParameterToBatch(*KeepsInitAction);
 	}
 	// Flush before the deferred consumers so they always land below the modules/sets applied above.
 	FlushBatch();

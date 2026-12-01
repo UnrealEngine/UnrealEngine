@@ -12,6 +12,9 @@
 #include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/Event/ParticleModuleEventReceiverBase.h"
 #include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
+#include "Particles/Location/ParticleModuleLocationBoneSocket.h"
+#include "Particles/Location/ParticleModuleLocationEmitter.h"
+#include "Particles/Location/ParticleModuleLocationSkelVertSurface.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
@@ -117,6 +120,54 @@ namespace CascadeEventConvertersPrivate
 			}
 		}
 		return false;
+	}
+
+	bool HasPositionSetter(const FFXModuleConverterArgs& Args)
+	{
+		for (const UParticleModule* Module : Args.AllModules)
+		{
+			if (Module != nullptr && Module->bEnabled && (Module->IsA<UParticleModuleLocationEmitter>() || Module->IsA<UParticleModuleLocationBoneSocket>() || Module->IsA<UParticleModuleLocationSkelVertSurface>()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// A Cascade setter that finds its source replaces the seeded event position; the handler runs too late to see that.
+	UCascadeConvScriptInput* RecordPositionSetterResult(UCascadeConvEmitterContext& Emitter)
+	{
+		using namespace CascadeConv;
+
+		// Finalize puts the first Keeps set above the setters, and Pre and the second Keeps set around each setter.
+		const FString KeepsName = CascadeConvPaths::Attr_CascadeEventKeepsPosition.ToString();
+		Emitter.SetParameterDirectly(KeepsName, CreateScriptInputFloat(1.0f), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+		const FString PreSetterName = CascadeConvPaths::Attr_CascadeEventPreSetterPosition.ToString();
+		Emitter.SetParameterDirectly(PreSetterName, CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+		UCascadeConvScriptContext* PositionScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		PositionScript->SetParameter(TEXT("Input Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+		UCascadeConvScriptContext* PreSetterScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		PreSetterScript->SetParameter(TEXT("Input Position"), CreateScriptInputLinkedParameter(PreSetterName, ECascadeConvScriptInputType::Position));
+		UCascadeConvScriptContext* MoveScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+		MoveScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(PositionScript, ECascadeConvScriptInputType::Vec3));
+		MoveScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(PreSetterScript, ECascadeConvScriptInputType::Vec3));
+		UCascadeConvScriptContext* DistanceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
+		DistanceScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(MoveScript, ECascadeConvScriptInputType::Vec3));
+
+		UCascadeConvScriptContext* MovedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+		MovedScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(DistanceScript, ECascadeConvScriptInputType::Float));
+		MovedScript->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+		// VectorLengthSafe returns about 1e-4 for a zero vector.
+		MovedScript->SetParameter(TEXT("B"), CreateScriptInputFloat(0.01f));
+		UCascadeConvScriptContext* KeepsScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeCustomFloatFromBool)));
+		KeepsScript->SetParameter(TEXT("Bool"), CreateScriptInputDynamic(MovedScript, ECascadeConvScriptInputType::Bool));
+		KeepsScript->SetParameter(TEXT("True Float"), CreateScriptInputFloat(0.0f));
+		KeepsScript->SetParameter(TEXT("False Float"), CreateScriptInputLinkedParameter(KeepsName, ECascadeConvScriptInputType::Float));
+		Emitter.SetParameterDirectly(KeepsName, CreateScriptInputDynamic(KeepsScript, ECascadeConvScriptInputType::Float), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+		return CreateScriptInputLinkedParameter(KeepsName, ECascadeConvScriptInputType::Float);
 	}
 
 	// Carries what Niagara events can't: events reaching GPU emitters, and spawn events. Receivers spawn a frame late, as Cascade's GPU ForceSpawn did.
@@ -375,6 +426,14 @@ public:
 			{
 				PositionOffset = RemoveOrigin;
 			}
+		}
+
+		if (PositionOffset != nullptr && HasPositionSetter(Args))
+		{
+			UCascadeConvScriptContext* KeepScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVectorByFloat)));
+			KeepScript->SetParameter(TEXT("Vector"), PositionOffset);
+			KeepScript->SetParameter(TEXT("Float"), RecordPositionSetterResult(*Emitter));
+			PositionOffset = CreateScriptInputDynamic(KeepScript, ECascadeConvScriptInputType::Vec3);
 		}
 
 		if (PositionOffset != nullptr)

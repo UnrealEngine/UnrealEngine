@@ -72,6 +72,10 @@ namespace CascadeConvPaths
 	extern const FName Attr_EmitterLoopedAge;
 	extern const FName Attr_ParticlesNormalizedAge;
 
+	// Spawn-script records a death-event handler reads: the position before the first position setter, and 1 when no setter replaced it.
+	extern const FName Attr_CascadeEventKeepsPosition;
+	extern const FName Attr_CascadeEventPreSetterPosition;
+
 	// Module scripts
 	extern const TCHAR* const Script_AccelerationForce;
 	extern const TCHAR* const Script_AddVelocity;

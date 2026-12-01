@@ -154,18 +154,18 @@ namespace CascadeConvEventTestsPrivate
 		return LocationModule;
 	}
 
-	// Each Streaks spawn at (300,0,0) spawns one Sparkle, whose Location Emitter then reads ParentName. Parent particles sit at
-	// (0,500,0) and EmptyParent never spawns any.
-	UParticleSystem* MakeEventWithLocationEmitterSource(const FString& Folder, FName ParentName)
+	// Each Streaks spawn (or death, after 0.1s) at (300,0,0) spawns one Sparkle, whose Location Emitter then reads ParentName.
+	// Parent particles sit at (0,500,0) and EmptyParent never spawns any.
+	UParticleSystem* MakeEventWithLocationEmitterSource(const FString& Folder, FName ParentName, EParticleEventType EventType)
 	{
 		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
 
-		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 30.0f, 2.0f);
+		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 30.0f, EventType == EPET_Death ? 0.1f : 2.0f);
 		Streaks->GetLODLevel(0)->Modules.Add(MakeLocation(Source, FVector(300.0, 0.0, 0.0)));
 		UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
 		FParticleEvent_GenerateInfo& EventInfo = Generator->Events.AddDefaulted_GetRef();
-		EventInfo.Type = EPET_Spawn;
-		EventInfo.CustomName = TEXT("ParentSpawn");
+		EventInfo.Type = EventType;
+		EventInfo.CustomName = TEXT("ParentEvent");
 		Streaks->GetLODLevel(0)->Modules.Add(Generator);
 
 		UParticleSpriteEmitter* Parent = AddEmitter(Source, TEXT("Parent"), 30.0f, 2.0f);
@@ -178,8 +178,8 @@ namespace CascadeConvEventTestsPrivate
 		LocationEmitter->EmitterName = ParentName;
 		Sparkle->GetLODLevel(0)->Modules.Add(LocationEmitter);
 		UParticleModuleEventReceiverSpawn* Receiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
-		Receiver->EventName = TEXT("ParentSpawn");
-		Receiver->EventGeneratorType = EPET_Spawn;
+		Receiver->EventName = TEXT("ParentEvent");
+		Receiver->EventGeneratorType = EventType;
 		Receiver->SpawnCount.Distribution = MakeConstant(Receiver, 1.0f);
 		Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
 		return Source;
@@ -758,7 +758,7 @@ bool FCascadeConvSpawnEventWithLocationEmitterTest::RunTest(const FString& Param
 		const bool bParentHasParticles = FCString::Strcmp(ParentName, TEXT("Parent")) == 0;
 		const bool bParentMissing = FCString::Strcmp(ParentName, TEXT("Missing")) == 0;
 		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-		UParticleSystem* Source = MakeEventWithLocationEmitterSource(Folder, ParentName);
+		UParticleSystem* Source = MakeEventWithLocationEmitterSource(Folder, ParentName, EPET_Spawn);
 
 		FCascadeConvConversionReport Report;
 		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_EventLocation"), &Report, FCascadeConvOptions());
@@ -814,6 +814,79 @@ bool FCascadeConvSpawnEventWithLocationEmitterTest::RunTest(const FString& Param
 		if (bParentHasParticles)
 		{
 			TestTrue(FString::Printf(TEXT("%s: only first-frame Sparkle miss the parent (%d of %d at it)"), ParentName, NumAtParent, Positions[0].Num()), NumAtParent >= Positions[0].Num() - 2);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvDeathEventWithLocationEmitterTest, "CascadeConvV2.Events.DeathEventWithLocationEmitter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvDeathEventWithLocationEmitterTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	// As with spawn events, a Location Emitter that finds a live particle replaces the event position, which the death handler
+	// would otherwise add on top after the spawn script. A second Location Emitter after an additive Initial Location checks
+	// that the offset between setters isn't taken for a replacement. The second component checks a moved owner.
+	const FVector Origins[] = { FVector::ZeroVector, FVector(0.0, 0.0, 200.0) };
+	const FVector BetweenSetters(0.0, 0.0, 50.0);
+	for (const TCHAR* ParentName : { TEXT("Parent"), TEXT("EmptyParent"), TEXT("Missing") })
+	{
+		const bool bParentHasParticles = FCString::Strcmp(ParentName, TEXT("Parent")) == 0;
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = MakeEventWithLocationEmitterSource(Folder, ParentName, EPET_Death);
+		UParticleEmitter* Sparkle = nullptr;
+		for (UParticleEmitter* Emitter : Source->Emitters)
+		{
+			if (Emitter->EmitterName == FName(TEXT("Sparkle")))
+			{
+				Sparkle = Emitter;
+			}
+		}
+		if (!TestNotNull(FString::Printf(TEXT("%s: Sparkle emitter"), ParentName), Sparkle))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		UParticleModuleLocationEmitter* SecondLocationEmitter = NewObject<UParticleModuleLocationEmitter>(Source);
+		SecondLocationEmitter->EmitterName = ParentName;
+		Sparkle->GetLODLevel(0)->Modules.Add(MakeLocation(Source, BetweenSetters));
+		Sparkle->GetLODLevel(0)->Modules.Add(SecondLocationEmitter);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_DeathLocation"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), ParentName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+		if (const FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr)
+		{
+			AddInfo(FString::Printf(TEXT("%s: Sparkle spawn modules %s"), ParentName, *FString::Join(GetModuleScriptNames(*SparkleData, ENiagaraScriptUsage::ParticleSpawnScript), TEXT(", "))));
+		}
+
+		const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins);
+		for (int32 OriginIndex = 0; OriginIndex < UE_ARRAY_COUNT(Origins); ++OriginIndex)
+		{
+			const FVector EventPosition = Origins[OriginIndex] + FVector(300.0, 0.0, 0.0) + BetweenSetters;
+			const FVector ParentPosition = Origins[OriginIndex] + FVector(0.0, 500.0, 0.0);
+			int32 NumAtParent = 0;
+			for (const FVector& Position : Positions[OriginIndex])
+			{
+				const bool bAtParent = Position.Equals(ParentPosition, 0.5);
+				NumAtParent += bAtParent ? 1 : 0;
+				TestTrue(FString::Printf(TEXT("%s: Sparkle at %s is at the %s"), ParentName, *Position.ToString(), bParentHasParticles ? TEXT("parent") : TEXT("event")), bParentHasParticles ? bAtParent : Position.Equals(EventPosition, 0.5));
+			}
+			// 30 Streaks a second, each dying after 0.1s, less the frames a death event takes to arrive.
+			TestTrue(FString::Printf(TEXT("%s: one Sparkle per Streaks death (%d)"), ParentName, Positions[OriginIndex].Num()), Positions[OriginIndex].Num() >= 20 && Positions[OriginIndex].Num() <= 30);
+			AddInfo(FString::Printf(TEXT("%s, origin %d: %d Sparkle, %d at the parent"), ParentName, OriginIndex, Positions[OriginIndex].Num(), NumAtParent));
 		}
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);
