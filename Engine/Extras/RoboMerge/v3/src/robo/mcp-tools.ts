@@ -179,6 +179,12 @@ export const MCP_TOOLS: MCPTool[] = [
 		annotations: READ
 	},
 	{
+		name: 'get_p4_tasks',
+		description: 'List the Perforce commands RoboMerge is running right now, oldest first, each with its start time and the bot, node and edge it is for when known. Only commands the caller could read in the logs are listed, and paths the caller has no Perforce access to are masked. A snapshot: finished commands are gone. The start time includes waiting for a Perforce connection and any retries.',
+		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+		annotations: READ
+	},
+	{
 		name: 'get_workspaces',
 		description: 'List the calling user\'s Perforce workspaces on a given server. The serverId identifies the PERFORCE SERVER to enumerate, not a user — the user is taken from the authenticated session.',
 		inputSchema: {

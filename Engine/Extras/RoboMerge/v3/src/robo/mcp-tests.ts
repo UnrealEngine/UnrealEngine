@@ -45,11 +45,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	// ---- registry ----
 	testName = 'registry contents'
-	assert(MCP_TOOLS.length === 23, `expected 23 tools, got ${MCP_TOOLS.length}`)
+	assert(MCP_TOOLS.length === 24, `expected 24 tools, got ${MCP_TOOLS.length}`)
 
 	const expectedNames = [
 		'get_branches', 'get_branch', 'trace_route', 'track_change', 'preview',
-		'is_running', 'whoami', 'list_log_sources', 'get_logs', 'get_workspaces', 'verify_backout',
+		'is_running', 'whoami', 'list_log_sources', 'get_logs', 'get_p4_tasks', 'get_workspaces', 'verify_backout',
 		'verify_stomp', 'verify_unlock',
 		'node_op', 'edge_op', 'execute_backout',
 		'execute_stomp', 'execute_unlock', 'create_shelf', 'submit_shelf', 'submit_shelf_as',
@@ -410,6 +410,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const badLevel = await dispatch('get_logs', {bot: 'UE5', minLevel: 'loud'}, ctx())
 	assert(badLevel.statusCode === 400 && lastCall === null, 'an unknown level is refused before reaching IPC')
 
+	testName = 'get_p4_tasks carries the caller identity, as the P4 Tasks page does'
+	await dispatch('get_p4_tasks', {}, ctxFor(['fte', 'admin'], ['conUser', 'other']))
+	assert(lastCall!.msg === 'getp4tasks', `get_p4_tasks -> ${lastCall!.msg}`)
+	const mcpTaskQuery = lastCall!.args[0]
+	assert(mcpTaskQuery.who === 'test.user' && mcpTaskQuery.tags === 'fte,admin',
+		'getp4tasks must carry the server-derived identity, or ipc refuses it')
+	assert(mcpTaskQuery.p4Users === 'conUser,other', 'and the default accounts of the caller groups, for masking')
+	lastCall = null
+	for (const spoofed of [{tags: 'admin'}, {who: 'root'}, {p4Users: 'admin'}, {bot: 'UE5'}]) {
+		const refused = await dispatch('get_p4_tasks', spoofed, ctx())
+		assert(refused.statusCode === 400 && lastCall === null, `get_p4_tasks refuses ${Object.keys(spoofed)[0]} before reaching IPC`)
+	}
+
 	testName = 'dispatch maps tools to IPC operations'
 	await dispatch('get_workspaces', {serverId: 'p4-main'}, ctx())
 	assert(lastCall!.msg === 'getWorkspaces', `get_workspaces -> ${lastCall!.msg}`)
@@ -653,7 +666,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const list = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}}), ctx(), 'full')
 	const listBody = JSON.parse(list.body)
-	assert(listBody.result.tools.length === 23,`tools/list returned ${listBody.result.tools.length} tools`)
+	assert(listBody.result.tools.length === 24,`tools/list returned ${listBody.result.tools.length} tools`)
 	assert(listBody.result.tools.every((t: any) => t.name && t.description && t.inputSchema),
 		'every listed tool carries name, description and inputSchema')
 
@@ -753,7 +766,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const roList = await handleJsonRpc(
 		JSON.stringify({jsonrpc: '2.0', id: 7, method: 'tools/list', params: {}}), ctx(), 'readOnly')
 	const roNames: string[] = JSON.parse(roList.body).result.tools.map((t: any) => t.name)
-	assert(roNames.length === 13, `readOnly listed ${roNames.length} tools, expected 13`)
+	assert(roNames.length === 14, `readOnly listed ${roNames.length} tools, expected 14`)
 	for (const write of writeTools) {
 		assert(!roNames.includes(write), `readOnly must not advertise ${write}`)
 	}
@@ -762,7 +775,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	for (const read of ['verify_backout', 'verify_stomp', 'verify_unlock']) {
 		assert(roNames.includes(read), `${read} is a read and must survive readOnly`)
 	}
-	for (const read of ['list_log_sources', 'get_logs']) {
+	for (const read of ['list_log_sources', 'get_logs', 'get_p4_tasks']) {
 		assert(roNames.includes(read), `${read} is a read and must survive readOnly`)
 	}
 
@@ -830,7 +843,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'an opted-out instance answers 404 before inspecting the content type')
 
 	const served = await serveMcpRequest('full', json, listReq, ctx())
-	assert(JSON.parse(served.message!).result.tools.length === 23, 'the body is parsed and dispatched')
+	assert(JSON.parse(served.message!).result.tools.length === 24, 'the body is parsed and dispatched')
 	assert(JSON.parse((await serveMcpRequest('full', json, '', ctx())).message!).error.code === -32700,
 		'an empty body is a parse error')
 

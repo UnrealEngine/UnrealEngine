@@ -239,6 +239,9 @@ export async function dispatchTool(
 			return await ctx.sendMessage('getLogs', [query])
 		}
 
+		case 'get_p4_tasks':
+			return await ctx.sendMessage('getp4tasks', [baseQuery(ctx)])
+
 		case 'get_workspaces':
 			return await ctx.sendMessage('getWorkspaces', [ctx.user, args.serverId])
 
