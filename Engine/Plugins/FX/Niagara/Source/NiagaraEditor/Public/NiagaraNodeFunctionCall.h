@@ -56,6 +56,9 @@ class UNiagaraNodeFunctionCall : public UNiagaraNodeWithDynamicPins
 	GENERATED_BODY()
 
 public:
+	/** The version this call referenced before it fell back to the exposed one because that version no longer exists; invalid when there was no fallback. */
+	const FGuid& GetInvalidScriptVersionReference() const { return InvalidScriptVersionReference; }
+
 	DECLARE_MULTICAST_DELEGATE(FOnInputsChanged);
 
 	UPROPERTY(EditAnywhere, Category = "Function", meta = (ForceShowEngineContent = true, ForceShowPluginContent = true))

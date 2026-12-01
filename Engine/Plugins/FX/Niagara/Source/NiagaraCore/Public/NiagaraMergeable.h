@@ -19,6 +19,9 @@ public:
 
 	NIAGARACORE_API FGuid GetMergeId() const;
 
+	/** Gives the object a known merge id, for a tool that rebuilds an emitter from a description and has to keep the ids its children merge by. */
+	NIAGARACORE_API void SetMergeId(const FGuid& InMergeId);
+
 protected:
 	NIAGARACORE_API UNiagaraMergeable* StaticDuplicateWithNewMergeIdInternal(UObject* InOuter) const;
 #endif

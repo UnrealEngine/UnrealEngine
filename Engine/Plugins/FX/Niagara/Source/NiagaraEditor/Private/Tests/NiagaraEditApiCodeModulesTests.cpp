@@ -577,11 +577,11 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			TestTrue(TEXT("It changes data"), SetFloat->bChangesData);
 		}
 
-		// The camera names a function CPU/GPU, which is no identifier code could write.
+		// The camera names a function CPU/GPU. The slash breaks words as a space does, so code calls it without one.
 		const UClass* CameraClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceCamera"));
 		const TArray<FNiagaraApiCodeFunction> CameraFunctions = CameraClass != nullptr ? Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(const_cast<UClass*>(CameraClass)))) : TArray<FNiagaraApiCodeFunction>();
-		const FNiagaraApiCodeFunction* CpuGpu = CameraFunctions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature.Contains(TEXT("/")); });
-		TestTrue(TEXT("A function whose name is no identifier is listed as one code cannot call"), CpuGpu != nullptr && CpuGpu->UnsupportedReason.Contains(TEXT("not an identifier")));
+		const FNiagaraApiCodeFunction* CpuGpu = CameraFunctions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature.StartsWith(TEXT("GetCameraPropertiesCPUGPU(")); });
+		TestTrue(TEXT("A function named with a slash is listed under the name code calls it by"), CpuGpu != nullptr && CpuGpu->UnsupportedReason.IsEmpty());
 
 		const UClass* ArrayBaseClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceArray"));
 		if (TestNotNull(TEXT("The array base class"), ArrayBaseClass))

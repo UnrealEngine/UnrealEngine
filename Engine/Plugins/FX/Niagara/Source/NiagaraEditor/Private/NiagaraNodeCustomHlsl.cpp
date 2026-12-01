@@ -4,14 +4,14 @@
 
 #include "NiagaraGraph.h"
 #include "NiagaraHlslTranslator.h"
-#include "Verse/NiagaraVerseEditorUtilities.h"
+#include "NiagaraGraphAuthoringUtilities.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraNodeCustomHlsl)
 
 bool UNiagaraNodeCustomHlsl::IsOfferedInGraphMenu() const
 {
 	// A subclass authors its body from some other source, so it is offered only while whoever compiles that registered it.
-	return GetClass() == StaticClass() || FNiagaraVerseEditorUtilities::GetCustomCodeNodeClasses().Contains(GetClass());
+	return GetClass() == StaticClass() || FNiagaraGraphAuthoringUtilities::GetCustomCodeNodeClasses().Contains(GetClass());
 }
 
 void UNiagaraNodeCustomHlsl::SetDefaultCode()

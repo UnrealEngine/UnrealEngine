@@ -26,6 +26,23 @@ public:
 	virtual void GetIncludeFilePaths(TArray<FNiagaraCustomHlslInclude>& OutCustomHlslIncludeFilePaths) const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	TConstArrayView<FFilePath> GetAbsoluteIncludeFilePaths() const
+	{
+		return AbsoluteIncludeFilePaths;
+	}
+
+	TConstArrayView<FString> GetVirtualIncludeFilePaths() const
+	{
+		return VirtualIncludeFilePaths;
+	}
+
+	void SetIncludeFilePaths(TConstArrayView<FFilePath> InAbsoluteIncludeFilePaths, TConstArrayView<FString> InVirtualIncludeFilePaths)
+	{
+		Modify();
+		AbsoluteIncludeFilePaths = TArray<FFilePath>(InAbsoluteIncludeFilePaths);
+		VirtualIncludeFilePaths = TArray<FString>(InVirtualIncludeFilePaths);
+	}
+
 private:
 	// Links to hlsl files that will be included by the translator. These external files are not watched by the engine, so changes to them do not automatically trigger a recompile of Niagara scripts.
 	UPROPERTY(EditAnywhere, Category = "HLSL")

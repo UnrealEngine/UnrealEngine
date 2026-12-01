@@ -89,4 +89,9 @@ UNiagaraMergeable* UNiagaraMergeable::StaticDuplicateWithNewMergeIdInternal(UObj
 	Duplicate->MergeId = FGuid::NewGuid();
 	return Duplicate;
 }
+
+void UNiagaraMergeable::SetMergeId(const FGuid& InMergeId)
+{
+	MergeId = InMergeId;
+}
 #endif

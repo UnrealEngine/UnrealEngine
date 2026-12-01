@@ -8,6 +8,7 @@
 #include "Misc/Guid.h"
 #include "NiagaraCommon.h"
 #include "NiagaraParameterMapHistoryFwd.h"
+#include "NiagaraTypes.h"
 #include "UObject/NameTypes.h"
 
 class UClass;
@@ -16,20 +17,22 @@ class UEdGraphNode;
 class UEdGraphPin;
 class UNiagaraGraph;
 class UNiagaraNode;
+class UNiagaraNodeCustomCode;
 class UNiagaraNodeFunctionCall;
 class UNiagaraNodeOutput;
 class UNiagaraNodeWithDynamicPins;
 class UNiagaraScript;
+class UNiagaraScriptVariable;
 class UNiagaraSystem;
 enum EEdGraphPinDirection : int;
 struct FNiagaraTypeDefinition;
 struct FNiagaraVariable;
 
 /**
- * The node kinds a Verse translation handles specially. Naming them here rather than casting at the call site covers
+ * The node kinds a translation of a graph handles specially. Naming them here rather than casting at the call site covers
  * the classes declared in NiagaraEditor's private headers, and spares the rest a StaticClass export apiece.
  */
-enum class ENiagaraVerseNodeKind : uint8
+enum class ENiagaraAuthoringNodeKind : uint8
 {
 	Other,
 	Convert,
@@ -43,10 +46,14 @@ enum class ENiagaraVerseNodeKind : uint8
 	/** Reported ahead of FunctionCall, which it derives from, so a caller can treat the two separately in any order. */
 	CustomHlsl,
 	FunctionCall,
+	/** Passes its single input through to its single output. */
+	Reroute,
+	/** A usage selector that is neither a select nor a static switch: it picks an input by the script group it is compiled into. */
+	UsageSelector,
 };
 
 /** One connection of a convert node, flattened out of the node's own connection type. */
-struct FNiagaraVerseConvertConnection
+struct FNiagaraAuthoringConvertConnection
 {
 	FGuid SourcePinId;
 	TArray<FName> SourcePath;
@@ -55,7 +62,7 @@ struct FNiagaraVerseConvertConnection
 };
 
 /** The option layout a select or static switch node presents for one of its output pins. */
-struct FNiagaraVerseSelectorOptions
+struct FNiagaraAuthoringSelectorOptions
 {
 	TArray<UEdGraphPin*> OptionPins;
 
@@ -72,15 +79,18 @@ struct FNiagaraVerseSelectorOptions
 
 	/** Set when a static switch is driven by a compile time constant, so there is no module input to branch on at all. */
 	FName SwitchConstant;
+	/** Set when a static switch takes its value from a wired pin rather than from the module input. */
+	bool bSelectorExposedAsPin = false;
 };
 
 /**
- * The graph and stack authoring surface used by the Niagara Verse plugin, which generates stacks from Verse source
- * and so drives editor operations no other module outside Niagara needs. Keeping it here means that dependency is one
- * reviewable list rather than exports spread through the public headers, and that it is not API licensees build
- * against. Everything below forwards to FNiagaraEditorUtilities, FNiagaraEditorModule or FNiagaraStackGraphUtilities.
+ * The graph and stack authoring surface for tools that build Niagara stacks and module graphs from a text description, or
+ * read them back into one, and so drive editor operations no other module outside Niagara needs. Keeping it here means that
+ * dependency is one reviewable list rather than exports spread through the public headers, and that it is not API licensees
+ * build against. Most of it forwards to FNiagaraEditorUtilities, FNiagaraEditorModule or FNiagaraStackGraphUtilities; the
+ * rest reads or builds nodes whose classes are private to NiagaraEditor.
  */
-namespace FNiagaraVerseEditorUtilities
+namespace FNiagaraGraphAuthoringUtilities
 {
 	/** Loads the plugin assets of a class that the add menus offer, so generation sees modules that were never opened. */
 	NIAGARAEDITOR_API void PreloadSelectablePluginAssetsByClass(UClass* InClass);
@@ -94,7 +104,7 @@ namespace FNiagaraVerseEditorUtilities
 	/**
 	 * Collects the parameter map histories for one usage of a module graph. BuildParameterMaps is not used because it
 	 * hardcodes the compilation filter, which folds every static switch to its unset default and so hides the branches
-	 * a Verse translation keeps as config fields; driving the output node directly sees the whole graph.
+	 * a translation keeps as inputs; driving the output node directly sees the whole graph.
 	 */
 	NIAGARAEDITOR_API void BuildParameterMapHistories(UNiagaraNodeOutput& OutputNode, ENiagaraScriptUsage Usage, TArray<FNiagaraParameterMapHistory>& OutHistories);
 
@@ -118,16 +128,17 @@ namespace FNiagaraVerseEditorUtilities
 
 	NIAGARAEDITOR_API FNiagaraVariable CreateRapidIterationParameter(const FString& UniqueEmitterName, ENiagaraScriptUsage ScriptUsage, const FName& AliasedInputName, const FNiagaraTypeDefinition& InputType);
 
-	NIAGARAEDITOR_API ENiagaraVerseNodeKind GetNodeKind(const UEdGraphNode& Node);
+	NIAGARAEDITOR_API ENiagaraAuthoringNodeKind GetNodeKind(const UEdGraphNode& Node);
 
-	NIAGARAEDITOR_API void GetConvertConnections(const UNiagaraNode& ConvertNode, TArray<FNiagaraVerseConvertConnection>& OutConnections);
+	NIAGARAEDITOR_API void GetConvertConnections(const UNiagaraNode& ConvertNode, TArray<FNiagaraAuthoringConvertConnection>& OutConnections);
 
 	/**
 	 * Recovers the option layout a select or static switch presents for one of its output pins, which is knowledge of
 	 * how AllocateDefaultPins arranges the node rather than anything a translation should be rederiving. A layout that
 	 * does not line up returns false rather than guessing, so the caller can report the node instead of miswiring it.
+	 * A usage selector gives one option per script group, valued by the Script.Context static switch value of that group.
 	 */
-	NIAGARAEDITOR_API bool GetSelectorOptions(const UNiagaraNode& SelectorNode, const UEdGraphPin& OutputPin, FNiagaraVerseSelectorOptions& OutOptions);
+	NIAGARAEDITOR_API bool GetSelectorOptions(const UNiagaraNode& SelectorNode, const UEdGraphPin& OutputPin, FNiagaraAuthoringSelectorOptions& OutOptions);
 
 	NIAGARAEDITOR_API UNiagaraNodeWithDynamicPins* CreateParameterMapGetNode(UNiagaraGraph& Graph);
 
@@ -151,4 +162,24 @@ namespace FNiagaraVerseEditorUtilities
 
 	/** The registered classes that are still live, so a caller never sees one whose module unloaded without unregistering. */
 	TArray<UClass*> GetCustomCodeNodeClasses();
+	/** Fills the selector part of the options for a static switch (its type, the module input or constant it branches on, whether a pin sets it) without needing one of its output pins. False for any other node. */
+	NIAGARAEDITOR_API bool GetStaticSwitchSelector(const UEdGraphNode& Node, FNiagaraAuthoringSelectorOptions& OutOptions);
+	/**
+	 * Creates a static switch of the selector type (bool, int or an enum) on a module input, or on a compile time constant
+	 * when SwitchConstant is set, with one output per Outputs entry. GetSelectorOptions then gives its option pins.
+	 */
+	NIAGARAEDITOR_API UNiagaraNode* CreateStaticSwitchNode(UNiagaraGraph& Graph, FName InputParameterName, const FNiagaraTypeDefinition& SelectorType, FName SwitchConstant, const TArray<FNiagaraVariable>& Outputs, int32 NumIntegerOptions = 2, bool bExposeAsPin = false);
+	/** The hlsl body of a custom code node: what was written for hand written hlsl, the last compiled output for any other language. */
+	NIAGARAEDITOR_API const FString& GetCustomHlsl(const UNiagaraNodeCustomCode& Node);
+	NIAGARAEDITOR_API void SetCustomHlsl(UNiagaraNodeCustomCode& Node, const FString& Hlsl);
+	/** Names a function call node as the stack shows it. The graph keeps names unique, so the result can carry a number. */
+	NIAGARAEDITOR_API void SetFunctionCallName(UNiagaraNodeFunctionCall& Node, const FString& Name);
+	/** The graph's script variable for a parameter, added when the graph has none (a parameter only written by a map set pin added in code has none). */
+	NIAGARAEDITOR_API UNiagaraScriptVariable* FindOrAddScriptVariable(UNiagaraGraph& Graph, const FNiagaraVariable& Parameter);
+	/** The hlsl format of one output of an op node ({0}, {1}... stand for the inputs), and how it picks a numeric output type. */
+	NIAGARAEDITOR_API bool GetOpHlsl(FName OpName, int32 OutputIndex, int32 NumInputs, FString& OutHlsl, ENiagaraNumericOutputTypeSelectionMode& OutNumericMode);
+	/** The hlsl format of every output of every op. */
+	NIAGARAEDITOR_API void GetAllOpHlsl(TArray<FString>& OutHlsl);
+	/** The value of a static op (Logic OR (Static), ...) for static input values, as the compiler resolves it. False for an op with no static form. */
+	NIAGARAEDITOR_API bool EvaluateStaticOp(FName OpName, const TArray<int32>& InputValues, int32& OutValue);
 }

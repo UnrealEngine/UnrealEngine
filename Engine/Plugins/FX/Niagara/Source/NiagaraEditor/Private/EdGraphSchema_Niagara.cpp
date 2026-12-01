@@ -51,7 +51,7 @@
 #include "Textures/SlateIcon.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
-#include "Verse/NiagaraVerseEditorUtilities.h"
+#include "NiagaraGraphAuthoringUtilities.h"
 #include "Algo/Sort.h"
 #include "Config/NiagaraEditorConfig.h"
 #include "NiagaraVariant.h"

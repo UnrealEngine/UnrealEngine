@@ -5121,7 +5121,8 @@ FString FNiagaraHlslTranslator::GetSanitizedDIFunctionName(const FString& Functi
 	{
 		TCHAR c = FunctionName[i];
 
-		if (c == ' ')
+		// A '/' (GetCameraPropertiesCPU/GPU) breaks words as a space does: custom HLSL tokens cannot hold it, so the function would be uncallable.
+		if (c == ' ' || c == '/')
 		{
 			bWordStart = true;
 		}
