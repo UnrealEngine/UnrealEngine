@@ -3,14 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BlendProfileStandalone.h"
 #include "Factories/Factory.h"
-#include "StructUtils/InstancedStruct.h"
 #include "Widgets/SWindow.h"
 
 #include "BlendProfileStandaloneFactory.generated.h"
 
-enum class EBlendProfileStandaloneType;
-class UHierarchyTable_TableTypeHandler;
+class USkeleton;
 
 UCLASS()
 class UBlendProfileStandaloneFactory : public UFactory
@@ -24,17 +23,18 @@ public:
 	UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	virtual bool ConfigureProperties() override;
 
+	// The type of the new blend profile
+	UPROPERTY(EditAnywhere, Category = BlendProfile)
+	EBlendProfileStandaloneType BlendProfileType;
+
+	// The skeleton the new blend profile's hierarchy is built from
+	UPROPERTY(EditAnywhere, Category = BlendProfile)
+	TObjectPtr<USkeleton> Skeleton;
+
 private:
 	bool ConfigureBlendProfileType();
 
 	bool ConfigureBlendProfileHierarchy();
 
-	EBlendProfileStandaloneType BlendProfileType;
-
 	TSharedPtr<SWindow> PickerWindow;
-
-	FInstancedStruct TableMetadata;
-
-	UPROPERTY()
-	TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler;
 };

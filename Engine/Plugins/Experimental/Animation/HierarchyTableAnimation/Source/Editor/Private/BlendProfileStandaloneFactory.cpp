@@ -15,6 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "BlendProfileStandaloneFactory"
 
+DEFINE_LOG_CATEGORY_STATIC(LogBlendProfileStandaloneFactory, Log, All);
+
 UBlendProfileStandaloneFactory::UBlendProfileStandaloneFactory()
 	: BlendProfileType(EBlendProfileStandaloneType::WeightFactor)
 {
@@ -24,6 +26,21 @@ UBlendProfileStandaloneFactory::UBlendProfileStandaloneFactory()
 
 UObject* UBlendProfileStandaloneFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
+	// Script and automation paths create the asset without ConfigureProperties, so the skeleton may be unset.
+	if (Skeleton == nullptr)
+	{
+		UE_LOGF(LogBlendProfileStandaloneFactory, Error, "Cannot create blend profile '%ls': the factory has no skeleton. Set the factory's Skeleton property before creating the asset.", *Name.ToString());
+		return nullptr;
+	}
+
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+	const TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	check(TableHandler);
+
+	FInstancedStruct TableMetadata;
+	TableMetadata.InitializeAs<FHierarchyTable_TableType_Skeleton>();
+	TableMetadata.GetMutable<FHierarchyTable_TableType_Skeleton>().Skeleton = Skeleton;
+
 	TObjectPtr<UBlendProfileStandalone> BlendProfile = NewObject<UBlendProfileStandalone>(InParent, Class, Name, Flags, Context);
 	BlendProfile->Table = NewObject<UHierarchyTable>(BlendProfile);
 	BlendProfile->Type = BlendProfileType;
@@ -32,7 +49,6 @@ UObject* UBlendProfileStandaloneFactory::FactoryCreateNew(UClass* Class, UObject
 
 	BlendProfile->Table->Initialize(TableMetadata, FHierarchyTable_ElementType_Mask::StaticStruct());
 
-	check(TableHandler);
 	TableHandler->SetHierarchyTable(BlendProfile->Table);
 	TableHandler->ConstructHierarchy();
 
@@ -100,13 +116,19 @@ bool UBlendProfileStandaloneFactory::ConfigureBlendProfileHierarchy()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 
-	TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	const TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler = HierarchyTableModule.CreateTableHandler(FHierarchyTable_TableType_Skeleton::StaticStruct());
 	check(TableHandler);
 
-	TableMetadata = FInstancedStruct(FHierarchyTable_TableType_Skeleton::StaticStruct());
+	FInstancedStruct TableMetadata(FHierarchyTable_TableType_Skeleton::StaticStruct());
 
 	// Displays window for setting skeleton
-	return TableHandler->FactoryConfigureProperties(TableMetadata);
+	if (!TableHandler->FactoryConfigureProperties(TableMetadata))
+	{
+		return false;
+	}
+
+	Skeleton = TableMetadata.Get<FHierarchyTable_TableType_Skeleton>().Skeleton;
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
