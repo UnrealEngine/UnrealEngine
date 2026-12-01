@@ -10,6 +10,7 @@
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Iris/ReplicationSystem/Prioritization/NetObjectPrioritizerDefinitions.h"
 #include "Containers/ChunkedArray.h"
+#include "HAL/IConsoleManager.h"
 #include "Templates/Sorting.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -20,6 +21,12 @@ static_assert(InvalidNetObjectPrioritizerHandle == ~FNetObjectPrioritizerHandle(
 static constexpr uint8 FReplicationPrioritization_InvalidNetObjectPrioritizerIndex = 0xFF;
 
 static const FName NAME_DefaultPrioritizer("DefaultPrioritizer");
+
+static bool bExtractOnlyObjectsWithPrioritizer = true;
+static FAutoConsoleVariableRef CVarExtractOnlyObjectsWithPrioritizer(
+	TEXT("net.Iris.Prioritization.ExtractOnlyObjectsWithPrioritizer"),
+	bExtractOnlyObjectsWithPrioritizer,
+	TEXT("When preparing the objects to prioritize for a connection, leave out objects with a static priority before their indices are extracted instead of after."));
 
 /**
  * Most logic in here revolves around batches. As such we need access to the Chunks.
@@ -120,7 +127,11 @@ public:
 		}
 	}
 
-	EBatchProcessStatus PrepareBatch(FPerConnectionInfo& ConnInfo, const FNetBitArrayView Objects, const uint8* PrioritizerIndices, const float* InDefaultPriorities)
+	/**
+	 * ObjectsWithPrioritizerMask may be null. Objects without a prioritizer are left out either way.
+	 * The mask changes when full batches are handed over, which assumes no prioritizer depends on the calls to another within the same update.
+	 */
+	EBatchProcessStatus PrepareBatch(FPerConnectionInfo& ConnInfo, const FNetBitArrayView Objects, const FNetBitArrayView* ObjectsWithPrioritizerMask, const uint8* PrioritizerIndices, const float* InDefaultPriorities)
 	{
 		IRIS_PROFILER_SCOPE(FReplicationPrioritization_PrioritizeForConnection_PrepareBatch);
 
@@ -141,7 +152,13 @@ public:
 		 */
 		{
 			constexpr uint32 BitCount = ~0U;
-			for (uint32 ObjectCount = 0; (ObjectCount = Objects.GetSetBitIndices(BatchInfo.CurrentObjectIndex, BitCount, ObjectIndices, MaxObjectCountPerBatch)) > 0; )
+			auto GetObjectIndices = [&Objects, ObjectsWithPrioritizerMask, &ObjectIndices](uint32 StartIndex)
+			{
+				return ObjectsWithPrioritizerMask != nullptr
+					? Objects.GetSetBitIndices(*ObjectsWithPrioritizerMask, FNetBitArrayView::AndOp, StartIndex, BitCount, ObjectIndices, MaxObjectCountPerBatch)
+					: Objects.GetSetBitIndices(StartIndex, BitCount, ObjectIndices, MaxObjectCountPerBatch);
+			};
+			for (uint32 ObjectCount = 0; (ObjectCount = GetObjectIndices(BatchInfo.CurrentObjectIndex)) > 0; )
 			{
 				if (ObjectCount < MaxObjectCountPerBatch)
 				{
@@ -344,6 +361,7 @@ void FReplicationPrioritization::Deinit()
 
 	NetObjectPrioritizationInfos.Empty();
 	ObjectIndexToPrioritizer.Empty();
+	ObjectsWithPrioritizer.Empty();
 	DefaultPriorities.Empty();
 	ObjectsWithNewStaticPriority.Empty();
 }
@@ -368,6 +386,8 @@ void FReplicationPrioritization::SetNetObjectListsSize(FInternalNetRefIndex MaxI
 
 		FMemory::Memset(BufferData, FReplicationPrioritization_InvalidNetObjectPrioritizerIndex, UninitNum * sizeof(decltype(ObjectIndexToPrioritizer)::ElementType));
 	}
+
+	ObjectsWithPrioritizer.SetNumBits(MaxInternalIndex);
 
 	// Property initialize DefaultPriorities
 	ResizePrioritiesList(DefaultPriorities, MaxInternalIndex);
@@ -427,6 +447,7 @@ void FReplicationPrioritization::SetStaticPriority(FInternalNetRefIndex ObjectIn
 			--PrioritizerInfo.ObjectCount;
 			PrioritizerInfo.Prioritizer->RemoveObject(ObjectIndex, NetObjectPrioritizationInfos[ObjectIndex]);
 			Prioritizer = FReplicationPrioritization_InvalidNetObjectPrioritizerIndex;
+			ObjectsWithPrioritizer.ClearBit(ObjectIndex);
 		}
 
 		ObjectsWithNewStaticPriority.SetBit(ObjectIndex);
@@ -474,6 +495,7 @@ bool FReplicationPrioritization::SetPrioritizer(FInternalNetRefIndex ObjectIndex
 		if (PrioritizerInfo.Prioritizer->AddObject(ObjectIndex, AddParams))
 		{
 			Prioritizer = static_cast<uint8>(NewPrioritizer);
+			ObjectsWithPrioritizer.SetBit(ObjectIndex);
 			++PrioritizerInfo.ObjectCount;
 			return true;
 		}
@@ -486,6 +508,7 @@ bool FReplicationPrioritization::SetPrioritizer(FInternalNetRefIndex ObjectIndex
 		{
 			DefaultPriorities[ObjectIndex] = DefaultPriority;
 			Prioritizer = FReplicationPrioritization_InvalidNetObjectPrioritizerIndex;
+			ObjectsWithPrioritizer.ClearBit(ObjectIndex);
 			ObjectsWithNewStaticPriority.SetBit(ObjectIndex);
 		}
 	}
@@ -693,6 +716,7 @@ void FReplicationPrioritization::UpdatePrioritiesForNewAndDeletedObjects()
 		}
 
 		Prioritizer = FReplicationPrioritization_InvalidNetObjectPrioritizerIndex;
+		ObjectsWithPrioritizer.ClearBit(ObjectIndex);
 		DefaultPriorities[ObjectIndex] = DefaultPriority;
 	};
 
@@ -772,9 +796,11 @@ void FReplicationPrioritization::PrioritizeForConnection(uint32 ConnId, FPriorit
 	  * The latter allows throttling of priority calculations by keeping the latest priority until a new one is calculated.
 	  */
 	BatchHelper.InitForConnection();
+	const FNetBitArrayView ObjectsWithPrioritizerView = MakeNetBitArrayView(ObjectsWithPrioritizer);
+	const FNetBitArrayView* ObjectsWithPrioritizerMask = bExtractOnlyObjectsWithPrioritizer ? &ObjectsWithPrioritizerView : nullptr;
 	while (true)
 	{
-		const FPrioritizerBatchHelper::EBatchProcessStatus ProcessStatus = BatchHelper.PrepareBatch(ConnInfo, Objects, ObjectIndexToPrioritizer.GetData(), DefaultPriorities.GetData());
+		const FPrioritizerBatchHelper::EBatchProcessStatus ProcessStatus = BatchHelper.PrepareBatch(ConnInfo, Objects, ObjectsWithPrioritizerMask, ObjectIndexToPrioritizer.GetData(), DefaultPriorities.GetData());
 		if (ProcessStatus == FPrioritizerBatchHelper::EBatchProcessStatus::ProcessAllBatchesAndStop)
 		{
 			for (FPrioritizerBatchHelper::FPerPrioritizerInfo& PerPrioritizerInfo : BatchHelper.PerPrioritizerInfos)

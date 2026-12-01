@@ -112,6 +112,8 @@ private:
 
 	TArray<FNetObjectPrioritizationInfo> NetObjectPrioritizationInfos;
 	TArray<uint8> ObjectIndexToPrioritizer;
+	// Objects whose entry in ObjectIndexToPrioritizer is a prioritizer, as opposed to a static priority.
+	FNetBitArray ObjectsWithPrioritizer;
 	TArray<FPrioritizerInfo> PrioritizerInfos;
 	TArray<FPerConnectionInfo> ConnectionInfos;
 	TArray<float> DefaultPriorities;
