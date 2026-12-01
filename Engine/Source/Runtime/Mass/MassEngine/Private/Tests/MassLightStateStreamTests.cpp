@@ -15,13 +15,16 @@
 #include "Mass/EntityView.h"
 #include "Mass/Executor.h"
 #include "Mass/ProcessingContext.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MassEngineTypes.h"
 #include "MassEntitySubsystem.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineRenderStateProcessors.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "Misc/App.h"
 #include "SceneInterface.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -353,6 +356,93 @@ bool FMassLightStateStreamStripTest::RunTest(const FString& Parameters)
 
 	// Already released: destroying the stripped entities has nothing left to release.
 	LightWorld.EntityManager->BatchDestroyEntities(Entities);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassLightStateStreamRenderOffsetTest,
+	UE_MASS_LIGHT_STATE_STREAM_TEST_ROOT ".RenderOffset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMassLightStateStreamRenderOffsetTest::RunTest(const FString& Parameters)
+{
+	using namespace MassLightStateStreamTests;
+
+	FLightWorld LightWorld;
+	if (!LightWorld.Initialize(*this))
+	{
+		return false;
+	}
+	if (!LightWorld.HasLightStateStream())
+	{
+		AddInfo(TEXT("Skipped: the test world has no light state stream (NullRHI, or r.StateStream.EnableStateStream is off)."));
+		return true;
+	}
+
+	const TArray<FMassEntityHandle> Entities = LightWorld.SpawnLights(1);
+	const FMassEntityHandle Light = Entities[0];
+	FMassEntityManager& EntityManager = *LightWorld.EntityManager;
+	// Rotated about an axis neither offset below turns about, so composing the offset on the wrong side of the simulated rotation shows.
+	FTransform& SimulatedTransform = EntityManager.GetFragmentDataChecked<FTransformFragment>(Light).GetMutableTransform();
+	SimulatedTransform.SetRotation(FQuat(FVector::RightVector, UE_PI / 5.0));
+	const FTransform Simulated = SimulatedTransform;
+
+	// Whether the light's entity holds Expected, without scale, as FMassLightRenderStateHelper::WriteTransform writes it.
+	const auto IsDrawnAt = [&LightWorld, Light](const FTransform& Expected)
+	{
+		const FLightHandle* Handle = LightWorld.FindHandle(Light);
+		const UE::StateStream::Light::FTransformComponent* Transform = Handle ? Handle->ReadComponentData<UE::StateStream::Light::FTransformComponent>() : nullptr;
+		return Transform && FVector(Transform->Position).Equals(Expected.GetLocation()) && Transform->LightToWorld.Equals(Expected.ToMatrixNoScale());
+	};
+	// The pose an offset draws over the simulated one, written out independently of UE::MassEngine::RenderPose::ApplyOffset.
+	const auto OffsetPose = [&Simulated](const FVector& Translation, const FQuat& Rotation)
+	{
+		return FTransform((Rotation * Simulated.GetRotation()).GetNormalized(), Simulated.GetLocation() + Translation);
+	};
+
+	// Staged before the create pass: the render state is created where the entity is drawn.
+	const FVector CreationTranslation(0.0, 0.0, 120.0);
+	const FQuat CreationRotation(FVector::ForwardVector, UE_PI / 8.0);
+	FMassRenderOffsetFragment RenderOffset;
+	RenderOffset.Translation = CreationTranslation;
+	RenderOffset.Rotation = CreationRotation;
+	const FInstancedStruct RenderOffsetInstance = FInstancedStruct::Make(RenderOffset);
+	EntityManager.AddFragmentInstanceListToEntity(Light, MakeArrayView(&RenderOffsetInstance, 1));
+	LightWorld.Tick();
+	TestTrue(TEXT("Create: the light is drawn at the offset over its simulated pose"), IsDrawnAt(OffsetPose(CreationTranslation, CreationRotation)));
+
+	// A fade moves the offset and raises the render signal, with the simulated transform untouched.
+	const FVector FadedTranslation(40.0, -25.0, 60.0);
+	const FQuat FadedRotation(FVector::UpVector, UE_PI / 16.0);
+	LightWorld.SignalLights(Entities, UE::Mass::Signals::RenderTransformChanged, [&EntityManager, &FadedTranslation, &FadedRotation](const FMassEntityHandle Entity)
+	{
+		FMassRenderOffsetFragment& Fragment = EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Entity);
+		Fragment.Translation = FadedTranslation;
+		Fragment.Rotation = FadedRotation;
+	});
+	LightWorld.Tick();
+	TestTrue(TEXT("Fade: the light follows the offset on the render signal"), IsDrawnAt(OffsetPose(FadedTranslation, FadedRotation)));
+
+	// The end of the fade removes the render offset.
+	LightWorld.SignalLights(Entities, UE::Mass::Signals::RenderTransformChanged, [&EntityManager](const FMassEntityHandle Entity)
+	{
+		EntityManager.RemoveFragmentFromEntity(Entity, FMassRenderOffsetFragment::StaticStruct());
+	});
+	LightWorld.Tick();
+	TestTrue(TEXT("End of the fade: the light is drawn where it is simulated"), IsDrawnAt(Simulated));
+
+	// A mesh override is where a mesh on the entity is rendered, far from the light and rotated.
+	FMassMeshRenderTransformOverrideFragment MeshOverride;
+	MeshOverride.Transform = FTransform(FQuat(FVector::UpVector, UE_HALF_PI), FVector(5000.0, -3000.0, 750.0));
+	const FInstancedStruct MeshOverrideInstance = FInstancedStruct::Make(MeshOverride);
+	LightWorld.SignalLights(Entities, UE::Mass::Signals::RenderTransformChanged, [&EntityManager, &MeshOverrideInstance](const FMassEntityHandle Entity)
+	{
+		EntityManager.AddFragmentInstanceListToEntity(Entity, MakeArrayView(&MeshOverrideInstance, 1));
+	});
+	LightWorld.Tick();
+	TestTrue(TEXT("Mesh override: the light stays where it is simulated"), IsDrawnAt(Simulated));
+
+	EntityManager.BatchDestroyEntities(Entities);
+	LightWorld.Tick();
 	return true;
 }
 

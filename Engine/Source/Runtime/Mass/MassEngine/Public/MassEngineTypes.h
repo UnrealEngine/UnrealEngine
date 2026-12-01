@@ -10,6 +10,15 @@ MASSENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassEngine, Warning, All);
 namespace UE::Mass::Signals
 {
 	inline const FName TransformChanged = FName(TEXT("TransformChanged"));
+
+	/**
+	 * A render pose on the entity changed while its simulated pose did not: the entity's render offset, or a mesh's render transform override.
+	 * Consumers of a render pose read it again.
+	 * A consumer of the simulated pose alone has no use for it.
+	 * The render state pass takes it for every kind.
+	 * A light, a decal or a sprite follows the render offset, so it applies an unchanged transform again when only a mesh's override changed.
+	 */
+	inline const FName RenderTransformChanged = FName(TEXT("RenderTransformChanged"));
 } // UE::Mass::Signals
 
 namespace UE::Mass::ProcessorGroupNames

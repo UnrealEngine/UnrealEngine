@@ -7,10 +7,10 @@
 #include "Light/MassEngineLightFragments.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "MassEngineTypes.h"
 #include "MassRenderStateCreatedTagCommands.h"
 #include "Mesh/MassEngineMeshFragments.h"
-#include "Mesh/MassRenderTransformFragments.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 
 // ----------------------------------------------------------------------//
@@ -177,23 +177,30 @@ namespace UE::MassEngine::RenderState
 		// GetSubscribedSignals and GetChangeForSignal are two views of this one table.
 		static TConstArrayView<FSignalChange> GetSignalChanges()
 		{
-			static const FSignalChange Table[] =
+			static const TArray<FSignalChange> Table = []()
 			{
-				{ UE::Mass::Signals::TransformChanged, EMassRenderStateChange::Transform },
-				{ UE::Mass::Signals::RenderTransformChanged, EMassRenderStateChange::Transform },
-				{ UE::Mass::Signals::MeshChanged, EMassRenderStateChange::Mesh },
-				{ UE::Mass::Signals::MeshVisualPropertyChanged, EMassRenderStateChange::MeshVisualProperty },
+				TArray<FSignalChange> Result;
+				// Every render pose signal moves the render state.
+				for (const FName RenderPoseSignal : UE::MassEngine::RenderPose::GetSignals())
+				{
+					Result.Add({ RenderPoseSignal, EMassRenderStateChange::Transform });
+				}
+				Result.Append({
+					{ UE::Mass::Signals::MeshChanged, EMassRenderStateChange::Mesh },
+					{ UE::Mass::Signals::MeshVisualPropertyChanged, EMassRenderStateChange::MeshVisualProperty },
 #if WITH_EDITOR
-				{ UE::Mass::Signals::SelectionChanged, EMassRenderStateChange::Selection },
-				{ UE::Mass::Signals::LevelEditingStateChanged, EMassRenderStateChange::LevelEditingState },
-				{ UE::Mass::Signals::EditorSpriteVisualizationChanged, EMassRenderStateChange::EditorSpriteVisualization },
+					{ UE::Mass::Signals::SelectionChanged, EMassRenderStateChange::Selection },
+					{ UE::Mass::Signals::LevelEditingStateChanged, EMassRenderStateChange::LevelEditingState },
+					{ UE::Mass::Signals::EditorSpriteVisualizationChanged, EMassRenderStateChange::EditorSpriteVisualization },
 #endif // WITH_EDITOR
-				{ UE::Mass::Signals::RenderStateDirty, EMassRenderStateChange::RenderStateDirty },
-				{ UE::Mass::Signals::LightDynamicPropertyChanged, EMassRenderStateChange::LightDynamicProperty },
-				{ UE::Mass::Signals::LightRenderStateInvalidated, EMassRenderStateChange::LightRenderStateInvalidated },
-				{ UE::Mass::Signals::DecalVisualPropertyChanged, EMassRenderStateChange::DecalVisualProperty },
-				{ UE::Mass::Signals::DecalRenderStateInvalidated, EMassRenderStateChange::DecalRenderStateInvalidated },
-			};
+					{ UE::Mass::Signals::RenderStateDirty, EMassRenderStateChange::RenderStateDirty },
+					{ UE::Mass::Signals::LightDynamicPropertyChanged, EMassRenderStateChange::LightDynamicProperty },
+					{ UE::Mass::Signals::LightRenderStateInvalidated, EMassRenderStateChange::LightRenderStateInvalidated },
+					{ UE::Mass::Signals::DecalVisualPropertyChanged, EMassRenderStateChange::DecalVisualProperty },
+					{ UE::Mass::Signals::DecalRenderStateInvalidated, EMassRenderStateChange::DecalRenderStateInvalidated },
+				});
+				return Result;
+			}();
 			return Table;
 		}
 	}

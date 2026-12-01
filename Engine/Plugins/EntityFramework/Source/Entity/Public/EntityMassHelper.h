@@ -26,7 +26,7 @@ namespace verse
  *
  * Replaces the former verse::mass_component.
  * Each SceneGraph entity that needs a Mass representation aggregates its fragments/tags/const-shared-fragments and initialization signals
- * into a per-entity FEntityMassState (stored on the verse::entity, created on the first contribution).
+ * into a per-entity FEntityMassState (kept in a table keyed by the verse::entity, created on the first contribution).
  * The Mass entity is created when the owning entity is added to the scene and destroyed when it is removed
  * (see EnsureMassEntityCreated / DestroyMassEntity, invoked from the verse::entity lifecycle).
  *

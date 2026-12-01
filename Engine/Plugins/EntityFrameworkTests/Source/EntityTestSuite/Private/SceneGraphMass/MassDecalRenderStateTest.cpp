@@ -11,6 +11,7 @@
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassRenderStateHelper.h"
@@ -230,6 +231,63 @@ bool FMassDecalRenderStateProxyTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Removing an authored fragment strips the render state"), Scene.FindHelper());
 
 	Scene.GetEntityManager().DestroyEntity(Scene.Entity);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassDecalFollowsTheRenderPoseTest, UE_TEST_NAME_ROOT ".FollowsTheRenderPose", WorldTestFlags | EAutomationTestFlags::NonNullRHI)
+bool FMassDecalFollowsTheRenderPoseTest::RunTest(const FString& Parameters)
+{
+	FDecalTestScene Scene;
+	if (!Scene.Initialize(*this))
+	{
+		return false;
+	}
+	FMassEntityManager& EntityManager = Scene.GetEntityManager();
+
+	// The offset is on the entity before its render state exists, so the create pass is its first reader.
+	const FVector SimulatedLocation(0.0, 0.0, 100.0);
+	const FVector CreatedOffset(30.0, 0.0, 0.0);
+	Scene.SetLocation(SimulatedLocation);
+	EntityManager.AddFragmentToEntity(Scene.Entity, FMassRenderOffsetFragment::StaticStruct());
+	EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Scene.Entity) = FMassRenderOffsetFragment{.Translation = CreatedOffset};
+
+	UTEST_TRUE(TEXT("The decal's create pass ran"), Scene.TickAndHasCreatedTag());
+	const FDecalPrimitive* CreatedProxy = Scene.GetProxy();
+	UTEST_NOT_NULL(TEXT("The create pass gave the decal a proxy"), CreatedProxy);
+	const FMassDecalRenderStateHelper* Helper = Scene.FindHelper();
+	UTEST_NOT_NULL(TEXT("The decal has its render state"), Helper);
+	TestTrue(TEXT("A decal is created at its entity's render pose")
+		, Helper->GetDecalDesc().TransformWithDecalScale.GetLocation().Equals(SimulatedLocation + CreatedOffset));
+
+	const FVector FadedOffset(10.0, -20.0, 0.0);
+	EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Scene.Entity).Translation = FadedOffset;
+	Scene.Signal(UE::Mass::Signals::RenderTransformChanged);
+	TestTrue(TEXT("A render offset change keeps the created tag"), Scene.TickAndHasCreatedTag());
+	TestTrue(TEXT("A render offset change keeps the proxy pointer"), Scene.GetProxy() == CreatedProxy);
+	Helper = Scene.FindHelper();
+	UTEST_NOT_NULL(TEXT("The decal keeps its render state through an offset change"), Helper);
+	TestTrue(TEXT("A render offset change moves the decal")
+		, Helper->GetDecalDesc().TransformWithDecalScale.GetLocation().Equals(SimulatedLocation + FadedOffset));
+
+	const FVector ScaleBefore = Helper->GetDecalDesc().TransformWithDecalScale.GetScale3D();
+	const FVector SimulatedScale = EntityManager.GetFragmentDataChecked<FTransformFragment>(Scene.Entity).GetTransform().GetScale3D();
+	EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Scene.Entity).Scale = SimulatedScale;
+	Scene.Signal(UE::Mass::Signals::RenderTransformChanged);
+	TestTrue(TEXT("A render offset scale change keeps the created tag"), Scene.TickAndHasCreatedTag());
+	Helper = Scene.FindHelper();
+	UTEST_NOT_NULL(TEXT("The decal keeps its render state through an offset scale change"), Helper);
+	TestTrue(TEXT("A scale in the render offset is added to the simulated scale of the decal")
+		, Helper->GetDecalDesc().TransformWithDecalScale.GetScale3D().Equals(2.0 * ScaleBefore));
+
+	EntityManager.RemoveFragmentFromEntity(Scene.Entity, FMassRenderOffsetFragment::StaticStruct());
+	Scene.Signal(UE::Mass::Signals::RenderTransformChanged);
+	TestTrue(TEXT("Losing the offset keeps the created tag"), Scene.TickAndHasCreatedTag());
+	Helper = Scene.FindHelper();
+	UTEST_NOT_NULL(TEXT("The decal keeps its render state once the offset is gone"), Helper);
+	TestTrue(TEXT("A decal whose entity loses its offset returns to the simulated pose")
+		, Helper->GetDecalDesc().TransformWithDecalScale.GetLocation().Equals(SimulatedLocation));
+
+	EntityManager.DestroyEntity(Scene.Entity);
 	return true;
 }
 

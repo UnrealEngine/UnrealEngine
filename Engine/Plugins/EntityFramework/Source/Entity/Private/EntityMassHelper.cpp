@@ -8,8 +8,12 @@
 #include "EntityMassTransformQueue.h"
 #include "SceneGraphMassLog.h"
 #include "SceneGraphMassSubsystem.h"
+#include "TransformEntityComponent.h"
 #include "Mass/CommandBuffer.h"
+#include "Mass/EntityQuery.h"
+#include "Mass/ExecutionContext.h"
 #include "MassCommonFragments.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MassEngineTypes.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
@@ -17,6 +21,7 @@
 #include "MassSubsystemBase.h"
 #include "Mass/TestableEnsures.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "ObjectTrace.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -94,7 +99,7 @@ namespace UE::SceneGraphAPI::Mass
 {
 
 /**
- * Per-entity Mass aggregator state, owned by verse::entity and accessed through the helper API
+ * Per-entity Mass aggregator state, kept in a table keyed by the verse::entity and accessed through the helper API
  * declared in EntityMassHelper.h. Allocated on demand on the first contribution and freed when the
  * entity is uninitialized or destroyed.
  */
@@ -172,6 +177,21 @@ struct FEntityMassState
 	 * and by ReleaseDirtyTransformEntries on world teardown - so it does not track queue membership in either direction.
 	 */
 	bool bTransformDirty = false;
+
+	/**
+	 * Set by a mark on an entity that carries no offset while none is outstanding (see MarkRenderOffsetDirty), and gates re-queuing.
+	 * Cleared by the flush as it consumes the entry, by DestroyMassEntity, and by ReleaseRenderOffsetEntries on world teardown.
+	 * So it does not track queue membership in either direction.
+	 */
+	bool bRenderOffsetDirty = false;
+
+	/**
+	 * Whether the Mass entity, or the pending composition it will be built from, has FMassRenderOffsetFragment.
+	 * What MarkDependentRenderOffsetDirty reads of the parent or origin of another entity, where a look at the Mass entity would cost a view.
+	 * Written where the fragment is staged, and where its addition or its removal is queued.
+	 * Cleared with the Mass entity.
+	 */
+	bool bRenderOffsetStaged = false;
 
 	/** True while contributions should accumulate into the pending composition (creation not attempted yet, or build deferred and not executed yet). */
 	bool IsAccumulating() const
@@ -356,6 +376,42 @@ static void ReleaseDirtyTransformEntries(FSceneGraphMassTransformQueue& Queue)
 		}
 	}
 	Queue.Entries.Reset();
+}
+
+/**
+ * Whether Entry is the mark the dirty flag of State stands for.
+ * An entry that recorded a Mass entity stands for that entity alone: once it is destroyed, the flag belongs to the next mark.
+ */
+static bool OwnsRenderOffsetMark(const FEntityMassState& State, const FSceneGraphMassTransformQueue::FEntry& Entry)
+{
+	return !Entry.EntityHandle.IsSet() || Entry.EntityHandle == State.EntityHandle;
+}
+
+/**
+ * Whether Queue is the queue of the world Entity is in now, or Entity is in no world.
+ * An entity that moved to another world left its entries behind, and its flag belongs to the queue of its new world.
+ * The Mass entity it has there can carry the handle the one it had here did: the two worlds number their entities apart.
+ */
+static bool IsInWorldOfQueue(const FSceneGraphMassTransformQueue& Queue, const verse::entity& Entity)
+{
+	const UWorld* World = Entity.GetWorld();
+	USceneGraphMassSubsystem* Subsystem = World != nullptr ? UWorld::GetSubsystem<USceneGraphMassSubsystem>(World) : nullptr;
+	return Subsystem == nullptr || &Subsystem->GetTransformQueue() == &Queue;
+}
+
+/** Empties the render offset queue, releasing the flag each entry holds. */
+static void ReleaseRenderOffsetEntries(FSceneGraphMassTransformQueue& Queue)
+{
+	for (const FSceneGraphMassTransformQueue::FEntry& Entry : Queue.GetQueuedRenderOffsets())
+	{
+		const verse::entity* Entity = Entry.Entity.Get();
+		FEntityMassState* StatePtr = Entity ? GetState(Entity) : nullptr;
+		if (StatePtr != nullptr && OwnsRenderOffsetMark(*StatePtr, Entry) && IsInWorldOfQueue(Queue, *Entity))
+		{
+			StatePtr->bRenderOffsetDirty = false;
+		}
+	}
+	Queue.ResetRenderOffsets();
 }
 
 static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue);
@@ -1478,6 +1534,307 @@ void FlushDirtyTransforms(TNotNull<UWorld*> World)
 	}
 }
 
+// How far from where it is simulated the world's replicated movement handler presents Entity.
+// Returns false, leaving OutFragment as it was, when the entity is presented where it is simulated.
+// bSkipReevaluation measures from the transform as it stands once the handler answered, with no reevaluation of its own.
+static bool TryBuildRenderOffset(const TNotNull<const verse::entity*> Entity, FMassRenderOffsetFragment& OutFragment, const bool bSkipReevaluation = false)
+{
+	const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
+	const UWorld* World = TransformComponent != nullptr ? TransformComponent->GetWorld() : nullptr;
+	const IReplicatedMovementHandler* MovementHandler = World != nullptr ? World->GetReplicatedMovementHandler() : nullptr;
+	FTransform RenderTransform;
+	if (MovementHandler == nullptr || !MovementHandler->GetRenderTransform(TransformComponent, RenderTransform))
+	{
+		return false;
+	}
+
+	const FTransform SimulatedTransform = bSkipReevaluation ? TransformComponent->GetGlobalFTransformDirect() : TransformComponent->GetGlobalFTransformUntracked();
+	// The scale is compared exactly: a scale that crosses zero by less than a tolerance still mirrors what is presented.
+	if (RenderTransform.Equals(SimulatedTransform) && RenderTransform.GetScale3D() == SimulatedTransform.GetScale3D())
+	{
+		return false;
+	}
+
+	// The offset as UE::MassEngine::RenderPose::GetRenderTransform composes it.
+	// It is a world translation, a rotation about the simulated pose, and a scale added to it.
+	OutFragment.Translation = RenderTransform.GetLocation() - SimulatedTransform.GetLocation();
+	OutFragment.Rotation = (RenderTransform.GetRotation() * SimulatedTransform.GetRotation().Inverse()).GetNormalized();
+	OutFragment.Scale = RenderTransform.GetScale3D() - SimulatedTransform.GetScale3D();
+	return true;
+}
+
+// The world's transform queue, or null when nothing will flush it.
+static FSceneGraphMassTransformQueue* FindTransformQueue(const TNotNull<const verse::entity*> Entity)
+{
+	UWorld* World = Entity->GetWorld();
+	USceneGraphMassSubsystem* Subsystem = World != nullptr ? UWorld::GetSubsystem<USceneGraphMassSubsystem>(World) : nullptr;
+	return (Subsystem != nullptr && !World->bIsTearingDown) ? &Subsystem->GetTransformQueue() : nullptr;
+}
+
+// Puts the render offset of an entity that is not built yet in its pending composition, in place of the one it held.
+// Whatever presents the entity is created from it.
+// Returns whether the entity is presented away from where it is simulated.
+static bool StagePendingRenderOffset(const TNotNull<const verse::entity*> Entity, FEntityMassState& State, const bool bSkipReevaluation)
+{
+	// A composition that outlived an earlier Mass entity can still hold the offset that entity was built with.
+	if (State.Composition.Contains(FMassRenderOffsetFragment::StaticStruct()))
+	{
+		RemoveInitializationFragmentFromState(State, Entity, FMassRenderOffsetFragment::StaticStruct());
+	}
+
+	FMassRenderOffsetFragment Fragment;
+	State.bRenderOffsetStaged = TryBuildRenderOffset(Entity, Fragment, bSkipReevaluation);
+	if (State.bRenderOffsetStaged)
+	{
+		AddInitializationFragmentToState(State, Entity, FConstStructView::Make(Fragment));
+	}
+	return State.bRenderOffsetStaged;
+}
+
+// Marks Entity in Queue, the transform queue of its world, which has a replicated movement handler.
+static void MarkRenderOffsetDirtyInQueue(const TNotNull<const verse::entity*> Entity, FSceneGraphMassTransformQueue& Queue)
+{
+	FEntityMassState* StatePtr = GetState(Entity);
+	if (StatePtr == nullptr || StatePtr->bRenderOffsetDirty)
+	{
+		return;
+	}
+	if (StatePtr->IsLive() && StatePtr->bRenderOffsetStaged)
+	{
+		// An entity that carries an offset is asked on every pass, so it is not queued.
+		// The count stands for the entry: a flush is due, and offset work is in flight for what follows the entity.
+		Queue.KeepRenderOffsetCarried();
+		return;
+	}
+	StatePtr->bRenderOffsetDirty = true;
+	Queue.QueueRenderOffset({Entity, StatePtr->EntityHandle});
+}
+
+void MarkRenderOffsetDirty(const TNotNull<const verse::entity*> Entity)
+{
+	check(IsInGameThread());
+
+	// Only a replicated movement handler presents an entity away from where it is simulated, so a world without one has nothing to evaluate.
+	const UWorld* World = Entity->GetWorld();
+	if (World == nullptr || World->GetReplicatedMovementHandler() == nullptr)
+	{
+		return;
+	}
+
+	if (FSceneGraphMassTransformQueue* Queue = FindTransformQueue(Entity))
+	{
+		MarkRenderOffsetDirtyInQueue(Entity, *Queue);
+	}
+}
+
+void MarkDependentRenderOffsetDirty(const TNotNull<const verse::entity*> Entity, const verse::transform_component* const DependentTransform)
+{
+	check(IsInGameThread());
+
+	// A world with no replicated movement handler stops here, before anything is looked up.
+	const UWorld* World = Entity->GetWorld();
+	if (World == nullptr || World->GetReplicatedMovementHandler() == nullptr)
+	{
+		return;
+	}
+
+	// A world with no render offset queued or carried stops here.
+	FSceneGraphMassTransformQueue* Queue = FindTransformQueue(Entity);
+	if (Queue == nullptr || !Queue->HasRenderOffsetWork())
+	{
+		return;
+	}
+
+	// An entity is presented away by its own offset, which its own render signal marks, or by the offset of its parent or origin.
+	// Its parent or origin is reevaluated first, so that one was marked, or carries its offset, by the time this runs.
+	const verse::entity* OriginParentOwner = DependentTransform != nullptr ? DependentTransform->GetEntity() : nullptr;
+	if (OriginParentOwner == nullptr)
+	{
+		return;
+	}
+
+	// A parent or origin with no Mass state cannot tell, so the entity is evaluated.
+	const FEntityMassState* OriginParentState = GetState(OriginParentOwner);
+	if (OriginParentState != nullptr && !OriginParentState->bRenderOffsetDirty && !OriginParentState->bRenderOffsetStaged)
+	{
+		return;
+	}
+	MarkRenderOffsetDirtyInQueue(Entity, *Queue);
+}
+
+void FlushRenderOffsets(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassEntityQuery& CarriedQuery)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::FlushRenderOffsets);
+	check(IsInGameThread());
+
+	UWorld* World = Context.GetWorld();
+	USceneGraphMassSubsystem* Subsystem = World != nullptr ? UWorld::GetSubsystem<USceneGraphMassSubsystem>(World) : nullptr;
+	if (Subsystem == nullptr)
+	{
+		return;
+	}
+	FSceneGraphMassTransformQueue& Queue = Subsystem->GetTransformQueue();
+
+	struct FPendingAdd
+	{
+		FMassEntityHandle EntityHandle;
+		FMassRenderOffsetFragment Fragment;
+	};
+	TArray<FPendingAdd> Adds;
+	TArray<FMassEntityHandle> Removes;
+	TArray<FMassEntityHandle> Changes;
+	int32 NumCarried = 0;
+
+	// The entities that carry an offset: a world that presents every entity where it is simulated has none, and the loop visits nothing.
+	CarriedQuery.ForEachEntityChunk(Context, [World, &Removes, &Changes, &NumCarried](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FVerseEntityFragment> VerseEntities = ChunkContext.GetFragmentView<FVerseEntityFragment>();
+		const TArrayView<FMassRenderOffsetFragment> Offsets = ChunkContext.GetMutableFragmentView<FMassRenderOffsetFragment>();
+		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+		{
+			const verse::entity* Entity = Cast<verse::entity>(VerseEntities[EntityIt].GetEntity());
+			if (Entity == nullptr || Entity->GetWorld() != World)
+			{
+				// The SceneGraph entity is gone or left this world, and this Mass entity goes with it.
+				continue;
+			}
+
+			FMassRenderOffsetFragment Fragment;
+			if (TryBuildRenderOffset(Entity, Fragment))
+			{
+				++NumCarried;
+				// An offset that did not change is not published again, so a held offset costs no write and no signal.
+				FMassRenderOffsetFragment& Published = Offsets[EntityIt];
+				if (!Published.Translation.Equals(Fragment.Translation) || !Published.Rotation.Equals(Fragment.Rotation) || Published.Scale != Fragment.Scale)
+				{
+					Published = Fragment;
+					Changes.Add(ChunkContext.GetEntity(EntityIt));
+				}
+				continue;
+			}
+
+			// Presented where it is simulated again: the fragment goes.
+			const FMassEntityHandle EntityHandle = ChunkContext.GetEntity(EntityIt);
+			Removes.Add(EntityHandle);
+			if (FEntityMassState* StatePtr = GetState(Entity); StatePtr != nullptr && StatePtr->EntityHandle == EntityHandle)
+			{
+				StatePtr->bRenderOffsetStaged = false;
+			}
+		}
+	});
+
+	// An evaluation can reevaluate a transform, which can queue more entities, so the entries are taken out first.
+	FSceneGraphMassTransformQueue::FRenderOffsetFlush OffsetFlush(Queue);
+	for (const FSceneGraphMassTransformQueue::FEntry& Entry : OffsetFlush.GetEntries())
+	{
+		const verse::entity* Entity = Entry.Entity.Get();
+		// An entity that moved to another world is evaluated there: its flag and its Mass entity belong to that world.
+		const UWorld* EntityWorld = Entity ? Entity->GetWorld() : nullptr;
+		FEntityMassState* StatePtr = (Entity && (EntityWorld == nullptr || EntityWorld == World)) ? GetState(Entity) : nullptr;
+		if (StatePtr == nullptr || !StatePtr->bRenderOffsetDirty || !OwnsRenderOffsetMark(*StatePtr, Entry))
+		{
+			continue;
+		}
+		StatePtr->bRenderOffsetDirty = false;
+		if (StatePtr->bPendingDestroy)
+		{
+			continue;
+		}
+
+		if (StatePtr->IsLive())
+		{
+			// An entity that carries an offset was asked above.
+			FMassRenderOffsetFragment Fragment;
+			if (!StatePtr->bRenderOffsetStaged && TryBuildRenderOffset(Entity, Fragment))
+			{
+				StatePtr->bRenderOffsetStaged = true;
+				Adds.Add({StatePtr->EntityHandle, Fragment});
+			}
+		}
+		else if (StatePtr->IsAccumulating())
+		{
+			StagePendingRenderOffset(Entity, *StatePtr, /*bSkipReevaluation*/ false);
+		}
+	}
+	OffsetFlush.Finish(NumCarried + Adds.Num());
+
+	if (Adds.IsEmpty() && Removes.IsEmpty() && Changes.IsEmpty())
+	{
+		return;
+	}
+
+	// Mass is processing: the fragments to add and to remove, and the signal, go through one command that the end flush of the stage lands.
+	EntityManager.Defer().PushCommand<FMassDeferredChangeCompositionCommand>(
+		[WeakWorld = TWeakObjectPtr<const UWorld>(World), Adds = MoveTemp(Adds), Removes = MoveTemp(Removes), Changes = MoveTemp(Changes)](FMassEntityManager& Manager)
+		{
+			TArray<FMassEntityHandle> EntitiesToSignal;
+			EntitiesToSignal.Reserve(Adds.Num() + Removes.Num() + Changes.Num());
+			// Re-validated at execution: an entity may have been destroyed between push and flush.
+			const auto IsBuilt = [&Manager](const FMassEntityHandle EntityHandle)
+			{
+				return Manager.IsEntityValid(EntityHandle) && Manager.IsEntityBuilt(EntityHandle);
+			};
+			for (const FMassEntityHandle EntityHandle : Changes)
+			{
+				if (IsBuilt(EntityHandle))
+				{
+					EntitiesToSignal.Add(EntityHandle);
+				}
+			}
+			for (const FMassEntityHandle EntityHandle : Removes)
+			{
+				if (IsBuilt(EntityHandle))
+				{
+					Manager.RemoveFragmentFromEntity(EntityHandle, FMassRenderOffsetFragment::StaticStruct());
+					EntitiesToSignal.Add(EntityHandle);
+				}
+			}
+			for (const FPendingAdd& Add : Adds)
+			{
+				if (IsBuilt(Add.EntityHandle))
+				{
+					const FConstStructView FragmentView = FConstStructView::Make(Add.Fragment);
+					Manager.AddFragmentInstanceListToEntity(Add.EntityHandle, TConstArrayView<FConstStructView>(&FragmentView, 1));
+					EntitiesToSignal.Add(Add.EntityHandle);
+				}
+			}
+			if (!EntitiesToSignal.IsEmpty())
+			{
+				const UWorld* PinnedWorld = WeakWorld.Get();
+				if (UMassSignalSubsystem* SignalSubsystem = PinnedWorld ? UWorld::GetSubsystem<UMassSignalSubsystem>(PinnedWorld) : nullptr)
+				{
+					SignalSubsystem->SignalEntities(UE::Mass::Signals::RenderTransformChanged, EntitiesToSignal);
+				}
+			}
+		});
+}
+
+// Puts the render offset of an entity about to be built in its pending composition.
+static void StageInitialRenderOffset(const TNotNull<const verse::entity*> Entity, FEntityMassState& State)
+{
+	// A build does not reevaluate the transform itself: the offset is measured from the pose the handler leaves.
+	if (StagePendingRenderOffset(Entity, State, /*bSkipReevaluation*/ true))
+	{
+		if (FSceneGraphMassTransformQueue* Queue = FindTransformQueue(Entity))
+		{
+			Queue->AddCarriedRenderOffset();
+		}
+	}
+}
+
+// Puts the pose the transform of an entity about to be built has now in its pending FTransformFragment.
+// A transform that changed since the entity was initialized was not published: its component was not in the scene.
+static void RefreshPendingTransform(const TNotNull<const verse::entity*> Entity, FEntityMassState& State)
+{
+	if (const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
+	{
+		if (FInstancedStruct* PendingTransform = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FTransformFragment::StaticStruct())))
+		{
+			PendingTransform->GetMutable<FTransformFragment>().SetTransform(TransformComponent->GetGlobalFTransformDirect());
+		}
+	}
+}
+
 FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::GetEntityView);
@@ -1673,6 +2030,9 @@ static void BuildReservedMassEntityGroup(FMassEntityManager& EntityManager
 			{
 				DestroyedStatePtr->EntityHandle.Reset();
 				DestroyedStatePtr->CreationState = FEntityMassState::ECreationState::Consumed;
+				// As DestroyMassEntity does: a queued entry stops matching the handle reset above, and the offset went with the entity.
+				DestroyedStatePtr->bRenderOffsetDirty = false;
+				DestroyedStatePtr->bRenderOffsetStaged = false;
 			}
 			continue;
 		}
@@ -1686,6 +2046,8 @@ static void BuildReservedMassEntityGroup(FMassEntityManager& EntityManager
 			EntityManager.ReleaseReservedEntity(Request.EntityHandle);
 			Request.State->EntityHandle.Reset();
 			Request.State->CreationState = FEntityMassState::ECreationState::Consumed;
+			Request.State->bRenderOffsetDirty = false;
+			Request.State->bRenderOffsetStaged = false;
 			continue;
 		}
 
@@ -2045,6 +2407,11 @@ static void EnsureMassEntityCreatedInternal(TNotNull<verse::entity*> Entity, con
 		return;
 	}
 
+	// The entity is built at its render pose: no end-of-frame publication has evaluated it yet.
+	StageInitialRenderOffset(Entity, State);
+	// After the render offset: the handler may reevaluate the transform to answer, and the offset is measured from the pose that leaves.
+	RefreshPendingTransform(Entity, State);
+
 	// Seed the back-pointer fragment so each Mass entity carries a reference to its owning verse::entity.
 	const FVerseEntityFragment VerseEntityFragment(Entity);
 	AddInitializationFragmentToState(State, Entity, FConstStructView::Make(VerseEntityFragment));
@@ -2167,6 +2534,8 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 		// Same reason as the live branch below: the queue entry stops matching the handle reset above, so the flush skips it without clearing this flag,
 		// and a stuck flag would block every future re-queue for this entity.
 		State.bTransformDirty = false;
+		State.bRenderOffsetDirty = false;
+		State.bRenderOffsetStaged = false;
 	}
 	else if (State.EntityHandle.IsSet())
 	{
@@ -2190,6 +2559,8 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 
 		// Drop any pending transform publication: its queue entry no longer matches the (now reset) handle and the flush will skip it without touching this flag.
 		State.bTransformDirty = false;
+		State.bRenderOffsetDirty = false;
+		State.bRenderOffsetStaged = false;
 	}
 
 	// Clear the teardown flag so element-removal calls behave normally again if the owning entity is later re-added to the scene and a fresh Mass entity is created.
@@ -2203,6 +2574,18 @@ void ResetMassState(TNotNull<verse::entity*> Entity)
 
 } // namespace UE::SceneGraphAPI::Mass
 
+int32 UE::SceneGraphAPI::Mass::GNumQueuesWithRenderOffsetWork = 0;
+
+void FSceneGraphMassTransformQueue::SyncRenderOffsetWorkCount()
+{
+	const bool bHasWork = HasRenderOffsetWork();
+	if (bHasWork != bCountedRenderOffsetWork)
+	{
+		bCountedRenderOffsetWork = bHasWork;
+		UE::SceneGraphAPI::Mass::GNumQueuesWithRenderOffsetWork += bHasWork ? 1 : -1;
+	}
+}
+
 FSceneGraphMassTransformQueue::~FSceneGraphMassTransformQueue()
 {
 	// Release is idempotent, so the owner's earlier explicit call (timed before the phases are destroyed) stays the primary path.
@@ -2213,6 +2596,7 @@ void FSceneGraphMassTransformQueue::Release()
 {
 	// Clears the per-entity dirty flags the entries hold; abandoning them would silence those entities' publication forever.
 	UE::SceneGraphAPI::Mass::ReleaseDirtyTransformEntries(*this);
+	UE::SceneGraphAPI::Mass::ReleaseRenderOffsetEntries(*this);
 
 	// Tolerates an execution manager that is already gone at shutdown.
 	if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())

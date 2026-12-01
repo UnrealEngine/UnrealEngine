@@ -84,6 +84,9 @@ public:
 	 * False, the default, when it is drawn where it is simulated, and OutWorld is then not written.
 	 * Replicated is what the handler correlates by, as for TrackPredictedState, and need not be an object it tracks.
 	 * One that follows a tracked object is drawn with it.
+	 * What draws Replicated is not required to ask every frame.
+	 * So a handler that starts drawing it away from where it is simulated tells what draws it, as does one that changes or stops that.
+	 * For an entity's transform component, that is its render signal.
 	 * Game thread.
 	 */
 	virtual bool GetRenderTransform(const UObject* Replicated, FTransform& OutWorld) const

@@ -9,6 +9,7 @@
 #include "MassEngineTypes.h"
 #include "MassCommonFragments.h"
 #include "EntityMassHelper.h"
+#include "EntityMassTransformQueue.h"
 #include "Mass/EntityView.h"
 #include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -898,6 +899,12 @@ const FUpdateConnector& transform_component::GetTransformChangedConnector() cons
 
 void transform_component::SignalRenderTransformChanged()
 {
+	// Ahead of the connector test: a transform with no dependent still has a render offset to publish.
+	if (IsInScene())
+	{
+		UE::SceneGraphAPI::Mass::MarkRenderOffsetDirty(GetEntityChecked());
+	}
+
 	// Not connected: nothing listens to this transform and nothing follows it
 	if (TransformChangedConnector.IsConnected())
 	{
@@ -1402,7 +1409,8 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 	FUpdateConnectorList NewDependentTransformUpdateConnectors;
 	const EOriginBasedTransform OldOriginBased = OriginBasedTransform;
 	EOriginBasedTransform OriginBased = EOriginBasedTransform::No;
-	GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnectors, &NewDependentTag, &OriginBased);
+	const transform_component* DependentTransformComponent = nullptr;
+	GetDependentInformation(NewDependentTransform, NewDependentTransformUpdateConnectors, &NewDependentTag, &OriginBased, &DependentTransformComponent);
 	OriginBasedTransform = OriginBased;
 
 	bool bConnectorsMatch = NewDependentTransformUpdateConnectors == LastDependentTransformUpdateConnectors;
@@ -1498,6 +1506,29 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		OnTransformUpdated(TransformChangedSignal);
 	}
 
+	if (IsInScene())
+	{
+		// Where the entity is presented may have changed, and its render offset has to be evaluated again when it has.
+		// A change of its own is marked by SignalRenderTransformChanged, so only what comes from its parent or origin is handled here.
+		const bool bConsumedSignal = ConsumedSerial != LastUpdateTransformsSignalSerial;
+		if (!bChangedNotified && (bConsumedSignal || bOriginChanged))
+		{
+			// Nothing moved, yet its parent or origin signaled, or the entity went from one kind of origin to another.
+			// A signal that moves nothing is how the render signal of its parent or origin arrives: this entity is presented elsewhere with it.
+			// Rare, so always evaluated.
+			UE::SceneGraphAPI::Mass::MarkRenderOffsetDirty(GetEntityChecked());
+		}
+		else if (UE::SceneGraphAPI::Mass::HasAnyRenderOffsetWork())
+		{
+			// No world has a render offset queued or carried the rest of the time, and a move then looks nothing up.
+			// The entity moved, or was reevaluated with no signal behind it.
+			// Neither changes an offset of its own.
+			// Frequent, so evaluated only while its parent or origin has a render offset queued or carried.
+			// That is the one case where a move changes how far from where it is simulated the entity is presented.
+			UE::SceneGraphAPI::Mass::MarkDependentRenderOffsetDirty(GetEntityChecked(), DependentTransformComponent);
+		}
+	}
+
 	LastDependentTransform = NewDependentTransform;
 	if (!bConnectorsMatch)
 	{
@@ -1526,9 +1557,18 @@ void transform_component::ConditionalReevaluateOriginAndUpdateTransform()
 	ReevaluateOriginAndUpdateTransformInternal(TransformChangedSignal, EOriginChangedTransformBehavior::Default, ConsumedSerial);
 }
 
-void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag, EOriginBasedTransform* OutOriginBased) const
+void transform_component::GetDependentInformation(
+	FTransform& OutDependentTransform,
+	FUpdateConnectorList& OutDependentList,
+	FDependentTag* OutDependentTag,
+	EOriginBasedTransform* OutOriginBased,
+	const transform_component** OutDependentTransformComponent) const
 {
 	OutDependentList.Reset();
+	if (OutDependentTransformComponent)
+	{
+		*OutDependentTransformComponent = nullptr;
+	}
 	if (OutDependentTag)
 	{
 		*OutDependentTag = FDependentTag();
@@ -1576,6 +1616,10 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 			uint32 DependentSourceHash = OriginProxy->GetDependentTagSeed();
 			entity* DependentEntity = OriginProxy->GetEntity();
 			const transform_component* DependentTransComp = DependentEntity ? UE::SceneGraphAPI::GetRelevantTransformComponent(DependentEntity) : nullptr;
+			if (OutDependentTransformComponent)
+			{
+				*OutDependentTransformComponent = DependentTransComp;
+			}
 
 			ON_SCOPE_EXIT
 			{
@@ -1688,6 +1732,10 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 	{
 		if (const transform_component* OutDependentTransComp = UE::SceneGraphAPI::GetRelevantTransformComponent(Parent))
 		{
+			if (OutDependentTransformComponent)
+			{
+				*OutDependentTransformComponent = OutDependentTransComp;
+			}
 			// The graph's own read of the parent, not a <predicts> read of it.
 			// It heals the parent, and what the parent follows through origins is read after it.
 			OutDependentTransform = OutDependentTransComp->GetGlobalFTransformUntracked();

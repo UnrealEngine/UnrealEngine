@@ -3,21 +3,21 @@
 #include "Mesh/MassEngineRenderStateProcessors.h"
 
 #include "Mass/CommandBuffer.h"
-#include "Mass/EntityFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverProcessor.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
 #include "MassEndOfFrameSubsystem.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "MassEngineSceneUtils.h"
 #include "MassEngineTypes.h"
 #include "MassRenderStateBindings.h"
 #include "MassRenderStateCreatedTagCommands.h"
 #include "MassSignalSubsystem.h"
 #include "MassUpdateRenderStateContext.h"
+#include "Mesh/MassEngineMeshRenderPoseUtils.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassRenderStateHelper.h"
-#include "Mesh/MassRenderTransformFragments.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "RenderDeferredCleanup.h"
@@ -297,7 +297,7 @@ void UMassSetupRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
 		FMassEntityQuery& Query = BindingQueries[BindingIndex];
 
-		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		UE::MassEngine::RenderPose::AddRequirements(Query);
 		Binding.ConfigureSetupQuery(Query);
 		// Absent derived fragments: an entity is set up once per kind,
 		// and drops out of the query as soon as the deferred addition lands.
@@ -350,9 +350,8 @@ void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 		Query.AddRequirement(Bindings[BindingIndex].RenderStateFragmentType, EMassFragmentAccess::ReadWrite);
 		// Every kind's helper reads the entity transform, and the primitive helper's GetTransform asserts on it.
 		// Requiring it here keeps an entity whose transform was stripped ahead of its deferred render-fragment removal out of the pass.
-		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-		// The mesh helper's GetTransform draws the render-only pose when the entity carries one.
-		Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+		UE::MassEngine::RenderPose::AddRequirements(Query);
+		UE::MassEngine::Mesh::AddMeshRenderTransformOverrideRequirement(Query);
 		Query.AddTagRequirement(Bindings[BindingIndex].SceneProxyCreatedTagType, EMassFragmentPresence::None);
 	}
 }
@@ -446,8 +445,8 @@ void UMassRenderStateDirtyUpdateProcessor::ConfigureQueries(const TSharedRef<FMa
 		Query.AddRequirement(Bindings[BindingIndex].RenderStateFragmentType, EMassFragmentAccess::ReadWrite);
 		// As in the create pass: the helpers read the transform with checked accessors,
 		// and the light and sprite kinds keep their render state past a transform removal until their own fragments go.
-		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-		Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+		UE::MassEngine::RenderPose::AddRequirements(Query);
+		UE::MassEngine::Mesh::AddMeshRenderTransformOverrideRequirement(Query);
 	}
 }
 

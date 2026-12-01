@@ -9,9 +9,9 @@
 #include "Mass/ExecutionContext.h"
 #include "MassRenderStateBindings.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassEngineMeshRenderPoseUtils.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassRenderStateHelper.h"
-#include "Mesh/MassRenderTransformFragments.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -33,7 +33,7 @@ namespace UE::MassEngine::RenderState
 		{
 			ConfigureStaticMeshAuthoredRequirements(Query);
 			Query.AddRequirement<FMassCustomPrimitiveDataFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-			Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+			UE::MassEngine::Mesh::AddMeshRenderTransformOverrideRequirement(Query);
 			Query.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::None);
 		}
 
@@ -45,16 +45,15 @@ namespace UE::MassEngine::RenderState
 #if WITH_EDITOR
 			const FMassEditorVisualizationFragment* EditorFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationFragment>();
 #endif // WITH_EDITOR
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const UE::MassEngine::Mesh::FMeshRenderPoseChunkView RenderPoseView(Context);
 			const TConstArrayView<FMassCustomPrimitiveDataFragment> CustomPrimitiveDataFragments = Context.GetFragmentView<FMassCustomPrimitiveDataFragment>();
-			const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				FMassRenderPrimitiveFragment RenderPrimitiveFragment;
 				RenderPrimitiveFragment.bIsVisible = true;
 				RenderPrimitiveFragment.LocalBounds = StaticMeshFragment.Mesh.Get()->GetBounds();
-				const FTransformFragment RenderTransformFragment(UE::MassEngine::Mesh::GetRenderTransform(TransformFragments, RenderTransformOverrideFragments, *EntityIt));
+				const FTransformFragment RenderTransformFragment(RenderPoseView.GetMeshRenderTransform(*EntityIt));
 				RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransformFragment.GetTransform());
 				if (!CustomPrimitiveDataFragments.IsEmpty())
 				{

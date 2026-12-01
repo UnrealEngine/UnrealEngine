@@ -43,13 +43,15 @@
 //                       raises TransformChanged, for the simulation consumers
 //  TG_EndPhysics      physics post tick
 //                       simulated pose -> SceneGraph queue
-//  before FrameEnd    mesh_component render override/offset
+//  before FrameEnd    mesh_component render transform override
 //                       raises RenderTransformChanged
 //  end of frame       SendAllEndOfFrameUpdates: the Mass end-of-frame pass runs at the exit of the SceneGraph EndFrame window,
 //                     whatever tick groups ran this frame
 //    Setup stage      USceneGraphTransformPublicationProcessor  UMassSetupRenderStateProcessor                 UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor
 //                       queued poses -> FTransformFragment        derived render-state fragments land at the      batches new candidates, re-batches a re-keyed instance
 //                       raises TransformChanged                   stage-end command flush
+//                       render offsets -> FMassRenderOffsetFragment
+//                       raises RenderTransformChanged
 //    Apply stage                                                UMassRenderStateDirtyUpdateProcessor            UMassDirtyRenderISMInstanceProcessor
 //                                                                 moves the proxy in place, rebuilds it on       same mirror sign: slot rewritten in place
 //                                                                 the other changes                               flipped sign: re-keyed, re-batched at the next pass

@@ -165,7 +165,8 @@ public:
 	 * See UE::SceneGraphAPI::GetRenderGlobalFTransform.
 	 * The signal reaches what listens to this transform and to every transform that follows it, as a move does.
 	 * Whatever draws from them then reads where to draw again.
-	 * Mass and replication are not told: nothing they hold changed.
+	 * The Mass render offset of the entity is evaluated again, see UE::SceneGraphAPI::Mass::MarkRenderOffsetDirty.
+	 * Replication is not told: nothing it holds changed.
 	 * A listener cannot tell the signal from a move.
 	 * One that takes it for a write of the transform sees a write pending for as long as the offset moves.
 	 * The actor transform bridge does, where it pushes entity writes to its actor.
@@ -315,8 +316,14 @@ private:
 	 * An origin that is not an entity answers ActorOrigin.
 	 * An entity origin answers EntityOrigin, or ActorOrigin when the entity it follows answers so.
 	 * A parent hands down its own answer, and no dependency answers No.
+	 * OutDependentTransformComponent is the transform component of the entity this one follows, null when it follows none.
 	 */
-	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag = nullptr, EOriginBasedTransform* OutOriginBased = nullptr) const;
+	void GetDependentInformation(
+		FTransform& OutDependentTransform,
+		FUpdateConnectorList& OutDependentList,
+		FDependentTag* OutDependentTag = nullptr,
+		EOriginBasedTransform* OutOriginBased = nullptr,
+		const transform_component** OutDependentTransformComponent = nullptr) const;
 	void InitializeTransformDependency();
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);

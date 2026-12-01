@@ -9,15 +9,16 @@
 #include "Mass/ExecutionContext.h"
 #include "MassDestroyRenderStateContext.h"
 #include "MassEndOfFrameSubsystem.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "MassEngineSceneUtils.h"
 #include "MassSignalSubsystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassEngineMeshRenderPoseUtils.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
-#include "Mesh/MassRenderTransformFragments.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "Mesh/MassStaticMeshRenderStateBinding.h"
 #include "Misc/HashBuilder.h"
@@ -152,8 +153,8 @@ UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::UMassInstantiateStat
 
 void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	UE::MassEngine::RenderPose::AddRequirements(EntityQuery);
+	UE::MassEngine::Mesh::AddMeshRenderTransformOverrideRequirement(EntityQuery);
 	UE::MassEngine::RenderState::ConfigureStaticMeshAuthoredRequirements(EntityQuery);
 	// An instance never carries its own primitive render state.
 	// That lives on the group entity this pass creates.
@@ -309,11 +310,10 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			uint32 NumMirrored = 0;
 			if (bSplitMirrored)
 			{
-				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
-				const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
+				const UE::MassEngine::Mesh::FMeshRenderPoseChunkView RenderPoseView(Context);
 				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					const FTransform RenderTransform = UE::MassEngine::Mesh::GetRenderTransform(TransformFragments, RenderTransformOverrideFragments, *EntityIt);
+					const FTransform RenderTransform = RenderPoseView.GetMeshRenderTransform(*EntityIt);
 					NumMirrored += UE::MassEngine::Mesh::IsMirrored(RenderTransform) ? 1 : 0;
 				}
 			}
@@ -377,8 +377,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			const FMassStaticMeshFragment& StaticMeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassVisualizationMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassVisualizationMeshFragment>();
 			const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = Context.GetConstSharedFragmentPtr<FMassOverrideMaterialsFragment>();
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
+			const UE::MassEngine::Mesh::FMeshRenderPoseChunkView RenderPoseView(Context);
 #if WITH_EDITOR
 			const FMassEditorVisualizationFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationFragment>();
 #else
@@ -406,7 +405,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FTransform RenderTransform = UE::MassEngine::Mesh::GetRenderTransform(TransformFragments, RenderTransformOverrideFragments, *EntityIt);
+				const FTransform RenderTransform = RenderPoseView.GetMeshRenderTransform(*EntityIt);
 				const int32 SignIndex = bSplitMirrored && UE::MassEngine::Mesh::IsMirrored(RenderTransform) ? 1 : 0;
 				if (!ISMEntityInfos[SignIndex])
 				{
@@ -510,8 +509,10 @@ void UMassDirtyRenderISMInstanceProcessor::InitializeInternal(UObject& Owner, co
 	{
 		if (UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>())
 		{
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::RenderTransformChanged);
+			for (const FName RenderPoseSignal : UE::MassEngine::RenderPose::GetSignals())
+			{
+				SubscribeToSignal(*SignalSubsystem, RenderPoseSignal);
+			}
 			// A visual property change swaps the shared fragments the instance's ISM group was keyed on;
 			// the slow path below re-keys the instance into a group matching the new values.
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshVisualPropertyChanged);
@@ -524,8 +525,8 @@ void UMassDirtyRenderISMInstanceProcessor::InitializeInternal(UObject& Owner, co
 
 void UMassDirtyRenderISMInstanceProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	UE::MassEngine::RenderPose::AddRequirements(EntityQuery);
+	UE::MassEngine::Mesh::AddMeshRenderTransformOverrideRequirement(EntityQuery);
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
@@ -566,8 +567,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
 			FMassPrimitiveRenderStateFragment* RenderStateFragment = Context.GetLinkedEntityFragmentPtr<FMassPrimitiveRenderStateFragment>();
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
+			const UE::MassEngine::Mesh::FMeshRenderPoseChunkView RenderPoseView(Context);
 
 			// Either kind of change - a moved slot or a tombstoned one - invalidates the group's cached bounds; a moved slot also needs pushing to the GPU.
 			bool bGroupInstanceDataChanged = false;
@@ -594,11 +594,10 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				SignalsForEntity.Reset();
 				EntitySignals.GetSignalsForEntity(Context.GetEntity(*EntityIt), SignalsForEntity);
 
-				// A simulated move and a render-only pose change can land in the same frame.
+				// A simulated move and a render pose change can land in the same frame.
 				// Both only rewrite the slot.
-				const int32 NumTransformSignals = static_cast<int32>(SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged))
-					+ static_cast<int32>(SignalsForEntity.Contains(UE::Mass::Signals::RenderTransformChanged));
-				const FTransform RenderTransform = UE::MassEngine::Mesh::GetRenderTransform(TransformFragments, RenderTransformOverrideFragments, *EntityIt);
+				const int32 NumTransformSignals = UE::MassEngine::RenderPose::CountSignals(SignalsForEntity);
+				const FTransform RenderTransform = RenderPoseView.GetMeshRenderTransform(*EntityIt);
 				// Only a mirror-split mesh keeps a separate reverse-culled group, so only there does a determinant sign flip change
 				// group membership; the in-place fast path cannot move the instance, so a mismatch takes the slow path's re-key.
 				// A non-split mesh holds both signs in one group, so its instances never re-key on a sign flip.
@@ -610,8 +609,14 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				{
 					// Fast path: just update the CPU-side slot.
 					// The group is queued for one UpdateInstances after the signal pass (instances can span chunks), pushing the change to the GPU without tearing the SceneProxy down.
-					ISMDescFragment->PerInstanceSMData[InstanceIndex] = RenderTransform.ToMatrixWithScale();
-					bGroupInstanceDataChanged = true;
+					// A render pose signal can leave the mesh where it is rendered: a change of the render offset under a mesh override does.
+					// The group is then left alone.
+					const FMatrix InstanceMatrix = RenderTransform.ToMatrixWithScale();
+					if (ISMDescFragment->PerInstanceSMData[InstanceIndex].Transform != InstanceMatrix)
+					{
+						ISMDescFragment->PerInstanceSMData[InstanceIndex] = InstanceMatrix;
+						bGroupInstanceDataChanged = true;
+					}
 				}
 				else
 				{

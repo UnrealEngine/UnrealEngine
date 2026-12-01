@@ -5,6 +5,7 @@
 #include "Audio/MassActiveSoundHandle.h"
 #include "Audio/MassEngineActiveSoundFragments.h"
 #include "Mass/EntityElementTypes.h"
+#include "Math/Transform.h"
 
 #include "MassActiveSoundStateFragment.generated.h"
 
@@ -37,4 +38,10 @@ struct FMassActiveSoundStateFragment : public FMassFragment
 	 * Its presence is what lets the update pass retry on the next playback signal.
 	 */
 	EMassActiveSoundPlayState AppliedPlayState = EMassActiveSoundPlayState::Stopped;
+
+	/**
+	 * The render pose the device was last given for the sound.
+	 * A render pose signal can leave it as it was, as a change of a mesh's render transform override does, and then nothing is sent.
+	 */
+	FTransform AppliedTransform = FTransform::Identity;
 };

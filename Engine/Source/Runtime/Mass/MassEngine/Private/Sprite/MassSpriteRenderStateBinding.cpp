@@ -5,9 +5,9 @@
 #if WITH_EDITOR
 
 #include "Mass/CommandBuffer.h"
-#include "Mass/EntityFragments.h"
 #include "Mass/EntityQuery.h"
 #include "Mass/ExecutionContext.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "MassRenderStateBindings.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
@@ -29,7 +29,7 @@ namespace UE::MassEngine::RenderState
 			// which keeps it from matching this query every frame.
 			const FMassEditorSpriteFragment& SpriteFragment = Context.GetConstSharedFragment<FMassEditorSpriteFragment>();
 			const FMassEditorSpriteVisualizationFragment* VisualizationFragment = Context.GetConstSharedFragmentPtr<FMassEditorSpriteVisualizationFragment>();
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const UE::MassEngine::RenderPose::FChunkView RenderPoseView(Context);
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
@@ -37,7 +37,7 @@ namespace UE::MassEngine::RenderState
 
 				FMassEditorSpriteRenderStateFragment RenderStateFragment;
 				RenderStateFragment.CreateRenderStateHelper<FMassSpriteRenderStateHelper>(Entity, &EntityManager, SpriteFragment, VisualizationFragment
-					, TransformFragments[*EntityIt].GetTransform());
+					, RenderPoseView.GetRenderTransform(*EntityIt));
 				Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(Entity, MoveTemp(RenderStateFragment));
 			}
 		}

@@ -4,20 +4,32 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "ActiveSound.h"
 #include "Audio/MassEngineActiveSoundFragments.h"
+#include "AudioDevice.h"
+#include "CoreGlobals.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "EntityTestUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/WorldSettings.h"
+#include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "MassEngineRenderPoseFragments.h"
+#include "MassEngineTypes.h"
+#include "MassSignalSubsystem.h"
 #include "Misc/NotNull.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphTestFixtures.h"
+#include "Sound/SoundBase.h"
 #include "SoundComponent.h"
 #include "StructUtils/StructView.h"
+#include "TransformEntityComponent.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -28,8 +40,8 @@
  * A sound entering the scene carries MassEngine's audio fragments instead of a UAudioComponent, and keeps them in step with its Verse setters.
  * The disabled console variable stays on the UAudioComponent path, and an editor world keeps the proxy actor whatever the console variable says.
  *
- * Nothing here asserts on a live sound: an automation process has no audio device to start one on,
- * and the sound asset a default sound_component points at resolves to nothing, so both presentations reach the same silence by different routes.
+ * Only ActiveSoundFollowsTheRenderPose asserts on a live sound, on a plain Mass entity and where the process has an audio device.
+ * The sound asset a default sound_component points at resolves to nothing, so both presentations reach the same silence by different routes.
  * The fragments and the absence of the component are what distinguishes the two paths without a device.
  * What the passes do reach without a device is the playback state they attach, the pending tag they consume and the trigger queue they drop.
  * That is what the assertions below cover.
@@ -660,6 +672,194 @@ bool FSceneGraphMassAudioParameterReadsBackDuringProcessingTest::RunTest(const F
 	}
 
 	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// While the world's movement handler draws a sound's entity away from where it is simulated, the transform publication stages its render offset.
+// The render signal is raised on the entity the sound's entity follows, as a correction of a parent raises it.
+// The render signal that ends the offset removes it.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioRenderOffsetFollowsParentTest, UE_TEST_NAME_ROOT ".RenderOffsetFollowsParent"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioRenderOffsetFollowsParentTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassAudio{UE::SceneGraphConfig::MassAudioEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
+
+	verse::entity* Parent = Fixture.CreateDetachedChild(*this);
+	verse::entity* Child = nullptr;
+	verse::sound_component* Sound = nullptr;
+	{
+		// The Verse class is abstract.
+		// Its concrete subclasses are generated per MetaSound asset, and no test project carries one.
+		FScopedAllowAbstractClassAllocation AllowAbstract;
+		Sound = Fixture.CreateDetachedChildWith<verse::sound_component>(*this, Child);
+	}
+	if (!Parent || !Sound)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the parent to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Parent }));
+	UTEST_TRUE(TEXT("Adding the sound child under its parent succeeds"), Parent->AddEntitiesNative({ Child }));
+	UTEST_NOT_NULL(TEXT("The sound presents through Mass"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassActiveSoundFragment>());
+	verse::transform_component* ParentTransform = Parent->GetComponentByType<verse::transform_component>();
+	verse::transform_component* ChildTransform = Child->GetComponentByType<verse::transform_component>();
+	UTEST_NOT_NULL(TEXT("The parent has a transform"), ParentTransform);
+	UTEST_NOT_NULL(TEXT("The sound child has a transform"), ChildTransform);
+
+	// The nodes registered at scene entry are placed in the graph by the first Execute: a signal raised before it waits a frame.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+
+	// Rotated about an axis the offset does not turn about, so an offset rotation taken on the wrong side of the simulated one shows.
+	const FQuat ParentRotation(FVector::RightVector, UE_PI / 5.0);
+	ParentTransform->SetLocalFTransform(FTransform(ParentRotation, FVector(50.0, 0.0, 0.0)));
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	const FTransform SimulatedTransform = ChildTransform->GetGlobalFTransform();
+	UTEST_TRUE(TEXT("The sound child follows the rotation of its parent"), SimulatedTransform.GetRotation().Equals(ParentRotation));
+	const auto FindRenderOffset = [Child]()
+	{
+		return UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderOffsetFragment>();
+	};
+	UTEST_NULL(TEXT("A move of what the sound follows stages no render offset"), FindRenderOffset());
+
+	// A smoothing offset: a world translation, and a rotation about the drawn pose.
+	const FVector OffsetTranslation(0.0, 0.0, 120.0);
+	const FQuat OffsetRotation(FVector::ForwardVector, UE_PI / 8.0);
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*Fixture.WorldWrapper.GetTestWorld());
+	Handler.Drawn = ChildTransform;
+	Handler.Simulated = FTransform((OffsetRotation * SimulatedTransform.GetRotation()).GetNormalized(), SimulatedTransform.GetLocation() + OffsetTranslation);
+	ParentTransform->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	const FMassRenderOffsetFragment* OffsetFragment = FindRenderOffset();
+	UTEST_NOT_NULL(TEXT("The offset is staged on the render signal of the sound's parent"), OffsetFragment);
+	UTEST_TRUE(TEXT("The fragment carries the offset"), OffsetFragment->Translation.Equals(OffsetTranslation) && OffsetFragment->Rotation.Equals(OffsetRotation));
+
+	Handler.Drawn = nullptr;
+	ParentTransform->SignalRenderTransformChanged();
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	UTEST_NULL(TEXT("The render signal that ends the offset takes the offset back"), FindRenderOffset());
+
+	return TestTrue(TEXT("Removing the parent from the scene succeeds"), Parent->RemoveFromParentNative());
+}
+
+//-----------------------------------------------------------------------------
+// A sound starts at the render pose of its entity and follows it: the assertions read the transform the audio device holds for the sound.
+// Driven from a plain Mass entity playing an engine sound, since no test project carries a MetaSound for a sound_component to play.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioActiveSoundFollowsRenderPoseTest, UE_TEST_NAME_ROOT ".ActiveSoundFollowsTheRenderPose"
+	, SceneGraphTestFixtures::WorldTestFlags)
+
+bool FSceneGraphMassAudioActiveSoundFollowsRenderPoseTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+
+	// The device the Mass audio passes resolve for the world.
+	FAudioDevice* AudioDevice = World->GetAudioDeviceRaw();
+	if (!AudioDevice && GEngine)
+	{
+		AudioDevice = GEngine->GetMainAudioDeviceRaw();
+	}
+	if (!AudioDevice)
+	{
+		AddInfo(TEXT("Skipped: the process has no audio device to start a sound on."));
+		return true;
+	}
+	// The assertions read the sounds of the device from the game thread, which the device allows only while no audio thread runs.
+	if (!IsInAudioThread())
+	{
+		AddInfo(TEXT("Skipped: the process runs an audio thread, so the game thread cannot read the sounds of the device."));
+		return true;
+	}
+
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Engine/EngineSounds/WhiteNoise.WhiteNoise"));
+	UTEST_NOT_NULL(TEXT("The engine sound loads"), Sound);
+	UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+	FMassActiveSoundAssetsFragment AssetsFragment;
+	AssetsFragment.Sound = Sound;
+	FMassArchetypeSharedFragmentValues SharedFragmentValues;
+	SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(AssetsFragment));
+
+	// The composition declares the const shared fragment, so CreateEntity does not derive a second archetype from the shared values.
+	FMassElementBitSet Composition;
+	Composition.Add<FTransformFragment>();
+	Composition.Add<FMassRenderOffsetFragment>();
+	Composition.Add<FMassActiveSoundFragment>();
+	Composition.Add<FMassActiveSoundAssetsFragment>();
+	const FMassArchetypeHandle Archetype = EntityManager.CreateArchetype(Composition, FMassArchetypeCreationParams{TEXT("MassActiveSoundRenderPoseTest")});
+	const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype, SharedFragmentValues);
+
+	// The offset is on the entity before its sound starts, so the start is its first reader.
+	const FVector SimulatedLocation(0.0, 0.0, 100.0);
+	const FVector StartOffset(30.0, 0.0, 0.0);
+	EntityManager.GetFragmentDataChecked<FTransformFragment>(Entity).SetTransform(FTransform(SimulatedLocation));
+	EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Entity) = FMassRenderOffsetFragment{.Translation = StartOffset};
+	EntityManager.GetFragmentDataChecked<FMassActiveSoundFragment>(Entity).PlayState = EMassActiveSoundPlayState::Playing;
+
+	const auto FindActiveSound = [AudioDevice, Sound, World]() -> FActiveSound*
+	{
+		for (FActiveSound* ActiveSound : AudioDevice->GetActiveSounds())
+		{
+			if (ActiveSound && ActiveSound->GetSound() == Sound && ActiveSound->GetWorld() == World)
+			{
+				return ActiveSound;
+			}
+		}
+		return nullptr;
+	};
+
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	FActiveSound* ActiveSound = FindActiveSound();
+	UTEST_NOT_NULL(TEXT("The audio device plays the sound of the entity"), ActiveSound);
+	TestTrue(TEXT("A sound starts at the render pose of its entity"), ActiveSound->Transform.GetLocation().Equals(SimulatedLocation + StartOffset));
+
+	// A render pose signal that leaves the pose where it was moves no sound: a change of a mesh's render transform override raises one.
+	// The transform the device holds is moved aside first, so a transform applied again would bring it back.
+	const FVector AsideLocation(-500.0, 0.0, 0.0);
+	ActiveSound->Transform.SetLocation(AsideLocation);
+	SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderTransformChanged, Entity);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	ActiveSound = FindActiveSound();
+	UTEST_NOT_NULL(TEXT("The sound keeps playing through a signal that moves nothing"), ActiveSound);
+	TestTrue(TEXT("A render pose signal with an unchanged pose applies no transform to the playing sound"), ActiveSound->Transform.GetLocation().Equals(AsideLocation));
+
+	const FVector FadedOffset(10.0, -20.0, 0.0);
+	EntityManager.GetFragmentDataChecked<FMassRenderOffsetFragment>(Entity).Translation = FadedOffset;
+	SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderTransformChanged, Entity);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	ActiveSound = FindActiveSound();
+	UTEST_NOT_NULL(TEXT("The sound keeps playing through an offset change"), ActiveSound);
+	TestTrue(TEXT("A render offset change moves the playing sound"), ActiveSound->Transform.GetLocation().Equals(SimulatedLocation + FadedOffset));
+
+	EntityManager.RemoveFragmentFromEntity(Entity, FMassRenderOffsetFragment::StaticStruct());
+	SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderTransformChanged, Entity);
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	ActiveSound = FindActiveSound();
+	UTEST_NOT_NULL(TEXT("The sound keeps playing once the offset is gone"), ActiveSound);
+	TestTrue(TEXT("A sound whose entity loses its offset returns to the simulated pose"), ActiveSound->Transform.GetLocation().Equals(SimulatedLocation));
+
+	// Stops the sound: the device drops it on its next update.
+	EntityManager.DestroyEntity(Entity);
 	return true;
 }
 

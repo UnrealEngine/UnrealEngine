@@ -105,14 +105,15 @@ private:
 	class FPrimitiveComponent;
 #endif // WITH_EDITOR
 
-	/** The authored decal fragments of the entity, read by handle. */
+	/** The authored decal fragments of the entity and its render pose, read by handle. */
 	struct FAuthoredFragments
 	{
 		const FMassDecalFragment& Decal;
 
 		const FMassDecalInstanceFragment& Instance;
 
-		const FTransform& Transform;
+		/** The entity's render pose, composed when read. */
+		FTransform Transform;
 	};
 
 	/**

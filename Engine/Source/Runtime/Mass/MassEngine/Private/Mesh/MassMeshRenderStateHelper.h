@@ -21,7 +21,7 @@ public:
 	FMassMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment);
 	virtual ~FMassMeshRenderStateHelper() override = default;
 
-	/** The render-only pose when the entity carries one (FMassRenderTransformOverrideFragment), else the simulated transform. */
+	/** The mesh's render transform override when it has one, else the entity's render pose. */
 	virtual FTransform GetTransform() const override;
 
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;

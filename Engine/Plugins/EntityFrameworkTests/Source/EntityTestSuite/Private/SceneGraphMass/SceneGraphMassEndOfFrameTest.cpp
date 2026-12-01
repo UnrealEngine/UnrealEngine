@@ -6,10 +6,12 @@
 
 #include "CoreGlobals.h"
 #include "Engine/World.h"
+#include "EntityTestUtils.h"
 #include "Mass/EntityManager.h"
 #include "Mass/Processor.h"
 #include "MassEndOfFrameSubsystem.h"
 #include "Misc/CoreDelegates.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "SceneGraphMassTestTypes.h"
 #include "SceneGraphTestFixtures.h"
 #include "TransformEntityComponent.h"
@@ -275,7 +277,7 @@ bool FSceneGraphMassEndOfFrameStageWorkTest::RunTest(const FString& Parameters)
 
 /**
  * The Setup stage is skipped once none of its processors has work, and runs whole once one has.
- * The transform publication processor owns no query and answers for the world's transform queue, empty once the fixture's entities published.
+ * The transform publication processor answers for the world's transform queue, empty once the fixture's entities published.
  * The recorder joins Setup with no work of its own.
  * A transform queued after the tick runs the stage with the recorder in it, then the recorder claims work of its own.
  */
@@ -324,6 +326,71 @@ bool FSceneGraphMassEndOfFrameSetupStageWorkTest::RunTest(const FString& Paramet
 	UTEST_TRUE(TEXT("The world ticks another frame"), Harness.TickNextFrame());
 	World->SendAllEndOfFrameUpdates();
 	UTEST_EQUAL(TEXT("The Setup stage runs once a processor has work"), Recorder->ExecutionCount, CountAfterDrain + 2);
+	return true;
+}
+
+/**
+ * An entity presented away from where it is simulated is asked about on every pass, so the Setup stage runs while one carries a render offset.
+ * The stage is skipped again once that entity left the scene.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassEndOfFrameCarriedRenderOffsetTest, TEST_NAME_ROOT ".SetupStageRunsWhileRenderOffsetIsCarried", WorldTestFlags)
+bool FSceneGraphMassEndOfFrameCarriedRenderOffsetTest::RunTest(const FString& Parameters)
+{
+	const FScopedBoolCVar DeferPublication{TEXT("SceneGraph.Mass.DeferTransformPublication"), true};
+	SceneGraphMassEndOfFrameTests::FHarness Harness;
+	if (!Harness.Initialize(*this, /*bWithRecordingProcessor*/ false))
+	{
+		return false;
+	}
+	UWorld* World = Harness.GetWorld();
+
+	UEntityMassEndOfFrameRecordingTestProcessor* Recorder = NewObject<UEntityMassEndOfFrameRecordingTestProcessor>(Harness.Subsystem);
+	Recorder->bHasPendingWork = false;
+	FMassEndOfFrameSubsystemTestAccess::AppendToSetupStage(*Harness.Subsystem, *Recorder);
+
+	verse::entity* Child = nullptr;
+	verse::transform_component* TransformComponent = Harness.Fixture.CreateDetachedChildWith<verse::transform_component>(*this, Child);
+	UTEST_NOT_NULL(TEXT("The child carries a transform component"), TransformComponent);
+	UTEST_TRUE(TEXT("The child joins the scene"), Harness.Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	// The first frames publish the transforms the entity creations queued.
+	for (int32 DrainFrame = 0; DrainFrame < 2; ++DrainFrame)
+	{
+		UTEST_TRUE(TEXT("The world ticks a drain frame"), Harness.TickNextFrame());
+		World->SendAllEndOfFrameUpdates();
+	}
+	const int32 CountAfterDrain = Recorder->ExecutionCount;
+
+	FEntityTestHelpers::FScopedRenderOffsetHandler Handler(*World);
+	UTEST_TRUE(TEXT("The world ticks a frame"), Harness.TickNextFrame());
+	World->SendAllEndOfFrameUpdates();
+	UTEST_EQUAL(TEXT("The Setup stage is skipped while the handler presents nothing away"), Recorder->ExecutionCount, CountAfterDrain);
+
+	// The render signal brings the pass that stages the offset.
+	// The frames after it have nothing queued.
+	Handler.Drawn = TransformComponent;
+	Handler.Simulated = TransformComponent->GetGlobalFTransform();
+	Handler.Offset = FVector(0.0, 0.0, 50.0);
+	TransformComponent->SignalRenderTransformChanged();
+	constexpr int32 NumCarriedFrames = 3;
+	for (int32 CarriedFrame = 0; CarriedFrame < NumCarriedFrames; ++CarriedFrame)
+	{
+		UTEST_TRUE(TEXT("The world ticks a frame with the offset carried"), Harness.TickNextFrame());
+		World->SendAllEndOfFrameUpdates();
+	}
+	UTEST_EQUAL(TEXT("The Setup stage runs on every pass while an offset is carried"), Recorder->ExecutionCount, CountAfterDrain + NumCarriedFrames);
+
+	// The pass that follows the removal finds no entity left to ask about.
+	UTEST_TRUE(TEXT("The child leaves the scene"), Child->RemoveFromParentNative());
+	UTEST_TRUE(TEXT("The world ticks the frame of the removal"), Harness.TickNextFrame());
+	World->SendAllEndOfFrameUpdates();
+	const int32 CountAfterRemoval = Recorder->ExecutionCount;
+	for (int32 IdleFrame = 0; IdleFrame < 2; ++IdleFrame)
+	{
+		UTEST_TRUE(TEXT("The world ticks a frame with no offset left"), Harness.TickNextFrame());
+		World->SendAllEndOfFrameUpdates();
+	}
+	UTEST_EQUAL(TEXT("The Setup stage is skipped again once the entity that carried the offset is gone"), Recorder->ExecutionCount, CountAfterRemoval);
 	return true;
 }
 

@@ -339,7 +339,7 @@ protected:
 	bool bCreateGatedOut = false;
 
 	/**
-	 * Whether the last transform CreateRenderState or UpdateTransform published was a render-only pose (FMassRenderTransformOverrideFragment):
+	 * Whether the last transform CreateRenderState or UpdateTransform published was a render-only pose (UE::MassEngine::Mesh::HasRenderOnlyPose):
 	 * the return to the simulated transform once it is cleared snaps too.
 	 */
 	bool bPoseOverridden = false;

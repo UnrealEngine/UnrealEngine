@@ -11,6 +11,7 @@
 #include "Mass/EntityFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "MassEndOfFrameSubsystem.h"
+#include "MassEngineRenderPoseUtils.h"
 #include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshUtils.h"
@@ -146,7 +147,7 @@ void UMassActiveSoundStartProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 {
 	EntityQuery.AddRequirement<FMassActiveSoundStateFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassActiveSoundFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	UE::MassEngine::RenderPose::AddRequirements(EntityQuery);
 	EntityQuery.AddRequirement<FMassActiveSoundParametersFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FMassActiveSoundAssetsFragment>(EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassActiveSoundStartPendingTag>(EMassFragmentPresence::All);
@@ -164,7 +165,7 @@ void UMassActiveSoundStartProcessor::Execute(FMassEntityManager& EntityManager, 
 			{
 				const TArrayView<FMassActiveSoundStateFragment> StateFragments = Context.GetMutableFragmentView<FMassActiveSoundStateFragment>();
 				const TConstArrayView<FMassActiveSoundFragment> AudioFragments = Context.GetFragmentView<FMassActiveSoundFragment>();
-				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+				const UE::MassEngine::RenderPose::FChunkView RenderPoseView(Context);
 				const TArrayView<FMassActiveSoundParametersFragment> ParametersFragments = Context.GetMutableFragmentView<FMassActiveSoundParametersFragment>();
 				const FMassActiveSoundAssetsFragment* AssetsFragment = Context.GetConstSharedFragmentPtr<FMassActiveSoundAssetsFragment>();
 
@@ -173,8 +174,10 @@ void UMassActiveSoundStartProcessor::Execute(FMassEntityManager& EntityManager, 
 					FMassActiveSoundStateFragment& StateFragment = StateFragments[*EntityIt];
 					FMassActiveSoundParametersFragment* ParametersFragment = ParametersFragments.IsEmpty() ? nullptr : &ParametersFragments[*EntityIt];
 
-					StateFragment.AppliedPlayState = UE::MassEngine::ActiveSound::Private::ApplyPlayState(*AudioDevice, World, StateFragment
-						, TransformFragments[*EntityIt].GetTransform(), AudioFragments[*EntityIt], AssetsFragment, ParametersFragment);
+					const FTransform Transform = RenderPoseView.GetRenderTransform(*EntityIt);
+					StateFragment.AppliedPlayState = UE::MassEngine::ActiveSound::Private::ApplyPlayState(*AudioDevice, World, StateFragment, Transform
+						, AudioFragments[*EntityIt], AssetsFragment, ParametersFragment);
+					StateFragment.AppliedTransform = Transform;
 
 					// The publisher empties the queue on every playback transition, so what is queued was fired after the last one.
 					if (ParametersFragment)
@@ -210,7 +213,10 @@ void UMassActiveSoundUpdateProcessor::InitializeInternal(UObject& Owner, const T
 	{
 		if (UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>())
 		{
-			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
+			for (const FName RenderPoseSignal : UE::MassEngine::RenderPose::GetSignals())
+			{
+				SubscribeToSignal(*SignalSubsystem, RenderPoseSignal);
+			}
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::ActiveSoundPlaybackChanged);
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::ActiveSoundParametersChanged);
 		}
@@ -221,7 +227,7 @@ void UMassActiveSoundUpdateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 {
 	EntityQuery.AddRequirement<FMassActiveSoundStateFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassActiveSoundFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	UE::MassEngine::RenderPose::AddRequirements(EntityQuery);
 	EntityQuery.AddRequirement<FMassActiveSoundParametersFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddConstSharedRequirement<FMassActiveSoundAssetsFragment>(EMassFragmentPresence::Optional);
 }
@@ -251,7 +257,7 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 		{
 			const TArrayView<FMassActiveSoundStateFragment> StateFragments = Context.GetMutableFragmentView<FMassActiveSoundStateFragment>();
 			const TConstArrayView<FMassActiveSoundFragment> AudioFragments = Context.GetFragmentView<FMassActiveSoundFragment>();
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const UE::MassEngine::RenderPose::FChunkView RenderPoseView(Context);
 			const TArrayView<FMassActiveSoundParametersFragment> ParametersFragments = Context.GetMutableFragmentView<FMassActiveSoundParametersFragment>();
 			const FMassActiveSoundAssetsFragment* AssetsFragment = Context.GetConstSharedFragmentPtr<FMassActiveSoundAssetsFragment>();
 
@@ -262,7 +268,7 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 
 				FMassActiveSoundStateFragment& StateFragment = StateFragments[*EntityIt];
 				const FMassActiveSoundFragment& AudioFragment = AudioFragments[*EntityIt];
-				const FTransform& Transform = TransformFragments[*EntityIt].GetTransform();
+				const FTransform Transform = RenderPoseView.GetRenderTransform(*EntityIt);
 				FMassActiveSoundParametersFragment* ParametersFragment = ParametersFragments.IsEmpty() ? nullptr : &ParametersFragments[*EntityIt];
 
 				if (SignalsForEntity.Contains(UE::Mass::Signals::ActiveSoundPlaybackChanged))
@@ -278,6 +284,7 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 						&& (PlayStateBefore == EMassActiveSoundPlayState::Stopped || PlayEpochBefore != StateFragment.AppliedPlayEpoch);
 					if (bStarted)
 					{
+						StateFragment.AppliedTransform = Transform;
 						if (ParametersFragment)
 						{
 							UE::MassEngine::ActiveSound::Private::DrainPendingTriggers(*AudioDevice, StateFragment, AssetsFragment, *ParametersFragment);
@@ -300,9 +307,12 @@ void UMassActiveSoundUpdateProcessor::SignalEntities(FMassEntityManager& EntityM
 					UE::MassEngine::ActiveSound::Private::DrainPendingTriggers(*AudioDevice, StateFragment, AssetsFragment, *ParametersFragment);
 				}
 
-				if (StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped && SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged))
+				// A render pose signal does not always move the entity: a change of a mesh's render transform override raises one too.
+				const bool bMoved = UE::MassEngine::RenderPose::CountSignals(SignalsForEntity) > 0 && !StateFragment.AppliedTransform.Equals(Transform, 0.0);
+				if (StateFragment.AppliedPlayState != EMassActiveSoundPlayState::Stopped && bMoved)
 				{
 					StateFragment.Sound.SetTransform(*AudioDevice, Transform);
+					StateFragment.AppliedTransform = Transform;
 				}
 			}
 		});

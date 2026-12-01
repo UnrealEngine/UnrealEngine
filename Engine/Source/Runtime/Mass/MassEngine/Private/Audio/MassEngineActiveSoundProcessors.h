@@ -68,7 +68,7 @@ protected:
  * Runs in the UpdateRenderState group of the Apply stage of the Mass end-of-frame pass.
  *
  * Listens for:
- * - UE::Mass::Signals::TransformChanged, which moves the sound
+ * - the signals of UE::MassEngine::RenderPose::GetSignals, which move the sound to its entity's render pose
  * - UE::Mass::Signals::ActiveSoundPlaybackChanged, which starts or stops it and applies volume, pitch and priority
  * - UE::Mass::Signals::ActiveSoundParametersChanged, which pushes audio parameter values and drains the queued triggers
  * A stopped entity still accepts parameter writes: they land in the fragment and reach the next sound it starts.

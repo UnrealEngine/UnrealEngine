@@ -7,8 +7,6 @@
 #include "Engine/World.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
-#include "ExecutionEngine.h"
-#include "ExecutionManager.h"
 #include "Mass/EntityView.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -16,11 +14,9 @@
 #include "MeshMassVisualization.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderTransformFragments.h"
-#include "Net/ReplicatedMovementHandler.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassEditorPresentation.h"
-#include "TransformEntityComponent.h"
 #include "VerseVM/VVMNames.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponentMass, Log, All);
@@ -103,25 +99,8 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 		UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
 	}
 
-	// RemoveFromWorld strips the render-only pose with the other presentation fragments, and the render state built next reads it.
-	PublishRenderPose();
-
-	// The pose is published again whenever the transform changed connector is signaled: by a move, or by a change of where the entity or what it follows is drawn.
-	const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
-	if (ensureMsgf(TransformComponent, TEXT("Mesh '%s' entered the world without a transform component"), *GetNameSafe(Component)))
-	{
-		FUpdateDependencies RenderPoseDeps;
-		RenderPoseDeps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-		// Anchored to the EndFrame window: after the frame's last transform computation, before the Mass end-of-frame pass.
-		RenderPoseUpdate = UWorldExecutionSubsystem::GetEndFrameOrGlobal(Component->GetWorld()).RegisterFunction([this](float)
-		{
-			// An override does not move with the transform: OnRenderTransformOverrideChanged publishes it.
-			if (!GetMeshComponentChecked()->GetRenderTransformOverride().IsSet())
-			{
-				PublishRenderPose();
-			}
-		}, RenderPoseDeps);
-	}
+	// RemoveFromWorld strips the override with the other presentation fragments, and the render state built next reads it.
+	PublishRenderTransformOverride();
 
 	bAddedToWorld = true;
 }
@@ -131,19 +110,15 @@ void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	bAddedToWorld = false;
 
-	if (RenderPoseUpdate.IsConnected())
-	{
-		FExecutionManager::Get().Unregister(RenderPoseUpdate);
-	}
 	// The fragment is stripped below with the other presentation fragments.
-	bRenderPosePublished = false;
+	bRenderTransformOverridePublished = false;
 
 	UE::SceneGraphAPI::Mass::RemoveElements(Component->GetEntity(),
 		{ FMassStaticMeshFragment::StaticStruct()
 		, FMassVisualizationMeshFragment::StaticStruct()
 		, FMassOverrideMaterialsFragment::StaticStruct()
 		, FMassCustomPrimitiveDataFragment::StaticStruct()
-		, FMassRenderTransformOverrideFragment::StaticStruct()
+		, FMassMeshRenderTransformOverrideFragment::StaticStruct()
 #if WITH_EDITOR
 		// Not the typed element fragment: it is the entity's, and a light on the same entity carries its hit proxy through it too.
 		, FMassEditorVisualizationFragment::StaticStruct()
@@ -368,14 +343,14 @@ void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
 
 void FMeshEntityComponentImpl_Mass::OnRenderTransformOverrideChanged()
 {
-	// Outside the world AddToWorld publishes the render pose, so only a presented mesh needs the fragment and the redraw now.
+	// Outside the world AddToWorld publishes the override, so only a presented mesh needs the fragment and the signal now.
 	if (IsAddedToWorld())
 	{
-		PublishRenderPose();
+		PublishRenderTransformOverride();
 	}
 }
 
-void FMeshEntityComponentImpl_Mass::PublishRenderPose()
+void FMeshEntityComponentImpl_Mass::PublishRenderTransformOverride()
 {
 	const verse::mesh_component* Component = GetMeshComponentChecked();
 	verse::entity* Entity = Component->GetEntity();
@@ -384,50 +359,24 @@ void FMeshEntityComponentImpl_Mass::PublishRenderPose()
 		return;
 	}
 
-	FMassRenderTransformOverrideFragment Fragment;
-	if (const TOptional<FTransform>& RenderTransformOverride = Component->GetRenderTransformOverride(); RenderTransformOverride.IsSet())
+	const TOptional<FTransform>& RenderTransformOverride = Component->GetRenderTransformOverride();
+	if (RenderTransformOverride.IsSet())
 	{
-		// An override is drawn as it is, with no offset over it, as mesh_component::GetRenderTransform answers.
+		FMassMeshRenderTransformOverrideFragment Fragment;
 		Fragment.Transform = RenderTransformOverride.GetValue();
-		Fragment.bOverrideTransform = true;
+		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
+	}
+	else if (bRenderTransformOverridePublished)
+	{
+		UE::SceneGraphAPI::Mass::RemoveElements<FMassMeshRenderTransformOverrideFragment>(Entity);
 	}
 	else
 	{
-		const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>();
-		const UWorld* World = TransformComponent != nullptr ? TransformComponent->GetWorld() : nullptr;
-		const IReplicatedMovementHandler* MovementHandler = World != nullptr ? World->GetReplicatedMovementHandler() : nullptr;
-		FTransform Drawn;
-		if (MovementHandler == nullptr || !MovementHandler->GetRenderTransform(TransformComponent, Drawn))
-		{
-			// The signal that ends an offset cannot be told from a move, so only a pose this mesh published is taken back.
-			if (bRenderPosePublished)
-			{
-				bRenderPosePublished = false;
-				UE::SceneGraphAPI::Mass::RemoveElements<FMassRenderTransformOverrideFragment>(Entity);
-				UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::RenderTransformChanged);
-			}
-			return;
-		}
-
-		const FTransform Simulated = TransformComponent->GetGlobalFTransformUntracked();
-		if (Drawn.GetScale3D().Equals(Simulated.GetScale3D(), 0.0))
-		{
-			// The offset as the fragment composes it: a world translation, and a rotation about the drawn pose.
-			Fragment.OffsetTranslation = Drawn.GetLocation() - Simulated.GetLocation();
-			Fragment.OffsetRotation = (Drawn.GetRotation() * Simulated.GetRotation().Inverse()).GetNormalized();
-			Fragment.bApplyOffset = true;
-		}
-		else
-		{
-			// An offset composes no scale, so a pose drawn at another scale is staged whole; RenderPoseUpdate stages it again whenever the transform moves.
-			Fragment.Transform = Drawn;
-			Fragment.bOverrideTransform = true;
-		}
+		return;
 	}
 
-	bRenderPosePublished = true;
-	UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
-	// Before the Mass entity is built the staged fragment is enough: its render state is created from it.
+	bRenderTransformOverridePublished = RenderTransformOverride.IsSet();
+	// Before the Mass entity is built the pending fragment is enough: its render state is created from it.
 	if (UE::SceneGraphAPI::Mass::GetEntityView(Entity).IsValid())
 	{
 		UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::RenderTransformChanged);

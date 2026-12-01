@@ -15,7 +15,7 @@
 #include "MassUpdateRenderStateContext.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Mesh/MassEngineMeshFragments.h"
-#include "Mesh/MassRenderTransformFragments.h"
+#include "Mesh/MassEngineMeshRenderPoseUtils.h"
 #include "PrimitiveComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
@@ -152,7 +152,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 
 	// A render-only pose follows a source pose (a socket, replicated movement), which doesn't blend: shown as written, and so is the return
 	// to the simulated transform once it is cleared
-	const bool bPoseOverride = FMassEntityView(GetEntityManager(), GetEntityHandle()).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() != nullptr;
+	const bool bPoseOverride = UE::MassEngine::Mesh::HasRenderOnlyPose(FMassEntityView(GetEntityManager(), GetEntityHandle()));
 	UE::StateStream::Primitive::UpdatePrimitiveTransform(*Scene, &SceneDesc, bPoseOverride || bPoseOverridden);
 	bPoseOverridden = bPoseOverride;
 }
@@ -254,7 +254,7 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 	EMassSceneProxyCreationError Error = EMassSceneProxyCreationError::None;
 	FPrimitiveSceneDesc Desc = BuildSceneDesc();
 	// Created with a render-only pose: the return to the simulated transform once it is cleared snaps, as from a later update
-	bPoseOverridden = FMassEntityView(GetEntityManager(), GetEntityHandle()).GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() != nullptr;
+	bPoseOverridden = UE::MassEngine::Mesh::HasRenderOnlyPose(FMassEntityView(GetEntityManager(), GetEntityHandle()));
 	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(*Scene, Desc, [this, &Error]()
 	{
 		// No UPrimitiveComponent to dirty later, so a proxy-less material instance materializes instead of going untracked.

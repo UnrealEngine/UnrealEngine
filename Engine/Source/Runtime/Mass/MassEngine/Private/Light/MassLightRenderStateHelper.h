@@ -124,6 +124,8 @@ private:
 
 	FAuthoredFragments ReadAuthoredFragments() const;
 	bool RefreshDesc(const FAuthoredFragments& Authored);
+
+	/** The entity's render pose. */
 	FTransform GetTransform() const;
 
 	/** Writes the entity transform without scale: the light math treats LightToWorld as rigid and the radius carries the size. */

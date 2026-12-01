@@ -4,7 +4,6 @@
 
 #include "MeshEntityComponentBaseImpl.h"
 #include "SceneTypes.h"
-#include "UpdateConnector.h"
 
 class UBodySetup;
 class UMaterialInterface;
@@ -74,28 +73,19 @@ private:
 	bool HasMeshDrawCommandStatsCategory() const;
 
 	/**
-	 * Publishes where the mesh is drawn as the whole FMassRenderTransformOverrideFragment, and takes it back once the mesh is drawn where it is simulated.
-	 * The component's render override comes first.
-	 * Without one, the offset is how far from where it is simulated the world's movement handler draws the entity.
-	 * See IReplicatedMovementHandler::GetRenderTransform.
+	 * Publishes the component's render transform override as FMassMeshRenderTransformOverrideFragment, and takes it back once it is cleared.
+	 * Without an override the mesh is rendered at the entity's render pose, which the SceneGraph transform publication keeps.
 	 */
-	void PublishRenderPose();
+	void PublishRenderTransformOverride();
 
 	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
 	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;
 
 	/**
 	 * Backing storage for the GetBounds const-ref contract.
-	 * Refreshed on every GetBounds call: transforms flow through Mass, and RenderPoseUpdate, the one transform hook here, serves the drawn pose only.
+	 * Refreshed on every GetBounds call: transforms flow through Mass, so nothing here hears a move.
 	 */
 	mutable FBoxSphereBounds CachedWorldBounds;
-
-	/**
-	 * Runs PublishRenderPose at the end of a frame in which the transform changed connector was signaled, while the mesh is in the world.
-	 * A move signals it, and so does a change of where the entity or what it follows is drawn.
-	 * See transform_component::SignalRenderTransformChanged.
-	 */
-	FUpdateConnector RenderPoseUpdate;
 
 	/**
 	 * The override materials last staged in FMassOverrideMaterialsFragment, which references them weakly. Held here like
@@ -117,8 +107,8 @@ private:
 	// A disabled mesh stays in the scene but leaves the world, so scene membership cannot stand in for this flag.
 	bool bAddedToWorld = false;
 
-	// The fragment holds a pose this mesh published: the signal that ends an offset cannot be told from a move, so only a published pose is taken back.
-	bool bRenderPosePublished = false;
+	// Whether the entity carries the override fragment this mesh published.
+	bool bRenderTransformOverridePublished = false;
 
 #if MESH_DRAW_COMMAND_STATS
 	/** The category set through SetMeshDrawCommandStatsCategory, staged in every visualization fragment this impl publishes. */

@@ -7,10 +7,11 @@
 #include "Light/MassEngineLightUtils.h"
 #include "Light/MassLocalLightProxyBuilder.h"
 #include "LightSceneDesc.h"
-#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MassEngineTypes.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Misc/App.h"
@@ -65,7 +66,7 @@ FMassLightRenderStateHelper::FAuthoredFragments FMassLightRenderStateHelper::Rea
 
 FTransform FMassLightRenderStateHelper::GetTransform() const
 {
-	return GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle).GetTransform();
+	return UE::MassEngine::RenderPose::GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
 }
 
 void FMassLightRenderStateHelper::WriteTransform() const

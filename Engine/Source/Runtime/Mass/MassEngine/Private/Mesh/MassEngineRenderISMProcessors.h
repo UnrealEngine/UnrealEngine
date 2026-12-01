@@ -50,8 +50,7 @@ protected:
 /**
  * Processor responsible for notifying the linked instanced static mesh entity to update the render proxy
  * This processor listen to the following signals on the instances entities
- * - UE::Mass::Signals::TransformChanged
- * - UE::Mass::Signals::RenderTransformChanged
+ * - the render pose signals, see UE::MassEngine::RenderPose::GetSignals
  * - UE::Mass::Signals::MeshVisualPropertyChanged
  * - UE::Mass::Signals::SelectionChanged
  */

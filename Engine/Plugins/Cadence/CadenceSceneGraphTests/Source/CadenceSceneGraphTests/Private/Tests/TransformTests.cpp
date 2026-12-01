@@ -21,11 +21,14 @@
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "Light/MassEngineLightFragments.h"
+#include "Audio/MassEngineActiveSoundFragments.h"
+#include "Mass/EntityFragments.h"
 #include "Mass/EntityView.h"
 #include "Math/Transform.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
-#include "Mesh/MassRenderTransformFragments.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "Misc/AutomationTest.h"
@@ -39,6 +42,7 @@
 #include "SceneGraphMassCVarNames.h"
 #include "SimulationEntity.h"
 #include "SoundComponent.h"
+#include "SphereLightEntityComponent.h"
 #include "SpatialMath/Transform.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
@@ -192,6 +196,20 @@ public:
 			return false;
 		}
 		return TestFalse(FString::Printf(TEXT("%s reads false"), UE::SceneGraphConfig::MassAudioEnabledCVarName), MassAudioCVar->GetBool());
+	}
+
+	// A spec that reads a light's Mass entity needs the light presented through Mass, which a game world does with Mass lights on.
+	// A light picks its presentation when it initializes, so this comes before the server gives the light.
+	// False, the error added, when the cvar did not take the value.
+	bool PresentLightsThroughMass()
+	{
+		Fixture.CVars.SetInt(UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, 1);
+		const IConsoleVariable* MassLightsCVar = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName);
+		if (!TestNotNull(*FString::Printf(TEXT("%s exists"), UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName), MassLightsCVar))
+		{
+			return false;
+		}
+		return TestTrue(FString::Printf(TEXT("%s reads true"), UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName), MassLightsCVar->GetBool());
 	}
 
 	// Runs Call under World's GWorld and simulation entity scope, the way a spec reaches a probe's native-callable.
@@ -696,14 +714,15 @@ void FTransformTests::Define()
 // The offset is the parent's own, the error of its local transform.
 // Whatever follows the parent, a child or an entity it is the origin of, tracked or not, is drawn with it.
 // A spec reads where an entity is drawn the way what draws it does, through UE::SceneGraphAPI::GetRenderGlobalFTransform.
-BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Cadence.SceneGraph.Transform.RenderSmoothing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingDependentTests, FTransformTests, "Cadence.SceneGraph.Transform.RenderSmoothing"
+	, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	// An entity beside the parent, not under it, whose global follows the parent through an origin, and its client transform.
-	verse::entity* ServerFollowerEntity = nullptr;
-	verse::transform_component* ClientFollowerTransform = nullptr;
+	verse::entity* ServerDependentEntity = nullptr;
+	verse::transform_component* ClientDependentTransform = nullptr;
 
-	// Where the follower is created, away from the parent and from the targets the probe looks for under its entity.
-	const FVector FollowerLocation = FVector(0.0, -150.0, 0.0);
+	// Where the dependent is created, away from the parent and from the targets the probe looks for under its entity.
+	const FVector DependentLocation = FVector(0.0, -150.0, 0.0);
 	// How far the server turns the idle parent by itself, in degrees of yaw, well past the correction thresholds.
 	static constexpr double ServerNudgeYawDegrees = 60.0;
 	/** What the server adds to the idle parent's scale by itself, along the axis the child sits on. */
@@ -758,8 +777,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 
 	// An entity beside the parent whose global follows the parent through an origin, replicated to the client.
 	// Added while the parent still moves: its last predicted write must still be in the ring when the server moves it by itself.
-	// False, the error added, when the client did not get the follower following its own copy of the parent.
-	bool AddOriginFollower()
+	// False, the error added, when the client did not get the dependent following its own copy of the parent.
+	bool AddOriginDependent()
 	{
 		{
 			UE::Cadence::Tests::FScopedGWorld ServerGWorld(Fixture.ServerContext.World);
@@ -768,30 +787,32 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 			{
 				return false;
 			}
-			ServerFollowerEntity = FEntityAutomationAccess::CreateEntity(ServerSim);
-			if (!TestNotNull(TEXT("Fixture setup: follower entity"), ServerFollowerEntity))
+			ServerDependentEntity = FEntityAutomationAccess::CreateEntity(ServerSim);
+			if (!TestNotNull(TEXT("Fixture setup: dependent entity"), ServerDependentEntity))
 			{
 				return false;
 			}
-			UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerFollowerEntity);
-			ServerFollowerEntity->CreateComponentNative<verse::transform_component>()->SetLocalFTransform(FTransform(FollowerLocation));
+			UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::replication_component>(ServerDependentEntity);
+			ServerDependentEntity->CreateComponentNative<verse::transform_component>()->SetLocalFTransform(FTransform(DependentLocation));
 		}
 		CallOn(Fixture.ServerContext.World, [this]()
 		{
-			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerFollowerEntity), TNonNullPtr<verse::entity>(ServerParentEntity));
+			ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext()
+				, TNonNullPtr<verse::entity>(ServerDependentEntity), TNonNullPtr<verse::entity>(ServerParentEntity));
 		});
 
 		const bool bFollows = TickUntilWithin([this]()
 		{
-			if (ClientFollowerTransform == nullptr)
+			if (ClientDependentTransform == nullptr)
 			{
-				const verse::entity* ClientFollower = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerFollowerEntity, Fixture.ClientId);
-				ClientFollowerTransform = ClientFollower != nullptr ? ClientFollower->GetComponentByType<verse::transform_component>() : nullptr;
+				const verse::entity* ClientDependent = Fixture.TestWorld->FindReplicatedObjectOnClient(ServerDependentEntity, Fixture.ClientId);
+				ClientDependentTransform = ClientDependent != nullptr ? ClientDependent->GetComponentByType<verse::transform_component>() : nullptr;
 			}
-			return ClientFollowerTransform != nullptr
-				&& verse::transform_component::GetOriginParentEntity(ClientFollowerTransform->GetEntity()) == ClientParentTransform->GetEntity();
+			return ClientDependentTransform != nullptr
+				&& verse::transform_component::GetOriginParentEntity(ClientDependentTransform->GetEntity()) == ClientParentTransform->GetEntity();
 		}, MaxSetupSeconds);
-		return TestTrue(FString::Printf(TEXT("Fixture setup: the client has the follower, its global following the client's parent through the origin, within %.0f s"), MaxSetupSeconds), bFollows);
+		return TestTrue(FString::Printf(TEXT("Fixture setup: the client has the dependent, its global following the client's parent through the origin, within %.0f s")
+			, MaxSetupSeconds), bFollows);
 	}
 
 	// Stops the mover MoverProbe drives on the server and lets the client settle on where it stopped, render smoothing off.
@@ -889,7 +910,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		{
 			return false;
 		}
-		ChildDrawnInTickRecorder = PostPhysics->RegisterFunction(TEXT("RenderSmoothingFollowerTests.ChildDrawnInTick"), [this](float)
+		ChildDrawnInTickRecorder = PostPhysics->RegisterFunction(TEXT("RenderSmoothingDependentTests.ChildDrawnInTick"), [this](float)
 		{
 			ChildDrawnInTick = Drawn(ClientChildTransform).GetLocation();
 		});
@@ -903,7 +924,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		return TickUntilWithin([this]() { return ChildDrawnInTick.IsSet(); }, MaxSetupSeconds);
 	}
 
-	// The server gives ServerEntity the probe's mesh, which replicates: on the client, a mesh is what stages where it is drawn to Mass.
+	// The server gives ServerEntity the probe's mesh, which replicates.
+	// On the client, the mesh gives the entity the Mass entity that carries its render offset.
 	// False, the error added, when the client's mesh did not reach its world.
 	bool GiveMeshOnTheClient(verse::entity* ServerEntity, verse::transform_component* ClientTransform)
 	{
@@ -921,25 +943,25 @@ BEGIN_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests, FTransformTests, "Caden
 		return TestTrue(FString::Printf(TEXT("Fixture setup: the mesh replicated to the client and is in its world within %.0f s"), MaxSetupSeconds), bInWorld);
 	}
 
-	void TearDownFollowerWorlds()
+	void TearDownDependentWorlds()
 	{
 		if (ChildDrawnInTickRecorder.IsConnected())
 		{
 			FExecutionManager::Get().Unregister(ChildDrawnInTickRecorder);
 		}
 		ChildDrawnInTick.Reset();
-		ServerFollowerEntity = nullptr;
-		ClientFollowerTransform = nullptr;
+		ServerDependentEntity = nullptr;
+		ClientDependentTransform = nullptr;
 		TearDownWorlds();
 	}
 
-END_DEFINE_CADENCE_SPEC(FRenderSmoothingFollowerTests)
+END_DEFINE_CADENCE_SPEC(FRenderSmoothingDependentTests)
 
-void FRenderSmoothingFollowerTests::Define()
+void FRenderSmoothingDependentTests::Define()
 {
 	AfterEach([this]()
 	{
-		TearDownFollowerWorlds();
+		TearDownDependentWorlds();
 	});
 
 	DefineForEachCadenceMode([this]()
@@ -1061,23 +1083,23 @@ void FRenderSmoothingFollowerTests::Define()
 		});
 
 		// What an entity's global follows is its origin when it has one, not its parent.
-		It("origin follower drawn with origin", [this]()
+		It("origin dependent drawn with origin", [this]()
 		{
-			if (!SetUpWorlds(/*bProbeOnChild*/ false) || !AddOriginFollower())
+			if (!SetUpWorlds(/*bProbeOnChild*/ false) || !AddOriginDependent())
 			{
 				return;
 			}
 			StopMover(ServerProbe);
 			StartSmoothing(SlowHalfLifeSeconds);
-			if (!TestFalse(TEXT("Fixture setup: the client does not track the follower"), IsTrackedOnClient(ClientFollowerTransform)) || !MoveServerParentUntilDrawnAway())
+			if (!TestFalse(TEXT("Fixture setup: the client does not track the dependent"), IsTrackedOnClient(ClientDependentTransform)) || !MoveServerParentUntilDrawnAway())
 			{
 				return;
 			}
 			const FVector ParentOffset = DrawnOffset(ClientParentTransform);
-			const FVector FollowerOffset = DrawnOffset(ClientFollowerTransform);
+			const FVector DependentOffset = DrawnOffset(ClientDependentTransform);
 
-			TestTrue(FString::Printf(TEXT("the follower is drawn as far from where it is simulated as the parent it has as its origin is, %s, within %.2f units; got %s"), *ParentOffset.ToString(), DrawnTolerance, *FollowerOffset.ToString()),
-				FollowerOffset.Equals(ParentOffset, DrawnTolerance));
+			TestTrue(FString::Printf(TEXT("the dependent is drawn as far from where it is simulated as the parent it has as its origin is, %s, within %.2f units; got %s")
+				, *ParentOffset.ToString(), DrawnTolerance, *DependentOffset.ToString()), DependentOffset.Equals(ParentOffset, DrawnTolerance));
 		});
 
 		// A parent drawn turned back from where it is simulated carries its child round with it.
@@ -1148,7 +1170,7 @@ void FRenderSmoothingFollowerTests::Define()
 				DrawnBackLater < DrawnBack && DrawnBackLater >= 0.0);
 		});
 
-		/** Mass composes no scale into an offset, so a mesh drawn at another scale than it is simulated at stages that pose whole. */
+		/** The render offset carries the scale, so Mass presents an entity at the scale it is drawn at. */
 		It("mass draws parent and child scale", [this]()
 		{
 			if (!SetUpWorlds(/*bProbeOnChild*/ false))
@@ -1169,18 +1191,18 @@ void FRenderSmoothingFollowerTests::Define()
 			{
 				return;
 			}
-			/** A mesh stages its pose at the end of the frame, a phase this fixture's ticks do not reach. */
+			// The transform publication stages the offset at the end of the frame, a phase this fixture's ticks do not reach.
 			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
 			for (const verse::transform_component* ClientTransform : { ClientParentTransform, ClientChildTransform })
 			{
 				const TCHAR* Who = (ClientTransform == ClientParentTransform) ? TEXT("parent") : TEXT("child");
 				const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(ClientTransform->GetEntity());
-				const FMassRenderTransformOverrideFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>() : nullptr;
-				if (!TestNotNull(FString::Printf(TEXT("the client's %s has a Mass entity that stages a render-only pose"), Who), Fragment))
+				if (!TestTrue(FString::Printf(TEXT("the client's %s has a Mass entity that carries a render offset"), Who)
+					, View.IsValid() && View.GetFragmentDataPtr<FMassRenderOffsetFragment>() != nullptr))
 				{
 					continue;
 				}
-				const FTransform MassDrawn = UE::MassEngine::Mesh::ComposeRenderTransform(Simulated(ClientTransform), *Fragment);
+				const FTransform MassDrawn = UE::MassEngine::RenderPose::GetRenderTransform(View);
 				const FTransform EntityDrawn = Drawn(ClientTransform);
 				TestTrue(FString::Printf(TEXT("Mass draws the %s where and at the scale it is drawn, %s, within %.2f; it draws it at %s, with %s where it is simulated"),
 					Who, *EntityDrawn.ToHumanReadableString(), DrawnTolerance, *MassDrawn.ToHumanReadableString(), *Simulated(ClientTransform).ToHumanReadableString()),
@@ -1288,7 +1310,7 @@ void FRenderSmoothingFollowerTests::Define()
 		// Nothing tracks the child, so that is where its parent's offset draws it.
 		// Nothing plays the sound, so only the transform's signal moves its audio component.
 		// The offsets age before the world ticks, so the tick that consumes that signal places the sound with the offset the frame ends with.
-		// A sound presented through Mass is placed where its entity is simulated instead, so the spec asks for the audio component.
+		// A sound presented through Mass has its own spec below, so this one asks for the audio component.
 		It("sound heard where drawn", [this]()
 		{
 			// Without sound a sound_component presents nothing to place.
@@ -1339,10 +1361,9 @@ void FRenderSmoothingFollowerTests::Define()
 				*DrawnAt.ToString(), DrawnTolerance, DrawnAway, *SimulatedAt.ToString(), *HeardAt.ToString(), HeardAway), HeardAway <= DrawnTolerance);
 		});
 
-		// Mass draws a mesh from its own fragments.
-		// The mesh of the corrected parent and the mesh of the child that follows it each stage how far from where they are simulated they are drawn,
-		// as the offset of their Mass render-only pose.
-		// Nothing tracks the child, so the offset its mesh stages is its parent's.
+		// A Mass entity carries where it is drawn in its own fragments.
+		// The corrected parent and the child that follows it each carry a render offset on their Mass entity.
+		// Nothing tracks the child, so the offset staged for it is its parent's.
 		It("mass draws parent and child offset", [this]()
 		{
 			if (!SetUpWorlds(/*bProbeOnChild*/ false))
@@ -1365,7 +1386,7 @@ void FRenderSmoothingFollowerTests::Define()
 			{
 				return;
 			}
-			// A mesh stages its offset at the end of the frame, a phase this fixture's ticks do not reach.
+			// The transform publication stages the offset at the end of the frame, a phase this fixture's ticks do not reach.
 			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
 			const FMassEntityView ParentView = UE::SceneGraphAPI::Mass::GetEntityView(ClientParentTransform->GetEntity());
 			const FMassEntityView ChildView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
@@ -1380,15 +1401,222 @@ void FRenderSmoothingFollowerTests::Define()
 			{
 				return;
 			}
-			const FMassRenderTransformOverrideFragment* ParentFragment = ParentView.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
-			const FMassRenderTransformOverrideFragment* ChildFragment = ChildView.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>();
-			const FVector ParentStaged = (ParentFragment != nullptr && ParentFragment->bApplyOffset) ? ParentFragment->OffsetTranslation : FVector::ZeroVector;
-			const FVector ChildStaged = (ChildFragment != nullptr && ChildFragment->bApplyOffset) ? ChildFragment->OffsetTranslation : FVector::ZeroVector;
+			const FMassRenderOffsetFragment* ParentFragment = ParentView.GetFragmentDataPtr<FMassRenderOffsetFragment>();
+			const FMassRenderOffsetFragment* ChildFragment = ChildView.GetFragmentDataPtr<FMassRenderOffsetFragment>();
+			const FVector ParentStaged = ParentFragment != nullptr ? ParentFragment->Translation : FVector::ZeroVector;
+			const FVector ChildStaged = ChildFragment != nullptr ? ChildFragment->Translation : FVector::ZeroVector;
 
 			TestTrue(FString::Printf(TEXT("Mass draws the parent as far from where it is simulated as it is drawn, %s, within %.2f units; the offset it holds is %s"), *ParentOffset.ToString(), DrawnTolerance, *ParentStaged.ToString()),
 				ParentStaged.Equals(ParentOffset, DrawnTolerance));
 			TestTrue(FString::Printf(TEXT("Mass draws the child as far from where it is simulated as it is drawn, %s, within %.2f units; the offset it holds is %s"), *ChildOffset.ToString(), DrawnTolerance, *ChildStaged.ToString()),
 				ChildStaged.Equals(ChildOffset, DrawnTolerance));
+		});
+
+		// A correction moves where the parent is simulated and starts its offset in the same replay.
+		// Mass gets neither before the frame ends, and both in the one pass that ends it: the parent never shows at the corrected pose with no offset.
+		It("mass gets correction and offset in one pass", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			if (!GiveMeshOnTheClient(ServerParentEntity, ClientParentTransform))
+			{
+				return;
+			}
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FMassEntityView RestedView = UE::SceneGraphAPI::Mass::GetEntityView(ClientParentTransform->GetEntity());
+			if (!TestTrue(TEXT("Fixture setup: the client's parent has a Mass entity that carries no render offset at rest")
+				, RestedView.IsValid() && RestedView.GetFragmentDataPtr<FMassRenderOffsetFragment>() == nullptr))
+			{
+				return;
+			}
+			const FVector RestedAt = UE::MassEngine::RenderPose::GetRenderTransform(RestedView).GetLocation();
+			if (!MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			const FVector SimulatedAt = Simulated(ClientParentTransform).GetLocation();
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the replay moved the parent at least half of the server's %.0f-unit move from %s; it is simulated at %s")
+				, ServerNudgeX, *RestedAt.ToString(), *SimulatedAt.ToString()), FVector::Dist(SimulatedAt, RestedAt) >= ServerNudgeX / 2.0))
+			{
+				return;
+			}
+
+			// The replay ran inside this fixture's ticks, which reach no end of frame.
+			const FMassEntityView HeldView = UE::SceneGraphAPI::Mass::GetEntityView(ClientParentTransform->GetEntity());
+			const FVector HeldAt = UE::MassEngine::RenderPose::GetRenderTransform(HeldView).GetLocation();
+			TestNull(TEXT("the parent's entity carries no render offset before the frame of the correction ends"), HeldView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("Mass still draws the parent where it did before the correction, %s, within %.2f units, until the frame ends; it draws it at %s")
+				, *RestedAt.ToString(), DrawnTolerance, *HeldAt.ToString()), HeldAt.Equals(RestedAt, DrawnTolerance));
+
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			// Staging the offset moved the entity to another archetype, so the view is taken again.
+			const FMassEntityView CorrectedView = UE::SceneGraphAPI::Mass::GetEntityView(ClientParentTransform->GetEntity());
+			const FVector MassSimulatedAt = CorrectedView.GetFragmentData<FTransformFragment>().GetTransform().GetLocation();
+			const FVector MassDrawnAt = UE::MassEngine::RenderPose::GetRenderTransform(CorrectedView).GetLocation();
+			const FVector DrawnAt = Drawn(ClientParentTransform).GetLocation();
+			TestTrue(FString::Printf(TEXT("one end-of-frame pass gives Mass where the parent is simulated, %s, within %.2f units; Mass has it at %s")
+				, *SimulatedAt.ToString(), DrawnTolerance, *MassSimulatedAt.ToString()), MassSimulatedAt.Equals(SimulatedAt, DrawnTolerance));
+			TestNotNull(TEXT("the same pass gives the parent's entity its render offset"), CorrectedView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("after that pass Mass draws the parent where it is drawn, %s, within %.2f units; it draws it at %s")
+				, *DrawnAt.ToString(), DrawnTolerance, *MassDrawnAt.ToString()), MassDrawnAt.Equals(DrawnAt, DrawnTolerance));
+		});
+
+		// Mass places a sound from its own fragments, so the sound follows the fade through the render offset its entity carries.
+		// The sound's entity is the corrected parent's child, so the offset staged for it is its parent's.
+		// Mass audio stays on, which a game world presents sounds through by default.
+		It("mass sound on the child follows the fade", [this]()
+		{
+			if (!GEngine->UseSound())
+			{
+				AddInfo(TEXT("skipped: this run has no sound, so a sound presents nothing"));
+				return;
+			}
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerProbe->GiveSound(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerChildEntity));
+			});
+			const verse::entity* ClientChildEntity = ClientChildTransform->GetEntity();
+			TickUntilWithin([ClientChildEntity]() { return ClientChildEntity->GetComponentByType<verse::sound_component>() != nullptr; }, MaxSetupSeconds);
+			if (!TestNotNull(TEXT("Fixture setup: the sound replicated to the client's child"), ClientChildEntity->GetComponentByType<verse::sound_component>()))
+			{
+				return;
+			}
+			const FMassEntityView ChildView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			if (!TestTrue(TEXT("Fixture setup: the client's child has a Mass entity"), ChildView.IsValid()))
+			{
+				return;
+			}
+			if (!TestNotNull(TEXT("the client's sound is presented through Mass"), ChildView.GetFragmentDataPtr<FMassActiveSoundFragment>()))
+			{
+				return;
+			}
+
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			TickForSeconds(SlowFadeWatchSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			// The transform publication stages the offset at the end of the frame, a phase this fixture's ticks do not reach.
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FVector DrawnAt = Drawn(ClientChildTransform).GetLocation();
+			const FVector SimulatedAt = Simulated(ClientChildTransform).GetLocation();
+			// Staging the offset moved the entity to another archetype, so the view is taken again.
+			const FMassEntityView FadingView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			const FVector PlacedAt = UE::MassEngine::RenderPose::GetRenderTransform(FadingView).GetLocation();
+			TestNotNull(TEXT("the sound's entity carries a render offset while its parent is drawn away"), FadingView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("Mass places the sound where its entity is drawn, %s, within %.2f units; it places it at %s")
+				, *DrawnAt.ToString(), DrawnTolerance, *PlacedAt.ToString()), PlacedAt.Equals(DrawnAt, DrawnTolerance));
+			TestFalse(FString::Printf(TEXT("the sound is placed away from where its entity is simulated, %s"), *SimulatedAt.ToString())
+				, PlacedAt.Equals(SimulatedAt, DrawnTolerance));
+
+			// The fade ends: the offset is taken back, and the sound is placed where its entity is simulated.
+			StartSmoothing(FadeHalfLifeSeconds);
+			const bool bFaded = TickUntilWithin([this]() { return !ShowsOffset(ClientParentTransform); }, MaxFadeSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the parent's offset faded out within %.0f s"), MaxFadeSeconds), bFaded))
+			{
+				return;
+			}
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FMassEntityView RestedView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			const FVector PlacedAfterAt = UE::MassEngine::RenderPose::GetRenderTransform(RestedView).GetLocation();
+			const FVector SimulatedAfterAt = Simulated(ClientChildTransform).GetLocation();
+			TestNull(TEXT("the sound's entity carries no render offset once the fade is over"), RestedView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("Mass places the sound where its entity is simulated, %s, within %.2f units, once the fade is over; it places it at %s")
+				, *SimulatedAfterAt.ToString(), DrawnTolerance, *PlacedAfterAt.ToString()), PlacedAfterAt.Equals(SimulatedAfterAt, DrawnTolerance));
+		});
+
+		// Mass places a light from its own fragments, so the light follows the fade through the render offset its entity carries.
+		// The light's entity is the corrected parent's child, so the offset staged for it is its parent's.
+		It("mass light on the child follows the fade", [this]()
+		{
+			if (!SetUpWorlds(/*bProbeOnChild*/ false))
+			{
+				return;
+			}
+			if (!PresentLightsThroughMass())
+			{
+				return;
+			}
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerProbe->GiveLight(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerChildEntity));
+			});
+			const verse::entity* ClientChildEntity = ClientChildTransform->GetEntity();
+			TickUntilWithin([ClientChildEntity]() { return ClientChildEntity->GetComponentByType<verse::sphere_light_component>() != nullptr; }, MaxSetupSeconds);
+			if (!TestNotNull(TEXT("Fixture setup: the light replicated to the client's child"), ClientChildEntity->GetComponentByType<verse::sphere_light_component>()))
+			{
+				return;
+			}
+			const FMassEntityView ChildView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			if (!TestTrue(TEXT("Fixture setup: the client's child has a Mass entity"), ChildView.IsValid()))
+			{
+				return;
+			}
+			if (!TestNotNull(TEXT("the client's light is presented through Mass"), ChildView.GetFragmentDataPtr<FMassLightFragment>()))
+			{
+				return;
+			}
+
+			StopMover(ServerProbe);
+			StartSmoothing(SlowHalfLifeSeconds);
+			if (!RecordChildDrawnInTick() || !MoveServerParentUntilDrawnAway())
+			{
+				return;
+			}
+			TickForSeconds(SlowFadeWatchSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			// The transform publication stages the offset at the end of the frame, a phase this fixture's ticks do not reach.
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FVector DrawnAt = Drawn(ClientChildTransform).GetLocation();
+			const FVector SimulatedAt = Simulated(ClientChildTransform).GetLocation();
+			// Staging the offset moved the entity to another archetype, so the view is taken again.
+			const FMassEntityView FadingView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			const FVector PlacedAt = UE::MassEngine::RenderPose::GetRenderTransform(FadingView).GetLocation();
+			TestNotNull(TEXT("the light's entity carries a render offset while its parent is drawn away"), FadingView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("Mass places the light where its entity is drawn, %s, within %.2f units; it places it at %s")
+				, *DrawnAt.ToString(), DrawnTolerance, *PlacedAt.ToString()), PlacedAt.Equals(DrawnAt, DrawnTolerance));
+			TestFalse(FString::Printf(TEXT("the light is placed away from where its entity is simulated, %s"), *SimulatedAt.ToString())
+				, PlacedAt.Equals(SimulatedAt, DrawnTolerance));
+
+			// The fade ends: the offset is taken back, and the light is placed where its entity is simulated.
+			StartSmoothing(FadeHalfLifeSeconds);
+			const bool bFaded = TickUntilWithin([this]() { return !ShowsOffset(ClientParentTransform); }, MaxFadeSeconds);
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the parent's offset faded out within %.0f s"), MaxFadeSeconds), bFaded))
+			{
+				return;
+			}
+			if (!TestTrue(FString::Printf(TEXT("Fixture setup: the client world ticked within %.0f s"), MaxSetupSeconds), TickUntilClientWorldTicked()))
+			{
+				return;
+			}
+			Fixture.ClientContext.World->SendAllEndOfFrameUpdates();
+			const FMassEntityView RestedView = UE::SceneGraphAPI::Mass::GetEntityView(ClientChildTransform->GetEntity());
+			const FVector PlacedAfterAt = UE::MassEngine::RenderPose::GetRenderTransform(RestedView).GetLocation();
+			const FVector SimulatedAfterAt = Simulated(ClientChildTransform).GetLocation();
+			TestNull(TEXT("the light's entity carries no render offset once the fade is over"), RestedView.GetFragmentDataPtr<FMassRenderOffsetFragment>());
+			TestTrue(FString::Printf(TEXT("Mass places the light where its entity is simulated, %s, within %.2f units, once the fade is over; it places it at %s")
+				, *SimulatedAfterAt.ToString(), DrawnTolerance, *PlacedAfterAt.ToString()), PlacedAfterAt.Equals(SimulatedAfterAt, DrawnTolerance));
 		});
 	});
 }

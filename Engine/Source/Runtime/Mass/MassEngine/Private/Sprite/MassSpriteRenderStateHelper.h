@@ -90,6 +90,10 @@ public:
 	 * rather than retried every frame.
 	 */
 	virtual bool ShouldCreateRenderState() const override;
+
+	/** The entity's render pose, so the icon sits where the entity is presented. */
+	virtual FTransform GetTransform() const override;
+
 	virtual bool IsHiddenInEditor() const override;
 	/** A sprite draws through FPrimitiveDrawInterface::DrawSprite, so it has no material slots at all. */
 	virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const override;

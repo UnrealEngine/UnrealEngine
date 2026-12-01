@@ -7,8 +7,9 @@
 #include "Components/BillboardComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
@@ -109,12 +110,16 @@ void FMassSpriteRenderStateHelper::RefreshFromFragments(const EMassRenderStateCh
 	// Bounds are the one piece of state that lives outside the desc, so a move is the one change needing its own branch.
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
 	{
-		const FTransformFragment& TransformFragment = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-		CalculateSpriteBounds(SpriteFragment, TransformFragment.GetTransform(), PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
+		CalculateSpriteBounds(SpriteFragment, GetTransform(), PrimitiveState.LocalBounds, PrimitiveState.WorldBounds);
 	}
 
 	// Every change this kind hears about feeds the desc, so rewrite it whole rather than mapping each bit to the fields it moved.
 	InitializeSpriteSceneProxyDescFromFragments(SpriteFragment, VisualizationFragment, SpriteSceneProxyDesc);
+}
+
+FTransform FMassSpriteRenderStateHelper::GetTransform() const
+{
+	return UE::MassEngine::RenderPose::GetRenderTransform(FMassEntityView(GetEntityManager(), EntityHandle));
 }
 
 bool FMassSpriteRenderStateHelper::IsHiddenInEditor() const
@@ -171,9 +176,8 @@ void FMassSpriteRenderStateHelper::WriteAnnotationComponents(const EMassRenderSt
 
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
 	{
-		// The entity transform only positions the icon: a billboard ignores its scale too.
-		const FTransformFragment& TransformFragment = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle);
-		AnnotationHandle.SetComponentData(FTransformComponent{ FTransform(TransformFragment.GetTransform().GetLocation()) });
+		// The render pose only positions the icon: a billboard ignores its scale too.
+		AnnotationHandle.SetComponentData(FTransformComponent{ FTransform(GetTransform().GetLocation()) });
 	}
 }
 

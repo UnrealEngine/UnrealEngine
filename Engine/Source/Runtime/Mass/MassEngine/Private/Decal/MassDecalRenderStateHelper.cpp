@@ -8,10 +8,11 @@
 #include "Decals/DecalBatching.h"
 #include "Decals/DecalDesc.h"
 #include "Engine/World.h"
-#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "MassCreateRenderStateContext.h"
 #include "MassDestroyRenderStateContext.h"
+#include "MassEngineRenderPoseFragments.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Misc/App.h"
 #include "SceneInterface.h"
@@ -223,7 +224,7 @@ TOptional<FMassDecalRenderStateHelper::FAuthoredFragments> FMassDecalRenderState
 	{
 		.Decal = *DecalFragment,
 		.Instance = *InstanceFragment,
-		.Transform = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle).GetTransform(),
+		.Transform = UE::MassEngine::RenderPose::GetRenderTransform(FMassEntityView(Manager, EntityHandle)),
 	};
 }
 

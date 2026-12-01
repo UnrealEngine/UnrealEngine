@@ -154,6 +154,10 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     GiveSound<native_callable>(Target:entity):void =
         Target.AddComponents(array{predicts_transform_probe_sound{Entity := Target}})
 
+    # The specs call this on the server: Target gets a light, which replicates to the client.
+    GiveLight<native_callable>(Target:entity):void =
+        Target.AddComponents(array{sphere_light_component{Entity := Target}})
+
     # The specs call this on the server: Target gets the probe's mesh, which replicates to the client.
     GiveMesh<native_callable>(Target:entity):void =
         Target.AddComponents(array{predicts_transform_probe_mesh{Entity := Target}})
