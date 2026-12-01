@@ -52,8 +52,9 @@ public:
 	/**
 	 * Server only. Creates an AI agent before its controller exists, so it can possess entities right away.
 	 * Call BindNonPlayerAgentToController once the controller is spawned, or GetOrCreateAgentFromController creates a second agent for it.
+	 * @param BaseName Optional. The agent object name is made unique from it (BaseName_N). If None, the name is generated from the class.
 	 */
-	[[nodiscard]] UE_API verse::agent* CreateAgentWithoutController();
+	[[nodiscard]] UE_API verse::agent* CreateAgentWithoutController(FName BaseName = NAME_None);
 
 	/**
 	 * Server only. Makes GetOrCreateAgentFromController return Agent for Controller.
@@ -85,7 +86,7 @@ private:
 
 	UE_API void AssignAgentToUser(TNonNullPtr<verse::agent> Agent, const FUniqueNetIdRepl& UniqueId);
 
-	UE_API verse::agent* CreateAgent(const TSubclassOf<UBaseEntity> AgentClass, AController* Controller);
+	UE_API verse::agent* CreateAgent(const TSubclassOf<UBaseEntity> AgentClass, AController* Controller, FName BaseName = NAME_None);
 	UE_API verse::agent* TryFindAgentInRootSimulation(const FUniqueNetIdRepl& InNetId, const AController* InController) const;
 
 	// Note: We use UBaseEntity here because it is the first UE base class

@@ -207,9 +207,11 @@ void UVerseSimulationSubsystem::AssignAgentToUser(TNonNullPtr<verse::agent> Agen
 	Agent->SetUser(User, UniqueId);
 }
 
-verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEntity> AgentClass, AController* Controller)
+verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEntity> AgentClass, AController* Controller, FName BaseName)
 {
-	const FName AgentName = Controller ? Controller->GetFName() : NAME_None;
+	// Agents with a controller are named after it. Without a controller, BaseName may be shared (NPCs from one template), so make it unique.
+	const FName AgentName = Controller ? Controller->GetFName()
+		: (BaseName.IsNone() ? NAME_None : MakeUniqueObjectName(this, AgentClass, BaseName));
 	const bool bIsPlayer = AgentClass->IsChildOf<verse::player>();
 	verse::agent* NewAgent = Cast<verse::agent>(NewObject<UBaseEntity>(this, AgentClass, AgentName));
 	NewAgent->MarkAsEngineManaged();
@@ -236,7 +238,7 @@ verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEnti
 	return NewAgent;
 }
 
-verse::agent* UVerseSimulationSubsystem::CreateAgentWithoutController()
+verse::agent* UVerseSimulationSubsystem::CreateAgentWithoutController(FName BaseName)
 {
 	const UWorld* World = GetWorld();
 	if (!World || World->IsNetMode(NM_Client))
@@ -244,7 +246,7 @@ verse::agent* UVerseSimulationSubsystem::CreateAgentWithoutController()
 		return nullptr;
 	}
 
-	return CreateAgent(verse::agent::StaticClass(), nullptr);
+	return CreateAgent(verse::agent::StaticClass(), nullptr, BaseName);
 }
 
 bool UVerseSimulationSubsystem::BindNonPlayerAgentToController(verse::agent& Agent, AController* Controller)
