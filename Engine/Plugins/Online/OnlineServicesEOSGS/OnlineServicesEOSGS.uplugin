@@ -1,14 +1,15 @@
 {
 	"FileVersion": 3,
 
-	"FriendlyName": "Online Services EOS (Game Services)",
+	"FriendlyName": "Online Services EOS (Game Services) (Deprecated)",
 	"Version": 1,
 	"VersionName": "1.0",
-	"Description": "Online Services implementation for EOS Game services only.",
+	"Description": "Deprecated: use Online Services Epic Game Services (OnlineServicesEpicGame) instead. Online Services implementation for EOS Game services only.",
 	"Category": "Online Platform",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"EnabledByDefault": false,
+	"DeprecatedEngineVersion": "6.0",
 
 	"Modules": [
 		{
