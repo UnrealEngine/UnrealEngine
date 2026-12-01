@@ -1403,6 +1403,7 @@ public:
 
 		TSharedRef<FBranchInfo> Operation = ISourceControlOperation::Create<FBranchInfo>();
 		Operation->SetBranch(InBranchName);
+		Operation->SetEnableErrorLogging(false);
 
 		FLoreSourceControlModule::Get().GetProvider().Execute(Operation, TArray<FString>{ InRepositoryRoot }, EConcurrency::Asynchronous,
 			FSourceControlOperationComplete::CreateSPLambda(this,
