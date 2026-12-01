@@ -25,6 +25,9 @@
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "DownlinkBandwidthAllocatorInterface.h"
+#include "HTTP/HTTPManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/ScopeExit.h"
 #endif
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -40,11 +43,10 @@ static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
 // This cvar is intended to be changed during startup only, not during playback.
 static TAutoConsoleVariable<bool> CVarElectraABREnableBA(
 	TEXT("Electra.ABR.bEnableBA"),
-	true,
+	false,
 	TEXT("true to enable bandwidth allocator, false to ignore it."),
 	ECVF_Default);
 
-// This cvar is intended to be changed during startup only, not during playback.
 static TAutoConsoleVariable<bool> CVarElectraABRIgnoreBA(
 	TEXT("Electra.ABR.bIgnoreBA"),
 	true,
@@ -105,9 +107,11 @@ namespace Electra
 		void ReportPlaybackPaused() override;
 		void ReportPlaybackResumed() override;
 		void ReportPlaybackEnded() override;
-		void ReportJumpInPlayPosition(const FTimeValue& ToNewTime, const FTimeValue& FromTime, Metrics::ETimeJumpReason TimejumpReason) override {}
+		void ReportJumpInPlayPosition(const FTimeValue& ToNewTime, const FTimeValue& FromTime, Metrics::ETimeJumpReason TimejumpReason) override
+		{ bBAPlaybackEnded = false; }
 		void ReportPlaybackStopped() override {}
-		void ReportSeekCompleted() override {}
+		void ReportSeekCompleted() override
+		{ bBAPlaybackEnded = false; }
 		void ReportMediaMetadataChanged(TSharedPtrTS<FMetadataParser> Metadata) override {}
 		void ReportError(const FString& ErrorReason) override {}
 		void ReportLogMessage(IInfoLog::ELevel InLogLevel, const FString& LogMessage, int64 PlayerWallclockMilliseconds) override {}
@@ -132,8 +136,8 @@ namespace Electra
 		}
 		void SetBAAllotment(int32 InAllotment)
 		{
-			// <= 0 indicates that there is no restriction, so set a large value.
-			UpdatedAllotedBABandwidth = InAllotment > 0 ? InAllotment : 0x7fffffff;
+			// A negative value indicates that there is no restriction, so set a large value.
+			UpdatedAllotedBABandwidth = InAllotment >= 0 ? InAllotment : 0x7fffffff;
 		}
 
 		void UpdateCurrentPlaybackPeriods();
@@ -197,19 +201,39 @@ namespace Electra
 
 		struct FBAInstanceConfig : public IABRRule::FABRSwitchParams
 		{
+			// Top usable video bitrate scaled up by the ABR switching factors, or the top audio bitrate when audio only.
 			int64 MaxStreamBandwidth = 0;
+			// Top audio bitrate that plays alongside the video.
 			int64 AdditionalStreamBandwidth = 0;
-			int64 AllocatedBandwidth = 0;
+			// Lowest video bitrate plus lowest audio bitrate, which is the least this instance needs to play.
+			int64 FloorBandwidth = 0;
+			// Part of the service allotment that this instance's streams should fit under, in bits per second, or -1 for no limit.
+			int64 AllocatedBandwidth = -1;
 		};
 		FBAInstanceConfig BAInstanceConfig;
+		std::atomic<bool> bBAPlaybackEnded { false };
 
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
 		static FCriticalSection BALock;
 		static TMap<FAdaptiveStreamSelector*, FBAInstanceConfig*> BAInstanceConfigs;
 		static FString BAServiceName;
+		// Latest enforced allotment in bits per second, or -1 when there is no allotment to apply.
 		static std::atomic<int64> BAUpdatedAllocatedBW;
 		static std::atomic<int64> BAPreviousAllocatedBW;
+		// Last floor and peak sent to the allocator, guarded by BALock. A peak of 0 means the service is inactive.
 		static int64 BARequestedBW;
+		static inline int64 BARequestedFloorBW = 0;
+		// Held by the one player thread that syncs the service. Guards the sync time and the usage baseline.
+		static inline FCriticalSection BASyncLock;
+		static inline double BANextServiceSyncTime = 0.0;
+		static inline int64 BAUsageLastBytes = 0;
+		static inline double BAUsageLastTime = 0.0;
+
+		// Rounds up, so that an allotment equal to the request covers the full bits per second value.
+		static int32 BitsPerSecondToKbpsRoundedUp(int64 InBitsPerSecond)
+		{
+			return static_cast<int32>(FMath::Min<int64>(FMath::DivideAndRoundUp<int64>(InBitsPerSecond, 1000), MAX_int32));
+		}
 
 		static void AddBAInstance(FAdaptiveStreamSelector* InThis)
 		{
@@ -220,84 +244,103 @@ namespace Electra
 		}
 		static void RemoveBAInstance(FAdaptiveStreamSelector* InThis)
 		{
+			// BASyncLock is taken first, so that a sync on another player thread cannot sign the service up again after the unregister.
+			FScopeLock SyncLock(&BASyncLock);
 			FScopeLock lock(&BALock);
 			BAInstanceConfigs.Remove(InThis);
 			// Number of instances has changed, so we invalidate the previous distributions to force a recalculation.
 			BAPreviousAllocatedBW = -1;
 
-			IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface();
-			if (!BAInterface)
+			if (!BAInstanceConfigs.IsEmpty())
 			{
 				return;
 			}
 
-			if (BAInstanceConfigs.IsEmpty() && !BAServiceName.IsEmpty())
+			BARequestedBW = 0;
+			BARequestedFloorBW = 0;
+			BAUpdatedAllocatedBW = -1;
+
+			// This also drops a signup that is still queued while the allocator is inactive.
+			if (IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface())
 			{
-				if (BAInterface->IsServiceCurrentlyRegistered(BAServiceName))
-				{
-					BAInterface->UnregisterFromBandwidthAllocator(BAServiceName);
-					BARequestedBW = 0;
-					BAUpdatedAllocatedBW = 0;
-				}
-			}
-			else
-			{
-				lock.Unlock();
-				UpdateBAInstances();
+				BAInterface->UnregisterFromBandwidthAllocator(BAServiceName);
 			}
 		}
+
+		/**
+		 * Runs at most once per second across all players, which is how often the allocator redistributes.
+		 * Reports network usage, signs the service up when the allocator does not know it (late readiness, PIE restarts), and sends request changes.
+		 */
 		static void UpdateBAInstances()
 		{
-			if (!CVarElectraABREnableBA.GetValueOnAnyThread())
+			if (!CVarElectraABREnableBA.GetValueOnAnyThread() || !BASyncLock.TryLock())
 			{
 				return;
 			}
+			ON_SCOPE_EXIT { BASyncLock.Unlock(); };
 
-			// To check if BA has usable values we check if it has made any measurement
-			// until there's a dedicated method to determine this.
+			const double Now = FPlatformTime::Seconds();
+			if (Now < BANextServiceSyncTime)
+			{
+				return;
+			}
+			BANextServiceSyncTime = Now + 1.0;
+
 			IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface();
 			if (!BAInterface)
 			{
+				BAUpdatedAllocatedBW = -1;
+				BAUsageLastTime = 0.0;
 				return;
 			}
 
-			const double LastBAMeasurementTime = BAInterface->GetLastCompletedBandwidthMeasurementTimeSec();
-			if (LastBAMeasurementTime <= 0.0)
+			const bool bRegistered = BAInterface->IsServiceCurrentlyRegistered(BAServiceName);
+			const int64 Bytes = IElectraHttpManager::GetTotalNetworkBytesReceived();
+			if (bRegistered && BAUsageLastTime > 0.0 && Now > BAUsageLastTime)
 			{
-				return;
+				const int32 UsedKbps = FMath::RoundToInt32(static_cast<double>(Bytes - BAUsageLastBytes) * 8.0 / 1000.0 / (Now - BAUsageLastTime));
+				BAInterface->ReportBandwidthUtilizationKbps(BAServiceName, UsedKbps);
 			}
-
-			auto CalcBandwidthSum = []() -> int64
-			{
-				int64 Sum = 0;
-				for(auto &It : BAInstanceConfigs)
-				{
-					Sum += It.Value->MaxStreamBandwidth + It.Value->AdditionalStreamBandwidth;
-				}
-				return Sum;
-			};
+			// The baseline restarts after every gap in registration, so the first report after one is not inflated.
+			BAUsageLastBytes = Bytes;
+			BAUsageLastTime = bRegistered ? Now : 0.0;
 
 			BALock.Lock();
-			bool bActiveInstances = !BAInstanceConfigs.IsEmpty();
-			int64 BandwidthSum = CalcBandwidthSum();
+			int64 BandwidthSum = 0;
+			int64 FloorSum = 0;
+			for(auto &It : BAInstanceConfigs)
+			{
+				if (!It.Key->bBAPlaybackEnded)
+				{
+					BandwidthSum += It.Value->MaxStreamBandwidth + It.Value->AdditionalStreamBandwidth;
+					FloorSum += It.Value->FloorBandwidth;
+				}
+			}
+			bool bActiveInstances = BandwidthSum > 0;
 			// A cumulated bandwidth sum can be zero only when an external limit (ie resolution limit)
-			// is applied before the player has loaded the playlist. We ignore this until the player is ready to go.
-			if (BandwidthSum <= 0)
+			// is applied before the player has loaded the playlist, or when all players have ended. We do not sign up until a player is ready to go.
+			if (BandwidthSum <= 0 && !bRegistered)
 			{
 				BALock.Unlock();
 				return;
 			}
+			const int32 GuaranteedKbps = BitsPerSecondToKbpsRoundedUp(FloorSum);
+			// A throttle limit of 0 means unlimited to the allocator.
+			const int32 ThrottleLimitKbps = FMath::Max(BitsPerSecondToKbpsRoundedUp(BandwidthSum), 1);
 			bool bChanged = false;
-			if (!BAInterface->IsServiceCurrentlyRegistered(BAServiceName))
+			if (!bRegistered)
 			{
 				BAPreviousAllocatedBW = -1;
-				BAUpdatedAllocatedBW = 0;
+				BAUpdatedAllocatedBW = -1;
 				BARequestedBW = BandwidthSum;
+				BARequestedFloorBW = FloorSum;
 
+				UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Signing up with the bandwidth allocator, floor %d Kbps, peak %d Kbps", GuaranteedKbps, ThrottleLimitKbps);
 				UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData TestConfig;
 				TestConfig.ServiceName = BAServiceName;
 				TestConfig.bActiveConnection = bActiveInstances;
-				TestConfig.Config.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
+				TestConfig.Config.GuaranteedBandwidthInKbps = GuaranteedKbps;
+				TestConfig.Config.BandwidthThrottleLimitInKbps = ThrottleLimitKbps;
 				TestConfig.Config.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 				TestConfig.Config.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 
@@ -306,69 +349,99 @@ namespace Electra
 				BAInterface->SetServiceCallback(BAServiceName,
 					[](int32 AllottedBandwidthKbps, bool bIsEnforcing)
 					{
-						UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW / 1000));
+						UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps (enforcing %d)", AllottedBandwidthKbps, bIsEnforcing ? 1 : 0);
 						BAUpdatedAllocatedBW = bIsEnforcing ? static_cast<int64>(AllottedBandwidthKbps) * 1000 : -1;
 					});
-
-				bChanged = true;
 			}
-			bChanged |= BandwidthSum != BARequestedBW;
+			bChanged |= BandwidthSum != BARequestedBW || FloorSum != BARequestedFloorBW;
 			if (bChanged)
 			{
 				BARequestedBW = BandwidthSum;
+				BARequestedFloorBW = FloorSum;
 				BAPreviousAllocatedBW = -1;
 			}
 			BALock.Unlock();
 			if (bChanged)
 			{
-				BAInterface->ChangeServiceGuaranteedBandwidth(BAServiceName, static_cast<int32>(BandwidthSum / 1000));
+				UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Changing bandwidth allocator request to floor %d Kbps, peak %d Kbps (active %d)", GuaranteedKbps, ThrottleLimitKbps, bActiveInstances ? 1 : 0);
+				BAInterface->ChangeServiceBandwidthThrottleLimit(BAServiceName, ThrottleLimitKbps);
+				BAInterface->ChangeServiceGuaranteedBandwidth(BAServiceName, GuaranteedKbps);
 				BAInterface->ChangeServiceActiveState(BAServiceName, bActiveInstances);
 			}
 		}
-		static void RefreshBAAllotments()
+		/**
+		 * When the service allotment changes, splits it into AllocatedBandwidth for every instance.
+		 * Every instance first receives its floor, and the rest is split in proportion to each instance's headroom between its floor and its peak.
+		 * Then converts this instance's AllocatedBandwidth into the highest bitrate its ABR may select, by inverting the scaling that UpdateBA applies.
+		 */
+		void RefreshBAAllotments()
 		{
 			const bool bIgnoreBA = CVarElectraABRIgnoreBA.GetValueOnAnyThread() || !CVarElectraABREnableBA.GetValueOnAnyThread();
+			// AccessMutex guards this instance's switching factors, which GetSwitchParams writes.
+			FScopeLock AccessLock(&AccessMutex);
 			FScopeLock lock(&BALock);
-			// A negative allotment means the allocator stopped enforcing, so drop the ceiling the same as when ignoring it
-			if (bIgnoreBA || BAUpdatedAllocatedBW < 0)
+			const int64 Allotment = BAUpdatedAllocatedBW.load();
+			// An inactive service is not limited, so a player that resumes after the end of playback does not start at the lowest bitrate.
+			if (bIgnoreBA || Allotment < 0 || BARequestedBW == 0)
 			{
 				for(auto &It : BAInstanceConfigs)
 				{
-					It.Key->SetBAAllotment(-1);
+					It.Value->AllocatedBandwidth = -1;
 				}
 				BAPreviousAllocatedBW = -1;
 			}
-			else if (BAUpdatedAllocatedBW && BAUpdatedAllocatedBW != BAPreviousAllocatedBW)
+			else if (Allotment != BAPreviousAllocatedBW)
 			{
-				BAPreviousAllocatedBW = BAUpdatedAllocatedBW.load();
+				BAPreviousAllocatedBW = Allotment;
 
+				int64 FloorSum = 0;
+				int64 PeakSum = 0;
 				for(auto &It : BAInstanceConfigs)
 				{
-					if (BARequestedBW > 0)
+					if (!It.Key->bBAPlaybackEnded)
 					{
-						const double Percentage = (double)It.Value->MaxStreamBandwidth / BARequestedBW;
-						const int32 AllocatedCeiling = static_cast<int32>(BAUpdatedAllocatedBW * Percentage);
-						It.Key->SetBAAllotment(AllocatedCeiling);
-					}
-					else
-					{
-						It.Key->SetBAAllotment(0);
+						FloorSum += It.Value->FloorBandwidth;
+						PeakSum += It.Value->MaxStreamBandwidth + It.Value->AdditionalStreamBandwidth;
 					}
 				}
+				const int64 HeadroomSum = FMath::Max<int64>(PeakSum - FloorSum, 0);
+				const int64 Remainder = FMath::Max<int64>(Allotment - FloorSum, 0);
+				for(auto &It : BAInstanceConfigs)
+				{
+					FBAInstanceConfig& Config = *It.Value;
+					if (Config.MaxStreamBandwidth <= 0 || It.Key->bBAPlaybackEnded)
+					{
+						Config.AllocatedBandwidth = -1;
+						continue;
+					}
+					const int64 Headroom = FMath::Max<int64>(Config.MaxStreamBandwidth + Config.AdditionalStreamBandwidth - Config.FloorBandwidth, 0);
+					const int64 RemainderShare = HeadroomSum > 0 ? static_cast<int64>(static_cast<double>(Remainder) * static_cast<double>(Headroom) / static_cast<double>(HeadroomSum)) : 0;
+					Config.AllocatedBandwidth = Config.FloorBandwidth + RemainderShare;
+				}
 			}
+
+			if (BAInstanceConfig.AllocatedBandwidth < 0)
+			{
+				SetBAAllotment(-1);
+				return;
+			}
+			const double UsableScale = BAInstanceConfig.UsableBandwidthScaleFactor > 0.0 ? BAInstanceConfig.UsableBandwidthScaleFactor : 1.0;
+			const double UpswitchScale = BAInstanceConfig.MinimumUpswitchScaleFactor > 0.0 ? BAInstanceConfig.MinimumUpswitchScaleFactor : 1.0;
+			const double Ceiling = static_cast<double>(BAInstanceConfig.AllocatedBandwidth - BAInstanceConfig.AdditionalStreamBandwidth - BAInstanceConfig.MinimumUpswitchAddConstBps) / UpswitchScale * UsableScale;
+			SetBAAllotment(static_cast<int32>(FMath::Clamp<int64>(FMath::RoundToInt64(Ceiling), 0, MAX_int32)));
 		}
 #else
 		static void AddBAInstance(FAdaptiveStreamSelector* /*InThis*/) {}
 		static void RemoveBAInstance(FAdaptiveStreamSelector* /*InThis*/) {}
 		static void UpdateBAInstances() {}
-		static void RefreshBAAllotments() {}
+		void RefreshBAAllotments() {}
 #endif
 	};
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
 	FCriticalSection FAdaptiveStreamSelector::BALock;
 	TMap<FAdaptiveStreamSelector*, FAdaptiveStreamSelector::FBAInstanceConfig*> FAdaptiveStreamSelector::BAInstanceConfigs;
-	FString FAdaptiveStreamSelector::BAServiceName = TEXT("Electra Player");
-	std::atomic<int64> FAdaptiveStreamSelector::BAUpdatedAllocatedBW {0};
+	FString FAdaptiveStreamSelector::BAServiceName = TEXT("ElectraPlayer");
+	std::atomic<int64> FAdaptiveStreamSelector::BAUpdatedAllocatedBW {-1};
 	std::atomic<int64> FAdaptiveStreamSelector::BAPreviousAllocatedBW {-1};
 	int64 FAdaptiveStreamSelector::BARequestedBW = 0;
 #endif
@@ -598,7 +671,6 @@ namespace Electra
 		}
 		AccessMutex.Unlock();
 		UpdateCurrentPlaybackPeriods();
-		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -704,9 +776,11 @@ namespace Electra
 	{
 		double HighestBitrate = 0.0;
 		int64 AddSecondaryBitrate = 0;
+		int64 FloorBitrate = 0;
 		if (StreamInformationVideo.Num())
 		{
 			HighestBitrate = StreamInformationVideo[0]->Bitrate;
+			FloorBitrate = StreamInformationVideo[0]->Bitrate;
 			for(int32 i=StreamInformationVideo.Num()-1; i>=0; --i)
 			{
 				if (!StreamInformationVideo[i]->ExceedsLimit(FIntPoint(MaxStreamResolution.X, MaxStreamResolution.Y)))
@@ -718,11 +792,13 @@ namespace Electra
 			if (StreamInformationAudio.Num())
 			{
 				AddSecondaryBitrate = StreamInformationAudio.Last()->Bitrate;
+				FloorBitrate += StreamInformationAudio[0]->Bitrate;
 			}
 		}
 		else if (StreamInformationAudio.Num())
 		{
 			HighestBitrate = StreamInformationAudio.Last()->Bitrate;
+			FloorBitrate = StreamInformationAudio[0]->Bitrate;
 		}
 		if (HighestBitrate)
 		{
@@ -732,12 +808,21 @@ namespace Electra
 			// The ABR may want to have a little boost factor for its decision making.
 			HighestBitrate = HighestBitrate * (BAInstanceConfig.MinimumUpswitchScaleFactor > 0.0 ? BAInstanceConfig.MinimumUpswitchScaleFactor : 1.0) + BAInstanceConfig.MinimumUpswitchAddConstBps;
 
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+			// Other instances read these values under BALock when summing the request and splitting the allotment.
+			FScopeLock lock(&BALock);
+#endif
 			// Any change from the previous settings.
 			if (static_cast<int64>(HighestBitrate) != BAInstanceConfig.MaxStreamBandwidth ||
-				BAInstanceConfig.AdditionalStreamBandwidth != AddSecondaryBitrate)
+				BAInstanceConfig.AdditionalStreamBandwidth != AddSecondaryBitrate ||
+				BAInstanceConfig.FloorBandwidth != FloorBitrate)
 			{
 				BAInstanceConfig.MaxStreamBandwidth = static_cast<int64>(HighestBitrate);
 				BAInstanceConfig.AdditionalStreamBandwidth = AddSecondaryBitrate;
+				BAInstanceConfig.FloorBandwidth = FloorBitrate;
+#if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
+				BAPreviousAllocatedBW = -1;
+#endif
 			}
 		}
 	}
@@ -756,9 +841,6 @@ namespace Electra
 		MaxStreamResolution.Y = InMaxHeight;
 		UpdateBA();
 		UpdateCMCDLimits();
-		// Update the bandwidth allocator instance. The access mutex must not be held for this.
-		lock.Unlock();
-		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -799,7 +881,6 @@ namespace Electra
 	void FAdaptiveStreamSelector::PathwayChanged(const FString& InNewPathway)
 	{
 		UpdateCurrentPlaybackPeriods();
-		UpdateBAInstances();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -841,6 +922,7 @@ namespace Electra
 
 	IAdaptiveStreamSelector::EHandlingAction FAdaptiveStreamSelector::PeriodicHandle()
 	{
+		UpdateBAInstances();
 		return ABRMethod.IsValid() ? ABRMethod->PeriodicHandle() : IAdaptiveStreamSelector::EHandlingAction::None;
 	}
 
@@ -873,6 +955,7 @@ namespace Electra
 
 	void FAdaptiveStreamSelector::ReportPlaybackResumed()
 	{
+		bBAPlaybackEnded = false;
 		if (ABRMethod.IsValid())
 		{
 			ABRMethod->ReportPlaybackResumed();
@@ -881,6 +964,7 @@ namespace Electra
 
 	void FAdaptiveStreamSelector::ReportPlaybackEnded()
 	{
+		bBAPlaybackEnded = true;
 		if (ABRMethod.IsValid())
 		{
 			ABRMethod->ReportPlaybackEnded();

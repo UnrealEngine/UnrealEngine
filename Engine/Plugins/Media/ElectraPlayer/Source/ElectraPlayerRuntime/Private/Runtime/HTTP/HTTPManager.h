@@ -190,6 +190,10 @@ namespace Electra
 
 		static FString GetDefaultUserAgent();
 
+		// Returns the number of HTTP response bytes received over the network by all requests since process start.
+		// Local file reads, data URLs and response cache hits are not counted.
+		static int64 GetTotalNetworkBytesReceived();
+
 		virtual ~IElectraHttpManager() = default;
 
 		struct FRequest;

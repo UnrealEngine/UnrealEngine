@@ -24,6 +24,8 @@
 #include "ElectraPlayerPrivate.h"
 #include "ElectraHTTPStream.h"
 
+#include <atomic>
+
 
 DECLARE_CYCLE_STAT(TEXT("FElectraHttpManager::WorkerThread"), STAT_ElectraPlayer_FElectraHttpManager_Worker, STATGROUP_ElectraPlayer);
 
@@ -405,6 +407,13 @@ namespace Electra
 		return FString(TEXT("X-UnrealEngine-Agent"));
 	}
 
+
+	static std::atomic<int64> GTotalNetworkBytesReceived { 0 };
+
+	int64 IElectraHttpManager::GetTotalNetworkBytesReceived()
+	{
+		return GTotalNetworkBytesReceived.load(std::memory_order_relaxed);
+	}
 
 	TSharedPtrTS<IElectraHttpManager> IElectraHttpManager::Create()
 	{
@@ -1393,6 +1402,10 @@ namespace Electra
 									{
 										Handle->ActiveResponse.NumBytesPassedOut += NumToCopy;
 										ci.BytesReadSoFar += NumToCopy;
+										if (!Handle->ActiveResponse.bHitCache)
+										{
+											GTotalNetworkBytesReceived.fetch_add(NumToCopy, std::memory_order_relaxed);
+										}
 									}
 								}
 							}
