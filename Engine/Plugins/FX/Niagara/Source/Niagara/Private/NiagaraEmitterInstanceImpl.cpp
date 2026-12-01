@@ -18,8 +18,42 @@
 #include "NiagaraSystemSimulation.h"
 #include "RenderUtils.h"
 #include "RHIDefinitions.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Custom Events"), STAT_NiagaraNumCustomEvents, STATGROUP_Niagara);
+
+#if UE_TRACE_ASSET_METADATA_ENABLED
+namespace NiagaraEmitterInstanceImplPrivate
+{
+	struct FParticleDataTraceNames
+	{
+		FName Name = NAME_None;
+		FName ClassName = NAME_None;
+		FName PackageName = NAME_None;
+	};
+
+	/** UNiagaraComponent::GetResourceSizeEx reports this memory, so the scope names the attach component when there is one. */
+	static FParticleDataTraceNames GetParticleDataTraceNames(const FNiagaraSystemInstance& SystemInstance)
+	{
+		FParticleDataTraceNames TraceNames;
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel | AssetMetadataChannel))
+		{
+			const UObject* Owner = SystemInstance.GetAttachComponent();
+			if (Owner == nullptr)
+			{
+				Owner = SystemInstance.GetSystem();
+			}
+			if (Owner != nullptr)
+			{
+				TraceNames.Name = Owner->GetFName();
+				TraceNames.ClassName = Owner->GetClass()->GetFName();
+				TraceNames.PackageName = Owner->GetPackage()->GetFName();
+			}
+		}
+		return TraceNames;
+	}
+}
+#endif
 
 //DECLARE_CYCLE_STAT(TEXT("Tick"), STAT_NiagaraTick, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Emitter Simulate [CNC]"), STAT_NiagaraSimulate, STATGROUP_Niagara);
@@ -1607,7 +1641,13 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	}
 
 	Data.BeginSimulate();
-	Data.Allocate(AllocationSize);
+	{
+#if UE_TRACE_ASSET_METADATA_ENABLED
+		const NiagaraEmitterInstanceImplPrivate::FParticleDataTraceNames TraceNames = NiagaraEmitterInstanceImplPrivate::GetParticleDataTraceNames(*ParentSystemInstance);
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(TraceNames.Name, TraceNames.ClassName, TraceNames.PackageName);
+#endif
+		Data.Allocate(AllocationSize);
+	}
 
 	if (EventInstanceData.IsValid())
 	{
@@ -1894,7 +1934,13 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 			//Can just do one allocate here for all spawn event handlers.
 			//Though this requires us to copy the contents of the instances we're not writing to in this pass over from the previous buffer.
 			FNiagaraDataBuffer& DestBuffer = Data.BeginSimulate();
-			Data.Allocate(Data.GetCurrentDataChecked().GetNumInstances(), true);
+			{
+#if UE_TRACE_ASSET_METADATA_ENABLED
+				const NiagaraEmitterInstanceImplPrivate::FParticleDataTraceNames TraceNames = NiagaraEmitterInstanceImplPrivate::GetParticleDataTraceNames(*ParentSystemInstance);
+				UE_TRACE_METADATA_SCOPE_ASSET_FNAME(TraceNames.Name, TraceNames.ClassName, TraceNames.PackageName);
+#endif
+				Data.Allocate(Data.GetCurrentDataChecked().GetNumInstances(), true);
+			}
 			DestBuffer.SetNumInstances(EventSpawnStart);
 
 			//if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
@@ -1983,7 +2029,13 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 					for (uint32 i = 0; i < EventData->GetNumInstances(); i++)
 					{
 						Data.BeginSimulate();
-						Data.Allocate(NumParticles);
+						{
+#if UE_TRACE_ASSET_METADATA_ENABLED
+							const NiagaraEmitterInstanceImplPrivate::FParticleDataTraceNames TraceNames = NiagaraEmitterInstanceImplPrivate::GetParticleDataTraceNames(*ParentSystemInstance);
+							UE_TRACE_METADATA_SCOPE_ASSET_FNAME(TraceNames.Name, TraceNames.ClassName, TraceNames.PackageName);
+#endif
+							Data.Allocate(NumParticles);
+						}
 
 						uint32 NumInstancesPrev = Data.GetCurrentDataChecked().GetNumInstances();
 						EventInstanceData->EventExecCountBindings[EventScriptIdx].SetValue(NumInstancesPrev);
