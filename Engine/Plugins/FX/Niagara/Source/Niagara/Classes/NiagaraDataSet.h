@@ -9,6 +9,7 @@
 #include "RHIUtilities.h"
 #include "VectorVM.h"
 #include "RenderingThread.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 class FNiagaraDataSet;
 class FNiagaraShader;
@@ -296,6 +297,14 @@ public:
 	/** Allocates space for NumInstances in the current destination buffer. */
 	NIAGARA_API void Allocate(int32 NumInstances, bool bMaintainExisting = false);
 
+	/** Sets the object that memory traces charge the allocations of Allocate to. Without an owner, Allocate opens no asset scope. */
+	void SetTraceAssetOwner(const UObject* InOwner)
+	{
+#if UE_TRACE_ASSET_METADATA_ENABLED
+		TraceAssetOwner = InOwner;
+#endif
+	}
+
 	/** Returns size in bytes for all data buffers currently allocated by this dataset. */
 	NIAGARA_API int64 GetSizeBytes() const;
 
@@ -373,6 +382,8 @@ private:
 
 	NIAGARA_API void ResetBuffersInternal();
 
+	void AllocateInternal(int32 NumInstances, bool bMaintainExisting);
+
 	void CheckCorrectThread()const;
 
 	FNiagaraCompiledDataReference<FNiagaraDataSetCompiledData> CompiledData;
@@ -407,6 +418,10 @@ private:
 #if NIAGARA_MEMORY_TRACKING
 	/** Tracked memory allocations */
 	std::atomic<int64> BufferSizeBytes;
+#endif
+
+#if UE_TRACE_ASSET_METADATA_ENABLED
+	TWeakObjectPtr<const UObject> TraceAssetOwner;
 #endif
 
 	/**

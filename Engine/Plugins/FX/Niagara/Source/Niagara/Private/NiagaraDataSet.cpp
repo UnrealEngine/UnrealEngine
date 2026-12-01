@@ -10,6 +10,7 @@
 #include "NiagaraShaderParticleID.h"
 #include "NiagaraShared.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "UObject/Package.h"
 
 DECLARE_CYCLE_STAT(TEXT("InitRenderData"), STAT_InitRenderData, STATGROUP_Niagara);
 
@@ -322,6 +323,22 @@ void FNiagaraDataSet::SetCurrentData(FNiagaraDataBuffer* InCurrentData)
 }
 
 void FNiagaraDataSet::Allocate(int32 NumInstances, bool bMaintainExisting)
+{
+#if UE_TRACE_ASSET_METADATA_ENABLED
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel | AssetMetadataChannel))
+	{
+		if (const UObject* Owner = TraceAssetOwner.Get())
+		{
+			UE_TRACE_METADATA_SCOPE_ASSET(Owner, Owner->GetClass());
+			AllocateInternal(NumInstances, bMaintainExisting);
+			return;
+		}
+	}
+#endif
+	AllocateInternal(NumInstances, bMaintainExisting);
+}
+
+void FNiagaraDataSet::AllocateInternal(int32 NumInstances, bool bMaintainExisting)
 {
 #if NIAGARA_MEMORY_TRACKING
 	BufferSizeBytes -= FreeIDsTable.GetAllocatedSize() + SpawnedIDsTable.GetAllocatedSize();
