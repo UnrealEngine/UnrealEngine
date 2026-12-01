@@ -803,6 +803,42 @@ struct FPackageReferencer
 	}
 };
 
+/** Appends one name of a public export's package-relative path, in the form the export's hash is computed over. */
+static void AppendPublicExportPathName(FStringBuilderBase& Path, FName Name)
+{
+	TCHAR NameStr[FName::StringBufferSize];
+	const uint32 NameLen = Name.ToString(NameStr);
+	for (uint32 I = 0; I < NameLen; ++I)
+	{
+		NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
+	}
+	Path.AppendChar('/');
+	Path.Append(FStringView(NameStr, NameLen));
+}
+
+/** Hash that keys a public export within its package, over the names appended from the outermost in. */
+static uint64 HashPublicExportPath(const FStringBuilderBase& Path)
+{
+	return CityHash64(reinterpret_cast<const char*>(Path.GetData() + 1), (Path.Len() - 1) * sizeof(TCHAR));
+}
+
+/** Public export hash of the path a live object is at. The object must not be a package. */
+static uint64 GeneratePublicExportHash(const UObject* Object)
+{
+	TArray<FName, TInlineAllocator<64>> FullPath;
+	for (const UObject* PathObject = Object; PathObject; PathObject = PathObject->GetOuter())
+	{
+		FullPath.Add(PathObject->GetFName());
+	}
+	checkf(FullPath.Num() > 1, TEXT("A package has no public export hash"));
+	TStringBuilder<256> PackageRelativeExportPath;
+	for (int32 PathIndex = FullPath.Num() - 2; PathIndex >= 0; --PathIndex)
+	{
+		AppendPublicExportPathName(PackageRelativeExportPath, FullPath[PathIndex]);
+	}
+	return HashPublicExportPath(PackageRelativeExportPath);
+}
+
 struct FLoadedObjectRenamed
 {
 	int32 ObjectIndex;
@@ -812,6 +848,11 @@ struct FLoadedObjectRenamed
 	 * UObjectBase::LowLevelRename, so the ALT must not read the name off Object when it flushes this entry.
 	 */
 	FName ObjectName;
+	/**
+	 * Key of the path the rename left the object at, captured for the same reason. Null when that path is not inside a
+	 * package the loader has loaded.
+	 */
+	FPublicExportKey PublicExportKey;
 };
 
 struct FPackageRequest
@@ -2376,8 +2417,10 @@ public:
 		);
 	}
 
-	bool RemoveDeferredPublicExport(int32 ObjectIndex, UObject* Object, FName ObjectName)
+	bool RemoveDeferredPublicExport(const FLoadedObjectRenamed& RenamedObject)
 	{
+		const int32 ObjectIndex = RenamedObject.ObjectIndex;
+		UObject* Object = RenamedObject.Object;
 		check(ObjectIndex >= 0);
 
 		FPublicExportKey PublicExportKey;
@@ -2399,8 +2442,13 @@ public:
 				{
 					FPackageId PackageId = PublicExportKey.GetPackageId();
 					UE_ASYNC_PACKAGEID_DEBUG(PackageId);
+					if (RenamedObject.PublicExportKey == PublicExportKey)
+					{
+						// Renamed back to the path the export is keyed by, so it is still that export.
+						return true;
+					}
 					FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
-					PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), ObjectName);
+					PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), RenamedObject.ObjectName);
 
 					// Allow this object to now be collectable
 					ObjectIndexToPublicExport.Remove(ObjectIndex);
@@ -8224,17 +8272,11 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 				TStringBuilder<256> PackageRelativeExportPath;
 				while (!PathComponents.IsEmpty())
 				{
-					NameLen = LinkerLoadState->Linker->ImportMap[PathComponents.Pop(EAllowShrinking::No)].ObjectName.ToString(NameStr);
-					for (uint32 I = 0; I < NameLen; ++I)
-					{
-						NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
-					}
-					PackageRelativeExportPath.AppendChar('/');
-					PackageRelativeExportPath.Append(FStringView(NameStr, NameLen));
+					AppendPublicExportPathName(PackageRelativeExportPath, LinkerLoadState->Linker->ImportMap[PathComponents.Pop(EAllowShrinking::No)].ObjectName);
 				}
 				FPackageImportReference PackageImportRef(ImportedPackageIndex, LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Num());
 				LinkerLoadState->LinkerLoadHeaderData.ImportMap[ImportIndex] = FPackageObjectIndex::FromPackageImportRef(PackageImportRef);
-				LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Add(CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR)));
+				LinkerLoadState->LinkerLoadHeaderData.ImportedPublicExportHashes.Add(HashPublicExportPath(PackageRelativeExportPath));
 			}
 		}
 	}
@@ -8261,16 +8303,9 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ProcessLinkerLoadPackageSummary(FA
 			TStringBuilder<256> PackageRelativeExportPath;
 			while (!FullPath.IsEmpty())
 			{
-				TCHAR NameStr[FName::StringBufferSize];
-				uint32 NameLen = LinkerLoadState->Linker->ExportMap[FullPath.Pop(EAllowShrinking::No)].ObjectName.ToString(NameStr);
-				for (uint32 I = 0; I < NameLen; ++I)
-				{
-					NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
-				}
-				PackageRelativeExportPath.AppendChar('/');
-				PackageRelativeExportPath.Append(FStringView(NameStr, NameLen));
+				AppendPublicExportPathName(PackageRelativeExportPath, LinkerLoadState->Linker->ExportMap[FullPath.Pop(EAllowShrinking::No)].ObjectName);
 			}
-			uint64 PublicExportHash = CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR));
+			uint64 PublicExportHash = HashPublicExportPath(PackageRelativeExportPath);
 			LinkerLoadState->LinkerLoadHeaderData.ExportMap[ExportIndex].PublicExportHash = PublicExportHash;
 		}
 	}
@@ -12755,29 +12790,7 @@ void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePack
 		Object->SetInternalFlags(EInternalObjectFlags::LoaderImport);
 		Object->SetFlags(RF_WasLoaded | RF_LoadCompleted);
 
-		TArray<FName, TInlineAllocator<64>> FullPath;
-		FullPath.Add(Object->GetFName());
-		UObject* Outer = Object->GetOuter();
-		while (Outer)
-		{
-			FullPath.Add(Outer->GetFName());
-			Outer = Outer->GetOuter();
-		}
-		TStringBuilder<256> PackageRelativeExportPath;
-		for (int32 PathIndex = FullPath.Num() - 2; PathIndex >= 0; --PathIndex)
-		{
-			TCHAR NameStr[FName::StringBufferSize];
-			uint32 NameLen = FullPath[PathIndex].ToString(NameStr);
-			for (uint32 I = 0; I < NameLen; ++I)
-			{
-				NameStr[I] = TChar<TCHAR>::ToLower(NameStr[I]);
-			}
-			PackageRelativeExportPath.AppendChar('/');
-			PackageRelativeExportPath.Append(FStringView(NameStr, NameLen));
-		}
-		uint64 ExportHash = CityHash64(reinterpret_cast<const char*>(PackageRelativeExportPath.GetData() + 1), (PackageRelativeExportPath.Len() - 1) * sizeof(TCHAR));
-
-		ExportMap.Add({ .PublicExportHash = ExportHash });
+		ExportMap.Add({ .PublicExportHash = GeneratePublicExportHash(Object) });
 	}
 
 	{
@@ -12825,10 +12838,15 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 void FAsyncLoadingThread2::OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName)
 {
 	const FName ObjectName = Obj->GetFName();
-	UE_AUTORTFM_ONCOMMIT(this, Obj, ObjectName)
+	FPublicExportKey PublicExportKey;
+	if (const FPackageId PackageId = Obj->GetPackage()->GetPackageId(); Obj->GetOuter() && PackageId.IsValid())
+	{
+		PublicExportKey = FPublicExportKey::MakeKey(PackageId, GeneratePublicExportHash(Obj));
+	}
+	UE_AUTORTFM_ONCOMMIT(this, Obj, ObjectName, PublicExportKey)
 	{
 		const int32 Index = GUObjectArray.ObjectToIndex(Obj);
-		DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj, ObjectName);
+		DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj, ObjectName, PublicExportKey);
 	};
 }
 #endif
@@ -12837,19 +12855,29 @@ void FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue()
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue);
-	FLoadedObjectRenamed RenamedObject;
-	while (DeferredLoadedObjectRenameQueue.Dequeue(RenamedObject))
+	TArray<FLoadedObjectRenamed, TInlineAllocator<32>> RenamedObjects;
+	FLoadedObjectRenamed DequeuedObject;
+	while (DeferredLoadedObjectRenameQueue.Dequeue(DequeuedObject))
 	{
-		// Attempt to remove this object as a public export (it might not be). 
-		// 
-		// If we just renamed a loaded object to no longer match the public export, we want the export removed.
-		// 
-		// If we just renamed a new object to have the same name as a previously removed public export, do nothing. Why?
-		// We can't rename new object instances on top of public export names without having first renamed/removed them. So if we 
-		// are in this call with an object that was renamed to be "back" in the export table we must have already marked the package 
-		// as not fully loaded. Thus, any load of the package will now either reload the removed export from disk or find the newly renamed 
-		// object instance in memory (if it is indeed an object being renamed back into the export table) and use that.
-		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject.ObjectIndex, RenamedObject.Object, RenamedObject.ObjectName);
+		RenamedObjects.Add(DequeuedObject);
+	}
+
+	// Only the last rename of an object in the batch says where it ended up, so earlier ones are skipped.
+	TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<32>> FlushedObjects;
+	for (int32 RenameIndex = RenamedObjects.Num() - 1; RenameIndex >= 0; --RenameIndex)
+	{
+		const FLoadedObjectRenamed& RenamedObject = RenamedObjects[RenameIndex];
+		bool bAlreadyFlushed = false;
+		FlushedObjects.Add(RenamedObject.Object, &bAlreadyFlushed);
+		if (bAlreadyFlushed)
+		{
+			continue;
+		}
+
+		// Removes the object as a public export unless its last rename left it at its export path (it might not be an
+		// export at all). A rename away and back that is split across two flushes still removes the export; the package
+		// is then marked not fully loaded and its next load reloads the export from disk or finds the object in memory.
+		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject);
 	}
 #endif
 }
