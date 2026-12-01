@@ -59,6 +59,68 @@ namespace CascadeConv
 			static FVal Vec(const FVector& InV) { FVal R; R.bVector = true; R.V = InV; return R; }
 		};
 
+		// Cascade replaces Min per axis by Max (Same) or -Max (Mirror) before sampling.
+		FVector GetMirroredMin(const UDistributionVectorUniform& Uniform)
+		{
+			FVector Min = Uniform.Min;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if (Uniform.MirrorFlags[Axis] == EDVMF_Same)
+				{
+					Min[Axis] = Uniform.Max[Axis];
+				}
+				else if (Uniform.MirrorFlags[Axis] == EDVMF_Mirror)
+				{
+					Min[Axis] = -Uniform.Max[Axis];
+				}
+			}
+			return Min;
+		}
+
+		// The uniform curve's v2 follows v1 per axis the same way (UDistributionVectorUniformCurve::LockAndMirror).
+		FInterpCurveTwoVectors GetMirroredCurve(const UDistributionVectorUniformCurve& UniformCurve)
+		{
+			FInterpCurveTwoVectors Curve = UniformCurve.ConstantCurve;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const EDistributionVectorMirrorFlags Flag = UniformCurve.MirrorFlags[Axis];
+				if (Flag == EDVMF_Different)
+				{
+					continue;
+				}
+				const double Sign = Flag == EDVMF_Mirror ? -1.0 : 1.0;
+				for (FInterpCurvePoint<FTwoVectors>& Point : Curve.Points)
+				{
+					Point.OutVal.v2[Axis] = Sign * Point.OutVal.v1[Axis];
+					Point.ArriveTangent.v2[Axis] = Sign * Point.ArriveTangent.v1[Axis];
+					Point.LeaveTangent.v2[Axis] = Sign * Point.LeaveTangent.v1[Axis];
+				}
+			}
+			return Curve;
+		}
+
+		// Cascade's locked axes copy one axis' value into the others (UDistributionVectorUniform::GetMinValue).
+		FVector ApplyLockedAxes(FVector Value, EDistributionVectorLockFlags LockedAxes)
+		{
+			switch (LockedAxes)
+			{
+			case EDVLF_XY: Value.Y = Value.X; break;
+			case EDVLF_XZ: Value.Z = Value.X; break;
+			case EDVLF_YZ: Value.Z = Value.Y; break;
+			case EDVLF_XYZ: Value.Y = Value.X; Value.Z = Value.X; break;
+			default: break;
+			}
+			return Value;
+		}
+
+		// The values Cascade samples between: mirrored, then locked. Equal raw endpoints bake as a constant that reads the
+		// mirrored Min (GetOperation returns RDO_None and GetValue3None reads the first entry).
+		void GetUniformRange(const UDistributionVectorUniform& Uniform, FVector& OutMin, FVector& OutMax)
+		{
+			OutMin = ApplyLockedAxes(GetMirroredMin(Uniform), Uniform.LockedAxes);
+			OutMax = Uniform.Min == Uniform.Max ? OutMin : ApplyLockedAxes(Uniform.Max, Uniform.LockedAxes);
+		}
+
 		// get_value_swizzle + __create_script_input_constant.
 		UCascadeConvScriptInput* MakeConstInput(const FVal& Val, const FDistributionConversionOptions& O)
 		{
@@ -192,8 +254,48 @@ namespace CascadeConv
 			return CreateScriptInputDynamic(Script, ScriptType);
 		}
 
+		// Cascade's Use Extremes picks Min or Max with one random for every axis (FRawDistribution::GetValue3Extreme).
+		UCascadeConvScriptInput* BuildExtremesScript(ECascadeConvScriptInputType ScriptType, UCascadeConvScriptInput* MinIn, UCascadeConvScriptInput* MaxIn)
+		{
+			const TCHAR* LerpPath = nullptr;
+			switch (ScriptType)
+			{
+			case ECascadeConvScriptInputType::Float: LerpPath = CascadeConvPaths::DI_LerpFloat; break;
+			case ECascadeConvScriptInputType::Vec2: LerpPath = CascadeConvPaths::DI_LerpVec2; break;
+			case ECascadeConvScriptInputType::Vec3: LerpPath = CascadeConvPaths::DI_LerpVector; break;
+			default:
+				UE_LOGF(LogFXConverterV2, Error, "BuildExtremesScript: input type was not float, vec2 or vec3.");
+				return MinIn;
+			}
+
+			UCascadeConvScriptContext* Random = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_RandomRangeFloat), FCascadeConvScriptVersion(1, 0)));
+			Random->SetParameter(TEXT("Minimum"), CreateScriptInputFloat(0.0f));
+			Random->SetParameter(TEXT("Maximum"), CreateScriptInputFloat(1.0f));
+
+			UCascadeConvScriptContext* PickMax = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+			PickMax->SetParameter(TEXT("A"), CreateScriptInputDynamic(Random, ECascadeConvScriptInputType::Float));
+			PickMax->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+			PickMax->SetParameter(TEXT("B"), CreateScriptInputFloat(0.5f));
+
+			UCascadeConvScriptContext* Alpha = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeCustomFloatFromBool)));
+			Alpha->SetParameter(TEXT("Bool"), CreateScriptInputDynamic(PickMax, ECascadeConvScriptInputType::Bool));
+			Alpha->SetParameter(TEXT("True Float"), CreateScriptInputFloat(1.0f));
+			Alpha->SetParameter(TEXT("False Float"), CreateScriptInputFloat(0.0f));
+
+			UCascadeConvScriptContext* Lerp = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(LerpPath)));
+			Lerp->SetParameter(TEXT("A"), MinIn);
+			Lerp->SetParameter(TEXT("B"), MaxIn);
+			Lerp->SetParameter(TEXT("Alpha"), CreateScriptInputDynamic(Alpha, ECascadeConvScriptInputType::Float));
+			return CreateScriptInputDynamic(Lerp, ScriptType);
+		}
+
+		UCascadeConvScriptInput* BuildRangeScript(ECascadeConvScriptInputType ScriptType, UCascadeConvScriptInput* MinIn, UCascadeConvScriptInput* MaxIn, bool bUseExtremes, bool bEvaluateSpawnOnly)
+		{
+			return bUseExtremes ? BuildExtremesScript(ScriptType, MinIn, MaxIn) : BuildRandomRangeScript(ScriptType, MinIn, MaxIn, /*bSetEval*/ false, bEvaluateSpawnOnly);
+		}
+
 		// create_script_input_random_range over raw values.
-		UCascadeConvScriptInput* MakeRandomRangeFromValues(const FVal& Min, const FVal& Max, const FDistributionConversionOptions& O)
+		UCascadeConvScriptInput* MakeRandomRangeFromValues(const FVal& Min, const FVal& Max, const FDistributionConversionOptions& O, bool bUseExtremes = false)
 		{
 			const bool bEqual = (!Min.bVector && Min.F == Max.F) || (Min.bVector && Min.V == Max.V);
 			if (bEqual)
@@ -218,34 +320,78 @@ namespace CascadeConv
 				// Clipboard input creation failed; degrade to whichever endpoint exists rather than dereferencing null.
 				return MinIn != nullptr ? MinIn : MaxIn;
 			}
-			UCascadeConvScriptInput* RR = BuildRandomRangeScript(MinIn->InputType, MinIn, MaxIn, /*bSetEval*/ true, O.bEvaluateSpawnOnly);
+			UCascadeConvScriptInput* RR = BuildRangeScript(MinIn->InputType, MinIn, MaxIn, bUseExtremes, O.bEvaluateSpawnOnly);
 			return ExpandValueWidth(RR, O.TargetTypeWidth);
+		}
+
+		// Cascade evaluates the tangents stored on its keys. An auto key would have them recomputed by the rich curve, whose
+		// auto tangents differ from Cascade's (clamped or not), so keep the stored ones.
+		FRichCurveKey KeepStoredTangents(FRichCurveKey Key)
+		{
+			if (Key.InterpMode == RCIM_Cubic && Key.TangentMode == RCTM_Auto)
+			{
+				Key.TangentMode = RCTM_User;
+			}
+			return Key;
+		}
+
+		// A run of keys at one time is a step in Cascade: the segment before ends on the first key and the curve continues from the
+		// last, while the rich curve evaluates the first. Keep the first and move the last just after it; a run that starts the
+		// curve keeps only the last.
+		template<typename KeyType>
+		TArray<KeyType> DropCoincidentKeys(TArray<KeyType> Keys)
+		{
+			for (int32 First = 0; First < Keys.Num(); ++First)
+			{
+				int32 Last = First;
+				while (Last + 1 < Keys.Num() && Keys[Last + 1].Time == Keys[First].Time)
+				{
+					++Last;
+				}
+				if (Last == First)
+				{
+					continue;
+				}
+				if (First == 0)
+				{
+					Keys.RemoveAt(0, Last);
+					continue;
+				}
+				const float NextTime = Last + 1 < Keys.Num() ? Keys[Last + 1].Time : Keys[First].Time + 1.0f;
+				Keys[Last].Time = Keys[First].Time + FMath::Min(UE_KINDA_SMALL_NUMBER, 0.5f * (NextTime - Keys[First].Time));
+				if (Last - First > 1)
+				{
+					Keys.RemoveAt(First + 1, Last - First - 1);
+				}
+				++First;
+			}
+			return Keys;
 		}
 
 		// --- curve key extraction (keys_from_interp_curve_*) ---
 		TArray<FCascadeConvRichCurveKey> KeysFromFloat(const FInterpCurveFloat& Curve)
 		{
 			TArray<FCascadeConvRichCurveKey> Keys;
-			for (const FInterpCurvePoint<float>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point)); }
-			return Keys;
+			for (const FInterpCurvePoint<float>& Point : Curve.Points) { Keys.Emplace(KeepStoredTangents(FRichCurveKey(Point))); }
+			return DropCoincidentKeys(MoveTemp(Keys));
 		}
 		TArray<FCascadeConvRichCurveKey> KeysFromVector(const FInterpCurveVector& Curve, int32 ComponentIdx)
 		{
 			TArray<FCascadeConvRichCurveKey> Keys;
-			for (const FInterpCurvePoint<FVector>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
-			return Keys;
+			for (const FInterpCurvePoint<FVector>& Point : Curve.Points) { Keys.Emplace(KeepStoredTangents(FRichCurveKey(Point, ComponentIdx))); }
+			return DropCoincidentKeys(MoveTemp(Keys));
 		}
 		TArray<FCascadeConvRichCurveKey> KeysFromVector2D(const FInterpCurveVector2D& Curve, int32 ComponentIdx)
 		{
 			TArray<FCascadeConvRichCurveKey> Keys;
-			for (const FInterpCurvePoint<FVector2D>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
-			return Keys;
+			for (const FInterpCurvePoint<FVector2D>& Point : Curve.Points) { Keys.Emplace(KeepStoredTangents(FRichCurveKey(Point, ComponentIdx))); }
+			return DropCoincidentKeys(MoveTemp(Keys));
 		}
 		TArray<FCascadeConvRichCurveKey> KeysFromTwoVectors(const FInterpCurveTwoVectors& Curve, int32 ComponentIdx)
 		{
 			TArray<FCascadeConvRichCurveKey> Keys;
-			for (const FInterpCurvePoint<FTwoVectors>& Point : Curve.Points) { Keys.Emplace(FRichCurveKey(Point, ComponentIdx)); }
-			return Keys;
+			for (const FInterpCurvePoint<FTwoVectors>& Point : Curve.Points) { Keys.Emplace(KeepStoredTangents(FRichCurveKey(Point, ComponentIdx))); }
+			return DropCoincidentKeys(MoveTemp(Keys));
 		}
 
 		// create_curve_input.
@@ -368,8 +514,7 @@ namespace CascadeConv
 		}
 		else if (UDistributionVectorUniform* VU = Cast<UDistributionVectorUniform>(Distribution))
 		{
-			OutMinValue = VU->Min;
-			OutMaxValue = VU->Max;
+			CascadeNiagaraDistributionsPrivate::GetUniformRange(*VU, OutMinValue, OutMaxValue);
 			bOutSuccess = true;
 		}
 		else if (UDistributionFloatConstantCurve* FCC = Cast<UDistributionFloatConstantCurve>(Distribution))
@@ -402,11 +547,17 @@ namespace CascadeConv
 		}
 		else if (UDistributionVectorUniformCurve* VUC = Cast<UDistributionVectorUniformCurve>(Distribution))
 		{
-			const TArray<FInterpCurvePoint<FTwoVectors>>& Points = VUC->ConstantCurve.Points;
+			const FInterpCurveTwoVectors MirroredCurve = CascadeNiagaraDistributionsPrivate::GetMirroredCurve(*VUC);
+			const TArray<FInterpCurvePoint<FTwoVectors>>& Points = MirroredCurve.Points;
 			if (Points.Num() == 0) { return; }
-			OutMinValue = Points[0].OutVal.v1;
-			OutMaxValue = Points[0].OutVal.v2;
-			for (int32 i = 1; i < Points.Num(); ++i) { OutMinValue = Points[i].OutVal.v1.ComponentMin(OutMinValue); OutMaxValue = Points[i].OutVal.v2.ComponentMax(OutMaxValue); }
+			// Mirroring can put v2 below v1, so take the range over both.
+			OutMinValue = Points[0].OutVal.v1.ComponentMin(Points[0].OutVal.v2);
+			OutMaxValue = Points[0].OutVal.v1.ComponentMax(Points[0].OutVal.v2);
+			for (int32 i = 1; i < Points.Num(); ++i)
+			{
+				OutMinValue = OutMinValue.ComponentMin(Points[i].OutVal.v1.ComponentMin(Points[i].OutVal.v2));
+				OutMaxValue = OutMaxValue.ComponentMax(Points[i].OutVal.v1.ComponentMax(Points[i].OutVal.v2));
+			}
 			bOutSuccess = true;
 		}
 		// Parameter distributions report no static range (bOutSuccess stays false).
@@ -469,9 +620,9 @@ namespace CascadeConv
 			TArray<FRichCurveKey> Keys;
 			for (const FInterpCurvePoint<float>& Point : FloatCurve->ConstantCurve.Points)
 			{
-				Keys.Emplace(FRichCurveKey(Point));
+				Keys.Emplace(CascadeNiagaraDistributionsPrivate::KeepStoredTangents(FRichCurveKey(Point)));
 			}
-			OutChannelCurves.AddDefaulted_GetRef().SetKeys(Keys);
+			OutChannelCurves.AddDefaulted_GetRef().SetKeys(CascadeNiagaraDistributionsPrivate::DropCoincidentKeys(MoveTemp(Keys)));
 			return 1;
 		}
 		if (const UDistributionVectorConstantCurve* VectorCurve = Cast<UDistributionVectorConstantCurve>(Distribution))
@@ -481,9 +632,9 @@ namespace CascadeConv
 				TArray<FRichCurveKey> Keys;
 				for (const FInterpCurvePoint<FVector>& Point : VectorCurve->ConstantCurve.Points)
 				{
-					Keys.Emplace(FRichCurveKey(Point, Channel));
+					Keys.Emplace(CascadeNiagaraDistributionsPrivate::KeepStoredTangents(FRichCurveKey(Point, Channel)));
 				}
-				OutChannelCurves.AddDefaulted_GetRef().SetKeys(Keys);
+				OutChannelCurves.AddDefaulted_GetRef().SetKeys(CascadeNiagaraDistributionsPrivate::DropCoincidentKeys(MoveTemp(Keys)));
 			}
 			return 3;
 		}
@@ -554,7 +705,14 @@ namespace CascadeConv
 			if (Type == ECascadeConvDistributionType::Uniform)
 			{
 				const UDistributionVectorUniform* Uniform = Cast<UDistributionVectorUniform>(Distribution);
-				return Uniform && Uniform->Min == Target && Uniform->Max == Target;
+				if (Uniform == nullptr)
+				{
+					return false;
+				}
+				FVector Min;
+				FVector Max;
+				CascadeNiagaraDistributionsPrivate::GetUniformRange(*Uniform, Min, Max);
+				return Min == Target && Max == Target;
 			}
 		}
 		return false;
@@ -587,7 +745,14 @@ namespace CascadeConv
 		if (Type == ECascadeConvDistributionType::Uniform)
 		{
 			const UDistributionVectorUniform* Uniform = Cast<UDistributionVectorUniform>(Distribution);
-			return Uniform && Pick(Uniform->Min) == Value && Pick(Uniform->Max) == Value;
+			if (Uniform == nullptr)
+			{
+				return false;
+			}
+			FVector Min;
+			FVector Max;
+			GetUniformRange(*Uniform, Min, Max);
+			return Pick(Min) == Value && Pick(Max) == Value;
 		}
 		return false;
 	}
@@ -620,6 +785,17 @@ namespace CascadeConv
 		ECascadeConvDistributionType Type;
 		ECascadeConvDistributionValueType ValueType;
 		GetDistributionType(Distribution, Type, ValueType);
+
+		// One Use Extremes pick covers every axis, and a baked constant has no randoms to share, so the locked values are
+		// resolved here rather than split per axis below.
+		const UDistributionVectorUniform* VectorUniform = Cast<UDistributionVectorUniform>(Distribution);
+		if (VectorUniform != nullptr && (VectorUniform->bUseExtremes || VectorUniform->Min == VectorUniform->Max) && Options.TargetVectorComponent == EComp::None && Options.bEvaluateLockedAxes)
+		{
+			FVector Min;
+			FVector Max;
+			GetUniformRange(*VectorUniform, Min, Max);
+			return MakeRandomRangeFromValues(FVal::Vec(Min), FVal::Vec(Max), Options, VectorUniform->bUseExtremes);
+		}
 
 		// Locked-axes handling for vector distributions with no explicit target component.
 		if (ValueType == ECascadeConvDistributionValueType::Vector && Options.TargetVectorComponent == EComp::None && Options.bEvaluateLockedAxes)
@@ -685,7 +861,10 @@ namespace CascadeConv
 			else
 			{
 				const UDistributionVectorUniform* U = Cast<UDistributionVectorUniform>(Distribution);
-				return MakeRandomRangeFromValues(FVal::Vec(U->Min), FVal::Vec(U->Max), Options);
+				FVector Min;
+				FVector Max;
+				GetUniformRange(*U, Min, Max);
+				return MakeRandomRangeFromValues(FVal::Vec(Min), FVal::Vec(Max), Options, U->bUseExtremes);
 			}
 
 		case ECascadeConvDistributionType::ConstCurve:
@@ -1133,9 +1312,17 @@ namespace CascadeConv
 			if (Type == ECascadeConvDistributionType::UniformCurve && ValueType == ECascadeConvDistributionValueType::Vector)
 			{
 				// FInterpCurveTwoVectors: v1 == min, v2 == max.
-				const FInterpCurveTwoVectors& Curve = Cast<UDistributionVectorUniformCurve>(Distribution)->ConstantCurve;
+				const UDistributionVectorUniformCurve* UniformCurve = Cast<UDistributionVectorUniformCurve>(Distribution);
+				const FInterpCurveTwoVectors Curve = GetMirroredCurve(*UniformCurve);
 				const int32 NumPoints = Curve.Points.Num();
 				if (NumPoints == 0) { return MakeConstInput(FVal::Vec(FVector::ZeroVector), O); }
+
+				// Cascade bakes one key with equal endpoints as a constant, read from v1 before mirroring changes v2.
+				const FTwoVectors& FirstValue = UniformCurve->ConstantCurve.Points[0].OutVal;
+				if (NumPoints == 1 && FirstValue.v1 == FirstValue.v2)
+				{
+					return MakeConstInput(FVal::Vec(ApplyLockedAxes(FirstValue.v1, UniformCurve->LockedAxes[0])), O);
+				}
 
 				if (Comp == EComp::None)
 				{
@@ -1146,13 +1333,13 @@ namespace CascadeConv
 					for (int32 Idx : IndicesB) { KeysB.Add(KeysFromTwoVectors(Curve, Idx)); }
 					UCascadeConvScriptInput* InA = CreateCurveInput(MakeCurveDI(KeysA), Indexer);
 					UCascadeConvScriptInput* InB = CreateCurveInput(MakeCurveDI(KeysB), Indexer);
-					UCascadeConvScriptInput* RR = BuildRandomRangeScript(ECascadeConvScriptInputType::Vec3, InA, InB, /*bSetEval*/ false, O.bEvaluateSpawnOnly);
+					UCascadeConvScriptInput* RR = BuildRangeScript(ECascadeConvScriptInputType::Vec3, InA, InB, UniformCurve->bUseExtremes, O.bEvaluateSpawnOnly);
 					return ExpandValueWidth(RR, Width);
 				}
 
 				UCascadeConvScriptInput* InA = CreateCurveInput(CreateFloatCurveDI(KeysFromTwoVectors(Curve, CompIdxA)), Indexer);
 				UCascadeConvScriptInput* InB = CreateCurveInput(CreateFloatCurveDI(KeysFromTwoVectors(Curve, CompIdxB)), Indexer);
-				UCascadeConvScriptInput* RR = BuildRandomRangeScript(ECascadeConvScriptInputType::Float, InA, InB, /*bSetEval*/ false, O.bEvaluateSpawnOnly);
+				UCascadeConvScriptInput* RR = BuildRangeScript(ECascadeConvScriptInputType::Float, InA, InB, UniformCurve->bUseExtremes, O.bEvaluateSpawnOnly);
 				return ExpandValueWidth(RR, Width);
 			}
 

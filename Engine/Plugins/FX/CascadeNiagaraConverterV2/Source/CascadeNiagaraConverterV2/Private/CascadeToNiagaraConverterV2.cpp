@@ -233,7 +233,6 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	}
 
 	UCascadeConvSystemContext* SystemCtx = CascadeConv::CreateSystemConversionContext(NewSystem);
-	SystemCtx->SetBindActorParametersToUserParameters(Options.bBindActorParametersToUserParameters);
 	SystemCtx->SetRandomParameterMode(Options.RandomParameterMode);
 
 	// Warmup time (fractional round-up at an assumed 30fps tick).
@@ -244,6 +243,13 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		const float AdjustedWarmup = TickDelta * (FMath::FloorToFloat(WarmupTime / TickDelta) + 1.001f);
 		SystemCtx->SetWarmupTickDelta(TickDelta);
 		SystemCtx->SetWarmupTime(AdjustedWarmup);
+	}
+
+	// Both are relative to the component, so the box carries over as is.
+	if (CascadeSystem->bUseFixedRelativeBoundingBox)
+	{
+		NewSystem->bFixedBounds = true;
+		NewSystem->SetFixedBounds(CascadeSystem->FixedRelativeBoundingBox);
 	}
 
 	const FFXConverterRegistry& Registry = FFXConverterRegistry::Get();
