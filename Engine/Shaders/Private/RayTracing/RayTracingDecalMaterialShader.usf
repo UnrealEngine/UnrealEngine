@@ -107,7 +107,7 @@ FDecalData GetDecalData(FPixelMaterialInputs PixelMaterialInputs, FMaterialPixel
  */
 bool SetupResolvedDecal(uint DecalIndex)
 {
-	const FRayTracingDecalRecord Record = Scene.PathTracingDecals.Records.Load<FRayTracingDecalRecord>(DecalIndex * RAY_TRACING_DECAL_RECORD_SIZE);
+	const FRayTracingDecalRecord Record = RayTracingDecalRecords.Records.Load<FRayTracingDecalRecord>(DecalIndex * RAY_TRACING_DECAL_RECORD_SIZE);
 	if (Record.ScreenSizeFade <= 0.0f)
 	{
 		return false;

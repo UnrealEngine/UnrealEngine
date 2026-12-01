@@ -4162,7 +4162,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	}
 
 	// Projected decal grid and records from GPUScene, now that this frame's GPUScene data is in place.
-	FScopedRayTracingDecals RayTracingDecals(GraphBuilder, View);
+	{
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+		AddRayTracingDecalPasses(GraphBuilder, View);
+	}
 
 	const bool bUseIndirectScale = CVarPathTracingUseLightIndiretScale.GetValueOnRenderThread();
 	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
