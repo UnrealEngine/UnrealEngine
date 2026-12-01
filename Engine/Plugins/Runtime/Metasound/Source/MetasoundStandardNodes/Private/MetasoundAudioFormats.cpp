@@ -53,12 +53,13 @@ namespace Metasound
 		{
 			// Callers hand us channels they built separately, so this is a real cross-channel check rather
 			// than a restatement of FAudioBuffer's own invariant. Read through GetView(): GetOrCreateView()
-			// here would materialise every channel at graph build time.
-			const int32 NumFrames = InWriteRefs[0]->GetView().Num();
+			// here would materialise every channel at graph build time. GetViewOrSilence gives a released channel its
+			// configured length, where GetView would give 0.
+			const int32 NumFrames = InWriteRefs[0]->GetViewOrSilence().Num();
 
 			for (const FAudioBufferWriteRef& Ref : InWriteRefs)
 			{
-				checkf(NumFrames == Ref->GetView().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, Ref->GetView().Num());
+				checkf(NumFrames == Ref->GetViewOrSilence().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, Ref->GetViewOrSilence().Num());
 
 				WritableBufferStorage.Add(Ref);
 				ReadableBufferStorage.Add(Ref);
@@ -74,11 +75,11 @@ namespace Metasound
 	{
 		if (NumChannels > 0)
 		{
-			const int32 NumFrames = InReadRefs[0]->GetView().Num();
+			const int32 NumFrames = InReadRefs[0]->GetViewOrSilence().Num();
 
 			for (const FAudioBufferReadRef& Ref : InReadRefs)
 			{
-				checkf(NumFrames == Ref->GetView().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, Ref->GetView().Num());
+				checkf(NumFrames == Ref->GetViewOrSilence().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, Ref->GetViewOrSilence().Num());
 
 				WritableBufferStorage.Add(WriteCast(Ref));
 				ReadableBufferStorage.Add(Ref);

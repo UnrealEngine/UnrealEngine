@@ -57,6 +57,21 @@ namespace Metasound::Test::AbsentInputs
 		return { TEXT("Crossfade"), TEXT("Trigger Route (Audio, 2)"), GetMetasoundDataTypeName<FAudioBuffer>() };
 	}
 
+	FNodeClassName PlateReverbStereoClass()
+	{
+		return { StandardNodes::Namespace, TEXT("Plate Reverb"), TEXT("Stereo") };
+	}
+
+	FNodeClassName MinAudioClass()
+	{
+		return { TEXT("Min"), TEXT("Min"), GetMetasoundDataTypeName<FAudioBuffer>() };
+	}
+
+	FNodeClassName MaxAudioClass()
+	{
+		return { TEXT("Max"), TEXT("Max"), GetMetasoundDataTypeName<FAudioBuffer>() };
+	}
+
 	FNodeClassName BandSplitterMonoClass()
 	{
 		return { TEXT("BandSplitter"), TEXT("Band Splitter (Mono, 2)"), NAME_None };
@@ -94,7 +109,12 @@ namespace Metasound::Test::AbsentInputs
 			{ TEXT("SineOscillatorFM"),       SineOscillatorClass(),      "Modulation", "Audio" },
 			{ TEXT("SquareOscillatorFM"),     SquareOscillatorClass(),    "Modulation", "Audio" },
 			{ TEXT("DynamicFilterSidechain"), DynamicFilterClass(),       "Sidechain",  "Audio", "Audio" },
-			{ TEXT("SwitchAndRamp"),          SwitchAndRampClass(),       "In Audio",   "Out Audio", NAME_None, NAME_None, true, false },
+			{ TEXT("SwitchAndRamp"),          SwitchAndRampClass(),       "In Audio",   "Out Audio", NAME_None, NAME_None, true, false, false },
+			// In Right is never connected. Skipping the absent dry path must not change the tail.
+			{ TEXT("PlateReverb"),            PlateReverbStereoClass(),   "In Left",    "Out Left" },
+			// B is never connected, so once A goes absent both operands are.
+			{ TEXT("MinBothAbsent"),          MinAudioClass(),            "A",          "Value",     NAME_None, NAME_None, true, false, false },
+			{ TEXT("MaxBothAbsent"),          MaxAudioClass(),            "A",          "Value",     NAME_None, NAME_None, true, false, false },
 			{ TEXT("Abs"),                    AbsAudioClass(),            "Input",      "Value",     NAME_None, NAME_None, true, false, false },
 			{ TEXT("Crossfade"),              CrossfadeAudioClass(),      "In 0",       "Out",       NAME_None, NAME_None, true, false, false },
 			{ TEXT("BandSplitter"),           BandSplitterMonoClass(),    "In",         "Band 0 Out", NAME_None, NAME_None, true, false },

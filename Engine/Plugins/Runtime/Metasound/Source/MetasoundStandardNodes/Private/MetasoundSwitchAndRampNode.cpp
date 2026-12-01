@@ -118,6 +118,14 @@ namespace Metasound
 
 		void Execute()
 		{
+			// With no ramp running or starting, the output is the input, so silence in is absence out.
+			if (AudioIn->IsAbsent() && !TriggerIn->IsTriggeredInBlock() && RampSampleIndex >= NumRampSamples)
+			{
+				AudioOut->Zero();
+				MostRecentOutputValue = 0.0f;
+				return;
+			}
+
 			const TArrayView<float> OutputView = AudioOut->GetOrCreateView();
 
 			const TArrayView<const float> InputView = AudioIn->GetViewOrSilence();

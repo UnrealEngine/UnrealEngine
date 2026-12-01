@@ -233,8 +233,9 @@ namespace Metasound
 					SyncBufferView = SyncBuffer;
 				}
 
+				// An absent phase mod is no modulation, which the sampler takes as an empty view.
 				TArrayView<const float> PhaseMod;
-				if (PhaseModReadRef.IsSet())
+				if (PhaseModReadRef.IsSet() && !(*PhaseModReadRef)->IsAbsent())
 				{
 					const FAudioBuffer& Buffer = *(*PhaseModReadRef);
 					const TArrayView<const float> BufferView = Buffer.GetView();

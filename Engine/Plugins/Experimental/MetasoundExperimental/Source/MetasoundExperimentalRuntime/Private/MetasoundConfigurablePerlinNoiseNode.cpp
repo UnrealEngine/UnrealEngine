@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DSP/FloatArrayMath.h"
 #include "DSP/PerlinNoise.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
@@ -184,13 +185,19 @@ namespace Metasound::Experimental
 					XBuffer = &TimeBuffer;
 				}
 
-				// PerlinValueNoise1DBuffer reads one X per output frame, and its own size check is inverted.
-				// An absent X is silence, which still samples the noise at zero.
-				const TArrayView<const float> XView = XBuffer->GetViewOrSilence();
 				const TArrayView<float> NoiseView = OutputNormalized->GetOrCreateView();
-				check(XView.Num() >= NoiseView.Num());
-
-				Audio::PerlinValueNoise1DBuffer(XView, Inputs.Offset, OctavesClamped, NoiseView);
+				if (XBuffer->IsAbsent())
+				{
+					// An absent X is zero across the block, so every frame lands on the same point of the noise.
+					Audio::ArraySetToConstantInplace(NoiseView, Audio::PerlinValueNoise1D(Inputs.Offset, OctavesClamped));
+				}
+				else
+				{
+					// PerlinValueNoise1DBuffer reads one X per output frame.
+					const TArrayView<const float> XView = XBuffer->GetView();
+					check(XView.Num() >= NoiseView.Num());
+					Audio::PerlinValueNoise1DBuffer(XView, Inputs.Offset, OctavesClamped, NoiseView);
+				}
 
 				GenerateScaledOutput();
 			}

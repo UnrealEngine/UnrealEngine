@@ -231,11 +231,12 @@ namespace Metasound
 			{
 				// Real cross-channel check: the caller built these separately. Read through GetView(),
 				// since GetOrCreateView() here would materialise every channel at graph build time.
-				const int32 NumFrames = (NumChannels > 0) ? InBuffers[0]->GetView().Num() : 0;
+				// GetViewOrSilence gives a released channel its configured length, where GetView would give 0.
+				const int32 NumFrames = (NumChannels > 0) ? InBuffers[0]->GetViewOrSilence().Num() : 0;
 
 				for (int32 i = 0; i < NumChannels; i++)
 				{
-					checkf(NumFrames == InBuffers[i]->GetView().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, InBuffers[i]->GetView().Num());
+					checkf(NumFrames == InBuffers[i]->GetViewOrSilence().Num(), TEXT("All buffers must have same number of frames (%d != %d)"), NumFrames, InBuffers[i]->GetViewOrSilence().Num());
 
 					WritableBufferStorage.Add(InBuffers[i]);
 					ReadableBufferStorage.Add(InBuffers[i]);

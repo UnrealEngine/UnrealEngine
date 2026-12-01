@@ -194,8 +194,9 @@ namespace Metasound
 				WasBypassed = *Inputs.Bypass;
 			}
 
-			const TArrayView<const float> LeftInput = Inputs.AudioLeft->GetView();
-			const TArrayView<const float> RightInput = Inputs.AudioRight->GetView();
+			// Absent inputs read as empty, so the copy, sum and dry mix skip them. The reverb still runs for its tail.
+			const TArrayView<const float> LeftInput = Inputs.AudioLeft->IsAbsent() ? TArrayView<const float>() : Inputs.AudioLeft->GetView();
+			const TArrayView<const float> RightInput = Inputs.AudioRight->IsAbsent() ? TArrayView<const float>() : Inputs.AudioRight->GetView();
 
 			// Pass through audio if bypassed
 			if (*Inputs.Bypass)

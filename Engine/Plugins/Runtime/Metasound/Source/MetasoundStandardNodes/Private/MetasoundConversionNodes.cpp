@@ -139,11 +139,11 @@ namespace Metasound
 			static void GetConvertedValue(const FAudioBuffer& InValue, float& OutValue)
 			{
 				OutValue = 0.0f;
-				const TArrayView<const float> InBuffer = InValue.GetView();
-				if (InBuffer.IsEmpty())
+				if (InValue.IsAbsent())
 				{
 					return;
 				}
+				const TArrayView<const float> InBuffer = InValue.GetView();
 
 				for (const float Sample : InBuffer)
 				{

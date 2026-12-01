@@ -316,14 +316,14 @@ namespace Metasound::Experimental
 			}
 		}
 
-		// Zero for an empty buffer rather than a division by zero, as ConversionAudioToFloat did.
+		// Zero for an absent buffer rather than a sum of silence, or a division by zero, as ConversionAudioToFloat did.
 		static float GetBufferAverage(const FAudioBuffer& InBuffer)
 		{
-			const TArrayView<const float> InView = InBuffer.GetView();
-			if (InView.IsEmpty())
+			if (InBuffer.IsAbsent())
 			{
 				return 0.0f;
 			}
+			const TArrayView<const float> InView = InBuffer.GetView();
 
 			float Sum = 0.0f;
 			for (const float Sample : InView)

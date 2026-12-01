@@ -321,7 +321,7 @@ namespace Metasound
 		
 			int32 OctavesClamped = FMath::Clamp(*Pins.Octaves,1,MaxOctaves);
 
-			const TArrayView<const float> XView = XBuffer->GetView();
+			const TArrayView<const float> XView = XBuffer->IsAbsent() ? TArrayView<const float>() : XBuffer->GetView();
 			const TArrayView<float> NormalizedView = OutputNormalized->GetOrCreateView();
 
 			if (XView.IsEmpty())
