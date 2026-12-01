@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -91,16 +92,117 @@ namespace EpicGames.Horde.Tests
 			}
 		}
 
+		// Accepts tail data only when it starts at the current tail position, like LogTailService
+		sealed class FakeTailServer(int tailNext, bool raiseTailNextOnFlush)
+		{
+			readonly Lock _lockObject = new();
+			readonly Dictionary<int, string> _lines = [];
+			int _tailNext = tailNext;
+			bool _raiseTailNextOnFlush = raiseTailNextOnFlush;
+			int _flushedLineCount;
+			int _numRejected;
+
+			public int TailNext
+			{
+				get
+				{
+					lock (_lockObject)
+					{
+						return _tailNext;
+					}
+				}
+			}
+
+			public int NumRejected
+			{
+				get
+				{
+					lock (_lockObject)
+					{
+						return _numRejected;
+					}
+				}
+			}
+
+			public Dictionary<int, string> GetLines()
+			{
+				lock (_lockObject)
+				{
+					return new Dictionary<int, string>(_lines);
+				}
+			}
+
+			public int Update(RpcUpdateLogTailRequest request)
+			{
+				lock (_lockObject)
+				{
+					if (request.TailNext > _tailNext)
+					{
+						_numRejected++;
+					}
+					else if (request.TailData.Length > 0 && request.TailNext == _tailNext)
+					{
+						ReadOnlySpan<byte> data = request.TailData.Span;
+						for (; ; )
+						{
+							int length = data.IndexOf((byte)'\n');
+							if (length == -1)
+							{
+								break;
+							}
+							_lines[_tailNext++] = LogEvent.Read(data.Slice(0, length)).ToString();
+							data = data.Slice(length + 1);
+						}
+					}
+					return _tailNext;
+				}
+			}
+
+			public void Flush(int lineCount)
+			{
+				lock (_lockObject)
+				{
+					_flushedLineCount = Math.Max(_flushedLineCount, lineCount);
+					if (_raiseTailNextOnFlush)
+					{
+						_tailNext = Math.Max(_tailNext, lineCount);
+					}
+				}
+			}
+
+			public void EnableRaiseTailNextOnFlush()
+			{
+				lock (_lockObject)
+				{
+					_raiseTailNextOnFlush = true;
+					_tailNext = Math.Max(_tailNext, _flushedLineCount);
+				}
+			}
+
+			// Like tailing being enabled again at a stale line count
+			public void ResetTailNext(int tailNext)
+			{
+				lock (_lockObject)
+				{
+					_raiseTailNextOnFlush = false;
+					_tailNext = tailNext;
+				}
+			}
+		}
+
 		class FakeLogRpcClient : LogRpc.LogRpcClient
 		{
 			public Dictionary<LogId, BlobLocator> Logs { get; } = [];
 			public Channel<RpcUpdateLogRequest> UpdateLogChannel { get; } = Channel.CreateUnbounded<RpcUpdateLogRequest>();
 			public Channel<RpcCreateLogEventsRequest> CreateLogEventsChannel { get; } = Channel.CreateUnbounded<RpcCreateLogEventsRequest>();
 			public Channel<RpcUpdateLogTailRequest> UpdateLogTailChannel { get; } = Channel.CreateUnbounded<RpcUpdateLogTailRequest>();
+			public FakeTailServer? TailServer { get; set; }
+			public Func<RpcUpdateLogTailRequest, int, Task>? BeforeTailResponse { get; set; }
 
 			public override AsyncUnaryCall<RpcUpdateLogResponse> UpdateLogAsync(RpcUpdateLogRequest request, CallOptions options)
 			{
 				Logs[LogId.Parse(request.LogId)] = new BlobLocator(request.TargetLocator);
+				TailServer?.Flush(request.LineCount);
 				UpdateLogChannel.Writer.TryWrite(request);
 				return new AsyncUnaryCall<RpcUpdateLogResponse>(Task.FromResult(new RpcUpdateLogResponse()), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { });
 			}
@@ -120,6 +222,15 @@ namespace EpicGames.Horde.Tests
 						if (reader.TryRead(out RpcUpdateLogTailRequest? request))
 						{
 							UpdateLogTailChannel.Writer.TryWrite(request);
+							if (TailServer != null)
+							{
+								int tailNext = TailServer.Update(request);
+								if (BeforeTailResponse != null)
+								{
+									await BeforeTailResponse(request, tailNext);
+								}
+								await writer.WriteAsync(new RpcUpdateLogTailResponse { TailNext = tailNext });
+							}
 						}
 					}
 				});
@@ -243,6 +354,36 @@ namespace EpicGames.Horde.Tests
 		static List<RpcCreateLogEventRequest> DrainAllEvents(FakeLogRpcClient rpc)
 		{
 			return [.. DrainChannel(rpc.CreateLogEventsChannel).SelectMany(r => r.Events)];
+		}
+
+		static void LogLongLines(ServerLogger logger, int firstLineIdx, int count)
+		{
+			for (int idx = firstLineIdx; idx < firstLineIdx + count; idx++)
+			{
+				logger.LogInformation("This is a sufficiently long line of log output for testing purposes number {Number}", idx);
+			}
+		}
+
+		static async Task WaitForTailNextAsync(FakeTailServer tailServer, int tailNext, CancellationToken cancellationToken)
+		{
+			while (tailServer.TailNext < tailNext)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+			}
+			Assert.AreEqual(tailNext, tailServer.TailNext);
+		}
+
+		static void AssertTailLines(FakeTailServer tailServer, int firstLineIdx, int count)
+		{
+			Dictionary<int, string> lines = tailServer.GetLines();
+			for (int lineIdx = firstLineIdx; lineIdx < firstLineIdx + count; lineIdx++)
+			{
+				Assert.IsTrue(lines.ContainsKey(lineIdx), $"Line {lineIdx} was not sent through the tail");
+			}
+			foreach ((int lineIdx, string text) in lines)
+			{
+				Assert.AreEqual($"This is a sufficiently long line of log output for testing purposes number {lineIdx}", text);
+			}
 		}
 
 		#endregion
@@ -598,6 +739,203 @@ namespace EpicGames.Horde.Tests
 			// ... but DisposeAsync must not propagate the IOException from the writer.
 			// Before the fix, this would throw IOException("Simulated S3 upload failure during writer disposal").
 			await logger.DisposeAsync();
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task TailSendsUnflushedLinesAfterSizeBasedFlushAsync(bool raiseTailNextOnFlush)
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			const int Count = 10000;
+			const int ExtraCount = 3;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance);
+			LogLongLines(logger, 0, Count);
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+			RpcUpdateLogRequest flushRequest = await hordeClient.LogRpc.UpdateLogChannel.Reader.ReadAsync(cts.Token);
+			Assert.IsFalse(flushRequest.Complete);
+
+			LogLongLines(logger, Count, ExtraCount);
+
+			await WaitForTailNextAsync(tailServer, Count + ExtraCount, cts.Token);
+			AssertTailLines(tailServer, Count, ExtraCount);
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		public async Task TailResumesWhenServerTailCatchesUpAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush: true);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			const int Count = 10000;
+			const int ExtraCount = 3;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance);
+			LogLongLines(logger, 0, Count);
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+			await WaitForTailNextAsync(tailServer, Count, cts.Token);
+
+			tailServer.ResetTailNext(0);
+			LogLongLines(logger, Count, 1);
+			while (tailServer.NumRejected == 0)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(50), cts.Token);
+			}
+
+			await Task.Delay(TimeSpan.FromSeconds(1), cts.Token);
+			Assert.IsTrue(tailServer.NumRejected < 10, $"Sent {tailServer.NumRejected} rejected tail updates");
+
+			tailServer.EnableRaiseTailNextOnFlush();
+			LogLongLines(logger, Count + 1, ExtraCount);
+
+			await WaitForTailNextAsync(tailServer, Count + 1 + ExtraCount, cts.Token);
+			AssertTailLines(tailServer, Count, 1 + ExtraCount);
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		public async Task TailResendsWhenDataArrivesDuringRejectedUpdateAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush: true);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			const int Count = 10000;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance);
+			LogLongLines(logger, 0, Count);
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+			await WaitForTailNextAsync(tailServer, Count, cts.Token);
+
+			// Hold the response to the first rejected update until more data has been written
+			TaskCompletionSource rejectedUpdateReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseRejectedUpdate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			hordeClient.LogRpc.BeforeTailResponse = async (request, tailNext) =>
+			{
+				if (tailNext < request.TailNext && rejectedUpdateReceived.TrySetResult())
+				{
+					await releaseRejectedUpdate.Task;
+				}
+			};
+
+			tailServer.ResetTailNext(0);
+			LogLongLines(logger, Count, 1);
+			await rejectedUpdateReceived.Task.WaitAsync(cts.Token);
+
+			// Events are sent after the packet is written, so receiving one means the logger has signalled new data
+			tailServer.EnableRaiseTailNextOnFlush();
+			logger.LogWarning("This is a sufficiently long line of log output for testing purposes number {Number}", Count + 1);
+			await hordeClient.LogRpc.CreateLogEventsChannel.Reader.ReadAsync(cts.Token);
+			releaseRejectedUpdate.SetResult();
+
+			using CancellationTokenSource resendCts = new(TimeSpan.FromSeconds(5));
+			await WaitForTailNextAsync(tailServer, Count + 2, resendCts.Token);
+			AssertTailLines(tailServer, Count, 2);
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		public async Task TailResendsWhenServerTailIsInsideUnflushedBufferAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush: true);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			const int Count = 10000;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance, tailTickInterval: TimeSpan.FromMinutes(1));
+			LogLongLines(logger, 0, Count);
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(20));
+			RpcUpdateLogRequest firstFlushRequest = await hordeClient.LogRpc.UpdateLogChannel.Reader.ReadAsync(cts.Token);
+			await WaitForTailNextAsync(tailServer, Count, cts.Token);
+			int flushedLineCount = DrainChannel(hordeClient.LogRpc.UpdateLogChannel).Select(x => x.LineCount).Append(firstFlushRequest.LineCount).Max();
+
+			// Like tailing expiring and being enabled again at a line count read after the flush
+			int serverTailNext = (flushedLineCount + Count) / 2;
+			Assert.IsTrue(serverTailNext > flushedLineCount && serverTailNext < Count, $"No unflushed lines to rewind into (flushed {flushedLineCount} of {Count})");
+			tailServer.ResetTailNext(serverTailNext);
+			LogLongLines(logger, Count, 1);
+			while (tailServer.NumRejected == 0)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(20), cts.Token);
+			}
+
+			using CancellationTokenSource resendCts = new(TimeSpan.FromSeconds(4));
+			await WaitForTailNextAsync(tailServer, Count + 1, resendCts.Token);
+			AssertTailLines(tailServer, serverTailNext, Count + 1 - serverTailNext);
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		[DoNotParallelize] // Timer-sensitive
+		public async Task TailWaitsWhileServerTailIsBeforeFlushedLinesAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush: false);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance, flushInterval: TimeSpan.Zero);
+			logger.LogInformation("Line 0");
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(10));
+			RpcUpdateLogRequest flushRequest = await hordeClient.LogRpc.UpdateLogChannel.Reader.ReadAsync(cts.Token);
+			Assert.AreEqual(1, flushRequest.LineCount);
+
+			await Task.Delay(TimeSpan.FromSeconds(2));
+
+			List<RpcUpdateLogTailRequest> tailUpdates = DrainChannel(hordeClient.LogRpc.UpdateLogTailChannel);
+			Assert.IsTrue(tailUpdates.Any(x => x.TailNext == 1), "No tail update was sent from the flushed line");
+			Assert.IsTrue(tailUpdates.Count < 10, $"Sent {tailUpdates.Count} tail updates while the server tail position was before the flushed lines");
+			Assert.AreEqual(0, tailServer.TailNext);
+		}
+
+		[TestMethod]
+		[Timeout(30000)]
+		public async Task TailRetriesOnTickWhileServerTailIsBeforeFlushedLinesAsync()
+		{
+			await using FakeHordeClient hordeClient = new();
+			FakeTailServer tailServer = new(0, raiseTailNextOnFlush: false);
+			hordeClient.LogRpc.TailServer = tailServer;
+			LogId logId = default;
+
+			await using ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance, flushInterval: TimeSpan.Zero, tailTickInterval: TimeSpan.FromMilliseconds(500));
+			logger.LogInformation("Line 0");
+
+			using CancellationTokenSource cts = new(TimeSpan.FromSeconds(10));
+			RpcUpdateLogRequest flushRequest = await hordeClient.LogRpc.UpdateLogChannel.Reader.ReadAsync(cts.Token);
+			Assert.AreEqual(1, flushRequest.LineCount);
+
+			tailServer.ResetTailNext(0);
+			while (tailServer.NumRejected == 0)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(20), cts.Token);
+			}
+			DrainChannel(hordeClient.LogRpc.UpdateLogTailChannel);
+
+			Stopwatch timer = Stopwatch.StartNew();
+			int numTailUpdates = 0;
+			while (numTailUpdates < 2 && timer.Elapsed < TimeSpan.FromSeconds(3))
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(50), cts.Token);
+				numTailUpdates += DrainChannel(hordeClient.LogRpc.UpdateLogTailChannel).Count;
+			}
+			Assert.IsTrue(numTailUpdates >= 2, $"Sent {numTailUpdates} tail updates in {timer.Elapsed.TotalSeconds:0.0} s with no new output");
 		}
 	}
 }

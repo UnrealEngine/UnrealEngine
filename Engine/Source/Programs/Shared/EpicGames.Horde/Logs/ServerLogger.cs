@@ -34,6 +34,7 @@ namespace EpicGames.Horde.Logs
 		int _bufferLength;
 		readonly Stopwatch _timeSinceFlush = Stopwatch.StartNew();
 		readonly TimeSpan _flushInterval;
+		readonly TimeSpan _tailTickInterval;
 		string? _closedByStackTrace;
 
 		const int MaxErrors = 200;
@@ -57,13 +58,15 @@ namespace EpicGames.Horde.Logs
 		/// <param name="minimumLevel">Minimum level for output</param>
 		/// <param name="internalLogger">Logger for systemic messages</param>
 		/// <param name="flushInterval">Interval for time-based persistent flush (default 10 minutes)</param>
-		public ServerLogger(IHordeClient hordeClient, LogId logId, LogLevel minimumLevel, ILogger internalLogger, TimeSpan? flushInterval = null)
+		/// <param name="tailTickInterval">Longest time between tail updates sent to the server while there is no new output (default 10 seconds)</param>
+		public ServerLogger(IHordeClient hordeClient, LogId logId, LogLevel minimumLevel, ILogger internalLogger, TimeSpan? flushInterval = null, TimeSpan? tailTickInterval = null)
 		{
 			_hordeClient = hordeClient;
 			_logId = logId;
 			_minimumLevel = minimumLevel;
 			_internalLogger = internalLogger;
 			_flushInterval = flushInterval ?? TimeSpan.FromMinutes(10);
+			_tailTickInterval = tailTickInterval ?? TimeSpan.FromSeconds(10.0);
 			_builder = new LogBuilder(LogFormat.Json, internalLogger);
 			_store = _hordeClient.GetStorageNamespace(logId);
 			_writer = _store.CreateBlobWriter($"{logId}");
@@ -358,6 +361,7 @@ namespace EpicGames.Horde.Logs
 		async Task TickTailInternalAsync()
 		{
 			int tailNext = -1;
+			Task? rejectedTailDataTask = null;
 			Task tickTask = Task.CompletedTask;
 			while (!_tailTaskStop.IsSet())
 			{
@@ -381,6 +385,16 @@ namespace EpicGames.Horde.Logs
 					continue;
 				}
 
+				// The server drops tail data that does not start at its own tail position, so while that position is before the
+				// flushed lines, sending again cannot succeed until the server moves it.
+				if (rejectedTailDataTask != null && tailNext > initialTailNext && !tickTask.IsCompleted)
+				{
+					_internalLogger.LogInformation("Server tail position for log {LogId} ({ServerTailNext}) is before flushed line {TailNext}; waiting...", _logId, initialTailNext, tailNext);
+					await Task.WhenAny(rejectedTailDataTask, tickTask);
+					rejectedTailDataTask = null;
+					continue;
+				}
+
 				string start = "";
 				if (tailData.Length > 0)
 				{
@@ -391,8 +405,11 @@ namespace EpicGames.Horde.Logs
 				int numLines = CountLines(tailData.Span);
 				_internalLogger.LogInformation("Setting log {LogId} tail = {TailNext}, data = {TailDataSize} bytes, {NumLines} lines ('{Start}')", _logId, tailNext, tailData.Length, numLines, start);
 
+				// Captured before the update so that a flush which completes while it is in flight still wakes a rejected wait
+				Task tailDataBeforeUpdateTask = _newTailDataEvent.Task;
 				int newTailNext = await UpdateLogTailAsync(tailNext, tailData, CancellationToken.None);
 				_internalLogger.LogInformation("Log {LogId} tail next = {TailNext}", _logId, newTailNext);
+				rejectedTailDataTask = (newTailNext != -1 && newTailNext < tailNext) ? tailDataBeforeUpdateTask : null;
 
 				if (newTailNext != tailNext)
 				{
@@ -400,7 +417,7 @@ namespace EpicGames.Horde.Logs
 					_internalLogger.LogInformation("Modified tail position for log {LogId} to {TailNext}", _logId, tailNext);
 				}
 
-				tickTask = Task.Delay(TimeSpan.FromSeconds(10.0));
+				tickTask = Task.Delay(_tailTickInterval);
 			}
 			_internalLogger.LogInformation("Finishing log tail task");
 		}
