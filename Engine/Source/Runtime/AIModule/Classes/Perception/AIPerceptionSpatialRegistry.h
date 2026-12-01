@@ -14,6 +14,7 @@
 #include "Perception/AIPerceivableInterface.h"
 #include "Perception/AIPerceptionTypes.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/Tuple.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -280,6 +281,9 @@ struct FPerceptionSpatialRow
 
 	/** How many frames in a row this row stayed unchanged, up to 255; see KeptFramesForVerdict. */
 	uint8 KeptFrames = 0;
+
+	/** RefreshCount when this row's geometry was last computed. */
+	uint64 ChangedRefresh = 0;
 };
 
 /**
@@ -340,6 +344,9 @@ struct FPerceptionSpatialEmitterSegment
 	/** Whether CullBlocks describes Rows for the sweep in progress. Cleared as each sweep begins. */
 	bool bPackedForSweep = false;
 
+	/** RefreshCount when a row was last added, removed, or not yet kept long enough. */
+	uint64 LastUnsettledRefresh = 0;
+
 	int32 Num() const { return Rows.Num(); }
 };
 
@@ -357,9 +364,19 @@ struct FPerceptionSpatialDetectorRow : public FPerceptionSpatialRow
 	/** Emitter segment ids matching EmitterType, extended as emitter classes intern. The sweep visits only these. */
 	TArray<int32> MatchingSegments;
 
+	/** RefreshCount at this detector's last sweep, or 0 before its first sweep. */
+	uint64 LastSweptRefresh = 0;
+
+	/** Whether the next sweep must run for this detector, even when it is settled. */
+	bool bForceSweep = false;
+
+	/** Whether the sweep ran out of time before this detector's turn. It goes first next tick. */
+	bool bSweepDeferred = false;
+
 	/**
 	 * Computed (geometry) overlap: what the last sweep found. Written wholesale by the sweep, plus a
 	 * departing emitter is scrubbed on unregister; read by the dispatch guard and the query accessors.
+	 * A detector the sweep time limit deferred keeps its older answer.
 	 */
 	TSet<FPerceptionTargetId> ComputedOverlap;
 
@@ -474,7 +491,7 @@ public:
 	 */
 	AIMODULE_API void UnregisterEmitter(const FPerceptionTarget& Target);
 
-	/** Run one prune + refresh + sweep + dispatch immediately. Drives the per-frame tick; also the test seam. */
+	/** Run one prune, refresh, sweep and dispatch immediately, with no time limits. Used by tests. */
 	AIMODULE_API void RefreshAndSweep();
 
 	/**
@@ -501,7 +518,7 @@ public:
 	 */
 	AIMODULE_API bool IsRegistered(const FPerceptionTarget& Target) const;
 
-	/** Number of emitters in the detector's computed (geometry) overlap set as of the last sweep. */
+	/** Number of emitters in the detector's computed (geometry) overlap set as of the detector's last sweep. */
 	AIMODULE_API int32 GetDetectorOverlapCount(const FPerceptionTarget& Detector) const;
 
 	/** True if the emitter is in the detector's computed (geometry) overlap set - raw geometry, which may not yet be dispatched. */
@@ -552,7 +569,7 @@ private:
 	/** Running total across all segments, so GetEmitterCount and IsTickable stay O(1). */
 	int32 TotalEmitters = 0;
 
-	/** One begin/end overlap change from the most recent sweep, consumed by DispatchTransitions. */
+	/** One begin/end overlap change found by a sweep, consumed by DispatchTransitions. */
 	struct FSpatialTransition
 	{
 		FPerceptionTarget Detector;
@@ -560,6 +577,24 @@ private:
 		bool bBegan = false;
 	};
 	TArray<FSpatialTransition> LastTransitions;
+
+	/** Detector, emitter and direction of a transition. Identifies a transition waiting in PendingTransitions. */
+	using FSpatialTransitionKey = TTuple<FPerceptionTargetId, FPerceptionTargetId, bool>;
+
+	/** Returns the key that identifies Transition in PendingTransitionKeys. */
+	static FSpatialTransitionKey MakeTransitionKey(const FSpatialTransition& Transition)
+	{
+		return MakeTuple(Transition.Detector.GetId(), Transition.Emitter.GetId(), Transition.bBegan);
+	}
+
+	/** Transitions the dispatch had no time to deliver. They are delivered first on the next dispatch. */
+	TArray<FSpatialTransition> PendingTransitions;
+
+	/** Index of the first entry in PendingTransitions still waiting. The entries before it were already processed. */
+	int32 PendingTransitionsStart = 0;
+
+	/** The key of each entry in PendingTransitions. Stops a later sweep from queuing the same transition twice. */
+	TSet<FSpatialTransitionKey> PendingTransitionKeys;
 
 	/** Shared teardown: swap-remove the row and clear its side-map entry. No-op if not registered. */
 	void RemoveDetectorRow(const FPerceptionTargetId& TargetId);
@@ -579,14 +614,29 @@ private:
 	/** Intern an emitter class to its segment id, extending matching detectors' lists on first sight. */
 	int32 InternEmitterClass(UClass* Class);
 
+	/** Whether a refresh applies the per-tick time limits to the sweep and the dispatch. */
+	enum class ESweepTimeLimit : uint8
+	{
+		/** Sweep every detector and deliver every transition. */
+		None,
+		/** Stop at AI.PerceptionSpatial.MaxSweepTimePerTick and AI.PerceptionSpatial.MaxDispatchTimePerTick. */
+		PerTick,
+	};
+
+	/** Prune, refresh, sweep and dispatch. */
+	void RefreshAndSweepInternal(ESweepTimeLimit TimeLimit);
+
 	/** Diff each swept detector's geometry overlap against what it has been told, into LastTransitions. */
-	void SweepAndDiff();
+	void SweepAndDiff(ESweepTimeLimit TimeLimit);
+
+	/** Whether nothing Det reads has changed since its last sweep. A new sweep then finds the same overlap. */
+	bool IsDetectorSettled(const FPerceptionSpatialDetectorRow& Det) const;
 
 	/** Rebuild a segment's cull blocks and resolved-row count from its rows. */
 	static void PackSegment(FPerceptionSpatialEmitterSegment& Segment);
 
-	/** Deliver each transition through the detector's observer interface. Consumes LastTransitions. */
-	void DispatchTransitions();
+	/** Deliver each transition through the detector's observer interface. Consumes PendingTransitions, then LastTransitions. */
+	void DispatchTransitions(ESweepTimeLimit TimeLimit);
 
 	/** Deliver one transition. Returns false only for a transient failure the caller should roll back and retry. */
 	bool DispatchOne(const FPerceptionTarget& Detector, const FPerceptionTarget& Emitter, bool bBegan, bool bInstant) const;
@@ -694,6 +744,12 @@ private:
 
 	/** GFrameCounter at the last refresh, so a row's kept-frame count goes up once per frame, however often it refreshes. */
 	uint64 LastRefreshFrame = 0;
+
+	/** Number of frames with a refresh. Row changes and sweeps are timed in it, the same unit as KeptFrames. */
+	uint64 RefreshCount = 0;
+
+	/** Number of detectors the last sweep left waiting for the time limit. */
+	int32 NumDeferredDetectors = 0;
 
 	/** Compare a kept row with a full recompute, and log and fix any difference. */
 	void CheckKeptRowParity(FPerceptionSpatialRow& Row, const FSenseRegion& Region, bool bResolved, const FObjectKey& Scope, const FObjectKey& Owner) const;

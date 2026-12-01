@@ -2,9 +2,11 @@
 
 #include "Perception/AIPerceptionSpatialRegistry.h"
 
+#include "Algo/StableSort.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/VectorRegister.h"
+#include "Misc/ScopeExit.h"
 #include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIPerceptionSpatialRegistry)
@@ -20,6 +22,10 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Transitions"), STAT_AIPS_Transitions, STATGROUP
 DECLARE_CYCLE_STAT(TEXT("Sweep"), STAT_AIPS_Sweep, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors"), STAT_AIPS_Detectors, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors swept"), STAT_AIPS_SweptDetectors, STATGROUP_AIPerceptionSpatial);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors settled"), STAT_AIPS_SettledDetectors, STATGROUP_AIPerceptionSpatial);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors deferred"), STAT_AIPS_DeferredDetectors, STATGROUP_AIPerceptionSpatial);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Transitions deferred"), STAT_AIPS_DeferredTransitions, STATGROUP_AIPerceptionSpatial);
+DECLARE_CYCLE_STAT(TEXT("Dispatch"), STAT_AIPS_Dispatch, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Queries"), STAT_AIPS_Queries, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Rows visited"), STAT_AIPS_RowsVisited, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors returned"), STAT_AIPS_DetectorsReturned, STATGROUP_AIPerceptionSpatial);
@@ -91,6 +97,12 @@ namespace
 	/** Frames both rows of a pair must stay unchanged before their last containment result is reused; a new body can be missed for a frame (FORT-915695). */
 	constexpr uint8 KeptFramesForVerdict = 3;
 
+	/** Returns whether Row was unchanged for long enough before the sweep at SweptRefresh, and has not changed since. Its answers from that sweep still hold. */
+	bool IsKeptSinceSweep(const FPerceptionSpatialRow& Row, uint64 SweptRefresh)
+	{
+		return Row.KeptFrames >= KeptFramesForVerdict && Row.ChangedRefresh + (KeptFramesForVerdict - 1) <= SweptRefresh;
+	}
+
 	/** Backs AI.PerceptionSpatial.KeepCleanVerdicts. */
 	int32 GSpatialKeepCleanVerdicts = 1;
 	FAutoConsoleVariableRef CVarSpatialKeepCleanVerdicts(
@@ -104,6 +116,34 @@ namespace
 		TEXT("AI.PerceptionSpatial.KeptParityCheck"),
 		GSpatialKeptParityCheck,
 		TEXT("If nonzero, every row kept by SkipCleanRows is also fully resolved, and every kept verdict queried again; any difference is logged as an error and repaired."));
+
+	/** Backs AI.PerceptionSpatial.SkipSettledDetectors. */
+	int32 GSpatialSkipSettledDetectors = 1;
+	FAutoConsoleVariableRef CVarSpatialSkipSettledDetectors(
+		TEXT("AI.PerceptionSpatial.SkipSettledDetectors"),
+		GSpatialSkipSettledDetectors,
+		TEXT("If nonzero, a detector is not swept when its row and its emitter segments have all been kept since its last sweep. It keeps the overlap that sweep found. Settling is tracked per emitter class. One changing or unstamped emitter wakes every detector that matches its class."));
+
+	/** Backs AI.PerceptionSpatial.MaxSweepTimePerTick. */
+	float GSpatialMaxSweepTimePerTickMs = 5.0f;
+	FAutoConsoleVariableRef CVarSpatialMaxSweepTimePerTick(
+		TEXT("AI.PerceptionSpatial.MaxSweepTimePerTick"),
+		GSpatialMaxSweepTimePerTickMs,
+		TEXT("Time in milliseconds the per-tick sweep may spend. Detectors not reached wait for the next tick, like AI sight's MaxTimeSlicePerTick. 0 means no time limit."));
+
+	/** Backs AI.PerceptionSpatial.MaxDispatchTimePerTick. */
+	float GSpatialMaxDispatchTimePerTickMs = 0.0f;
+	FAutoConsoleVariableRef CVarSpatialMaxDispatchTimePerTick(
+		TEXT("AI.PerceptionSpatial.MaxDispatchTimePerTick"),
+		GSpatialMaxDispatchTimePerTickMs,
+		TEXT("Time in milliseconds the per-tick dispatch may spend delivering transitions. The rest wait for the next tick. 0 delivers every transition on the tick it is found."));
+
+	/** Backs AI.PerceptionSpatial.MinWorkPerTimeSliceCheck. */
+	int32 GSpatialMinWorkPerTimeSliceCheck = 8;
+	FAutoConsoleVariableRef CVarSpatialMinWorkPerTimeSliceCheck(
+		TEXT("AI.PerceptionSpatial.MinWorkPerTimeSliceCheck"),
+		GSpatialMinWorkPerTimeSliceCheck,
+		TEXT("Number of detectors swept, or transitions delivered, between time limit checks. Every tick does at least this much work."));
 
 	/** Resolve an emitter side-map location to its row, or null if the location does not name one. */
 	const FPerceptionSpatialEmitterRow* FindEmitterRow(
@@ -164,6 +204,9 @@ void UAIPerceptionSpatialRegistry::Deinitialize()
 	EmitterRows.Empty();
 	TotalEmitters = 0;
 	LastTransitions.Empty();
+	PendingTransitions.Empty();
+	PendingTransitionsStart = 0;
+	PendingTransitionKeys.Empty();
 	CoarseWarnedTargets.Empty();
 	DispatchRefusedDetectors.Empty();
 	// Every dedup record goes with the world, or a later one in the same process reports nothing.
@@ -186,23 +229,29 @@ TStatId UAIPerceptionSpatialRegistry::GetStatId() const
 bool UAIPerceptionSpatialRegistry::IsTickable() const
 {
 	// Emitters count too: an emitter-only world still needs fresh bounds for the pulse path.
-	return DetectorRows.Num() > 0 || TotalEmitters > 0;
+	// Waiting transitions too: the next dispatch drops the ones whose participants are gone.
+	return DetectorRows.Num() > 0 || TotalEmitters > 0 || PendingTransitions.Num() > 0;
 }
 
 void UAIPerceptionSpatialRegistry::Tick(float DeltaTime)
 {
 	// Aged before the refresh that may rebuild it, so a query's inflation measures from the build.
 	TimeSinceTreeBuild += DeltaTime;
-	RefreshAndSweep();
+	RefreshAndSweepInternal(ESweepTimeLimit::PerTick);
 }
 
 void UAIPerceptionSpatialRegistry::RefreshAndSweep()
 {
+	RefreshAndSweepInternal(ESweepTimeLimit::None);
+}
+
+void UAIPerceptionSpatialRegistry::RefreshAndSweepInternal(ESweepTimeLimit TimeLimit)
+{
 	// Prune first, so nothing downstream - refresh, sweep or dispatch - can resolve a dead target.
 	PruneDeadRows();
 	RefreshRows();
-	SweepAndDiff();
-	DispatchTransitions();
+	SweepAndDiff(TimeLimit);
+	DispatchTransitions(TimeLimit);
 }
 
 void UAIPerceptionSpatialRegistry::CheckKeptRowParity(
@@ -244,6 +293,7 @@ void UAIPerceptionSpatialRegistry::CheckKeptRowParity(
 	Row.Owner = Owner;
 	Row.bHasStamp = false;
 	Row.KeptFrames = 0;
+	Row.ChangedRefresh = RefreshCount;
 }
 
 bool UAIPerceptionSpatialRegistry::ComputeRegion(const FPerceptionTarget& Target, float Radius, FSenseRegion& OutRegion)
@@ -539,7 +589,11 @@ void UAIPerceptionSpatialRegistry::RetireDeadEmitterClasses()
 
 	for (FPerceptionSpatialDetectorRow& Det : DetectorRows)
 	{
-		Det.MatchingSegments.RemoveAll([&Retired](int32 SegmentId) { return Retired.Contains(SegmentId); });
+		if (Det.MatchingSegments.RemoveAll([&Retired](int32 SegmentId) { return Retired.Contains(SegmentId); }) > 0)
+		{
+			// The settled check cannot see the retired segment, which lost rows. Force a sweep.
+			Det.bForceSweep = true;
+		}
 	}
 
 	// A retired segment's id is never reused, so its cull data is not needed again.
@@ -591,6 +645,10 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 
 	const bool bFirstRefreshThisFrame = LastRefreshFrame != GFrameCounter;
 	LastRefreshFrame = GFrameCounter;
+	if (bFirstRefreshThisFrame)
+	{
+		++RefreshCount;
+	}
 
 	// Read the stamp before computing the region, because reading the stamp updates the transform the region uses.
 	auto ReadStamp = [](const IAIPerceptionSpatialRegionInterface* RegionSource, FSenseRegionStamp& OutStamp)
@@ -653,6 +711,7 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 		}
 
 		CurrentRow.KeptFrames = 0;
+		CurrentRow.ChangedRefresh = RefreshCount;
 		const FResolved Resolved = Resolve(Target, Radius);
 
 		// Find the row again by its target, not its old index: a callback may have swap-removed another row into that index.
@@ -662,6 +721,7 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 			Row->LastStamp = Stamp;
 			Row->bHasStamp = bStamped && Resolved.bResolved;
 			Row->KeptFrames = 0;
+			Row->ChangedRefresh = RefreshCount;
 		}
 	};
 
@@ -672,6 +732,12 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 		{
 			RefreshRow(EmitterSegments[SegmentIndex].Rows[RowIndex],
 				[this](const FPerceptionTarget& Target) -> FPerceptionSpatialRow* { return FindEmitterRowMutable(Target); });
+			// A row not kept long enough can still give a different answer. A new body can be missed for a frame.
+			FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentIndex];
+			if (Segment.Rows.IsValidIndex(RowIndex) && Segment.Rows[RowIndex].KeptFrames < KeptFramesForVerdict)
+			{
+				Segment.LastUnsettledRefresh = RefreshCount;
+			}
 		}
 	}
 	for (int32 RowIndex = 0; RowIndex < DetectorRows.Num(); ++RowIndex)
@@ -962,6 +1028,7 @@ int32 UAIPerceptionSpatialRegistry::InternEmitterClass(UClass* Class)
 		if (DetType && Class->IsChildOf(DetType))
 		{
 			Det.MatchingSegments.Add(SegmentId);
+			Det.bForceSweep = true;
 		}
 	}
 	return SegmentId;
@@ -1012,6 +1079,7 @@ bool UAIPerceptionSpatialRegistry::RegisterEmitter(const FPerceptionTarget& Targ
 	FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentId];
 
 	const int32 RowIndex = Segment.Rows.AddDefaulted();
+	Segment.LastUnsettledRefresh = RefreshCount;
 	// Side-map entry first: RemoveEmitterRow patches it with a checked lookup.
 	EmitterRows.Add(TargetId, FIntPoint(SegmentId, RowIndex));
 
@@ -1060,6 +1128,7 @@ void UAIPerceptionSpatialRegistry::RemoveEmitterRow(const FPerceptionTargetId& T
 		Det.CurrentOverlap.Remove(TargetId);
 	}
 
+	EmitterSegments[Location.X].LastUnsettledRefresh = RefreshCount;
 	TArray<FPerceptionSpatialEmitterRow>& Rows = EmitterSegments[Location.X].Rows;
 	const int32 LastIndex = Rows.Num() - 1;
 	if (Location.Y != LastIndex)
@@ -1278,31 +1347,118 @@ void UAIPerceptionSpatialRegistry::PackSegment(FPerceptionSpatialEmitterSegment&
 	Segment.bPackedForSweep = true;
 }
 
-void UAIPerceptionSpatialRegistry::SweepAndDiff()
+bool UAIPerceptionSpatialRegistry::IsDetectorSettled(const FPerceptionSpatialDetectorRow& Det) const
+{
+	// A settled detector reuses all of its kept answers.
+	if (GSpatialSkipSettledDetectors == 0 || GSpatialKeepCleanVerdicts == 0)
+	{
+		return false;
+	}
+	// The parity check queries every kept answer again, which needs every detector swept.
+	if (GSpatialKeptParityCheck != 0)
+	{
+		return false;
+	}
+	if (Det.bForceSweep || Det.LastSweptRefresh == 0)
+	{
+		return false;
+	}
+	if (!IsKeptSinceSweep(Det, Det.LastSweptRefresh))
+	{
+		return false;
+	}
+	for (const int32 SegmentId : Det.MatchingSegments)
+	{
+		if (!EmitterSegments.IsValidIndex(SegmentId) || EmitterSegments[SegmentId].LastUnsettledRefresh >= Det.LastSweptRefresh)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UAIPerceptionSpatialRegistry::SweepAndDiff(ESweepTimeLimit TimeLimit)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AIPS_Sweep);
 	LastTransitions.Reset();
 
+	const double SliceSeconds = TimeLimit == ESweepTimeLimit::PerTick ? FMath::Max(0.0f, GSpatialMaxSweepTimePerTickMs) / 1000.0 : 0.0;
+	const double SliceEnd = FPlatformTime::Seconds() + SliceSeconds;
+	const int32 CheckEvery = FMath::Max(1, GSpatialMinWorkPerTimeSliceCheck);
+	bool bOutOfTime = false;
+
 	uint32 PairsTested = 0;
 	int32 SweptDetectors = 0;
+	int32 SettledDetectors = 0;
+	int32 DeferredDetectors = 0;
 	TSet<FPerceptionTargetId> NewOverlap;
 
 	// const-ref referent for the unresolved-detector branch.
 	static const TArray<int32> EmptySegmentList;
 
+	const uint64 SweepRefresh = RefreshCount;
 	for (FPerceptionSpatialEmitterSegment& Segment : EmitterSegments)
 	{
 		Segment.bPackedForSweep = false;
 	}
 
-	for (FPerceptionSpatialDetectorRow& Det : DetectorRows)
+	// Detectors left waiting by the time limit go first, oldest first. The rest keep their row order.
+	// With none waiting, the sweep walks the rows in order and needs no list.
+	TArray<int32> SweepOrder;
+	const bool bUseSweepOrder = NumDeferredDetectors > 0;
+	if (bUseSweepOrder)
 	{
+		SweepOrder.Reserve(DetectorRows.Num());
+		for (int32 Index = 0; Index < DetectorRows.Num(); ++Index)
+		{
+			if (DetectorRows[Index].bSwept && DetectorRows[Index].bSweepDeferred)
+			{
+				SweepOrder.Add(Index);
+			}
+		}
+		Algo::StableSortBy(SweepOrder, [this](int32 Index) { return DetectorRows[Index].LastSweptRefresh; });
+		for (int32 Index = 0; Index < DetectorRows.Num(); ++Index)
+		{
+			if (DetectorRows[Index].bSwept && !DetectorRows[Index].bSweepDeferred)
+			{
+				SweepOrder.Add(Index);
+			}
+		}
+	}
+
+	const int32 NumToVisit = bUseSweepOrder ? SweepOrder.Num() : DetectorRows.Num();
+	for (int32 Position = 0; Position < NumToVisit; ++Position)
+	{
+		FPerceptionSpatialDetectorRow& Det = DetectorRows[bUseSweepOrder ? SweepOrder[Position] : Position];
 		// Query-only detectors take no part, which keeps sweep cost independent of their count.
 		if (!Det.bSwept)
 		{
 			continue;
 		}
+		if (IsDetectorSettled(Det))
+		{
+			// Its last sweep is still current.
+			Det.bSweepDeferred = false;
+			++SettledDetectors;
+			continue;
+		}
+		if (!bOutOfTime && SliceSeconds > 0.0 && SweptDetectors > 0 && (SweptDetectors % CheckEvery) == 0 && FPlatformTime::Seconds() > SliceEnd)
+		{
+			bOutOfTime = true;
+		}
+		if (bOutOfTime)
+		{
+			Det.bSweepDeferred = true;
+			++DeferredDetectors;
+			continue;
+		}
 		++SweptDetectors;
+		Det.bSweepDeferred = false;
+		// A kept answer comes from this detector's previous sweep.
+		const uint64 PreviousSweptRefresh = Det.LastSweptRefresh;
+		const bool bDetectorKeptSinceSweep = PreviousSweptRefresh != 0 && IsKeptSinceSweep(Det, PreviousSweptRefresh);
+		Det.LastSweptRefresh = SweepRefresh;
+		Det.bForceSweep = false;
 
 		NewOverlap.Reset();
 
@@ -1379,9 +1535,9 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 					const bool bDetPointMayBeInEmit = ((DetPointInEmit >> Lane) & 1) != 0;
 
 					// Stage 2: exact containment test, in either direction. The region interface caches these answers.
-					// If both rows have been unchanged long enough, the last sweep's answer is still correct, so skip the query.
-					const bool bKeepVerdict = GSpatialKeepCleanVerdicts != 0
-						&& Det.KeptFrames >= KeptFramesForVerdict && EmitterRow.KeptFrames >= KeptFramesForVerdict;
+					// If neither row has changed since this detector's last sweep, that sweep's answer is still correct. Skip the query.
+					const bool bKeepVerdict = GSpatialKeepCleanVerdicts != 0 && bDetectorKeptSinceSweep
+						&& IsKeptSinceSweep(EmitterRow, PreviousSweptRefresh);
 					bool bDetected = false;
 					if (bKeepVerdict && GSpatialKeptParityCheck == 0)
 					{
@@ -1420,7 +1576,12 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 				{
 					if (const FPerceptionSpatialEmitterRow* Row = FindEmitterRow(EmitterSegments, *Loc))
 					{
-						LastTransitions.Add({ Det.Target, Row->Target, /*bBegan*/ true });
+						// A transition already waiting is checked against the latest overlap when it is delivered.
+						FSpatialTransition Transition{ Det.Target, Row->Target, /*bBegan*/ true };
+						if (!PendingTransitionKeys.Contains(MakeTransitionKey(Transition)))
+						{
+							LastTransitions.Add(MoveTemp(Transition));
+						}
 					}
 				}
 			}
@@ -1433,7 +1594,11 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 				{
 					if (const FPerceptionSpatialEmitterRow* Row = FindEmitterRow(EmitterSegments, *Loc))
 					{
-						LastTransitions.Add({ Det.Target, Row->Target, /*bBegan*/ false });
+						FSpatialTransition Transition{ Det.Target, Row->Target, /*bBegan*/ false };
+						if (!PendingTransitionKeys.Contains(MakeTransitionKey(Transition)))
+						{
+							LastTransitions.Add(MoveTemp(Transition));
+						}
 					}
 				}
 			}
@@ -1447,23 +1612,86 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 	SET_DWORD_STAT(STAT_AIPS_Transitions, LastTransitions.Num());
 	// Separates the swept population from the query-only one, so a pairs-tested spike can be attributed.
 	SET_DWORD_STAT(STAT_AIPS_SweptDetectors, SweptDetectors);
+	SET_DWORD_STAT(STAT_AIPS_SettledDetectors, SettledDetectors);
+	NumDeferredDetectors = DeferredDetectors;
+	SET_DWORD_STAT(STAT_AIPS_DeferredDetectors, DeferredDetectors);
 }
 
-void UAIPerceptionSpatialRegistry::DispatchTransitions()
+void UAIPerceptionSpatialRegistry::DispatchTransitions(ESweepTimeLimit TimeLimit)
 {
-	if (LastTransitions.Num() == 0)
+	SCOPE_CYCLE_COUNTER(STAT_AIPS_Dispatch);
+	if (LastTransitions.Num() == 0 && PendingTransitions.Num() == 0)
 	{
+		SET_DWORD_STAT(STAT_AIPS_DeferredTransitions, 0);
 		return;
 	}
 
-	// Into a local so the member is free for a nested drain: delivery re-enters this registry.
-	TArray<FSpatialTransition> Batch = MoveTemp(LastTransitions);
+	// Into a local so the members are free for a nested drain: delivery re-enters this registry.
+	// Transitions left by an earlier tick go first, which keeps each pair's transitions in order.
+	// The waiting transitions keep their keys until they are processed. A nested sweep then does not queue them again.
+	TArray<FSpatialTransition> Batch = MoveTemp(PendingTransitions);
+	PendingTransitions.Reset();
+	const int32 FirstWaiting = PendingTransitionsStart;
+	PendingTransitionsStart = 0;
+	const int32 NumWaiting = Batch.Num();
+	Batch.Append(MoveTemp(LastTransitions));
 	LastTransitions.Reset();
 
-	for (const FSpatialTransition& Transition : Batch)
+	const double SliceSeconds = TimeLimit == ESweepTimeLimit::PerTick ? FMath::Max(0.0f, GSpatialMaxDispatchTimePerTickMs) / 1000.0 : 0.0;
+	const double SliceEnd = FPlatformTime::Seconds() + SliceSeconds;
+	const int32 CheckEvery = FMath::Max(1, GSpatialMinWorkPerTimeSliceCheck);
+	int32 NumDelivered = 0;
+
+	for (int32 BatchIndex = FirstWaiting; BatchIndex < Batch.Num(); ++BatchIndex)
 	{
+		if (SliceSeconds > 0.0 && NumDelivered > 0 && (NumDelivered % CheckEvery) == 0 && FPlatformTime::Seconds() > SliceEnd)
+		{
+			// Only this tick's transitions need new keys. The sweep never queues one that is already waiting.
+			for (int32 RemainingIndex = FMath::Max(BatchIndex, NumWaiting); RemainingIndex < Batch.Num(); ++RemainingIndex)
+			{
+				PendingTransitionKeys.Add(MakeTransitionKey(Batch[RemainingIndex]));
+			}
+			// Processed entries stay at the front until they are half the array. Each entry is then copied a fixed number of times.
+			int32 Start = BatchIndex;
+			if (Start > Batch.Num() / 2)
+			{
+				Batch.RemoveAt(0, Start, EAllowShrinking::No);
+				Start = 0;
+			}
+			if (PendingTransitions.IsEmpty())
+			{
+				PendingTransitions = MoveTemp(Batch);
+				PendingTransitionsStart = Start;
+			}
+			else
+			{
+				// A nested dispatch already left transitions waiting. These go after them.
+				PendingTransitions.Append(Batch.GetData() + Start, Batch.Num() - Start);
+			}
+			break;
+		}
+		++NumDelivered;
+		const FSpatialTransition& Transition = Batch[BatchIndex];
 		const FPerceptionTargetId DetectorId = Transition.Detector.GetId();
 		const FPerceptionTargetId EmitterId = Transition.Emitter.GetId();
+		const bool bWasWaiting = BatchIndex < NumWaiting;
+		bool bReachedDelivery = false;
+		if (bWasWaiting)
+		{
+			PendingTransitionKeys.Remove(MakeTransitionKey(Transition));
+		}
+		// The key stopped the sweep from queuing this transition again. If it is dropped, force a sweep to find a newer one.
+		ON_SCOPE_EXIT
+		{
+			if (bWasWaiting && !bReachedDelivery)
+			{
+				const int32* WaitingHandle = DetectorHandles.Find(DetectorId);
+				if (WaitingHandle && DetectorRows.IsValidIndex(*WaitingHandle))
+				{
+					DetectorRows[*WaitingHandle].bForceSweep = true;
+				}
+			}
+		};
 
 		// A queued transition can go stale, so guard on geometry, delivered state and identity.
 		if (FindDetectorRow(Transition.Detector) == nullptr)
@@ -1502,6 +1730,7 @@ void UAIPerceptionSpatialRegistry::DispatchTransitions()
 			DetectorRows[*DetHandle].CurrentOverlap.Remove(EmitterId);
 		}
 
+		bReachedDelivery = true;
 		if (!DispatchOne(Transition.Detector, Transition.Emitter, Transition.bBegan, /*bInstant*/ false))
 		{
 			// Re-resolved: a register or unregister in the handler rehashes the map and moves rows.
@@ -1515,7 +1744,8 @@ void UAIPerceptionSpatialRegistry::DispatchTransitions()
 			{
 				continue;
 			}
-			// Roll the delivery record back so the next sweep retries.
+			// Roll the delivery record back and force the next sweep to retry.
+			DetectorRows[*PostDispatchHandle].bForceSweep = true;
 			if (Transition.bBegan)
 			{
 				DetectorRows[*PostDispatchHandle].CurrentOverlap.Remove(EmitterId);
@@ -1527,6 +1757,7 @@ void UAIPerceptionSpatialRegistry::DispatchTransitions()
 			}
 		}
 	}
+	SET_DWORD_STAT(STAT_AIPS_DeferredTransitions, PendingTransitions.Num() - PendingTransitionsStart);
 }
 
 bool UAIPerceptionSpatialRegistry::DispatchOne(const FPerceptionTarget& Detector, const FPerceptionTarget& Emitter, bool bBegan, bool bInstant) const
