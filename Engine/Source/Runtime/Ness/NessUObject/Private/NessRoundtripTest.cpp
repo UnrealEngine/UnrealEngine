@@ -1077,6 +1077,43 @@ static FDiffDebug GNessDiff, GTpsDiff, GUpsDiff;
 
 ////////////////////////////////////////////////////////////////////////////////
 
+using FPinnedMap = TMap<UPackage*, TArray<UObject*>>;
+static void PinPackage(UPackage* Package, FPinnedMap& PinnedObjects)
+{
+	if (Package == nullptr)
+	{
+		return;
+	}
+
+	// Transient objects are never saved so they need no protection from GC. Pinning
+	// them can also break Blueprint recompilation - new objects can't replace prior
+	// ones that still have a ref count.
+	TArray<UObject*>& Pinned = PinnedObjects.Add(Package);
+	ForEachObjectWithPackage(Package, [&Pinned](UObject* Object)
+	{
+		Object->AddRef();
+		Pinned.Add(Object);
+		return true;
+	}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
+	Package->AddRef();
+	Pinned.Add(Package);
+}
+
+static void UnpinPackage(UPackage* Package, FPinnedMap& PinnedObjects)
+{
+	if (Package == nullptr)
+	{
+		return;
+	}
+
+	TArray<UObject*> Pinned;
+	verify(PinnedObjects.RemoveAndCopyValue(Package, Pinned));
+	for (UObject* Object : Pinned)
+	{
+		Object->ReleaseRef();
+	}
+}
+
 #if UE_WITH_NESS
 
 static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags);
@@ -1864,31 +1901,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 #if UE_WITH_NESS
 void FLinkerSandbox::PinPackage(UPackage* Package)
 {
-	if (Package)
-	{
-		TArray<UObject*>& Pinned = PinnedObjects.Add(Package);
-		ForEachObjectWithPackage(Package, [&Pinned](UObject* Object)
-		{
-			Object->AddRef();
-			Pinned.Add(Object);
-			return true;
-		});
-		Package->AddRef();
-		Pinned.Add(Package);
-	}
+	Ness::UE::PinPackage(Package, PinnedObjects);
 }
 
 void FLinkerSandbox::UnpinPackage(UPackage* Package)
 {
-	if (Package)
-	{
-		TArray<UObject*> Pinned;
-		verify(PinnedObjects.RemoveAndCopyValue(Package, Pinned));
-		for (UObject* Object : Pinned)
-		{
-			Object->ReleaseRef();
-		}
-	}
+	Ness::UE::UnpinPackage(Package, PinnedObjects);
 }
 
 FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint InPrintFlags)
@@ -2315,6 +2333,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(ResavePackages);
 
+	FPinnedMap PackagePins;
 	TSet<UPackage*> Packages;
 	for (UObject* PackageAsObject : AllPackages)
 	{
@@ -2326,6 +2345,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 		if (Package->HasAnyFlags(RF_HasExternalPackage|RF_WasLoaded))
 		{
 			Packages.Add(Package);
+			PinPackage(Package, PackagePins);
 		}
 	}
 
@@ -2386,6 +2406,12 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 	}
 
 	UPackage::WaitForAsyncFileWrites();
+
+	for (UPackage* Package : Packages)
+	{
+		UnpinPackage(Package, PackagePins);
+	}
+
 	UE_LOGFMT(LogNessUObject, Display, "Saved {Num}/{Total} packages.", NumSaved, Packages.Num());
 	return 0;
 }
