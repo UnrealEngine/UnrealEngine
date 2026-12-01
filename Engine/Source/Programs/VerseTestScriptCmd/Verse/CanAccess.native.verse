@@ -19,3 +19,7 @@ construct<public>:access_operation = access_operation.Construct
 # Returns true if TargetPath is accessible (per Operation) from ContextPath in the VersePathRegistry. Returns false if
 # either path is not registered.
 can_access<public><native>(Operation:access_operation, ContextPath:string, TargetPath:string)<transacts><decides>:void
+
+# Returns the Verse path that runtime access checks take as the identity of the code calling this function, or "" when
+# there is none. Code in a class body reports the class's path, since that's the scope the compiler checks it from.
+caller_verse_path<public><native>()<transacts>:string

@@ -5409,22 +5409,28 @@ public:
 				Attributes);
 			Constructor = &CodeGenerator.MakeProcedure();
 
-			// Stamp the class-body constructor procedure with the class's Verse path data. The VClass
-			// constructor adopts this, so the class resolves its path from the stamped blob index on 
-			// both creation paths(VClass::New below and NewClass interpreter op).
-			{
-				FName ClassUPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
-				if (UE::VersePathRegistry::UVersePathRegistryPayload* ClassPathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(ClassUPackageName))
-				{
-					Constructor->VersePathData.SetVersePathRegistryPayloadAndPath(ClassPathRegistryPayload, Definition.GetVersePath());
-				}
-			}
-
 			if (!CVarUObjectLeniency.GetValueOnAnyThread())
 			{
 				if (Kind == VClass::EKind::Class)
 				{
 					Blocks = &BlocksCodeGenerator->MakeProcedure();
+				}
+			}
+
+			// Stamp the class-body constructor procedure with the class's Verse path data. The VClass
+			// constructor adopts this, so the class resolves its path from the stamped blob index on
+			// both creation paths(VClass::New below and NewClass interpreter op).
+			// The blocks procedure gets it too: blocks run in the class's scope, and runtime access checks
+			// take the calling procedure's path as the caller's identity.
+			{
+				FName ClassUPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
+				if (UE::VersePathRegistry::UVersePathRegistryPayload* ClassPathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(ClassUPackageName))
+				{
+					Constructor->VersePathData.SetVersePathRegistryPayloadAndPath(ClassPathRegistryPayload, Definition.GetVersePath());
+					if (Blocks)
+					{
+						Blocks->VersePathData.SetVersePathRegistryPayloadAndPath(ClassPathRegistryPayload, Definition.GetVersePath());
+					}
 				}
 			}
 		}

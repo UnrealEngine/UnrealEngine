@@ -31,6 +31,7 @@ public:
 
 	/**
 	 * Returns the Verse path of the Verse code that called into the currently-executing native function, or an invalid path if there is none.
+	 * Code in a class body, such as a class's blocks, has no function path of its own and reports the class's path.
 	 */
 	COREUOBJECT_API static UE::Core::FWeakVersePath GetCallerVersePath(int32 CallerDepth = 1);
 };

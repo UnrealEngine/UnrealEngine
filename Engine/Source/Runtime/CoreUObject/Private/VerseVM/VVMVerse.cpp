@@ -153,6 +153,15 @@ UE::Core::FWeakVersePath VerseVM::GetCallerVersePath(int32 CallerDepth)
 		if (const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller))
 		{
 			CallerPath = Caller->GetWeakVersePath();
+
+			// If the caller is empty, we are likely dealing with a lambda, so inherit the owning class' path. 
+			if (!CallerPath.IsValidHandle())
+			{
+				if (const UVerseClass* OwnerClass = Cast<UVerseClass>(Caller->GetOwnerClass()))
+				{
+					CallerPath = OwnerClass->GetWeakVersePath();
+				}
+			}
 		}
 #endif
 	};

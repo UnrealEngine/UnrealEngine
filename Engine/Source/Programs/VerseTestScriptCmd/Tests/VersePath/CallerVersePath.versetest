@@ -1,0 +1,28 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# `caller_verse_path` reports the Verse path that runtime access checks take as the caller's identity. Code in a class
+# body runs in functions that have no Verse path of their own, so it reports the class's path, the scope the compiler
+# checks it from.
+
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+caller_path_test_class := class:
+    var BlockPath:string = ""
+    var NestedBlockPath:string = ""
+    var NestedNestedBlockPath:string = ""
+    
+    block:
+        set BlockPath = caller_verse_path()
+        block:
+        	set NestedBlockPath = caller_verse_path()
+        	block:
+        		set NestedNestedBlockPath = caller_verse_path()
+
+    MethodPath():string = caller_verse_path()
+
+assert:
+    Instance := caller_path_test_class{}
+    Instance.BlockPath <> ""
+    Instance.MethodPath() = Instance.BlockPath + "/MethodPath"
+    Instance.MethodPath() = Instance.NestedBlockPath + "/MethodPath"
+    Instance.MethodPath() = Instance.NestedNestedBlockPath + "/MethodPath"
