@@ -65,10 +65,10 @@ namespace UE::Audio::WidgetToolkit
 		virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 		virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
 
-	private:
-		// Ring and body measurements derived from the allotted local size: the dial draws inside the
+		// Ring and body measurements derived from the allotted local size, and the arc's angles: the dial draws inside the
 		// centered square, the ticks (when shown) take its outer band, the arc ring sits on the body's
-		// clearance growing toward the knob edge inside that band, and the body sits inside it.
+		// clearance growing toward the knob edge inside that band, and the body sits inside it. An owner reads them to draw
+		// over the dial in step with it (see SAudioToolkitRangeKnobWidget).
 		struct FDialGeometry
 		{
 			FVector2f Center;
@@ -77,10 +77,13 @@ namespace UE::Audio::WidgetToolkit
 			float TrackOuterRadius = 0.0f;
 			float InnerRadius      = 0.0f;
 			float BodyRadius       = 0.0f;
+			float ArcStartRadians  = 0.0f;
+			float ArcSweepRadians  = 0.0f;
 		};
 
 		FDialGeometry ComputeDialGeometry(const FVector2f& InLocalSize) const;
 
+	private:
 		bool AreTicksVisible() const { return Settings.bShowTicks && Settings.NumTickIntervals > 0 && Settings.TickLength > 0.0f; }
 
 		// The track ring paints (and its procedural fill runs) only when shown with a thickness and the body leaves room for it.

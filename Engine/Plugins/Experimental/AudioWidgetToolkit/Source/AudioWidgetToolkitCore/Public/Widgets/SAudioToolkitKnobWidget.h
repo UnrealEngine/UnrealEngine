@@ -88,9 +88,11 @@ namespace UE::Audio::WidgetToolkit
 		// SAudioToolkitValueControlWidget interface overrides
 		UE_API virtual void SetElementNormalizedValue(float InNormalizedValue) override;
 
+		// The painted dial, which a subclass can expand on
+		TSharedPtr<SAudioToolkitKnobDialWidget> KnobDial;
+
 	private:
 		FAudioToolkitKnobWidgetSettingsSlate Settings;
-		TSharedPtr<SAudioToolkitKnobDialWidget> KnobDial;
 	};
 }
 

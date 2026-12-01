@@ -194,13 +194,17 @@ namespace UE::Audio::WidgetToolkit
 		const float BodyRadius  = KnobRadius * FMath::Clamp(Settings.BodySize, 0.0f, 1.0f);
 		const float InnerRadius = FMath::Min(BodyRadius + FMath::Max(Settings.TrackToBodyOffset, 0.0f), KnobRadius);
 
-		return FDialGeometry{
+		return FDialGeometry
+		{
 			.Center           = InLocalSize * 0.5f,
 			.OuterRadius      = OuterRadius,
 			.KnobRadius       = KnobRadius,
 			.TrackOuterRadius = InnerRadius + FMath::Clamp(Settings.TrackThickness, 0.0f, 1.0f) * (KnobRadius - InnerRadius),
 			.InnerRadius      = InnerRadius,
-			.BodyRadius       = BodyRadius };
+			.BodyRadius       = BodyRadius,
+			.ArcStartRadians  = FMath::DegreesToRadians(Settings.ArcStartAngle),
+			.ArcSweepRadians  = FMath::DegreesToRadians(Settings.ArcSweepAngle)
+		};
 	}
 
 	int32 SAudioToolkitKnobDialWidget::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
@@ -208,8 +212,8 @@ namespace UE::Audio::WidgetToolkit
 		using namespace SAudioToolkitKnobDialWidgetPrivate;
 
 		const FDialGeometry DialGeometry = ComputeDialGeometry(InAllottedGeometry.GetLocalSize());
-		const float ArcStartRadians = FMath::DegreesToRadians(Settings.ArcStartAngle);
-		const float ArcSweepRadians = FMath::DegreesToRadians(Settings.ArcSweepAngle);
+		const float ArcStartRadians = DialGeometry.ArcStartRadians;
+		const float ArcSweepRadians = DialGeometry.ArcSweepRadians;
 		const FLinearColor WidgetStyleTint = InWidgetStyle.GetColorAndOpacityTint();
 		const ESlateDrawEffect DrawEffects = ShouldBeEnabled(bInParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
