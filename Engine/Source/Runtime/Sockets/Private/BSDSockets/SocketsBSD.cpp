@@ -474,7 +474,7 @@ bool FSocketBSD::JoinMulticastGroup(const FInternetAddr& GroupAddress)
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
 		ipv6_mreq imr;
-		imr.ipv6mr_interface = htonl(BSDAddr.GetScopeId());
+		imr.ipv6mr_interface = BSDAddr.GetScopeId();
 		imr.ipv6mr_multiaddr = ((sockaddr_in6*)&(BSDAddr.Addr))->sin6_addr;
 		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_JOIN_GROUP, (char*)&imr, sizeof(imr)) == 0);
 	}
@@ -495,7 +495,7 @@ bool FSocketBSD::JoinMulticastGroup(const FInternetAddr& GroupAddress, const FIn
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
 		ipv6_mreq imr;
-		imr.ipv6mr_interface = htonl(BSDIFAddr.GetScopeId());
+		imr.ipv6mr_interface = BSDIFAddr.GetScopeId();
 		imr.ipv6mr_multiaddr = ((sockaddr_in6*)&(BSDAddr.Addr))->sin6_addr;
 		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_JOIN_GROUP, (char*)&imr, sizeof(imr)) == 0);
 	}
@@ -515,7 +515,7 @@ bool FSocketBSD::LeaveMulticastGroup(const FInternetAddr& GroupAddress)
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
 		ipv6_mreq imr;
-		imr.ipv6mr_interface = htonl(BSDAddr.GetScopeId());
+		imr.ipv6mr_interface = BSDAddr.GetScopeId();
 		imr.ipv6mr_multiaddr = ((sockaddr_in6*)&(BSDAddr.Addr))->sin6_addr;
 		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_LEAVE_GROUP, (char*)&imr, sizeof(imr)) == 0);
 	}
@@ -536,7 +536,7 @@ bool FSocketBSD::LeaveMulticastGroup(const FInternetAddr& GroupAddress, const FI
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
 		ipv6_mreq imr;
-		imr.ipv6mr_interface = htonl(BSDIFAddr.GetScopeId());
+		imr.ipv6mr_interface = BSDIFAddr.GetScopeId();
 		imr.ipv6mr_multiaddr = ((sockaddr_in6*)&(BSDAddr.Addr))->sin6_addr;
 		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_LEAVE_GROUP, (char*)&imr, sizeof(imr)) == 0);
 	}
@@ -581,7 +581,7 @@ bool FSocketBSD::SetMulticastInterface(const FInternetAddr& InterfaceAddress)
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (BSDIFAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
-		uint32 InterfaceIndex = htonl(BSDIFAddr.GetScopeId());
+		uint32 InterfaceIndex = BSDIFAddr.GetScopeId();
 		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_MULTICAST_IF, (char*)&InterfaceIndex, sizeof(InterfaceIndex)) == 0);
 	}
 #endif

@@ -123,7 +123,7 @@ uint32 FInternetAddrBSD::GetScopeId() const
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (Addr.ss_family == AF_INET6)
 	{
-		return ntohl(((sockaddr_in6*)&Addr)->sin6_scope_id);
+		return ((sockaddr_in6*)&Addr)->sin6_scope_id;
 	}
 #endif
 	return 0;
@@ -134,7 +134,7 @@ void FInternetAddrBSD::SetScopeId(uint32 NewScopeId)
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (Addr.ss_family == AF_INET6)
 	{
-		((sockaddr_in6*)&Addr)->sin6_scope_id = htonl(NewScopeId);
+		((sockaddr_in6*)&Addr)->sin6_scope_id = NewScopeId;
 	}
 #endif
 }

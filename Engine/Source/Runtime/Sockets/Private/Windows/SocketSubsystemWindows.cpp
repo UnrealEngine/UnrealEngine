@@ -137,7 +137,7 @@ bool FSocketSubsystemWindows::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 	ULONG Flags = GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
 	ULONG Result;
 	ULONG Size = 0;
-	ULONG Family = (PLATFORM_HAS_BSD_IPV6_SOCKETS && CVarDisableIPv6.GetValueOnAnyThread() == 0) ? AF_UNSPEC : AF_INET;
+	const ULONG Family = IsIPv6Enabled() ? AF_UNSPEC : AF_INET;
 
 	// determine the required size of the address list buffer
 	Result = GetAdaptersAddresses(Family, Flags, NULL, NULL, &Size);
@@ -159,6 +159,7 @@ bool FSocketSubsystemWindows::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 	}
 
 	// extract the list of physical addresses from each adapter
+	TArray<TSharedPtr<FInternetAddr>> LinkLocalAddresses;
 	for (PIP_ADAPTER_ADDRESSES AdapterAddress = AdapterAddresses; AdapterAddress != NULL; AdapterAddress = AdapterAddress->Next)
 	{
 		if ((AdapterAddress->IfType == IF_TYPE_ETHERNET_CSMACD ||
@@ -167,18 +168,37 @@ bool FSocketSubsystemWindows::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 		{
 			for (PIP_ADAPTER_UNICAST_ADDRESS UnicastAddress = AdapterAddress->FirstUnicastAddress; UnicastAddress != NULL; UnicastAddress = UnicastAddress->Next)
 			{
-				if ((UnicastAddress->Flags & IP_ADAPTER_ADDRESS_DNS_ELIGIBLE) != 0)
+				const sockaddr_storage* RawAddress = (const sockaddr_storage*)(UnicastAddress->Address.lpSockaddr);
+				TSharedRef<FInternetAddrBSD> NewAddress = MakeShared<FInternetAddrBSD>(this);
+				NewAddress->SetIp(*RawAddress);
+				NewAddress->SetScopeId((RawAddress->ss_family == AF_INET) ? AdapterAddress->IfIndex : AdapterAddress->Ipv6IfIndex);
+				// DNS-eligible addresses lead; link-local IPv6 addresses follow, kept for the interface zone a LAN client needs to reach a
+				// server's link-local address.
+				const bool bDnsEligible = (UnicastAddress->Flags & IP_ADAPTER_ADDRESS_DNS_ELIGIBLE) != 0;
+				const bool bIPv6LinkLocal = RawAddress->ss_family == AF_INET6 && IN6_IS_ADDR_LINKLOCAL(&((const sockaddr_in6*)RawAddress)->sin6_addr);
+				if (!bDnsEligible && !bIPv6LinkLocal)
 				{
-					const sockaddr_storage* RawAddress = (const sockaddr_storage*)(UnicastAddress->Address.lpSockaddr);
-					TSharedRef<FInternetAddrBSD> NewAddress = MakeShareable(new FInternetAddrBSD(this));
-					NewAddress->SetIp(*RawAddress);
-					NewAddress->SetScopeId((RawAddress->ss_family == AF_INET) ? ntohl(AdapterAddress->IfIndex) : ntohl(AdapterAddress->Ipv6IfIndex));
-					UE_LOGF(LogSockets, Verbose, "Adapter address added: %ls", *NewAddress->ToString(false));
+					continue;
+				}
+				UE_LOGF(
+					LogSockets,
+					Verbose,
+					"Adapter address added: %ls (preferred_lft=%u, valid_lft=%u)",
+					*NewAddress->ToString(false),
+					UnicastAddress->PreferredLifetime,
+					UnicastAddress->ValidLifetime);
+				if (bDnsEligible)
+				{
 					OutAddresses.Add(NewAddress);
+				}
+				else
+				{
+					LinkLocalAddresses.Add(NewAddress);
 				}
 			}
 		}
 	}
+	OutAddresses.Append(MoveTemp(LinkLocalAddresses));
 
 	FMemory::Free(AdapterAddresses);
 	return true;

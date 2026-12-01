@@ -380,6 +380,9 @@ public:
 	 */
 	SOCKETS_API const TCHAR* GetSocketError(ESocketErrors Code = SE_GET_LAST_ERROR_CODE);
 
+	/** Whether IPv6 sockets are in use: the platform has them and net.DisableIPv6 is not set. */
+	[[nodiscard]] static SOCKETS_API bool IsIPv6Enabled();
+
 	/**
 	 * Gets the list of addresses associated with the adapters on the local computer.
 	 * Unlike GetLocalHostAddr, this function does not give preferential treatment to multihome options in results.

@@ -57,7 +57,8 @@ FBatchProcessCoordinator::FBatchProcessCoordinator(const FString* ClientAddress,
 	// create socket
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	check(SocketSubsystem);
-	ListenAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+	// IPv4 only: coordinator and workers talk over the IPv4 loopback.
+	ListenAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	ListenAddr->SetIp(UE::Private::CoordinatorIP);
 	ListenAddr->SetPort(UE::Private::BatchProcessSocketHelpers::DefaultPortNumber);
 	CoordinatorSocket = SocketSubsystem->CreateSocket(NAME_Stream, UE::Private::BatchCoordinatorName, ListenAddr->GetProtocolType());
@@ -74,7 +75,7 @@ FBatchProcessCoordinator::FBatchProcessCoordinator(const FString* ClientAddress,
 	if(ClientAddress)
 	{
 		// connect back to the client and tell it our address so it can connect:
-		TSharedPtr<class FInternetAddr> ClientAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+		TSharedPtr<class FInternetAddr> ClientAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 		bool bIpValid = false;
 		ClientAddr->SetIp(**ClientAddress, bIpValid);
 		ClientAddr->SetPort(61580); // debug client listen port — see BatchProcessWorker

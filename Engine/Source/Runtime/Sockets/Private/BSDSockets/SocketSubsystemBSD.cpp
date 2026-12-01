@@ -9,11 +9,6 @@
 #include "Misc/CString.h"
 #include <errno.h>
 
-TAutoConsoleVariable<int32> CVarDisableIPv6(
-	TEXT("net.DisableIPv6"),
-	1,
-	TEXT("If true, IPv6 will not resolve and its usage will be avoided when possible"));
-
 // CVar for socket option IPV6_V6ONLY.
 TAutoConsoleVariable<int32> CVarBindV6Only(
 	TEXT("net.ipv6.BindV6Only"),
@@ -108,7 +103,7 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 	addrinfo* AddrInfo = nullptr;
 
 	// Make sure we filter out IPv6 if the platform is not officially supported
-	const bool bCanUseIPv6 = (CVarDisableIPv6.GetValueOnAnyThread() == 0 && PLATFORM_HAS_BSD_IPV6_SOCKETS);
+	const bool bCanUseIPv6 = IsIPv6Enabled();
 
 	// Determine if we can save time with numericserv
 	if (ServiceName != nullptr && FString(ServiceName).IsNumeric())
@@ -242,14 +237,19 @@ TSharedPtr<FInternetAddr> FSocketSubsystemBSD::GetAddressFromString(const FStrin
 	// The type of ss_family varies by platform.
 	NetworkBuffer.ss_family = IntCastChecked<decltype(NetworkBuffer.ss_family)>(AddrFamily);
 
-	if (inet_pton(AddrFamily, TCHAR_TO_ANSI(*InAddress), UniversalNetBufferPtr))
+	const int32 Result = inet_pton(AddrFamily, TCHAR_TO_ANSI(*InAddress), UniversalNetBufferPtr);
+	if (Result == 1)
 	{
 		TSharedRef<FInternetAddrBSD> ReturnAddress = StaticCastSharedRef<FInternetAddrBSD>(CreateInternetAddr());
 		ReturnAddress->Set(NetworkBuffer);
 		return ReturnAddress;
 	}
-	
-	ESocketErrors LastError = GetLastErrorCode();
+	if (Result == 0)
+	{
+		UE_LOGF(LogSockets, Verbose, "Could not serialize %ls: not an address", *InAddress);
+		return nullptr;
+	}
+	const ESocketErrors LastError = GetLastErrorCode();
 	UE_LOGF(LogSockets, Warning, "Could not serialize %ls, got error code %ls [%d]", *InAddress, GetSocketError(LastError), LastError);
 	return nullptr;
 }
@@ -578,7 +578,12 @@ TSharedRef<FInternetAddr> FSocketSubsystemBSD::GetLocalHostAddr(FOutputDevice& O
 			{
 				if (AdapterAddresses.Num() > 0)
 				{
-					HostAddr = AdapterAddresses[0]->Clone();
+					// Prefers an IPv4 adapter address, for callers that do not handle an IPv6 host address.
+					const TSharedPtr<FInternetAddr>* IPv4Address = AdapterAddresses.FindByPredicate([](const TSharedPtr<FInternetAddr>& Address)
+					{
+						return Address->GetProtocolType() == FNetworkProtocolTypes::IPv4;
+					});
+					HostAddr = (IPv4Address != nullptr ? *IPv4Address : AdapterAddresses[0])->Clone();
 				}
 			}
 		}
@@ -593,7 +598,7 @@ bool FSocketSubsystemBSD::GetLocalHostAddrViaConnect(TSharedRef<FInternetAddr>& 
 {
 	bool bReturnValue = false;
 
-	const bool bDisableIPv6 = CVarDisableIPv6.GetValueOnAnyThread() == 1;
+	const bool bDisableIPv6 = !IsIPv6Enabled();
 
 	TSharedRef<FInternetAddr> ConnectAddr = bDisableIPv6 ? CreateInternetAddr(FNetworkProtocolTypes::IPv4) : CreateInternetAddr();
 

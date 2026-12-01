@@ -12,7 +12,6 @@
 #if PLATFORM_HAS_BSD_SOCKETS || PLATFORM_HAS_BSD_IPV6_SOCKETS
 
 class FSocketBSD;
-extern TAutoConsoleVariable<int32> CVarDisableIPv6;
 
 #include "SocketSubsystemBSDPrivate.h"
 

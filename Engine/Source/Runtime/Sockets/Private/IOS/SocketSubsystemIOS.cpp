@@ -182,7 +182,7 @@ bool FSocketSubsystemIOS::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 			// Set in the address data.
 			NewAddress.Address->SetIp(*AddrData);
 			// Make sure to set the scope id as it will not be in the AddrData by default.
-			NewAddress.Address->SetScopeId(ntohl(if_nametoindex(Travel->ifa_name)));
+			NewAddress.Address->SetScopeId(if_nametoindex(Travel->ifa_name));
 
 			// Ignore anything that is not a valid address that we can use.
 			if (NewAddress.Address->IsValid())

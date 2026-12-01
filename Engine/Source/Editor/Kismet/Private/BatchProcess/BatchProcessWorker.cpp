@@ -82,7 +82,8 @@ bool FBatchProcessWorker::LaunchLocalCoordinator(const FString& Command, FString
 	// then execution continues as normal.
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	check(SocketSubsystem);
-	TSharedPtr<FInternetAddr> ListenAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+	// IPv4 only: coordinator and workers talk over the IPv4 loopback.
+	TSharedPtr<FInternetAddr> ListenAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	ListenAddr->SetIp(UE::Private::DebugClientIP);
 	ListenAddr->SetPort(UE::Private::DebugClientPort);
 	FSocket* LocalCoordinatorSocket = SocketSubsystem->CreateSocket(NAME_Stream, UE::Private::BatchWorkerName, ListenAddr->GetProtocolType());
@@ -401,7 +402,7 @@ bool FBatchProcessWorker::Connect(const FString& CoordinatorAddrStr, int32 Worke
 		return false;
 	}
 
-	TSharedPtr<class FInternetAddr> CoordinatorAddr = SocketSubsystem->GetLocalBindAddr(*GLog);
+	TSharedPtr<class FInternetAddr> CoordinatorAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	bool bIpValid = false;
 	// CoordinatorAddrStr carries only the IP; SetIp() does not parse a port from the
 	// string, so we set it explicitly using the shared DefaultPortNumber constant.

@@ -275,7 +275,8 @@ bool FCookOnTheFlyServerTCP::GetAddressList(TArray<TSharedPtr<FInternetAddr> >& 
 	{
 		FString ListenAddressString = ListenAddr->ToString(true);
 
-		if (ListenAddressString.StartsWith(TEXT("0.0.0.0")))
+		// A wildcard listener of either family is reachable on every adapter address; a host with none to list keeps the listener's own.
+		if (ListenAddressString.StartsWith(TEXT("0.0.0.0")) || ListenAddressString.StartsWith(TEXT("[::]")))
 		{
 			if (ISocketSubsystem::Get()->GetLocalAdapterAddresses(OutAddresses))
 			{
@@ -285,7 +286,7 @@ bool FCookOnTheFlyServerTCP::GetAddressList(TArray<TSharedPtr<FInternetAddr> >& 
 				}
 			}
 		}
-		else
+		if (OutAddresses.IsEmpty())
 		{
 			OutAddresses.Add(ListenAddr);
 		}

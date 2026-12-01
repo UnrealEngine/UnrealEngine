@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SocketSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/CoreMisc.h"
@@ -11,6 +12,16 @@
 #include "IPAddressAsyncResolve.h"
 #include "Sockets.h"
 #include "Templates/UniquePtr.h"
+
+static TAutoConsoleVariable<int32> CVarDisableIPv6(
+	TEXT("net.DisableIPv6"),
+	1,
+	TEXT("1 (default): IPv6 addresses neither resolve nor bind, and the engine uses IPv4 alone. 0: dual-stack sockets and IPv6 address selection."));
+
+bool ISocketSubsystem::IsIPv6Enabled()
+{
+	return PLATFORM_HAS_BSD_IPV6_SOCKETS && CVarDisableIPv6.GetValueOnAnyThread() == 0;
+}
 
 DEFINE_LOG_CATEGORY(LogSockets);
 
@@ -260,7 +271,12 @@ TSharedRef<FInternetAddr> ISocketSubsystem::GetLocalHostAddr(FOutputDevice& Out,
 		{
 			if (AdapterAddresses.Num() > 0)
 			{
-				HostAddr = AdapterAddresses[0]->Clone();
+				// Prefers an IPv4 adapter address, for callers that do not handle an IPv6 host address.
+				const TSharedPtr<FInternetAddr>* IPv4Address = AdapterAddresses.FindByPredicate([](const TSharedPtr<FInternetAddr>& Address)
+				{
+					return Address->GetProtocolType() == FNetworkProtocolTypes::IPv4;
+				});
+				HostAddr = (IPv4Address != nullptr ? *IPv4Address : AdapterAddresses[0])->Clone();
 			}
 		}
 	}

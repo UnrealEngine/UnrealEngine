@@ -9,7 +9,8 @@ namespace Verse::SocketDebugger
 {
 TSharedRef<FInternetAddr> Server::GetLocalAddress(ISocketSubsystem& SocketSubsystem, int32 Port)
 {
-	TSharedRef<FInternetAddr> Addr = SocketSubsystem.GetLocalBindAddr(*GLog);
+	// The IPv4 loopback: the debug adapter dials 127.0.0.1, and the first bind address may be the IPv6 one.
+	TSharedRef<FInternetAddr> Addr = SocketSubsystem.CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	Addr->SetLoopbackAddress();
 	Addr->SetPort(Port);
 	return Addr;
