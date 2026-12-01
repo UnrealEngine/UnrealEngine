@@ -16,6 +16,7 @@
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
@@ -111,6 +112,81 @@ namespace UE::Subsonic
 			}
 		}
 
+		// Collects the class of every object member of Struct, bindable or not, through nested UStructs, containers and
+		// instanced UStructs. An instanced UStruct member may hold any UStruct deriving from its BaseStruct, so each of
+		// NativeStructs that does is walked too.
+		void CollectObjectClasses(const UStruct* Struct, TConstArrayView<const UScriptStruct*> NativeStructs, TSet<const UStruct*>& VisitedStructs, TSet<TWeakObjectPtr<const UClass>>& OutClasses)
+		{
+			if (Struct == nullptr)
+			{
+				return;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedStructs.Add(Struct, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return;
+			}
+
+			static const FName BaseStructName = "BaseStruct";
+			for (TFieldIterator<FProperty> PropertyIterator(Struct); PropertyIterator; ++PropertyIterator)
+			{
+				const FProperty* Property = *PropertyIterator;
+				const FProperty* LeafProperty = GetContainerLeafProperty(Property);
+
+				// A class reference names no object type (see CollectBindableObjectClasses).
+				if (CastField<FClassProperty>(LeafProperty) != nullptr || CastField<FSoftClassProperty>(LeafProperty) != nullptr)
+				{
+					continue;
+				}
+
+				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafProperty))
+				{
+					const UClass* ObjectClass = ObjectProperty->PropertyClass;
+					if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
+					{
+						OutClasses.Add(ObjectClass);
+					}
+				}
+				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty))
+				{
+					if (StructProperty->Struct != TBaseStructure<FInstancedStruct>::Get())
+					{
+						CollectObjectClasses(StructProperty->Struct, NativeStructs, VisitedStructs, OutClasses);
+						continue;
+					}
+
+					// A container of instanced UStructs, such as Modify Sound's Modifiers, keeps BaseStruct on the
+					// container's property rather than its element's.
+					const FString& BaseStructPath = Property->GetMetaData(BaseStructName);
+					const UScriptStruct* BaseStruct = BaseStructPath.IsEmpty() ? nullptr : FindObject<UScriptStruct>(nullptr, *BaseStructPath);
+					if (BaseStruct == nullptr)
+					{
+						continue;
+					}
+
+					for (const UScriptStruct* NativeStruct : NativeStructs)
+					{
+						if (NativeStruct->IsChildOf(BaseStruct))
+						{
+							CollectObjectClasses(NativeStruct, NativeStructs, VisitedStructs, OutClasses);
+						}
+					}
+				}
+			}
+		}
+
+		// Whether CandidateClass is, or derives from, one of Classes.
+		bool IsChildOfAny(const UClass& CandidateClass, const TSet<TWeakObjectPtr<const UClass>>& Classes)
+		{
+			return Algo::AnyOf(Classes, [&CandidateClass](const TWeakObjectPtr<const UClass>& DeclaredClass)
+			{
+				const UClass* Declared = DeclaredClass.Get();
+				return Declared != nullptr && CandidateClass.IsChildOf(Declared);
+			});
+		}
+
 		// Whether Candidate is Edited or inherits from it, so an edit to Edited can move what Candidate shows.
 		bool IsSelfOrDescendant(const USubsonicEventCollection& Candidate, const USubsonicEventCollection& Edited)
 		{
@@ -187,12 +263,18 @@ namespace UE::Subsonic
 		if (CandidateClass)
 		{
 			RebuildActionStructCache();
+			return SubsonicEditorSubsystemPrivate::IsChildOfAny(*CandidateClass, ActionBindableObjectClasses);
+		}
 
-			return Algo::AnyOf(ActionBindableObjectClasses, [CandidateClass](const TWeakObjectPtr<const UClass>& DeclaredClass)
-			{
-				const UClass* Declared = DeclaredClass.Get();
-				return Declared != nullptr && CandidateClass->IsChildOf(Declared);
-			});
+		return false;
+	}
+
+	bool USubsonicEditorSubsystem::IsActionObjectClass(const UClass* CandidateClass) const
+	{
+		if (CandidateClass)
+		{
+			RebuildActionStructCache();
+			return SubsonicEditorSubsystemPrivate::IsChildOfAny(*CandidateClass, ActionObjectClasses);
 		}
 
 		return false;
@@ -512,6 +594,7 @@ namespace UE::Subsonic
 
 			ActionStructs.Reset();
 			ActionBindableObjectClasses.Reset();
+			ActionObjectClasses.Reset();
 
 			const UScriptStruct* ActionBaseStruct = Core::FSubsonicEventActionBase::StaticStruct();
 			if (ActionBaseStruct == nullptr)
@@ -524,14 +607,23 @@ namespace UE::Subsonic
 			// native super struct and so can never derive from the action base. Excluding them at the hash
 			// bucket keeps this proportional to native struct count rather than to loaded content.
 			TSet<const UStruct*> VisitedStructs;
+			TArray<const UScriptStruct*> NativeStructs;
 			for (TObjectIterator<UScriptStruct> StructIterator(EObjectIteratorFlags::ExactClass); StructIterator; ++StructIterator)
 			{
 				const UScriptStruct* CandidateStruct = *StructIterator;
+				NativeStructs.Add(CandidateStruct);
 				if (CandidateStruct->IsChildOf(ActionBaseStruct))
 				{
 					ActionStructs.Add(CandidateStruct);
 					CollectBindableObjectClasses(CandidateStruct, VisitedStructs, ActionBindableObjectClasses);
 				}
+			}
+
+			// After the scan, since an instanced UStruct member's candidates come from every native UStruct.
+			VisitedStructs.Reset();
+			for (const TWeakObjectPtr<const UScriptStruct>& ActionStruct : ActionStructs)
+			{
+				CollectObjectClasses(ActionStruct.Get(), NativeStructs, VisitedStructs, ActionObjectClasses);
 			}
 
 			// Present actions alphabetically by display name -- the label shown in the action picker and the

@@ -63,6 +63,11 @@ namespace UE::Subsonic
 		// as a bindable property.
 		bool IsActionBindableObjectClass(const UClass* CandidateClass) const;
 
+		// Returns true when CandidateClass is, or derives from, the class of an object member some action declares,
+		// bindable or not: on the action, in a nested UStruct, or in any UStruct an instanced UStruct member may hold.
+		// The asset types actions take, such as the Content Browser tab's first filters.
+		bool IsActionObjectClass(const UClass* CandidateClass) const;
+
 		// Collection registry: aggregates, across all SubsonicEventCollection assets, each collection's
 		// locally defined / overridden events, its locally declared parameters, its inheritance
 		// parents, and the tags of its own names. Populated from the asset tag without loading the assets, and kept live as assets are
@@ -130,9 +135,9 @@ namespace UE::Subsonic
 		const Editor::AudioHandleTypes::FNameRecency& GetNameRecency() const;
 
 	private:
-		// Rescans every action struct and the object classes they declare as bindable properties. A
-		// compiled-in struct is resident for as long as its module is loaded, so this only runs when a
-		// module has come or gone.
+		// Rescans every action struct, the object classes they declare as bindable properties, and the object classes of
+		// all their members (see IsActionObjectClass). A compiled-in struct is resident for as long as its module is
+		// loaded, so this only runs when a module has come or gone.
 		void RebuildActionStructCache() const;
 
 		// Full rescan of every SubsonicEventCollection asset from the asset registry (tags only).
@@ -163,6 +168,7 @@ namespace UE::Subsonic
 		// stale, so a raw pointer would outlive its class.
 		mutable TArray<TWeakObjectPtr<const UScriptStruct>> ActionStructs;
 		mutable TSet<TWeakObjectPtr<const UClass>> ActionBindableObjectClasses;
+		mutable TSet<TWeakObjectPtr<const UClass>> ActionObjectClasses;
 		mutable bool bActionStructCacheStale = true;
 
 		// Collection path -> its local events, local parameters and inheritance parents.

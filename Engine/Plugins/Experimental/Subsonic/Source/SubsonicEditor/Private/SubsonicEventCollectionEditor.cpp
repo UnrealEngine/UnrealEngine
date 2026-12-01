@@ -46,6 +46,7 @@
 #include "SubsonicBindingUtils.h"
 #include "SubsonicBuiltInParameters.h"
 #include "SubsonicCollectionUtilities.h"
+#include "SubsonicContentBrowserTab.h"
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
@@ -141,6 +142,9 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FName TabName_Analyzers = "SubsonicEventCollectionEditor_Analyzers";
+
+		// Also the tab's Content Browser instance name, which its saved filters are kept under.
+		const FName TabName_ContentBrowser = "SubsonicEventCollectionEditor_ContentBrowser";
 		const FName TabName_Details = "SubsonicEventCollectionEditor_Details";
 		const FName TabName_EventTree = "SubsonicEventCollectionEditor_EventTree";
 		const FName TabName_References = "SubsonicEventCollectionEditor_References";
@@ -2397,6 +2401,18 @@ namespace UE::Subsonic::Editor
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"));
 
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_ContentBrowser, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
+		{
+			const TSharedRef<SDockTab> Tab = SNew(SDockTab)
+				.Label(LOCTEXT("SubsonicEventCollectionContentBrowserTitle", "Content Browser"));
+
+			Tab->SetContent(ContentBrowserTab::CreateContentBrowser(EventCollectionEditorPrivate::TabName_ContentBrowser, Tab));
+			return Tab;
+		}))
+		.SetDisplayName(LOCTEXT("ContentBrowserTab", "Content Browser"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.TabIcon"));
+
 		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree, FOnSpawnTab::CreateLambda([ViewRef = InitEventTreeView()](const FSpawnTabArgs& Args)
 		{
 			return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionEventsTreeTitle", "Event Tree")) [ ViewRef ];
@@ -2485,6 +2501,7 @@ namespace UE::Subsonic::Editor
 		FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Analyzers);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_ContentBrowser);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Details);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_EventTree);
 		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_References);
@@ -2629,7 +2646,7 @@ namespace UE::Subsonic::Editor
 			GEditor->RegisterForUndo(this);
 		}
 
-		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v18")
+		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v19")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
@@ -2651,6 +2668,7 @@ namespace UE::Subsonic::Editor
 						->SetSizeCoefficient(0.6f)
 						->AddTab(EventCollectionEditorPrivate::TabName_Variables, ETabState::OpenedTab)
 						->AddTab(EventCollectionEditorPrivate::TabName_References, ETabState::OpenedTab)
+						->AddTab(EventCollectionEditorPrivate::TabName_ContentBrowser, ETabState::SidebarTab, ESidebarLocation::Left, 0.25f)
 						->SetForegroundTab(EventCollectionEditorPrivate::TabName_Variables)
 					)
 				)

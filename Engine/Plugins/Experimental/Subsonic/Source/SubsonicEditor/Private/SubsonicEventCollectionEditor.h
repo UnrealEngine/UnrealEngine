@@ -58,7 +58,8 @@ namespace UE::Subsonic
 
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
-		 * references, preview viewport and submix analyzer, an audition transport, a cross-collection
+		 * references, a Content Browser (see SubsonicContentBrowserTab.h), preview viewport and
+		 * submix analyzer, an audition transport, a cross-collection
 		 * event picker, clipboard and edit commands, and per-row validation diagnostics.
 		 *
 		 * The event tree is an SListView of event cards, each owning a nested SListView of action
