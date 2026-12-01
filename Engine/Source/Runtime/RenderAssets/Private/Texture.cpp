@@ -4,9 +4,12 @@
 #include "Rendering/StreamableTextureResource.h"
 
 #include "CoreGlobals.h"
+#include "Cooker/CookCommandLine.h"
 #include "RenderAssetsLogs.h"
 #include "Modules/ModuleManager.h"
 #include "Math/ColorList.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -590,6 +593,41 @@ void UTexture::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	// IsEnableLegacyAlphaCoverageThresholdScaling affects upgrades executed in Serialize, so include it in the ClassSchema
 	uint8 LegacyScalingBool = IsEnableLegacyAlphaCoverageThresholdScaling();
 	Context.Update(&LegacyScalingBool, sizeof(LegacyScalingBool));
+
+#if WITH_EDITOR
+	// Commandline arguments that change cooked texture data, so changing them must invalidate incremental cook results
+	// of textures. Projects add their own with +TextureCommandLineArguments=<Name> in [CookSettings] of the Editor ini.
+	static constexpr FStringView TextureCommandLineArguments[] =
+	{
+		// Encode speed and format of cooked texture data
+		TEXTVIEW("ForceTextureEncodeSpeed"),
+		TEXTVIEW("ForceSharedLinearTextureEncoding"),
+		TEXTVIEW("OodleDebugColor"),
+		TEXTVIEW("astcqualitybysize"),
+		TEXTVIEW("astcqualitybysizehq"),
+		TEXTVIEW("astcqualitybyspeed"),
+		// Optional mip layout of cooked texture data
+		TEXTVIEW("DisableOptionalMips"),
+	};
+
+	// The class schema is not calculated for an active package, so automatic config access tracking would record
+	// nothing; the value is hashed explicitly instead.
+	TArray<FString> ProjectArgumentNames;
+	{
+		UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigAccess;
+		GConfig->GetArray(TEXT("CookSettings"), TEXT("TextureCommandLineArguments"), ProjectArgumentNames, GEditorIni);
+	}
+	const FString ProjectArgumentNamesString = FString::Join(ProjectArgumentNames, TEXT(","));
+	Context.Update(*ProjectArgumentNamesString, ProjectArgumentNamesString.NumBytesWithoutNull());
+
+	TArray<FStringView> ArgumentNames(TextureCommandLineArguments, UE_ARRAY_COUNT(TextureCommandLineArguments));
+	for (const FString& ProjectArgumentName : ProjectArgumentNames)
+	{
+		ArgumentNames.Add(ProjectArgumentName);
+	}
+	const FString StrippedCommandLine = UE::Cook::GetStrippedCommandLine(FCommandLine::Get(), ArgumentNames);
+	Context.Update(*StrippedCommandLine, StrippedCommandLine.NumBytesWithoutNull());
+#endif
 }
 
 #endif // #if WITH_EDITORONLY_DATA

@@ -33,7 +33,9 @@
 
 #if WITH_EDITOR
 #include "Algo/Copy.h"
+#include "Cooker/CookCommandLine.h"
 #include "Cooker/CookEvents.h"
+#include "Misc/CommandLine.h"
 #include "LevelUtils.h"
 #include "HAL/FileManager.h"
 #include "Editor/IEditorSelectionProvider.h"
@@ -1820,6 +1822,23 @@ void UWorldPartition::UnhashActorDescInstance(FWorldPartitionActorDescInstance* 
 bool UWorldPartition::IsStreamingEnabledInEditor() const
 {
 	return bOverrideEnableStreamingInEditor.IsSet() ? *bOverrideEnableStreamingInEditor : IsStreamingEnabled();
+}
+#endif
+
+#if WITH_EDITORONLY_DATA
+void UWorldPartition::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+#if WITH_EDITOR
+	// -EDLCookFilters selects the External Data Layers included in the packages generated from the World Partition
+	static constexpr FStringView WorldPartitionCommandLineArguments[] =
+	{
+		TEXTVIEW("EDLCookFilters"),
+	};
+	const FString StrippedCommandLine = UE::Cook::GetStrippedCommandLine(FCommandLine::Get(), WorldPartitionCommandLineArguments);
+	Context.Update(*StrippedCommandLine, StrippedCommandLine.NumBytesWithoutNull());
+#endif
 }
 #endif
 

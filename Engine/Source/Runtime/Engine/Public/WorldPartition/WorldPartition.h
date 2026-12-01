@@ -245,6 +245,9 @@ public:
 #endif //WITH_EDITOR
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
+#if WITH_EDITORONLY_DATA
+	static ENGINE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	ENGINE_API virtual UWorld* GetWorld() const override;
 	ENGINE_API virtual bool ResolveSubobject(const TCHAR* SubObjectPath, UObject*& OutObject, bool bLoadIfExists) override;
 	ENGINE_API virtual void BeginDestroy() override;

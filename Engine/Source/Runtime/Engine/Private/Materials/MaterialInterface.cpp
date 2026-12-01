@@ -6,6 +6,8 @@
 
 #include "Materials/MaterialInterface.h"
 #include "Async/SharedLock.h"
+#include "Cooker/CookCommandLine.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
 
 namespace UE::Materials::Private
@@ -1239,6 +1241,15 @@ void UMaterialInterface::AppendToClassSchema(FAppendToClassSchemaContext& Contex
 	const bool bStripUnusedDefaultTextures = ShouldStripUnusedDefaultTextures();
 	const uint8 Byte = bStripUnusedDefaultTextures ? 1 : 0;
 	Context.Update(&Byte, sizeof(Byte));
+
+	// Commandline arguments that select the shader maps saved inline in material packages
+	static constexpr FStringView MaterialCommandLineArguments[] =
+	{
+		TEXTVIEW("CacheShaderFormat"),
+		TEXTVIEW("CacheMaterialQuality"),
+	};
+	const FString StrippedCommandLine = UE::Cook::GetStrippedCommandLine(FCommandLine::Get(), MaterialCommandLineArguments);
+	Context.Update(*StrippedCommandLine, StrippedCommandLine.NumBytesWithoutNull());
 }
 #endif
 

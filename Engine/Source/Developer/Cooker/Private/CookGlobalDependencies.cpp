@@ -2,14 +2,18 @@
 
 #include "Cooker/CookGlobalDependencies.h"
 
+#include "Cooker/CookCommandLine.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
 #include "UObject/CoreRedirects.h"
 
@@ -17,6 +21,29 @@ namespace UE::Cook
 {
 	// This hash is calculated per platform from different settings and guids
 	static TMap<const ITargetPlatform*, FBlake3Hash> GlobalHash;
+
+	/**
+	 * Commandline arguments that change the output of SavePackage for packages of any class, so changing them must
+	 * invalidate incremental cook results. Names are given without the leading '-'.
+	 * Arguments that change the output of only some classes belong in those classes' AppendToClassSchema instead.
+	 * Projects add their own with +GlobalDependencyCommandLineArguments=<Name> in [CookSettings] of the Editor ini.
+	 */
+	static constexpr FStringView GlobalDependencyCommandLineArguments[] =
+	{
+		// Adds SAVE_CookSoftPackageReferences to SaveFlags
+		TEXTVIEW("CookSoftPackageReferences"),
+		// ECookInitializationFlags::CookEditorOptional: adds SAVE_Optional to SaveFlags
+		TEXTVIEW("EditorOptional"),
+		// ECookInitializationFlags::SkipEditorContent: /Engine/Editor and /Engine/VREditor packages are not saved
+		TEXTVIEW("SkipEditorContent"),
+		// Projects strip content during PreSave and serialization when cooking with -FastCook
+		TEXTVIEW("FastCook"),
+		// Select which device profile's CVars are applied while cooking the platform
+		TEXTVIEW("DeviceProfile"),
+		TEXTVIEW("CookCVarControl"),
+		// Lazy pointer GUIDs are reassigned on load and then saved
+		TEXTVIEW("AssignNewMapGuids"),
+	};
 
 	void CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, ERequiredReachability RequiredReachability,
 		bool bUnversioned, bool bEnableLogging)
@@ -109,6 +136,30 @@ namespace UE::Cook
 
 			FString GlobalRedirectHashString = LexToString(GlobalRedirectHash);
 			UE_CLOGF(bEnableLogging, LogCook, Display, "\tFCoreRedirects::AppendHashOfGlobalRedirects = %ls", *GlobalRedirectHashString);
+		}
+
+		{
+			// No package is active here, so automatic config access tracking would record nothing; the value is hashed
+			// explicitly instead.
+			TArray<FString> ProjectArgumentNames;
+			{
+				UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigAccess;
+				GConfig->GetArray(TEXT("CookSettings"), TEXT("GlobalDependencyCommandLineArguments"), ProjectArgumentNames, GEditorIni);
+			}
+			FString ProjectArgumentNamesString = FString::Join(ProjectArgumentNames, TEXT(","));
+			Hasher.Update(*ProjectArgumentNamesString, ProjectArgumentNamesString.NumBytesWithoutNull());
+			UE_CLOGF(bEnableLogging, LogCook, Display, "\t[Editor]:CookSettings.GlobalDependencyCommandLineArguments = %ls",
+				*ProjectArgumentNamesString);
+
+			TArray<FStringView> ArgumentNames(GlobalDependencyCommandLineArguments, UE_ARRAY_COUNT(GlobalDependencyCommandLineArguments));
+			for (const FString& ProjectArgumentName : ProjectArgumentNames)
+			{
+				ArgumentNames.Add(ProjectArgumentName);
+			}
+			FString StrippedCommandLine = GetStrippedCommandLine(FCommandLine::Get(), ArgumentNames);
+			Hasher.Update(*StrippedCommandLine, StrippedCommandLine.NumBytesWithoutNull());
+			UE_CLOGF(bEnableLogging, LogCook, Display, "\tCommandLine(%ls) = %ls",
+				*FString::Join(ArgumentNames, TEXT(", ")), *StrippedCommandLine);
 		}
 
 		FBlake3Hash Hash = Hasher.Finalize();
