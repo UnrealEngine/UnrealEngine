@@ -982,6 +982,14 @@ protected:
 	// Walks every binding in this asset during compilation, outputting warnings for any validation failure
 	UE_API void ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const;
 
+	// Called at the end of ValidateBindings, for variable references the binding walk does not visit (e.g. node instance data)
+	virtual void ValidateOtherVariableReferences(const FAnimNextRigVMAssetCompileContext& InContext) const {}
+
+	// Reports a binding or reference validation failure during compilation.
+	// The message links to InSite when it can be navigated to, otherwise to InSite's owning object.
+	// Without a link, any severity other than Error is reported as a Warning.
+	UE_API void ReportBindingDiagnostic(const FAnimNextRigVMAssetCompileContext& InContext, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, const FText& InMessageText, EMessageSeverity::Type InSeverity = EMessageSeverity::Warning) const;
+
 	// Reports every binding property of type T (FBindableValueBase default; or FUAFPropertyBinding / FAnimNextFunctionReference) bound anywhere in this asset, with its binding-site.
 	template<typename T = FBindableValueBase>
 	void ForEachBindingProperty(TFunctionRef<void(const T&, const UE::UAF::UncookedOnly::FUAFBindingSite&)> InVisitor) const

@@ -46,3 +46,14 @@ struct FUAFTestEvaluator : public FStateTreeEvaluatorCommonBase
 {
 	GENERATED_BODY()
 };
+
+// A native struct variable provider for the Set Variable metadata tests.
+// Weight carries editor metadata for the task's value to copy.
+USTRUCT()
+struct FUAFTestMetaDataVariables
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Test, meta = (ClampMin = "0", ClampMax = "1"))
+	float Weight = 0.0f;
+};

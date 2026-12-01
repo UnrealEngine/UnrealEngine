@@ -388,6 +388,55 @@ TEST_CASE("ResolutionChain::InputDomainReadOnlyFromInside", "[UAF][unit][MustPas
 	CHECK(Value == 11.0f);
 }
 
+// The UAF Set Variable task reads a variable that it failed to write, to tell a read-only variable from a missing one.
+// That holds only if a read-only variable can be read while its write is refused, for a name-only reference too.
+// A missing variable, or one in a provider the instance doesn't hold, can't be read either.
+TEST_CASE("ResolutionChain::ReadOnlyVariableIsReadableButNotWritableFromInside", "[UAF][unit][MustPass]")
+{
+	// A reference with a name and no provider, as legacy content imports it.
+	// FromName can't make one, because it requires a provider.
+	auto MakeNameOnlyReference = [](const TCHAR* InName)
+	{
+		FAnimNextVariableReference Reference;
+		const FString Text = FString::Printf(TEXT("(Name=\"%s\")"), InName);
+		REQUIRE(FAnimNextVariableReference::StaticStruct()->ImportText(*Text, &Reference, nullptr, PPF_None, GLog, TEXT("NameOnly")) != nullptr);
+		REQUIRE(Reference.GetObject() == nullptr);
+		REQUIRE(Reference.GetName() == FName(InName));
+		return Reference;
+	};
+
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* ProviderAsset = FInternalVariableRegistryTestFixture::CreateInputProviderAsset();
+	UUAFSharedVariables* ScopedAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* EmptyAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+	TSharedRef<FUAFInputVariableContext> Context = FUAFInputVariableContext::Create();
+	FUAFBindingTestFixture::InstallInputContext(*Module, Context);
+
+	TSharedPtr<FUAFAssetInstance> Child = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Child, EmptyAsset, Module.Get());
+
+	float Value = 0.0f;
+	const FAnimNextVariableReference InputRef = FAnimNextVariableReference::FromName(TEXT("InputVar"), ProviderAsset);
+	CHECK(Child->SetVariable(InputRef, 1.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(GetFloatVar(*Child, InputRef, Value) == EPropertyBagResult::Success);
+
+	// An external write registers the provider, so a name-only reference to its variable can be qualified.
+	const float NewValue = 11.0f;
+	REQUIRE(Context->SetVariable(InputRef, FAnimNextParamType::GetType<float>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&NewValue), sizeof(float))) == EPropertyBagResult::Success);
+	const FAnimNextVariableReference NameOnlyRef = MakeNameOnlyReference(TEXT("InputVar"));
+	CHECK(Child->SetVariable(NameOnlyRef, 1.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(GetFloatVar(*Child, NameOnlyRef, Value) == EPropertyBagResult::Success);
+
+	const FAnimNextVariableReference NotHeldRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), ScopedAsset);
+	CHECK(Child->SetVariable(NotHeldRef, 1.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(GetFloatVar(*Child, NotHeldRef, Value) == EPropertyBagResult::PropertyNotFound);
+	const FAnimNextVariableReference MissingRef = MakeNameOnlyReference(TEXT("MissingVar"));
+	CHECK(Child->SetVariable(MissingRef, 1.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(GetFloatVar(*Child, MissingRef, Value) == EPropertyBagResult::PropertyNotFound);
+}
+
 TEST_CASE("ResolutionChain::LegacyScopeSynthesisFromCompiledFlags", "[UAF][unit][MustPass]")
 {
 	UUAFSharedVariables* Asset = FInternalVariableRegistryTestFixture::CreateLegacyAssetWithCompiledFlags();

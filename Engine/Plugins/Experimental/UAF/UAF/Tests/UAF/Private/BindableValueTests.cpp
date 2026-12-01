@@ -10,6 +10,7 @@
 #include "UAFAssetInstance.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Variables/UAFVariableWarnings.h"
 #include "Param/ParamType.h"
 #include "UAFTestVars.h"
 #include "UObject/UObjectIterator.h"
@@ -18,8 +19,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <thread>
 
 using Catch::Approx;
 
@@ -93,6 +96,91 @@ namespace
 		DummyHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
 		Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr));
 		return Binding;
+	}
+
+	// Counts LogAnimation warnings containing a text while in scope
+	class FScopedWarningCounter : public FOutputDevice
+	{
+	public:
+		explicit FScopedWarningCounter(const TCHAR* InText)
+			: Text(InText)
+		{
+			// Warnings of earlier tests may still be buffered, they must not reach this counter
+			GLog->Flush();
+			GLog->AddOutputDevice(this);
+			// Warnings are logged once, so a test that runs again in the same process would not see its own
+			UE::UAF::ResetVariableWarnings();
+		}
+
+		virtual ~FScopedWarningCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (Category == LogAnimation.GetCategoryName() && Verbosity == ELogVerbosity::Warning && FCString::Strstr(Message, Text) != nullptr)
+			{
+				++NumWarnings;
+			}
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+
+		int32 GetNumWarnings() const
+		{
+			GLog->Flush();
+			return NumWarnings;
+		}
+
+	private:
+		const TCHAR* Text;
+		std::atomic<int32> NumWarnings = 0;
+	};
+
+	// Reads a float field bound by InBinding three times, requiring its constant each time.
+	// Returns the number of warnings that contain InText.
+	int32 CountFloatFallbackWarnings(FUAFPropertyBinding&& InBinding, const TCHAR* InText)
+	{
+		FUAFAssetInstance Owner;
+		FFixture::InitFromStruct(Owner, FUAFTestVars::StaticStruct());
+
+		FBindableFloat Field;
+		Field.SetConstantValue(3.0f);
+		Field.SetBinding(MoveTemp(InBinding));
+
+		FScopedWarningCounter Counter(InText);
+		for (int32 Read = 0; Read < 3; ++Read)
+		{
+			REQUIRE(Field.GetValue(&Owner) == 3.0f);
+		}
+		return Counter.GetNumWarnings();
+	}
+
+	// Reads a vector struct field bound by InBinding three times, requiring its constant each time.
+	// Returns the number of warnings that contain InText.
+	int32 CountStructFallbackWarnings(FUAFPropertyBinding&& InBinding, const TCHAR* InText)
+	{
+		FUAFAssetInstance Owner;
+		FFixture::InitFromStruct(Owner, FUAFTestVars::StaticStruct());
+
+		FBindableStruct Field;
+		FInstancedStruct Constant;
+		Constant.InitializeAs<FVector>(FVector(1.0, 2.0, 3.0));
+		Field.SetConstantValue(MoveTemp(Constant));
+		Field.SetBinding(MoveTemp(InBinding));
+
+		FScopedWarningCounter Counter(InText);
+		for (int32 Read = 0; Read < 3; ++Read)
+		{
+			FVector Result = FVector::ZeroVector;
+			Field.GetValue(&Owner, Result);
+			REQUIRE(Result == FVector(1.0, 2.0, 3.0));
+		}
+		return Counter.GetNumWarnings();
 	}
 
 } // anonymous namespace
@@ -775,6 +863,147 @@ TEST_CASE("FBindableStruct.EmptyConstantValueInitializesOutput", "[UAF][unit][Mu
 
 	// Should be zero-initialized, not left as garbage
 	REQUIRE(OutValue == FVector::ZeroVector);
+}
+
+// ---------------------------------------------------------------------------
+// Bindings to a removed variable
+// ---------------------------------------------------------------------------
+
+// A binding whose variable was removed falls back to its constant and warns once.
+// The bindings below name a variable that FUAFTestVars does not have, which is the state a removed variable leaves behind.
+
+TEST_CASE("FBindableFloat.VariableBindingToRemovedVariableWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountFloatFallbackWarnings(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("RemovedFloatVar"), FUAFTestVars::StaticStruct())),
+		TEXT("Binding to variable 'RemovedFloatVar'")) == 1);
+}
+
+TEST_CASE("FBindableStruct.VariableBindingToRemovedVariableWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountStructFallbackWarnings(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("RemovedStructVar"), FUAFTestVars::StaticStruct())),
+		TEXT("Binding to variable 'RemovedStructVar'")) == 1);
+}
+
+TEST_CASE("FBindableFloat.SubPropertyBindingToRemovedVariableWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountFloatFallbackWarnings(MakeSubPropertyBinding(FAnimNextVariableReference::FromName(TEXT("RemovedVectorVar"), FUAFTestVars::StaticStruct()), TEXT("X")),
+		TEXT("Binding to variable 'RemovedVectorVar'")) == 1);
+}
+
+TEST_CASE("FBindableStruct.SubPropertyBindingToRemovedVariableWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountStructFallbackWarnings(MakeSubPropertyBinding(FAnimNextVariableReference::FromName(TEXT("RemovedNestedVar"), FUAFTestVars::StaticStruct()), TEXT("Vec")),
+		TEXT("Binding to variable 'RemovedNestedVar'")) == 1);
+}
+
+// TryGetBoundValue has no constant to fall back to, so its warning must not say that the constant is used.
+TEST_CASE("FBindableStruct.TryGetBoundValueToRemovedVariableWarnsWithoutConstant", "[UAF][unit][MustPass]")
+{
+	FUAFAssetInstance Owner;
+	FFixture::InitFromStruct(Owner, FUAFTestVars::StaticStruct());
+
+	FBindableStruct Field;
+	Field.SetBinding(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("RemovedTryVar"), FUAFTestVars::StaticStruct())));
+
+	FScopedWarningCounter Counter(TEXT("Binding to variable 'RemovedTryVar'"));
+	FScopedWarningCounter ConstantCounter(TEXT("constant"));
+	FVector Result = FVector::ZeroVector;
+	REQUIRE_FALSE(Field.TryGetBoundValue(&Owner, Result));
+	REQUIRE(Counter.GetNumWarnings() == 1);
+	REQUIRE(ConstantCounter.GetNumWarnings() == 0);
+}
+
+// A reference with no provider can't name the struct type that a sub-property path starts from.
+// The warning says so, rather than asking for a Shared Variables entry for 'None'.
+TEST_CASE("FBindableFloat.SubPropertyBindingWithoutProviderWarnsOnce", "[UAF][unit][MustPass]")
+{
+	// A reference with a name and no provider, as legacy content imports it.
+	// FromName can't make one, because it requires a provider.
+	auto MakeNameOnlyReference = [](const TCHAR* InName)
+	{
+		FAnimNextVariableReference Reference;
+		const FString Text = FString::Printf(TEXT("(Name=\"%s\")"), InName);
+		REQUIRE(FAnimNextVariableReference::StaticStruct()->ImportText(*Text, &Reference, nullptr, PPF_None, GLog, TEXT("NameOnly")) != nullptr);
+		REQUIRE(Reference.GetObject() == nullptr);
+		return Reference;
+	};
+
+	FScopedWarningCounter NoneCounter(TEXT("entry for 'None'"));
+	REQUIRE(CountFloatFallbackWarnings(MakeSubPropertyBinding(MakeNameOnlyReference(TEXT("NoProviderVar")), TEXT("X")),
+		TEXT("Binding to variable 'NoProviderVar' names no provider")) == 1);
+	REQUIRE(NoneCounter.GetNumWarnings() == 0);
+}
+
+// A binding to a variable of a provider that the reading instance doesn't hold falls back to its constant and warns once.
+// This is the state a host chain without a Shared Variables entry for the provider leaves behind.
+// The variable exists, so the reference resolves and only the instance's read fails.
+
+TEST_CASE("FBindableStruct.VariableBindingToUnreachableProviderWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountStructFallbackWarnings(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("Vec"), FUAFNestedTestStruct::StaticStruct())),
+		TEXT("Binding to variable 'Vec'")) == 1);
+}
+
+TEST_CASE("FBindableFloat.SubPropertyBindingToUnreachableProviderWarnsOnce", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountFloatFallbackWarnings(MakeSubPropertyBinding(FAnimNextVariableReference::FromName(TEXT("Vec"), FUAFNestedTestStruct::StaticStruct()), TEXT("X")),
+		TEXT("Binding to variable 'Vec'")) == 1);
+}
+
+// QuatVar exists but holds an FQuat, so it can't be read as the field's FVector.
+TEST_CASE("FBindableStruct.TypeMismatchVariableBindingDoesNotWarnUnresolved", "[UAF][unit][MustPass]")
+{
+	REQUIRE(CountStructFallbackWarnings(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("QuatVar"), FUAFTestVars::StaticStruct())),
+		TEXT("Binding to variable 'QuatVar'")) == 0);
+}
+
+TEST_CASE("FBindableFloat.UnresolvedBindingWarnsAgainAfterReset", "[UAF][unit][MustPass]")
+{
+	FUAFAssetInstance Owner;
+	FFixture::InitFromStruct(Owner, FUAFTestVars::StaticStruct());
+
+	FBindableFloat Field;
+	Field.SetConstantValue(3.0f);
+	Field.SetBinding(MakeVariablePropertyBinding(FAnimNextVariableReference::FromName(TEXT("ResetFloatVar"), FUAFTestVars::StaticStruct())));
+
+	FScopedWarningCounter Counter(TEXT("Binding to variable 'ResetFloatVar'"));
+	REQUIRE(Field.GetValue(&Owner) == 3.0f);
+	REQUIRE(Field.GetValue(&Owner) == 3.0f);
+	REQUIRE(Counter.GetNumWarnings() == 1);
+
+	// As when a world starts or an asset compiles
+	UE::UAF::ResetVariableWarnings();
+	REQUIRE(Field.GetValue(&Owner) == 3.0f);
+	REQUIRE(Field.GetValue(&Owner) == 3.0f);
+	REQUIRE(Counter.GetNumWarnings() == 2);
+}
+
+TEST_CASE("VariableWarnings.ShouldWarnOnceAcrossThreadsAndResets", "[UAF][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	ResetVariableWarnings();
+	const UObject* Asset = FUAFTestVars::StaticStruct();
+	const FAnimNextVariableReference Variable = FAnimNextVariableReference::FromName(TEXT("WarnOnceVar"), FUAFTestVars::StaticStruct());
+
+	REQUIRE(ShouldWarnOnce(EVariableWarning::FailedWrite, Asset, Variable));
+	REQUIRE_FALSE(ShouldWarnOnce(EVariableWarning::FailedWrite, Asset, Variable));
+	// A failed read of the same variable is a different warning
+	REQUIRE(ShouldWarnOnce(EVariableWarning::UnresolvedBinding, Asset, Variable));
+
+	// Another thread doesn't warn again, though its own cache hasn't seen the warning
+	bool bOtherThreadWarned = true;
+	std::thread OtherThread([&bOtherThreadWarned, Asset, &Variable]()
+	{
+		bOtherThreadWarned = ShouldWarnOnce(EVariableWarning::FailedWrite, Asset, Variable);
+	});
+	OtherThread.join();
+	REQUIRE_FALSE(bOtherThreadWarned);
+
+	// This thread's cache has seen the warning, and must be cleared by the reset
+	ResetVariableWarnings();
+	REQUIRE(ShouldWarnOnce(EVariableWarning::FailedWrite, Asset, Variable));
+	REQUIRE_FALSE(ShouldWarnOnce(EVariableWarning::FailedWrite, Asset, Variable));
 }
 
 // ---------------------------------------------------------------------------

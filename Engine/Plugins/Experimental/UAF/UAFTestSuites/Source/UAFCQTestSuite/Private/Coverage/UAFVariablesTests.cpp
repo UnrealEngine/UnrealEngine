@@ -613,6 +613,8 @@ TEST_CLASS(FUAFVariablesTests, "Animation.UAF.Coverage.Variables")
 		ASSERT_THAT(IsNear(BoundValue, Value, UE_KINDA_SMALL_NUMBER, TEXT("Control: the bound value flows before the variable is removed")));
 
 		TestRunner->AddExpectedMessagePlain(TEXT("Bound variable no longer exists"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		// The fallback is also reported at runtime, once
+		TestRunner->AddExpectedMessagePlain(TEXT("Binding to variable 'CurveVar' of '"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		// Force-delete the variable out of the SV
 		ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::RemoveEntry(Provider, UAFTestsUtilities::FindEntryByName(Provider, TEXT("CurveVar")), false, false)));
 		Recompile(Provider);
@@ -630,6 +632,8 @@ TEST_CLASS(FUAFVariablesTests, "Animation.UAF.Coverage.Variables")
 	{
 		// The compile warning for a binding whose provider is not imported is the behaviour under test
 		TestRunner->AddExpectedMessagePlain(TEXT("Variable provider is not declared in this asset's Shared Variables dependencies"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		// Without the import the fallback to the constant is also reported at runtime, once
+		TestRunner->AddExpectedMessagePlain(TEXT("Binding to variable 'CurveVar' of '"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		BuildBoundCurveSystem(false);
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithWarnings, CompileState(BoundSystem), TEXT("Binding to a non-imported SV must warn")));
 		float Value = 0.0f;
@@ -644,6 +648,31 @@ TEST_CLASS(FUAFVariablesTests, "Animation.UAF.Coverage.Variables")
 		RunBoundSystem(Value, bFound);
 		ASSERT_THAT(IsTrue(bFound));
 		ASSERT_THAT(IsNear(BoundValue, Value, UE_KINDA_SMALL_NUMBER, TEXT("With the import the bound value must flow")));
+	}
+
+	// UE-406465 - The runtime warning for a binding that can't be resolved is logged once, and again after the reading asset is
+	// recompiled or a new world starts, so a problem that comes back, or a new play session, is reported again
+	TEST_METHOD(UnresolvedBindingWarning_RepeatsAfterRecompileOrNewWorld)
+	{
+		const TCHAR* UnresolvedWarning = TEXT("Binding to variable 'CurveVar' of '");
+		TestRunner->AddExpectedMessagePlain(MissingSharedVariablesEntryWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		TestRunner->AddExpectedMessagePlain(UnresolvedWarning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		BuildBoundCurveSystem(false);
+
+		FLogCapture Capture(NAME_None, ELogVerbosity::VeryVerbose);
+		float Value = 0.0f;
+		bool bFound = false;
+		RunBoundSystem(Value, bFound);
+		RunBoundSystem(Value, bFound);
+		ASSERT_THAT(AreEqual(1, Capture.CountContaining(UnresolvedWarning), TEXT("Control: warned once for two runs in the same world")));
+
+		Recompile(BoundSystem);
+		RunBoundSystem(Value, bFound);
+		ASSERT_THAT(AreEqual(2, Capture.CountContaining(UnresolvedWarning), TEXT("A recompile warns again")));
+
+		World.Destroy();
+		RunBoundSystem(Value, bFound);
+		ASSERT_THAT(AreEqual(3, Capture.CountContaining(UnresolvedWarning), TEXT("A new world warns again")));
 	}
 };
 
