@@ -4799,6 +4799,9 @@ uLang::CUTF8String DeduplicateNewlinesAndTrailingWhitespace(const uLang::CUTF8St
 struct STestFeatures
 {
     bool bExportMetadata = false;
+    // Forces Verse.RelaxEditableInstantiationCheck on (`Enabled`) or off (`Disabled`) for the enclosed tests, whatever its default.
+    enum class EForcedCVar : uint8 { Unchanged, On, Off };
+    EForcedCVar RelaxEditableInstantiationCheck = EForcedCVar::Unchanged;
     // TODO: (yiliang.siew) This is not ideal; see https://epicgames.atlassian.net/browse/SOL-9625
     bool bTestIncremental = false;
 };
@@ -4817,7 +4820,7 @@ AUTORTFM_DISABLE STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Vers
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(
                     EDiagnostic::ErrSyntax_InternalError,
-                    "Malformed `toggle_compile_features` argument: expected `Enabled := (\"Feature\", ...)`."),
+                    "Malformed `toggle_compile_features` argument: expected `Enabled := (\"Feature\", ...)` or `Disabled := (\"Feature\", ...)`."),
                 SGlitchLocus(Arg));
             continue;
         }
@@ -4827,15 +4830,16 @@ AUTORTFM_DISABLE STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Vers
         {
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
-                              "`toggle_compile_features` argument name must be an identifier (expected `Enabled`)."),
+                              "`toggle_compile_features` argument name must be an identifier (expected `Enabled` or `Disabled`)."),
                 SGlitchLocus(Def->GetOperandLeft()));
             continue;
         }
-        if (Name->GetSourceText() != "Enabled")
+        const bool bEnable = Name->GetSourceText() == "Enabled";
+        if (!bEnable && Name->GetSourceText() != "Disabled")
         {
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
-                              CUTF8String("`toggle_compile_features` only supports the `Enabled` argument, got `%s`.",
+                              CUTF8String("`toggle_compile_features` only supports the `Enabled` and `Disabled` arguments, got `%s`.",
                                           Name->GetSourceText().AsCString())),
                 SGlitchLocus(Def->GetOperandLeft()));
             continue;
@@ -4872,7 +4876,19 @@ AUTORTFM_DISABLE STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Vers
             }
 
             const CUTF8String& FeatureString = Literal->GetStringValue();
-            if (FeatureString == "ExportMetadata")
+            if (FeatureString == "RelaxEditableInstantiationCheck")
+            {
+                Features.RelaxEditableInstantiationCheck = bEnable ? STestFeatures::EForcedCVar::On : STestFeatures::EForcedCVar::Off;
+            }
+            else if (!bEnable && (FeatureString == "ExportMetadata" || FeatureString == "TestIncremental"))
+            {
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrSyntax_InternalError,
+                                  CUTF8String("`toggle_compile_features` feature `%s` can only be enabled.", FeatureString.AsCString())),
+                    SGlitchLocus(Element));
+                continue;
+            }
+            else if (FeatureString == "ExportMetadata")
             {
                 Features.bExportMetadata = true;
             }
@@ -4911,6 +4927,18 @@ public:
         {
             bTestIncremental = true;
         }
+        if (Features.RelaxEditableInstantiationCheck != STestFeatures::EForcedCVar::Unchanged)
+        {
+            // Defined in the VerseCompiler module (SemanticAnalyzer.cpp), so look it up by name.
+            RelaxEditableInstantiationCheckCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.RelaxEditableInstantiationCheck"));
+            ULANG_ASSERTF(RelaxEditableInstantiationCheckCVar, "`Verse.RelaxEditableInstantiationCheck` console variable not found.");
+            const bool bForcedValue = Features.RelaxEditableInstantiationCheck == STestFeatures::EForcedCVar::On;
+            if (RelaxEditableInstantiationCheckCVar && RelaxEditableInstantiationCheckCVar->GetBool() != bForcedValue)
+            {
+                RelaxEditableInstantiationCheckCVar->Set(bForcedValue);
+                bRestoreRelaxEditableInstantiationCheck = true;
+            }
+        }
     }
 
     ~FScopedTestFeatures()
@@ -4919,6 +4947,11 @@ public:
         {
             Verse::CVarUseExportMetadata->Set(false);
         }
+        if (bRestoreRelaxEditableInstantiationCheck)
+        {
+            // Restore the value from before the toggle, so the cvar's default (or an enclosing toggle) applies again.
+            RelaxEditableInstantiationCheckCVar->Set(!RelaxEditableInstantiationCheckCVar->GetBool());
+        }
     }
 
     FScopedTestFeatures(const FScopedTestFeatures&) = delete;
@@ -4926,6 +4959,9 @@ public:
 
 private:
     uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>> ExportMetadataRegistration;
+
+    IConsoleVariable* RelaxEditableInstantiationCheckCVar = nullptr;
+    bool bRestoreRelaxEditableInstantiationCheck = false;
 
 public:
     bool bEnabledExportMetadata = false;
@@ -5554,7 +5590,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
             }
 
             STestFeatures Features = ParseTestFeatures(MacroNode.GetClause(0), BuildContext);
-            // Inherit from any enclosing toggle. CVar-backed features (ExportMetadata) already inherit via
+            // Inherit from any enclosing toggle. CVar-backed features (ExportMetadata, RelaxEditableInstantiationCheck) already inherit via
             // the global CVar; TestIncremental is plain data, so OR it in explicitly.
             Features.bTestIncremental |= TestFeatures.bTestIncremental;
             const FScopedTestFeatures ScopedFeatures(Features);

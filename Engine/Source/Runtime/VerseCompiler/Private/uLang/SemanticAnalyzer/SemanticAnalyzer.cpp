@@ -83,6 +83,15 @@ bool IsMapRemovalEnabled()
     return CVar != nullptr && CVar->GetBool();
 }
 
+// Defined here so it exists in every process that compiles Verse.
+// It must be set the same way in the editor and the cook, otherwise code that compiles in one fails with 3600 in the other.
+TAutoConsoleVariable<bool> CVarRelaxEditableInstantiationCheck(
+    TEXT("Verse.RelaxEditableInstantiationCheck"),
+    true,
+    TEXT("If true, an @editable field with no initializer no longer requires every member of its type to have a default or be editable. ")
+    TEXT("The editor is then responsible for assigning a valid value. Unset fields still fail validation."),
+    ECVF_Default);
+
 template <typename T, typename U>
 void AssignMin(T& Left, U&& Right)
 {
@@ -21901,16 +21910,21 @@ private:
                             }
                         });
 
-                    EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]()
-                        {
-                            if (!DataDefAst->_DataMember->HasInitializer())
+                    // When relaxed, @editable only requires that the field itself can be initialized (checked above); whether the members of
+                    // its type can be filled in is up to the editor, which may e.g. assign a reference to an existing object instead.
+                    if (!CVarRelaxEditableInstantiationCheck.GetValueOnAnyThread())
+                    {
+                        EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]()
                             {
-                                if (const CTypeBase* EditableType = DataDefAst->_DataMember->GetType())
+                                if (!DataDefAst->_DataMember->HasInitializer())
                                 {
-                                    ValidateEditableDataDefinitionCanBeInstantiated(EditableType, DataDefAst);
+                                    if (const CTypeBase* EditableType = DataDefAst->_DataMember->GetType())
+                                    {
+                                        ValidateEditableDataDefinitionCanBeInstantiated(EditableType, DataDefAst);
+                                    }
                                 }
-                            }
-                        });
+                            });
+                    }
                 }
 
                 if (VerseFN::UploadedAtFNVersion::StricterEditableOverrideCheck(_Context._Package->_UploadedAtFNVersion))
