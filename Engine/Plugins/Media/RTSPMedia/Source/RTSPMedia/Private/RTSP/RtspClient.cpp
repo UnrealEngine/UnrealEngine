@@ -150,7 +150,7 @@ uint32 FRtspClient::Run()
 		return HandleRunError();
 	}
 
-	FAddressInfoResult AddressInfoResult = SocketSubsystem->GetAddressInfo(*Host, nullptr, EAddressInfoFlags::Default, NAME_None);
+	FAddressInfoResult AddressInfoResult = SocketSubsystem->GetAddressInfo(*Host, nullptr, EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4);
 	if (AddressInfoResult.ReturnCode != SE_NO_ERROR || AddressInfoResult.Results.IsEmpty())
 	{
 		UE_LOGF(LogRtspMedia, Warning, "Failed to resolve host: %ls", *Host);
