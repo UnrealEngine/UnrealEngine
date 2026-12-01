@@ -207,7 +207,7 @@ void UMassCharacterLocomotionTrait::BuildTemplate(FMassEntityTemplateBuildContex
 	BuildContext.AddFragment<FMassCharacterStanceInputFragment>();
 
 	// Everything below is client side working state; a dedicated server evaluates no animation.
-	if (!World.IsNetMode(NM_DedicatedServer) || BuildContext.IsInspectingData())
+	if (!BuildContext.IsTargetNetMode(NM_DedicatedServer) || BuildContext.IsInspectingData())
 	{
 		BuildContext.AddFragment<FMassCharacterFullBodyFragment>();
 		BuildContext.AddFragment<FMassCharacterFacingFragment>();

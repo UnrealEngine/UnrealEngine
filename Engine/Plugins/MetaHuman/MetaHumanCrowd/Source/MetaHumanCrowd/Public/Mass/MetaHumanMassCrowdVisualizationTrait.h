@@ -51,6 +51,8 @@ public:
 	UE_API UMetaHumanMassCrowdVisualizationTrait();
 
 	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
+		, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 	UE_API virtual void SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid = false, const bool bSkinnedMeshDeterminedInvalid = false) const override;
 };
 

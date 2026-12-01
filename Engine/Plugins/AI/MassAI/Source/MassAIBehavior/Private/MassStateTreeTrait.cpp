@@ -17,10 +17,11 @@
 
 void UMassStateTreeTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
-	if (!EnumHasAnyFlags(WorldExecutionFlags, UE::MassStateTree::ExecutionFlags))
+	const EProcessorExecutionFlags TargetExecutionFlags = BuildContext.GetTargetExecutionFlags();
+	if (!EnumHasAnyFlags(TargetExecutionFlags, UE::MassStateTree::ExecutionFlags))
 	{
-		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the current execution mode '%ls'", *UEnum::GetValueAsString(WorldExecutionFlags));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the target execution mode '%ls'"
+			, *UEnum::GetValueAsString(TargetExecutionFlags));
 		return;
 	}
 
@@ -56,7 +57,7 @@ void UMassStateTreeTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildCo
 bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
 {
 	// The asset picker only offers Mass trees, but the property can still be set to any tree (e.g. from script).
-	// Checked before the execution mode so that validating the config in the editor world reports it.
+	// Checked before the execution-mode early return so that a target the tree does not run on (e.g. a Client validation run) still reports it.
 	// A tree that is not compiled has no schema; that is reported as not ready to run, not here.
 	const UStateTreeSchema* Schema = StateTree ? StateTree->GetSchema() : nullptr;
 	if (Schema && !Schema->IsA<UMassStateTreeSchema>())
@@ -67,10 +68,11 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 	}
 
 	constexpr EProcessorExecutionFlags ExecutionFlags(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
-	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
-	if (!EnumHasAnyFlags(WorldExecutionFlags, ExecutionFlags))
+	const EProcessorExecutionFlags TargetExecutionFlags = BuildContext.GetTargetExecutionFlags();
+	if (!EnumHasAnyFlags(TargetExecutionFlags, ExecutionFlags))
 	{
-		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the current execution mode '%ls'", *UEnum::GetValueAsString(WorldExecutionFlags));
+		UE_VLOG_UELOGF(&World, LogMassBehavior, Verbose, "StateTree doesn't run on the target execution mode '%ls'"
+			, *UEnum::GetValueAsString(TargetExecutionFlags));
 		return true;
 	}
 
@@ -95,7 +97,8 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 		{
 			if (ItemDesc.Struct->IsChildOf(UWorldSubsystem::StaticClass()))
 			{
-				if (BuildContext.IsInspectingData() == false)
+				// runtime builds only: a validation build's world is the editor world, which lacks game-world-only subsystems
+				if (BuildContext.IsBuildingForRuntime())
 				{
 					const TSubclassOf<UWorldSubsystem> SubClass = Cast<UClass>(const_cast<UStruct*>(ToRawPtr(ItemDesc.Struct)));
 					USubsystem* Subsystem = World.GetSubsystemBase(SubClass);

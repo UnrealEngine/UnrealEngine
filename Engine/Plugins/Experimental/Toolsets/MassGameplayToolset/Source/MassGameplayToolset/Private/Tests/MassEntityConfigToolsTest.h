@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Mass/EntityElementTypes.h"
 #include "Mass/EntityFragments.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityTraitBase.h"
@@ -65,4 +66,46 @@ public:
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override
 	{
 	}
+};
+
+/** The const shared fragment UMassConfigToolsTestParamTrait adds; two instances with different Values conflict in one build. */
+USTRUCT()
+struct FMassConfigToolsTestParams : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float Value = 0.f;
+};
+
+/** Adds a const shared FMassConfigToolsTestParams holding Value, so two instances with different values conflict in one build. */
+UCLASS(Hidden)
+class UMassConfigToolsTestParamTrait : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+
+	UPROPERTY()
+	float Value = 0.f;
+};
+
+/** Two trait classes that both add FTransformFragment, so a config holding one of each reports the duplicate on every target. */
+UCLASS(Hidden)
+class UMassConfigToolsTestTransformTraitA : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+};
+
+UCLASS(Hidden)
+class UMassConfigToolsTestTransformTraitB : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 };

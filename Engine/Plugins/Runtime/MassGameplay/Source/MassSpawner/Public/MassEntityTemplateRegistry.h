@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Mass/Debugger.h"
+#include "Mass/ProcessingTypes.h"
 #include "Mass/ModuleUnloadTypes.h"
 #include "MassEntityTemplate.h"
 #include "MassTranslator.h"
@@ -13,6 +15,7 @@
 
 class UWorld;
 class UMassEntityTraitBase;
+enum ENetMode : int;
 
 USTRUCT()
 struct FMassMissingTraitMessage
@@ -20,14 +23,18 @@ struct FMassMissingTraitMessage
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
-	explicit FMassMissingTraitMessage(const UMassEntityTraitBase* InRequestingTrait = nullptr, const UStruct* InMissingType = nullptr, const UMassEntityTraitBase* InRemovedByTrait = nullptr)
-		: RequestingTrait(InRequestingTrait), MissingType(InMissingType), RemovedByTrait(InRemovedByTrait)
+	explicit FMassMissingTraitMessage(const UMassEntityTraitBase* InRequestingTrait = nullptr, const UStruct* InMissingType = nullptr
+		, const UMassEntityTraitBase* InRemovedByTrait = nullptr
+		, EProcessorExecutionFlags InTargetFlags = EProcessorExecutionFlags::None)
+		: RequestingTrait(InRequestingTrait), MissingType(InMissingType), RemovedByTrait(InRemovedByTrait), TargetFlags(InTargetFlags)
 	{}
 
 	const UMassEntityTraitBase* RequestingTrait = nullptr;
 	const UStruct* MissingType = nullptr;
 	// if set indicates that the missing type has been explicitly removed by given trait.
 	const UMassEntityTraitBase* RemovedByTrait = nullptr;
+	/** Execution target the reporting build was validating; None outside per-target validation. */
+	EProcessorExecutionFlags TargetFlags = EProcessorExecutionFlags::None;
 #endif // WITH_EDITORONLY_DATA
 };
 
@@ -39,7 +46,64 @@ struct FMassDuplicateElementsMessage
 	const UMassEntityTraitBase* DuplicatingTrait = nullptr;
 	const UMassEntityTraitBase* OriginalTrait = nullptr;
 	const UStruct* Element = nullptr;
+	/** Execution target the reporting build was validating; None outside per-target validation. */
+	EProcessorExecutionFlags TargetFlags = EProcessorExecutionFlags::None;
 #endif // WITH_EDITORONLY_DATA
+};
+
+/** Two traits added differing values of one const or mutable shared fragment type to a single template build. The first value is kept. */
+USTRUCT()
+struct FMassConflictingSharedFragmentMessage
+{
+	GENERATED_BODY()
+#if WITH_EDITORONLY_DATA
+	const UMassEntityTraitBase* OriginalTrait = nullptr;
+	const UMassEntityTraitBase* ConflictingTrait = nullptr;
+	const UStruct* Element = nullptr;
+	/** Execution target the reporting build was validating; None outside per-target validation. */
+	EProcessorExecutionFlags TargetFlags = EProcessorExecutionFlags::None;
+#endif // WITH_EDITORONLY_DATA
+};
+
+/**
+ * A trait's ValidateTemplate returned false. Broadcast under UE::Mass::Debug::TraitFailedValidation; Context is the trait,
+ * so a listener reading the event as FMassGenericDebugEvent keeps working.
+ */
+USTRUCT()
+struct FMassTraitValidationFailedMessage : public FMassGenericDebugEvent
+{
+	GENERATED_BODY()
+	explicit FMassTraitValidationFailedMessage(const UObject* InTrait = nullptr
+		, EProcessorExecutionFlags InTargetFlags = EProcessorExecutionFlags::None)
+		: FMassGenericDebugEvent(InTrait)
+#if WITH_EDITORONLY_DATA
+		, TargetFlags(InTargetFlags)
+#endif // WITH_EDITORONLY_DATA
+	{
+	}
+
+#if WITH_EDITORONLY_DATA
+	/** Execution target the reporting build was validating; None outside per-target validation. */
+	EProcessorExecutionFlags TargetFlags = EProcessorExecutionFlags::None;
+#endif // WITH_EDITORONLY_DATA
+};
+
+/** What a template build is for. Decides whether traits may mutate world state and which world answers they get. Default is Runtime. */
+enum class EMassTemplateBuildPurpose : uint8
+{
+	/** The template will spawn entities: traits register with subsystems and read the real world. */
+	Runtime,
+	/**
+	 * Authoring-time validation of a config: same composition as Runtime, no subsystem registration
+	 * (shared fragment values are still created in the build world's entity manager).
+	 * Built once per execution target (BuildFromTraits' ExecutionFlagsOverride),
+	 * or once with the build world's own answers when no target is selected.
+	 */
+	Validation,
+	/** Trait-repository element listing: no usable world, every conditional element is added. */
+	Inspection,
+
+	Default = Runtime,
 };
 
 #if WITH_EDITORONLY_DATA
@@ -59,10 +123,8 @@ enum class EFragmentInitialization : uint8
 
 struct FMassEntityTemplateBuildContext
 {
-	explicit FMassEntityTemplateBuildContext(FMassEntityTemplateData& InTemplate, FMassEntityTemplateID InTemplateID = FMassEntityTemplateID())
-		: TemplateData(InTemplate)
-		, TemplateID(InTemplateID)
-	{}
+	MASSSPAWNER_API explicit FMassEntityTemplateBuildContext(FMassEntityTemplateData& InTemplate
+		, FMassEntityTemplateID InTemplateID = FMassEntityTemplateID());
 
 	void SetTemplateName(const FString& Name)
 	{
@@ -121,19 +183,19 @@ struct FMassEntityTemplateBuildContext
 		TemplateData.AddChunkFragment<T>();
 	}
 
-	void AddConstSharedFragment(const FConstSharedStruct& InSharedFragment)
-	{
-		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
-		TypeAdded(InSharedFragment.GetScriptStruct());
-		TemplateData.AddConstSharedFragment(InSharedFragment);
-	}
+	/**
+	 * Adds a const shared fragment value. A second value of an already added type is a configuration conflict: the first
+	 * value is kept, the conflict is logged and reported by ValidateBuildContext as an error. A value whose contents compare
+	 * equal (UScriptStruct::CompareScriptStruct) is kept once; the second trait is still reported as adding a duplicate element.
+	 */
+	MASSSPAWNER_API void AddConstSharedFragment(const FConstSharedStruct& InSharedFragment);
 
-	void AddSharedFragment(const FSharedStruct& InSharedFragment)
-	{
-		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
-		TypeAdded(InSharedFragment.GetScriptStruct());
-		TemplateData.AddSharedFragment(InSharedFragment);
-	}
+	/**
+	 * Adds a shared fragment instance. A second instance of an already added type is a configuration conflict, compared by
+	 * instance rather than by contents since mutable shared fragments can hold unreflected state: the first instance is kept,
+	 * the conflict is logged and reported by ValidateBuildContext as an error. The same instance again is kept once.
+	 */
+	MASSSPAWNER_API void AddSharedFragment(const FSharedStruct& InSharedFragment);
 
 	/**
 	 * Replaces an existing const shared fragment with a new value of the same type.
@@ -306,13 +368,85 @@ struct FMassEntityTemplateBuildContext
 	// Build methods
 	//----------------------------------------------------------------------//
 
+	/** Error, warning and note counts of one build's validation. */
+	struct FValidationCounts
+	{
+		int32 Errors = 0;
+		int32 Warnings = 0;
+		int32 Infos = 0;
+
+		FValidationCounts& operator+=(const FValidationCounts& Other)
+		{
+			Errors += Other.Errors;
+			Warnings += Other.Warnings;
+			Infos += Other.Infos;
+			return *this;
+		}
+	};
+
 	/**
 	 * Builds context from a list of traits
 	 * @param Traits is the list of all the traits to build an entity
 	 * @param World owning the MassEntitySubsystem for which the entity template is built
+	 * @param ExecutionFlagsOverride when not None, the execution target the template is built for instead of the one derived
+	 *		from World. Only the single-world targets are accepted: Standalone, Server, Client and Client | Server.
+	 * @param OutValidationCounts when given, receives the build's validation counts
 	 * @return true if there were no validation errors
 	 */
-	bool BuildFromTraits(TConstArrayView<UMassEntityTraitBase*> Traits, const UWorld& World);
+	MASSSPAWNER_API bool BuildFromTraits(TConstArrayView<UMassEntityTraitBase*> Traits, const UWorld& World
+		, EProcessorExecutionFlags ExecutionFlagsOverride = EProcessorExecutionFlags::None, FValidationCounts* OutValidationCounts = nullptr);
+
+	/** @return what the template built through this context is for. */
+	EMassTemplateBuildPurpose GetBuildPurpose() const
+	{
+		return BuildPurpose;
+	}
+
+	/**
+	 * Whether the built template will spawn entities. Gate every subsystem registration on this: a Validation or Inspection
+	 * build must register nothing with any subsystem. Shared fragment values are the exception, created in the build world's
+	 * entity manager by every build.
+	 */
+	bool IsBuildingForRuntime() const
+	{
+		return BuildPurpose == EMassTemplateBuildPurpose::Runtime;
+	}
+
+	/**
+	 * Net mode the template is built for. With an ExecutionFlagsOverride given to BuildFromTraits: the net mode those flags
+	 * describe. Without one: the build world's net mode. Use instead of UWorld::IsNetMode in BuildTemplate and
+	 * ValidateTemplate so validation can target modes the build world is not in.
+	 */
+	ENetMode GetTargetNetMode() const
+	{
+		return TargetNetMode;
+	}
+
+	/** Whether GetTargetNetMode() is Mode. */
+	bool IsTargetNetMode(const ENetMode Mode) const
+	{
+		return TargetNetMode == Mode;
+	}
+
+	/**
+	 * Execution flags the template is built for. With an ExecutionFlagsOverride given to BuildFromTraits: that override.
+	 * Without one: UE::Mass::Utils::DetermineProcessorExecutionFlags for the build world (EditorWorld for a non-game editor world).
+	 */
+	EProcessorExecutionFlags GetTargetExecutionFlags() const
+	{
+		return TargetExecutionFlags;
+	}
+
+	/** Only supported before the context is first used, like EnableDataInvestigationMode. */
+	void SetBuildPurpose(const EMassTemplateBuildPurpose InPurpose)
+	{
+		checkf(TemplateData.IsEmpty()
+			, TEXT("Setting FMassEntityTemplateBuildContext's build purpose is only supported before the context is first used."));
+		BuildPurpose = InPurpose;
+#if WITH_EDITORONLY_DATA
+		bIsInspectingData = (InPurpose == EMassTemplateBuildPurpose::Inspection);
+#endif // WITH_EDITORONLY_DATA
+	}
 
 	/** 
 	 * The method that allows to distinguish between regular context use (using traits to build templates) and 
@@ -338,8 +472,7 @@ struct FMassEntityTemplateBuildContext
 #if WITH_EDITORONLY_DATA
 	void EnableDataInvestigationMode()
 	{
-		checkf(TemplateData.IsEmpty(), TEXT("Marking a FMassEntityTemplateBuildContext as being in 'investigation mode` is only supported before the context is first used."));
-		bIsInspectingData = true;
+		SetBuildPurpose(EMassTemplateBuildPurpose::Inspection);
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -353,9 +486,10 @@ protected:
 	/**
 	 * Validate the build context for fragment trait ownership and trait fragment missing dependency
 	 * @param World owning the MassEntitySubsystem for which the entity template is validated against
+	 * @param OutCounts receives the error, warning and note counts
 	 * @return true if there were no validation errors
 	 */
-	bool ValidateBuildContext(const UWorld& World);
+	bool ValidateBuildContext(const UWorld& World, FValidationCounts& OutCounts);
 
 	void TypeAdded(TNotNull<const UStruct*> Type)
 	{
@@ -369,9 +503,14 @@ protected:
 		TypeAdded(&Type);
 	}
 
-	/** 
-	 * Return true if the given trait can be used. The function will fail if a trait instance of the given class has already 
-	 * been processed. The function will also fail the very same trait instance is used multiple times.
+	/** Logs a differing value of the already added FragmentType from the trait being processed and records it for ValidateBuildContext. */
+	void ReportConflictingSharedFragment(const UScriptStruct* FragmentType, const TCHAR* FragmentKind);
+
+	/**
+	 * Return true if the given trait can be used. The function fails, and the trait is reported as ignored, when the very same
+	 * trait instance has already been processed by this build. Instances of one trait class are resolved before the build by
+	 * FMassEntityConfig::GetCombinedTraits: a later instance overrides an earlier one, and instances with disjoint
+	 * ValidTargetConfig are both kept.
 	 * Note that it's ok for Trait to be nullptr to indicate the subsequent additions to the build context are procedural
 	 * in nature and are not associated with any traits. In that case it's ok to have multiple SetTraitBeingProcessed(nullptr)
 	 * calls.
@@ -384,8 +523,12 @@ protected:
 		TraitsProcessed.Reset();
 		IgnoredTraits.Reset();
 		RemovedTypes.Reset();
+		ConflictingSharedFragments.Reset();
 		bBuildInProgress = false;
 	}
+
+	/** Name of the execution target for log lines, empty when not building for a validation target. */
+	FString GetTargetLogPrefix() const;
 
 	struct FTraitData
 	{
@@ -397,6 +540,29 @@ protected:
 	TSet<const UMassEntityTraitBase*> TraitsProcessed;
 	TSet<const UMassEntityTraitBase*> IgnoredTraits;
 	TSet<const UMassEntityTraitBase*> OverriddenTraits;
+
+	/** Build-scoped raw pointers, like FTraitData's: cleared at the end of BuildFromTraits, otherwise kept until the context is destroyed. */
+	struct FConflictingSharedFragment
+	{
+		const UStruct* Type = nullptr;
+		const UMassEntityTraitBase* OriginalTrait = nullptr;
+		const UMassEntityTraitBase* ConflictingTrait = nullptr;
+	};
+	/** Differing values of an already added const or mutable shared fragment type, in the order the Add*SharedFragment calls saw them. */
+	TArray<FConflictingSharedFragment> ConflictingSharedFragments;
+
+	EMassTemplateBuildPurpose BuildPurpose = EMassTemplateBuildPurpose::Default;
+	/**
+	 * A build that does not go through BuildFromTraits (the trait repository's inspection build) sees NM_Standalone, set by the
+	 * constructor, and Standalone.
+	 */
+	ENetMode TargetNetMode;
+	EProcessorExecutionFlags TargetExecutionFlags = EProcessorExecutionFlags::Standalone;
+	/**
+	 * The target a Validation build was given through ExecutionFlagsOverride; None for every other build, including an unfiltered validation run.
+	 * Stamped on diagnostics.
+	 */
+	EProcessorExecutionFlags ValidationTargetFlags = EProcessorExecutionFlags::None;
 
 	struct FRemovedType
 	{

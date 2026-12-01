@@ -19,7 +19,7 @@ void UMassDebugVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext
 	if (DebugMesh || BuildContext.IsInspectingData())
 	{
 		FSimDebugVisFragment& DebugVisFragment = BuildContext.AddFragment_GetRef<FSimDebugVisFragment>();
-		if (!BuildContext.IsInspectingData())
+		if (BuildContext.IsBuildingForRuntime())
 		{
 			UMassDebuggerSubsystem* Debugger = World.GetSubsystem<UMassDebuggerSubsystem>();
 			if (ensure(Debugger))
