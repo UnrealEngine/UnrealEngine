@@ -176,9 +176,14 @@ bool SavePipelineBundle(const std::string& jsonPath, const PipelineBundle& bundl
     pipelinesSection.Insert("pipelines", PipelinePresetsToJson(bundle.pipelines));
     root.Insert("pipelines", std::move(pipelinesSection));
 
-    // controlGroups
+    // controlGroups — legacy resolved indices, written only for backward
+    // compatibility with readers that predate controlGroupRules.
     if (!bundle.controlGroups.empty())
         root.Insert("controlGroups", ControlGroupsToJson(bundle.controlGroups));
+
+    // controlGroupRules — the index-free definitions; source of truth.
+    if (!bundle.controlGroupRules.empty())
+        root.Insert("controlGroupRules", ControlGroupRulesToJson(bundle.controlGroupRules));
 
     // maskGroups (tiny metadata; actual weights go to sidecar)
     if (!bundle.maskGroups.empty())
@@ -241,9 +246,13 @@ bool LoadPipelineBundle(const std::string& jsonPath, BodyShapeEditor* bse, Pipel
         LOG_INFO("PipelineBundle:Load: encountered 'stepPipelines' (legacy) — skipping; use MigrateStepPipelinesJson if you need that format");
     }
 
-    // controlGroups
+    // controlGroups (legacy indices — kept for reference/migration, not for locking)
     if (root.Contains("controlGroups") && root["controlGroups"].IsObject())
         ControlGroupsFromJson(bundle.controlGroups, root["controlGroups"]);
+
+    // controlGroupRules — index-free definitions; these are what should drive locking.
+    if (root.Contains("controlGroupRules") && root["controlGroupRules"].IsObject())
+        ControlGroupRulesFromJson(bundle.controlGroupRules, root["controlGroupRules"]);
 
     // maskGroups (metadata)
     if (root.Contains("maskGroups") && root["maskGroups"].IsObject())

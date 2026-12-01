@@ -73,6 +73,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "DNACalib2",
+			"Enabled": true
+		},
+		{
+			"Name": "GeneSplicer",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaHumanCoreML",
 			"Enabled": true,
 			"PlatformAllowList": [

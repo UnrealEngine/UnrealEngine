@@ -227,7 +227,7 @@ DiffData<T> TetConstraints<T>::EvaluateStrainCorotated(const DiffDataMatrix<T, 3
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -382,7 +382,7 @@ DiffData<T> TetConstraints<T>::EvaluateStrainLinearProjective(
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -474,7 +474,7 @@ DiffData<T> TetConstraints<T>::EvaluateVolumeLoss(const DiffDataMatrix<T, 3, -1>
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets);
+    Vector<T> outputValue = Vector<T>::Zero(numTets); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -549,7 +549,7 @@ DiffData<T> TetConstraints<T>::EvaluateVolumeLossProjective(
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -640,7 +640,7 @@ DiffDataMatrix<T, 9, -1> TetConstraints<T>::EvaluateDeformationGradient(const Di
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -723,7 +723,7 @@ DiffData<T> TetConstraints<T>::EvaluateStrainNH(const DiffDataMatrix<T, 3, -1>& 
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets);
+    Vector<T> outputValue = Vector<T>::Zero(numTets); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -810,7 +810,7 @@ DiffData<T> TetConstraints<T>::EvaluateStrainActivation(
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
     if (int(activations.cols()) != numTets) { CARBON_CRITICAL("Incorrect number of activations"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 
@@ -1008,7 +1008,7 @@ Eigen::VectorX<T> TetConstraints<T>::EvaluateCauchyGreenStrainTensor(
     if (vertices.Cols() != m_numVertices) { CARBON_CRITICAL("Incorrect number of vertices"); }
     if (int(m_invRestFrame.size()) != numTets) { CARBON_CRITICAL("Incorrect number of tets"); }
 
-    Vector<T> outputValue(numTets * 9);
+    Vector<T> outputValue = Vector<T>::Zero(numTets * 9); // masked tets have no residual
     std::vector<Eigen::Triplet<T>> triplets;
     if (vertices.HasJacobian()) { triplets.reserve(size_t(numTets) * 36); }
 

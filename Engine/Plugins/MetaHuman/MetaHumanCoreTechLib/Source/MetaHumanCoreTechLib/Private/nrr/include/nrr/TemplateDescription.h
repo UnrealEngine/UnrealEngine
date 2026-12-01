@@ -9,8 +9,10 @@
 #include <nrr/VertexWeights.h>
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -65,9 +67,10 @@ public:
 
     const std::string& TextureFilename() const { return m_textureFilename; }
 
-    bool HasSubdivMesh() const { return (m_subdivMesh.NumVertices() > 0); }
-    const Mesh<float>& SubdivMesh() const { return m_subdivMesh; }
-    const std::vector<std::tuple<int, int, float>>& SubdivStencilWeights() const { return m_subdivStencilWeights; }
+    //! The subdivision data is loaded on first access.
+    bool HasSubdivMesh() const { return (LoadedSubdiv().mesh.NumVertices() > 0); }
+    const Mesh<float>& SubdivMesh() const { return LoadedSubdiv().mesh; }
+    const std::vector<std::tuple<int, int, float>>& SubdivStencilWeights() const { return LoadedSubdiv().stencilWeights; }
 
     const std::string& VolumetricModelDirname() const { return m_volumetricModelDirname; }
 
@@ -82,7 +85,26 @@ public:
     }
 
 private:
+    //! Subdivision data, loaded on first access as most users of the template never need it.
+    struct Subdiv
+    {
+        //! loads mesh and stencil weights (empty if the template has no subdivision data)
+        std::function<void(Subdiv&)> load;
+        std::once_flag loaded;
+
+        //! subdiv mesh
+        Mesh<float> mesh;
+
+        /**
+         * Subdiv stencil weights mapping from subdiv vID to topology vID and weight. Format: [subdiv_vID, topology_vID, weight].
+         * subdiv_vertices[subdiv_vID] = sum(topology_vertices[topology_vID] * weight)
+         */
+        std::vector<std::tuple<int, int, float>> stencilWeights;
+    };
+
     bool LoadJson(const std::string& jsonString, const std::string& baseDir, bool isFileBased);
+
+    const Subdiv& LoadedSubdiv() const;
 
 private:
     //! topology
@@ -133,14 +155,8 @@ private:
     //! texture with the guide lines
     std::string m_textureFilename;
 
-    //! subdiv mesh
-    Mesh<float> m_subdivMesh;
-
-    /**
-     * Subdiv stencil weights mapping from subdiv vID to topology vID and weight. Format: [subdiv_vID, topology_vID, weight].
-     * subdiv_vertices[subdiv_vID] = sum(topology_vertices[topology_vID] * weight)
-     */
-    std::vector<std::tuple<int, int, float>> m_subdivStencilWeights;
+    //! subdivision data, shared by copies of the description (it does not change once loaded)
+    std::shared_ptr<Subdiv> m_subdiv = std::make_shared<Subdiv>();
 
     //! path to the directory containing the volumetric model of the template
     std::string m_volumetricModelDirname;

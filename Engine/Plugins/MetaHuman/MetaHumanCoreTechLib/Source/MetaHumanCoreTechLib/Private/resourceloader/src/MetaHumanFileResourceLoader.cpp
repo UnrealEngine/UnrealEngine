@@ -11,6 +11,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -146,6 +148,21 @@ TITAN_NAMESPACE::JsonElement FMetaHumanFileResourceLoader::GetJsonElementForFile
 
 	ResourceLoader.Free(JSONData);
 	return TITAN_NAMESPACE::JsonElement();
+}
+
+std::string FMetaHumanFileResourceLoader::ReadTextFile(const std::string& InFilePath)
+{
+	const IMetaHumanFileResourceLoader& ResourceLoader = FMetaHumanResourceLoaderHub::GetResourceLoader();
+	char* TextData = nullptr;
+	std::size_t TextSize = 0;
+	if (!ResourceLoader.ReadAllText(InFilePath.c_str(), TextData, TextSize))
+	{
+		CARBON_CRITICAL("Failed to read file: {}", InFilePath);
+	}
+
+	// freed however the copy ends
+	const std::unique_ptr<char, std::function<void(char*)>> TextDataOwner(TextData, [&ResourceLoader](char* Data) { ResourceLoader.Free(Data); });
+	return ToStdString(TextData, TextSize);
 }
 
 std::string FMetaHumanFileResourceLoader::ToStdString(const char* InData, std::size_t InSize)

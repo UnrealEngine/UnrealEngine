@@ -30,11 +30,12 @@ bool AssetGenerationConfiguration<T>::Load(const std::string& filenameOrData)
 }
 
 template <class T>
-bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, const std::string& baseDir) 
+bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, const std::string& baseDir)
 {
     auto makeAbsolute = [&](const std::string& filename)
     {
-        if (std::filesystem::path(filename).is_relative())
+        // note: with an empty baseDir (the raw json data case) leave a relative path alone rather than rooting it at "/"
+        if (!baseDir.empty() && std::filesystem::path(filename).is_relative())
         {
             return baseDir + "/" + filename;
         }
@@ -72,7 +73,7 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
                     LOG_ERROR("failed to find \"saliva\" \"mesh\" parameter in the asset generation configuration");
                     return false;
                 }
-                                
+
                 if (config["saliva"].Contains("driver_mesh") && config["saliva"]["driver_mesh"].IsString())
                 {
                     m_salivaDriverMeshName = config["saliva"]["driver_mesh"].String();
@@ -82,7 +83,7 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
                     LOG_ERROR("failed to find \"saliva\" \"driver_mesh\" parameter in the asset generation configuration");
                     return false;
                 }
-                  
+
                 if (config["saliva"].Contains("wrap_deformer_params") && config["saliva"]["wrap_deformer_params"].IsObject())
                 {
                     const bool bLoadedWrapDeformerParams = m_salivaWrapDeformerParams.ReadJson(config["saliva"]["wrap_deformer_params"]);
@@ -97,14 +98,13 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
                     LOG_ERROR("failed to find \"saliva\" \"wrap_deformer_params\" section in the asset generation configuration");
                     return false;
                 }
-
             }
             else
             {
                 LOG_ERROR("failed to find \"saliva\" section in the asset generation configuration");
                 return false;
             }
-            
+
             if (config.Contains("cartilage") && config["cartilage"].IsObject())
             {
                 if (config["cartilage"].Contains("mesh") && config["cartilage"]["mesh"].IsString())
@@ -148,7 +148,7 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
                 return false;
             }
 
-            
+
             // eyelashes
             if (config.Contains("eyelashes") && config["eyelashes"].IsObject())
             {
@@ -238,7 +238,7 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
                         LOG_ERROR("failed to find \"eye_assets\" \"eyeEdge\" \"mesh\" parameter in the asset generation configuration");
                         return false;
                     }
-                    
+
                     if (config["eye_assets"]["eyeEdge"].Contains("params") && config["eye_assets"]["eyeEdge"]["params"].IsObject())
                     {
                         const bool bLoadedEyeEdgeParams = m_eyeEdgeGeneratorParams.ReadJson(config["eye_assets"]["eyeEdge"]["params"]);
@@ -315,7 +315,7 @@ bool AssetGenerationConfiguration<T>::LoadJson(const std::string& jsonString, co
 }
 
 template <class T>
-void TriangulateIfNeeded(Mesh<T> & mesh)
+void TriangulateIfNeeded(Mesh<T>& mesh)
 {
     if (mesh.NumQuads() > 0)
     {
@@ -343,6 +343,12 @@ bool AssetGeneration<T>::Init(const AssetGenerationConfiguration<T>& config)
     m_config = config;
 
     // load in the archetype
+    if (!FileExists(config.m_archetypePath))
+    {
+        LOG_ERROR("archetype dna does not exist: {}", config.m_archetypePath);
+        return false;
+    }
+
     auto archetypeDnaStream = pma::makeScoped<dna::FileStream>(config.m_archetypePath.c_str(), dna::FileStream::AccessMode::Read, dna::FileStream::OpenMode::Binary);
     auto archetypeDnaReader = pma::makeScoped<dna::BinaryStreamReader>(archetypeDnaStream.get(), dna::DataLayer::All);
     archetypeDnaReader->read();
@@ -350,13 +356,13 @@ bool AssetGeneration<T>::Init(const AssetGenerationConfiguration<T>& config)
     Rig<T> archetypeRig;
     if (!archetypeRig.LoadRig(archetypeDnaReader.get(), /*withJointScaling=*/true))
     {
-        LOG_ERROR("could not read archetype dna: ", config.m_archetypePath);
+        LOG_ERROR("could not read archetype dna: {}", config.m_archetypePath);
         return false;
     }
 
     const std::shared_ptr<const RigGeometry<T>>& archetypeRigGeometry = archetypeRig.GetRigGeometry();
 
-    // get the driver and wrap mesh for cartilage and saliva 
+    // get the driver and wrap mesh for cartilage and saliva
     int cartilageDriverMeshIndex = archetypeRigGeometry->GetMeshIndex(config.m_cartilageDriverMeshName);
     if (cartilageDriverMeshIndex == -1)
     {
@@ -394,13 +400,13 @@ bool AssetGeneration<T>::Init(const AssetGenerationConfiguration<T>& config)
     }
 
     std::shared_ptr<const Mesh<T>> salivaDriverMesh;
-    if ( m_allMeshes.find(config.m_salivaDriverMeshName) != m_allMeshes.end())
+    if (m_allMeshes.find(config.m_salivaDriverMeshName) != m_allMeshes.end())
     {
         salivaDriverMesh = m_allMeshes.at(config.m_salivaDriverMeshName);
     }
     else
     {
-        std::shared_ptr< Mesh<T>> newSalivaDriverMesh = std::make_shared<Mesh<T>>(archetypeRigGeometry->GetMesh(salivaDriverMeshIndex));
+        std::shared_ptr<Mesh<T>> newSalivaDriverMesh = std::make_shared<Mesh<T>>(archetypeRigGeometry->GetMesh(salivaDriverMeshIndex));
         m_allMeshes[config.m_salivaDriverMeshName] = newSalivaDriverMesh;
         TriangulateIfNeeded(*newSalivaDriverMesh);
         salivaDriverMesh = newSalivaDriverMesh;
@@ -534,7 +540,7 @@ bool AssetGeneration<T>::Init(const AssetGenerationConfiguration<T>& config)
     // initialize the eye assets generators
     m_eyeEdgeGenerator.Init(headMesh, eyeLeftMesh, eyeRightMesh, eyeEdgeMesh, config.m_eyeEdgeGeneratorParams);
     m_eyeshellGenerator.Init(headMesh, eyeLeftMesh, eyeRightMesh, eyeshellMesh, config.m_eyeshellGeneratorParams);
- 
+
     return true;
 }
 
@@ -554,7 +560,7 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
         LOG_ERROR("input data for asset generation does not contain required mesh {}", m_config.m_cartilageDriverMeshName);
         return false;
     }
- 
+
     if (lod0HeadEyeTeethMeshVertices.find(m_config.m_eyelashesDriverMeshName) == lod0HeadEyeTeethMeshVertices.end())
     {
         LOG_ERROR("input data for asset generation does not contain required mesh {}", m_config.m_eyelashesDriverMeshName);
@@ -566,7 +572,7 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
         LOG_ERROR("input data for asset generation does not contain required mesh {}", m_config.m_headMeshName);
         return false;
     }
-    
+
     if (lod0HeadEyeTeethMeshVertices.find(m_config.m_eyeLeftMeshName) == lod0HeadEyeTeethMeshVertices.end())
     {
         LOG_ERROR("input data for asset generation does not contain required mesh {}", m_config.m_eyeLeftMeshName);
@@ -581,11 +587,11 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
     // apply the assets in parallel
 
     // first make sure the outputs exist
-    lod0AssetVertices[m_config.m_salivaMeshName] = {};
-    lod0AssetVertices[m_config.m_cartilageMeshName] = {};
-    lod0AssetVertices[m_config.m_eyelashesMeshName] = {};
-    lod0AssetVertices[m_config.m_eyeEdgeMeshName] = {};
-    lod0AssetVertices[m_config.m_eyeshellMeshName] = {};
+    lod0AssetVertices[m_config.m_salivaMeshName] = { };
+    lod0AssetVertices[m_config.m_cartilageMeshName] = { };
+    lod0AssetVertices[m_config.m_eyelashesMeshName] = { };
+    lod0AssetVertices[m_config.m_eyeEdgeMeshName] = { };
+    lod0AssetVertices[m_config.m_eyeshellMeshName] = { };
 
     TITAN_NAMESPACE::TaskFutures futures;
 
@@ -593,20 +599,15 @@ bool AssetGeneration<T>::Apply(const std::map<std::string, Eigen::Matrix<T, 3, -
         { 
             m_salivaWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_salivaDriverMeshName), lod0AssetVertices.at(m_config.m_salivaMeshName)); 
             m_cartilageWrapDeformer.Deform(lod0HeadEyeTeethMeshVertices.at(m_config.m_cartilageDriverMeshName), lod0AssetVertices.at(m_config.m_cartilageMeshName));
-            m_eyelashesGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_eyelashesDriverMeshName), lod0AssetVertices.at(m_config.m_eyelashesMeshName));
-        }));
+            m_eyelashesGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_eyelashesDriverMeshName), lod0AssetVertices.at(m_config.m_eyelashesMeshName)); }));
 
     futures.Add(m_taskThreadPool->AddTask([&]()
-        {
-            m_eyeEdgeGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
-              lod0AssetVertices.at(m_config.m_eyeEdgeMeshName));
-        }));
+        { m_eyeEdgeGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
+              lod0AssetVertices.at(m_config.m_eyeEdgeMeshName)); }));
 
     futures.Add(m_taskThreadPool->AddTask([&]()
-        {
-            m_eyeshellGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
-              lod0AssetVertices.at(m_config.m_eyeshellMeshName));
-            }));
+        { m_eyeshellGenerator.Apply(lod0HeadEyeTeethMeshVertices.at(m_config.m_headMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeLeftMeshName), lod0HeadEyeTeethMeshVertices.at(m_config.m_eyeRightMeshName),
+              lod0AssetVertices.at(m_config.m_eyeshellMeshName)); }));
 
     futures.Wait();
 
@@ -643,7 +644,7 @@ bool AssetGeneration<T>::SaveModelBinary(const std::string& AssetGenerationModel
         bSuccess &= ToBinaryFile(pFile, eyelashesGenerator);
         bSuccess &= ToBinaryFile(pFile, eyeEdgeGenerator);
         bSuccess &= ToBinaryFile(pFile, eyeshellGenerator);
-        bSuccess &= io::ToBinaryFile(pFile, m_allMeshes); 
+        bSuccess &= io::ToBinaryFile(pFile, m_allMeshes);
         fclose(pFile);
     }
     else
@@ -686,11 +687,12 @@ bool AssetGeneration<T>::LoadModelBinary(const std::string& AssetGenerationModel
         }
 
         // set the meshes in the asset generation objects to those in m_allMeshes
-        m_salivaWrapDeformer.SetMeshes(m_allMeshes[m_config.m_salivaDriverMeshName], m_allMeshes[m_config.m_salivaMeshName]);
-        m_cartilageWrapDeformer.SetMeshes(m_allMeshes[m_config.m_cartilageDriverMeshName], m_allMeshes[m_config.m_cartilageMeshName]);
-        m_eyelashesGenerator.SetMeshes(m_allMeshes[m_config.m_eyelashesDriverMeshName], m_allMeshes[m_config.m_eyelashesMeshName]);
-        m_eyeEdgeGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeEdgeMeshName]);
-        m_eyeshellGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeshellMeshName]);
+        // note: use FindMesh() rather than operator[], which would insert a null entry into m_allMeshes for any mesh name not in the model file
+        m_salivaWrapDeformer.SetMeshes(FindMesh(m_config.m_salivaDriverMeshName), FindMesh(m_config.m_salivaMeshName));
+        m_cartilageWrapDeformer.SetMeshes(FindMesh(m_config.m_cartilageDriverMeshName), FindMesh(m_config.m_cartilageMeshName));
+        m_eyelashesGenerator.SetMeshes(FindMesh(m_config.m_eyelashesDriverMeshName), FindMesh(m_config.m_eyelashesMeshName));
+        m_eyeEdgeGenerator.SetMeshes(FindMesh(m_config.m_headMeshName), FindMesh(m_config.m_eyeLeftMeshName), FindMesh(m_config.m_eyeRightMeshName), FindMesh(m_config.m_eyeEdgeMeshName));
+        m_eyeshellGenerator.SetMeshes(FindMesh(m_config.m_headMeshName), FindMesh(m_config.m_eyeLeftMeshName), FindMesh(m_config.m_eyeRightMeshName), FindMesh(m_config.m_eyeshellMeshName));
     }
     else
     {
@@ -701,7 +703,31 @@ bool AssetGeneration<T>::LoadModelBinary(const std::string& AssetGenerationModel
 }
 
 template <class T>
-bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<T> & config)
+const std::string& AssetGeneration<T>::HeadMeshName() const
+{
+    return m_config.m_headMeshName;
+}
+
+template <class T>
+std::shared_ptr<const Mesh<T>> AssetGeneration<T>::FindMesh(const std::string& meshName) const
+{
+    const auto it = m_allMeshes.find(meshName);
+    return (it != m_allMeshes.end()) ? it->second : nullptr;
+}
+
+template <class T>
+const Mesh<T>& AssetGeneration<T>::GetArchetypeMesh(const std::string& meshName) const
+{
+    const std::shared_ptr<const Mesh<T>> mesh = FindMesh(meshName);
+    if (!mesh)
+    {
+        CARBON_CRITICAL("archetype mesh {} does not exist", meshName);
+    }
+    return *mesh;
+}
+
+template <class T>
+bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<T>& config)
 {
     bool success = true;
     success &= io::ToBinaryFile(pFile, config.m_version);
