@@ -9,6 +9,7 @@
 #include "Algo/StableSort.h"
 #include "Async/ParallelFor.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "Elements/Framework/ColumnOperationBuilder.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTLS.h"
@@ -180,11 +181,18 @@ namespace UE::Editor::DataStorage::Queries
 		// already copied every record out and emptied the blocks, so those ops overwrite the old records in place, and the flush
 		// loop picks them up on its next pass.
 #if DO_CHECK
-		bIsCollecting.store(true, std::memory_order_relaxed);
+		// The collection check uses a shared atomic, so it is disabled in closed transactions.
+		if (!AutoRTFM::IsClosed())
+		{
+			bIsCollecting.store(true, std::memory_order_relaxed);
+		}
 #endif
 		TArrayView<FStagedColumnEntry> ActiveEntryView = CollectEntries(Scratch);
 #if DO_CHECK
-		bIsCollecting.store(false, std::memory_order_relaxed);
+		if (!AutoRTFM::IsClosed())
+		{
+			bIsCollecting.store(false, std::memory_order_relaxed);
+		}
 #endif
 		const int32 ActiveEntries = ActiveEntryView.Num();
 
@@ -262,37 +270,57 @@ namespace UE::Editor::DataStorage::Queries
 		GroupMapTable GroupMap;
 
 		{
-			TArray<GroupMapTable> ThreadLocalGroupMaps;
-			std::atomic<bool> bHasReservedRows = false;
-			ParallelForWithTaskContext(TEXT("FStagedColumnRegistry::FlushAll: Distributed hash calculations"), ThreadLocalGroupMaps, ActiveEntries, 64,
-				[&ActiveEntryView, &EntityManager, &bHasReservedRows](GroupMapTable& GroupMap, int32 Index)
-				{
-					FStagedColumnEntry& Entry = ActiveEntryView[Index];
-					if (EntityManager.IsEntityActive(Entry.Entity))
-					{
-						uint32 ElementsHash = HashCombineFast(GetTypeHash(Entry.ElementsToAdd), GetTypeHash(Entry.ElementsToRemove));
-						GroupMap.FindOrAdd(Private::FCompositionKey
-							{
-								&Entry.ElementsToAdd,
-								&Entry.ElementsToRemove,
-								ElementsHash
-							}).Add(&Entry);
-					}
-					else if (EntityManager.IsEntityValid(Entry.Entity))
-					{
-						bHasReservedRows.store(true, std::memory_order_relaxed);
-					}
-				});
-			for (GroupMapTable& ThreadLocalGroup : ThreadLocalGroupMaps)
+			auto GroupEntry = [&ActiveEntryView, &EntityManager](GroupMapTable& Groups, int32 Index)
 			{
-				for (TPair<Private::FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& Pair : ThreadLocalGroup)
+				FStagedColumnEntry& Entry = ActiveEntryView[Index];
+				if (!EntityManager.IsEntityActive(Entry.Entity))
 				{
-					GroupMap.FindOrAdd(Pair.Key).Append(MoveTemp(Pair.Value));
+					return EntityManager.IsEntityValid(Entry.Entity);
+				}
+
+				const uint32 ElementsHash = HashCombineFast(GetTypeHash(Entry.ElementsToAdd), GetTypeHash(Entry.ElementsToRemove));
+				Groups.FindOrAdd(Private::FCompositionKey
+					{
+						&Entry.ElementsToAdd,
+						&Entry.ElementsToRemove,
+						ElementsHash
+					}).Add(&Entry);
+				return false;
+			};
+
+			bool bHasReservedRows = false;
+			if (AutoRTFM::IsClosed())
+			{
+				for (int32 Index = 0; Index < ActiveEntries; ++Index)
+				{
+					bHasReservedRows |= GroupEntry(GroupMap, Index);
+				}
+			}
+			else
+			{
+				TArray<GroupMapTable> ThreadLocalGroupMaps;
+				std::atomic<bool> bHasReservedRowsAtomic = false;
+				ParallelForWithTaskContext(TEXT("FStagedColumnRegistry::FlushAll: Distributed hash calculations"), ThreadLocalGroupMaps, ActiveEntries, 64,
+					[&GroupEntry, &bHasReservedRowsAtomic](GroupMapTable& Groups, int32 Index)
+					{
+						if (GroupEntry(Groups, Index))
+						{
+							bHasReservedRowsAtomic.store(true, std::memory_order_relaxed);
+						}
+					});
+				bHasReservedRows = bHasReservedRowsAtomic.load(std::memory_order_relaxed);
+
+				for (GroupMapTable& ThreadLocalGroup : ThreadLocalGroupMaps)
+				{
+					for (TPair<Private::FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& Pair : ThreadLocalGroup)
+					{
+						GroupMap.FindOrAdd(Pair.Key).Append(MoveTemp(Pair.Value));
+					}
 				}
 			}
 
 			// The command buffer isn't thread-safe, so reserved rows are queued here rather than inside the parallel pass.
-			if (bHasReservedRows.load(std::memory_order_relaxed))
+			if (bHasReservedRows)
 			{
 				for (FStagedColumnEntry& Entry : ActiveEntryView)
 				{
@@ -380,8 +408,11 @@ namespace UE::Editor::DataStorage::Queries
 	FStagedColumnRegistry::FStagedRecord& FStagedColumnRegistry::AddRecord(FScratchBuffer& Scratch)
 	{
 #if DO_CHECK
-		checkf(!bIsCollecting.load(std::memory_order_relaxed),
-			TEXT("Columns were staged while FStagedColumnRegistry was collecting staged records."));
+		if (!AutoRTFM::IsClosed())
+		{
+			checkf(!bIsCollecting.load(std::memory_order_relaxed),
+				TEXT("Columns were staged while FStagedColumnRegistry was collecting staged records."));
+		}
 #endif
 
 		FThreadStandIn& StandIn = GetThreadStandIn();

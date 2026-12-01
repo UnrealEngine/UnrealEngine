@@ -11,6 +11,10 @@ public class TedsVersePathRegistry : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		if (Target.bBuildEditor)
+		{
+			// UEntityPrefab::FactoryTransactionAnnotation calls into this module from closed code.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PrivateDependencyModuleNames.AddRange(
 				new[]
 				{
@@ -27,5 +31,6 @@ public class TedsVersePathRegistry : ModuleRules
 					"VerseAssets",
 					"VerseNative",
 				});
+		}
 	}
 }

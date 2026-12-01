@@ -3,7 +3,7 @@
 #pragma once
 
 #include <atomic>
-#include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Commands/EditorDataStorageCommandBuffer.h"
@@ -157,7 +157,7 @@ private:
 		PendingTypeInformationMap* PendingTypeInformationUpdatesActive;
 		PendingTypeInformationMap* PendingTypeInformationUpdatesSwapped;
 		TArray<TTuple<TWeakObjectPtr<UStruct>, UE::Editor::DataStorage::TableHandle>> UpdatedTypeInfoScratchBuffer;
-		UE::FMutex Safeguard;
+		UE::FTransactionallySafeMutex Safeguard;
 		std::atomic<bool> bHasPendingUpdate = false;
 	};
 	FPendingTypeInformationUpdate PendingTypeInformationUpdate;
