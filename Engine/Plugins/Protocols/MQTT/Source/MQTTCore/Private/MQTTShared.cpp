@@ -29,7 +29,7 @@ bool FMQTTURL::GetAddress(ISocketSubsystem* InSocketSubsystem, TSharedPtr<FInter
 			*Host,
 			nullptr,
 			EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses,
-			NAME_None);
+			FNetworkProtocolTypes::IPv4);
 		
 		if (AddressInfo.ReturnCode == SE_NO_ERROR && AddressInfo.Results.Num() > 0)
 		{
