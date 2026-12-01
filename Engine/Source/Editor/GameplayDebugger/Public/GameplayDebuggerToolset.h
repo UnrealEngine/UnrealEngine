@@ -21,6 +21,7 @@ class UGameplayDebuggerSubsystem;
  * See its documentation.
  * With no qualifying world, IsAvailable is false, the other readers and SetActiveRow raise, and the async mutators return an error result.
  * The remembered-categories statics need no world.
+ * The show-flag and editor-mode tools forward to UGameplayDebuggerEditorSubsystem and need no world either.
  */
 UCLASS(MinimalAPI)
 class UGameplayDebuggerToolset : public UObject, public IToolsetProvider
@@ -40,7 +41,7 @@ public:
 	static GAMEPLAYDEBUGGEREDITOR_API UAsyncFunctionResultVoid* SetGameplayDebuggerActive(bool bActive, APlayerController* Player = nullptr);
 
 	/**
-	 * Whether the player's debugger is on locally.
+	 * Whether the player's debugger is on locally, or in Simulate, where it is on from the start without the local flag, whether it is on.
 	 * On a client this leads the server's confirmation.
 	 */
 	UFUNCTION(Category = "GameplayDebugger", meta = (AICallable, AIAccessMode = "Read"))
@@ -119,4 +120,19 @@ public:
 	 */
 	UFUNCTION(Category = "GameplayDebugger", meta = (AICallable, AIAccessMode = "Write"))
 	static void SetRememberedCategories(const TArray<FName>& CategoryNames);
+
+	/** Whether any level viewport has the AI Debug show flag on, which the HUD needs in Simulate and in the editor world. */
+	UFUNCTION(Category = "GameplayDebugger", meta = (AICallable, AIAccessMode = "Read"))
+	static bool IsAIDebugShowFlagEnabled();
+
+	/**
+	 * Sets or clears the AI Debug show flag on every level viewport; in Simulate and in the editor world the HUD draws only where it is on.
+	 * The editor world also needs SetGameplayDebuggerActive, and Simulate, which starts active, needs it again after a deactivation.
+	 */
+	UFUNCTION(Category = "GameplayDebugger", meta = (AICallable, AIAccessMode = "Write"))
+	static void SetAIDebugShowFlagEnabled(bool bEnabled);
+
+	/** Whether the Gameplay Debugger editor mode is active; it follows the HUD at the next viewport draw or tick. */
+	UFUNCTION(Category = "GameplayDebugger", meta = (AICallable, AIAccessMode = "Read"))
+	static bool IsEditorModeActive();
 };

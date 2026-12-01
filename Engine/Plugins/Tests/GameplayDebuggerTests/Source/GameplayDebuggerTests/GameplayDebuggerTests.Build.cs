@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GameplayDebugger",
 					"GameplayDebuggerEditor",
+					"LevelEditor",
 					"NavigationSystem",
 					"UnrealEd",
 				}

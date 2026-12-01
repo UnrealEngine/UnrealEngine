@@ -224,7 +224,10 @@ struct FGameplayDebuggerState
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsEnabled = false;
 
-	/** The local on state, which a client's toggle sets before the server confirms. */
+	/**
+	 * The local on state, which a client's toggle sets before the server confirms.
+	 * In Simulate the debugger is on from the start, without the local flag: false here beside bIsEnabled until something toggles.
+	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsLocallyEnabled = false;
 

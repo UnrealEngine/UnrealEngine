@@ -39,6 +39,7 @@ public:
 	/**
 	 * Turns the debugger on or off as the activation key does.
 	 * Turning it on selects the actor under the view, else the local player.
+	 * In Simulate the debugger is on from the start, without the local flag.
 	 * @param bActive whether the debugger should be on
 	 * @return completes once the replicated on state matches bActive;
 	 * an error result while a previous toggle is still unconfirmed or the user holds the activation key
@@ -48,7 +49,8 @@ public:
 
 	/**
 	 * On a client the local on state leads the server's confirmation.
-	 * @return whether the player's debugger is on locally
+	 * In Simulate the debugger is on from the start, without the local flag.
+	 * @return whether the player's debugger is on locally, or in Simulate whether the replicated on state is on
 	 */
 	UFUNCTION(Category = "GameplayDebugger", meta = (PythonCallable))
 	GAMEPLAYDEBUGGER_API bool IsGameplayDebuggerActive(APlayerController* Player = nullptr) const;
@@ -86,7 +88,8 @@ public:
 
 	/**
 	 * The whole state in one read.
-	 * The on state and the debug actor repeat IsGameplayDebuggerActive and GetDebugActor.
+	 * The debug actor repeats GetDebugActor.
+	 * bIsLocallyEnabled repeats IsGameplayDebuggerActive, except in Simulate, where bIsEnabled does.
 	 */
 	UFUNCTION(Category = "GameplayDebugger", meta = (PythonCallable))
 	GAMEPLAYDEBUGGER_API FGameplayDebuggerState GetState(APlayerController* Player = nullptr) const;

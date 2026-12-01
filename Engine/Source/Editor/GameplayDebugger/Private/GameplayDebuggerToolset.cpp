@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Editor.h"
+#include "Scripting/GameplayDebuggerEditorSubsystem.h"
 #include "Scripting/GameplayDebuggerSubsystem.h"
 #include "ToolsetCore/WorldContextResolver.h"
 
@@ -32,6 +34,11 @@ namespace UE::GameplayDebugger::Private
 	ResultType* MakeNoWorldResult()
 	{
 		return UE::AsyncFunctionResult::MakeErrorResult<ResultType>(NoWorldReason);
+	}
+
+	UGameplayDebuggerEditorSubsystem* GetEditorSubsystem()
+	{
+		return GEditor ? GEditor->GetEditorSubsystem<UGameplayDebuggerEditorSubsystem>() : nullptr;
 	}
 }
 
@@ -183,4 +190,28 @@ TArray<FName> UGameplayDebuggerToolset::GetRememberedCategories()
 void UGameplayDebuggerToolset::SetRememberedCategories(const TArray<FName>& CategoryNames)
 {
 	UGameplayDebuggerSubsystem::SetRememberedCategories(CategoryNames);
+}
+
+bool UGameplayDebuggerToolset::IsAIDebugShowFlagEnabled()
+{
+	const UGameplayDebuggerEditorSubsystem* EditorSubsystem = UE::GameplayDebugger::Private::GetEditorSubsystem();
+	return EditorSubsystem && EditorSubsystem->IsAIDebugShowFlagEnabled();
+}
+
+void UGameplayDebuggerToolset::SetAIDebugShowFlagEnabled(const bool bEnabled)
+{
+	if (UGameplayDebuggerEditorSubsystem* EditorSubsystem = UE::GameplayDebugger::Private::GetEditorSubsystem())
+	{
+		EditorSubsystem->SetAIDebugShowFlagEnabled(bEnabled);
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no editor, so there are no level viewports to set the AI Debug show flag on."));
+	}
+}
+
+bool UGameplayDebuggerToolset::IsEditorModeActive()
+{
+	const UGameplayDebuggerEditorSubsystem* EditorSubsystem = UE::GameplayDebugger::Private::GetEditorSubsystem();
+	return EditorSubsystem && EditorSubsystem->IsEditorModeActive();
 }

@@ -144,20 +144,23 @@ namespace UE::GameplayDebugger::Private
 			return FRouteRPCsToServer(GAllowActorScriptExecutionInEditor, false);
 		}
 
+		/** The local on state, or in Simulate the replicator's, which a Simulate session enables without a toggle. */
 		static bool IsActive(const UGameplayDebuggerLocalController& Controller)
 		{
-			return Controller.IsLocallyEnabled();
+			const AGameplayDebuggerCategoryReplicator* Replicator = Controller.GetCachedReplicator();
+			return Controller.IsLocallyEnabled() || (FGameplayDebuggerAddonBase::IsSimulateInEditor() && Replicator && Replicator->IsEnabled());
 		}
 
 		/** Why a toggle to bActive cannot be made now, or empty when it can (or is already the state). */
 		static FString GetActivationRefusal(const UGameplayDebuggerLocalController& Controller, const bool bActive)
 		{
-			if (Controller.IsLocallyEnabled() == bActive)
+			if (IsActive(Controller) == bActive)
 			{
 				return FString();
 			}
-			// ToggleActivation flips from the replicated IsEnabled, which on a client lags a toggle still on its way to the server
-			if (Controller.IsLocallyEnabled() != Controller.GetCachedReplicator()->IsEnabled())
+			// ToggleActivation flips from the replicated IsEnabled, which on a client lags a toggle still on its way to the server;
+			// Simulate has no client, and its replicator starts enabled without the local flag
+			if (!FGameplayDebuggerAddonBase::IsSimulateInEditor() && Controller.IsLocallyEnabled() != Controller.GetCachedReplicator()->IsEnabled())
 			{
 				return TEXT("The previous Gameplay Debugger toggle has not reached the server yet; wait for its result");
 			}
@@ -175,7 +178,7 @@ namespace UE::GameplayDebugger::Private
 		 */
 		static AActor* SetActive(UGameplayDebuggerLocalController& Controller, const bool bActive)
 		{
-			if (Controller.IsLocallyEnabled() == bActive)
+			if (IsActive(Controller) == bActive)
 			{
 				return nullptr;
 			}
@@ -1113,7 +1116,7 @@ FGameplayDebuggerState UGameplayDebuggerSubsystem::GetState(APlayerController* P
 	}
 	const AGameplayDebuggerCategoryReplicator& Replicator = FGameplayDebuggerScriptAccess::GetReplicator(*Controller);
 	State.bIsEnabled = Replicator.IsEnabled();
-	State.bIsLocallyEnabled = FGameplayDebuggerScriptAccess::IsActive(*Controller);
+	State.bIsLocallyEnabled = Controller->IsLocallyEnabled();
 	State.bIsEditorWorld = !GetWorld()->IsGameWorld();
 	State.DebugActor = Replicator.GetDebugActor();
 	State.DebugActorName = Replicator.GetDebugActorName();
