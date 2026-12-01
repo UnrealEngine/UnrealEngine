@@ -13,4 +13,7 @@ class ILinuxTargetPlatformSettingsModule : public ITargetPlatformSettingsModule
 {
 public:
 	virtual void GetPlatformSettingsMaps(TMap<FString, ITargetPlatformSettings*>& OutMap) = 0;
+	/** Null unless the project sets [CookedEditorSettings] bSupportCookedEditor */
+	virtual ITargetPlatformSettings* GetCookedEditorPlatformSettings() = 0;
+	virtual ITargetPlatformSettings* GetCookedCookerPlatformSettings() = 0;
 };

@@ -6,6 +6,10 @@
 #include "LinuxTargetPlatformControls.h"
 #include "ILinuxTargetPlatformSettingsModule.h"
 
+#if WITH_ENGINE
+#include "CookedEditorTargetPlatformControls.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "FLinuxTargetPlatformControlModule"
 
 
@@ -34,6 +38,17 @@ public:
 			TargetPlatforms.Add(EditorTP);
 			TargetPlatforms.Add(ServerTP);
 			TargetPlatforms.Add(ClientTP);
+#if WITH_ENGINE
+			// currently this TP requires the engine for allowing GameDelegates usage
+			bool bSupportCookedEditor;
+			if (GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditor, GGameIni) && bSupportCookedEditor)
+			{
+				ITargetPlatformControls* CookedEditorTP = new TCookedEditorTargetPlatformControls<FLinuxEditorTargetPlatformControlsParent>(ModuleSettings->GetCookedEditorPlatformSettings());
+				ITargetPlatformControls* CookedCookerTP = new TCookedCookerTargetPlatformControls<FLinuxEditorTargetPlatformControlsParent>(ModuleSettings->GetCookedCookerPlatformSettings());
+				TargetPlatforms.Add(CookedEditorTP);
+				TargetPlatforms.Add(CookedCookerTP);
+			}
+#endif
 		}
 	}
 

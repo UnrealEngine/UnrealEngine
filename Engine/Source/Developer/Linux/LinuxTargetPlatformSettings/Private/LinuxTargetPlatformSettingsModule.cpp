@@ -9,6 +9,10 @@
 #include "LinuxTargetPlatformSettings.h"
 #include "ISettingsModule.h"
 
+#if WITH_ENGINE
+#include "CookedEditorTargetPlatformSettings.h"
+#endif
+
 
 #define LOCTEXT_NAMESPACE "FLinuxTargetPlatformSettingsModule"
 
@@ -39,11 +43,35 @@ public:
 		ITargetPlatformSettings* ClientTP = new TLinuxTargetPlatformSettings<FLinuxPlatformProperties<false, false, true, false>>();
 		TargetPlatforms.Add(ClientTP);
 		PlatformNameToPlatformSettings.Add(FLinuxPlatformProperties<false, false, true, false>::PlatformName(), ClientTP);
+
+#if WITH_ENGINE
+		// currently this TP requires the engine for allowing GameDelegates usage
+		bool bSupportCookedEditor;
+		if (GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditor, GGameIni) && bSupportCookedEditor)
+		{
+			ITargetPlatformSettings* CookedEditorTP = new TCookedEditorTargetPlatformSettings<FLinuxEditorTargetPlatformSettingsParent>();
+			ITargetPlatformSettings* CookedCookerTP = new TCookedCookerTargetPlatformSettings<FLinuxEditorTargetPlatformSettingsParent>();
+			PlatformSettingsCookedEditor = CookedEditorTP;
+			PlatformSettingsCookedCooker = CookedCookerTP;
+			TargetPlatforms.Add(CookedEditorTP);
+			TargetPlatforms.Add(CookedCookerTP);
+		}
+#endif
 	}
 
 	virtual void GetPlatformSettingsMaps(TMap<FString, ITargetPlatformSettings*>& OutMap) override
 	{
 		OutMap = PlatformNameToPlatformSettings;
+	}
+
+	virtual ITargetPlatformSettings* GetCookedEditorPlatformSettings() override
+	{
+		return PlatformSettingsCookedEditor;
+	}
+
+	virtual ITargetPlatformSettings* GetCookedCookerPlatformSettings() override
+	{
+		return PlatformSettingsCookedCooker;
 	}
 
 public:
@@ -90,6 +118,8 @@ public:
 
 private:
 	TMap<FString, ITargetPlatformSettings*> PlatformNameToPlatformSettings;
+	ITargetPlatformSettings* PlatformSettingsCookedEditor = nullptr;
+	ITargetPlatformSettings* PlatformSettingsCookedCooker = nullptr;
 
 	/** Holds the target settings. */
 	ULinuxTargetSettings* TargetSettings = nullptr;

@@ -34,6 +34,7 @@ public class LinuxTargetPlatformControls : ModuleRules
 		{
 			PublicIncludePathModuleNames.Add("Engine");
 			PrivateDependencyModuleNames.Add("Engine");
+			PrivateDependencyModuleNames.Add("CookedEditor");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
 	}
