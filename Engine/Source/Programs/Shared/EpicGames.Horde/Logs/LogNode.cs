@@ -118,8 +118,7 @@ namespace EpicGames.Horde.Logs
 
 	/// <summary>
 	/// Assists building log files through trees of <see cref="LogNode"/>, <see cref="LogIndexNode"/> and <see cref="LogChunkNode"/> nodes. This
-	/// class is designed to be thread safe, and presents a consistent view to readers and writers. <see cref="FlushAsync"/> must not be called
-	/// again until the previous call has completed.
+	/// class is designed to be thread safe, and presents a consistent view to readers and writers.
 	/// </summary>
 	public class LogBuilder
 	{
@@ -183,7 +182,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// Read data from the unflushed log tail
 		/// </summary>
-		/// <param name="firstLineIdx">Index of the first line to read within the whole log. Clamped to the number of flushed lines.</param>
+		/// <param name="firstLineIdx">The first line to read, from the end of the flushed data</param>
 		/// <param name="maxLength"></param>
 		/// <returns></returns>
 		public (int LineIdx, ReadOnlyMemory<byte> Data) ReadTailData(int firstLineIdx, int maxLength)
@@ -193,12 +192,11 @@ namespace EpicGames.Horde.Logs
 				// Clamp the first line index to the first available
 				int flushedLineCount = _root?.LineCount ?? 0;
 				firstLineIdx = Math.Max(firstLineIdx, flushedLineCount);
-				int bufferLineIdx = firstLineIdx - flushedLineCount;
 
 				// Measure the size of buffer required for the tail data
 				int length = 0;
 				int lineCount = 0;
-				foreach (Utf8String line in _textBuilder.EnumerateLines(bufferLineIdx))
+				foreach (Utf8String line in _textBuilder.EnumerateLines(firstLineIdx))
 				{
 					int nextLength = length + line.Length;
 					if (length > 0 && nextLength > maxLength)
@@ -214,7 +212,7 @@ namespace EpicGames.Horde.Logs
 
 				// Copy lines into the buffer
 				Span<byte> output = buffer.AsSpan();
-				foreach (Utf8String line in _textBuilder.EnumerateLines(bufferLineIdx).Take(lineCount))
+				foreach (Utf8String line in _textBuilder.EnumerateLines(firstLineIdx).Take(lineCount))
 				{
 					line.Span.CopyTo(output);
 					output = output.Slice(line.Length);

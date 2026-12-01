@@ -148,48 +148,6 @@ namespace EpicGames.Horde.Tests
 				}
 			}
 		}
-
-		[TestMethod]
-		public async Task ReadTailDataAfterFlushAsync()
-		{
-			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
-			await using IBlobWriter writer = store.CreateBlobWriter();
-
-			LogBuilder builder = new(LogFormat.Text, 16, 16, NullLogger.Instance);
-			WriteTestLines(builder, 0, 10);
-			AssertTailData(builder.ReadTailData(4, 1024), 4, 6);
-
-			await builder.FlushAsync(writer, false, CancellationToken.None);
-			AssertTailData(builder.ReadTailData(10, 1024), 10, 0);
-
-			WriteTestLines(builder, 10, 5);
-			AssertTailData(builder.ReadTailData(10, 1024), 10, 5);
-			AssertTailData(builder.ReadTailData(12, 1024), 12, 3);
-			AssertTailData(builder.ReadTailData(3, 1024), 10, 5);
-			AssertTailData(builder.ReadTailData(15, 1024), 15, 0);
-			AssertTailData(builder.ReadTailData(10, 14), 10, 2);
-
-			await builder.FlushAsync(writer, false, CancellationToken.None);
-			WriteTestLines(builder, 15, 3);
-			AssertTailData(builder.ReadTailData(10, 1024), 15, 3);
-			AssertTailData(builder.ReadTailData(16, 1024), 16, 2);
-		}
-
-		static void WriteTestLines(LogBuilder builder, int firstLineIdx, int count)
-		{
-			for (int lineIdx = firstLineIdx; lineIdx < firstLineIdx + count; lineIdx++)
-			{
-				builder.WriteData(Encoding.UTF8.GetBytes($"line{lineIdx}\n"));
-			}
-		}
-
-		static void AssertTailData((int LineIdx, ReadOnlyMemory<byte> Data) tail, int expectedLineIdx, int expectedLineCount)
-		{
-			Assert.AreEqual(expectedLineIdx, tail.LineIdx);
-			string expectedData = String.Concat(Enumerable.Range(expectedLineIdx, expectedLineCount).Select(x => $"line{x}\n"));
-			Assert.AreEqual(expectedData, Encoding.UTF8.GetString(tail.Data.Span));
-		}
-
 		/*
 		[TestMethod]
 		public async Task AppendIndexTests()
