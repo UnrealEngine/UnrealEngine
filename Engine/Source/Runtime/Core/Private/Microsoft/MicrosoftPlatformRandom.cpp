@@ -23,7 +23,7 @@ void MicrosoftGetSecureRandomBytes(void* Dest, SIZE_T Size)
 	{
 		const ULONG Count = static_cast<ULONG>(FMath::Min<SIZE_T>(Size, MAX_uint32));
 		// Use the RNG algorithm pseudo-handle, which threads can call at the same time without waiting on each other.
-		// Microsoft documents BCRYPT_USE_SYSTEM_PREFERRED_RNG as the usual choice, but calls made with that flag serialize across threads.
+		// Microsoft documents BCRYPT_USE_SYSTEM_PREFERRED_RNG as the usual choice, but calls made with that flag serialize across threads (measured).
 		const NTSTATUS Status = BCryptGenRandom(BCRYPT_RNG_ALG_HANDLE, Out, Count, 0);
 		if (!BCRYPT_SUCCESS(Status))
 		{

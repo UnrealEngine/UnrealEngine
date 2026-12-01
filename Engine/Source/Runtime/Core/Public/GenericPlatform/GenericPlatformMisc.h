@@ -1132,14 +1132,15 @@ public:
 	static CORE_API void CreateGuid(struct FGuid& Result);
 
 	/**
-	 * Fills a buffer with cryptographically secure random bytes from the operating system. Thread-safe. Every platform must implement it.
-	 * Ends the process with a fatal error if the operating system cannot provide them.
+	 * Fills a buffer with cryptographically secure random bytes from the operating system. Thread-safe, and callable during static
+	 * initialization. Every platform must implement it. Ends the process with a fatal error if the operating system cannot provide them.
 	 */
-	AUTORTFM_OPEN static void GetSecureRandomBytes(void* Dest, SIZE_T Size) = delete;
+	static void GetSecureRandomBytes(void* Dest, SIZE_T Size) = delete;
 
 	/**
-	 * Fills a buffer with random bytes. Thread-safe. Platforms whose secure source is slow use a faster, predictable generator. The generic
-	 * version calls GetSecureRandomBytes. Use GetSecureRandomBytes for keys, tokens and nonces.
+	 * Fills a buffer with random bytes, favoring speed. The bytes are not guaranteed to be cryptographically secure, and the source may be
+	 * replaced by a faster one. Use GetSecureRandomBytes for keys, tokens and nonces. Thread-safe, and callable during static initialization.
+	 * The generic version calls GetSecureRandomBytes.
 	 */
 	AUTORTFM_OPEN static CORE_API void GetFastRandomBytes(void* Dest, SIZE_T Size);
 
