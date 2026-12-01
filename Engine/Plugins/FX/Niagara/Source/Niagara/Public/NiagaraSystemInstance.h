@@ -283,6 +283,9 @@ public:
 	inline bool IsComplete() const { return ActualExecutionState == ENiagaraExecutionState::Complete || ActualExecutionState == ENiagaraExecutionState::Disabled; }
 	inline bool IsDisabled() const { return ActualExecutionState == ENiagaraExecutionState::Disabled; }
 
+	/** Whether an Activate made while async work was in flight is waiting for finalize to apply its reset. */
+	inline bool HasPendingDeferredReset() const { return DeferredResetMode != EResetMode::None; }
+
 	/** Gets the simulation for the supplied emitter handle. */
 	NIAGARA_API FNiagaraEmitterInstancePtr GetSimulationForHandle(const FNiagaraEmitterHandle& EmitterHandle) const;
 

@@ -108,6 +108,13 @@ FNiagaraSceneProxy::FNiagaraSceneProxy(const FNiagaraSceneProxyDesc& Desc)
 			bSupportsParallelGDME = false;
 		}
 	}
+
+	// Set even when empty, so FSimpleStreamableAssetManager registers the primitive instead of dropping it as ungatherable.
+	if (Desc.StreamableRenderAssets.IsSet())
+	{
+		StreamableRenderAssets = Desc.StreamableRenderAssets.GetValue();
+		bImplementsStreamableAssetGathering = true;
+	}
 }
 
 SIZE_T FNiagaraSceneProxy::GetTypeHash() const
@@ -317,7 +324,14 @@ uint32 FNiagaraSceneProxy::GetAllocatedSize() const
 	{
 		Size += RenderData->GetDynamicDataSize();
 	}
+	Size += uint32(StreamableRenderAssets.GetAllocatedSize());
 	return Size;
+}
+
+void FNiagaraSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	// The texel factors were sized from the host's streaming bounds when it gathered them. They are not rescaled to PrimitiveBounds here.
+	OutStreamableRenderAssets.Append(StreamableRenderAssets);
 }
 
 void FNiagaraSceneProxy::SetRenderingEnabled_GT(bool bInRenderingEnabled)

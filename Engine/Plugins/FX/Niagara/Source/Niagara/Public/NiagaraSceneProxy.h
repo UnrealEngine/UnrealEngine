@@ -6,6 +6,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "HeterogeneousVolumeInterface.h"
 #include "PrimitiveSceneProxyDesc.h"
+#include "Engine/TextureStreamingTypes.h"
 
 class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraSystemRenderData;
@@ -29,6 +30,9 @@ struct FNiagaraSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	UNiagaraSystem* SystemAsset;
 	ENiagaraOcclusionQueryMode OcclusionQueryMode;
 	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController;
+
+	/** Optional direct support for FSimpleStreamableAssetManager */
+	TOptional<TArray<FStreamingRenderAssetPrimitiveInfo>> StreamableRenderAssets;
 };
 
 /**
@@ -104,6 +108,8 @@ private:
 
 	NIAGARA_API virtual uint32 GetMemoryFootprint() const override;
 
+	NIAGARA_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
+
 	NIAGARA_API uint32 GetAllocatedSize() const;
 
 private:
@@ -126,5 +132,7 @@ private:
 	FDynamicData DynamicData;
 
 	ENiagaraOcclusionQueryMode OcclusionQueryMode;
+
+	TArray<FStreamingRenderAssetPrimitiveInfo> StreamableRenderAssets;
 };
 
