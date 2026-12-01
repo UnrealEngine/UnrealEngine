@@ -12,6 +12,7 @@
 #include "UAF/UAFAssetData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
@@ -31,6 +32,7 @@ public:
 	/**
 	 * Plays InAsset's state tree.
 	 * @param	InParameterBindings		Values for the state tree's Parameter variables, or null. Must outlive the node.
+	 *									The nearest Asset Parameter Override above the node wins over them.
 	 */
 	FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const UAnimNextStateTree* InAsset, const FUAFAssetParameterBindings* InParameterBindings = nullptr);
 
@@ -57,8 +59,8 @@ private:
 	// Holds the state tree asset's Local/Internal variables
 	FUAFAssetInstance AssetInstance;
 
-	// Applies the desc's parameter bindings to AssetInstance.
-	FAssetParameterBindingsInstance ParameterBindingsInstance;
+	// Applies the desc's parameter bindings, and the nearest Asset Parameter Override, to AssetInstance.
+	FAssetParameterSource ParameterSource;
 };
 
 USTRUCT(DisplayName = "State Tree")
@@ -101,6 +103,7 @@ struct FUAFStateTreeNodeDesc : public FUAFAnimNodeDesc
 	}
 
 #if WITH_EDITOR
+	UAFSTATETREE_API virtual const UUAFRigVMAsset* GetParameterBindingsAsset() const override;
 	UAFSTATETREE_API virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) override;
 #endif
 

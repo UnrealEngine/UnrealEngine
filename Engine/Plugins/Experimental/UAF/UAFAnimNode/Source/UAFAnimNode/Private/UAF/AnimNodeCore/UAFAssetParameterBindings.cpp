@@ -14,7 +14,6 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFSubTreeInput.h"
-#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFAssetInstance.h"
 #include "UObject/PropertyVisitor.h"
@@ -335,13 +334,13 @@ namespace UE::UAF
 #if WITH_EDITOR
 bool RefreshParameterBindingsForCompile(FUAFAnimNodeDesc& InDesc, TArray<FName>* OutDroppedBindings)
 {
-	const IUAFAnimNodeDescHasAsset* HasAsset = Cast<IUAFAnimNodeDescHasAsset>(&InDesc);
-	if (HasAsset != nullptr && HasAsset->GetAsset() == nullptr)
+	IAnimNodeDescHasParameterBindings* ParameterBindings = Cast<IAnimNodeDescHasParameterBindings>(&InDesc);
+	if (ParameterBindings == nullptr || ParameterBindings->GetParameterBindingsAsset() == nullptr)
 	{
 		return false;
 	}
 
-	return RefreshParameterBindings(InDesc, OutDroppedBindings);
+	return ParameterBindings->RefreshParameterBindings(OutDroppedBindings);
 }
 
 bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindings)
@@ -391,8 +390,14 @@ bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindi
 }
 #endif // WITH_EDITOR
 
-void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBindings& InBindings, FUAFAssetInstance& InTarget, FUAFAssetInstance* InSource)
+void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBindings& InBindings, FUAFAssetInstance& InTarget, FUAFAssetInstance* InSource,
+	TConstArrayView<int32> InSkippedVariableIndices, TArray<int32>* OutAppliedVariableIndices)
 {
+	if (OutAppliedVariableIndices != nullptr)
+	{
+		OutAppliedVariableIndices->Reset();
+	}
+
 	const UPropertyBag* NewBindingsStruct = InBindings.Bindings.GetPropertyBagStruct();
 	Bindings = &InBindings.Bindings;
 	BindingsStruct = NewBindingsStruct;
@@ -419,7 +424,8 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 	for (const FPropertyBagPropertyDesc& BindingDesc : BindingDescs)
 	{
 		const int32 VariableIndex = Asset->GetVariableIndexByName(BindingDesc.Name);
-		if (!VariableDescs.IsValidIndex(VariableIndex) || !IsParameter(Asset->GetVariableScope(BindingDesc.Name)) || !Private::IsBindableEntry(BindingDesc))
+		if (!VariableDescs.IsValidIndex(VariableIndex) || !IsParameter(Asset->GetVariableScope(BindingDesc.Name)) || !Private::IsBindableEntry(BindingDesc)
+			|| InSkippedVariableIndices.Contains(VariableIndex))
 		{
 			continue;
 		}
@@ -471,6 +477,11 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 	}
 
 	Apply(BindingsMemory, ApplyEntries, ApplyVariableIndices, InTarget, InSource);
+
+	if (OutAppliedVariableIndices != nullptr)
+	{
+		OutAppliedVariableIndices->Append(ApplyVariableIndices);
+	}
 
 	// The host authored these poses, so a Sub Tree Input node resolves them against the host's variables.
 	if (!PoseVariableIndices.IsEmpty())

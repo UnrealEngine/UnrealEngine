@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 #include "UAF/AnimNodes/UAFHostInputScope.h"
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOps/UAFDuplicatePoseAnimOp.h"
@@ -94,6 +95,10 @@ namespace UE::UAF
 		// This is the scope that the host found, or BarrierScope when the host found none.
 		FUAFHostInputScope* GetInputScope(const FUAFHostInputScope& HostScope);
 
+		// Returns the parameter override scope to expose to the input.
+		// This is the scope that the host found, or ParameterOverrideBarrier when the host found none.
+		FAssetParameterOverrideScope* GetInputParameterOverride(const FUAFHostInputScope& HostScope);
+
 		// Shared data.
 		// It outlives every node instance built from it.
 		const FUAFModifierInputNodeDesc& Desc;
@@ -105,6 +110,13 @@ namespace UE::UAF
 		// The scope that this node pushes in PreUpdate and pops in PostUpdate.
 		// This node pushes the host weight with it.
 		FUAFHostInputScope* PushedScope = nullptr;
+
+		// This node pushes it around the input when the host found no parameter override above it.
+		// The tree of this node pushes its own barrier, and only the host decides what the input reads.
+		FAssetParameterOverrideScope ParameterOverrideBarrier;
+
+		// The parameter override scope that this node pushes in PreUpdate and pops in PostUpdate.
+		FAssetParameterOverrideScope* PushedParameterOverride = nullptr;
 
 		// Copies the input pose and caches the copy for the host.
 		// The order is duplicate, then cache.

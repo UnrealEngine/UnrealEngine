@@ -42,7 +42,10 @@ namespace UE::UAF::Tests
 	struct FInternalVariableRegistryTestFixture;
 	struct FRigVMComponentScriptEventsTestFixture;
 	struct FAssetParameterBindingsTestFixture;
+	struct FAssetParameterOverrideTestFixture;
+	struct FAssetParameterOverrideRefreshTestFixture;
 	struct FAssetParameterBindingsRefreshTestFixture;
+	struct FLayerStackParameterOverrideTestFixture;
 }
 
 namespace UE::UAF::UncookedOnly
@@ -89,7 +92,10 @@ protected:
 	friend UE::UAF::Tests::FInternalVariableRegistryTestFixture;
 	friend UE::UAF::Tests::FRigVMComponentScriptEventsTestFixture;
 	friend UE::UAF::Tests::FAssetParameterBindingsTestFixture;
+	friend UE::UAF::Tests::FAssetParameterOverrideTestFixture;
+	friend UE::UAF::Tests::FAssetParameterOverrideRefreshTestFixture;
 	friend UE::UAF::Tests::FAssetParameterBindingsRefreshTestFixture;
+	friend UE::UAF::Tests::FLayerStackParameterOverrideTestFixture;
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
 	friend class UUAFRigVMAssetLibrary;

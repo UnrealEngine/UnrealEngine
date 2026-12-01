@@ -65,6 +65,7 @@ namespace UE::UAF
 		{
 			// A Modifier Input node inside the input must reach the next host out, as during the update of this node.
 			TUAFScopedTypeGuard InputScopeGuard(Context, GetInputScope(*HostScope));
+			TUAFScopedTypeGuard ParameterOverrideGuard(Context, GetInputParameterOverride(*HostScope));
 
 			const FUAFAnimNodeDesc* InputDesc = HostScope->InputDesc->GetPtr();
 			FUAFAnimNodePtr Input = InputDesc != nullptr ? InputDesc->CreateInstance(Context) : FUAFAnimNodePtr();
@@ -115,6 +116,9 @@ namespace UE::UAF
 		PushedScope = GetInputScope(*HostScope);
 		Context.PushScoped(PushedScope);
 
+		PushedParameterOverride = GetInputParameterOverride(*HostScope);
+		Context.PushScoped(PushedParameterOverride);
+
 		// The input reaches the host output through the host blend with the weight 1 - w, and through the tree with the weight w.
 		// No modifier of the chain changes the weight, so the share of the input is the host weight.
 		// In Curve mode, w is unknown here, but the share of the input is still the host weight.
@@ -161,8 +165,10 @@ namespace UE::UAF
 		if (PushedScope != nullptr)
 		{
 			Context.PopWeight();
+			Context.PopScoped(PushedParameterOverride);
 			Context.PopScoped(PushedScope);
 			PushedScope = nullptr;
+			PushedParameterOverride = nullptr;
 		}
 
 		if (bPushedVariablesOwner)
@@ -187,6 +193,11 @@ namespace UE::UAF
 	FUAFHostInputScope* FUAFModifierInputNode::GetInputScope(const FUAFHostInputScope& HostScope)
 	{
 		return HostScope.Parent != nullptr ? HostScope.Parent : &BarrierScope;
+	}
+
+	FAssetParameterOverrideScope* FUAFModifierInputNode::GetInputParameterOverride(const FUAFHostInputScope& HostScope)
+	{
+		return HostScope.HostParameterOverride != nullptr ? HostScope.HostParameterOverride : &ParameterOverrideBarrier;
 	}
 
 	void* FUAFModifierInputNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
