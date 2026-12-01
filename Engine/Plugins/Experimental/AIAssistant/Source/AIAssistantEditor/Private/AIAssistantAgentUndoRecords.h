@@ -255,6 +255,17 @@ public:
 	/** @return Approximate bytes of serialized record state, for queue budgets. */
 	SIZE_T GetApproximateSizeBytes() const;
 
+	/**
+	 * Check whether the store keeps alive an object that is about to be torn
+	 * down, or anything inside it, so the caller can release the store before
+	 * the garbage collection that must take the object. Answered from exactly
+	 * the references the store reports to the garbage collector.
+	 *
+	 * @param Outer Object being torn down, such as the world of a removed sublevel.
+	 * @return true if any reference is Outer itself or an object inside it.
+	 */
+	bool HoldsAnyObjectWithin(const UObject& Outer);
+
 	//~ Begin FGCObject Interface.
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
