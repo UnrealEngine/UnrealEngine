@@ -3561,7 +3561,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
         CallInst* const LookupCall = Builder.CreateCall(
             Import.LookupFunction(),
-            { OpenOperand, llvm::AutoRTFM::MakeInstructionMessageString(*Call) },
+            { OpenOperand },
             Bundles);
         ForceFixupCall(LookupCall);
 

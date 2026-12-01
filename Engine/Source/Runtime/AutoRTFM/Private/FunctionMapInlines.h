@@ -88,21 +88,21 @@ AUTORTFM_INTERNAL UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsingMagicPrefi
 	return nullptr;
 }
 
-AUTORTFM_INTERNAL inline void* FunctionMapLookup(void* OpenFn, const char* Where)
+AUTORTFM_INTERNAL inline void* FunctionMapLookup(void* OpenFn)
 {
 	if (void* ClosedFn = FunctionMapLookupUsingMagicPrefix(OpenFn); AUTORTFM_LIKELY(ClosedFn))
 	{
 		return ClosedFn;
 	}
 
-	AUTORTFM_MUST_TAIL return FunctionMapLookupExhaustive(OpenFn, Where);
+	AUTORTFM_MUST_TAIL return FunctionMapLookupExhaustive(OpenFn);
 }
 
 template <typename TReturnType, typename... TParameterTypes>
-AUTORTFM_INTERNAL auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where)
+AUTORTFM_INTERNAL auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...))
 	-> TReturnType (*)(TParameterTypes...)
 {
-	return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn), Where));
+	return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn)));
 }
 
 }  // namespace AutoRTFM

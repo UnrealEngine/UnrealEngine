@@ -242,10 +242,10 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redi
 }
 
 // Note: Internal.aem maps this to itself when called in the closed
-extern "C" void* autortfm_lookup_function(void* OriginalFunction, const char* Where) noexcept
+extern "C" [[clang::preserve_most]] void* autortfm_lookup_function(void* OriginalFunction) noexcept
 {
 	AutoRTFM::UnreachableIfClosed();  // AEM uses this as the closed variant, but always uninstrumented.
-	return FunctionMapLookup(OriginalFunction, Where);
+	return FunctionMapLookup(OriginalFunction);
 }
 
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memcpy(void* Dst, const void* Src, size_t Size) noexcept

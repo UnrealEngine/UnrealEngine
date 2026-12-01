@@ -5,6 +5,7 @@
 #include "BasicTypes.h"
 
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/IR/CallingConv.h"
 #include "llvm/IR/DerivedTypes.h"
 
 namespace llvm {
@@ -167,9 +168,10 @@ private:
 		NoCallback     = 0x200,
 	};
 
-	// Looks up or creates a function with the given name, type and templated attributes.
+	// Looks up or creates an imported function with the requested attributes and calling convention.
 	template<int Attributes = 0>
-	FunctionCallee ImportFunction(StringRef Name, FunctionType* const FnType);
+	FunctionCallee ImportFunction(StringRef Name, FunctionType* const FnType,
+		CallingConv::ID CC = CallingConv::C);
 
 	struct
 	{

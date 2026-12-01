@@ -153,6 +153,7 @@ The table below shows the LLVM 23 series.
 | `0009-Install-custom-libcxx-without-the-POSIX-env-binary.patch` | Lets compiler-rt install its private libc++ on a Windows host, which has no `env` |
 | `0010-Allow-selecting-a-linker-for-libFuzzer-s-partial-lib.patch` | Lets the libFuzzer partial link pick a linker, which a Windows host must do |
 | `0011-Demangler-fixes.patch` | Lets `llvm-undname` demangle C++20 class-type and other structural non-type template arguments, and `llvm-cxxfilt` demangle generic lambdas in functions that are not inline, constructor and conversion operator templates named by a substitution, and `char8_t`, `char16_t` and `char32_t` literals |
+| `0012-Avoid-lazy-PLT-binding-for-PreserveMost-and-Preserve.patch` | Forces ELF calls to non-DSO-local `PreserveMost`/`PreserveAll` functions through GOT slots instead of lazy PLT stubs on x86-64 and AArch64 |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to

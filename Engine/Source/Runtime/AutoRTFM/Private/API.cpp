@@ -1002,7 +1002,7 @@ void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks)
 	{
 		using FnType = decltype(InFunction);
 
-		return reinterpret_cast<FnType>(autortfm_lookup_function(reinterpret_cast<void*>(InFunction), "RegisterHeapRedirects"));
+		return reinterpret_cast<FnType>(autortfm_lookup_function(reinterpret_cast<void*>(InFunction)));
 	};
 
 	// when loads and stores get redirected, it seems useful to not make a closed->open transition

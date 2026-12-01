@@ -39,7 +39,7 @@ declare i32 @__CxxFrameHandler3(...)
 ; and only whitespace -- i.e. no trailing operand bundle. The {{[^[]*$}}
 ; suffix forbids `[`, which is what would start a `[ "funclet"(...) ]` bundle.
 ; CHECK-LABEL: define linkonce_odr {{.*}}@"__RTFM.$lookup.KnownCallee"
-; CHECK:       call ptr @autortfm_lookup_function(ptr @KnownCallee{{[^[]*$}}
+; CHECK:       call preserve_mostcc ptr @autortfm_lookup_function(ptr @KnownCallee{{[^[]*$}}
 
 define void @Caller() autortfm(0) personality ptr @__CxxFrameHandler3 {
 entry:

@@ -328,7 +328,7 @@ auto AutoRTFMLookupInstrumentedFunctorInvoker(const FunctorType& Functor) -> voi
 	// and stores to the stack which confuse our custom pass that tries to strip away
 	// the actual call to autortfm_lookup_function
 	void (*Result)(void*) = reinterpret_cast<void (*)(void*)>(autortfm_lookup_function(
-		reinterpret_cast<void*>(&AutoRTFMFunctorInvoker<FunctorType>), "AutoRTFMLookupInstrumentedFunctorInvoker"));
+		reinterpret_cast<void*>(&AutoRTFMFunctorInvoker<FunctorType>)));
 	return Result;
 }
 #else

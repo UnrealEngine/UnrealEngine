@@ -258,7 +258,7 @@ inline void* FollowRelocation(void* Function)
 	return nullptr;
 }
 
-AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Where)
+AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
 	if (Open == &InitializeCriticalSection || Open == &InitializeCriticalSectionAndSpinCount || Open == &SetCriticalSectionSpinCount
@@ -297,14 +297,7 @@ AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Wh
 
 	FContext::Get()->GetCurrentTransaction()->DeferUntilAbort([FunctionDescription] { delete FunctionDescription; });
 
-	if (Where)
-	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", Open, FunctionDescription->c_str(), Where);
-	}
-	else
-	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription->c_str());
-	}
+	AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription->c_str());
 }
 
 }  // anonymous namespace
@@ -345,7 +338,7 @@ void FunctionMapAdd(autortfm_open_to_closed_table* Tables)
 	}
 }
 
-void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where)
+void* FunctionMapLookupExhaustive(void* OpenFn)
 {
 	// Use an explicit scope for Map as FunctionMapReportError() may unwind the
 	// stack without first calling the destructor of Map, leaving the
@@ -371,7 +364,7 @@ void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where)
 		}
 	}
 
-	AUTORTFM_MUST_TAIL return FunctionMapReportError(OpenFn, Where);
+	AUTORTFM_MUST_TAIL return FunctionMapReportError(OpenFn);
 }
 
 }  // namespace AutoRTFM

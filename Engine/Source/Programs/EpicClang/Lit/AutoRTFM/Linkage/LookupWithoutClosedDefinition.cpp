@@ -56,7 +56,7 @@ extern "C" void CallMissing()
 }
 
 // COMPILE: @"__RTFM.$cached_var.MissingFoo" = {{.*}}global ptr @__RTFM.MissingFoo
-// COMPILE: call ptr @autortfm_lookup_function(ptr {{[^@]*}}@MissingFoo
+// COMPILE: call preserve_mostcc ptr @autortfm_lookup_function(ptr {{[^@]*}}@MissingFoo
 
 // After the LTO post-link optimization pipeline has run (inlining +
 // constant folding + DCE), the slow-path call to autortfm_lookup_function
@@ -66,4 +66,4 @@ extern "C" void CallMissing()
 // AutoRTFM::Close() call site has its own unrelated autortfm_lookup_function
 // call - we pin the check to @MissingFoo to make sure we're testing the
 // right call.)
-// LTO: {{(tail )?}}call ptr @autortfm_lookup_function(ptr {{[^@]*}}@MissingFoo
+// LTO: {{(tail )?}}call preserve_mostcc ptr @autortfm_lookup_function(ptr {{[^@]*}}@MissingFoo

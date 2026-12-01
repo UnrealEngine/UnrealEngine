@@ -619,13 +619,12 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unreachable(const char* Message) AUTOR
 
 #if UE_AUTORTFM_ENABLED
 	// Given an open function pointer, returns the equivalent closed function pointer.
-	extern "C" UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void* autortfm_lookup_function(
-		void* OriginalFunction, const char* Where) AUTORTFM_NOEXCEPT;
+	extern "C" [[clang::preserve_most]] UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void* autortfm_lookup_function(
+		void* OriginalFunction) AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE void* autortfm_lookup_function(void* OriginalFunction, const char* Where) AUTORTFM_NOEXCEPT
+UE_AUTORTFM_CRITICAL_INLINE void* autortfm_lookup_function(void* OriginalFunction) AUTORTFM_NOEXCEPT
 {
 	UE_AUTORTFM_UNUSED(OriginalFunction);
-	UE_AUTORTFM_UNUSED(Where);
 	return nullptr;
 }
 #endif

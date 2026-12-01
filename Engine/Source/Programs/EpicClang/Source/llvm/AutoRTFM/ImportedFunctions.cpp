@@ -10,8 +10,6 @@ namespace llvm::AutoRTFM {
 
 #define Check(Condition) if (LLVM_UNLIKELY(!(Condition))) { llvm::errs() << __FILE__ << ":" << __LINE__ << ": Check '" << #Condition << "' failed!\n"; llvm::errs().flush(); abort(); }
 
-static constexpr CallingConv::ID kAutoRTFMAPICC = CallingConv::C;
-
 ImportedFunctions::ImportedFunctions(Module& M)
 	: M{M}
 {}
@@ -204,7 +202,9 @@ FunctionCallee ImportedFunctions::LookupFunction()
 {
 	if (!Functions.LookupFunction)
 	{
-		Functions.LookupFunction = ImportFunction<NoUnwind>(Names::LookupFunction, FunctionType::get(Ty.Ptr, { Ty.Ptr, Ty.Ptr }, /* isVarArg */ false));
+		Functions.LookupFunction = ImportFunction<NoUnwind>(
+			Names::LookupFunction, FunctionType::get(Ty.Ptr, { Ty.Ptr }, /* isVarArg */ false),
+			CallingConv::PreserveMost);
 	}
 	return Functions.LookupFunction;
 }
@@ -437,9 +437,9 @@ FunctionCallee ImportedFunctions::AtExit()
 	return Functions.AtExit;
 }
 
-// Looks up or creates a function with the given name, type and templated attributes.
 template<int Attributes /* = 0 */>
-FunctionCallee ImportedFunctions::ImportFunction(StringRef Name, FunctionType* const FnType)
+FunctionCallee ImportedFunctions::ImportFunction(StringRef Name, FunctionType* const FnType,
+	CallingConv::ID CC)
 {
 	Function* F = M.getFunction(Name);
 	if (F != nullptr)
@@ -457,7 +457,7 @@ FunctionCallee ImportedFunctions::ImportFunction(StringRef Name, FunctionType* c
 							Name);
 		M.getFunctionList().push_back(F);
 	}
-	F->setCallingConv(kAutoRTFMAPICC);
+	F->setCallingConv(CC);
 	if constexpr (Attributes & NoUnwind)
 	{
 		F->addFnAttr(Attribute::NoUnwind);

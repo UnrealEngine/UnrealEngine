@@ -17,14 +17,14 @@ AUTORTFM_INTERNAL void FunctionMapAdd(autortfm_open_to_closed_table* Tables);
 
 // Looks up the closed function from the open function using the function map, following dynamic
 // library thunk redirections.
-AUTORTFM_INTERNAL void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where);
+AUTORTFM_INTERNAL void* FunctionMapLookupExhaustive(void* OpenFn);
 
 template <typename ReturnType, typename... ParameterTypes>
-AUTORTFM_INTERNAL auto FunctionMapLookupExhaustive(ReturnType (*Function)(ParameterTypes...), const char* Where)
+AUTORTFM_INTERNAL auto FunctionMapLookupExhaustive(ReturnType (*Function)(ParameterTypes...))
 	-> ReturnType (*)(ParameterTypes...)
 {
 	return reinterpret_cast<ReturnType (*)(ParameterTypes...)>(
-		FunctionMapLookupExhaustive(reinterpret_cast<void*>(Function), Where));
+		FunctionMapLookupExhaustive(reinterpret_cast<void*>(Function)));
 }
 
 }  // namespace AutoRTFM

@@ -124,7 +124,7 @@ constexpr inline bool IsOpen(autortfm_mode Mode)
 namespace AutoRTFM::Constants
 {
 inline constexpr uint32_t Major = 0;
-inline constexpr uint32_t Minor = 3;
+inline constexpr uint32_t Minor = 4;
 inline constexpr uint32_t Patch = 0;
 
 // The Magic Prefix constant - an arbitrarily chosen address prefix, shared

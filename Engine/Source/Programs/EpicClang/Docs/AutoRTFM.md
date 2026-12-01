@@ -48,6 +48,7 @@ architecture of each stage.
   - [Closed-Function Coverage](#closed-function-coverage)
     - [Coverage Images](#coverage-images)
   - [Naming Conventions](#naming-conventions)
+  - [Compiler-Runtime ABI Versioning](#compiler-runtime-abi-versioning)
   - [Platform Differences](#platform-differences)
   - [Command-Line Options](#command-line-options)
   - [Testing and Debugging](#testing-and-debugging)
@@ -1243,6 +1244,45 @@ rather than for shipping indefinitely.
 | `__RTFM.$coverage_sentinel` | Coverage flag byte that nothing marks, one per image, whose being set shows a coverage file to be invalid |
 | `autortfm_*` | Runtime API function, implemented in the runtime |
 | `autortfm_debug_dump_ir` | Debug utility that dumps the containing function's IR at each pipeline stage |
+
+---
+
+## Compiler-Runtime ABI Versioning
+
+The AutoRTFM compiler and runtime share an ABI version (`Major.Minor.Patch`)
+defined in [`Constants.h`](../../../Runtime/AutoRTFM/Public/AutoRTFM/Constants.h).
+At startup, the generated constructor `__RTFM.$ctor` calls `__RTFM.$abi`,
+which passes the compiler's version record and its size to
+`autortfm_check_abi()`. The runtime aborts if the record size or any version
+component differs. The version components classify changes; even a patch
+mismatch fails the startup check.
+
+### Semantic Versioning Rules
+
+- Bump `Major` for a breaking change when `Major` is at least `1`, and reset
+  `Minor` and `Patch` to `0`.
+- Bump `Minor` for a breaking change while `Major` is `0`, or for a
+  backward-compatible addition when `Major` is at least `1`. Reset `Patch`
+  to `0`.
+- Bump `Patch` for a non-breaking fix that still requires a matching compiler
+  and runtime.
+
+### When to Bump the ABI Version
+
+Bump the version in `Constants.h` and rebuild and deploy EpicClang in the
+same changelist whenever generated code and the runtime must agree on a
+change.
+
+- Bump the version when you add, remove, or rename an entry point the compiler
+  calls, or change its calling convention, parameters, or return type.
+- Bump the version when you change the layout or field meaning of a shared
+  record, such as an open-to-closed mapping or a coverage record.
+- Bump the version when you change the magic prefix encoding, the meaning of
+  a lookup sentinel, or another runtime invariant that generated code or an
+  optimization relies on.
+
+Leave the version unchanged for internal refactors and diagnostic changes
+that do not affect the compiler-runtime contract.
 
 ---
 

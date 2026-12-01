@@ -1,0 +1,93 @@
+Subject: Avoid lazy PLT binding for PreserveMost and PreserveAll
+ on ELF
+
+---
+ llvm/lib/CodeGen/GlobalISel/CallLowering.cpp |  9 ++++++++-
+ llvm/lib/Target/AArch64/AArch64FastISel.cpp  |  6 ++++++
+ llvm/lib/Target/AArch64/AArch64Subtarget.cpp | 17 ++++++++++++-----
+ llvm/lib/Target/X86/X86Subtarget.cpp         | 11 +++++++----
+ 4 files changed, 33 insertions(+), 10 deletions(-)
+
+diff --git a/llvm/lib/CodeGen/GlobalISel/CallLowering.cpp b/llvm/lib/CodeGen/GlobalISel/CallLowering.cpp
+--- a/llvm/lib/CodeGen/GlobalISel/CallLowering.cpp
++++ b/llvm/lib/CodeGen/GlobalISel/CallLowering.cpp
+@@ -172,7 +172,14 @@ bool CallLowering::lowerCall(MachineIRBuilder &MIRBuilder, const CallBase &CB,
+   }
+ 
+   if (const Function *F = dyn_cast<Function>(CalleeV)) {
+-    if (F->hasFnAttribute(Attribute::NonLazyBind)) {
++    const bool HasPreserveCallConv = CallConv == CallingConv::PreserveMost ||
++                                     CallConv == CallingConv::PreserveAll;
++    const auto &TM = MF.getTarget();
++    const bool AvoidLazyBind =
++        F->hasFnAttribute(Attribute::NonLazyBind) ||
++        (HasPreserveCallConv && TM.getTargetTriple().isOSBinFormatELF() &&
++         !TM.shouldAssumeDSOLocal(F));
++    if (AvoidLazyBind) {
+       LLT Ty = getLLTForType(*F->getType(), DL);
+       Register Reg = MIRBuilder.buildGlobalValue(Ty, F).getReg(0);
+       Info.Callee = MachineOperand::CreateReg(Reg, false);
+diff --git a/llvm/lib/Target/AArch64/AArch64FastISel.cpp b/llvm/lib/Target/AArch64/AArch64FastISel.cpp
+--- a/llvm/lib/Target/AArch64/AArch64FastISel.cpp
++++ b/llvm/lib/Target/AArch64/AArch64FastISel.cpp
+@@ -3222,6 +3222,12 @@ bool AArch64FastISel::fastLowerCall(CallLoweringInfo &CLI) {
+       Addr.getGlobalValue()->hasExternalWeakLinkage())
+     return false;
+ 
++  // Let SelectionDAG lower calls that require a GOT load.
++  if (Addr.getGlobalValue() &&
++      (Subtarget->classifyGlobalFunctionReference(Addr.getGlobalValue(), TM) &
++       AArch64II::MO_GOT))
++    return false;
++
+   // Handle the arguments now that we've gotten them.
+   unsigned NumBytes;
+   if (!processCallArgs(CLI, OutVTs, OrigTys, NumBytes))
+diff --git a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
+--- a/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
++++ b/llvm/lib/Target/AArch64/AArch64Subtarget.cpp
+@@ -482,11 +482,18 @@ unsigned AArch64Subtarget::classifyGlobalFunctionReference(
+       !GV->hasInternalLinkage())
+     return AArch64II::MO_GOT;
+ 
+-  // NonLazyBind goes via GOT unless we know it's available locally.
+-  auto *F = dyn_cast<Function>(GV);
+-  if ((!isTargetMachO() || MachOUseNonLazyBind) && F &&
+-      F->hasFnAttribute(Attribute::NonLazyBind) && !TM.shouldAssumeDSOLocal(GV))
+-    return AArch64II::MO_GOT;
++  if (const auto *F = dyn_cast<Function>(GV)) {
++    const bool HasNonLazyBind =
++        (!isTargetMachO() || MachOUseNonLazyBind) &&
++        F->hasFnAttribute(Attribute::NonLazyBind);
++    // The ELF lazy resolver may clobber registers these conventions preserve.
++    const bool HasELFPreserveCallConv =
++        isTargetELF() && (F->getCallingConv() == CallingConv::PreserveMost ||
++                          F->getCallingConv() == CallingConv::PreserveAll);
++    if ((HasNonLazyBind || HasELFPreserveCallConv) &&
++        !TM.shouldAssumeDSOLocal(GV))
++      return AArch64II::MO_GOT;
++  }
+ 
+   if (getTargetTriple().isOSWindows()) {
+     if (isWindowsArm64EC() && GV->getValueType()->isFunctionTy()) {
+diff --git a/llvm/lib/Target/X86/X86Subtarget.cpp b/llvm/lib/Target/X86/X86Subtarget.cpp
+--- a/llvm/lib/Target/X86/X86Subtarget.cpp
++++ b/llvm/lib/Target/X86/X86Subtarget.cpp
+@@ -208,10 +208,13 @@ X86Subtarget::classifyGlobalFunctionReference(const GlobalValue *GV,
+   const Function *F = dyn_cast_or_null<Function>(GV);
+ 
+   if (isTargetELF()) {
+-    if (is64Bit() && F && (CallingConv::X86_RegCall == F->getCallingConv()))
+-      // According to psABI, PLT stub clobbers XMM8-XMM15.
+-      // In Regcall calling convention those registers are used for passing
+-      // parameters. Thus we need to prevent lazy binding in Regcall.
++    if (is64Bit() && F &&
++        (CallingConv::X86_RegCall == F->getCallingConv() ||
++         CallingConv::PreserveMost == F->getCallingConv() ||
++         CallingConv::PreserveAll == F->getCallingConv()))
++      // Lazy binding can clobber XMM8-XMM15, which RegCall uses for
++      // arguments. It can also clobber registers that PreserveMost and
++      // PreserveAll require the callee to preserve.
+       return X86II::MO_GOTPCREL;
+     // If PLT must be avoided then the call should be via GOTPCREL.
+     if (((F && F->hasFnAttribute(Attribute::NonLazyBind)) ||

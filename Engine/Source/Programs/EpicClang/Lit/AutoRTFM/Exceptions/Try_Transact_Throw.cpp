@@ -36,7 +36,7 @@ struct AUTORTFM_OPEN FScope
 // CHECK-LABEL: define dso_local void @"?Try_Transact_Throw@@YAXXZ"()
 // CHECK:   call noundef ptr @[[ScopeCtor]](ptr noundef nonnull align 8 dereferenceable(8) %[[OuterScope:[^ ]+]], ptr noundef {{(nonnull )?}}[[OuterStr]])
 // CHECK:   call noundef ptr @[[ScopeCtor]](ptr noundef nonnull align 8 dereferenceable(8) %[[TryScope:[^ ]+]], ptr noundef {{(nonnull )?}}[[TryStr]])
-// CHECK:   %[[ClosedLambda:[^ ]+]] = call noundef ptr
+// CHECK:   %[[ClosedLambda:[^ ]+]] = call {{(preserve_mostcc )?}}noundef ptr
 // CHECK:   %{{[^ ]+}} = invoke {{(noundef )?}}i32 @autortfm_transact(ptr noundef {{(nonnull )?}}@"{{[^"]+}}", ptr noundef %[[ClosedLambda]]
 // CHECK:     to label %[[TransactBody:[^ ]+]] unwind label %[[OuterCleanupPadLabel:[^ ]+]]
 
