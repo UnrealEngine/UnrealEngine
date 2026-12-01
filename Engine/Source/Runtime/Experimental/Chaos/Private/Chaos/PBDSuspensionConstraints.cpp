@@ -138,6 +138,25 @@ namespace Chaos
 				}
 			}
 		}
+
+		// Ground particles do not hold a handle to the suspension constraint, so the loop above cannot find
+		// constraints whose ground particle is removed. Clear those references so they do not dangle.
+		// DestroyParticle removes one particle at a time, so compare the pointer directly in that case.
+		const FGeometryParticleHandle* SingleRemovedParticle = (RemovedParticles.Num() == 1) ? *RemovedParticles.CreateConstIterator() : nullptr;
+		for (int32 ConstraintIndex = 0; ConstraintIndex < GroundParticles.Num(); ++ConstraintIndex)
+		{
+			FGeometryParticleHandle* GroundParticle = GroundParticles[ConstraintIndex];
+			if (GroundParticle == nullptr)
+			{
+				continue;
+			}
+
+			const bool bGroundRemoved = (SingleRemovedParticle != nullptr) ? (GroundParticle == SingleRemovedParticle) : RemovedParticles.Contains(GroundParticle);
+			if (bGroundRemoved)
+			{
+				SetGroundParticle(ConstraintIndex, nullptr);
+			}
+		}
 	}
 
 	void FPBDSuspensionConstraints::SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled)
