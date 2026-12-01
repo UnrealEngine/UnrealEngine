@@ -465,7 +465,6 @@ private:
 	friend struct FIOContext;
 	friend class FHeap;
 	friend struct FRunningContext;
-	friend struct FScopedThreadContext;
 	friend struct FStoppedWorld;
 	friend struct FThreadLocalContextHolder;
 	friend struct TWriteBarrier<VValue>;

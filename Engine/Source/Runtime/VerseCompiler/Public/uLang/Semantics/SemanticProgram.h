@@ -22,7 +22,6 @@
 
 namespace uLang
 {
-class CAstModule;
 class CModulePart;
 
 struct SEffectDescriptor

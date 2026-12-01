@@ -6,32 +6,6 @@
 
 namespace VPLUtils
 {
-bool TryAddTrailingNewLineToText(uLang::CUTF8String& Text)
-{
-	const uLang::CUTF8StringView& Str = Text.ToStringView();
-	if ((Str.ByteLen() > 0 && Str[Str.ByteLen() - 1] != '\n') || Str.ByteLen() == 0)
-	{
-		uLang::CUTF8StringBuilder StrWithNewline;
-		StrWithNewline.Append(Text);
-		StrWithNewline.Append('\n');
-		Text = StrWithNewline.ToStringView();
-		return true;
-	}
-	return false;
-}
-
-bool TryRemoveTrailingNewLineFromText(uLang::CUTF8String& Text)
-{
-	const uLang::CUTF8StringView& StrView = Text.ToStringView();
-	if (StrView.ByteLen() > 0 && StrView[StrView.ByteLen() - 1] == '\n')
-	{
-		const uLang::CUTF8StringView& TrimmedStrView = StrView.SubViewTrimEnd(1);
-		Text = TrimmedStrView;
-		return true;
-	}
-	return false;
-}
-
 ELineEndings DetermineLineEndingsFromText(const uLang::CUTF8StringView& Text)
 {
 	int32_t CurIndex = 0;
@@ -188,25 +162,6 @@ uLang::CUTF8String IndentText(const uLang::CUTF8StringView& Text, const int32_t 
 	// NOTE: (YiLiangSiew) The first line always should be indented anyway.
 	IndentedText.InsertAt(0, IndentTextToInsert);
 	return IndentedText.MoveToString();
-}
-
-int32_t GetNumLinesInText(const uLang::CUTF8StringView& Text)
-{
-	int32_t Result = 0;
-	if (Text.IsEmpty())
-	{
-		return Result;
-	}
-	++Result;
-	for (uLang::CUTF8StringView::UnicodeConstIterator It = Text.begin(); It != Text.end(); ++It)
-	{
-		const uLang::UTF8Char CurrentChar = *It.CurrentByte();
-		if (CurrentChar == '\n')
-		{
-			++Result;
-		}
-	}
-	return Result;
 }
 
 }	 // namespace VPLUtils

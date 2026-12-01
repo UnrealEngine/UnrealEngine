@@ -1028,35 +1028,16 @@ public:
 													  //               -.33, 4.2e1, -1e6, 7.5e-8
 			case uLang::EAstNodeType::Literal_Char:   // CExprChar - Character literal - 'a', '\n'
 			case uLang::EAstNodeType::Literal_String: // CExprString - String literal - "Hello, world!", "Line 1\nLine2"
-#if 0
-			case EAstNodeType::Literal_Path: // CExprPath - Path literal - /Verse.org/Math
-				return CompilePath(static_cast<const CExprPath&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Literal_Enum: // CExprEnumLiteral - Enumerator - Color.Red, Size.XXL
 				return GetLiteral(Config, IrNode, SymbolToResult);
 			case uLang::EAstNodeType::Literal_UnionVariant: // CExprUnionLiteral - Bare union variant reference - shape.Square, shape.Circle
 				return GetLiteral(Config, IrNode, SymbolToResult);
 			case uLang::EAstNodeType::Literal_Type:
 				return CompileLiteralType(static_cast<const uLang::CExprType&>(IrNode));
-#if 0
-			case EAstNodeType::Literal_Function: // CExprFunctionLiteral - a=>b or function(a){b}
-				return CompileFunction(static_cast<const CExprFunctionLiteral&>(IrNode));
-
-			// Identifiers
-			case EAstNodeType::Identifier_Unresolved: // CExprIdentifierUnresolved - An existing identifier that is
-													  // unresolved. It is produced by desugaring and consumed by analysis.
-				return CompileIdentifierUnresolved(static_cast<const CExprIdentifierUnresolved&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Identifier_Class: // CExprIdentifierClass - class, struct, or interface type identifier
 				return CompileIdentifierClass(static_cast<const uLang::CExprIdentifierClass&>(IrNode));
 			case uLang::EAstNodeType::Identifier_Union: // CExprUnionType - Union name - 'MyUnion' in MyUnion := union:
 				return CompileIdentifierUnion(static_cast<const uLang::CExprUnionType&>(IrNode));
-#if 0
-			case EAstNodeType::Identifier_Module: // CExprIdentifierModule - Module name
-				return CompileIdentifierModule(static_cast<const CExprIdentifierModule&>(IrNode));
-			case EAstNodeType::Identifier_ModuleAlias: // CExprIdentifierModuleAlias - Module alias name
-				return CompileIdentifierModuleAlias(static_cast<const CExprIdentifierModuleAlias&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Identifier_Enum: // CExprEnumerationType - Enum name
 				return CompileIdentifierEnum(static_cast<const uLang::CExprEnumerationType&>(IrNode));
 			case uLang::EAstNodeType::Identifier_Data: // CExprIdentifierData - Scoped data-definition (class member, local, etc.)
@@ -1067,26 +1048,9 @@ public:
 				return CompileIdentifierTypeVariable(static_cast<const uLang::CExprIdentifierTypeVariable&>(IrNode));
 			case uLang::EAstNodeType::Identifier_Function: // CExprIdentifierFunction - Access to functions
 				return CompileIdentifierFunction(static_cast<const uLang::CExprIdentifierFunction&>(IrNode));
-#if 0
-			case EAstNodeType::Identifier_OverloadedFunction: // CExprIdentifierOverloadedFunction - An overloaded function
-															  // identifier that hasn't been resolved to a specific
-															  // overload.
-				return CompileIdentifierOverloadedFunction(static_cast<const CExprIdentifierOverloadedFunction&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Identifier_Self: // CExprSelf - Access to the instance the current function is being invoked
 													   // on.
 				return CompileSelf(GetLocation(IrNode));
-#if 0
-			case EAstNodeType::Identifier_BuiltInMacro: // CExprIdentifierBuiltInMacro - An intrinsic macro: option{},
-														// logic{}, array{}, etc.
-				V_DIE("Unexpected Identifier_BuiltInMacro");
-				break;
-
-			// Multi purpose syntax
-			case EAstNodeType::Definition: // CExprDefinition - represents syntactic forms elt:domain=value, elt:domain,
-										   // elt=value
-				return CompileExprDefinition(static_cast<const CExprDefinition&>(IrNode));
-#endif
 
 			// Macro
 			case uLang::EAstNodeType::MacroCall: // CExprMacroCall - macro invocations should be resolved by the compiler; the code
@@ -1097,22 +1061,12 @@ public:
 			// Invocations
 			case uLang::EAstNodeType::Invoke_Invocation: // CExprInvocation - Routine call - expr1.call(expr2, expr3)
 				return CompileInvocation(static_cast<const uLang::CExprInvocation&>(IrNode), bNotifyWeakMapRefCall);
-#if 0
-			case EAstNodeType::Invoke_UnaryArithmetic: // CExprUnaryArithmetic - negation
-				return CompileUnaryArithmetic(static_cast<const CExprUnaryArithmetic&>(IrNode));
-			case EAstNodeType::Invoke_BinaryArithmetic: // CExprBinaryArithmetic - add, sub, mul, div; two operands only
-				return CompileBinaryArithmetic(static_cast<const CExprBinaryArithmetic&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Invoke_ShortCircuitAnd: // CExprShortCircuitAnd - short-circuit evaluation of logic and
 				return CompileShortCircuitAnd(static_cast<const uLang::CExprShortCircuitAnd&>(IrNode));
 			case uLang::EAstNodeType::Invoke_ShortCircuitOr: // CExprShortCircuitOr - short-circuit evaluation of logic or
 				return CompileShortCircuitOr(static_cast<const uLang::CExprShortCircuitOr&>(IrNode));
 			case uLang::EAstNodeType::Invoke_LogicalNot: // CExprLogicalNot - logical not operator
 				return CompileLogicalNot(static_cast<const uLang::CExprLogicalNot&>(IrNode));
-#if 0
-			case EAstNodeType::Invoke_Comparison: // CExprComparison - comparison operators
-				return CompileComparison(static_cast<const CExprComparison&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Invoke_QueryValue: // CExprQueryValue - Querying the value of a logic or option.
 				return CompileQueryValue(static_cast<const uLang::CExprQueryValue&>(IrNode));
 			case uLang::EAstNodeType::Invoke_MakeOption: // CExprMakeOption - Making an option value.
@@ -1131,10 +1085,6 @@ public:
 				return CompileMakeTuple(static_cast<const uLang::CExprMakeTuple&>(IrNode));
 			case uLang::EAstNodeType::Invoke_TupleElement: // CExprTupleElement - Tuple element access `TupleExpr(Idx)`
 				return CompileTupleElement(static_cast<const uLang::CExprTupleElement&>(IrNode));
-#if 0
-			case EAstNodeType::Invoke_MakeRange: // CExprMakeRange - Making a range value.
-				return CompileMakeRange(static_cast<const CExprMakeRange&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Invoke_Type: // CExprInvokeType - Invoke a type as a function on a value.
 				return CompileInvokeType(static_cast<const uLang::CExprInvokeType&>(IrNode));
 			case uLang::EAstNodeType::Invoke_PointerToReference: // CExprPointerToReference - Access the mutable reference behind
@@ -1142,10 +1092,6 @@ public:
 				return CompilePointerToReference(static_cast<const uLang::CExprPointerToReference&>(IrNode));
 			case uLang::EAstNodeType::Invoke_Set: // CExprSet - Evaluate operand to an l-expression.
 				return CompileSet(static_cast<const uLang::CExprSet&>(IrNode));
-#if 0
-			case uLang::EAstNodeType::Invoke_NewPointer: // CExprNewPointer - Create a new pointer from an initial value.
-				return CompileNewPointer(static_cast<const uLang::CExprNewPointer&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Invoke_ReferenceToValue: // CExprReferenceToValue - Evaluates the value of an expression
 															   // yielding a reference type.
 				return CompileReferenceToValue(static_cast<const uLang::CExprReferenceToValue&>(IrNode));
@@ -1192,11 +1138,6 @@ public:
 			case uLang::EAstNodeType::Flow_If: // CExprIf        - Conditional with failable tests- if (Test[]) {clause1}, if
 											   // (Test[]) {clause1} else {else_clause}
 				return CompileIf(static_cast<const uLang::CExprIf&>(IrNode));
-#if 0
-			case EAstNodeType::Flow_Iteration: // CExprIteration - Bounded iteration over an iterable type - for(Num:Nums)
-											   // {DoStuff(Num)}
-				return CompileIteration(static_cast<const CExprIteration&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Flow_Loop: // CExprLoop      - Simple loop - loop {DoStuff()}
 				return CompileLoop(static_cast<const uLang::CExprLoop&>(IrNode));
 			case uLang::EAstNodeType::Flow_Break: // CExprBreak     - Control flow early exit - loop {if (IsEarlyExit[]) {break};
@@ -1213,21 +1154,8 @@ public:
 				return CompileIrFor(static_cast<const uLang::CIrFor&>(IrNode));
 			case uLang::EAstNodeType::Ir_IteratedBody: // CIrIteratedBody
 				return CompileIrIteratedBody(static_cast<const uLang::CIrIteratedBody&>(IrNode));
-#if 0
-			case uLang::EAstNodeType::Ir_ArrayAdd: // CIrArrayAdd
-				return CompileIrArrayAdd(static_cast<const uLang::CIrArrayAdd&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Ir_MapAdd:
 				VERSE_UNREACHABLE();
-#if 0
-			case EAstNodeType::Ir_ArrayUnsafeCall:
-				V_DIE("MakeIrNode doesn't expect Ir_ArrayUnsafeCall");
-				break;
-#endif
-			case uLang::EAstNodeType::Ir_ConvertToDynamic:
-				return CompileConvertToDynamic(static_cast<const uLang::CIrConvertToDynamic&>(IrNode));
-			case uLang::EAstNodeType::Ir_ConvertFromDynamic:
-				return CompileConvertFromDynamic(static_cast<const uLang::CIrConvertFromDynamic&>(IrNode));
 
 			// Concurrency Primitives
 			case uLang::EAstNodeType::Concurrent_Sync: // CExprSync         - sync {Coro1(); Coro2()}
@@ -1262,39 +1190,16 @@ public:
 				return CompileUpon(static_cast<const uLang::CExprUpon&>(IrNode));
 			case uLang::EAstNodeType::Concurrent_When: // CExprWhen          - when(E1) {E2}
 				return CompileWhen(static_cast<const uLang::CExprWhen&>(IrNode));
-#if 0
-			// Definitions
-			case EAstNodeType::Definition_Module: // CExprModuleDefinition
-				return CompileModuleDefinition(static_cast<const CExprModuleDefinition&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Definition_Enum: // CExprEnumDefinition
 				return CompileEnumDefinition(static_cast<const uLang::CExprEnumDefinition&>(IrNode));
 			case uLang::EAstNodeType::Definition_Class:
 				return CompileClassDefinition(static_cast<const uLang::CExprClassDefinition&>(IrNode));
 			case uLang::EAstNodeType::Definition_Data: // CExprDataDefinition
 				return CompileDataDefinition(static_cast<const uLang::CExprDataDefinition&>(IrNode));
-#if 0
-			case EAstNodeType::Definition_IterationPair: // CExprIterationPairDefinition
-				return CompileIterationPairDefinition(static_cast<const CExprIterationPairDefinition&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Definition_Function: // CExprFunctionDefinition
 				return CompileFunctionDefinition(static_cast<const uLang::CExprFunctionDefinition&>(IrNode));
-#if 0
-			case EAstNodeType::Definition_TypeAlias: // CExprTypeAliasDefinition
-				return CompileTypeAliasDefinition(static_cast<const CExprTypeAliasDefinition&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Definition_Using: // CExprUsing
 				return CCodeResult();
-#if 0
-			case EAstNodeType::Definition_Import: // CExprImport
-				return CompileExprImport(static_cast<const CExprImport&>(IrNode));
-			case EAstNodeType::Definition_Where: // CExprWhere
-				return CompileExprWhere(static_cast<const CExprWhere&>(IrNode));
-			case EAstNodeType::Definition_Var: // CExprVar
-				return CompileVar(static_cast<const CExprVar&>(IrNode));
-			case EAstNodeType::Definition_ScopedAccessLevel: // CScopedAccessLevelDefinition
-				return CompileAccessLevelDefinition(static_cast<const CExprScopedAccessLevelDefinition&>(IrNode));
-#endif
 			case uLang::EAstNodeType::Invoke_MakeNamed: // CExprMakeNamed
 				return CompileMakeNamed(static_cast<const uLang::CExprMakeNamed&>(IrNode));
 
@@ -1308,6 +1213,8 @@ public:
 			case uLang::EAstNodeType::Invoke_Comparison:
 			case uLang::EAstNodeType::Invoke_MakeRange:
 			case uLang::EAstNodeType::Ir_ArrayUnsafeCall:
+			case uLang::EAstNodeType::Ir_ConvertToDynamic:
+			case uLang::EAstNodeType::Ir_ConvertFromDynamic:
 			case uLang::EAstNodeType::Ir_DataOfDynamic:
 			case uLang::EAstNodeType::Definition_IterationPair:
 			case uLang::EAstNodeType::Definition_TypeAlias:
@@ -1623,11 +1530,6 @@ public:
 			case uLang::EAstNodeType::Ir_MapAdd:
 				VERSE_UNREACHABLE();
 
-			case uLang::EAstNodeType::Ir_ConvertToDynamic:
-				return DoesExpressionNeedFailureContext(*static_cast<const uLang::CIrConvertToDynamic&>(IrNode).Operand());
-			case uLang::EAstNodeType::Ir_ConvertFromDynamic:
-				return DoesExpressionNeedFailureContext(*static_cast<const uLang::CIrConvertFromDynamic&>(IrNode).Operand());
-
 			// Concurrency Primitives
 			case uLang::EAstNodeType::Concurrent_Sync:
 			case uLang::EAstNodeType::Concurrent_Rush:
@@ -1671,6 +1573,8 @@ public:
 			case uLang::EAstNodeType::Invoke_Comparison:
 			case uLang::EAstNodeType::Invoke_MakeRange:
 			case uLang::EAstNodeType::Ir_ArrayUnsafeCall:
+			case uLang::EAstNodeType::Ir_ConvertToDynamic:
+			case uLang::EAstNodeType::Ir_ConvertFromDynamic:
 			case uLang::EAstNodeType::Ir_DataOfDynamic:
 			case uLang::EAstNodeType::Definition_IterationPair:
 			case uLang::EAstNodeType::Definition_TypeAlias:
@@ -5171,16 +5075,6 @@ public:
 		IteratedBody = GetIteratedBodyExpression(IrNode);
 
 		return CCodeResult();
-	}
-
-	CCodeResult CompileConvertToDynamic(const uLang::CIrConvertToDynamic& IrNode)
-	{ // HACK
-		return CompileExpression(*IrNode.Operand());
-	}
-
-	CCodeResult CompileConvertFromDynamic(const uLang::CIrConvertFromDynamic& IrNode)
-	{ // HACK
-		return CompileExpression(*IrNode.Operand());
 	}
 
 	void CompileAttributes(const uLang::CDefinition& Definition, TArray<CCodeResult>& OutResults)

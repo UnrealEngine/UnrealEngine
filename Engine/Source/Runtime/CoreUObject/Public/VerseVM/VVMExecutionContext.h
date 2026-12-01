@@ -21,7 +21,6 @@ private:
 	FExecutionContextImpl() = default;
 
 	COREUOBJECT_API static FExecutionContextImpl* Claim();
-	COREUOBJECT_API void Release();
 
 	COREUOBJECT_API static FExecutionContextImpl* GetCurrent();
 

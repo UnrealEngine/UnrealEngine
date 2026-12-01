@@ -1107,15 +1107,6 @@ public:
             return Temp;
         }
 
-        bool ResultIsUsedAsValue() const
-        {
-            return
-                ResultContext != ResultIsUsedAsType &&
-                ResultContext != ResultIsUsedAsQualifier &&
-                ResultContext != ResultIsCalled &&
-                ResultContext != ResultIsCalledAsMacro;
-        }
-
         static SExprCtx Default() { return SExprCtx{}; }
 
         SAllowedEffects AllowedEffects{EffectSets::Computes | EffectSets::Dictates};
@@ -8331,11 +8322,6 @@ private:
         CExprIdentifierBase* _Identifier;
         const CClass* _Class;
     };
-
-    TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const CAttributable& Attributable, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
-    {
-        return FindAllAttributeIdentifiersHack(Attributable._Attributes, AttributeClasses, bReportDuplicates);
-    }
 
     TArray<SAttributeIdentiferSearchResult> FindAllAttributeIdentifiersHack(const TArray<SAttribute>& Attributes, const TArray<const CClass*>& AttributeClasses, bool bReportDuplicates)
     {
@@ -23892,19 +23878,6 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    CSymbol VerifyAddSymbol(const Vst::Node* VstNode, const CUTF8StringView& Text)
-    {
-        TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
-        if (!OptionalSymbol.IsSet())
-        {
-            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_TooLongIdentifier);
-            OptionalSymbol = _Program->GetSymbols()->Add(Text.SubViewBegin(CSymbolTable::MaxSymbolLength - 1), true);
-            ULANG_ASSERTF(OptionalSymbol.IsSet(), "Truncated name is too long");
-        }
-        return OptionalSymbol.GetValue();
-    }
-
-    //-------------------------------------------------------------------------------------------------
     CSymbol VerifyAddSymbol(const CAstNode& AstNode, const CUTF8StringView& Text)
     {
         TOptional<CSymbol> OptionalSymbol = _Program->GetSymbols()->Add(Text);
@@ -24630,11 +24603,6 @@ private:
     {
         ULANG_ASSERTF(FunctionVertex._Number != -1, "Expected initialized _Number");
         return !FunctionVertex._OnStack;
-    }
-
-    bool Generalized(const CFunction& Function)
-    {
-        return Generalized(GetFunctionVertex(Function.Index()));
     }
 
     TArray<SFunctionVertex> _FunctionVertices;

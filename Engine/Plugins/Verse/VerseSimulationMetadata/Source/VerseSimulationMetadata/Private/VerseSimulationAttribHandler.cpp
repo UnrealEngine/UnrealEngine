@@ -124,9 +124,7 @@ static const FName MetaData_AllowPreserveRatio(TEXT("AllowPreserveRatio"));
 static const FName Field_ShowNormalize(TEXT("ShowNormalize"));
 static const FName MetaData_ShowNormalize(TEXT("ShowNormalize"));
 static const FName Field_MinComponentValue(TEXT("MinComponentValue"));
-static const FName MetaData_MinComponentValue(TEXT("MinComponentValue"));
 static const FName Field_MaxComponentValue(TEXT("MaxComponentValue"));
-static const FName MetaData_MaxComponentValue(TEXT("MaxComponentValue"));
 
 // Scalar or Vector
 static const FName Attribute_Units(TEXT("units_attribute"));

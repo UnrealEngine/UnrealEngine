@@ -108,35 +108,11 @@ FVVector3 FromDVector(const UE::Math::TVector<double>& V)
 	return CreateVector3(V.X, V.Y != 0.0 ? -V.Y : 0.0, V.Z);
 }
 
-FVVector3 FromScalarDVector(const UE::Math::TVector<double>& V)
-{
-	// No flipping needed for Y as these are considered scalars
-	return CreateVector3(V.X, V.Y, V.Z);
-}
-
-FVVector3 FromAxisDVector(const UE::Math::TVector<double>& V)
-{
-	// Note UE uses a left hand rotation rule so axes of rotation need an additional sign change
-	return FromDVector(-V);
-}
-
 UE::Math::TVector<double> ToDVector(const FVVector3& V)
 {
 	// Note negating the Left as Y is considered Right in UE
 	// Only doing flipping the sign when the value is != 0 as we do not want to introduce unnecessary -0.0
 	return UE::Math::TVector<double>(V.Forward, V.Left != 0.0 ? -V.Left : 0.0, V.Up);
-}
-
-UE::Math::TVector<double> ToScalarDVector(const FVVector3& V)
-{
-	// No flipping needed for y as these are considered scalars
-	return UE::Math::TVector<double>(V.Forward, V.Left, V.Up);
-}
-
-UE::Math::TVector<double> ToAxisDVector(const FVVector3& V)
-{
-	// Note UE uses a left hand rotation rule so axes of rotation need an additional sign change
-	return -ToDVector(V);
 }
 
 FString ToString(const FVVector3& V)

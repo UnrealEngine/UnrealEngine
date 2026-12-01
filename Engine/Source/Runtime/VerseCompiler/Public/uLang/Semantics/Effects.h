@@ -38,7 +38,6 @@ struct SEffectInfo
 };
 
 VERSECOMPILER_API TRangeView<SEffectInfo*, SEffectInfo*> AllEffectInfos();
-VERSECOMPILER_API SEffectInfo GetEffectInfo(EEffect Effect);
 
 struct SEffectSetBase {};
 

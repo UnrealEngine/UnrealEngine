@@ -13,13 +13,6 @@ namespace SolarisTestHelpers
 	}
 
 	template<typename T>
-	inline bool TestNull(const FString& Description, const T& Expression, FAutomationTestBase* This)
-	{
-		This->TestNull(Description, Expression);
-		return Expression == nullptr;
-	}
-
-	template<typename T>
 	inline bool TestTrue(const FString& Description, const T& Expression, FAutomationTestBase* This)
 	{
 		This->TestTrue(Description, Expression);
@@ -37,9 +30,6 @@ namespace SolarisTestHelpers
 
 #define SOL_TEST_NOT_NULL(Expression) \
 	SolarisTestHelpers::TestNotNull(TEXT(#Expression), Expression, this)
-
-#define SOL_TEST_NULL(Expression) \
-	SolarisTestHelpers::TestNull(TEXT(#Expression " == null"), Expression, this)
 
 #define SOL_TEST_TRUE(Expression) \
 	SolarisTestHelpers::TestTrue(TEXT(#Expression), Expression, this)
@@ -60,12 +50,6 @@ namespace SolarisTestHelpers
         	SolarisTestHelpers::TestEqual(TEXT("(" #TestExpression ".GetValue()) == (" #ExpectedExpression ")"), Result, ExpectedExpression, this); \
         } \
     } while(0)
-
-#define SOL_TEST_VAL_WAS_RETURNED_AND_IS_TRUE(ValueWrappedByOptional) \
-    if (SolarisTestHelpers::TestTrue(TEXT("Verse returned value for " #ValueWrappedByOptional), ValueWrappedByOptional.IsSet(), this)) { SolarisTestHelpers::TestTrue(TEXT(#ValueWrappedByOptional), ValueWrappedByOptional.GetValue(), this); }
-
-#define SOL_TEST_FP_EQUAL(TestExpression, ExpectedExpression) \
-	TestEqual(TEXT("(" #TestExpression ") == (" #ExpectedExpression ")"), TestExpression, ExpectedExpression)
 
 #define SOL_TEST_VAL_WAS_RETURNED_AND_FP_EQUALS(ValueWrappedByOptional, ExpectedExpression) \
     if (SolarisTestHelpers::TestTrue(TEXT("Verse returned value for " #ValueWrappedByOptional), ValueWrappedByOptional.IsSet(), this)) { TestEqual(TEXT("(" #ValueWrappedByOptional ") == (" #ExpectedExpression ")"), ValueWrappedByOptional.GetValue(), ExpectedExpression); }

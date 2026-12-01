@@ -104,8 +104,6 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 
 	COREUOBJECT_API FOpResult Set(FAllocationContext Context, VValue Value);
 
-	COREUOBJECT_API FOpResult SetNonTransactionally(FAllocationContext Context, VValue Value);
-
 	template <EWriteMode WriteMode, typename BaseType>
 	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
 

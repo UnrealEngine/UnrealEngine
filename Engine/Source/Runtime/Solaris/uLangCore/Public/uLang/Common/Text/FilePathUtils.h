@@ -84,11 +84,5 @@ ULANGCORE_API CUTF8String ConvertFullPathToRelative(const CUTF8StringView& FullP
  */
 ULANGCORE_API CUTF8StringView GetNameFromFileOrDir(const CUTF8StringView& FilePath);
 
-/*
- * Check if a file/directory is a descendant of a given directory 
- * NOTE: This fails in a number of cases, but the most obvious one is when the parent directory passed in is a symbolic link and the second argument is the actual file/directory path.
- */
-ULANGCORE_API bool IsDescendantOfDirectory(const CUTF8StringView& ParentDirectory, const CUTF8StringView& PotentialChildDirectory);
-
 }
 }

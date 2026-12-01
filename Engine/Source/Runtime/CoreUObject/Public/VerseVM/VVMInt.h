@@ -116,8 +116,6 @@ struct AUTORTFM_DISABLE VInt : VValue
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FAllocationContext Context, EValueJSONFormat Format) const;
 
 private:
-	VFloat ConvertToFloatSlowPath() const;
-
 	static VInt AddSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt SubSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt MulSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);

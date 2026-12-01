@@ -94,7 +94,6 @@ private:
 	void HarvestVerseVMCalls();
 #endif
 	TMap<FFunctionReportData, int64> FunctionReportMap;
-	TArray<FFunctionReport> SortedFunctionReport;
 	bool bFunctionReportMapUpdated;
 	uint8 FunctionReportVersion = 0;
 };

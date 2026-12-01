@@ -80,35 +80,6 @@ namespace AlgoImpl
     }
 
     /**
-     * Fixes a possible violation of order property between node at NodeIndex and a parent.
-     *
-     * @param   Heap        Pointer to the first element of a binary heap.
-     * @param   RootIndex   How far to go up?
-     * @param   NodeIndex   Node index.
-     * @param   Projection  The projection to apply to the elements.
-     * @param   Predicate   A binary predicate object used to specify if one element should precede another.
-     *
-     * @return  The new index of the node that was at NodeIndex
-     */
-    template <class RangeValueType, typename ProjectionType, class PredicateType>
-    int32_t HeapSiftUp(RangeValueType* Heap, int32_t RootIndex, int32_t NodeIndex, const ProjectionType& Projection, const PredicateType& Predicate)
-    {
-        while (NodeIndex > RootIndex)
-        {
-            int32_t ParentIndex = HeapGetParentIndex(NodeIndex);
-            if (!Predicate( uLang::Invoke(Projection, Heap[NodeIndex]), uLang::Invoke(Projection, Heap[ParentIndex]) ))
-            {
-                break;
-            }
-
-            uLang::Swap(Heap[NodeIndex], Heap[ParentIndex]);
-            NodeIndex = ParentIndex;
-        }
-
-        return NodeIndex;
-    }
-
-    /**
      * Builds an implicit min-heap from a range of elements.
      * This is the internal function used by Heapify overrides.
      *

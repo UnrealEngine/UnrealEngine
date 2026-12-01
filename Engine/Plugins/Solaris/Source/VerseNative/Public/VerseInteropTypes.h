@@ -70,11 +70,6 @@ struct FVniTypeRegistration
 #endif
 
 private:
-	bool IsBound() const
-	{
-		return BoundRuntime.IsValid() && IsValid(BoundType);
-	}
-
 	bool IsSafeToExecute() const
 	{
 		TSharedPtr<ISolarisRuntime> Pinned(BoundRuntime.Pin());

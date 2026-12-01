@@ -322,16 +322,6 @@ namespace Vst
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].Precedence;
     }
 
-    inline ESupportsManyChildren GetSupportsManyChildren(const NodeType TypeOfNode)
-    {
-        return NodeInfos[static_cast<uint8_t>(TypeOfNode)].SupportsManyChildren;
-    }
-
-    inline EChildDeletionBehavior GetChildDeletionBehavior(const NodeType TypeOfNode)
-    {
-        return NodeInfos[static_cast<uint8_t>(TypeOfNode)].ChildDeletionBehavior;
-    }
-
     inline EDefaultAuxPlacement GetDefaultAuxPlacement(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].DefaultAuxPlacement;
@@ -379,20 +369,6 @@ namespace Vst
 
         UE_API virtual ~Node();
 
-        static SLocus CombineLocii(const NodeArray& Nodes)
-        {
-            if (Nodes.IsFilled())
-            {
-                SLocus Whence = Nodes[0]->Whence();
-                for (int32_t Index = 1; Index < Nodes.Num(); ++Index)
-                {
-                    Whence |= Nodes[Index]->Whence();
-                }
-                return Whence;
-            }
-            return SLocus();
-        }
-
         template<typename TNodeType>
         TNodeType& As() { ULANG_ASSERTF(IsA<TNodeType>(), "Vst Node is type `%s` not of expected type `%s` so cannot cast!", NodeInfos[GetElementTypeInt()].FormalName, NodeInfos[static_cast<int32_t>(TNodeType::StaticType)].FormalName); return *static_cast<TNodeType*>(this); }
 
@@ -420,26 +396,10 @@ namespace Vst
         UE_API const Identifier* GetAttributeIdentifier(const CUTF8StringView& AttributeName) const;
         UE_API bool IsAttributePresent(const CUTF8StringView& AttributeName) const;
 
-        UE_API const Node* TryGetFirstAttributeOfType(NodeType Type) const;
-
-        template<typename TNodeType>
-        const TNodeType* TryGetFirstAttributeOfType() const
-        {
-            const Node* Result = TryGetFirstAttributeOfType(TNodeType::StaticType);
-
-            if(Result != nullptr)
-            {
-                return &Result->As<TNodeType>();
-            }
-
-            return nullptr;
-        }
-
         UE_API void PrependAux(const TNodeRef<Node>& AuxChild);
         UE_API void PrependAux(const NodeArray& AuxChildren);
         UE_API void AppendAux(const TNodeRef<Node>& AuxChild);
         UE_API void AppendAux(const NodeArray& AuxChildren);
-        UE_API void AppendAuxAt(const TNodeRef<Node>& AuxChild, int32_t Idx);
         const TNodePtr<Clause>& GetAux() const { return _Aux; }
         UE_API void SetAux(const TNodeRef<Clause>& Aux);
         void RemoveAux() { _Aux.Reset(); }
@@ -471,10 +431,6 @@ namespace Vst
         int32_t NumRequiredChildren() const
         {
             return GetNumRequiredChildren(GetElementType());
-        }
-        ESupportsManyChildren IsManyChildrenSupported() const
-        {
-            return GetSupportsManyChildren(GetElementType());
         }
 
         int32_t NumNewLinesBefore() const
@@ -592,7 +548,6 @@ namespace Vst
         UE_API const CAtom* AsAtomNullable() const;
         UE_API CAtom* AsAtomNullable();
 
-        bool IsChildElementType(int32_t idx, NodeType InType) const { return _Children.Num() > idx && _Children[idx]->IsElementType(InType); }
 
         bool IsError() const { return GetElementType() == NodeType::ParseError; }
 
@@ -651,30 +606,6 @@ namespace Vst
             }
 
             return bContains;
-        }
-
-        int32_t FindPreviousSibling()
-        {
-            if (!this->HasParent())
-            {
-                return uLang::IndexNone;
-            }
-            const Node* Parent = this->GetParent();
-            const int32_t NumChildren = Parent->GetChildCount();
-            if (NumChildren == 1)
-            {
-                return uLang::IndexNone;
-            }
-            const NodeArray& Children = Parent->GetChildren();
-            for (int32_t Index = 0; Index < NumChildren; ++Index)
-            {
-                const TNodeRef<Node>& CurNode = Children[Index];
-                if (CurNode == this)
-                {
-                    return Index - 1;
-                }
-            }
-            return uLang::IndexNone;
         }
 
         const TNodeRef<Node>& AppendChild(const TNodeRef<Node>& child)
@@ -773,17 +704,6 @@ namespace Vst
         const Snippet* FindSnippet() const
         {
             return GetParentOfType<Snippet>();
-        }
-
-        Node* FindRoot()
-        {
-            Node* root = this;
-            while (root->_Parent != nullptr && root->_Parent->GetElementType() != NodeType::Snippet)
-            {
-                root = root->AccessParent();
-            }
-
-            return root;
         }
 
         static void TransferChildren(const TNodeRef<Node>& From, const TNodeRef<Node>& To, int32_t First, int32_t Last)
@@ -1095,8 +1015,6 @@ namespace Vst
         EPunctuation _Punctuation;
     };
 
-    VERSECOMPILER_API const TNodeRef<Node> MakeStub(const SLocus& Whence);
-
     /**
      * Syntax element that does not need children. These nodes do not have a structure (i.e. no children), but
      * rather are leaves in the hierarchy.
@@ -1131,8 +1049,6 @@ namespace Vst
 
         EType _Type;
     };
-
-    const char* CommentTypeToString(Comment::EType Type);
 
     // A collection of sub trees that are stored in the same source, e.g. a text file or UProperty
     struct Snippet : public Node
@@ -1289,9 +1205,6 @@ namespace Vst
 
         // File path of vproject file if exists, empty otherwise
         CUTF8String _FilePath;
-
-        VERSECOMPILER_API const TNodeRef<Module>& FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& FilePath, const CUTF8StringView& ParentModuleName = CUTF8StringView());
-        VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 
         /**
          * Removes any packages from the project that have the given name.
@@ -1768,9 +1681,7 @@ namespace Vst
 
         bool HasLhs() const { return _Children.Num() == 2; }
         TNodeRef<Node> GetLhs() const { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return _Children[0]; }
-        TNodeRef<Node> TakeLhs() { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return TakeChildAt(0, MakeStub(Whence())); }
         TNodeRef<Node> GetRhs() const { return _Children[_Children.Num()-1]; }
-        TNodeRef<Node> TakeRhs() { return TakeChildAt(_Children.Num()-1, MakeStub(Whence())); }
 
         void AppendTypeSpecComment(const TNodeRef<Node>& NewComment)
         {
@@ -1809,7 +1720,6 @@ namespace Vst
             , _QualifierPreComments()
             , _bCanBeQualified(true) {}
 
-        void SetCanBeQualified(const bool bCanBeQualified) { _bCanBeQualified = bCanBeQualified; }
         bool CanBeQualified() const { return _bCanBeQualified; }
         bool IsQualified() const { return _Children.Num() > 0; }
         const TNodeRef<Node>& GetQualification() const { return _Children[0]; }
@@ -2003,9 +1913,6 @@ namespace Vst
 
         VERSECOMPILER_API
         void AppendDotIdent(const SLocus& Whence, const TNodeRef<Identifier>& Ident);
-
-        VERSECOMPILER_API
-        TNodePtr<Clause> TakeLastArgs();
 
         VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };

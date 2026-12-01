@@ -987,39 +987,6 @@ public:
     }
 
     /**
-     * Inserts a zeroed element into the array at given location.
-     *
-     * Caution, InsertZeroed_GetRef() will create an element without calling the
-     * constructor and this is not appropriate for element types that require
-     * a constructor to function properly.
-     *
-     * @param Index Tells where to insert the new element.
-     * @return A reference to the newly-inserted element.
-     * @see Insert_GetRef, InsertDefaulted_GetRef
-     */
-    ElementType& InsertZeroed_GetRef(int32_t Index)
-    {
-        InsertUninitialized(Index, 1);
-        ElementType* Ptr = GetData() + Index;
-        memset(Ptr, 0, sizeof(ElementType));
-        return *Ptr;
-    }
-
-    /**
-     * Inserts a given number of default-constructed elements into the array at a given
-     * location.
-     *
-     * @param Index Tells where to insert the new elements.
-     * @param Count Number of elements to add.
-     * @see Insert, InsertUninitialized, InsertZeroed
-     */
-    void InsertDefaulted(int32_t Index, int32_t Count = 1)
-    {
-        InsertUninitialized(Index, Count);
-        DefaultConstructElements<ElementType>(GetData() + Index, Count);
-    }
-
-    /**
      * Inserts a default-constructed element into the array at a given
      * location.
      *
@@ -1162,47 +1129,6 @@ public:
         InsertUninitialized(Index, 1);
         new(GetData() + Index) ElementType(Item);
         return Index;
-    }
-
-    /**
-     * Inserts a given element into the array at given location. Move semantics
-     * version.
-     *
-     * @param Item The element to insert.
-     * @param Index Tells where to insert the new element.
-     * @return A reference to the newly-inserted element.
-     * @see Add, Remove
-     */
-    ElementType& Insert_GetRef(ElementType&& Item, int32_t Index)
-    {
-        CheckAddress(&Item);
-
-        // construct a copy in place at Index (this new operator will insert at
-        // Index, then construct that memory with Item)
-        InsertUninitialized(Index, 1);
-        ElementType* Ptr = GetData() + Index;
-        new(Ptr) ElementType(uLang::MoveIfPossible(Item));
-        return *Ptr;
-    }
-
-    /**
-     * Inserts a given element into the array at given location.
-     *
-     * @param Item The element to insert.
-     * @param Index Tells where to insert the new element.
-     * @return A reference to the newly-inserted element.
-     * @see Add, Remove
-     */
-    ElementType& Insert_GetRef(const ElementType& Item, int32_t Index)
-    {
-        CheckAddress(&Item);
-
-        // construct a copy in place at Index (this new operator will insert at
-        // Index, then construct that memory with Item)
-        InsertUninitialized(Index, 1);
-        ElementType* Ptr = GetData() + Index;
-        new(Ptr) ElementType(Item);
-        return *Ptr;
     }
 
 private:
@@ -1443,16 +1369,6 @@ public:
         {
             RemoveAt(NewNum, Num() - NewNum, bAllowShrinking);
         }
-    }
-
-    /**
-     * Does nothing except setting the new number of elements in the array. Does not destruct items, does not de-allocate memory.
-     * @param NewNum New number of elements in the array, must be <= the current number of elements in the array.
-     */
-    void SetNumUnsafeInternal(int32_t NewNum)
-    {
-        ULANG_ASSERTF(NewNum <= Num() && NewNum >= 0, "Incorrect new array size.");
-        _ArrayNum = NewNum;
     }
 
     /**

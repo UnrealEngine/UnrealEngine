@@ -19,22 +19,3 @@ FString FScriptDiagnosticSourceLocation::ToString() const
 	);
 }
 
-TSharedRef<FTokenizedMessage> FScriptDiagnosticMessage::ToTokenizedMessage()
-{
-	EMessageSeverity::Type Severity;
-
-	switch(MessageType)
-	{
-		case EScriptDiagnosticMessageType::Type::Warning:
-			Severity = EMessageSeverity::Warning;
-			break;
-		case EScriptDiagnosticMessageType::Type::Error:
-			Severity = EMessageSeverity::Error;
-			break;
-		// EMessageSeverity::CriticalError is deprecated
-		// EMessageSeverity::PerformanceWarning is not currently used
-		default:
-			Severity = EMessageSeverity::Type::Info; 
-	}
-	return FTokenizedMessage::Create(Severity, MessageStr);
-};

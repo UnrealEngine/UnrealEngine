@@ -10,7 +10,6 @@
 namespace verse { class tag; }
 
 class UVerseTagBase;
-class UVerseTagKeyBase;
 
 USTRUCT()
 struct FVerseTagInstanceContainer

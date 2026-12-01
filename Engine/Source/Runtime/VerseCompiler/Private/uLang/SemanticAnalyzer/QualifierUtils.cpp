@@ -15,95 +15,11 @@ namespace uLang
 {
 using VstSharedRef = Verse::Vst::TNodeRef<Verse::Vst::Node>;
 
-bool HasDefinition(const CExprIdentifierBase& IdentifierBase)
-{
-    // local and unresolved are not supposed to have a definition
-    // TODO: local will be qualified in the future
-    return IdentifierBase.GetNodeType() == Cases<EAstNodeType::Identifier_Local, EAstNodeType::Identifier_Unresolved>
-        || static_cast<const CExprIdentifierBase&>(IdentifierBase).IdentifierDefinition();
-}
-
-class CFindResolvedIdentifiersWithoutDefinitionsAstVisitor final : public SAstVisitor
-{
-public:
-    virtual void Visit(const char* /*FieldName*/, CAstNode& AstNode) override
-    {
-        if (const CExprIdentifierBase* IdentifierBase = AstNode.AsIdentifierBase(); IdentifierBase && !HasDefinition(*IdentifierBase))
-        {
-            _InvalidIdentifiers.Add(AstNode.AsExpression());
-        }
-    }
-
-    virtual void VisitElement(CAstNode& AstNode) override
-    {
-        Visit(AstNode);
-    }
-
-    void Visit(const CAstNode& AstNode)
-    {
-        AstNode.VisitImmediates(*this);
-        AstNode.VisitChildren(*this);
-    }
-
-    TArray<const CExpressionBase*> GetInvalidIdentifiers() const
-    {
-        return _InvalidIdentifiers;
-    }
-
-private:
-    TArray<const CExpressionBase*> _InvalidIdentifiers;
-};
-
-TArray<const CExpressionBase*> FindResolvedIdentifiersWithoutDefinitions(const TSRef<CSemanticProgram>& /*Program*/, const CAstNode& RootNode)
-{
-    CFindResolvedIdentifiersWithoutDefinitionsAstVisitor Visitor;
-    Visitor.Visit(RootNode);
-    return Visitor.GetInvalidIdentifiers();
-}
-
-class CFindUnresolvedIdentifiersAstVisitor final : public SAstVisitor
-{
-public:
-    virtual void Visit(const char* /*FieldName*/, CAstNode& AstNode) override
-    {
-        if (AstNode.GetNodeType() == EAstNodeType::Identifier_Unresolved)
-        {
-            _UnresolvedIdentifiers.Add(AstNode.AsExpression());
-        }
-    }
-
-    virtual void VisitElement(CAstNode& AstNode) override
-    {
-        Visit(AstNode);
-    }
-
-    void Visit(const CAstNode& AstNode)
-    {
-        AstNode.VisitImmediates(*this);
-        AstNode.VisitChildren(*this);
-    }
-
-    TArray<const CExpressionBase*> GetUnresolvedIdentifiers() const
-    {
-        return _UnresolvedIdentifiers;
-    }
-
-private:
-    TArray<const CExpressionBase*> _UnresolvedIdentifiers;
-};
-
-TArray<const CExpressionBase*> FindUnresolvedIdentifiers(const TSRef<CSemanticProgram>& Program, const CAstNode& RootNode)
-{
-    CFindUnresolvedIdentifiersAstVisitor Visitor;
-    Visitor.Visit(RootNode);
-    return Visitor.GetUnresolvedIdentifiers();
-}
-
 struct SQualifierResult
 {
     enum class EStatus
     {
-        Undefined, Qualified, NotRequired, Failed
+        Qualified, NotRequired, Failed
     };
 
     static SQualifierResult Qualified(const CUTF8StringView Str)
@@ -672,8 +588,6 @@ void QualifyAllAnalyzedIdentifiers(TArray<VstSharedRef>& IdentifiersFailed, bool
         case SQualifierResult::EStatus::Failed:
             IdentifiersFailed.Add(CurrentNode);
             break;
-        case SQualifierResult::EStatus::Undefined:
-            // TODO Do something here?
         default:
             ULANG_UNREACHABLE();
         }

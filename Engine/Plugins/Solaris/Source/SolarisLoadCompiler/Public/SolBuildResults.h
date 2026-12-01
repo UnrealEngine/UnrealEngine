@@ -35,11 +35,6 @@ struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 		return BuildDiagnostics.ContainsByPredicate([](const FSolDiagnostic& Diagnostic) { return Diagnostic.IsBuildFailure(); });
 	}
 
-	bool HasBuildAssetsDigestWarnings() const
-	{
-		return BuildAssetsDigestDiagnostics.ContainsByPredicate([](const FSolDiagnostic& Diagnostic) { return Diagnostic.Info.Severity == ELogVerbosity::Warning; });
-	}
-
 	bool HasBuildAssetsDigestFailures() const
 	{
 		return BuildAssetsDigestDiagnostics.ContainsByPredicate([](const FSolDiagnostic& Diagnostic) { return Diagnostic.IsBuildFailure(); });

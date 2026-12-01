@@ -49,11 +49,6 @@ struct AUTORTFM_DISABLE VHeapInt final : VHeapValue
 
 	using Digit = uint32;
 
-	static VHeapInt& New(FAllocationContext Context, uint32 NumWords)
-	{
-		return *CreateWithLength(Context, NumWords);
-	}
-
 	static VHeapInt& New(FAllocationContext Context, bool Sign, TArrayView<Digit> Digits)
 	{
 		return *CreateWithDigits(Context, Sign, Digits);

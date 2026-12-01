@@ -30,7 +30,6 @@ struct SSignature
 
     void SetFunctionType(const CFunctionType* FunctionType) { _FunctionType = FunctionType; }
     void SetParams(ParamDefinitions&& Params)               { _Params = Move(Params); }
-    void EmptyParams()                                      { _Params.Empty(); }
 
     bool HasParams() const
     {

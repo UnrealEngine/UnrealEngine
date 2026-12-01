@@ -1273,10 +1273,6 @@ public:
      */
     virtual TOptional<CUTF8String> OnWorkspaceDiagnostic(const SWorkspaceDiagnosticParams& Params) = 0;
 
-#if 0
-    virtual TOptional<CUTF8String> OnFileEvent(const SDidChangeWatchedFilesParams& Params) = 0;
-#endif
-
     //------------------------------------------------------------------------------------
     // Handlers for responses to requests from server to client
     //------------------------------------------------------------------------------------

@@ -27,11 +27,6 @@ inline VScope& VScope::New(FAllocationContext Context, VArchetype& Archetype)
 	return Scope;
 }
 
-inline VScope& VScope::New(FAllocationContext Context)
-{
-	return New(Context, nullptr, 0);
-}
-
 inline VScope& VScope::NewUninitialized(FAllocationContext Context, uint32 NumCaptures)
 {
 	return *new (Context.AllocateFastCell(NumBytes(NumCaptures))) VScope{Context, nullptr, NumCaptures};

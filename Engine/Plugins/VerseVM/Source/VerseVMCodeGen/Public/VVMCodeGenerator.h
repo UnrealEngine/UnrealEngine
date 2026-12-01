@@ -69,11 +69,6 @@ struct AUTORTFM_DISABLE FVmCodeGeneratorConfig
  */
 class CSymbolToResult;
 
-enum class EHardCoded
-{
-	ArrayIndex,
-};
-
 class AUTORTFM_DISABLE CCodeResult
 {
 private:
@@ -204,7 +199,6 @@ public:
 	{
 	}
 
-	const FVmCodeGeneratorConfig& GetConfig() const { return _Config; }
 	void Prepare(const CSymbolEntry& Entry, VValue Value);
 	void Bind(const CSymbolEntry& Entry, CCodeResult Result);
 	VERSEVMCODEGEN_API CCodeResult Lookup(const CSymbolEntry& Entry);

@@ -58,7 +58,6 @@ public:
 	DECLARE_FUNCTION(execSubtractEquals);
 	DECLARE_FUNCTION(execMultiplyEquals);
 	
-	UFUNCTION() static bool PredicateGreater(int64 LHS, int64 RHS) { return LHS > RHS; }
 	UFUNCTION() static bool PredicateGreaterEqual(int64 LHS, int64 RHS) { return LHS >= RHS; }
 	UFUNCTION() static bool PredicateLess(int64 LHS, int64 RHS) { return LHS < RHS; }
 	UFUNCTION() static bool PredicateEqual(int64 LHS, int64 RHS) { return LHS == RHS; }
@@ -215,9 +214,6 @@ class USolarisMathLibrary_Option : public UObject
 public:
 	UFUNCTION(CustomThunk) static /*TOptional<T>*/void Query(/*T LHS, T RHS*/);
 	DECLARE_FUNCTION(execQuery);
-
-	UFUNCTION(CustomThunk) static void/*TOptional<UE::FDynamicallyTypedValue>*/ Make(/*UE::FDynamicallyTypedValue Value*/);
-	DECLARE_FUNCTION(execMake);
 };
 
 #endif // WITH_VERSE_BPVM

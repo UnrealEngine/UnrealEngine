@@ -5,7 +5,6 @@
 #include "VerseDebugData.h"
 #include "ISolarisModule.h"
 #include "SolarisDebugSnapshot.h"
-#include "SolarisDebugPackageMapping.h"
 #include "SolarisRuntime.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
@@ -14,7 +13,6 @@
 #include "UObject/Class.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
-#include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "VerseStats.h"
 #include "VerseVM/VVMCVars.h"
@@ -718,54 +716,6 @@ const uLang::CUTF8String& FSolarisDebugDatabase::GetSnippetPath(ESnippetId Id) c
 	return Package->DebugData->Snippets[GetSnippetIndexFromId(Id)].Path;
 }
 
-FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::FindFirstTracepointAfterSourceCodeLocus(ESnippetId SnippetId, const uLang::STextPosition& Locus) const
-{
-	int32 PackageIndex = GetPackageIndexFromId(SnippetId);
-	UVerseDebugData* Package = Packages[PackageIndex];
-	if (!Package || !ensure(Package->DebugData.IsValid()))
-	{
-		return ETracepointId::Unspecified;
-	}
-
-	int32 MinRowDiff = MAX_int32;
-	int32 MinColumnDiff = MAX_int32;
-	int32 LocusColumn = Locus._Column != uLang::uint32_invalid ? int32(Locus._Column) : 0;
-	ETracepointId ClosestMatch = ETracepointId::Unspecified;
-
-	FSolarisPackageDebugData& PackageDebugData = *Package->DebugData;
-	for (int32 FunctionIndex = 0; FunctionIndex < PackageDebugData.Functions.Num(); ++FunctionIndex)
-	{
-		const FSolarisPackageDebugData::FFunctionDebugInfo& FunctionInfo = PackageDebugData.Functions[FunctionIndex];
-		for (int32 TracepointIndex = 0; TracepointIndex < FunctionInfo.Tracepoints.Num(); ++TracepointIndex)
-		{
-			const FSolarisPackageDebugData::FFunctionTracepoint& Tracepoint = FunctionInfo.Tracepoints[TracepointIndex];
-			if (Tracepoint.SnippetIndex == GetSnippetIndexFromId(SnippetId))
-			{
-				int32 RowDiff = int32(Tracepoint.Locus._Row) - int32(Locus._Row);
-				if (RowDiff >= 0)
-				{
-					if (RowDiff < MinRowDiff)
-					{
-						MinRowDiff = RowDiff;
-						ClosestMatch = MakeTracepointId(MakeFunctionId(MakePackageId(PackageIndex), FunctionIndex), TracepointIndex);
-					}
-					if (RowDiff == 0)
-					{
-						int32 ColumnDiff = int32(Tracepoint.Locus._Column) - LocusColumn;
-						if (ColumnDiff >= 0 && ColumnDiff < MinColumnDiff)
-						{
-							MinColumnDiff = ColumnDiff;
-							ClosestMatch = MakeTracepointId(MakeFunctionId(MakePackageId(PackageIndex), FunctionIndex), TracepointIndex);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return ClosestMatch;
-}
-
 FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::FindLastTracepointBeforeByteCodeOffset(EFunctionId FunctionId, CodeSkipSizeType ByteCodeOffset) const
 {
 	if (FunctionId == EFunctionId::Unspecified)
@@ -831,65 +781,6 @@ FSolarisDebugDatabase::ETracepointId FSolarisDebugDatabase::FindLastTracepointBe
 	}
 
 	return ClosestMatch;
-}
-
-FSolarisDebugDatabase::ESnippetId FSolarisDebugDatabase::FindSnippet(const FSolarisDebugSnippetPath& SnippetPath) const
-{
-	const int32* PackageIndex = PackageLookup.Find(SnippetPath.VersePackageName);
-	if (!PackageIndex)
-	{
-		return ESnippetId::Unspecified;
-	}
-
-	UVerseDebugData* Package = Packages[*PackageIndex];
-	if (!Package || !ensure(Package->DebugData.IsValid()))
-	{
-		return ESnippetId::Unspecified;
-	}
-
-	const TArray<FSolarisPackageDebugData::FSnippet>& Snippets = Package->DebugData->Snippets;
-	for (int32 SnippetIndex = 0; SnippetIndex < Snippets.Num(); ++SnippetIndex)
-	{
-		if (Snippets[SnippetIndex].Path == SnippetPath.PackageRelativePath)
-		{
-			return MakeSnippetId(MakePackageId(*PackageIndex), SnippetIndex);
-		}
-	}
-
-	return ESnippetId::Unspecified;
-}
-
-FSolarisDebugDatabase::ESnippetId FSolarisDebugDatabase::FuzzyFindSnippet(const uLang::CUTF8StringView& FullSnippetPath, FSolarisDebugSnippetPath* OutSnippetPath) const
-{
-	uLang::CUTF8String NormalizedSnippetPath = uLang::FilePathUtils::NormalizePath(FullSnippetPath);
-	for (int32 PackageIndex = 0; PackageIndex < Packages.Num(); ++PackageIndex)
-	{
-		UVerseDebugData* Package = Packages[PackageIndex];
-		if (Package && Package->DebugData.IsValid())
-		{	
-			const TArray<FSolarisPackageDebugData::FSnippet>& Snippets = Package->DebugData->Snippets;
-			for (int32 SnippetIndex = 0; SnippetIndex < Snippets.Num(); ++SnippetIndex)
-			{
-				const uLang::CUTF8String& PackageRelativePath = Snippets[SnippetIndex].Path;
-				uLang::CUTF8StringView SnippetSubPath = NormalizedSnippetPath.ToStringView().SubViewEnd(PackageRelativePath.ByteLen());
-				if (PackageRelativePath == SnippetSubPath)
-				{
-					if (OutSnippetPath)
-					{					
-						const FName* VersePackageName = PackageLookup.FindKey(PackageIndex);
-						if (ensure(VersePackageName))
-						{
-							OutSnippetPath->VersePackageName = *VersePackageName;
-						}
-						OutSnippetPath->PackageRelativePath = PackageRelativePath;
-					}
-					return MakeSnippetId(MakePackageId(PackageIndex), SnippetIndex);
-				}
-			}
-		}
-	}
-
-	return ESnippetId::Unspecified;
 }
 
 FSolarisDebugDatabase::ESnippetId FSolarisDebugDatabase::FindOrAddSnippet(EPackageId PackageId, const uLang::CUTF8StringView& SnippetPath)
@@ -1113,7 +1004,7 @@ bool FSolarisDebugDatabase::GetDebugCallstack(const FFrame* Frame, FSolarisMapPa
 {
 	SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticCallstackGenerationTime);
 
-	FSolarisDebugSnapshot Snapshot(Frame->Object, *Frame, 0);
+	FSolarisDebugSnapshot Snapshot(Frame->Object, *Frame);
 
 	double StartTime = 0;
 	if (bVerseGetDebugCallstackShouldDumpTimeTaken)

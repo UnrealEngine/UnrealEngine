@@ -277,9 +277,6 @@ public:
 	/** Outcome of the most recent EditVerseFile call. */
 	virtual FVerseEditorOpenResult GetLastVerseFileOpenResult() const = 0;
 
-	UE_DEPRECATED(5.5, "Use SetCurrentProject instead.")
-	void SetCurrentProjectName(const FString& ProjectName) { SetCurrentProject(ProjectName); }
-
 	UE_DEPRECATED(5.5, "Use UpdateVerseIde instead.")
 	SOLARISEDITOR_API void UpdateVisualVerseProjectContentPath(const FString& VerseContentPath, const FString& ProjectName);
 };

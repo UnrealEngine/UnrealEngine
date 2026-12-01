@@ -502,43 +502,6 @@ public:
     }
 };
 
-// This checks that after semantic analysis, we do not have any more unresolved identifiers
-// in the AST, which would mean that we wouldn't be able to fully-qualify them.
-class AUTORTFM_DISABLE CValidateNoUnresolvedIdentifiersFilter final : public IPostSemanticAnalysisFilter
-{
-public:
-    CValidateNoUnresolvedIdentifiersFilter(const bool bValidate) : _bValidate(bValidate) {}
-
-    //~ Begin IPostSemanticAnalysisFilter interface
-    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
-                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
-                           const SBuildContext& BuildContext,
-                           const SProgramContext& ProgramContext) override;
-    //~ End IPostVstFilter interface
-
-    bool VerifyAllQualified(const TSRef<CSemanticProgram>& Program);
-
-    const bool _bValidate;
-};
-
-// This checks that after semantic analysis, all resolved identifiers have valid definitions
-// that can be associated with them.
-class AUTORTFM_DISABLE CValidateResolvedIdentifiersFilter final : public IPostSemanticAnalysisFilter
-{
-public:
-    CValidateResolvedIdentifiersFilter(const bool bValidate) : _bValidate(bValidate) {}
-
-    //~ Begin IPostSemanticAnalysisFilter interface
-    virtual void FilterAst(const TSRef<CSemanticProgram>& SemanticResult,
-                           const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
-                           const SBuildContext& BuildContext,
-                           const SProgramContext& ProgramContext) override;
-    //~ End IPostVstFilter interface
-
-private:
-    const bool _bValidate;
-};
-
 // Filter to print the AST.
 class AUTORTFM_DISABLE CPrintIrFilter : public IPostIrFilter
 {
@@ -7924,90 +7887,6 @@ void CPrintAstFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
     if (_bPrintAst)
     {
         AlwaysLog("%s", PrintAst(*Program, *Program->_AstProject).AsCString());
-    }
-}
-
-bool CValidateNoUnresolvedIdentifiersFilter::VerifyAllQualified(const TSRef<CSemanticProgram>& Program)
-{
-    const TArray<const CExpressionBase*> UnresolvedIdentifiers =
-        FindUnresolvedIdentifiers(Program, *Program->_AstProject);
-    int Count = 0;
-    CUTF8StringBuilder Msg;
-    if (UnresolvedIdentifiers.Num() != 0)
-    {
-        for (const CExpressionBase* UnresolvedIdentifier : UnresolvedIdentifiers)
-        {
-            if (const CExprIdentifierUnresolved* Unresolved =
-                    AsNullable<CExprIdentifierUnresolved>(UnresolvedIdentifier))
-            {
-                if (Unresolved->Qualifier())
-                {
-                    continue;
-                }
-            }
-            ++Count;
-            if (const Verse::Vst::Identifier* UnresolvedVstIdentifier =
-                    UnresolvedIdentifier->GetMappedVstNode()->AsNullable<Verse::Vst::Identifier>())
-            {
-                Msg.AppendFormat("%s from: %s at (%d, %d) (%d, %d)\n",
-                                 UnresolvedVstIdentifier->_OriginalCode.AsCString(),
-                                 UnresolvedVstIdentifier->FindSnippet()->GetSnippetPath().AsCString(),
-                                 UnresolvedVstIdentifier->Whence().BeginRow(),
-                                 UnresolvedVstIdentifier->Whence().BeginColumn(),
-                                 UnresolvedVstIdentifier->Whence().EndRow(),
-                                 UnresolvedVstIdentifier->Whence().EndColumn());
-            }
-        }
-    }
-    if (Count)
-    {
-        AlwaysLog(
-            (CUTF8String("%d Unresolved identifiers without qualification present after semantic analysis:\n", Count) +
-             Msg.MoveToString())
-                .AsCString());
-    }
-    return Count == 0;
-}
-
-void CValidateNoUnresolvedIdentifiersFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
-                                                       const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
-                                                       const SBuildContext& BuildContext,
-                                                       const SProgramContext& ProgramContext)
-{
-    if (_bValidate)
-    {
-        VerifyAllQualified(Program);
-    }
-}
-
-void CValidateResolvedIdentifiersFilter::FilterAst(const TSRef<CSemanticProgram>& Program,
-                                                   const Verse::Vst::TNodeRef<Verse::Vst::Project>& VstProject,
-                                                   const SBuildContext& BuildParams,
-                                                   const SProgramContext& ProgramContext)
-{
-    if (_bValidate)
-    {
-        const TArray<const CExpressionBase*> BadIdentifiers =
-            FindResolvedIdentifiersWithoutDefinitions(Program, *Program->_AstProject);
-        if (BadIdentifiers.Num() != 0)
-        {
-            CUTF8StringBuilder Msg("Resolved identifiers without valid definitions present after semantic analysis:\n");
-            for (const CExpressionBase* BadIdentifier : BadIdentifiers)
-            {
-                if (const Verse::Vst::Identifier* Identifier =
-                        BadIdentifier->GetMappedVstNode()->AsNullable<Verse::Vst::Identifier>())
-                {
-                    Msg.AppendFormat("%s from: %s at (%d, %d) (%d, %d)\n",
-                                     Identifier->_OriginalCode.AsCString(),
-                                     Identifier->FindSnippet()->GetSnippetPath().AsCString(),
-                                     Identifier->Whence().BeginRow(),
-                                     Identifier->Whence().BeginColumn(),
-                                     Identifier->Whence().EndRow(),
-                                     Identifier->Whence().EndColumn());
-                }
-            }
-            AlwaysLog(Msg.MoveToString().AsCString());
-        }
     }
 }
 

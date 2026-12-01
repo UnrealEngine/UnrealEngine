@@ -543,11 +543,6 @@ FString AddVerseDeadPrefix(FStringView Name)
 	return HasVerseDeadPrefix(Name) ? FString(Name) : FString::Format(TEXT("{0}{1}"), {Private::DeadPrefix, Name});
 }
 
-FStringView RemoveVerseDeadPrefix(FStringView Name)
-{
-	return HasVerseDeadPrefix(Name) ? Name.RightChop(Private::DeadPrefix.Len()) : Name;
-}
-
 void MakeTypeDead(UObject* Object, UObject* NewOuter)
 {
 	check(Object != nullptr);

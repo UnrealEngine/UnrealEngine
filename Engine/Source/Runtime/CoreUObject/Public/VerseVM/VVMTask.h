@@ -242,12 +242,6 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	enum class EEndTaskProcedureRegister : uint32
-	{
-		TaskResult = FRegisterIndex::PARAMETER_START,
-		__MAX
-	};
-
 	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent, VHeapFrame* InRootFrame);
 
 	COREUOBJECT_API FOpResult::EKind Await(FAllocationContext Context, VTaskNativeHook& Hook);

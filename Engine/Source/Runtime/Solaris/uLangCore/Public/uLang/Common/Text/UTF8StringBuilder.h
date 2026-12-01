@@ -10,12 +10,6 @@
 namespace uLang
 {
 
-// Indent defaults
-static const char *          DefaultIndentCString             = "    ";
-static const uint32_t        DefaultIndentCStringByteCount    = 4u;  // Number of bytes for DefaultIndentCString
-static const uint32_t        DefaultIndentEffectiveSpaceCount = 4u;
-static const CUTF8StringView DefaultIndentString              = CUTF8StringView(DefaultIndentCString);
-
 
 /// String builder class
 /// Used to modify and manipulate strings
@@ -84,7 +78,6 @@ public:
     const char* operator*() const               { return _String.AsCString(); }
 
     StringType  MoveToString(); // Move string and reset the builder (most efficient)
-    StringType  CopyToString() const { return _String; } // Make copy of string and keep builder as-is (less efficient)
 
     // Modifications
 
@@ -112,34 +105,8 @@ public:
     /** Replace a single character with the provided character */
     TUTF8StringBuilder& ReplaceAt(int32_t Index, const UTF8Char Replacement);
 
-    /** Replace all instances of a single character with the provided character */
-    TUTF8StringBuilder& ReplaceAll(const UTF8Char Search, const UTF8Char Replacement);
-
     /** Inserts a string before the given index. */
     TUTF8StringBuilder& InsertAt(int32_t Index, const CUTF8StringView& StringToInsert);
-
-    /**
-     * Indents rows/lines by specified `SpaceCount` spaces from `Idx` over the span of
-     * `Count` characters using behavior similar to the MS Visual Studio editor.
-     * Works on line breaks that are in Unix style `\n` or DOS style `\r\n`.
-     *
-     * @returns: number of line breaks over the specified range
-     * @param: StartIdx - starting index to begin indentation. If negative it indicates index position from end of string - so -1 = last char, -2 = char before last, etc.
-     * @param: SpanCount - Span of characters to indent. If negative it indicates remainder of string after `Idx` - so -1 = include last, -2 = include char before last, etc.
-     * @param: SpaceCount - number of space characters to indent
-     * @notes:
-     *     - Spaces inserted at the beginning of each row.
-     *     - Rows with no non-space characters are not indented.
-     *     - If the range ends just after a line break, the following row is not indented - at
-     *       least one character on a row must be included for it to be indented
-     *     - Similar to Visual Studio editor behavior.
-     **/
-    int32_t LineIndentEditor(int32_t Idx = 0, int32_t SpanCount = -1, int32_t SpaceCount = DefaultIndentEffectiveSpaceCount);
-
-protected:
-
-    int32_t InputByteIdxToDirectIdx(int32_t InIdx) const                   { return _String._String.InputByteIdxToDirectIdx(InIdx); }
-    bool    InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const  { return _String._String.InputByteIdxSpan(InOutIdx, InOutSpan); }
 
 private:
 
@@ -418,19 +385,6 @@ TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>& TUTF8StringBuilder<Allo
     return *this;
 }
 
-template <class AllocatorType, typename... AllocatorArgsType>
-TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>& TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>::ReplaceAll(const UTF8Char Search, const UTF8Char Replacement)
-{
-    for (UTF8Char* Ch = const_cast<UTF8Char*>(_String._String._Begin); Ch < _String._String._End; ++Ch)
-    {
-        if (*Ch == Search)
-        {
-            *Ch = Replacement;
-        }
-    }
-    return *this;
-}
-
 template<class AllocatorType, typename... AllocatorArgsType>
 TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>& TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>::InsertAt(int32_t Index, const CUTF8StringView& StringToInsert)
 {
@@ -455,126 +409,6 @@ TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>& TUTF8StringBuilder<Allo
         ((UTF8Char*)(--_String._String._End))[0] = 0;
     }
     return *this;
-}
-
-template<class AllocatorType, typename... AllocatorArgsType>
-inline int32_t TUTF8StringBuilder<AllocatorType, AllocatorArgsType...>::LineIndentEditor(int32_t Idx, int32_t SpanCount, int32_t SpaceCount)
-{
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Resolve span and determine if there is anything to do
-    if (!InputByteIdxSpan(Idx, SpanCount))
-    {
-        return 0;
-    }
-
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Determine number of indented lines to determine how much more space needed
-    UTF8Char* CStr        = const_cast<UTF8Char*>(_String._String._Begin) + Idx;
-    UTF8Char* CStrEnd     = CStr + SpanCount;
-    int32_t   LineCount   = 1; // First line counts as #1
-    int32_t   IndentCount = 0; // Not every line may be indented
-    bool      bNonWS      = false; // Found preceding non-whitespace before newline
-
-    while (CStr < CStrEnd)
-    {
-        switch (*CStr)
-        {
-            case '\n':
-                if (bNonWS)
-                {
-                    IndentCount++;
-                    bNonWS = false;
-                }
-
-                LineCount++;
-                break;
-
-            case ' ':
-            case '\t':
-            case '\r':
-                // Ignored whitespace other than newline
-                break;
-
-            default:
-                // Only indent lines that have non-whitespace in them
-                bNonWS = true;
-        }
-
-        CStr++;
-    }
-
-    if (bNonWS)
-    {
-        IndentCount++;
-    }
-
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Ensure enough memory for indenting
-    int32_t ExtraBytes = IndentCount * SpaceCount;
-
-    EnsureAllocatedExtra(ExtraBytes);
-
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Move mem from: range end - old end to: range end new - end new
-    size_t Bytes = ByteLen() - (Idx + SpanCount) + 1u;  // Extra char for null terminator
-    UTF8Char* CStrStart = const_cast<UTF8Char*>(_String._String._Begin);
-    CStrEnd = CStrStart + Idx + SpanCount;
-    UTF8Char* CStrDest  = CStrEnd + ExtraBytes;
-    memmove(CStrDest, CStrEnd, Bytes);
-
-    //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Work in reverse over selected section (so bytes only copied once)
-    UTF8Char* CStrResume;
-    UTF8Char* CStrBegin = CStrStart + Idx;  // Beginning of selection
-    CStr = CStrEnd - 1;
-    do
-    {
-        // Read reverse until \n or start of selection found
-        bNonWS = false;
-        while ((CStr > CStrBegin) && (*CStr != '\n'))
-        {
-            if ((*CStr != ' ') && (*CStr != '\t') && (*CStr != '\r'))
-            {
-                bNonWS = true;
-            }
-
-            CStr--;
-        }
-
-        CStrResume = CStr;
-
-        if (*CStr == '\n')
-        {
-            // Skip over newline
-            CStr++;
-        }
-
-        Bytes = size_t(CStrEnd - CStr);
-
-        // Move section to end
-        CStrDest -= Bytes;
-        CStrEnd -= Bytes;
-        memmove(CStrDest, CStr, Bytes);
-
-        // Don't indent rows with no content
-        if (bNonWS)
-        {
-            // Write indent chars
-            CStrDest -= SpaceCount;
-            if (SpaceCount)
-            {
-                memset(CStrDest, ' ', SpaceCount);
-            }
-        }
-
-        // Keep scanning backward
-        CStr = CStrResume - 1;
-    } while (CStr >= CStrBegin);
-
-    // Fix up the internals
-    _String._String._End += ExtraBytes;
-
-    return LineCount;
 }
 
 

@@ -119,13 +119,6 @@ void MakeShortestRotationBetween(FVVector3 const& InitialVector, FVVector3 const
 	Output = Result;
 }
 
-void MakeComponentWiseDeltaRotation(FVRotation const& RotationA, FVRotation const& RotationB, FVRotation& Output)
-{
-	FRotator Delta = FRotator(RotationA.Quaternion) - FRotator(RotationB.Quaternion);
-	Delta.Normalize();
-	Output.Quaternion = FQuat4d(Delta);
-}
-
 void Slerp(FVRotation const& InitialRotation, FVRotation const& FinalRotation, double Ratio, FVRotation& Output)
 {
 	Output.Quaternion = FQuat4d::Slerp(InitialRotation.Quaternion, FinalRotation.Quaternion, Ratio);

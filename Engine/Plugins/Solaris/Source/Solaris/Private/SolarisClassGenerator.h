@@ -27,7 +27,6 @@ class UVerseStruct;
 namespace Verse::BPVerseInterop { struct FReflectedOverridePlan; }
 enum class EVersePackageType : uint8;
 struct FSolPropertyGenerator;
-struct FSolarisSetCheckObject;
 
 namespace Verse
 {
@@ -160,7 +159,7 @@ public:
 	// The returned pointer is only valid until the next call to AddLinkDependencyOnFunction
 	TSet<UObject*>* GetLinkDependencyOnFunction(const uLang::CDefinition* Function) { return LinkDependencyOnFunction.Find(Function); }
 private:
-	enum class EEnsure { Failure, Skipped, Processed };
+	enum class EEnsure { Failure, Processed };
 
 	using FFunctionMap = TMap<FName, UVerseFunction*>;
 

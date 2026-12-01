@@ -73,7 +73,6 @@ const FName FCodeGenerator::VarNameAsyncBeginCount(       "$AsyncBeginCount");
 const FName FCodeGenerator::VarNameAsyncEndCount(         "$AsyncEndCount");
 const FName FCodeGenerator::VarNameAsyncResult(           "$AsyncResult");
 const FName FCodeGenerator::VarNameAsyncTask(             "$AsyncTask");
-const FName FCodeGenerator::VarNameAsyncTaskClass(        "$AsyncTaskClass");
 const FName FCodeGenerator::VarNameCallee(                "$Callee");
 const FName FCodeGenerator::VarNameLeftHandSide(          "$LeftHandSide");
 const FName FCodeGenerator::VarNameRightHandSide(         "$RightHandSide");
@@ -93,12 +92,7 @@ const FName FCodeGenerator::VarNameInvokeSureResultDummy( "$InvokeSureResultDumm
 const FName FCodeGenerator::VarNameReflectedTemp(         "$ReflectedTemp");
 const FName FCodeGenerator::VarNameOverrideArgument(      "$OverrideArgument");
 const FName FCodeGenerator::VarNameOverrideResult(        "$OverrideResult");
-const FName FCodeGenerator::VarNameLoopAsyncNext(         "$LoopAsyncNext");
-const FName FCodeGenerator::VarNameLoopAsyncNextTemp(     "$LoopAsyncNextTemp");
 const FName FCodeGenerator::VarNameRushResult(            "$RushResult");
-const FName FCodeGenerator::VarNameModuleScopedVar(       "$ModuleScopedVar");
-const FName FCodeGenerator::VarNameModuleScopedVarKey(    "$ModuleScopedVarKey");
-const FName FCodeGenerator::VarNameModuleScopedVarValue(  "$ModuleScopedVarValue");
 const FName FCodeGenerator::VarNameAssignmentScratch(     "$AssignmentScratch");
 const FName FCodeGenerator::VarNameTEMP(                  "$TEMP");
 
@@ -308,14 +302,6 @@ FCodeGenerator::FCodeGenerator(
 			FillParamProperties(*Element.GetArgument(), LocalProperties, ParamDefinitions->begin(), Properties, TargetParmProperty);
 		}
 	}
-
-	// This is disabled because it was broken for long enough to allow some errors to creep
-	// into Verse code. It should be reenabled as soon as those errors are fixed.
-	#if 0
-	{
-		ValidateAssetPathAttrClass = InProgram->FindDefinitionByVersePath<uLang::CClass>("/Verse.org/Native/validate_asset_path_attribute");
-	}
-	#endif
 
 	if (!FindClassVarAccessExpressions(InDefinition, Program, ClassDatabase, &ClassVarAccessExpressions))
 	{
@@ -2369,9 +2355,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 		}
 	}
 
-	// Validate any asset path arguments.
-	ValidateInvocationAssetPathArguments(Expr);
-
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Call coroutine with its arguments
 	FCoroutineCallSite CallSite = BeginCoroutineCallSite(ResultDestination);
@@ -2435,8 +2418,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitLatentReflectedInvocation(
 			uLang::CUTF8String("The latent function `%s` cannot be `<decides>`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
 		return EEmitResult::HasError;
 	}
-
-	ValidateInvocationAssetPathArguments(Expr);
 
 	// Pair the plan's arguments with the flattened Verse arguments as EmitReflectedInvocationImpl does. The task supplies
 	// the world context and the latent info when it calls the function. The task (SolarisLatentTask.h) keeps the call's
@@ -3908,9 +3889,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	const uLang::CExprInvocation* Expr,
 	FProperty* ResultDestination)
 {
-	// Validate any asset path arguments.
-	ValidateInvocationAssetPathArguments(Expr);
-	
 	bool bEmitMessageLiteral = false;
 
 	// Check for an intrinsic call first.
@@ -4881,68 +4859,6 @@ void FCodeGenerator::EmitMessageLiteral(const uLang::CExprInvocation* Expr)
 
 	ScriptWriter << EX_EndFunctionParms;
 	ContextEmitter.CloseContext();
-}
-
-void FCodeGenerator::ValidateInvocationAssetPathArguments(const uLang::CExprInvocation* Expr)
-{
-	if (Expr->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
-	{
-		const uLang::CExprIdentifierFunction& CalleeFunctionAst = *Expr->GetCallee().As<uLang::CExprIdentifierFunction>();
-		const uLang::CFunction* FunctionToInvoke = &CalleeFunctionAst._Function;
-
-		// Check to see if the method had the ValidateAsset attribute associated with it, which will attempt to verify that an asset path is valid if it's specified as a string literal
-		if (ValidateAssetPathAttrClass && FunctionToInvoke->HasAttributeClass(ValidateAssetPathAttrClass, *Program))
-		{
-			bool bSkipValidation = false;
-			const uLang::TOptional<uLang::CUTF8String> ValidateAssetPathText = FunctionToInvoke->GetAttributes().GetAttributeTextValue(ValidateAssetPathAttrClass, *Program);
-			if (ValidateAssetPathText.IsSet() && IsRunningDedicatedServer())
-			{
-				const uLang::CUTF8String AttributeVal = ValidateAssetPathText.GetValue();
-				if (AttributeVal == "ClientOnly")
-				{
-					bSkipValidation = true;
-				}
-			}
-
-			if (!bSkipValidation)
-			{
-				const uLang::CNormalType& ExpectedClassType = Expr->GetResultType(*Program)->GetNormalType();
-				if (Expr->GetArgument()->GetNodeType() == uLang::EAstNodeType::Literal_String &&
-					ExpectedClassType.IsA<uLang::CClass>())
-				{
-					uLang::CExprString* StringExpr = static_cast<uLang::CExprString*>(Expr->GetArgument().Get());
-					const uLang::CClass* ExpectedClass = &ExpectedClassType.AsChecked<uLang::CClass>();
-					const FSolarisScopeBindingData* ExpectedClassBindingData = ClassDatabase.FindBindingDataForScope(ExpectedClass);
-					ULANG_ASSERT(ExpectedClassBindingData);
-
-					SpawnAssetValidationTask(StringExpr->_String, ExpectedClassBindingData);
-				}
-				else
-				{
-					AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal, "Asset references must be directly specified as string paths.");
-				}
-			}
-		}
-	}
-}
-
-void FCodeGenerator::SpawnAssetValidationTask(const uLang::CUTF8String& AssetPath, const FSolarisScopeBindingData* ClassBindingData)
-{
-	ULANG_ASSERT(ClassBindingData);
-
-	// If asset validation re-enabled, may not require this "_C" change and could instead switch back to simply TSoftObjectPtr<UObject> Reference(FString(AssetPath.AsCString()));
-	// See FORT - 556217 for discussion
-	uLang::CUTF8String BaseAssetPath = AssetPath;
-	uLang::CUTF8StringView BaseAssetView = BaseAssetPath.ToStringView();
-	if (BaseAssetView.EndsWith(uLang::CUTF8String("_C")))
-	{
-		BaseAssetPath = BaseAssetView.SubViewTrimEnd(2);
-	}
-
-	TSoftObjectPtr<UObject> Reference = TSoftObjectPtr<UObject>(FSoftObjectPath(FString(BaseAssetPath.AsCString())));
-
-	// We can't necessarily validate this now, because we may be too early in the engine loading code.  So, defer it until the class we're dependent on has linked
-	ClassDatabase.GetUObjectGenerator().SetVerifyReference(ClassBindingData->UEObject, Reference);
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsicArguments(const uLang::CExprInvocation* Expr)
@@ -6052,27 +5968,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationConstructorFallible(co
 	return bHasReturn? EEmitResult::HasReturn : EEmitResult::HasNoReturn;
 }
 
-void FCodeGenerator::SpawnAssetValidationTask(
-	const FSolarisScopeBindingData* BindingData,
-	const uLang::CDataDefinition& DataDef,
-	const uLang::CExpressionBase& Value)
-{
-	if (!ValidateAssetPathAttrClass)
-	{
-		return;
-	}
-	if (!DataDef.HasAttributeClass(ValidateAssetPathAttrClass, *Program))
-	{
-		return;
-	}
-	if (Value.GetNodeType() != uLang::EAstNodeType::Literal_String)
-	{
-		return;
-	}
-	const uLang::CExprString& StringValue = static_cast<const uLang::CExprString&>(Value);
-	SpawnAssetValidationTask(StringValue._String, BindingData);
-}
-
 // Starting with ObjectProperty, get the runtime class. 
 // Loop to find all parent classes back to AncestorClass
 // Call them in parent-to-child order
@@ -6158,8 +6053,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassArchetypeInstantiationArgum
 					uLang::CUTF8String("Failed to find property for member `%s`.", Name));
 				return EEmitResult::HasError;
 			}
-			SpawnAssetValidationTask(BindingData, ArgumentElement._DataDefinition, *ArgumentValue);
-
 			if (MemberProperty)
 			{
 				EmitAddPropertyToSubobjectExclusionList(InstancingGraphProperty, MemberProperty);
@@ -6319,8 +6212,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiationArgu
 					uLang::CUTF8String("Failed to find property for member `%s`.", Name));
 				return EEmitResult::HasError;
 			}
-
-			SpawnAssetValidationTask(BindingData, ArgumentElement._DataDefinition, *ArgumentValue);
 
 			EmitLetLocalStructMember(MemberProperty, StructProperty);
 
@@ -6785,19 +6676,6 @@ void FCodeGenerator::EmitDeferExitCalls(FScope& Scope)
 		// Create resume point to jump back to
 		ScriptWriter.CommitJump(ResumePoint);
 	}
-}
-
-bool FCodeGenerator::IsIdInScopeStack(uint32 ScopeId) const
-{
-	for (const FScope& Scope : ScopeStack)
-	{
-		if (Scope.ScopeId == ScopeId)
-		{
-			return true;
-		}
-	}
-
-	return false;
 }
 
 void FCodeGenerator::ScopePush()
@@ -8970,13 +8848,6 @@ void FCodeGenerator::EmitIncrementLocalInteger(FProperty* CounterProperty)
 	EmitLocal(CounterProperty);
 	EmitInt64Constant(1);
 	ScriptWriter << EX_EndFunctionParms;
-}
-
-void FCodeGenerator::EmitSetLocalBool(FProperty* BoolProperty, bool Value)
-{
-	ScriptWriter << EX_LetBool;
-	EmitLocal(BoolProperty);
-	ScriptWriter << (Value ? EX_True : EX_False);
 }
 
 FName FCodeGenerator::GenerateNumberedVarName(const FName& NameRoot)

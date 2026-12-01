@@ -86,7 +86,6 @@
 #include <string>
 #endif // WITH_VERSE_COMPILER
 
-#include "SolarisDebugPackageMapping.h"
 #include "VerseDigest.h"
 #include "VerseScriptReflection.h"
 #include "VerseInteropTypes.h"
@@ -1186,45 +1185,6 @@ bool FSolarisModule::GetDebugCallstack(
 			FVersePackageDesc* const* Package = VersePackages->Lookup.Find(VersePackageName);
 			return Package != nullptr ? uLang::CUTF8String("%s/%s", *(*Package)->_DirPath, *PackageRelativePath) : uLang::CUTF8String();
 		}, Options, StackFrame);
-}
-
-TOptional<FString> FSolarisModule::GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const
-{
-#if WITH_VERSE_COMPILER
-	::TArray<FSolMethodDiagnosticLocus> Callstack;
-	Callstack.Reserve(16);	  // Arbitrary size chosen here.
-	const bool bCallstackAvailable = ISolarisModule::Get().GetDebugCallstack(Callstack, Options);
-	if (!bCallstackAvailable || Callstack.IsEmpty())
-	{
-		return TOptional<FString>();
-	}
-
-	// NOTE: (yiliang.siew) To make sure we differentiate Verse runtime errors from code that is copy-pasted in different
-	// locations, but still ends up triggering the same callstack (since it's the same bug), we also hash against the locii.
-	FSHA1 Sha;
-	FSHAHash Hash;
-	for (const FSolMethodDiagnosticLocus& Locus : Callstack)
-	{
-		if (ensureMsgf(!Locus.FunctionName.IsEmpty(), TEXT("A function name was empty in the callstack - skipped!")))
-		{
-			Sha.UpdateWithString(*Locus.FunctionName, Locus.FunctionName.Len());
-		}
-		else
-		{
-			static constexpr char EmptyFunctionName[] = "(Unknown function)";
-			constexpr size_t EmptyFunctionNameNumBytes = std::char_traits<char>::length(EmptyFunctionName) * sizeof(char);
-			Sha.Update(reinterpret_cast<const uint8*>(EmptyFunctionName), EmptyFunctionNameNumBytes);
-		}
-		const FString LocusLocation = Locus.Location.ToString();
-		Sha.UpdateWithString(*LocusLocation, LocusLocation.Len());
-	}
-	Sha.Final();
-	Sha.GetHash(Hash.Hash);
-	return Hash.ToString();
-#else
-	// No Verse, no debug callstack!
-	return TOptional<FString>();
-#endif  // WITH_VERSE_COMPILER
 }
 
 FSolarisModule::ERetrieveVerseRuntimeCallstackResult FSolarisModule::GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const Verse::EDebugCallstackOptions Options, const FString& InCallstack, FText& OutText) const

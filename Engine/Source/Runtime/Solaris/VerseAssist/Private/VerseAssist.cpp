@@ -100,17 +100,6 @@ CUTF8String GetClassText(const CClass* Class, const CSemanticProgram& SemanticPr
 }
 
 /**
- * Get string representation of an interface name
- */
-CUTF8String GetInterfaceText(const CClass* Interface, const CSemanticProgram& SemanticProgram)
-{
-    CUTF8StringBuilder TypeToolTip;
-    TypeToolTip.AppendFormat("%s%s%s", TypeToolTip.IsFilled() ? " : " : "", GetQualifiedNameString(*Interface).AsCString(), GetAttributeText(&Interface->GetAttributes(), SemanticProgram).AsCString());
-
-    return TypeToolTip.MoveToString();
-}
-
-/**
  * Get string representation of a module name
  */
 CUTF8String GetModuleText(const CModule* Module, const CSemanticProgram& SemanticProgram)

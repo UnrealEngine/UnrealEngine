@@ -52,21 +52,10 @@ public:
 	virtual void GetTop(const FString& Path, int64 Limit, UObject* RequestOuter, TArray<FLeaderboardResult>& OutResults) = 0;
 
 	/**
-	 * This function is deprecated and exists only for backwards compatibility reasons. It no longer functions.
-	 */
-	virtual void HandleLeaderboardCreationResult(const FString& Path, bool bSuccess) = 0;
-
-	/**
 	 * Event indicating when a `leaderboard` is constructed (correlating directly with a call to `AddLeaderboard`)
 	 */
 	DECLARE_EVENT_ThreeParams(ISolarisModule, FOnLeaderboardConstructedStaged, const FString& Path, FAddLeaderboardConnectedCallback OnConnected, FAddLeaderboardInitializedCallback OnInitialized);
 	virtual FOnLeaderboardConstructedStaged& OnLeaderboardConstructedStaged() = 0;
-
-	/**
-	 * Deprectated legacy event indicating when a `leaderboard` is constructed. Use 'OnLeaderboardConstructedStaged' instead
-	 */
-	DECLARE_EVENT_OneParam(ISolarisModule, FOnLeaderboardConstructed, const FString& Path);
-	virtual FOnLeaderboardConstructed& OnLeaderboardConstructed() = 0;
 
 	/**
 	 * Event indicating when a `leaderboard` is removed (correlating directly with a call to `RemoveLeaderboard`)

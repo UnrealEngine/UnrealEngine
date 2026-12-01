@@ -17,7 +17,6 @@ public:
 
     // Common Methods
 
-    CNamed()                                             {}
     explicit CNamed(const CSymbol& Name) : _Name(Name)   {}
     CNamed(const CNamed& Source) : _Name(Source._Name)   {}
     CNamed & operator=(const CNamed & Source)            { _Name = Source._Name; return *this; }
@@ -28,22 +27,15 @@ public:
 
     // Comparison Methods - used for sorting etc.
 
-    EEquate Compare(const CSymbol& Name) const           { return _Name.Compare(Name); }
     bool operator==(const CSymbol& Name) const           { return _Name == Name; }
     bool operator!=(const CSymbol& Name) const           { return _Name != Name; }
-    bool operator<=(const CSymbol& Name) const           { return _Name <= Name; }
-    bool operator>=(const CSymbol& Name) const           { return _Name >= Name; }
-    bool operator<(const CSymbol& Name) const            { return _Name < Name; }
-    bool operator>(const CSymbol& Name) const            { return _Name > Name; }
 
     // Accessor Methods
 
     const CSymbol& GetName() const                       { return _Name; }
-    SymbolId       GetNameId() const                     { return _Name.GetId(); }
 
     CUTF8StringView AsNameStringView() const             { return _Name.AsStringView(); }
     const char*     AsNameCString() const                { return _Name.AsCString(); }
-    UTF8Char        AsNameFirstByte() const              { return _Name.FirstByte(); }
 
 protected:
 

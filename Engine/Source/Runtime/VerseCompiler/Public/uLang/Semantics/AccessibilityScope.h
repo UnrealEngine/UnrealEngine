@@ -49,7 +49,6 @@ struct SAccessibilityScope
     }
 
     bool IsMoreAccessibleThan(const SAccessibilityScope& Other, const uint32_t UploadedAtFnVersion) const { return !IsSubsetOf(Other, UploadedAtFnVersion); }
-    bool IsLessAccessibleThan(const SAccessibilityScope& Other, const uint32_t UploadedAtFnVersion) const { return Other.IsMoreAccessibleThan(*this, UploadedAtFnVersion); }
     VERSECOMPILER_API bool IsSubsetOf(const SAccessibilityScope& Other, const uint32_t UploadedAtFnVersion) const;
     VERSECOMPILER_API CUTF8String Describe() const;
 };

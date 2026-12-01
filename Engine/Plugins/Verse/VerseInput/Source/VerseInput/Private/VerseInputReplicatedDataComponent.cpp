@@ -1358,14 +1358,6 @@ void UVerseReplicatedInputDataComponent::TickComponent(float DeltaTime, enum ELe
 	}
 }
 
-void UVerseReplicatedInputDataComponent::Server_ProcessTick()
-{
-	// Ensure that we are only ticking on the server for now
-	ensure(GetNetMode() < NM_Client);
-
-	Server_ProcessPendingInputActionBindingChanges();
-}
-
 void UVerseReplicatedInputDataComponent::Client_ProcessTick()
 {
 #if !PLATFORM_DESKTOP

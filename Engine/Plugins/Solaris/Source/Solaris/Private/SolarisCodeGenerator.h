@@ -737,7 +737,6 @@ private:
 		// Origin points to store address just prior to `defer` block
 		TArray<FScriptWriter::LabelId, TInlineAllocator<16>> JumpLabels;
 
-		bool IsJumpTarget() const { return JumpLabels.Num() > 0; }
 
 		virtual EEmitResult Process(FCodeGenerator* CodeGen) { return EEmitResult::HasNoReturn; }
 	};
@@ -1009,11 +1008,6 @@ private:
 
 	EEmitResult EmitInvocationConstructorFallible(const uLang::CExprInvocation*, FProperty* ResultDestination);
 
-	void SpawnAssetValidationTask(
-		const FSolarisScopeBindingData*,
-		const uLang::CDataDefinition& DataDef,
-		const uLang::CExpressionBase& Value);
-
 	void EmitBlockFunctionInvocations(
 		const uLang::CExpressionBase* Expr,
 		const uLang::CClass* AncestorClass,
@@ -1122,10 +1116,6 @@ private:
 	EEmitResult EmitAssignment(const uLang::CExprAssignment* Expr, FProperty* ResultDestination);
 	/** ConvertedMap is set when the map is a reflected field whose key or value layout converts: the key and value are then narrowed to it. */
 	EEmitResult EmitMapRefCallAssignment(const uLang::CExprAssignment&, FProperty* ResultDestination, FMapProperty* ConvertedMap = nullptr);
-
-	EEmitResult EmitClassVarPostAssignmentHookCall(FProperty* ObjectProperty, FProperty* MemberProperty);
-	void EmitClassVarPostAssignmentImplicitHookCallBegin();
-	void EmitClassVarPostAssignmentImplicitHookCallEnd();
 
 	EEmitResult EmitClassVarProxyCreate(
 		const uLang::CExprIdentifierData* Expr,
@@ -1302,10 +1292,6 @@ private:
 	bool CanEmitMessageLiteral(const uLang::CExprInvocation* Expr);
 	/** Emits a MakeMessageLiteral invocation with literal arguments as a direct EX_FinalFunction call with an in-place argument tuple. The result destination must already have been emitted. */
 	void EmitMessageLiteral(const uLang::CExprInvocation* Expr);
-	/** Validates asset path arguments. */
-	void ValidateInvocationAssetPathArguments(const uLang::CExprInvocation* Expr);
-	/** Creates the asset validation task and adds it to the linker task graph */
-	void SpawnAssetValidationTask(const uLang::CUTF8String& AssetPath, const FSolarisScopeBindingData* ClassBindingData);
 	EEmitResult EmitInvocationIntrinsicArguments(const uLang::CExprInvocation*);
 	EEmitResult EmitInvocationIntrinsicSingleArgumentTuple(const uLang::CExpressionBase*, const uLang::CTupleType*);
 	/** Emits the context for a function call or reference. */
@@ -1320,9 +1306,6 @@ private:
 
 	/** Increment a local integer variable */
 	void EmitIncrementLocalInteger(FProperty* CounterProperty);
-
-	/** Set a local boolean to a given value */
-	void EmitSetLocalBool(FProperty* BoolProperty, bool Value);
 
 	/** Creates a local variable */
 	FName GenerateNumberedVarName(const FName& NameRoot);
@@ -1444,9 +1427,6 @@ private:
 	void ScopePush();
 
 	uint32 GetCurrentScopeId() const  { return ScopeCurrent ? ScopeCurrent->ScopeId : 0; };
-
-	/** Determine if scope with specified id is still present.  */
-	bool IsIdInScopeStack(uint32 ScopeId) const;
 
 	/** Determines if any defers have been encountered up to and including the specified scope. */
 	bool IsDeferWithinScope(uint32 ScopeId) const;
@@ -1667,9 +1647,6 @@ private:
 	 */
 	void SetupFunctionCallLinkDependency(const uLang::CFunction& Callee, const uLang::CExpressionBase* Locus);
 
-	/** Attribute that specifies that we should try, if possible, to validate a string literal path for an asset */
-	uLang::CClass* ValidateAssetPathAttrClass = nullptr;
-
 	/** Cached EmitResult from the last EmitExpression() call. Used when closing the generator to verify there were no errors. */
 	EEmitResult WorkingEmitResult = EEmitResult::HasNoReturn;
 
@@ -1699,7 +1676,6 @@ private:
 	static const FName VarNameAsyncEndCount;
 	static const FName VarNameAsyncResult;
 	static const FName VarNameAsyncTask;
-	static const FName VarNameAsyncTaskClass;
 	static const FName VarNameCallee;
 	static const FName VarNameLeftHandSide;
 	static const FName VarNameRightHandSide;
@@ -1719,12 +1695,7 @@ private:
 	static const FName VarNameReflectedTemp;
 	static const FName VarNameOverrideArgument;
 	static const FName VarNameOverrideResult;
-	static const FName VarNameLoopAsyncNext;
-	static const FName VarNameLoopAsyncNextTemp;
 	static const FName VarNameRushResult;
-	static const FName VarNameModuleScopedVar;
-	static const FName VarNameModuleScopedVarKey;
-	static const FName VarNameModuleScopedVarValue;
 	static const FName VarNameAssignmentScratch;
 	static const FName VarNameTEMP;
 };

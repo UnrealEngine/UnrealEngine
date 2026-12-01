@@ -612,19 +612,6 @@ FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 	return Result;
 }
 
-FOpResult VNativeRef::SetNonTransactionally(FAllocationContext Context, VValue Value)
-{
-	void* Container;
-	FProperty* Property;
-	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
-	if (Container == nullptr)
-	{
-		return {FOpResult::Error};
-	}
-	// Note: if/when we allow the GC to terminate during transactions, this must pass the base UObject or VNativeStruct.
-	return Set<EWriteMode::NonTransactional>(Context, nullptr, Container, Property, Value);
-}
-
 template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
 template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
 template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);

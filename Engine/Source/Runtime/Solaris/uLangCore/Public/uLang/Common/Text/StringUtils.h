@@ -32,6 +32,4 @@ namespace uLang
     ULANGCORE_API bool HasTrailingNewLine(const CUTF8StringView& Text);
 
     ULANGCORE_API int32_t GetCurrentIndentationLevel(const int32_t IndentSize, const CUTF8StringView& Text);
-
-    ULANGCORE_API CUTF8String FindLongestCommonPrefix(const TArray<CUTF8String> Strings);
 }

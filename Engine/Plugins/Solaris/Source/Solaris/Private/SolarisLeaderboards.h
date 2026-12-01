@@ -35,13 +35,8 @@ public:
 
 	void GetTop(const FString& Path, int64 Limit, UObject* RequestOuter, TArray<ISolarisLeaderboards::FLeaderboardResult>& OutResults) override;
 
-	void HandleLeaderboardCreationResult(const FString& Path, bool bSuccess) override {}
-
 	DECLARE_DERIVED_EVENT(ISolarisModule, ISolarisLeaderboards::FOnLeaderboardConstructedStaged, FOnLeaderboardConstructedStaged);
 	virtual FOnLeaderboardConstructedStaged& OnLeaderboardConstructedStaged() override;
-
-	DECLARE_DERIVED_EVENT(ISolarisLeaderboards, ISolarisLeaderboards::FOnLeaderboardConstructed, FOnLeaderboardConstructed);
-	FOnLeaderboardConstructed& OnLeaderboardConstructed() override;
 
 	DECLARE_DERIVED_EVENT(ISolarisLeaderboards, ISolarisLeaderboards::FOnLeaderboardRemoved, FOnLeaderboardRemoved);
 	FOnLeaderboardRemoved& OnLeaderboardRemoved() override;
@@ -54,7 +49,6 @@ public:
 
 private:
 	FOnLeaderboardConstructedStaged OnLeaderboardConstructedStagedEvent;
-	FOnLeaderboardConstructed OnLeaderboardConstructedEvent;
 	FOnLeaderboardRemoved OnLeaderboardRemovedEvent;
 	FOnLeaderboardStatWritten OnLeaderboardStatWrittenEvent;
 	FOnLeaderboardTopRequested OnLeaderboardTopRequestedEvent;

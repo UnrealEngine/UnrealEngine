@@ -59,20 +59,9 @@ namespace VerseSpatialMath
 	// Convert a direction or location from UE's XYZ coordinates to Verse's LUF coordinates
 	VERSESPATIALMATH_API FVVector3 FromDVector(const UE::Math::TVector<double>& V);
 
-	// Convert a FVector of scalars to an FVVector3 of scalars (no mangling necessary)
-	VERSESPATIALMATH_API FVVector3 FromScalarDVector(const UE::Math::TVector<double>& V);
-
-	// Convert an "axis of rotation" vector from UE's XYZ, left-handed winding to Verse's LUF, right-handed winding
-	VERSESPATIALMATH_API FVVector3 FromAxisDVector(const UE::Math::TVector<double>& V);
-
 	// Convert a direction or location from Verse's LUF to UE's XYZ coordinates
 	VERSESPATIALMATH_API UE::Math::TVector<double> ToDVector(const FVVector3& V);
 
-	// Convert a FVVector3 of scalars to an FVector (no mangling necessary)
-	VERSESPATIALMATH_API UE::Math::TVector<double> ToScalarDVector(const FVVector3& V);
-
-	// Convert an "axis of rotation" vector from verse's LUF, right-handed winding to UE's XYZ, left-handed winding
-	VERSESPATIALMATH_API UE::Math::TVector<double> ToAxisDVector(const FVVector3& V);
 	VERSESPATIALMATH_API FString ToString(const FVVector3& V);
 	VERSESPATIALMATH_API bool IsEqual(const FVVector3& A, const FVVector3& B, double Tolerance = DOUBLE_SMALL_NUMBER);
 }

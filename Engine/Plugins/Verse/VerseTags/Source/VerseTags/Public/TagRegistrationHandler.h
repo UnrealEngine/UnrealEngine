@@ -126,8 +126,6 @@ private:
 	FDelegateHandle OnScriptBuildStartedHandle;
 
 	FDelegateHandle OnScriptBuildCompleteHandle;
-
-	bool bFirstTimeCompileCompleted = false;
 #endif // #if WITH_EDITOR
 };
 

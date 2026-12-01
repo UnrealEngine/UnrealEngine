@@ -84,11 +84,6 @@ public:
 
     // The remaining relations can be inferred from the relations above.
     
-    static bool FloatNotEqual(double Left, double Right)
-    {
-        return !FloatEqual(Left, Right);
-    }
-
     static bool FloatGreater(double Left, double Right)
     {
         return FloatLess(Right, Left);

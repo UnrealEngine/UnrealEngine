@@ -7,7 +7,6 @@
 
 #define UE_API VERSEASSETS_API
 
-class FMeshPartValidator;
 class FMeshPartValidatorCumulative;
 class UBodySetup;
 struct FKAggregateGeom;

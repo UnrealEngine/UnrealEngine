@@ -83,13 +83,6 @@ namespace Verse
 	ENUM_CLASS_FLAGS(EDebugCallstackOptions)
 }
 
-struct SSolarisBackendConfig
-{
-	FString PackagePrefix; // Prefix to be prepended for all packages of generated UClasses
-	uint32_t PackageRevision = 0; // Common semantic revision of all generated packages
-	TFunction<void(UVerseClass*)> OnClassInUse = nullptr; // Called whenever the backend generates or reuses a UClass
-};
-
 DECLARE_DELEGATE_RetVal(bool, FOnIsExperimentalAllowed);
 DECLARE_DELEGATE_RetVal_OneParam(TOptional<TArray<TSharedRef<IPlugin>>>, FOnRequestPluginOverriddenDependencies, const TSharedRef<IPlugin>);
 DECLARE_DELEGATE_TwoParams(FOnPluginOverriddenDependenciesUpdated, const TSharedRef<IPlugin>, const TOptional<TArray<TSharedRef<IPlugin>>>);
@@ -343,11 +336,6 @@ public:
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
 		const Verse::EDebugCallstackOptions Options,
 		const FFrame* StackFrame = nullptr) const = 0;
-	/**
-	 * Generates a portable callstack hash for the current debug callstack that can be used to identify similar runtime error occurrences.
-	 * (i.e. this is used in Crash Reporter to identify similar Verse runtime error events.)
-	 */
-	virtual TOptional<FString> GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const = 0;
 
 	enum class ERetrieveVerseRuntimeCallstackResult : uint8_t
 	{

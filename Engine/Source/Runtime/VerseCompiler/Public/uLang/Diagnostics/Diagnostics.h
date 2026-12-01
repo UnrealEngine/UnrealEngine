@@ -250,7 +250,6 @@ class CDiagnostics : public CSharedMix
 public:
 
     // Just warnings (no info or errors)
-    bool                            HasWarnings() const { return _Glitches.ContainsByPredicate([](const SGlitch* Glitch) -> bool { return Glitch->_Result.IsWarning(); }); }
     VERSECOMPILER_API int32_t                         GetWarningNum() const;
 
     // Just errors (no info or warnings)
@@ -261,7 +260,6 @@ public:
     bool                            HasGlitches() const { return _Glitches.IsFilled(); }
     int32_t                         GetGlitchNum() const { return _Glitches.Num(); }
     const TSRefArray<SGlitch>&      GetGlitches() const { return _Glitches; }
-    bool                            IsGlitchWithId(uintptr_t VstIdentifier) const { return _Glitches.ContainsByPredicate([VstIdentifier](const SGlitch* Glitch) -> bool { return Glitch->_Locus._VstIdentifier == VstIdentifier; }); }
 
     bool HasUseOfExperimentalDefinition() const { return !_Statistics.UsesOfExperimentalDefinitions.IsEmpty(); }
     bool HasUseOfDeprecatedDefinition() const { return !_Statistics.UsesOfDeprecatedDefinitions.IsEmpty(); }

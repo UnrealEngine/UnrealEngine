@@ -183,11 +183,6 @@ public:
 
     static const TUTF8String& GetEmpty();
 
-protected:
-
-    int32_t InputByteIdxToDirectIdx(int32_t InIdx) const                   { return _String.InputByteIdxToDirectIdx(InIdx); }
-    bool    InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const  { return _String.InputByteIdxSpan(InOutIdx, InOutSpan); }
-
 private:
 
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>

@@ -14,8 +14,6 @@ bool SendUint32BE(ISocket&, uint32);
 
 TUniquePtr<char[]> RecvCharArray(ISocket&, uint32);
 
-TOptional<FString> RecvString(ISocket&);
-
 // Callers must keep other sends from interleaving with this one.
 bool SendString(ISocket&, const FString&);
 

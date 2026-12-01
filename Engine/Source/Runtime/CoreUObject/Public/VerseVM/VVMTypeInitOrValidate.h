@@ -19,14 +19,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogVerseValidation, Log, All);
 
 namespace Verse
 {
-struct FInitOrValidateUEnum;
-struct FInitOrValidateUVerseEnum;
-struct FInitOrValidateUStruct;
-struct FInitOrValidateUScriptStruct;
-struct FInitOrValidateUVerseStruct;
-struct FInitOrValidateUClass;
-struct FInitOrValidateUVerseClass;
-
 enum class EAddInterfaceType : uint8
 {
 	Direct,
@@ -43,14 +35,6 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE FInitOrValidateUField
 	virtual ~FInitOrValidateUField() = default;
 
 	UField* GetField() const { return Field; }
-
-	virtual const FInitOrValidateUEnum* AsUEnum() const { return nullptr; }
-	virtual const FInitOrValidateUVerseEnum* AsUVerseEnum() const { return nullptr; }
-	virtual const FInitOrValidateUStruct* AsUStruct() const { return nullptr; }
-	virtual const FInitOrValidateUScriptStruct* AsUScriptStruct() const { return nullptr; }
-	virtual const FInitOrValidateUVerseStruct* AsUVerseStruct() const { return nullptr; }
-	virtual const FInitOrValidateUClass* AsUClass() const { return nullptr; }
-	virtual const FInitOrValidateUVerseClass* AsUVerseClass() const { return nullptr; }
 
 	bool IsValidating() const { return bIsValidating; }
 	bool IsInitializing() const { return !bIsValidating; }
@@ -168,8 +152,6 @@ struct FInitOrValidateUEnum : FInitOrValidateUField
 	{
 	}
 
-	virtual const FInitOrValidateUEnum* AsUEnum() const override { return this; }
-
 	COREUOBJECT_API void SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType) const;
 
 	UEnum* GetUEnum() const { return static_cast<UEnum*>(Field.Get()); }
@@ -182,8 +164,6 @@ struct FInitOrValidateUVerseEnum : FInitOrValidateUEnum
 	{
 	}
 
-	virtual const FInitOrValidateUVerseEnum* AsUVerseEnum() const override { return this; }
-
 	UVerseEnum* GetUVerseEnum() const { return static_cast<UVerseEnum*>(Field.Get()); }
 };
 
@@ -193,8 +173,6 @@ struct FInitOrValidateUStruct : FInitOrValidateUField
 		: FInitOrValidateUField(InStruct, bInIsValidating)
 	{
 	}
-
-	virtual const FInitOrValidateUStruct* AsUStruct() const override { return this; }
 
 	COREUOBJECT_API void SetSuperStruct(UClass* SuperStruct) const;
 
@@ -208,8 +186,6 @@ struct FInitOrValidateUScriptStruct : FInitOrValidateUStruct
 	{
 	}
 
-	virtual const FInitOrValidateUScriptStruct* AsUScriptStruct() const override { return this; }
-
 	UScriptStruct* GetUScriptStruct() const { return static_cast<UScriptStruct*>(Field.Get()); }
 };
 
@@ -219,8 +195,6 @@ struct FInitOrValidateUVerseStruct : FInitOrValidateUScriptStruct
 		: FInitOrValidateUScriptStruct(InVerseStruct, bInIsValidating)
 	{
 	}
-
-	virtual const FInitOrValidateUVerseStruct* AsUVerseStruct() const override { return this; }
 
 	COREUOBJECT_API void SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const;
 	COREUOBJECT_API void ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const;
@@ -235,8 +209,6 @@ struct FInitOrValidateUClass : FInitOrValidateUStruct
 	{
 	}
 
-	virtual const FInitOrValidateUClass* AsUClass() const override { return this; }
-
 	COREUOBJECT_API void SetClassFlags(EClassFlags ClassFlags, bool bSetFlags, const TCHAR* What) const;
 	COREUOBJECT_API void SetClassFlagsNoValidate(EClassFlags ClassFlags, bool bSetFlags) const;
 
@@ -249,8 +221,6 @@ struct FInitOrValidateUVerseClass : FInitOrValidateUClass
 		: FInitOrValidateUClass(InVerseClass, bInIsValidating)
 	{
 	}
-
-	virtual const FInitOrValidateUVerseClass* AsUVerseClass() const override { return this; }
 
 	COREUOBJECT_API void SetVerseClassFlags(uint32 ClassFlags, bool bSetFlags, const TCHAR* What) const;
 	COREUOBJECT_API void ForceVerseClassFlags(uint32 ClassFlags, bool bSetFlags) const;

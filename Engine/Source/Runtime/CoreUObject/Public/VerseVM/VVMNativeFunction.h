@@ -94,18 +94,6 @@ struct FVerseIgnoredResult
 
 namespace _Verse_Private___
 {
-// Map C++ parameter types to the types used to store them in the BPVM param struct.
-template <typename ParamType>
-struct TVerseParamTypeInfo
-{
-	using LocalType = ParamType;
-};
-template <typename DereferencedParamType>
-struct TVerseParamTypeInfo<const DereferencedParamType&>
-{
-	using LocalType = DereferencedParamType;
-};
-
 struct FPropertyGuard
 {
 	FPropertyGuard(const FProperty* InProperty, void* InBuffer)

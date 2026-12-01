@@ -12,9 +12,6 @@ class FVersePackagePaths
 {
 public:
 
-	// Analogous to `FPaths::ProjectContentDir` for published content
-	static UE_API FString ProjectPublishedContentDir();
-
 	// Analogous to `IPlugin:GetBaseDir` for cached module version content.
 	static UE_API FString GetVersionsDir(const FString& BaseDir);
 

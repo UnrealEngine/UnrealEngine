@@ -22,7 +22,6 @@ class USolarisArrayLibrary : public UObject
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(CustomThunk) static void Empty(const TArray<FGenericElementType>& array);
 	UFUNCTION(CustomThunk) static int64 Add(const TArray<FGenericElementType>& array, const FGenericElementType& new_item);
 	UFUNCTION(CustomThunk) static int64 Length(const TArray<FGenericElementType>& array);
 	UFUNCTION(CustomThunk) static void Move(const TArray<FGenericElementType>& Target, const TArray<FGenericElementType>& Source);
@@ -32,7 +31,6 @@ public:
 	UFUNCTION(CustomThunk) static /*FGenericElementType*/ void UnsafeCall(const TArray<FGenericElementType>& Array, int64 Index);
 	UFUNCTION(CustomThunk) static /*FReferenceProperty*/ void RefCall(const TArray<FGenericElementType>& Array, int64 Index);
 
-	DECLARE_FUNCTION(execEmpty);
 	DECLARE_FUNCTION(execAdd);
 	DECLARE_FUNCTION(execLength);
 	DECLARE_FUNCTION(execCall);

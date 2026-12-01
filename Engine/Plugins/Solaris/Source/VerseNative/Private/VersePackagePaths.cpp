@@ -5,11 +5,6 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 
-FString FVersePackagePaths::ProjectPublishedContentDir()
-{
-	return GetPublishedContentDir(FPaths::ProjectDir());
-}
-
 FString FVersePackagePaths::GetVersionsDir(const FString& BaseDir)
 {
 	return BaseDir / VersionsSubPath;

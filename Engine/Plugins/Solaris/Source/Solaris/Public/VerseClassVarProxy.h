@@ -88,7 +88,6 @@ public:
 	};
 
 	UE_API void SetResultType(FProperty* Type, FValue::EOuter Outer);
-	UE_API void CopyResult(void* Dest, void* Src);
 
 	TWeakObjectPtr<UObject> Obj;
 	const TAccessors* Accessors{};

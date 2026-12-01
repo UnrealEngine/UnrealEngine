@@ -5,7 +5,6 @@
 #include "uLang/SourceProject/SourceDataProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
-#include "uLang/Common/Misc/Archive.h"
 #include "HAL/IConsoleManager.h"
 
 static FAutoConsoleVariable CVarShowBuiltInVerseSource(TEXT("verse.ShowBuiltInSource"), false, TEXT("When true, surface built-in Verse packages as their on-disk source rather than amalgamating them under shared digest folders."), EConsoleVariableFlags::ECVF_Default);
@@ -79,15 +78,6 @@ void CSourcePackage::SetDependencyPackages(TArray<CUTF8String>&& PackageNames)
 void CSourcePackage::AddDependencyPackage(const CUTF8StringView& PackageName)
 {
     _Settings._DependencyPackages.Add(PackageName);
-}
-
-void CSourcePackage::TruncateVniDestDir()
-{
-    CUTF8StringView VniParentDir, VniBaseDir;
-    if (_Settings._VniDestDir)
-    {
-        _Settings._VniDestDir = FilePathUtils::GetFileName(*_Settings._VniDestDir);
-    }
 }
 
 bool CSourcePackage::RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet)
@@ -191,14 +181,6 @@ bool CSourceProject::RemoveSnippet(const TSRef<ISourceSnippet>& Snippet)
     }
 
     return false;
-}
-
-void CSourceProject::TruncateVniDestDirs()
-{
-    for (const SPackage& Package : _Packages)
-    {
-        Package._Package->TruncateVniDestDir();
-    }
 }
 
 TArray<EVerseDialect> CSourceProject::ComputePackageDialects(EVerseDialect BuildDialect) const

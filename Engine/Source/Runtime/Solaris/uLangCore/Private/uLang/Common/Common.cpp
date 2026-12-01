@@ -14,15 +14,6 @@ const CAllocatorInstance GSystemAllocatorInstance(
     [](const CAllocatorInstance *, void * Memory) { GSystemParams._HeapFree(Memory); }
 );
 
-bool operator==(const SSystemParams& Lhs, const SSystemParams& Rhs)
-{
-    return Lhs._APIVersion == Rhs._APIVersion &&
-        Lhs._HeapMalloc == Rhs._HeapMalloc &&
-        Lhs._HeapFree == Rhs._HeapFree &&
-        Lhs._HeapRealloc == Rhs._HeapRealloc &&
-        Lhs._AssertFailed == Rhs._AssertFailed;
-}
-
 EResult Initialize(const SSystemParams & Params)
 {
     GSystemParams = Params;

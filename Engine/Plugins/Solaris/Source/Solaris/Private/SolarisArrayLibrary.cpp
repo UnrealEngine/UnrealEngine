@@ -158,23 +158,6 @@ void USolarisArrayLibrary::Internal_Concat(void* TargetArray, const void* LhsArr
 	}
 }
 
-DEFINE_FUNCTION(USolarisArrayLibrary::execEmpty)
-{
-	Stack.MostRecentProperty = nullptr;
-	Stack.StepCompiledIn<FArrayProperty>(NULL);
-	void* ArrayAddr = Stack.MostRecentPropertyAddress;
-	FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Stack.MostRecentProperty);
-	if (!ArrayProperty)
-	{
-		Stack.bArrayContextFailed = true;
-		return;
-	}
-	P_FINISH;
-	P_NATIVE_BEGIN;
-	Internal_Empty(ArrayAddr, ArrayProperty);
-	P_NATIVE_END;
-}
-
 DEFINE_FUNCTION(USolarisArrayLibrary::execAdd)
 {
 	Stack.MostRecentProperty = nullptr;

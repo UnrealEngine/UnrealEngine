@@ -34,23 +34,6 @@ enum class EArrayType : uint8
 	Char32
 };
 
-inline const char* ArrayTypeToString(EArrayType ArrayType)
-{
-	switch (ArrayType)
-	{
-		case EArrayType::None:
-			return "None";
-		case EArrayType::VValue:
-			return "VValue";
-		case EArrayType::Int32:
-			return "Int32";
-		case EArrayType::Char8:
-			return "Char8";
-		case EArrayType::Char32:
-			return "Char32";
-	}
-}
-
 inline bool IsNullTerminatedString(EArrayType Type)
 {
 	return Type == EArrayType::Char8;
@@ -381,7 +364,6 @@ public:
 	AUTORTFM_ENABLE uint32 Num() const { return Buffer.Get().Num(); }
 	uint32 Capacity() const { return Buffer.Get().Capacity(); }
 	bool IsInBounds(uint32 Index) const;
-	bool IsInBounds(const VInt& Index, const uint32 Bounds) const;
 	VValue GetValue(uint32 Index) const;
 
 	template <EWriteMode WriteMode = EWriteMode::NonTransactional>

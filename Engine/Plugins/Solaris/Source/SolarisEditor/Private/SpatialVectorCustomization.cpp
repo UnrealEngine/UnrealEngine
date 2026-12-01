@@ -105,7 +105,6 @@ void FSpatialVectorCustomization::GetSortedChildren(TSharedRef<IPropertyHandle> 
 			ComponentDisplayParams[OutChildren.Num()] = FComponentDisplayParams
 			{
 				.Axis = SetupParams->Axis,
-				.UnderlyingComponentIndex = Index
 			};
 			PropertyHandles[OutChildren.Num()] = VectorChildren[Index];
 			OutChildren.Add(VectorChildren[Index].ToSharedRef());

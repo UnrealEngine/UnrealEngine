@@ -164,11 +164,6 @@ inline bool IsExternallyWritable(EPersistenceExternalAccess Arg)
 	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Write);
 }
 
-inline bool IsExternallyReadable(EPersistenceExternalAccess Arg)
-{
-	return static_cast<uint8>(Arg) & static_cast<uint8>(EPersistenceExternalAccess::Read);
-}
-
 class IVersePersistence
 {
 protected:

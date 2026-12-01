@@ -34,8 +34,6 @@
 #include "VerseVM/VVMGlobalProgram.h"
 #endif
 
-#define WITH_VCLASS_VERIFY (!UE_BUILD_TEST && !UE_BUILD_SHIPPING)
-
 #define V_ASSERTF(Condition,...) checkf(Condition, ##__VA_ARGS__)
 
 #define V_CONCAT_IMPL(X, Y) X ## Y
@@ -495,11 +493,9 @@
 #define V_EXEC_CONTEXT_PARAM verse::FExecutionContext _V_EXEC_CONTEXT_PARAM_NAME
 
 #if WITH_VERSE_BPVM
-#define V_SAFE_INSTANCE_CONTEXT()	this
 #define V_SAFE_STATIC_CONTEXT()		Registrar::Registration->SafeContext(GetMutableDefault<ThisClass>())
 #define V_SAFE_INTERFACE_CONTEXT()	Registrar::Registration->SafeContext(Self)
 #else
-#define V_SAFE_INSTANCE_CONTEXT()	this
 #define V_SAFE_INTERFACE_CONTEXT()	Self
 #endif
 
@@ -563,7 +559,6 @@ struct TStructOpsTypeTraits<CppStruct> : TStructOpsTypeTraitsBase2<CppStruct>
 
 #define V_HAS_METHOD(ClassName, MangledFunctionName) THasFunction_##MangledFunctionName<ClassName>::Value
 #define V_STATIC_ASSERT_HAS_METHOD(ClassName, MangledFunctionName, DeclString)    static_assert(V_HAS_METHOD(ClassName, MangledFunctionName), #ClassName " is missing the following method declaration: " DeclString ";")
-#define V_STATIC_ASSERT_HAS_COROUTINE(ClassName, MangledFunctionName, DeclString) static_assert(V_HAS_METHOD(ClassName, MangledFunctionName), #ClassName " is missing the following coroutine declaration: " DeclString ";")
 
 #define V_DECLARE_HAS_DATA(DataName, MangledDataName, DataType) \
 	template<class C> struct THasData_##DataName \
@@ -832,11 +827,6 @@ struct TStructOpsTypeTraits<CppStruct> : TStructOpsTypeTraitsBase2<CppStruct>
 //Create verse property event variables
 #define V_DEFINE_EDIT_PROPERTY(Base, Property) \
 	const FName UEName_##Property = ::Verse::Names::VersePropToUEFName(TEXT(#Property)); \
-	FProperty* Property_##Property = Base->GetClass()->FindPropertyByName(UEName_##Property); \
-	ensureMsgf(Property_##Property, TEXT("Failed to find the verse property %s. Was it renamed?"), TEXT(#Property));
-
-#define V_DEFINE_EDIT_PROPERTY_CRC(Base, Property, Crc) \
-	const FName UEName_##Property = ::Verse::Names::VersePropToUEFName(TEXT(#Property), TEXT(Crc)); \
 	FProperty* Property_##Property = Base->GetClass()->FindPropertyByName(UEName_##Property); \
 	ensureMsgf(Property_##Property, TEXT("Failed to find the verse property %s. Was it renamed?"), TEXT(#Property));
 

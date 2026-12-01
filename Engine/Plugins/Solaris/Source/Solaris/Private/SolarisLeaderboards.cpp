@@ -54,11 +54,6 @@ FSolarisLeaderboards::FOnLeaderboardConstructedStaged& FSolarisLeaderboards::OnL
 	return OnLeaderboardConstructedStagedEvent;
 }
 
-FSolarisLeaderboards::FOnLeaderboardConstructed& FSolarisLeaderboards::OnLeaderboardConstructed()
-{
-	return OnLeaderboardConstructedEvent;
-}
-
 FSolarisLeaderboards::FOnLeaderboardRemoved& FSolarisLeaderboards::OnLeaderboardRemoved()
 {
 	return OnLeaderboardRemovedEvent;

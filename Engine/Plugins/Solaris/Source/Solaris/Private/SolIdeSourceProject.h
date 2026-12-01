@@ -11,8 +11,6 @@
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
 
-struct FSolarisDebugPackageMapping;
-
 class FSolIdeSourceProject : public ISolIdeSourceProject, public TSharedFromThis<FSolIdeSourceProject>
 {
 
@@ -22,12 +20,9 @@ public:
 
 	virtual const uLang::TSRef<uLang::CSourceProject>& GetProject() const override { return Project; }
 
-	SOLARIS_API void GetPackageMapping(FSolarisDebugPackageMapping& OutPackageMapping) const;
-
 protected:
 	//~ Begin ISolIdeSourceProject interface
 	SOLARIS_API virtual FString GetProjectName() const override;
-	AUTORTFM_DISABLE SOLARIS_API virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const override;
 	AUTORTFM_ENABLE SOLARIS_API virtual TArray<FString> HackGetAllVModuleFiles() const override;
 	AUTORTFM_DISABLE SOLARIS_API virtual void Filter(uint32 PackageTypeFlags) override;
 	SOLARIS_API virtual bool RequiresInternalAPI() const override;

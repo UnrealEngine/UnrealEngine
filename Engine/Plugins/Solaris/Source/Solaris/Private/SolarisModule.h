@@ -18,7 +18,6 @@
 #include "VerseScope.h"
 #include "VerseContentScope.h"
 #include "AssetRegistry/AssetData.h"
-#include "SolarisDebugPackageMapping.h"
 
 #if WITH_VERSE_COMPILER
 #include "Containers/Set.h"
@@ -215,7 +214,6 @@ private:
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,
 		Verse::EDebugCallstackOptions Options,
 		const FFrame* StackFrame = nullptr) const override;
-	virtual TOptional<FString> GetDebugCallstackHash(const Verse::EDebugCallstackOptions Options) const override;
 
 	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(const Verse::ERuntimeDiagnostic Code, const FText& Msg, const Verse::EDebugCallstackOptions Options, const FString& Callstack, FText& OutText) const override;
 	virtual ERetrieveVerseRuntimeCallstackResult GetVerseRuntimeCallstackAsText(
@@ -409,7 +407,6 @@ private:
 	TArray<FVersePackageDesc> GatherAllVniPackages(TArrayView<const FVniPackageDesc*> RootPackages) const;
 
 	TUniquePtr<Verse::Assets::FKnownAssetTypes> KnownAssetTypes; // Cached database of known asset types
-	TSet<uLang::CUTF8String> VerseReservedWords;
 
 	AUTORTFM_DISABLE virtual void RegisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override) override;
 	AUTORTFM_DISABLE virtual void UnregisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override) override;

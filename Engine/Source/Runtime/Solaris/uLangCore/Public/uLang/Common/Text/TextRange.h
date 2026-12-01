@@ -73,7 +73,6 @@ public:
     // Construction
 
     STextRange() : _Begin{ uint32_invalid, uint32_invalid}, _End{ uint32_invalid, uint32_invalid}  {}
-    STextRange(ENoInit)  {} // Do nothing - use with care!
     STextRange(uint32_t BeginRow, uint32_t BeginColumn, uint32_t EndRow, uint32_t EndColumn) : _Begin{BeginRow, BeginColumn}, _End{EndRow, EndColumn}  {}
     STextRange(const STextPosition& Begin, const STextPosition& End) : _Begin(Begin), _End(End)  {}
     STextRange(const STextPosition& BeginAndEnd) : _Begin(BeginAndEnd), _End(BeginAndEnd) {}
@@ -86,7 +85,6 @@ public:
     void          SetEnd(const STextPosition& End)      { _End = End; }
 
     void Invalidate()           { _Begin.Invalidate(); _End.Invalidate(); }
-    void InvalidateEnd()        { _End.Invalidate(); }
     void Reset()                { _Begin.Reset(); _End.Reset(); }
     bool IsEmpty() const        { return (_Begin == _End); }
     bool IsOrdered() const      { return (_Begin <= _End); }
@@ -94,8 +92,6 @@ public:
     bool IsRowMulti() const     { return _Begin._Row != _End._Row; }
     bool IsInvalid() const      { return _Begin._Row == uint32_invalid; }
     bool IsValid() const        { return _Begin._Row != uint32_invalid; }
-    bool IsInvalidEnd() const   { return _End._Row == uint32_invalid; }
-    bool IsValidEnd() const     { return _End._Row != uint32_invalid; }
 
     // Comparisons
 

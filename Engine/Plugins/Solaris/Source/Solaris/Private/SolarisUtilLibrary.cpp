@@ -47,29 +47,6 @@ using FPropertyProperty = TProperty<FProperty*, FProperty>;
 using FOptionalPropertyProperty = TProperty<FOptionalProperty*, FProperty>;
 }
 
-DEFINE_FUNCTION(USolarisUtilLibrary::execIsNonNullObject)
-{
-	P_GET_OBJECT(UObject, Object);
-	P_FINISH;
-	*(bool*)RESULT_PARAM = !!Object;
-}
-
-DEFINE_FUNCTION(USolarisUtilLibrary::execHasInterface)
-{
-	P_GET_OBJECT(UObject, Object);
-	P_GET_OBJECT(UVerseClass, InterfaceClass);
-	P_FINISH;
-
-	UVerseClass* Class = Cast<UVerseClass>(Object->GetClass());
-	bool bHasInterface = false;
-	if (Class)
-	{
-		bHasInterface = Class->ImplementsInterface(InterfaceClass);
-	}
-
-	*(bool*)RESULT_PARAM = bHasInterface;
-}
-
 DEFINE_FUNCTION(USolarisUtilLibrary::execDynamicCastClassOrInterfaceType)
 {
 	P_GET_OBJECT(UObject, Object);

@@ -62,7 +62,6 @@ struct VFloat
 	COREPRECISEFP_API VFloat Purify() const;
 
 	// Predicates for different FP specials.
-	COREPRECISEFP_API bool IsFinite() const;
 	COREPRECISEFP_API bool IsInfinite() const;
 	COREPRECISEFP_API bool IsNaN() const;
 
@@ -118,21 +117,6 @@ struct VFloat
 	{
 		return Right <= Left;
 	}
-
-	// Ranking function that turns a double into an int64 that defines a total order
-	// compatible with the ordering implied for floats, to be precise
-	//
-	//  a <  b  =>  Ranking(a) <  Ranking(b)
-	//  a == b  <=> Ranking(a) == Ranking(b)
-	//
-	// For Less(a,b), we only have implication in one direction because when a single
-	// NaN is involved, the strict "less" ordering relationship is partial. In the total
-	// order implied by Ranking, NaN compares larger than all other floats. Unlike
-	// normal IEEE semantics, NaNs compare equal to each other in our ordering, so for
-	// Equal we have full equivalence.
-	//
-	// Ranking can be used directly or as a key for sorted maps and hashes.
-	COREPRECISEFP_API int64 Ranking() const;
 
 private:
 	double Value;

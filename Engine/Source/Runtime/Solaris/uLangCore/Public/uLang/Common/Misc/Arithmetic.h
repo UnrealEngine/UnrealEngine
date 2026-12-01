@@ -12,18 +12,10 @@ namespace uLang
 {
 constexpr int32_t Int32Min = INT32_MIN;
 constexpr int32_t Int32Max = INT32_MAX;
-constexpr uint32_t Int32MaxMagnitude = ((uint32_t)(INT32_MAX))+1;
-constexpr uint32_t UInt32Max = UINT32_MAX;
 
 constexpr int64_t Int64Min = INT64_MIN;
 constexpr int64_t Int64Max = INT64_MAX;
 constexpr uint64_t Int64MaxMagnitude = ((uint64_t)(INT64_MAX))+1;
-constexpr uint64_t UInt64Max = UINT64_MAX;
-
-constexpr float Float32Min = FLT_MIN;
-constexpr float Float32Max = FLT_MAX;
-constexpr double Float64Min = DBL_MIN;
-constexpr double Float64Max = DBL_MAX;
 
 //
 // todo: implement the rest of the types (int32_t, int16_t, ...), and then also 

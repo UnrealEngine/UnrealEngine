@@ -515,18 +515,6 @@ public:
     }
 
     /**
-     * Checks if this array contains the element.
-     *
-     * @returns True if found. False otherwise.
-     * @see ContainsByPredicate, FilterByPredicate, FindByPredicate
-     */
-    template <typename ComparisonType>
-    bool ContainsByKey(const ComparisonType& Key) const
-    {
-        return _PointerStorage.FindByPredicate([=](ElementType * Item) -> bool { return *Item == Key; }) != nullptr;
-    }
-
-    /**
      * Checks if this array contains element for which the predicate is true.
      *
      * @param Predicate to use, taking const pointer to array element
@@ -799,21 +787,6 @@ public:
         Item->Reference();
         EnableDereference();
         return _PointerStorage.Emplace(Item);
-    }
-
-    /**
-     * Constructs a new item at a specified index, possibly reallocating the whole array to fit.
-     *
-     * @param Index The index to add the item at.
-     * @param Args  The arguments to forward to the constructor of the new item.
-     */
-    template <typename... CtorArgsType>
-    void InsertNew(int32_t Index, CtorArgsType&&... CtorArgs)
-    {
-        ElementType * Item = new(_PointerStorage.GetRawAllocator()) ElementType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
-        Item->Reference();
-        EnableDereference();
-        _PointerStorage.EmplaceAt(Index, Item);
     }
 
     /**

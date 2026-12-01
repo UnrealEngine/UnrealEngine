@@ -160,12 +160,4 @@ CSymbol CSymbolTable::AddChecked(const CUTF8StringView& Text, bool bIsGenerated)
     return CSymbol(Symbol);
 }
 
-void CSymbolTable::ReAdd(CSymbol & Symbol)
-{
-    if (Symbol._Entry != &CSymbolTable::_EntryNull)
-    {
-        Symbol._Entry = FindOrAddInternal(Symbol.AsStringView(), Symbol.IsGenerated());
-    }
-}
-
 } // namespace uLang

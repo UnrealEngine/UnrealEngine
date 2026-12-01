@@ -24,16 +24,6 @@
 namespace verse::Private
 {
 
-bool FPropertyConversion::CopyCompleteValue_InContainer_VerseToUnreal_String(const UObject* VerseObject, UObject* UE5Object, const FVerseStringProperty* VerseProperty, const FStrProperty* UE5Property)
-{
-	check(VerseObject && UE5Object && VerseProperty && UE5Property);
-
-	void const* VerseAddress = VerseProperty->ContainerPtrToValuePtr<void>(VerseObject);
-	void* UE5Address = UE5Property->ContainerPtrToValuePtr<void>(UE5Object);
-
-	return CopyCompleteValue_Direct_VerseToUnreal_String(VerseObject, UE5Object, VerseProperty, UE5Property, VerseAddress, UE5Address);
-}
-
 bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_String(const UObject* VerseObject, UObject* UE5Object, const FVerseStringProperty* VerseProperty, const FStrProperty* UE5Property, const void* VerseAddress, void* UE5Address)
 {
 	check(VerseObject && UE5Object && VerseProperty && UE5Property);
@@ -106,16 +96,6 @@ bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_Struct(const UO
 	return false;
 }
 
-bool FPropertyConversion::CopyCompleteValue_InContainer_VerseToUnreal_Text(const UObject* WorldContext, const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FTextProperty* UE5Property)
-{
-	check(VerseObject && UE5Object && VerseProperty && UE5Property);
-
-	void const* VerseAddress = VerseProperty->ContainerPtrToValuePtr<void>(VerseObject);
-	void* UE5Address = UE5Property->ContainerPtrToValuePtr<void>(UE5Object);
-
-	return CopyCompleteValue_Direct_VerseToUnreal_Text(WorldContext, VerseObject, UE5Object, VerseProperty, UE5Property, VerseAddress, UE5Address);
-}
-
 bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_Text(const UObject* WorldContext, const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FTextProperty* UE5Property, const void* VerseAddress, void* UE5Address)
 {
 	check(VerseProperty->PropertyClass == verse::message::StaticClass());
@@ -142,14 +122,6 @@ bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_Text(const UObj
 	return false;
 }
 
-bool FPropertyConversion::CopyCompleteValue_InContainer_VerseToUnreal_Asset(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FSoftObjectProperty* UE5Property)
-{
-	void const* VerseAddress = VerseProperty->ContainerPtrToValuePtr<void>(VerseObject);
-	void* UE5Address = UE5Property->ContainerPtrToValuePtr<void>(UE5Object);
-
-	return CopyCompleteValue_Direct_VerseToUnreal_Asset(VerseObject, UE5Object, VerseProperty, UE5Property, VerseAddress, UE5Address);
-}
-
 bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_Asset(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FSoftObjectProperty* UE5Property, const void* VerseAddress, void* UE5Address)
 {
 	UObject* ObjectInstance = VerseProperty->GetObjectPropertyValue(VerseAddress);
@@ -171,14 +143,6 @@ bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_Asset(const UOb
 	const void* EmptyAddress = &Empty;
 	UE5Property->CopyCompleteValue(UE5Address, EmptyAddress);
 	return true;
-}
-
-bool FPropertyConversion::CopyCompleteValue_InContainer_VerseToUnreal_PropertyInterface(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FObjectProperty* UE5Property)
-{
-	void const* VerseAddress = VerseProperty->ContainerPtrToValuePtr<void>(VerseObject);
-	void* UE5Address = UE5Property->ContainerPtrToValuePtr<void>(UE5Object);
-
-	return CopyCompleteValue_Direct_VerseToUnreal_PropertyInterface(VerseObject, UE5Object, VerseProperty, UE5Property, VerseAddress, UE5Address);
 }
 
 bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal_PropertyInterface(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FObjectProperty* UE5Property, const void* VerseAddress, void* UE5Address)

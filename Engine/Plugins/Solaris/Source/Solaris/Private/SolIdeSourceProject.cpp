@@ -3,7 +3,6 @@
 
 #include "SolIdeSourceProject.h"
 #include "SolPImplUtils.h"
-#include "SolarisDebugPackageMapping.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VVMPackageName.h"
@@ -19,20 +18,6 @@ TSharedRef<FSolIdeSourceProject> Solaris_Private::ResolveIdeSourceProject(const 
 	return AsFSolIdeDataSource.AsShared();
 }
 
-void FSolIdeSourceProject::GetPackageMapping(FSolarisDebugPackageMapping& OutPackageMapping) const
-{
-	OutPackageMapping.PackageNameToClientDirPath.Reset();
-	OutPackageMapping.PackageNameToClientDirPath.Reserve(Project->_Packages.Num());
-	for (const uLang::CSourceProject::SPackage& Package : Project->_Packages)
-	{
-		if (Package._Package->GetSettings()._Role != uLang::EPackageRole::External
-			&& Package._Package->GetNumSnippets() > 0)
-		{
-			OutPackageMapping.PackageNameToClientDirPath.Add(FName(*Package._Package->GetName()), *Package._Package->GetDirPath());
-		}
-	}
-}
-
 TSharedRef<ISolIdeSourceProject> FSolIdeSourceProject::MakeShallowCopy() const
 {
 	return TSharedRef<ISolIdeSourceProject>(MakeShared<FSolIdeSourceProject>(uLang::TSRef<uLang::CSourceProject>::New(*Project)));
@@ -41,13 +26,6 @@ TSharedRef<ISolIdeSourceProject> FSolIdeSourceProject::MakeShallowCopy() const
 FString FSolIdeSourceProject::GetProjectName() const
 {
 	return FULangConversionUtils::ULangStrToFString(Project->GetName());
-}
-
-bool FSolIdeSourceProject::SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const
-{
-	FSolarisDebugPackageMapping PackageMapping;
-	GetPackageMapping(PackageMapping);
-	return PackageMapping.Serialize(OutPackageMappingJsonUTF8);
 }
 
 TArray<FString> FSolIdeSourceProject::HackGetAllVModuleFiles() const

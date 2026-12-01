@@ -44,10 +44,6 @@ public:
     /// Looks up a symbol by text, and if not present yet, adds it. Asserts if text is to long.
     UE_API CSymbol AddChecked(const CUTF8StringView& Text, bool bIsGenerated = false);
 
-    /// Remaps a symbol from another symbol table to this symbol table
-    /// I.e. symbol tables are merged by iterating through all symbols of one table and re-adding them to the other table
-    UE_API void ReAdd(CSymbol& Symbol);
-
     /// The max length of a symbol.
     static constexpr uint32_t MaxSymbolLength = 1024; // A symbol can be accepted here, but fail later in the compiler due to name transformations.   
 

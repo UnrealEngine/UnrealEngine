@@ -150,9 +150,6 @@ struct FAsset
 		return Result;
 	}
 
-	// Helper methods for returning formatters
-	auto AssetNameFmt(ESuffix InSuffix = ESuffix::None) const;
-
 private:
 	SOLARIS_API UObject* LoadObjectInternal() const;
 };
@@ -322,7 +319,6 @@ struct FInstancedAssetReflectionInput
 	SOLARIS_API uLang::CUTF8String GetFullPath() const;
 	uLang::CUTF8String GetAccessSpecifier(EAccessLevel AccessLevel) const { return Verse::AssetReflection::GetAccessSpecifier(AccessLevel, *PackageVersePath); }
 	uLang::CUTF8String GetAccessSpecifier() const { return GetAccessSpecifier(Asset.GetAccessLevel()); }
-	uLang::CUTF8String GetAccessSpecifierNoInternal() const { return GetAccessSpecifier(Asset.GetAccessLevelNoInternal()); }
 
 	// Helper methods for returning formatters
 	auto AccessFmt(EAccessLevel AccessLevel) const;
@@ -742,12 +738,6 @@ inline auto FAssetType::PublifiedClassIdFmt() const
 {
 	using namespace Verse::Formatting;
 	return TId(PublifiedClassDesc.VerseModulePath, PublifiedClassDesc.VerseScopeName);
-}
-
-inline auto FAsset::AssetNameFmt(ESuffix InSuffix/* = ESuffix::None */) const
-{
-	using namespace Verse::Formatting;
-	return TId(GetAssetName(InSuffix));
 }
 
 inline auto FInstancedAssetReflectionInput::AccessFmt(EAccessLevel AccessLevel) const

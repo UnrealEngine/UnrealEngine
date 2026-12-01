@@ -150,23 +150,6 @@ bool GetNativeBool(FProperty* Property, UObject* Object)
 	return BoolProperty->GetPropertyValue_InContainer(Object);
 }
 
-FUtf8String GetNativeEnumString(FProperty* Property, void* Value)
-{
-	FEnumProperty* EnumProperty = CastFieldChecked<FEnumProperty>(Property);
-	const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-	int64 UnderlyingValue = UnderlyingProperty->GetSignedIntPropertyValue(EnumProperty->ContainerPtrToValuePtr<void>(Value));
-	UEnum* Enum = EnumProperty->GetEnum();
-	int32 EnumIndex = Enum->GetIndexByValue(UnderlyingValue);
-	FName Name = Enum->GetNameByIndex(EnumIndex);
-	FUtf8String Result = Name.ToUtf8String();
-	int32 StringIndex = Result.Find("::", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-	if (StringIndex != INDEX_NONE)
-	{
-		Result.RightChopInline(StringIndex + 2);
-	}
-	return Result;
-}
-
 template <typename TWriter>
 void WriteString(TWriter& Writer, const FUtf8String& String)
 {
@@ -590,8 +573,6 @@ private:
 	FName PaidAreaName;
 
 	FName ConsequentialToGameplayName;
-
-	FName CategoriesName;
 
 #if WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 	UObject* LocalizeObject;

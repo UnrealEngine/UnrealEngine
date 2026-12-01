@@ -85,8 +85,6 @@ TSAN_ATOMIC(bool) FHeap::bIsGCTerminationWaitingForExternalSignal;
 bool FHeap::bIsGCTerminatingExternally;
 TSAN_ATOMIC(bool) FHeap::bIsTerminated = true;
 bool FHeap::bIsInitialized;
-double FHeap::TotalTimeSpentCollecting;
-double FHeap::TimeOfPreMarking;
 
 static void HandlePASAssertionFailure(const char* Filename, int Line, const char* Function, const char* Expression, const uint64_t* MaybeExtra)
 {
@@ -315,7 +313,6 @@ void FHeap::RunPreMarking(FIOContext Context)
 {
 	V_DIE_UNLESS(State == EState::Idle);
 
-	TimeOfPreMarking = FPlatformTime::Seconds();
 	BeginCollection(Context);
 
 	V_DIE_UNLESS(State == EState::Marking);
@@ -352,8 +349,6 @@ void FHeap::RunPostMarking(FIOContext Context)
 	EndCollection(Context);
 
 	V_DIE_UNLESS(State == EState::Idle);
-
-	TotalTimeSpentCollecting += FPlatformTime::Seconds() - TimeOfPreMarking;
 }
 
 void FHeap::BeginCollection(FIOContext Context)

@@ -3,7 +3,6 @@
 #include "uLang/Parser/ParserPass.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Misc/Optional.h"
-#include "uLang/Common/Misc/Union.h"
 #include "uLang/Common/Text/StringUtils.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/CompilerPasses/CompilerTypes.h" // for SProgramContext, SBuildContext, etc.
@@ -2731,25 +2730,6 @@ protected:
 	}
 
 	//-------------------------------------------------------------------------------------------------
-	static void AppendAttributeNode(const SSnippet& Snippet,
-		const SyntaxType& Base,
-		const SyntaxType& Attribute)
-	{
-		// $Revisit - Note that a <specifier> is not differentiated from an
-		// @attribute apart from the fact that a <specifier> may only occur after an
-		// element and an @attribute may only occur before an element (currently).
-		// They should be differentiated in the future.
-
-		// attribute nodes need to be wrapped in a Clause to hold the attribute
-		// comments
-		const TNodeRef<Clause> CommentClause = TNodeRef<Clause>::New(
-			Attribute->Whence(), Clause::EForm::IsAppendAttributeHolder);
-
-		CommentClause->AppendChild(Attribute);
-		Base->AppendAux(CommentClause);
-	}
-
-	//-------------------------------------------------------------------------------------------------
 	static void PrependAttributeNode(const SSnippet& Snippet,
 		const SSnippet& StartAttributeSnippet,
 		const SyntaxType& Attribute,
@@ -3206,13 +3186,6 @@ protected:
 			static_cast<uint32_t>(Snippet.StartColumn - Verse::Grammar::Length(TokenText)) - 1u,
 			static_cast<uint32_t>(Snippet.StartLine) - 1u,
 			static_cast<uint32_t>(Snippet.StartColumn) - 1u};
-	}
-
-	//-------------------------------------------------------------------------------------------------
-	static SLocus LocusTokenPostfix(const SLocus& Locus, const SText& TokenText)
-	{
-		return SLocus{Locus.EndRow(), Locus.EndColumn(), Locus.EndRow(),
-			Locus.EndColumn() + static_cast<uint32_t>(Verse::Grammar::Length(TokenText))};
 	}
 
 	//-------------------------------------------------------------------------------------------------

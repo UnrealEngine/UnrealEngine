@@ -81,21 +81,6 @@ TUniquePtr<char[]> SocketDebugger::RecvCharArray(ISocket& Connection, uint32 Num
 	return Result;
 }
 
-TOptional<FString> SocketDebugger::RecvString(ISocket& Connection)
-{
-	TOptional<uint32> Num = RecvUint32BE(Connection);
-	if (!Num)
-	{
-		return {};
-	}
-	TUniquePtr<char[]> CharArray = RecvCharArray(Connection, *Num);
-	if (!CharArray)
-	{
-		return {};
-	}
-	return FString::ConstructFromPtrSize(CharArray.Get(), *Num);
-}
-
 bool SocketDebugger::SendString(ISocket& Connection, const FString& Arg)
 {
 	auto Utf8String = ::StringCast<UTF8CHAR>(*Arg);

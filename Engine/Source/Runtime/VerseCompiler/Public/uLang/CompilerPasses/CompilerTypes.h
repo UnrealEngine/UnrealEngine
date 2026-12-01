@@ -11,9 +11,6 @@ namespace uLang { class CSemanticProgram; }
 namespace uLang
 {
 
-// Forward declarations
-enum class EAstNodeSetKey : uintptr_t;
-
 /** Collection of all injection types for the toolchain -- conveniently bundled up for portability. */
 struct SToolchainInjections
 {

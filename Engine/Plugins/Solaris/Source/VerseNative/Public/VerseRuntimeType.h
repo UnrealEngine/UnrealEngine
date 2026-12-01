@@ -417,7 +417,6 @@ struct FRuntimeTypeOption : FRuntimeType
 	FRuntimeType& GetValueType() const { return ValueType; }
 
 	VERSENATIVE_API bool IsSet(const void*) const;
-	VERSENATIVE_API void InitializeValueFromInner(void* Data, const void* InnerData);
 
 	// Verse::FRuntimeType interface.
 	VERSENATIVE_API virtual void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const override;

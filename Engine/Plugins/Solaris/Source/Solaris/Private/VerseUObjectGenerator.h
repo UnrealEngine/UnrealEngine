@@ -144,9 +144,6 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	// Set the existing object and request re-instancing
 	void SetExistingObject(UObject* Object, UObject* Existing);
 
-	// Verify that the classes are property setup with the given reference asset
-	void SetVerifyReference(UObject* Object, TSoftObjectPtr<UObject> Reference);
-
 	// Add a patch for a UClass that derives from a delayed import as
 	void AddSuperClassPatch(int DelayedImportAsIndex, UClass* Class);
 
@@ -193,7 +190,6 @@ private:
 		Link = 1 << 1,					// Link the UE objects 
 		InitCDO = 1 << 2,				// Initialization of a class's CDO 
 		Assemble = 1 << 3,				// Assemble token stream of a class
-		Verify = 1 << 4,				// Verify blueprint types
 		Reinstance = 1 << 5,			// Send re-instancing information to the compiler (should be modified to have compiler query the data directly)
 	};
 	FRIEND_ENUM_CLASS_FLAGS(ETaskMask);
@@ -202,7 +198,6 @@ private:
 	enum class ETaskOption : uint8
 	{
 		None = 0,
-		NativeBind = 0x01,					// Bind the object to VNI
 		MarkFunctionNative = 0x02,			// Mark a function as being native after class initialization
 	};
 	FRIEND_ENUM_CLASS_FLAGS(ETaskOption);
@@ -247,7 +242,6 @@ private:
 		TMap<void*, FApplyCustomAttributeArray> CustomAttributes;
 		TArray<int> DelayedImportAsDependencies;
 		TArray<TObjectPtr<UFunction>> StructureFunctions;
-		TSoftObjectPtr<UObject> VerifyReference = nullptr;
 		FDiagnosticLocus Locus;
 		TObjectPtr<UFunction> InitCDO = nullptr;
 		TObjectPtr<UObject> Existing = nullptr;
@@ -280,7 +274,6 @@ private:
 	bool Link(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode);
 	bool InitCDO(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode);
 	bool Assemble(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode);
-	bool Verify(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode);
 	bool Reinstance(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode);
 
 	// Attempt to apply the custom attributes to the given element (UObject or FProperty)
@@ -388,7 +381,6 @@ private:
 	TMap<FName, int> CompiledPackages;
 	TArray<PackageInfo> PackageInfos;
 	TArray<StaleType> StaleTypes;
-	int FirstPackageInUnit = 0;
 
 	// The asset class redirectors detected during compilation, as a mapping between their corresponding Verse Class instances.
 	TMap<TWeakObjectPtr<UVerseClass>, TWeakObjectPtr<UVerseClass>> AssetRedirectorsToReinstance;

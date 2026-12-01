@@ -22,8 +22,6 @@ class USolarisUtilLibrary : public UObject
 
 public:
 
-	UFUNCTION(CustomThunk) static bool IsNonNullObject(UObject* Object);
-
 	// Conversions at the boundary of reflected UFunction calls, one per scalar row of the conversion table
 	// (Verse::BPVerseInterop, BPVerseInteropConversions.h) and way: the bytecode calls the UFunction, which applies the
 	// table's conversion. A container row has none; ConvertReflectedContainer copies its elements by the table.
@@ -46,7 +44,6 @@ public:
 	 * ConvertReflectedContainer, an interface converted with the VM's own casts (FCodeGenerator::EmitConvertUEToVerse).
 	 */
 	static UFunction* FindConversionFunction(const Verse::BPVerseInterop::FTypeConversion& Conversion, bool bToVerse);
-	UFUNCTION(CustomThunk) static bool HasInterface(UObject* Object, UVerseClass* InterfaceClass);
 	UFUNCTION(CustomThunk) static void DynamicCastClassOrInterfaceType(UObject* Object, UVerseClass* TargetType);
 	UFUNCTION(CustomThunk) static void CallFunction();
 	UFUNCTION(CustomThunk) static void CallFunctionByName(UObject* Object, FName FunctionName);
@@ -95,13 +92,10 @@ public:
 	UFUNCTION(CustomThunk) static bool CheckFunctionReportCVar();
 	DECLARE_FUNCTION(execCheckFunctionReportCVar);
 
-	DECLARE_FUNCTION(execIsNonNullObject);
-	DECLARE_FUNCTION(execHasInterface);
 	DECLARE_FUNCTION(execDynamicCastClassOrInterfaceType);
 	DECLARE_FUNCTION(execCallFunction);
 	DECLARE_FUNCTION(execCallFunctionByName);
 	DECLARE_FUNCTION(execCallFinalFunctionWithContext);
-	DECLARE_FUNCTION(execCallVerseFunctionWithContext);
 
 	DECLARE_FUNCTION(execMakeClassVarProxy);
 	DECLARE_FUNCTION(execReadClassVar);

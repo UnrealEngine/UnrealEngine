@@ -53,10 +53,8 @@ public:
     }
 
     const CTypeBase* GetNegativeType() const { return _NegativeType; }
-    void SetNegativeType(const CTypeBase* NegativeType) { _NegativeType = NegativeType; }
 
     const CTypeBase* GetPositiveType() const { return _PositiveType; }
-    void SetPositiveType(const CTypeBase* PositiveType) { _PositiveType = PositiveType; }
 
     virtual EComparability GetComparability() const override
     {

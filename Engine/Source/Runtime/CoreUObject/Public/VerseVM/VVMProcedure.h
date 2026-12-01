@@ -101,10 +101,6 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 	FOp* GetPCForOffset(uint32 Offset) { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset + Offset); }
 	FOp* GetOpsBegin() { return GetPCForOffset(0); }
 	FOp* GetOpsEnd() { return GetPCForOffset(NumOpBytes); }
-	bool ContainsPC(FOp* PC)
-	{
-		return uintptr_t(BitCast<std::byte*>(PC) - BitCast<std::byte*>(this)) - uintptr_t(GetLayout().OpsOffset) < uintptr_t(NumOpBytes);
-	}
 
 	FValueOperand* GetOperandsBegin() { return BitCast<FValueOperand*>(BitCast<std::byte*>(this) + GetLayout().OperandsOffset); }
 	FValueOperand* GetOperandsEnd() { return GetOperandsBegin() + NumOperands; }

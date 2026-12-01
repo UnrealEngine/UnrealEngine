@@ -128,11 +128,6 @@ static bool IsStructPaddingDummy(const FProperty* Property)
 	return Property->GetFName() == StructPaddingDummyName;
 }
 
-static FString ShapeFieldNameToFieldName(FUtf8StringView ShapeFieldName)
-{
-	return ShortNameToFieldName(ShapeFieldName);
-}
-
 FPersistentContext MakePersistentContext()
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

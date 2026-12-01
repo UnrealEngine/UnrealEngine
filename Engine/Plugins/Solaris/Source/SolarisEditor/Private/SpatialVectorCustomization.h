@@ -76,7 +76,6 @@ private:
 	struct FComponentDisplayParams
 	{
 		EAxisList::Type Axis;
-		int32 UnderlyingComponentIndex;
 	};
 	
 	// Cached values that are used to display values to UI

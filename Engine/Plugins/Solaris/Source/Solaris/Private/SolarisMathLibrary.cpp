@@ -49,33 +49,6 @@
 		} \
 	}
 
-#define DEFINE_FALLIBLE_BINARYEQUALS_INTRINSIC(LibraryClass, OperandType, PropertyType, Predicate, Operation, Name, Message) \
-	DEFINE_FUNCTION(LibraryClass::exec##Name) \
-	{ \
-		PARAM_PASSED_BY_REF(Lhs, PropertyType, OperandType); \
-		FProperty* Property = Stack.MostRecentProperty; \
-		PARAM_PASSED_BY_VAL(Rhs, PropertyType, OperandType); \
-		P_FINISH; \
-		if (Predicate) \
-		{ \
-			OperandType Result; \
-			if (Operation(Lhs, Rhs, &Result)) \
-			{ \
-				::Verse::Stm::StmSave(Property, &Lhs, Property->GetOwnerUObject() == Stack.Node); \
-				Lhs = Result; \
-				*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{ Result }; \
-			} \
-			else \
-			{ \
-				RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_MathIntrinsicCallFailure, Message); \
-			} \
-		} \
-		else \
-		{ \
-			*(TOptional<OperandType>*)RESULT_PARAM = TOptional<OperandType>{}; \
-		} \
-	}
-
 #define DEFINE_OVERFLOW_UNARY_INTRINSIC(LibraryClass, ResultType, OperandType, PropertyType, Operation, Name, Message, ...) \
 	DEFINE_FUNCTION(USolarisMathLibrary_Int::exec##Name) \
 	{ \
@@ -833,12 +806,5 @@ DEFINE_FUNCTION(USolarisMathLibrary_Option::execQuery)
 	// Just pass through the option value. The fallible call ABI will do the actual work.
 	Stack.StepCompiledIn<FOptionalProperty>(RESULT_PARAM);
 	P_FINISH;
-}
-DEFINE_FUNCTION(USolarisMathLibrary_Option::execMake)
-{
-	P_GET_PROPERTY(FVerseDynamicProperty, Value);
-	P_FINISH;
-
-	*static_cast<TOptional<UE::FDynamicallyTypedValue>*>(RESULT_PARAM) = MoveTemp(Value);
 }
 #endif

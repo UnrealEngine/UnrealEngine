@@ -178,7 +178,6 @@ public:
 #endif // WITH_VERSE_COMPILER
 	void ReleaseDebugData(FName VersePackageName);
 	bool IsDebuggingAllowed() const;
-	TSharedPtr<FSolarisDebugDatabase> GetDebugDatabase();
 	AUTORTFM_DISABLE TSharedRef<FSolarisDebugDatabase> GetOrCreateDebugDatabase();
 	bool GetDebugCallstack(
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry,

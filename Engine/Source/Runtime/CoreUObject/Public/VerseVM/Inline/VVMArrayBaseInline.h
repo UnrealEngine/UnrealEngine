@@ -35,21 +35,6 @@ inline bool VArrayBase::IsInBounds(uint32 Index) const
 	return Index < Num();
 }
 
-inline bool VArrayBase::IsInBounds(const VInt& Index, const uint32 Bounds) const
-{
-	if (Index.IsInt64())
-	{
-		const int64 IndexInt64 = Index.AsInt64();
-		return (IndexInt64 >= 0) && (IndexInt64 < Bounds);
-	}
-	else
-	{
-		// Array maximum size is limited to the maximum size of a unsigned 32-bit integer.
-		// So even if it's a `VHeapInt`, if it fails the `IsInt64` check, it is definitely out-of-bounds.
-		return false;
-	}
-}
-
 inline VValue VArrayBase::GetValue(uint32 Index) const
 {
 	checkSlow(IsInBounds(Index));

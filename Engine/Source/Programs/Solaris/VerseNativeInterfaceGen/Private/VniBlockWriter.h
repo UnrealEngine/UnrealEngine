@@ -180,16 +180,6 @@ struct FVniBlockWriter
 		FVniBlockWriter& Writer;
 	};
 
-	FScopedMacro MakeScopedMacro(const char* MacroDecl)
-	{
-		ULANG_ENSUREF(!bInMacroScope, "Already within a macro scope");
-		bInMacroScope = true;
-
-		WriteFormattedLine("#define %s", MacroDecl);
-
-		return FScopedMacro(*this);
-	}
-
 	template<typename... FormatterArgsType>
 	FScopedMacro MakeFormattedMacroScope(const char* NullTerminatedFormat, FormatterArgsType&&... FormatterArgs)
 	{

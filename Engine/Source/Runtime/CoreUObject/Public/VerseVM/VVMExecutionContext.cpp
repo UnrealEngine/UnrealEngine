@@ -23,13 +23,6 @@ FExecutionContextImpl* FExecutionContextImpl::Claim()
 	return Result;
 }
 
-void FExecutionContextImpl::Release()
-{
-	ensure(bActive);
-	ensure(CurrentImpl.Get() == this);
-	bActive = false;
-}
-
 FExecutionContextImpl* FExecutionContextImpl::GetCurrent()
 {
 	return CurrentImpl.Get();

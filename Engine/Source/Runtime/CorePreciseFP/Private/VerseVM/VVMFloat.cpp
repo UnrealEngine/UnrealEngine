@@ -52,11 +52,6 @@ VFloat operator/(VFloat Left, VFloat Right)
 	return VFloat(Left.Value / Right.NormalizeSignedZero().Value);
 }
 
-bool VFloat::IsFinite() const
-{
-	return Value >= -DBL_MAX && Value <= DBL_MAX;
-}
-
 bool VFloat::IsInfinite() const
 {
 	return Value == Infinity().Value || Value == -Infinity().Value;
@@ -124,33 +119,5 @@ bool operator<=(VFloat Left, VFloat Right)
 	// our relation; a regular <= compare returns false in this case, which
 	// matches our definition.
 	return Left.Value <= Right.Value;
-}
-
-int64 VFloat::Ranking() const
-{
-	// NaNs compare as more positive than anything else in our total order
-	if (IsNaN())
-	{
-		return INT64_MAX;
-	}
-
-	// Bit-cast to get the underlying representation
-	int64 FloatBits;
-	static_assert(sizeof(Value) == sizeof(FloatBits), "Double size should match int64_t");
-	memcpy(&FloatBits, &Value, sizeof(Value));
-
-	// Values with sign bit clear can represent themselves, negative values
-	// are sign-magnitude and need to be converted to two's complement.
-	// Can be done branch-less if desired.
-	if (FloatBits >= 0)
-	{
-		return FloatBits;
-	}
-	else
-	{
-		// To go from sign-magnitude to two's complement on signed values,
-		// complement the value bits then add 1.
-		return (FloatBits ^ 0x7fff'ffff'ffff'ffff) + 1;
-	}
 }
 } // namespace Verse

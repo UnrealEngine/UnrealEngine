@@ -1159,11 +1159,6 @@ bool FSolarisRuntime::IsDebuggingAllowed() const
 	return bDebuggingAllowed;
 }
 
-TSharedPtr<FSolarisDebugDatabase> FSolarisRuntime::GetDebugDatabase()
-{
-	return DebugDatabase;
-}
-
 TSharedRef<FSolarisDebugDatabase> FSolarisRuntime::GetOrCreateDebugDatabase()
 {
 	if (!DebugDatabase)

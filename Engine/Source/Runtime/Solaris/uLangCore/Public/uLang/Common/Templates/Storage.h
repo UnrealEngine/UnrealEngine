@@ -80,25 +80,6 @@ constexpr int32_t ULangGetNum(const TRangeView<FirstIterator, LastIterator>& Vie
 }
 
 //------------------------------------------------------------------
-// From AlignmentTemplates.h
-
-/**
- * Aligns a value to the nearest higher multiple of 'Alignment', which must be a power of two.
- *
- * @param  Val        The value to align.
- * @param  Alignment  The alignment value, must be a power of two.
- *
- * @return The value aligned up to the specified alignment.
- */
-template <typename T>
-constexpr T AlignUp(T Val, uint64_t Alignment)
-{
-    static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "Align expects an integer or pointer type");
-
-    return (T)(((uint64_t)Val + Alignment - 1) & ~(Alignment - 1));
-}
-
-//------------------------------------------------------------------
 // From TypeCompatibleBytes.h
 
 /** An untyped array of data with compile-time alignment and size derived from another type. */

@@ -217,13 +217,6 @@ public:
 		return RootValue;
 	}
 
-	void Reset()
-	{
-		RootValue = nullptr;
-		KeyStack.Empty();
-		ValueStack.Empty();
-	}
-
 private:
 	bool FinalizeValue(value* NewValue)
 	{

@@ -18,7 +18,6 @@ class modifier_stack;
 enum class EModifierStackEntryImplNotifyState
 {
 	None,
-	BoundToStack,
 	Added,
 };
 

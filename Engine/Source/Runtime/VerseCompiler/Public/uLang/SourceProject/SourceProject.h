@@ -11,7 +11,6 @@
 namespace uLang
 {
 
-class CArchive;
 class CSourcePackage;
 class CSourceProject;
 
@@ -294,7 +293,6 @@ public:
     void SetPackageFingerprint(FSolFingerprint Fingerprint) { _PackageFingerprint = Fingerprint; }
     VERSECOMPILER_API void SetDependencyPackages(TArray<CUTF8String>&& PackageNames);
     VERSECOMPILER_API void AddDependencyPackage(const CUTF8StringView& PackageName);
-    VERSECOMPILER_API void TruncateVniDestDir(); // Strip parent path from VniDestDir
 
     VERSECOMPILER_API bool RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet);
 
@@ -351,8 +349,6 @@ public:
     VERSECOMPILER_API const SPackage& FindOrAddPackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
     VERSECOMPILER_API void AddSnippet(const uLang::TSRef<ISourceSnippet>& Snippet, const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);
     VERSECOMPILER_API bool RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet);
-
-    VERSECOMPILER_API void TruncateVniDestDirs(); // Strip parent path from all VniDestDirs
 
     void PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePackage*, uLang::TArray<const CSourcePackage*>>& OutMap); // Only exposed for testing purposes
     VERSECOMPILER_API void GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>& Generator);

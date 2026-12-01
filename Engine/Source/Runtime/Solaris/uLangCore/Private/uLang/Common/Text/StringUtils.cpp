@@ -291,37 +291,4 @@ int32_t GetCurrentIndentationLevel(const int32_t IndentSize, const CUTF8StringVi
     return Result;
 }
 
-uLang::CUTF8String FindLongestCommonPrefix(const uLang::TArray<uLang::CUTF8String> Strings)
-{
-    const int32_t NumStrings = Strings.Num();
-    if (NumStrings == 0)
-    {
-        return "";
-    }
-    else if (NumStrings == 1)
-    {
-        return Strings[0];
-    }
-    const uLang::CUTF8String FirstString = Strings[0];
-    const int32_t FirstStringLen = FirstString.ByteLen();
-    for (int32_t CurrentByteIndex = 0; CurrentByteIndex < FirstStringLen; ++CurrentByteIndex)
-    {
-        const uLang::UTF8Char CurrentByte = FirstString.AsUTF8()[CurrentByteIndex];
-        for (int32_t NextStringIndex = 1; NextStringIndex < NumStrings; ++NextStringIndex)
-        {
-            const uLang::CUTF8String NextString = Strings[NextStringIndex];
-            if (NextString.IsEmpty())
-            {
-                return "";
-            }
-            const int32_t NextStringLen = NextString.ByteLen();
-            if (CurrentByteIndex == NextStringLen || NextString.AsUTF8()[CurrentByteIndex] != CurrentByte)
-            {
-                return uLang::CUTF8StringView(FirstString.AsUTF8(), FirstString.AsUTF8() + CurrentByteIndex);
-            }
-        }
-    }
-    return FirstString;
-}
-
 }    // namespace uLang

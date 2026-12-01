@@ -22,12 +22,6 @@ namespace verse::Private
 
 struct FPropertyConversion
 {
-	static bool IsSamePropertyType(const FProperty* Property);
-
-	static bool CopyCompleteValue_InContainer_VerseToUnreal_String(const UObject* VerseObject, UObject* UE5Object, const FVerseStringProperty* VerseProperty, const FStrProperty* UE5Property);
-	static bool CopyCompleteValue_InContainer_VerseToUnreal_Text(const UObject* WorldContext, const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FTextProperty* UE5Property);
-	static bool CopyCompleteValue_InContainer_VerseToUnreal_Asset(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FSoftObjectProperty* UE5Property);
-	static bool CopyCompleteValue_InContainer_VerseToUnreal_PropertyInterface(const UObject* VerseObject, UObject* UE5Object, const FObjectProperty* VerseProperty, const FObjectProperty* UE5Property);
 
 	static bool CopyCompleteValue_InContainer_VerseToUnreal(const UObject* WorldContext, const UObject* VerseObject, UObject* UE5Object, FName VersePropertyName);
 	static bool CopyCompleteValue_InContainer_VerseToUnreal(const UObject* WorldContext, const UObject* VerseObject, UObject* UE5Object, const FProperty* VerseProperty);

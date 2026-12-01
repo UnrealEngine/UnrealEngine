@@ -258,11 +258,6 @@ namespace Verse::Stm
 		return StmLevel == 0 && StmList == nullptr;
 	}
 
-	bool IsStmOneFrameOnly()
-	{
-		return StmLevel == 0 && StmList && StmList->_Kind == EKind::Frame && !StmList->_Previous;
-	}
-
 	bool StmActive() { return StmLevel > 0; }
 
 	void StmSave(FProperty* Prop, void* Addr, bool bLocal)

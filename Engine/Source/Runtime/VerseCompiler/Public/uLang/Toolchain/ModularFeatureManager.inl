@@ -31,8 +31,6 @@ namespace Private
     public: // intended to be private, to limit access, but clang apparently doesn't follow templatized friend decls
         template<class FeatureType> friend class TModularFeatureRegHandle;
 
-        VERSECOMPILER_API static const TSRef<IModularFeatureRegistry>& GetRegistry();
-        VERSECOMPILER_API static void SetRegistry(const TSRef<IModularFeatureRegistry>& NewRegistry);
 
         VERSECOMPILER_API static void Register(const TSRef<IModularFeature>& NewFeature, const RegistryId FeatureId);
         VERSECOMPILER_API static bool Unregister(const TSRef<IModularFeature>& Feature);

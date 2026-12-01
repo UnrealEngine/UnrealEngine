@@ -32,7 +32,6 @@ namespace Verse
 struct FAllocationContext;
 struct VClass;
 struct VPackage;
-struct VPropertyType;
 struct VTupleType;
 class CSymbolToResult;
 #endif

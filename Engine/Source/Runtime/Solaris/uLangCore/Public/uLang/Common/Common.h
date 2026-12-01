@@ -73,11 +73,6 @@
     #define DLLEXPORT ULANG_DLLEXPORT
 #endif
 
-#ifndef DLLIMPORT_VTABLE
-    #define DLLIMPORT_VTABLE ULANG_DLLIMPORT_VTABLE
-    #define DLLEXPORT_VTABLE ULANG_DLLEXPORT_VTABLE
-#endif
-
 //------------------------------------------------------------------
 // Warnings
 
@@ -145,8 +140,6 @@
 #if defined(_MSC_VER)
     #define ULANG_DLLIMPORT __declspec(dllimport)
     #define ULANG_DLLEXPORT __declspec(dllexport)
-    #define ULANG_DLLIMPORT_VTABLE
-    #define ULANG_DLLEXPORT_VTABLE
 #elif defined(__clang__)
     #if ULANG_PLATFORM_POSIX
         #define ULANG_DLLIMPORT __attribute__((visibility("default")))
@@ -155,47 +148,22 @@
         #define ULANG_DLLIMPORT __declspec(dllimport)
         #define ULANG_DLLEXPORT __declspec(dllexport)
     #endif
-    #define ULANG_DLLIMPORT_VTABLE __attribute__((__type_visibility__("default")))
-    #define ULANG_DLLEXPORT_VTABLE __attribute__((__type_visibility__("default")))
 #elif defined(__GNUC__)
     #define ULANG_DLLIMPORT __attribute__((visibility("default")))
     #define ULANG_DLLEXPORT __attribute__((visibility("default")))
-    #define ULANG_DLLIMPORT_VTABLE __attribute__((visibility("default")))
-    #define ULANG_DLLEXPORT_VTABLE __attribute__((visibility("default")))
 #else
     #define ULANG_DLLIMPORT
     #define ULANG_DLLEXPORT
-    #define ULANG_DLLIMPORT_VTABLE
-    #define ULANG_DLLEXPORT_VTABLE
-#endif
-
-//------------------------------------------------------------------
-// Alignment
-
-#if defined(__clang__) || defined(__GNUC__)
-    #define ULANG_GCC_PACK(n) __attribute__((packed,aligned(n)))
-    #define ULANG_GCC_ALIGN(n) __attribute__((aligned(n)))
-#else
-    #define ULANG_GCC_PACK(n)
-    #define ULANG_GCC_ALIGN(n)
-#endif
-#if defined(_MSC_VER)
-    #define ULANG_MS_ALIGN(n) __declspec(align(n))
-#else
-    #define ULANG_MS_ALIGN(n)
 #endif
 
 //------------------------------------------------------------------
 // Inlining
 
 #if defined(_MSC_VER)
-    #define ULANG_FORCEINLINE __forceinline
     #define ULANG_FORCENOINLINE __declspec(noinline)
 #elif defined(__clang__) || defined(__GNUC__)
-    #define ULANG_FORCEINLINE inline __attribute__ ((always_inline))
     #define ULANG_FORCENOINLINE __attribute__((noinline))
 #else
-    #define ULANG_FORCEINLINE inline
     #define ULANG_FORCENOINLINE
 #endif
 
@@ -308,13 +276,6 @@
         (*::uLang::GetSystemParams()._LogMessage)(verbosity, format, ##__VA_ARGS__); \
     }
 
-//------------------------------------------------------------------
-// Memory
-
-#if !defined(ULANG_AGGRESSIVE_MEMORY_SAVING)
-    #define ULANG_AGGRESSIVE_MEMORY_SAVING 0
-#endif
-
 
 namespace uLang
 {
@@ -417,7 +378,6 @@ struct SSystemParams
 
     ELogVerbosity _Verbosity = ELogVerbosity::Display;  ///< Won't print anything under the _Verbosity level
 };
-ULANGCORE_API bool operator==(const SSystemParams& Lhs, const SSystemParams& Rhs);
 
 /// Global variable for efficient access
 extern ULANGCORE_API SSystemParams GSystemParams;

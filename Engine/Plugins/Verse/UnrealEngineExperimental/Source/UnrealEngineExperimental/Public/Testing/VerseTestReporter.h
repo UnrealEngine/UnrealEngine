@@ -16,7 +16,6 @@ namespace verse
 {
 	class test_reporter_category;
 	class test_reporter_sub_category;
-	class test_reporter_message;
 	struct test_reporter_result_data;
 
 	class test_reporter : public UObject
@@ -53,7 +52,6 @@ namespace verse
 		TMap<FString, TSharedPtr<test_reporter_category>> ReportedTests;
 
 		TArray<FString> GetMessageDataByType(TSharedPtr<test_reporter_sub_category> SubCategory, Etest_result ResultType, Elog_level Level);
-		TArray<FString> GetResultMessageLines(TSharedPtr<test_reporter_sub_category> SubCategory, Elog_level Level);
 
 		TSharedPtr<test_reporter_category> LookupOrCreateCategory(FString CategoryStr);
 		TSharedPtr<test_reporter_sub_category> LookupOrCreateCategory(TSharedPtr<test_reporter_category> Category, FString SubCategoryStr);
@@ -103,16 +101,6 @@ namespace verse
 			ResultType(NewResultType),
 			StartTimeSec(NewStartTimeSec),
 			DurationSec(NewDurationSec) {}
-	};
-
-	// Used in helper functions only
-	struct report_result_count
-	{
-		uint32 Passed = 0;
-		uint32 Failed = 0;
-		uint32 Skipped = 0;
-		uint32 Blocked = 0;
-		uint32 Total = 0;
 	};
 
 }

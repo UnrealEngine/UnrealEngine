@@ -15,7 +15,6 @@ class CModularFeatureRegistry : public Private::IModularFeatureRegistry
 public:
     void Add(const TSRef<Private::IModularFeature>& NewFeature, const RegistryId FeatureId);
     bool Remove(const TSRef<Private::IModularFeature>& ToRemove);
-    void MergeIn(const CModularFeatureRegistry& OtherRegistry);
 
     void SortDatabase();
 
@@ -51,19 +50,6 @@ bool CModularFeatureRegistry::Remove(const TSRef<Private::IModularFeature>& ToRe
     }
 
     return (FoundIndex != uLang::IndexNone);
-}
-
-void CModularFeatureRegistry::MergeIn(const CModularFeatureRegistry& OtherRegistry)
-{
-    _Database.Reserve(_Database.Num() + OtherRegistry._Database.Num());
-    for (const SRegisteredFeature& OtherFeature : OtherRegistry._Database)
-    {
-        CSymbol FixupSymbol = OtherFeature._RegistrySym;
-        _Symbols.ReAdd(FixupSymbol);
-
-        _Database.Emplace(OtherFeature._FeatureInst, FixupSymbol.GetId(), _Symbols);
-    }
-    SortDatabase();
 }
 
 void CModularFeatureRegistry::SortDatabase()
@@ -114,26 +100,6 @@ struct SFindFeatureFunctor
 };
 
 } // namespace Private_ModularFeatureManagerImpl
-
-const TSRef<Private::IModularFeatureRegistry>& Private::CModularFeatureRegistrar::GetRegistry()
-{
-    return Private_ModularFeatureManagerImpl::GetRegistryRef().As<Private::IModularFeatureRegistry>();
-}
-
-void Private::CModularFeatureRegistrar::SetRegistry(const TSRef<IModularFeatureRegistry>& InRegistry)
-{
-    // Safe downcast, since we've limited the IModularFeatureRegistry ctor to CModularFeatureRegistry instances
-    const TSRef<CModularFeatureRegistry>& NewRegistry = InRegistry.As<CModularFeatureRegistry>();
-
-    using namespace Private_ModularFeatureManagerImpl;
-
-    TOptional<TSRef<CModularFeatureRegistry>>& CurrentRegistry = GetMaybeRegistry();
-    if (CurrentRegistry.IsSet())
-    {
-        NewRegistry->MergeIn(**CurrentRegistry);
-    }
-    CurrentRegistry = NewRegistry;
-}
 
 void Private::CModularFeatureRegistrar::Register(const TSRef<IModularFeature>& NewModularFeature, const RegistryId FeatureId)
 {

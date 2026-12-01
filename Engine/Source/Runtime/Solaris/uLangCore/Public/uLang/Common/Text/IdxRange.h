@@ -24,10 +24,8 @@ public:
     // Construction
 
     SIdxRange() : _Begin(0u), _End(0u)                                 {}
-    SIdxRange(ENoInit)                                                 {} // Do nothing - use with care!
     SIdxRange(uint32_t Length) : _Begin(0u), _End(Length)              {}
     SIdxRange(uint32_t Begin, uint32_t End) : _Begin(Begin), _End(End) {}
-    static SIdxRange MakeSpan(uint32_t Begin, uint32_t Length)         { return SIdxRange(Begin, Begin + Length); }
     void Reset()                                                       { _Begin = _End = 0u; }
 
     // Accessors

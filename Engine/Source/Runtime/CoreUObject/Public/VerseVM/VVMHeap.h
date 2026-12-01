@@ -330,11 +330,6 @@ public:
 	// if you need to do pointer sanity-checking.
 	AUTORTFM_OPEN COREUOBJECT_API static bool OwnsAddress(void*);
 
-	static double GetTotalTimeSpentCollecting()
-	{
-		return TotalTimeSpentCollecting;
-	}
-
 private:
 	friend struct FCollectionCycleRequest;
 	friend struct FContextImpl; // Usually, FContextImpl just uses FHeap API, but sometimes it's not practical.
@@ -451,9 +446,6 @@ private:
 	static TSAN_ATOMIC(bool) bIsTerminated;
 
 	static bool bIsInitialized;
-
-	COREUOBJECT_API static double TotalTimeSpentCollecting;
-	static double TimeOfPreMarking;
 
 	// Cached value of the base of the EmergentSpace (i.e. EmergentSpace->GetBase()).
 	COREUOBJECT_API static std::byte* EmergentTypeBase;

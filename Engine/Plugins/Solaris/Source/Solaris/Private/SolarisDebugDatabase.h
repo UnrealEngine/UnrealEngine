@@ -17,7 +17,6 @@
 class FArchive;
 class FSolarisClientDebugData;
 class UVerseDebugData;
-struct FSolarisDebugSnippetPath;
 
 /**
  * Keeps track of the debug data of a single package
@@ -170,17 +169,8 @@ public:
 	// Given a snippet id, get path for it
 	const uLang::CUTF8String& GetSnippetPath(ESnippetId Id) const;
 
-	// Retrieve closest tracepoint at or _succeeding_ the requested locus
-	ETracepointId FindFirstTracepointAfterSourceCodeLocus(ESnippetId SnippetId, const uLang::STextPosition& Locus) const;
-
 	// Retrieve closest tracepoint at or _preceding_ the given byte code location
 	ETracepointId FindLastTracepointBeforeByteCodeOffset(EFunctionId FunctionId, CodeSkipSizeType ByteCodeOffset) const;
-
-	// Find snippet based on Verse package name and package-relative path, returns ESnippetId::Unspecified if no match found
-	ESnippetId FindSnippet(const FSolarisDebugSnippetPath& SnippetPath) const;
-
-	// Find most likely snippet based on partial matches of the path (for lookup when debugging), returns ESnippetId::Unspecified if no match found
-	ESnippetId FuzzyFindSnippet(const uLang::CUTF8StringView& FullSnippetPath, FSolarisDebugSnippetPath* OutSnippetPath) const;
 
 	// Find or add a snippet path
 	ESnippetId FindOrAddSnippet(EPackageId PackageId, const uLang::CUTF8StringView& SnippetPath);

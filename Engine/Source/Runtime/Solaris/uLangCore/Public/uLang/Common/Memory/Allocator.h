@@ -133,13 +133,8 @@ inline int32_t DefaultCalculateSlackShrink(int32_t NumElements, int32_t NumAlloc
 
 inline int32_t DefaultCalculateSlackGrow(int32_t NumElements, int32_t NumAllocatedElements, size_t BytesPerElement, bool bAllowQuantize, uint32_t Alignment = DEFAULT_ALIGNMENT)
 {
-#if ULANG_AGGRESSIVE_MEMORY_SAVING
-    const size_t FirstGrow = 1;
-    const size_t ConstantGrow = 0;
-#else
     const size_t FirstGrow = 4;
     const size_t ConstantGrow = 16;
-#endif
 
     int32_t Retval;
     ULANG_ASSERTF(NumElements > NumAllocatedElements && NumElements > 0, "Invalid grow parameters.");
@@ -522,11 +517,6 @@ public:
         bool HasAllocation() const
         {
             return _SecondaryData.HasAllocation();
-        }
-
-        uint32_t GetInitialCapacity() const
-        {
-            return NumInlineElements;
         }
 
     private:

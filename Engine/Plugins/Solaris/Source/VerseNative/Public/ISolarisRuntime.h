@@ -16,7 +16,6 @@
 #include "ISolarisRuntime.generated.h"
 
 class FPackagePath;
-class ISolExecutionContext;
 class UClass;
 class UVerseClass;
 class UVerseDebugData;
@@ -61,8 +60,6 @@ enum class EVersePackageCompiled : uint8
 
 }
 using FSolDiagnostic = Verse::FDiagnostic;
-
-typedef TFunction<void(UObject* /*Loaded Assset*/)> FVerseAssetLoadedCallback;
 
 #if WITH_EDITORONLY_DATA
 struct FModuleScopedInstance

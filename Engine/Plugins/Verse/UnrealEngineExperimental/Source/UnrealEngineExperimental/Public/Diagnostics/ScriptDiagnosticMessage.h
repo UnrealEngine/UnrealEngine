@@ -121,8 +121,6 @@ USTRUCT() struct FScriptDiagnosticMessage
 		, SourceLocation(InSourceLocation)
 	{}
 
-	UE_API TSharedRef<FTokenizedMessage> ToTokenizedMessage();
-
 	UPROPERTY()
 	TEnumAsByte<EScriptDiagnosticMessageType::Type> MessageType;
 

@@ -163,18 +163,6 @@ public:
 	{
 		return sizeof(SequenceType) * InCapacity;
 	}
-	size_t GetPairTableSize() const
-	{
-		return GetPairTableSizeForCapacity(Capacity);
-	}
-	size_t GetSequenceTableSize() const
-	{
-		return GetSequenceTableSizeForCapacity(Capacity);
-	}
-	size_t GetAllocatedSize() const
-	{
-		return GetPairTableSize() + GetSequenceTableSize();
-	}
 	const PairType* GetPairTable() const
 	{
 		return Data.Get().GetPtr();

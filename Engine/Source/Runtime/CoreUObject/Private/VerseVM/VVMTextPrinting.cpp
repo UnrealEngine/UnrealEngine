@@ -185,25 +185,4 @@ void AppendVerseToString(FUtf8StringBuilderBase& Builder, FUtf8StringView String
 	Builder.AppendChar(UTF8TEXT('\"'));
 }
 
-FUtf8String ToVerseString(UTF8CHAR Char)
-{
-	TUtf8StringBuilder<8> Builder;
-	AppendVerseToString(Builder, Char);
-	return FUtf8String(MoveTemp(Builder));
-}
-
-FUtf8String ToVerseString(UTF32CHAR Char)
-{
-	TUtf8StringBuilder<8> Builder;
-	AppendVerseToString(Builder, Char);
-	return FUtf8String(MoveTemp(Builder));
-}
-
-FUtf8String ToVerseString(FUtf8StringView String)
-{
-	TUtf8StringBuilder<32> Builder;
-	AppendVerseToString(Builder, String);
-	return FUtf8String(MoveTemp(Builder));
-}
-
 } // namespace Verse

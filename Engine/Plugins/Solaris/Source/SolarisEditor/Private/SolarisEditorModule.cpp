@@ -2064,7 +2064,6 @@ private:
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& Name) override;
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& Name) override;
 	//~ End ISolarisEditorModule interface
-	AUTORTFM_DISABLE void SetLocalizationInfo(const uLang::CUTF8String& Name, uLang::TArray<uLang::FSolLocalizationInfo>&& Localization);
 
 	//~ Begin IPIEAuthorizer interface
 	virtual TValueOrError<bool, FText> IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const override;
@@ -2152,8 +2151,6 @@ private:
 	FDelegateHandle UseInsidersVSCodeCVarDelegateHandle;
 	FDelegateHandle VerseWorkflowClientConnected;
 	FDelegateHandle ChangelistFileDoubleClickedHandle;
-
-	uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>> LocalizationInfo;
 
 	EBuildScriptsInstigator LastBuildScriptsInstigator = EBuildScriptsInstigator::Unspecified;
 };
@@ -3361,11 +3358,6 @@ const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisEditorModule::GetLocal
 {
 	ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 	return CompilerModule.GetLocalizationInfo(Name);
-}
-
-void FSolarisEditorModule::SetLocalizationInfo(const uLang::CUTF8String& Name, uLang::TArray<uLang::FSolLocalizationInfo>&& Localization) 
-{
-	LocalizationInfo.Insert(uLang::CUTF8String(Name), Move(Localization));
 }
 
 const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisEditorModule::GetStringInfo(const uLang::CUTF8String& Name)

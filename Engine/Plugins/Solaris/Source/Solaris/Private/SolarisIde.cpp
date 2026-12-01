@@ -236,7 +236,6 @@ public:
 	FString OutputPath;
 	// Stats
 	int32 IngestCount = 0;
-	int32 SourcePackagesCaptured = 0;
 private:
 	// Walk a package's definitions starting from its root CModulePart.
 	void CollectFromPackage(
@@ -471,7 +470,6 @@ bool FVerseSymbolIndexSourceInjection::Ingest(
 			}
 		}
 	}
-	SourcePackagesCaptured += SourceCount;
 	UE_LOGF(LogSolarisIde, Log, "VerseSymbolIndex injection [pass %d]: %d source, %d external packages, %d total paths captured",
 		IngestCount, SourceCount, ExternalCount, DefSourcePaths.Num());
 	// Write the accumulated path map to disk so the commandlet can read it.

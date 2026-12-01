@@ -171,7 +171,6 @@ private:
 
 	FDelegateHandle PostReachabilityAnalysisHandle;
 	FDelegateHandle PostGCPurgeHandle;
-	TArray<TUniquePtr<UE::Verse::FRuntimeType>> QueuedTypesForDestruction;
 };
 
 
@@ -1831,15 +1830,6 @@ FRuntimeTypeOption& FRuntimeTypeOption::Get(FRuntimeType& ValueType)
 			[&ValueType]() {return new FRuntimeTypeOption(ValueType); });
 	};
 	return *Result;
-}
-
-void FRuntimeTypeOption::InitializeValueFromInner(void* Data, const void* InnerData)
-{
-	ValueType.InitializeValueFromCopy(Data, InnerData);
-	if (!bValueHasIntrusiveUnsetOptionalState)
-	{
-		*reinterpret_cast<bool*>(static_cast<uint8*>(Data) + ValueType.GetNumBytes()) = true;
-	}
 }
 
 //

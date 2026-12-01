@@ -322,58 +322,6 @@ namespace verse
 		return MessageStrings;
 	}
 
-	TArray<FString> test_reporter::GetResultMessageLines(TSharedPtr<test_reporter_sub_category> SubCategory, Elog_level Level)
-	{
-		TArray<FString> MessageStrings;
-
-
-		TMap<FString, report_result_count> ResultMap;
-		for (test_reporter_result_data ResultData : SubCategory->Results)
-		{
-			FString ContextString = ResultData.ContextString;
-
-			if (!ResultMap.Contains(ContextString))
-			{
-				ResultMap.Add(ContextString, report_result_count{});
-			}
-
-			switch (ResultData.ResultType)
-			{
-			case Etest_result::Passed:
-				ResultMap[ContextString].Passed++;
-				break;
-			case Etest_result::Skipped:
-				ResultMap[ContextString].Skipped++;
-				break;
-			case Etest_result::Failed:
-				ResultMap[ContextString].Failed++;
-				break;
-			case Etest_result::Blocked:
-				ResultMap[ContextString].Blocked++;
-				break;
-			}
-
-			ResultMap[ContextString].Total++;
-		}
-
-		for (auto const& ResultMessage : ResultMap)
-		{
-
-			FString MessageResultString = FString::Printf(TEXT("\t\t%s --"), *ResultMessage.Key);
-
-			int TotalMessages = ResultMessage.Value.Total;
-
-			MessageResultString += FString::Printf(TEXT(" [%d/%d %s] "), ResultMessage.Value.Skipped, TotalMessages, *GetResultString(Etest_result::Skipped));
-			MessageResultString += FString::Printf(TEXT(" [%d/%d %s] "), ResultMessage.Value.Blocked, TotalMessages, *GetResultString(Etest_result::Blocked));
-			MessageResultString += FString::Printf(TEXT(" [%d/%d %s] "), ResultMessage.Value.Passed, TotalMessages, *GetResultString(Etest_result::Passed));
-			MessageResultString += FString::Printf(TEXT(" [%d/%d %s] "), ResultMessage.Value.Failed, TotalMessages, *GetResultString(Etest_result::Failed));
-
-			MessageStrings.Add(MessageResultString);
-		}
-
-		return MessageStrings;
-	}
-
 	void verse::test_reporter_sub_category::GetPassedSkippedFailedCount(uint32& Passed, uint32& Skipped, uint32& Failed, uint32& Blocked)
 	{
 		uint32 NewPassed = 0, NewSkipped = 0, NewFailed = 0, NewBlocked = 0;

@@ -175,7 +175,6 @@ public:
 	uLang::TSPtr<uLang::ISourceSnippet> AccessSnippet() { return Snippet; }
 
 private:
-	bool bIsStale = false;
 	EBuildStatus BuildState;
 	TSharedRef<FSolarisIde> OwningEnv;
 	uLang::TSPtr<FSolarisTextSnippet> Snippet;

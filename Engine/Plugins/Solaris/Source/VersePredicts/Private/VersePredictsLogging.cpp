@@ -39,12 +39,6 @@ FString DebugStr(FVersePredictsID ObjectID)
 		ObjectID.Gen());
 }
 
-template <typename ValueType>
-static FString YesNoStr(const ValueType& Value)
-{
-	return Value ? TEXT("yes") : TEXT("no");
-}
-
 FString DebugStr(const UObject* Obj)
 {
 	if (!Obj)

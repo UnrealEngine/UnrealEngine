@@ -1521,8 +1521,6 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CTypeBase& AsPositive(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
 
-    VERSECOMPILER_API const CTypeBase& AsNegative(const CTypeBase&, const TArray<SInstantiatedTypeVariable>&);
-
     /// Constrain `PositiveType1` to be a subtype of `NegativeType2`
     VERSECOMPILER_API bool Constrain(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
 
@@ -1537,15 +1535,7 @@ namespace SemanticTypeUtils
     /// Determine if argument `PositiveType1` is a match for parameter `NegativeType2`
     VERSECOMPILER_API bool Matches(const CTypeBase* PositiveType1, const CTypeBase* NegativeType2, const uint32_t UploadedAtFnVersion);
     
-    VERSECOMPILER_API void RemoveAdmissableFlowEdges(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
     VERSECOMPILER_API void RemoveAdmissableFlowEdges(const CFlowType&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CFlowType&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    VERSECOMPILER_API const CTypeBase& SkipIdentityFlowType(const CTypeBase&, ETypePolarity, const uint32_t UploadedAtFnVersion);
-
-    VERSECOMPILER_API const CTypeBase& SkipEmptyFlowType(const CTypeBase&);
 
     /// Compute the join of Type1 and Type2: the "least" type that contains all values contained by either Type1 or Type2.
     VERSECOMPILER_API const CTypeBase* Join(const CTypeBase* Type1, const CTypeBase* Type2, const uint32_t UploadedAtFnVersion);

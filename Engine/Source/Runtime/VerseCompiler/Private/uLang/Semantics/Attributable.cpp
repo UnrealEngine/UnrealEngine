@@ -247,21 +247,6 @@ const CExpressionBase* CAttributable::FindAttributeSubclassExpr(const CClass* At
     return Index ? _Attributes[*Index]._Expression.Get() : nullptr;
 }
 
-const TArray<CExpressionBase*> CAttributable::FindAttributeExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const
-{
-    TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::Exact>(AttributeClass, Program);
-
-    TArray<CExpressionBase*> RetVal;
-    RetVal.Reserve(Indices.Num());
-
-    for (int32_t Index : Indices)
-    {
-        RetVal.Add(_Attributes[Index]._Expression);
-    }
-
-    return RetVal;
-}
-
 const TArray<CExpressionBase*> CAttributable::FindAttributeSubclassExprs(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     TArray<int32_t> Indices = FindAttributesImpl<EFindAttributeMode::IncludeSubtypes>(AttributeClass, Program);

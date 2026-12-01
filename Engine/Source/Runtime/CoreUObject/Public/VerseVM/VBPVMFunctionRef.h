@@ -127,11 +127,6 @@ struct FVerseFunctionRef
 		return SelfObject;
 	}
 
-	TObjectPtr<UObject>& GetUObjectPtr()
-	{
-		return SelfObject;
-	}
-
 	FName GetFunctionName() const
 	{
 		return FunctionName;

@@ -234,19 +234,5 @@ CUTF8StringView GetNameFromFileOrDir(const CUTF8StringView& FilePath)
     return DirName;
 }
 
-bool IsDescendantOfDirectory(const CUTF8StringView& ParentDirectory, const CUTF8StringView& PotentialDescendantDirectory)
-{
-    // If the next character is a slash, it ensures the whole directory name is being accounted for by ParentDiectory.ByteLen()
-    bool bNextCharacterInModulePathIsSlash = false;
-    
-    // PotentialChildDiectory must be of a larger length to reside in ParentDirectory
-    if (PotentialDescendantDirectory.ByteLen() > ParentDirectory.ByteLen())
-    {
-        bNextCharacterInModulePathIsSlash = PotentialDescendantDirectory[ParentDirectory.ByteLen()] == '/' || PotentialDescendantDirectory[ParentDirectory.ByteLen()] == '\\';
-    }
-
-    return bNextCharacterInModulePathIsSlash && !memcmp(PotentialDescendantDirectory._Begin, ParentDirectory._Begin, ParentDirectory.ByteLen());
-}
-
 } // namespace FilePathUtils
 } // namespace uLang

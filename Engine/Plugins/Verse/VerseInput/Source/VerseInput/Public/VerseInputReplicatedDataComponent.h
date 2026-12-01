@@ -411,7 +411,6 @@ protected:
 	 */
 	void Server_ProcessPendingInputActionBindingChanges();
 
-	void Server_ProcessTick();
 	void Client_ProcessTick();
 
 public:

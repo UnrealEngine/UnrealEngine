@@ -45,7 +45,6 @@ public:
 	public:
 		explicit FConvertedVariable(TSharedRef<const FVariableConversion> InVariableConversion) : VariableConversion(InVariableConversion) {}
 
-		FNiagaraVariableBase GetNiagaraVariable() const { return NiagaraVariable; }
 		const uLang::CUTF8String& GetVerseName() const { return VerseName; }
 		const uLang::CUTF8String& GetVerseAccessSpecifier() const { return VerseAccessSpecifier; }
 		const uLang::CUTF8String& GetVerseValue() const { return VerseValue; }

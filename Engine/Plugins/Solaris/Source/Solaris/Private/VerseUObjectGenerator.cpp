@@ -107,7 +107,6 @@ void FUObjectGenerator::BeginCompilationUnit(uLang::EPackageRole PackageRole)
 {
 	bCurrentCompilationUnitIsExternal = PackageRole == uLang::EPackageRole::External;
 	bCurrentCompilationUnitIsSource = PackageRole == uLang::EPackageRole::Source;
-	FirstPackageInUnit = PackageInfos.Num();
 }
 
 bool FUObjectGenerator::BeginPackageCompile(FName VersePackageName)
@@ -665,13 +664,6 @@ void FUObjectGenerator::SetExistingObject(UObject* Object, UObject* Existing)
 	TaskInfo.Tasks |= ETaskMask::Reinstance;
 }
 
-void FUObjectGenerator::SetVerifyReference(UObject* Object, TSoftObjectPtr<UObject> Reference)
-{
-	FTaskInfo& TaskInfo = GetOrAddTaskInfo(Object);
-	TaskInfo.VerifyReference = Reference;
-	TaskInfo.Tasks |= ETaskMask::Verify;
-}
-
 void FUObjectGenerator::AddSuperClassPatch(int DelayedImportAsIndex, UClass* Class)
 {
 	FTaskInfo& TaskInfo = TaskInfos[DelayedImportAsIndex];
@@ -742,10 +734,6 @@ bool FUObjectGenerator::Link(TArray<FDiagnostic>& OutDiagnostics, ELinkMode Link
 
 			case ETaskMask::Reinstance:
 				bResult = Reinstance(*TaskInfo, OutDiagnostics, LinkMode);
-				break;
-
-			case ETaskMask::Verify:
-				bResult = Verify(*TaskInfo, OutDiagnostics, LinkMode);
 				break;
 			}
 
@@ -1186,70 +1174,6 @@ bool FUObjectGenerator::Reinstance(FTaskInfo& TaskInfo, TArray<FDiagnostic>& Out
 	return true;
 }
 
-bool FUObjectGenerator::Verify(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagnostics, ELinkMode LinkMode)
-{
-	if (TaskInfo.VerifyReference == nullptr)
-	{
-		return true;
-	}
-
-	UClass* AssetClass = Cast<UClass>(TaskInfo.Object);
-	if (AssetClass == nullptr)
-	{
-		return true;
-	}
-
-	// Attempt to load the pointer, and then validate the class.  Note that many malformed references will actually _create_ a package
-	// even if it doesn't exist, so it is not simply enough to validate.  We check the class is the expected class to fully validate, and
-	// only set if so.  Note that because the Verse class is remapped to a UE asset class via import_as, we need to defer this linker task
-	// until after that import_as fixup.
-	UObject* LoadedAsset = TaskInfo.VerifyReference.LoadSynchronous();
-	const UVerseAsset* VerseAsset = Cast<UVerseAsset>(AssetClass->GetDefaultObject());
-	const UClass* ClassToCheck = VerseAsset ? VerseAsset->GetAssetClass() : AssetClass;
-
-	if (!LoadedAsset)
-	{
-		OutDiagnostics.Add({
-			// FDiagnosticInfo
-			{
-				// ReferenceCode
-				uLang::GetDiagnosticInfo(uLang::EDiagnostic::ErrAssembler_UnresolvedLinking).ReferenceCode,
-				// Severity
-				ELogVerbosity::Error,
-				// Message
-				FString::Printf(
-					TEXT("Unable to load asset %s. Check if the asset exists and if the containing plugin is enabled."),
-					*TaskInfo.VerifyReference.ToSoftObjectPath().ToString()
-				)
-			},
-			// FDiagnosticLocus
-			TaskInfo.Locus
-			});
-		return false;
-	}
-	else if (!LoadedAsset->IsA(ClassToCheck))
-	{
-		OutDiagnostics.Add({
-			// FSolDiagnosticInfo
-			{
-				// ReferenceCode
-				uLang::GetDiagnosticInfo(uLang::EDiagnostic::ErrAssembler_UnresolvedLinking).ReferenceCode,
-				// Severity
-				ELogVerbosity::Error,
-				// Message
-				FString::Printf(
-					TEXT("Failed to verify %s is a valid asset of type `%s`."),
-					*TaskInfo.VerifyReference.ToSoftObjectPath().ToString(),
-					*AssetClass->GetPathName())
-			},
-			// FSolDiagnosticLocus
-			TaskInfo.Locus
-			});
-		return false;
-	}
-	return true;
-}
-
 TArray<TArray<FUObjectGenerator::FCycle>> FUObjectGenerator::Plan()
 {
 	TArray<TArray<FUObjectGenerator::FCycle>> Cycles;
@@ -1619,9 +1543,6 @@ FString FUObjectGenerator::GetDiagnosticDescription(const FTaskInfo& TaskInfo, E
 	case ETaskMask::Assemble:
 		return FString::Printf(TEXT("assemble '%s'."), *Name);
 
-	case ETaskMask::Verify:
-		return FString::Printf(TEXT("verify '%s'."), *Name);
-
 	case ETaskMask::Reinstance:
 		return FString::Printf(TEXT("re-instance '%s'."), *Name);
 
@@ -1659,10 +1580,6 @@ FString FUObjectGenerator::GetTaskMaskString(ETaskMask Task)
 	if (EnumHasAnyFlags(Task, ETaskMask::Assemble))
 	{
 		Append(TEXT("Assemble"));
-	}
-	if (EnumHasAnyFlags(Task, ETaskMask::Verify))
-	{
-		Append(TEXT("Verify"));
 	}
 	if (EnumHasAnyFlags(Task, ETaskMask::Reinstance))
 	{

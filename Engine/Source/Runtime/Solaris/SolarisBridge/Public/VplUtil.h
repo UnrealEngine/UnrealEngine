@@ -23,9 +23,6 @@ enum class EIndentationMethod : int8_t
 	EIndentationMethod_Count
 };
 
-SOLARISBRIDGE_API bool TryAddTrailingNewLineToText(uLang::CUTF8String& Text);
-SOLARISBRIDGE_API bool TryRemoveTrailingNewLineFromText(uLang::CUTF8String& Text);
-
 /**
  * Attempts to determine if the given string uses CRLF/LF line endings.
  *
@@ -71,15 +68,5 @@ SOLARISBRIDGE_API EIndentationMethod DetermineIndentationMethodForText(const uLa
  * @param IndentMethod 	The type of indentation to use.
  */
 SOLARISBRIDGE_API uLang::CUTF8String IndentText(const uLang::CUTF8StringView& Text, const int32_t NumIndents, const EIndentationMethod IndentationMethod);
-
-/** 
- * Determines the number of lines that a given string has. 
- * 
- * @param Text 	The string to determine the number of lines for.
- * 
- * @return 		The number of lines. An empty string has 0 lines, while a string with no line-ending characters
- * 				will return a value of 1.
- */
-SOLARISBRIDGE_API int32_t GetNumLinesInText(const uLang::CUTF8StringView& Text);
 
 };	  // namespace VPLUtils

@@ -33,7 +33,6 @@ struct FOp;
 struct FOpResult;
 struct FPlaceholder;
 struct VCell;
-struct VContext;
 struct VFrame;
 struct VInt;
 struct VPlaceholder;

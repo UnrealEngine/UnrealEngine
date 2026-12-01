@@ -48,7 +48,6 @@
 class UMaterialInterface;
 class UVerseAssetReplicationSubsystem;
 class UVerseMaterialInstanceDynamic;
-class UVerseMaterialParameterCollection;
 
 UCLASS(MinimalAPI)
 class UVerseAssetPtr : public UVerseAsset, public INetRootObjectFactoryExtension

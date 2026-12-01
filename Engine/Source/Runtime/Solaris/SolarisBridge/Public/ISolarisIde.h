@@ -17,7 +17,6 @@
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/Digests/DigestUtils.h"
 
-class FSolFunctionHandle;
 class FString;
 class ISolIdeDataSource;
 class ISolIdeSourceProject;
@@ -308,7 +307,6 @@ class ISolIdeSourceProject
 public:
 	virtual FString GetProjectName() const = 0;
 	virtual const uLang::TSRef<uLang::CSourceProject>& GetProject() const = 0;
-	AUTORTFM_DISABLE virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const = 0;
 	AUTORTFM_DISABLE virtual void Filter(uint32 PackageTypeFlags) = 0;
 	virtual bool RequiresInternalAPI() const = 0;
 	AUTORTFM_DISABLE virtual TSharedRef<ISolIdeSourceProject> MakeShallowCopy() const = 0;

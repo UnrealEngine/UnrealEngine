@@ -49,28 +49,10 @@ public:
         return (_End > _Begin) ? *_Begin : 0u;
     }
 
-    /// @return the second byte in this string (UTF-8 agnostic) or null character if no such character
-    UTF8Char SecondByte() const
-    {
-        return (_End > (_Begin + 1)) ? *(_Begin + 1) : 0u;
-    }
-
     /// @return the last byte in this string (UTF-8 agnostic) or null character if empty
     UTF8Char LastByte() const
     {
         return (_End > _Begin) ? *(_End - 1) : 0u;
-    }
-
-    /// @return the first byte that follows this view (UTF-8 agnostic) or null character if past enclosing string view.
-    UTF8Char NextByte(const CUTF8StringView& Enclosing) const
-    {
-        return (_End < Enclosing._End) ? *_End : 0u;
-    }
-
-    /// @return the second byte that follows this view (UTF-8 agnostic) or null character if past enclosing string view.
-    UTF8Char NextNextByte(const CUTF8StringView& Enclosing) const
-    {
-        return ((_End + 1) < Enclosing._End) ? *(_End + 1) : 0u;
     }
 
     /// @return the first code point in this string (decodes UTF-8)
@@ -376,62 +358,6 @@ public:
     UnicodeConstIterator end() const { return UnicodeConstIterator(_End, 0); }
 
 protected:
-
-    /*
-     * Convert index that may be relative (negative) to the length of the string to direct index and assert if out of bounds.
-     * -1=last char, -2=second to last char, etc.
-     * @return: Converted direct index
-     */
-    int32_t InputByteIdxToDirectIdx(int32_t InIdx) const
-    {
-        if (InIdx < 0)
-        {
-            int32_t ByteLen = int32_t(_End - _Begin);
-            ULANG_ASSERTF((ByteLen + InIdx) >= 0, "Index `%i` from end of string is out of bounds and resolved to `%i` bytes before the start of the string!", InIdx, -(ByteLen + InIdx));
-            return ByteLen + InIdx;
-        }
-
-        ULANG_ASSERTF(InIdx < int32_t(_End - _Begin), "Index `%i` is out of bounds in `%i` byte string!", InIdx, int32_t(_End - _Begin));
-        return InIdx;
-    }
-
-    /*
-     * Convert index and span count that may be relative (negative) to the length of the string to direct index and span.
-     * Assert if the index is out of bounds.
-     * @param: InOutIdx - index to convert. If negative it is relative to the end of the string -1=last char, -2=second to last char, etc.
-     * @param: InOutSpan - number of characters in span. If negative it indicates remainder of string after `InOutIdx` - so -1 = include last, -2 = include char before last, etc.
-     * @return: true if there is a valid span of characters and false if the span or string is empty
-     */
-    bool InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const
-    {
-        int32_t ByteLen = int32_t(_End - _Begin);
-
-        if ((ByteLen <= 0) || (InOutSpan == 0))
-        {
-            return false;
-        }
-
-        if (InOutIdx < 0)
-        {
-            ULANG_ASSERTF((ByteLen + InOutIdx) >= 0, "Index `%i` from end of string is out of bounds and resolved to `%i` bytes before the start of the string!", InOutIdx, -(ByteLen + InOutIdx));
-            InOutIdx += ByteLen;
-        }
-
-        // Permissively allow InOutIdx=ByteLen
-        ULANG_ASSERTF(InOutIdx <= ByteLen, "Index `%i` is out of bounds in `%i` byte string!", InOutIdx, ByteLen);
-
-        int32_t CountMax = ByteLen - InOutIdx;
-
-        if (InOutSpan < 0)
-        {
-            InOutSpan += CountMax + 1;
-        }
-
-        // Be forgiving with the count
-        InOutSpan = CMath::Clamp(InOutSpan, 0, CountMax);
-
-        return InOutSpan != 0;
-    }
 
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
     friend class TUTF8String;
