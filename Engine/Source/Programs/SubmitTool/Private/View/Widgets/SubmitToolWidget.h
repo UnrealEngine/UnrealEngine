@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ConfirmDialogWidget.h"
+#include "Lore/LoreReviewChoice.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Layout/SSplitter.h"
 class FModelInterface;
@@ -39,12 +40,16 @@ private:
 	FText GetMainButtonText() const;
 	FText GetValidateButtonText() const;
 	FText GetValidateButtonTooltip() const;
+	FText GetAutoSubmitToolTip() const;
 
 	TSharedPtr<FTabManager> LogTabManager;
 	TSharedPtr<SButton> ValidateBtn;
 	TSharedRef<SHorizontalBox> BuildButtonRow();
 	// The arrow beside the main button that picks what a Lore submit does; collapsed for Perforce.
 	TSharedRef<SWidget> BuildLoreSubmitModeButton(const TSharedRef<SWidget>& InMainButton);
+	// With nothing to commit or push, only the change request mode applies; with only revisions to push, Commit does not.
+	bool IsLoreSubmitModeAvailable(ELoreSubmitMode InMode) const;
+	FText GetLoreSubmitModeToolTip() const;
 	TSharedRef<SWidget> BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory);
 	TSharedRef<SExpandableArea> BuildFilesInCLWidget();
 

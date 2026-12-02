@@ -35,9 +35,10 @@ class IReviewService : public ISubmitToolService
 public:
 	virtual void FetchReview(const OnGetReviewComplete& OnComplete) = 0;
 	virtual void CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete) = 0;
-	// CreateReview for a change just pushed on InBranch with InDescription. Backends whose review is not
-	// tied to a branch ignore both and create the review as CreateReview does.
-	virtual void CreateReviewForBranch(const FString& InBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
+	// CreateReview for a change just pushed on InBranch with InDescription; with bInUpdateExisting a review
+	// already open for the branch takes InDescription too. Backends whose review is not tied to a branch
+	// ignore all three and create the review as CreateReview does.
+	virtual void CreateReviewForBranch(const FString& InBranch, const FString& InDescription, bool bInUpdateExisting, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
 	{
 		CreateReview(InReviewers, OnComplete);
 	}
@@ -51,6 +52,9 @@ public:
 	virtual bool IsReviewFetchInFlight() const = 0;
 
 	virtual bool GetCurrentReviewUrl(FString& OutUrl) const = 0;
+	// GetCurrentReviewUrl, and the id edits address, when the current review was found or made for InBranch.
+	// Backends whose review is not tied to a branch have none.
+	virtual bool GetReviewForBranch(const FString& InBranch, FString& OutUrl, FString& OutBackendId) const { return false; }
 	virtual FString BuildReviewURL(const FString& InReviewId) const = 0;
 
 	virtual void CancelOperations() = 0;

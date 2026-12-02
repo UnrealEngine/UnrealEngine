@@ -3,8 +3,8 @@
 // Covers the Lore commit safety rules and their config: no branch is refused by name or metadata
 // (branch protection is the server's), the absence of branch gating keys, the official branch walk
 // past an unreadable branch and the nearest-wins rule, the depot root requirement, the
-// committed-revision check before the push, unmarked edits next to the validated files, the Lore
-// layer location, and the shipped Lore config (no branch gating keys, no Perforce-only arguments).
+// committed-revision check before the push, unmarked edits next to the validated files, and the
+// shipped Lore config (no branch gating keys, no Perforce-only arguments, the deployed layer complete).
 
 #if WITH_LOW_LEVEL_TESTS
 
@@ -20,8 +20,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Models/SCFile.h"
 #include "Parameters/SubmitToolParameters.h"
+#include "SubmitToolCoreUtils.h"
 #include "UObject/Class.h"
 
 namespace LoreSafetyPolicyTestHelpers
@@ -472,29 +474,6 @@ GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::SubmitGate::Unmarked edit
 	CHECK_MESSAGE(*Reason, Reason.Contains(TEXT("2 file(s)")) && Reason.Contains(TEXT("/ws/Src/A.h")) && Reason.Contains(TEXT("/ws/Src/New.cpp")));
 }
 
-GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::The Lore layer falls back to the installed copy", "[SubmitTool][Lore]")
-{
-	using namespace LoreSafetyPolicyTestHelpers;
-	FScratchRoot Workspace;
-	FScratchRoot Install;
-	FString LayerRoot;
-
-	CHECK_EQUALS(TEXT("neither"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Missing, true);
-	CHECK_EQUALS(TEXT("no root on missing"), LayerRoot.IsEmpty(), true);
-	CHECK_EQUALS(TEXT("no install dir"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, FString(), LayerRoot) == ELoreLayerRoot::Missing, true);
-
-	// The installed layer sits in SubmitTool's config dir, not under an Engine tree.
-	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetPublicLayerFile(Install.Path));
-	CHECK_EQUALS(TEXT("workspace-shaped install"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Missing, true);
-	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetConfigDirLayerFile(Install.Path));
-	CHECK_EQUALS(TEXT("install copy"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Install, true);
-	CHECK_EQUALS_SENSITIVE(TEXT("install config dir"), LayerRoot, Install.Path);
-
-	FFileHelper::SaveStringToFile(TEXT("; layer\n"), *FLoreWorkspace::GetPublicLayerFile(Workspace.Path));
-	CHECK_EQUALS(TEXT("workspace wins"), FLoreWorkspace::SelectLayerRoot(Workspace.Path, Install.Path, LayerRoot) == ELoreLayerRoot::Workspace, true);
-	CHECK_EQUALS_SENSITIVE(TEXT("workspace root"), LayerRoot, Workspace.Path);
-}
-
 GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::Shipped Lore layers set no branch gating key and name no personal base", "[SubmitTool][Lore]")
 {
 	using namespace LoreSafetyPolicyTestHelpers;
@@ -525,6 +504,67 @@ GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::Shipped Lore laye
 	Official.FindOrAdd(TEXT("SubmitTool.Lore")).Add(TEXT("ReviewBaseBranch"), { TEXT("\"main\"") });
 	Official.FindOrAdd(TEXT("SubmitTool.Lore")).Add(TEXT("OfficialBranchPatterns"), { TEXT("(\"main\")") });
 	CHECK_EQUALS(TEXT("official base, no gating key"), EvaluateShippedLoreValues(TEXT("example"), Official).IsEmpty(), true);
+}
+
+GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::The deployed Lore layer reads like the source layers", "[SubmitTool][Lore]")
+{
+	using namespace LoreSafetyPolicyTestHelpers;
+	const TArray<FString> Paths = GetLoreLayerPaths();
+	const int32 PerRoot = Paths.Num() / 2;
+	const auto ReadLore = [](const FConfigFile& InFile)
+	{
+		FLoreParameters Parameters;
+		if (const FConfigSection* Section = InFile.FindSection(TEXT("SubmitTool.Lore")))
+		{
+			FStringOutputDevice Errors;
+			FLoreParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Parameters, nullptr, 0, &Errors, FLoreParameters::StaticStruct()->GetName());
+		}
+		return Parameters;
+	};
+	for (int32 Index = 0; Index < PerRoot; ++Index)
+	{
+		const FString& Public = Paths[Index];
+		const FString& Restricted = Paths[PerRoot + Index];
+		// SubmitTool.xml copies the NotForLicensees tree over the public one before staging.
+		const FString& Deployed = IFileManager::Get().FileExists(*Restricted) ? Restricted : Public;
+
+		FMergedConfig SourceMerged;
+		MergeLayer(Public, SourceMerged);
+		MergeLayer(Restricted, SourceMerged);
+		FMergedConfig DeployedMerged;
+		MergeLayer(Deployed, DeployedMerged);
+		for (const TPair<FString, TMap<FString, TArray<FString>>>& Section : SourceMerged)
+		{
+			// Compared as parameters below: keys left at their code default need not be repeated.
+			if (Section.Key == TEXT("SubmitTool.Lore"))
+			{
+				continue;
+			}
+			const TMap<FString, TArray<FString>>* DeployedSection = DeployedMerged.Find(Section.Key);
+			for (const TPair<FString, TArray<FString>>& Key : Section.Value)
+			{
+				const TArray<FString>* Value = DeployedSection ? DeployedSection->Find(Key.Key) : nullptr;
+				CHECK_MESSAGE(*FString::Printf(TEXT("%s: [%s] %s is lost in the deployed layer"), *Restricted, *Section.Key, *Key.Key), Value != nullptr && *Value == Key.Value);
+			}
+		}
+
+		FConfigFile SourceFile;
+		for (const FString& Path : { Public, Restricted })
+		{
+			if (IFileManager::Get().FileExists(*Path))
+			{
+				SourceFile.Combine(Path);
+			}
+		}
+		FConfigFile DeployedFile;
+		if (IFileManager::Get().FileExists(*Deployed))
+		{
+			DeployedFile.Combine(Deployed);
+		}
+		const FLoreParameters SourceParameters = ReadLore(SourceFile);
+		const FLoreParameters DeployedParameters = ReadLore(DeployedFile);
+		CHECK_MESSAGE(*FString::Printf(TEXT("%s: [SubmitTool.Lore] differs from the source layers"), *Restricted), FLoreParameters::StaticStruct()->CompareScriptStruct(&SourceParameters, &DeployedParameters, PPF_None));
+	}
 }
 
 GROUP_TEST_CASE("LoreSafetyPolicy", "SubmitTool::Lore::Config::No enabled validator needs Perforce arguments on Lore", "[SubmitTool][Lore]")

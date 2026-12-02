@@ -437,12 +437,29 @@ struct FLoreParameters
 	UPROPERTY()
 	FString RevisionChangeArguments;
 
+	// Value of $(LoreChangeArgs) when a change request only run validates a range of revisions; {BaseRevision}
+	// is replaced by the hash the range starts after and {Revision} by the head's.
+	UPROPERTY()
+	FString RangeChangeArguments;
+
+	// After a commit of validated files (pushed or not), and after a push of a revision validated with
+	// -revision, record that revision in the branch metadata (last-validated-revision).
+	UPROPERTY()
+	bool bRecordLastValidatedRevision = false;
+
+	// With no pending files and nothing to push, create or update the branch's change request without a
+	// commit. The revisions after last-validated-revision (else after the branch point) are validated first;
+	// none when the head is the last validated revision.
+	UPROPERTY()
+	bool bReviewOnlyWithoutChanges = false;
+
 	// After a commit (pushed or not), record every tag of the commit message as a Lore Web API attribute
 	// on the revision SubmitTool committed or validated. The tags stay in the message. Needs WebApiUrl and RepositoryId.
 	UPROPERTY()
 	bool bWriteTagAttributes = false;
 
-	// Also record them on the change request the submit created or reused.
+	// Also record them on the change request the submit created or reused. The submittool attribute goes on
+	// it only when the branch head is the validated revision, and is removed from it otherwise.
 	UPROPERTY()
 	bool bWriteTagAttributesOnChangeRequest = false;
 

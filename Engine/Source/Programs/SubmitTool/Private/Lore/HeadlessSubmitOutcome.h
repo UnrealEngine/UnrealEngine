@@ -33,6 +33,8 @@ struct FHeadlessSubmitObservation
 	// Lore: only a push makes a submit; with bLoreCommitOnly a successful local commit is COMMITTED.
 	bool bLoreMode = false;
 	bool bLoreCommitOnly = false;
+	// Lore: the submit only created or updated the change request; a successful one is REVIEW_UPDATED.
+	bool bLoreReviewOnly = false;
 	ELoreSubmitFailure LoreFailure = ELoreSubmitFailure::None;
 
 	// Whether the change reached the server: the Perforce submit succeeded, or the Lore push did.
@@ -52,7 +54,8 @@ class FHeadlessSubmitOutcomeMapper
 public:
 	static FHeadlessSubmitOutcome Map(const FHeadlessSubmitObservation& InObservation);
 	// result.failure_reason for a Lore submit that did not reach the remote: submit_timeout, presubmit_failed,
-	// the Lore step that failed (FLoreChangelistService::GetFailureName), or aborted. Empty when submitted or committed.
+	// the Lore step that failed (FLoreChangelistService::GetFailureName), review_failed for a change request
+	// only submit, or aborted. Empty when submitted, committed or the change request was updated.
 	static const TCHAR* GetSubmitFailureReason(const FHeadlessSubmitObservation& InObservation);
 
 	// How long the change request phase after a push may take: every request it can make, each with

@@ -492,6 +492,63 @@ GROUP_TEST_CASE("LoreRuntime", "SubmitTool::Lore::Branch::The branch name follow
 	CHECK_EQUALS(TEXT("no refresh running"), Fixture.Changelist->IsStatusInFlight(), false);
 }
 
+GROUP_TEST_CASE("LoreRuntime", "SubmitTool::Lore::Draft::The commit message comes back only on the revision it was written on", "[SubmitTool][Lore]")
+{
+	using namespace LoreRuntimeTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	FRuntimeScratchDir Dir;
+	const FString DraftPath = FLoreChangelistService::GetDraftDescriptionPath(Dir.Path);
+	const FString RevisionPath = FLoreChangelistService::GetDraftRevisionPath(Dir.Path);
+	const auto MakeState = [](const TCHAR* InRevision)
+	{
+		FLoreWorkingState State;
+		State.bIsValid = true;
+		State.BranchName = TEXT("user/draft");
+		State.BaseRevision = InRevision;
+		return State;
+	};
+	const FString Message = TEXT("Draft title\n\nDraft body.");
+	{
+		FChangelistFixture Fixture(Dir.Path);
+		CHECK_EQUALS(TEXT("no status yet"), Fixture.Changelist->RestoreDraftDescription().IsEmpty(), true);
+		Fixture.Changelist->ApplyWorkingState(MakeState(TEXT("aaaa")));
+		CHECK_EQUALS(TEXT("no draft yet"), Fixture.Changelist->RestoreDraftDescription().IsEmpty(), true);
+		Fixture.Changelist->SetCLDescription(Message);
+		Fixture.Changelist->UpdateP4CLDescription();
+	}
+	FString SavedRevision;
+	FFileHelper::LoadFileToString(SavedRevision, *RevisionPath);
+	CHECK_EQUALS_SENSITIVE(TEXT("revision saved with the draft"), SavedRevision, FString(TEXT("aaaa")));
+	{
+		FChangelistFixture Fixture(Dir.Path);
+		// Before a status the draft stays off, so closing does not delete the file.
+		CHECK_EQUALS(TEXT("not before a status"), Fixture.Changelist->RestoreDraftDescription().IsEmpty(), true);
+	}
+	{
+		FChangelistFixture Fixture(Dir.Path);
+		Fixture.Changelist->ApplyWorkingState(MakeState(TEXT("AAAA")));
+		CHECK_EQUALS_SENSITIVE(TEXT("same revision"), Fixture.Changelist->RestoreDraftDescription(), Message);
+		Fixture.Changelist->SetCLDescription(Message);
+	}
+	{
+		FChangelistFixture Fixture(Dir.Path);
+		Fixture.Changelist->ApplyWorkingState(MakeState(TEXT("bbbb")));
+		CHECK_EQUALS(TEXT("another revision"), Fixture.Changelist->RestoreDraftDescription().IsEmpty(), true);
+	}
+	CHECK_EQUALS(TEXT("an empty description on another revision drops the draft"), IFileManager::Get().FileExists(*DraftPath) || IFileManager::Get().FileExists(*RevisionPath), false);
+
+	// A draft saved before revisions were recorded is not restored.
+	FFileHelper::SaveStringToFile(Message, *DraftPath);
+	{
+		FChangelistFixture Fixture(Dir.Path);
+		Fixture.Changelist->ApplyWorkingState(MakeState(TEXT("aaaa")));
+		CHECK_EQUALS(TEXT("no revision file"), Fixture.Changelist->RestoreDraftDescription().IsEmpty(), true);
+	}
+	IFileManager::Get().Delete(*DraftPath, false, false, true);
+	IFileManager::Get().Delete(*RevisionPath, false, false, true);
+}
+
 GROUP_TEST_CASE("LoreRuntime", "SubmitTool::Lore::CrowdReview::Title and description are capped in UTF-8 bytes", "[SubmitTool][Lore]")
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);

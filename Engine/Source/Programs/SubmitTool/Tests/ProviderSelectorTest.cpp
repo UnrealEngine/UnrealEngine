@@ -191,11 +191,8 @@ GROUP_TEST_CASE("ProviderSelector", "SubmitTool::Provider::Command line, IsLoreM
 		CHECK_EQUALS_SENSITIVE(*FString::Printf(TEXT("%s: reason"), *Case.CommandLine), FString(FSubmitToolProviderSelector::GetReasonName(Selection.Reason)), FString(Case.Reason));
 		CHECK_EQUALS(*FString::Printf(TEXT("%s: valid"), *Case.CommandLine), FCmdLineParameters::Get().ValidateParameters(), Case.bValid);
 
-		FString RootDir;
-		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
 		TArray<FConfigLayer> Layers;
-		FLoreWorkspace::AppendConfigLayers(RootDir, Layers);
-		// The root holds no Lore layer, so these are the installed ones.
+		FLoreWorkspace::AppendConfigLayers(Layers);
 		CHECK_EQUALS(*FString::Printf(TEXT("%s: Lore config layers"), *Case.CommandLine), Layers.Num(), Case.bLore ? 2 : 0);
 	}
 }

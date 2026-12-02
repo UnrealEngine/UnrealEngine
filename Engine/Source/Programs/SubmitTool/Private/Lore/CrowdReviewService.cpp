@@ -16,6 +16,9 @@
 
 namespace CrowdReviewServicePrivate
 {
+	TSharedPtr<ILoreWebApiTransport> TransportOverride;
+	FLoreWebApiAccessResolver AccessResolverOverride;
+
 	const TCHAR* StateDraft = TEXT("CHANGE_REQUEST_STATE_DRAFT");
 	const TCHAR* StateOpen = TEXT("CHANGE_REQUEST_STATE_OPEN");
 	const TCHAR* StateMerging = TEXT("CHANGE_REQUEST_STATE_MERGING");
@@ -100,11 +103,22 @@ bool FCrowdChangeRequest::HasReviewer(const FString& InUserId) const
 }
 
 FCrowdReviewService::FCrowdReviewService(const FLoreParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
-	: FCrowdReviewService(InParameters, InServiceProvider, MakeShared<FLoreWebApiHttpTransport>(), FLoreWebApiAccessResolver())
+	: FCrowdReviewService(InParameters, InServiceProvider,
+		CrowdReviewServicePrivate::TransportOverride.IsValid() ? CrowdReviewServicePrivate::TransportOverride.ToSharedRef() : StaticCastSharedRef<ILoreWebApiTransport>(MakeShared<FLoreWebApiHttpTransport>()),
+		CrowdReviewServicePrivate::AccessResolverOverride)
 {
-	FString RootDir;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
-	AccessResolver = FLoreWebApiAccessQuery::MakeResolver(RootDir, InParameters.RequestTimeoutSeconds);
+	if (!CrowdReviewServicePrivate::TransportOverride.IsValid())
+	{
+		FString RootDir;
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+		AccessResolver = FLoreWebApiAccessQuery::MakeResolver(RootDir, InParameters.RequestTimeoutSeconds);
+	}
+}
+
+void FCrowdReviewService::SetTransportOverride(TSharedPtr<ILoreWebApiTransport> InTransport, FLoreWebApiAccessResolver InAccessResolver)
+{
+	CrowdReviewServicePrivate::TransportOverride = MoveTemp(InTransport);
+	CrowdReviewServicePrivate::AccessResolverOverride = MoveTemp(InAccessResolver);
 }
 
 FCrowdReviewService::FCrowdReviewService(const FLoreParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, TSharedRef<ILoreWebApiTransport> InTransport, FLoreWebApiAccessResolver InAccessResolver)
@@ -194,7 +208,7 @@ void FCrowdReviewService::FetchReviewFor(const FString& InCompareBranch, const O
 				UE_LOGF(LogSubmitToolDebug, Log, "Lore: branch '%ls' has %ls change request #%d into '%ls'.", *InCompareBranch, *Found.GetStateName(), Found.Sequence, *Base);
 				if (!UserDirectory.IsValid() || Found.Reviewers.IsEmpty())
 				{
-					SetReview(Found);
+					SetReview(Found, InCompareBranch);
 					Finish(FString());
 					return;
 				}
@@ -205,13 +219,13 @@ void FCrowdReviewService::FetchReviewFor(const FString& InCompareBranch, const O
 				{
 					UserIds.Add(Reviewer.UserId);
 				}
-				UserDirectory->ResolveLogins(UserIds, [this, Alive = TWeakPtr<bool>(AliveToken), OperationGeneration, Found, Finish](const TMap<FString, FString>&)
+				UserDirectory->ResolveLogins(UserIds, [this, Alive = TWeakPtr<bool>(AliveToken), OperationGeneration, Found, InCompareBranch, Finish](const TMap<FString, FString>&)
 				{
 					if (!Alive.IsValid() || !IsCurrent(OperationGeneration))
 					{
 						return;
 					}
-					SetReview(Found);
+					SetReview(Found, InCompareBranch);
 					Finish(FString());
 				});
 			}
@@ -219,6 +233,7 @@ void FCrowdReviewService::FetchReviewFor(const FString& InCompareBranch, const O
 			{
 				Review.Reset();
 				ReviewChangeRequestId.Reset();
+				ReviewBranch.Reset();
 				Finish(FString::Printf(TEXT("No open change request for '%s' -> '%s'."), *InCompareBranch, *Base));
 			}
 		});
@@ -230,7 +245,7 @@ void FCrowdReviewService::CreateReview(const TArray<FString>& InReviewers, const
 	CreateReviewFor(CurrentBranch(), CurrentDescription(), InReviewers, OnComplete);
 }
 
-void FCrowdReviewService::CreateReviewFor(const FString& InCompareBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
+void FCrowdReviewService::CreateReviewFor(const FString& InCompareBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete, bool bInUpdateExisting)
 {
 	if (bWriteInFlight)
 	{
@@ -295,6 +310,8 @@ void FCrowdReviewService::CreateReviewFor(const FString& InCompareBranch, const 
 	Create->BaseBranch = Base;
 	Create->Title = Title;
 	Create->Body = Body;
+	Create->bUpdateExisting = bInUpdateExisting || Parameters.bUpdateReviewOnResubmit;
+	Create->bRequireUpdate = bInUpdateExisting;
 	Create->OnComplete = OnComplete;
 	for (const FString& Reviewer : InReviewers)
 	{
@@ -445,7 +462,7 @@ void FCrowdReviewService::ReuseAfterExistsError(FCreateRef InCreate, const FLore
 void FCrowdReviewService::ReuseExisting(FCreateRef InCreate, const FCrowdChangeRequest& InChangeRequest)
 {
 	// The change request may be someone else's, or carry text written after it was opened.
-	if (!Parameters.bUpdateReviewOnResubmit)
+	if (!InCreate->bUpdateExisting)
 	{
 		UE_LOGF(LogSubmitToolDebug, Log, "Lore: reusing %ls change request #%d as it is; its title and description are not changed ([SubmitTool.Lore] bUpdateReviewOnResubmit is off).", *InChangeRequest.GetStateName(), InChangeRequest.Sequence);
 		AssignReviewers(InCreate, InChangeRequest, 0);
@@ -455,6 +472,12 @@ void FCrowdReviewService::ReuseExisting(FCreateRef InCreate, const FCrowdChangeR
 	UE_LOGF(LogSubmitToolDebug, Log, "Lore: reusing %ls change request #%d, updating its title and description.", *InChangeRequest.GetStateName(), InChangeRequest.Sequence);
 	Call(InCreate->Generation, FLoreWebApiClient::EditChangeRequest, BuildEditRequest(InChangeRequest.Id, InCreate->Title, InCreate->Body), [this, InCreate, InChangeRequest](const FLoreWebApiResult& InResult)
 	{
+		if (!InResult.IsSuccess() && InCreate->bRequireUpdate)
+		{
+			LastOutcome.FallbackCreateUrl.Reset();
+			FailCreate(FString::Printf(TEXT("Change request #%d exists, but updating its title and description failed: %s"), InChangeRequest.Sequence, *Client.DescribeFailure(FLoreWebApiClient::EditChangeRequest, InResult)), InCreate->OnComplete);
+			return;
+		}
 		// The change request follows the pushed branch whatever happens here, so a failed edit only
 		// leaves a stale title or description behind.
 		if (!InResult.IsSuccess())
@@ -491,7 +514,7 @@ void FCrowdReviewService::AssignReviewers(FCreateRef InCreate, const FCrowdChang
 
 void FCrowdReviewService::CompleteCreate(FCreateRef InCreate, const FCrowdChangeRequest& InChangeRequest, bool bInReused)
 {
-	SetReview(InChangeRequest);
+	SetReview(InChangeRequest, InCreate->CompareBranch);
 	bReviewFetchCompleted = true;
 
 	LastOutcome.bSucceeded = true;
@@ -597,6 +620,16 @@ bool FCrowdReviewService::GetCurrentReviewUrl(FString& OutUrl) const
 	}
 
 	return Review.IsValid();
+}
+
+bool FCrowdReviewService::GetReviewForBranch(const FString& InBranch, FString& OutUrl, FString& OutBackendId) const
+{
+	if (InBranch.IsEmpty() || !ReviewBranch.Equals(InBranch, ESearchCase::CaseSensitive) || !GetCurrentReviewUrl(OutUrl))
+	{
+		return false;
+	}
+	OutBackendId = ReviewChangeRequestId;
+	return true;
 }
 
 FString FCrowdReviewService::BuildReviewURL(const FString& InReviewId) const
@@ -1036,12 +1069,13 @@ void FCrowdReviewService::CancelFetch(const FString& InReason)
 	Callback.ExecuteIfBound(Review, InReason);
 }
 
-void FCrowdReviewService::SetReview(const FCrowdChangeRequest& InChangeRequest)
+void FCrowdReviewService::SetReview(const FCrowdChangeRequest& InChangeRequest, const FString& InCompareBranch)
 {
 	Review = MakeUnique<FSwarmReview>();
 	Review->Id = InChangeRequest.Sequence;
 	Review->State = InChangeRequest.GetStateName();
 	ReviewChangeRequestId = InChangeRequest.Id;
+	ReviewBranch = InCompareBranch;
 
 	// Keyed by login like Swarm participants, so approvals fill #rb; reviewers without a known login are left out.
 	const FString AuthorLogin = UserDirectory.IsValid() ? UserDirectory->FindKnownLogin(InChangeRequest.AuthorUserId) : FString();

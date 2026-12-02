@@ -263,7 +263,8 @@ public:
 	// Lore: a status refresh runs; a submit started now would be refused.
 	bool IsLoreRefreshInFlight() const;
 	// Lore only: keeps the commit message in a draft between runs and puts back the last session's one
-	// when the description is still empty.
+	// when the description is still empty and the workspace is on the revision it was written on. Waits
+	// for the first status when called before it.
 	void RestoreLoreDraftDescription();
 	// Lore only: whether the next submit creates or updates the change request after its push, and
 	// where that came from. Read once when a submit starts.
@@ -278,7 +279,20 @@ public:
 	bool IsLorePushOnly() const;
 	// Lore GUI only: no pending files and unpushed local revisions, which StartLorePush pushes.
 	bool IsLorePushWithoutChanges() const;
-	// Pushes the branch's unpushed local revisions without validating or committing; the GUI Push.
+	// Lore only: nothing to commit or push, so the next submit only creates or updates the change request
+	// ([SubmitTool.Lore] bReviewOnlyWithoutChanges); the revisions since last-validated-revision are validated first.
+	bool IsLoreReviewOnly() const;
+	// IsLoreReviewOnly with the branch head already validated: only the description is validated, then StartSubmitProcess
+	// creates or updates the change request.
+	bool IsLoreReviewWithoutValidation() const;
+	// Lore only: no pending files and nothing to push, so commit and push have nothing to act on.
+	bool IsLoreNothingToCommitOrPush() const;
+	// The change request choice the next submit uses: GetLoreReviewChoice, except that in the GUI a
+	// change request only submit always makes the change request, since that is all it does.
+	bool GetLoreCreateReviewForSubmit() const;
+	// Off when the next submit validates no revision.
+	bool CanAutoSubmit() const;
+	// Pushes the branch's unpushed local revisions without validating or committing (the GUI Push).
 	void StartLorePush();
 	// Why the last Lore submit was refused before it started; empty when it was not.
 	const FString& GetLastLoreSubmitRefusal() const { return LastLoreSubmitRefusal; }
@@ -356,9 +370,12 @@ private:
 	const bool bIsLoreMode;
 	FLoreReviewChoice LoreReviewChoice;
 	bool bLorePushOnSubmit = true;
+	// Set by RestoreLoreDraftDescription until a status lets the draft be checked against the revision.
+	bool bLoreDraftRestoreRequested = false;
 	FString LastLoreSubmitRefusal;
 	// Lore: runs the submit gate; false, after logging and a dialog, when it refuses.
 	bool CheckLoreSubmitAllowed();
+	void ApplyLoreDraftDescription();
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle ValidateTickHandle;
 	// Builds the changelist service for the provider this workspace is on. Cannot be constructed

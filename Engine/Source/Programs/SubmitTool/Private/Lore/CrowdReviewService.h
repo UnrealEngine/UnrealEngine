@@ -61,9 +61,9 @@ public:
 	virtual void FetchReview(const OnGetReviewComplete& OnComplete) override;
 	virtual void CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete) override;
 	// The compare branch is InBranch, the branch the submit pushed.
-	virtual void CreateReviewForBranch(const FString& InBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete) override
+	virtual void CreateReviewForBranch(const FString& InBranch, const FString& InDescription, bool bInUpdateExisting, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete) override
 	{
-		CreateReviewFor(InBranch, InDescription, InReviewers, OnComplete);
+		CreateReviewFor(InBranch, InDescription, InReviewers, OnComplete, bInUpdateExisting);
 	}
 	virtual void UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription) override;
 
@@ -72,6 +72,7 @@ public:
 	virtual bool IsReviewFetchInFlight() const override { return bFetchInFlight; }
 
 	virtual bool GetCurrentReviewUrl(FString& OutUrl) const override;
+	virtual bool GetReviewForBranch(const FString& InBranch, FString& OutUrl, FString& OutBackendId) const override;
 	virtual FString BuildReviewURL(const FString& InReviewId) const override;
 
 	// Drops the requests in flight. A creation or description update in flight completes as failed.
@@ -89,8 +90,9 @@ public:
 	FString BuildCreateReviewURL(const FString& InBaseBranch, const FString& InCompareBranch) const;
 
 	// CreateReview / FetchReview with the compare branch and description given instead of read from
-	// the source control and changelist services.
-	void CreateReviewFor(const FString& InCompareBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete);
+	// the source control and changelist services. A reused change request takes the title and body of
+	// InDescription with bInUpdateExisting or bUpdateReviewOnResubmit; with bInUpdateExisting a failed update fails the call.
+	void CreateReviewFor(const FString& InCompareBranch, const FString& InDescription, const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete, bool bInUpdateExisting = false);
 	void FetchReviewFor(const FString& InCompareBranch, const OnGetReviewComplete& OnComplete);
 
 	// Active change requests of one branch pair; the server filters, so one small page is enough.
@@ -145,6 +147,10 @@ public:
 	// The branch change requests target: ReviewBaseBranch, else the parent branch, else empty.
 	FString GetBaseBranch() const;
 
+	// Transport and token lookup of the services constructed from now on without one; null restores
+	// HTTP and the LoreCore lookup. Lets tests drive a whole model without a server.
+	static void SetTransportOverride(TSharedPtr<ILoreWebApiTransport> InTransport, FLoreWebApiAccessResolver InAccessResolver);
+
 private:
 	FString CurrentBranch() const;
 	FString CurrentDescription() const;
@@ -171,6 +177,9 @@ private:
 		FString BaseBranchId;
 		FString Title;
 		FString Body;
+		bool bUpdateExisting = false;
+		// The caller asked for the update, so a failed edit fails the operation.
+		bool bRequireUpdate = false;
 		FString UserId;
 		TArray<FString> Reviewers;
 		TArray<FString> ReviewerIds;
@@ -187,7 +196,7 @@ private:
 	void CompleteCreate(FCreateRef InCreate, const FCrowdChangeRequest& InChangeRequest, bool bInReused);
 	void FailCreate(const FString& InError, const OnCreateReviewComplete& OnComplete);
 
-	void SetReview(const FCrowdChangeRequest& InChangeRequest);
+	void SetReview(const FCrowdChangeRequest& InChangeRequest, const FString& InCompareBranch);
 
 	const FLoreParameters& Parameters;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
@@ -196,6 +205,8 @@ private:
 	TUniquePtr<FSwarmReview> Review;
 	// Id of Review's change request: edits address it, not the sequence.
 	FString ReviewChangeRequestId;
+	// The compare branch Review was found or made for.
+	FString ReviewBranch;
 	OnGetReviewComplete PendingFetchComplete;
 	// The delegates of the creation or description update in flight, answered by CancelOperations.
 	OnCreateReviewComplete PendingCreateComplete;

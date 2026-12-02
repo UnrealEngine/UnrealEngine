@@ -75,7 +75,7 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	// Only on a Lore instance, so the Perforce path loads exactly the layers it loaded before. Sits
 	// above the project layers and below User, so a user override still wins. Disables or retargets
 	// the validators that need Perforce without editing the base config.
-	FLoreWorkspace::AppendConfigLayers(RootDir, ConfigHierarchy);
+	FLoreWorkspace::AppendConfigLayers(ConfigHierarchy);
 
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
 	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));

@@ -47,6 +47,21 @@ namespace LoreSubmitModelTestHelpers
 		bool bRemoteAhead = false;
 		// A commit moves the local head to NewRevision and leaves nothing pending, as Lore does.
 		bool bCommitUpdatesStatus = false;
+		// Branch metadata the review range reads, whether last-validated-revision is in the head's history,
+		// and whether recording it succeeds (a success also moves LastValidated).
+		FString LastValidated;
+		FString BranchPoint;
+		bool bLastValidatedInHistory = true;
+		bool bRecordSucceeds = true;
+		// The submit's read of last-validated-revision fails.
+		bool bAnchorReadFails = false;
+		// Whether the range changes a file; what a commit reports about its parent and content.
+		bool bRangeHasFile = true;
+		FString CommitParent;
+		bool bCommitMatches = true;
+		std::atomic<int32> RecordCalls = 0;
+		std::atomic<int32> AnchorReads = 0;
+		FString Recorded;
 		std::atomic<int32> StatusCalls = 0;
 		std::atomic<int32> CommitCalls = 0;
 		FCriticalSection Mutex;
@@ -126,10 +141,16 @@ namespace LoreSubmitModelTestHelpers
 				InScript->LastOptions = InOptions;
 			}
 			FLoreSubmitResult Result;
-			Result.bCommitted = true;
+			Result.bCommitted = InOptions.bCommit || InOptions.bPush;
 			Result.bPushed = InOptions.bPush && InScript->bPushSucceeds;
 			Result.Revision = InOptions.bCommit ? FString(NewRevision) : InOptions.ExpectedHead;
 			Result.RevisionNumber = InOptions.bCommit ? 7 : 0;
+			if (InOptions.bCommit)
+			{
+				FScopeLock Lock(&InScript->Mutex);
+				Result.ParentRevision = InScript->CommitParent.IsEmpty() ? InScript->LocalHead : InScript->CommitParent;
+				Result.bCommitMatchesValidated = InScript->bCommitMatches;
+			}
 			if (InScript->bCommitUpdatesStatus)
 			{
 				FScopeLock Lock(&InScript->Mutex);
@@ -149,6 +170,48 @@ namespace LoreSubmitModelTestHelpers
 				Result.Errors.Add(TEXT("push: the remote branch moved"));
 			}
 			return Result;
+		};
+		// The real range logic over the scripted metadata; the range holds one file.
+		Backend->QueryReviewRange = [InScript](const FString& InRootDir, const FLoreParameters& InParameters, bool bInValidatingRevision, FLoreWorkingState& InOutState)
+		{
+			FScopeLock Lock(&InScript->Mutex);
+			// Like the LoreCore one: with pending files the submit reads the metadata.
+			if (!bInValidatingRevision && !InOutState.Files.IsEmpty())
+			{
+				return;
+			}
+			InOutState.Review.LastValidatedRevision = InScript->LastValidated;
+			InOutState.Review.BranchPoint = InScript->BranchPoint;
+			if (!InParameters.bReviewOnlyWithoutChanges || bInValidatingRevision)
+			{
+				return;
+			}
+			InOutState.Review = FLoreChangelistService::EvaluateReviewRange(InParameters, InOutState, InScript->bLastValidatedInHistory);
+			if (InOutState.Review.bActive && !InOutState.Review.IsHeadValidated() && InScript->bRangeHasFile)
+			{
+				const FString Path = FPaths::Combine(InRootDir, TEXT("Source"), TEXT("InRange.txt"));
+				InOutState.Files.Add(MakeShared<FSCFile, ESPMode::ThreadSafe>(Path, Path, ESCFileState::Edit, FString(), FString()));
+			}
+		};
+		Backend->RecordValidatedRevision = [InScript](const FString&, const FString&, const FString& InRevision)
+		{
+			++InScript->RecordCalls;
+			FScopeLock Lock(&InScript->Mutex);
+			InScript->Recorded = InRevision;
+			if (!InScript->bRecordSucceeds)
+			{
+				return FString(TEXT("metadata set refused"));
+			}
+			InScript->LastValidated = InRevision;
+			return FString();
+		};
+		Backend->ReadValidatedAnchor = [InScript](const FString&, const FString&, FLoreReviewRange& OutRange)
+		{
+			++InScript->AnchorReads;
+			FScopeLock Lock(&InScript->Mutex);
+			OutRange.LastValidatedRevision = InScript->bAnchorReadFails ? FString() : InScript->LastValidated;
+			OutRange.bLastValidatedReadFailed = InScript->bAnchorReadFails;
+			OutRange.BranchPoint = InScript->BranchPoint;
 		};
 		return Backend;
 	}
@@ -489,6 +552,8 @@ GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::The GUI Push publis
 	FModelFixture Fixture(Script, TEXT("-test-mode -no-create-review"), [](FSubmitToolUserPrefs& InPrefs) { InPrefs.LorePushOnSubmit = ESubmitToolPrefChoice::Off; });
 	REQUIRE(Fixture.WaitUntilReady());
 	CHECK_EQUALS(TEXT("GUI push offered"), Fixture.Model->IsLorePushWithoutChanges(), true);
+	CHECK_EQUALS(TEXT("no auto-submit"), Fixture.Model->CanAutoSubmit(), false);
+	CHECK_EQUALS(TEXT("something to push"), Fixture.Model->IsLoreNothingToCommitOrPush(), false);
 
 	Fixture.Model->StartLorePush();
 	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
@@ -795,6 +860,401 @@ GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::Attributes::A faile
 	REQUIRE(Transport->Calls.Num() == 1);
 	CHECK_EQUALS_SENSITIVE(TEXT("on the pushed revision"), SentRevision(*Transport, 0), FString(NewRevision));
 	CHECK_EQUALS(TEXT("phase over"), Fixture.GetLoreChangelist().IsAttributePhaseInFlight(), false);
+}
+
+namespace LoreSubmitModelTestHelpers
+{
+	const TCHAR* const OtherRevision = TEXT("3333333333333333333333333333333333333333333333333333333333333333");
+	const TCHAR* const BranchPointRevision = TEXT("4444444444444444444444444444444444444444444444444444444444444444");
+
+	// Records last-validated-revision after a validated commit or push.
+	void EnableRecording(FSubmitToolParameters& InParameters)
+	{
+		InParameters.LoreParameters.bRecordLastValidatedRevision = true;
+	}
+
+	// Change request only submits with recording on, over a Web API whose lists find nothing and whose creates answer #7.
+	TFunction<void(FSubmitToolParameters&)> EnableReviewOnly(const TSharedRef<FFakeLoreWebApiTransport>& InTransport)
+	{
+		return [InTransport](FSubmitToolParameters& InParameters)
+		{
+			EnableRecording(InParameters);
+			InParameters.LoreParameters.bReviewOnlyWithoutChanges = true;
+			InParameters.LoreParameters.RangeChangeArguments = TEXT("-Filter={BaseRevision},{Revision}");
+			InParameters.LoreParameters.WebApiUrl = TEXT("https://web-api.example.com/rpc");
+			InParameters.LoreParameters.RepositoryId = FString::ChrN(32, TEXT('9'));
+			InTransport->AnswerMethod(TEXT("ListChangeRequests"), 200, TEXT("{}"));
+			InTransport->AnswerMethod(TEXT("CreateChangeRequest"), 200, TEXT("{\"changeRequest\": {\"id\": \"01a1d307-8a52-71ea-aed6-000000000007\", \"sequence\": \"7\", \"state\": \"CHANGE_REQUEST_STATE_OPEN\"}}"));
+			FCrowdReviewService::SetTransportOverride(InTransport, LoreTestFakes::FFakeLoreWebApiAccess::MakeResolver(LoreTestFakes::FFakeLoreWebApiAccess::Make(FString::ChrN(32, TEXT('1')),
+				{ { TEXT("user/feature-tests"), FString::ChrN(32, TEXT('c')) }, { TEXT("user/feature"), FString::ChrN(32, TEXT('d')) } })));
+		};
+	}
+
+	// Nothing pending, the pushed head NewRevision, HeadRevision its last validated revision.
+	TSharedRef<FBackendScript> MakeReviewOnlyScript()
+	{
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->bHasPendingFile = false;
+		Script->LocalHead = NewRevision;
+		Script->RemoteHead = NewRevision;
+		Script->LastValidated = HeadRevision;
+		Script->BranchPoint = BranchPointRevision;
+		return Script;
+	}
+
+	int32 FindCall(const FFakeLoreWebApiTransport& InTransport, const TCHAR* InMethod)
+	{
+		return InTransport.Methods().IndexOfByKey(FString(InMethod));
+	}
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::Nothing to commit or push validates the revisions since the last validated one and only creates the change request", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+	TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+	FModelFixture Fixture(Script, TEXT("-validate -create-review"), nullptr, EnableReviewOnly(Transport));
+	REQUIRE(Fixture.WaitUntilValidated());
+	CHECK_EQUALS(TEXT("review only"), Fixture.Model->IsLoreReviewOnly(), true);
+	CHECK_EQUALS(TEXT("with validation"), Fixture.Model->IsLoreReviewWithoutValidation(), false);
+	CHECK_EQUALS(TEXT("auto-submit"), Fixture.Model->CanAutoSubmit(), true);
+	CHECK_EQUALS_SENSITIVE(TEXT("range base"), Fixture.GetLoreChangelist().GetReviewRange().BaseRevision, FString(HeadRevision));
+	REQUIRE(Fixture.Model->GetFilesInCL().Num() == 1);
+	CHECK_EQUALS(TEXT("the range's files are the files to validate"), Fixture.Model->GetFilesInCL()[0]->GetFilename().EndsWith(TEXT("Source/InRange.txt")), true);
+	CHECK_EQUALS(TEXT("nothing to commit or push with range files"), Fixture.Model->IsLoreNothingToCommitOrPush(), true);
+
+	Fixture.Model->StartSubmitProcess(true);
+	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
+	CHECK_EQUALS(TEXT("finished"), FModelInterface::GetState() == ESubmitToolAppState::Finished, true);
+	CHECK_EQUALS(TEXT("one head check"), Script->CommitCalls.load(), 1);
+	{
+		FScopeLock Lock(&Script->Mutex);
+		CHECK_EQUALS(TEXT("no commit, no push"), !Script->LastOptions.bCommit && !Script->LastOptions.bPush, true);
+		CHECK_EQUALS_SENSITIVE(TEXT("checks the validated head"), Script->LastOptions.ExpectedHead, FString(NewRevision));
+		CHECK_EQUALS_SENSITIVE(TEXT("head recorded"), Script->Recorded, FString(NewRevision));
+	}
+	CHECK_EQUALS(TEXT("one record"), Script->RecordCalls.load(), 1);
+	CHECK_EQUALS_SENSITIVE(TEXT("result names the record"), Fixture.GetLoreChangelist().GetLastSubmitResult().RecordedValidatedRevision, FString(NewRevision));
+	CHECK_EQUALS(TEXT("review only submit"), Fixture.GetLoreChangelist().GetLastSubmitReviewOnly(), true);
+	const int32 Create = FindCall(*Transport, TEXT("CreateChangeRequest"));
+	REQUIRE(Create != INDEX_NONE);
+	CHECK_EQUALS_SENSITIVE(TEXT("title from the description"), Transport->StringField(Create, TEXT("title")), FString(TEXT("Model test title")));
+	CHECK_EQUALS_SENSITIVE(TEXT("compares the branch"), Transport->StringField(Create, TEXT("compareBranchId")), FString::ChrN(32, TEXT('c')));
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::A head already validated only creates the change request", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+	Script->LastValidated = NewRevision;
+	TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+	FModelFixture Fixture(Script, TEXT("-validate -create-review"), nullptr, EnableReviewOnly(Transport));
+	REQUIRE(Fixture.WaitUntilReady());
+	CHECK_EQUALS(TEXT("nothing to validate"), Fixture.Model->IsLoreReviewWithoutValidation(), true);
+	CHECK_EQUALS(TEXT("no auto-submit"), Fixture.Model->CanAutoSubmit(), false);
+	CHECK_EQUALS(TEXT("no files"), Fixture.Model->GetFilesInCL().IsEmpty(), true);
+
+	Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ true);
+	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
+	CHECK_EQUALS(TEXT("finished"), FModelInterface::GetState() == ESubmitToolAppState::Finished, true);
+	CHECK_EQUALS(TEXT("one head check"), Script->CommitCalls.load(), 1);
+	CHECK_EQUALS(TEXT("nothing recorded"), Script->RecordCalls.load(), 0);
+	CHECK_EQUALS(TEXT("change request created"), FindCall(*Transport, TEXT("CreateChangeRequest")) != INDEX_NONE, true);
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::A dry run with nothing to validate makes no change request", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	for (const bool bHeadValidated : { true, false })
+	{
+		const TCHAR* Case = bHeadValidated ? TEXT("head validated") : TEXT("range without files");
+		TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+		if (bHeadValidated)
+		{
+			Script->LastValidated = NewRevision;
+		}
+		else
+		{
+			Script->bRangeHasFile = false;
+		}
+		TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+		FModelFixture Fixture(Script, TEXT("-validate -dry-run -create-review"), nullptr, EnableReviewOnly(Transport));
+		TOptional<ESubmitOutcome> Outcome;
+		Fixture.Model->SubmitFinishedCallback.AddLambda([&Outcome](const FSubmitResult& InResult) { Outcome = InResult.Outcome; });
+		REQUIRE(Fixture.WaitUntilReady());
+		REQUIRE(Fixture.Model->IsLoreReviewWithoutValidation());
+		// The GUI Push entry has no dry run handling; StartSubmitProcess takes this state.
+		Fixture.Model->StartLorePush();
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: the push entry ignores it"), Case), FModelInterface::GetState() == ESubmitToolAppState::WaitingUserInput, true);
+
+		Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: settled"), Case), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: dry run outcome"), Case), Outcome.IsSet() && Outcome.GetValue() == ESubmitOutcome::DryRun, true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: no head check"), Case), Script->CommitCalls.load(), 0);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: nothing recorded"), Case), Script->RecordCalls.load(), 0);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: no change request"), Case), FindCall(*Transport, TEXT("CreateChangeRequest")), INDEX_NONE);
+	}
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::The GUI makes the change request whatever the remembered mode", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	for (const bool bHeadless : { false, true })
+	{
+		const TCHAR* Mode = bHeadless ? TEXT("headless") : TEXT("GUI");
+		TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+		Script->LastValidated = NewRevision;
+		TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+		// No -validate: the GUI model, with -test-mode answering its dialogs.
+		FModelFixture Fixture(Script, bHeadless ? TEXT("-validate -no-create-review") : TEXT("-test-mode -no-create-review"),
+			[](FSubmitToolUserPrefs& InPrefs) { InPrefs.LorePushOnSubmit = ESubmitToolPrefChoice::Off; }, EnableReviewOnly(Transport));
+		REQUIRE(Fixture.WaitUntilValidated());
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: nothing to commit or push"), Mode), Fixture.Model->IsLoreNothingToCommitOrPush(), true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: remembered choice kept"), Mode), Fixture.Model->GetLoreReviewChoice().bCreateReview, false);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: change request for the submit"), Mode), Fixture.Model->GetLoreCreateReviewForSubmit(), !bHeadless);
+
+		// The widget's main button passes false; headless passes true.
+		Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ bHeadless);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: settled"), Mode), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: change request created"), Mode), FindCall(*Transport, TEXT("CreateChangeRequest")) != INDEX_NONE, !bHeadless);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: refusal"), Mode), Fixture.Model->GetLastLoreSubmitRefusal().Contains(TEXT("nothing to commit or push")), bHeadless);
+	}
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::A range that changes no file records the head and only creates the change request", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+	Script->bRangeHasFile = false;
+	TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+	FModelFixture Fixture(Script, TEXT("-validate -create-review"), nullptr, EnableReviewOnly(Transport));
+	REQUIRE(Fixture.WaitUntilReady());
+	CHECK_EQUALS(TEXT("head not validated"), Fixture.GetLoreChangelist().GetReviewRange().IsHeadValidated(), false);
+	CHECK_EQUALS(TEXT("nothing to validate"), Fixture.Model->IsLoreReviewWithoutValidation(), true);
+	CHECK_EQUALS(TEXT("never errored"), Fixture.States.Contains(ESubmitToolAppState::Errored), false);
+
+	Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ true);
+	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
+	CHECK_EQUALS(TEXT("finished"), FModelInterface::GetState() == ESubmitToolAppState::Finished, true);
+	CHECK_EQUALS(TEXT("one record"), Script->RecordCalls.load(), 1);
+	{
+		FScopeLock Lock(&Script->Mutex);
+		CHECK_EQUALS_SENSITIVE(TEXT("head recorded"), Script->Recorded, FString(NewRevision));
+	}
+	CHECK_EQUALS(TEXT("change request created"), FindCall(*Transport, TEXT("CreateChangeRequest")) != INDEX_NONE, true);
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::A failed change request fails the submit", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+	Script->LastValidated = NewRevision;
+	TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+	FModelFixture Fixture(Script, TEXT("-validate -create-review"), nullptr, EnableReviewOnly(Transport));
+	Transport->AnswerMethod(TEXT("CreateChangeRequest"), 400, TEXT("{\"code\":\"invalid_argument\",\"message\":\"no\"}"));
+	REQUIRE(Fixture.WaitUntilReady());
+
+	Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ true);
+	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
+	CHECK_EQUALS(TEXT("not finished"), FModelInterface::GetState() == ESubmitToolAppState::Finished, false);
+	const TSharedPtr<IReviewService> Review = Fixture.Model->GetServiceProvider()->GetService<IReviewService>();
+	REQUIRE(Review.IsValid());
+	CHECK_EQUALS(TEXT("change request failed"), Review->GetLastOutcome().bAttempted && !Review->GetLastOutcome().bSucceeded, true);
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::Change request creation off refuses before Submitting", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	TSharedRef<FBackendScript> Script = MakeReviewOnlyScript();
+	Script->LastValidated = NewRevision;
+	TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+	FModelFixture Fixture(Script, TEXT("-validate -no-create-review"), nullptr, EnableReviewOnly(Transport));
+	REQUIRE(Fixture.WaitUntilReady());
+
+	Fixture.Model->StartSubmitProcess(/*bSkipShelfDialog*/ true);
+	CHECK_EQUALS(TEXT("settled"), Fixture.WaitUntilSubmitSettled(), true);
+	CHECK_EQUALS(TEXT("never Submitting"), Fixture.States.Contains(ESubmitToolAppState::Submitting), false);
+	CHECK_EQUALS(TEXT("refusal names -create-review"), Fixture.Model->GetLastLoreSubmitRefusal().Contains(TEXT("-create-review")), true);
+	CHECK_EQUALS(TEXT("nothing checked"), Script->CommitCalls.load(), 0);
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::A commit records last-validated-revision only on the validated chain", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	struct FChainCase
+	{
+		const TCHAR* Name;
+		const TCHAR* LastValidated;
+		const TCHAR* BranchPoint;
+		bool bRecordSucceeds;
+		bool bRecords;
+		// What the commit reports: the revision it sits on (empty: the head validated on) and whether its files match.
+		const TCHAR* CommitParent = TEXT("");
+		bool bCommitMatches = true;
+		bool bAnchorReadFails = false;
+	};
+	for (const FChainCase& Case : {
+		FChainCase{ TEXT("child of the last validated"), HeadRevision, BranchPointRevision, true, true },
+		FChainCase{ TEXT("first since the branch point"), TEXT(""), HeadRevision, true, true },
+		FChainCase{ TEXT("after an unvalidated revision"), OtherRevision, BranchPointRevision, true, false },
+		FChainCase{ TEXT("no metadata"), TEXT(""), TEXT(""), true, false },
+		FChainCase{ TEXT("record refused"), HeadRevision, BranchPointRevision, false, true },
+		FChainCase{ TEXT("committed on another revision"), HeadRevision, BranchPointRevision, true, false, OtherRevision, true },
+		FChainCase{ TEXT("committed other files"), HeadRevision, BranchPointRevision, true, false, TEXT(""), false },
+		FChainCase{ TEXT("last-validated-revision unreadable"), OtherRevision, HeadRevision, true, false, TEXT(""), true, true } })
+	{
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->bCommitUpdatesStatus = true;
+		Script->LastValidated = Case.LastValidated;
+		Script->BranchPoint = Case.BranchPoint;
+		Script->bRecordSucceeds = Case.bRecordSucceeds;
+		Script->CommitParent = Case.CommitParent;
+		Script->bCommitMatches = Case.bCommitMatches;
+		Script->bAnchorReadFails = Case.bAnchorReadFails;
+		const bool bRefusedAfterCommit = FCString::Strlen(Case.CommitParent) > 0 || !Case.bCommitMatches;
+		FModelFixture Fixture(Script, TEXT("-validate -no-create-review"), nullptr, &EnableRecording);
+		REQUIRE(Fixture.WaitUntilValidated());
+		Fixture.Model->StartSubmitProcess(true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: settled"), Case.Name), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: finished"), Case.Name), FModelInterface::GetState() == ESubmitToolAppState::Finished, true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: recorded"), Case.Name), Script->RecordCalls.load(), Case.bRecords ? 1 : 0);
+		const FLoreSubmitResult& Result = Fixture.GetLoreChangelist().GetLastSubmitResult();
+		if (Case.bRecords)
+		{
+			FScopeLock Lock(&Script->Mutex);
+			CHECK_EQUALS_SENSITIVE(*FString::Printf(TEXT("%s: the new revision"), Case.Name), Script->Recorded, FString(NewRevision));
+		}
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: reported"), Case.Name), Result.RecordedValidatedRevision.IsEmpty(), !(Case.bRecords && Case.bRecordSucceeds));
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: refusal warned"), Case.Name), Result.Warnings.ContainsByPredicate([](const FString& InWarning) { return InWarning.Contains(TEXT("could not record")); }), !Case.bRecordSucceeds);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: not recorded after the commit"), Case.Name), Result.bRecordRefused, bRefusedAfterCommit);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: not recorded after the commit, warned"), Case.Name),
+			Result.Warnings.ContainsByPredicate([](const FString& InWarning) { return InWarning.StartsWith(TEXT("not recorded as")); }), bRefusedAfterCommit);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: not as validated"), Case.Name), Result.bNotAsValidated, bRefusedAfterCommit);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: metadata read at submit"), Case.Name), Script->AnchorReads.load(), bRefusedAfterCommit ? 0 : 1);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: off the validated chain"), Case.Name), Result.bNotOnValidatedChain, !Case.bRecords && !bRefusedAfterCommit);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: off the validated chain, warned"), Case.Name),
+			Result.Warnings.ContainsByPredicate([](const FString& InWarning) { return InWarning.Contains(TEXT("is left at")); }), !Case.bRecords && !bRefusedAfterCommit);
+	}
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::ReviewOnly::-revision records the head it pushes and the GUI Push records nothing", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	{
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->LocalHead = NewRevision;
+		Script->LastValidated = HeadRevision;
+		FModelFixture Fixture(Script, *FString::Printf(TEXT("-validate -no-create-review -revision=%s"), NewRevision), nullptr, &EnableRecording);
+		REQUIRE(Fixture.WaitUntilValidated());
+		Fixture.Model->StartSubmitProcess(true);
+		CHECK_EQUALS(TEXT("-revision: settled"), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(TEXT("-revision: one record"), Script->RecordCalls.load(), 1);
+		FScopeLock Lock(&Script->Mutex);
+		CHECK_EQUALS_SENSITIVE(TEXT("-revision: the pushed head"), Script->Recorded, FString(NewRevision));
+	}
+	{
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->LocalHead = NewRevision;
+		Script->LastValidated = HeadRevision;
+		Script->bPushSucceeds = false;
+		FModelFixture Fixture(Script, *FString::Printf(TEXT("-validate -no-create-review -revision=%s"), NewRevision), nullptr, &EnableRecording);
+		REQUIRE(Fixture.WaitUntilValidated());
+		Fixture.Model->StartSubmitProcess(true);
+		CHECK_EQUALS(TEXT("-revision failed push: settled"), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(TEXT("-revision failed push: nothing recorded"), Script->RecordCalls.load(), 0);
+	}
+	{
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->LocalHead = NewRevision;
+		Script->bHasPendingFile = false;
+		Script->LastValidated = HeadRevision;
+		FModelFixture Fixture(Script, TEXT("-test-mode -no-create-review"), nullptr, &EnableRecording);
+		REQUIRE(Fixture.WaitUntilReady());
+		REQUIRE(Fixture.Model->IsLorePushWithoutChanges());
+		Fixture.Model->StartLorePush();
+		CHECK_EQUALS(TEXT("GUI push: settled"), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(TEXT("GUI push: pushed"), Script->CommitCalls.load(), 1);
+		CHECK_EQUALS(TEXT("GUI push: nothing recorded"), Script->RecordCalls.load(), 0);
+	}
+}
+
+GROUP_TEST_CASE("LoreSubmitModel", "SubmitTool::Lore::Model::Attributes::A GUI Push with change request creation off only takes back the passed marker", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitModelTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	const FString ChangeRequestId = TEXT("01a1d307-8a52-71ea-aed6-000000000009");
+	const FString RepositoryId = FString::ChrN(32, TEXT('9'));
+	const FString OpenChangeRequest = FString::Printf(TEXT("{\"changeRequests\": [{\"id\": \"%s\", \"repositoryId\": \"%s\", \"sequence\": \"9\", \"title\": \"Open\", \"state\": \"CHANGE_REQUEST_STATE_OPEN\", ")
+		TEXT("\"compare\": {\"branchId\": \"%s\", \"branchName\": \"user/feature-tests\", \"headRevisionId\": \"%s\"}, \"base\": {\"branchId\": \"%s\", \"branchName\": \"user/feature\", \"headRevisionId\": \"%s\"}, ")
+		TEXT("\"authorUserId\": \"%s\", \"type\": \"CHANGE_REQUEST_TYPE_MERGE\", \"checks\": []}], \"totalSize\": 1}"),
+		*ChangeRequestId, *RepositoryId, *FString::ChrN(32, TEXT('c')), HeadRevision, *FString::ChrN(32, TEXT('d')), BranchPointRevision, *FString::ChrN(32, TEXT('1')));
+	for (const bool bHeadValidated : { false, true })
+	{
+		const TCHAR* Case = bHeadValidated ? TEXT("validated head") : TEXT("unvalidated head");
+		TSharedRef<FBackendScript> Script = MakeShared<FBackendScript>();
+		Script->LocalHead = NewRevision;
+		Script->bHasPendingFile = false;
+		Script->LastValidated = bHeadValidated ? NewRevision : HeadRevision;
+		TSharedRef<FFakeLoreWebApiTransport> Transport = MakeShared<FFakeLoreWebApiTransport>();
+		Transport->AnswerMethod(TEXT("ListChangeRequests"), 200, OpenChangeRequest);
+		Transport->AnswerMethod(TEXT("SetAttributes"), 200, TEXT("{}"));
+		Transport->AnswerMethod(TEXT("RemoveAttributes"), 200, TEXT("{}"));
+		// Creation on at startup fetches the open change request; the user then turns creation off.
+		FModelFixture Fixture(Script, TEXT("-test-mode -create-review"), nullptr, [Transport](FSubmitToolParameters& InParameters)
+		{
+			EnableRecording(InParameters);
+			EnableTagAttributes(Transport)(InParameters);
+			InParameters.LoreParameters.bWriteTagAttributesOnChangeRequest = true;
+			FCrowdReviewService::SetTransportOverride(Transport, LoreTestFakes::FFakeLoreWebApiAccess::MakeResolver(LoreTestFakes::FFakeLoreWebApiAccess::Make(FString::ChrN(32, TEXT('1')),
+				{ { TEXT("user/feature-tests"), FString::ChrN(32, TEXT('c')) }, { TEXT("user/feature"), FString::ChrN(32, TEXT('d')) } })));
+		});
+		REQUIRE(Fixture.WaitUntilReady());
+		REQUIRE(LoreTestFakes::PumpUntil([&Fixture]() { return Fixture.Model->HasSwarmReview(); }));
+		REQUIRE(Fixture.Model->IsLorePushWithoutChanges());
+		Fixture.Model->SetLoreCreateReview(false);
+		const int32 CallsBefore = Transport->Calls.Num();
+
+		Fixture.Model->StartLorePush();
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: settled"), Case), Fixture.WaitUntilSubmitSettled(), true);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: pushed"), Case), Script->CommitCalls.load(), 1);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: nothing pending"), Case), LoreTestFakes::PumpUntil([&Fixture]() { return !Fixture.GetLoreChangelist().IsAttributePhaseInFlight(); }), true);
+		TArray<FString> After;
+		for (int32 Index = CallsBefore; Index < Transport->Calls.Num(); ++Index)
+		{
+			After.Add(Transport->Method(Index));
+		}
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: no attribute set"), Case), After.Contains(TEXT("SetAttributes")), false);
+		CHECK_EQUALS(*FString::Printf(TEXT("%s: marker removed"), Case), After.Contains(TEXT("RemoveAttributes")), !bHeadValidated);
+		const int32 Remove = Transport->Methods().IndexOfByKey(FString(TEXT("RemoveAttributes")));
+		if (!bHeadValidated && Remove != INDEX_NONE)
+		{
+			const TSharedPtr<FJsonObject>* Subject = nullptr;
+			const TSharedPtr<FJsonObject>* ChangeRequest = nullptr;
+			FString SentId;
+			const bool bHasSubject = Transport->Calls[Remove].Json.IsValid() && Transport->Calls[Remove].Json->TryGetObjectField(TEXT("subject"), Subject)
+				&& (*Subject)->TryGetObjectField(TEXT("changeRequest"), ChangeRequest) && (*ChangeRequest)->TryGetStringField(TEXT("changeRequestId"), SentId);
+			CHECK_EQUALS(*FString::Printf(TEXT("%s: removed from the open change request"), Case), bHasSubject && SentId == ChangeRequestId, true);
+		}
+	}
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

@@ -186,42 +186,32 @@ GROUP_TEST_CASE("LoreSeam", "SubmitTool::Lore::CommandLine::Revision id shape", 
 	CHECK_FALSE(FCmdLineParameters::IsLoreRevisionId(TEXT("")));
 }
 
-GROUP_TEST_CASE("LoreSeam", "SubmitTool::Lore::Config::Lore layers only for Lore roots", "[SubmitTool][Lore]")
+GROUP_TEST_CASE("LoreSeam", "SubmitTool::Lore::Config::Installed Lore layers only for Lore roots", "[SubmitTool][Lore]")
 {
 	using namespace LoreSeamTestHelpers;
 	FScratchRoot LoreRoot;
 	LoreRoot.AddMarker(TEXT(".urc"));
-	// A workspace that holds the Lore layer has its layers read from the workspace.
-	FFileHelper::SaveStringToFile(TEXT("; test layer\n"), *FLoreWorkspace::GetPublicLayerFile(LoreRoot.Path));
+	// A Lore layer in the workspace is not read: the installed one deploys with the binary.
+	FFileHelper::SaveStringToFile(TEXT("; test layer\n"), *FPaths::Combine(LoreRoot.Path, TEXT("Engine/Programs/SubmitTool/Config/Lore/SubmitTool.ini")));
 	FScratchRoot PlainRoot;
 
 	// The layers follow the provider selection, which reads -root-dir from the command line.
 	TArray<FConfigLayer> Hierarchy;
 	FCommandLine::Set(*FString::Printf(TEXT("-root-dir=\"%s\""), *PlainRoot.Path));
-	FLoreWorkspace::AppendConfigLayers(PlainRoot.Path, Hierarchy);
+	FLoreWorkspace::AppendConfigLayers(Hierarchy);
 	FCommandLine::Set(TEXT(""));
-	FLoreWorkspace::AppendConfigLayers(TEXT(""), Hierarchy);
+	FLoreWorkspace::AppendConfigLayers(Hierarchy);
 	CHECK_EQUALS(TEXT("No Lore layer outside a Lore workspace"), Hierarchy.Num(), 0);
 
 	FCommandLine::Set(*FString::Printf(TEXT("-root-dir=\"%s\""), *LoreRoot.Path));
-	FLoreWorkspace::AppendConfigLayers(LoreRoot.Path, Hierarchy);
+	FLoreWorkspace::AppendConfigLayers(Hierarchy);
 	FCommandLine::Set(TEXT(""));
-	REQUIRE(Hierarchy.Num() == 4);
+	REQUIRE(Hierarchy.Num() == 2);
 
-	const FString ExpectedPaths[] = {
-		FPaths::Combine(LoreRoot.Path, TEXT("/Engine/Programs/SubmitTool/Config/Lore/{TYPE}.ini")),
-		FPaths::Combine(LoreRoot.Path, TEXT("/Engine/Programs/SubmitTool/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini")),
-		FPaths::Combine(LoreRoot.Path, TEXT("/Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config/Lore/{TYPE}.ini")),
-		FPaths::Combine(LoreRoot.Path, TEXT("/Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini")),
-	};
-	for (int32 Index = 0; Index < 4; ++Index)
-	{
-		CHECK_EQUALS(TEXT("Lore layer path"), FString(Hierarchy[Index].Path), ExpectedPaths[Index]);
-	}
-
-	// Base layers are absolute and must not be rewritten by the restricted-location expansion.
-	CHECK(EnumHasAnyFlags(Hierarchy[0].Flag, EConfigLayerFlags::NoExpand));
-	CHECK(EnumHasAnyFlags(Hierarchy[2].Flag, EConfigLayerFlags::NoExpand));
+	// The SubmitToolBase form, so the restricted-location expansion and the pak apply.
+	CHECK_EQUALS_SENSITIVE(TEXT("installed base layer"), FString(Hierarchy[0].Path), FString(TEXT("{PROJECT}/Config/Lore/{TYPE}.ini")));
+	CHECK_EQUALS_SENSITIVE(TEXT("installed platform layer"), FString(Hierarchy[1].Path), FString(TEXT("{PROJECT}/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
+	CHECK_FALSE(EnumHasAnyFlags(Hierarchy[0].Flag, EConfigLayerFlags::NoExpand));
 }
 
 GROUP_TEST_CASE("LoreSeam", "SubmitTool::Lore::Workspace::Root dir with a trailing separator", "[SubmitTool][Lore]")

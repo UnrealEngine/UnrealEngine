@@ -18,116 +18,60 @@ bool FLoreWorkspace::IsLoreWorkspace(const FString& InRootDir)
 	return FSubmitToolCoreUtils::IsLoreWorkspace(InRootDir);
 }
 
-FString FLoreWorkspace::GetPublicLayerFile(const FString& InRootDir)
-{
-	return FPaths::Combine(InRootDir, TEXT("/Engine/Programs/SubmitTool/Config/Lore/SubmitTool.ini"));
-}
-
 FString FLoreWorkspace::GetConfigDirLayerFile(const FString& InConfigDir)
 {
 	return FPaths::Combine(InConfigDir, TEXT("Lore/SubmitTool.ini"));
 }
 
-ELoreLayerRoot FLoreWorkspace::SelectLayerRoot(const FString& InRootDir, const FString& InInstallConfigDir, FString& OutLayerRoot)
+TArray<FString> FLoreWorkspace::GetInstallConfigDirs()
 {
-	if (!InRootDir.IsEmpty() && IFileManager::Get().FileExists(*GetPublicLayerFile(InRootDir)))
+	// A staged build has none of the restricted dirs; its project dir holds the layer.
+	TArray<FString> ConfigDirs = { FPaths::ProjectConfigDir() };
+	for (const TCHAR* Restricted : { TEXT("NotForLicensees"), TEXT("NoRedist"), TEXT("LimitedAccess") })
 	{
-		OutLayerRoot = InRootDir;
-		return ELoreLayerRoot::Workspace;
+		ConfigDirs.Add(FPaths::Combine(FPaths::RootDir(), TEXT("Engine/Restricted"), Restricted, TEXT("Programs/SubmitTool/Config")));
 	}
-	if (!InInstallConfigDir.IsEmpty() && IFileManager::Get().FileExists(*GetConfigDirLayerFile(InInstallConfigDir)))
-	{
-		OutLayerRoot = InInstallConfigDir;
-		return ELoreLayerRoot::Install;
-	}
-	OutLayerRoot.Reset();
-	return ELoreLayerRoot::Missing;
+	return ConfigDirs;
 }
 
-void FLoreWorkspace::AppendConfigLayers(const FString& InRootDir, TArray<FConfigLayer>& InOutHierarchy)
+void FLoreWorkspace::AppendConfigLayers(TArray<FConfigLayer>& InOutHierarchy)
 {
 	if (!FCmdLineParameters::Get().IsLoreMode())
 	{
 		return;
 	}
 
-	FString LayerRoot;
-	const FString InstallConfigDir = FPaths::ProjectConfigDir();
-	switch (SelectLayerRoot(InRootDir, InstallConfigDir, LayerRoot))
+	const FString InstallLayerFile = GetConfigDirLayerFile(FPaths::ProjectConfigDir());
+	if (!IFileManager::Get().FileExists(*InstallLayerFile))
 	{
-	case ELoreLayerRoot::Install:
-		UE_LOGF(LogSubmitToolDebug, Warning, "Lore: the workspace has no Lore config layer (%ls); using the one installed with SubmitTool under %ls.", *GetPublicLayerFile(InRootDir), *FPaths::ConvertRelativePathToFull(InstallConfigDir));
-		// Same form as the SubmitToolBase layer: read through the pak in a staged build, expanded to the
-		// NotForLicensees layer in a source build.
-		InOutHierarchy.Add({ TEXT("LoreBase"), TEXT("{PROJECT}/Config/Lore/{TYPE}.ini") });
-		InOutHierarchy.Add({ TEXT("LorePlatform"), TEXT("{PROJECT}/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini") });
-		return;
-	case ELoreLayerRoot::Missing:
-		UE_LOGF(LogSubmitTool, Error, "Lore mode needs the Lore config layer: neither %ls nor %ls exists.", *GetPublicLayerFile(InRootDir), *FPaths::ConvertRelativePathToFull(GetConfigDirLayerFile(InstallConfigDir)));
+		UE_LOGF(LogSubmitTool, Error, "Lore mode needs the Lore config layer, and %ls does not exist.", *FPaths::ConvertRelativePathToFull(InstallLayerFile));
 		FModelInterface::SetErrorState();
 		return;
-	default:
-		break;
 	}
 
-	// Absolute paths are not rewritten by the restricted-location expansion, so the NotForLicensees
-	// layers are listed explicitly, the same way the EngineBase/EnginePlatform layers are.
-	FString* LoreBase = new FString(FPaths::Combine(LayerRoot, TEXT("/Engine/Programs/SubmitTool/Config/Lore/{TYPE}.ini")));
-	InOutHierarchy.Add({ TEXT("LoreBase"), **LoreBase, EConfigLayerFlags::NoExpand });
-
-	FString* LorePlatform = new FString(FPaths::Combine(LayerRoot, TEXT("/Engine/Programs/SubmitTool/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-	InOutHierarchy.Add({ TEXT("LorePlatform"), **LorePlatform });
-
-	FString* LoreRestrictedBase = new FString(FPaths::Combine(LayerRoot, TEXT("/Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config/Lore/{TYPE}.ini")));
-	InOutHierarchy.Add({ TEXT("LoreRestrictedBase"), **LoreRestrictedBase, EConfigLayerFlags::NoExpand });
-
-	FString* LoreRestrictedPlatform = new FString(FPaths::Combine(LayerRoot, TEXT("/Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-	InOutHierarchy.Add({ TEXT("LoreRestrictedPlatform"), **LoreRestrictedPlatform });
+	// Same form as the SubmitToolBase layer: read through the pak in a staged build, expanded to the
+	// restricted layers in a source build.
+	InOutHierarchy.Add({ TEXT("LoreBase"), TEXT("{PROJECT}/Config/Lore/{TYPE}.ini") });
+	InOutHierarchy.Add({ TEXT("LorePlatform"), TEXT("{PROJECT}/Config/Lore/{PLATFORM}/{PLATFORM}{TYPE}.ini") });
 }
 
-FLoreParameters FLoreWorkspace::ReadStartupParameters(const FString& InRootDir, const FString& InIniFile)
+FLoreParameters FLoreWorkspace::ReadStartupParameters(const FString& InIniFile)
 {
-	// Same files and order as AppendConfigLayers, then -ini-file, which tops the hierarchy there too.
-	const TCHAR* RestrictedConfigDir = TEXT("Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config");
-	TArray<FString> ConfigDirs;
-	bool bBasesFirst = false;
-	FString LayerRoot;
-	switch (SelectLayerRoot(InRootDir, FPaths::ProjectConfigDir(), LayerRoot))
-	{
-	case ELoreLayerRoot::Workspace:
-		ConfigDirs = { FPaths::Combine(LayerRoot, TEXT("Engine/Programs/SubmitTool/Config")), FPaths::Combine(LayerRoot, RestrictedConfigDir) };
-		break;
-	case ELoreLayerRoot::Install:
-		// The {PROJECT} expansion: every restricted location, and each layer's locations before the next layer.
-		// A staged build has none of these dirs; its project dir holds the layer.
-		ConfigDirs = { LayerRoot };
-		for (const TCHAR* Restricted : { TEXT("NotForLicensees"), TEXT("NoRedist"), TEXT("LimitedAccess") })
-		{
-			ConfigDirs.Add(FPaths::Combine(FPaths::RootDir(), TEXT("Engine/Restricted"), Restricted, TEXT("Programs/SubmitTool/Config")));
-		}
-		bBasesFirst = true;
-		break;
-	default:
-		break;
-	}
+	return ReadStartupParameters(GetInstallConfigDirs(), InIniFile);
+}
 
+FLoreParameters FLoreWorkspace::ReadStartupParameters(TConstArrayView<FString> InConfigDirs, const FString& InIniFile)
+{
+	// The {PROJECT} expansion order of AppendConfigLayers, then -ini-file, which tops the hierarchy there too.
 	TArray<FString> Files;
 	const FString Platform = FPlatformProperties::IniPlatformName();
-	const auto PlatformFile = [&Platform](const FString& InConfigDir) { return FPaths::Combine(InConfigDir, TEXT("Lore"), Platform, Platform + TEXT("SubmitTool.ini")); };
-	for (const FString& ConfigDir : ConfigDirs)
+	for (const FString& ConfigDir : InConfigDirs)
 	{
 		Files.Add(GetConfigDirLayerFile(ConfigDir));
-		if (!bBasesFirst)
-		{
-			Files.Add(PlatformFile(ConfigDir));
-		}
 	}
-	if (bBasesFirst)
+	for (const FString& ConfigDir : InConfigDirs)
 	{
-		for (const FString& ConfigDir : ConfigDirs)
-		{
-			Files.Add(PlatformFile(ConfigDir));
-		}
+		Files.Add(FPaths::Combine(ConfigDir, TEXT("Lore"), Platform, Platform + TEXT("SubmitTool.ini")));
 	}
 	if (!InIniFile.IsEmpty())
 	{

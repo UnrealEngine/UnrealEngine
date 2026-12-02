@@ -357,29 +357,39 @@ GROUP_TEST_CASE("LoreReviewChoice", "SubmitTool::Lore::Submit::With change reque
 	}
 }
 
-GROUP_TEST_CASE("LoreReviewChoice", "SubmitTool::Lore::Submit::Only a change request the submit created is offered to open", "[SubmitTool][Lore]")
+GROUP_TEST_CASE("LoreReviewChoice", "SubmitTool::Lore::Submit::A push offers its change request to open", "[SubmitTool][Lore]")
 {
 	using namespace LoreReviewChoiceTestHelpers;
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
 	const FString Url = TEXT("fake-review://7");
+	const FString BranchUrl = TEXT("fake-review://8");
 
 	FReviewStepFixture Fixture;
 	Fixture.Review->Outcome.Url = Url;
 	Fixture.Changelist->OnCommitAndPushFinished(MakePushedResult(), true);
-	CHECK_EQUALS_SENSITIVE(TEXT("created"), Fixture.Changelist->GetCreatedReviewUrl(), Url);
+	CHECK_EQUALS_SENSITIVE(TEXT("created"), Fixture.Changelist->GetSubmitReviewUrl(), Url);
 
 	Fixture.Review->Outcome.bReused = true;
 	Fixture.Changelist->OnCommitAndPushFinished(MakePushedResult(), true);
-	CHECK_EQUALS(TEXT("reused is not offered, and the earlier one is cleared"), Fixture.Changelist->GetCreatedReviewUrl().IsEmpty(), true);
+	CHECK_EQUALS_SENSITIVE(TEXT("reused"), Fixture.Changelist->GetSubmitReviewUrl(), Url);
 
 	Fixture.Review->Outcome.bReused = false;
 	Fixture.Review->Outcome.bSucceeded = false;
 	Fixture.Changelist->OnCommitAndPushFinished(MakePushedResult(), true);
-	CHECK_EQUALS(TEXT("failed"), Fixture.Changelist->GetCreatedReviewUrl().IsEmpty(), true);
+	CHECK_EQUALS(TEXT("failed, and the earlier one is cleared"), Fixture.Changelist->GetSubmitReviewUrl().IsEmpty(), true);
 
 	Fixture.Review->Outcome.bSucceeded = true;
 	Fixture.Changelist->OnCommitAndPushFinished(MakePushedResult(), false);
-	CHECK_EQUALS(TEXT("creation off"), Fixture.Changelist->GetCreatedReviewUrl().IsEmpty(), true);
+	CHECK_EQUALS(TEXT("creation off, no change request known"), Fixture.Changelist->GetSubmitReviewUrl().IsEmpty(), true);
+
+	Fixture.Review->BranchReviewUrl = BranchUrl;
+	Fixture.Changelist->OnCommitAndPushFinished(MakePushedResult(), false);
+	CHECK_EQUALS_SENSITIVE(TEXT("creation off, the branch's change request"), Fixture.Changelist->GetSubmitReviewUrl(), BranchUrl);
+
+	FLoreSubmitResult Committed = MakePushedResult();
+	Committed.bPushed = false;
+	Fixture.Changelist->OnCommitAndPushFinished(MoveTemp(Committed), false, false);
+	CHECK_EQUALS(TEXT("commit only"), Fixture.Changelist->GetSubmitReviewUrl().IsEmpty(), true);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

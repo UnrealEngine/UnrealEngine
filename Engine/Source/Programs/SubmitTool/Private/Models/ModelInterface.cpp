@@ -198,7 +198,7 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 			if (bIsValid)
 			{
-				if (!bPreflightQueued && bSubmitOnSuccessfulValidation && !IsIntegrationRequired())
+				if (!bPreflightQueued && bSubmitOnSuccessfulValidation && CanAutoSubmit() && !IsIntegrationRequired())
 				{
 					bool bAllSucceedIncludingOptional = true;
 					for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
@@ -271,6 +271,32 @@ bool FModelInterface::IsLorePushWithoutChanges() const
 	return IsLorePushOnly() && !StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsValidatingRevision();
 }
 
+bool FModelInterface::IsLoreReviewOnly() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsReviewOnly();
+}
+
+bool FModelInterface::IsLoreReviewWithoutValidation() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsReviewOnlyWithoutValidation();
+}
+
+bool FModelInterface::IsLoreNothingToCommitOrPush() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->HasNothingToCommitOrPush();
+}
+
+bool FModelInterface::GetLoreCreateReviewForSubmit() const
+{
+	// Headless keeps -no-create-review a refusal there: the caller asked for no change request.
+	return LoreReviewChoice.bCreateReview || (IsLoreReviewOnly() && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate));
+}
+
+bool FModelInterface::CanAutoSubmit() const
+{
+	return !IsLorePushWithoutChanges() && !IsLoreReviewWithoutValidation();
+}
+
 void FModelInterface::StartLorePush()
 {
 	if (!IsLorePushWithoutChanges() || SubmitToolState != ESubmitToolAppState::WaitingUserInput || bStartingSubmit)
@@ -280,14 +306,19 @@ void FModelInterface::StartLorePush()
 	}
 
 	const TSharedPtr<FLoreChangelistService> LoreChangelistService = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService);
-	LoreChangelistService->SetCreateReviewOnSubmit(LoreReviewChoice.bCreateReview);
+	LoreChangelistService->SetCreateReviewOnSubmit(GetLoreCreateReviewForSubmit());
 	LoreChangelistService->SetPushOnSubmit(true);
 	if (!CheckLoreSubmitAllowed())
 	{
 		return;
 	}
+	// Closes the tag selectors, which could otherwise edit the description the change request takes.
+	if (PrepareSubmitCallBack.IsBound())
+	{
+		PrepareSubmitCallBack.Broadcast();
+	}
 
-	// Nothing is pending, so there is nothing for validators, presubmit operations or tags to act on.
+	// Nothing is pending, so presubmit operations and tags have nothing to act on.
 	ChangeState(ESubmitToolAppState::Submitting);
 	if (SubmitToolState != ESubmitToolAppState::Submitting)
 	{
@@ -305,12 +336,13 @@ bool FModelInterface::CheckLoreSubmitAllowed()
 		return true;
 	}
 
-	const bool bPushOnly = LoreChangelistService->IsPushOnly();
-	const TCHAR* Action = bPushOnly ? TEXT("push") : bLorePushOnSubmit ? TEXT("commit and push") : TEXT("commit");
+	const bool bReviewOnly = LoreChangelistService->IsReviewOnly();
+	const bool bPushOnly = !bReviewOnly && LoreChangelistService->IsPushOnly();
+	const TCHAR* Action = bReviewOnly ? TEXT("create or update the change request of") : bPushOnly ? TEXT("push") : bLorePushOnSubmit ? TEXT("commit and push") : TEXT("commit");
 	UE_LOGF(LogSubmitTool, Error, "Lore: refusing to %ls: %ls.", Action, *LastLoreSubmitRefusal);
-	const TCHAR* Title = bPushOnly ? TEXT("Push Refused") : bLorePushOnSubmit ? TEXT("Commit and Push Refused") : TEXT("Commit Refused");
+	const TCHAR* Title = bReviewOnly ? TEXT("Change Request Refused") : bPushOnly ? TEXT("Push Refused") : bLorePushOnSubmit ? TEXT("Commit and Push Refused") : TEXT("Commit Refused");
 	ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(Title),
-		FText::FromString(FString::Printf(TEXT("SubmitTool will not %s %s: %s."), Action, bPushOnly ? TEXT("this branch") : TEXT("these changes"), *LastLoreSubmitRefusal)));
+		FText::FromString(FString::Printf(TEXT("SubmitTool will not %s %s: %s."), Action, bReviewOnly || bPushOnly ? TEXT("this branch") : TEXT("these changes"), *LastLoreSubmitRefusal)));
 	return false;
 }
 
@@ -344,6 +376,16 @@ void FModelInterface::RestoreLoreDraftDescription()
 	{
 		return;
 	}
+	bLoreDraftRestoreRequested = true;
+	if (SubmitToolState != ESubmitToolAppState::Initializing)
+	{
+		ApplyLoreDraftDescription();
+	}
+}
+
+void FModelInterface::ApplyLoreDraftDescription()
+{
+	bLoreDraftRestoreRequested = false;
 	const FString Draft = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->RestoreDraftDescription();
 	// A -description-file wins over the draft.
 	if (!Draft.IsEmpty() && ChangelistService->GetCLDescription().IsEmpty())
@@ -916,7 +958,14 @@ void FModelInterface::ShowSwarmReview()
 		FString Url;
 		if (SwarmService->GetCurrentReviewUrl(Url))
 		{
-			UE_LOGF(LogSubmitTool, Log, "Swarm: Opening Swarm Review with URL: \"%ls\"", *Url);
+			if (bIsLoreMode)
+			{
+				UE_LOGF(LogSubmitTool, Log, "Lore: opening the change request: %ls", *Url);
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Log, "Swarm: Opening Swarm Review with URL: \"%ls\"", *Url);
+			}
 
 			FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 		}
@@ -1041,7 +1090,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		{
 			const TSharedPtr<FLoreChangelistService> LoreChangelistService = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService);
 			// Taken now, before the refusal check reads them: the menu can change while presubmit operations run, and that must not change this submit.
-			LoreChangelistService->SetCreateReviewOnSubmit(LoreReviewChoice.bCreateReview);
+			LoreChangelistService->SetCreateReviewOnSubmit(GetLoreCreateReviewForSubmit());
 			LoreChangelistService->SetPushOnSubmit(bLorePushOnSubmit);
 			if (!CheckLoreSubmitAllowed())
 			{
@@ -1368,9 +1417,26 @@ void FModelInterface::RefreshStateBasedOnFiles()
 	if (LocalFiles.IsEmpty())
 	{
 		const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+		if (ShelvedFiles.IsEmpty() && (IsLorePushWithoutChanges() || IsLoreReviewWithoutValidation()))
+		{
+			// No files are left to be in a lockdown; the last file set's would still steer the main button.
+			LockdownStatus = FSubmitToolLockdownData();
+			TitleMessage.Reset();
+			bIsControlledLock = false;
+			if (bSubmitOnSuccessfulValidation)
+			{
+				UE_LOGF(LogSubmitTool, Warning, "Lore: auto-submit is off, there is no revision to validate.");
+			}
+		}
 		if (ShelvedFiles.IsEmpty() && IsLorePushWithoutChanges())
 		{
 			UE_LOGF(LogSubmitTool, Display, "Lore: there are no pending files, and the remote does not hold the local head of branch '%ls'; Push publishes the branch.",
+				*StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetBranchName());
+			ChangeState(ESubmitToolAppState::WaitingUserInput);
+		}
+		else if (ShelvedFiles.IsEmpty() && IsLoreReviewWithoutValidation())
+		{
+			UE_LOGF(LogSubmitTool, Display, "Lore: there is nothing to commit or push, and no file of branch '%ls' changed since its last validated revision; once the description passes validation, Create or Update CR sends it as the change request.",
 				*StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetBranchName());
 			ChangeState(ESubmitToolAppState::WaitingUserInput);
 		}
@@ -1468,6 +1534,11 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 void FModelInterface::OnChangelistReady(bool bIsValid)
 {
+	if (bIsValid && bLoreDraftRestoreRequested)
+	{
+		ApplyLoreDraftDescription();
+	}
+
 	if (SubmitToolState == ESubmitToolAppState::Initializing)
 	{
 		if (bIsValid)
@@ -1481,18 +1552,20 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 
 			TagService->ParseCLDescription();
 			// No change request service traffic at all while change request creation is off.
-			if (!bIsLoreMode || LoreReviewChoice.bCreateReview)
+			if (!bIsLoreMode || GetLoreCreateReviewForSubmit())
 			{
 				SwarmService->FetchReview(OnGetReviewComplete::CreateRaw(this, &FModelInterface::OnGetUsersFromSwarmCompleted));
 			}
 
 			RefreshStateBasedOnFiles();
-			if (!ChangelistService->GetFilesInCL().IsEmpty())
+			// With no revision to validate, the description validators still run.
+			if (!ChangelistService->GetFilesInCL().IsEmpty() || IsLoreReviewWithoutValidation())
 			{
 				UpdateSubmitToolTag(false);
 				ValidationService->CheckForTagSkips();
 
-				ETaskArea ValidateArea = ~ETaskArea::Changelist;
+				// The description is all there is to validate then, so it is validated even without tag values.
+				ETaskArea ValidateArea = IsLoreReviewWithoutValidation() ? ETaskArea::Everything : ~ETaskArea::Changelist;
 				for (const FTag* Tag : TagService->GetTagsArray())
 				{
 					if (Tag->GetValues().Num() != 0)
@@ -1729,14 +1802,13 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
 		}
 
-		// A reused change request is not reopened on every push.
-		if (bIsLoreMode && FSlateApplication::IsInitialized())
+		if (bIsLoreMode && FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenChangeRequestAfterPush)
 		{
-			const FString& CreatedReviewUrl = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetCreatedReviewUrl();
-			if (!CreatedReviewUrl.IsEmpty())
+			const FString& ReviewUrl = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetSubmitReviewUrl();
+			if (!ReviewUrl.IsEmpty())
 			{
-				UE_LOGF(LogSubmitTool, Log, "Lore: opening the new change request: %ls", *CreatedReviewUrl);
-				FPlatformProcess::LaunchURL(*CreatedReviewUrl, nullptr, nullptr);
+				UE_LOGF(LogSubmitTool, Log, "Lore: opening the change request: %ls", *ReviewUrl);
+				FPlatformProcess::LaunchURL(*ReviewUrl, nullptr, nullptr);
 			}
 		}
 
@@ -1891,7 +1963,14 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 {
 	if (!InReview.IsValid())
 	{
-		UE_LOGF(LogSubmitTool, Log, "Could not retrieve swarm review for current changelist. %ls", *InErrorMessage);
+		if (bIsLoreMode)
+		{
+			UE_LOGF(LogSubmitTool, Log, "Lore: could not retrieve the change request of the branch. %ls", *InErrorMessage);
+		}
+		else
+		{
+			UE_LOGF(LogSubmitTool, Log, "Could not retrieve swarm review for current changelist. %ls", *InErrorMessage);
+		}
 		return;
 	}
 
@@ -1940,8 +2019,15 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 
 			if (bApplied)
 			{
-				UE_LOGF(LogSubmitTool, Log, "RB tag set to users that upvoted review '%d' Users: %ls", InReview->Id, *FSubmitToolCoreUtils::StringBuilderJoin<128>(SwarmUserValues, TEXT(", ")));
-				UE_LOGF(LogSubmitToolDebug, Log, "Re-running Tag validator after applying the #rb from swarm");
+				if (bIsLoreMode)
+				{
+					UE_LOGF(LogSubmitTool, Log, "Lore: #rb set to the users who approved change request %d: %ls", InReview->Id, *FSubmitToolCoreUtils::StringBuilderJoin<128>(SwarmUserValues, TEXT(", ")));
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Log, "RB tag set to users that upvoted review '%d' Users: %ls", InReview->Id, *FSubmitToolCoreUtils::StringBuilderJoin<128>(SwarmUserValues, TEXT(", ")));
+				}
+				UE_LOGF(LogSubmitToolDebug, Log, "Re-running Tag validator after applying the #rb from the %ls", bIsLoreMode ? TEXT("change request") : TEXT("Swarm review"));
 				ValidateCLDescription();
 			}
 		}

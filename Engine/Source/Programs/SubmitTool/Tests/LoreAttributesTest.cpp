@@ -92,9 +92,9 @@ namespace LoreAttributesTestHelpers
 		}
 
 		// Runs Write and records each completion.
-		void Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription)
+		void Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription, bool bInChangeRequestValidated = true, bool bInChangeRequestMarkerOnly = false)
 		{
-			Service->Write(InRevision, InChangeRequestId, InDescription, [this](const FLoreAttributeOutcome& InOutcome)
+			Service->Write(InRevision, InChangeRequestId, InDescription, bInChangeRequestValidated, bInChangeRequestMarkerOnly, [this](const FLoreAttributeOutcome& InOutcome)
 			{
 				++Completions;
 				Outcome = InOutcome;
@@ -459,6 +459,127 @@ GROUP_TEST_CASE("LoreAttributes", "SubmitTool::Lore::Attributes::Nothing is sent
 	CHECK_EQUALS(TEXT("no repository"), Run([](FSubmitToolParameters& P) { P.LoreParameters.RepositoryId.Reset(); }, Revision(), Description), true);
 	CHECK_EQUALS(TEXT("no subject"), Run([](FSubmitToolParameters&) {}, FString(), Description), true);
 	CHECK_EQUALS(TEXT("no tags"), Run([](FSubmitToolParameters&) {}, Revision(), TEXT("Title only")), true);
+}
+
+GROUP_TEST_CASE("LoreAttributes", "SubmitTool::Lore::Attributes::The change request carries submittool only when its head was validated", "[SubmitTool][Lore]")
+{
+	using namespace LoreAttributesTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::NoLogging);
+	{
+		TArray<FLoreAttribute> Attributes = { { TEXT("jira"), { TEXT("ABC-1") } }, { TEXT("submittool"), { TEXT("passed:old") } } };
+		CHECK_EQUALS(TEXT("passed: set"), FLoreAttributeMapper::SetSubmitToolAttribute(Attributes, true, Version, FString(), {}), true);
+		REQUIRE(Attributes.Num() == 2);
+		CHECK_EQUALS_SENSITIVE(TEXT("passed: replaced, not added"), Attributes[1].Values[0], FString(TEXT("passed:")) + Version);
+		CHECK_EQUALS(TEXT("not passed: set"), FLoreAttributeMapper::SetSubmitToolAttribute(Attributes, false, Version, FString(), {}), true);
+		CHECK_EQUALS(TEXT("not passed: dropped"), Attributes.Num() == 1 && Attributes[0].Name == TEXT("jira"), true);
+		TArray<FLoreAttribute> Prefixed;
+		FLoreAttributeMapper::SetSubmitToolAttribute(Prefixed, true, Version, TEXT("st."), {});
+		CHECK_EQUALS_SENSITIVE(TEXT("prefixed name"), Prefixed.Num() == 1 ? Prefixed[0].Name : FString(), FString(TEXT("st.submittool")));
+		TArray<FLoreAttribute> Excluded;
+		CHECK_EQUALS(TEXT("excluded: refused"), FLoreAttributeMapper::SetSubmitToolAttribute(Excluded, true, Version, FString(), { TEXT("#submittool") }), false);
+		CHECK_EQUALS(TEXT("excluded: unchanged"), Excluded.IsEmpty(), true);
+		TArray<FLoreAttribute> Full;
+		for (int32 Index = 0; Index < FLoreAttributeMapper::MaxAttributes; ++Index)
+		{
+			Full.Add({ FString::Printf(TEXT("tag%d"), Index), { TEXT("true") } });
+		}
+		FLoreAttributeMapper::SetSubmitToolAttribute(Full, true, Version, FString(), {});
+		CHECK_EQUALS(TEXT("full: still at the limit"), Full.Num(), FLoreAttributeMapper::MaxAttributes);
+		CHECK_EQUALS_SENSITIVE(TEXT("full: submittool kept"), Full.Last().Name, FString(TEXT("submittool")));
+	}
+	{
+		const TSharedRef<FJsonObject> Remove = FLoreAttributeMapper::BuildRemoveRequest(FLoreAttributeMapper::MakeChangeRequestSubject(TEXT("cr-id")), { TEXT("submittool") });
+		const TArray<TSharedPtr<FJsonValue>>* Names = nullptr;
+		CHECK_EQUALS(TEXT("remove: names"), Remove->TryGetArrayField(TEXT("names"), Names) && Names->Num() == 1 && (*Names)[0]->AsString() == TEXT("submittool"), true);
+		CHECK_EQUALS(TEXT("remove: subject"), Remove->HasField(TEXT("subject")), true);
+	}
+
+	const FString Description = FString(TEXT("Title\n#jira ABC-1\n#submittool ")) + Version;
+	const FString ChangeRequest = TEXT("01a1d307-8a52-71ea-aed6-e09894e7f35e");
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, TEXT("Title\n#jira ABC-1"), true);
+		REQUIRE(Fixture.Transport->Calls.Num() == 2);
+		TArray<FLoreAttribute> Sent;
+		FLoreAttributeMapper::ParseAttributes(Fixture.Transport->Calls[1].Json, Sent);
+		const FLoreAttribute* SubmitTool = Sent.FindByPredicate([](const FLoreAttribute& InAttribute) { return InAttribute.Name == TEXT("submittool"); });
+		CHECK_EQUALS(TEXT("validated: submittool on the change request"), SubmitTool != nullptr && !SubmitTool->Values.IsEmpty() && SubmitTool->Values[0].StartsWith(TEXT("passed:")), true);
+		TArray<FLoreAttribute> OnRevision;
+		FLoreAttributeMapper::ParseAttributes(Fixture.Transport->Calls[0].Json, OnRevision);
+		CHECK_EQUALS(TEXT("validated: the revision keeps the message's tags"), OnRevision.Num(), 1);
+		CHECK_EQUALS(TEXT("validated: written"), Fixture.Outcome.IsSuccess(), true);
+	}
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, Description, false);
+		REQUIRE(Fixture.Transport->Calls.Num() == 3);
+		CHECK_EQUALS(TEXT("not validated: set, set, remove"), Fixture.Transport->Method(0) == TEXT("SetAttributes") && Fixture.Transport->Method(1) == TEXT("SetAttributes") && Fixture.Transport->Method(2) == TEXT("RemoveAttributes"), true);
+		TArray<FLoreAttribute> OnChangeRequest;
+		FLoreAttributeMapper::ParseAttributes(Fixture.Transport->Calls[1].Json, OnChangeRequest);
+		CHECK_EQUALS(TEXT("not validated: no submittool set"), OnChangeRequest.ContainsByPredicate([](const FLoreAttribute& InAttribute) { return InAttribute.Name == TEXT("submittool"); }), false);
+		CHECK_EQUALS_SENSITIVE(TEXT("not validated: removed from the change request"), Fixture.SubjectField(2, TEXT("changeRequest"), TEXT("changeRequestId")), ChangeRequest);
+		const TArray<TSharedPtr<FJsonValue>>* Names = nullptr;
+		CHECK_EQUALS(TEXT("not validated: removes submittool"), Fixture.Transport->Calls[2].Json.IsValid() && Fixture.Transport->Calls[2].Json->TryGetArrayField(TEXT("names"), Names)
+			&& Names->Num() == 1 && (*Names)[0]->AsString() == TEXT("submittool"), true);
+		CHECK_EQUALS(TEXT("not validated: written"), Fixture.Outcome.IsSuccess() && Fixture.Outcome.ChangeRequest.bWritten, true);
+	}
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(400, ErrorBody(TEXT("invalid_argument"), TEXT("bad tag")));
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, Description, false);
+		CHECK_EQUALS(TEXT("failed set: the removal still runs"), Fixture.Transport->Calls.Num() == 3 && Fixture.Transport->Method(2) == TEXT("RemoveAttributes"), true);
+		CHECK_EQUALS(TEXT("failed set: change request not written"), !Fixture.Outcome.ChangeRequest.bWritten && Fixture.Outcome.ChangeRequest.Error.Contains(TEXT("bad tag")), true);
+	}
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(400, ErrorBody(TEXT("invalid_argument"), TEXT("no")));
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, Description, false);
+		CHECK_EQUALS(TEXT("failed removal: tried once"), Fixture.Transport->Calls.Num(), 3);
+		CHECK_EQUALS(TEXT("failed removal: change request not written"), !Fixture.Outcome.ChangeRequest.bWritten && !Fixture.Outcome.ChangeRequest.Error.IsEmpty(), true);
+		CHECK_EQUALS(TEXT("failed removal: revision written"), Fixture.Outcome.Revision.bWritten, true);
+	}
+	{
+		// The change request alone, without a tag: only the removal is sent.
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(FString(), ChangeRequest, TEXT("Title only"), false);
+		CHECK_EQUALS(TEXT("no tags: one removal"), Fixture.Transport->Calls.Num() == 1 && Fixture.Transport->Method(0) == TEXT("RemoveAttributes"), true);
+		CHECK_EQUALS(TEXT("no tags: written"), Fixture.Outcome.IsSuccess(), true);
+	}
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, Description, false, true);
+		CHECK_EQUALS(TEXT("marker only: revision set, change request removal"), Fixture.Transport->Calls.Num() == 2 && Fixture.Transport->Method(0) == TEXT("SetAttributes")
+			&& Fixture.Transport->Method(1) == TEXT("RemoveAttributes"), true);
+		CHECK_EQUALS_SENSITIVE(TEXT("marker only: removed from the change request"), Fixture.SubjectField(1, TEXT("changeRequest"), TEXT("changeRequestId")), ChangeRequest);
+		CHECK_EQUALS(TEXT("marker only: written"), Fixture.Outcome.IsSuccess() && Fixture.Outcome.ChangeRequest.bWritten, true);
+	}
+	{
+		FServiceFixture Fixture;
+		Fixture.Transport->Queue(200, OkBody);
+		Fixture.Make();
+		Fixture.Write(Revision(), ChangeRequest, Description, true, true);
+		CHECK_EQUALS(TEXT("marker only, validated: only the revision"), Fixture.Transport->Calls.Num() == 1 && Fixture.Transport->Method(0) == TEXT("SetAttributes")
+			&& !Fixture.SubjectField(0, TEXT("revision"), TEXT("revisionId")).IsEmpty(), true);
+		CHECK_EQUALS(TEXT("marker only, validated: change request not asked for"), Fixture.Outcome.IsSuccess() && !Fixture.Outcome.ChangeRequest.IsRequested(), true);
+	}
 }
 
 namespace LoreAttributesTestHelpers

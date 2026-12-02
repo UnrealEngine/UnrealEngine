@@ -259,6 +259,39 @@ TSharedRef<FJsonObject> FLoreAttributeMapper::BuildSetRequest(const TSharedRef<F
 	return Request;
 }
 
+bool FLoreAttributeMapper::SetSubmitToolAttribute(TArray<FLoreAttribute>& InOutAttributes, bool bInPassed, const FString& InSubmitToolVersion, const FString& InNamePrefix, const TArray<FString>& InExcludedTags)
+{
+	if (InExcludedTags.ContainsByPredicate([](const FString& InTag) { return MakeName(FString(), InTag).Equals(SubmitToolName, ESearchCase::CaseSensitive); }))
+	{
+		return false;
+	}
+	const FString Name = MakeName(InNamePrefix, SubmitToolName);
+	InOutAttributes.RemoveAll([&Name](const FLoreAttribute& InAttribute) { return InAttribute.Name.Equals(Name, ESearchCase::CaseSensitive); });
+	if (bInPassed)
+	{
+		// The validation marker matters more than any one tag.
+		if (InOutAttributes.Num() >= MaxAttributes)
+		{
+			InOutAttributes.SetNum(MaxAttributes - 1);
+		}
+		InOutAttributes.Add({ Name, { SanitizeValue(PassedPrefix + InSubmitToolVersion) } });
+	}
+	return true;
+}
+
+TSharedRef<FJsonObject> FLoreAttributeMapper::BuildRemoveRequest(const TSharedRef<FJsonObject>& InSubject, const TArray<FString>& InNames)
+{
+	TArray<TSharedPtr<FJsonValue>> Names;
+	for (const FString& Name : InNames)
+	{
+		Names.Add(MakeShared<FJsonValueString>(Name));
+	}
+	TSharedRef<FJsonObject> Request = MakeShared<FJsonObject>();
+	Request->SetObjectField(TEXT("subject"), InSubject);
+	Request->SetArrayField(TEXT("names"), Names);
+	return Request;
+}
+
 TSharedRef<FJsonObject> FLoreAttributeMapper::BuildListRequest(const TSharedRef<FJsonObject>& InSubject)
 {
 	TSharedRef<FJsonObject> Request = MakeShared<FJsonObject>();
@@ -342,12 +375,14 @@ bool FLoreAttributeService::IsEnabled() const
 	return Lore.bWriteTagAttributes && Client.IsConfigured() && !Lore.RepositoryId.IsEmpty();
 }
 
-void FLoreAttributeService::Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription, FOnLoreAttributesWritten InOnComplete)
+void FLoreAttributeService::Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription, bool bInChangeRequestValidated, bool bInChangeRequestMarkerOnly, FOnLoreAttributesWritten InOnComplete)
 {
 	CancelOperations();
 	const uint32 WriteGeneration = ++Generation;
 	LastOutcome = FLoreAttributeOutcome();
 	Attributes.Reset();
+	ChangeRequestAttributes.Reset();
+	ChangeRequestRemovals.Reset();
 
 	const FString Revision = InRevision.TrimStartAndEnd().ToLower();
 	const FString ChangeRequestId = InChangeRequestId.TrimStartAndEnd();
@@ -366,7 +401,20 @@ void FLoreAttributeService::Write(const FString& InRevision, const FString& InCh
 	{
 		UE_LOGF(LogSubmitToolDebug, Log, "Lore: tag attributes: %ls", *Note);
 	}
-	if (Mapping.Attributes.IsEmpty())
+	if (!ChangeRequestId.IsEmpty())
+	{
+		// The description's #submittool line says nothing about the head of the change request.
+		TArray<FLoreAttribute> Marked = Mapping.Attributes;
+		if (FLoreAttributeMapper::SetSubmitToolAttribute(Marked, bInChangeRequestValidated, FAppVersion::GetVersion(), Lore.AttributeNamePrefix, Lore.ExcludedAttributeTags) && !bInChangeRequestValidated)
+		{
+			ChangeRequestRemovals.Add(FLoreAttributeMapper::MakeName(Lore.AttributeNamePrefix, FLoreAttributeMapper::SubmitToolName));
+		}
+		if (!bInChangeRequestMarkerOnly)
+		{
+			ChangeRequestAttributes = MoveTemp(Marked);
+		}
+	}
+	if (Mapping.Attributes.IsEmpty() && ChangeRequestAttributes.IsEmpty() && ChangeRequestRemovals.IsEmpty())
 	{
 		UE_LOGF(LogSubmitToolDebug, Log, "Lore: the commit message has no tags to record as attributes.");
 		LastOutcome.Alterations = Mapping.Alterations;
@@ -379,10 +427,10 @@ void FLoreAttributeService::Write(const FString& InRevision, const FString& InCh
 
 	Attributes = MoveTemp(Mapping.Attributes);
 	LastOutcome.bAttempted = true;
-	LastOutcome.NumAttributes = Attributes.Num();
+	LastOutcome.NumAttributes = FMath::Max(Attributes.Num(), ChangeRequestAttributes.Num());
 	LastOutcome.Alterations = Mapping.Alterations;
-	LastOutcome.Revision.Id = Revision;
-	LastOutcome.ChangeRequest.Id = ChangeRequestId;
+	LastOutcome.Revision.Id = Attributes.IsEmpty() ? FString() : Revision;
+	LastOutcome.ChangeRequest.Id = ChangeRequestAttributes.IsEmpty() && ChangeRequestRemovals.IsEmpty() ? FString() : ChangeRequestId;
 	if (!Revision.IsEmpty() && !FLoreAttributeMapper::IsRevisionId(Revision))
 	{
 		LastOutcome.Revision.Error = FString::Printf(TEXT("'%s' is not a full revision id"), *Revision);
@@ -419,38 +467,54 @@ void FLoreAttributeService::Write(const FString& InRevision, const FString& InCh
 	});
 }
 
-void FLoreAttributeService::WriteFrom(int32 InSubject)
+bool FLoreAttributeService::HasWork(int32 InStep) const
 {
-	for (int32 Subject = InSubject; Subject < 2; ++Subject)
+	switch (InStep)
 	{
-		const FLoreAttributeWrite& Write = GetWrite(Subject);
-		if (Write.IsRequested() && Write.Error.IsEmpty() && !Write.bWritten)
+	case RevisionSet:         return !LastOutcome.Revision.Id.IsEmpty() && !Attributes.IsEmpty();
+	case ChangeRequestSet:    return !LastOutcome.ChangeRequest.Id.IsEmpty() && !ChangeRequestAttributes.IsEmpty();
+	case ChangeRequestRemove: return !LastOutcome.ChangeRequest.Id.IsEmpty() && !ChangeRequestRemovals.IsEmpty();
+	default:                  return false;
+	}
+}
+
+void FLoreAttributeService::WriteFrom(int32 InStep)
+{
+	for (int32 Step = InStep; Step < NumSteps; ++Step)
+	{
+		// The removal runs after a failed set too: a stale submittool is worse than missing tags.
+		if (HasWork(Step) && (Step == ChangeRequestRemove || GetWrite(Step).Error.IsEmpty()))
 		{
-			Attempt(Subject, 1);
+			Attempt(Step, 1);
 			return;
 		}
 	}
 	Finish();
 }
 
-void FLoreAttributeService::Attempt(int32 InSubject, int32 InAttempt)
+void FLoreAttributeService::Attempt(int32 InStep, int32 InAttempt)
 {
 	const uint32 WriteGeneration = Generation;
-	const TSharedRef<FJsonObject> SubjectJson = InSubject == 0
+	const TSharedRef<FJsonObject> SubjectJson = InStep == RevisionSet
 		? FLoreAttributeMapper::MakeRevisionSubject(Parameters.LoreParameters.RepositoryId, LastOutcome.Revision.Id)
 		: FLoreAttributeMapper::MakeChangeRequestSubject(LastOutcome.ChangeRequest.Id);
+	const TCHAR* Method = InStep == ChangeRequestRemove ? FLoreWebApiClient::RemoveAttributes : FLoreWebApiClient::SetAttributes;
+	const TSharedRef<FJsonObject> Request = InStep == ChangeRequestRemove
+		? FLoreAttributeMapper::BuildRemoveRequest(SubjectJson, ChangeRequestRemovals)
+		: FLoreAttributeMapper::BuildSetRequest(SubjectJson, InStep == RevisionSet ? Attributes : ChangeRequestAttributes);
 	// The client is a member, so an answer it delivers means this service is alive.
-	Client.Call(FLoreWebApiClient::SetAttributes, FLoreAttributeMapper::BuildSetRequest(SubjectJson, Attributes), [this, WriteGeneration, InSubject, InAttempt](const FLoreWebApiResult& InResult)
+	Client.Call(Method, Request, [this, WriteGeneration, InStep, InAttempt, Method](const FLoreWebApiResult& InResult)
 	{
 		if (WriteGeneration != Generation)
 		{
 			return;
 		}
-		FLoreAttributeWrite& Write = GetWrite(InSubject);
+		FLoreAttributeWrite& Write = GetWrite(InStep);
 		if (InResult.IsSuccess())
 		{
-			Write.bWritten = true;
-			WriteFrom(InSubject + 1);
+			// The change request counts as written once its last step has run, and its set did not fail.
+			Write.bWritten = InStep == RevisionSet || (InStep == ChangeRequestSet ? !HasWork(ChangeRequestRemove) : Write.Error.IsEmpty());
+			WriteFrom(InStep + 1);
 			return;
 		}
 
@@ -458,25 +522,27 @@ void FLoreAttributeService::Attempt(int32 InSubject, int32 InAttempt)
 		const ERetry Retry = ClassifyFailure(InResult, DelaySeconds);
 		if (Retry != ERetry::None && InAttempt < GetMaxAttempts())
 		{
-			UE_LOGF(LogSubmitToolDebug, Log, "Lore: tag attributes: attempt %d failed (%ls); retrying in %.1f s.", InAttempt, *Client.DescribeFailure(FLoreWebApiClient::SetAttributes, InResult), DelaySeconds);
+			UE_LOGF(LogSubmitToolDebug, Log, "Lore: tag attributes: attempt %d failed (%ls); retrying in %.1f s.", InAttempt, *Client.DescribeFailure(Method, InResult), DelaySeconds);
 			if (Retry == ERetry::Now)
 			{
-				Attempt(InSubject, InAttempt + 1);
+				Attempt(InStep, InAttempt + 1);
 				return;
 			}
-			RetryHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Alive = TWeakPtr<bool>(AliveToken), WriteGeneration, InSubject, InAttempt](float)
+			RetryHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Alive = TWeakPtr<bool>(AliveToken), WriteGeneration, InStep, InAttempt](float)
 			{
 				if (Alive.IsValid() && WriteGeneration == Generation)
 				{
 					RetryHandle.Reset();
-					Attempt(InSubject, InAttempt + 1);
+					Attempt(InStep, InAttempt + 1);
 				}
 				return false;
 			}), DelaySeconds);
 			return;
 		}
-		Write.Error = Client.DescribeFailure(FLoreWebApiClient::SetAttributes, InResult);
-		WriteFrom(InSubject + 1);
+		Write.bWritten = false;
+		const FString Failure = Client.DescribeFailure(Method, InResult);
+		Write.Error = Write.Error.IsEmpty() ? Failure : Write.Error + TEXT(" | ") + Failure;
+		WriteFrom(InStep + 1);
 	});
 }
 
@@ -492,7 +558,9 @@ void FLoreAttributeService::Finish()
 		const TCHAR* What = Subject == 0 ? TEXT("revision") : TEXT("change request");
 		if (Write.bWritten)
 		{
-			UE_LOGF(LogSubmitTool, Display, "Lore: recorded %d tag attribute(s) on %ls %ls.", LastOutcome.NumAttributes, What, *Write.Id);
+			const bool bRemoved = Subject != 0 && !ChangeRequestRemovals.IsEmpty();
+			UE_LOGF(LogSubmitTool, Display, "Lore: recorded %d tag attribute(s) on %ls %ls%ls.", Subject == 0 ? Attributes.Num() : ChangeRequestAttributes.Num(), What, *Write.Id,
+				bRemoved ? *FString::Printf(TEXT(", removed %s (its head is not the validated revision)"), *FString::Join(ChangeRequestRemovals, TEXT(", "))) : TEXT(""));
 		}
 		else
 		{

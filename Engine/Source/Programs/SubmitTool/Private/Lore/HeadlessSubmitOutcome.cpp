@@ -27,10 +27,15 @@ FHeadlessSubmitOutcome FHeadlessSubmitOutcomeMapper::Map(const FHeadlessSubmitOb
 			Outcome.Verdict = TEXT("SUBMITTED");
 		}
 	}
-	else if (InObservation.bLoreMode && InObservation.bLoreCommitOnly && InObservation.bSubmitDone && InObservation.bSubmitSuccess)
+	else if (InObservation.bLoreMode && InObservation.bLoreCommitOnly && !InObservation.bLoreReviewOnly && InObservation.bSubmitDone && InObservation.bSubmitSuccess)
 	{
 		Outcome.ExitCode = EValidateExitCode::Passed;
 		Outcome.Verdict = TEXT("COMMITTED");
+	}
+	else if (InObservation.bLoreMode && InObservation.bLoreReviewOnly && InObservation.bSubmitDone && InObservation.bSubmitSuccess)
+	{
+		Outcome.ExitCode = EValidateExitCode::Passed;
+		Outcome.Verdict = TEXT("REVIEW_UPDATED");
 	}
 	else if (!InObservation.bEnteredSubmitting)
 	{
@@ -64,7 +69,12 @@ const TCHAR* FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(const FHeadles
 		return TEXT("presubmit_failed");
 	}
 	const TCHAR* LoreStep = FLoreChangelistService::GetFailureName(InObservation.LoreFailure);
-	return *LoreStep != TEXT('\0') ? LoreStep : TEXT("aborted");
+	if (*LoreStep != TEXT('\0'))
+	{
+		return LoreStep;
+	}
+	// A change request only submit fails without a Lore step only when its change request does.
+	return InObservation.bLoreReviewOnly && InObservation.bSubmitDone ? TEXT("review_failed") : TEXT("aborted");
 }
 
 double FHeadlessSubmitOutcomeMapper::GetReviewPhaseDeadlineSeconds(double InRequestTimeoutSeconds, int32 InMaxRequests)

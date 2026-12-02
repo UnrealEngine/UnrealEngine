@@ -320,6 +320,10 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		if (!bValidationStarted)
 		{
 			// WaitingUserInput is reached once the CL data is fetched and validators can run.
+			if (State == ESubmitToolAppState::WaitingUserInput && !IsReviewRequestHolding() && ModelInterface->IsLoreReviewWithoutValidation())
+			{
+				UE_LOGF(LogSubmitTool, Display, "Headless -validate: nothing to commit or push, and no file changed since the branch's last validated revision; only the description is validated.");
+			}
 			if (State == ESubmitToolAppState::WaitingUserInput && !IsReviewRequestHolding())
 			{
 				if (bListValidators)
@@ -613,6 +617,14 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 
 			EventStream.Emit(FHeadlessEventStream::MakeEvent(TEXT("submit_start")));
 			UE_LOGF(LogSubmitTool, Display, "Headless -auto-submit: verdict %ls, proceeding with submission.", Verdict);
+			// A change request only submit creates or updates the change request inside the submit, so it gets that phase's deadline too.
+			double SubmitDeadlineSeconds = SubmitTimeoutSeconds;
+			if (ModelInterface->IsLoreReviewOnly())
+			{
+				const TSharedPtr<IReviewService> Reviewer = ModelInterface->GetServiceProvider()->GetService<IReviewService>();
+				SubmitDeadlineSeconds += FHeadlessSubmitOutcomeMapper::GetReviewPhaseDeadlineSeconds(ModelInterface->GetParameters().LoreParameters.RequestTimeoutSeconds,
+					FCrowdReviewService::GetMaxRequestsPerCreate(true, Reviewer.IsValid() ? Reviewer->GetUsersInSwarmTag().Num() : 0));
+			}
 			// Same entry the GUI auto-submit path uses.
 			ModelInterface->StartSubmitProcess(/*bSkipShelfDialog*/ true);
 
@@ -622,12 +634,12 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			while (!bSubmitDone && !bPresubmitFailed)
 			{
 				const double Elapsed = FPlatformTime::Seconds() - SubmitStart;
-				if (Elapsed >= SubmitTimeoutSeconds)
+				if (Elapsed >= SubmitDeadlineSeconds)
 				{
 					// A LoreCore commit or push cannot be cancelled; exiting under it could cut it halfway,
 					// so it gets a bounded extra wait and its outcome is still reported.
 					const bool bLoreWrite = ModelInterface->IsLoreSubmitInFlight();
-					if (!bLoreWrite || Elapsed >= SubmitTimeoutSeconds + FLoreChangelistService::ShutdownWriteWaitSeconds)
+					if (!bLoreWrite || Elapsed >= SubmitDeadlineSeconds + FLoreChangelistService::ShutdownWriteWaitSeconds)
 					{
 						break;
 					}
@@ -635,7 +647,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 					{
 						bWriteWaitLogged = true;
 						UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: the submit did not finish within %.0fs; a Lore commit or push is still running, waiting up to %.0fs more for it.",
-							SubmitTimeoutSeconds, FLoreChangelistService::ShutdownWriteWaitSeconds);
+							SubmitDeadlineSeconds, FLoreChangelistService::ShutdownWriteWaitSeconds);
 					}
 				}
 				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
@@ -664,6 +676,16 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			if (PresubmitOps.IsValid())
 			{
 				PresubmitOps->OnTasksQueueFinished.Remove(PresubmitHandle);
+			}
+			// The HTTP flush before exit waits for every request without a limit.
+			if (!bSubmitDone && bEnteredSubmitting && LoreChangelist.IsValid() && LoreChangelist->GetLastSubmitReviewOnly())
+			{
+				if (const TSharedPtr<IReviewService> TimedOutReviewService = ModelInterface->GetServiceProvider()->GetService<IReviewService>())
+				{
+					bReviewPhaseTimedOut = true;
+					UE_LOGF(LogSubmitTool, Error, "Headless -auto-submit: the change request was not created or updated within %.0fs; cancelling its requests.", SubmitDeadlineSeconds);
+					TimedOutReviewService->CancelOperations();
+				}
 			}
 
 			if (bSubmitDone || bPresubmitFailed || bSubmitAborted)
@@ -694,6 +716,8 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			Observation.bLorePushed = LoreChangelist.IsValid() && LoreChangelist->GetLastSubmitResult().bPushed;
 			Observation.bLoreMode = LoreChangelist.IsValid();
 			Observation.bLoreCommitOnly = LoreChangelist.IsValid() && !ModelInterface->GetLorePushOnSubmit();
+			// Read only once Submitting began: a submit refused before it leaves the last submit's value.
+			Observation.bLoreReviewOnly = LoreChangelist.IsValid() && bEnteredSubmitting && LoreChangelist->GetLastSubmitReviewOnly();
 			Observation.LoreFailure = LoreChangelist.IsValid() ? LoreChangelist->GetLastSubmitResult().Failure : ELoreSubmitFailure::None;
 			bLoreSubmitInFlight = Observation.bLoreSubmitInFlight;
 			FReviewOutcome SubmitReviewOutcome;
@@ -728,7 +752,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			{
 				const FLoreParameters& LoreParameters = ModelInterface->GetParameters().LoreParameters;
 				const double AttributeDeadlineSeconds = FLoreAttributeService::GetMaxDurationSeconds(LoreParameters.RequestTimeoutSeconds, LoreParameters.AttributeMaxAttempts,
-					LoreParameters.bWriteTagAttributesOnChangeRequest ? 2 : 1);
+					LoreParameters.bWriteTagAttributesOnChangeRequest ? 3 : 1);
 				UE_LOGF(LogSubmitTool, Display, "Headless -auto-submit: recording the tags as attributes (up to %.0fs).", AttributeDeadlineSeconds);
 				const double AttributeStart = FPlatformTime::Seconds();
 				LastTime = FPlatformTime::Seconds();
@@ -787,6 +811,11 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 					*SubmittedCL, *SubmitReviewOutcome.FallbackCreateUrl);
 				break;
 			case EValidateExitCode::Passed:
+				if (Observation.bLoreReviewOnly)
+				{
+					UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: REVIEW_UPDATED change request of revision %ls. Exit 0.", *LoreChangelist->GetLastSubmitResult().Revision);
+					break;
+				}
 				if (!Observation.IsSubmitted())
 				{
 					UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: COMMITTED revision %ls locally, not pushed (-%ls). Exit 0.",
@@ -911,6 +940,10 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			if (!FailureReason.IsEmpty() && (ExitCode == EValidateExitCode::NotSubmitted || ExitCode == EValidateExitCode::SubmitFailed))
 			{
 				Event->SetStringField(TEXT("failure_reason"), FailureReason);
+			}
+			if (!LoreChangelist->GetLastSubmitResult().RecordedValidatedRevision.IsEmpty())
+			{
+				Event->SetStringField(TEXT("last_validated_revision"), LoreChangelist->GetLastSubmitResult().RecordedValidatedRevision);
 			}
 			if (!LoreChangelist->GetLastSubmitResult().Warnings.IsEmpty())
 			{

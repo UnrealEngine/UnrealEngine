@@ -500,7 +500,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 
 	ValidateBtn = SNew(SButton)
 		.ToolTipText_Raw(this, &SubmitToolWidget::GetValidateButtonTooltip)
-		.IsEnabled_Lambda([&ModelInterface = ModelInterface] { return (FModelInterface::GetInputEnabled() && !ModelInterface->GetFilesInCL().IsEmpty()) || ModelInterface->CanCancelP4Operations(); })
+		.IsEnabled_Lambda([&ModelInterface = ModelInterface] { return (FModelInterface::GetInputEnabled() && (!ModelInterface->GetFilesInCL().IsEmpty() || ModelInterface->IsLoreReviewWithoutValidation())) || ModelInterface->CanCancelP4Operations(); })
 		.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 		.OnClicked(this, &SubmitToolWidget::ValidateClicked)
 		[
@@ -556,6 +556,8 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 			.VAlign(VAlign_Center)
 			[
 				SNew(SCheckBox)
+				.IsEnabled_Lambda([this]() { return ModelInterface->CanAutoSubmit(); })
+				.ToolTipText(this, &SubmitToolWidget::GetAutoSubmitToolTip)
 				.IsChecked_Lambda([this]() { return ModelInterface->bSubmitOnSuccessfulValidation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { ModelInterface->bSubmitOnSuccessfulValidation = !ModelInterface->bSubmitOnSuccessfulValidation; })
 				.IsFocusable(false)
@@ -566,7 +568,9 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-				.IsFocusable(false)	
+				.IsFocusable(false)
+				.IsEnabled_Lambda([this]() { return ModelInterface->CanAutoSubmit(); })
+				.ToolTipText(this, &SubmitToolWidget::GetAutoSubmitToolTip)
 				.OnClicked_Lambda([this]() { ModelInterface->bSubmitOnSuccessfulValidation = !ModelInterface->bSubmitOnSuccessfulValidation; return FReply::Handled(); })
 				[
 					SNew(STextBlock)
@@ -755,8 +759,11 @@ TSharedRef<SWidget> SubmitToolWidget::BuildLoreSubmitModeButton(const TSharedRef
 				MenuBuilder.AddMenuEntry(Entry.Label, Entry.Tooltip, FSlateIcon(),
 					FUIAction(
 						FExecuteAction::CreateLambda([this, Mode = Entry.Mode]() { ModelInterface->SetLoreSubmitMode(Mode); }),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([this, Mode = Entry.Mode]() { return ModelInterface->GetLoreSubmitMode() == Mode; })),
+						FCanExecuteAction::CreateLambda([this, Mode = Entry.Mode]() { return IsLoreSubmitModeAvailable(Mode); }),
+						FIsActionChecked::CreateLambda([this, Mode = Entry.Mode]()
+						{
+							return ModelInterface->IsLoreReviewOnly() ? Mode == ELoreSubmitMode::CommitPushAndReview : ModelInterface->GetLoreSubmitMode() == Mode;
+						})),
 					NAME_None, EUserInterfaceActionType::RadioButton);
 			}
 			return MenuBuilder.MakeWidget();
@@ -779,8 +786,8 @@ TSharedRef<SWidget> SubmitToolWidget::BuildLoreSubmitModeButton(const TSharedRef
 			.ContentPadding(FMargin(0.f))
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
-			.ToolTipText(LOCTEXT("LoreSubmitModeTooltip", "Choose what the main button does. The choice applies to the next submit and is remembered."))
-			.IsEnabled_Lambda([this]() { return !ModelInterface->IsLoreSubmitInFlight() && ModelInterface->GetState() != ESubmitToolAppState::Finished; })
+			.ToolTipText_Raw(this, &SubmitToolWidget::GetLoreSubmitModeToolTip)
+			.IsEnabled_Lambda([this]() { return !ModelInterface->IsLoreSubmitInFlight() && ModelInterface->GetState() != ESubmitToolAppState::Finished && !ModelInterface->IsLoreNothingToCommitOrPush(); })
 			.OnClicked_Lambda([WeakAnchor = TWeakPtr<SMenuAnchor>(Anchor)]()
 			{
 				if (const TSharedPtr<SMenuAnchor> Pinned = WeakAnchor.Pin())
@@ -1034,6 +1041,27 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 		];
 }
 
+bool SubmitToolWidget::IsLoreSubmitModeAvailable(ELoreSubmitMode InMode) const
+{
+	if (ModelInterface->IsLoreNothingToCommitOrPush())
+	{
+		return InMode == ELoreSubmitMode::CommitPushAndReview && ModelInterface->IsLoreReviewOnly();
+	}
+	// The main button pushes then, whatever the mode; there is nothing to commit.
+	return InMode != ELoreSubmitMode::Commit || !ModelInterface->IsLorePushOnly();
+}
+
+FText SubmitToolWidget::GetLoreSubmitModeToolTip() const
+{
+	if (ModelInterface->IsLoreNothingToCommitOrPush())
+	{
+		return ModelInterface->IsLoreReviewOnly()
+			? LOCTEXT("LoreSubmitModeReviewOnlyTooltip", "There is nothing to commit or push on this branch, so the main button creates its change request or updates the open one.")
+			: LOCTEXT("LoreSubmitModeNothingTooltip", "There is nothing to commit or push on this branch.");
+	}
+	return LOCTEXT("LoreSubmitModeTooltip", "Choose what the main button does. The choice applies to the next submit and is remembered.");
+}
+
 FReply SubmitToolWidget::SubmitClicked()
 {
 	if(ModelInterface->GetState() == ESubmitToolAppState::Finished)
@@ -1095,7 +1123,11 @@ FText SubmitToolWidget::GetMainButtonText() const
 	else
 	{
 		FText SubmitText = NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
-		if (ModelInterface->IsLorePushOnly())
+		if (ModelInterface->IsLoreReviewOnly())
+		{
+			SubmitText = LOCTEXT("LoreReviewOnlyButton", "Create or Update CR");
+		}
+		else if (ModelInterface->IsLorePushOnly())
 		{
 			SubmitText = ModelInterface->GetLoreReviewChoice().bCreateReview ? LOCTEXT("LorePushAndReviewButton", "Push and CR") : LOCTEXT("LorePushButton", "Push");
 		}
@@ -1141,6 +1173,13 @@ FText SubmitToolWidget::GetValidateButtonTooltip() const
 		}
 	}
 	return FinalText;
+}
+
+FText SubmitToolWidget::GetAutoSubmitToolTip() const
+{
+	return ModelInterface->CanAutoSubmit()
+		? LOCTEXT("AutoSubmitTooltip", "Runs the main button when every validator passes.")
+		: LOCTEXT("AutoSubmitNothingToValidateTooltip", "There is no revision to validate, so nothing would start it; use the main button.");
 }
 
 FText SubmitToolWidget::GetValidateButtonText() const

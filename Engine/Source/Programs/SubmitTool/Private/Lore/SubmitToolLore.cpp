@@ -20,7 +20,7 @@
 #include "Misc/ScopeLock.h"
 
 FSubmitToolLore::FSubmitToolLore(const FString& InRootDir)
-	: FSubmitToolLore(InRootDir, FLoreWorkspace::ReadStartupParameters(InRootDir, []
+	: FSubmitToolLore(InRootDir, FLoreWorkspace::ReadStartupParameters([]
 	{
 		FString IniFile;
 		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::IniFile, IniFile);

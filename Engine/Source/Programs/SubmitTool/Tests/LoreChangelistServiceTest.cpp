@@ -113,6 +113,149 @@ GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::Change a
 	Parameters.RevisionChangeArguments = TEXT("-range={Revision}");
 	CHECK_EQUALS(TEXT("working changes"), FLoreChangelistService::MakeChangeArguments(Parameters, FString()), FString(TEXT("-pending")));
 	CHECK_EQUALS(TEXT("revision"), FLoreChangelistService::MakeChangeArguments(Parameters, TEXT("abc123")), FString(TEXT("-range=abc123")));
+
+	CHECK_EQUALS(TEXT("unset, range"), FLoreChangelistService::MakeRangeChangeArguments(Parameters, TEXT("aaa"), TEXT("bbb")), FString());
+	Parameters.RangeChangeArguments = TEXT("-Filter={BaseRevision},{Revision}");
+	CHECK_EQUALS(TEXT("range"), FLoreChangelistService::MakeRangeChangeArguments(Parameters, TEXT("aaa"), TEXT("bbb")), FString(TEXT("-Filter=aaa,bbb")));
+}
+
+namespace LoreChangelistServiceTestHelpers
+{
+	const FString RangeBranchPoint = FString::ChrN(64, TEXT('b'));
+	const FString RangeValidated = FString::ChrN(64, TEXT('c'));
+	const FString RangeHead = FString::ChrN(64, TEXT('d'));
+
+	// Nothing pending, nothing to push, the workspace at the pushed head, and both metadata keys set.
+	FLoreWorkingState MakeReviewOnlyState()
+	{
+		FLoreWorkingState State;
+		State.bIsValid = true;
+		State.BranchName = TEXT("user/feature-tests");
+		State.Sync.bRemoteAnswered = true;
+		State.Sync.bRemoteBranchExists = true;
+		State.Sync.LocalHeadRevision = RangeHead;
+		State.Sync.RemoteHeadRevision = RangeHead;
+		State.Review.LastValidatedRevision = RangeValidated;
+		State.Review.BranchPoint = RangeBranchPoint;
+		return State;
+	}
+
+	FLoreParameters MakeReviewOnlyParameters()
+	{
+		FLoreParameters Parameters;
+		Parameters.bReviewOnlyWithoutChanges = true;
+		Parameters.ReviewBaseBranch = TEXT("user/feature");
+		return Parameters;
+	}
+}
+
+GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::The change request only range starts at the last validated revision", "[SubmitTool][Lore]")
+{
+	using namespace LoreChangelistServiceTestHelpers;
+	const FLoreParameters Parameters = MakeReviewOnlyParameters();
+
+	const FLoreReviewRange InHistory = FLoreChangelistService::EvaluateReviewRange(Parameters, MakeReviewOnlyState(), true);
+	CHECK_EQUALS(TEXT("in history: active"), InHistory.bActive, true);
+	CHECK_EQUALS_SENSITIVE(TEXT("in history: base"), InHistory.BaseRevision, RangeValidated);
+	CHECK_EQUALS_SENSITIVE(TEXT("in history: head"), InHistory.HeadRevision, RangeHead);
+	CHECK_EQUALS_SENSITIVE(TEXT("in history: source"), InHistory.BaseSource, FString(FLoreChangelistService::LastValidatedRevisionKey));
+	CHECK_EQUALS(TEXT("in history: to validate"), InHistory.IsHeadValidated(), false);
+
+	FLoreWorkingState AtHead = MakeReviewOnlyState();
+	AtHead.Review.LastValidatedRevision = RangeHead.ToUpper();
+	const FLoreReviewRange Validated = FLoreChangelistService::EvaluateReviewRange(Parameters, AtHead, false);
+	CHECK_EQUALS(TEXT("head validated, whatever the case"), Validated.bActive && Validated.IsHeadValidated(), true);
+
+	const FLoreReviewRange NotInHistory = FLoreChangelistService::EvaluateReviewRange(Parameters, MakeReviewOnlyState(), false);
+	CHECK_EQUALS(TEXT("not in history: active"), NotInHistory.bActive, true);
+	CHECK_EQUALS_SENSITIVE(TEXT("not in history: from the branch point"), NotInHistory.BaseRevision, RangeBranchPoint);
+	CHECK_EQUALS_SENSITIVE(TEXT("not in history: source"), NotInHistory.BaseSource, FString(FLoreChangelistService::BranchPointKey));
+	CHECK_EQUALS(TEXT("not in history: warned"), NotInHistory.Warnings.Num() == 1 && NotInHistory.Warnings[0].Contains(RangeValidated), true);
+
+	FLoreWorkingState Unset = MakeReviewOnlyState();
+	Unset.Review.LastValidatedRevision.Reset();
+	const FLoreReviewRange FromBranchPoint = FLoreChangelistService::EvaluateReviewRange(Parameters, Unset, false);
+	CHECK_EQUALS(TEXT("unset: from the branch point without a warning"), FromBranchPoint.bActive && FromBranchPoint.BaseRevision == RangeBranchPoint && FromBranchPoint.Warnings.IsEmpty(), true);
+
+	Unset.Review.BranchPoint.Reset();
+	const FLoreReviewRange NoMetadata = FLoreChangelistService::EvaluateReviewRange(Parameters, Unset, false);
+	CHECK_EQUALS(TEXT("no metadata: inactive"), NoMetadata.bActive, false);
+	CHECK_EQUALS(TEXT("no metadata: says why"), NoMetadata.Unavailable.Contains(FLoreChangelistService::BranchPointKey), true);
+
+	FLoreWorkingState Fresh = MakeReviewOnlyState();
+	Fresh.Review.LastValidatedRevision.Reset();
+	Fresh.Review.BranchPoint = RangeHead;
+	const FLoreReviewRange Empty = FLoreChangelistService::EvaluateReviewRange(Parameters, Fresh, false);
+	CHECK_EQUALS(TEXT("no revisions since the branch point: inactive"), !Empty.bActive && Empty.Unavailable.Contains(TEXT("no revisions")), true);
+}
+
+GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::The change request only range needs a pushed head and nothing to commit", "[SubmitTool][Lore]")
+{
+	using namespace LoreChangelistServiceTestHelpers;
+	const FLoreParameters Parameters = MakeReviewOnlyParameters();
+	const auto Evaluate = [&Parameters](TFunction<void(FLoreWorkingState&)> InSetup, const FLoreParameters* InParameters = nullptr)
+	{
+		FLoreWorkingState State = MakeReviewOnlyState();
+		InSetup(State);
+		return FLoreChangelistService::EvaluateReviewRange(InParameters != nullptr ? *InParameters : Parameters, State, true);
+	};
+
+	FLoreParameters Off = Parameters;
+	Off.bReviewOnlyWithoutChanges = false;
+	const FLoreReviewRange ModeOff = Evaluate([](FLoreWorkingState&) {}, &Off);
+	CHECK_EQUALS(TEXT("off: inactive, nothing reported"), !ModeOff.bActive && ModeOff.Unavailable.IsEmpty(), true);
+	CHECK_EQUALS_SENSITIVE(TEXT("off: metadata kept for the record rule"), ModeOff.LastValidatedRevision, RangeValidated);
+
+	const FLoreReviewRange Pending = Evaluate([](FLoreWorkingState& State)
+	{
+		State.Files.Add(MakeShared<FSCFile, ESPMode::ThreadSafe>(TEXT("/ws/A.txt"), TEXT("/ws/A.txt"), ESCFileState::Edit));
+	});
+	CHECK_EQUALS(TEXT("pending files: the commit path"), !Pending.bActive && Pending.Unavailable.IsEmpty(), true);
+
+	const FLoreReviewRange Unpushed = Evaluate([](FLoreWorkingState& State) { State.Sync.bLocalAhead = true; State.Sync.RemoteHeadRevision = RangeValidated; });
+	CHECK_EQUALS(TEXT("unpushed: the push path"), !Unpushed.bActive && Unpushed.Unavailable.IsEmpty(), true);
+
+	const FLoreReviewRange Offline = Evaluate([](FLoreWorkingState& State) { State.Sync.bRemoteAnswered = false; });
+	CHECK_EQUALS(TEXT("offline: reported"), !Offline.bActive && Offline.Unavailable.Contains(TEXT("did not answer")), true);
+
+	const FLoreReviewRange NotOnRemote = Evaluate([](FLoreWorkingState& State) { State.Sync.bRemoteBranchExists = false; });
+	CHECK_EQUALS(TEXT("not on the remote: the push path"), !NotOnRemote.bActive && NotOnRemote.Unavailable.IsEmpty(), true);
+
+	const FLoreReviewRange Behind = Evaluate([](FLoreWorkingState& State) { State.Sync.bRemoteAhead = true; State.Sync.RemoteHeadRevision = RangeBranchPoint; });
+	CHECK_EQUALS(TEXT("remote ahead: reported"), !Behind.bActive && Behind.Unavailable.Contains(TEXT("sync first")), true);
+
+	const FLoreReviewRange OffHead = Evaluate([](FLoreWorkingState& State) { State.Sync.CurrentRevision = RangeValidated; });
+	CHECK_EQUALS(TEXT("workspace not at the head: reported"), !OffHead.bActive && !OffHead.Unavailable.IsEmpty(), true);
+
+	FLoreParameters NoBase = Parameters;
+	NoBase.ReviewBaseBranch.Reset();
+	const FLoreReviewRange Baseless = Evaluate([](FLoreWorkingState&) {}, &NoBase);
+	CHECK_EQUALS(TEXT("no base branch: reported"), !Baseless.bActive && Baseless.Unavailable.Contains(TEXT("ReviewBaseBranch")), true);
+
+	FLoreParameters OwnBase = Parameters;
+	OwnBase.ReviewBaseBranch = TEXT("user/feature-tests");
+	const FLoreReviewRange IsBase = Evaluate([](FLoreWorkingState&) {}, &OwnBase);
+	CHECK_EQUALS(TEXT("the base branch itself: reported"), !IsBase.bActive && IsBase.Unavailable.Contains(TEXT("base branch")), true);
+}
+
+GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::Only a revision on the validated chain is recorded", "[SubmitTool][Lore]")
+{
+	using namespace LoreChangelistServiceTestHelpers;
+	FLoreReviewRange Range;
+	Range.BranchPoint = RangeBranchPoint;
+	CHECK_EQUALS(TEXT("unset: the branch point anchors"), FLoreChangelistService::ExtendsValidatedChain(Range, RangeBranchPoint.ToUpper()), true);
+	CHECK_EQUALS(TEXT("unset: a later parent does not"), FLoreChangelistService::ExtendsValidatedChain(Range, RangeHead), false);
+	FLoreReviewRange Unread = Range;
+	Unread.bLastValidatedReadFailed = true;
+	CHECK_EQUALS(TEXT("unreadable: the branch point does not anchor"), FLoreChangelistService::ExtendsValidatedChain(Unread, RangeBranchPoint), false);
+
+	Range.LastValidatedRevision = RangeValidated;
+	CHECK_EQUALS(TEXT("set: its child"), FLoreChangelistService::ExtendsValidatedChain(Range, RangeValidated), true);
+	CHECK_EQUALS(TEXT("set: the branch point no longer"), FLoreChangelistService::ExtendsValidatedChain(Range, RangeBranchPoint), false);
+	CHECK_EQUALS(TEXT("set: a gap"), FLoreChangelistService::ExtendsValidatedChain(Range, RangeHead), false);
+
+	CHECK_EQUALS(TEXT("no metadata: never"), FLoreChangelistService::ExtendsValidatedChain(FLoreReviewRange(), RangeHead), false);
+	CHECK_EQUALS(TEXT("no metadata, no parent: never"), FLoreChangelistService::ExtendsValidatedChain(FLoreReviewRange(), FString()), false);
 }
 
 GROUP_TEST_CASE("LoreChangelistService", "SubmitTool::Lore::Changelist::Depot path uses the configured prefix", "[SubmitTool][Lore]")

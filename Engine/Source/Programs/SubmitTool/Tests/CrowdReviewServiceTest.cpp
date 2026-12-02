@@ -404,6 +404,10 @@ GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::Creates a change 
 	CHECK_EQUALS_SENSITIVE(TEXT("backend id"), Outcome.BackendId, ChangeRequestUuid(1040));
 	CHECK_EQUALS_SENSITIVE(TEXT("review url"), Outcome.Url, FString(TEXT("https://review.example.com/ExampleOrg/ExampleRepo/change-request/1040")));
 	CHECK_EQUALS(TEXT("no fallback on success"), Outcome.FallbackCreateUrl.IsEmpty(), true);
+	FString BranchUrl;
+	FString BranchId;
+	CHECK_EQUALS(TEXT("created for the pushed branch"), Harness.Service.GetReviewForBranch(CompareBranch, BranchUrl, BranchId) && BranchUrl == Outcome.Url, true);
+	CHECK_EQUALS_SENSITIVE(TEXT("branch lookup gives the backend id"), BranchId, Outcome.BackendId);
 	CHECK_EQUALS(TEXT("no warning"), Outcome.ErrorMessage.IsEmpty(), true);
 	REQUIRE(Harness.Service.GetReview().IsValid());
 	CHECK_EQUALS(TEXT("review id"), Harness.Service.GetReview()->Id, 1040);
@@ -539,6 +543,43 @@ GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::bUpdateReviewOnRe
 	CHECK_EQUALS_SENSITIVE(TEXT("edit title"), Harness.Transport->StringField(1, TEXT("title")), FString(TEXT("Example title line")));
 	CHECK_EQUALS(TEXT("reused"), Harness.Service.GetLastOutcome().bReused, true);
 	CHECK_EQUALS_SENSITIVE(TEXT("url"), Harness.Service.GetLastOutcome().Url, FString(TEXT("https://review.example.com/ExampleOrg/ExampleRepo/change-request/1042")));
+}
+
+GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::An update asked for edits the reused change request whatever bUpdateReviewOnResubmit says", "[SubmitTool][Lore]")
+{
+	using namespace CrowdReviewServiceTestHelpers;
+	const FLoreParameters Parameters = MakeParameters();
+	REQUIRE(!Parameters.bUpdateReviewOnResubmit);
+	FHarness Harness(Parameters);
+	Harness.Transport->Queue(200, ListJson(ChangeRequestJson(1042)));
+	Harness.Transport->Queue(200, CreatedJson(ChangeRequestJson(1042)));
+
+	FCreateCapture Capture;
+	Harness.Service.CreateReviewForBranch(CompareBranch, Description, true, {}, Capture.Delegate());
+
+	CHECK_EQUALS(TEXT("succeeded"), Capture.bResult, true);
+	CHECK_EQUALS(TEXT("list then edit"), Harness.Transport->Methods(), TArray<FString>({ TEXT("ListChangeRequests"), TEXT("EditChangeRequest") }));
+	CHECK_EQUALS_SENSITIVE(TEXT("edit title"), Harness.Transport->StringField(1, TEXT("title")), FString(TEXT("Example title line")));
+	CHECK_EQUALS(TEXT("reused"), Harness.Service.GetLastOutcome().bReused, true);
+}
+
+GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::A failed edit that was asked for fails the call", "[SubmitTool][Lore]")
+{
+	using namespace CrowdReviewServiceTestHelpers;
+	FLoreParameters Parameters = MakeParameters();
+	Parameters.bUpdateReviewOnResubmit = true;
+	FHarness Harness(Parameters);
+	Harness.Transport->Queue(200, ListJson(ChangeRequestJson(1042)));
+	Harness.Transport->Queue(403, TEXT("{\"code\":\"permission_denied\",\"message\":\"not yours\"}"));
+
+	FCreateCapture Capture;
+	Harness.Service.CreateReviewForBranch(CompareBranch, Description, true, {}, Capture.Delegate());
+
+	CHECK_EQUALS(TEXT("failed"), Capture.bCalled && !Capture.bResult, true);
+	CHECK_EQUALS(TEXT("outcome failed"), Harness.Service.GetLastOutcome().bAttempted && !Harness.Service.GetLastOutcome().bSucceeded, true);
+	CHECK_EQUALS(TEXT("names the change request"), Harness.Service.GetLastOutcome().ErrorMessage.Contains(TEXT("#1042")), true);
+	CHECK_EQUALS(TEXT("no create link for an existing change request"), Harness.Service.GetLastOutcome().FallbackCreateUrl.IsEmpty(), true);
+	CHECK_EQUALS(TEXT("list then edit, no reviewer calls"), Harness.Transport->Methods(), TArray<FString>({ TEXT("ListChangeRequests"), TEXT("EditChangeRequest") }));
 }
 
 GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::A failed edit still reuses the change request", "[SubmitTool][Lore]")
@@ -728,6 +769,12 @@ GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::Fetch finds the c
 	CHECK_EQUALS(TEXT("has url"), Harness.Service.GetCurrentReviewUrl(Url), true);
 	CHECK_EQUALS_SENSITIVE(TEXT("url"), Url, FString(TEXT("https://review.example.com/ExampleOrg/ExampleRepo/change-request/1044")));
 	CHECK_EQUALS(TEXT("fetch is not an attempt"), Harness.Service.GetLastOutcome().bAttempted, false);
+	FString BranchUrl;
+	FString BranchId;
+	CHECK_EQUALS(TEXT("url for the fetched branch"), Harness.Service.GetReviewForBranch(CompareBranch, BranchUrl, BranchId), true);
+	CHECK_EQUALS_SENSITIVE(TEXT("same url"), BranchUrl, Url);
+	CHECK_EQUALS(TEXT("backend id for the fetched branch"), BranchId.IsEmpty(), false);
+	CHECK_EQUALS(TEXT("none for another branch"), Harness.Service.GetReviewForBranch(TEXT("user.name/other"), BranchUrl, BranchId), false);
 
 	Harness.Transport->Queue(200, EmptyListJson);
 	Harness.Service.FetchReviewFor(CompareBranch, OnGetReviewComplete::CreateLambda([&FoundId](const TUniquePtr<FSwarmReview>& InReview, const FString&)
@@ -736,6 +783,7 @@ GROUP_TEST_CASE("CrowdReview", "SubmitTool::Lore::CrowdReview::Fetch finds the c
 	}));
 	CHECK_EQUALS(TEXT("none found"), FoundId, -1);
 	CHECK_EQUALS(TEXT("known empty"), Harness.Service.IsReviewStateKnown(), true);
+	CHECK_EQUALS(TEXT("none once the branch has none"), Harness.Service.GetReviewForBranch(CompareBranch, BranchUrl, BranchId), false);
 
 	Harness.Transport->QueueDisconnected();
 	FString FetchError;

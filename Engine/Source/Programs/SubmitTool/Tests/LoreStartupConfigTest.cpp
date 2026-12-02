@@ -249,32 +249,33 @@ GROUP_TEST_CASE("LoreStartupConfig", "SubmitTool::Lore::StartupConfig::Early rea
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
 	FScratchRoot Root;
 	const FString Platform = FPlatformProperties::IniPlatformName();
-	Root.Write(TEXT("Engine/Programs/SubmitTool/Config/Lore/SubmitTool.ini"),
+	Root.Write(TEXT("Public/Config/Lore/SubmitTool.ini"),
 		TEXT("[SubmitTool.Lore]\nOfficialBranchDepotRoots=((Pattern=\"main\",DepotRoot=\"//Public/Main/\"))\nStartupConfigBranchOverride=\"\"\nWebApiUrl=\"public\"\n"));
-	Root.Write(FString::Printf(TEXT("Engine/Programs/SubmitTool/Config/Lore/%s/%sSubmitTool.ini"), *Platform, *Platform),
+	Root.Write(FString::Printf(TEXT("Public/Config/Lore/%s/%sSubmitTool.ini"), *Platform, *Platform),
 		TEXT("[SubmitTool.Lore]\nWebApiUrl=\"platform\"\n"));
-	Root.Write(TEXT("Engine/Restricted/NotForLicensees/Programs/SubmitTool/Config/Lore/SubmitTool.ini"),
-		TEXT("[SubmitTool.Lore]\nOfficialBranchDepotRoots=((Pattern=\"main\",DepotRoot=\"//Internal/Main/\"),(Pattern=\"Release-*\",DepotRoot=\"//Internal/{Branch}/\"))\n"));
-	// Neither the workspace config nor a Dynamic file is part of the early read.
-	Root.Write(TEXT("Config/SubmitTool.ini"), TEXT("[SubmitTool.Lore]\nStartupConfigBranchOverride=\"workspace\"\n"));
-	Root.Write(TEXT("Engine/Programs/SubmitTool/Config/Dynamic/SubmitTool.ini"), TEXT("[SubmitTool.Lore]\nStartupConfigBranchOverride=\"dynamic\"\n"));
+	Root.Write(TEXT("Restricted/Config/Lore/SubmitTool.ini"),
+		TEXT("[SubmitTool.Lore]\nOfficialBranchDepotRoots=((Pattern=\"main\",DepotRoot=\"//Internal/Main/\"),(Pattern=\"Release-*\",DepotRoot=\"//Internal/{Branch}/\"))\nWebApiUrl=\"restricted\"\n"));
+	// Neither the program config nor a Dynamic file is part of the early read.
+	Root.Write(TEXT("Public/Config/SubmitTool.ini"), TEXT("[SubmitTool.Lore]\nStartupConfigBranchOverride=\"program\"\n"));
+	Root.Write(TEXT("Public/Config/Dynamic/SubmitTool.ini"), TEXT("[SubmitTool.Lore]\nStartupConfigBranchOverride=\"dynamic\"\n"));
+	const TArray<FString> ConfigDirs = { FPaths::Combine(Root.Path, TEXT("Public/Config")), FPaths::Combine(Root.Path, TEXT("Restricted/Config")), FPaths::Combine(Root.Path, TEXT("Missing/Config")) };
 
-	const FLoreParameters Layers = FLoreWorkspace::ReadStartupParameters(Root.Path, FString());
+	const FLoreParameters Layers = FLoreWorkspace::ReadStartupParameters(ConfigDirs, FString());
 	CHECK_EQUALS(TEXT("restricted layer wins over public"), Layers.OfficialBranchDepotRoots.Num(), 2);
 	if (Layers.OfficialBranchDepotRoots.Num() == 2)
 	{
 		CHECK_EQUALS(TEXT("restricted root"), Layers.OfficialBranchDepotRoots[0].DepotRoot, FString(TEXT("//Internal/Main/")));
 	}
-	CHECK_EQUALS(TEXT("platform layer read"), Layers.WebApiUrl, FString(TEXT("platform")));
+	CHECK_EQUALS(TEXT("platform layers after every base layer"), Layers.WebApiUrl, FString(TEXT("platform")));
 	CHECK_EQUALS(TEXT("no override from other layers"), Layers.StartupConfigBranchOverride, FString());
 
 	const FString IniFile = Root.Write(TEXT("Scratch/fixture.ini"), TEXT("[SubmitTool.Lore]\nStartupConfigBranchOverride=\"someone/tests\"\n"));
-	const FLoreParameters WithIniFile = FLoreWorkspace::ReadStartupParameters(Root.Path, IniFile);
+	const FLoreParameters WithIniFile = FLoreWorkspace::ReadStartupParameters(ConfigDirs, IniFile);
 	CHECK_EQUALS(TEXT("-ini-file sets the override"), WithIniFile.StartupConfigBranchOverride, FString(TEXT("someone/tests")));
 	CHECK_EQUALS(TEXT("-ini-file keeps the layer mappings"), WithIniFile.OfficialBranchDepotRoots.Num(), 2);
 
 	const FString Unmapping = Root.Write(TEXT("Scratch/unmapped.ini"), TEXT("[SubmitTool.Lore]\nOfficialBranchDepotRoots=()\n"));
-	CHECK_EQUALS(TEXT("-ini-file can clear the mappings"), FLoreWorkspace::ReadStartupParameters(Root.Path, Unmapping).OfficialBranchDepotRoots.Num(), 0);
+	CHECK_EQUALS(TEXT("-ini-file can clear the mappings"), FLoreWorkspace::ReadStartupParameters(ConfigDirs, Unmapping).OfficialBranchDepotRoots.Num(), 0);
 }
 
 GROUP_TEST_CASE("LoreStartupConfig", "SubmitTool::Lore::StartupConfig::Failed downloads warn per file and leave no buffer", "[SubmitTool][Lore]")

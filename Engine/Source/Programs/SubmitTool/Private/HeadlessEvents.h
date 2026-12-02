@@ -32,7 +32,7 @@
 //   result             + {schema_version, cl, provider, stream, verdict, exit_code, submittable,
 //                         summary, required_failed, optional_failed, skipped,
 //                         submitted_cl?, committed_revision?, pushed_revision?, earlier_revisions_pushed?,
-//                         remote_head_before_push?, failure_reason?, submit_warnings[]?, selected[]?,
+//                         remote_head_before_push?, failure_reason?, last_validated_revision?, submit_warnings[]?, selected[]?,
 //                         unknown_validators[]?, unknown_skipped_as_failed[]?, validators[], files[],
 //                         files_truncated?, files_total?, review?, attributes?,
 //                         official_branch?, official_stream?, official_depot_root?,
@@ -46,12 +46,17 @@
 // (result) for that. `verdict`
 // is one of GREEN | GREEN_WITH_WARNINGS | VALIDATION_FAILED | SESSION_ERRORED | TIMEOUT |
 // SUBMITTED | SUBMITTED_REVIEW_FAILED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED | COMMITTED |
-// NEEDS_INPUT | LISTED | DRY_RUN. `exit_code` is 0-6, 8 (SUBMITTED_REVIEW_FAILED: Lore only, with change
+// REVIEW_UPDATED | NEEDS_INPUT | LISTED | DRY_RUN. `exit_code` is 0-6, 8 (SUBMITTED_REVIEW_FAILED: Lore only, with change
 // request creation on: committed and pushed but the change request was not created; `review` carries the
 // error and create_url), 9 (NEEDS_INPUT) or 10 (DRY_RUN); more
 // than one verdict can map to the same code, so read `verdict` when the distinction matters.
 // COMMITTED (Lore, -commit-only, exit 0): committed locally as `committed_revision`, not pushed. On Lore
 // SUBMITTED needs a push: then `submitted_cl` == `pushed_revision`.
+// REVIEW_UPDATED (Lore, [SubmitTool.Lore] bReviewOnlyWithoutChanges, exit 0): nothing to commit or push, so the
+// change request of the pushed branch head was created or updated from the description, after validating the
+// revisions since the branch's last-validated-revision metadata (none when the head is that revision). Its
+// failure is SUBMIT_FAILED with `failure_reason` review_failed. `last_validated_revision?` is the revision the
+// submit recorded in that metadata.
 // The official_* fields are emitted on Lore only: the official (non-user) branch the current branch
 // descends from, its Perforce stream (the p4-stream branch metadata, or the depot root derived from
 // config) and the rule that picked it: metadata | pattern | first_parent | none, or pending on
@@ -75,7 +80,7 @@
 // `earlier_revisions_pushed` is true when the push may have published revisions besides `submitted_cl`'s.
 // `failure_reason?` (Lore, NOT_SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT): not_accepted |
 // integration_required | not_ready | submit_refused | declined | presubmit_failed |
-// precommit_check_failed | commit_failed | push_failed | aborted | submit_timeout.
+// precommit_check_failed | commit_failed | push_failed | review_failed | aborted | submit_timeout.
 // `submit_warnings[]?` (Lore) are texts the submit reported without stopping, e.g. committed files
 // that differ from the validated ones.
 // `create_review?` (Lore only) says whether a submit creates or updates the change request after a

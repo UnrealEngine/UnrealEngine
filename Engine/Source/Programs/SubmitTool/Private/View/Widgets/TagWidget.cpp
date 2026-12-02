@@ -184,7 +184,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 								.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 								.IsFocusable(true)
 								.ContentPadding(-5)
-								.ToolTipText(FText::FromString(TEXT("Refresh information from swarm")))
+								.ToolTipText(FText::FromString(ModelInterface->IsLoreMode() ? TEXT("Refresh the approvals from the change request") : TEXT("Refresh information from swarm")))
 								.OnClicked_Lambda([this]()
 									{
 										ModelInterface->RefreshSwarmReview();

@@ -51,10 +51,15 @@ public:
 	// A #submittool line of any value maps to submittool = passed:<InSubmitToolVersion>. The first tag of a name wins.
 	// InExcludedTags hold tag ids or names, compared without InNamePrefix.
 	static FLoreAttributeMapping BuildAttributes(const FString& InDescription, const TArray<FTagDefinition>& InTags, const FString& InSubmitToolVersion, const FString& InNamePrefix, const TArray<FString>& InExcludedTags);
+	// Leaves InOutAttributes with submittool = passed:<InSubmitToolVersion> when bInPassed (dropping the last
+	// attribute when the list is full) and without submittool otherwise. False, with InOutAttributes
+	// unchanged, when InExcludedTags holds submittool.
+	static bool SetSubmitToolAttribute(TArray<FLoreAttribute>& InOutAttributes, bool bInPassed, const FString& InSubmitToolVersion, const FString& InNamePrefix, const TArray<FString>& InExcludedTags);
 
 	static TSharedRef<FJsonObject> MakeRevisionSubject(const FString& InRepositoryId, const FString& InRevisionId);
 	static TSharedRef<FJsonObject> MakeChangeRequestSubject(const FString& InChangeRequestId);
 	static TSharedRef<FJsonObject> BuildSetRequest(const TSharedRef<FJsonObject>& InSubject, const TArray<FLoreAttribute>& InAttributes);
+	static TSharedRef<FJsonObject> BuildRemoveRequest(const TSharedRef<FJsonObject>& InSubject, const TArray<FString>& InNames);
 	static TSharedRef<FJsonObject> BuildListRequest(const TSharedRef<FJsonObject>& InSubject);
 	// {"attributes": [...]} of a Set or List answer; an absent list is an empty one.
 	static bool ParseAttributes(const TSharedPtr<FJsonObject>& InResponse, TArray<FLoreAttribute>& OutAttributes);
@@ -102,9 +107,12 @@ public:
 	bool WritesChangeRequest() const { return IsEnabled() && Parameters.LoreParameters.bWriteTagAttributesOnChangeRequest; }
 
 	// Sets the attributes of InDescription on InRevision, then on InChangeRequestId, each when not empty.
+	// The change request carries submittool only with bInChangeRequestValidated (its head is the validated
+	// revision); without it submittool is removed from the change request after the set.
+	// bInChangeRequestMarkerOnly: the change request gets no attributes, only that removal.
 	// InOnComplete runs exactly once on the game thread (at once when nothing is sent), also after
 	// CancelOperations, never after destruction. A Write while another runs cancels the first.
-	void Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription, FOnLoreAttributesWritten InOnComplete);
+	void Write(const FString& InRevision, const FString& InChangeRequestId, const FString& InDescription, bool bInChangeRequestValidated, bool bInChangeRequestMarkerOnly, FOnLoreAttributesWritten InOnComplete);
 	// Stops the requests and retries; a running Write completes with the unwritten subjects failed.
 	void CancelOperations();
 	bool IsRequestRunning() const { return bool(PendingComplete); }
@@ -120,9 +128,9 @@ public:
 	// RetryInfo delay (clamped), a concurrent change at once, no answer or an unavailable server after
 	// DefaultRetryDelaySeconds. Anything else would fail the same way again.
 	static ERetry ClassifyFailure(const FLoreWebApiResult& InResult, float& OutDelaySeconds);
-	// Upper bound of one Write: the token lookup and every attempt for each subject, each with its own
-	// timeout (120 s when none is set), the delays between attempts, and a margin.
-	static double GetMaxDurationSeconds(float InRequestTimeoutSeconds, int32 InMaxAttempts, int32 InSubjects);
+	// Upper bound of one Write: the token lookup and every attempt for each of InSteps requests (a set per
+	// subject, a removal), each with its own timeout (120 s when none is set), the delays between attempts, and a margin.
+	static double GetMaxDurationSeconds(float InRequestTimeoutSeconds, int32 InMaxAttempts, int32 InSteps);
 
 	// Transport and token lookup of the services constructed from now on with a root dir; null restores
 	// HTTP and the LoreCore lookup. Lets tests drive a whole model without a server.
@@ -134,10 +142,19 @@ public:
 
 private:
 	int32 GetMaxAttempts() const { return FMath::Max(1, Parameters.LoreParameters.AttributeMaxAttempts); }
-	FLoreAttributeWrite& GetWrite(int32 InSubject) { return InSubject == 0 ? LastOutcome.Revision : LastOutcome.ChangeRequest; }
-	// Writes the first requested subject from InSubject on (0 revision, 1 change request), or finishes.
-	void WriteFrom(int32 InSubject);
-	void Attempt(int32 InSubject, int32 InAttempt);
+	// Steps of a Write, in order: set on the revision, set on the change request, remove from the change request.
+	enum EStep : int32
+	{
+		RevisionSet,
+		ChangeRequestSet,
+		ChangeRequestRemove,
+		NumSteps,
+	};
+	FLoreAttributeWrite& GetWrite(int32 InStep) { return InStep == RevisionSet ? LastOutcome.Revision : LastOutcome.ChangeRequest; }
+	bool HasWork(int32 InStep) const;
+	// Runs the first step from InStep on that has work and whose subject has not failed, or finishes.
+	void WriteFrom(int32 InStep);
+	void Attempt(int32 InStep, int32 InAttempt);
 	void Finish();
 
 	const FSubmitToolParameters& Parameters;
@@ -146,6 +163,8 @@ private:
 	// Each Write gets a generation; answers for an older one are dropped.
 	uint32 Generation = 0;
 	TArray<FLoreAttribute> Attributes;
+	TArray<FLoreAttribute> ChangeRequestAttributes;
+	TArray<FString> ChangeRequestRemovals;
 	FOnLoreAttributesWritten PendingComplete;
 	FTSTicker::FDelegateHandle RetryHandle;
 	FLoreAttributeOutcome LastOutcome;

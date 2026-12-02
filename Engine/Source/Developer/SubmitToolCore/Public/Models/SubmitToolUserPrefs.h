@@ -38,6 +38,10 @@ struct FSubmitToolUserPrefs
 	UPROPERTY()
 	bool bOpenRobomergeTrackCL = false;
 	SUBMITTOOL_USERPREF_INFO(bOpenRobomergeTrackCL, "Submit", "Open the Robomerge track page for the changelist after submitting.");
+
+	UPROPERTY()
+	bool bOpenChangeRequestAfterPush = true;
+	SUBMITTOOL_USERPREF_INFO(bOpenChangeRequestAfterPush, "Submit", "Lore: open the change request in the browser after a push, or after creating or updating it, when the branch has one.");
 	
 	UPROPERTY(AdvancedDisplay)
 	bool bExpandFilesInCL = false;

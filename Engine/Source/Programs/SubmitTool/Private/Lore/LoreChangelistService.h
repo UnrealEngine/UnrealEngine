@@ -29,6 +29,30 @@ struct FLoreBranchSync
 	bool bRemoteAhead = false;
 };
 
+// What a change request only submit ([SubmitTool.Lore] bReviewOnlyWithoutChanges) validates.
+struct FLoreReviewRange
+{
+	// The branch's last-validated-revision and branch-point metadata; empty when unset or unreadable.
+	FString LastValidatedRevision;
+	FString BranchPoint;
+	// Reading last-validated-revision failed, so an empty LastValidatedRevision may hide a recorded one.
+	bool bLastValidatedReadFailed = false;
+	// The workspace has no pending files, nothing to push, and sits at the head the remote holds.
+	bool bActive = false;
+	// The revisions after BaseRevision up to HeadRevision; the same hash when the head is already validated.
+	FString BaseRevision;
+	FString HeadRevision;
+	// The metadata key BaseRevision came from.
+	FString BaseSource;
+	// Workspace-relative paths of the files the range changes, scanned again before the change request.
+	TArray<FString> Paths;
+	// Why bActive is false although the mode is on; empty when that is just pending files or unpushed revisions.
+	FString Unavailable;
+	TArray<FString> Warnings;
+
+	bool IsHeadValidated() const { return bActive && !HeadRevision.IsEmpty() && BaseRevision.Equals(HeadRevision, ESearchCase::IgnoreCase); }
+};
+
 // Result of one LoreCore query, built on a worker thread and applied on the game thread.
 struct FLoreWorkingState
 {
@@ -50,6 +74,9 @@ struct FLoreWorkingState
 
 	// The official branch resolved before the query; its depot root built the files' depot paths.
 	FLoreOfficialBranch Official;
+
+	// Read for the working changes only; when active, Files are the range's files.
+	FLoreReviewRange Review;
 };
 
 // Everything GetSubmitRefusalReason looks at, so the decision can be evaluated without a workspace.
@@ -65,6 +92,8 @@ struct FLoreSubmitGate
 	bool bPush = true;
 	// Nothing is committed: the submit pushes revisions that already exist locally.
 	bool bPushOnly = false;
+	// Nothing is committed or pushed: the submit creates or updates the change request of the pushed head.
+	bool bReviewOnly = false;
 	// The revision validated with -revision; a push-only submit must find it at the branch's local head.
 	FString ValidatedRevision;
 	// The change request takes its title and body from the description.
@@ -115,17 +144,33 @@ struct FLoreSubmitResult
 	uint64 RevisionNumber = 0;
 	ELoreSubmitFailure Failure = ELoreSubmitFailure::None;
 	TArray<FString> Errors;
-	// Reported, never blocking: the committed revision differs from the validated files.
+	// Reported, never blocking: the committed revision differs from the validated files, the branch
+	// metadata could not be written.
 	TArray<FString> Warnings;
+	// The revision written to the branch's last-validated-revision metadata; empty when none was.
+	FString RecordedValidatedRevision;
+	// The revision the commit was made on; empty without a commit.
+	FString ParentRevision;
+	// The committed revision was compared with the validated files, and they match.
+	bool bCommitMatchesValidated = false;
+	// A revision was committed, but its content or parent is not what was validated.
+	bool bNotAsValidated = false;
+	// The revision was to be recorded, but its content or parent is not what was validated.
+	bool bRecordRefused = false;
+	// The commit was not recorded: the metadata read at submit does not make it extend the validated chain.
+	bool bNotOnValidatedChain = false;
 };
 
 // What a commit asks of CommitAndPush beyond the files and message.
 struct FLoreCommitOptions
 {
 	bool bPush = true;
-	// False pushes the branch without committing; ExpectedHead must then still be its local head.
+	// False pushes the branch without committing; ExpectedHead must then still be its local head. With
+	// bPush false too, only checks that ExpectedHead is still the head, on the remote too, with nothing pending.
 	bool bCommit = true;
 	FString ExpectedHead;
+	// Check-only: workspace-relative paths scanned for local changes, as validators read them from disk.
+	TArray<FString> ScanPaths;
 };
 
 // The LoreCore operations FLoreChangelistService runs on its worker tasks; the LoreCore backend binds
@@ -136,6 +181,13 @@ struct FLoreChangelistBackend
 	TFunction<FLoreWorkingState(const FString& InRootDir, const FLoreParameters& InParameters)> QueryWorkingState;
 	TFunction<FLoreWorkingState(const FString& InRootDir, const FString& InRevision, const FLoreParameters& InParameters)> QueryRevisionState;
 	TFunction<FLoreSubmitResult(const FString& InRootDir, const FString& InBranchName, const FLoreParameters& InParameters, const TArray<FSCFileRef>& InExpectedFiles, const FString& InMessage, const FLoreCommitOptions& InOptions)> CommitAndPush;
+	// Optional: unbound, no range is read and nothing is recorded.
+	TFunction<void(const FString& InRootDir, const FLoreParameters& InParameters, bool bInValidatingRevision, FLoreWorkingState& InOutState)> QueryReviewRange;
+	// The error text, or empty when InRevision was written to InBranchName's last-validated-revision.
+	TFunction<FString(const FString& InRootDir, const FString& InBranchName, const FString& InRevision)> RecordValidatedRevision;
+	// Optional: InBranchName's last-validated-revision and branch-point into OutRange, read failures as warnings.
+	// Unbound, a commit judges the chain on the metadata of the last status.
+	TFunction<void(const FString& InRootDir, const FString& InBranchName, FLoreReviewRange& OutRange)> ReadValidatedAnchor;
 };
 
 // The changelist of a Lore workspace. Without -cl: every local pending change (added, modified,
@@ -205,9 +257,19 @@ public:
 	const FString& GetCommittedRevision() const { return LastSubmit.Revision; }
 	// The revision the last Submit committed but did not push; empty when it was pushed or not committed.
 	FString GetUnpushedRevision() const { return GetUnpushedCommittedRevision(LastSubmit); }
+	// True when the next Submit commits and pushes nothing and only creates or updates the change request
+	// of the pushed head ([SubmitTool.Lore] bReviewOnlyWithoutChanges). The files are then the range's.
+	bool IsReviewOnly() const;
+	// IsReviewOnly with the head already the last validated revision, or a range that changes no file:
+	// there is nothing to validate.
+	bool IsReviewOnlyWithoutValidation() const { return IsReviewOnly() && (State.Review.IsHeadValidated() || State.Files.IsEmpty()); }
+	const FLoreReviewRange& GetReviewRange() const { return State.Review; }
+	// Whether the last Submit was a change request only one.
+	bool GetLastSubmitReviewOnly() const { return bSubmitReviewOnly; }
 	const FLoreSubmitResult& GetLastSubmitResult() const { return LastSubmit; }
-	// The change request the last Submit created; empty when it reused one, failed or made none.
-	const FString& GetCreatedReviewUrl() const { return CreatedReviewUrl; }
+	// The change request the last Submit created or updated, or that the branch it pushed already had;
+	// empty when the submit failed, did not push, or the branch has none known.
+	const FString& GetSubmitReviewUrl() const { return SubmitReviewUrl; }
 
 	// Whether the next Submit creates or updates the change request after its push. Submit reads it once
 	// when it starts, so a change during a running submit applies to the next one.
@@ -227,11 +289,16 @@ public:
 	const FString& GetLastSubmitRemoteHead() const { return LastSubmitRemoteHead; }
 	bool GetLastSubmitPushesEarlierRevisions() const { return bLastSubmitPushesEarlier; }
 
-	// Turns on the commit message draft of this workspace and returns the saved one, or empty when there is
-	// none or this run validates an existing revision. Called by the GUI only.
+	// Turns on the commit message draft of this workspace and returns the saved one when it was written on
+	// the revision the workspace sits on now; empty otherwise, or when this run validates an existing
+	// revision. Needs a status: before one, it returns empty and leaves the draft off and its file alone.
+	// Called by the GUI only.
 	FString RestoreDraftDescription();
-	// The draft file of InRootDir's commit message.
+	// The draft file of InRootDir's commit message, and the file holding the revision it was written on.
 	static FString GetDraftDescriptionPath(const FString& InRootDir);
+	static FString GetDraftRevisionPath(const FString& InRootDir);
+	// No pending files, nothing to push, and a known status: only a change request is left to make.
+	bool HasNothingToCommitOrPush() const;
 
 	// Ends a submit once its commit and push have run: reports the outcome and, only after a push and
 	// with bInCreateReview, asks the registered review service for the change request. A commit that was
@@ -318,6 +385,8 @@ public:
 	static FLoreWorkingState QueryWorkingState(const FString& InRootDir, const FLoreParameters& InParameters);
 	// Whether InRevision is InStartRevision or one of its ancestors on the same branch, in the local history.
 	static bool IsInLocalBranchHistory(const FString& InRootDir, const FString& InStartRevision, const FString& InRevision);
+	// IsInLocalBranchHistory over the revisions Lore has stored locally (bInOffline) or over the remote's history too.
+	static bool WalkBranchHistory(const FString& InRootDir, const FString& InStartRevision, const FString& InRevision, bool bInOffline);
 	// Staged and dirty files of the whole workspace (no StatusPaths, no scan).
 	static FLoreWorkingState QueryUnscopedState(const FString& InRootDir, const FLoreParameters& InParameters);
 	// Staged, dirty and changed-on-disk files among InRelativePaths (a scan limited to those paths).
@@ -365,6 +434,24 @@ public:
 	// The value of $(LoreChangeArgs): PendingChangeArguments when InValidatedRevision is empty, else
 	// RevisionChangeArguments with {Revision} replaced by it.
 	static FString MakeChangeArguments(const FLoreParameters& InParameters, const FString& InValidatedRevision);
+	// RangeChangeArguments with {BaseRevision} and {Revision} replaced.
+	static FString MakeRangeChangeArguments(const FLoreParameters& InParameters, const FString& InBaseRevision, const FString& InHeadRevision);
+
+	// Branch metadata keys: the one SubmitTool writes, and the one Lore sets when it creates a branch.
+	static constexpr const TCHAR* LastValidatedRevisionKey = TEXT("last-validated-revision");
+	static constexpr const TCHAR* BranchPointKey = TEXT("branch-point");
+	// Decides the change request only range from a working state whose Review holds LastValidatedRevision and
+	// BranchPoint as read. bInLastValidatedInHistory: that revision is an ancestor of the local head on the branch.
+	static FLoreReviewRange EvaluateReviewRange(const FLoreParameters& InParameters, const FLoreWorkingState& InState, bool bInLastValidatedInHistory);
+	// Whether a revision on top of InParent keeps every revision of the branch validated: InParent is the
+	// last validated revision or, with none recorded, the branch point.
+	static bool ExtendsValidatedChain(const FLoreReviewRange& InRange, const FString& InParent);
+	// The LoreCore side of QueryReviewRange, RecordValidatedRevision and ReadValidatedAnchor; block, run on any thread.
+	static void QueryReviewRange(const FString& InRootDir, const FLoreParameters& InParameters, bool bInValidatingRevision, FLoreWorkingState& InOutState);
+	static FString RecordValidatedRevision(const FString& InRootDir, const FString& InBranchName, const FString& InRevision);
+	static void ReadValidatedAnchor(const FString& InRootDir, const FString& InBranchName, FLoreReviewRange& OutRange);
+	// Adds the files InHeadRevision changes against InBaseRevision; false, with InOutState invalid, when the diff fails.
+	static bool QueryRangeFiles(const FString& InRootDir, const FLoreParameters& InParameters, const FString& InBaseRevision, const FString& InHeadRevision, FLoreWorkingState& InOutState, TArray<FString>& OutRelativePaths);
 	// The status options of QueryScannedPaths: exactly InRelativePaths, scanned whatever bScanWorkingTree
 	// and StatusPaths say, so edits that were never marked dirty are reported.
 	static FLoreParameters MakeScannedPathsParameters(const FLoreParameters& InParameters, const TArray<FString>& InRelativePaths);
@@ -380,9 +467,16 @@ public:
 private:
 	bool Tick(float InDeltaTime);
 	void CompleteSubmit(bool bInSuccess, const FString& InErrorMessage);
+	// Asks the review service for the change request of the submitted branch, then records the tag
+	// attributes. With bInUpdateExisting an open change request takes the description too.
+	void RequestReview(bool bInTagRevision, bool bInUpdateExisting, bool bInHeadValidated);
+	// Ends a change request only submit once its head check has run.
+	void OnReviewOnlyChecked();
 	// Records the submitted tags as attributes on the last submit's revision (with bInRevision) and on
 	// InChangeRequestId, then completes the submit as a success unless bInSubmitCompleted. Never fails it.
-	void CompleteWithTagAttributes(bool bInRevision, const FString& InChangeRequestId, bool bInSubmitCompleted);
+	// bInHeadValidated: the change request head is the validated revision, so it carries submittool.
+	// bInMarkerOnly: the change request only loses submittool when the head is not validated.
+	void CompleteWithTagAttributes(bool bInRevision, const FString& InChangeRequestId, bool bInSubmitCompleted, bool bInHeadValidated, bool bInMarkerOnly = false);
 	// Writes the description to the draft file, or deletes the file when there is nothing left to keep.
 	void SaveDraftDescription() const;
 	static bool ReadDescriptionFromStdIn(FString& OutText, FString& OutError);
@@ -420,15 +514,18 @@ private:
 	FLoreSubmitResult LastSubmit;
 	// Branch the running or last submit commits and pushes; the change request compares this branch.
 	FString SubmittedBranch;
-	FString CreatedReviewUrl;
+	FString SubmitReviewUrl;
 	bool bCreateReviewOnSubmit = false;
 	// bCreateReviewOnSubmit as the running or last submit read it.
 	bool bSubmitCreatesReview = false;
 	bool bPushOnSubmit = true;
 	bool bAllowPushWithoutChanges = false;
-	// bPushOnSubmit and IsPushOnly as the running or last submit read them.
+	// bPushOnSubmit, IsPushOnly and IsReviewOnly as the running or last submit read them.
 	bool bSubmitPushes = true;
 	bool bSubmitPushOnly = false;
+	bool bSubmitReviewOnly = false;
+	// Whether the change request head after the running or last submit is a validated revision; set by Submit.
+	bool bSubmitHeadValidated = true;
 	FString LastSubmitRemoteHead;
 	bool bLastSubmitPushesEarlier = false;
 	// A status refresh asked for while a submit ran; it runs when the submit completes.

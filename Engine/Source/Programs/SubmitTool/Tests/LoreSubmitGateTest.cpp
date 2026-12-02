@@ -448,7 +448,7 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::CrowdReview::The change req
 
 	bool bCalled = false;
 	bool bSucceeded = false;
-	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title\n\nBody"), {}, OnCreateReviewComplete::CreateLambda([&bCalled, &bSucceeded](bool bInSuccess, const FString&)
+	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title\n\nBody"), false, {}, OnCreateReviewComplete::CreateLambda([&bCalled, &bSucceeded](bool bInSuccess, const FString&)
 	{
 		bCalled = true;
 		bSucceeded = bInSuccess;
@@ -473,7 +473,7 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::CrowdReview::An empty Revie
 	CHECK_EQUALS_SENSITIVE(TEXT("default base"), Service->GetBaseBranch(), FString(TEXT("parent/branch")));
 
 	bool bSucceeded = false;
-	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title\n\nBody"), {}, OnCreateReviewComplete::CreateLambda([&bSucceeded](bool bInSuccess, const FString&)
+	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title\n\nBody"), false, {}, OnCreateReviewComplete::CreateLambda([&bSucceeded](bool bInSuccess, const FString&)
 	{
 		bSucceeded = bInSuccess;
 	}));
@@ -487,7 +487,7 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::CrowdReview::An empty Revie
 	Parent.Reset();
 	const int32 CallsBefore = Fakes.Transport->Calls.Num();
 	bool bCalled = false;
-	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title"), {}, OnCreateReviewComplete::CreateLambda([&bCalled, &bSucceeded](bool bInSuccess, const FString&)
+	Service->CreateReviewForBranch(TEXT("pushed/branch"), TEXT("Title"), false, {}, OnCreateReviewComplete::CreateLambda([&bCalled, &bSucceeded](bool bInSuccess, const FString&)
 	{
 		bCalled = true;
 		bSucceeded = bInSuccess;
@@ -641,6 +641,60 @@ GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A Lore submit is SUBMIT
 	CHECK_EQUALS_SENSITIVE(TEXT("perforce ignores the Lore fields"), FString(FHeadlessSubmitOutcomeMapper::Map(Observation).Verdict), FString(TEXT("SUBMITTED")));
 
 	CHECK_EQUALS_SENSITIVE(TEXT("no failure name"), FString(FLoreChangelistService::GetFailureName(ELoreSubmitFailure::None)), FString());
+}
+
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Headless::A change request only submit is REVIEW_UPDATED", "[SubmitTool][Lore]")
+{
+	FHeadlessSubmitObservation Observation;
+	Observation.bLoreMode = true;
+	Observation.bLoreReviewOnly = true;
+	Observation.bEnteredSubmitting = true;
+	Observation.bSubmitDone = true;
+	Observation.bSubmitSuccess = true;
+	FHeadlessSubmitOutcome Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
+	CHECK_EQUALS_SENSITIVE(TEXT("updated"), FString(Outcome.Verdict), FString(TEXT("REVIEW_UPDATED")));
+	CHECK_EQUALS(TEXT("updated: exit 0"), static_cast<int32>(Outcome.ExitCode), 0);
+	CHECK_EQUALS_SENSITIVE(TEXT("updated: no failure"), FString(FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation)), FString());
+
+	// Whatever the commit mode says: a change request only submit commits nothing.
+	Observation.bLoreCommitOnly = true;
+	CHECK_EQUALS_SENSITIVE(TEXT("not COMMITTED"), FString(FHeadlessSubmitOutcomeMapper::Map(Observation).Verdict), FString(TEXT("REVIEW_UPDATED")));
+
+	Observation.bSubmitSuccess = false;
+	Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
+	CHECK_EQUALS_SENSITIVE(TEXT("failed"), FString(Outcome.Verdict), FString(TEXT("SUBMIT_FAILED")));
+	CHECK_EQUALS_SENSITIVE(TEXT("failed: the change request"), FString(FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation)), FString(TEXT("review_failed")));
+	Observation.LoreFailure = ELoreSubmitFailure::PreCommitCheck;
+	CHECK_EQUALS_SENSITIVE(TEXT("failed: the head check"), FString(FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation)), FString(TEXT("precommit_check_failed")));
+}
+
+GROUP_TEST_CASE("LoreSubmitGate", "SubmitTool::Lore::SubmitGate::A change request only submit needs creation on, a depot root and a description", "[SubmitTool][Lore]")
+{
+	using namespace LoreSubmitGateTestHelpers;
+	FLoreSubmitGate Gate = MakeReadyGate();
+	Gate.NumFiles = 0;
+	Gate.bReviewOnly = true;
+	Gate.bCreateReview = true;
+	CHECK_EQUALS(TEXT("allowed without files"), FLoreChangelistService::EvaluateSubmitRefusal(Gate, FLoreParameters()), FString());
+
+	Gate.bCreateReview = false;
+	const FString Off = FLoreChangelistService::EvaluateSubmitRefusal(Gate, FLoreParameters());
+	CHECK_MESSAGE(*Off, Off.Contains(TEXT("nothing to commit or push")) && Off.Contains(TEXT("-create-review")));
+
+	Gate.bCreateReview = true;
+	FLoreParameters RequireRoot;
+	RequireRoot.bRequireOfficialDepotRoot = true;
+	const FString NoRoot = FLoreChangelistService::EvaluateSubmitRefusal(Gate, RequireRoot);
+	CHECK_MESSAGE(*NoRoot, NoRoot.Contains(TEXT("no depot root")));
+
+	Gate.Description = TEXT(" \n ");
+	const FString NoDescription = FLoreChangelistService::EvaluateSubmitRefusal(Gate, FLoreParameters());
+	CHECK_MESSAGE(*NoDescription, NoDescription.Contains(TEXT("description, which is empty")));
+
+	// The earlier refusals still come first.
+	Gate.Description = TEXT("Title");
+	Gate.bSubmitInFlight = true;
+	CHECK(FLoreChangelistService::EvaluateSubmitRefusal(Gate, FLoreParameters()).Contains(TEXT("already in progress")));
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

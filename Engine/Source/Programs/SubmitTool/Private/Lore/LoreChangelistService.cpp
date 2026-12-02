@@ -151,6 +151,49 @@ namespace LoreChangelistServicePrivate
 		InOutResult.Failure = ELoreSubmitFailure::None;
 		UE_LOGF(LogSubmitToolDebug, Log, "Lore: push took %ls.", *Progress.GetElapsed());
 	}
+
+	// A revision hash branch metadata value, hash or string typed; OutValue is empty when the key is unset or not a revision id.
+	bool ReadBranchRevisionMetadata(const FLoreGlobalArgs& InGlobals, const FString& InBranch, const TCHAR* InKey, FString& OutValue, FString& OutError)
+	{
+		OutValue.Reset();
+		const auto Handler = [InKey, &OutValue](FLoreEventView Event, uint64)
+		{
+			if (FLoreMetadataEventDataView Metadata = Event.AsMetadata())
+			{
+				if (Metadata.GetKey().ToString() != InKey)
+				{
+					return;
+				}
+				const FLoreMetadataView Value = Metadata.GetValue();
+				if (Value.GetType() == LORE_METADATA_TYPE_HASH)
+				{
+					OutValue = Value.GetHash().ToString().ToLower();
+				}
+				else if (Value.GetType() == LORE_METADATA_TYPE_STRING)
+				{
+					OutValue = Value.GetString().ToString().TrimStartAndEnd().ToLower();
+				}
+			}
+		};
+
+		FLoreBranchMetadataGetArgs Args;
+		Args.SetBranch(InBranch).SetKey(InKey);
+		FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
+		FLoreResult Result = LoreCore::LoreBranchMetadataGet(InGlobals, Args, Callback);
+		if (!Result.IsSuccess())
+		{
+			TArray<FString> Errors;
+			AppendResultErrors(TEXT("branch metadata get"), Result, Errors);
+			OutError = FString::Join(Errors, TEXT(" | "));
+			OutValue.Reset();
+			return false;
+		}
+		if (!FLoreAttributeMapper::IsRevisionId(OutValue))
+		{
+			OutValue.Reset();
+		}
+		return true;
+	}
 }
 
 void FLoreChangelistService::SetBackendOverride(TSharedPtr<const FLoreChangelistBackend> InBackend)
@@ -166,6 +209,9 @@ TSharedRef<const FLoreChangelistBackend> FLoreChangelistService::MakeLoreCoreBac
 	LoreCoreBackend->QueryWorkingState = &FLoreChangelistService::QueryWorkingState;
 	LoreCoreBackend->QueryRevisionState = &FLoreChangelistService::QueryRevisionState;
 	LoreCoreBackend->CommitAndPush = &FLoreChangelistService::CommitAndPush;
+	LoreCoreBackend->QueryReviewRange = &FLoreChangelistService::QueryReviewRange;
+	LoreCoreBackend->RecordValidatedRevision = &FLoreChangelistService::RecordValidatedRevision;
+	LoreCoreBackend->ReadValidatedAnchor = &FLoreChangelistService::ReadValidatedAnchor;
 	return LoreCoreBackend;
 }
 
@@ -304,6 +350,11 @@ void FLoreChangelistService::FetchChangelistDataAsync()
 		Effective.DepotPathPrefix = FLoreOfficialBranchResolver::SelectDepotPathPrefix(LoreParameters, Official);
 		FLoreWorkingState Output = Revision.IsEmpty() ? TaskBackend->QueryWorkingState(RootDirCopy, Effective) : TaskBackend->QueryRevisionState(RootDirCopy, Revision, Effective);
 		Output.Official = MoveTemp(Official);
+		if (TaskBackend->QueryReviewRange)
+		{
+			// The range takes the review base from the official branch walk.
+			TaskBackend->QueryReviewRange(RootDirCopy, Effective, !Revision.IsEmpty(), Output);
+		}
 		return Output;
 	}, UE::Tasks::Prerequisites(ResolveTask));
 }
@@ -397,6 +448,221 @@ FString FLoreChangelistService::MakeChangeArguments(const FLoreParameters& InPar
 	return InValidatedRevision.IsEmpty()
 		? InParameters.PendingChangeArguments
 		: InParameters.RevisionChangeArguments.Replace(TEXT("{Revision}"), *InValidatedRevision);
+}
+
+FString FLoreChangelistService::MakeRangeChangeArguments(const FLoreParameters& InParameters, const FString& InBaseRevision, const FString& InHeadRevision)
+{
+	return InParameters.RangeChangeArguments.Replace(TEXT("{BaseRevision}"), *InBaseRevision).Replace(TEXT("{Revision}"), *InHeadRevision);
+}
+
+FLoreReviewRange FLoreChangelistService::EvaluateReviewRange(const FLoreParameters& InParameters, const FLoreWorkingState& InState, bool bInLastValidatedInHistory)
+{
+	FLoreReviewRange Range;
+	Range.LastValidatedRevision = InState.Review.LastValidatedRevision;
+	Range.BranchPoint = InState.Review.BranchPoint;
+	Range.bLastValidatedReadFailed = InState.Review.bLastValidatedReadFailed;
+	Range.Warnings = InState.Review.Warnings;
+	const FLoreBranchSync& Sync = InState.Sync;
+	// Pending files and unpushed revisions are the commit and push paths, not a reason to report.
+	if (!InParameters.bReviewOnlyWithoutChanges || !InState.bIsValid || !InState.Files.IsEmpty() || HasLocalRevisionsToPush(Sync))
+	{
+		return Range;
+	}
+	if (!Sync.bRemoteAnswered || !Sync.bRemoteBranchExists || Sync.bRemoteAhead || Sync.LocalHeadRevision.IsEmpty())
+	{
+		Range.Unavailable = !Sync.bRemoteAnswered
+			? TEXT("the remote did not answer the status query (offline or not authorized), so the pushed head is not known")
+			: !Sync.bRemoteBranchExists ? TEXT("the branch is not on the remote yet, so there is no change request to create")
+			: Sync.bRemoteAhead ? TEXT("the remote branch has revisions this workspace does not have; sync first (lore sync)")
+			: TEXT("the branch head is not known");
+		return Range;
+	}
+	if (!Sync.CurrentRevision.IsEmpty() && !Sync.CurrentRevision.Equals(Sync.LocalHeadRevision, ESearchCase::IgnoreCase))
+	{
+		Range.Unavailable = EvaluateInstanceAtLocalHead(Sync);
+		return Range;
+	}
+	const FString Base = FLoreOfficialBranchResolver::SelectReviewBase(InParameters.ReviewBaseBranch, InState.Official.ParentBranch);
+	if (Base.IsEmpty() || Base.Equals(InState.BranchName, ESearchCase::CaseSensitive))
+	{
+		Range.Unavailable = Base.IsEmpty()
+			? TEXT("the branch has no parent branch for a change request to target, and [SubmitTool.Lore] ReviewBaseBranch is empty")
+			: TEXT("the branch is the change request base branch");
+		return Range;
+	}
+
+	Range.HeadRevision = Sync.LocalHeadRevision.ToLower();
+	if (!Range.LastValidatedRevision.IsEmpty() && (Range.LastValidatedRevision.Equals(Range.HeadRevision, ESearchCase::IgnoreCase) || bInLastValidatedInHistory))
+	{
+		Range.BaseRevision = Range.LastValidatedRevision;
+		Range.BaseSource = LastValidatedRevisionKey;
+	}
+	else if (!Range.BranchPoint.IsEmpty() && !Range.BranchPoint.Equals(Range.HeadRevision, ESearchCase::IgnoreCase))
+	{
+		if (!Range.LastValidatedRevision.IsEmpty())
+		{
+			Range.Warnings.Add(FString::Printf(TEXT("%s %s is not an ancestor of the branch head; validating every revision since the branch point"), LastValidatedRevisionKey, *Range.LastValidatedRevision));
+		}
+		Range.BaseRevision = Range.BranchPoint;
+		Range.BaseSource = BranchPointKey;
+	}
+	else
+	{
+		Range.HeadRevision.Reset();
+		Range.Unavailable = Range.BranchPoint.IsEmpty()
+			? FString::Printf(TEXT("the branch has neither %s nor %s metadata, so the revisions to validate are not known"), LastValidatedRevisionKey, BranchPointKey)
+			: TEXT("the branch has no revisions since its branch point");
+		return Range;
+	}
+	Range.bActive = true;
+	return Range;
+}
+
+bool FLoreChangelistService::ExtendsValidatedChain(const FLoreReviewRange& InRange, const FString& InParent)
+{
+	const FString& Anchor = InRange.LastValidatedRevision.IsEmpty() ? InRange.BranchPoint : InRange.LastValidatedRevision;
+	return !InRange.bLastValidatedReadFailed && !Anchor.IsEmpty() && Anchor.Equals(InParent, ESearchCase::IgnoreCase);
+}
+
+void FLoreChangelistService::QueryReviewRange(const FString& InRootDir, const FLoreParameters& InParameters, bool bInValidatingRevision, FLoreWorkingState& InOutState)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::QueryReviewRange);
+
+	if ((!InParameters.bReviewOnlyWithoutChanges && !InParameters.bRecordLastValidatedRevision) || !InOutState.bIsValid || InOutState.BranchName.IsEmpty())
+	{
+		return;
+	}
+	// With pending files only their commit uses the metadata, and the submit reads it then.
+	if (!bInValidatingRevision && !InOutState.Files.IsEmpty())
+	{
+		return;
+	}
+
+	ReadValidatedAnchor(InRootDir, InOutState.BranchName, InOutState.Review);
+	const FLoreReviewRange& Read = InOutState.Review;
+
+	// A revision validated with -revision is not a change request only run; the metadata is all it needs.
+	if (!InParameters.bReviewOnlyWithoutChanges || bInValidatingRevision)
+	{
+		return;
+	}
+
+	const FLoreBranchSync& Sync = InOutState.Sync;
+	const bool bCheckHistory = !Read.LastValidatedRevision.IsEmpty() && !Sync.LocalHeadRevision.IsEmpty() && !Read.LastValidatedRevision.Equals(Sync.LocalHeadRevision, ESearchCase::IgnoreCase)
+		&& InOutState.Files.IsEmpty() && !HasLocalRevisionsToPush(Sync);
+	const bool bInHistory = bCheckHistory && IsInLocalBranchHistory(InRootDir, Sync.LocalHeadRevision, Read.LastValidatedRevision);
+	InOutState.Review = EvaluateReviewRange(InParameters, InOutState, bInHistory);
+	FLoreReviewRange& Range = InOutState.Review;
+	if (!Range.bActive || Range.IsHeadValidated())
+	{
+		return;
+	}
+
+	TArray<FString> RelativePaths;
+	if (!QueryRangeFiles(InRootDir, InParameters, Range.BaseRevision, Range.HeadRevision, InOutState, RelativePaths))
+	{
+		return;
+	}
+	ApplyPendingFileLimit(InRootDir, InParameters, InOutState);
+	if (!InOutState.bIsValid || RelativePaths.IsEmpty())
+	{
+		return;
+	}
+	Range.Paths = RelativePaths;
+
+	// Validators read the files on disk, so an edit that was never marked dirty would be validated instead of the head.
+	const FLoreWorkingState Scanned = QueryScannedPaths(InRootDir, InParameters, RelativePaths);
+	if (!Scanned.bIsValid)
+	{
+		InOutState.bIsValid = false;
+		InOutState.Errors.Add(TEXT("could not scan the files of the revisions to validate"));
+		InOutState.Errors.Append(Scanned.Errors);
+	}
+	else if (!Scanned.Files.IsEmpty())
+	{
+		TArray<FString> Changed;
+		for (const FSCFileRef& File : Scanned.Files)
+		{
+			Changed.Add(File->GetFilename());
+		}
+		InOutState.bIsValid = false;
+		InOutState.Errors.Add(FString::Printf(TEXT("%d file(s) changed since %s have local changes, so the files on disk are not the branch head's: %s"),
+			Changed.Num(), *Range.BaseRevision, *FString::Join(Changed, TEXT(", "))));
+	}
+}
+
+void FLoreChangelistService::ReadValidatedAnchor(const FString& InRootDir, const FString& InBranchName, FLoreReviewRange& OutRange)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::ReadValidatedAnchor);
+
+	FLoreGlobalArgs Globals = FSubmitToolLore::MakeGlobalArgs(InRootDir);
+	FString Error;
+	if (!LoreChangelistServicePrivate::ReadBranchRevisionMetadata(Globals, InBranchName, LastValidatedRevisionKey, OutRange.LastValidatedRevision, Error))
+	{
+		OutRange.bLastValidatedReadFailed = true;
+		OutRange.Warnings.Add(FString::Printf(TEXT("could not read %s of branch '%s': %s"), LastValidatedRevisionKey, *InBranchName, *Error));
+	}
+	if (!LoreChangelistServicePrivate::ReadBranchRevisionMetadata(Globals, InBranchName, BranchPointKey, OutRange.BranchPoint, Error))
+	{
+		OutRange.Warnings.Add(FString::Printf(TEXT("could not read %s of branch '%s': %s"), BranchPointKey, *InBranchName, *Error));
+	}
+}
+
+bool FLoreChangelistService::QueryRangeFiles(const FString& InRootDir, const FLoreParameters& InParameters, const FString& InBaseRevision, const FString& InHeadRevision, FLoreWorkingState& InOutState, TArray<FString>& OutRelativePaths)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::QueryRangeFiles);
+
+	const auto Handler = [&InRootDir, &InParameters, &InOutState, &OutRelativePaths](FLoreEventView Event, uint64)
+	{
+		if (FLoreRevisionDiffFileEventDataView Diff = Event.AsRevisionDiffFile())
+		{
+			const lore_file_action_t Action = Diff.GetAction();
+			// Every entry differs; a file that only changed content keeps its action.
+			const bool bIsFile = Action == LORE_FILE_ACTION_DELETE ? Diff.IsOldFile() : Diff.IsNewFile();
+			if (!bIsFile || !HasRoomForFile(InParameters, InOutState))
+			{
+				return;
+			}
+			OutRelativePaths.Append(AddFiles(InRootDir, InParameters, Diff.GetPath().ToString(), Action, Diff.GetFromPath().ToString(), InOutState.Files));
+		}
+	};
+
+	FLoreGlobalArgs Globals = FSubmitToolLore::MakeGlobalArgs(InRootDir);
+	FLoreRevisionDiffArgs Args;
+	Args.SetRevisionSource(InBaseRevision).SetRevisionTarget(InHeadRevision);
+	FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
+	FLoreResult Result = LoreCore::LoreRevisionDiff(Globals, Args, Callback);
+	if (!Result.IsSuccess())
+	{
+		InOutState.bIsValid = false;
+		InOutState.Files.Reset();
+		InOutState.Errors.Add(FString::Printf(TEXT("could not read the files changed between %s and %s"), *InBaseRevision, *InHeadRevision));
+		LoreChangelistServicePrivate::AppendResultErrors(TEXT("revision diff"), Result, InOutState.Errors);
+		return false;
+	}
+	return true;
+}
+
+FString FLoreChangelistService::RecordValidatedRevision(const FString& InRootDir, const FString& InBranchName, const FString& InRevision)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::RecordValidatedRevision);
+
+	FLoreGlobalArgs Globals = FSubmitToolLore::MakeGlobalArgs(InRootDir);
+	const TArray<FString> Keys = { LastValidatedRevisionKey };
+	const TArray<FString> Values = { InRevision.ToLower() };
+	// The type branch-point has.
+	const TArray<lore_metadata_type_t> Formats = { LORE_METADATA_TYPE_HASH };
+	FLoreBranchMetadataSetArgs Args;
+	Args.SetBranch(InBranchName).SetKeys(Keys).SetValues(Values).SetFormats(Formats);
+	FLoreEventCallbackConfig Callback([](FLoreEventView, uint64) {}, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
+	FLoreResult Result = LoreCore::LoreBranchMetadataSet(Globals, Args, Callback);
+	if (!Result.IsSuccess())
+	{
+		TArray<FString> Errors;
+		LoreChangelistServicePrivate::AppendResultErrors(TEXT("branch metadata set"), Result, Errors);
+		return FString::Join(Errors, TEXT(" | "));
+	}
+	return FString();
 }
 
 bool FLoreChangelistService::HasSameFiles(const TArray<FSCFileRef>& InA, const TArray<FSCFileRef>& InB)
@@ -867,22 +1133,56 @@ bool FLoreChangelistService::IsInLocalBranchHistory(const FString& InRootDir, co
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::IsInLocalBranchHistory);
 
-	bool bFound = false;
-	const auto Handler = [&bFound, &InRevision](FLoreEventView Event, uint64 UserContext)
-	{
-		if (FLoreRevisionHistoryEntryEventDataView Entry = Event.AsRevisionHistoryEntry())
-		{
-			bFound |= Entry.GetRevision().ToString().Equals(InRevision, ESearchCase::IgnoreCase);
-		}
-	};
+	// Offline, a revision missing from the local store ends the walk instead of being fetched, so only a match is
+	// trusted; anything else is walked again online.
+	return WalkBranchHistory(InRootDir, InStartRevision, InRevision, true) || WalkBranchHistory(InRootDir, InStartRevision, InRevision, false);
+}
+
+bool FLoreChangelistService::WalkBranchHistory(const FString& InRootDir, const FString& InStartRevision, const FString& InRevision, bool bInOffline)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreChangelistService::WalkBranchHistory);
+
+	// A revision beyond the first MaxEntries entries of the walk reads as not in the history.
+	constexpr uint32 MaxEntries = 256;
 
 	FLoreGlobalArgs Globals = FSubmitToolLore::MakeGlobalArgs(InRootDir);
-	FLoreRevisionHistoryArgs Args;
-	// A walk that does not reach the revision within the bound keeps the branch diverged, which refuses.
-	Args.SetRevision(InStartRevision).SetOnlyBranch(true).SetLength(256);
-	FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
-	const FLoreResult Result = LoreCore::LoreRevisionHistory(Globals, Args, Callback);
-	return Result.IsSuccess() && bFound;
+	Globals.SetOffline(bInOffline);
+	// A walk cannot stop early and Lore fetches each revision it has not cached from the remote, one at a time, so the
+	// walk goes in doubling chunks.
+	FString ChunkStart = InStartRevision;
+	uint32 Walked = 0;
+	for (uint32 Length = 16;; Length *= 2)
+	{
+		const uint32 ChunkLength = FMath::Min(Length, MaxEntries - Walked);
+		bool bFound = false;
+		uint32 Entries = 0;
+		FString Last;
+		FString BeforeLast;
+		const auto Handler = [&bFound, &Entries, &Last, &BeforeLast, &InRevision](FLoreEventView Event, uint64 UserContext)
+		{
+			if (FLoreRevisionHistoryEntryEventDataView Entry = Event.AsRevisionHistoryEntry())
+			{
+				++Entries;
+				BeforeLast = MoveTemp(Last);
+				Last = Entry.GetRevision().ToString();
+				bFound |= Last.Equals(InRevision, ESearchCase::IgnoreCase);
+			}
+		};
+
+		FLoreRevisionHistoryArgs Args;
+		Args.SetRevision(ChunkStart).SetOnlyBranch(true).SetLength(ChunkLength);
+		FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
+		const FLoreResult Result = LoreCore::LoreRevisionHistory(Globals, Args, Callback);
+		// Fewer entries than asked for: the walk reached the branch point.
+		if (!Result.IsSuccess() || bFound || Entries < ChunkLength || Walked + Entries >= MaxEntries)
+		{
+			return Result.IsSuccess() && bFound;
+		}
+		// The last entry can be the branch point, and a walk from there would follow the parent branch; the next
+		// chunk starts one entry earlier, so it ends after two entries when it was.
+		Walked += Entries - 2;
+		ChunkStart = BeforeLast;
+	}
 }
 
 FLoreWorkingState FLoreChangelistService::QueryUnscopedState(const FString& InRootDir, const FLoreParameters& InParameters)
@@ -1142,6 +1442,42 @@ FLoreSubmitResult FLoreChangelistService::CommitAndPush(const FString& InRootDir
 	FLoreGlobalArgs Globals = FSubmitToolLore::MakeGlobalArgs(InRootDir);
 	Globals.SetEventIntervalMs(LoreChangelistServicePrivate::FStepProgressLog::EventIntervalMs);
 
+	if (!InOptions.bCommit && !InOptions.bPush)
+	{
+		// The change request shows the remote head, which must still be the head that was validated.
+		const FLoreBranchSync& Sync = Fresh.Sync;
+		const bool bSameHead = Sync.LocalHeadRevision.Equals(InOptions.ExpectedHead, ESearchCase::IgnoreCase)
+			&& Sync.RemoteHeadRevision.Equals(InOptions.ExpectedHead, ESearchCase::IgnoreCase)
+			&& (Sync.CurrentRevision.IsEmpty() || Sync.CurrentRevision.Equals(InOptions.ExpectedHead, ESearchCase::IgnoreCase));
+		// The status does not scan, so an edit to a validated file that was never marked dirty needs the scan.
+		const FLoreWorkingState Scanned = InOptions.ScanPaths.IsEmpty() ? FLoreWorkingState() : QueryScannedPaths(InRootDir, InParameters, InOptions.ScanPaths);
+		if (!Fresh.Files.IsEmpty())
+		{
+			Output.Errors.Add(FString::Printf(TEXT("%d pending file(s) appeared after validation; commit them, or validate again"), Fresh.Files.Num()));
+		}
+		else if (!Sync.bRemoteAnswered || !Sync.bRemoteBranchExists || Sync.bRemoteAhead || !bSameHead)
+		{
+			Output.Errors.Add(FString::Printf(TEXT("branch '%s' is no longer at the validated head %s on both the workspace and the remote (local %s, remote %s); validate again"),
+				*InBranchName, *InOptions.ExpectedHead, Sync.LocalHeadRevision.IsEmpty() ? TEXT("(unknown)") : *Sync.LocalHeadRevision,
+				Sync.RemoteHeadRevision.IsEmpty() ? TEXT("(unknown)") : *Sync.RemoteHeadRevision));
+		}
+		else if (!InOptions.ScanPaths.IsEmpty() && !Scanned.bIsValid)
+		{
+			Output.Errors.Add(TEXT("could not scan the validated files again"));
+			Output.Errors.Append(Scanned.Errors);
+		}
+		else if (!Scanned.Files.IsEmpty())
+		{
+			Output.Errors.Add(FString::Printf(TEXT("%d validated file(s) have local changes, so the files on disk are not the branch head's; revert them, or validate again"), Scanned.Files.Num()));
+		}
+		else
+		{
+			Output.Revision = InOptions.ExpectedHead;
+			Output.Failure = ELoreSubmitFailure::None;
+		}
+		return Output;
+	}
+
 	if (!InOptions.bCommit)
 	{
 		if (!Fresh.Sync.LocalHeadRevision.Equals(InOptions.ExpectedHead, ESearchCase::IgnoreCase))
@@ -1241,6 +1577,8 @@ FLoreSubmitResult FLoreChangelistService::CommitAndPush(const FString& InRootDir
 			}
 		};
 
+		// Checked at the local head above, so the commit sits on it.
+		Output.ParentRevision = Fresh.Sync.LocalHeadRevision;
 		FLoreRevisionCommitArgs Args;
 		Args.SetMessage(InMessage);
 		FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Errors | ELoreFoldChannels::Warnings);
@@ -1269,6 +1607,7 @@ FLoreSubmitResult FLoreChangelistService::CommitAndPush(const FString& InRootDir
 		else
 		{
 			const FString DeltaMismatch = EvaluateCommittedDelta(InExpectedFiles, Committed);
+			Output.bCommitMatchesValidated = DeltaMismatch.IsEmpty();
 			if (!DeltaMismatch.IsEmpty())
 			{
 				Output.Warnings.Add(DeltaMismatch);
@@ -1306,7 +1645,15 @@ bool FLoreChangelistService::Tick(float InDeltaTime)
 	{
 		FLoreSubmitResult Result = MoveTemp(SubmitTask.GetResult());
 		SubmitTask = {};
-		OnCommitAndPushFinished(MoveTemp(Result), bSubmitCreatesReview, bSubmitPushes, bSubmitPushOnly);
+		if (bSubmitReviewOnly)
+		{
+			LastSubmit = MoveTemp(Result);
+			OnReviewOnlyChecked();
+		}
+		else
+		{
+			OnCommitAndPushFinished(MoveTemp(Result), bSubmitCreatesReview, bSubmitPushes, bSubmitPushOnly);
+		}
 	}
 
 	return true;
@@ -1356,6 +1703,24 @@ void FLoreChangelistService::ApplyWorkingState(FLoreWorkingState&& InState)
 		{
 			UE_LOGF(LogSubmitToolDebug, Log, "Lore: revision %ls changes %d file(s).", *InState.BaseRevision, InState.Files.Num());
 		}
+		else if (InState.Review.bActive)
+		{
+			const FLoreReviewRange& Range = InState.Review;
+			if (Range.IsHeadValidated())
+			{
+				UE_LOGF(LogSubmitTool, Display, "Lore: nothing to commit or push on branch '%ls', and its head %ls is the last validated revision; Submit creates or updates its change request without validating.", *InState.BranchName, *Range.HeadRevision);
+			}
+			else if (InState.Files.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Display, "Lore: nothing to commit or push on branch '%ls', and the revisions after %ls (%ls) up to the head %ls change no file; Submit creates or updates its change request without validating.",
+					*InState.BranchName, *Range.BaseRevision, *Range.BaseSource, *Range.HeadRevision);
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Display, "Lore: nothing to commit or push on branch '%ls'; validating the %d file(s) changed after %ls (%ls) up to the head %ls before creating or updating its change request.",
+					*InState.BranchName, InState.Files.Num(), *Range.BaseRevision, *Range.BaseSource, *Range.HeadRevision);
+			}
+		}
 		else
 		{
 			UE_LOGF(LogSubmitToolDebug, Log, "Lore: branch '%ls' at %ls has %d pending file(s).", *InState.BranchName, *InState.BaseRevision, InState.Files.Num());
@@ -1363,6 +1728,14 @@ void FLoreChangelistService::ApplyWorkingState(FLoreWorkingState&& InState)
 			{
 				UE_LOGF(LogSubmitTool, Log, "Lore: branch '%ls' is not on the remote yet.", *InState.BranchName);
 			}
+			if (!InState.Review.Unavailable.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Log, "Lore: no change request only submit: %ls.", *InState.Review.Unavailable);
+			}
+		}
+		for (const FString& Warning : InState.Review.Warnings)
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Lore: %ls.", *Warning);
 		}
 		constexpr int32 MaxLoggedFiles = 200;
 		for (int32 Index = 0; Index < FMath::Min(InState.Files.Num(), MaxLoggedFiles); ++Index)
@@ -1389,21 +1762,30 @@ void FLoreChangelistService::ApplyWorkingState(FLoreWorkingState&& InState)
 	}
 
 	const bool bWasPushOnly = bHasState && IsPushOnly();
+	const bool bWasReviewOnly = bHasState && IsReviewOnly();
+	const bool bWasWithoutValidation = bWasReviewOnly && IsReviewOnlyWithoutValidation();
+	const FString WasRangeBase = bWasReviewOnly ? State.Review.BaseRevision : FString();
+	const FString WasRangeHead = bWasReviewOnly ? State.Review.HeadRevision : FString();
 	State = MoveTemp(InState);
 	bHasState = true;
 	// Push without pending files depends on the sync state too, so a sync alone can turn it on or off.
-	const bool bPushOnlyChanged = IsPushOnly() != bWasPushOnly;
+	// A range with other ends is other revisions to validate, whatever its files.
+	const bool bPushOnlyChanged = IsPushOnly() != bWasPushOnly || IsReviewOnly() != bWasReviewOnly || IsReviewOnlyWithoutValidation() != bWasWithoutValidation
+		|| (IsReviewOnly() && (!State.Review.BaseRevision.Equals(WasRangeBase, ESearchCase::IgnoreCase) || !State.Review.HeadRevision.Equals(WasRangeHead, ESearchCase::IgnoreCase)));
+	const bool bRange = IsReviewOnly() && !State.Review.IsHeadValidated();
 	if (!State.BranchName.IsEmpty())
 	{
 		// Every refresh, so a branch switched outside SubmitTool shows up in the source control service too.
 		// Validators that compare an edited file with its previous version read it at the revision the change
-		// sits on: the parent of the revision validated with -revision, else the base.
-		const FString& PendingRevision = IsValidatingRevision() ? State.ParentRevision : State.BaseRevision;
+		// sits on: the parent of the revision validated with -revision, the start of a change request only
+		// range, else the base.
+		const FString& PendingRevision = IsValidatingRevision() ? State.ParentRevision : bRange ? State.Review.BaseRevision : State.BaseRevision;
 		FSubmitToolLore::PublishPendingBase(RootDir, { State.BranchName, PendingRevision, GetDepotPathPrefix() });
 	}
 	// The hash, not the -revision value: a commandlet takes a revision number as something else.
 	const FString& ValidatedRevision = State.BaseRevision.IsEmpty() ? RequestedRevision : State.BaseRevision;
-	FString ChangeArguments = MakeChangeArguments(Parameters.LoreParameters, IsValidatingRevision() ? ValidatedRevision : FString());
+	FString ChangeArguments = bRange ? MakeRangeChangeArguments(Parameters.LoreParameters, State.Review.BaseRevision, State.Review.HeadRevision)
+		: MakeChangeArguments(Parameters.LoreParameters, IsValidatingRevision() ? ValidatedRevision : FString());
 	if (!PublishedChangeArguments.IsSet() || !PublishedChangeArguments->Equals(ChangeArguments, ESearchCase::CaseSensitive))
 	{
 		FConfiguration::AddOrUpdateEntry(TEXT("$(LoreChangeArgs)"), ChangeArguments);
@@ -1443,6 +1825,10 @@ const FString FLoreChangelistService::GetUserFacingId() const
 	{
 		return RequestedRevision;
 	}
+	if (IsReviewOnly())
+	{
+		return FString::Printf(TEXT("Change request of %s"), *State.BranchName);
+	}
 
 	return State.BranchName.IsEmpty() ? FString(TEXT("Local changes")) : FString::Printf(TEXT("Local changes on %s"), *State.BranchName);
 }
@@ -1454,6 +1840,10 @@ FText FLoreChangelistService::GetUserFacingIdLabel() const
 
 FString FLoreChangelistService::BuildIncrementalCacheKey() const
 {
+	if (IsReviewOnly())
+	{
+		return FString::Printf(TEXT("lore:%s..%s"), *State.Review.BaseRevision, *State.Review.HeadRevision);
+	}
 	return FString::Printf(TEXT("lore:%s"), IsValidatingRevision() ? *RequestedRevision : *State.BaseRevision);
 }
 
@@ -1481,9 +1871,14 @@ FString FLoreChangelistService::GetDraftDescriptionPath(const FString& InRootDir
 	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("LoreDrafts"), FMD5::HashAnsiString(*Key.ToLower()) + TEXT(".txt"));
 }
 
+FString FLoreChangelistService::GetDraftRevisionPath(const FString& InRootDir)
+{
+	return GetDraftDescriptionPath(InRootDir) + TEXT(".revision");
+}
+
 FString FLoreChangelistService::RestoreDraftDescription()
 {
-	if (RootDir.IsEmpty() || IsValidatingRevision())
+	if (RootDir.IsEmpty() || IsValidatingRevision() || !bHasState || !State.bIsValid || State.BaseRevision.IsEmpty())
 	{
 		return FString();
 	}
@@ -1496,8 +1891,23 @@ FString FLoreChangelistService::RestoreDraftDescription()
 	{
 		return FString();
 	}
+	FString DraftRevision;
+	FFileHelper::LoadFileToString(DraftRevision, *GetDraftRevisionPath(RootDir));
+	DraftRevision.TrimStartAndEndInline();
+	if (!DraftRevision.Equals(State.BaseRevision, ESearchCase::IgnoreCase))
+	{
+		UE_LOGF(LogSubmitTool, Display, "Lore: the commit message of the last session was written on %ls, not on %ls; starting with an empty one.",
+			DraftRevision.IsEmpty() ? TEXT("an unknown revision") : *DraftRevision, *State.BaseRevision);
+		return FString();
+	}
 	UE_LOGF(LogSubmitTool, Display, "Lore: restored the commit message of the last session from %ls.", *DraftPath);
 	return Draft;
+}
+
+bool FLoreChangelistService::HasNothingToCommitOrPush() const
+{
+	// A change request only state lists the files of the range it validates, none of them pending.
+	return IsReviewOnly() || (!IsValidatingRevision() && bHasState && State.bIsValid && State.Files.IsEmpty() && !HasLocalRevisionsToPush(State.Sync));
 }
 
 void FLoreChangelistService::SaveDraftDescription() const
@@ -1508,15 +1918,22 @@ void FLoreChangelistService::SaveDraftDescription() const
 	}
 
 	const FString DraftPath = GetDraftDescriptionPath(RootDir);
+	const FString RevisionPath = GetDraftRevisionPath(RootDir);
 	const FString Draft = CLDescription.TrimStartAndEnd();
 	if (Draft.IsEmpty() || CLDescription.Equals(CommittedMessage, ESearchCase::CaseSensitive))
 	{
 		IFileManager::Get().Delete(*DraftPath, false, false, true);
+		IFileManager::Get().Delete(*RevisionPath, false, false, true);
 		return;
 	}
 	if (!FFileHelper::SaveStringToFile(CLDescription, *DraftPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		UE_LOGF(LogSubmitToolDebug, Warning, "Lore: could not save the commit message draft to %ls.", *DraftPath);
+	}
+	// A status that failed keeps the revision the draft was last saved on.
+	if (bHasState && State.bIsValid && !State.BaseRevision.IsEmpty() && !FFileHelper::SaveStringToFile(State.BaseRevision, *RevisionPath))
+	{
+		UE_LOGF(LogSubmitToolDebug, Warning, "Lore: could not save the revision of the commit message draft to %ls.", *RevisionPath);
 	}
 }
 
@@ -1539,6 +1956,7 @@ FString FLoreChangelistService::GetSubmitRefusalReason() const
 	Gate.Official = State.Official;
 	Gate.bPush = bPushOnSubmit;
 	Gate.bPushOnly = IsPushOnly();
+	Gate.bReviewOnly = IsReviewOnly();
 	Gate.ValidatedRevision = IsValidatingRevision() ? State.BaseRevision : FString();
 	Gate.bCreateReview = bCreateReviewOnSubmit;
 	// CommitAndPush re-reads the status on the worker, so a branch state that changed since is caught there.
@@ -1552,6 +1970,11 @@ bool FLoreChangelistService::IsPushOnly() const
 		return true;
 	}
 	return bAllowPushWithoutChanges && bHasState && State.bIsValid && State.Files.IsEmpty() && HasLocalRevisionsToPush(State.Sync);
+}
+
+bool FLoreChangelistService::IsReviewOnly() const
+{
+	return !IsValidatingRevision() && bHasState && State.bIsValid && State.Review.bActive;
 }
 
 FString FLoreChangelistService::BuildPushHint(const FString& InRevision)
@@ -1577,6 +2000,24 @@ FString FLoreChangelistService::EvaluateSubmitRefusal(const FLoreSubmitGate& InG
 	if (!InGate.bStateKnown)
 	{
 		return TEXT("the pending changes of the Lore workspace are not known");
+	}
+	if (InGate.bReviewOnly)
+	{
+		if (!InGate.bCreateReview)
+		{
+			return FString::Printf(TEXT("there is nothing to commit or push on branch '%s'. To create or update its change request, choose the change request submit mode (or pass -%s)"),
+				*InGate.BranchName, *FSubmitToolCmdLine::CreateReview);
+		}
+		const FString NoRoot = EvaluateOfficialDepotRoot(InParameters, InGate.Official);
+		if (!NoRoot.IsEmpty())
+		{
+			return NoRoot;
+		}
+		if (InGate.Description.TrimStartAndEnd().IsEmpty())
+		{
+			return TEXT("the change request takes its title and description from the description, which is empty. Type it first");
+		}
+		return FString();
 	}
 	if (InGate.NumFiles == 0 && !InGate.bPushOnly)
 	{
@@ -1640,7 +2081,7 @@ void FLoreChangelistService::Submit(const FString& InDescriptionAddendum, TFunct
 	const FString RefusalReason = GetSubmitRefusalReason();
 	if (!RefusalReason.IsEmpty())
 	{
-		UE_LOGF(LogSubmitTool, Error, "Lore: not %ls: %ls.", IsPushOnly() ? TEXT("pushing") : TEXT("committing"), *RefusalReason);
+		UE_LOGF(LogSubmitTool, Error, "Lore: not %ls: %ls.", IsReviewOnly() ? TEXT("creating the change request") : IsPushOnly() ? TEXT("pushing") : TEXT("committing"), *RefusalReason);
 		if (OnComplete)
 		{
 			FSCCommand Command(TEXT("lore-commit"), {});
@@ -1651,14 +2092,36 @@ void FLoreChangelistService::Submit(const FString& InDescriptionAddendum, TFunct
 		return;
 	}
 
-	bSubmitPushOnly = IsPushOnly();
+	bSubmitReviewOnly = IsReviewOnly();
+	bSubmitPushOnly = !bSubmitReviewOnly && IsPushOnly();
 	const FString Message = bSubmitPushOnly ? FString() : CLDescription + InDescriptionAddendum;
-	bSubmitPushes = bSubmitPushOnly || bPushOnSubmit;
-	bSubmitCreatesReview = bSubmitPushes && bCreateReviewOnSubmit;
+	bSubmitPushes = !bSubmitReviewOnly && (bSubmitPushOnly || bPushOnSubmit);
+	bSubmitCreatesReview = bSubmitReviewOnly || (bSubmitPushes && bCreateReviewOnSubmit);
 	FLoreCommitOptions Options;
 	Options.bPush = bSubmitPushes;
-	Options.bCommit = !bSubmitPushOnly;
-	Options.ExpectedHead = bSubmitPushOnly ? State.Sync.LocalHeadRevision : FString();
+	Options.bCommit = !bSubmitPushOnly && !bSubmitReviewOnly;
+	Options.ExpectedHead = bSubmitReviewOnly ? State.Review.HeadRevision : bSubmitPushOnly ? State.Sync.LocalHeadRevision : FString();
+	if (bSubmitReviewOnly)
+	{
+		Options.ScanPaths = State.Review.Paths;
+	}
+
+	// Only a revision whose every predecessor on the branch was validated is recorded, so the metadata always
+	// starts a range that holds all the unvalidated revisions. A change request only submit records the head
+	// it validated now; a GUI Push of revisions nobody validated records nothing.
+	const FString& NewRevisionParentForChain = IsValidatingRevision() ? State.ParentRevision : State.Sync.LocalHeadRevision;
+	const bool bValidatedRevision = bSubmitReviewOnly ? !State.Review.IsHeadValidated() : (!bSubmitPushOnly || IsValidatingRevision());
+	// The status skips the metadata reads while files are pending, so a commit reads it in the submit task.
+	const bool bChainInTask = Options.bCommit && Backend->ReadValidatedAnchor;
+	const bool bRecord = Parameters.LoreParameters.bRecordLastValidatedRevision && bValidatedRevision && (bSubmitReviewOnly || bChainInTask || ExtendsValidatedChain(State.Review, NewRevisionParentForChain));
+	if (Parameters.LoreParameters.bRecordLastValidatedRevision && bValidatedRevision && !bRecord)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Lore: %ls is left at %ls: revisions of branch '%ls' before this one were not validated by SubmitTool. A change request only submit validates them.",
+			LastValidatedRevisionKey, State.Review.LastValidatedRevision.IsEmpty() ? TEXT("(unset)") : *State.Review.LastValidatedRevision, *State.BranchName);
+	}
+	// What the change request head will be, as the attributes judge it.
+	bSubmitHeadValidated = bSubmitReviewOnly || bRecord || (!Parameters.LoreParameters.bRecordLastValidatedRevision && bValidatedRevision)
+		|| (bSubmitPushOnly && State.Sync.LocalHeadRevision.Equals(State.Review.LastValidatedRevision, ESearchCase::IgnoreCase) && !State.Review.LastValidatedRevision.IsEmpty());
 
 	LastSubmitRemoteHead = State.Sync.bRemoteBranchExists ? State.Sync.RemoteHeadRevision : FString();
 	// A push-only submit of a validated revision publishes nothing else when its parent is the remote head.
@@ -1670,7 +2133,11 @@ void FLoreChangelistService::Submit(const FString& InDescriptionAddendum, TFunct
 			*State.BranchName, bSubmitPushOnly ? TEXT("were not validated in this session") : TEXT("were committed before this one"),
 			*State.Sync.LocalHeadRevision, LastSubmitRemoteHead.IsEmpty() ? TEXT("(branch not on the remote yet)") : *LastSubmitRemoteHead);
 	}
-	if (bSubmitPushOnly)
+	if (bSubmitReviewOnly)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Lore: creating or updating the change request of branch '%ls' at its head %ls, without a commit. Please wait...", *State.BranchName, *State.Review.HeadRevision);
+	}
+	else if (bSubmitPushOnly)
 	{
 		UE_LOGF(LogSubmitTool, Warning, "Lore: pushing branch '%ls' up to its local head %ls without a new commit%ls. Please wait...", *State.BranchName, *State.Sync.LocalHeadRevision,
 			bSubmitCreatesReview ? TEXT(", then creating or updating its change request") : TEXT(" (change request creation is off)"));
@@ -1693,16 +2160,57 @@ void FLoreChangelistService::Submit(const FString& InDescriptionAddendum, TFunct
 		// The committed message becomes the description, so the change request title and body match the commit.
 		SetCLDescription(Message);
 	}
-	SubmitTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [RootDirCopy = RootDir, Branch = State.BranchName, LoreParameters = Parameters.LoreParameters, Files = State.Files, Message, TaskBackend = Backend, Options]()
+	SubmitTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [RootDirCopy = RootDir, Branch = State.BranchName, LoreParameters = Parameters.LoreParameters, Files = State.Files, Message, TaskBackend = Backend, Options, bRecord, bChainInTask, ChainParent = NewRevisionParentForChain]()
 	{
-		return TaskBackend->CommitAndPush(RootDirCopy, Branch, LoreParameters, Files, Message, Options);
+		FLoreSubmitResult Result = TaskBackend->CommitAndPush(RootDirCopy, Branch, LoreParameters, Files, Message, Options);
+		// A commit whose push failed was validated all the same; a revision validated with -revision is recorded once pushed.
+		const bool bHasRevision = !Result.Revision.IsEmpty() && (Options.bCommit ? Result.bCommitted : Options.bPush ? Result.bPushed : Result.Errors.IsEmpty());
+		// The commit can sit on another revision than the validated one, or hold other files.
+		const bool bAsValidated = !Options.bCommit || (Result.bCommitMatchesValidated && Result.ParentRevision.Equals(ChainParent, ESearchCase::IgnoreCase));
+		Result.bNotAsValidated = bHasRevision && !bAsValidated;
+		if (bRecord && bHasRevision && bAsValidated && bChainInTask)
+		{
+			FLoreReviewRange Anchor;
+			TaskBackend->ReadValidatedAnchor(RootDirCopy, Branch, Anchor);
+			Result.Warnings.Append(Anchor.Warnings);
+			if (!ExtendsValidatedChain(Anchor, ChainParent))
+			{
+				Result.bNotOnValidatedChain = true;
+				Result.Warnings.Add(FString::Printf(TEXT("%s is left at %s: revisions of branch '%s' before this one were not validated by SubmitTool. A change request only submit validates them."),
+					LastValidatedRevisionKey, Anchor.LastValidatedRevision.IsEmpty() ? TEXT("(unset)") : *Anchor.LastValidatedRevision, *Branch));
+			}
+		}
+		if (bRecord && bHasRevision && !bAsValidated)
+		{
+			Result.bRecordRefused = true;
+			Result.Warnings.Add(FString::Printf(TEXT("not recorded as %s of branch '%s': %s"), LastValidatedRevisionKey, *Branch,
+				Result.bCommitMatchesValidated ? *FString::Printf(TEXT("it was committed on %s, not on the validated %s"), *Result.ParentRevision, *ChainParent)
+				: TEXT("its files could not be confirmed to be the validated ones")));
+		}
+		else if (bRecord && bHasRevision && !Result.bNotOnValidatedChain && TaskBackend->RecordValidatedRevision)
+		{
+			const FString Error = TaskBackend->RecordValidatedRevision(RootDirCopy, Branch, Result.Revision);
+			if (Error.IsEmpty())
+			{
+				Result.RecordedValidatedRevision = Result.Revision;
+			}
+			else
+			{
+				Result.Warnings.Add(FString::Printf(TEXT("could not record it as %s of branch '%s': %s"), LastValidatedRevisionKey, *Branch, *Error));
+			}
+		}
+		return Result;
 	});
 }
 
 void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResult, bool bInCreateReview, bool bInPush, bool bInPushOnly)
 {
 	LastSubmit = MoveTemp(InResult);
-	CreatedReviewUrl.Reset();
+	if (LastSubmit.bNotAsValidated || LastSubmit.bNotOnValidatedChain)
+	{
+		bSubmitHeadValidated = false;
+	}
+	SubmitReviewUrl.Reset();
 	// Submit made the committed message the description; a push-only submit keeps the validated revision's message.
 	SubmittedDescription = CLDescription;
 	// Only a revision this session committed or validated with -revision gets the tags.
@@ -1720,10 +2228,15 @@ void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResul
 	}
 	const FString PushHint = BuildPushHint(LastSubmit.Revision);
 
+	if (!LastSubmit.RecordedValidatedRevision.IsEmpty())
+	{
+		UE_LOGF(LogSubmitTool, Display, "Lore: recorded %ls as %ls of branch '%ls'.", *LastSubmit.RecordedValidatedRevision, LastValidatedRevisionKey, *SubmittedBranch);
+	}
+
 	if (!bInPush && Stage == ELoreSubmitStage::CommittedNotPushed && LastSubmit.Errors.IsEmpty())
 	{
 		UE_LOGF(LogSubmitTool, Display, "Lore: committed revision %ls (%llu) on branch '%ls'. It was not pushed; once it is ready, %ls.", *LastSubmit.Revision, LastSubmit.RevisionNumber, *SubmittedBranch, *PushHint);
-		CompleteWithTagAttributes(true, FString(), false);
+		CompleteWithTagAttributes(true, FString(), false, bSubmitHeadValidated);
 		return;
 	}
 
@@ -1761,23 +2274,64 @@ void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResul
 	if (!bInCreateReview)
 	{
 		UE_LOGF(LogSubmitToolDebug, Display, "Lore: change request creation is off for this submit; no change request was requested.");
-		CompleteWithTagAttributes(bTagRevision, FString(), false);
+		// The push updates the branch's open change request, if there is one.
+		const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+		FString ChangeRequestId;
+		if (const TSharedPtr<IReviewService> ReviewService = Provider.IsValid() ? Provider->GetService<IReviewService>() : nullptr)
+		{
+			ReviewService->GetReviewForBranch(SubmittedBranch, SubmitReviewUrl, ChangeRequestId);
+		}
+		// Its head moved, so a passed marker it holds may no longer be earned; nothing else is written to it.
+		CompleteWithTagAttributes(bTagRevision, ChangeRequestId, false, bSubmitHeadValidated, true);
 		return;
 	}
+	RequestReview(bTagRevision, false, bSubmitHeadValidated);
+}
 
+void FLoreChangelistService::OnReviewOnlyChecked()
+{
+	SubmitReviewUrl.Reset();
+	SubmittedDescription = CLDescription;
+	for (const FString& Warning : LastSubmit.Warnings)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Lore: revision %ls: %ls", *LastSubmit.Revision, *Warning);
+	}
+	if (!LastSubmit.Errors.IsEmpty())
+	{
+		const FString Errors = FString::Join(LastSubmit.Errors, TEXT(" | "));
+		UE_LOGF(LogSubmitTool, Error, "Lore: the change request was not created or updated: %ls", *Errors);
+		CompleteSubmit(false, Errors);
+		return;
+	}
+	if (!LastSubmit.RecordedValidatedRevision.IsEmpty())
+	{
+		UE_LOGF(LogSubmitTool, Display, "Lore: recorded %ls as %ls of branch '%ls'.", *LastSubmit.RecordedValidatedRevision, LastValidatedRevisionKey, *SubmittedBranch);
+	}
+	RequestReview(false, true, bSubmitHeadValidated);
+}
+
+void FLoreChangelistService::RequestReview(bool bInTagRevision, bool bInUpdateExisting, bool bInHeadValidated)
+{
 	const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
 	const TSharedPtr<IReviewService> ReviewService = Provider.IsValid() ? Provider->GetService<IReviewService>() : nullptr;
 	if (!ReviewService.IsValid())
 	{
 		UE_LOGF(LogSubmitToolDebug, Warning, "Lore: no review service is registered; no change request was requested.");
-		CompleteWithTagAttributes(bTagRevision, FString(), false);
+		if (bSubmitReviewOnly)
+		{
+			CompleteSubmit(false, TEXT("no change request service is available"));
+			return;
+		}
+		CompleteWithTagAttributes(bInTagRevision, FString(), false, bInHeadValidated);
 		return;
 	}
 
 	// The pushed branch, not the one the review service saw at startup: the workspace can change branch in between.
-	const bool bSeparatePhase = bCompleteSubmitAtPush;
+	// A change request only submit has nothing but the change request, so it completes with it.
+	const bool bReviewOnly = bSubmitReviewOnly;
+	const bool bSeparatePhase = bCompleteSubmitAtPush && !bReviewOnly;
 	bReviewPhaseInFlight = bSeparatePhase;
-	ReviewService->CreateReviewForBranch(SubmittedBranch, CLDescription, ReviewService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, Alive = TWeakPtr<bool>(AliveToken), WeakReview = ReviewService.ToWeakPtr(), bSeparatePhase, bTagRevision](bool bInSuccess, const FString& InMessage)
+	ReviewService->CreateReviewForBranch(SubmittedBranch, CLDescription, bInUpdateExisting, ReviewService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, Alive = TWeakPtr<bool>(AliveToken), WeakReview = ReviewService.ToWeakPtr(), bSeparatePhase, bReviewOnly, bInTagRevision, bInHeadValidated](bool bInSuccess, const FString& InMessage)
 	{
 		if (!Alive.IsValid() || !*Alive.Pin())
 		{
@@ -1785,37 +2339,40 @@ void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResul
 		}
 
 		const TSharedPtr<IReviewService> Review = WeakReview.Pin();
-		if (bInSuccess && Review.IsValid() && !Review->GetLastOutcome().bReused)
+		if (bInSuccess && Review.IsValid())
 		{
-			CreatedReviewUrl = Review->GetLastOutcome().Url;
+			SubmitReviewUrl = Review->GetLastOutcome().Url;
 		}
 		const FString ChangeRequestId = bInSuccess && Review.IsValid() ? Review->GetLastOutcome().BackendId : FString();
-
-		if (bSeparatePhase)
-		{
-			bReviewPhaseInFlight = false;
-			if (bInSuccess)
-			{
-				UE_LOGF(LogSubmitTool, Display, "Lore: change request ready. %ls", *InMessage);
-			}
-			else
-			{
-				UE_LOGF(LogSubmitTool, Error, "Lore: revision %ls is pushed, but the change request could not be created: %ls", *LastSubmit.Revision, *InMessage);
-			}
-			CompleteWithTagAttributes(bTagRevision, ChangeRequestId, true);
-			return;
-		}
 
 		if (bInSuccess)
 		{
 			UE_LOGF(LogSubmitTool, Display, "Lore: change request ready. %ls", *InMessage);
+			if (bReviewOnly)
+			{
+				// The description now lives in the change request, like a committed message.
+				CommittedMessage = SubmittedDescription;
+				SaveDraftDescription();
+			}
+		}
+		else if (bReviewOnly)
+		{
+			const FString Error = InMessage.IsEmpty() && Review.IsValid() ? Review->GetLastOutcome().ErrorMessage : InMessage;
+			UE_LOGF(LogSubmitTool, Error, "Lore: the change request of branch '%ls' could not be created or updated: %ls", *SubmittedBranch, *Error);
+			CompleteSubmit(false, FString::Printf(TEXT("the change request could not be created or updated: %s"), *Error));
+			return;
 		}
 		else
 		{
 			// The revision is pushed either way; the review outcome reports the failure separately.
 			UE_LOGF(LogSubmitTool, Error, "Lore: revision %ls is pushed, but the change request could not be created: %ls", *LastSubmit.Revision, *InMessage);
 		}
-		CompleteWithTagAttributes(bTagRevision, ChangeRequestId, false);
+
+		if (bSeparatePhase)
+		{
+			bReviewPhaseInFlight = false;
+		}
+		CompleteWithTagAttributes(bInTagRevision, ChangeRequestId, bSeparatePhase, bInHeadValidated);
 	}));
 
 	if (bSeparatePhase)
@@ -1826,12 +2383,12 @@ void FLoreChangelistService::OnCommitAndPushFinished(FLoreSubmitResult&& InResul
 	}
 }
 
-void FLoreChangelistService::CompleteWithTagAttributes(bool bInRevision, const FString& InChangeRequestId, bool bInSubmitCompleted)
+void FLoreChangelistService::CompleteWithTagAttributes(bool bInRevision, const FString& InChangeRequestId, bool bInSubmitCompleted, bool bInHeadValidated, bool bInMarkerOnly)
 {
 	const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
 	const TSharedPtr<FLoreAttributeService> Attributes = Provider.IsValid() ? Provider->GetService<FLoreAttributeService>() : nullptr;
 	const FString Revision = bInRevision ? LastSubmit.Revision : FString();
-	const FString ChangeRequestId = Attributes.IsValid() && Attributes->WritesChangeRequest() ? InChangeRequestId : FString();
+	const FString ChangeRequestId = Attributes.IsValid() && Attributes->WritesChangeRequest() && !(bInMarkerOnly && bInHeadValidated) ? InChangeRequestId : FString();
 	if (!Attributes.IsValid() || !Attributes->IsEnabled() || (Revision.IsEmpty() && ChangeRequestId.IsEmpty()))
 	{
 		if (!bInSubmitCompleted)
@@ -1848,7 +2405,7 @@ void FLoreChangelistService::CompleteWithTagAttributes(bool bInRevision, const F
 		bCompleteAfterWrite = false;
 	}
 	bAttributePhaseInFlight = true;
-	Attributes->Write(Revision, ChangeRequestId, SubmittedDescription, [this, Alive = TWeakPtr<bool>(AliveToken), bCompleteAfterWrite](const FLoreAttributeOutcome&)
+	Attributes->Write(Revision, ChangeRequestId, SubmittedDescription, bInHeadValidated, bInMarkerOnly, [this, Alive = TWeakPtr<bool>(AliveToken), bCompleteAfterWrite](const FLoreAttributeOutcome&)
 	{
 		if (!Alive.IsValid() || !*Alive.Pin())
 		{

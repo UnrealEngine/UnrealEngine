@@ -16,6 +16,7 @@
 #include "Logic/Services/Interfaces/IReviewService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Dom/JsonObject.h"
+#include "Lore/CrowdReviewService.h"
 #include "Lore/LoreAttributes.h"
 #include "Lore/LoreChangelistService.h"
 #include "Lore/LoreWebApi.h"
@@ -203,6 +204,12 @@ namespace LoreTestFakes
 			OutUrl = Outcome.Url;
 			return !Outcome.Url.IsEmpty();
 		}
+		virtual bool GetReviewForBranch(const FString& InBranch, FString& OutUrl, FString& OutBackendId) const override
+		{
+			OutUrl = BranchReviewUrl;
+			OutBackendId = BranchReviewId;
+			return !BranchReviewUrl.IsEmpty();
+		}
 		virtual FString BuildReviewURL(const FString& InReviewId) const override { return TEXT("fake-review://") + InReviewId; }
 		virtual void CancelOperations() override {}
 		virtual bool IsRequestRunning() const override { return false; }
@@ -210,6 +217,9 @@ namespace LoreTestFakes
 		virtual FReviewOutcome GetLastOutcome() const override { return Outcome; }
 
 		FReviewOutcome Outcome;
+		// What GetReviewForBranch answers for any branch; empty: no change request known.
+		FString BranchReviewUrl;
+		FString BranchReviewId;
 		TUniquePtr<FSwarmReview> Review;
 		TArray<FString> LastReviewers;
 		FString LastDescription;
@@ -242,7 +252,11 @@ namespace LoreTestFakes
 			Timeouts.Add(InTimeoutSeconds);
 
 			FLoreWebApiResponse Response;
-			if (!Responses.IsEmpty())
+			if (const FLoreWebApiResponse* Fixed = MethodResponses.Find(Call.Method))
+			{
+				Response = *Fixed;
+			}
+			else if (!Responses.IsEmpty())
 			{
 				Response = Responses[0];
 				Responses.RemoveAt(0);
@@ -270,6 +284,14 @@ namespace LoreTestFakes
 			Responses.Add(Response);
 		}
 		void QueueDisconnected() { Responses.Add(FLoreWebApiResponse()); }
+		// Every call of InMethod gets this answer, ahead of the queue.
+		void AnswerMethod(const FString& InMethod, int32 InStatus, const FString& InBody)
+		{
+			FLoreWebApiResponse& Response = MethodResponses.Add(InMethod);
+			Response.bConnected = true;
+			Response.Status = InStatus;
+			Response.Body = InBody;
+		}
 
 		// Answers the oldest deferred request; false when none is waiting.
 		bool CompleteNext()
@@ -306,6 +328,7 @@ namespace LoreTestFakes
 
 		bool bDefer = false;
 		TArray<FLoreWebApiResponse> Responses;
+		TMap<FString, FLoreWebApiResponse> MethodResponses;
 		TArray<TPair<FOnLoreWebApiResponse, FLoreWebApiResponse>> Pending;
 		TArray<FCall> Calls;
 		TArray<FString> Urls;
@@ -373,7 +396,7 @@ namespace LoreTestFakes
 	};
 
 	// Puts back the process-wide state models read and change: the app state, the command line, the
-	// Lore changelist backend and the attribute transport. Construct one before a model and keep it alive until the model is gone.
+	// Lore changelist backend and the attribute and change request transports. Construct one before a model and keep it alive until the model is gone.
 	struct FScopedModelState
 	{
 		FScopedModelState() { Reset(); }
@@ -384,6 +407,7 @@ namespace LoreTestFakes
 			FCommandLine::Set(TEXT(""));
 			FLoreChangelistService::SetBackendOverride(nullptr);
 			FLoreAttributeService::SetTransportOverride(nullptr, nullptr);
+			FCrowdReviewService::SetTransportOverride(nullptr, nullptr);
 		}
 	};
 
