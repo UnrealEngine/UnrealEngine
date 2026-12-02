@@ -538,7 +538,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	}
 
 	const FVector ViewSpaceCorner = View.ViewMatrices.GetClipToView().TransformFVector4(FVector4(1, 1, 1, 1));
-	const float FogDistanceToViewDepthRatio = ViewSpaceCorner.Z / ViewSpaceCorner.Size();
+	const float ViewToFogDistanceDepthRatio = ViewSpaceCorner.Z > 0.0f ? ViewSpaceCorner.Size() / ViewSpaceCorner.Z : 0.0f;
 
 	// 1. Sort all the volumes
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
@@ -555,17 +555,17 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 		const float DistanceToView = float((FogCenterPos - ViewOrigin).Size());
 		SortingData.LocalFogVolumeSortKeys[i].FogVolume.Distance = BitCast<uint32>(DistanceToView);
 
-		// For a volume, if the camera is inside, the start closest start distance is FogStartDistance.
-		// Otherwise it is the nearest view depth of the volume projected onto a frustum side edge.
+		// Inverse project view space depth to a distance along a view frustum side edge (i.e. from camera to one of the frustum far corners)
+		// because GetDepthBoundSetup and some other places in code assume fog start distance is a distance along that edge
 		const float CenterViewDepth = View.ViewMatrices.GetWorldToView().TransformPosition(FogCenterPos).Z;
-		const float FogStartViewDepth = FMath::Max(FogStartDistance * FogDistanceToViewDepthRatio, CenterViewDepth - FogUniformScale);
-		DepthBoundStartDistance = FMath::Min(DepthBoundStartDistance, FogStartViewDepth);
+		const float StartDistanceFromViewDepth = (CenterViewDepth - FogUniformScale) * ViewToFogDistanceDepthRatio;
+
+		// For a volume, if the camera is inside, the closest start distance is FogStartDistance.
+		// Otherwise it is the inverse projected nearest view depth or distance to the closest point on the sphere, whichever is farther
+		const float StartDistance = FMath::Max(FogStartDistance, FMath::Max(DistanceToView - FogUniformScale, StartDistanceFromViewDepth));
+		DepthBoundStartDistance = FMath::Min(DepthBoundStartDistance, StartDistance);
 	}
 	SortingData.LocalFogVolumeSortKeys.Sort();
-
-	// Inverse project view space depth to a distance along a view frustum side edge (i.e. from camera to one of the frustum far corners)
-	// because GetDepthBoundSetup and some other places in code assume fog start distance is a distance along that edge
-	DepthBoundStartDistance = FogDistanceToViewDepthRatio > 0.0f ? (DepthBoundStartDistance / FogDistanceToViewDepthRatio) : 0.0f;
 
 	// We limit the instance count to the maximum of instance we can have per tile
 	const bool bInstanceUniformBlock = UseLocalFogVolumeInstanceUniformBlock(View.GetShaderPlatform());
