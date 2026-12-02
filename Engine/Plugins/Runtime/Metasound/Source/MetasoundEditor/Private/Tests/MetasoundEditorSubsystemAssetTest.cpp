@@ -28,6 +28,7 @@
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -438,6 +439,50 @@ BEGIN_DEFINE_SPEC(
 	{
 		TScriptInterface<IMetaSoundDocumentInterface> DocInterface(MetaSound.Get());
 		return const_cast<FMetasoundFrontendDocument&>(DocInterface->GetConstDocument()).RootGraph.FindGraphChecked(Metasound::Frontend::DefaultPageID);
+	}
+
+	const FMetasoundFrontendVariable* FindVariable(FName Name)
+	{
+		return AssetBuilder().GetConstBuilder().FindGraphVariable(Name, &Metasound::Frontend::DefaultPageID);
+	}
+
+	bool AddVariable(FName Name, FName DataType)
+	{
+		FMetasoundFrontendLiteral Default;
+		Default.SetFromLiteral(Metasound::Frontend::IDataTypeRegistry::Get().CreateDefaultLiteral(DataType));
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		AssetBuilder().AddGraphVariable(Name, DataType, Default, Result);
+		return TestEqual(FString::Printf(TEXT("Added variable '%s'"), *Name.ToString()), Result, EMetaSoundBuilderResult::Succeeded);
+	}
+
+	const FMetasoundFrontendLiteral* FindSetNodeValue(FName VariableName)
+	{
+		const FMetasoundFrontendVariable* Variable = FindVariable(VariableName);
+		if (!Variable)
+		{
+			return nullptr;
+		}
+		const FMetaSoundFrontendDocumentBuilder& DocBuilder = AssetBuilder().GetConstBuilder();
+		const FMetasoundFrontendVertex* Input = DocBuilder.FindNodeInput(Variable->MutatorNodeID, FName("Value"));
+		const FMetasoundFrontendVertexLiteral* VertexLiteral = Input ? DocBuilder.FindNodeInputDefault(Variable->MutatorNodeID, Input->VertexID) : nullptr;
+		return VertexLiteral ? &VertexLiteral->Value : nullptr;
+	}
+
+	FMetasoundFrontendLiteral ReadVariableLiteral(FName Name)
+	{
+		const FMetasoundFrontendVariable* Variable = FindVariable(Name);
+		return Variable ? Variable->Literal : FMetasoundFrontendLiteral();
+	}
+
+	int32 ReadVariableInt(FName Name)
+	{
+		const FMetasoundFrontendVariable* Variable = FindVariable(Name);
+		int32 Value = INDEX_NONE;
+		if (!Variable || !Variable->Literal.TryGet(Value))
+		{
+			AddError(FString::Printf(TEXT("Variable '%s' has no int value"), *Name.ToString()));
+		}
+		return Value;
 	}
 
 	TStrongObjectPtr<UPackage> PresetPackage;
@@ -996,6 +1041,218 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()); });
 			TestEqual(TEXT("Input type"), ReadInputDataType(InputName), FName("Float"));
 			TestEqual(TEXT("Output type"), ReadOutputDataType("Level"), FName("Float"));
+		});
+	});
+
+	Describe(TEXT("Graph variables"), [this]()
+	{
+		It(TEXT("SetGraphVariableName renames and keeps the variable's nodes and edges"), [this]()
+		{
+			FMetaSoundNodeInstance GetDelayed;
+			FMetaSoundNodeInstance Set;
+			ExpectNoRaise([this, &GetDelayed]() { GetDelayed = UMetaSoundEditorSubsystem::AddVariableGetDelayedNode(MetaSound.Get(), DefaultPage, "Count"); });
+			ExpectNoRaise([this, &Set]() { Set = UMetaSoundEditorSubsystem::AddVariableSetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			const FMetaSoundNodeInstancePins GetPins = GetNodePins(GetDelayed.Ref);
+			const FMetaSoundNodeInstancePins SetPins = GetNodePins(Set.Ref);
+			if (!TestEqual(TEXT("Get Delayed outputs"), GetPins.Outputs.Num(), 1) || !TestTrue(TEXT("Set has inputs"), SetPins.Inputs.Num() > 0))
+			{
+				return;
+			}
+			Connect(GetDelayed.Ref, GetPins.Outputs[0].Name, Set.Ref, SetPins.Inputs.Last().Name);
+			const int32 EdgeCount = GetEdges().Num();
+
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "Total"); });
+			TestNull(TEXT("Old name gone"), FindVariable("Count"));
+			TestNotNull(TEXT("New name listed"), FindVariable("Total"));
+			const TArray<FMetaSoundNodeInstance> Nodes = GetNodes();
+			for (const FGuid& NodeID : { GetDelayed.NodeID, Set.NodeID })
+			{
+				const FMetaSoundNodeInstance* Node = FindListed(Nodes, NodeID);
+				if (TestNotNull(TEXT("Variable node kept"), Node))
+				{
+					TestEqual(TEXT("Node member name"), Node->MemberName, FName("Total"));
+				}
+			}
+			TestEqual(TEXT("Edges kept"), GetEdges().Num(), EdgeCount);
+		});
+
+		It(TEXT("SetGraphVariableName undoes in one step"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "Total"); });
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestNotNull(TEXT("Name after undo"), FindVariable("Count"));
+		});
+
+		It(TEXT("SetGraphVariableName changes case only"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "COUNT"); });
+			const FMetasoundFrontendVariable* Variable = FindVariable("COUNT");
+			if (TestNotNull(TEXT("Variable"), Variable))
+			{
+				TestEqual(TEXT("Stored name"), Variable->Name.ToString(), FString(TEXT("COUNT")));
+			}
+		});
+
+		It(TEXT("SetGraphVariableName raises on an unknown variable or a page with no graph"), [this]()
+		{
+			ExpectRaise(TEXT("SetGraphVariableName: Page 'Default' has no variable 'Nope'. Variables: Count"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Nope", "Total"); });
+			ExpectRaise(FString::Printf(TEXT("has no graph for page '%s'"), *LowPage.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), LowPage, "Count", "Total"); });
+		});
+
+		It(TEXT("SetGraphVariableName raises on an empty or invalid name"), [this]()
+		{
+			ExpectRaise(TEXT("SetGraphVariableName: NewName must not be empty"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", NAME_None); });
+			const FString InvalidCharacters = Metasound::Frontend::GetInvalidMemberNameCharacters();
+			if (TestFalse(TEXT("Some characters are invalid"), InvalidCharacters.IsEmpty()))
+			{
+				const FString BadName = FString::Printf(TEXT("Bad%cName"), InvalidCharacters[0]);
+				ExpectRaise(FString::Printf(TEXT("SetGraphVariableName: '%s' can't be a variable name: "), *BadName),
+					[this, &BadName]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", FName(*BadName)); });
+			}
+			TestNotNull(TEXT("Name kept"), FindVariable("Count"));
+		});
+
+		It(TEXT("SetGraphVariableName raises on a name or namespace another variable uses"), [this]()
+		{
+			if (!AddVariable("Total", "Int32") || !AddVariable("Mix.Level", "Float"))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("SetGraphVariableName: The page has a variable named 'Total' already"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "Total"); });
+			ExpectRaise(TEXT("SetGraphVariableName: 'Total.Gain' can't use namespace 'Total': a variable has that name"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "Total.Gain"); });
+			ExpectRaise(TEXT("SetGraphVariableName: 'Mix' is the namespace of variable 'Mix.Level'"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(MetaSound.Get(), DefaultPage, "Count", "Mix"); });
+			TestNotNull(TEXT("Name kept"), FindVariable("Count"));
+		});
+
+		It(TEXT("SetGraphVariableName raises on a preset"), [this]()
+		{
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset; its graph is rebuilt from its parent, so it can't be edited"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableName(Preset.Get(), DefaultPage, "Count", "Total"); });
+		});
+
+		It(TEXT("SetGraphVariableDefault sets the variable's default and its Set node's value"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::AddVariableSetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("7")); });
+			TestEqual(TEXT("Variable default"), ReadVariableInt("Count"), 7);
+			const FMetasoundFrontendLiteral* SetValue = FindSetNodeValue("Count");
+			int32 StoredValue = INDEX_NONE;
+			if (TestNotNull(TEXT("Set node value stored"), SetValue) && TestTrue(TEXT("Set node value is an int"), SetValue->TryGet(StoredValue)))
+			{
+				TestEqual(TEXT("Set node value"), StoredValue, 7);
+			}
+
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("0")); });
+			TestEqual(TEXT("Variable default back to the type default"), ReadVariableInt("Count"), 0);
+			TestNull(TEXT("Set node value cleared at the type default"), FindSetNodeValue("Count"));
+		});
+
+		It(TEXT("SetGraphVariableDefault works without a Set node"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("3")); });
+			TestEqual(TEXT("Variable default"), ReadVariableInt("Count"), 3);
+		});
+
+		It(TEXT("SetGraphVariableDefault undoes in one step"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::AddVariableSetNode(MetaSound.Get(), DefaultPage, "Count"); });
+			const FMetasoundFrontendLiteral DefaultBefore = ReadVariableLiteral("Count");
+			const FMetasoundFrontendLiteral* SetValue = FindSetNodeValue("Count");
+			const TOptional<FMetasoundFrontendLiteral> SetValueBefore = SetValue ? TOptional<FMetasoundFrontendLiteral>(*SetValue) : TOptional<FMetasoundFrontendLiteral>();
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("7")); });
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestTrue(TEXT("Variable default after undo"), ReadVariableLiteral("Count").IsEqual(DefaultBefore));
+			const FMetasoundFrontendLiteral* SetValueAfter = FindSetNodeValue("Count");
+			TestEqual(TEXT("Set node value stored after undo"), SetValueAfter != nullptr, SetValueBefore.IsSet());
+			if (SetValueAfter && SetValueBefore.IsSet())
+			{
+				TestTrue(TEXT("Set node value after undo"), SetValueAfter->IsEqual(*SetValueBefore));
+			}
+		});
+
+		It(TEXT("SetGraphVariableDefault stores empty text on a String variable"), [this]()
+		{
+			if (!AddVariable("Label", "String"))
+			{
+				return;
+			}
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Label", FString()); });
+			const FMetasoundFrontendVariable* Variable = FindVariable("Label");
+			FString Stored = TEXT("unset");
+			if (TestNotNull(TEXT("Variable"), Variable) && TestTrue(TEXT("Stores a string"), Variable->Literal.TryGet(Stored)))
+			{
+				TestTrue(TEXT("Empty string"), Stored.IsEmpty());
+			}
+		});
+
+		It(TEXT("SetGraphVariableDefault stores empty text on an object variable as no object"), [this]()
+		{
+			if (!AddVariable("Wave", "WaveAsset"))
+			{
+				return;
+			}
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Wave", FString()); });
+			const FMetasoundFrontendVariable* Variable = FindVariable("Wave");
+			UObject* Stored = GetTransientPackage();
+			if (TestNotNull(TEXT("Variable"), Variable) && TestTrue(TEXT("Stores an object"), Variable->Literal.TryGet(Stored)))
+			{
+				TestNull(TEXT("No object"), Stored);
+			}
+		});
+
+		It(TEXT("SetGraphVariableDefault raises on an unknown variable"), [this]()
+		{
+			ExpectRaise(TEXT("SetGraphVariableDefault: Page 'Default' has no variable 'Nope'. Variables: Count"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Nope", TEXT("1")); });
+		});
+
+		It(TEXT("SetGraphVariableDefault raises on text the type can't read"), [this]()
+		{
+			const FMetasoundFrontendLiteral DefaultBefore = ReadVariableLiteral("Count");
+			ExpectRaise(TEXT("SetGraphVariableDefault: 'abc' can't be the default of variable 'Count', a Int32 variable: "),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", TEXT("abc")); });
+			TestTrue(TEXT("Default kept"), ReadVariableLiteral("Count").IsEqual(DefaultBefore));
+		});
+
+		It(TEXT("SetGraphVariableDefault raises on empty text for a type that needs a value"), [this]()
+		{
+			ExpectRaise(TEXT("SetGraphVariableDefault: Value is empty, which variable 'Count', a Int32 variable, can't store"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Count", FString()); });
+		});
+
+		It(TEXT("SetGraphVariableDefault raises on a value for a Trigger variable"), [this]()
+		{
+			if (!AddVariable("Fire", "Trigger"))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("SetGraphVariableDefault: Variable 'Fire' takes no value. Its type, Trigger, has none"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Fire", TEXT("true")); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Fire", FString()); });
+		});
+
+		It(TEXT("SetGraphVariableDefault raises on an enum value the enum doesn't define"), [this]()
+		{
+			const FName EnumType = FindEnumDataType(false);
+			if (!TestFalse(TEXT("Found an enum type"), EnumType.IsNone()) || !AddVariable("Mode", EnumType))
+			{
+				return;
+			}
+			ExpectRaise(FString::Printf(TEXT("SetGraphVariableDefault: 9999 isn't a %s value. Values: "), *EnumType.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphVariableDefault(MetaSound.Get(), DefaultPage, "Mode", TEXT("9999")); });
 		});
 	});
 

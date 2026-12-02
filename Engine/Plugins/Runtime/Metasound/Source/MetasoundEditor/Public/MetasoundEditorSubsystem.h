@@ -272,6 +272,26 @@ public:
 	static UE_API TArray<FMetaSoundGraphMember> GetGraphVariables(UObject* MetaSound, FName PageName);
 
 	/**
+	 * Renames VariableName on PageName's graph to NewName. Its Get and Set nodes and their edges stay. Raises if the page
+	 * has no variable VariableName, or NewName is empty or has a character a member name can't use. Also raises if
+	 * NewName or its namespace matches another variable's name, or NewName matches another variable's namespace.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphVariableName(UObject* MetaSound, FName PageName, FName VariableName, FName NewName);
+
+	/**
+	 * Stores Value as VariableName's default on PageName's graph, and as its Set node's Value, as the Members panel
+	 * does. Raises if the page has no variable VariableName, or Value can't be read as the variable's data type.
+	 * Also raises on a value for a data type that takes none, such as Trigger. Raises on an enum value the enum
+	 * doesn't define.
+	 *
+	 * @param Value In the format FMetaSoundGraphInputPageDefault::Value uses. Empty stores an empty string on a String
+	 *              variable and no object on an object variable. It raises on other types that take a value.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphVariableDefault(UObject* MetaSound, FName PageName, FName VariableName, const FString& Value);
+
+	/**
 	 * Pages the MetaSound has a graph for, in project page order. A graph whose page was removed from the
 	 * project settings is left out. Independent of the pages input defaults are stored on.
 	 */
