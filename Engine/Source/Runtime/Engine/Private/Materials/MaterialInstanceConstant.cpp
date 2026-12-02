@@ -7,16 +7,13 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
-#endif
-
-#if WITH_EDITOR
-#include "ObjectCacheEventSink.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceConstant)
@@ -63,18 +60,6 @@ UTexture* UMaterialInstanceConstant::K2_GetTextureParameterValue(FName Parameter
 	UTexture* Result = NULL;
 	Super::GetTextureParameterValue(ParameterName, Result);
 	return Result;
-}
-
-UTextureCollection* UMaterialInstanceConstant::K2_GetTextureCollectionParameterValue(FName ParameterName)
-{
-	UTextureCollection* Result = NULL;
-	Super::GetTextureCollectionParameterValue(ParameterName, Result);
-	return Result;
-}
-
-UPhysicalMaterialMask* UMaterialInstanceConstant::GetPhysicalMaterialMask() const
-{
-	return PhysMaterialMask;
 }
 
 #if WITH_EDITOR
@@ -280,7 +265,7 @@ void UMaterialInstanceConstant::UpdateCachedData()
 		}
 
 #if WITH_EDITOR
-		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+		UE::Materials::GetMaterialHost().NotifyReferencedTextureChanged(this);
 #endif
 	}
 

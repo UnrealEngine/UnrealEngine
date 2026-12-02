@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEditor/PreviewMaterial.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Modules/ModuleManager.h"
 #include "MaterialEditor/DEditorParameterValue.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
@@ -1263,7 +1264,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 
 	bOverridePhysMaterial = SourceInstance->bOverridePhysMaterial;
 	// If overriden, always keep the assigned value, even if None
-	PhysMaterial = bOverridePhysMaterial ? SourceInstance->PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPhysicalMaterial());
+	PhysMaterial = bOverridePhysMaterial ? SourceInstance->PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial());
 
 	// Usage flags and overrides are a bitmask.	
 	BasePropertyOverrides.UsageFlags = (BasePropertyOverrides.bOverride_UsageFlags & BasePropertyOverrides.UsageFlags) | (~BasePropertyOverrides.bOverride_UsageFlags & SourceInstance->GetUsageFlags());
@@ -1281,14 +1282,14 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 
 	bOverrideSubsurfaceProfile = SourceInstance->bOverrideSubsurfaceProfile;
 	// Copy the subsurface profile. GetSubsurfaceProfile_Internal() will return either the overridden profile or one from a parent
-	SubsurfaceProfile = SourceInstance->GetSubsurfaceProfile_Internal();
+	SubsurfaceProfile = SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSubsurfaceProfile_Internal();
 
 	if (Substrate::IsSubstrateEnabled())
 	{
 		bOverrideSpecularProfile = SourceInstance->bOverrideSpecularProfile;
-		if (SourceInstance->NumSpecularProfile_Internal() > 0)
+		if (SourceInstance->GetPartial<FMaterialInterfaceEngineData>().NumSpecularProfile_Internal() > 0)
 		{
-			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
+			SpecularProfile = SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSpecularProfileOverride_Internal();
 		}
 
 		ToonProfiles = SourceInstance->ToonProfiles;

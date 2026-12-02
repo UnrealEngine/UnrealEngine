@@ -2,6 +2,7 @@
 
 #include "Components/TextRenderComponent.h"
 #include "Internationalization/TextLocalizationManager.h"
+#include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "PrimitiveViewRelevance.h"
@@ -356,7 +357,7 @@ public:
 						UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InMaterial);
 						for (const FMaterialParameterInfo& FontParameterInfo : FontParameters)
 						{
-							MID->SetFontParameterValue(FontParameterInfo, InFont, 0);
+							MID->GetPartial<FMaterialInstanceDynamicEngineData>().SetFontParameterValue(FontParameterInfo, InFont, 0);
 						}
 						MIDs.Add(ObjectPtrWrap(MID));
 					}
@@ -368,7 +369,7 @@ public:
 							UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(InMaterial, nullptr);
 							for (const FMaterialParameterInfo& FontParameterInfo : FontParameters)
 							{
-								MID->SetFontParameterValue(FontParameterInfo, InFont, FontPageIndex);
+								MID->GetPartial<FMaterialInstanceDynamicEngineData>().SetFontParameterValue(FontParameterInfo, InFont, FontPageIndex);
 							}
 							MIDs.Add(ObjectPtrWrap(MID));
 						}

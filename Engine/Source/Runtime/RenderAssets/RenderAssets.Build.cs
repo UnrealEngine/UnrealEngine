@@ -32,5 +32,14 @@ public class RenderAssets : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}
+
+		if (Target.bBuildEditor == false && Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PublicDefinitions.Add("WITH_ODSC=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_ODSC=0");
+		}
 	}
 }

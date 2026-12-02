@@ -4,6 +4,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEngineData.h"
 #include "Math/OrthoMatrix.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
@@ -119,7 +120,7 @@ static bool GetPhysicalMaterials(UPrimitiveComponent const* InPrimitiveComponent
 			continue;
 		}
 
-		TArrayView<const TObjectPtr<UPhysicalMaterial>> PhysicalMaterials = Material->GetRenderTracePhysicalMaterialOutputs();
+		TArrayView<const TObjectPtr<UPhysicalMaterial>> PhysicalMaterials = Material->GetPartial<FMaterialEngineData>().GetRenderTracePhysicalMaterialOutputs();
 		if (!PhysicalMaterials.IsEmpty())
 		{
 			FPhysicalMaterialMapping NewMapping;

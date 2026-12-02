@@ -32,8 +32,10 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/PackageName.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -570,7 +572,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 				}
 			}
 		}
-		else if (MaterialInstance.GetSparseVolumeTextureParameterValue(ParameterName, SparseInstanceValue))
+		else if (MaterialInstance.GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(ParameterName, SparseInstanceValue))
 		{
 			FString InputValue;
 			const FString InputKey = bIsAParameter ? UInterchangeShaderPortsAPI::MakeInputParameterKey(InputName)
@@ -594,7 +596,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #endif	  // #if WITH_EDITOR
 							if (UMaterialInstanceDynamic* MaterialInstanceDynamic = Cast<UMaterialInstanceDynamic>(&MaterialInstance))
 							{
-								MaterialInstanceDynamic->SetSparseVolumeTextureParameterValue(ParameterName, InputTexture);
+								MaterialInstanceDynamic->GetPartial<FMaterialInstanceDynamicEngineData>().SetSparseVolumeTextureParameterValue(ParameterName, InputTexture);
 							}
 						}
 					}

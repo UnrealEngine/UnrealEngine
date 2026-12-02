@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialEditorInstanceDetailCustomization.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Guid.h"
 #include "UObject/UnrealType.h"
@@ -269,7 +270,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 				FResetToDefaultHandler ResetPhysMatPropertyHandler = FResetToDefaultHandler::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 					if (MaterialEditorInstance->Parent)
 					{
-						InHandle->SetValue(MaterialEditorInstance->Parent->GetPhysicalMaterial());
+						InHandle->SetValue(MaterialEditorInstance->Parent->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial());
 					}
 				});
 
@@ -823,7 +824,7 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
 		return EVisibility::Collapsed;
 	}
 
-	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetSpecularProfileOverride_Internal() != nullptr);
+	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSpecularProfileOverride_Internal() != nullptr);
 	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
 }
 

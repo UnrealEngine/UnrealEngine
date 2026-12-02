@@ -1013,9 +1013,6 @@ public:
 	ENGINE_API virtual int32 GetBlendablePriority(const UMaterial* Base) const override;
 	ENGINE_API virtual void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
 	ENGINE_API virtual FMaterialRenderProxy* GetRenderProxy() const override;
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
-	ENGINE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
-	ENGINE_API virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
 	ENGINE_API virtual UMaterialInterface* GetNaniteOverride(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const override;
 	ENGINE_API virtual void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const override;
 	ENGINE_API virtual void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const override;
@@ -1057,17 +1054,6 @@ public:
 	ENGINE_API virtual bool IsPostProcessMaterial() const override;
 	ENGINE_API virtual bool IsLightFunctionMaterial() const override;
 	ENGINE_API bool IsPostProcessMaterialOutputingAlpha() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const override;
-	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
-	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual FDisplacementScaling GetDisplacementScaling() const override;
@@ -1391,17 +1377,6 @@ public:
 	// For all materials, UMaterial::CacheResourceShadersForRendering
 	ENGINE_API static void AllMaterialsCacheResourceShadersForRendering(bool bUpdateProgressDialog = false, bool bCacheAllRemainingShaders = true);
 
-	/**
-	 * Return the array of physical materials associated with the RenderTrace material outputs.
-	 * @return The physical material array.
-	 */
-	ENGINE_API TArrayView<const TObjectPtr<UPhysicalMaterial>> GetRenderTracePhysicalMaterialOutputs() const;
-
-	/**
-	 * Set the array of physical materials associated with the RenderTrace material outputs.
-	 */
-	ENGINE_API void SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<UPhysicalMaterial>> PhysicalMaterials);
-
 private:
 #if WITH_EDITOR
 	static FMaterialCompilationFinished MaterialCompilationFinishedEvent;
@@ -1416,6 +1391,7 @@ private:
 	friend class FMaterialEditor;
 	friend class FMaterialDetailCustomization;
 	friend struct FMaterialBuildData;
+	friend struct FMaterialEngineData;
 	friend void UE::MaterialBuild::UpdateMaterialShaders(TArray<const FShaderType*>&, TArray<const FShaderPipelineType*>&, TArray<const FVertexFactoryType*>&, EShaderPlatform);
 #if WITH_EDITOR
 	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);

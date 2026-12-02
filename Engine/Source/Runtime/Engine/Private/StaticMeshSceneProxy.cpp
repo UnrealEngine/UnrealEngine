@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "StaticMeshSceneProxy.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Tasks/Task.h"
 #include "BodySetupEnums.h"
 #include "EngineStats.h"
@@ -583,7 +584,7 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 
 				if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
 				{
-					CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, *UsedUvChannelData, QualityLevel, OutStreamableRenderAssets);
+					UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, InPrimitiveBounds, ComponentScaling, *UsedUvChannelData, QualityLevel, OutStreamableRenderAssets);
 				}
 				else
 				{
@@ -1884,7 +1885,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 											
 											if (UMaterialInterface* SectionMaterial = Section.Material ? Section.Material->GetSourceAsset() : nullptr)
 											{
-												if (UPhysicalMaterialMask* PhysicalMaterialMask = SectionMaterial->GetPhysicalMaterialMask())
+												if (UPhysicalMaterialMask* PhysicalMaterialMask = SectionMaterial->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterialMask())
 												{
 													if (PhysicalMaterialMask->MaskTexture)
 													{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Protocols/CompositionGraphCaptureProtocol.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/CommandLine.h"
 #include "HAL/IConsoleManager.h"
 #include "EngineGlobals.h"
@@ -112,7 +113,7 @@ struct FFrameCaptureViewExtension : public FSceneViewExtensionBase
 		if (PostProcessingMaterial)
 		{
 			FWeightedBlendable Blendable(1.f, PostProcessingMaterial);
-			PostProcessingMaterial->OverrideBlendableSettings(InView, 1.f);
+			PostProcessingMaterial->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(InView, 1.f);
 		}
 
 		bNeedsCapture = false;

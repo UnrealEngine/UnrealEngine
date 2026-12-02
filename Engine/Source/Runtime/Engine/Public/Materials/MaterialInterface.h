@@ -71,7 +71,6 @@ struct FParameterChannelNames;
 enum EShaderPlatform : uint16;
 struct FSubstrateCompilationConfig;
 class UMaterialExpressionCustomOutput;
-struct FStreamingRenderAssetPrimitiveInfo;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
 
@@ -374,12 +373,6 @@ struct FMaterialCachedTexturesSamplingInfo
 	TArray<FTextureSamplingInfo> TextureSamplingInfos;
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
-	void GetStreamingRenderAssetPrimitiveInfo(
-		const FBoxSphereBounds& ComponentBounds,
-		const float ComponentScaling,
-		const FMeshUVChannelInfo& InUVChannelData,
-		const EMaterialQualityLevel::Type& MaterialQualityLevel,
-		TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const;
 };
 
 USTRUCT()
@@ -405,7 +398,7 @@ struct FDefaultToonProfileEntry
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBaseMaterialIsSet, UMaterialInterface*);
 
 UCLASS(abstract, BlueprintType, MinimalAPI, Partial, HideCategories = (Thumbnail))
-class UMaterialInterface : public UObject, public IBlendableInterface, public IInterface_AssetUserData, public IMaterial
+class UMaterialInterface : public UObject, public IInterface_AssetUserData, public IMaterial
 {
 	GENERATED_UCLASS_BODY()
 
@@ -670,10 +663,6 @@ public:
 #endif
 	//~ End UObject Interface.
 
-	//~ Begin Begin Interface IBlendableInterface
-	ENGINE_API virtual void OverrideBlendableSettings(class FSceneView& View, float Weight) const override;
-	//~ Begin End Interface IBlendableInterface
-
 	/** Walks up parent chain and finds the base Material that this is an instance of. Just calls the virtual GetMaterial() */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API UMaterial* GetBaseMaterial();
@@ -750,27 +739,6 @@ public:
 	* @return	The resource to use for rendering this material instance.
 	*/
 	virtual class FMaterialRenderProxy* GetRenderProxy() const override PURE_VIRTUAL(UMaterialInterface::GetRenderProxy,return NULL;);
-
-	/**
-	* Return a pointer to the physical material used by this material instance.
-	* @return The physical material.
-	*/
-	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const PURE_VIRTUAL(UMaterialInterface::GetPhysicalMaterial,return NULL;);
-
-	/**
-	 * Return a pointer to the physical material mask used by this material instance.
-	 * @return The physical material.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const PURE_VIRTUAL(UMaterialInterface::GetPhysicalMaterialMask, return nullptr;);
-
-	/**
-	 * Return a pointer to the physical material from mask map at given index.
-	 * @return The physical material.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Physics|Material")
-	virtual UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const PURE_VIRTUAL(UMaterialInterface::GetPhysicalMaterialFromMap, return nullptr;);
 
 	/** Determines whether each quality level has different nodes by inspecting the material's expressions.
 	* Or is required by the material quality setting overrides.
@@ -1297,16 +1265,9 @@ public:
 	ENGINE_API bool GetDoubleVectorParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const;
 #endif // WITH_EDITOR
 	ENGINE_API virtual bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTexture*& OutValue, bool bOveriddenOnly = false) const override;
-	ENGINE_API virtual bool GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTextureCollection*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API virtual bool GetParameterCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetRuntimeVirtualTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue, bool bOveriddenOnly = false) const;
-	ENGINE_API bool GetMaterialCacheFieldParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialCacheField*& OutValue, bool bOveriddenOnly = false) const;
 #if WITH_EDITOR
 	ENGINE_API bool GetTextureParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const;
 #endif
-	ENGINE_API bool GetFontParameterValue(const FHashedMaterialParameterInfo& ParameterInfo,class UFont*& OutFontValue, int32& OutFontPage, bool bOveriddenOnly = false) const;
 
 	ENGINE_API virtual bool GetRefractionSettings(float& OutBiasValue) const;
 	ENGINE_API virtual bool GetUserSceneTextureOverride(FName& InOutValue) const;
@@ -1347,22 +1308,6 @@ public:
 	ENGINE_API virtual bool HasVertexInterpolator() const;
 	ENGINE_API virtual bool HasCustomizedUVs() const;
 	ENGINE_API virtual bool HasPixelAnimation() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const;
-	ENGINE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const;
-	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
-
-	ENGINE_API virtual uint32 NumToonProfile_Internal() const;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const; // This could be deprecated in favor of GetToonProfileEntry_Internal.
-	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const;
-	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
-	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
-
-	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
 	ENGINE_API virtual bool CastsRayTracedShadows() const;
 	ENGINE_API virtual bool IsTessellationEnabled() const;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const;

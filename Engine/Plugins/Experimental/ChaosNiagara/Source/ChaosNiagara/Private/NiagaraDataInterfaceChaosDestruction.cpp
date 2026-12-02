@@ -6,6 +6,7 @@
 #include "EventManager.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "EventsData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "GeometryCollection/TransformCollection.h"
 #include "NiagaraShaderParametersBuilder.h"
@@ -748,7 +749,7 @@ void GetMeshExtData(FSolverData SolverData,
 						ensure(Material);
 						if (Material)
 						{
-							PhysicalMaterial = Material->GetPhysicalMaterial();
+							PhysicalMaterial = Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial();
 							ensure(PhysicalMaterial);
 							if (PhysicalMaterial)
 							{
@@ -844,7 +845,7 @@ void GetMesPhysicalData(FSolverData SolverData,
 								Color = ChaosDestructionColor;
 							}
 
-							UPhysicalMaterial* PhysicalMaterial = Material->GetPhysicalMaterial();
+							UPhysicalMaterial* PhysicalMaterial = Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial();
 							ensure(PhysicalMaterial);
 							if (PhysicalMaterial)
 

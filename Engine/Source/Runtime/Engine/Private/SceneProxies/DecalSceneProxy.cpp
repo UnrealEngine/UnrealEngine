@@ -8,6 +8,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Math/Float16.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -766,7 +767,7 @@ void FDecalSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPr
 	const FMeshUVChannelInfo UVChannelData(2.0f);
 	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
 	const int32 FirstAssetIndex = OutStreamableRenderAssets.Num();
-	CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, UVChannelData, QualityLevel, OutStreamableRenderAssets);
+	UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, InPrimitiveBounds, ComponentScaling, UVChannelData, QualityLevel, OutStreamableRenderAssets);
 
 	if (bGPUOnlyInstances)
 	{

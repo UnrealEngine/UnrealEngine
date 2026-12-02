@@ -2,6 +2,7 @@
 
 #include "MeshPartitionIsolationShading.h"
 
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "MeshPartitionModelingToolsetModule.h"
 
 #include "Algo/AllOf.h"
@@ -92,7 +93,7 @@ public:
 		}
 		else if (const UMaterialInterface* const Material = IsolationMaterial.Get())
 		{
-			Material->OverrideBlendableSettings(InView, 1.0f);
+			Material->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(InView, 1.0f);
 		}
 	}
 

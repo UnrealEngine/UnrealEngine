@@ -9,6 +9,7 @@
 #include "ComposureInternals.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "SceneView.h"
 #include "ComposureTonemapperPass.h" // for FComposureTonemapperUtils::ApplyTonemapperSettings()
 #include "CompositingElements/CompositingElementPassUtils.h" // for GetTargetFormatFromPixelFormat()
@@ -183,7 +184,7 @@ void UPlayerViewportCompositingOutput::OverrideBlendableSettings(class FSceneVie
 	if (ViewportOverrideMID)
 	{
 		// Setup the post process material that dump the render target.
-		ViewportOverrideMID->OverrideBlendableSettings(View, Weight);
+		ViewportOverrideMID->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(View, Weight);
 	}
 }
 

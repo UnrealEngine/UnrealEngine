@@ -10,6 +10,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "SceneView.h"
 
 #include "ComposureUtils.h"
@@ -120,7 +121,7 @@ void UComposurePlayerCompositingTarget::OverrideBlendableSettings(class FSceneVi
 	View.FinalPostProcessSettings.BlendableManager = FBlendableManager();
 
 	// Setup the post process material that dump the render target.
-	ReplaceTonemapperMID->OverrideBlendableSettings(View, Weight);
+	ReplaceTonemapperMID->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(View, Weight);
 }
 
 /* UComposureCompositingTargetComponent

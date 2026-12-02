@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraBakerRenderer.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "NiagaraBakerSettings.h"
 #include "NiagaraBakerOutputRegistry.h"
 #include "NiagaraComponent.h"
@@ -903,7 +904,7 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 	TArray<FGuid> ParameterIds;
 	SVTPreviewComponent->OverrideMaterials[0]->GetAllSparseVolumeTextureParameterInfo(ParameterInfo, ParameterIds);
 	USparseVolumeTexture* OldSVT;
-	SVTPreviewComponent->OverrideMaterials[0]->GetSparseVolumeTextureParameterValue(ParameterInfo[0], OldSVT);
+	SVTPreviewComponent->OverrideMaterials[0]->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(ParameterInfo[0], OldSVT);
 	
 	if (OldSVT != SVT)
 	{

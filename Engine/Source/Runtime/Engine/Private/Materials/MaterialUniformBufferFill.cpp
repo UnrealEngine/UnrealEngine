@@ -1,32 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Texture.h"
-#include "Engine/TextureCollection.h"
-#include "Engine/VirtualTextureCollection.h"
-#include "EngineModule.h"
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
-#include "MaterialCache/IMaterialCacheFieldProvider.h"
-#include "MaterialCache/IMaterialCacheTagProvider.h"
-#include "MaterialCache/MaterialCacheAttribute.h"
-#include "MaterialCache/MaterialCacheTagSceneData.h"
+#include "IndirectVirtualTextureDefinitions.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialHost.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialUniformBuffer.h"
 #include "Math/DoubleFloat.h"
 #include "Math/Float16.h"
 #include "Misc/Optional.h"
-#include "RendererInterface.h"
 #include "RHIStaticStates.h"
 #include "SceneManagement.h"
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "Shader/ShaderTypes.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "TextureResource.h"
 #include "VirtualTexturing.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 namespace
 {
@@ -60,7 +52,7 @@ public:
 	void WriteVirtualTexturePageTable(uint32 Offset, const IAllocatedVirtualTexture* AllocatedVT, bool bTwoPageTables);
 	void WriteSparseVolumeTexture(uint32 Offset, const USparseVolumeTexture* Texture);
 	void WriteTextureCollection(uint32 Offset, const UTextureCollection* Collection, bool bVirtual);
-	void WriteMaterialCacheTag(uint32 Offset, const FMaterialCacheTagBindingData& Binding);
+	void WriteMaterialCacheTag(uint32 Offset, const UE::Materials::FMaterialCacheTagBindingView& Binding);
 
 private:
 	FMaterialUniformBuffer& Buffer;
@@ -147,9 +139,10 @@ void FMaterialUniformBufferWriter::WriteTextureSize(uint32 Offset, int32 NumComp
 	}
 	else if (SparseVolumeTexture)
 	{
-		Sizes[0] = SparseVolumeTexture->GetSizeX();
-		Sizes[1] = SparseVolumeTexture->GetSizeY();
-		Sizes[2] = SparseVolumeTexture->GetSizeZ();
+		const FIntVector Size = UE::Materials::GetMaterialHost().GetSparseVolumeTextureSize(*SparseVolumeTexture);
+		Sizes[0] = Size.X;
+		Sizes[1] = Size.Y;
+		Sizes[2] = Size.Z;
 	}
 
 	for (int32 Index = 0; bHasSize && Index < NumComponents; ++Index)
@@ -165,7 +158,7 @@ void FMaterialUniformBufferWriter::WriteRuntimeVirtualTextureUniform(uint32 Offs
 	check(NumComponents <= 4);
 	if (Texture)
 	{
-		const FVector4 Value = Texture->GetUniformParameter(VectorIndex);
+		const FVector4 Value = UE::Materials::GetMaterialHost().GetRuntimeVirtualTextureUniformParameter(*Texture, VectorIndex);
 		for (int32 Index = 0; Index < NumComponents; ++Index)
 		{
 			if (bDouble)
@@ -206,9 +199,9 @@ void FMaterialUniformBufferWriter::WriteVirtualTexturePageTableUniform(uint32 Of
 void FMaterialUniformBufferWriter::WriteSparseVolumeTextureUniform(uint32 Offset, const USparseVolumeTexture* Texture, int32 VectorIndex)
 {
 	FUintVector4 Uniforms[2] = { FUintVector4(ForceInitToZero), FUintVector4(ForceInitToZero) };
-	if (const UE::SVT::FTextureRenderResources* RenderResources = Texture ? Texture->GetTextureRenderResources() : nullptr)
+	if (Texture)
 	{
-		RenderResources->GetPackedUniforms(Uniforms[0], Uniforms[1]);
+		UE::Materials::GetMaterialHost().GetSparseVolumeTexturePackedUniforms(*Texture, Uniforms[0], Uniforms[1]);
 	}
 	Buffer.WriteWords(Offset, &Uniforms[VectorIndex], 4);
 }
@@ -216,9 +209,9 @@ void FMaterialUniformBufferWriter::WriteSparseVolumeTextureUniform(uint32 Offset
 void FMaterialUniformBufferWriter::WriteVirtualTextureCollectionUniform(uint32 Offset, const UTextureCollection* Collection, int32 VectorIndex)
 {
 	FUintVector4 Uniforms[UE::HLSL::IndirectVirtualTextureUniformDWord4Count] = {};
-	if (const FVirtualTextureCollectionResource* Resource = Collection ? static_cast<const FVirtualTextureCollectionResource*>(Collection->GetResource()) : nullptr)
+	UE::HLSL::FIndirectVirtualTextureUniform Uniform{};
+	if (Collection && UE::Materials::GetMaterialHost().GetVirtualTextureCollectionUniform(*Collection, Uniform))
 	{
-		const UE::HLSL::FIndirectVirtualTextureUniform Uniform = Resource->GetVirtualPackedUniform();
 		static_assert(sizeof(Uniform) == sizeof(Uniforms));
 		FMemory::Memcpy(Uniforms, &Uniform, sizeof(Uniform));
 	}
@@ -284,10 +277,19 @@ void FMaterialUniformBufferWriter::WriteVirtualTexture(uint32 Offset, const IAll
 
 	// The placeholder resource of a texture still compiling is not a virtual one.
 	const FVirtualTexture2DResource* Resource = Texture && Texture->GetResource() ? Texture->GetResource()->GetVirtualTexture2DResource() : nullptr;
-	if (FRHIShaderResourceView* PhysicalView = AllocatedVT && Resource ? AllocatedVT->GetPhysicalTextureSRV(LayerIndex, Resource->bSRGB) : nullptr)
+	if (AllocatedVT && Resource)
 	{
-		PhysicalRHI = PhysicalView;
-		SamplerRHI = Resource->SamplerStateRHI;
+		FVirtualTextureProducerHandle Producer;
+		uint32 TileSize = 0;
+		uint32 BorderSize = 0;
+		bool bSRGB = false;
+		FRHISamplerState* ResourceSampler = nullptr;
+		UE::Materials::GetMaterialHost().GetVirtualTexture2DLayout(*Resource, Producer, TileSize, BorderSize, bSRGB, ResourceSampler);
+		if (FRHIShaderResourceView* PhysicalView = AllocatedVT->GetPhysicalTextureSRV(LayerIndex, bSRGB))
+		{
+			PhysicalRHI = PhysicalView;
+			SamplerRHI = ResourceSampler;
+		}
 	}
 
 	Buffer.WriteResource(Offset, PhysicalRHI);
@@ -299,7 +301,7 @@ void FMaterialUniformBufferWriter::WriteVirtualTexture(uint32 Offset, const IAll
 	FRHIResource* PhysicalRHI = GBlackTextureWithSRV->ShaderResourceViewRHI;
 	FRHIResource* SamplerRHI = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp, 0, 8>::GetRHI();
 
-	if (FRHIShaderResourceView* PhysicalView = AllocatedVT && Texture ? AllocatedVT->GetPhysicalTextureSRV(LayerIndex, Texture->IsLayerSRGB(LayerIndex)) : nullptr)
+	if (FRHIShaderResourceView* PhysicalView = AllocatedVT && Texture ? AllocatedVT->GetPhysicalTextureSRV(LayerIndex, UE::Materials::GetMaterialHost().IsRuntimeVirtualTextureLayerSRGB(*Texture, LayerIndex)) : nullptr)
 	{
 		static const auto CVarVTAnisotropic = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.AnisotropicFiltering"));
 		static const auto CVarVTMaxAnisotropic = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.MaxAnisotropy"));
@@ -363,18 +365,21 @@ void FMaterialUniformBufferWriter::WriteSparseVolumeTexture(uint32 Offset, const
 	FRHIResource* PhysicalBRHI = GBlackVolumeTexture->TextureRHI;
 	FRHIResource* SamplerRHI = GBlackVolumeTexture->SamplerStateRHI;
 
-	if (const UE::SVT::FTextureRenderResources* RenderResources = Texture ? Texture->GetTextureRenderResources() : nullptr)
+	FRHITexture* PageTable = nullptr;
+	FRHITexture* PhysicalA = nullptr;
+	FRHITexture* PhysicalB = nullptr;
+	if (Texture && UE::Materials::GetMaterialHost().GetSparseVolumeTextureRenderTextures(*Texture, PageTable, PhysicalA, PhysicalB))
 	{
 		// The render resources can be there before their textures are.
-		if (FRHITexture* PageTable = RenderResources->GetPageTableTexture())
+		if (PageTable)
 		{
 			PageTableRHI = PageTable;
 		}
-		if (FRHITexture* PhysicalA = RenderResources->GetPhysicalTileDataATexture())
+		if (PhysicalA)
 		{
 			PhysicalARHI = PhysicalA;
 		}
-		if (FRHITexture* PhysicalB = RenderResources->GetPhysicalTileDataBTexture())
+		if (PhysicalB)
 		{
 			PhysicalBRHI = PhysicalB;
 		}
@@ -389,28 +394,30 @@ void FMaterialUniformBufferWriter::WriteSparseVolumeTexture(uint32 Offset, const
 
 void FMaterialUniformBufferWriter::WriteTextureCollection(uint32 Offset, const UTextureCollection* Collection, bool bVirtual)
 {
-	FTextureCollectionResource* Resource = Collection ? Collection->GetResource() : nullptr;
-
 	if (!bVirtual)
 	{
 		FRHIResource* ResourceCollection = GEmptyResourceCollection.ResourceCollection;
-		if (FBindlessTextureCollectionResource* BindlessResource = static_cast<FBindlessTextureCollectionResource*>(Resource))
+		if (Collection)
 		{
-			ResourceCollection = BindlessResource->GetResourceCollectionRHI();
+			if (FRHIResourceCollection* BindlessRHI = UE::Materials::GetMaterialHost().GetBindlessTextureCollectionRHI(*Collection))
+			{
+				ResourceCollection = BindlessRHI;
+			}
 		}
 		Buffer.WriteResource(Offset, ResourceCollection);
 		return;
 	}
 
-	FRHIResource* CollectionRHI = nullptr;
-	FRHIResource* PageTableRHI = nullptr;
-	FRHIResource* PhysicalRHI = nullptr;
-	if (FVirtualTextureCollectionResource* VirtualResource = static_cast<FVirtualTextureCollectionResource*>(Resource))
+	FRHIShaderResourceView* CollectionSRV = nullptr;
+	FRHITexture* PageTableTex = nullptr;
+	FRHIShaderResourceView* PhysicalSRV = nullptr;
+	if (Collection)
 	{
-		CollectionRHI = VirtualResource->GetVirtualCollectionRHI();
-		PageTableRHI = VirtualResource->GetVirtualPageTable();
-		PhysicalRHI = VirtualResource->GetVirtualPhysicalTextureSRV();
+		UE::Materials::GetMaterialHost().GetVirtualTextureCollectionResources(*Collection, CollectionSRV, PageTableTex, PhysicalSRV);
 	}
+	FRHIResource* CollectionRHI = CollectionSRV;
+	FRHIResource* PageTableRHI = PageTableTex;
+	FRHIResource* PhysicalRHI = PhysicalSRV;
 	if (!CollectionRHI || !PageTableRHI || !PhysicalRHI)
 	{
 		CollectionRHI = GEmptyVertexBufferUInt4WithUAV->ShaderResourceViewRHI;
@@ -424,13 +431,13 @@ void FMaterialUniformBufferWriter::WriteTextureCollection(uint32 Offset, const U
 	Buffer.WriteResource(Offset + 3 * SHADER_PARAMETER_POINTER_ALIGNMENT, TStaticSamplerState<SF_AnisotropicPoint, AM_Clamp, AM_Clamp, AM_Clamp, 0, 8>::GetRHI());
 }
 
-void FMaterialUniformBufferWriter::WriteMaterialCacheTag(uint32 Offset, const FMaterialCacheTagBindingData& Binding)
+void FMaterialUniformBufferWriter::WriteMaterialCacheTag(uint32 Offset, const UE::Materials::FMaterialCacheTagBindingView& Binding)
 {
 	check(Binding.TagBufferSRV && Binding.PageTableSRV);
 
 	Buffer.WriteResource(Offset, Binding.TagBufferSRV);
 	Buffer.WriteResource(Offset + SHADER_PARAMETER_POINTER_ALIGNMENT, Binding.PageTableSRV);
-	for (uint32 LayerIndex = 0; LayerIndex < MaterialCacheMaxRuntimeLayers; ++LayerIndex)
+	for (uint32 LayerIndex = 0; LayerIndex < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++LayerIndex)
 	{
 		FRHIShaderResourceView* PhysicalView = Binding.PhysicalTextureSRVs.IsValidIndex(LayerIndex) ? Binding.PhysicalTextureSRVs[LayerIndex] : static_cast<FRHIShaderResourceView*>(GBlackTextureWithSRV->ShaderResourceViewRHI);
 		Buffer.WriteResource(Offset + (2 + LayerIndex) * SHADER_PARAMETER_POINTER_ALIGNMENT, PhysicalView);
@@ -486,7 +493,7 @@ FVirtualTextureBinding ResolveVirtualTexture(const FMaterialRenderContext& Conte
 	Context.GetTextureParameterValue(Parameter.ParameterInfo, Parameter.TextureIndex, Binding.RuntimeTexture);
 	if (Binding.RuntimeTexture)
 	{
-		Binding.AllocatedVT = Binding.RuntimeTexture->GetAllocatedVirtualTexture();
+		Binding.AllocatedVT = UE::Materials::GetMaterialHost().GetAllocatedVirtualTexture(*Binding.RuntimeTexture);
 		Binding.LayerIndex = Parameter.VirtualTextureLayerIndex;
 	}
 	return Binding;
@@ -558,7 +565,11 @@ void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMat
 	}
 
 	// The packed vectors of a material cache field are all read from one state of the field.
-	TArray<TOptional<FMaterialCacheFieldUniformData>, TInlineAllocator<4>> MaterialCacheFields;
+	struct FMaterialCacheFieldPackedUniform
+	{
+		FUintVector4 PackedEntry[8] = {};
+	};
+	TArray<TOptional<FMaterialCacheFieldPackedUniform>, TInlineAllocator<4>> MaterialCacheFields;
 	MaterialCacheFields.SetNum(UniformTable.MaterialCacheFieldStacks.Num());
 
 	for (const FMaterialUniformValueInfo& UniformValue : UniformTable.UniformValues)
@@ -597,14 +608,14 @@ void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMat
 
 			case EMaterialUniformValue::MaterialCacheTag:
 			{
-				const FMaterialCacheTagUniformData Data = GetRendererModule().GetMaterialCacheTagProvider()->GetUniformData(UniformTable.MaterialCacheTagStacks[SourceIndex].TagGuid);
-				Buffer.WriteWords(Offset, &Data.PackedTableUniform, 4);
+				const FUintVector4 PackedTableUniform = UE::Materials::GetMaterialHost().GetMaterialCacheTagUniformData(UniformTable.MaterialCacheTagStacks[SourceIndex].TagGuid);
+				Buffer.WriteWords(Offset, &PackedTableUniform, 4);
 				break;
 			}
 
 			case EMaterialUniformValue::MaterialCacheField:
 			{
-				TOptional<FMaterialCacheFieldUniformData>& Data = MaterialCacheFields[SourceIndex];
+				TOptional<FMaterialCacheFieldPackedUniform>& Data = MaterialCacheFields[SourceIndex];
 				if (!Data.IsSet())
 				{
 					const UMaterialCacheField* Field = nullptr;
@@ -613,7 +624,9 @@ void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMat
 					{
 						Field = Value.MaterialCacheField;
 					}
-					Data = GetRendererModule().GetMaterialCacheFieldProvider()->GetUniformData(Field);
+					FMaterialCacheFieldPackedUniform Packed;
+					UE::Materials::GetMaterialHost().GetMaterialCacheFieldUniformData(Field, Packed.PackedEntry);
+					Data = Packed;
 				}
 				Buffer.WriteWords(Offset, &Data->PackedEntry[UniformValue.Element], 4);
 				break;
@@ -704,7 +717,7 @@ void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMat
 	{
 		if (Stack.bHasResources)
 		{
-			Writer.WriteMaterialCacheTag(Stack.ResourceOffset, GetRendererModule().GetMaterialCacheTagProvider()->GetBindingData(Stack.TagGuid));
+			Writer.WriteMaterialCacheTag(Stack.ResourceOffset, UE::Materials::GetMaterialHost().GetMaterialCacheTagBindingData(Stack.TagGuid));
 		}
 	}
 

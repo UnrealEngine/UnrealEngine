@@ -1075,7 +1075,6 @@ public:
 	virtual ENGINE_API void GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel = TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform> InSpecificShaderPlatform = TOptional<EShaderPlatform>()) const override;
 	virtual ENGINE_API void GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const override;
 	virtual ENGINE_API bool GetTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTexture*& OutValue, bool bOveriddenOnly = false) const override;
-	virtual ENGINE_API bool GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTextureCollection*& OutValue, bool bOveriddenOnly = false) const override;
 	virtual ENGINE_API void OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel) override;
 	virtual ENGINE_API void SetNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value,EShaderPlatform InShaderPlatform) override;
 	virtual ENGINE_API void ClearNumericParameterDefault(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, EShaderPlatform InShaderPlatform) override;
@@ -1129,9 +1128,6 @@ public:
 	/** Elision fast path: re-verifies the non-parameter overrides on every set and the parameter arrays only while bPendingFullRedundancyCheck is set. */
 	bool AreRemainingOverridesValueRedundant();
 
-	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
-	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
-	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
 	virtual ENGINE_API UMaterialInterface* GetNaniteOverride(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const override;
 	virtual ENGINE_API bool UpdateLightmassTextureTracking() override;
 	virtual ENGINE_API bool GetCastShadowAsMasked() const override;
@@ -1185,20 +1181,6 @@ public:
 	ENGINE_API virtual bool HasVertexInterpolator() const override;
 	ENGINE_API virtual bool HasCustomizedUVs() const override;
 	ENGINE_API virtual bool HasPixelAnimation() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API uint32 NumSubsurfaceProfileRoot_Internal() const override;
-	ENGINE_API USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const override;
-	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const override;
-	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const override;
-
-	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
-	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
-	UE_DEPRECATED_OVERRIDE(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
-	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const override;
 
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
@@ -1591,6 +1573,8 @@ protected:
 	friend class FMaterialInstanceParameterUpdateContext;
 	friend struct FMaterialInstanceBuildData;
 	friend struct FMaterialInstanceConstantBuildData;
+	friend struct FMaterialInstanceEngineData;
+	friend struct FMaterialInstanceDynamicEngineData;
 #if WITH_EDITOR
 	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
 #endif

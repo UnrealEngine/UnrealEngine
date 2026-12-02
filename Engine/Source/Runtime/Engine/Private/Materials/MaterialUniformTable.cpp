@@ -4,9 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Engine/Texture.h"
-#include "Engine/TextureCollection.h"
 #include "HAL/CriticalSection.h"
-#include "MaterialCache/MaterialCacheAttribute.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Misc/ScopeLock.h"
@@ -15,6 +13,7 @@
 #include "ShaderParameterMetadata.h"
 #include "Templates/UniquePtr.h"
 #include "TextureResource.h"
+#include "VirtualTexturingFwd.h"
 
 IMPLEMENT_TYPE_LAYOUT(FMaterialTextureValueInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialUniformValueInfo);
@@ -244,9 +243,9 @@ TArray<FShaderParametersMetadata*> FMaterialUniformTable::CreateBufferStructs()
 		const bool bReadByVS = (Stack.ShaderFrequencyMask & ShaderFrequencyMaskVS) != 0;
 		Stack.ResourceOffset = IntCastChecked<uint16>(Builder.AddResource(GetMemberName(TEXT("MaterialCacheTagBuffer_"), Index), TEXT("StructuredBuffer<FMaterialCacheTagEntry>"), UBMT_SRV, bReadByVS));
 		Builder.AddResource(GetMemberName(TEXT("MaterialCacheTagPageTable0_"), Index), TEXT("Texture2D<uint4>"), UBMT_TEXTURE, bReadByVS);
-		for (uint32 LayerIndex = 0; LayerIndex < MaterialCacheMaxRuntimeLayers; ++LayerIndex)
+		for (uint32 LayerIndex = 0; LayerIndex < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++LayerIndex)
 		{
-			Builder.AddResource(GetMemberName(TEXT("MaterialCacheTagPhysical_"), Index * MaterialCacheMaxRuntimeLayers + LayerIndex), TEXT("Texture2D"), UBMT_SRV, bReadByVS);
+			Builder.AddResource(GetMemberName(TEXT("MaterialCacheTagPhysical_"), Index * VIRTUALTEXTURE_SPACE_MAXLAYERS + LayerIndex), TEXT("Texture2D"), UBMT_SRV, bReadByVS);
 		}
 	}
 

@@ -18,6 +18,9 @@
 #include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildHost.h"
+#include "Materials/MaterialEngineData.h"
+#include "Materials/MaterialHost.h"
 #if WITH_EDITOR
 #include "Materials/MaterialBuildData.h"
 #endif
@@ -26,7 +29,6 @@
 #include "Materials/MaterialOnDemandShaders.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialShaderMapLayout.h"
-#include "ComponentReregisterContext.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionRerouteBase.h"
@@ -42,16 +44,13 @@
 #include "Misc/ScopeRWLock.h"
 #include "Components/PrimitiveComponent.h"
 #include "UObject/UObjectIterator.h"
-#include "EngineModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget.h"
 #include "Engine/Font.h"
-#include "SceneView.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "PSOPrecacheMaterial.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"
-#include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
 #include "Engine/World.h"
 #include "RenderUtils.h"
@@ -79,9 +78,6 @@
 #include "Shader/PreshaderEvaluate.h"
 #include "Templates/Atomic.h"
 #include "UObject/ICookInfo.h"
-#endif
-#if WITH_ODSC
-#include "ODSC/ODSCManager.h"
 #endif
 #include "ProfilingDebugging/CountersTrace.h"
 #include "RenderCore.h"
@@ -1510,7 +1506,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			FinishCompilation();
 
 			// A cook that skips material shader compilation leaves an empty shader map behind.
-			const bool bCookEmptyShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+			const bool bCookEmptyShaderMap = UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped() && !IsRequiredComplete();
 			bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully() && (GameThreadShaderMap->GetShaderNum() > 0 || bCookEmptyShaderMap);
 			
 			Ar << bValid;
@@ -2472,7 +2468,7 @@ bool FMaterialResource::IsTessellationEnabled() const
 
 bool FMaterialResource::HasRenderTracePhysicalMaterialOutputs() const
 {
-	return Material->GetRenderTracePhysicalMaterialOutputs().Num() > 0;
+	return Material->GetPartial<FMaterialEngineData>().GetRenderTracePhysicalMaterialOutputs().Num() > 0;
 }
 
 uint16 FMaterialResource::GetPreshaderGap() const
@@ -2625,7 +2621,7 @@ bool FMaterial::PrepareDestroy_GameThread()
 		TmpPrecachedPSORequestIDs = MoveTemp(PrecachedPSORequestIDs);
 		PrecachedPSORequestIDs.Empty();
 	}
-	ReleasePSOPrecacheData(TmpPrecachedPSORequestIDs);
+	UE::Materials::GetMaterialHost().ReleasePSOPrecacheData(TmpPrecachedPSORequestIDs);
 
 #if WITH_EDITOR
 	FMaterialAsyncCacheTracker::Get().Remove(*this);
@@ -2708,7 +2704,7 @@ void FMaterial::DeleteMaterialsOnRenderThread(TArray<TRefCountPtr<FMaterial>>& M
 FMaterial::~FMaterial()
 {
 #if WITH_ODSC
-	FODSCManager::UnregisterMaterialName(this);
+	UE::Materials::GetMaterialHost().UnregisterODSCMaterialName(this);
 #endif
 
 #if WITH_EDITOR
@@ -2798,7 +2794,7 @@ static bool BeginPendingTranslationLookup(FMaterial& Material, const FMaterialSh
 		|| Material.IsRequiredComplete()
 		// Slate reads the used textures of UI materials once, possibly on the rendering thread where pending caches cannot finish.
 		|| Material.IsUIMaterial()
-		|| GShaderCompilingManager->IsShaderCompilationSkipped())
+		|| UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped())
 	{
 		return false;
 	}
@@ -2867,7 +2863,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 	else
 	{
 #if WITH_EDITOR
-		const bool bSkipCachedShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+		const bool bSkipCachedShaderMap = UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped() && !IsRequiredComplete();
 		if (AllowShaderCompiling() && !bSkipCachedShaderMap)
 		{
 			TRefCountPtr<FMaterialShaderMap> ShaderMap = FMaterialShaderMap::FindId(ShaderMapId, GetShaderPlatform());
@@ -2884,7 +2880,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			}
 
 			// If we are loading individual shaders from the shader job cache don't attempt to load full maps.
-			const bool bSkipCompilationOnPostLoad = IsMaterialMapDDCEnabled() == false;
+			const bool bSkipCompilationOnPostLoad = !UE::Materials::GetMaterialBuildHost().IsMaterialMapDDCEnabled();
 
 			// Attempt to load from the derived data cache if we are uncooked and don't have any shadermap.
 			// If we have an incomplete shadermap, continue with it to prevent creation of duplicate shadermaps for the same ShaderMapId
@@ -2948,7 +2944,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 		}
 		
 		// Same exception as the FindId in BeginCacheShaders, a cook that skips material shader compilation must not pick up a cached map here either.
-		const bool bSkipCachedShaderMap = GShaderCompilingManager->IsShaderCompilationSkipped() && !IsRequiredComplete();
+		const bool bSkipCachedShaderMap = UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped() && !IsRequiredComplete();
 		if (!ShaderMap && !bSkipCachedShaderMap) // if we still don't have a shader map it wasn't initially in the inprocess cache and also was not in the DDC
 		{
 			// we need to check again if another material has created, registered and began compilation on the shader map we need
@@ -3029,7 +3025,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 					*GetFriendlyName(), *LexToString(GetShaderPlatform()));
 				bFLSwitchHandledNonFatally = true;
 				// If we are in PreInit, we are still able to cancel RFLS.
-				if (GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num && GEngine == nullptr)
+				if (GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num && !UE::Materials::GetMaterialHost().IsEngineInitialized())
 				{
 					UE_LOGF(LogMaterial, Warning, "FLSwitch: clearing the pending boot feature-level override - the secondary platform is missing required-complete material shaders");
 					GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
@@ -3110,7 +3106,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 		}
 		else
 		{
-			const bool bSkipCompilationForODSC = !IsRequiredComplete() && (GShaderCompilingManager->IsShaderCompilationSkipped() || (IsMaterialMapDDCEnabled() == false));
+			const bool bSkipCompilationForODSC = !IsRequiredComplete() && (UE::Materials::GetMaterialBuildHost().IsShaderCompilationSkipped() || !UE::Materials::GetMaterialBuildHost().IsMaterialMapDDCEnabled());
 			// If we aren't actually generating shadermaps, don't print the debug message that we are generating shadermaps.
 			if (!bSkipCompilationForODSC)
 			{
@@ -3168,7 +3164,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 					}
 
 					// Assert if the default material could not be compiled, since there will be nothing for other failed materials to fall back on.
-					if (AreShaderErrorsFatal())
+					if (UE::Materials::GetMaterialBuildHost().AreShaderErrorsFatal())
 					{
 						UE_LOGF(LogMaterial, Fatal, "Failed to compile default material %ls!", *GetFriendlyName());
 					}
@@ -3595,7 +3591,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 
 #if WITH_ODSC || WITH_EDITOR
 	// Shaders that a cooked map lacks come from the on-demand provider.
-	IMaterialOnDemandShaderProvider* OnDemandProvider = ShaderMap->GetShaderMapId().IsCookedId() ? UE::MaterialOnDemandShaders::GetProvider() : nullptr;
+	IMaterialOnDemandShaderProvider* OnDemandProvider = ShaderMap->GetShaderMapId().IsCookedId() ? UE::Materials::GetMaterialHost().GetOnDemandShaderProvider() : nullptr;
 	const bool bShouldForceRecompile = OnDemandProvider && OnDemandProvider->ShouldForceRecompile(*ShaderMap, *this);
 	const bool bUseDefaultMaterialOnRecompile = OnDemandProvider && OnDemandProvider->FallBackWhileRequestPending();
 #else
@@ -4004,7 +4000,7 @@ FMaterialRenderContext::FMaterialRenderContext(
 		: MaterialRenderProxy(InMaterialRenderProxy)
 		, Material(InMaterial)
 {
-	bShowSelection = GIsEditor && InView && InView->Family->EngineShowFlags.Selection;
+	bShowSelection = GIsEditor && InView && UE::Materials::GetMaterialHost().IsSelectionShown(*InView);
 }
 
 /*-----------------------------------------------------------------------------
@@ -4328,242 +4324,6 @@ void FMaterial::SaveShaderStableKeys(FStableShaderKeyAndValue& SaveKeyVal)
 #endif
 }
 
-
-FMaterialUpdateContext::FMaterialUpdateContext(uint32 Options, EShaderPlatform InShaderPlatform)
-#if UE_RENDER_TRACING_ENABLED
-	: TraceScope(Options)
-#endif
-{
-	bool bReregisterComponents = (Options & EOptions::ReregisterComponents) != 0;
-	bool bRecreateRenderStates = ((Options & EOptions::RecreateRenderStates) != 0) && FApp::CanEverRender();
-
-	bSyncWithRenderingThread = (Options & EOptions::SyncWithRenderingThread) != 0;
-	bSkipRecacheStaticPermutations = (Options & EOptions::SkipRecacheStaticPermutations) != 0;
-	bSkipUpdateStaticDrawLists = (Options & EOptions::SkipUpdateStaticDrawLists) != 0;
-
-	if (bReregisterComponents)
-	{
-		ComponentReregisterContext = MakeUnique<FGlobalComponentReregisterContext>();
-	}
-	else if (bRecreateRenderStates)
-	{
-		ComponentRecreateRenderStateContext = MakeUnique<FGlobalComponentRecreateRenderStateContext>();
-	}
-
-#if UE_RENDER_TRACING_ENABLED
-	// Set here rather than in the destructor because the component contexts recreate the render state even if the destructor returns early.
-	if (ComponentReregisterContext)
-	{
-		TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::ReregisterComponents);
-	}
-	else if (ComponentRecreateRenderStateContext)
-	{
-		TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::RecreateRenderStates);
-	}
-#endif
-
-	if (bSyncWithRenderingThread)
-	{
-		FlushRenderingCommands();
-	}
-	ShaderPlatform = InShaderPlatform;
-}
-
-void FMaterialUpdateContext::AddMaterial(UMaterial* Material)
-{
-	UpdatedMaterials.Add(Material);
-	UpdatedMaterialInterfaces.Add(Material);
-}
-
-void FMaterialUpdateContext::AddMaterialInstance(UMaterialInstance* Instance)
-{
-	UpdatedMaterials.Add(Instance->GetMaterial());
-	UpdatedMaterialInterfaces.Add(Instance);
-}
-
-void FMaterialUpdateContext::AddMaterialInterface(UMaterialInterface* Interface)
-{
-	UpdatedMaterials.Add(Interface->GetMaterial());
-	UpdatedMaterialInterfaces.Add(Interface);
-}
-
-FMaterialUpdateContext::~FMaterialUpdateContext()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialUpdateContext::~FMaterialUpdateContext);
-
-	double StartTime = FPlatformTime::Seconds();
-	bool bProcess = false;
-
-	// if the shader platform that was processed is not the currently rendering shader platform, 
-	// there's no reason to update all of the runtime components
-	UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
-	{
-		if (ShaderPlatform == GShaderPlatformForFeatureLevel[InFeatureLevel])
-		{
-			bProcess = true;
-		}
-	});
-
-	if (!bProcess)
-	{
-		return;
-	}
-
-	IF_RENDER_TRACING_ENABLED(TraceScope.bProcessed = true);
-
-	UE::RenderCommandPipe::FSyncScope SyncScope;
-
-	// Flush rendering commands even though we already did so in the constructor.
-	// Anything may have happened since the constructor has run. The flush is
-	// done once here to avoid calling it once per static permutation we update.
-	if (bSyncWithRenderingThread)
-	{
-		FlushRenderingCommands();
-	}
-
-	TArray<const FMaterial*> MaterialResourcesToUpdate;
-	TArray<UMaterialInstance*> InstancesToUpdate;
-
-	const bool bUpdateStaticDrawLists = !bSkipUpdateStaticDrawLists && !ComponentReregisterContext && !ComponentRecreateRenderStateContext && FApp::CanEverRender();
-
-	// If static draw lists must be updated, gather material resources from all updated materials.
-	if (bUpdateStaticDrawLists)
-	{
-		for (TSet<UMaterial*>::TConstIterator It(UpdatedMaterials); It; ++It)
-		{
-			UMaterial* Material = *It;
-			MaterialResourcesToUpdate.Append(Material->MaterialResources);
-		}
-
-		IF_RENDER_TRACING_ENABLED(TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::StaticDrawLists));
-	}
-
-	// Which instances are resident depends on load history; each declares its inputs in UMaterialInstance::OnCookEvent.
-	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
-
-#if UE_RENDER_TRACING_ENABLED
-	// The materials updated by the context. In StaticDrawLists mode they also select the primitives whose cached draw commands are rebuilt. The
-	// static permutation resources added by UpdateInstance() below aren't traced because they never widen that selection: the dependencies of an
-	// instance always include its base material.
-	if (TraceScope.UpdateID != 0)
-	{
-		for (const UMaterial* Material : UpdatedMaterials)
-		{
-			for (const FMaterialResource* MaterialResource : Material->MaterialResources)
-			{
-				if (MaterialResource)
-				{
-					RenderTracing::MaterialUpdateMaterial(TraceScope.UpdateID, *MaterialResource);
-				}
-			}
-		}
-	}
-#endif
-
-	// Go through all loaded material instances and recompile their static permutation resources if needed
-	// This is necessary since the parent UMaterial stores information about how it should be rendered, (eg bUsesDistortion)
-	// but the child can have its own shader map which may not contain all the shaders that the parent's settings indicate that it should.
-	for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-	{
-		UMaterialInstance* CurrentMaterialInstance = *It;
-		UMaterial* BaseMaterial = CurrentMaterialInstance->GetMaterial();
-
-		if (UpdatedMaterials.Contains(BaseMaterial))
-		{
-			// Check to see if this instance is dependent on any of the material interfaces we directly updated.
-			for (auto InterfaceIt = UpdatedMaterialInterfaces.CreateConstIterator(); InterfaceIt; ++InterfaceIt)
-			{
-				if (CurrentMaterialInstance->IsDependent(*InterfaceIt))
-				{
-					InstancesToUpdate.Add(CurrentMaterialInstance);
-					break;
-				}
-			}
-		}
-	}
-
-	// Material instances that use this base material must have their uniform expressions recached 
-	// However, some material instances that use this base material may also depend on another MI with static parameters
-	// So we must traverse upwards and ensure all parent instances that need updating are recached first.
-	int32 NumInstancesWithStaticPermutations = 0;
-
-	TFunction<void(UMaterialInstance* MI)> UpdateInstance = [&](UMaterialInstance* MI)
-	{
-		if (MI->Parent && InstancesToUpdate.Contains(MI->Parent))
-		{
-			if (UMaterialInstance* ParentInst = Cast<UMaterialInstance>(MI->Parent))
-			{
-				UpdateInstance(ParentInst);
-			}
-		}
-
-#if WITH_EDITOR
-		MI->UpdateCachedData();
-#endif
-		MI->RecacheUniformExpressions(true);
-		if (!bSkipRecacheStaticPermutations)
-		{
-			MI->InitStaticPermutation(EMaterialShaderPrecompileMode::None);//bHasStaticPermutation can change.
-		}
-		if (MI->bHasStaticPermutationResource)
-		{
-			NumInstancesWithStaticPermutations++;
-			// Collect FMaterial's that have been recompiled
-			if (bUpdateStaticDrawLists)
-			{
-				MaterialResourcesToUpdate.Append(MI->StaticPermutationMaterialResources);
-			}
-		}
-
-		IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateInstanceRecached(TraceScope.UpdateID, *MI));
-
-		InstancesToUpdate.Remove(MI);
-	};
-
-	while (InstancesToUpdate.Num() > 0)
-	{
-		UpdateInstance(InstancesToUpdate.Last());
-	}
-	
-	for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
-	{
-		ENQUEUE_RENDER_COMMAND(ReloadNaniteFixedFunctionBins)(
-		[Scene](FRHICommandListImmediate& RHICmdList) mutable
-		{
-			Scene->ReloadNaniteFixedFunctionBins();
-		});
-	}
-
-	if (bUpdateStaticDrawLists)
-	{
-		// Update static draw lists affected by any FMaterials that were recompiled
-		// This is only needed if we aren't reregistering components which is not always
-		// safe, e.g. while a component is being registered.
-		GetRendererModule().UpdateStaticDrawListsForMaterials(MaterialResourcesToUpdate);
-	}
-	else if (ComponentReregisterContext)
-	{
-		ComponentReregisterContext.Reset();
-	}
-	else if (ComponentRecreateRenderStateContext)
-	{
-		ComponentRecreateRenderStateContext.Reset();
-	}
-
-	double EndTime = FPlatformTime::Seconds();
-
-	if (UpdatedMaterials.Num() > 0)
-	{
-		UE_LOGF(LogMaterial, Verbose,
-			   "%.2f seconds spent updating %d materials, %d interfaces, %d instances, %d with static permutations.",
-			   (float)(EndTime - StartTime),
-			   UpdatedMaterials.Num(),
-			   UpdatedMaterialInterfaces.Num(),
-			   InstancesToUpdate.Num(),
-			   NumInstancesWithStaticPermutations
-			);
-	}
-}
 
 bool UMaterialInterface::IsPropertyActive(EMaterialProperty InProperty)const
 {

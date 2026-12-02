@@ -6,6 +6,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "SceneView.h"
 #include "ComposureInternals.h"
 #include "UObject/ConstructorHelpers.h"
@@ -150,11 +151,11 @@ void UComposurePostProcessPass::OverrideBlendableSettings(class FSceneView& View
 	// Setup the post process materials.
 	if (ensure(SetupMaterial))
 	{
-		SetupMaterial->OverrideBlendableSettings(View, Weight);
+		SetupMaterial->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(View, Weight);
 	}
 	
 	if (TonemapperReplacement)
 	{
-		TonemapperReplacement->OverrideBlendableSettings(View, Weight);
+		TonemapperReplacement->GetPartial<FMaterialInterfaceEngineData>().OverrideBlendableSettings(View, Weight);
 	}
 }

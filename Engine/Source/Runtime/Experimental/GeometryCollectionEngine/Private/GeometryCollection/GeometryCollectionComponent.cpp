@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "GeometryCollection/GeometryCollectionComponent.h"
 
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/App.h"
 #include "PSOPrecache.h"
 
@@ -1724,9 +1725,9 @@ UPhysicalMaterial* UGeometryCollectionComponent::GetPhysicalMaterial() const
 		{
 			UMaterialInterface* FirstMatInterface = GetMaterial(0);
 
-			if(FirstMatInterface && FirstMatInterface->GetPhysicalMaterial())
+			if(FirstMatInterface && FirstMatInterface->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial())
 			{
-				PhysMatToUse = FirstMatInterface->GetPhysicalMaterial();
+				PhysMatToUse = FirstMatInterface->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial();
 			}
 		}
 	}

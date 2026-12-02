@@ -2,6 +2,7 @@
 
 #include "USDLevelSequenceHelper.h"
 
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Objects/USDPrimLinkCache.h"
 #include "USDAssetUserData.h"
 #include "USDAttributeUtils.h"
@@ -3137,7 +3138,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		{
 			const FMaterialParameterInfo& Info = ParameterInfo[0];
 			USparseVolumeTexture* SparseVolumeTexture = nullptr;
-			if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
+			if (CurrentMaterial->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 			{
 				if (SparseVolumeTexture->GetNumFrames() > 1)
 				{

@@ -7,6 +7,7 @@
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "MaterialShared.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -2046,7 +2047,7 @@ URuntimeVirtualTexture* UMaterialEditingLibrary::GetMaterialInstanceRuntimeVirtu
 	URuntimeVirtualTexture* Result = nullptr;
 	if (Instance)
 	{
-		Instance->GetRuntimeVirtualTextureParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
+		Instance->GetPartial<FMaterialInterfaceEngineData>().GetRuntimeVirtualTextureParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
 	}
 	return Result;
 }
@@ -2069,7 +2070,7 @@ USparseVolumeTexture* UMaterialEditingLibrary::GetMaterialInstanceSparseVolumeTe
 	USparseVolumeTexture* Result = nullptr;
 	if (Instance)
 	{
-		Instance->GetSparseVolumeTextureParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
+		Instance->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
 	}
 	return Result;
 }
@@ -2092,7 +2093,7 @@ UToonProfile* UMaterialEditingLibrary::GetMaterialInstanceToonProfileParameterVa
 	UToonProfile* Result = nullptr;
 	if (Instance)
 	{
-		Instance->GetToonProfileParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
+		Instance->GetPartial<FMaterialInterfaceEngineData>().GetToonProfileParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
 	}
 	return Result;
 }

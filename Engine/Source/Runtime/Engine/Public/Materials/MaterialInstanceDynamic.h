@@ -8,7 +8,6 @@
 #include "MaterialInstanceDynamic.generated.h"
 
 class UTexture;
-class UTextureCollection;
 
 UCLASS(hidecategories=Object, collapsecategories, BlueprintType, MinimalAPI)
 class UMaterialInstanceDynamic : public UMaterialInstance
@@ -70,26 +69,6 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class UTexture* Value);
 
-	/** Set an MID texture parameter value */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetRuntimeVirtualTextureParameterValue(FName ParameterName, class URuntimeVirtualTexture* Value);
-
-	/** Set an MID texture parameter value using MPI (to allow access to layer parameters) */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetRuntimeVirtualTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
-
-	/** Set an MID material cache field parameter value */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetMaterialCacheFieldParameterValue(FName ParameterName, class UMaterialCacheField* Value);
-
-	/** As above, using MPI to allow access to layer parameters */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetMaterialCacheFieldParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value);
-
-	/** Set an MID texture parameter value */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetSparseVolumeTextureParameterValue(FName ParameterName, class USparseVolumeTexture* Value);
-
 	/** Get the current MID texture parameter value */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Texture Parameter Value", ScriptName = "GetTextureParameterValue"), Category="Rendering|Material")
 	ENGINE_API class UTexture* K2_GetTextureParameterValue(FName ParameterName);
@@ -97,22 +76,6 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	/** Get the current MID texture parameter value, using MPI (to allow access to layer parameters) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Texture Parameter Value By Info", ScriptName = "GetTextureParameterValueByInfo"), Category = "Rendering|Material")
 	ENGINE_API class UTexture* K2_GetTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo);
-
-	/** Set an MID texture collection parameter value */
-	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
-	ENGINE_API void SetTextureCollectionParameterValue(FName ParameterName, UTextureCollection* Value);
-
-	/** Set an MID texture collection parameter value using MPI (to allow access to layer parameters) */
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
-	ENGINE_API void SetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value);
-
-	/** Get the current MID texture collection parameter value, using MPI (to allow access to layer parameters) */
-	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Texture Collection Parameter Value By Info", ScriptName = "GetTextureCollectionParameterValueByInfo"), Category = "Rendering|Material")
-	ENGINE_API UTextureCollection* K2_GetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo);
-
-	/** Get the current MID texture collection parameter value */
-	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Texture Collection Parameter Value", ScriptName = "GetTextureCollectionParameterValue"), Category="Rendering|Material")
-	ENGINE_API UTextureCollection* K2_GetTextureCollectionParameterValue(FName ParameterName);
 
 	/** Set an MID vector parameter value */
 	UFUNCTION(BlueprintCallable, meta=(Keywords = "SetColorParameterValue"), Category="Rendering|Material")
@@ -184,14 +147,6 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	* Create a material instance dynamic parented to the specified material. [Optional] Specify name.
 	*/
 	static ENGINE_API UMaterialInstanceDynamic* Create( class UMaterialInterface* ParentMaterial, class UObject* InOuter, FName Name = NAME_None);
-
-	/**
-	 * Set the value of the given font parameter.  
-	 * @param ParameterName - The name of the font parameter
-	 * @param OutFontValue - New font value to set for this MIC
-	 * @param OutFontPage - New font page value to set for this MIC
-	 */
-	ENGINE_API void SetFontParameterValue(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
 
 	/** Remove all parameter values */
 	ENGINE_API void ClearParameterValues();

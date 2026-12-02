@@ -19,6 +19,7 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialModuleData.h"
@@ -2159,7 +2160,7 @@ static FValueRef EmitSubstrateHiddenConversion(FMaterialEmitter& Em, FValueRef M
 		return MaterialTranslation::EmitSubstrateDefaultSlab(Em);
 	}
 
-	USubsurfaceProfile* SSSProfile = MaterialInterface->GetSubsurfaceProfileRoot_Internal();
+	USubsurfaceProfile* SSSProfile = MaterialInterface->GetPartial<FMaterialInterfaceEngineData>().GetSubsurfaceProfileRoot_Internal();
 	const EMaterialShadingModel ShadingModel = MaterialInterface->GetShadingModels().GetFirstShadingModel();
 	const EMaterialDomain Domain = Em.GetMaterialDomain();
 

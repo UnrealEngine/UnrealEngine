@@ -5,11 +5,61 @@
 =============================================================================*/
 
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialEditorOnlyData.h"
+
 #include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "Cooker/CookCommandLine.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "EditorFramework/AssetImportData.h"
+#include "Engine/AssetUserData.h"
+#include "Engine/Scene.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureCollection.h"
+#include "Engine/TextureStreamingTypes.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "MaterialAsyncCacheTracker.h"
+#include "MaterialCachedData.h"
+#include "MaterialDomain.h"
+#include "MaterialShaderQualitySettings.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialHost.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
+#include "MeshBatch.h"
+#include "MeshUVChannelInfo.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
+#include "PrimitiveViewRelevance.h"
+#include "ProfilingDebugging/CookStats.h"
+#include "RenderUtils.h"
+#include "RenderingThread.h"
+#include "ShaderPlatformQualitySettings.h"
+#include "UObject/ArchiveCookContext.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/ICookInfo.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectSaveOverride.h"
+#include "UObject/Package.h"
+#include "UObject/PropertyPortFlags.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
+#include "UObject/UObjectIterator.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInterfaceBuildData.h"
+#endif
+
+#if WITH_EDITOR
+#include "Materials/MaterialCookHost.h"
+#include "Materials/MaterialInterfaceCookData.h"
+#include "Misc/AssetAccessRestrictions.h"
+#include "Misc/PackageName.h"
+#endif
 
 namespace UE::Materials::Private
 {
@@ -56,67 +106,6 @@ void IMaterial::UnregisterImplementer(UClass* Class)
 		return Implementer.Class == Class;
 	});
 }
-
-#include "MeshUVChannelInfo.h"
-#include "RenderingThread.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "PrimitiveViewRelevance.h"
-#include "MaterialShared.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialSharedPrivate.h"
-#include "UObject/AssetRegistryTagsContext.h"
-#include "UObject/ObjectSaveContext.h"
-#include "UObject/ObjectSaveOverride.h"
-#include "UObject/PropertyPortFlags.h"
-#include "UObject/UObjectIterator.h"
-#include "UObject/UE5ReleaseStreamObjectVersion.h"
-#include "EditorFramework/AssetImportData.h"
-#include "Engine/AssetUserData.h"
-#include "Engine/Texture2D.h"
-#include "Engine/World.h"
-#include "ObjectCacheEventSink.h"
-#include "Engine/SubsurfaceProfile.h"
-#include "Engine/SpecularProfile.h"
-#include "Engine/NeuralProfile.h"
-#include "Engine/ToonProfile.h"
-#include "Interfaces/ITargetPlatform.h"
-#include "Components/PrimitiveComponent.h"
-#include "ContentStreaming.h"
-#include "Streaming/SimpleStreamableAssetManager.h"
-#include "MeshBatch.h"
-#include "Engine/Scene.h"
-#include "RenderUtils.h"
-#include "TextureCompiler.h"
-#include "MaterialDomain.h"
-#include "MaterialShaderQualitySettings.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "ProfilingDebugging/CookStats.h"
-#include "ShaderPlatformQualitySettings.h"
-#include "ObjectCacheContext.h"
-#include "MaterialCachedData.h"
-#include "UObject/ArchiveCookContext.h"
-#include "UObject/Package.h"
-#include "ShaderCompiler.h"
-#include "UnrealEngine.h"
-#include "UObject/ObjectEditorOptionalSupport.h"
-#include "UObject/ICookInfo.h"
-#include "Async/UniqueLock.h"
-#include "Engine/TextureCollection.h"
-#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
-#include "AutoRTFM.h"
-#include "UObject/ObjectKey.h"
-
-#if WITH_EDITORONLY_DATA
-#include "Materials/MaterialInterfaceBuildData.h"
-#endif
-
-#if WITH_EDITOR
-#include "Materials/MaterialInterfaceCookData.h"
-#include "ObjectCacheEventSink.h"
-#include "Misc/AssetAccessRestrictions.h"
-#include "Misc/PackageName.h"
-#endif
-#include "MaterialAsyncCacheTracker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInterface)
 
@@ -183,8 +172,7 @@ bool IsCompatibleWithHairStrands(EShaderPlatform Platform, const FMaterialShader
 EMaterialQualityLevel::Type GetCurrentMaterialQualityLevelChecked()
 {
 	checkf(!IsRunningCookCommandlet(), TEXT("Calling GetCurrentMaterialQualityLevelChecked while inside a cook commandlet is not correct, as it will return the cookers MaterialQualityLevel and not the MaterialQualityLevel you are cooking for"));
-	check(GetCachedScalabilityCVars().bInitialized);
-	return GetCachedScalabilityCVars().MaterialQualityLevel;
+	return UE::Materials::GetMaterialHost().GetCachedMaterialQualityLevel();
 }
 
 static EMaterialGetParameterValueFlags MakeParameterValueFlags(bool bOveriddenOnly)
@@ -340,7 +328,7 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 		Struct->SerializeTaggedProperties(Ar, (uint8*)CachedExpressionData.Get(), Struct, nullptr);
 
 #if WITH_EDITOR
-		FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(this);
+		UE::Materials::GetMaterialHost().NotifyMaterialChanged(this);
 #endif
 	}
     // we don't consider bLoadedCachedExpressionData here because in editor we call UpdateCachedExpressionData which can
@@ -451,19 +439,22 @@ void UMaterialInterface::GetQualityLevelUsage(TArray<bool, TInlineAllocator<EMat
 	}
 	if (ShaderPlatform != SP_NumPlatforms)
 	{
-		const UShaderPlatformQualitySettings* MaterialQualitySettings = UMaterialShaderQualitySettings::Get()->GetShaderPlatformQualitySettings(ShaderPlatform);
-		for (int32 Quality = 0; Quality < EMaterialQualityLevel::Num; ++Quality)
+		UMaterialShaderQualitySettings* ShaderQualitySettings = UE::Materials::GetMaterialHost().GetMaterialShaderQualitySettings();
+		if (const UShaderPlatformQualitySettings* MaterialQualitySettings = ShaderQualitySettings ? ShaderQualitySettings->GetShaderPlatformQualitySettings(ShaderPlatform) : nullptr)
 		{
-			const FMaterialQualityOverrides& QualityOverrides = MaterialQualitySettings->GetQualityOverrides((EMaterialQualityLevel::Type)Quality);
-			if (bCooking && QualityOverrides.bDiscardQualityDuringCook)
+			for (int32 Quality = 0; Quality < EMaterialQualityLevel::Num; ++Quality)
 			{
-				OutQualityLevelsUsed[Quality] = false;
-			}
-			else if (QualityOverrides.bEnableOverride &&
-				QualityOverrides.HasAnyOverridesSet() &&
-				QualityOverrides.CanOverride(ShaderPlatform))
-			{
-				OutQualityLevelsUsed[Quality] = true;
+				const FMaterialQualityOverrides& QualityOverrides = MaterialQualitySettings->GetQualityOverrides((EMaterialQualityLevel::Type)Quality);
+				if (bCooking && QualityOverrides.bDiscardQualityDuringCook)
+				{
+					OutQualityLevelsUsed[Quality] = false;
+				}
+				else if (QualityOverrides.bEnableOverride &&
+					QualityOverrides.HasAnyOverridesSet() &&
+					QualityOverrides.CanOverride(ShaderPlatform))
+				{
+					OutQualityLevelsUsed[Quality] = true;
+				}
 			}
 		}
 	}
@@ -949,7 +940,7 @@ void UMaterialInterface::SetForceMipLevelsToBeResident( bool OverrideForceMiplev
 	GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
 	
 #if WITH_EDITOR
-	FTextureCompilingManager::Get().FinishCompilation(Textures);
+	UE::Materials::GetMaterialHost().FinishTextureCompilation(Textures);
 #endif
 
 	for ( int32 TextureIndex=0; TextureIndex < Textures.Num(); ++TextureIndex )
@@ -970,7 +961,7 @@ void UMaterialInterface::SetForceMipLevelsToBeResident( bool OverrideForceMiplev
 				Texture->bIgnoreStreamingMipBias = CVarAllowFastForceResident && CVarAllowFastForceResident->GetInt();
 				if (Texture->IsStreamable())
 				{
-					IStreamingManager::Get().GetRenderAssetStreamingManager().FastForceFullyResident(Texture);
+					UE::Materials::GetMaterialHost().FastForceTextureFullyResident(*Texture);
 				}
 			}
 		}
@@ -988,54 +979,9 @@ void UMaterialInterface::RecacheAllMaterialUniformExpressions(bool bRecreateUnif
 
 void UMaterialInterface::SubmitRemainingJobsForWorld(UWorld* World, EMaterialShaderPrecompileMode CompileMode)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInterface::SubmitRemainingJobsForWorld);
-
-	TSet<UMaterialInterface*> MaterialsToCache;
-	FObjectCacheContextScope ObjectCacheScope;
-
-	for (IPrimitiveComponent* PrimitiveComponentInterface : ObjectCacheScope.GetContext().GetPrimitiveComponents())
-	{
-		if (World && PrimitiveComponentInterface->GetWorld() != World)
-		{
-			continue;
-		}
-
-		if (PrimitiveComponentInterface->IsRenderStateCreated())
-		{
-			TObjectCacheIterator<UMaterialInterface> UsedMaterials = ObjectCacheScope.GetContext().GetUsedMaterials(PrimitiveComponentInterface);
-			for (UMaterialInterface* MaterialInterface : UsedMaterials)
-			{
-				if (MaterialInterface && !MaterialInterface->IsComplete())
-				{
-					MaterialsToCache.Add(MaterialInterface);
-				}
-			}
-		}
-	}
-
-	// Add UI and PP Materials.
-	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-	{
-		UMaterial* Material = It->GetMaterial();
-		if (Material &&
-			(Material->IsUIMaterial() || Material->IsPostProcessMaterial()) &&
-			!Material->IsComplete())
-		{
-			MaterialsToCache.Add(*It);
-		}
-	}
-
-	if (MaterialsToCache.Num())
-	{
-		FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::SyncWithRenderingThread);
-		for (UMaterialInterface* Material : MaterialsToCache)
-		{
-			// This is needed because CacheShaders blindly recreates uniform buffers
-			// which can only be done if the draw command is going to be re-cached.
-			UpdateContext.AddMaterialInterface(Material);
-			Material->CacheShaders(CompileMode);
-		}
-	}
+#if WITH_EDITOR
+	UE::Materials::GetMaterialHost().SubmitRemainingJobsForWorld(World, CompileMode);
+#endif
 }
 
 bool UMaterialInterface::IsReadyForFinishDestroy()
@@ -1055,7 +1001,7 @@ void UMaterialInterface::BeginDestroy()
 
 #if WITH_EDITOR
 	// The object cache needs to be notified when we're getting destroyed
-	FObjectCacheEventSink::NotifyMaterialDestroyed_Concurrent(this);
+	UE::Materials::GetMaterialHost().NotifyMaterialDestroyed(this);
 #endif
 }
 
@@ -1096,43 +1042,6 @@ void FMaterialCachedTexturesSamplingInfo::AddReferencedObjects(FReferenceCollect
 	for (FTextureSamplingInfo& Info : TextureSamplingInfos)
 	{
 		Collector.AddReferencedObject(Info.Texture);
-	}
-}
-
-void FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo(
-	const FBoxSphereBounds& ComponentBounds, const float ComponentScaling, const FMeshUVChannelInfo& InUVChannelData,
-	const EMaterialQualityLevel::Type& MaterialQualityLevel, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const
-{
-	const TArray<uint16>& Mapping = ShaderPlatformMapping.QualityMapping[MaterialQualityLevel];
-
-	for (const uint16& SamplingInfoIndex : Mapping)
-	{
-		check(TextureSamplingInfos.IsValidIndex(SamplingInfoIndex));
-		const FTextureSamplingInfo& TextureSamplingInfo = TextureSamplingInfos[SamplingInfoIndex];
-		check(TextureSamplingInfo.Texture);
-
-		const float TextureDensity = [&]
-		{
-			const float MaterialDensity = TextureSamplingInfo.GetTextureDensity(InUVChannelData);
-			// fallback based on FStreamingTextureLevelContext::ProcessMaterial
-			if (!MaterialDensity)
-			{
-				return InUVChannelData.LocalUVDensities[0];
-			}
-			return MaterialDensity;
-		}();
-
-		FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingTextures.AddDefaulted_GetRef();
-		Info.RenderAsset = TextureSamplingInfo.Texture;
-		Info.TexelFactor = TextureDensity * ComponentScaling;
-		Info.PackedRelativeBox = PackedRelativeBox_Identity;
-		UnpackRelativeBox(ComponentBounds, Info.PackedRelativeBox, Info.Bounds);
-
-		// checkSlow rather than ensure: this runs per-texture-per-primitive on every SSAM registration.
-		// The invariant is that TextureDensity (from the cache or UV fallback) and ComponentScaling are finite;
-		// non-finite values imply an upstream bug worth catching in Debug builds, not worth the per-call cost
-		// in Development/Test/Shipping.
-		checkSlow(FMath::IsFinite(Info.TexelFactor));
 	}
 }
 
@@ -1430,72 +1339,6 @@ bool UMaterialInterface::GetTextureParameterValue(const FHashedMaterialParameter
 	return false;
 }
 
-bool UMaterialInterface::GetTextureCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UTextureCollection*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::TextureCollection, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.TextureCollection;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetParameterCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UMaterialParameterCollection*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::ParameterCollection, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.ParameterCollection;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetRuntimeVirtualTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::RuntimeVirtualTexture, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.RuntimeVirtualTexture;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetMaterialCacheFieldParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UMaterialCacheField*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::MaterialCacheField, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.MaterialCacheField;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, USparseVolumeTexture*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::SparseVolumeTexture, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.SparseVolumeTexture;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UToonProfile*& OutValue, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutValue = Result.Value.ToonProfile;
-		return true;
-	}
-	return false;
-}
-
 #if WITH_EDITOR
 bool UMaterialInterface::GetTextureParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const
 {
@@ -1508,18 +1351,6 @@ bool UMaterialInterface::GetTextureParameterChannelNames(const FHashedMaterialPa
 	return false;
 }
 #endif
-
-bool UMaterialInterface::GetFontParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage, bool bOveriddenOnly) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterValue(EMaterialParameterType::Font, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
-	{
-		OutFontValue = Result.Value.Font.Value;
-		OutFontPage = Result.Value.Font.Page;
-		return true;
-	}
-	return false;
-}
 
 bool UMaterialInterface::GetParameterDefaultValue(EMaterialParameterType Type, const FMemoryImageMaterialParameterInfo& ParameterInfo, FMaterialParameterMetadata& OutValue) const
 {
@@ -1947,71 +1778,6 @@ bool UMaterialInterface::IsShadingModelFromMaterialExpression() const
 	return false;
 }
 
-USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfile_Internal() const
-{
-	return nullptr;
-}
-
-USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfileRoot_Internal() const
-{
-	return nullptr;
-}
-
-USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfileRoot_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
-USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfileOverride_Internal() const
-{
-	return nullptr;
-}
-
-USpecularProfile* UMaterialInterface::GetSpecularProfile_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
-USpecularProfile* UMaterialInterface::GetSpecularProfileOverride_Internal() const
-{
-	return nullptr;
-}
-
-UToonProfile* UMaterialInterface::GetToonProfile_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
-const FDefaultToonProfileEntry* UMaterialInterface::GetToonProfileEntry_Internal(uint32 Index) const
-{
-	return nullptr;
-}
-
-UToonProfile* UMaterialInterface::GetToonProfileOverride_Internal() const
-{
-	return nullptr;
-}
-
-UNeuralProfile* UMaterialInterface::GetNeuralProfile_Internal() const
-{
-	return nullptr;
-}
-
-uint32 UMaterialInterface::NumSubsurfaceProfileRoot_Internal() const
-{
-	return 0u;
-}
-
-uint32 UMaterialInterface::NumSpecularProfile_Internal() const
-{
-	return 0u;
-}
-
-uint32 UMaterialInterface::NumToonProfile_Internal() const
-{
-	return 0u;
-}
-
 bool UMaterialInterface::CastsRayTracedShadows() const
 {
 	return true;
@@ -2070,235 +1836,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 {
 	// no 0 pointer
 	check(&Proxy);
-
-	FMaterialShadingModelField MaterialShadingModels = GetShadingModels();
-
-	// For better performance we only update SubsurfaceProfileRT if the feature is used and substrate is not enabled
-	// When Substrate is enabled, this is ONLY used as an override for Subsurface Profile on material instance (override all Subsurface Profiles at once for now)
-	if (UseSubsurfaceProfile(MaterialShadingModels) && !Substrate::IsSubstrateEnabled())
-	{
-		USubsurfaceProfile* LocalSubsurfaceProfile = GetSubsurfaceProfile_Internal();
-		
-		FSubsurfaceProfileStruct Settings;
-		if (LocalSubsurfaceProfile)
-		{
-			Settings = LocalSubsurfaceProfile->Settings;
-		}
-
-		FMaterialRenderProxy* InProxy = &Proxy;
-		ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySubsurface)(
-		[Settings, LocalSubsurfaceProfile, InProxy](FRHICommandListImmediate& RHICmdList)
-		{
-			if (LocalSubsurfaceProfile)
-			{
-				const uint32 AllocationId = GSubsurfaceProfileTextureObject.AddOrUpdateProfile(Settings, LocalSubsurfaceProfile);
-				check(AllocationId >= 0 && AllocationId < MAX_SUBSURFACE_PROFILE_COUNT);
-			}
-			InProxy->SetSubsurfaceProfileRT(LocalSubsurfaceProfile/*, ParameterName */); // how to have a unique identifier?
-		});
-	}
-
-	UMaterial* Material = GetMaterial();
-	if (Material && Material->IsPostProcessMaterial())
-	{
-		struct FEntry
-		{
-			UNeuralProfile* Profile = nullptr;
-			FNeuralProfileStruct Setting;
-			FGuid Guid;
-		};
-		
-		UNeuralProfile* LocalNeuralProfile = GetNeuralProfile_Internal();
-		
-		if (LocalNeuralProfile)
-		{
-			FEntry Entry;
-			Entry.Profile = LocalNeuralProfile;
-			Entry.Setting = LocalNeuralProfile->Settings;
-			Entry.Guid = LocalNeuralProfile->Guid;
-
-			FMaterialRenderProxy* InProxy = &Proxy;
-			ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyNNEModelData)(
-				[LocalNeuralProfile, InProxy, Entry, Material](FRHICommandListImmediate& RHICmdList)
-				{
-					
-					const uint32 AllocationId = NeuralProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Setting);
-					check(AllocationId >= 0 && AllocationId < MAX_NEURAL_PROFILE_COUNT);
-
-					Material->NeuralProfileId = AllocationId;
-					
-					InProxy->SetNeuralProfileRT(LocalNeuralProfile);
-				});
-		}
-	}
-
-	if (Substrate::IsSubstrateEnabled())
-	{
-		FMaterialRenderProxy* InProxy = &Proxy;
-
-		// Specular profiles
-		{
-			struct FEntry
-			{
-				USpecularProfile* Profile = nullptr;
-				FSpecularProfileStruct Settings;
-				const FTextureReference* Texture = nullptr;
-				FGuid Guid;
-			};
-			TArray<FEntry> Entries;
-			for (int32 It = 0, Count = NumSpecularProfile_Internal(); It<Count; ++It)
-			{
-				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetSpecularProfile_Internal(It);
-				if (Entry.Profile)
-				{
-					Entry.Settings 	= Entry.Profile->Settings;
-					Entry.Guid 		= Entry.Profile->Guid;	
-					if (!Entry.Settings.IsProcedural())
-					{
-						Entry.Texture = &Entry.Profile->Settings.Texture->TextureReference;
-					}
-				}
-			}
-
-			USpecularProfile* SpecularProfileOverride = GetSpecularProfileOverride_Internal();
-			if (Entries.Num() > 0 || SpecularProfileOverride)
-			{
-				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySpecular)(
-				[InProxy, Entries, SpecularProfileOverride](FRHICommandListImmediate& RHICmdList)
-				{
-					for (const FEntry& Entry : Entries)
-					{
-						if (Entry.Profile)
-						{
-							const uint32 AllocationId = SpecularProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings, Entry.Texture);
-							check(AllocationId >= 0 && AllocationId < MAX_SPECULAR_PROFILE_COUNT);
-						}
-						InProxy->AddSpecularProfileRT(Entry.Profile);
-					}
-
-					if (SpecularProfileOverride)
-					{
-						const FTextureReference* SPOverrideTexture = nullptr;
-						if (!SpecularProfileOverride->Settings.IsProcedural() && SpecularProfileOverride->Settings.Texture)
-						{
-							SPOverrideTexture = &SpecularProfileOverride->Settings.Texture->TextureReference;
-						}
-
-						SpecularProfile::AddOrUpdateProfile(SpecularProfileOverride, SpecularProfileOverride->Guid, SpecularProfileOverride->Settings, SPOverrideTexture);
-					}
-
-					// Set the specular profile override using the default SpecularProfile pointer.
-					InProxy->SetSpecularProfileOverrideRT(SpecularProfileOverride);
-				});
-			}
-		}
-
-		// Subsurface profiles
-		{
-			struct FEntry
-			{
-				USubsurfaceProfile* Profile = nullptr;
-				FSubsurfaceProfileStruct Settings;
- 				FName ParameterName;
-			};
-			TArray<FEntry> Entries;
-			for (int32 It = 0, Count = NumSubsurfaceProfileRoot_Internal(); It < Count; ++It)
-			{
-				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetSubsurfaceProfileRoot_Internal(It);
-				if (Entry.Profile)
-				{
-					Entry.Settings = Entry.Profile->Settings;
-					Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
-				}
-			}
-			// For legacy materials not converted to Substrate, the SSS profiles array is not populated. 
-			// SSS is then retrieve from the legacy path
-			if (Entries.IsEmpty() && GetSubsurfaceProfile_Internal() != nullptr)
-			{
-				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetSubsurfaceProfile_Internal();
-				if (Entry.Profile)
-				{
-					Entry.Settings = Entry.Profile->Settings;
-					Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
-				}
-			}
-
-			USubsurfaceProfile* SubsurfaceProfileOverride = GetSubsurfaceProfileOverride_Internal();
-			FSubsurfaceProfileStruct SubsurfaceProfileOverrideSettings;
-			if (SubsurfaceProfileOverride)
-			{
-				SubsurfaceProfileOverrideSettings = SubsurfaceProfileOverride->Settings;
-			}
-
-			ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySubsurfaceProfiles)(
-			[InProxy, Entries, SubsurfaceProfileOverride, SubsurfaceProfileOverrideSettings](FRHICommandListImmediate& RHICmdList)
-			{
-				InProxy->ClearSubsurfaceProfileRT(); // Clear to not add duplicates when updating from the editor.
-				for (const FEntry& Entry : Entries)
-				{
-					if (Entry.Profile)
-					{
-						const uint32 AllocationId = GSubsurfaceProfileTextureObject.AddOrUpdateProfile(Entry.Settings, Entry.Profile);
-						check(AllocationId >= 0 && AllocationId < MAX_SUBSURFACE_PROFILE_COUNT);
-					}
-					InProxy->AddSubsurfaceProfileRT(Entry.Profile, Entry.ParameterName);
-				}
-
-				if (SubsurfaceProfileOverride)
-				{
-					GSubsurfaceProfileTextureObject.AddOrUpdateProfile(SubsurfaceProfileOverrideSettings, SubsurfaceProfileOverride);
-				}
-
-				// Set the subsurface profile override using the default SubsurfaceProfile pointer.
-				InProxy->SetSubsurfaceProfileRT(SubsurfaceProfileOverride);
-			});
-		}
-
-		// Toon profiles
-		{
-			struct FEntry
-			{
-				UToonProfile* Profile = nullptr;
-				FToonProfileStruct Settings;
-				FName ParameterName;
-				FGuid Guid;
-			};
-			TArray<FEntry> Entries;
-			for (int32 It = 0, Count = NumToonProfile_Internal(); It < Count; ++It)
-			{
-				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				const FDefaultToonProfileEntry* ToonProfileEntry = GetToonProfileEntry_Internal(It); // This is where Material and MaterialInstance parameter override are abstracted.
-				if (ToonProfileEntry && ToonProfileEntry->ToonProfile)
-				{
-					Entry.Profile = ToonProfileEntry->ToonProfile;
-					Entry.Settings = ToonProfileEntry->ToonProfile->Settings;
-					Entry.Guid = ToonProfileEntry->ToonProfile->Guid;
-					Entry.ParameterName = ToonProfileEntry->ParameterName;
-				}
-			}
-
-			if (Entries.Num() > 0)
-			{
-				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
-					[InProxy, Entries](FRHICommandListImmediate& RHICmdList)
-					{
-						InProxy->ClearToonProfileRT(); // Clear to not add duplicates when updating from the editor.
-						for (const FEntry& Entry : Entries)
-						{
-							if (Entry.Profile)
-							{
-								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings); 
-								check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
-							}
-							InProxy->AddToonProfileRT(Entry.Profile, Entry.ParameterName);
-						}
-					});
-			}
-		}
-	}
+	UE::Materials::GetMaterialHost().SyncMaterialRenderProxyProfiles(*this, Proxy);
 }
 
 #if WITH_EDITOR
@@ -2636,7 +2174,7 @@ void UMaterialInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #if WITH_EDITOR
 	if (ObjectSaveContext.IsCooking())
 	{
-		GShaderCompilerStats->IncrementMaterialCook();
+		UE::Materials::GetMaterialCookHost().IncrementMaterialCookStat();
 	}
 #endif // WITH_EDITOR
 }
@@ -3214,7 +2752,7 @@ bool UMaterialInterface::IsTexturesSamplingCacheGloballyEnabled()
 	{
 		return false;
 	}
-	return UE::Private::GEnableTexturesSamplingStreamingCache || FSimpleStreamableAssetManager::IsEnabled();
+	return UE::Private::GEnableTexturesSamplingStreamingCache || UE::Materials::GetMaterialHost().IsSimpleStreamableAssetManagerEnabled();
 }
 
 bool UMaterialInterface::CanCacheTexturesSamplingInfo() const

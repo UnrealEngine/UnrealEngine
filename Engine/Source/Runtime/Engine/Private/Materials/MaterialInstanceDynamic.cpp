@@ -5,23 +5,20 @@
 ==============================================================================*/
 
 #include "Materials/MaterialInstanceDynamic.h"
-#include "GameFramework/Actor.h"
-#include "Materials/Material.h"
-#include "UObject/Package.h"
-#include "Materials/MaterialInstanceSupport.h"
 #include "Async/Async.h"
-#include "ComponentRecreateRenderStateContext.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture.h"
-#include "Engine/TextureCollection.h"
 #include "HAL/IConsoleManager.h"
+#include "MaterialCachedData.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialHost.h"
+#include "Materials/MaterialInstanceDynamicEngineData.h"
+#include "Materials/MaterialInstanceSupport.h"
+#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
 #include "Misc/App.h"
 #include "Misc/RuntimeErrors.h"
-#include "UObject/UObjectIterator.h"
 #include "Misc/ScopeRWLock.h"
-#include "ObjectCacheEventSink.h"
-#include "MaterialCachedData.h"
-#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
 
@@ -98,9 +95,9 @@ static void OnMIDRenderProxyCreationModeChanged(IConsoleVariable*)
 		{
 			UE_LOGF(LogMaterial, Log, "r.Material.MIDRenderProxyCreationMode lowered to %d: materialized %d proxy-less material instances, recreating render state.", NewMode, NumMaterialized);
 			// Rebuilds cached draws the per-instance flush cannot reach; guarded for pre-engine-init CVar application.
-			if (GEngine)
+			if (UE::Materials::GetMaterialHost().IsEngineInitialized())
 			{
-				FGlobalComponentRecreateRenderStateContext RecreateContext;
+				UE::Materials::GetMaterialHost().RecreateAllRenderStates();
 			}
 		}
 
@@ -206,7 +203,7 @@ void UMaterialInstanceDynamic::UpdateCachedDataDynamic()
 	CacheTexturesSamplingInfo();
 
 #if WITH_EDITOR
-	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+	UE::Materials::GetMaterialHost().NotifyReferencedTextureChanged(this);
 #endif // WITH_EDITOR
 }
 
@@ -277,7 +274,7 @@ void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMat
 	}
 
 #if WITH_EDITOR
-	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+	UE::Materials::GetMaterialHost().NotifyReferencedTextureChanged(this);
 #endif // WITH_EDITOR
 }
 
@@ -303,13 +300,7 @@ UMaterialInstanceDynamic* UMaterialInstanceDynamic::Create(UMaterialInterface* P
 
 #if WITH_EDITOR
 			// try to rename to enhance construction script determinism:
-			AActor* OwningActor = Cast<AActor>(Outer);
-			if (!OwningActor)
-			{
-				OwningActor = Outer->GetTypedOuter<AActor>();
-			}
-
-			if (OwningActor && OwningActor->IsRunningUserConstructionScript())
+			if (UE::Materials::GetMaterialHost().IsRunningUserConstructionScript(*Outer))
 			{
 				bRenamed = true;
 				// a collision, we're going to move this existing mid to the transient package and claim the name 
@@ -463,34 +454,6 @@ void UMaterialInstanceDynamic::SetTextureParameterValueByInfo(const FMaterialPar
 	SetTextureParameterValueInternal(ParameterInfo, Value);
 }
 
-void UMaterialInstanceDynamic::SetRuntimeVirtualTextureParameterValue(FName ParameterName, class URuntimeVirtualTexture* Value)
-{
-	FMaterialParameterInfo ParameterInfo(ParameterName);
-	SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value);
-}
-
-void UMaterialInstanceDynamic::SetRuntimeVirtualTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value)
-{
-	SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value);
-}
-
-void UMaterialInstanceDynamic::SetMaterialCacheFieldParameterValue(FName ParameterName, class UMaterialCacheField* Value)
-{
-	FMaterialParameterInfo ParameterInfo(ParameterName);
-	SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
-}
-
-void UMaterialInstanceDynamic::SetMaterialCacheFieldParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value)
-{
-	SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
-}
-
-void UMaterialInstanceDynamic::SetSparseVolumeTextureParameterValue(FName ParameterName, class USparseVolumeTexture* Value)
-{
-	FMaterialParameterInfo ParameterInfo(ParameterName);
-	SetSparseVolumeTextureParameterValueInternal(ParameterInfo, Value);
-}
-
 UTexture* UMaterialInstanceDynamic::K2_GetTextureParameterValue(FName ParameterName)
 {
 	UTexture* Result = NULL;
@@ -504,35 +467,6 @@ UTexture* UMaterialInstanceDynamic::K2_GetTextureParameterValueByInfo(const FMat
 	UTexture* Result = NULL;
 	Super::GetTextureParameterValue(ParameterInfo, Result);
 	return Result;
-}
-
-void UMaterialInstanceDynamic::SetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
-{
-	SetTextureCollectionParameterValueInternal(ParameterInfo, Value);
-}
-
-void UMaterialInstanceDynamic::SetTextureCollectionParameterValue(FName ParameterName, UTextureCollection* Value)
-{
-	FMaterialParameterInfo ParameterInfo(ParameterName);
-	SetTextureCollectionParameterValueByInfo(ParameterInfo, Value);
-}
-
-UTextureCollection* UMaterialInstanceDynamic::K2_GetTextureCollectionParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo)
-{
-	UTextureCollection* Result = NULL;
-	Super::GetTextureCollectionParameterValue(ParameterInfo, Result);
-	return Result;
-}
-
-UTextureCollection* UMaterialInstanceDynamic::K2_GetTextureCollectionParameterValue(FName ParameterName)
-{
-	FMaterialParameterInfo ParameterInfo(ParameterName);
-	return K2_GetTextureCollectionParameterValueByInfo(ParameterInfo);
-}
-
-void UMaterialInstanceDynamic::SetFontParameterValue(const FMaterialParameterInfo& ParameterInfo,class UFont* FontValue,int32 FontPage)
-{
-	SetFontParameterValueInternal(ParameterInfo,FontValue,FontPage);
 }
 
 void UMaterialInstanceDynamic::ClearParameterValues()
@@ -730,14 +664,15 @@ void UMaterialInstanceDynamic::CopyInterpParameters(UMaterialInstance* Source)
 			SetTextureParameterValue(it.ParameterInfo.Name, it.ParameterValue);
 		}
 
+		FMaterialInstanceDynamicEngineData& EngineData = GetPartial<FMaterialInstanceDynamicEngineData>();
 		for (auto& it : Source->FontParameterValues)
 		{
-			SetFontParameterValue(it.ParameterInfo.Name, it.FontValue, it.FontPage);
+			EngineData.SetFontParameterValue(it.ParameterInfo.Name, it.FontValue, it.FontPage);
 		}
 
 		for (auto& it : Source->TextureCollectionParameterValues)
 		{
-			SetTextureCollectionParameterValue(it.ParameterInfo.Name, it.ParameterValue);
+			EngineData.SetTextureCollectionParameterValue(it.ParameterInfo.Name, it.ParameterValue);
 		}
 	}
 }
@@ -758,7 +693,7 @@ void UMaterialInstanceDynamic::CopyParameterOverrides(UMaterialInstance* Materia
 	}
 
 #if WITH_EDITOR
-	FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
+	UE::Materials::GetMaterialHost().NotifyReferencedTextureChanged(this);
 #endif
 
 	InitResourcesAfterOverrideCopy();

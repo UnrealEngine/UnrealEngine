@@ -5,6 +5,7 @@ TextureStreamingBuild.cpp : Contains definitions to build texture streaming data
 =============================================================================*/
 
 #include "DebugViewModeHelpers.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/Level.h"
@@ -794,7 +795,7 @@ void FStreamingTextureLevelContext::ProcessMaterial(const FBoxSphereBounds& Comp
 #endif
 		if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = MaterialData.Material->GetCachedTexturesSamplingInfo())
 		{
-			CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(ComponentBounds, ComponentScaling, *MaterialData.UVChannelData, QualityLevel, OutStreamingTextures);
+			UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, ComponentBounds, ComponentScaling, *MaterialData.UVChannelData, QualityLevel, OutStreamingTextures);
 		}
 		// This is a legacy code path that is not expected to run on worker threads.
 		else if (IsInGameThread() || IsInParallelGameThread())

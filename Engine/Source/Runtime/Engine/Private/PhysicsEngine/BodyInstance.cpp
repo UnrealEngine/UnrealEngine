@@ -11,6 +11,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Collision.h"
 #include "Materials/MaterialInterface.h"
@@ -3290,7 +3291,7 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 				UPhysicalMaterial* PhysMatFromMaterial = NULL;
 				if (UMaterialInterface* Material = EffectiveBodyInstanceOwner ? EffectiveBodyInstanceOwner->GetPhysicsMaterialBase() : nullptr)
 				{
-					PhysMatFromMaterial = Material->GetPhysicalMaterial();
+					PhysMatFromMaterial = Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial();
 				}
 
 				if (PhysMatFromMaterial != NULL)
@@ -3397,7 +3398,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 					UMaterialInterface* Material = EffectiveBodyInstanceOwner->GetMaterial(MatIdx);
 					if (Material)
 					{
-						PhysMat = Material->GetPhysicalMaterial();
+						PhysMat = Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial();
 					}
 
 					OutPhysMaterials[MatIdx] = PhysMat;
@@ -3409,7 +3410,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 
 						if (Material)
 						{
-							PhysMatMask = Material->GetPhysicalMaterialMask();
+							PhysMatMask = Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterialMask();
 							if (PhysMatMask)
 							{
 								PhysMatMap = Material;

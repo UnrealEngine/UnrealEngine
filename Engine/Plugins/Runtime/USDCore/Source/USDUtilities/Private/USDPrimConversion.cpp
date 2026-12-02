@@ -2,6 +2,7 @@
 
 #include "USDPrimConversion.h"
 
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAssetUserData.h"
 #include "USDAttributeUtils.h"
@@ -6256,7 +6257,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 						// Only care about animation on first SVT parameter
 						const FMaterialParameterInfo& Info = ParameterInfo[0];
 						USparseVolumeTexture* SparseVolumeTexture = nullptr;
-						if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
+						if (CurrentMaterial->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 						{
 							if (SparseVolumeTexture->GetNumFrames() > 1)
 							{

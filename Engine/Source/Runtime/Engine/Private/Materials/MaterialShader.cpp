@@ -1,34 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShader.h"
-#include "MaterialShared.h"
+
+#include "DataDrivenShaderPlatformInfo.h"
+#include "GlobalShaderMapCompiling.h"
+#include "MaterialDomain.h"
 #include "MaterialShaderMapLayout.h"
-#include "Materials/MaterialSharedPrivate.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "MeshMaterialShader.h"
 #include "MeshMaterialShaderType.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "MaterialDomain.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
-#include "PSOPrecache.h"
-#include "PSOPrecacheMaterial.h"
-#include "PSOPrecacheValidation.h"
 #include "RenderUtils.h"
-#include "SceneTexturesConfig.h"
 #include "Serialization/PropertyMetadata.h"
 #include "ShaderCodeLibrary.h"
-#include "ShaderCompiler.h"
 #include "ShaderSerialization.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
-#if WITH_ODSC
-#include "ODSC/ODSCManager.h"
-#endif
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERCORE_API, Shaders);
 
@@ -969,7 +964,15 @@ void FMaterialShaderMap::LoadForRemoteRecompile(FArchive& Ar, EShaderPlatform Sh
 		}
 
 #if WITH_ODSC
-		FODSCManager::RegisterMaterialShaderMaps(MaterialName, LoadedShaderMaps);
+		{
+			TArray<FMaterialShaderMap*, TInlineAllocator<8>> RawShaderMaps;
+			RawShaderMaps.Reserve(LoadedShaderMaps.Num());
+			for (const TRefCountPtr<FMaterialShaderMap>& ShaderMap : LoadedShaderMaps)
+			{
+				RawShaderMaps.Add(ShaderMap.GetReference());
+			}
+			UE::Materials::GetMaterialHost().RegisterODSCMaterialShaderMaps(MaterialName, RawShaderMaps);
+		}
 #endif
 
 		UMaterialInterface* MatchingMaterial = FindObject<UMaterialInterface>(nullptr, *MaterialName);
@@ -1059,7 +1062,7 @@ bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, co
 		return false;
 	}
 #if WITH_EDITOR
-	QueueLateShaderMaterialRecompile(Material);
+	UE::Materials::GetMaterialHost().QueueLateShaderMaterialRecompile(Material);
 #endif
 	return true;
 }
@@ -1190,67 +1193,8 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterialPSOPrecacheParams& PrecacheParams)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::CollectPSOPrecacheData);
-
-	// Shouldn't get here if the type doesn't support precaching
-	check(PrecacheParams.VertexFactoryData.VertexFactoryType == nullptr || PrecacheParams.VertexFactoryData.VertexFactoryType->SupportsPSOPrecaching());
-
-#if PSO_PRECACHING_VALIDATE
-	ConditionalBreakOnPSOPrecacheMaterial(*PrecacheParams.Material, INDEX_NONE);
-#endif // PSO_PRECACHING_VALIDATE
-
-	// Has data for this VF type
-	const FMaterialShaderMapContent* LocalContent = GetContent();
-	if (LocalContent == nullptr)
-	{
-		return FPSOPrecacheDataArray();
-	}
-
-	// Check if all shader chunks for this shader map are resolved (i.e. IoStore chunks are installed).
-	// If not, bail out early to avoid a fatal error in GetResultOrDie when creating shaders from unresolved chunks.
-	// The higher-level rendering system will use the shader map once it becomes resolved, so we only risk a hitch.
-	if (!ensureMsgf(GetResource() && GetResource()->IsResolved(), TEXT("Shadermap resource '%s' is not resolved during PSO precaching"), PrecacheParams.Material ? *PrecacheParams.Material->GetAssetName() : TEXT("<Unknown>")))
-	{
-		return FPSOPrecacheDataArray();
-	}
-
-	bool bHasShaderMapForVFType = PrecacheParams.Material->IsUIMaterial() || (PrecacheParams.VertexFactoryData.VertexFactoryType && LocalContent->GetMeshShaderMap(PrecacheParams.VertexFactoryData.VertexFactoryType->GetHashedName()));
-	if (!bHasShaderMapForVFType)
-	{
-		return FPSOPrecacheDataArray();
-	}
-
-	// Only feature level is currently set as init settings - rest is default
-	// (multiview & alpha channel not taken into account here)
-	FSceneTexturesConfigInitSettings SceneTexturesConfigInitSettings;
-	SceneTexturesConfigInitSettings.FeatureLevel = PrecacheParams.FeatureLevel;
-
-	FSceneTexturesConfig SceneTexturesConfig;
-	SceneTexturesConfig.Init(SceneTexturesConfigInitSettings);
-
-	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(PrecacheParams.FeatureLevel);
-
 	FPSOPrecacheDataArray PSOInitializers;
-	PSOInitializers.Reserve(32);
-	
-	for (int32 Index = 0; Index < FPSOCollectorCreateManager::GetPSOCollectorCount(ShadingPath); ++Index)
-	{
-		PSOCollectorCreateFunction CreateFunction = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, Index);
-		if (CreateFunction)
-		{
-			IPSOCollector* PSOCollector = CreateFunction(PrecacheParams.FeatureLevel);
-			if (PSOCollector != nullptr)
-			{
-#if PSO_PRECACHING_VALIDATE
-				ConditionalBreakOnPSOPrecacheMaterial(*PrecacheParams.Material, Index);
-#endif // PSO_PRECACHING_VALIDATE
-
-				PSOCollector->CollectPSOInitializers(SceneTexturesConfig, *PrecacheParams.Material, PrecacheParams.VertexFactoryData, PrecacheParams.PrecachePSOParams, PSOInitializers);
-				delete PSOCollector;
-			}
-		}
-	}
-
+	UE::Materials::GetMaterialHost().CollectPSOPrecacheData(*this, PrecacheParams, PSOInitializers);
 	return PSOInitializers;
 }
 
@@ -1508,10 +1452,10 @@ FMaterialShaderMap::~FMaterialShaderMap()
 	check(bDeletedThroughDeferredCleanup);
 	check(!bRegistered);
 #if ALLOW_SHADERMAP_DEBUG_DATA
-	if(GShaderCompilerStats != 0 && GetContent())
+	if (GetContent())
 	{
 		FString Name = GetFriendlyName();
-		GShaderCompilerStats->RegisterCookedShaders(GetShaderNum(), CompileTime, GetShaderPlatform(), Name, GetDebugDescription());
+		UE::Materials::GetMaterialHost().RegisterCookedShaderStats(GetShaderNum(), CompileTime, GetShaderPlatform(), Name, GetDebugDescription());
 	}
 	{
 		FScopeLock AllMatSMAccess(&AllMaterialShaderMapsGuard);

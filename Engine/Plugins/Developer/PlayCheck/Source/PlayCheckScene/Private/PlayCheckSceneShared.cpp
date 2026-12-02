@@ -26,6 +26,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Misc/DefaultValueHelper.h"
 #include "PlayCheckSceneSnapshot.h"
 #include "UObject/Package.h"
@@ -273,7 +274,7 @@ namespace
 			return Texture != nullptr ? Texture->GetPathName() : FString(TEXT("None"));
 		}
 		URuntimeVirtualTexture* VirtualTexture = nullptr;
-		if (Material.GetRuntimeVirtualTextureParameterValue(Info, VirtualTexture))
+		if (Material.GetPartial<FMaterialInterfaceEngineData>().GetRuntimeVirtualTextureParameterValue(Info, VirtualTexture))
 		{
 			return VirtualTexture != nullptr ? VirtualTexture->GetPathName() : FString(TEXT("None"));
 		}

@@ -2,6 +2,7 @@
 
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "Chaos/CollisionConvexMesh.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "CollisionShape.h"
 #include "Physics/Experimental/ChaosInterfaceUtils.h"
@@ -859,7 +860,7 @@ void FPhysInterface_Chaos::SetMaterials(const FPhysicsShapeHandle& InShape, cons
 				NewMaterialMaskHandles.Add(MaterialMaskData.PhysicalMaterialMask->GetPhysicsMaterialMask());
 				for(int i = 0; i < EPhysicalMaterialMaskColor::MAX; i++)
 				{
-					if(UPhysicalMaterial* MapMat = MaterialMaskData.PhysicalMaterialMap->GetPhysicalMaterialFromMap(i))
+					if(UPhysicalMaterial* MapMat = MaterialMaskData.PhysicalMaterialMap->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterialFromMap(i))
 					{
 						NewMaterialMaskMaps.Emplace(MaskMapMatIdx);
 						MaskMapMatIdx++;
@@ -892,7 +893,7 @@ void FPhysInterface_Chaos::SetMaterials(const FPhysicsShapeHandle& InShape, cons
 				{
 					for (int i = 0; i < EPhysicalMaterialMaskColor::MAX; i++)
 					{
-						if (UPhysicalMaterial* MapMat = MaterialMaskData.PhysicalMaterialMap->GetPhysicalMaterialFromMap(i))
+						if (UPhysicalMaterial* MapMat = MaterialMaskData.PhysicalMaterialMap->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterialFromMap(i))
 						{
 							NewMaterialMaskMaterialHandles.Add(MapMat->GetPhysicsMaterial());
 						}

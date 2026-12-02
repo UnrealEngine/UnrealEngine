@@ -42,10 +42,6 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	UPROPERTY(EditAnywhere, Category = PhysicalMaterial)
 	TObjectPtr<class UPhysicalMaterialMask> PhysMaterialMask;
 
-	// Begin UMaterialInterface interface.
-	ENGINE_API virtual UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
-	// End UMaterialInterface interface.
-
 	/** Get the scalar (float) parameter value from an MIC */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Scalar Parameter Value", ScriptName = "GetScalarParameterValue", Keywords = "GetFloatParameterValue"), Category="Rendering|Material")
 	float K2_GetScalarParameterValue(FName ParameterName);
@@ -53,10 +49,6 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	/** Get the MIC texture parameter value */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Texture Parameter Value", ScriptName = "GetTextureParameterValue"), Category="Rendering|Material")
 	class UTexture* K2_GetTextureParameterValue(FName ParameterName);
-
-	/** Get the MIC texture collection parameter value */
-	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Texture Collection Parameter Value", ScriptName = "GetTextureCollectionParameterValue"), Category="Rendering|Material")
-	class UTextureCollection* K2_GetTextureCollectionParameterValue(FName ParameterName);
 
 	/** Get the MIC vector parameter value */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Vector Parameter Value", ScriptName = "GetVectorParameterValue", Keywords = "GetColorParameterValue"), Category="Rendering|Material")

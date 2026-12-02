@@ -8,6 +8,7 @@
 #include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialInstanceDynamic.h" // for 'dummy' materials to hold physical materials
 #include "MeshPartitionModule.h"
@@ -404,7 +405,7 @@ public:
 			{
 				continue;
 			}
-			if (UPhysicalMaterial* PhysMat = InComponent->PhysicsOnlyMaterials[MatIdx]->GetPhysicalMaterial())
+			if (UPhysicalMaterial* PhysMat = InComponent->PhysicsOnlyMaterials[MatIdx]->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterial())
 			{
 				PhysicsMaterialColors[MatIdx] = PhysMat->DebugColor.ToFColor(/*bSRGB = */false);
 			}

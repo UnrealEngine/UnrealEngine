@@ -3,6 +3,7 @@
 #include "MaterialInstanceEditor.h"
 
 #include "Materials/MaterialInstanceConstantBuildData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Widgets/Text/STextBlock.h"
 #include "EngineGlobals.h"
 #include "Engine/Texture.h"
@@ -1539,7 +1540,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 					if (RuntimeVirtualTextureParameterValue && RuntimeVirtualTextureParameterValue->ExpressionId.IsValid())
 					{
 						URuntimeVirtualTexture* RuntimeVirtualTexture = NULL;
-						MaterialEditorInstance->SourceInstance->GetRuntimeVirtualTextureParameterValue(RuntimeVirtualTextureParameterValue->ParameterInfo, RuntimeVirtualTexture);
+						MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetRuntimeVirtualTextureParameterValue(RuntimeVirtualTextureParameterValue->ParameterInfo, RuntimeVirtualTexture);
 						if (RuntimeVirtualTexture)
 						{
 							UMaterialExpressionRuntimeVirtualTextureSampleParameter* Expression = nullptr;
@@ -1593,7 +1594,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 					if (SparseVolumeTextureParameterValue && SparseVolumeTextureParameterValue->ExpressionId.IsValid())
 					{
 						USparseVolumeTexture* SparseVolumeTexture = NULL;
-						MaterialEditorInstance->SourceInstance->GetSparseVolumeTextureParameterValue(SparseVolumeTextureParameterValue->ParameterInfo, SparseVolumeTexture);
+						MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(SparseVolumeTextureParameterValue->ParameterInfo, SparseVolumeTexture);
 						if (SparseVolumeTexture)
 						{
 							UMaterialExpressionSparseVolumeTextureSampleParameter* Expression = nullptr;
@@ -1616,7 +1617,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 					if (ToonProfileParameterValue && ToonProfileParameterValue->ExpressionId.IsValid())
 					{
 						UToonProfile* ToonProfile = NULL;
-						MaterialEditorInstance->SourceInstance->GetToonProfileParameterValue(ToonProfileParameterValue->ParameterInfo, ToonProfile);
+						MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceEngineData>().GetToonProfileParameterValue(ToonProfileParameterValue->ParameterInfo, ToonProfile);
 						if (ToonProfile)
 						{
 							UMaterialExpressionSubstrateToonProfileParameter* Expression = nullptr;

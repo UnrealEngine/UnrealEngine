@@ -7,6 +7,7 @@
 #include "EngineLogs.h"
 #include "EngineModule.h"
 #include "HAL/LowLevelMemStats.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Rendering/RayTracingWPO.h"
@@ -3884,7 +3885,7 @@ void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBound
 
 			if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
 			{
-				CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, UVChannelData, QualityLevel, OutStreamableRenderAssets);
+				UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, InPrimitiveBounds, ComponentScaling, UVChannelData, QualityLevel, OutStreamableRenderAssets);
 			}
 			else
 			{

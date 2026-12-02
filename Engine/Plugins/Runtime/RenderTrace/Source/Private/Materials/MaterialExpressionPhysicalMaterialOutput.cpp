@@ -5,6 +5,8 @@
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEngineData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
@@ -39,7 +41,7 @@ const UPhysicalMaterial* UMaterialExpressionPhysicalMaterialOutput::GetInputMate
 {
 	if (Material != nullptr)
 	{
-		return Material->GetPhysicalMaterialFromMap(Index);
+		return Material->GetPartial<FMaterialInterfaceEngineData>().GetPhysicalMaterialFromMap(Index);
 	}
 	return nullptr;
 }
@@ -54,7 +56,7 @@ void UMaterialExpressionPhysicalMaterialOutput::FillMaterialNames()
 		{
 			MaterialArray.Add(Input.PhysicalMaterial);
 		}
-		Material->SetRenderTracePhysicalMaterialOutputs(MaterialArray);
+		Material->GetPartial<FMaterialEngineData>().SetRenderTracePhysicalMaterialOutputs(MaterialArray);
 	}
 }
 

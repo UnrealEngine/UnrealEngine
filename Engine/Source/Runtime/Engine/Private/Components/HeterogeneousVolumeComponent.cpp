@@ -4,6 +4,8 @@
 
 #include "Components/BillboardComponent.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamicEngineData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Stats/Stats.h"
 #include "HeterogeneousVolumeInterface.h"
 #include "LocalVertexFactory.h"
@@ -443,7 +445,7 @@ USparseVolumeTexture* UHeterogeneousVolumeComponent::GetSparseVolumeTexture(UMat
 		// Get the SVT object
 		if (ParameterInfo.IsValidIndex(ParameterIndex))
 		{
-			MaterialInterface->GetSparseVolumeTextureParameterValue(ParameterInfo[ParameterIndex], SparseVolumeTexture);
+			MaterialInterface->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(ParameterInfo[ParameterIndex], SparseVolumeTexture);
 		}
 
 		// The SVT in MaterialInterface might be a frame of a UStreamableSparseVolumeTexture. In that case we try to get the owning SVT object.
@@ -709,7 +711,7 @@ void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 				}
 			}
 
-			MaterialInstanceDynamic->SetSparseVolumeTextureParameterValue(SVTParameterName, SparseVolumeTextureFrame);
+			MaterialInstanceDynamic->GetPartial<FMaterialInstanceDynamicEngineData>().SetSparseVolumeTextureParameterValue(SVTParameterName, SparseVolumeTextureFrame);
 		}
 	}
 }

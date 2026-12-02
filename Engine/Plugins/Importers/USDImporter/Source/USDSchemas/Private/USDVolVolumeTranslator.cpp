@@ -2,6 +2,8 @@
 
 #include "USDVolVolumeTranslator.h"
 
+#include "Materials/MaterialInstanceDynamicEngineData.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "Objects/USDPrimLinkCache.h"
 #include "USDAssetImportData.h"
 #include "USDAssetUserData.h"
@@ -556,7 +558,7 @@ namespace UE::UsdVolVolumeTranslator::Private
 			}
 			else if (UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(MaterialInstance))
 			{
-				Dynamic->SetSparseVolumeTextureParameterValue(*Pair.Key, Pair.Value->SparseVolumeTexture);
+				Dynamic->GetPartial<FMaterialInstanceDynamicEngineData>().SetSparseVolumeTextureParameterValue(*Pair.Key, Pair.Value->SparseVolumeTexture);
 			}
 		}
 	}
@@ -994,7 +996,7 @@ void FUsdVolVolumeTranslator::UpdateComponents(USceneComponent* SceneComponent)
 			{
 				const FMaterialParameterInfo& Info = ParameterInfo[0];
 				USparseVolumeTexture* SparseVolumeTexture = nullptr;
-				if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
+				if (CurrentMaterial->GetPartial<FMaterialInterfaceEngineData>().GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 				{
 					if (SparseVolumeTexture->GetNumFrames() > 1)
 					{

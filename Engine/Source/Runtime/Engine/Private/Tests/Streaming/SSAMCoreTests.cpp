@@ -102,6 +102,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Materials/MaterialInterfaceEngineData.h"
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SSAMTestTypes.h"
@@ -3277,7 +3278,7 @@ namespace SSAMTests
 		const float UVDensity = 64.f;
 
 		TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
-		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
+		UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*Cache, Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
 
 		for (UTexture* Texture : StreamableTextures)
 		{
@@ -3291,7 +3292,7 @@ namespace SSAMTests
 		// Without any usable density the texture is still reported, with a zero texel factor. SSAM drops
 		// such an entry at registration unless the primitive forces mip streaming, which needs the entry.
 		TArray<FStreamingRenderAssetPrimitiveInfo> ZeroDensityInfos;
-		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(0.f), QualityLevel, ZeroDensityInfos);
+		UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*Cache, Bounds, 1.f, FMeshUVChannelInfo(0.f), QualityLevel, ZeroDensityInfos);
 		for (UTexture* Texture : StreamableTextures)
 		{
 			const FStreamingRenderAssetPrimitiveInfo* Info = ZeroDensityInfos.FindByPredicate([Texture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == Texture; });
@@ -3457,7 +3458,7 @@ namespace SSAMTests
 		const float UVDensity = 64.f;
 
 		TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
-		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
+		UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*Cache, Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
 
 		const FStreamingRenderAssetPrimitiveInfo* Info = StreamingInfos.FindByPredicate([SwappedTexture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == SwappedTexture; });
 		if (TestNotNull(TEXT("Texture set on the instance is reported by its published cache"), Info))
@@ -3577,7 +3578,7 @@ namespace SSAMTests
 				return false;
 			}
 			TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
-			Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, UVChannelInfo, QualityLevel, StreamingInfos);
+			UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*Cache, Bounds, 1.f, UVChannelInfo, QualityLevel, StreamingInfos);
 			return StreamingInfos.ContainsByPredicate([CompilingTexture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == CompilingTexture; });
 		};
 

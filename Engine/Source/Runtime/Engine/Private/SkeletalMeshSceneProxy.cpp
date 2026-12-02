@@ -4,6 +4,7 @@
 #include "Animation/MorphTarget.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineModule.h"
+#include "Materials/MaterialInterfaceEngineData.h"
 #include "PrimitiveSceneInfo.h"
 #include "RendererInterface.h"
 #include "Engine/MaterialOverlayHelper.h"
@@ -508,7 +509,7 @@ void FSkeletalMeshSceneProxy::GetMaterialStreamableRenderAssetInfo(const IMateri
 	if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = Material.GetCachedTexturesSamplingInfo())
 	{
 		// Scales the material texture entries only, not the mesh entry.
-		CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, StreamingDistanceMultiplier, *UsedUVChannelData, QualityLevel, OutStreamableRenderAssets);
+		UE::MaterialEngine::GetStreamingRenderAssetPrimitiveInfo(*CachedSamplingInfo, InPrimitiveBounds, StreamingDistanceMultiplier, *UsedUVChannelData, QualityLevel, OutStreamableRenderAssets);
 	}
 	else
 	{
