@@ -264,7 +264,8 @@ bool FGameplayAbilitiesEditorSubsystemComponentsTest::RunTest(const FString& Par
 			&& Subsystem->FindGameplayEffectComponent(Child.Get(), UBlockAbilityTagsGameplayEffectComponent::StaticClass()) == nullptr);
 		TestTrue(TEXT("Undoing the child's own removal gives it back the component it held"), GEditor->UndoTransaction()
 			&& Subsystem->GetGameplayEffectComponents(Child.Get()).Contains(ChildOwnBlockTags));
-		TestTrue(TEXT("Redoing the removal and the parent's addition restores the copy"), GEditor->RedoTransaction() && GEditor->RedoTransaction()
+		TestTrue(TEXT("The child's removal can be redone"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redoing the parent's addition after the removal restores the copy"), GEditor->RedoTransaction()
 			&& !Subsystem->GetGameplayEffectComponents(Child.Get()).Contains(ChildOwnBlockTags)
 			&& Subsystem->FindGameplayEffectComponent(Child.Get(), UBlockAbilityTagsGameplayEffectComponent::StaticClass()) == ChildBlockTags);
 		FKismetEditorUtilities::CompileBlueprint(Blueprint.Get());
