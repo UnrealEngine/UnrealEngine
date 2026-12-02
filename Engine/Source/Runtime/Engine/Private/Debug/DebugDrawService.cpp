@@ -10,13 +10,11 @@
 
 FTransactionallySafeCriticalSection UDebugDrawService::DelegatesLock;
 
-TArray<UDebugDrawService::FDebugDrawMulticastDelegate> UDebugDrawService::Delegates;
-FEngineShowFlags UDebugDrawService::ObservedFlags(ESFIM_Editor);
+TIndirectArray<UDebugDrawService::FFlagDelegates> UDebugDrawService::Delegates;
 
 UDebugDrawService::UDebugDrawService(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	Delegates.Reserve(sizeof(FEngineShowFlags)*8);
 }
 
 FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawDelegate& NewDelegate)
@@ -24,38 +22,45 @@ FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawD
 	const int32 Index = FEngineShowFlags::FindIndexByName(Name);
 
 	FDelegateHandle Result;
+
 	if (Index != INDEX_NONE)
 	{
 		UE::TScopeLock ScopeLock(DelegatesLock);
-		if (Index >= Delegates.Num())
+
+		// Keep the entries sorted by flag index, which is the order Draw broadcasts them in
+		int32 Position = 0;
+
+		while (Position < Delegates.Num() && Delegates[Position].FlagIndex < (uint32)Index)
 		{
-			Delegates.AddZeroed(Index - Delegates.Num() + 1);
+			++Position;
 		}
-		Result = Delegates[Index].Add(NewDelegate);
-		ObservedFlags.SetSingleFlag(Index, true);
+
+		if (Position == Delegates.Num() || Delegates[Position].FlagIndex != (uint32)Index)
+		{
+			Delegates.Insert(new FFlagDelegates{ (uint32)Index }, Position);
+		}
+
+		Result = Delegates[Position].Delegate.Add(NewDelegate);
 	}
+
 	return Result;
 }
 
 void UDebugDrawService::Unregister(const FDelegateHandle HandleToRemove)
 {
 	UE::TScopeLock ScopeLock(DelegatesLock);
-	for (int32 Flag = 0; Flag < Delegates.Num(); ++Flag)
-	{
-		FDebugDrawMulticastDelegate& MulticastDelegate = Delegates[Flag];
-		if (MulticastDelegate.Remove(HandleToRemove))
-		{
-			if (MulticastDelegate.IsBound() == false)
-			{
-				ObservedFlags.SetSingleFlag(Flag, false);
-			}
 
+	// Keep empty entries so a delegate can unregister while Draw iterates them
+	for (FFlagDelegates& FlagDelegates : Delegates)
+	{
+		if (FlagDelegates.Delegate.Remove(HandleToRemove))
+		{
 			break;
 		}
-	}	
+	}
 }
 
-void UDebugDrawService::Draw(const FEngineShowFlags Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject, APlayerController* PlayerController)
+void UDebugDrawService::Draw(const FEngineShowFlags& Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject, APlayerController* PlayerController)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Service_Draw_View);
 
@@ -79,7 +84,7 @@ void UDebugDrawService::Draw(const FEngineShowFlags Flags, FViewport* Viewport, 
 	Draw(Flags, CanvasObject, PlayerController);
 }
 
-void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas, APlayerController* PlayerController)
+void UDebugDrawService::Draw(const FEngineShowFlags& Flags, UCanvas* Canvas, APlayerController* PlayerController)
 {
 	if (Canvas == nullptr || Canvas->Canvas == nullptr)
 	{
@@ -89,13 +94,26 @@ void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas, APla
 	UE::TScopeLock ScopeLock(DelegatesLock);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Service_Broadcast);
-	for (int32 FlagIndex = 0; FlagIndex < Delegates.Num(); ++FlagIndex)
-	{
-		FDebugDrawMulticastDelegate& MulticastDelegate = Delegates[FlagIndex];
 
-		if (Flags.GetSingleFlag(FlagIndex) && ObservedFlags.GetSingleFlag(FlagIndex))
+	// Index loop because a delegate may register another one while it's broadcast
+	for (int32 Idx = 0; Idx < Delegates.Num(); ++Idx)
+	{
+		FFlagDelegates& FlagDelegates = Delegates[Idx];
+
+		if (Flags.GetSingleFlag(FlagDelegates.FlagIndex))
 		{
-			MulticastDelegate.Broadcast(Canvas, PlayerController);
+			const int32 NumBeforeBroadcast = Delegates.Num();
+
+			FlagDelegates.Delegate.Broadcast(Canvas, PlayerController);
+
+			// A registration may have inserted an entry before this one
+			if (Delegates.Num() != NumBeforeBroadcast)
+			{
+				while (&Delegates[Idx] != &FlagDelegates)
+				{
+					++Idx;
+				}
+			}
 		}
 	}
 }

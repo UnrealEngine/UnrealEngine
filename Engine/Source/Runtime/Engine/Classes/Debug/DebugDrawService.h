@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ShowFlags.h"
+#include "Containers/IndirectArray.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "DebugDrawService.generated.h"
@@ -26,10 +27,10 @@ class UDebugDrawService : public UBlueprintFunctionLibrary
 	static ENGINE_API void Unregister(FDelegateHandle HandleToRemove);
 
 	/** Draws debug canvas that has already been initialized to a viewport */
-	static ENGINE_API void Draw(const FEngineShowFlags Flags, UCanvas* Canvas, APlayerController* PlayerController = nullptr);
+	static ENGINE_API void Draw(const FEngineShowFlags& Flags, UCanvas* Canvas, APlayerController* PlayerController = nullptr);
 
 	/** Initialize a debug canvas object then calls above draw. If CanvasObject is null it will find/create it for you */
-	static ENGINE_API void Draw(const FEngineShowFlags Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject = nullptr, APlayerController* PlayerController = nullptr);
+	static ENGINE_API void Draw(const FEngineShowFlags& Flags, FViewport* Viewport, FSceneView* View, FCanvas* Canvas, UCanvas* CanvasObject = nullptr, APlayerController* PlayerController = nullptr);
 private:
 
 	/**
@@ -48,6 +49,12 @@ private:
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FDebugDrawMulticastDelegate, UCanvas*, APlayerController*);
 
-	static TArray<FDebugDrawMulticastDelegate> Delegates;
-	static FEngineShowFlags ObservedFlags;
+	struct FFlagDelegates
+	{
+		uint32 FlagIndex;
+		FDebugDrawMulticastDelegate Delegate;
+	};
+
+	// Indirect so a delegate that registers during Draw doesn't move the one being broadcast
+	static TIndirectArray<FFlagDelegates> Delegates;
 };
