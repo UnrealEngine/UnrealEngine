@@ -33,6 +33,17 @@ public:
 	const TArray<FLiveLinkSubjectPreset>& GetSubjectPresets() const { return Subjects; }
 
 	/**
+	 * Replace the list of source presets. Each entry's Settings object should be outered to this preset so it is
+	 * saved with it (ILiveLinkClient::GetSourcePreset creates it that way when given this preset as the outer).
+	 */
+	UFUNCTION(meta=(PythonCallable), Category="LiveLink")
+	UE_API void SetSourcePresets(const TArray<FLiveLinkSourcePreset>& InSourcePresets);
+
+	/** Replace the list of subject presets. See SetSourcePresets for the Settings/VirtualSubject outer expectation. */
+	UFUNCTION(meta=(PythonCallable), Category="LiveLink")
+	UE_API void SetSubjectPresets(const TArray<FLiveLinkSubjectPreset>& InSubjectPresets);
+
+	/**
 	 * Remove all previous sources and subjects and add the sources and subjects from this preset.
 	 * @return True is all sources and subjects from this preset could be created and added.
 	 */

@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 					"AnimGraph",
 					"AnimGraphRuntime",
 					"AssetRegistry",
+					"AsyncFunctionResult",
+					"EditorSubsystem",
 					"BlueprintGraph",
 					"ClassViewer",
 					"Core",

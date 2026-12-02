@@ -386,6 +386,16 @@ void ULiveLinkPreset::BuildFromClient()
 	}
 }
 
+void ULiveLinkPreset::SetSourcePresets(const TArray<FLiveLinkSourcePreset>& InSourcePresets)
+{
+	Sources = InSourcePresets;
+}
+
+void ULiveLinkPreset::SetSubjectPresets(const TArray<FLiveLinkSubjectPreset>& InSubjectPresets)
+{
+	Subjects = InSubjectPresets;
+}
+
 void ULiveLinkPreset::ClearApplyToClientTimer()
 {
 	if (ApplyToClientEndFrameHandle.IsValid())
