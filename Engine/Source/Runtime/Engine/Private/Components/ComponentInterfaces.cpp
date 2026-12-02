@@ -2,6 +2,7 @@
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/ComponentInterfaceIterator.h"
+#include "Animation/MeshDeformerHost.h"
 #include "HAL/IConsoleManager.h"
 #include "UnrealEngine.h"
 
@@ -190,3 +191,4 @@ void TComponentInterfaceProvider<T>::Provides(UObject* SourceObject, TFunctionRe
 UE_COMPONENT_INTERFACE_INSTANTIATION(IPrimitiveComponent)
 UE_COMPONENT_INTERFACE_INSTANTIATION(IStaticMeshComponent)
 UE_COMPONENT_INTERFACE_INSTANTIATION(ISkinnedMeshComponent)
+UE_COMPONENT_INTERFACE_INSTANTIATION(IMeshDeformerHost)

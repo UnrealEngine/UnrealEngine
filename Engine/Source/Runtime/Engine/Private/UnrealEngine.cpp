@@ -116,6 +116,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
 #include "Animation/SkeletalMeshActor.h"
+#include "Animation/ActorComponentMeshDeformerHost.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/HUD.h"
@@ -383,6 +384,7 @@ void FEngineModule::StartupModule()
 	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UPrimitiveComponent::StaticClass(),  [](UObject* Obj){return Cast<UPrimitiveComponent>(Obj)->GetPrimitiveComponentInterface();}});
 	IStaticMeshComponent::AddImplementer(TComponentInterfaceImplementation<IStaticMeshComponent>{UStaticMeshComponent::StaticClass(), [](UObject* Obj){return Cast<UStaticMeshComponent>(Obj)->GetStaticMeshComponentInterface();}});
 	ISkinnedMeshComponent::AddImplementer(TComponentInterfaceImplementation<ISkinnedMeshComponent>{USkinnedMeshComponent::StaticClass(), [](UObject* Obj) {return Cast<USkinnedMeshComponent>(Obj)->GetSkinnedMeshComponentInterface();}});
+	IMeshDeformerHost::AddImplementer(TComponentInterfaceImplementation<IMeshDeformerHost>{UActorComponent::StaticClass(), [](UObject*) -> IMeshDeformerHost* { return &UE::MeshDeformer::Private::FActorComponentMeshDeformerHost::Get(); }});
 	// Decal components are scene components that own a decal primitive. Implementers also provide the interface.
 	IPrimitiveComponent::AddImplementer(TComponentInterfaceImplementation<IPrimitiveComponent>{UDecalComponent::StaticClass(), [](UObject* Obj){return Cast<UDecalComponent>(Obj)->GetPrimitiveComponentInterface();}});
 
