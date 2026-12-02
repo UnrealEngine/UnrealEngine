@@ -12,6 +12,9 @@
 #define NUM_RGB_TABLES 8
 #define NUM_ALPHA_TABLES 16
 
+#define ETC2_COMBINED_QUANTIZER		1	// Not always better, but on balance, usually worth it.
+#define ETC2_ENABLE_PLANAR_MODE		1	// Much better on gradient textures; selection heuristics could use more love
+
 float3 EtcLinearToSrgb(float3 lin)
 {
 	return min(lin * 12.92f, pow(max(lin, 0.00313067f), 1.0f / 2.4f) * 1.055f - 0.055f);
@@ -19,14 +22,111 @@ float3 EtcLinearToSrgb(float3 lin)
 
 float EtcLuminance(in float3 c)
 {
-	return dot(c, float3(0.3f, 0.5f, 0.2f));
+	// Use flat weighting here, not all our textures are actual RGB albedo,
+	// and flat weighting is RMSE-optimal. (It rarely makes much of a difference anyway.)
+	return (c.x + c.y + c.z) / 3.f;
 }
 
-uint EtcPackColorBits(in float3 FloatColor)
+uint EtcPackColorBits(inout float3 FloatColor)
 {
-	uint3 ColorScaled = uint3(round(saturate(FloatColor) * 255.f));
-	uint ColorPacked = (ColorScaled.r & 0x000000f8) | ((ColorScaled.g & 0x000000f8) << 8u) | ((ColorScaled.b & 0x000000f8) << 16u);
+#if ETC2_COMBINED_QUANTIZER
+	// Clamp so we can always legally add 1
+	float3 ScaledClamped = clamp(saturate(FloatColor) * 31.f, 0.f, 30.f);
+	float3 Floored = floor(ScaledClamped);
+
+	// The combined quantizer ignores luma differences (along (1,1,1) vector) since we get
+	// to adjust luma anyway. That leaves us to decide between 8 possible roundings and
+	// ranking them by squared distance to the line through the origin with direction (1,1,1).
+	// That squared distance is just
+	//   ||cross(d, (1, 1 1))||^2 / ||(1, 1,1)||^2
+	// where d = ScaledClamped - Floored ("Diff" below), and we can ignore the denominator since we
+	// only care about which error is smallest.
+	// 
+	// Furthermore, we can clearly add or subtract multiples of (1,1,1) without changing the distance
+	// to that line. Note that the (0,0,0) and (1,1,1) corners are always separated by a multiple of
+	// (1,1,1) so their costs are always tied in this metric; we choose between them using regular
+	// squared distance.
+	//
+	// Now, first consider the cost for the (0,0,0) rounding (everything floor):
+	//   cost000 = (dg - db)^2 + (db - dr)^2 + (dr - dg)^2
+	// and then compare it to the adjacent (1,0,0) corner where we round r up, everything else down:
+	//   cost100 = (dg - db)^2 + (db - (dr - 1))^2 + ((dr - 1) - dg)^2
+	//           = (dg - db)^2 + (db - dr + 1)^2 + (dr - dg - 1)^2
+	// subtracting cost000 and using the binomial formulas, we get:
+	//   cost100 - cost000
+	//   = 2 (db - dr) + 1 - 2 (dr - dg) + 1
+	//   = 2 (1 - 2dr + dg + db)
+	// and for cost011, we end up with
+	//   cost011 - cost000
+	//   = 2 (1 + 2dr - dg - db)
+	//
+	// cost010/cost101 and cost001/cost110 are also matched pairs and end up with the same expressions
+	// up to cyclic permutation of the coordinates.
+	//
+	// We want to pick the smallest cost relative to cost000. Now cost111=cost000, and for the remaining
+	// pairs, clearly
+	//   min(cost100 - cost000, cost011 - cost000)
+	//   = 2 min(1 - 2dr + dg + db, 1 + 2dr - dg - db)
+	//   = 2 (1 - max(-2dr + dg + db, 2dr - dg - db))
+	//   = 2 (1 - abs(2dr - dg - db))
+	//
+	// we can cancel out the scale factor of 2 (again, we don't care about absolute magnitude, just which
+	// one is smallest) and subtract everything from 1, so instead of minimizing cost, we now want to maximize
+	// the score between the 4 options:
+	//
+	// 1. 1 - 0 = 1 [cost000/cost111]
+	// 2. 1 - (1 - abs(2dr - dg - db)) = abs(2dr - dg - db) [cost100/cost011]
+	// 3. 1 - (1 - abs(2dg - db - dr)) = abs(2dg - db - dr) [cost010/cost101]
+	// 4. 1 - (1 - abs(2db - dr - dg)) = abs(2db - dr - dg) [cost001/cost110]
+	//
+	// we calculate those 4 values, and after we determine the winner (which tells us which pair to use),
+	// we can use the sign of the cost expressions (CostDelta in the code below) to figure out whether we
+	// want the regular or inverted adjustments.
+
+	float3 Diff = ScaledClamped - Floored;
+	float3 CostDelta = 2.f * Diff - Diff.gbr - Diff.brg;
+
+	// Figure out step that improves cost the most
+	float BestStep = max(max(1.f, abs(CostDelta.r)), max(abs(CostDelta.g), abs(CostDelta.b)));
+	float3 Quantized;
+
+	if (BestStep == 1.f)
+	{
+		// Tied between +(0,0,0) and (+1,1,1), break tie by squared distance
+		// increment if
+		// 0 < dot(Diff - 1, Diff - 1) - dot(Diff, Diff)
+		// =dot(Diff, Diff) - 2 dot(1, Diff) + dot(1,1) - dot(Diff, Diff)
+		// =2 * (Diff.x + Diff.y + Diff.z - 1.5)
+		Quantized = ((Diff.x + Diff.y + Diff.z) > 1.5f) ? Floored + 1.f : Floored;
+	}
+	else if (BestStep == abs(CostDelta.r))
+	{
+		// +(1,0,0) or +(0,1,1)
+		Quantized = Floored + ((CostDelta.r < 0.f) ? float3(0.f, 1.f, 1.f) : float3(1.f, 0.f, 0.f));
+	}
+	else if (BestStep == abs(CostDelta.g))
+	{
+		// +(0,1,0) or +(1,0,1)
+		Quantized = Floored + ((CostDelta.g < 0.f) ? float3(1.f, 0.f, 1.f) : float3(0.f, 1.f, 0.f));
+	}
+	else
+	{
+		// +(0,0,1) or +(1,1,0)
+		Quantized = Floored + ((CostDelta.b < 0.f) ? float3(1.f, 1.f, 0.f) : float3(0.f, 0.f, 1.f));
+	}
+
+	FloatColor = Quantized * (1.f / 31.f);
+
+	uint3 ColorScaled = uint3(Quantized);
+	uint ColorPacked = (ColorScaled.r << 3) | (ColorScaled.g << 11) | (ColorScaled.b << 19);
 	return ColorPacked;
+#else
+	uint3 ColorScaled = uint3(saturate(FloatColor) * 31.f + .5f);
+
+	FloatColor = float3(ColorScaled) * (1.f / 31.f);
+	uint ColorPacked = (ColorScaled.r << 3) | (ColorScaled.g << 11) | (ColorScaled.b << 19);
+	return ColorPacked;
+#endif
 }
 
 uint EtcSwapEndian32(in uint x)
@@ -38,41 +138,58 @@ uint EtcSwapEndian32(in uint x)
 		(x >> 24u);
 }
 
-// Get a single scale factor to use for a YCoCg color block
-// This increases precision at the expense of potential blending artifacts across blocks
-float EtcGetYCoCgScale(float2 MinCoCg, float2 MaxCoCg)
+uint EtcMakeByteTable(uint V0, uint V1, uint V2, uint V3)
 {
-	MinCoCg = abs(MinCoCg - 128.f / 255.f);
-	MaxCoCg = abs(MaxCoCg - 128.f / 255.f);
-
-	float MaxComponent = max(max(MinCoCg.x, MinCoCg.y), max(MaxCoCg.x, MaxCoCg.y));
-
-	return (MaxComponent < 32.f / 255.f) ? 4.f : (MaxComponent < 64.f / 255.f) ? 2.f : 1.f;
+	// These turn into literal constants in the shader if all the Vi are constants
+	return V0 | (V1 << 8) | (V2 << 16) | (V3 << 24);
 }
 
-void EtcApplyYCoCgScale(inout float2 CoCg, float Scale)
+// Look up a 8-byte table. If all the Vi are constants, this turns into just a bit of math.
+uint EtcLookupByte8(uint Index, uint V0, uint V1, uint V2, uint V3, uint V4, uint V5, uint V6, uint V7)
 {
-	CoCg = (CoCg - 128.f / 255.f) * Scale + 128.f / 255.f;
+	uint Tab0 = EtcMakeByteTable(V0, V1, V2, V3);
+	uint Tab1 = EtcMakeByteTable(V4, V5, V6, V7);
+
+	// This is the part that turns into actual shader code:
+	uint ActiveTab = (Index >= 4u) ? Tab1 : Tab0;
+	return (ActiveTab >> ((Index & 3u) * 8)) & 0xffu;
+}
+
+uint EtcSmallModTable(uint Index)
+{
+	return EtcLookupByte8(Index, 2, 5, 9, 13, 18, 24, 33, 47);
+}
+
+uint EtcBigModTable(uint Index)
+{
+	return EtcLookupByte8(Index, 8, 17, 29, 42, 60, 80, 106, 183);
 }
 
 uint EtcGetBlockWeights(in float3 Block[16], in float3 BaseColor, in uint TableIdx)
 {
-	// weights
-	// 3 - big negative distance
-	// 2 - small negative distance
-	// 1 - big positive distance
-	// 0 - small positive distance
+	// Weights:
+	// MSB codes sign (+-), LSB selects small (0)/big (1) distance.
+	// In BE form, we have 16 bits of all index MSBs followed by 16 bits of all index LSBs.
+	// we work in LE, so these two halves are swapped from our PoV, and so are pixels
+	// [8:15] and [0:7].
+	uint SmallMod = EtcSmallModTable(TableIdx);
+	uint BigMod = EtcBigModTable(TableIdx);
+	float Distance0 = float(SmallMod) / 255.f;
+	float Distance1 = float(BigMod) / 255.f;
+	
+	// Determine luminances for everything _post_-clamp (this is important)
+	float Lum0 = EtcLuminance(saturate(BaseColor + Distance0));
+	float Lum1 = EtcLuminance(saturate(BaseColor + Distance1));
+	float Lum2 = EtcLuminance(saturate(BaseColor - Distance0));
+	float Lum3 = EtcLuminance(saturate(BaseColor - Distance1));
+
+	// Halfway points are where we cross from being close to one to another
+	float HalfwayLum01 = (Lum0 + Lum1) * .5f;
+	float HalfwayLum23 = (Lum2 + Lum3) * .5f;
+	float HalfwayLum02 = (Lum0 + Lum2) * .5f; // Not always the same as EtcLuminance(BaseColor) if we saturated!
+	
 	uint BlockWeights = 0;
 
-	float Distance0 = EtcParameters.RGB_DISTANCE_TABLES[TableIdx].z / 255.f;
-	float Distance1 = EtcParameters.RGB_DISTANCE_TABLES[TableIdx].w / 255.f;
-	
-	float BaseLum = EtcLuminance(BaseColor);
-	float Lum1 = min(1.f, BaseLum + Distance1);
-	float Lum0 = BaseLum + Distance0;
-	float Lum3 = max(0.f, BaseLum - Distance1);
-	float Lum2 = BaseLum - Distance0;
-	
 	for (uint Y = 0; Y < 4; ++Y)
 	{
 		for (uint X = 0; X < 4; ++X)
@@ -80,102 +197,173 @@ uint EtcGetBlockWeights(in float3 Block[16], in float3 BaseColor, in uint TableI
 			float3 Color = Block[4u * Y + X];
 			float ColorLum = EtcLuminance(Color);
 			uint EncIndex = 0u;
-			if (ColorLum < BaseLum || ColorLum == 0.f) // make sure fully Black block is encoded correctly
+			if (ColorLum < HalfwayLum02)
 			{
-				EncIndex = (ColorLum - Lum3) < (Lum2 - ColorLum) ? 3u : 2u;
+				EncIndex = (ColorLum <= HalfwayLum23) ? 0x00010001u : 0x00000001u;
 			}
 			else
 			{
-				EncIndex = (Lum1 - ColorLum) < (ColorLum - Lum0) ? 1u : 0u;
+				EncIndex = (ColorLum >= HalfwayLum01) ? 0x00010000u : 0x00000000u;
 			}
 			
-			uint IndexInBlock = X * 4u + Y;
-			BlockWeights |= ((EncIndex & 1u) << IndexInBlock) | ((EncIndex >> 1u) << (16u + IndexInBlock));
+			uint IndexInBlock = (X ^ 2u) * 4u + Y; // ^ 2u accounts for the Endian Swap
+			BlockWeights |= EncIndex << IndexInBlock;
 		}
 	}
 	return BlockWeights;
 }
 
-uint EtcSelectRGBTableIndex(float LuminanceR)
+uint EtcSelectRGBTableIndex(float LumRange)
 {
 	// guess a table using sub-block luminance range
-	float Range = LuminanceR*255.f + 1.f;
-	if (Range < 8.0)
+	uint RangeUint = uint(LumRange * 255.f);
+	uint Index;
+	uint Table;
+
+	// One binary search step to figure out which half of the range we're in.
+	// These are the BigMod tables except for the last one in each group of 4
+	if (RangeUint < 42)
 	{
-		return 0u;
+		Table = EtcMakeByteTable(8, 17, 29, 0);
+		Index = 0;
 	}
-	else if (Range < 17.0)
+	else
 	{
-		return 1u;
+		Table = EtcMakeByteTable(60, 80, 106, 0);
+		Index = 4;
 	}
-	else if (Range < 29.0)
-	{
-		return 2u;
-	}
-	else if (Range < 42.0)
-	{
-		return 3u;
-	}
-	else if (Range < 60.0)
-	{
-		return 4u;
-	}
-	else if (Range < 80.0)
-	{
-		return 5u;
-	}
-	else if (Range < 106.0)
-	{
-		return 6u;
-	}
-	return 7u;
+
+	// Linear search for the last 3 tests
+	Index += (RangeUint >= (Table & 0xffu)) ? 1 : 0;
+	Index += (RangeUint >= ((Table >> 8) & 0xffu)) ? 1 : 0;
+	Index += (RangeUint >= (Table >> 16)) ? 1 : 0;
+	return Index;
 }
 
-uint2 CompressBlock_ETC1S(in float3 Block[16], bool bCoCg)
+uint2 CompressBlock_ETC1S(in float3 Block[16])
 {
 	// ETC1S: differential with color delta=0
 	uint FlipBit = 0u;
 	uint BlockModeBits = (BLOCK_MODE_DIFFERENTIAL << 25u);
 
-	float3 BaseColorMin = 1;
-	float3 BaseColorMax = 0;
+	float MinLum = 1.f;
+	float MaxLum = 0.f;
 	float3 BaseColorAvg = 0;
 	for (int i = 0; i < 16; ++i)
 	{
-		BaseColorMin = min(BaseColorMin, Block[i]);
-		BaseColorMax = max(BaseColorMax, Block[i]);
-		BaseColorAvg = BaseColorAvg + Block[i];
+		float Lum = EtcLuminance(Block[i]);
+		MinLum = min(MinLum, Lum);
+		MaxLum = max(MaxLum, Lum);
+		BaseColorAvg += Block[i];
 	}
 	BaseColorAvg = BaseColorAvg / 16.f;
 		
-	uint ColorBits = 0u;
-	if (bCoCg)
-	{
-		// Scale a copy: EtcGetBlockWeights below compares the unscaled average against the unscaled block pixels.
-		float3 PackedBaseColor = BaseColorAvg;
-		float CoCgScale = EtcGetYCoCgScale(BaseColorMin.xy, BaseColorMax.xy);
-		EtcApplyYCoCgScale(PackedBaseColor.xy, CoCgScale);
-		ColorBits = EtcPackColorBits(PackedBaseColor);
-		ColorBits |= (((uint)CoCgScale - 1) << 19u);
-	}
-	else
-	{
-		ColorBits = EtcPackColorBits(BaseColorAvg);
-	}
+	uint ColorBits = EtcPackColorBits(BaseColorAvg);
 
-	float LumMin = EtcLuminance(BaseColorMin);
-	float LumMax = EtcLuminance(BaseColorMax);
-	float LumRange = (LumMax - LumMin) * 0.5f;
+	// Estimate range from how far the extrema are from our chosen average.
+	// *1/sqrt(2) factor because we want to balance the error between
+	// over- and under-shooting.
+	float BaseLum = EtcLuminance(BaseColorAvg);
+	float LumRange = max(MaxLum - BaseLum, BaseLum - MinLum) * .707f;
 
 	uint BlockTableIdx = EtcSelectRGBTableIndex(LumRange);
-	uint BlockWeights = EtcGetBlockWeights(Block, BaseColorAvg, BlockTableIdx);
+	uint IndexBits = EtcGetBlockWeights(Block, BaseColorAvg, BlockTableIdx);
 
-	// Both these values need to be big-endian. We can build ModeBits directly in big-endian layout, but for IndexBits
-	// it's too hard, so we'll just swap here.
+	// ETC is big-endian, so everything we output is actually endian-swapped.
 	uint ModeBits = (BlockTableIdx << 29u) | (BlockTableIdx << 26u) | (BlockModeBits) | (FlipBit << 24u) | ColorBits;
-	uint IndexBits = EtcSwapEndian32(BlockWeights);
 
 	return uint2(ModeBits, IndexBits);
+}
+
+uint2 CompressBlock_ETC2_Planar(in float3 Block[16])
+{
+	float3 Sum = 0.f;
+	float3 SumH = 0.f;
+	float3 SumV = 0.f;
+	[unroll] for (int Y = 0; Y < 4; ++Y)
+	{
+		[unroll] for (int X = 0; X < 4; ++X)
+		{
+			float3 Pixel = Block[Y*4 + X];
+			Sum += Pixel;
+			SumH += float(X) * Pixel;
+			SumV += float(Y) * Pixel;
+		}
+	}
+
+	// The linear system is fixed, this is the solution:
+	float3 C0 = (23.f / 80.f) * Sum  - ( 3.f / 40.f) * SumH - (3.f / 40.f) * SumV;
+	float3 Ch = ( 1.f /  8.f) * SumH - ( 1.f / 80.f) * Sum  - (3.f / 40.f) * SumV;
+	float3 Cv = ( 1.f /  8.f) * SumV - ( 1.f / 80.f) * Sum  - (3.f / 40.f) * SumH;
+
+	// Round to quantized values
+	// The cases where we saturate should really solve a different (constrained) problem
+	// to minimize error properly, but not within our complexity budget! It has to be
+	// good enough.
+	float3 Scaling = float3(63.f, 127.f, 63.f);
+	uint3 Q0 = uint3(saturate(C0) * Scaling + .5f);
+	uint3 Qh = uint3(saturate(Ch) * Scaling + .5f);
+	uint3 Qv = uint3(saturate(Cv) * Scaling + .5f);
+
+	// LLS quadric:
+	//   ||Ax - b||^2
+	// = dot(Ax - b, Ax - b) = dot(Ax, Ax) - 2 dot(Ax, b) + dot(b,b)
+	// = x^T (A^T A) x - 2 x^T (A^T b) + b^T b
+	//
+	// A^T A is known, and so A^T b is what we computed. b^T b we would need to track as we're
+	// summing.
+
+	uint2 Encoded;
+
+	// Place bits in first word approximately where they need to go; specifically, keep the
+	// fields contiguous, so the low bits go where they're supposed to go and the high
+	// bits may be off, we can fix that cheaply all at once later!
+	//
+	// The code that follows is exhaustively verified for all possible combinations of Q0 and Qh.r
+	// to generate the correct output.
+	//
+	// R/G/B are Q0.r/g/b, r is Qh.r
+	//
+	// 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 09 08 07 06 05 04 03 02 01 00
+	// __ R5 R4 R3 R2 R1 R0 __ G6 G5 G4 G3 G2 G1 G0 __ __ __ __ __ B4 B3 B2 B1 B0 __ r5 r4 r3 r2 r1 r0
+	Encoded.x = (Q0.r << 25) | (Q0.g << 17) | ((Q0.b & 0x1f) << 7) | Qh.r;
+
+	// Introduce all the 1-bit holes in between
+	// https://fgiesen.wordpress.com/2024/10/24/inserting-a-0-bit-in-the-middle-of-a-value/
+	// ->
+	// 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 09 08 07 06 05 04 03 02 01 00
+	// __ R5 R4 R3 R2 R1 R0 G6 __ G5 G4 G3 G2 G1 G0 __ __ __ __ B4 B3 __ B2 B1 B0 r5 r4 r3 r2 r1 __ r0
+	Encoded.x += Encoded.x & 0x00800c3e;
+
+	// Insert the missing B5 in the right spot:
+	// 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 09 08 07 06 05 04 03 02 01 00
+	// __ R5 R4 R3 R2 R1 R0 G6 __ G5 G4 G3 G2 G1 G0 B5 __ __ __ B4 B3 __ B2 B1 B0 r5 r4 r3 r2 r1 __ r0
+	Encoded.x |= (Q0.b & 0x20) << 11;
+
+	// Next, set up the missing bits in byte [15:8] to ensure the addition in that component overflows,
+	// and also make sure that the addition for the R and G components does _not_ overflow, and also
+	// set the D bit while we're at it. At long last, the first word is done after this!
+	//
+	// 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 09 08 07 06 05 04 03 02 01 00
+	// Ri R5 R4 R3 R2 R1 R0 G6 Gi G5 G4 G3 G2 G1 G0 B5  c  c  c B4 B3 ~c B2 B1 B0 r5 r4 r3 r2 r1  1 r0
+	//
+	// where c is the carry out of (B4 B3) + (B2 B1), Ri = ~R5, Gi = ~G5.
+	uint B43_21 = Encoded.x & 0x1b00;
+	uint Carry = (B43_21 + (B43_21 >> 3)) & 0x0400;
+
+	// Insert the carries and add 1 to R5 and G5, making it so that the bit above it along with R5 is
+	// either 01 (if R5 was 0) or 10 (if it was 1). These two bit patterns in front ensure that the
+	// addition of the delta can't over/underflow, but the way this calcuation sets them up, they end
+	// up inverted, which we fix up in the next step.
+	Encoded.x += (Carry != 0u) ? 0x4040e000u : 0x40400400u;
+
+	// Invert the bits that need inverting and also set the D bit.
+	Encoded.x ^= 0xc0c00002u;
+
+	// Second word is straightforward, luckily
+	Encoded.y = (Qh.g << 25) | (Qh.b << 19) | (Qv.r << 13) | (Qv.g << 6) | Qv.b;
+
+	return uint2(EtcSwapEndian32(Encoded.x), EtcSwapEndian32(Encoded.y));
 }
 
 uint2 CompressBlock_ETC2_SRGB(in float3 Block[16])
@@ -186,14 +374,70 @@ uint2 CompressBlock_ETC2_SRGB(in float3 Block[16])
 		WorkingBlock[i] = EtcLinearToSrgb(Block[i]);
 	}
 
-	const bool bCoCg = false;
-	return CompressBlock_ETC1S(WorkingBlock, bCoCg);
+	return CompressBlock_ETC1S(WorkingBlock);
 }
 
 uint2 CompressBlock_ETC2_RGB(in float3 Block[16])
 {
-	const bool bCoCg = false;
-	return CompressBlock_ETC1S(Block, bCoCg);
+#if ETC2_ENABLE_PLANAR_MODE
+	float MinLum = EtcLuminance(Block[0]);
+	float MaxLum = MinLum;
+	for (int Index = 1; Index < 16; Index++)
+	{
+		float Lum = EtcLuminance(Block[Index]);
+		MinLum = min(MinLum, Lum);
+		MaxLum = max(MaxLum, Lum);
+	}
+
+	// Pick planar mode if either very low luma variation or min/max occur at corners of the block
+	float TLLum = EtcLuminance(Block[0]);
+	float TRLum = EtcLuminance(Block[3]);
+	float BLLum = EtcLuminance(Block[12]);
+	float BRLum = EtcLuminance(Block[15]);
+
+	float DiagMin = min(TLLum, BRLum);
+	float DiagMax = max(TLLum, BRLum);
+	float AntidiagMin = min(TRLum, BLLum);
+	float AntidiagMax = max(TRLum, BLLum);
+
+	float LowContrastThreshold = 1.f / 63.f; // less than we can resolve sensibly via luma deltas
+	float CenterCloseThreshold = 1.f / 63.f;
+
+	// This heuristic isn't fantastic, but it's a lot better than nothing:
+	//
+	// If we assume the block is actually a linear gradient, or close:
+	//
+	// PastTopRight = Block[0] + 4/3 * (Block[3] - Block[0]) = 4/3 * Block[3] - 1/3 * Block[0]
+	// PastBottomLeft = Block[0] + 4/3 * (Block[12] - Block[0]) = 4/3 * Block[12] - 1/3 * Block[0]
+	// CenterPredict = .5f * (PastTopRight + PastBottomLeft)
+	//   = 2/3 * Block[3] + 2/3 * Block[12] - 1/3 * Block[0]
+	float3 CenterPredict = (2.f / 3.f) * (Block[3] + Block[12]) - (1.f / 3.f) * Block[0];
+	bool bCenterClose = all(abs(Block[10] - CenterPredict) < CenterCloseThreshold);
+	bool bUsePlanar = false;
+
+	if (MaxLum - MinLum < LowContrastThreshold ||
+		(bCenterClose && (
+			(DiagMin == MinLum && DiagMax == MaxLum) ||
+			(AntidiagMin == MinLum && AntidiagMax == MaxLum)
+		)))
+	{
+		bUsePlanar = true;
+	}
+	
+	// Planar computes a handful of sums up front (including the sum of all pixels)
+	// ETC1S also computes the sum of all pixels and computes EtcLuminance(Block[i]), which
+	// afterwards is the only thing about every pixel that actually gets referenced.
+	// Note we already computed these luminances above anyway.
+	//
+	// -> If we unconditionally do both, all of this prep work can get fused together and only
+	// done once. The work to actually encode the block afterwards is quite minor in
+	// comparison.
+	uint2 PlanarBlock = CompressBlock_ETC2_Planar(Block);
+	uint2 RegularBlock = CompressBlock_ETC1S(Block);
+	return bUsePlanar ? PlanarBlock : RegularBlock;
+#else
+	return CompressBlock_ETC1S(Block);
+#endif
 }
 
 void SelectAlphaMod(in float SourceAlpha, in float EncodedAlpha, int IndexInTable, inout int SelectedIndex, inout float MinDif)
@@ -315,14 +559,18 @@ uint4 CompressBlock_ETC2_YCoCg(in float3 BlockRGB[16])
 	for (int i = 0; i < 16; ++i)
 	{
 		float3 YCoCg = RGB2YCoCg(BlockRGB[i]);
-		BlockRGB[i] = float3(YCoCg.yz, 0.0);
+
+		// We just leave the scale factor at 1. We always use Planar mode for chroma
+		// which has OK precision, and ETC gives us very limited ability to control
+		// blue individually. It's fine.
+		BlockRGB[i] = float3(YCoCg.yz, 0.f);
 		BlockY[i] = YCoCg.x;
 	}
 
 	const bool bCoCg = true;
-	uint2 CompressedRGB = CompressBlock_ETC1S(BlockRGB, bCoCg);
-	uint2 CompressedAlpha = CompressBlock_ETC2_Alpha(BlockY);
-	return uint4(CompressedAlpha, CompressedRGB);
+	uint2 CompressedCoCg = CompressBlock_ETC2_Planar(BlockRGB);
+	uint2 CompressedY = CompressBlock_ETC2_Alpha(BlockY);
+	return uint4(CompressedY, CompressedCoCg);
 }
 
 uint4 CompressBlock_ETC2_RG(in float BlockU[16], in float BlockV[16])
@@ -331,3 +579,4 @@ uint4 CompressBlock_ETC2_RG(in float BlockU[16], in float BlockV[16])
 	uint2 G = CompressBlock_ETC2_Alpha(BlockV);
 	return uint4(R, G);
 }
+
