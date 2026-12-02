@@ -340,21 +340,18 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 
 	// The editing scope root is what's being edited, so it's reachable from its own scope even though the field holding it
 	// is declared outside it. The ancestor walk below stops at the same boundary.
-	if (SceneGraphEditorUtil::ResolveEditingScopeRootRow(Storage, EditingContextRow, ValueRow) == ValueRow)
+	const RowHandle ScopeRootRow = SceneGraphEditorUtil::ResolveEditingScopeRootRow(Storage, EditingContextRow, ValueRow);
+	if (ScopeRootRow == ValueRow)
 	{
 		return FVerseAccessDecision{ .bAllowed = true };
 	}
 
-	// The override is checked for every row in place of the editing scope it belongs to
-	auto ResolveScopeVerseRow = [&Storage, EditingContextRow, ScopeVersePathRowOverride](FTedsRowHandle QueryRow) -> FTedsRowHandle
-	{
-		return ScopeVersePathRowOverride != FTedsRowHandle{}
-			? ScopeVersePathRowOverride
-			: SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingContextRow, QueryRow);
-	};
+	// The override replaces the editing scope the row belongs to.
+	const FTedsRowHandle ScopeVerseRow = ScopeVersePathRowOverride != FTedsRowHandle{}
+		? ScopeVersePathRowOverride
+		: FTedsRowHandle(SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingContextRow, ValueRow));
 
 	// The value's own field has to be readable before its pathway is worth walking.
-	const FTedsRowHandle ScopeVerseRow = ResolveScopeVerseRow(ValueRow);
 	const FVerseAccessDecision ValueDecision = CanReadValueFieldFromScope(Storage, ScopeVerseRow, ValueRow, VisibleAs);
 	if (!ValueDecision.bAllowed)
 	{
@@ -368,16 +365,12 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 		return ValueDecision;
 	}
 
-	// Each ancestor resolves its own scope, which can differ partway up the walk, such as in edit-in-place mode.
+	// Every ancestor below ValueRow's scope root shares ValueRow's editing scope (for example inside a prefab opened for edit in place), so the
+	// walk reuses that scope and stops at the root.
 	for (RowHandle Ancestor = Storage.GetParentRow(ObjectHierarchy, ValueRow);
-		Ancestor != InvalidRowHandle;
+		Ancestor != InvalidRowHandle && Ancestor != ScopeRootRow;
 		Ancestor = Storage.GetParentRow(ObjectHierarchy, Ancestor))
 	{
-		if (SceneGraphEditorUtil::ResolveEditingScopeRootRow(Storage, EditingContextRow, Ancestor) == Ancestor)
-		{
-			break;
-		}
-
 		const RowHandle AncestorFieldRow = UE::EntityEditor::VerseFields::FindFieldRowForValue(Storage, Ancestor);
 		if (AncestorFieldRow == InvalidRowHandle)
 		{
@@ -386,8 +379,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 
 		// An ancestor only has to be visible at all to form a pathway, so even one shown as a supertype passes. Ancestors skip the failure
 		// policy: one the provider cannot answer for blocks the pathway.
-		const FTedsRowHandle AncestorScopeVerseRow = ResolveScopeVerseRow(Ancestor);
-		const FVerseAccessResult AncestorResult = Provider->CanRead(Storage, AncestorScopeVerseRow, AncestorFieldRow);
+		const FVerseAccessResult AncestorResult = Provider->CanRead(Storage, ScopeVerseRow, AncestorFieldRow);
 		if (AncestorResult.HasError())
 		{
 			return FVerseAccessDecision{ .Denial = FVerseAccessDenial{ .SubjectRow = AncestorFieldRow, .AncestorRow = Ancestor } };

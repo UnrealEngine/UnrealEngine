@@ -992,7 +992,7 @@ namespace UE::EntityEditor::VerseFields
 		// registered row's column wins, an unregistered declaration supplies only its serialized Read
 		// specifier, and nothing above the declaration is consulted.
 		RowHandle DeclaringFieldRow = FieldRow;
-		const ICompatibilityProvider* Compatibility = nullptr;
+		bool bDeclaredByArchetype = false;
 		for (int32 Depth = 0; !IsFieldDeclaredHere(*DeclaringObject); ++Depth)
 		{
 			if (Depth == VerseFieldMaxArchetypeDepth)
@@ -1003,23 +1003,24 @@ namespace UE::EntityEditor::VerseFields
 				return FFieldDeclaration{};
 			}
 
-			if (Compatibility == nullptr)
-			{
-				Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-				if (Compatibility == nullptr)
-				{
-					return FFieldDeclaration{};
-				}
-			}
-
 			const UObject* Archetype = DeclaringObject->GetArchetype();
 			if (Archetype == nullptr || Archetype == DeclaringObject)
 			{
 				return FFieldDeclaration{};
 			}
-
-			const RowHandle ArchetypeValueRow = Compatibility->FindRowWithCompatibleObject(Archetype);
 			DeclaringObject = Archetype;
+			bDeclaredByArchetype = true;
+		}
+
+		// Only the declaring archetype's field row matters, so look it up once, after the walk above
+		if (bDeclaredByArchetype)
+		{
+			const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			if (Compatibility == nullptr)
+			{
+				return FFieldDeclaration{};
+			}
+			const RowHandle ArchetypeValueRow = Compatibility->FindRowWithCompatibleObject(DeclaringObject);
 			DeclaringFieldRow = ArchetypeValueRow != InvalidRowHandle
 				? FindFieldRowForValue(Storage, ArchetypeValueRow)
 				: InvalidRowHandle;

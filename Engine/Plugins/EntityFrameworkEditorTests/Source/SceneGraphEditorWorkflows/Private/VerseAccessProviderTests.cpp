@@ -4,6 +4,7 @@
 
 #if WITH_AUTOMATION_WORKER
 
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "Component.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -26,6 +27,7 @@
 #include "EntityTypedElementInterfaces.h"
 #include "EntityTypedElementSupport.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Internationalization/Text.h"
 #include "LevelEntity.h"
@@ -2660,6 +2662,116 @@ namespace FVerseAccessProviderTests
 			const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, LevelValueRow);
 			TestEqual(TEXT("A level value resolves to the level's module with a prefab scope pushed."), LevelVerseRow, ModuleBRow);
 			ExpectRead(TEXT("The enclosing level cannot read the pushed prefab's private field"), LevelVerseRow, FieldRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ReachesNestedRowThroughAncestorsUpToItsScopeRoot", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const FHierarchyHandle ObjectHierarchy = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+			if (!TestTrue(TEXT("The editor object hierarchy is registered."), Storage->IsValidHierarchyHandle(ObjectHierarchy)))
+			{
+				return;
+			}
+
+			// CanReachValueFieldFromScope allows every row unless access specifiers are enforced.
+			IConsoleVariable* EnforceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.EnforceAccessSpecifierVisibility"));
+			if (!TestNotNull(TEXT("The access specifier enforcement CVar exists."), EnforceCVar))
+			{
+				return;
+			}
+			const int32 PreviousEnforcement = EnforceCVar->GetInt();
+			EnforceCVar->Set(1, ECVF_SetByCode);
+			UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(*Storage);
+			ON_SCOPE_EXIT
+			{
+				EnforceCVar->Set(PreviousEnforcement, ECVF_SetByCode);
+				UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(*Storage);
+			};
+
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			UObject* UnrelatedCDO = GetClassDefaultObject(Unrelated);
+			if (!TestNotNull(TEXT("The base class has a CDO."), BaseCDO) || !TestNotNull(TEXT("The unrelated class has a CDO."), UnrelatedCDO))
+			{
+				return;
+			}
+
+			// Unrelated's private field holds the prefab root, whose private field holds a value with a public field of its own.
+			const RowHandle AboveOwnerRow = AddCdoObjectRow(Unrelated);
+			const RowHandle AboveField = AddFieldWithValue(AboveOwnerRow, *UnrelatedCDO, ValueType, FName("ReachAbove"));
+			SetFieldReadAccess(AboveField, EVerseAccessLevel::Private);
+			const RowHandle AboveValueRow = GetFieldValueRow(AboveField);
+
+			const RowHandle PrefabRootRow = AddCdoObjectRow(Base);
+			UBaseVerseSubobject* OuterValue = nullptr;
+			const RowHandle OuterField = AddFieldWithValue(PrefabRootRow, *BaseCDO, ValueType, FName("ReachOuter"), &OuterValue);
+			SetFieldReadAccess(OuterField, EVerseAccessLevel::Private);
+			const RowHandle OuterValueRow = GetFieldValueRow(OuterField);
+			if (!TestNotNull(TEXT("The outer field has a value object."), OuterValue))
+			{
+				return;
+			}
+			const RowHandle InnerField = AddFieldWithValue(OuterValueRow, *OuterValue, ValueType, FName("ReachInner"));
+			const RowHandle InnerValueRow = GetFieldValueRow(InnerField);
+			if (!TestTrue(TEXT("Every field in the chain has a value row."),
+				Storage->IsRowAvailable(AboveValueRow) && Storage->IsRowAvailable(OuterValueRow) && Storage->IsRowAvailable(InnerValueRow)))
+			{
+				return;
+			}
+			Storage->SetParentRow(ObjectHierarchy, AboveValueRow, AboveOwnerRow);
+			Storage->SetParentRow(ObjectHierarchy, PrefabRootRow, AboveValueRow);
+			Storage->SetParentRow(ObjectHierarchy, OuterValueRow, PrefabRootRow);
+			Storage->SetParentRow(ObjectHierarchy, InnerValueRow, OuterValueRow);
+
+			verse::entity* LevelParent = CreateNestedLevelParent(1);
+			if (!LevelParent)
+			{
+				return;
+			}
+			const RowHandle LevelRootRow = AddObjectRow(*ALevelEntity::GetLevelEntityActor(LevelParent)->GetLevelEntity());
+			// The prefab is edited in place inside a level from a module its private fields don't admit.
+			const RowHandle InPlaceScopeRow = AddEditingScope(ModuleBPath, LevelRootRow);
+			FEditingVerseScopeStack ScopeStack = *Storage->GetScopeData<FEditingVerseScopeStack>(InPlaceScopeRow);
+			FEditingVerseScopeEntry& PrefabEntry = ScopeStack.Stack.AddDefaulted_GetRef();
+			PrefabEntry.VersePath = Base.Path;
+			PrefabEntry.RootRow = PrefabRootRow;
+			Storage->SetScopeData<FEditingVerseScopeStack>(InPlaceScopeRow, MoveTemp(ScopeStack));
+			// The same rows seen from that module, with no prefab scope pushed.
+			const RowHandle ModuleScopeRow = AddEditingScope(ModuleBPath, PrefabRootRow);
+			for (const RowHandle ScopeRow : { InPlaceScopeRow, ModuleScopeRow })
+			{
+				Storage->SetParentScope(ScopeRow, Storage->GetRootScope());
+			}
+			TestTrue(TEXT("Access specifiers are enforced for the test scopes."),
+				UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*Storage, InPlaceScopeRow));
+
+			ExpectRead(TEXT("The prefab class reads its private field"), Base.VerseRow, OuterField, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("The other module cannot read the prefab's private field"), ModuleBRow, OuterField, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("The prefab class cannot read the unrelated class's private field"), Base.VerseRow, AboveField, EExpectedAccess::NotAllowed);
+
+			using UE::EntityEditor::AccessSpecifier::EVisibleAs;
+			const FVerseAccessDecision InPlaceDecision = UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+				*Storage, InPlaceScopeRow, InnerValueRow, EVisibleAs::Supertype);
+			TestTrue(TEXT("Ancestors below the pushed prefab root are checked as the prefab, and the walk stops at that root"), InPlaceDecision.bAllowed);
+
+			const FVerseAccessDecision ModuleDecision = UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+				*Storage, ModuleScopeRow, InnerValueRow, EVisibleAs::Supertype);
+			TestFalse(TEXT("Ancestors are checked as the row's own scope, so a private ancestor hides the row"), ModuleDecision.bAllowed);
+			TestEqual(TEXT("The denial names the hidden ancestor"), ModuleDecision.Denial.AncestorRow, OuterValueRow);
+
+			const FVerseAccessDecision RootDecision = UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+				*Storage, InPlaceScopeRow, PrefabRootRow, EVisibleAs::Supertype);
+			TestTrue(TEXT("The editing scope root is reachable from its own scope"), RootDecision.bAllowed);
 		});
 
 		It("ReadsInternalFieldFromDeclaringLevel", [this]()
