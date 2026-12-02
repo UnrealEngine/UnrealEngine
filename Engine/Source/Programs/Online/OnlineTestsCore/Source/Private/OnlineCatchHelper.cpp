@@ -141,37 +141,45 @@ void OnlineTestBase::UnloadServiceModules()
 	}
 }
 
-TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 TestAccountIndex) const
+TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 TestAccountIndex, int32 NumUsers) const
 {
 	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *GetCredentialsService());
 	TArray<FString> LoginCredentialsRaw;
 	GConfig->GetArray(*LoginCredentialCategory, TEXT("Credentials"), LoginCredentialsRaw, GEngineIni);
 
-	if (TestAccountIndex >= LoginCredentialsRaw.Num())
+	// One credential entry per local user, starting at TestAccountIndex. Identical lines collapse to one entry
+	// ("+Credentials=" only adds unique values), so multi-user lanes need distinct lines.
+	if (TestAccountIndex < 0 || NumUsers < 1 || TestAccountIndex + NumUsers > LoginCredentialsRaw.Num())
 	{
-		UE_LOG_ONLINETESTS(Error, TEXT("Attempted to GetCredentials for more than we have stored! Add more credentials to the DefaultEngine.ini for OnlineTests"));
-		REQUIRE(TestAccountIndex >= LoginCredentialsRaw.Num());
+		UE_LOG_ONLINETESTS(Error, TEXT("Need %d credential(s) from index %d in [%s] Credentials, have %d. Add more credentials to the DefaultEngine.ini for this test app."),
+			NumUsers, TestAccountIndex, *LoginCredentialCategory, LoginCredentialsRaw.Num());
+		FAIL("Not enough [" << TCHAR_TO_UTF8(*LoginCredentialCategory) << "] Credentials for " << NumUsers << " user(s) from index " << TestAccountIndex);
 		return TArray<UE::Online::FAuthLogin::Params>();
 	}
 
 	TArray<UE::Online::FAuthLogin::Params> AuthLoginParams;
 
-	TArray<FString> LoginCredentialSplit;
-	LoginCredentialsRaw[TestAccountIndex].ParseIntoArray(LoginCredentialSplit, TEXT(","), true);
-
-	FAuthLogin::Params Params;
-	Params.CredentialsType = *LoginCredentialSplit[0];
-	if (LoginCredentialSplit.Num() > 1)
+	for (int32 UserIndex = 0; UserIndex < NumUsers; ++UserIndex)
 	{
-		Params.CredentialsId = LoginCredentialSplit[1];
-	}
-	if (LoginCredentialSplit.Num() > 2)
-	{
-		Params.CredentialsToken.Set<FString>(LoginCredentialSplit[2]);
-	}
-	Params.PlatformUserId = FPlatformMisc::GetPlatformUserForUserIndex(AuthLoginParams.Num());
+		TArray<FString> LoginCredentialSplit;
+		LoginCredentialsRaw[TestAccountIndex + UserIndex].ParseIntoArray(LoginCredentialSplit, TEXT(","), true);
+		REQUIRE(LoginCredentialSplit.Num() > 0);
 
-	AuthLoginParams.Add(Params);
+		FAuthLogin::Params Params;
+		Params.CredentialsType = *LoginCredentialSplit[0];
+		if (LoginCredentialSplit.Num() > 1)
+		{
+			Params.CredentialsId = LoginCredentialSplit[1];
+		}
+		if (LoginCredentialSplit.Num() > 2)
+		{
+			Params.CredentialsToken.Set<FString>(LoginCredentialSplit[2]);
+		}
+		// Local user N logs in as platform user N (GetLoginPipeline assigns AccountIds in this order).
+		Params.PlatformUserId = FPlatformMisc::GetPlatformUserForUserIndex(UserIndex);
+
+		AuthLoginParams.Add(MoveTemp(Params));
+	}
 
 	return AuthLoginParams;
 }
@@ -181,7 +189,7 @@ TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetCredentials(int32 Test
 #if ONLINETESTS_USEEXTERNAUTH
 	return CustomCredentials(TestAccountIndex, NumUsers);
 #else // ONLINETESTS_USEEXTERNAUTH
-	return GetIniCredentials(TestAccountIndex);
+	return GetIniCredentials(TestAccountIndex, NumUsers);
 #endif // ONLINETESTS_USEEXTERNAUTH
 }
 

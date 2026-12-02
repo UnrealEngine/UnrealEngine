@@ -91,7 +91,7 @@ protected:
 	bool CustomDeleteAccounts(int32 TestAccountIndex) const;
 
 #endif
-	TArray<UE::Online::FAuthLogin::Params> GetIniCredentials(int32 TestAccountIndex) const;
+	TArray<UE::Online::FAuthLogin::Params> GetIniCredentials(int32 TestAccountIndex, int32 NumUsers = 1) const;
 
 	TArray<UE::Online::FAuthLogin::Params> GetCredentials(int32 TestAccountIndex, int32 NumUsers) const;
 
