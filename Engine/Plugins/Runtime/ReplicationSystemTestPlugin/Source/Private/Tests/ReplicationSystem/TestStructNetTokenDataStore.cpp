@@ -8,6 +8,8 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
 
 // Note: this is in engine code.
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
@@ -252,7 +254,7 @@ UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveInvalidTokenIndexGrac
 		Server->DeliverTo(Client, DeliverPacket);
 	}
 
-	// If corruption occured we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
+	// If corruption occurred we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
 	UE_NET_ASSERT_NE(StructA, ClientStructTokenStore->ResolveRemoteToken(StructTokenA, *ClientRemoteNetTokenState));
 }
 
@@ -302,7 +304,102 @@ UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveInvalidTokenTypeGrace
 		Server->DeliverTo(Client, DeliverPacket);
 	}
 
-	// If corruption occured we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
+	// If corruption occurred we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
+	UE_NET_ASSERT_NE(StructA, ClientStructTokenStore->ResolveRemoteToken(StructTokenA, *ClientRemoteNetTokenState));
+}
+
+// Test that we can receive token data for an unregistered token type without crashing on the FArchive path.
+UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveTokenTypeWithoutDataStoreGracefullyFromArchive)
+{
+	FNetTokenStore* ServerTokenStore = Server->GetReplicationSystem()->GetNetTokenStore();
+	FNetTokenStoreState* RemoteTokenStoreState = ServerTokenStore->GetRemoteNetTokenStoreState(Client->ConnectionIdOnServer);
+	UE_NET_ASSERT_NE(RemoteTokenStoreState, nullptr);
+
+	// SetUp registers the struct store at TypeId 3. The TypeIds below depend on that.
+	FTestStructNetTokenStoreStruct StructA;
+	StructA.IntA = 1;
+	StructA.IntB = 2;
+	UE_NET_ASSERT_EQ(ServerStructTokenStore->GetOrCreateToken(StructA).GetTypeId(), 3U);
+
+	// TypeIds that the fixture does not register.
+	const uint32 TypeIdsWithoutDataStore[] = { 2U, 4U };
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetToken, ELogVerbosity::Fatal);
+
+	for (const uint32 TypeId : TypeIdsWithoutDataStore)
+	{
+		// Mimic FNetTokenStore::InternalWriteNetToken for a token that the remote assigned.
+		FBitWriter Writer(64, true);
+		uint32 TokenIndex = 1U;
+		Writer.SerializeIntPacked(TokenIndex);
+		uint8 bIsAssignedByAuthority = 0U;
+		Writer.SerializeBits(&bIsAssignedByAuthority, 1);
+		uint32 WrittenTypeId = TypeId;
+		Writer.SerializeBits(&WrittenTypeId, FNetToken::TokenTypeIdBits);
+		UE_NET_ASSERT_FALSE(Writer.IsError());
+
+		FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+		const FNetToken NetToken = ServerTokenStore->ReadNetToken(Reader);
+		UE_NET_ASSERT_TRUE(NetToken.IsValid());
+		UE_NET_ASSERT_EQ(NetToken.GetTypeId(), TypeId);
+
+		ServerTokenStore->ReadTokenData(Reader, NetToken, *RemoteTokenStoreState);
+
+		UE_NET_ASSERT_TRUE_MSG(Reader.IsError(), "Token data for a TypeId without a data store must set the archive error");
+	}
+}
+
+// Test that we can receive token data for an unregistered token type without crashing on the Iris path.
+UE_NET_TEST_FIXTURE(FTestStructNetTokensFixture, CanReceiveTokenTypeWithoutDataStoreGracefully)
+{
+	// A TypeId that the fixture does not register.
+	constexpr uint32 TypeIdWithoutDataStore = 2U;
+
+	// Create token which is fairly large since we're going to corrupt the packet and need some leeway.
+	FTestStructNetTokenStoreStruct StructA;
+	StructA.IntA = 1;
+	StructA.IntB = 2;
+	StructA.ByteArray.SetNumZeroed(64);
+
+	FNetToken StructTokenA = CreateAndExportNetToken(StructA);
+	UE_NET_ASSERT_NE(StructTokenA.GetTypeId(), TypeIdWithoutDataStore);
+
+	// Send  packet
+	Server->NetUpdate();
+	Server->SendTo(Client);
+	Server->PostSendUpdate();
+
+	// Corrupt packet
+	{
+		FReplicationSystemTestNode::FConnectionInfo& ConnectionInfo = Server->GetConnectionInfo(Client->ConnectionIdOnServer);
+		UE_NET_ASSERT_GT(ConnectionInfo.WrittenPackets.Count(), SIZE_T(0));
+
+		FReplicationSystemTestNode::FPacketData& Packet = ConnectionInfo.WrittenPackets.Poke();
+
+		FNetBitStreamWriter Writer;
+		Writer.InitBytes(Packet.PacketBuffer, sizeof(Packet.PacketBuffer));
+
+		// The bit offset for the FNetToken at the time this test was written.
+		constexpr uint32 ExpectedTokenBitOffset = 9U;
+		Writer.Seek(ExpectedTokenBitOffset);
+
+		// Mimic FNetTokenStore::InternalWriteNetToken but write a TypeId that has no data store
+		WritePackedUint32(&Writer, StructTokenA.GetIndex());
+		Writer.WriteBool(StructTokenA.IsAssignedByAuthority());
+		Writer.WriteBits(TypeIdWithoutDataStore, FNetToken::TokenTypeIdBits);
+
+		Writer.CommitWrites();
+	}
+
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetToken, ELogVerbosity::Fatal);
+
+	// Deliver packet
+	{
+		FTestEnsureScope SuppressEnsureScope;
+		Server->DeliverTo(Client, DeliverPacket);
+	}
+
+	// If corruption occurred we should not be able to resolve the token on the client and we'll get some sort of invalid state back which shouldn't match the server state.
 	UE_NET_ASSERT_NE(StructA, ClientStructTokenStore->ResolveRemoteToken(StructTokenA, *ClientRemoteNetTokenState));
 }
 

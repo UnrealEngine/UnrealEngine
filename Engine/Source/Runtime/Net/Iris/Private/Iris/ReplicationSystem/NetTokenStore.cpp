@@ -455,7 +455,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 
 		FNetToken::FTypeId TokenTypeId = NetToken.GetTypeId();
 
-		if (TokenTypeId >= (uint32)TokenDataStores.Num())
+		if (TokenTypeId >= (uint32)TokenDataStores.Num() || !TokenDataStores[TokenTypeId].Get<1>().IsValid())
 		{
 			Context.SetError(GNetError_InvalidValue);
 			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
@@ -486,7 +486,7 @@ void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetT
 		FNetToken::FTypeId TokenTypeId = NetToken.GetTypeId();
 
 		// Validate that we managed to read and verify the type
-		if (Ar.IsError() || TokenTypeId >= (uint32)TokenDataStores.Num() )
+		if (Ar.IsError() || TokenTypeId >= (uint32)TokenDataStores.Num() || !TokenDataStores[TokenTypeId].Get<1>().IsValid())
 		{
 			Ar.SetError();
 			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
