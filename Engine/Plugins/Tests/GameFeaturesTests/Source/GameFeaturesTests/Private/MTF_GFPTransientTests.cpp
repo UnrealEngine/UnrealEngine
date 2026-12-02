@@ -7,65 +7,15 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
-#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
-#include "PluginDescriptor.h"
-#include "Tests/TransientPlugin.h"
+#include "MTF_GFPTransientFixtures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MTF_GFPTransientTests)
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
-namespace
-{
-	using UE::Projects::Testing::FTransientPluginRegistry;
-
-	FPluginDescriptor MakeGameFeatureDescriptor()
-	{
-		FPluginDescriptor Descriptor;
-		Descriptor.bExplicitlyLoaded = true;
-		Descriptor.EnabledByDefault = EPluginEnabledByDefault::Disabled;
-		Descriptor.bCanContainContent = false;
-
-		return Descriptor;
-	}
-
-	// A game feature without an initial state makes the parser log an error, which fails the test.
-	FString MakeDescriptor(TFunctionRef<void(FPluginDescriptor&)> Mutate)
-	{
-		FPluginDescriptor Descriptor = MakeGameFeatureDescriptor();
-		Mutate(Descriptor);
-
-		return FTransientPluginRegistry::MakeDescriptorJson(Descriptor, { { TEXT("BuiltInInitialFeatureState"), MakeShared<FJsonValueString>(TEXT("Installed")) } });
-	}
-
-	FString MakeLeafDescriptor()
-	{
-		return MakeDescriptor([](FPluginDescriptor&) {});
-	}
-
-	FString MakeDescriptorWithDependency(const FString& DependencyName, bool bActivate)
-	{
-		return MakeDescriptor([&DependencyName, bActivate](FPluginDescriptor& Descriptor)
-		{
-			FPluginReferenceDescriptor Dependency(DependencyName, true);
-			Dependency.bOptional = false;
-			Dependency.bActivate = bActivate;
-			Descriptor.Plugins.Add(Dependency);
-		});
-	}
-
-	// Projects has no notion of a game feature, so the folder that makes one is supplied here.
-	TSharedPtr<IPlugin> RegisterGameFeatureFixture(const FString& FixtureName, const FString& DescriptorJson, FText& OutError, EPluginType Type = EPluginType::Project)
-	{
-		return FTransientPluginRegistry::Register(FixtureName, DescriptorJson, OutError, Type, TEXT("GameFeatures"));
-	}
-
-	FString NewFixtureName()
-	{
-		return TEXT("__TransientTest_GFP_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	}
-}
+using UE::Projects::Testing::FTransientPluginRegistry;
+using namespace UE::GameFeatures::MTF;
 #endif
 
 bool UMTFGFPTR_TransientTestBase::ShouldSkip_Implementation(FString& OutReason) const
