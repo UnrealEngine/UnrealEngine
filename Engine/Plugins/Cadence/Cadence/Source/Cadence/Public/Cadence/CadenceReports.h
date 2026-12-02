@@ -61,8 +61,12 @@ struct FCadenceResimReport
 	/** Recorded frames replayed to get back to the head; 0 when the correction landed on the live slot. A FromClientState resim (cadence.VariableFrame.Alignment.FromClientState) counts the frames from the capture before RewindFrame, which it starts at. */
 	int32 ReplayedFrames = 0;
 	int32 NumTargets = 0;
-	/** Wall-clock time the rewind, partial step and replay took. */
+	/** Wall-clock time the rewind, partial step and replay took; for a resim run as a ResimSpread, the sum over its slices. */
 	double CpuSeconds = 0.0;
+	/** The slices the resim ran in and the engine frames from its first slice to the one that reached the head, both 1 for a resim in one frame (cadence.Resim.ResimSpread.Enable), and its costliest slice. */
+	int32 Slices = 1;
+	int32 ResimSpreadFrames = 1;
+	double MaxSliceCpuSeconds = 0.0;
 	/** True when the aligned server state lay within cadence.Resim.SkipWithinCm, SkipWithinDeg and SkipWithinScale of the prediction and the client went back to its head. */
 	bool bSkipped = false;
 	/** Per tracked object, what the resim moved its head pose by: the correction seen without render smoothing. */

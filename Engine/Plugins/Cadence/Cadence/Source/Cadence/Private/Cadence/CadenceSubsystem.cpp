@@ -555,7 +555,7 @@ namespace
 		TEXT("cadence.Resim.Coalescing.Enable"),
 		GCadenceResimCoalescingEnable,
 		TEXT("Client, variable frame: a game-thread resim that would run past its budget (what the frame has left of cadence.Perf.FrameBudgetPhysicsSteps or FrameBudgetMs, the lowest of it and what the predicts circuit breaker has left of its tick under cadence.Perf.UsePredictsBudget, else the frame's own time times BudgetMultiplier) resims groups of recorded frames as one step with their summed dt:\n")
-		TEXT("after AccurateHeadFrames plain frames (0 allowed) each step is sized from the running average of a step's cost against what is left of the budget, no group holds more than MaxStepMs of summed dt (0 = no cap), none crosses an input edge (a press or a release starts a step), none crosses a capture where a state landed unless FoldOverLandedStates (the default) lets it (a group still ends at the newest landing inside it, and inside the landing window, the frames behind the head where states still land, holds at most LandingWindowGroupFrames), and a group resolves each player's levels once over its span as the server resolves a frame.\n")
+		TEXT("after AccurateHeadFrames plain frames (0 allowed) each step is sized from the running average of a step's cost against what is left of the budget, no group holds more than MaxGroupFrames frames nor more than MaxStepMs of summed dt (0 = no cap), none crosses an input edge (a press or a release starts a step), none crosses a capture where a state landed unless FoldOverLandedStates (the default) lets it (a group still ends at the newest landing inside it, and inside the landing window, the frames behind the head where states still land, holds at most LandingWindowGroupFrames), and a group resolves each player's levels once over its span as the server resolves a frame.\n")
 		TEXT("The captures a group steps over are marked stale, so a state landing there is applied as diverged. A handler that counts its runs instead of integrating the delta mispredicts under a coalesced step until the next payload corrects it. 0 off: the budgets size the guard alone and a resim neither folds nor waits. 1 (default) on."),
 		ECVF_Default);
 
@@ -570,22 +570,22 @@ namespace
 	FAutoConsoleVariableRef CVarPerfPredictsBudgetStops(
 		TEXT("cadence.Perf.PredictsBudgetStops"),
 		GCadencePerfPredictsBudgetStops,
-		TEXT("Client, variable frame, with cadence.Perf.UsePredictsBudget: 0 (default) = the predicts budget sizes the coalesced groups only, and a resim that does not fit runs on past the budget, its later handler calls skipped by the breaker and the drop recorded, so the server states that landed at the rewind still reach the head;\n")
-		TEXT("1 = a resim never steps into a budget that cannot pay for it: a spent budget defers it, a budget it cannot fit makes it wait (MaxBudgetDeferFrames) or stop short of the head and re-queue, and after as many stops in a row it runs through. The stop's revert left a client 10 to 20 units behind the server in VNMap_Prophecy (note 59)."),
+		TEXT("Client, variable frame, with cadence.Perf.UsePredictsBudget: 0 (default) = the predicts budget sizes the coalesced groups only, and a resim that does not fit runs on past the budget to the head, the overrun charged to the breaker's bucket when the tick ends;\n")
+		TEXT("1 = a resim never steps into a budget that cannot pay for it: a spent budget defers it, a budget it cannot fit makes it wait (MaxBudgetDeferFrames) or stop short of the head and re-queue, and after as many stops in a row it runs through. The stop's revert left a client 10 to 20 units behind the server in VNMap_Prophecy (note 59). Not used under cadence.Resim.ResimSpread.Enable."),
 		ECVF_Default);
 
-	float GCadenceResimCoalescingPressureWeight = 1.0f;
-	FAutoConsoleVariableRef CVarResimCoalescingPressureWeight(
-		TEXT("cadence.Resim.Coalescing.PressureWeight"),
-		GCadenceResimCoalescingPressureWeight,
-		TEXT("How much the predicts circuit breaker's abort bucket shrinks a resim's predicts allowance: the remainder times (1 - PressureWeight x level/capacity), so at 1.0 (default) a full bucket leaves nothing and every step past the accurate head folds what the time cap allows; 0 = the remainder alone; above 1 a partly full bucket counts as full sooner."),
-		ECVF_Default);
-
-	float GCadenceResimCoalescingMaxStepMs = 300.0f;
+	float GCadenceResimCoalescingMaxStepMs = 0.0f;
 	FAutoConsoleVariableRef CVarResimCoalescingMaxStepMs(
 		TEXT("cadence.Resim.Coalescing.MaxStepMs"),
 		GCadenceResimCoalescingMaxStepMs,
-		TEXT("The most recorded time one coalesced step may stand for, in milliseconds: a group folds whole frames until the next would pass it, so a slower client folds more frames per group and never more time; neither the budget nor the breaker's bucket moves it; inside the landing window LandingWindowGroupFrames caps a group first. 0 = no cap. Default 300."),
+		TEXT("The most recorded time one coalesced step may stand for, in milliseconds: a group folds whole frames until the next would pass it, so a slower client folds fewer frames per group; the budget does not move it; it applies beside MaxGroupFrames, the lower winning. 0 (default) = no time cap: the groups are capped by frames."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingMaxGroupFrames = 3;
+	FAutoConsoleVariableRef CVarResimCoalescingMaxGroupFrames(
+		TEXT("cadence.Resim.Coalescing.MaxGroupFrames"),
+		GCadenceResimCoalescingMaxGroupFrames,
+		TEXT("The most recorded frames one coalesced step may stand for, whatever their length: a group is sized at the fewest frames that fit its budget, so a resim a little over folds two frames a step and one further over folds this many and no more; what still does not fit runs over its budget. The budget does not move it; forced groups (ForceGroupFrames, ForceGroupMs) keep the shape asked for; inside the landing window LandingWindowGroupFrames caps a group first. 0 = no frame cap. Default 3."),
 		ECVF_Default);
 
 	int32 GCadenceResimCoalescingAccurateHeadFrames = 1;
@@ -593,20 +593,6 @@ namespace
 		TEXT("cadence.Resim.Coalescing.AccurateHeadFrames"),
 		GCadenceResimCoalescingAccurateHeadFrames,
 		TEXT("Frames at the start of a resim that always resim one by one, before the groups begin; 0 lets the first step be a group, sized from the running average of earlier steps' cost (CostAverageWeight). Default 1."),
-		ECVF_Default);
-
-	float GCadenceResimCoalescingStage2Pressure = 0.5f;
-	FAutoConsoleVariableRef CVarResimCoalescingStage2Pressure(
-		TEXT("cadence.Resim.Coalescing.Stage2Pressure"),
-		GCadenceResimCoalescingStage2Pressure,
-		TEXT("Client, variable frame, Stage 0: with the predicts breaker's bucket at or past this fraction of its capacity a resim runs at stage 2 and folds over the local player's edges. Default 0.5, the bucket half full; 0 or below never escalates on the bucket."),
-		ECVF_Default);
-
-	float GCadenceResimCoalescingStage2OverBudget = 1.5f;
-	FAutoConsoleVariableRef CVarResimCoalescingStage2OverBudget(
-		TEXT("cadence.Resim.Coalescing.Stage2OverBudget"),
-		GCadenceResimCoalescingStage2OverBudget,
-		TEXT("Client, variable frame, Stage 0: with a frame or a predicts budget in force, when the previous resim took this many times its budget of wall time or more, the next one runs at stage 2. Default 1.5; 0 or below never escalates on an overrun."),
 		ECVF_Default);
 
 	int32 GCadenceResimCoalescingStage2WhenStepsDoNotFit = 1;
@@ -634,7 +620,7 @@ namespace
 	FAutoConsoleVariableRef CVarResimCoalescingLandingWindowGroupFrames(
 		TEXT("cadence.Resim.Coalescing.LandingWindowGroupFrames"),
 		GCadenceResimCoalescingLandingWindowGroupFrames,
-		TEXT("Client, variable frame: the most frames a coalesced group folds inside the landing window, the frames behind the head where server states still land (the largest landing lag of the last 64 to 128 frames plus LandingWindowMarginFrames). A group there leaves a fresh capture every that many frames, so a landing on a capture a group stepped over rewinds at most that much further back and the rewind keeps pace with the landings; one group over the whole window had every later landing rewind to its start, a frame deeper each frame. Frames older than the window fold under MaxStepMs. 0 = no limit. Default 2."),
+		TEXT("Client, variable frame: the most frames a coalesced group folds inside the landing window, the frames behind the head where server states still land (the largest landing lag of the last 64 to 128 frames plus LandingWindowMarginFrames). A group there leaves a fresh capture every that many frames, so a landing on a capture a group stepped over rewinds at most that much further back and the rewind keeps pace with the landings; one group over the whole window had every later landing rewind to its start, a frame deeper each frame. Frames older than the window fold under MaxGroupFrames and MaxStepMs. 0 = no limit. Default 2."),
 		ECVF_Default);
 
 	int32 GCadenceResimCoalescingLandingWindowMarginFrames = 1;
@@ -676,7 +662,7 @@ namespace
 	FAutoConsoleVariableRef CVarResimCoalescingStage(
 		TEXT("cadence.Resim.Coalescing.Stage"),
 		GCadenceResimCoalescingStage,
-		TEXT("Client, variable frame: how far a coalesced resim trades accuracy for steps. Stage 1: the local player's presses, releases and threshold crossings start a step. Stage 2: the groups fold over the local player's edges (presses and the dt-weighted mean level before the step, the release the span ends on after it). 0 (default) picks the stage per resim: 1 until Stage2Pressure, Stage2OverBudget or Stage2WhenStepsDoNotFit says 2. 1 or 2 pins it. A remote player's edges never start a step at either stage, and a state that lands inside a folded group is judged at its own capture (cadence.Resim.Coalescing.InterpolateFoldedCaptures)."),
+		TEXT("Client, variable frame: how far a coalesced resim trades accuracy for steps. Stage 1: the local player's presses, releases and threshold crossings start a step. Stage 2: the groups fold over the local player's edges (presses and the dt-weighted mean level before the step, the release the span ends on after it). 0 (default) picks the stage per resim: 1, and 2 when the steps the local player's edges ask for do not fit its allowance (Stage2WhenStepsDoNotFit). 1 or 2 pins it. A remote player's edges never start a step at either stage, and a state that lands inside a folded group is judged at its own capture (cadence.Resim.Coalescing.InterpolateFoldedCaptures)."),
 		ECVF_Default);
 
 	float GCadencePerfFrameBudgetPhysicsSteps = 2.0f;
@@ -719,9 +705,111 @@ namespace
 	FAutoConsoleVariableRef CVarPerfUsePredictsBudget(
 		TEXT("cadence.Perf.UsePredictsBudget"),
 		GCadencePerfUsePredictsBudget,
-		TEXT("Client, variable frame: 1 (default) = a game-thread resim's allowance is also what the predicts circuit breaker has left of its per-tick budget (Verse.Predicts.ClientPerTickBudgetSeconds), shrunk as its abort bucket fills (cadence.Resim.Coalescing.PressureWeight) and less BudgetReserveMs;\n")
-		TEXT("the lowest of it and the frame budget's remainder sizes the groups, and no step starts into a budget that cannot pay for it (its handler calls would be skipped): the resim stops and its frames wait for the next tick at the newest server state. 0 = the frame budget alone; a tripped breaker still disengages Cadence."),
+		TEXT("Client, variable frame: 1 (default) = a game-thread resim's allowance is also what the predicts circuit breaker has left of its per-tick budget (Verse.Predicts.ClientPerTickBudgetSeconds), less BudgetReserveMs;\n")
+		TEXT("the lowest of it and the frame budget's remainder sizes the groups and, under cadence.Resim.ResimSpread.Enable, ends a slice that has later slices. A tick past the budget still runs every handler call. The breaker's abort bucket takes no part: it trails the load by minutes, and a resim is sized by what its own tick has left. 0 = the predicts budget is not read: the frame budget (cadence.Perf.FrameBudgetMs) alone sizes the groups, and the slice allowance (cadence.Resim.ResimSpread.SliceFrameFraction of the frame's own time, never above the frame budget) alone shapes the slices; a tripped breaker still disengages Cadence."),
 		ECVF_Default);
+
+	float GCadencePerfPredictsBudgetMarginMs = 1.0f;
+	FAutoConsoleVariableRef CVarPerfPredictsBudgetMarginMs(
+		TEXT("cadence.Perf.PredictsBudgetMarginMs"),
+		GCadencePerfPredictsBudgetMarginMs,
+		TEXT("Client, with cadence.Resim.ResimSpread.Enable: milliseconds a resim is budgeted under the predicts budget (Verse.Predicts.ClientPerTickBudgetSeconds), so a step that costs a little more than its average does not take the tick over its budget. It takes the place of cadence.Perf.BudgetReserveMs on the predicts side. Default 1."),
+		ECVF_Default);
+
+	int32 GCadenceResimSpreadEnable = 1;
+	FAutoConsoleVariableRef CVarResimSpreadEnable(
+		TEXT("cadence.Resim.ResimSpread.Enable"),
+		GCadenceResimSpreadEnable,
+		TEXT("Client, variable frame: 1 = a game-thread resim that does not fit its slice allowance runs as a ResimSpread, in slices, one per engine frame: a slice resimulates part of the span and recaptures it, the head goes back on its prediction, the next frame's slice resumes from the last recaptured capture, and the correction shows when a slice reaches the head.\n")
+		TEXT("The resim stays exact while the slices allowed (MaxMs, MaxFrames) hold it and coalesces past that (cadence.Resim.Coalescing.*), shared out over those slices: a budget that pays for nothing folds it as far as cadence.Resim.Coalescing.MaxGroupFrames lets a step, leaves the rest to the last slice and never runs it in one frame. Every game-thread resim's wall allowance is then SliceFrameFraction of the frame's own time without the resim, never above cadence.Perf.FrameBudgetMs; a slice with a later slice also ends before the step the predicts budget of its tick cannot pay (cadence.Perf.PredictsBudgetMarginMs). A slice always runs one step, and it makes up its share of the frames past the wall allowance only: once the predicts budget pays for no step it ends after two frames (one, when all a first slice ran is the frame run in parts), and what is left falls to the later slices, the last of which runs it to the head.\n")
+		TEXT("MaxFrames is never passed, and MaxMs only by the MinFrames frames a ResimSpread always has: the slice of the last frame they allow runs to the head in its tick, past the predicts budget if it must, as a resim does with this off. A tick that gains nothing on the head is allowed once, and the slice after it is the last. A slice also runs to the head when the frame's capture does not hold every tracked source, which a slice that ended short of it could not put back, and under a tripped breaker. With cadence.Perf.UsePredictsBudget 0 the predicts budget is not read: the wall allowance alone shapes the slices.\n")
+		TEXT("cadence.Perf.MaxBudgetDeferFrames, cadence.Perf.PredictsBudgetStops and cadence.Resim.GuardFromPerformanceCollapse are not used. 0 = off, every resim in one frame as before. Default 1."),
+		ECVF_Default);
+
+	float GCadenceResimSpreadMaxMs = 100.0f;
+	FAutoConsoleVariableRef CVarResimSpreadMaxMs(
+		TEXT("cadence.Resim.ResimSpread.MaxMs"),
+		GCadenceResimSpreadMaxMs,
+		TEXT("Client: the most wall time a ResimSpread may take from the start of its first slice to the frame that reaches the head, in milliseconds; the slices allowed are this over the frame's own time (3 at 30 fps, 6 at 60 fps), and the slice that starts within one frame of it is the last and runs to the head, so a frame rate that falls during a ResimSpread still ends it in time. Only the frames MinFrames gives a ResimSpread take it past this. 0 = no time limit. Default 100."),
+		ECVF_Default);
+
+	int32 GCadenceResimSpreadMaxFrames = 0;
+	FAutoConsoleVariableRef CVarResimSpreadMaxFrames(
+		TEXT("cadence.Resim.ResimSpread.MaxFrames"),
+		GCadenceResimSpreadMaxFrames,
+		TEXT("Client: the most engine frames a ResimSpread may take, whatever the frame time, a frame that held its slice counted. 0 (default) = no frame clamp. With MaxMs also set the lower wins; with MaxMs 0 the frame count alone limits. The slices allowed never number more than fit in half the history depth."),
+		ECVF_Default);
+
+	int32 GCadenceResimSpreadMinFrames = 3;
+	FAutoConsoleVariableRef CVarResimSpreadMinFrames(
+		TEXT("cadence.Resim.ResimSpread.MinFrames"),
+		GCadenceResimSpreadMinFrames,
+		TEXT("Client: the engine frames a ResimSpread always has, whatever MaxMs leaves at the frame's own time: a client under 30 fps, or one whose frame rate falls during the flight, still spreads its resim over this many frames, past MaxMs if it must. At a frame rate where MaxMs gives more frames than this it changes nothing. MaxFrames and half the history depth still cap it. 0 or 1 = no minimum. Default 3."),
+		ECVF_Default);
+
+	float GCadenceResimSpreadSliceFrameFraction = 0.5f;
+	FAutoConsoleVariableRef CVarResimSpreadSliceFrameFraction(
+		TEXT("cadence.Resim.ResimSpread.SliceFrameFraction"),
+		GCadenceResimSpreadSliceFrameFraction,
+		TEXT("Client: the share of the frame's own time, measured without any resim, that one slice may add to it. Default 0.5: a 33 ms frame allows 16.5 ms of resim."),
+		ECVF_Default);
+
+	int32 GCadenceResimSpreadForceSlices = 0;
+	FAutoConsoleVariableRef CVarResimSpreadForceSlices(
+		TEXT("cadence.Resim.ResimSpread.ForceSlices"),
+		GCadenceResimSpreadForceSlices,
+		TEXT("Client, tests and diagnosis, with Enable on: N > 1 runs every game-thread resim of 3 frames or more in N slices of equal frame counts, budgets ignored, so a ResimSpread pass over the desync specs compares with the plain one (CADENCE_RESIMSPREAD_PASS=N in the test environment). Default 0, off."),
+		ECVF_Default);
+
+	int32 GCadenceResimSpreadOnlyWhenCheaper = 1;
+	FAutoConsoleVariableRef CVarResimSpreadOnlyWhenCheaper(
+		TEXT("cadence.Resim.ResimSpread.OnlyWhenCheaper"),
+		GCadenceResimSpreadOnlyWhenCheaper,
+		TEXT("Client, with Enable on: 1 (default) = a resim runs in slices only while a slice, with the rewind and the head restore it adds, costs its frame less than the same resim run in one frame and coalesced to the slice allowance, or as much (SameCostTolerance) while the slices coalesce less; ")
+		TEXT("else it runs in one frame, and a ResimSpread in flight runs its last slice. A one-frame resim that would pass the predicts budget is still run in slices. 0 = every resim that does not fit its slice allowance runs in slices. Not used with ForceSlices."),
+		ECVF_Default);
+
+	float GCadenceResimSpreadSameCostTolerance = 0.1f;
+	FAutoConsoleVariableRef CVarResimSpreadSameCostTolerance(
+		TEXT("cadence.Resim.ResimSpread.SameCostTolerance"),
+		GCadenceResimSpreadSameCostTolerance,
+		TEXT("Client, with OnlyWhenCheaper: how much more than the one-frame resim a slice may cost its frame and still count as costing the same, as a fraction; at the same cost the slices are taken when they coalesce less. Default 0.1."),
+		ECVF_Default);
+
+	float GCadenceDebugResimVirtualStepMs = 0.0f;
+	FAutoConsoleVariableRef CVarDebugResimVirtualStepMs(
+		TEXT("cadence.Debug.ResimVirtualStepMs"),
+		GCadenceDebugResimVirtualStepMs,
+		TEXT("Tests, with cadence.Resim.ResimSpread.Enable: > 0 makes the wall budget count every resimulated step as this many milliseconds and read no clock, so slice counts are exact. Default 0, the real clock."),
+		ECVF_Cheat);
+
+	float GCadenceDebugResimVirtualSliceOverheadMs = 0.0f;
+	FAutoConsoleVariableRef CVarDebugResimVirtualSliceOverheadMs(
+		TEXT("cadence.Debug.ResimVirtualSliceOverheadMs"),
+		GCadenceDebugResimVirtualSliceOverheadMs,
+		TEXT("Tests, with cadence.Debug.ResimVirtualStepMs: the milliseconds every slice counts for its rewind and head restore. Default 0."),
+		ECVF_Cheat);
+
+	float GCadenceDebugResimVirtualHeadRestoreMs = 0.0f;
+	FAutoConsoleVariableRef CVarDebugResimVirtualHeadRestoreMs(
+		TEXT("cadence.Debug.ResimVirtualHeadRestoreMs"),
+		GCadenceDebugResimVirtualHeadRestoreMs,
+		TEXT("Tests, with cadence.Debug.ResimVirtualStepMs: the part of cadence.Debug.ResimVirtualSliceOverheadMs that is the head restore, which a resim run in one frame does not pay (cadence.Resim.ResimSpread.OnlyWhenCheaper). Default 0."),
+		ECVF_Cheat);
+
+	int32 GCadenceDebugResimBurnUs = 0;
+	FAutoConsoleVariableRef CVarDebugResimBurnUs(
+		TEXT("cadence.Debug.ResimBurnUs"),
+		GCadenceDebugResimBurnUs,
+		TEXT("Perf runs: microseconds every resimulated step spins, a cost finer than cadence.Debug.ResimSleepMs. Default 0."),
+		ECVF_Cheat);
+
+	int32 GCadenceDebugBaseFrameFromDelta = 0;
+	FAutoConsoleVariableRef CVarDebugBaseFrameFromDelta(
+		TEXT("cadence.Debug.BaseFrameFromDelta"),
+		GCadenceDebugBaseFrameFromDelta,
+		TEXT("Tests: 1 = the frame's own time behind a slice's allowance is the frame delta as it is, with no resim time taken out of it, for a test fixture whose delta is simulated and holds no resim. Default 0."),
+		ECVF_Cheat);
 
 	int32 GStepWithPhysicsClock = 1;
 	FAutoConsoleVariableRef CVarStepWithPhysicsClock(
@@ -744,7 +832,7 @@ namespace
 	FAutoConsoleVariableRef CVarDebugBudgetLog(
 		TEXT("cadence.Debug.BudgetLog"),
 		GCadenceDebugBudgetLog,
-		TEXT("Client: a CADENCEBUDGET line in the log per frame with this frame's resims (depth in frames, steps, folded frames and the groups), the allowance and the predicts charge, the waits, stops and drops, the guard and the cooldown, and the predicts circuit breaker (budget, spent, remaining, bucket) whatever cadence.Perf.UsePredictsBudget says.\n")
+		TEXT("Client: a CADENCEBUDGET line in the log per frame with this frame's resims (depth in frames, steps, folded frames and the groups), the allowance and the predicts charge, the waits, stops and drops, the guard and the cooldown, the slices of a ResimSpread (how many, their allowance and cost, the resume frame, what was held or picked up on the way), and the predicts circuit breaker (budget, budget, spent, remaining, bucket) whatever cadence.Perf.UsePredictsBudget says.\n")
 		TEXT("1 = frames with a resim event or a breaker change; 2 = every frame; 0 (default) = off. testing/compare_budget_logs.js draws two such logs against each other."),
 		ECVF_Default);
 
@@ -868,6 +956,15 @@ namespace
 		return PhysScene ? PhysScene->GetSolver() : nullptr;
 	}
 
+	/** What a resim run as a ResimSpread adds to its report: the slices it took, the engine frames from the first to the last, and the slices' wall seconds summed and at most. */
+	struct FCadenceResimSpreadTotals
+	{
+		int32 Slices = 1;
+		int32 Frames = 1;
+		double SumSliceSeconds = 0.0;
+		double MaxSliceSeconds = 0.0;
+	};
+
 	/** Scratch as this resim needs it: created when reports are on, freed when they are off. */
 	FCadenceResimReportScratch* UpdateResimReportScratch(TUniquePtr<FCadenceResimReportScratch>& Scratch, bool bReport)
 	{
@@ -882,8 +979,8 @@ namespace
 		return Scratch.Get();
 	}
 
-	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, Scratch's HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object, the rest of Scratch is storage reused from one report to the next, and RewindErrorCm is the aligned error at the rewind slot when the drive measured it. */
-	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, FCadenceResimReportScratch& Scratch, bool bSkipped, double RewindErrorCm = -1.0)
+	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, or is the slices' sum when ResimSpreadTotals is given; Scratch's HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object, the rest of Scratch is storage reused from one report to the next, and RewindErrorCm is the aligned error at the rewind slot when the drive measured it. */
+	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, FCadenceResimReportScratch& Scratch, bool bSkipped, double RewindErrorCm = -1.0, const FCadenceResimSpreadTotals* ResimSpreadTotals = nullptr)
 	{
 		if (!UE::Cadence::Reports::IsEnabled())
 		{
@@ -897,7 +994,10 @@ namespace
 		Report.NumTargets = NumTargets;
 		Report.bSkipped = bSkipped;
 		Report.RewindErrorCm = RewindErrorCm;
-		Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+		Report.CpuSeconds = (ResimSpreadTotals != nullptr) ? ResimSpreadTotals->SumSliceSeconds : FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+		Report.Slices = (ResimSpreadTotals != nullptr) ? ResimSpreadTotals->Slices : 1;
+		Report.ResimSpreadFrames = (ResimSpreadTotals != nullptr) ? ResimSpreadTotals->Frames : 1;
+		Report.MaxSliceCpuSeconds = (ResimSpreadTotals != nullptr) ? ResimSpreadTotals->MaxSliceSeconds : Report.CpuSeconds;
 		Report.HeadCorrections = MoveTemp(Scratch.HeadCorrections);
 		Report.HeadCorrections.Reset();
 		if (StateCache != nullptr)
@@ -1596,8 +1696,8 @@ void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime, con
 
 		/** TickGroup affects kinematic deferral; TG_PrePhysics keeps the step's updates immediate. */
 		TGuardValue<TEnumAsByte<ETickingGroup>> TickGroupGuard(World->TickGroup, TG_PrePhysics);
-		/** Where this part ends in its frame, for a source that poses itself from the frame's recorded poses. */
-		TGuardValue<double> PartEndAlphaGuard(ReplayedPartEndAlpha, (Replay != nullptr && Replay->LastResimFrame == Replay->ReplayFrame) ? Replay->PartEndAlpha : 1.0);
+		/** The instant a part that ends before its step does ends at, for a source that poses itself from recorded poses. */
+		TGuardValue<double> PartEndInstantGuard(ReplayedPartEndInstant, (Replay != nullptr && Replay->PartEndAlpha < 1.0) ? Replay->PartEndInstant : -1.0);
 
 		/** A replayed frame's input re-fires first, where the forward frame's input preceded everything; a later part of a step run in parts raises the levels alone. */
 		if (Replay != nullptr)
@@ -1876,8 +1976,15 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	check(IsInGameThread());
 	check(World != nullptr);
 	FrameBeginCycles = FPlatformTime::Cycles64();
+	/** The delta handed in is the length of the frame before this one: with that frame's resim taken out it is what a slice of a ResimSpread is given a fraction of. A fixed time step's delta is no measured time, so no measured resim comes out of it. */
+	const bool bDeltaIsMeasured = GCadenceDebugBaseFrameFromDelta == 0 && !FAppTime::UseFixedTimeStep();
+	const double ResimSecondsInDelta = bDeltaIsMeasured ? DriverStats.LastResimWallSeconds : 0.0;
+	/** The frame rate cap's wait inside that delta: a frame that had one was no longer for its resim. */
+	const double IdleSecondsInDelta = bDeltaIsMeasured ? FAppTime::GetIdleTime() : 0.0;
+	DriverStats.BaseFrameSeconds = UE::Cadence::ResimBudget::UpdateBaseFrameSeconds(DriverStats.BaseFrameSeconds, static_cast<double>(OuterDt), ResimSecondsInDelta, IdleSecondsInDelta, 0.2);
 	DriverStats.LastWorldTickSeconds = 0.0;
 	DriverStats.LastResimWallSeconds = 0.0;
+	DriverStats.LastSliceWallSeconds = 0.0;
 	DriverStats.LastDeferAdvancedFrames = 0;
 	DriverStats.LastDeferHeldTargets = 0;
 
@@ -1945,7 +2052,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	const int32 StepCap = bHasPhysicsClock ? UE::Cadence::Pacing::ReadDispatchStepCap(CadenceResolveSolver(World)) : static_cast<int32>(INDEX_NONE);
 	if (bIsClient)
 	{
-		SlowClient.Update(*World, OuterDt, CadenceFrameNumber);
+		SlowClient.Update(*World, OuterDt, DriverStats.LastForwardFrameSeconds, CadenceFrameNumber);
 		DriverStats.bSlowMode = SlowClient.bEngaged;
 		DriverStats.TotalSlowModeFrames += SlowClient.bEngaged ? 1 : 0;
 	}
@@ -2202,6 +2309,9 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		InputBuffer->FireSubStepFrameEndLevels();
 	}
 	ForwardFrameComplete.Broadcast();
+	/** How the frame before's slice of a ResimSpread ended stays readable up to here, for what listens to the forward frame. */
+	DriverStats.LastSliceStop = ECadenceResimSliceStop::None;
+	DriverStats.bLastSliceWasLast = false;
 
 	/** Sub-step input: the instant this step left the state at, for the <predicts> payload gathered next frame. */
 	if (!bIsClient)
@@ -2255,8 +2365,11 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	if (StateCache != nullptr)
 	{
-		/** A change the server never confirmed, once overdue, is corrected at the head like a received state: queued here, driven below. */
-		StateCache->CorrectTimedOutPredictions(CadenceFrameNumber);
+		/** A change the server never confirmed, once overdue, is corrected at the head like a received state: queued here, driven below. Not while a ResimSpread is in flight, nor after one was dropped until a resim has begun on the corrections it put back: a head held on its old prediction would look to it like such a change, and the frame after judges the corrected head. */
+		if (!ResimSpread.IsSet() && !bDroppedResimSpreadUnserved)
+		{
+			StateCache->CorrectTimedOutPredictions(CadenceFrameNumber);
+		}
 
 		/** No queued divergence may outlive the slots that could honour it. */
 		StateCache->AgeOutPendingGTResims(StateCache->GetOldestRestorableFrame(CadenceFrameNumber + 1), CadenceFrameNumber + 1);
@@ -2267,6 +2380,8 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	FrameSettled.Broadcast();
 
+	/** The game thread's own time for this frame, without the resim it ran. */
+	DriverStats.LastForwardFrameSeconds = FMath::Max(static_cast<double>(FPlatformTime::Cycles64() - FrameBeginCycles) * FPlatformTime::GetSecondsPerCycle64() - DriverStats.LastResimWallSeconds, 0.0);
 	PublishDriverStats(World, 1);
 }
 
@@ -2442,6 +2557,7 @@ void UCadenceSubsystem::RunPausedFrame(UWorld* World, float OuterDt)
 	DriverStats.GTReplayFrames = 0;
 	DriverStats.bClamped = false;
 	SlowClient.NotePaused();
+	DriverStats.LastForwardFrameSeconds = 0.0;
 
 	/** The stock paused tick keeps UI, paused-ticking actors and the net driver alive; nothing is simulated, so no frame advances and no time is banked for after the pause. */
 	World->Tick(LEVELTICK_All, OuterDt);
@@ -2930,6 +3046,7 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	const double NowSeconds = FPlatformTime::Seconds();
 	DriverStats.RateWindowResims += (uint64)DriverStats.PhysicsResims + (uint64)DriverStats.GameThreadResims;
 	DriverStats.RateWindowSkippedResims += (uint64)DriverStats.SkippedGameThreadResims;
+	DriverStats.RateWindowResimSeconds += DriverStats.LastResimWallSeconds;
 	if (DriverStats.RateWindowStartTime == 0.0)
 	{
 		DriverStats.RateWindowStartTime = NowSeconds;
@@ -2938,9 +3055,11 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	{
 		DriverStats.ResimsPerSecond = (float)((double)DriverStats.RateWindowResims / Elapsed);
 		DriverStats.SkippedResimsPerSecond = (float)((double)DriverStats.RateWindowSkippedResims / Elapsed);
+		DriverStats.ResimShare = static_cast<float>(DriverStats.RateWindowResimSeconds / Elapsed);
 		DriverStats.RateWindowStartTime = NowSeconds;
 		DriverStats.RateWindowResims = 0;
 		DriverStats.RateWindowSkippedResims = 0;
+		DriverStats.RateWindowResimSeconds = 0.0;
 	}
 
 	/** CSV: Set (not Accumulate) per-frame values so captures can answer "what was the dilation on frame 4210". */
@@ -2974,6 +3093,7 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtInputEdge, (int32)DriverStats.TotalGroupsCutAtInputEdge, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtLandingWindow, (int32)DriverStats.TotalGroupsCutAtLandingWindow, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtTimeCap, (int32)DriverStats.TotalGroupsCutAtTimeCap, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, GroupsCutAtFrameCap, (int32)DriverStats.TotalGroupsCutAtFrameCap, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GroupsForced, (int32)DriverStats.TotalGroupsForced, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, LocalEdgesFoldedOver, (int32)DriverStats.TotalLocalEdgesFoldedOver, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, ResimsFoldingEdges, (int32)DriverStats.TotalResimsFoldingEdges, ECsvCustomStatOp::Set);
@@ -2982,13 +3102,17 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	CSV_CUSTOM_STAT(Cadence, ResimStageReason, DriverStats.LastStageReason, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, LandingLagFrames, (int32)DriverStats.LastLandingLagFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, SlowMode, DriverStats.bSlowMode ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimSlices, (int32)DriverStats.TotalResimSlices, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimSpreads, (int32)DriverStats.TotalResimSpreads, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimSpreadInFlight, DriverStats.bResimSpreadInFlight ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, SliceMs, (float)(DriverStats.LastSliceWallSeconds * 1000.0), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimShare, DriverStats.ResimShare, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, BaseFrameMs, (float)(DriverStats.BaseFrameSeconds * 1000.0), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimEdgeDrops, (int32)DriverStats.TotalResimEdgeDrops, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimSpreadsPastLimit, (int32)DriverStats.TotalResimSpreadsPastLimit, ECsvCustomStatOp::Set);
 	if (const UCadenceStateCacheSubsystem* HistoryStateCache = (World != nullptr && World->GetNetMode() == NM_Client) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
 	{
 		CSV_CUSTOM_STAT(Cadence, HistoryHeldMs, (float)(HistoryStateCache->GetHistoryHeldSeconds() * 1000.0), ECsvCustomStatOp::Set);
-	}
-	if (const UCadenceInputSubsystem* RemoteInput = (World != nullptr && World->GetNetMode() == NM_Client) ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
-	{
-		CSV_CUSTOM_STAT(Cadence, MispredictsLeftToStateCorrections, (int32)RemoteInput->GetNumMispredictsLeftToStateCorrections(), ECsvCustomStatOp::Set);
 	}
 
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
@@ -3014,16 +3138,41 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	const int32 MessageKey = 0x0CADE000 + UE::GetPlayInEditorID();
 	const FCadenceDriverStats& S = DriverStats;
 	GEngine->AddOnScreenDebugMessage(MessageKey, 1.1f, FColor::Cyan,
-		FString::Printf(TEXT("[Cadence %s] f=%llu sf=%llu N=%d dil=%.2f%s off=%d%s | resim %.1f/s depth=%d steps=%d folded=%llu gtReplay=%d | allow=%.1fms bk=%.1f/%.1fms lvl=%.1f%s | tot pt=%llu gt=%llu clamp=%llu (%.0f ms lost)"),
+		FString::Printf(TEXT("[Cadence %s] f=%llu sf=%llu N=%d dil=%.2f%s off=%d%s | resim %.1f/s depth=%d steps=%d folded=%llu gtReplay=%d slices=%d%s share=%.0f%% | allow=%.1fms bk=%.1f/%.1fms lvl=%.1f%s | tot pt=%llu gt=%llu clamp=%llu (%.0f ms lost)"),
 			*CadenceWorldTag(World),
 			(unsigned long long)CadenceFrameNumber,
 			(unsigned long long)GetCadenceServerFrameNumber(World),
 			S.SubTicks, S.Dilation, S.bClamped ? TEXT(" CLAMPED") : TEXT(""),
 			CurrentTickOffset, bTickOffsetAssigned ? TEXT("") : TEXT("(unset)"),
 			S.ResimsPerSecond, S.LastResimSpanFrames, S.LastResimGroupFrames.Num(), (unsigned long long)S.TotalCoalescedFrames, S.GTReplayFrames,
+			S.LastResimSlices, S.bResimSpreadInFlight ? TEXT("+") : TEXT(""), static_cast<double>(S.ResimShare) * 100.0,
 			S.LastResimBudgetSeconds * 1000.0, bBreaker ? Breaker.SpentSeconds * 1000.0 : 0.0, bBreaker ? Breaker.BudgetSeconds * 1000.0 : 0.0, bBreaker ? Breaker.Level : 0.0, (bBreaker && Breaker.bTripped) ? TEXT(" TRIPPED") : TEXT(""),
 			(unsigned long long)S.TotalPhysicsResims, (unsigned long long)S.TotalGameThreadResims,
 			(unsigned long long)S.TotalClampedFrames, S.TotalDiscardedSeconds * 1000.0));
+}
+
+static const TCHAR* LexToString(ECadenceResimSliceStop Stop)
+{
+	switch (Stop)
+	{
+	case ECadenceResimSliceStop::ReachedHead: return TEXT("head");
+	case ECadenceResimSliceStop::BudgetSpent: return TEXT("budget");
+	case ECadenceResimSliceStop::ForcedFrames: return TEXT("forced");
+	default: return TEXT("-");
+	}
+}
+
+static const TCHAR* LexToString(ECadenceResimSpreadFinish Finish)
+{
+	switch (Finish)
+	{
+	case ECadenceResimSpreadFinish::LimitReached: return TEXT("limit");
+	case ECadenceResimSpreadFinish::DeadlinePassed: return TEXT("deadline");
+	case ECadenceResimSpreadFinish::NoGain: return TEXT("noGain");
+	case ECadenceResimSpreadFinish::HeadNotRestorable: return TEXT("headNotRestorable");
+	case ECadenceResimSpreadFinish::NotCheaper: return TEXT("notCheaper");
+	default: return TEXT("plan");
+	}
 }
 
 void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClientCircuitBreakerState* Breaker)
@@ -3038,6 +3187,7 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	Now.CutBoundary = S.TotalGroupsCutAtBoundary;
 	Now.CutEdge = S.TotalGroupsCutAtInputEdge;
 	Now.CutWindow = S.TotalGroupsCutAtLandingWindow;
+	Now.CutFrameCap = S.TotalGroupsCutAtFrameCap;
 	Now.Interpolated = S.TotalCapturesInterpolated;
 	Now.DeferredForBudget = S.TotalResimDeferredForBudget;
 	Now.DeferredForPredicts = S.TotalResimDeferredForPredicts;
@@ -3047,6 +3197,13 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	Now.RejectedByCooldown = S.TotalResimRejectedByCooldown;
 	Now.ServedBeforeAgeOut = S.TotalResimServedBeforeAgeOut;
 	Now.Overruns = S.TotalResimBudgetOverruns;
+	Now.Slices = S.TotalResimSlices;
+	Now.Absorbed = S.TotalTargetsAbsorbed;
+	Now.LeftForJudge = S.TotalTargetsHeld;
+	Now.SpreadAborted = S.TotalResimSpreadAborted;
+	Now.EdgeDrops = S.TotalResimEdgeDrops;
+	Now.OverBudgetTicks = S.TotalResimOverBudgetTicks;
+	Now.SpreadsPastLimit = S.TotalResimSpreadsPastLimit;
 	Now.BreakerLevel = Breaker ? Breaker->Level : 0.0;
 	Now.bBreakerTripped = Breaker ? Breaker->bTripped : false;
 	/** A copy: the member is moved on before the line is written. */
@@ -3058,14 +3215,18 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	const unsigned long long Waits = Delta(Now.DeferredForBudget, Prev.DeferredForBudget) + Delta(Now.DeferredForPredicts, Prev.DeferredForPredicts) + Delta(Now.RejectedByGuard, Prev.RejectedByGuard) + Delta(Now.RejectedByCooldown, Prev.RejectedByCooldown);
 	const unsigned long long Stops = Delta(Now.Stopped, Prev.Stopped) + Delta(Now.Drops, Prev.Drops);
 	const bool bBreakerChanged = Breaker != nullptr && (Breaker->bAbortedThisFrame || Now.bBreakerTripped != Prev.bBreakerTripped || !FMath::IsNearlyEqual(Now.BreakerLevel, Prev.BreakerLevel, 0.01));
-	const bool bEvent = Resims > 0 || PhysicsResims > 0 || Skipped > 0 || Waits > 0 || Stops > 0 || bBreakerChanged;
+	/** A slice of a ResimSpread and a ResimSpread dropped are events too: a flight shows as one line per frame. */
+	const unsigned long long SliceEvents = Delta(Now.Slices, Prev.Slices) + Delta(Now.SpreadAborted, Prev.SpreadAborted) + Delta(Now.SpreadsPastLimit, Prev.SpreadsPastLimit);
+	const bool bEvent = Resims > 0 || PhysicsResims > 0 || Skipped > 0 || Waits > 0 || Stops > 0 || SliceEvents > 0 || bBreakerChanged;
 	BudgetLogPrev = Now;
 	if (GCadenceDebugBudgetLog < 2 && !bEvent)
 	{
 		return;
 	}
+	/** The steps of the resim that reached the head this frame, or of the slice that ran in it. */
+	const bool bStepsRan = Resims > 0 || Delta(Now.Slices, Prev.Slices) > 0;
 	FString Groups;
-	if (Resims > 0)
+	if (bStepsRan)
 	{
 		for (int32 Index = 0; Index < S.LastResimGroupFrames.Num(); ++Index)
 		{
@@ -3074,7 +3235,7 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	}
 	/** One letter per step of the groups field, in order: what ended it (FCadenceDriverStats::LastResimGroupCuts). */
 	FString Cuts;
-	if (Resims > 0)
+	if (bStepsRan)
 	{
 		for (const TCHAR Cut : S.LastResimGroupCuts)
 		{
@@ -3085,20 +3246,35 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	/** The guard timer arms after every resim; only with the guard on does it hold anything, so the field says 0 otherwise. */
 	const double GuardLeftMs = (GCadenceResimGuardFromPerformanceCollapse != 0 && ResimGuardUntilCycles > NowCycles) ? static_cast<double>(ResimGuardUntilCycles - NowCycles) * FPlatformTime::GetSecondsPerCycle64() * 1000.0 : 0.0;
 	const unsigned long long CooldownLeft = (ResimCooldownUntilFrame > CadenceFrameNumber + 1) ? static_cast<unsigned long long>(ResimCooldownUntilFrame - CadenceFrameNumber - 1) : 0;
+	/** The frames a ResimSpread in flight still has from its resume slot to the head. */
+	const unsigned long long FramesLeft = (S.bResimSpreadInFlight && CadenceFrameNumber + 1 > S.ResimSpreadResumeFrame) ? static_cast<unsigned long long>(CadenceFrameNumber + 1 - S.ResimSpreadResumeFrame) : 0ull;
 	/** Cadence's own time this frame: from the frame's start to here, less the world tick it ran inside. */
 	const double CadenceFrameMs = (FrameBeginCycles != 0) ? FMath::Max(static_cast<double>(NowCycles - FrameBeginCycles) * FPlatformTime::GetSecondsPerCycle64() - S.LastWorldTickSeconds, 0.0) * 1000.0 : 0.0;
-	UE_LOGF(LogCadence, Display, "CADENCEBUDGET|t=%.3f|f=%llu|dt=%.1f|resims=%llu|ptResims=%llu|skipped=%llu|depth=%d|steps=%d|groups=%ls|cuts=%ls|stage=%d|stageReason=%d|folded=%llu|byBudget=%llu|groupMaxDt=%.1f|cutBoundary=%llu|cutEdge=%llu|cutWindow=%llu|interp=%llu|landingLag=%llu|frameBudget=%.2f|allow=%.2f|predRemainAtDrive=%.2f|charged=%.3f|chargedStep=%.3f|stepWall=%.3f|deferBudget=%llu|deferPredicts=%llu|stopped=%llu|drops=%llu|guardHeld=%llu|guardLeftMs=%.1f|cooldownHeld=%llu|cooldownLeft=%llu|servedBeforeAgeOut=%llu|overruns=%llu|worldTickMs=%.2f|cadenceMs=%.2f|resimWallMs=%.2f|advFrames=%llu|heldTargets=%d|bkBudget=%.2f|bkSpent=%.2f|bkRemain=%.2f|bkLevel=%.2f|bkCap=%.0f|bkPressure=%.2f|bkAborted=%d|bkTripped=%d|coalesce=%d|usePredicts=%d|guard=%d|slow=%d",
+	UE_LOGF(LogCadence, Display, "CADENCEBUDGET|t=%.3f|f=%llu|dt=%.1f|resims=%llu|ptResims=%llu|skipped=%llu|depth=%d|steps=%d|groups=%ls|cuts=%ls|stage=%d|stageReason=%d|folded=%llu|byBudget=%llu|groupMaxDt=%.1f|cutBoundary=%llu|cutEdge=%llu|cutWindow=%llu|cutFrameCap=%llu|interp=%llu|landingLag=%llu|frameBudget=%.2f|allow=%.2f|predRemainAtDrive=%.2f|charged=%.3f|chargedStep=%.3f|stepWall=%.3f|deferBudget=%llu|deferPredicts=%llu|stopped=%llu|drops=%llu|guardHeld=%llu|guardLeftMs=%.1f|cooldownHeld=%llu|cooldownLeft=%llu|servedBeforeAgeOut=%llu|overruns=%llu|worldTickMs=%.2f|cadenceMs=%.2f|resimWallMs=%.2f|advFrames=%llu|heldTargets=%d|bkBudget=%.2f|bkSpent=%.2f|bkRemain=%.2f|bkLevel=%.2f|bkCap=%.0f|bkPressure=%.2f|bkAborted=%d|bkTripped=%d|coalesce=%d|usePredicts=%d|guard=%d|slow=%d|resimSpread=%d|slices=%llu|slicesOfLast=%d|inFlight=%d|resume=%llu|sliceAllow=%.2f|sliceWall=%.2f|absorbed=%llu|leftForJudge=%llu|spreadAbort=%llu|baseFrameMs=%.2f|resimShare=%.3f|edgeDrops=%llu|overBudget=%llu|spreadFrames=%d|slicesAllowed=%d|framesLeft=%llu|lastSlice=%d|sliceEnd=%ls|spreadFinish=%ls|pastLimit=%llu",
 		World->GetRealTimeSeconds(), (unsigned long long)CadenceFrameNumber, World->DeltaTimeSeconds * 1000.0,
-		Resims, PhysicsResims, Skipped, Resims > 0 ? S.LastResimSpanFrames : 0, Resims > 0 ? S.LastResimGroupFrames.Num() : 0, *Groups, *Cuts, Resims > 0 ? S.LastResimStage : 0, Resims > 0 ? S.LastStageReason : 0,
+		Resims, PhysicsResims, Skipped, Resims > 0 ? S.LastResimSpanFrames : 0, bStepsRan ? S.LastResimGroupFrames.Num() : 0, *Groups, *Cuts, Resims > 0 ? S.LastResimStage : 0, Resims > 0 ? S.LastStageReason : 0,
 		Delta(Now.Coalesced, Prev.Coalesced), Delta(Now.CoalescedByBudget, Prev.CoalescedByBudget), Resims > 0 ? S.LastCoalesceStepSeconds * 1000.0 : 0.0,
-		Delta(Now.CutBoundary, Prev.CutBoundary), Delta(Now.CutEdge, Prev.CutEdge), Delta(Now.CutWindow, Prev.CutWindow), Delta(Now.Interpolated, Prev.Interpolated), (unsigned long long)S.LastLandingLagFrames,
+		Delta(Now.CutBoundary, Prev.CutBoundary), Delta(Now.CutEdge, Prev.CutEdge), Delta(Now.CutWindow, Prev.CutWindow), Delta(Now.CutFrameCap, Prev.CutFrameCap), Delta(Now.Interpolated, Prev.Interpolated), (unsigned long long)S.LastLandingLagFrames,
 		S.FrameBudgetSeconds * 1000.0, S.LastResimBudgetSeconds * 1000.0, S.PredictsRemainingAtDriveSeconds * 1000.0,
 		Resims > 0 ? S.LastResimChargedSeconds * 1000.0 : 0.0, S.LastResimChargedStepSeconds * 1000.0, S.LastResimStepSeconds * 1000.0,
 		Delta(Now.DeferredForBudget, Prev.DeferredForBudget), Delta(Now.DeferredForPredicts, Prev.DeferredForPredicts), Delta(Now.Stopped, Prev.Stopped), Delta(Now.Drops, Prev.Drops),
 		Delta(Now.RejectedByGuard, Prev.RejectedByGuard), GuardLeftMs, Delta(Now.RejectedByCooldown, Prev.RejectedByCooldown), CooldownLeft, Delta(Now.ServedBeforeAgeOut, Prev.ServedBeforeAgeOut), Delta(Now.Overruns, Prev.Overruns), S.LastWorldTickSeconds * 1000.0, CadenceFrameMs, S.LastResimWallSeconds * 1000.0, (unsigned long long)S.LastDeferAdvancedFrames, S.LastDeferHeldTargets,
 		Breaker ? Breaker->BudgetSeconds * 1000.0 : -1.0, Breaker ? Breaker->SpentSeconds * 1000.0 : -1.0, Breaker ? Breaker->RemainingSeconds * 1000.0 : -1.0, Breaker ? Breaker->Level : -1.0, Breaker ? Breaker->Capacity : -1.0,
 		Breaker ? UE::Cadence::ResimBudget::Pressure(Breaker->Level, Breaker->Capacity) : -1.0, (Breaker && Breaker->bAbortedThisFrame) ? 1 : 0, (Breaker && Breaker->bTripped) ? 1 : 0,
-		GCadenceResimCoalescingEnable, GCadencePerfUsePredictsBudget, GCadenceResimGuardFromPerformanceCollapse, S.bSlowMode ? 1 : 0);
+		GCadenceResimCoalescingEnable, GCadencePerfUsePredictsBudget, GCadenceResimGuardFromPerformanceCollapse, S.bSlowMode ? 1 : 0,
+		GCadenceResimSpreadEnable, Delta(Now.Slices, Prev.Slices), Resims > 0 ? S.LastResimSlices : 0, S.bResimSpreadInFlight ? 1 : 0, S.bResimSpreadInFlight ? static_cast<unsigned long long>(S.ResimSpreadResumeFrame) : 0ull,
+		S.LastSliceAllowanceSeconds * 1000.0, S.LastSliceWallSeconds * 1000.0, Delta(Now.Absorbed, Prev.Absorbed), Delta(Now.LeftForJudge, Prev.LeftForJudge), Delta(Now.SpreadAborted, Prev.SpreadAborted),
+		S.BaseFrameSeconds * 1000.0, S.ResimShare,
+		Delta(Now.EdgeDrops, Prev.EdgeDrops), Delta(Now.OverBudgetTicks, Prev.OverBudgetTicks),
+		S.bResimSpreadInFlight ? S.ResimSpreadFramesUsed : ((Resims > 0) ? S.LastResimSpreadFrames : 0), S.bResimSpreadInFlight ? S.ResimSpreadSlicesAllowed : ((Resims > 0) ? S.LastResimSpreadSlicesAllowed : 0), FramesLeft,
+		S.bLastSliceWasLast ? 1 : 0, LexToString(S.LastSliceStop), (Resims > 0 && S.LastResimSlices > 1) ? LexToString(S.LastResimSpreadFinish) : TEXT("-"), Delta(Now.SpreadsPastLimit, Prev.SpreadsPastLimit));
+#if CADENCE_PERF_COUNTERS
+	/** Where the frame's resim time went, beside the line above: the rewind, the partial step, the state cache's compare, the head restore of a slice, the resimulated steps and their recaptures; the not-cheaper counts are totals. */
+	auto PhaseMs = [this](UE::Cadence::EPerfPhase Phase) { return UE::Cadence::FCadencePerfCounters::CyclesToMilliseconds(PerfCounters.Frame[static_cast<int32>(Phase)].Cycles); };
+	UE_LOGF(LogCadence, Display, "CADENCEPHASES|f=%llu|rewindMs=%.4f|partialStepMs=%.4f|compareMs=%.4f|headRestoreMs=%.4f|stepsMs=%.4f|recaptureMs=%.4f|notCheaperStarts=%llu|notCheaperFinishes=%llu|",
+		(unsigned long long)CadenceFrameNumber, PhaseMs(UE::Cadence::EPerfPhase::Rewind), PhaseMs(UE::Cadence::EPerfPhase::PartialStep), PhaseMs(UE::Cadence::EPerfPhase::Judge), PhaseMs(UE::Cadence::EPerfPhase::HeadRestore),
+		PhaseMs(UE::Cadence::EPerfPhase::ReplayFrame), PhaseMs(UE::Cadence::EPerfPhase::Recapture), (unsigned long long)S.TotalResimSpreadsNotCheaper, (unsigned long long)S.TotalResimSpreadNotCheaperFinishes);
+#endif
 }
 
 namespace
@@ -3390,6 +3566,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 
 	/** The head is the last simulated frame, and the physics resim must end on it: frame N is step N. */
 	ensureMsgf((uint64)LastStep == CadenceFrameNumber, TEXT("Cadence physics resim ends at step %d but the head frame is %llu"), LastStep, (unsigned long long)CadenceFrameNumber);
+	const uint64 PhysicsResimStartCycles = FPlatformTime::Cycles64();
 
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
 
@@ -3498,7 +3675,8 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	if (bReplayGameThread)
 	{
 		/** Guard, empty while the head equals LastStep (ensured above): trailing GT frames with no physics step re-fire as a GT-only resim would. */
-		ReplayGameThreadToHead(ReplayContext, (uint64)LastStep + 1, FCadenceResimAllowance());
+		FCadenceResimSliceEnd UnusedSliceEnd;
+		ReplayGameThreadToHead(ReplayContext, (uint64)LastStep + 1, FCadenceResimAllowance(), UnusedSliceEnd);
 
 		/** Signal DriveGameThreadResim (runs next) not to replay again. */
 		bGameThreadResimDrivenByPhysicsThisFrame = true;
@@ -3540,6 +3718,8 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	DriverStats.LastResimSpanFrames = (LastStep - ResimStep) + 1;
 	DriverStats.MaxResimSpanFrames = FMath::Max(DriverStats.MaxResimSpanFrames, DriverStats.LastResimSpanFrames);
 	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
+	/** The frame's resim time, as the game-thread driver records its own: the game-thread frames replayed between the physics steps are in it. */
+	DriverStats.LastResimWallSeconds = static_cast<double>(FPlatformTime::Cycles64() - PhysicsResimStartCycles) * FPlatformTime::GetSecondsPerCycle64();
 
 	if (bLog)
 	{
@@ -3769,7 +3949,7 @@ void UCadenceSubsystem::TakeTargetsForPhysicsResim(UCadenceStateCacheSubsystem& 
 	}
 }
 
-bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayFrame, bool bPhysicsRewound, TConstArrayView<FCadenceGTResimTarget> Targets, FCadenceGameThreadReplayContext& OutContext, ECadenceCaptureView View)
+bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayFrame, bool bPhysicsRewound, TConstArrayView<FCadenceGTResimTarget> Targets, FCadenceGameThreadReplayContext& OutContext, ECadenceCaptureView View, bool bContinuesResimSpread)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Cadence_ResimRewind);
 	check(IsInGameThread());
@@ -3806,10 +3986,11 @@ bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayF
 	OutContext.NumCorrections = Targets.Num();
 	OutContext.NumSkipped = SkippedObjects.Num();
 	OutContext.UnrestoredObjects = SkippedObjects;
+	OutContext.NumRefusedRestores = StateCache->GetNumRestoresRefusedByLastRewind();
 	OutContext.NewestLandedFrames.Reset();
 	if (OutContext.bVariableFrame && !bPhysicsRewound && GCadenceResimCoalescingEnable != 0)
 	{
-		StateCache->BeginCoalescedResim(Targets, RewindFrame, CadenceFrameNumber, OutContext.NewestLandedFrames);
+		StateCache->BeginCoalescedResim(Targets, RewindFrame, CadenceFrameNumber, OutContext.NewestLandedFrames, bContinuesResimSpread);
 	}
 
 	/** With nothing tracked and nothing queued, a replay of input alone is safe: the resim restores the bodies it drives, and their recorded forces must not outlive a corrected input. */
@@ -3970,11 +4151,11 @@ void UCadenceSubsystem::ComparePoseAtServerInstant(const FCadenceAuthoritativeSl
 
 static bool ReadPredictsBreaker(const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out);
 
-/** Whether the predicts breaker has dropped a handler call this frame: a step run since then is half a step, and no judge reads a match from it. */
-static bool HasPredictsBreakerDroppedThisFrame(const UWorld* World)
+/** Whether the predicts breaker has tripped: it runs no handler call from then on, so no judge reads a match from a step run since. A tick over its budget still runs every call. */
+static bool IsPredictsBreakerTripped(const UWorld* World)
 {
 	UE::Cadence::FCadencePredictsBudgetState Breaker;
-	return ReadPredictsBreaker(World, Breaker) && Breaker.bAbortedThisFrame;
+	return ReadPredictsBreaker(World, Breaker) && Breaker.bTripped;
 }
 
 bool UCadenceSubsystem::RunFromClientStateResimStep(const FCadenceGameThreadReplayContext& ReplayContext, FCadenceActiveReplay& Replay, double StepDeltaTime, FCadenceFromClientStateCompare* Judge)
@@ -4026,7 +4207,7 @@ bool UCadenceSubsystem::RunFromClientStateResimStep(const FCadenceGameThreadRepl
 		Replay.bTraceScopeOpen = TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED();
 	}
 
-	auto RunPart = [this, World, &Replay, &SetClocksAt, StepDeltaTime, bInParts](double StartAlpha, double EndAlpha)
+	auto RunPart = [this, World, &Replay, &SetClocksAt, &Span, StepDeltaTime, bInParts, bSpanKnown](double StartAlpha, double EndAlpha)
 	{
 		/** A part that ends at a server instant runs from the client state before up to it. */
 		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(Cadence_ResimAlignFromClientState, bInParts && EndAlpha < 1.0);
@@ -4035,6 +4216,7 @@ bool UCadenceSubsystem::RunFromClientStateResimStep(const FCadenceGameThreadRepl
 		World->DeltaTimeSeconds = static_cast<float>(PartSeconds);
 		Replay.PartStartAlpha = StartAlpha;
 		Replay.PartEndAlpha = EndAlpha;
+		Replay.PartEndInstant = bSpanKnown ? Span.Start + (Span.End - Span.Start) * EndAlpha : -1.0;
 		Replay.bHasLaterPart = StepDeltaTime * (1.0 - EndAlpha) > UE_DOUBLE_SMALL_NUMBER;
 		const UE::Cadence::VD::FScopedGameThreadStage PartStage(TEXT("ReplayPredictedStep"));
 		ExecutePredictedStep(World, static_cast<float>(PartSeconds), &Replay);
@@ -4067,7 +4249,7 @@ bool UCadenceSubsystem::RunFromClientStateResimStep(const FCadenceGameThreadRepl
 		{
 			const UE::Cadence::VD::FScopedGameThreadStage CompareStage(TEXT("ServerStateCompare"));
 			CompareLandedStates(StateCache, Group, *Judge);
-			Judge->bJudgeable &= !HasPredictsBreakerDroppedThisFrame(World);
+			Judge->bJudgeable &= !IsPredictsBreakerTripped(World);
 			/** Every target's state agrees with the server's at its instant: the head stands and the step stops here, unless the judge asks again at the capture, for which the step runs on. */
 			if (Judge->Skips() && !Judge->MatchesAtCapture)
 			{
@@ -4242,17 +4424,135 @@ static bool ReadPredictsBudget(const UWorld* World, UE::Cadence::FCadencePredict
 	return GCadencePerfUsePredictsBudget != 0 && ReadPredictsBreaker(World, Out);
 }
 
-double UCadenceSubsystem::ReadPredictsBudgetPressure(const UWorld* World)
+TCHAR UCadenceSubsystem::CutResimGroupAtStops(const FCadenceGameThreadReplayContext& ReplayContext, const FCadenceResimGroupCuts& Cuts, bool bEndsOnCapture, uint64 Frame, uint64& InOutLastFrame, TCHAR Reason)
 {
-	UE::Cadence::FCadencePredictsBudgetState Breaker;
-	return ReadPredictsBreaker(World, Breaker) ? UE::Cadence::ResimBudget::Pressure(Breaker.Level, Breaker.Capacity) : 0.0;
+	/** Only the local player's edges ever start a step; a remote player's resolve over the group's span as the server resolves a frame. */
+	static const TArray<int32, TInlineAllocator<8>> NoRemoteIds;
+	uint64& LastFrame = InOutLastFrame;
+	TCHAR CutReason = Reason;
+	if (!Cuts.bForcedGroups && Cuts.MaxGroupFrames > 0 && LastFrame - Frame >= static_cast<uint64>(Cuts.MaxGroupFrames))
+	{
+		/** The frame cap bounds what one step stands for whatever the frames' length; a forced group keeps the shape it was asked for. */
+		LastFrame = Frame + static_cast<uint64>(Cuts.MaxGroupFrames) - 1;
+		++DriverStats.TotalGroupsCutAtFrameCap;
+		CutReason = TEXT('N');
+	}
+	if (LastFrame > Frame && Cuts.bAtTimeCap)
+	{
+		const uint64 CappedFrame = UE::Cadence::ResimBudget::LastFrameUnderTimeCap(Frame, LastFrame, Cuts.FrameDtOf, Cuts.MaxStepSeconds);
+		if (CappedFrame < LastFrame)
+		{
+			LastFrame = CappedFrame;
+			++DriverStats.TotalGroupsCutAtTimeCap;
+			CutReason = TEXT('T');
+		}
+	}
+	if (LastFrame > Frame && Cuts.bAtBoundaries && ReplayContext.bFromClientState)
+	{
+		/** FromClientState alignment: the frame that ends in a capture a state landed in is a step of its own, run in parts at the server's instants; the group ends before it. */
+		const uint64 Boundary = ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LastFrame + 1);
+		if (Boundary != TNumericLimits<uint64>::Max())
+		{
+			LastFrame = (Boundary >= Frame + 2) ? Boundary - 2 : Frame;
+			++DriverStats.TotalGroupsCutAtBoundary;
+			CutReason = TEXT('L');
+		}
+	}
+	if (LastFrame > Frame && Cuts.bAtBoundaries)
+	{
+		/** Landed states inside the group: with FoldOverLandedStates (the default) the group folds over them but ends at the newest, so the recapture after it is fresh and the next landing is judged there instead of rewinding to the group's start; else the group ends before the first so the recapture there restores it. */
+		const bool bFoldOverLanded = GCadenceResimCoalescingFoldOverLandedStates != 0;
+		const uint64 Boundary = bFoldOverLanded ? ReplayContext.StateCache->LastBoundaryFrameAfter(Frame, LastFrame) : ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LastFrame);
+		const uint64 BoundaryEnd = bFoldOverLanded ? Boundary : Boundary - 1;
+		if (Boundary != TNumericLimits<uint64>::Max() && BoundaryEnd < LastFrame)
+		{
+			LastFrame = BoundaryEnd;
+			++DriverStats.TotalGroupsCutAtBoundary;
+			CutReason = TEXT('L');
+		}
+	}
+	if (LastFrame > Frame && Cuts.bAtBoundaries)
+	{
+		/** The newest landed state of an object this resim corrects is restored only by the recapture at its frame: the group ends before it, whatever older landings it folds over on the way. */
+		for (const uint64 LandedFrame : ReplayContext.NewestLandedFrames)
+		{
+			if (LandedFrame > Frame)
+			{
+				if (LandedFrame - 1 < LastFrame)
+				{
+					LastFrame = LandedFrame - 1;
+					++DriverStats.TotalGroupsCutAtBoundary;
+					CutReason = TEXT('L');
+				}
+				break;
+			}
+		}
+	}
+	if (LastFrame > Frame && Cuts.bAtTimeouts)
+	{
+		/** A timeout-corrected state is restored only by the recapture at its frame, so its boundary ends the group before it whatever FoldOverLandedStates says: a silent server sends no later landing to correct it. */
+		const uint64 TimeoutBoundary = ReplayContext.StateCache->FirstTimeoutBoundaryFrameAfter(Frame, LastFrame);
+		if (TimeoutBoundary != TNumericLimits<uint64>::Max() && TimeoutBoundary - 1 < LastFrame)
+		{
+			LastFrame = TimeoutBoundary - 1;
+			++DriverStats.TotalGroupsCutAtBoundary;
+			CutReason = TEXT('O');
+		}
+	}
+	if (LastFrame > Frame)
+	{
+		/** A press or a release starts a step: a handler that sets its state on the edge integrates from it, as the server's frame did. From stage 2 the groups fold over them. */
+		const uint64 EdgeFrame = Cuts.bAtLocalEdges ? ReplayContext.StateCache->FirstInputEdgeFrameAfter(Frame, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds) : TNumericLimits<uint64>::Max();
+		if (EdgeFrame != TNumericLimits<uint64>::Max())
+		{
+			LastFrame = EdgeFrame - 1;
+			++DriverStats.TotalGroupsCutAtInputEdge;
+			CutReason = TEXT('E');
+		}
+		/** From stage 2 a group holds Stage2MaxEdgeFrames of the local player's edge frames at most, its own first frame counted: the next one starts a step, so the span's re-fire has no more transitions than it raises in order. */
+		uint64 EdgeFrom = (Frame > 0) ? Frame - 1 : Frame;
+		for (int32 NumEdgeFrames = 0; Cuts.MaxFoldedEdgeFrames > 0 && LastFrame > Frame;)
+		{
+			const uint64 FoldedEdgeFrame = ReplayContext.StateCache->FirstInputEdgeFrameAfter(EdgeFrom, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds);
+			if (FoldedEdgeFrame == TNumericLimits<uint64>::Max())
+			{
+				break;
+			}
+			if (++NumEdgeFrames > Cuts.MaxFoldedEdgeFrames)
+			{
+				LastFrame = FoldedEdgeFrame - 1;
+				++DriverStats.TotalGroupsCutAtInputEdge;
+				CutReason = TEXT('E');
+				break;
+			}
+			EdgeFrom = FoldedEdgeFrame;
+		}
+		/** The local edges the group folds over, counted so a run shows the burst at work. */
+		if (!Cuts.bAtLocalEdges && LastFrame > Frame)
+		{
+			DriverStats.TotalLocalEdgesFoldedOver += static_cast<uint64>(Cuts.CountLocalEdges(Frame, LastFrame));
+		}
+	}
+	if (bEndsOnCapture && !Cuts.bForcedGroups && LastFrame > Frame && LastFrame < ReplayContext.LiveHeadFrame)
+	{
+		/** A group that stops between two captures leaves the slice no place to end until a later group happens to stop at one: it goes back to the last capture it passed; one that passed none runs as it is. */
+		const uint64 PassedCaptureFrame = ReplayContext.StateCache->CaptureFrameAtOrBefore(LastFrame + 1);
+		if (PassedCaptureFrame != TNumericLimits<uint64>::Max() && PassedCaptureFrame > Frame && PassedCaptureFrame - 1 < LastFrame)
+		{
+			LastFrame = PassedCaptureFrame - 1;
+			CutReason = TEXT('C');
+		}
+	}
+	return CutReason;
 }
 
-UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHead(const FCadenceGameThreadReplayContext& ReplayContext, uint64 FirstFrame, const FCadenceResimAllowance& Allowance, FCadenceFromClientStateCompare* Judge)
+UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHead(const FCadenceGameThreadReplayContext& ReplayContext, uint64 FirstFrame, const FCadenceResimAllowance& Allowance, FCadenceResimSliceEnd& OutSliceEnd, FCadenceFromClientStateCompare* Judge)
 {
 	DriverStats.LastResimGroupFrames.Reset();
 	DriverStats.LastCoalesceStepSeconds = 0.0;
 	DriverStats.LastResimChargedSeconds = 0.0;
+	OutSliceEnd = FCadenceResimSliceEnd();
+	OutSliceEnd.ResumeFrame = FirstFrame;
 	ECadenceResimOutcome Outcome = ECadenceResimOutcome::ReachedHead;
 	if (FirstFrame <= ReplayContext.LiveHeadFrame)
 	{
@@ -4280,6 +4580,7 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 		const int32 AccurateHeadFrames = FMath::Max(GCadenceResimCoalescingAccurateHeadFrames, 0);
 		const double StepSeconds = GetPhysicsStepSeconds(ReplayContext.World);
 		const double MaxStepSeconds = UE::Cadence::ResimBudget::MaxStepSecondsFrom(GCadenceResimCoalescingMaxStepMs);
+		const int32 MaxGroupFrames = FMath::Max(GCadenceResimCoalescingMaxGroupFrames, 0);
 		/** The landing window: the frames behind the head where server states still land, the largest landing lag of the last 64 to 128 frames plus a margin; a group inside it folds at most LandingWindowGroupFrames, so a landing on a stale capture rewinds a little, never to a distant group start. */
 		/** With interpolated captures a landing inside a group is judged at its own capture and resims from there, so the window has nothing to keep short. */
 		const bool bInterpolatesFoldedCaptures = UCadenceStateCacheSubsystem::InterpolatesFoldedCaptures();
@@ -4294,6 +4595,15 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 		const uint64 WallBudgetCycles = FMath::Max<uint64>(1, static_cast<uint64>(WallBudgetSeconds / FPlatformTime::GetSecondsPerCycle64()));
 		/** The wall clock starts where the drive's did when it gave an allowance, so the rewind and the restores already spent count against the groups, as they do against the guard. */
 		const uint64 StartCycles = (Allowance.StartCycles != 0) ? Allowance.StartCycles : FPlatformTime::Cycles64();
+		/** ResimSpread: the steps are counted in whole steps per slice, this one's and the later ones', and the slice may end short of the head. */
+		const bool bResimSpreadPlanning = Allowance.bResimSpread && bGameThreadOnly;
+		/** Under the virtual step cost the wall budget reads no clock: every step counts the same, so a spec's slice counts are exact. */
+		const bool bVirtualCost = bResimSpreadPlanning && GCadenceDebugResimVirtualStepMs > 0.0f;
+		const double VirtualStepSeconds = static_cast<double>(GCadenceDebugResimVirtualStepMs) * 0.001;
+		uint64 FramesDone = 0;
+		double StepWallSeconds = 0.0;
+		/** The tick stood past the predicts budget at the last read. */
+		bool bTickOverBudget = false;
 		/** The predicts allowance left, less each step's measured charge, and the last step's charge, the previous resim's until a step here measures one. */
 		double PredictsLeft = bPredicts ? Allowance.PredictsSeconds : 0.0;
 		double LastChargedStep = bPredicts ? DriverStats.LastResimChargedStepSeconds : 0.0;
@@ -4320,24 +4630,15 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			}
 			return Count;
 		};
-		/** The stage: edges split the groups while the resim can afford it (1); with the bucket filling, the last resim over its budget, or more edge steps than the allowance pays for, the groups fold over them (2), at the desync that costs. */
+		/** The stage: edges split the groups while the resim can afford it (1); with more edge steps than its allowance pays for, the groups fold over them (2), at the desync that costs. The resim's own budgets decide it, nothing an earlier tick left behind. */
 		int32 Stage = FMath::Clamp(GCadenceResimCoalescingStage, 0, 2);
 		DriverStats.LastStageReason = (Stage != 0) ? 1 : 0;
 		if (Stage == 0)
 		{
 			Stage = 1;
-			/** The bucket as the drive read it for this resim: no read of its own, the breaker is read once per decision. */
-			const double Pressure = Allowance.bReadBreaker ? DriverStats.BreakerPressure : 0.0;
-			/** Without a frame or a predicts budget in force nothing real-time moves the stage: the fallback wall budget below only sizes the groups, and what a resim cost says nothing against a budget nobody set. */
+			/** Without a frame or a predicts budget in force nothing real-time moves the stage: the fallback wall budget below only sizes the groups. */
 			const bool bHasBudget = Allowance.FrameSeconds >= 0.0 || bPredicts;
-			const double OverBudget = bHasBudget ? LastResimOverBudgetRatio : 0.0;
-			auto Reached = [](double Value, float Threshold) { return Threshold > 0.0f && Value >= static_cast<double>(Threshold); };
-			if (Reached(Pressure, GCadenceResimCoalescingStage2Pressure) || Reached(OverBudget, GCadenceResimCoalescingStage2OverBudget))
-			{
-				Stage = 2;
-				DriverStats.LastStageReason = Reached(Pressure, GCadenceResimCoalescingStage2Pressure) ? 2 : 3;
-			}
-			else if (GCadenceResimCoalescingStage2WhenStepsDoNotFit != 0 && bHasBudget && bCoalesce && FirstFrame < ReplayContext.LiveHeadFrame)
+			if (GCadenceResimCoalescingStage2WhenStepsDoNotFit != 0 && bHasBudget && bCoalesce && FirstFrame < ReplayContext.LiveHeadFrame)
 			{
 				/** The accurate head's frames are a step each whatever they hold; past them one step, and one more per edge that starts a later frame: what cutting at every edge costs at the least. */
 				const uint64 HeadSteps = FMath::Min<uint64>(static_cast<uint64>(AccurateHeadFrames), ReplayContext.LiveHeadFrame - FirstFrame + 1);
@@ -4345,13 +4646,28 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 				const double EdgeSteps = static_cast<double>(HeadSteps) + ((TailFirstFrame <= ReplayContext.LiveHeadFrame) ? static_cast<double>(1 + CountLocalEdges(TailFirstFrame, ReplayContext.LiveHeadFrame)) : 0.0);
 				const bool bWallDoesNotFit = Allowance.FrameSeconds >= 0.0 && DriverStats.AvgResimWallStepSeconds > 0.0 && EdgeSteps * DriverStats.AvgResimWallStepSeconds > WallBudgetSeconds;
 				const bool bPredictsDoesNotFit = bPredicts && DriverStats.AvgResimChargedStepSeconds > 0.0 && EdgeSteps * DriverStats.AvgResimChargedStepSeconds > PredictsLeft;
-				if (bWallDoesNotFit || bPredictsDoesNotFit)
+				if (bResimSpreadPlanning)
+				{
+					/** Against the steps of every slice left, not one frame's: the edge steps and the frame each later slice adds as the head moves, over what this slice and the later ones pay. */
+					const double WallStepAtStart = bVirtualCost ? VirtualStepSeconds : DriverStats.AvgResimWallStepSeconds;
+					const int32 WallStepsAtStart = UE::Cadence::ResimBudget::StepsAffordable(WallBudgetSeconds - Allowance.VirtualOverheadSeconds, WallStepAtStart);
+					const int32 PredictsStepsAtStart = bPredicts ? UE::Cadence::ResimBudget::StepsAffordable(PredictsLeft, DriverStats.AvgResimChargedStepSeconds) : MAX_int32;
+					const double StepsAhead = static_cast<double>(FMath::Max(FMath::Min(WallStepsAtStart, PredictsStepsAtStart), 1)) + static_cast<double>(FMath::Max(Allowance.SlicesLeft - 1, 0)) * static_cast<double>(FMath::Max(Allowance.StepsPerLaterSlice, 0));
+					if (EdgeSteps + static_cast<double>(FMath::Max(Allowance.SlicesLeft - 1, 0)) > StepsAhead)
+					{
+						Stage = 2;
+						DriverStats.LastStageReason = 4;
+					}
+				}
+				else if (bWallDoesNotFit || bPredictsDoesNotFit)
 				{
 					Stage = 2;
 					DriverStats.LastStageReason = 4;
 				}
 			}
 		}
+		/** A ResimSpread never lowers its stage between slices. */
+		Stage = FMath::Max(Stage, FMath::Min(Allowance.StageBefore, 2));
 		if (!bCoalesce)
 		{
 			Stage = 1;
@@ -4366,10 +4682,26 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			const FCadenceFrameMeta* Meta = ReplayContext.StateCache != nullptr ? ReplayContext.StateCache->FindFrameMeta(Frame) : nullptr;
 			return (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? Meta->FrameDt : ReplayContext.FixedDeltaTime;
 		};
+		/** What cuts the groups short, fixed for the resim. */
+		FCadenceResimGroupCuts GroupCuts{ FrameDtOf, CountLocalEdges };
+		GroupCuts.bForcedGroups = bForce;
+		GroupCuts.MaxGroupFrames = MaxGroupFrames;
+		GroupCuts.MaxStepSeconds = MaxStepSeconds;
+		GroupCuts.bAtTimeCap = bCutAtTimeCap;
+		GroupCuts.bAtBoundaries = bCutAtBoundaries;
+		GroupCuts.bAtTimeouts = bCutAtTimeouts;
+		GroupCuts.bAtLocalEdges = bCutAtLocalEdges;
+		GroupCuts.MaxFoldedEdgeFrames = MaxFoldedEdgeFrames;
 		int32 StepsDone = 0;
 		int32 LargestGroup = 1;
 		double LargestGroupSeconds = 0.0;
 		uint64 LastStepCycles = 0;
+		/** ResimSpread: a slice with slices left may end short of the head; the last one runs to it whatever its budgets pay, as a resim does with ResimSpread off. */
+		const bool bSlicesLeft = bResimSpreadPlanning && Allowance.SlicesLeft > 1;
+		/** ResimSpread: the frames the slice's first step and the steps it paid for planned to cover; a cut that shortens a group leaves the slice short of them. */
+		uint64 FramesPlanned = 0;
+		/** The step before this one ran its frame in parts, at the server's instants. */
+		bool bLastStepRanInParts = false;
 
 		/** Each recapture restores objects whose slot holds server state. */
 		uint64 Frame = FirstFrame;
@@ -4380,6 +4712,56 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			bool bByBudget = false;
 			/** What ended this step, for the budget log: the head or a plain frame until a size or a cut says otherwise. */
 			TCHAR CutReason = TEXT('H');
+			/** The breaker before the step: under ResimSpread read here, where the steps the slice can still pay are counted; else below, once the group is sized. */
+			UE::Cadence::FCadencePredictsBudgetState BreakerBefore;
+			bool bReadBefore = false;
+			UE::Cadence::ResimBudget::FCadenceSliceSteps SliceSteps;
+			/** What a plain step costs as this step is sized: the running averages, the last step's (the last resim's while this one has none) until there is one; the step's own measurement folds in as it completes. */
+			const double PlainWallStep = (DriverStats.AvgResimWallStepSeconds > 0.0) ? DriverStats.AvgResimWallStepSeconds : static_cast<double>(LastStepCycles > 0 ? LastStepCycles : LastResimStepCycles) * FPlatformTime::GetSecondsPerCycle64();
+			const double PlainCharge = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : LastChargedStep;
+			/** ResimSpread: a slice ends only at a frame that holds a capture, so the last step it pays for, and any step past that, stops at the next one. Captures a frame apart make every frame such a place. */
+			bool bEndsOnCapture = false;
+			if (bResimSpreadPlanning)
+			{
+				bReadBefore = Allowance.bReadBreaker && ReadPredictsBudget(ReplayContext.World, BreakerBefore);
+				bTickOverBudget = bReadBefore && BreakerBefore.bAbortedThisFrame;
+				const double ElapsedSeconds = bVirtualCost ? Allowance.VirtualOverheadSeconds + static_cast<double>(StepsDone) * VirtualStepSeconds : static_cast<double>(FPlatformTime::Cycles64() - StartCycles) * FPlatformTime::GetSecondsPerCycle64();
+				const double PlannedWallStep = bVirtualCost ? VirtualStepSeconds : PlainWallStep;
+				/** A frame run in parts is priced at what the last one charged, the average being what a plain step charges; its states land in the first capture at or past its end, frames away where captures are sparse. */
+				const uint64 LandingCapture = ReplayContext.StateCache->SnapToCaptureFrame(Frame + 1);
+				const bool bNextStepInParts = ReplayContext.bFromClientState && DriverStats.LastResimChargedPartsStepSeconds > 0.0 && ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LandingCapture) == LandingCapture;
+				const double PlannedCharge = bNextStepInParts ? FMath::Max(DriverStats.LastResimChargedPartsStepSeconds, PlainCharge) : PlainCharge;
+				const int32 WallSteps = UE::Cadence::ResimBudget::StepsAffordable(WallBudgetSeconds - ElapsedSeconds, PlannedWallStep);
+				const int32 PredictsSteps = (bReadBefore && bPredicts) ? UE::Cadence::ResimBudget::StepsAffordable(FMath::Min(PredictsLeft, BreakerBefore.RemainingSeconds - Allowance.MarginSeconds), PlannedCharge) : MAX_int32;
+				SliceSteps.StepsNow = FMath::Min(WallSteps, PredictsSteps);
+				SliceSteps.StepsPerLaterSlice = Allowance.StepsPerLaterSlice;
+				SliceSteps.SlicesLeft = Allowance.SlicesLeft;
+				bEndsOnCapture = bSlicesLeft && !Allowance.bForcedSlices && SliceSteps.StepsNow <= 1;
+				/** The slice's first frame is the slot it rewound to; a later one can be resumed from when the step before it left a fresh capture there. */
+				const bool bResumable = StepsDone == 0 || ReplayContext.StateCache->IsResumableFrame(Frame);
+				const bool bForcedEnd = Allowance.bForcedSlices && bSlicesLeft && FramesDone >= static_cast<uint64>(FMath::Max(Allowance.ForcedSliceFrames, 1));
+				/** The budget ends a slice only once it covered what its paid steps planned to, two frames at least so it gains on the head: a group a cut made shorter is made up for in this slice, never left to pile up on the last one. That runs past the wall allowance, never past the predicts budget: what the tick cannot pay is the next tick's, whose own budget is unspent. */
+				/** A resim's first slice may end on the frame run in parts alone: that frame costs two steps, the flight is given a tick for it, and a second step is what takes a loaded tick over its budget. */
+				const bool bOnlyRanFrameInParts = ReplayContext.bFromClientState && Allowance.StepsDoneBefore == 0 && StepsDone == 1 && bLastStepRanInParts;
+				const uint64 FramesBeforeEnd = UE::Cadence::ResimBudget::FramesBeforeSliceEnd(PredictsSteps, FramesPlanned, bOnlyRanFrameInParts);
+				const bool bBudgetEnd = !Allowance.bForcedSlices && UE::Cadence::ResimBudget::ShouldEndSlice(SliceSteps, StepsDone, FramesDone, FramesBeforeEnd, bResumable);
+				/** The compare answers inside the slice that began it: no planned end before its capture is recaptured, so the slice may run past its allowance by the steps up to that capture. */
+				const bool bComparePending = Judge != nullptr && Frame < Judge->JudgeFrame;
+				if (bResumable && !bComparePending && (bForcedEnd || bBudgetEnd))
+				{
+					OutSliceEnd.Stop = bForcedEnd ? ECadenceResimSliceStop::ForcedFrames : ECadenceResimSliceStop::BudgetSpent;
+					OutSliceEnd.ResumeFrame = Frame;
+					Outcome = ECadenceResimOutcome::Suspended;
+					break;
+				}
+			}
+			/** Under ResimSpread a group is sized past the accurate head as elsewhere, but the head is kept only while the slice pays for it and a step more, and forced slices fold nothing. */
+			const bool bSizeGroup = bResimSpreadPlanning
+				? (!Allowance.bForcedSlices && !UE::Cadence::ResimBudget::HonoursAccurateHead(Allowance.StepsDoneBefore + StepsDone, AccurateHeadFrames, SliceSteps.StepsNow))
+				: (StepsDone >= AccurateHeadFrames);
+			/** The group as the budgets size it, before a cut shortens it, and whether it is a share of the frames ahead (not a forced group or a single frame). */
+			uint64 PlannedLastFrame = Frame;
+			bool bSharedOut = false;
 			if (bForce)
 			{
 				/** Frames win over milliseconds; a negative frame count is the whole resim. */
@@ -4397,25 +4779,33 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 				}
 				CutReason = (LastFrame < ReplayContext.LiveHeadFrame) ? TEXT('F') : TEXT('H');
 				++DriverStats.TotalGroupsForced;
+				PlannedLastFrame = LastFrame;
 			}
-			else if (bCoalesce && StepsDone >= AccurateHeadFrames && Remaining > 1)
+			else if (bCoalesce && bSizeGroup && Remaining > 1)
 			{
 				int32 Group = 1;
-				/** The wall clock's cost of the last step, or of the last resim's last step while this one has none yet, against what is left of the wall-clock budget. */
-				const double WallStepEstimate = (DriverStats.AvgResimWallStepSeconds > 0.0) ? DriverStats.AvgResimWallStepSeconds : static_cast<double>(LastStepCycles > 0 ? LastStepCycles : LastResimStepCycles) * FPlatformTime::GetSecondsPerCycle64();
-				if (WallBudgetCycles > 0 && WallStepEstimate > 0.0)
+				if (bResimSpreadPlanning)
 				{
-					const uint64 Elapsed = FPlatformTime::Cycles64() - StartCycles;
-					const double RemainingBudget = (WallBudgetCycles > Elapsed) ? static_cast<double>(WallBudgetCycles - Elapsed) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
-					Group = UE::Cadence::ResimBudget::GroupFramesFor(RemainingBudget, WallStepEstimate, Remaining);
+					/** The frames ahead over the whole steps this slice and the later ones pay for; a slice's first step runs whatever it pays, and so does one that makes up for a group a cut made shorter. */
+					Group = UE::Cadence::ResimBudget::ResimSpreadGroupFrames(SliceSteps, Remaining, StepsDone == 0 || FramesDone < FramesPlanned);
+					bSharedOut = true;
 				}
-				/** The average charge of a step against what is left of the predicts allowance; the tighter budget's group wins. */
-				const double ChargeEstimate = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : LastChargedStep;
-				if (bPredicts && ChargeEstimate > 0.0)
+				else
 				{
-					Group = FMath::Max(Group, UE::Cadence::ResimBudget::GroupFramesFor(FMath::Max(PredictsLeft, 0.0), ChargeEstimate, Remaining));
+					/** A plain step's wall cost against what is left of the wall-clock budget, its charge against what is left of the predicts allowance; the tighter budget's group wins. */
+					if (WallBudgetCycles > 0 && PlainWallStep > 0.0)
+					{
+						const uint64 Elapsed = FPlatformTime::Cycles64() - StartCycles;
+						const double RemainingBudget = (WallBudgetCycles > Elapsed) ? static_cast<double>(WallBudgetCycles - Elapsed) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
+						Group = UE::Cadence::ResimBudget::GroupFramesFor(RemainingBudget, PlainWallStep, Remaining);
+					}
+					if (bPredicts && PlainCharge > 0.0)
+					{
+						Group = FMath::Max(Group, UE::Cadence::ResimBudget::GroupFramesFor(FMath::Max(PredictsLeft, 0.0), PlainCharge, Remaining));
+					}
 				}
 				LastFrame = FMath::Min(Frame + static_cast<uint64>(Group) - 1, ReplayContext.LiveHeadFrame);
+				PlannedLastFrame = LastFrame;
 				/** Inside the landing window a group folds at most LandingWindowGroupFrames; before it, it ends where the window starts. */
 				if (WindowGroupFrames > 0)
 				{
@@ -4434,130 +4824,66 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 					CutReason = TEXT('B');
 				}
 			}
-			if (LastFrame > Frame && bCutAtTimeCap)
+			else if (bResimSpreadPlanning && !bCoalesce && !Allowance.bForcedSlices && Remaining > 1)
 			{
-				const uint64 CappedFrame = UE::Cadence::ResimBudget::LastFrameUnderTimeCap(Frame, LastFrame, FrameDtOf, MaxStepSeconds);
-				if (CappedFrame < LastFrame)
-				{
-					LastFrame = CappedFrame;
-					++DriverStats.TotalGroupsCutAtTimeCap;
-					CutReason = TEXT('T');
-				}
+				/** With coalescing off nothing folds, and the frames a step would have folded are still its slice's to cover, frame by frame. */
+				const int32 ShareFrames = UE::Cadence::ResimBudget::ResimSpreadGroupFrames(SliceSteps, Remaining, StepsDone == 0 || FramesDone < FramesPlanned);
+				PlannedLastFrame = FMath::Min(Frame + static_cast<uint64>(ShareFrames) - 1, ReplayContext.LiveHeadFrame);
+				bSharedOut = true;
 			}
-			if (LastFrame > Frame && bCutAtBoundaries && ReplayContext.bFromClientState)
+			CutReason = CutResimGroupAtStops(ReplayContext, GroupCuts, bEndsOnCapture, Frame, LastFrame, CutReason);
+			/** With the stops, never a step into a predicts budget that cannot pay for it: the drive re-queues what is left for the next tick. */
+			if (!bResimSpreadPlanning)
 			{
-				/** FromClientState alignment: the frame that ends in a capture a state landed in is a step of its own, run in parts at the server's instants; the group ends before it. */
-				const uint64 Boundary = ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LastFrame + 1);
-				if (Boundary != TNumericLimits<uint64>::Max())
-				{
-					LastFrame = (Boundary >= Frame + 2) ? Boundary - 2 : Frame;
-					++DriverStats.TotalGroupsCutAtBoundary;
-					CutReason = TEXT('L');
-				}
+				bReadBefore = Allowance.bReadBreaker && ReadPredictsBudget(ReplayContext.World, BreakerBefore);
 			}
-			if (LastFrame > Frame && bCutAtBoundaries)
-			{
-				/** Landed states inside the group: with FoldOverLandedStates (the default) the group folds over them but ends at the newest, so the recapture after it is fresh and the next landing is judged there instead of rewinding to the group's start; else the group ends before the first so the recapture there restores it. */
-				const bool bFoldOverLanded = GCadenceResimCoalescingFoldOverLandedStates != 0;
-				const uint64 Boundary = bFoldOverLanded ? ReplayContext.StateCache->LastBoundaryFrameAfter(Frame, LastFrame) : ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LastFrame);
-				const uint64 BoundaryEnd = bFoldOverLanded ? Boundary : Boundary - 1;
-				if (Boundary != TNumericLimits<uint64>::Max() && BoundaryEnd < LastFrame)
-				{
-					LastFrame = BoundaryEnd;
-					++DriverStats.TotalGroupsCutAtBoundary;
-					CutReason = TEXT('L');
-				}
-			}
-			if (LastFrame > Frame && bCutAtBoundaries)
-			{
-				/** The newest landed state of an object this resim corrects is restored only by the recapture at its frame: the group ends before it, whatever older landings it folds over on the way. */
-				for (const uint64 LandedFrame : ReplayContext.NewestLandedFrames)
-				{
-					if (LandedFrame > Frame)
-					{
-						if (LandedFrame - 1 < LastFrame)
-						{
-							LastFrame = LandedFrame - 1;
-							++DriverStats.TotalGroupsCutAtBoundary;
-							CutReason = TEXT('L');
-						}
-						break;
-					}
-				}
-			}
-			if (LastFrame > Frame && bCutAtTimeouts)
-			{
-				/** A timeout-corrected state is restored only by the recapture at its frame, so its boundary ends the group before it whatever FoldOverLandedStates says: a silent server sends no later landing to correct it. */
-				const uint64 TimeoutBoundary = ReplayContext.StateCache->FirstTimeoutBoundaryFrameAfter(Frame, LastFrame);
-				if (TimeoutBoundary != TNumericLimits<uint64>::Max() && TimeoutBoundary - 1 < LastFrame)
-				{
-					LastFrame = TimeoutBoundary - 1;
-					++DriverStats.TotalGroupsCutAtBoundary;
-					CutReason = TEXT('O');
-				}
-			}
-			if (LastFrame > Frame)
-			{
-				/** A press or a release starts a step: a handler that sets its state on the edge integrates from it, as the server's frame did. From stage 2 the groups fold over them. */
-				const uint64 EdgeFrame = bCutAtLocalEdges ? ReplayContext.StateCache->FirstInputEdgeFrameAfter(Frame, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds) : TNumericLimits<uint64>::Max();
-				if (EdgeFrame != TNumericLimits<uint64>::Max())
-				{
-					LastFrame = EdgeFrame - 1;
-					++DriverStats.TotalGroupsCutAtInputEdge;
-					CutReason = TEXT('E');
-				}
-				/** From stage 2 a group holds Stage2MaxEdgeFrames of the local player's edge frames at most, its own first frame counted: the next one starts a step, so the span's re-fire has no more transitions than it raises in order. */
-				uint64 EdgeFrom = (Frame > 0) ? Frame - 1 : Frame;
-				for (int32 NumEdgeFrames = 0; MaxFoldedEdgeFrames > 0 && LastFrame > Frame;)
-				{
-					const uint64 FoldedEdgeFrame = ReplayContext.StateCache->FirstInputEdgeFrameAfter(EdgeFrom, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds);
-					if (FoldedEdgeFrame == TNumericLimits<uint64>::Max())
-					{
-						break;
-					}
-					if (++NumEdgeFrames > MaxFoldedEdgeFrames)
-					{
-						LastFrame = FoldedEdgeFrame - 1;
-						++DriverStats.TotalGroupsCutAtInputEdge;
-						CutReason = TEXT('E');
-						break;
-					}
-					EdgeFrom = FoldedEdgeFrame;
-				}
-				/** The local edges the group folds over, counted so a run shows the burst at work. */
-				if (!bCutAtLocalEdges && LastFrame > Frame)
-				{
-					DriverStats.TotalLocalEdgesFoldedOver += static_cast<uint64>(CountLocalEdges(Frame, LastFrame));
-				}
-			}
-			/** Never a step into a predicts budget that cannot pay for it (the breaker aborts a call that leaves exactly nothing, and skips one that starts with nothing): its handlers would not run and the frames would be mis-resimulated; the drive re-queues what is left for the next tick. */
-			UE::Cadence::FCadencePredictsBudgetState BreakerBefore;
-			const bool bReadBefore = Allowance.bReadBreaker && ReadPredictsBudget(ReplayContext.World, BreakerBefore);
-			const double StopEstimate = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : LastChargedStep;
-			if (bReadBefore && Allowance.bMayStop && (BreakerBefore.RemainingSeconds <= StopEstimate || BreakerBefore.RemainingSeconds < StopEstimate + Allowance.ReserveSeconds))
+			if (bReadBefore && Allowance.bMayStop && (BreakerBefore.RemainingSeconds <= PlainCharge || BreakerBefore.RemainingSeconds < PlainCharge + Allowance.ReserveSeconds))
 			{
 				++DriverStats.TotalResimStoppedForPredicts;
 				Outcome = ECadenceResimOutcome::StoppedForBudget;
 				break;
 			}
+			/** The slice's first step and the steps it pays for each stand for a share of the frames ahead, and their sum is what the slice owes before its budget may end it; a share is taken of the frames past those already owed, so no frame is counted twice. */
+			const bool bPaidStep = bResimSpreadPlanning && SliceSteps.StepsNow >= 1;
+			if (bPaidStep || (bResimSpreadPlanning && StepsDone == 0))
+			{
+				const uint64 FramesOwed = (FramesPlanned > FramesDone) ? FramesPlanned - FramesDone : 0;
+				FramesPlanned += UE::Cadence::ResimBudget::FramesPlannedByStep(SliceSteps, Remaining, FramesOwed, bSharedOut, PlannedLastFrame - Frame + 1);
+			}
 			const uint64 StepStartCycles = FPlatformTime::Cycles64();
 			/** The judge speaks on the steps up to its capture; past it the resim is on its way to the head. */
+			const uint64 PartsBeforeStep = DriverStats.TotalFromClientStateParts;
 			ResimGameThreadFrames(ReplayContext, Frame, LastFrame, ReplayPlayers, (Judge != nullptr && LastFrame < Judge->JudgeFrame) ? Judge : nullptr);
 			LastStepCycles = FMath::Max<uint64>(FPlatformTime::Cycles64() - StepStartCycles, 1);
-			Average(DriverStats.AvgResimWallStepSeconds, static_cast<double>(LastStepCycles) * FPlatformTime::GetSecondsPerCycle64());
-			bool bRecordedDrop = false;
+			bLastStepRanInParts = DriverStats.TotalFromClientStateParts > PartsBeforeStep;
+			const double LastStepWallSeconds = static_cast<double>(LastStepCycles) * FPlatformTime::GetSecondsPerCycle64();
+			Average(DriverStats.AvgResimWallStepSeconds, LastStepWallSeconds);
+			/** The step took the tick past the predicts budget: every handler call still ran, and the overrun is what the breaker charges its bucket when the tick ends. */
+			bool bStepWentOverBudget = false;
 			if (bReadBefore)
 			{
-				/** What the step charged the predicts budget, the sample the next group is sized from; a step that crossed the budget recorded a drop, and the rest waits for the next tick. */
+				/** What the step charged the predicts budget, the sample the next group is sized from: the growth of the tick's spent time, which keeps counting once the tick is over its budget. */
 				UE::Cadence::FCadencePredictsBudgetState BreakerAfter;
-				const double Charged = ReadPredictsBudget(ReplayContext.World, BreakerAfter) ? FMath::Max(BreakerAfter.SpentSeconds - BreakerBefore.SpentSeconds, 0.0) : 0.0;
-				LastChargedStep = Charged;
-				Average(DriverStats.AvgResimChargedStepSeconds, Charged);
+				const bool bReadAfter = ReadPredictsBudget(ReplayContext.World, BreakerAfter);
+				const double Charged = bReadAfter ? FMath::Max(BreakerAfter.SpentSeconds - BreakerBefore.SpentSeconds, 0.0) : 0.0;
+				bStepWentOverBudget = BreakerAfter.bAbortedThisFrame && !BreakerBefore.bAbortedThisFrame;
+				bTickOverBudget = BreakerAfter.bAbortedThisFrame;
+				DriverStats.TotalResimRecordedDrops += bStepWentOverBudget ? 1 : 0;
+				/** ResimSpread: a step that ran a frame in parts is priced by itself, so the average stays what a plain step charges. */
+				if (bResimSpreadPlanning && DriverStats.TotalFromClientStateParts > PartsBeforeStep)
+				{
+					DriverStats.LastResimChargedPartsStepSeconds = Charged;
+				}
+				else
+				{
+					LastChargedStep = Charged;
+					Average(DriverStats.AvgResimChargedStepSeconds, Charged);
+				}
 				PredictsLeft -= Charged;
 				DriverStats.LastResimChargedSeconds += Charged;
-				bRecordedDrop = BreakerAfter.bAbortedThisFrame && !BreakerBefore.bAbortedThisFrame;
-				DriverStats.TotalResimRecordedDrops += bRecordedDrop ? 1 : 0;
 			}
+			/** A slice with later slices runs its first step and the steps that make up for a cut group whether its budget pays or not; an overrun by a step it paid for is the charge estimate missing by more than the margin. */
+			DriverStats.TotalResimEdgeDrops += (bSlicesLeft && bStepWentOverBudget && bPaidStep) ? 1 : 0;
 			const int32 GroupFrames = static_cast<int32>(LastFrame - Frame + 1);
 			if (GroupFrames > 1)
 			{
@@ -4578,29 +4904,40 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			}
 			Frame = LastFrame + 1;
 			++StepsDone;
-			/** A match on a step the breaker dropped a handler call in is a match on half a step: where the resim may stop it stops, as for any drop, and the judge asks again when it runs. */
-			const bool bStopsAtDrop = bRecordedDrop && GCadencePerfPredictsBudgetStops != 0 && Allowance.bMayStop;
-			if (Judge != nullptr && Judge->bSkipped && !bStopsAtDrop)
+			FramesDone += static_cast<uint64>(GroupFrames);
+			StepWallSeconds += LastStepWallSeconds;
+			if (Judge != nullptr && Judge->bSkipped)
 			{
 				Outcome = ECadenceResimOutcome::MatchedByCompare;
 				break;
 			}
-			/** Without the stops the resim runs on: the breaker skips the handler calls it will not pay for, the restored server states stand, and the head is reached. With them a drop stops the resim on any step until the stop cap runs the next one through; on the final step the head is already recaptured, so that outcome re-queues without a restore. */
-			if (bStopsAtDrop)
+			/** Without the stops the resim runs on past the budget to the head. With them a step that took the tick over its budget stops the resim until the stop cap runs the next one through; on the final step the head is already recaptured, so that outcome re-queues without a restore. */
+			if (bStepWentOverBudget && GCadencePerfPredictsBudgetStops != 0 && Allowance.bMayStop)
 			{
-				/** A step its judge ended at a match recaptured nothing, the last frame's included: the head goes back to its prediction, as for a stop short of it. */
-				const bool bCompareEndedStep = Judge != nullptr && Judge->bSkipped;
-				Outcome = (Frame <= ReplayContext.LiveHeadFrame || bCompareEndedStep) ? ECadenceResimOutcome::StoppedAtDrop : ECadenceResimOutcome::DroppedAtHead;
+				Outcome = (Frame <= ReplayContext.LiveHeadFrame) ? ECadenceResimOutcome::StoppedAtDrop : ECadenceResimOutcome::DroppedAtHead;
 				break;
 			}
 		}
 		DriverStats.LastCoalesceMultiplier = LargestGroup;
 		DriverStats.LastCoalesceStepSeconds = LargestGroupSeconds;
-		LastResimStepCycles = LastStepCycles;
-		DriverStats.LastResimStepSeconds = static_cast<double>(LastStepCycles) * FPlatformTime::GetSecondsPerCycle64();
+		/** A slice that ran no step leaves the last step's cost as the estimate the next one is sized from. */
+		if (!bResimSpreadPlanning || StepsDone > 0)
+		{
+			LastResimStepCycles = LastStepCycles;
+			DriverStats.LastResimStepSeconds = static_cast<double>(LastStepCycles) * FPlatformTime::GetSecondsPerCycle64();
+		}
 		if (bPredicts)
 		{
 			DriverStats.LastResimChargedStepSeconds = LastChargedStep;
+		}
+		OutSliceEnd.StepsRun = StepsDone;
+		OutSliceEnd.FramesRun = FramesDone;
+		OutSliceEnd.Stage = Stage;
+		OutSliceEnd.StepWallSeconds = StepWallSeconds;
+		OutSliceEnd.bOverBudget = bTickOverBudget;
+		if (bResimSpreadPlanning && Outcome == ECadenceResimOutcome::ReachedHead)
+		{
+			OutSliceEnd.Stop = ECadenceResimSliceStop::ReachedHead;
 		}
 	}
 
@@ -5190,6 +5527,8 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 		if (FCadenceVDFrameInfo* TrackFrameInfo = UE::Cadence::VD::GetOpenFrameInfo(*World))
 		{
 			TrackFrameInfo->CadenceFrameNumber = CadenceFrameNumber;
+			TrackFrameInfo->ResimSpreadSlice = ReplayContext.ResimSpreadSlice;
+			TrackFrameInfo->ResimSpreadSlicesAllowed = ReplayContext.ResimSpreadSlicesAllowed;
 		}
 	}
 
@@ -5288,14 +5627,18 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage ReplayPredictedStepStage(TEXT("ReplayPredictedStep"));
 		ExecutePredictedStep(World, static_cast<float>(FixedDeltaTime), &Replay);
-		if (GCadenceDebugResimSleepMs > 0)
-		{
-			FPlatformProcess::Sleep(static_cast<float>(GCadenceDebugResimSleepMs) / 1000.0f);
-		}
 	}
-	if (bFromClientState && GCadenceDebugResimSleepMs > 0)
+	if (GCadenceDebugResimSleepMs > 0)
 	{
 		FPlatformProcess::Sleep(static_cast<float>(GCadenceDebugResimSleepMs) / 1000.0f);
+	}
+	if (GCadenceDebugResimBurnUs > 0)
+	{
+		/** A spin, not a sleep: the perf ladders need a step cost finer than the scheduler's quantum. */
+		const double BurnUntilSeconds = FPlatformTime::Seconds() + static_cast<double>(GCadenceDebugResimBurnUs) * 1e-6;
+		while (FPlatformTime::Seconds() < BurnUntilSeconds)
+		{
+		}
 	}
 
 	World->TimeSeconds = HeadTimeSeconds;
@@ -5304,7 +5647,7 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 	World->DeltaTimeSeconds = HeadDeltaTimeSeconds;
 
 	/** The judge's second question, once every state agreed at its instant: what the step left at the judged capture against the prediction recorded there, which the recapture below would replace. */
-	if (bFromClientState && Judge != nullptr && Judge->MatchesAtCapture && LastResimFrame + 1 == Judge->JudgeFrame && Judge->Skips() && !HasPredictsBreakerDroppedThisFrame(ReplayContext.World))
+	if (bFromClientState && Judge != nullptr && Judge->MatchesAtCapture && LastResimFrame + 1 == Judge->JudgeFrame && Judge->Skips() && !IsPredictsBreakerTripped(ReplayContext.World))
 	{
 		/** The compare at the capture is a scope of its own, beside the frame's. */
 		if (Replay.bTraceScopeOpen)
@@ -5420,39 +5763,51 @@ namespace
 	}
 }
 
-/** Moves each server-state target to the newest frame past its own that holds a landing for its object in every channel its own slot had (a newer summary for a summary, a newer opaque state for an opaque one), matched or not, scanning down from the head slot; reports the frames advanced in all and the targets held where nothing newer landed. */
-static void CadenceAdvanceDeferredTargets(const UCadenceStateCacheSubsystem& StateCache, TArray<FCadenceGTResimTarget>& Targets, uint64 HeadSlot, uint64& OutAdvancedFrames, int32& OutHeldTargets)
+/** Moves each server-state target to the newest frame past its own that holds a landing for its object in every channel its own slot had (a newer summary for a summary, a newer opaque state for an opaque one), matched or not, scanning down from the head slot; reports the frames advanced in all and the targets held where nothing newer landed. With bIncludeInputTargets a target queued for a corrected input that waited behind a ResimSpread moves too, once a slot past it holds a received state in every channel the server corrects for its object: the server state at the newer slot holds that input up to its own instant, and the resim from it fires what came after. What the input did to another object before that slot is not resimulated: that object keeps its prediction until its own next server state, the price of a wait that never deepens the resim. */
+static void CadenceAdvanceDeferredTargets(const UCadenceStateCacheSubsystem& StateCache, TArray<FCadenceGTResimTarget>& Targets, uint64 HeadSlot, bool bIncludeInputTargets, uint64& OutAdvancedFrames, int32& OutHeldTargets)
 {
 	OutAdvancedFrames = 0;
 	OutHeldTargets = 0;
 	for (FCadenceGTResimTarget& Target : Targets)
 	{
 		UObject* Object = Target.Object.Get();
-		if (Object == nullptr || Target.bReplaysInput)
+		/** A target queued to record its object's captures stays at its frame too: moved to a newer state, the replay would leave the captures before it as they are. */
+		if (Object == nullptr || Target.bRecordsCaptures || (Target.bReplaysInput && !(bIncludeInputTargets && Target.bWaitedForResimSpread)))
 		{
 			continue;
 		}
 		/** The oldest of each channel's newest landing from the target's slot to the head, matched or not: a newer landing supersedes an older divergence of the same object (the server agreed with the client there, or the resim from it restores the newer state), so a wait never deepens the resim past the object's newest state. */
 		uint64 NewestSummary = TNumericLimits<uint64>::Max();
 		uint64 NewestOpaque = TNumericLimits<uint64>::Max();
+		bool bServerSendsSummary = false;
+		bool bServerSendsOpaque = false;
 		for (uint64 Frame = HeadSlot; Frame >= Target.LocalFrame && (NewestSummary == TNumericLimits<uint64>::Max() || NewestOpaque == TNumericLimits<uint64>::Max()); --Frame)
 		{
 			FCadenceAuthoritativeSlot Slot;
 			if (StateCache.ReadAuthoritativeSlot(Object, Frame, Slot))
 			{
-				NewestSummary = (NewestSummary == TNumericLimits<uint64>::Max() && Slot.bSummaryAuthoritative) ? Frame : NewestSummary;
-				NewestOpaque = (NewestOpaque == TNumericLimits<uint64>::Max() && Slot.bOpaqueAuthoritative) ? Frame : NewestOpaque;
+				/** A state the misprediction timeout made up is the source's last received one, older than the input: no landing for a target that waits to replay it. */
+				const bool bCounts = !(Target.bReplaysInput && Slot.bTimeoutCorrected);
+				NewestSummary = (NewestSummary == TNumericLimits<uint64>::Max() && bCounts && Slot.bSummaryAuthoritative) ? Frame : NewestSummary;
+				NewestOpaque = (NewestOpaque == TNumericLimits<uint64>::Max() && bCounts && Slot.bOpaqueAuthoritative) ? Frame : NewestOpaque;
+				bServerSendsSummary |= Slot.bServerSendsSummary;
+				bServerSendsOpaque |= Slot.bServerSendsOpaque;
 			}
 			if (Frame == 0)
 			{
 				break;
 			}
 		}
+		/** A target queued for a corrected input moves only to landings that carry every channel the server corrects for its object: one channel alone leaves standing, in the other, what the old input wrote, which no resim from the newer slot redoes. A landing that carries a channel in part leaves the same in what it omits, until the server sends it or the misprediction timeout corrects it: accepted, an input bearing no state, since a resim that passes the object's newest state on the way fires no input edge in that state's alignment gap and ends further off. */
+		const bool bInputTargetLacksChannel = Target.bReplaysInput && ((bServerSendsSummary && NewestSummary == TNumericLimits<uint64>::Max()) || (bServerSendsOpaque && NewestOpaque == TNumericLimits<uint64>::Max()));
 		/** A capture a coalesced resim stepped over is no place to rewind to: the newest recomputed one at or before it that holds a slot for the object, or none; a landing past the rewind frame is the resim's to restore, never the aligned compare's to skip. */
-		const uint64 Chosen = FMath::Min(NewestSummary, NewestOpaque);
+		const uint64 Chosen = bInputTargetLacksChannel ? TNumericLimits<uint64>::Max() : FMath::Min(NewestSummary, NewestOpaque);
 		const uint64 Advanced = (Chosen != TNumericLimits<uint64>::Max()) ? StateCache.FreshFrameAtOrBefore(Chosen) : Chosen;
 		FCadenceAuthoritativeSlot AdvancedSlot;
-		if (Advanced != TNumericLimits<uint64>::Max() && Advanced > Target.LocalFrame && StateCache.ReadAuthoritativeSlot(Object, Advanced, AdvancedSlot))
+		const bool bHoldsSlot = Advanced != TNumericLimits<uint64>::Max() && Advanced > Target.LocalFrame && StateCache.ReadAuthoritativeSlot(Object, Advanced, AdvancedSlot);
+		/** A corrected input is given up only for a slot the server's own state fills in every channel it sends for the object: with one channel there, the resim from the slot would integrate from what the old input wrote in the other until its later landing. */
+		const bool bInputSlotIsWhole = !Target.bReplaysInput || (!AdvancedSlot.bTimeoutCorrected && (!bServerSendsSummary || AdvancedSlot.bSummaryAuthoritative) && (!bServerSendsOpaque || AdvancedSlot.bOpaqueAuthoritative));
+		if (bHoldsSlot && bInputSlotIsWhole)
 		{
 			OutAdvancedFrames += Advanced - Target.LocalFrame;
 			Target.LocalFrame = Advanced;
@@ -5504,6 +5859,9 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				StateCache->DiscardPendingGTResims();
 			}
 		}
+		/** A ResimSpread in flight goes with the queue: nothing would run its next slice. */
+		ClearResimSpread();
+		bDroppedResimSpreadUnserved = false;
 		return;
 	}
 	/** Client only: only client runs ahead and mispredicts. */
@@ -5520,13 +5878,42 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** Already aged out against the rings in RunFixedTicks, so every target here is restorable. */
 	TArray<FCadenceGTResimTarget> Targets;
 	StateCache->TakePendingGTResims(Targets);
+
+	/** A ResimSpread dropped in this drive puts its corrections back for the next frame: what the drive serves below is not them. */
+	bool bDroppedResimSpreadNow = false;
+	/** A ResimSpread in flight runs its next slice, or holds for this frame; no second resim starts beside it. One that can no longer carry on is dropped: its targets go back on the queue for the next frame, and what the queue held this frame is served below. */
+	if (ResimSpread.IsSet())
+	{
+		const ECadenceResimSpreadEnd SpreadEnd = FindResimSpreadEnd(*StateCache);
+		if (SpreadEnd == ECadenceResimSpreadEnd::None)
+		{
+			ContinueResimSpread(World, *StateCache, Targets);
+			return;
+		}
+		AbortResimSpread(*StateCache, SpreadEnd);
+		bDroppedResimSpreadNow = true;
+		/** What was queued beside it is served by a resim too: the history it would be judged against is corrected behind the dropped ResimSpread's resume slot and the head is not. */
+		for (FCadenceGTResimTarget& Target : Targets)
+		{
+			Target.bAlwaysResims = true;
+		}
+	}
 	if (Targets.Num() == 0)
 	{
-		/** Absence of "GT resim DRIVEN" line is signal that no resim ran. */
+		/** Absence of "GT resim DRIVEN" line is signal that no resim ran. Nothing is left on the queue of what an earlier drop put back. */
+		bDroppedResimSpreadUnserved = bDroppedResimSpreadUnserved && bDroppedResimSpreadNow;
 		return;
 	}
 
+	/** A divergence a ResimSpread left on the queue waited as a deferred one does: every target, one queued for a corrected input too, is served from its object's newest server state, so the resim starts at that state's slot, where an input edge in the state's alignment gap is fired, instead of passing it on the way, where it is not. */
+	if (Targets.ContainsByPredicate([](const FCadenceGTResimTarget& Target) { return Target.bWaitedForResimSpread; }))
+	{
+		CadenceAdvanceDeferredTargets(*StateCache, Targets, CadenceFrameNumber + 1, /*bIncludeInputTargets*/ true, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
+	}
+
 	const bool bLog = GCadenceGTResimDebugLog != 0;
+	/** cadence.Resim.ResimSpread.Enable: a resim over its slice allowance runs in slices; the budget wait, the predicts stops and the guard are not used. */
+	const bool bResimSpread = GCadenceResimSpreadEnable != 0 && EngagedFrameModel == ECadenceFrameModel::VariableFrame;
 
 	/** Rewind to earliest divergence, replay whole registered set (rewinding one object alone breaks interactions). */
 	uint64 RewindFrame = TNumericLimits<uint64>::Max();
@@ -5542,6 +5929,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	const uint64 LiveHeadFrame = CadenceFrameNumber;
 	if (RewindFrame == TNumericLimits<uint64>::Max())
 	{
+		bDroppedResimSpreadUnserved = bDroppedResimSpreadUnserved && bDroppedResimSpreadNow;
 		return;
 	}
 
@@ -5552,6 +5940,17 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		StateCache->RequeuePendingGTResims(Targets);
 		return;
 	}
+
+	/** A resim takes the targets from here: one it puts back waits as a deferred target does, no longer as one a ResimSpread left, which the returns above still are. */
+	for (FCadenceGTResimTarget& Target : Targets)
+	{
+		Target.bWaitedForResimSpread = false;
+	}
+	/** Called where a resim begins on the targets: what an earlier drop put back is served from there, not before; a wait leaves the head uncorrected for it and the misprediction timeout held. */
+	auto NoteResimBegins = [this, bDroppedResimSpreadNow]()
+	{
+		bDroppedResimSpreadUnserved = bDroppedResimSpreadUnserved && bDroppedResimSpreadNow;
+	};
 
 	const bool bReport = UE::Cadence::Reports::IsEnabled();
 	const uint64 ResimStartCycles = bReport ? FPlatformTime::Cycles64() : 0;
@@ -5588,7 +5987,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		TArray<UObject*, TInlineAllocator<16>> SlotObjects;
 		for (const FCadenceGTResimTarget& Target : Targets)
 		{
-			/** A divergence for a corrected input, for a state that landed past the rewind slot, for one that is always resimulated, for an object that died, or at a slot no judge rewinds to needs the resim. */
+			/** A divergence for a corrected input, for a state that landed past the rewind slot, for one that is always resimulated (a timeout correction, or left over from a dropped ResimSpread), for an object that died, or at a slot no judge rewinds to needs the resim. */
 			if (Target.bReplaysInput || Target.bLandsLater || Target.bAlwaysResims || Target.LocalFrame > NextFrame || !Target.Object.IsValid() || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame))
 			{
 				if (bLog)
@@ -5731,7 +6130,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		OutJudgedSlots = 0;
 		for (const FCadenceGTResimTarget& Target : Targets)
 		{
-			if (Target.bReplaysInput || Target.LocalFrame > NextFrame || !Target.Object.IsValid())
+			if (Target.bReplaysInput || Target.bAlwaysResims || Target.LocalFrame > NextFrame || !Target.Object.IsValid())
 			{
 				return false;
 			}
@@ -5847,13 +6246,18 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay; a FromClientState resim of a state received there starts at the capture before it instead. */
 	if (ResimStartFrame == NextFrame)
 	{
+		NoteResimBegins();
+		/** The correction at the head is resim time as a resim's steps are, not the forward frame the slow-client relaxation judges. */
+		const uint64 HeadCorrectionStartCycles = FPlatformTime::Cycles64();
 		ON_SCOPE_EXIT
 		{
+			DriverStats.LastResimWallSeconds = static_cast<double>(FPlatformTime::Cycles64() - HeadCorrectionStartCycles) * FPlatformTime::GetSecondsPerCycle64();
 			if (bReport)
 			{
 				ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, *ResimReportScratch, bSkipped, RewindErrorCm);
 			}
 		};
+		TRACE_CPUPROFILER_EVENT_SCOPE(Cadence_ResimHeadRestore);
 		UE::Cadence::FCadencePerfScope HeadRestoreScope(&PerfCounters, UE::Cadence::EPerfPhase::HeadRestore);
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
@@ -5907,15 +6311,15 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 
 	/** A resim a guard defers waits in the queue, re-queued at each object's newest server state; the next allowed drive serves every divergence from there, as the solver's guards do. */
-	const bool bGuardCooldown = GCadenceResimGuardFromPerformanceCollapse != 0 && ResimGuardUntilCycles > FPlatformTime::Cycles64();
+	const bool bGuardCooldown = !bResimSpread && GCadenceResimGuardFromPerformanceCollapse != 0 && ResimGuardUntilCycles > FPlatformTime::Cycles64();
 	const bool bFrameCooldown = GCadenceResimCooldownFrames > 0 && LiveHeadFrame < ResimCooldownUntilFrame;
 	bool bDefer = GCadenceResimForceSkip != 0;
 
-	/** The frame budget (cadence.Perf.FrameBudget*), variable frame: what the frame has left of it is the resim's; the predicts budget (cadence.Perf.UsePredictsBudget): what the circuit breaker has left of its tick, shrunk as its abort bucket fills; the lowest present decides, and a resim that cannot fit it even with every group at the time cap waits for the next frame, re-queued at the newest server state (cadence.Perf.MaxBudgetDeferFrames). */
+	/** The frame budget (cadence.Perf.FrameBudget*), variable frame: what the frame has left of it is the resim's; the predicts budget (cadence.Perf.UsePredictsBudget): what the circuit breaker has left of its tick; the lowest present decides, and a resim that cannot fit it even with every group at the time cap waits for the next frame, re-queued at the newest server state (cadence.Perf.MaxBudgetDeferFrames). */
 	const double StepSeconds = GetPhysicsStepSeconds(World);
 	const bool bVariableFrame = EngagedFrameModel == ECadenceFrameModel::VariableFrame;
-	/** cadence.Perf.PredictsBudgetStops: whether a predicts budget a resim cannot pay for stops or defers it, or only sizes its groups. */
-	const bool bPredictsStops = GCadencePerfPredictsBudgetStops != 0;
+	/** cadence.Perf.PredictsBudgetStops: whether a predicts budget a resim cannot pay for stops or defers it, or only sizes its groups; never under ResimSpread, where a slice ends and the next carries on. */
+	const bool bPredictsStops = GCadencePerfPredictsBudgetStops != 0 && !bResimSpread;
 	const double FrameBudgetSeconds = bVariableFrame ? UE::Cadence::ResimBudget::FrameBudgetSeconds(StepSeconds, GCadencePerfFrameBudgetPhysicsSteps, GCadencePerfFrameBudgetMs) : 0.0;
 	const bool bFrameBudget = FrameBudgetSeconds > 0.0;
 	const double FrameSpendSeconds = (FrameBeginCycles != 0) ? static_cast<double>(FPlatformTime::Cycles64() - FrameBeginCycles) * FPlatformTime::GetSecondsPerCycle64() : 0.0;
@@ -5927,11 +6331,9 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** As many stops in a row as waits: past the cap the resim runs through, and a drop it records is the breaker's signal that coalescing cannot carry this client. */
 	Allowance.bMayStop = bPredictsStops && ConsecutiveResimStops < FMath::Max(GCadencePerfMaxBudgetDeferFrames, 0);
 	Allowance.ReserveSeconds = FMath::Max(static_cast<double>(GCadencePerfBudgetReserveMs), 0.0) / 1000.0;
-	const double Pressure = bPredictsBudget ? UE::Cadence::ResimBudget::Pressure(Breaker.Level, Breaker.Capacity) : 0.0;
-	/** The pressure never shrinks the allowance under one step's charge: below that it only makes resims stop, and the stops that run through fill the bucket the pressure answers to (VNMap_Prophecy, note 59). */
 	const double ChargeEstimateAtDrive = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : DriverStats.LastResimChargedStepSeconds;
-	const double PressureFloorSeconds = FMath::Max(FMath::Min(Breaker.RemainingSeconds - FMath::Max(static_cast<double>(GCadencePerfBudgetReserveMs), 0.0) / 1000.0, ChargeEstimateAtDrive), 0.0);
-	Allowance.PredictsSeconds = bPredictsBudget ? FMath::Max(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, Pressure, GCadenceResimCoalescingPressureWeight, GCadencePerfBudgetReserveMs), PressureFloorSeconds) : -1.0;
+	/** What the tick's predicts budget has left, less the reserve. The breaker's bucket takes no part: it trails the load by minutes. */
+	Allowance.PredictsSeconds = bPredictsBudget ? UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, GCadencePerfBudgetReserveMs) : -1.0;
 	const double ResimBudgetSeconds = UE::Cadence::ResimBudget::LowestAllowance(Allowance.FrameSeconds, Allowance.PredictsSeconds);
 	/** The guard measures real time, so it judges against the frame allowance, else the frame's own time. */
 	const double GuardBudgetSeconds = bFrameBudget ? Allowance.FrameSeconds : FMath::Max(static_cast<double>(World->DeltaTimeSeconds), StepSeconds);
@@ -5940,11 +6342,12 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	DriverStats.PredictsBudgetSeconds = bPredictsBudget ? Breaker.BudgetSeconds : 0.0;
 	DriverStats.PredictsRemainingAtDriveSeconds = bPredictsBudget ? Breaker.RemainingSeconds : 0.0;
 	DriverStats.BreakerLevel = bPredictsBudget ? Breaker.Level : 0.0;
-	DriverStats.BreakerPressure = Pressure;
-	/** A predicts budget already spent leaves nothing to resimulate with (every handler call would be skipped): the resim waits for the next tick, not counted against MaxBudgetDeferFrames, and ages out if the budget stays spent, as on a client over budget on its forward pass alone. */
+	DriverStats.BreakerPressure = bPredictsBudget ? UE::Cadence::ResimBudget::Pressure(Breaker.Level, Breaker.Capacity) : 0.0;
+	/** With the stops, a predicts budget already spent leaves nothing to resimulate with (the tick has its drop and the breaker would skip every handler call): the resim waits for the next tick, not counted against MaxBudgetDeferFrames, and ages out if the budget stays spent, as on a client over budget on its forward pass alone. */
 	const bool bPredictsExhausted = bPredictsStops && bPredictsBudget && Breaker.RemainingSeconds <= 0.0;
 	bool bBudgetDefer = false;
-	if (ResimBudgetSeconds >= 0.0 && !bDefer && !bGuardCooldown && !bFrameCooldown && !bPredictsExhausted && GCadenceResimCoalescingEnable != 0)
+	/** No budget wait under ResimSpread: a resim that does not fit becomes one, and one that cannot runs. */
+	if (ResimBudgetSeconds >= 0.0 && !bDefer && !bGuardCooldown && !bFrameCooldown && !bPredictsExhausted && !bResimSpread && GCadenceResimCoalescingEnable != 0)
 	{
 		const double MaxStepSeconds = UE::Cadence::ResimBudget::MaxStepSecondsFrom(GCadenceResimCoalescingMaxStepMs);
 		const int32 AccurateHeadFrames = FMath::Max(GCadenceResimCoalescingAccurateHeadFrames, 0);
@@ -5955,7 +6358,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			const FCadenceFrameMeta* Meta = StateCache->FindFrameMeta(Frame);
 			return (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? FMath::Max(Meta->FrameDt, 0.0) : FallbackDt;
 		};
-		const int32 FewestSteps = UE::Cadence::ResimBudget::FewestStepsPacked(AccurateHeadFrames, ResimStartFrame, NextFrame - 1, FrameDtOf, MaxStepSeconds);
+		const int32 FewestSteps = UE::Cadence::ResimBudget::FewestStepsPacked(AccurateHeadFrames, ResimStartFrame, NextFrame - 1, FrameDtOf, MaxStepSeconds, FMath::Max(GCadenceResimCoalescingMaxGroupFrames, 0));
 		/** Priced per source: the wall clock's last step against the frame allowance, the breaker's last charge against the predicts allowance. */
 		const double WallStepSeconds = (DriverStats.AvgResimWallStepSeconds > 0.0) ? DriverStats.AvgResimWallStepSeconds : static_cast<double>(LastResimStepCycles) * FPlatformTime::GetSecondsPerCycle64();
 		const bool bFrameDoesNotFit = Allowance.FrameSeconds >= 0.0 && WallStepSeconds > 0.0 && static_cast<double>(FewestSteps) * WallStepSeconds > Allowance.FrameSeconds;
@@ -5983,20 +6386,46 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		DriverStats.TotalResimRejectedByCooldown += (!bGuardCooldown && !bBudgetOnly && !bPredictsExhausted) ? 1 : 0;
 		ConsecutiveBudgetDeferrals += bBudgetOnly ? 1 : 0;
 		/** Re-queued at each object's newest server state: the frames the deferral waits do not deepen the resim that serves it. */
-		CadenceAdvanceDeferredTargets(*StateCache, Targets, NextFrame, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
+		CadenceAdvanceDeferredTargets(*StateCache, Targets, NextFrame, /*bIncludeInputTargets*/ false, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
 		DriverStats.TotalDeferHeldTargets += DriverStats.LastDeferHeldTargets;
 		StateCache->RequeuePendingGTResims(Targets);
 		return;
 	}
 	ConsecutiveBudgetDeferrals = 0;
+	NoteResimBegins();
+	/** ResimSpread: the wall allowance is a fraction of the frame's own time, whatever the frame has spent, and the resim may take the slices its limit allows. */
+	if (bResimSpread)
+	{
+		/** Counted from where the resim starts: under the FromClientState alignment the capture before the rewind slot, further back where captures are sparse. */
+		const uint64 FramesToResim = NextFrame - FMath::Min(ResimStartFrame, RewindFrame);
+		const double BaseFrameSeconds = (DriverStats.BaseFrameSeconds > 0.0) ? DriverStats.BaseFrameSeconds : FMath::Max(static_cast<double>(World->DeltaTimeSeconds), StepSeconds);
+		/** A resim of a frame or two gains nothing on the head in a slice and runs through; so does one whose slice could not put every source back on the live frame's capture, a resimulated frame running every handler, and one under a tripped breaker, which drops a ResimSpread; never more slices than fit in half the history, so the resume slot outlives the ResimSpread. */
+		int32 SlicesAllowed = 1;
+		if (FramesToResim >= 3 && !(bPredictsBudget && Breaker.bTripped) && StateCache->CanRestoreForwardStateAtFrame(NextFrame))
+		{
+			SlicesAllowed = (GCadenceResimSpreadForceSlices > 1) ? GCadenceResimSpreadForceSlices : UE::Cadence::ResimBudget::SlicesAllowed(GCadenceResimSpreadMaxMs, GCadenceResimSpreadMaxFrames, BaseFrameSeconds, 0.5 * HistoryBudget.DepthSeconds, GCadenceResimSpreadMinFrames);
+		}
+		bool bSlicePredictsBudget = false;
+		Allowance = MakeSliceAllowance(World, FramesToResim, SlicesAllowed, Breaker, bSlicePredictsBudget);
+		if (Allowance.SlicesLeft > 1 && !IsResimSpreadWorthIt(*StateCache, FMath::Min(ResimStartFrame, RewindFrame), NextFrame - 1, Allowance, FMath::Max(GCadenceResimCoalescingAccurateHeadFrames, 0)))
+		{
+			Allowance.SlicesLeft = 1;
+			/** Run to the head, the slice puts no head back: the virtual cost counts the rewind alone. */
+			Allowance.VirtualOverheadSeconds = FMath::Max(Allowance.VirtualOverheadSeconds - static_cast<double>(FMath::Max(GCadenceDebugResimVirtualHeadRestoreMs, 0.0f)) * 0.001, 0.0);
+			++DriverStats.TotalResimSpreadsNotCheaper;
+		}
+	}
+	/** Whether this resim may end short of the head, as the first slice of a ResimSpread. */
+	bool bMaySuspend = bResimSpread && Allowance.SlicesLeft > 1;
 	const uint64 DriveStartCycles = FPlatformTime::Cycles64();
 	/** The guard: a resim, skipped or not, that cost more real time than its budget (the frame budget's remainder, else the frame it ran in) defers the next ones by the excess, as p.Resim.GuardFromPerformanceCollapse does for the solver. */
-	auto ArmResimGuard = [this, DriveStartCycles, GuardBudgetSeconds, bFrameBudget, LiveHeadFrame]()
+	auto ArmResimGuard = [this, DriveStartCycles, GuardBudgetSeconds, bFrameBudget, LiveHeadFrame, bResimSpread]()
 	{
 		const uint64 ResimCycles = FPlatformTime::Cycles64() - DriveStartCycles;
 		DriverStats.LastResimWallSeconds = static_cast<double>(ResimCycles) * FPlatformTime::GetSecondsPerCycle64();
 		const uint64 BudgetCycles = static_cast<uint64>(GuardBudgetSeconds / FPlatformTime::GetSecondsPerCycle64());
-		if (ResimCycles > BudgetCycles)
+		/** Under ResimSpread nothing delays a resim but its own slices, so an overrun arms nothing. */
+		if (ResimCycles > BudgetCycles && !bResimSpread)
 		{
 			DriverStats.TotalResimBudgetOverruns += bFrameBudget ? 1 : 0;
 			/** Capped at half the history, so a correction the guard defers still has a slot to resim from when it runs. */
@@ -6097,6 +6526,20 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			(unsigned long long)LiveHeadFrame, (unsigned long long)FirstRewindFrame, ReplayContext.NumSkipped, Targets.Num());
 		return;
 	}
+	/** A source that held a slot and refused the rewind's restore takes no restore just now: a slice that ended short of the head could not put it back once the resimulated frames' handlers had moved it, so the resim runs to the head, as with ResimSpread off. */
+	if (bMaySuspend && ReplayContext.NumRefusedRestores > 0)
+	{
+		Allowance.SlicesLeft = 1;
+		bMaySuspend = false;
+	}
+	/** Under ResimSpread what the rewind left out is moved by the resimulated frames' handlers all the same: read here and put back when the resim reaches the head, as every later slice puts it back. */
+	TArray<FCadenceLiveState> LeftOutLiveStates;
+	if (bResimSpread)
+	{
+		StateCache->SaveLiveStatesOfSourcesNotIn(ReplayContext.ResimObjectSet, LeftOutLiveStates);
+	}
+	ReplayContext.ResimSpreadSlice = bResimSpread ? 1 : 0;
+	ReplayContext.ResimSpreadSlicesAllowed = bResimSpread ? Allowance.SlicesLeft : 0;
 
 	/** Suppress local input recording (scoped scope-exit ensures release on all exit paths). */
 	SetInputRecordersResimulating(World, true);
@@ -6106,6 +6549,28 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	uint64 ReplayFromFrame = ResimStartFrame;
 	/** Later slots the per-slot judge compared, for the log. */
 	int32 NumJudgedLaterSlots = 0;
+	/** Starts a ResimSpread from this drive: what its later slices and its report need of the first. */
+	auto StartResimSpread = [this, StateCache, &Targets, &Allowance, &RewindErrorCm, &ReplayFromFrame, &ReplayContext, RewindFrame, NextFrame, ResimStartCycles, DriveStartCycles]()
+	{
+		FCadenceResimSpread& Spread = ResimSpread.Emplace();
+		/** A FromClientState resim starts at the capture before its rewind slot. */
+		const uint64 FirstFrame = ReplayContext.bFromClientState ? ReplayContext.FirstReplayFrame : ReplayFromFrame;
+		Spread.ResumeFrame = FirstFrame;
+		Spread.FirstRewindFrame = RewindFrame;
+		Spread.FirstReplayFrame = FirstFrame;
+		Spread.Targets = Targets;
+		RequeueTargetsLeftOutOfSlice(*StateCache, ReplayContext);
+		Spread.FramesUsed = 1;
+		Spread.SlicesAllowed = Allowance.SlicesLeft;
+		Spread.StartCycles = DriveStartCycles;
+		Spread.FramesLeftAtLastTick = NextFrame - FirstFrame;
+		Spread.HistoryGeneration = StateCache->GetHistoryGeneration();
+		Spread.FrameModel = EngagedFrameModel;
+		Spread.bFromClientState = ReplayContext.bFromClientState;
+		Spread.ReportStartCycles = ResimStartCycles;
+		Spread.RewindErrorCm = RewindErrorCm;
+		++DriverStats.ResimSpreadSerial;
+	};
 
 	if (bToClientStateCompare)
 	{
@@ -6186,7 +6651,17 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		{
 			/** Both judges found a difference: the resim starts over at the capture before, on the client's own state. */
 			const TArray<UObject*> AlignedObjects = ReplayContext.ReplayObjects;
-			if (!BeginGameThreadReplay(World, ResimStartFrame, /*bPhysicsRewound*/ false, Targets, ReplayContext, CaptureView))
+			const bool bStartedOver = BeginGameThreadReplay(World, ResimStartFrame, /*bPhysicsRewound*/ false, Targets, ReplayContext, CaptureView);
+			/** A source this rewind took in is the resim's to bring to the head: its state from before is not put back over that. */
+			LeftOutLiveStates.RemoveAll([&ReplayContext](const FCadenceLiveState& State) { return ReplayContext.ResimObjectSet.Contains(State.Object.Get()); });
+			/** This rewind is the one a slice short of the head would have to undo: a restore it refused, or an object the aligned rewind moved and this one left out, keeps the resim in one frame. */
+			if (bMaySuspend && (ReplayContext.NumRefusedRestores > 0 || AlignedObjects.ContainsByPredicate([&ReplayContext](UObject* Object) { return !ReplayContext.ResimObjectSet.Contains(Object); })))
+			{
+				Allowance.SlicesLeft = 1;
+				bMaySuspend = false;
+				ReplayContext.ResimSpreadSlicesAllowed = bResimSpread ? 1 : 0;
+			}
+			if (!bStartedOver)
 			{
 				/** No capture to start over from after all: what the aligned rewind moved goes back to the head, and the divergences are dropped as an aborted resim's are. */
 				StateCache->RestorePredictedAtFrame(NextFrame, AlignedObjects);
@@ -6262,10 +6737,11 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** The partial step ran handlers since the drive read the breaker: the predicts allowance is read again for the loop. */
 	if (bPredictsBudget && ReadPredictsBudget(World, Breaker))
 	{
-		Allowance.PredictsSeconds = FMath::Max(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, Pressure, GCadenceResimCoalescingPressureWeight, GCadencePerfBudgetReserveMs), PressureFloorSeconds);
+		Allowance.PredictsSeconds = UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, bResimSpread ? GCadencePerfPredictsBudgetMarginMs : GCadencePerfBudgetReserveMs);
 	}
 	Allowance.StartCycles = DriveStartCycles;
-	const ECadenceResimOutcome Outcome = ReplayGameThreadToHead(ReplayContext, bFromClientState ? ResimStartFrame : ReplayFromFrame, Allowance, ResimCompare);
+	FCadenceResimSliceEnd SliceEnd;
+	const ECadenceResimOutcome Outcome = ReplayGameThreadToHead(ReplayContext, bFromClientState ? ResimStartFrame : ReplayFromFrame, Allowance, SliceEnd, ResimCompare);
 	if (ResimCompare != nullptr && FromClientStateCompare.bMeasured)
 	{
 		RewindErrorCm = FromClientStateCompare.MaxPosErr;
@@ -6277,6 +6753,19 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		StateCache->RestorePredictedAtFrame(NextFrame, ReplayContext.UnrestoredObjects);
 		StateCache->RefreshOverlaps(ReplayContext.UnrestoredObjects);
 		FinishSkippedResim(IsFromClientStateCompare(ECadenceFromClientStateCompare::ServerInstantAndCapture) ? TEXT("at its own instant and resimulated to its capture") : TEXT("at its own instant"), 0);
+		return;
+	}
+	if (Outcome == ECadenceResimOutcome::Suspended)
+	{
+		/** The slice ended short of the head with slices left: the head goes back on its prediction and the next frame's slice carries on from the slot this one left. */
+		ensureMsgf(bMaySuspend, TEXT("A game-thread resim allowed one slice ended short of the head"));
+		StartResimSpread();
+		SuspendResimSlice(*StateCache, NextFrame, SliceEnd, DriveStartCycles);
+		if (bLog)
+		{
+			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SUSPENDED: slice 1 of %d resimulated %llu frame(s) in %d step(s) from lf=%llu, resumes from lf=%llu",
+				(unsigned long long)LiveHeadFrame, Allowance.SlicesLeft, (unsigned long long)SliceEnd.FramesRun, SliceEnd.StepsRun, (unsigned long long)ReplayFromFrame, (unsigned long long)SliceEnd.ResumeFrame);
+		}
 		return;
 	}
 	if (Outcome != ECadenceResimOutcome::ReachedHead)
@@ -6291,7 +6780,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 				StateCache->RefreshOverlaps(ReplayContext.UnrestoredObjects);
 			}
 		}
-		CadenceAdvanceDeferredTargets(*StateCache, Targets, NextFrame, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
+		CadenceAdvanceDeferredTargets(*StateCache, Targets, NextFrame, /*bIncludeInputTargets*/ false, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
 		DriverStats.TotalDeferHeldTargets += DriverStats.LastDeferHeldTargets;
 		if (bFromClientState)
 		{
@@ -6304,6 +6793,10 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		StateCache->RequeuePendingGTResims(Targets);
 	}
 	ConsecutiveResimStops = (Outcome != ECadenceResimOutcome::ReachedHead) ? ConsecutiveResimStops + 1 : 0;
+	if (Outcome == ECadenceResimOutcome::ReachedHead)
+	{
+		StateCache->RestoreLiveStatesAtHead(LeftOutLiveStates);
+	}
 	EndGameThreadReplay(ReplayContext);
 	if (bReport)
 	{
@@ -6317,8 +6810,27 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
 
 	ArmResimGuard();
-	/** Only a driven resim moves the stage's overrun, a skipped one having run no steps; a budget already spent before the resim began is overrun by any resim at all. */
-	LastResimOverBudgetRatio = (GuardBudgetSeconds > 0.0) ? DriverStats.LastResimWallSeconds / GuardBudgetSeconds : ((DriverStats.LastResimWallSeconds > 0.0) ? TNumericLimits<double>::Max() : 0.0);
+	if (bResimSpread)
+	{
+		/** A resim that ran in one frame is one slice of its own. */
+		++DriverStats.TotalResimSlices;
+		DriverStats.LastResimSlices = 1;
+		DriverStats.LastResimSpreadFrames = 1;
+		DriverStats.LastResimSpreadSlicesAllowed = Allowance.SlicesLeft;
+		DriverStats.LastResimSpreadFinish = ECadenceResimSpreadFinish::Planned;
+		DriverStats.LastSliceStop = SliceEnd.Stop;
+		DriverStats.bLastSliceWasLast = !bMaySuspend;
+		DriverStats.LastSliceWallSeconds = DriverStats.LastResimWallSeconds;
+		DriverStats.MaxSliceWallSeconds = FMath::Max(DriverStats.MaxSliceWallSeconds, DriverStats.LastResimWallSeconds);
+		DriverStats.TotalResimOverBudgetTicks += SliceEnd.bOverBudget ? 1 : 0;
+		/** A resim run in one frame pays the rewind and no head restore: what the slices are weighed against. */
+		if (SliceEnd.StepsRun > 0)
+		{
+			const double Weight = FMath::Clamp(static_cast<double>(GCadenceResimCoalescingCostAverageWeight), 0.0, 1.0);
+			const double RewindSeconds = FMath::Max(DriverStats.LastResimWallSeconds - SliceEnd.StepWallSeconds, 0.0);
+			DriverStats.AvgRewindSeconds = (DriverStats.AvgRewindSeconds > 0.0) ? DriverStats.AvgRewindSeconds + Weight * (RewindSeconds - DriverStats.AvgRewindSeconds) : RewindSeconds;
+		}
+	}
 
 	if (bLog)
 	{
@@ -6328,6 +6840,556 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 			(unsigned long long)(NextFrame - ReplayFromFrame), Targets.Num(), ReplayContext.NumSkipped,
 			*DescribeReplayPlayers(ReplayContext.ReplayPlayers));
 	}
+}
+
+UCadenceSubsystem::FCadenceResimAllowance UCadenceSubsystem::MakeSliceAllowance(UWorld* World, uint64 FramesLeft, int32 SlicesLeft, UE::Cadence::FCadencePredictsBudgetState& OutBreaker, bool& bOutPredictsBudget)
+{
+	FCadenceResimAllowance Allowance;
+	Allowance.bResimSpread = true;
+	Allowance.bMayStop = false;
+	const double StepSeconds = GetPhysicsStepSeconds(World);
+	const double FrameBudgetSeconds = UE::Cadence::ResimBudget::FrameBudgetSeconds(StepSeconds, GCadencePerfFrameBudgetPhysicsSteps, GCadencePerfFrameBudgetMs);
+	/** Until a frame has been measured the frame's own delta stands in. */
+	const double BaseFrameSeconds = (DriverStats.BaseFrameSeconds > 0.0) ? DriverStats.BaseFrameSeconds : FMath::Max(static_cast<double>(World->DeltaTimeSeconds), StepSeconds);
+	Allowance.FrameSeconds = UE::Cadence::ResimBudget::SliceAllowanceSeconds(BaseFrameSeconds, GCadenceResimSpreadSliceFrameFraction, FrameBudgetSeconds, GCadencePerfResimFloorMs);
+	Allowance.MarginSeconds = FMath::Max(static_cast<double>(GCadencePerfPredictsBudgetMarginMs), 0.0) / 1000.0;
+	Allowance.ReserveSeconds = Allowance.MarginSeconds;
+	bOutPredictsBudget = ReadPredictsBudget(World, OutBreaker);
+	Allowance.bReadBreaker = bOutPredictsBudget;
+	/** What the tick's predicts budget has left, less the margin; the breaker's bucket takes no part. */
+	Allowance.PredictsSeconds = bOutPredictsBudget ? UE::Cadence::ResimBudget::PredictsAllowanceSeconds(OutBreaker.RemainingSeconds, GCadencePerfPredictsBudgetMarginMs) : -1.0;
+
+	/** What a later slice pays in whole steps: on the wall clock what its allowance pays past the slice's own work; on the predicts budget what this tick's allowance pays, taken as the later ticks' too; one step at least on either. */
+	const bool bVirtualCost = GCadenceDebugResimVirtualStepMs > 0.0f;
+	const double WallStepSeconds = bVirtualCost ? static_cast<double>(GCadenceDebugResimVirtualStepMs) * 0.001
+		: ((DriverStats.AvgResimWallStepSeconds > 0.0) ? DriverStats.AvgResimWallStepSeconds : static_cast<double>(LastResimStepCycles) * FPlatformTime::GetSecondsPerCycle64());
+	const double OverheadSeconds = bVirtualCost ? static_cast<double>(FMath::Max(GCadenceDebugResimVirtualSliceOverheadMs, 0.0f)) * 0.001 : DriverStats.AvgSliceOverheadSeconds;
+	Allowance.VirtualOverheadSeconds = bVirtualCost ? OverheadSeconds : 0.0;
+	const double ChargeEstimate = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : DriverStats.LastResimChargedStepSeconds;
+	const int32 WallStepsLater = FMath::Max(UE::Cadence::ResimBudget::StepsAffordable(Allowance.FrameSeconds - OverheadSeconds, WallStepSeconds), 1);
+	const int32 PredictsStepsLater = bOutPredictsBudget ? UE::Cadence::ResimBudget::StepsAffordable(Allowance.PredictsSeconds, ChargeEstimate) : MAX_int32;
+	/** A budget that pays for no step, as a forward tick that takes it all leaves it, never takes slices away: every slice still runs a step, so the resim folds further and stays shared out over the slices its limit allows, never run in one frame. */
+	Allowance.StepsPerLaterSlice = FMath::Max(FMath::Min(WallStepsLater, PredictsStepsLater), 1);
+	Allowance.SlicesLeft = FMath::Max(SlicesLeft, 1);
+	if (GCadenceResimSpreadForceSlices > 1)
+	{
+		/** Forced slices cover equal frame counts, the frame each later slice adds as the head moves among them. */
+		Allowance.bForcedSlices = true;
+		const uint64 Slices = static_cast<uint64>(Allowance.SlicesLeft);
+		Allowance.ForcedSliceFrames = static_cast<int32>(FMath::Min<uint64>((FramesLeft + 2 * (Slices - 1)) / Slices, static_cast<uint64>(MAX_int32)));
+	}
+
+	DriverStats.FrameBudgetSeconds = FrameBudgetSeconds;
+	DriverStats.LastSliceAllowanceSeconds = Allowance.FrameSeconds;
+	DriverStats.LastResimBudgetSeconds = UE::Cadence::ResimBudget::LowestAllowance(Allowance.FrameSeconds, Allowance.PredictsSeconds);
+	DriverStats.PredictsBudgetSeconds = bOutPredictsBudget ? OutBreaker.BudgetSeconds : 0.0;
+	DriverStats.PredictsRemainingAtDriveSeconds = bOutPredictsBudget ? OutBreaker.RemainingSeconds : 0.0;
+	DriverStats.BreakerLevel = bOutPredictsBudget ? OutBreaker.Level : 0.0;
+	DriverStats.BreakerPressure = bOutPredictsBudget ? UE::Cadence::ResimBudget::Pressure(OutBreaker.Level, OutBreaker.Capacity) : 0.0;
+	return Allowance;
+}
+
+bool UCadenceSubsystem::IsResimSpreadWorthIt(const UCadenceStateCacheSubsystem& StateCache, uint64 FirstFrame, uint64 LastFrame, const FCadenceResimAllowance& Allowance, int32 AccurateHeadFramesLeft) const
+{
+	if (GCadenceResimSpreadOnlyWhenCheaper == 0 || Allowance.bForcedSlices || Allowance.SlicesLeft <= 1 || LastFrame < FirstFrame)
+	{
+		return true;
+	}
+	UE::Cadence::ResimBudget::FCadenceResimSpreadCosts Costs;
+	if (GCadenceDebugResimVirtualStepMs > 0.0f)
+	{
+		Costs.StepSeconds = static_cast<double>(GCadenceDebugResimVirtualStepMs) * 0.001;
+		Costs.HeadRestoreSeconds = static_cast<double>(FMath::Max(GCadenceDebugResimVirtualHeadRestoreMs, 0.0f)) * 0.001;
+		Costs.RewindSeconds = FMath::Max(static_cast<double>(GCadenceDebugResimVirtualSliceOverheadMs) * 0.001 - Costs.HeadRestoreSeconds, 0.0);
+	}
+	else
+	{
+		Costs.StepSeconds = (DriverStats.AvgResimWallStepSeconds > 0.0) ? DriverStats.AvgResimWallStepSeconds : static_cast<double>(LastResimStepCycles) * FPlatformTime::GetSecondsPerCycle64();
+		Costs.RewindSeconds = DriverStats.AvgRewindSeconds;
+		/** Until a slice has put the head back, its restore is taken to cost what the rewind does: both restore tracked sources from a slot. */
+		Costs.HeadRestoreSeconds = (DriverStats.AvgHeadRestoreSeconds > 0.0) ? DriverStats.AvgHeadRestoreSeconds : DriverStats.AvgRewindSeconds;
+	}
+	const int32 Frames = static_cast<int32>(FMath::Min<uint64>(LastFrame - FirstFrame + 1, static_cast<uint64>(MAX_int32 / 2)));
+	int32 FewestSteps = Frames;
+	if (GCadenceResimCoalescingEnable != 0)
+	{
+		const double FallbackDt = LastVariableFrameDt;
+		auto FrameDtOf = [&StateCache, FallbackDt](uint64 Frame) -> double
+		{
+			const FCadenceFrameMeta* Meta = StateCache.FindFrameMeta(Frame);
+			return (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? FMath::Max(Meta->FrameDt, 0.0) : FallbackDt;
+		};
+		FewestSteps = FMath::Min(UE::Cadence::ResimBudget::FewestStepsPacked(FMath::Max(AccurateHeadFramesLeft, 0), FirstFrame, LastFrame, FrameDtOf, UE::Cadence::ResimBudget::MaxStepSecondsFrom(GCadenceResimCoalescingMaxStepMs), FMath::Max(GCadenceResimCoalescingMaxGroupFrames, 0)), Frames);
+	}
+	const int32 StepsOneFramePays = UE::Cadence::ResimBudget::StepsAffordable(Allowance.FrameSeconds - Costs.RewindSeconds, Costs.StepSeconds, Frames);
+	/** The allowance pays for every frame: the planner runs it in one slice as it is. */
+	if (StepsOneFramePays >= Frames)
+	{
+		return true;
+	}
+	/** In one frame the resim folds to what the slice allowance pays past the rewind, as far as the coalescing rules let it. */
+	const int32 StepsOneFrame = FMath::Clamp(StepsOneFramePays, FewestSteps, Frames);
+	/** A one-frame resim that would take the tick past the predicts budget is what the slices are for, whatever they cost on the wall clock. */
+	const double ChargeEstimate = (DriverStats.AvgResimChargedStepSeconds > 0.0) ? DriverStats.AvgResimChargedStepSeconds : DriverStats.LastResimChargedStepSeconds;
+	if (Allowance.PredictsSeconds >= 0.0 && ChargeEstimate > 0.0 && static_cast<double>(StepsOneFrame) * ChargeEstimate > Allowance.PredictsSeconds)
+	{
+		return true;
+	}
+	const int32 WallStepsPerSlice = FMath::Max(UE::Cadence::ResimBudget::StepsAffordable(Allowance.FrameSeconds - Costs.RewindSeconds - Costs.HeadRestoreSeconds, Costs.StepSeconds, Frames), 1);
+	const int32 StepsPerSlice = FMath::Min(WallStepsPerSlice, FMath::Max(Allowance.StepsPerLaterSlice, 1));
+	/** The slices run a step each at least, over the frames left and the one each later slice adds as the head moves. */
+	const int64 FramesSpread = static_cast<int64>(Frames) + static_cast<int64>(Allowance.SlicesLeft) - 1;
+	const int64 StepsSpread = FMath::Min<int64>(static_cast<int64>(Allowance.SlicesLeft) * static_cast<int64>(StepsPerSlice), FramesSpread);
+	/** Weighed over the same frames as the one frame's steps: the frames the head adds while the slices run are not steps that fold less. */
+	const int64 StepsSpreadOverSpan = StepsSpread * static_cast<int64>(Frames) / FramesSpread;
+	return UE::Cadence::ResimBudget::ResimSpreadIsWorthIt(Costs, StepsOneFrame, StepsPerSlice, static_cast<int32>(StepsSpreadOverSpan), GCadenceResimSpreadSameCostTolerance);
+}
+
+UCadenceSubsystem::ECadenceResimSpreadEnd UCadenceSubsystem::FindResimSpreadEnd(const UCadenceStateCacheSubsystem& StateCache) const
+{
+	const FCadenceResimSpread& Spread = ResimSpread.GetValue();
+	if (StateCache.GetHistoryGeneration() != Spread.HistoryGeneration)
+	{
+		return ECadenceResimSpreadEnd::HistoryStartedOver;
+	}
+	if (GCadenceResimSpreadEnable == 0 || (GAlignmentFromClientState != 0) != Spread.bFromClientState)
+	{
+		return ECadenceResimSpreadEnd::TurnedOff;
+	}
+	if (GCadenceResimForceSkip != 0)
+	{
+		return ECadenceResimSpreadEnd::ResimsForcedToSkip;
+	}
+	if (EngagedFrameModel != Spread.FrameModel)
+	{
+		return ECadenceResimSpreadEnd::FrameModelChanged;
+	}
+	if (Spread.ResumeFrame > CadenceFrameNumber || Spread.ResumeFrame < StateCache.GetOldestRestorableFrame(CadenceFrameNumber + 1))
+	{
+		return ECadenceResimSpreadEnd::ResumeSlotLeftHistory;
+	}
+	if (!StateCache.IsResumableFrame(Spread.ResumeFrame))
+	{
+		return ECadenceResimSpreadEnd::ResumeSlotNotFresh;
+	}
+	UE::Cadence::FCadencePredictsBudgetState Breaker;
+	if (ReadPredictsBudget(GetWorld(), Breaker) && Breaker.bTripped)
+	{
+		return ECadenceResimSpreadEnd::BreakerTripped;
+	}
+	return ECadenceResimSpreadEnd::None;
+}
+
+void UCadenceSubsystem::ClearResimSpread()
+{
+	ResimSpread.Reset();
+	DriverStats.bResimSpreadInFlight = false;
+	DriverStats.ResimSpreadFramesUsed = 0;
+	DriverStats.ResimSpreadSlicesAllowed = 0;
+}
+
+void UCadenceSubsystem::RequeueTargetsLeftOutOfSlice(UCadenceStateCacheSubsystem& StateCache, const FCadenceGameThreadReplayContext& ReplayContext)
+{
+	FCadenceResimSpread& Spread = ResimSpread.GetValue();
+	TArray<FCadenceGTResimTarget, TInlineAllocator<8>> LeftOutTargets;
+	for (int32 Index = Spread.Targets.Num() - 1; Index >= 0; --Index)
+	{
+		const UObject* Object = Spread.Targets[Index].Object.Get();
+		if (Object != nullptr && ReplayContext.ResimObjectSet.Contains(Object))
+		{
+			continue;
+		}
+		if (Object != nullptr)
+		{
+			FCadenceGTResimTarget& LeftOut = LeftOutTargets.Add_GetRef(Spread.Targets[Index]);
+			LeftOut.bWaitedForResimSpread = true;
+			LeftOut.bJoinedSinceLastSlice = false;
+			/** Once a slice has run, the history behind the resume slot is corrected and the head is not: its resim is never skipped, as with the corrections a dropped ResimSpread puts back. */
+			LeftOut.bAlwaysResims = LeftOut.bAlwaysResims || Spread.SlicesRun > 0;
+			/** Counted the first time, as a target held behind the resume slot is. */
+			if (!Spread.HeldObjects.Contains(LeftOut.Object))
+			{
+				Spread.HeldObjects.Add(LeftOut.Object);
+				++DriverStats.TotalTargetsHeld;
+			}
+		}
+		Spread.Targets.RemoveAt(Index, EAllowShrinking::No);
+	}
+	if (LeftOutTargets.Num() > 0)
+	{
+		StateCache.RequeuePendingGTResims(LeftOutTargets);
+	}
+	Spread.NumTargets = Spread.Targets.Num();
+}
+
+double UCadenceSubsystem::ResimSpreadElapsedSeconds(const FCadenceResimSpread& Spread) const
+{
+	return (GCadenceDebugBaseFrameFromDelta != 0) ? Spread.ElapsedFrameSeconds : static_cast<double>(FPlatformTime::Cycles64() - Spread.StartCycles) * FPlatformTime::GetSecondsPerCycle64();
+}
+
+void UCadenceSubsystem::AbortResimSpread(UCadenceStateCacheSubsystem& StateCache, ECadenceResimSpreadEnd Why)
+{
+	FCadenceResimSpread& Spread = ResimSpread.GetValue();
+	const bool bRequeueTargets = Why != ECadenceResimSpreadEnd::HistoryStartedOver;
+	if (bRequeueTargets)
+	{
+		/** The queue drops a target when its object stops being tracked; the ResimSpread's own set is checked here, so nothing is put back that no resim could restore. */
+		Spread.Targets.RemoveAll([&StateCache](const FCadenceGTResimTarget& Target) { return !StateCache.IsTracked(Target.Object.Get()); });
+	}
+	const TCHAR* WhyText = TEXT("nothing stops it");
+	switch (Why)
+	{
+	case ECadenceResimSpreadEnd::HistoryStartedOver: WhyText = TEXT("the history was started over"); break;
+	case ECadenceResimSpreadEnd::TurnedOff: WhyText = TEXT("cadence.Resim.ResimSpread.Enable was turned off or the alignment was switched"); break;
+	case ECadenceResimSpreadEnd::ResimsForcedToSkip: WhyText = TEXT("cadence.Resim.ForceSkip is on"); break;
+	case ECadenceResimSpreadEnd::FrameModelChanged: WhyText = TEXT("the frame model changed"); break;
+	case ECadenceResimSpreadEnd::ResumeSlotLeftHistory: WhyText = TEXT("its resume slot left the history"); break;
+	case ECadenceResimSpreadEnd::ResumeSlotNotFresh: WhyText = TEXT("its resume slot holds no fresh capture"); break;
+	case ECadenceResimSpreadEnd::ResumeSlotRestoredNothing: WhyText = TEXT("the rewind to its resume slot restored no tracked object"); break;
+	case ECadenceResimSpreadEnd::NothingLeftTracked: WhyText = TEXT("nothing it tracked is left"); break;
+	case ECadenceResimSpreadEnd::BreakerTripped: WhyText = TEXT("the predicts circuit breaker tripped"); break;
+	default: break;
+	}
+	const FString Message = FString::Printf(TEXT("CadenceFrame=%llu ResimSpread from lf=%llu DROPPED at lf=%llu after %d slice(s): %s. Its %d correction(s) are %s."),
+		(unsigned long long)CadenceFrameNumber, (unsigned long long)Spread.FirstReplayFrame, (unsigned long long)Spread.ResumeFrame, Spread.SlicesRun, WhyText, Spread.Targets.Num(),
+		bRequeueTargets ? TEXT("served again from their objects' newest states") : TEXT("dropped with the history they named"));
+	/** A resume slot lost under a ResimSpread is a fault worth a warning; a setting changed under it or a history started over is what was asked for. */
+	if (Why == ECadenceResimSpreadEnd::ResumeSlotLeftHistory || Why == ECadenceResimSpreadEnd::ResumeSlotNotFresh || Why == ECadenceResimSpreadEnd::ResumeSlotRestoredNothing)
+	{
+		UE_CADENCE_LOG(Warning, "%ls", *Message);
+	}
+	else
+	{
+		UE_CADENCE_LOG(Log, "%ls", *Message);
+	}
+	if (bRequeueTargets)
+	{
+		/** The history behind the resume slot is corrected and the head is not: a judge that compared with it would call the head's wrong prediction confirmed. */
+		for (FCadenceGTResimTarget& Target : Spread.Targets)
+		{
+			Target.bAlwaysResims = true;
+			Target.bWaitedForResimSpread = true;
+		}
+		CadenceAdvanceDeferredTargets(StateCache, Spread.Targets, CadenceFrameNumber + 1, /*bIncludeInputTargets*/ true, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
+		/** Back on the queue rather than into this frame's drive: the next frame ages out those whose slot the history no longer holds, and serves the rest. */
+		StateCache.RequeuePendingGTResims(Spread.Targets);
+		bDroppedResimSpreadUnserved = bDroppedResimSpreadUnserved || Spread.Targets.Num() > 0;
+	}
+	++DriverStats.TotalResimSpreadAborted;
+	ClearResimSpread();
+}
+
+double UCadenceSubsystem::AccountResimSlice(const FCadenceResimSliceEnd& SliceEnd, uint64 SliceStartCycles, double HeadRestoreSeconds)
+{
+	const double SliceWallSeconds = static_cast<double>(FPlatformTime::Cycles64() - SliceStartCycles) * FPlatformTime::GetSecondsPerCycle64();
+	DriverStats.LastResimWallSeconds = SliceWallSeconds;
+	DriverStats.LastSliceWallSeconds = SliceWallSeconds;
+	DriverStats.MaxSliceWallSeconds = FMath::Max(DriverStats.MaxSliceWallSeconds, SliceWallSeconds);
+	++DriverStats.TotalResimSlices;
+	DriverStats.TotalResimOverBudgetTicks += (SliceEnd.bOverBudget && SliceEnd.StepsRun > 0) ? 1 : 0;
+	/** What a slice costs beyond its steps (the rewind, the alignment, the restore of the head) is what the planner takes out of a later slice's allowance. */
+	if (SliceEnd.StepsRun > 0)
+	{
+		const double Weight = FMath::Clamp(static_cast<double>(GCadenceResimCoalescingCostAverageWeight), 0.0, 1.0);
+		const double OverheadSeconds = FMath::Max(SliceWallSeconds - SliceEnd.StepWallSeconds, 0.0);
+		DriverStats.AvgSliceOverheadSeconds = (DriverStats.AvgSliceOverheadSeconds > 0.0) ? DriverStats.AvgSliceOverheadSeconds + Weight * (OverheadSeconds - DriverStats.AvgSliceOverheadSeconds) : OverheadSeconds;
+		const double RewindSeconds = FMath::Max(OverheadSeconds - HeadRestoreSeconds, 0.0);
+		DriverStats.AvgRewindSeconds = (DriverStats.AvgRewindSeconds > 0.0) ? DriverStats.AvgRewindSeconds + Weight * (RewindSeconds - DriverStats.AvgRewindSeconds) : RewindSeconds;
+		if (HeadRestoreSeconds > 0.0)
+		{
+			DriverStats.AvgHeadRestoreSeconds = (DriverStats.AvgHeadRestoreSeconds > 0.0) ? DriverStats.AvgHeadRestoreSeconds + Weight * (HeadRestoreSeconds - DriverStats.AvgHeadRestoreSeconds) : HeadRestoreSeconds;
+		}
+	}
+	if (FCadenceResimSpread* Spread = ResimSpread.GetPtrOrNull())
+	{
+		++Spread->SlicesRun;
+		Spread->StepsDone += SliceEnd.StepsRun;
+		Spread->FramesResimulated += SliceEnd.FramesRun;
+		Spread->WallSeconds += SliceWallSeconds;
+		Spread->MaxSliceWallSeconds = FMath::Max(Spread->MaxSliceWallSeconds, SliceWallSeconds);
+		Spread->Stage = FMath::Max(Spread->Stage, SliceEnd.Stage);
+	}
+	return SliceWallSeconds;
+}
+
+void UCadenceSubsystem::SuspendResimSlice(UCadenceStateCacheSubsystem& StateCache, uint64 LiveSlotFrame, const FCadenceResimSliceEnd& SliceEnd, uint64 SliceStartCycles)
+{
+	bool bHeadRestored = false;
+	const uint64 HeadRestoreStartCycles = FPlatformTime::Cycles64();
+	{
+		/** The resimulated frames ran every delivered handler, so every tracked object, not the resim's set alone, goes back on what the head's capture holds: the forward pass's state, or the result of a step that reached the head in full before the alignment after it was cut. */
+		TRACE_CPUPROFILER_EVENT_SCOPE(Cadence_ResimHeadRestore);
+		UE::Cadence::FCadencePerfScope HeadRestoreScope(&PerfCounters, UE::Cadence::EPerfPhase::HeadRestore);
+		bHeadRestored = StateCache.RestoreForwardStateAtFrame(LiveSlotFrame);
+	}
+	AccountResimSlice(SliceEnd, SliceStartCycles, static_cast<double>(FPlatformTime::Cycles64() - HeadRestoreStartCycles) * FPlatformTime::GetSecondsPerCycle64());
+	FCadenceResimSpread& Spread = ResimSpread.GetValue();
+	/** A source that took the rewind and then refused the head restore stands where the slice left it: the next slice is the last, so the resim itself brings it to the head. */
+	if (!bHeadRestored)
+	{
+		Spread.SlicesAllowed = FMath::Min(Spread.SlicesAllowed, Spread.FramesUsed + 1);
+	}
+	Spread.ResumeFrame = SliceEnd.ResumeFrame;
+	DriverStats.LastSliceStop = SliceEnd.Stop;
+	DriverStats.bResimSpreadInFlight = true;
+	DriverStats.ResimSpreadResumeFrame = Spread.ResumeFrame;
+	DriverStats.ResimSpreadFramesUsed = Spread.FramesUsed;
+	DriverStats.ResimSpreadSlicesAllowed = Spread.SlicesAllowed;
+}
+
+void UCadenceSubsystem::ContinueResimSpread(UWorld* World, UCadenceStateCacheSubsystem& StateCache, TArray<FCadenceGTResimTarget>& NewTargets)
+{
+	FCadenceResimSpread& Spread = ResimSpread.GetValue();
+	const bool bLog = GCadenceGTResimDebugLog != 0;
+	const uint64 LiveHeadFrame = CadenceFrameNumber;
+	const uint64 NextFrame = LiveHeadFrame + 1;
+
+	/** A state that joined at the resume slot has it for its rewind slot, which a resim in one frame aligns whatever cadence.VariableFrame.AlignEveryAuthoritativeSlot says; read off the joining state's own frame, which a merge into its object's earlier target does not keep. */
+	bool bJoinedAtResumeSlot = false;
+	/** What was queued since the last slice: a divergence at or past the resume slot, of an object the slice from that slot restores, joins the ResimSpread, whose slice restores it on the way; any other goes back on the queue and is judged against the corrected history once the ResimSpread is done. */
+	if (NewTargets.Num() > 0)
+	{
+		CadenceAdvanceDeferredTargets(StateCache, NewTargets, NextFrame, /*bIncludeInputTargets*/ false, DriverStats.LastDeferAdvancedFrames, DriverStats.LastDeferHeldTargets);
+		TArray<FCadenceGTResimTarget, TInlineAllocator<8>> HeldTargets;
+		for (const FCadenceGTResimTarget& Target : NewTargets)
+		{
+			const UObject* Object = Target.Object.Get();
+			if (Object == nullptr)
+			{
+				continue;
+			}
+			if (Target.LocalFrame > NextFrame)
+			{
+				/** Past the live slot: it cannot be applied yet and no slice would reach it, so it waits on the queue as in a drive with no ResimSpread. */
+				HeldTargets.Add(Target);
+				continue;
+			}
+			/** Behind the resume slot the slices have passed it. At or past it only a slice whose rewind restores its object serves it, and an object tracked since the resume frame holds no slot there: joined all the same, its state would be restored by no slice and its correction lost. */
+			/** Under the FromClientState alignment a state of the resume capture itself belongs to the step that ended there, which the slices have run: it waits as one behind the resume slot does. */
+			const bool bAtPassedCapture = Spread.bFromClientState && Target.LocalFrame == Spread.ResumeFrame;
+			if (Target.LocalFrame < Spread.ResumeFrame || bAtPassedCapture || !StateCache.HoldsSlotAtFrame(Object, Spread.ResumeFrame))
+			{
+				/** Taken off the queue and put back every frame of the flight: counted the first time. */
+				if (!Spread.HeldObjects.Contains(Target.Object))
+				{
+					Spread.HeldObjects.Add(Target.Object);
+					++DriverStats.TotalTargetsHeld;
+				}
+				HeldTargets.Add(Target);
+				HeldTargets.Last().bWaitedForResimSpread = true;
+				continue;
+			}
+			++DriverStats.TotalTargetsAbsorbed;
+			bJoinedAtResumeSlot |= Target.LocalFrame == Spread.ResumeFrame;
+			FCadenceGTResimTarget* Existing = Spread.Targets.FindByPredicate([Object](const FCadenceGTResimTarget& Other) { return Other.Object.Get() == Object; });
+			if (Existing == nullptr)
+			{
+				Spread.Targets.Add(Target);
+				Spread.Targets.Last().bJoinedSinceLastSlice = true;
+				++Spread.NumTargets;
+				continue;
+			}
+			/** One target per object, as on the queue, which merges two of an object the same way: at the earlier frame, and for a corrected input when either is; such a target names no newest landing for a group to end before, as UCadenceStateCacheSubsystem::BeginCoalescedResim says why. */
+			Existing->LocalFrame = FMath::Min(Existing->LocalFrame, Target.LocalFrame);
+			Existing->bReplaysInput |= Target.bReplaysInput;
+			Existing->bRecordsCaptures &= Target.bRecordsCaptures;
+			Existing->bJoinedSinceLastSlice = true;
+		}
+		if (HeldTargets.Num() > 0)
+		{
+			StateCache.RequeuePendingGTResims(HeldTargets);
+		}
+	}
+
+	/** This frame counts against the limit whether its slice runs or holds; the slice of the last frame allowed is the last, and the last slice runs to the head in its tick, so no ResimSpread uses a frame more than it was allowed. */
+	++Spread.FramesUsed;
+	Spread.ElapsedFrameSeconds += LastVariableFrameDt;
+	DriverStats.ResimSpreadFramesUsed = Spread.FramesUsed;
+	if (!ensureMsgf(Spread.FramesUsed <= Spread.SlicesAllowed, TEXT("A ResimSpread is in its frame %d of the %d its limit allows"), Spread.FramesUsed, Spread.SlicesAllowed))
+	{
+		DriverStats.TotalResimSpreadsPastLimit += (Spread.FramesUsed == Spread.SlicesAllowed + 1) ? 1 : 0;
+	}
+	int32 SlicesLeft = FMath::Max(Spread.SlicesAllowed - Spread.FramesUsed + 1, 1);
+	ECadenceResimSpreadFinish Finish = (SlicesLeft == 1) ? ECadenceResimSpreadFinish::LimitReached : ECadenceResimSpreadFinish::Planned;
+	/** The time limit counts from the first slice's start, whatever the frames since took: a frame rate that fell during the flight leaves fewer slices, and the slice that starts within a base frame of the limit is the last, once the flight has had its MinFrames frames. Forced slices are counted only. */
+	if (GCadenceResimSpreadForceSlices <= 1)
+	{
+		const double BaseFrameSeconds = (DriverStats.BaseFrameSeconds > 0.0) ? DriverStats.BaseFrameSeconds : FMath::Max(static_cast<double>(World->DeltaTimeSeconds), GetPhysicsStepSeconds(World));
+		const int32 SlicesLeftByTime = UE::Cadence::ResimBudget::SlicesLeftBeforeDeadline(ResimSpreadElapsedSeconds(Spread), GCadenceResimSpreadMaxMs, BaseFrameSeconds, GCadenceResimSpreadMinFrames, Spread.FramesUsed);
+		if (SlicesLeftByTime < SlicesLeft)
+		{
+			SlicesLeft = SlicesLeftByTime;
+			Finish = (SlicesLeft == 1) ? ECadenceResimSpreadFinish::DeadlinePassed : Finish;
+		}
+	}
+	/** A tick that left as many frames to the head as it found, having kept under two or run nothing, did not gain on it: a ResimSpread has one such tick, and the slice after it is the last. */
+	const uint64 FramesLeft = NextFrame - Spread.ResumeFrame;
+	/** The first step of a FromClientState resim is the one frame run in parts, which no slice folds: a flight that has run that step alone is given one more tick before a tick without gain ends it. */
+	const bool bOnlyRanFrameInParts = Spread.bFromClientState && Spread.StepsDone == 1 && !Spread.bFrameInPartsTickGiven;
+	if (SlicesLeft > 1 && FramesLeft >= Spread.FramesLeftAtLastTick)
+	{
+		if (bOnlyRanFrameInParts)
+		{
+			Spread.bFrameInPartsTickGiven = true;
+		}
+		else
+		{
+			SlicesLeft = 1;
+			Finish = ECadenceResimSpreadFinish::NoGain;
+		}
+	}
+	/** A slice that ends short of the head puts every source back on the live frame's capture, a resimulated frame running every handler: with a source that capture does not hold, this slice is the last. */
+	if (SlicesLeft > 1 && !StateCache.CanRestoreForwardStateAtFrame(NextFrame))
+	{
+		SlicesLeft = 1;
+		Finish = ECadenceResimSpreadFinish::HeadNotRestorable;
+	}
+	Spread.FramesLeftAtLastTick = FramesLeft;
+	bool bLastSlice = SlicesLeft == 1;
+	UE::Cadence::FCadencePredictsBudgetState Breaker;
+	bool bPredictsBudget = false;
+	FCadenceResimAllowance Allowance = MakeSliceAllowance(World, FramesLeft, SlicesLeft, Breaker, bPredictsBudget);
+	Allowance.StepsDoneBefore = Spread.StepsDone;
+	Allowance.StageBefore = Spread.Stage;
+	/** Another slice short of the head has to beat running what is left in this frame, as the first did. */
+	if (!bLastSlice && !IsResimSpreadWorthIt(StateCache, Spread.ResumeFrame, LiveHeadFrame, Allowance, FMath::Max(GCadenceResimCoalescingAccurateHeadFrames - Spread.StepsDone, 0)))
+	{
+		bLastSlice = true;
+		Allowance.SlicesLeft = 1;
+		Allowance.VirtualOverheadSeconds = FMath::Max(Allowance.VirtualOverheadSeconds - static_cast<double>(FMath::Max(GCadenceDebugResimVirtualHeadRestoreMs, 0.0f)) * 0.001, 0.0);
+		Finish = ECadenceResimSpreadFinish::NotCheaper;
+	}
+	DriverStats.LastResimWallSeconds = 0.0;
+	DriverStats.LastSliceWallSeconds = 0.0;
+	DriverStats.bLastSliceWasLast = bLastSlice;
+
+	if (bLastSlice && !Spread.bLastSliceCounted)
+	{
+		Spread.bLastSliceCounted = true;
+		Spread.Finish = Finish;
+		DriverStats.TotalResimSpreadLimitFinishes += (Finish == ECadenceResimSpreadFinish::LimitReached || Finish == ECadenceResimSpreadFinish::DeadlinePassed) ? 1 : 0;
+		DriverStats.TotalResimSpreadNoGainFinishes += (Finish == ECadenceResimSpreadFinish::NoGain) ? 1 : 0;
+		DriverStats.TotalResimSpreadNotCheaperFinishes += (Finish == ECadenceResimSpreadFinish::NotCheaper) ? 1 : 0;
+	}
+
+	/** Every tracked object's head state before the slice, so the report of the slice that reaches the head says how far the correction moved each. */
+	const bool bReport = UE::Cadence::Reports::IsEnabled();
+	if (FCadenceResimReportScratch* ReportScratch = UpdateResimReportScratch(ResimReportScratch, bReport))
+	{
+		ReportScratch->HeadStatesBefore.Reset();
+		StateCache.ReadTrackedStates(ReportScratch->HeadStatesBefore);
+	}
+
+	const uint64 SliceStartCycles = FPlatformTime::Cycles64();
+	/** Opened before the rewind, whose restores already call out into gameplay. */
+	FCadenceReplayScope ReplayScope(*World, &StateCache);
+	FCadenceGameThreadReplayContext ReplayContext;
+	const bool bReplayBegan = BeginGameThreadReplay(World, Spread.ResumeFrame, /*bPhysicsRewound*/ false, Spread.Targets, ReplayContext, Spread.bFromClientState ? ECadenceCaptureView::ClientAtCapture : ECadenceCaptureView::ServerWhereLanded, /*bContinuesResimSpread*/ true);
+	/** What joined since the last slice was entered by this one's begin. */
+	for (FCadenceGTResimTarget& Target : Spread.Targets)
+	{
+		Target.bJoinedSinceLastSlice = false;
+	}
+	if (!bReplayBegan)
+	{
+		/** Nothing could be restored at the resume slot, so no slice can carry on from it: the corrections go back on the queue, where a resim from their own slots serves those whose objects are still there. With nothing tracked skipped either, everything was unregistered under it, as when the world's sources are torn down in flight. */
+		++DriverStats.TotalAbortedGameThreadResims;
+		AbortResimSpread(StateCache, (ReplayContext.NumSkipped > 0) ? ECadenceResimSpreadEnd::ResumeSlotRestoredNothing : ECadenceResimSpreadEnd::NothingLeftTracked);
+		/** What this frame left on the queue beside it is served by a resim too, as when the drive drops a ResimSpread. */
+		TArray<FCadenceGTResimTarget> Queued;
+		StateCache.TakePendingGTResims(Queued);
+		for (FCadenceGTResimTarget& Target : Queued)
+		{
+			Target.bAlwaysResims = true;
+		}
+		StateCache.RequeuePendingGTResims(Queued);
+		return;
+	}
+	/** A target whose object this slice's rewind left out, its restore refused or its source gone invalid or attached since it joined, is not served from here on. */
+	RequeueTargetsLeftOutOfSlice(StateCache, ReplayContext);
+	/** A source that held a slot at the resume slot and refused the rewind's restore takes no restore just now: a slice that ended short of the head could not put it back once the resimulated frames' handlers had moved it, so this slice is the last. */
+	if (!bLastSlice && ReplayContext.NumRefusedRestores > 0)
+	{
+		bLastSlice = true;
+		Allowance.SlicesLeft = 1;
+		Spread.bLastSliceCounted = true;
+		Spread.Finish = ECadenceResimSpreadFinish::HeadNotRestorable;
+		DriverStats.bLastSliceWasLast = true;
+	}
+	/** What the rewind left out, a source tracked since the resume slot was captured for instance, is moved all the same by every handler the resimulated frames run. A slice that suspends puts it back on the live frame's capture; one that reaches the head, planned as the last or not, puts it back on the live state read here, as a partial step holds still the objects its segment is not for. */
+	TArray<FCadenceLiveState> LeftOutLiveStates;
+	StateCache.SaveLiveStatesOfSourcesNotIn(ReplayContext.ResimObjectSet, LeftOutLiveStates);
+	ReplayContext.ResimSpreadSlice = Spread.SlicesRun + 1;
+	ReplayContext.ResimSpreadSlicesAllowed = Spread.SlicesAllowed;
+
+	/** Suppress local input recording (scoped scope-exit ensures release on all exit paths). */
+	SetInputRecordersResimulating(World, true);
+	ON_SCOPE_EXIT{ SetInputRecordersResimulating(World, false); };
+
+	/** A server state at the resume slot sits before the slot's instant: aligned as the resim in one frame aligns that slot, the rewind slot always and a later one under cadence.VariableFrame.AlignEveryAuthoritativeSlot; no skip is judged, the resim being under way. */
+	const bool bAlignsResumeSlot = !Spread.bFromClientState && (GAlignEveryAuthoritativeSlot != 0 || Spread.ResumeFrame == Spread.FirstReplayFrame || bJoinedAtResumeSlot);
+	if (ReplayContext.bVariableFrame && bAlignsResumeSlot)
+	{
+		RunPartialPredictedStep(World, StateCache, Spread.ResumeFrame, ReplayContext.ReplayObjects);
+	}
+	FCadenceResimSliceEnd SliceEnd;
+	SliceEnd.ResumeFrame = Spread.ResumeFrame;
+	/** The alignment ran handlers since the allowance was read. */
+	if (bPredictsBudget && ReadPredictsBudget(World, Breaker))
+	{
+		Allowance.PredictsSeconds = UE::Cadence::ResimBudget::PredictsAllowanceSeconds(Breaker.RemainingSeconds, GCadencePerfPredictsBudgetMarginMs);
+	}
+	Allowance.StartCycles = SliceStartCycles;
+	const uint64 SliceFirstFrame = Spread.ResumeFrame;
+	const ECadenceResimOutcome Outcome = ReplayGameThreadToHead(ReplayContext, SliceFirstFrame, Allowance, SliceEnd);
+	if (Outcome == ECadenceResimOutcome::Suspended)
+	{
+		ensureMsgf(!bLastSlice, TEXT("The last slice of a ResimSpread ended short of the head"));
+		SuspendResimSlice(StateCache, NextFrame, SliceEnd, SliceStartCycles);
+		if (bLog)
+		{
+			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SUSPENDED: slice %d (frame %d of %d allowed) resimulated %llu frame(s) in %d step(s) from lf=%llu and stopped for %ls, resumes from lf=%llu",
+				(unsigned long long)LiveHeadFrame, Spread.SlicesRun, Spread.FramesUsed, Spread.SlicesAllowed, (unsigned long long)SliceEnd.FramesRun, SliceEnd.StepsRun, (unsigned long long)SliceFirstFrame, LexToString(SliceEnd.Stop), (unsigned long long)SliceEnd.ResumeFrame);
+		}
+		return;
+	}
+
+	/** What this slice's rewind left out goes back on the live state read before its steps, as every slice before it put it back on the live frame's capture when it suspended. */
+	StateCache.RestoreLiveStatesAtHead(LeftOutLiveStates);
+	/** The slice reached the head: the correction shows now, and the ResimSpread is reported as the one resim it is. */
+	EndGameThreadReplay(ReplayContext);
+	AccountResimSlice(SliceEnd, SliceStartCycles);
+	const int32 ResimulatedFrames = static_cast<int32>(FMath::Min<uint64>(Spread.FramesResimulated, static_cast<uint64>(MAX_int32)));
+	FCadenceResimSpreadTotals ReportTotals;
+	ReportTotals.Slices = Spread.SlicesRun;
+	ReportTotals.Frames = Spread.FramesUsed;
+	ReportTotals.SumSliceSeconds = Spread.WallSeconds;
+	ReportTotals.MaxSliceSeconds = Spread.MaxSliceWallSeconds;
+	if (bReport)
+	{
+		ReportResim(World, Spread.FirstRewindFrame, LiveHeadFrame, ResimulatedFrames, Spread.NumTargets, Spread.ReportStartCycles, &StateCache, *ResimReportScratch, /*bSkipped*/ false, Spread.RewindErrorCm, &ReportTotals);
+	}
+
+	++DriverStats.GameThreadResims;
+	++DriverStats.TotalGameThreadResims;
+	++DriverStats.TotalResimSpreads;
+	DriverStats.LastResimSpanFrames = ResimulatedFrames;
+	DriverStats.MaxResimSpanFrames = FMath::Max(DriverStats.MaxResimSpanFrames, DriverStats.LastResimSpanFrames);
+	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
+	DriverStats.LastResimSlices = Spread.SlicesRun;
+	DriverStats.LastResimSpreadFrames = Spread.FramesUsed;
+	DriverStats.LastResimSpreadSlicesAllowed = Spread.SlicesAllowed;
+	DriverStats.LastResimSpreadFinish = Spread.Finish;
+	DriverStats.LastSliceStop = SliceEnd.Stop;
+	ResimCooldownUntilFrame = LiveHeadFrame + 1 + static_cast<uint64>(FMath::Max(GCadenceResimCooldownFrames, 0));
+
+	if (bLog)
+	{
+		UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim DRIVEN as a ResimSpread: %d slice(s) over %d of the %d frame(s) allowed, the last one by %ls, resimulated %llu frame(s) in %d step(s) from lf=%llu, %d corrected, input re-fired for %ls",
+			(unsigned long long)LiveHeadFrame, Spread.SlicesRun, Spread.FramesUsed, Spread.SlicesAllowed, LexToString(Spread.Finish), (unsigned long long)Spread.FramesResimulated, Spread.StepsDone, (unsigned long long)Spread.FirstReplayFrame, Spread.NumTargets,
+			*DescribeReplayPlayers(ReplayContext.ReplayPlayers));
+	}
+	ClearResimSpread();
 }
 
 void UCadenceSubsystem::HandleClientCircuitBreakerChanged(const UWorld* World)
@@ -7336,6 +8398,9 @@ void UCadenceSubsystem::Disengage()
 	CurrentFrameServerStamp = INDEX_NONE;
 	LastSimProxyInputStamp = INDEX_NONE;
 	LastServerInputStep = INDEX_NONE;
+	/** A ResimSpread in flight has no history to resume in once the engagement ends. */
+	ClearResimSpread();
+	bDroppedResimSpreadUnserved = false;
 
 	if (bRunning)
 	{
@@ -7498,6 +8563,7 @@ bool UCadenceSubsystem::TryEngage()
 		ConsecutiveResimStops = 0;
 		SlowClient.Reset();
 		DriverStats.bSlowMode = false;
+		DriverStats.LastForwardFrameSeconds = 0.0;
 		bWarnedOffsetMovePastWindow = false;
 	}
 

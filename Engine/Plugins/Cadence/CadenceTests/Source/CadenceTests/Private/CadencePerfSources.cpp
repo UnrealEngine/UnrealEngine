@@ -66,7 +66,7 @@ namespace UE::Cadence::Tests::Private
 		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
 		{
 			UCadencePerfTrackedObject* Tracked = Object.Get();
-			if (Tracked == nullptr)
+			if (Tracked == nullptr || Switches->bRefusesRestore)
 			{
 				return false;
 			}
@@ -166,6 +166,7 @@ namespace UE::Cadence::Tests
 			StepTick.UnRegisterTickFunction();
 		}
 		StepTick.Owner = nullptr;
+		ShouldSkipStep = nullptr;
 		if (UCadenceStateCacheSubsystem* Cache = StateCache.Get())
 		{
 			for (const int32 SourceId : SourceIds)
@@ -185,7 +186,7 @@ namespace UE::Cadence::Tests
 
 	void FPerfSourceSet::Step(float DeltaTime)
 	{
-		if (Speed == 0.0)
+		if (Speed == 0.0 || (ShouldSkipStep && ShouldSkipStep()))
 		{
 			return;
 		}
@@ -314,6 +315,11 @@ namespace UE::Cadence::Tests
 	void FPerfSourceSet::SetUnreadable(bool bUnreadable)
 	{
 		Switches->bUnreadable = bUnreadable;
+	}
+
+	void FPerfSourceSet::SetRefusesRestore(bool bRefusesRestore)
+	{
+		Switches->bRefusesRestore = bRefusesRestore;
 	}
 
 	double FPerfSourceSet::MaxCachedErrorFrom(const FPerfSourceSet& Reference, uint64 LocalFrame, double OffsetCm) const

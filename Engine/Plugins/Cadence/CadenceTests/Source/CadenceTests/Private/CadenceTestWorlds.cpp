@@ -111,6 +111,8 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"), 1 }, { TEXT("cadence.GTResim.Enable"), 1 },
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 1 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 1 },
 		{ TEXT("cadence.Resim.Coalescing.Enable"), 0 }, { TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), 0 }, { TEXT("cadence.Perf.FrameBudgetMs"), 0 },
+		{ TEXT("cadence.Resim.ResimSpread.Enable"), 0 }, { TEXT("cadence.Debug.SlowFrameFromDelta"), 1 }, { TEXT("cadence.Perf.SlowFrameMs"), 50 },
+		{ TEXT("cadence.Debug.BaseFrameFromDelta"), 1 }, { TEXT("cadence.Resim.Coalescing.MaxGroupFrames"), 0 },
 	};
 	static const TPair<const TCHAR*, int32> VariableTick[] = {
 		{ TEXT("cadence.Enable"), 1 }, { TEXT("cadence.FrameModel"), 1 }, { TEXT("cadence.Input.Enable"), 1 },
@@ -119,6 +121,8 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 0 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 0 },
 		{ TEXT("cadence.VariableFrame.ResimAlways"), 1 },
 		{ TEXT("cadence.Resim.Coalescing.Enable"), 0 }, { TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), 0 }, { TEXT("cadence.Perf.FrameBudgetMs"), 0 },
+		{ TEXT("cadence.Resim.ResimSpread.Enable"), 0 }, { TEXT("cadence.Debug.SlowFrameFromDelta"), 1 }, { TEXT("cadence.Perf.SlowFrameMs"), 50 },
+		{ TEXT("cadence.Debug.BaseFrameFromDelta"), 1 }, { TEXT("cadence.Resim.Coalescing.MaxGroupFrames"), 0 },
 	};
 
 	TConstArrayView<TPair<const TCHAR*, int32>> ModeCVars;
@@ -143,6 +147,13 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 	{
 		CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
 		CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), CoalescePassFrames);
+	}
+	/** ResimSpread, which reads real time too, is off on these worlds for the same reason. CADENCE_RESIMSPREAD_PASS=N in the environment runs every game-thread resim of three frames or more in N slices instead: the pass that shows what a correction shown N - 1 frames later costs each judged row. */
+	static const int32 ResimSpreadPassSlices = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_RESIMSPREAD_PASS")));
+	if (Mode == ECadenceMode::VariableTick && ResimSpreadPassSlices > 1)
+	{
+		CVars.SetInt(TEXT("cadence.Resim.ResimSpread.Enable"), 1);
+		CVars.SetInt(TEXT("cadence.Resim.ResimSpread.ForceSlices"), ResimSpreadPassSlices);
 	}
 	/** CADENCE_TEST_CVARS="name=value;name=value" in the environment sets those cvars on the worlds of every spec after the mode set, whatever their defaults: the passes a change of a default is judged by. */
 	static const FString PassCVars = FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_TEST_CVARS"));

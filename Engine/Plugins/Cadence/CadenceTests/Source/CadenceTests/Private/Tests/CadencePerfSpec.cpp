@@ -279,6 +279,72 @@ void FCadencePerfSpec::Define()
 				}
 			});
 
+			if (Mode.CadenceMode == ECadenceMode::VariableTick)
+			{
+				Describe("ResimSpread", [this, &Mode]()
+				{
+					/** The same costly resim served five ways: in one frame, folded to fit one frame, and in slices at two slice sizes and under a frame clamp. */
+					struct FVariant
+					{
+						const TCHAR* Name;
+						int32 ResimSpread;
+						int32 Coalescing;
+						const TCHAR* SliceFrameFraction;
+						int32 MaxFrames;
+					};
+					static const FVariant Variants[] =
+					{
+						{ TEXT("OneFrame"), 0, 0, TEXT("0.5"), 0 },
+						{ TEXT("Coalesced"), 0, 1, TEXT("0.5"), 0 },
+						{ TEXT("ResimSpread"), 1, 1, TEXT("0.5"), 0 },
+						{ TEXT("ResimSpreadFullFrame"), 1, 1, TEXT("1.0"), 0 },
+						{ TEXT("ResimSpreadMaxFrames3"), 1, 1, TEXT("0.5"), 3 },
+					};
+					/** The deepest state each client's history still resimulates: the fast client ages out most of those 32 ticks deep, and its rungs would compare corrections at the head, not resims. */
+					const int32 Depth = (Mode.FrameMode == FFrameTimes::EMode::VariableFast) ? 16 : 32;
+					for (const FVariant& Variant : Variants)
+					{
+						for (const int32 StepMicroseconds : { 250, 1000 })
+						{
+							It(*FString::Printf(TEXT("%s, a step of %d us: depth %d ticks, N=10, a diverged server state every 8 ticks"), Variant.Name, StepMicroseconds, Depth), [this, Mode, Variant, StepMicroseconds, Depth]()
+							{
+								BeginScenario(TEXT("ResimSpread"), Variant.Name, Mode, FString::Printf(TEXT("D:%d,N:10,StepUs:%d"), Depth, StepMicroseconds));
+								if (!SetUpWorlds(Mode, /*bObserver*/ false, /*bTestPawn*/ false))
+								{
+									return;
+								}
+								/** The shipped budgets, which the fixture's worlds turn off, and a step that costs real time: a resim from a fraction of the 33 ms frame budget to several of them. */
+								Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), Variant.Coalescing);
+								Fixture.CVars.SetString(TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), TEXT("2"));
+								Fixture.CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), TEXT("33"));
+								Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.Enable"), Variant.ResimSpread);
+								Fixture.CVars.SetString(TEXT("cadence.Resim.ResimSpread.SliceFrameFraction"), Variant.SliceFrameFraction);
+								Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.MaxFrames"), Variant.MaxFrames);
+								Fixture.CVars.SetInt(TEXT("cadence.Debug.ResimBurnUs"), StepMicroseconds);
+								if (!Sources.Create(Fixture.ClientContext.World, 10, 30.0))
+								{
+									AddError(TEXT("Could not create the tracked sources on the client"));
+									return;
+								}
+								/** A rung past the history depth asks for replays the rings cannot hold: the cache's age-out warnings are its answer, not a failure of the spec. */
+								const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
+								if (ClientCadence != nullptr && Depth >= ClientCadence->GetHistoryBudget().StepRecords)
+								{
+									AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+								}
+								RunWindows([](int32) {}, [this, Depth](int32 TickIndex)
+								{
+									if (TickIndex % 8 == 0)
+									{
+										Sources.FeedServerState(StampAgo(Depth), 10.0);
+									}
+								});
+							});
+						}
+					}
+				});
+			}
+
 			Describe("Input", [this, &Mode]()
 			{
 				for (const int32 Lag : { 0, 4, 12 })

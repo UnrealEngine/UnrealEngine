@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Templates/Function.h"
 #include "Engine/EngineBaseTypes.h"
 #include "UObject/Object.h"
 #include "UObject/StrongObjectPtr.h"
@@ -44,16 +45,19 @@ namespace UE::Cadence::Tests
 		bool Create(UWorld* World, int32 Num, double SpeedCmPerSecond, bool bWithOpaque = false, bool bPlayedBack = false);
 		void Destroy();
 
-		/** What every source of the set answers the state cache: played back rather than recomputed, and unreadable for now. */
+		/** What every source of the set answers the state cache: played back rather than recomputed, unreadable for now, and refusing a restore for now. */
 		struct FSwitches
 		{
 			bool bPlayedBack = false;
 			bool bUnreadable = false;
+			bool bRefusesRestore = false;
 		};
 		/** From here on the sources report no predicted write (true) or one (false), as a source the predicted code starts or stops writing does. */
 		void SetPlayedBack(bool bPlayedBack);
 		/** From here on the sources' state cannot be read (true) or can again (false). */
 		void SetUnreadable(bool bUnreadable);
+		/** From here on the sources refuse a restore (true), as a source whose object is not ready to take a state does, or take one again (false). */
+		void SetRefusesRestore(bool bRefusesRestore);
 
 		/** Feeds every object the state the client's slot for ServerStamp holds, moved OffsetCm along X; returns how many the cache consumed. With bAtSlotInstant the state carries the slot's own instant as its stamp, so no alignment step moves it. */
 		int32 FeedServerState(int64 ServerStamp, double OffsetCm, bool bAtSlotInstant = false);
@@ -78,6 +82,9 @@ namespace UE::Cadence::Tests
 
 		/** Appends the tracked objects, in creation order. */
 		void GetObjects(TArray<UObject*>& OutObjects) const;
+
+		/** Asked before every step, forward or resimulated: true leaves the objects where they stand, as a handler call the predicts circuit breaker skips leaves its object. Cleared by Destroy. */
+		TFunction<bool()> ShouldSkipStep;
 
 		int32 Num() const
 		{

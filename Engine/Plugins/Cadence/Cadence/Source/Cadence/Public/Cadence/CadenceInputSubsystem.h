@@ -404,11 +404,6 @@ public:
 	CADENCE_API void GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
 	/** How far a received input stamp may lead or lag the server's step, exclusive, from the history budget. */
 	CADENCE_API int64 GetMaxInputFrameLead() const;
-	/** Client: a count of the mispredicted frames of other players' input left to the server's state corrections under the predicts circuit breaker's pressure (cadence.Input.ResimOnRemoteMispredict 2); a frame older than one already left for its action is not counted. */
-	uint64 GetNumMispredictsLeftToStateCorrections() const
-	{
-		return NumMispredictsLeftToStateCorrections;
-	}
 
 	/** Replication counters, reset by cadence.Input.DumpState. */
 	FCadenceInputNetStats NetStats;
@@ -466,9 +461,6 @@ private:
 
 		/** Client: the first frame that a resim queued since the last sim-proxy apply replays (Max = none). The replay raises forwarded input at or after it, so that input is not carried late. */
 		uint64 ReplayedFromFrame = TNumericLimits<uint64>::Max();
-
-		/** Client: the newest frame whose misprediction was left to the server's state corrections (Max = none); that frame and the ones before it stay left. */
-		uint64 NewestFrameLeftToStateCorrections = TNumericLimits<uint64>::Max();
 	};
 
 	/** Per source: UInputAction -> its ring. */
@@ -585,12 +577,6 @@ private:
 
 	/** Buffers per input source (APlayerState::GetPlayerId). A disconnected player's buffer is dropped in Deinitialize. */
 	TMap<int32, FSourceBuffer> SourceBuffers;
-
-	/** Client: what GetNumMispredictsLeftToStateCorrections returns. */
-	uint64 NumMispredictsLeftToStateCorrections = 0;
-
-	/** Client, cadence.Input.ResimOnRemoteMispredict 2: the last decision on another player's mispredicted input, which stands while the breaker's pressure is between the resume pressure and the limit. */
-	bool bLeavingMispredictsToStateCorrections = false;
 
 	/** The Cadence subsystem's counters the input phases time into, and the subsystem whose history budget sizes the rings; set in PostInitialize. */
 	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;

@@ -198,6 +198,14 @@ struct FCadenceVDFrameInfo : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")
 	FString MaxSlotCorrectionObject;
 
+	/** Replay frame with cadence.Resim.ResimSpread.Enable on: the slice of its resim the frame ran in, from 1, a ResimSpread's later slices running in later engine frames; 0 in every other frame. */
+	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")
+	int32 ResimSpreadSlice = 0;
+
+	/** Replay frame with a ResimSpreadSlice: the most slices its resim may take (cadence.Resim.ResimSpread.MaxMs, MinFrames, MaxFrames); 0 in every other frame. */
+	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")
+	int32 ResimSpreadSlicesAllowed = 0;
+
 	/** Sets EncodedStamp to InEncodedStamp and Step and SubStepFraction to its decoding with the latched fraction width, which it records in StampFractionBits; a negative stamp (INDEX_NONE) has no step and a fraction of 0. */
 	CADENCE_API void SetStamp(int64 InEncodedStamp);
 

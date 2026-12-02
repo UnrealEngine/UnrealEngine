@@ -540,42 +540,9 @@ void FCadenceCoalescedInputSpec::Define()
 		TestTrue(FString::Printf(TEXT("with the limit the owner rests with the server (%.3f cm)"), Limited.RestErrorCm), Limited.RestErrorCm < 1.0);
 	});
 
-	It(TEXT("a resim that overruns its budget moves the next one to stage 2 (variable tick independent)"), [this]()
-	{
-		/** A frame budget no resim can meet, so every resim overruns by far more than the threshold; the guard that would defer the next ones is off, and nothing waits. */
-		Stage = 0;
-		if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, 3))
-		{
-			return;
-		}
-		Fixture.CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), TEXT("0.001"));
-		Fixture.CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
-		Fixture.CVars.SetString(TEXT("cadence.Perf.ResimFloorMs"), TEXT("0"));
-		Fixture.CVars.SetInt(TEXT("cadence.Perf.MaxBudgetDeferFrames"), 0);
-		Fixture.CVars.SetInt(TEXT("cadence.Resim.GuardFromPerformanceCollapse"), 0);
-		const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
-		if (ClientCadence == nullptr)
-		{
-			AddError(TEXT("No Cadence subsystem on the owner"));
-			return;
-		}
-		const uint64 ResimsBefore = ClientCadence->GetDriverStats().TotalGameThreadResims;
-		for (int32 Cycle = 0; Cycle < 6; ++Cycle)
-		{
-			OwnerStick = FVector2D(1.0, 0.0);
-			Run(6);
-			OwnerStick = FVector2D::ZeroVector;
-			Run(6);
-		}
-		const uint64 Resims = ClientCadence->GetDriverStats().TotalGameThreadResims - ResimsBefore;
-		TestTrue(FString::Printf(TEXT("the run resimulated (%llu)"), static_cast<unsigned long long>(Resims)), Resims > 1);
-		TestEqual(TEXT("an overrun gives stage 2"), ClientCadence->GetDriverStats().LastResimStage, 2);
-		TestEqual(TEXT("and names the overrun as the reason"), ClientCadence->GetDriverStats().LastStageReason, 3);
-	});
-
 	It(TEXT("a resim whose allowance cannot pay for a step per edge runs at stage 2, and one with room stays at stage 1 (variable tick independent)"), [this]()
 	{
-		/** The overrun thresholds are off, so only the step count can escalate: an allowance of a microsecond pays for no step, a roomy one for all of them. */
+		/** Only the step count escalates: an allowance of a microsecond pays for no step, a roomy one for all of them. */
 		auto DriveUnderBudget = [this](const TCHAR* FrameBudgetMs, int32& OutStage, int32& OutReason, uint64& OutFolding, uint64& OutResims) -> bool
 		{
 			Stage = 0;
@@ -588,7 +555,6 @@ void FCadenceCoalescedInputSpec::Define()
 			Fixture.CVars.SetString(TEXT("cadence.Perf.ResimFloorMs"), TEXT("0"));
 			Fixture.CVars.SetInt(TEXT("cadence.Perf.MaxBudgetDeferFrames"), 0);
 			Fixture.CVars.SetInt(TEXT("cadence.Resim.GuardFromPerformanceCollapse"), 0);
-			Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.Stage2OverBudget"), TEXT("0"));
 			const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 			if (ClientCadence == nullptr)
 			{
@@ -634,7 +600,7 @@ void FCadenceCoalescedInputSpec::Define()
 		TestEqual(TEXT("because the steps the edges ask for do not fit"), ReasonTight, 4);
 	});
 
-	It(TEXT("the stage follows the breaker's bucket: edges cut while it is empty, folded from half full, and no further stage with it full (variable tick independent)"), [this]()
+	It(TEXT("the breaker's bucket does not move the stage: edges cut with it empty, past half and full (variable tick independent)"), [this]()
 	{
 		struct FBucket
 		{
@@ -709,12 +675,11 @@ void FCadenceCoalescedInputSpec::Define()
 		TestTrue(FString::Printf(TEXT("every run resimulated (%llu, %llu, %llu)"), static_cast<unsigned long long>(ResimsEmpty), static_cast<unsigned long long>(ResimsHalf), static_cast<unsigned long long>(ResimsFull)), ResimsEmpty > 0 && ResimsHalf > 0 && ResimsFull > 0);
 		TestEqual(TEXT("with the bucket empty the resims run at stage 1"), StageEmpty, 1);
 		TestEqual(TEXT("with the bucket empty no resim folded over an edge"), FoldingEmpty, static_cast<uint64>(0));
-		TestEqual(TEXT("with the bucket past half they run at stage 2"), StageHalf, 2);
-		TestTrue(FString::Printf(TEXT("with the bucket past half the resims folded over the edges (%llu of %llu)"), static_cast<unsigned long long>(FoldingHalf), static_cast<unsigned long long>(ResimsHalf)), FoldingHalf > 0);
-		TestEqual(TEXT("and names the bucket as the reason"), ReasonHalf, 2);
-		TestEqual(TEXT("with the bucket full they still run at stage 2"), StageFull, 2);
-		TestTrue(FString::Printf(TEXT("and fold over the edges (%llu of %llu)"), static_cast<unsigned long long>(FoldingFull), static_cast<unsigned long long>(ResimsFull)), FoldingFull > 0);
-		TestEqual(TEXT("for the same reason"), ReasonFull, 2);
+		TestEqual(TEXT("with the bucket past half they still run at stage 1"), StageHalf, 1);
+		TestEqual(TEXT("and no resim folded over an edge"), FoldingHalf, static_cast<uint64>(0));
+		TestEqual(TEXT("with the bucket full they still run at stage 1"), StageFull, 1);
+		TestEqual(TEXT("and no resim folded over an edge"), FoldingFull, static_cast<uint64>(0));
+		TestEqual(TEXT("the stage names no reason at any level"), ReasonEmpty + ReasonHalf + ReasonFull, 0);
 	});
 
 	It(TEXT("under the fixed tick presses and releases mark no edge frames (Fixed)"), [this]()

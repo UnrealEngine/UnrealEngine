@@ -20,12 +20,19 @@ namespace
 		TEXT("Client, variable frame: seconds the scene's network time scale must sit at np2.TimeDilationMax or np2.TimeDilationMin (the limits the server clamps the scale with; both sides must share them) before the slow-client relaxation engages, and seconds of neither that nor slow frames before it releases; 0 never engages on dilation."),
 		ECVF_Default);
 
-	float GCadencePerfSlowFrameMs = 50.0f;
+	float GCadencePerfSlowFrameMs = 30.0f;
 	FAutoConsoleVariableRef CVarPerfSlowFrameMs(
 		TEXT("cadence.Perf.SlowFrameMs"),
 		GCadencePerfSlowFrameMs,
-		TEXT("Client, variable frame: a frame longer than this many milliseconds, by its world delta or its wall-clock length, counts towards the slow-client relaxation."),
+		TEXT("Client, variable frame: a frame whose game-thread time, without the resim it ran, is longer than this many milliseconds counts towards the slow-client relaxation: a game thread that cannot do about 33 frames a second on its own. A frame that is long only for its rendering, a frame cap or a resim does not count. Default 30."),
 		ECVF_Default);
+
+	int32 GCadenceDebugSlowFrameFromDelta = 0;
+	FAutoConsoleVariableRef CVarDebugSlowFrameFromDelta(
+		TEXT("cadence.Debug.SlowFrameFromDelta"),
+		GCadenceDebugSlowFrameFromDelta,
+		TEXT("Tests: 1 = a frame counts towards the slow-client relaxation by the longer of its world delta and its wall-clock length instead of its game-thread time, for a test fixture whose frames take no real time. Default 0."),
+		ECVF_Cheat);
 
 	float GCadencePerfSlowFrameSeconds = 1.0f;
 	FAutoConsoleVariableRef CVarPerfSlowFrameSeconds(
@@ -43,7 +50,7 @@ namespace
 		ECVF_Default);
 }
 
-void FCadenceSlowClientRelaxation::Update(const UWorld& World, float OuterDt, uint64 FrameNumber)
+void FCadenceSlowClientRelaxation::Update(const UWorld& World, float OuterDt, double ForwardFrameSeconds, uint64 FrameNumber)
 {
 	static IConsoleVariable* MaxCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.TimeDilationMax"));
 	static IConsoleVariable* MinCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("np2.TimeDilationMin"));
@@ -62,7 +69,9 @@ void FCadenceSlowClientRelaxation::Update(const UWorld& World, float OuterDt, ui
 	const double RealDt = FMath::Min((LastUpdateRealSeconds > 0.0) ? NowRealSeconds - LastUpdateRealSeconds : static_cast<double>(OuterDt), MaxFrameSeconds);
 	LastUpdateRealSeconds = NowRealSeconds;
 	const double FrameSeconds = FMath::Max(FMath::Min(static_cast<double>(OuterDt), MaxFrameSeconds), RealDt);
-	const bool bSlowFrame = GCadencePerfSlowFrameSeconds > 0.0f && FrameSeconds * 1000.0 > static_cast<double>(GCadencePerfSlowFrameMs);
+	/** What is judged is the time the game thread spent in this world's frame, its own waits in it included, without the resim: what the engine waits for around it (the render thread's frame sync, a frame cap) and a resim's slices do not make a client slow; the clocks still advance by the frame's length. */
+	const double JudgedSeconds = (GCadenceDebugSlowFrameFromDelta != 0) ? FrameSeconds : FMath::Min(FMath::Max(ForwardFrameSeconds, 0.0), MaxFrameSeconds);
+	const bool bSlowFrame = GCadencePerfSlowFrameSeconds > 0.0f && JudgedSeconds * 1000.0 > static_cast<double>(GCadencePerfSlowFrameMs);
 	PinnedSeconds = bPinned ? PinnedSeconds + FrameSeconds : 0.0;
 	SlowFrameSeconds = bSlowFrame ? SlowFrameSeconds + FrameSeconds : 0.0;
 	QuietSeconds = (!bPinned && !bSlowFrame) ? QuietSeconds + FrameSeconds : 0.0;
@@ -71,7 +80,7 @@ void FCadenceSlowClientRelaxation::Update(const UWorld& World, float OuterDt, ui
 	if (!bEngaged && bEngage)
 	{
 		bEngaged = true;
-		UE_CADENCE_LOG(Log, "Slow-client relaxation engaged at lf=%llu: network time scale %.3f for %.1f s, frames over %.0f ms for %.1f s; comparing against the thresholds, skip tolerances x%.1f.",
+		UE_CADENCE_LOG(Log, "Slow-client relaxation engaged at lf=%llu: network time scale %.3f for %.1f s, game-thread frames over %.0f ms for %.1f s; comparing against the thresholds, skip tolerances x%.1f.",
 			(unsigned long long)FrameNumber, Scale, PinnedSeconds, GCadencePerfSlowFrameMs, SlowFrameSeconds, GCadencePerfSlowSkipScale);
 	}
 	else if (bEngaged && bRelease)

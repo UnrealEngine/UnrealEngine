@@ -4,16 +4,40 @@
 
 #include "ActorEntitySubsystem.h"
 #include "Components/SceneComponent.h"
+#include "CoreGlobals.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Math/NumericLimits.h"
 #include "TransformEntityComponent.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 DEFINE_LOG_CATEGORY(LogCadenceExternalPose);
 
+namespace UE::CadenceSceneGraph::Private
+{
+	/** The world's actor entity subsystem, looked up once per world per frame: a world without one answers every lookup with a scan of all its subsystems. */
+	static UActorEntitySubsystem* FindActorEntitySubsystem(const verse::entity& Entity)
+	{
+		static TWeakObjectPtr<const UWorld> CachedWorld;
+		static TWeakObjectPtr<UActorEntitySubsystem> CachedSubsystem;
+		static uint64 CachedFrame = TNumericLimits<uint64>::Max();
+		check(IsInGameThread());
+		const UWorld* World = Entity.GetWorld();
+		if (CachedFrame != GFrameCounter || CachedWorld.Get() != World)
+		{
+			CachedWorld = World;
+			CachedFrame = GFrameCounter;
+			CachedSubsystem = UActorEntitySubsystem::Get(&Entity);
+		}
+		return CachedSubsystem.Get();
+	}
+}
+
 TUniquePtr<FCadenceCharacterMovementPredictor> FCadenceCharacterMovementPredictor::Create(const verse::entity& Entity)
 {
-	if (UActorEntitySubsystem* ActorEntities = UActorEntitySubsystem::Get(&Entity))
+	if (UActorEntitySubsystem* ActorEntities = UE::CadenceSceneGraph::Private::FindActorEntitySubsystem(Entity))
 	{
 		APawn* Pawn = Cast<APawn>(ActorEntities->FindActorForEntity(&Entity));
 		if (Pawn && ActorEntities->FindEntityForActor(Pawn, false) == &Entity)

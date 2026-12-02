@@ -37,6 +37,8 @@ namespace
 
 	// Mapping selects the first slot at or past the server instant; contiguous stamped history normally brackets it with the preceding slot. Stop if history cannot bracket it.
 	constexpr int32 MaxPartialStepSlotsBack = 8;
+	/** How far back a part of a resimulated step looks for the capture before its instant: captures are sparser than frames on a fast client. */
+	constexpr uint64 MaxPartStepFramesBack = 64;
 
 	/** Whether this copy of the component replicates its local transform: DisableTransformReplication deactivates that one property in the object's custom condition state, and the component deactivates no other. A client's copy knows only what was called on it. */
 	bool ReplicatesLocalTransform(const verse::transform_component& TransformComponent)
@@ -227,6 +229,11 @@ void FCadenceEntityTransformStateSource::ResolveMovement() const
 	const verse::transform_component* TransformComponent = Transform.Get();
 	const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
 	if (Movement || World == nullptr || !World->IsNetMode(NM_Client))
+	{
+		return;
+	}
+	/** A resimulated frame makes no pawn of an entity: the lookup waits for the next forward capture. */
+	if (UCadenceSubsystem::IsResimulatingFrame(World))
 	{
 		return;
 	}
@@ -476,19 +483,46 @@ void FCadenceEntityTransformStateSource::PoseReplayedPhase(ETickingGroup Phase) 
 	const verse::transform_component* TransformComponent = Transform.Get();
 	const UWorld* World = TransformComponent->GetWorld();
 	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
-	/** A part of the frame that ends at a server's instant reads the pose at that instant, between the frame's two captures, as the partial step's handlers do; the part that ends the frame reads the phase's. */
+	/** A part that ends at a server's instant reads the pose at that instant, between the captures either side of it, as the partial step's handlers do; the part that ends the step reads the phase's. */
 	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
-	const double PartEndAlpha = (Cadence != nullptr) ? Cadence->GetReplayedPartEndAlpha() : 1.0;
-	const UCadenceStateCacheSubsystem* PartStateCache = (PartEndAlpha < 1.0) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr;
-	FCadenceSourceState FrameStart;
-	FCadenceSourceState FrameEnd;
-	if (PartStateCache != nullptr && PartStateCache->ReadCapturedState(TransformComponent, Frame, FrameStart) && PartStateCache->ReadCapturedState(TransformComponent, Frame + 1, FrameEnd))
+	const double PartEndInstant = (Cadence != nullptr) ? Cadence->GetReplayedPartEndInstant() : -1.0;
+	const UCadenceStateCacheSubsystem* PartStateCache = (PartEndInstant >= 0.0) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr;
+	const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(World);
+	if (PartStateCache != nullptr && StepSeconds > 0.0)
 	{
-		FMovementSlot EndSlot;
-		EndSlot.Read(FrameEnd.Opaque);
-		const double Alpha = EndSlot.bDiscontinuous ? 0.0 : PartEndAlpha;
-		SetLocalPose(FMath::Lerp(FrameStart.Summary.X, FrameEnd.Summary.X, Alpha), FQuat::Slerp(FrameStart.Summary.R, FrameEnd.Summary.R, Alpha).GetNormalized());
-		return;
+		/** The capture the step ends in, and the newest one at or before the instant: a frame without a capture of its own reads the one after it, so each is found by its own frame. */
+		const uint64 AfterFrame = PartStateCache->SnapToCaptureFrame(Frame + 1);
+		const FCadenceFrameMeta* AfterMeta = PartStateCache->FindFrameMeta(AfterFrame);
+		const bool bAfterStamped = AfterMeta != nullptr && AfterMeta->ServerStamp != INDEX_NONE;
+		/** The live slot is stamped only when its frame ends: until then its instant is its frame's start plus that frame's length, as the partial step reads it. */
+		const FCadenceFrameMeta* AfterStartMeta = (!bAfterStamped && AfterFrame > 0) ? PartStateCache->FindFrameMeta(AfterFrame - 1) : nullptr;
+		const bool bAfterInstantKnown = bAfterStamped || (AfterStartMeta != nullptr && AfterStartMeta->ServerStamp != INDEX_NONE);
+		FCadenceSourceState Before;
+		double BeforeInstant = 0.0;
+		bool bBracketed = false;
+		for (uint64 Back = 0; Back <= MaxPartStepFramesBack && Back <= Frame && !bBracketed; ++Back)
+		{
+			const uint64 BeforeFrame = Frame - Back;
+			const FCadenceFrameMeta* Meta = PartStateCache->FindFrameMeta(BeforeFrame);
+			if (Meta == nullptr || Meta->ServerStamp == INDEX_NONE)
+			{
+				break;
+			}
+			BeforeInstant = static_cast<double>(Meta->ServerStamp) + Meta->CarrySeconds / StepSeconds;
+			bBracketed = BeforeInstant <= PartEndInstant && PartStateCache->SnapToCaptureFrame(BeforeFrame) == BeforeFrame && PartStateCache->ReadCapturedState(TransformComponent, BeforeFrame, Before);
+		}
+		FCadenceSourceState After;
+		if (bBracketed && bAfterInstantKnown && PartStateCache->ReadCapturedState(TransformComponent, AfterFrame, After))
+		{
+			const double AfterInstant = bAfterStamped
+				? static_cast<double>(AfterMeta->ServerStamp) + AfterMeta->CarrySeconds / StepSeconds
+				: static_cast<double>(AfterStartMeta->ServerStamp) + (AfterStartMeta->CarrySeconds + AfterStartMeta->FrameDt) / StepSeconds;
+			FMovementSlot AfterSlot;
+			AfterSlot.Read(After.Opaque);
+			const double Alpha = (AfterSlot.bDiscontinuous || AfterInstant <= BeforeInstant) ? 0.0 : FMath::Clamp((PartEndInstant - BeforeInstant) / (AfterInstant - BeforeInstant), 0.0, 1.0);
+			SetLocalPose(FMath::Lerp(Before.Summary.X, After.Summary.X, Alpha), FQuat::Slerp(Before.Summary.R, After.Summary.R, Alpha).GetNormalized());
+			return;
+		}
 	}
 	if (!Movement->ReplayedFrame.IsSet() || *Movement->ReplayedFrame != Frame)
 	{

@@ -44,12 +44,23 @@ namespace UE::Cadence::VD::Test
 		Info.bResimSkipped = true;
 		Info.MaxSlotCorrectionCm = 7.5f;
 		Info.MaxSlotCorrectionObject = TEXT("Barrier");
+		Info.ResimSpreadSlice = 2;
+		Info.ResimSpreadSlicesAllowed = 6;
 		return Info;
 	}
 
-	/** The fields version 4 appended, back at the values a payload that predates them reads as. */
+	/** The fields version 5 appended, back at the values a payload that predates them reads as. */
+	static void ResetVersion5Fields(FCadenceVDFrameInfo& Info)
+	{
+		const FCadenceVDFrameInfo Defaults;
+		Info.ResimSpreadSlice = Defaults.ResimSpreadSlice;
+		Info.ResimSpreadSlicesAllowed = Defaults.ResimSpreadSlicesAllowed;
+	}
+
+	/** The fields versions 4 and 5 appended, back at the values a payload that predates them reads as. */
 	static void ResetVersion4Fields(FCadenceVDFrameInfo& Info)
 	{
+		ResetVersion5Fields(Info);
 		const FCadenceVDFrameInfo Defaults;
 		Info.StampFractionBits = Defaults.StampFractionBits;
 		Info.FrameEndStamp = Defaults.FrameEndStamp;
@@ -75,6 +86,17 @@ namespace UE::Cadence::VD::Test
 		Writer << Copy.bResimSkipped;
 		Writer << Copy.MaxSlotCorrectionCm;
 		Writer << Copy.MaxSlotCorrectionObject;
+		return Tail;
+	}
+
+	/** The bytes a version 5 writer appends after the version 4 fields, in the order they are declared. */
+	static TArray<uint8> MakeVersion5Tail(const FCadenceVDFrameInfo& Info)
+	{
+		TArray<uint8> Tail;
+		FMemoryWriter Writer(Tail);
+		FCadenceVDFrameInfo Copy = Info;
+		Writer << Copy.ResimSpreadSlice;
+		Writer << Copy.ResimSpreadSlicesAllowed;
 		return Tail;
 	}
 
@@ -108,6 +130,8 @@ namespace UE::Cadence::VD::Test
 		Test.TestEqual(FString::Printf(TEXT("%s: bResimSkipped"), What), Read.bResimSkipped, Written.bResimSkipped);
 		Test.TestEqual(FString::Printf(TEXT("%s: MaxSlotCorrectionCm"), What), Read.MaxSlotCorrectionCm, Written.MaxSlotCorrectionCm);
 		Test.TestEqual(FString::Printf(TEXT("%s: MaxSlotCorrectionObject"), What), Read.MaxSlotCorrectionObject, Written.MaxSlotCorrectionObject);
+		Test.TestEqual(FString::Printf(TEXT("%s: ResimSpreadSlice"), What), Read.ResimSpreadSlice, Written.ResimSpreadSlice);
+		Test.TestEqual(FString::Printf(TEXT("%s: ResimSpreadSlicesAllowed"), What), Read.ResimSpreadSlicesAllowed, Written.ResimSpreadSlicesAllowed);
 	}
 
 	/** The leading int32 Serialize writes before the fields. */
@@ -165,7 +189,7 @@ namespace UE::Cadence::VD::Test
 		Bytes.RemoveAt(FractionOffset, static_cast<int32>(sizeof(float)), EAllowShrinking::No);
 		Bytes.InsertUninitialized(FractionOffset, static_cast<int32>(sizeof(uint16)));
 		FMemory::Memcpy(Bytes.GetData() + FractionOffset, &SubStepFraction65536ths, sizeof(uint16));
-		Bytes.SetNum(Bytes.Num() - MakeVersion4Tail(Info).Num() - static_cast<int32>(sizeof(float) + sizeof(int64) + sizeof(float) + sizeof(double)));
+		Bytes.SetNum(Bytes.Num() - MakeVersion5Tail(Info).Num() - MakeVersion4Tail(Info).Num() - static_cast<int32>(sizeof(float) + sizeof(int64) + sizeof(float) + sizeof(double)));
 		if (Version == 1)
 		{
 			Bytes.SetNum(Bytes.Num() - static_cast<int32>(sizeof(uint64)));
@@ -201,7 +225,7 @@ bool FCadenceVDFrameInfoTest::RunTest(const FString& Parameters)
 	/** A newer writer appends fields after the ones this version knows and bumps the version; this reader must still read its prefix. */
 	{
 		TArray<uint8> NewerBytes = Bytes;
-		OverwriteVersion(NewerBytes, 5);
+		OverwriteVersion(NewerBytes, 6);
 		const int32 KnownSize = NewerBytes.Num();
 		{
 			FMemoryWriter Appender(NewerBytes, /*bIsPersistent*/ false, /*bSetOffset*/ true);
@@ -306,7 +330,7 @@ bool FCadenceVDFrameInfoV2ReadsTest::RunTest(const FString& Parameters)
 
 /**
  * Version 4 appends the stamp's fraction width, the frame-end stamps, the handler delta, the resim skip and the rewind-slot correction after
- * the version 3 fields: every one non-default round trips, in that order, and the payload ends with them.
+ * the version 3 fields: every one non-default round trips, in that order, ahead of what later versions appended.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDFrameInfoV4RoundTripTest, "Cadence.Unit.VD.FrameInfoV4RoundTrip",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -333,14 +357,15 @@ bool FCadenceVDFrameInfoV4RoundTripTest::RunTest(const FString& Parameters)
 
 	int32 WrittenVersion = 0;
 	FMemory::Memcpy(&WrittenVersion, Bytes.GetData(), sizeof(int32));
-	TestEqual(TEXT("at version 4"), WrittenVersion, 4);
+	TestEqual(TEXT("at version 5"), WrittenVersion, 5);
 
 	const TArray<uint8> Tail = MakeVersion4Tail(Written);
-	TestTrue(TEXT("the payload is longer than the version 4 fields alone"), Bytes.Num() > Tail.Num());
-	if (Bytes.Num() > Tail.Num())
+	const int32 LaterTailNum = MakeVersion5Tail(Written).Num();
+	TestTrue(TEXT("the payload is longer than the version 4 fields and what later versions appended"), Bytes.Num() > Tail.Num() + LaterTailNum);
+	if (Bytes.Num() > Tail.Num() + LaterTailNum)
 	{
-		TestEqual(TEXT("and ends with the version 4 fields in declaration order"),
-			FMemory::Memcmp(Bytes.GetData() + (Bytes.Num() - Tail.Num()), Tail.GetData(), Tail.Num()), 0);
+		TestEqual(TEXT("and holds the version 4 fields in declaration order, before what later versions appended"),
+			FMemory::Memcmp(Bytes.GetData() + (Bytes.Num() - LaterTailNum - Tail.Num()), Tail.GetData(), Tail.Num()), 0);
 	}
 
 	FCadenceVDFrameInfo Read;
@@ -366,7 +391,7 @@ bool FCadenceVDFrameInfoV3ReadsTest::RunTest(const FString& Parameters)
 		FCadenceVDFrameInfo Copy = Written;
 		Copy.Serialize(Writer);
 	}
-	V3Bytes.SetNum(V3Bytes.Num() - MakeVersion4Tail(Written).Num());
+	V3Bytes.SetNum(V3Bytes.Num() - MakeVersion5Tail(Written).Num() - MakeVersion4Tail(Written).Num());
 	OverwriteVersion(V3Bytes, 3);
 
 	FCadenceVDFrameInfo Read;
@@ -386,6 +411,50 @@ bool FCadenceVDFrameInfoV3ReadsTest::RunTest(const FString& Parameters)
 	FCadenceVDFrameInfo Expected = Written;
 	ResetVersion4Fields(Expected);
 	TestFieldsEqual(*this, TEXT("version 3"), Read, Expected);
+	return true;
+}
+
+/** Version 5 appends the ResimSpread slice fields: the payload ends with them, and a version 4 payload, as recordings made before them hold, reads with both at 0. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDFrameInfoV5Test, "Cadence.Unit.VD.FrameInfoV5",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceVDFrameInfoV5Test::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::VD::Test;
+
+	const FCadenceVDFrameInfo Written = MakeDistinctFrameInfo();
+	TestEqual(TEXT("the distinct info has a non-default ResimSpreadSlice"), Written.ResimSpreadSlice, 2);
+	TestEqual(TEXT("and ResimSpreadSlicesAllowed"), Written.ResimSpreadSlicesAllowed, 6);
+
+	TArray<uint8> Bytes;
+	{
+		FMemoryWriter Writer(Bytes);
+		FCadenceVDFrameInfo Copy = Written;
+		TestTrue(TEXT("the frame info writes"), Copy.Serialize(Writer));
+	}
+	const TArray<uint8> Tail = MakeVersion5Tail(Written);
+	if (!TestTrue(TEXT("the payload is longer than the version 5 fields alone"), Bytes.Num() > Tail.Num()))
+	{
+		return true;
+	}
+	TestEqual(TEXT("and ends with the version 5 fields in declaration order"), FMemory::Memcmp(Bytes.GetData() + (Bytes.Num() - Tail.Num()), Tail.GetData(), Tail.Num()), 0);
+
+	TArray<uint8> V4Bytes = Bytes;
+	V4Bytes.SetNum(V4Bytes.Num() - Tail.Num());
+	OverwriteVersion(V4Bytes, 4);
+
+	/** Read into an info that holds the version 5 values, so it is the read that puts them at 0. */
+	FCadenceVDFrameInfo Read = Written;
+	FMemoryReader Reader(V4Bytes);
+	TestTrue(TEXT("a version 4 payload reads"), Read.Serialize(Reader));
+	TestEqual(TEXT("and the read consumes every byte it holds"), Reader.Tell(), static_cast<int64>(V4Bytes.Num()));
+	TestEqual(TEXT("and keeps a version 4 field"), Read.MaxSlotCorrectionObject, Written.MaxSlotCorrectionObject);
+	TestEqual(TEXT("and leaves ResimSpreadSlice at 0"), Read.ResimSpreadSlice, 0);
+	TestEqual(TEXT("and ResimSpreadSlicesAllowed at 0"), Read.ResimSpreadSlicesAllowed, 0);
+
+	FCadenceVDFrameInfo Expected = Written;
+	ResetVersion5Fields(Expected);
+	TestFieldsEqual(*this, TEXT("version 4"), Read, Expected);
 	return true;
 }
 

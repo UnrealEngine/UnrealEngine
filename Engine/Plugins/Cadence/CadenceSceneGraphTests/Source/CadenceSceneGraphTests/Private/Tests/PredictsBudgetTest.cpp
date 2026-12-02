@@ -59,9 +59,15 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsBudgetTest, UE::Cadence::Tests::FWorldsSpecBa
 		int32 TripTick = JudgedTicks;
 		uint64 Resims = 0;
 		uint64 ResimFrames = 0;
+		/** Frames folded into another's step, for whatever reason, and those of them folded for a budget. */
+		uint64 Coalesced = 0;
 		uint64 CoalescedByBudget = 0;
 		uint64 Stopped = 0;
 		uint64 Drops = 0;
+		/** Resims that ran in slices, the slices run, and ticks the breaker reported as over its budget. */
+		uint64 ResimSpreads = 0;
+		uint64 Slices = 0;
+		int32 TicksDropped = 0;
 	};
 
 	virtual bool SetUpWorlds() override
@@ -203,9 +209,12 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsBudgetTest, UE::Cadence::Tests::FWorldsSpecBa
 		const UCadenceSubsystem* Client = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 		const uint64 ResimsBefore = Client->GetDriverStats().TotalGameThreadResims;
 		const uint64 ResimFramesBefore = Client->GetDriverStats().TotalGTReplayFrames;
+		const uint64 AllCoalescedBefore = Client->GetDriverStats().TotalCoalescedFrames;
 		const uint64 CoalescedBefore = Client->GetDriverStats().TotalCoalescedByBudgetFrames;
 		const uint64 StoppedBefore = Client->GetDriverStats().TotalResimStoppedForPredicts;
 		const uint64 DropsBefore = Client->GetDriverStats().TotalResimRecordedDrops;
+		const uint64 ResimSpreadsBefore = Client->GetDriverStats().TotalResimSpreads;
+		const uint64 SlicesBefore = Client->GetDriverStats().TotalResimSlices;
 		for (int32 Tick = 0; Tick < JudgedTicks; ++Tick)
 		{
 			Fixture.Tick(1);
@@ -219,21 +228,26 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsBudgetTest, UE::Cadence::Tests::FWorldsSpecBa
 					Out.TripTick = Tick;
 				}
 				Out.bTripped |= State.bTripped;
+				Out.TicksDropped += State.bAbortedThisFrame ? 1 : 0;
 			}
 		}
 		Out.Resims = Client->GetDriverStats().TotalGameThreadResims - ResimsBefore;
 		Out.ResimFrames = Client->GetDriverStats().TotalGTReplayFrames - ResimFramesBefore;
+		Out.Coalesced = Client->GetDriverStats().TotalCoalescedFrames - AllCoalescedBefore;
 		Out.CoalescedByBudget = Client->GetDriverStats().TotalCoalescedByBudgetFrames - CoalescedBefore;
 		Out.Stopped = Client->GetDriverStats().TotalResimStoppedForPredicts - StoppedBefore;
 		Out.Drops = Client->GetDriverStats().TotalResimRecordedDrops - DropsBefore;
+		Out.ResimSpreads = Client->GetDriverStats().TotalResimSpreads - ResimSpreadsBefore;
+		Out.Slices = Client->GetDriverStats().TotalResimSlices - SlicesBefore;
 		return Out;
 	}
 
 	FString Describe(const FJudged& Judged) const
 	{
-		return FString::Printf(TEXT("%llu resim(s) over %llu frame(s), %llu folded for the budget, %llu stopped for it, %llu drop(s) recorded; the breaker's bucket peaked at %.1f, its tick spend at %.2f ms%ls"),
-			static_cast<unsigned long long>(Judged.Resims), static_cast<unsigned long long>(Judged.ResimFrames), static_cast<unsigned long long>(Judged.CoalescedByBudget), static_cast<unsigned long long>(Judged.Stopped),
-			static_cast<unsigned long long>(Judged.Drops), Judged.HighestLevel, Judged.HighestSpentMs, Judged.bTripped ? *FString::Printf(TEXT(", tripped on judged tick %d"), Judged.TripTick) : TEXT(""));
+		return FString::Printf(TEXT("%llu resim(s) over %llu frame(s), %llu of them ResimSpreads in %llu slice(s), %llu folded for the budget, %llu stopped for it, %llu step(s) took a tick over the budget; the breaker's bucket peaked at %.1f, its tick spend at %.2f ms, %d tick(s) over the budget%ls"),
+			static_cast<unsigned long long>(Judged.Resims), static_cast<unsigned long long>(Judged.ResimFrames), static_cast<unsigned long long>(Judged.ResimSpreads), static_cast<unsigned long long>(Judged.Slices), static_cast<unsigned long long>(Judged.CoalescedByBudget),
+			static_cast<unsigned long long>(Judged.Stopped), static_cast<unsigned long long>(Judged.Drops), Judged.HighestLevel, Judged.HighestSpentMs, Judged.TicksDropped,
+			Judged.bTripped ? *FString::Printf(TEXT(", tripped on judged tick %d"), Judged.TripTick) : TEXT(""));
 	}
 END_DEFINE_CADENCE_SPEC(FPredictsBudgetTest)
 
@@ -305,6 +319,27 @@ void FPredictsBudgetTest::Define()
 			TestTrue(FString::Printf(TEXT("the resims ran before the breaker could trip (%s)"), *Describe(Off)), Off.Resims > 0);
 			TestTrue(FString::Printf(TEXT("the breaker recorded drops (%s)"), *Describe(Off)), Off.HighestLevel > 0.0 || Off.bTripped);
 			TestTrue(FString::Printf(TEXT("the breaker tripped within 20 judged ticks, a drop a frame (%s)"), *Describe(Off)), Off.bTripped && Off.TripTick <= 20);
+		});
+
+		/** ResimSpread against the real breaker: the slices end before the step the budget cannot pay, so the lagged frames are resimulated over several ticks. */
+		It("with ResimSpread on, a handler re-run by every step is resimulated in slices and the breaker does not trip", [this]()
+		{
+			Fixture.CVars.SetInt(TEXT("cadence.Perf.UsePredictsBudget"), 1);
+			/** Coalescing stays on and nothing forces a group: within its eight frames the ResimSpread is to fold nothing. */
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 0);
+			Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.ForceGroupMs"), TEXT("0"));
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.Enable"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.MaxFrames"), 8);
+			Fixture.CVars.SetString(TEXT("cadence.Resim.ResimSpread.MaxMs"), TEXT("0"));
+			Fixture.CVars.SetString(TEXT("cadence.Perf.PredictsBudgetMarginMs"), *FString::SanitizeFloat(ReserveMs));
+			/** The slices are the budget's here, whatever a fixture pass forces. */
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.ResimSpread.ForceSlices"), 0);
+			const FJudged Sliced = Judge();
+			AddInfo(FString::Printf(TEXT("PREDICTSBUDGET|resimspread|%s"), *Describe(Sliced)));
+			TestTrue(FString::Printf(TEXT("the resims ran as ResimSpreads (%s)"), *Describe(Sliced)), Sliced.ResimSpreads > 0 && Sliced.Slices > Sliced.ResimSpreads);
+			TestEqual(FString::Printf(TEXT("nothing was folded, for the budget or for anything else: the slices carried the resim exact (%s)"), *Describe(Sliced)), static_cast<int64>(Sliced.Coalesced), static_cast<int64>(0));
+			TestTrue(FString::Printf(TEXT("the breaker did not trip and its bucket stayed low (%s)"), *Describe(Sliced)), !Sliced.bTripped && Sliced.HighestLevel < 3.0);
 		});
 	});
 }

@@ -396,29 +396,9 @@ namespace
 	FAutoConsoleVariableRef CVarCadenceInputResimOnRemoteMispredict(
 		TEXT("cadence.Input.ResimOnRemoteMispredict"),
 		GCadenceInputResimOnRemoteMispredict,
-		TEXT("Client: when another player's real input differs from the level the forward pass held for it, queue a resim of what that\n")
-		TEXT("player drives from the mispredicted frame. 0 leaves those resims to the server's state corrections. 2 leaves them to the\n")
-		TEXT("state corrections once the predicts circuit breaker's pressure reaches cadence.Input.RemoteMispredictPressureLimit, and\n")
-		TEXT("queues them again once it has fallen to cadence.Input.RemoteMispredictResumePressure."),
-		ECVF_Default);
-
-	float GCadenceInputRemoteMispredictPressureLimit = 0.5f;
-	FAutoConsoleVariableRef CVarCadenceInputRemoteMispredictPressureLimit(
-		TEXT("cadence.Input.RemoteMispredictPressureLimit"),
-		GCadenceInputRemoteMispredictPressureLimit,
-		TEXT("Client, cadence.Input.ResimOnRemoteMispredict 2: the pressure of the predicts circuit breaker (its abort bucket's level\n")
-		TEXT("over its capacity, 0 to 1) at or above which another player's mispredicted input queues no resim. 0 or less never queues\n")
-		TEXT("one, as ResimOnRemoteMispredict 0; above 1 always does, as 1."),
-		ECVF_Default);
-
-	float GCadenceInputRemoteMispredictResumePressure = 0.3f;
-	FAutoConsoleVariableRef CVarCadenceInputRemoteMispredictResumePressure(
-		TEXT("cadence.Input.RemoteMispredictResumePressure"),
-		GCadenceInputRemoteMispredictResumePressure,
-		TEXT("Client, cadence.Input.ResimOnRemoteMispredict 2: once the pressure reached cadence.Input.RemoteMispredictPressureLimit, the\n")
-		TEXT("pressure it must fall to before another player's mispredicted input queues a resim again; between the two the last\n")
-		TEXT("decision stands. 0 waits for an empty bucket and a negative value never queues one again. At or above the limit it\n")
-		TEXT("changes nothing: the limit alone decides."),
+		TEXT("Client: 1 (default) = when another player's real input differs from the level the forward pass held for it, queue a resim of what that\n")
+		TEXT("player drives from the mispredicted frame. 0 leaves those mispredictions to the server's state corrections. A plain\n")
+		TEXT("setting: no budget and no heuristic turns it on or off."),
 		ECVF_Default);
 
 	int32 GCadenceInputMaxHeldForwardFrames = 8;
@@ -4222,39 +4202,6 @@ void UCadenceInputSubsystem::CheckRemoteInputMispredict(int32 SourcePlayerId, ui
 	if (bSameLevel && !bUnfiredEndEdge)
 	{
 		return;
-	}
-
-	/** Under the predicts circuit breaker's pressure (2) the misprediction is left to the server's state corrections, as at 0: the caller ingests the real input all the same, so a resim queued for another reason replays it. */
-	if (GCadenceInputResimOnRemoteMispredict == 2)
-	{
-		/** A frame at or before the newest one left stays left: its re-sent copies queue nothing once the pressure has fallen. */
-		if (Ring->NewestFrameLeftToStateCorrections != TNumericLimits<uint64>::Max() && ServerFrame <= Ring->NewestFrameLeftToStateCorrections)
-		{
-			return;
-		}
-		/** At or above the limit the mispredictions are left, at or under the resume pressure they queue their resims again, and between the two the last decision stands. */
-		const double Pressure = UCadenceSubsystem::ReadPredictsBudgetPressure(GetWorld());
-		if (Pressure >= static_cast<double>(GCadenceInputRemoteMispredictPressureLimit))
-		{
-			bLeavingMispredictsToStateCorrections = true;
-		}
-		else if (Pressure <= static_cast<double>(GCadenceInputRemoteMispredictResumePressure))
-		{
-			bLeavingMispredictsToStateCorrections = false;
-		}
-		if (bLeavingMispredictsToStateCorrections)
-		{
-			Ring->NewestFrameLeftToStateCorrections = ServerFrame;
-			++NumMispredictsLeftToStateCorrections;
-			if (GCadenceDebugLogResimInput != 0)
-			{
-				UE_CADENCE_LOG(Log, "[resim] input MISPREDICT %ls pid=%d sf=%llu predicted=(%ls|%ls) real=(%ls|%ls) -> left to the state corrections, breaker pressure %.2f",
-					*GetNameSafe(Action), SourcePlayerId, (unsigned long long)ServerFrame,
-					*Predicted.Value.ToString(), *UE::Input::LexToString(Predicted.TriggerEventMask),
-					*Entry.Value.ToString(), *UE::Input::LexToString(Entry.TriggerEventMask), Pressure);
-			}
-			return;
-		}
 	}
 
 	/** Forget this frame and every later prediction: the resim re-derives them from the ring, and their real entries must not queue it again. */

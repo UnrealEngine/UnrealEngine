@@ -125,16 +125,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadencePredictsAllowanceSecondsTest, "Cadence.
 
 bool FCadencePredictsAllowanceSecondsTest::RunTest(const FString& Parameters)
 {
-	/** 6 ms left, an empty bucket, 1 ms reserve: 5 ms. */
-	TestTrue(TEXT("the remainder less the reserve"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 0.0, 1.0f, 1.0f), 0.005, 1e-9));
-	/** Half full at weight 1: half the remainder, less the reserve. */
-	TestTrue(TEXT("half pressure halves the remainder"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 0.5, 1.0f, 1.0f), 0.002, 1e-9));
-	TestEqual(TEXT("a full bucket leaves nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 1.0, 1.0f, 0.0f), 0.0);
-	TestTrue(TEXT("weight 0 ignores the bucket"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 0.5, 0.0f, 0.0f), 0.006, 1e-9));
-	TestEqual(TEXT("weight 2 makes a half-full bucket count as full"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 0.5, 2.0f, 0.0f), 0.0);
-	TestEqual(TEXT("a reserve larger than the remainder leaves nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.0005, 0.0, 1.0f, 1.0f), 0.0);
-	TestEqual(TEXT("nothing left is nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.0, 0.0, 1.0f, 0.0f), 0.0);
-	TestEqual(TEXT("a negative remainder is nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(-0.001, 0.0, 1.0f, 0.0f), 0.0);
+	/** 6 ms left, 1 ms reserve: 5 ms. */
+	TestTrue(TEXT("the remainder less the reserve"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 1.0f), 0.005, 1e-9));
+	TestTrue(TEXT("no reserve leaves the remainder"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, 0.0f), 0.006, 1e-9));
+	TestTrue(TEXT("a negative reserve is none"), FMath::IsNearlyEqual(UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.006, -1.0f), 0.006, 1e-9));
+	TestEqual(TEXT("a reserve larger than the remainder leaves nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.0005, 1.0f), 0.0);
+	TestEqual(TEXT("nothing left is nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(0.0, 0.0f), 0.0);
+	TestEqual(TEXT("a negative remainder is nothing"), UE::Cadence::ResimBudget::PredictsAllowanceSeconds(-0.001, 0.0f), 0.0);
 	return true;
 }
 

@@ -62,7 +62,7 @@ namespace UE::Cadence::Tests::Private::CoalescingSpec
 		double TruthErrorAtEndCm[3] = { 0.0, 0.0, 0.0 };
 	};
 
-	/** A stand-in for the predicts circuit breaker: a per-tick budget, a bucket, and a charge every resim step appears to make. The drive reads it twice before the steps and every step reads it before and after, so the charge lands on the even reads past the second: what a step's after-read shows spent. */
+	/** A stand-in for the predicts circuit breaker: a per-tick budget, a bucket, and a charge for every resim step as it runs, counted off the driver's own step total, so it says the same however often it is read. */
 	struct FFakeBreaker
 	{
 		double BudgetSeconds = 0.0;
@@ -70,27 +70,31 @@ namespace UE::Cadence::Tests::Private::CoalescingSpec
 		double Level = 0.0;
 		double Capacity = 10.0;
 		double Spent = 0.0;
-		int32 Reads = 0;
+		uint64 StepsSeen = 0;
 
-		void NewTick()
+		void NewTick(uint64 StepsNow)
 		{
 			Spent = 0.0;
-			Reads = 0;
+			StepsSeen = StepsNow;
 		}
 
-		bool Read(UE::Cadence::FCadencePredictsBudgetState& Out)
+		bool Read(uint64 StepsNow, UE::Cadence::FCadencePredictsBudgetState& Out)
 		{
-			++Reads;
-			if (Reads > 2 && Reads % 2 == 0)
+			for (; StepsSeen < StepsNow; ++StepsSeen)
 			{
-				Spent += ChargePerStepSeconds;
+				/** At the budget the handlers no longer run, so a step charges nothing more. */
+				if (Spent < BudgetSeconds)
+				{
+					Spent += ChargePerStepSeconds;
+				}
 			}
 			Out.BudgetSeconds = BudgetSeconds;
 			Out.SpentSeconds = Spent;
 			Out.RemainingSeconds = FMath::Max(BudgetSeconds - Spent, 0.0);
 			Out.Level = Level;
 			Out.Capacity = Capacity;
-			Out.bAbortedThisFrame = Spent > BudgetSeconds;
+			/** A tick stands at its budget from the moment its time reaches it, as the breaker counts; a budget of nothing runs no call, so no tick of it ends one over the budget. */
+			Out.bAbortedThisFrame = BudgetSeconds > 0.0 && Spent >= BudgetSeconds;
 			Out.bTripped = false;
 			return true;
 		}
@@ -145,14 +149,21 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 	/** The stand-in for the predicts circuit breaker a test installs with UseFakeBreaker; Finish removes it. */
 	UE::Cadence::Tests::Private::CoalescingSpec::FFakeBreaker Fake;
 
+	/** The resim steps the client has begun so far, what the stand-in breaker charges by. */
+	uint64 ClientResimSteps() const
+	{
+		const UCadenceSubsystem* ClientCadence = (Fixture.ClientContext.World != nullptr) ? Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>() : nullptr;
+		return (ClientCadence != nullptr) ? ClientCadence->GetDriverStats().TotalGTReplayFrames : 0;
+	}
+
 	void UseFakeBreaker(double BudgetSeconds, double ChargePerStepSeconds, double Level = 0.0)
 	{
 		Fake = UE::Cadence::Tests::Private::CoalescingSpec::FFakeBreaker();
 		Fake.BudgetSeconds = BudgetSeconds;
 		Fake.ChargePerStepSeconds = ChargePerStepSeconds;
 		Fake.Level = Level;
-		UCadenceSubsystem::SetPredictsBudgetReaderForTests([this](const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out) { return World == Fixture.ClientContext.World && Fake.Read(Out); });
-		BeforeTick = [this]() { Fake.NewTick(); };
+		UCadenceSubsystem::SetPredictsBudgetReaderForTests([this](const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out) { return World == Fixture.ClientContext.World && Fake.Read(ClientResimSteps(), Out); });
+		BeforeTick = [this]() { Fake.NewTick(ClientResimSteps()); };
 	}
 
 	int64 StampAgo(int32 Ticks) const
@@ -1187,9 +1198,9 @@ void FCadenceCoalescingSpec::Define()
 		TestTrue(FString::Printf(TEXT("the sources end where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
 	});
 
-	It(TEXT("the breaker's bucket shrinks the predicts allowance by cadence.Resim.Coalescing.PressureWeight (variable tick independent)"), [this]()
+	It(TEXT("the breaker's bucket does not move the predicts allowance: a half-full bucket folds what an empty one does (variable tick independent)"), [this]()
 	{
-		/** No time cap, so the groups show the allowance alone: 8.5 ms with an empty bucket, half of it with the bucket half full, all of it again at weight 0. */
+		/** No time cap, so the groups show the allowance alone: 8.5 ms of budget whatever the bucket holds. */
 		auto NoCap = [](FScopedCVars& CVars)
 		{
 			CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("1"));
@@ -1212,22 +1223,9 @@ void FCadenceCoalescingSpec::Define()
 		{
 			return;
 		}
-		Finish();
-		ConfigureCVars = [NoCap](FScopedCVars& CVars)
-		{
-			NoCap(CVars);
-			CVars.SetString(TEXT("cadence.Resim.Coalescing.PressureWeight"), TEXT("0"));
-		};
-		UseFakeBreaker(0.0085, 0.001, /*Level*/ 5.0);
-		FRunResult Weightless;
-		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Weightless))
-		{
-			return;
-		}
 		TestTrue(FString::Printf(TEXT("an empty bucket folded frames because of the budget (%llu)"), static_cast<unsigned long long>(Empty.CoalescedByBudgetFrames)), Empty.CoalescedByBudgetFrames > 0);
-		TestTrue(FString::Printf(TEXT("a half-full bucket folded more (%llu against %llu)"), static_cast<unsigned long long>(HalfFull.CoalescedByBudgetFrames), static_cast<unsigned long long>(Empty.CoalescedByBudgetFrames)), HalfFull.CoalescedByBudgetFrames > Empty.CoalescedByBudgetFrames);
-		TestEqual(TEXT("at weight 0 the bucket changes nothing"), static_cast<int64>(Weightless.CoalescedByBudgetFrames), static_cast<int64>(Empty.CoalescedByBudgetFrames));
-		TestEqual(TEXT("no resim stopped: pressure shrinks the allowance, not the budget"), static_cast<int64>(HalfFull.StoppedForPredicts), static_cast<int64>(0));
+		TestEqual(TEXT("a half-full bucket folded the same frames"), static_cast<int64>(HalfFull.CoalescedByBudgetFrames), static_cast<int64>(Empty.CoalescedByBudgetFrames));
+		TestEqual(TEXT("and no resim stopped for it"), static_cast<int64>(HalfFull.StoppedForPredicts), static_cast<int64>(Empty.StoppedForPredicts));
 	});
 
 	It(TEXT("cadence.Perf.UsePredictsBudget 0 ignores the predicts budget (variable tick independent)"), [this]()

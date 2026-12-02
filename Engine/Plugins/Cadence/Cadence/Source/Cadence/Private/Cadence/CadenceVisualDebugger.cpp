@@ -122,8 +122,9 @@ bool FCadenceVDFrameInfo::Serialize(FArchive& Ar)
 	 * Version 3 stores SubStepFraction as a float in 0..1, where versions 1 and 2 stored it as a uint16 in 65536ths.
 	 * Version 4 appends StampFractionBits, FrameEndStamp, ClockEndStamp, bFrameEndStampMatched, HandlerDeltaSeconds, bResimSkipped,
 	 * MaxSlotCorrectionCm and MaxSlotCorrectionObject.
+	 * Version 5 appends ResimSpreadSlice and ResimSpreadSlicesAllowed.
 	 */
-	constexpr int32 CurrentVersion = 4;
+	constexpr int32 CurrentVersion = 5;
 	int32 Version = CurrentVersion;
 	Ar << Version;
 	if (Version < 1)
@@ -195,6 +196,16 @@ bool FCadenceVDFrameInfo::Serialize(FArchive& Ar)
 		bResimSkipped = false;
 		MaxSlotCorrectionCm = 0.0f;
 		MaxSlotCorrectionObject.Reset();
+	}
+	if (Version >= 5)
+	{
+		Ar << ResimSpreadSlice;
+		Ar << ResimSpreadSlicesAllowed;
+	}
+	else
+	{
+		ResimSpreadSlice = 0;
+		ResimSpreadSlicesAllowed = 0;
 	}
 	return !Ar.IsError();
 }
