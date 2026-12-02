@@ -40,11 +40,6 @@ namespace UnrealBuildTool
 		public bool bForceTargetNameAsExeName { get; set; } = false;
 
 		/// <summary>
-		/// Overrides the macOS minimum OS version (clang -target) for this target only, e.g. "14.0". Intended for host tools that must run on older build machines. Null uses Mac_SDK.json.
-		/// </summary>
-		public string? BuildTargetVersionOverride { get; set; } = null;
-
-		/// <summary>
 		/// Constructor
 		/// </summary>
 		public MacTargetRules()
