@@ -395,10 +395,18 @@ static FDeformerOutputSnapshot AllocateAndReadBackDeformerOutputs(FSceneInterfac
 
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
-		Result.bReadbacksReady =
-			PositionSize >= sizeof(uint32) && PositionReadback.IsReady() &&
-			TangentSize >= sizeof(uint16) && TangentReadback.IsReady() &&
-			ColorSize >= sizeof(uint32) && ColorReadback.IsReady();
+		const bool bHasReadbackCopies = PositionSize >= sizeof(uint32) && TangentSize >= sizeof(uint16) && ColorSize >= sizeof(uint32);
+		if (!bHasReadbackCopies)
+		{
+			return;
+		}
+
+		// Some RHIs mark a readback fence complete only when it is polled, so an idle GPU doesn't make the readback ready by itself.
+		PositionReadback.Wait(RHICmdList, FRHIGPUMask::All());
+		TangentReadback.Wait(RHICmdList, FRHIGPUMask::All());
+		ColorReadback.Wait(RHICmdList, FRHIGPUMask::All());
+
+		Result.bReadbacksReady = PositionReadback.IsReady() && TangentReadback.IsReady() && ColorReadback.IsReady();
 
 		if (!Result.bReadbacksReady)
 		{
