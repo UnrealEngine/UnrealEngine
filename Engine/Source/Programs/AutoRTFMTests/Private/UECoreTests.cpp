@@ -1641,6 +1641,51 @@ TEST_CASE("UECore.ConsoleManager.SetFloatFromString")
 	Manager.UnregisterConsoleObject(Variable, /*bKeepState*/ false);
 }
 
+// A value cached from console variables before a transaction must not look current after it, whether the transaction
+// commits the new value or aborts and restores the old one.
+TEST_CASE("UECore.ConsoleManager.ChangeGeneration")
+{
+	IConsoleManager& Manager = IConsoleManager::Get();
+	float Value = 42.0f;
+	IConsoleVariable* const Variable = Manager.RegisterConsoleVariableRef(TEXT("AutoRTFMTests.ChangeGeneration"), Value, TEXT(""));
+
+	const uint64 GenerationBefore = GetConsoleVariableChangeGeneration();
+	uint64 GenerationInTransaction = 0;
+
+	SECTION("With Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			Variable->Set(13.0f);
+			GenerationInTransaction = GetConsoleVariableChangeGeneration();
+		});
+
+		REQUIRE(Value == 13.0f);
+		REQUIRE(GenerationInTransaction != GenerationBefore);
+		REQUIRE(GetConsoleVariableChangeGeneration() == GenerationInTransaction);
+	}
+
+	SECTION("With Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			Variable->Set(13.0f);
+			UE_AUTORTFM_OPEN
+			{
+				GenerationInTransaction = GetConsoleVariableChangeGeneration();
+			};
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Value == 42.0f);
+		REQUIRE(GenerationInTransaction != GenerationBefore);
+		REQUIRE(GetConsoleVariableChangeGeneration() != GenerationBefore);
+		REQUIRE(GetConsoleVariableChangeGeneration() != GenerationInTransaction);
+	}
+
+	Manager.UnregisterConsoleObject(Variable, /*bKeepState*/ false);
+}
+
 namespace {
 
 class FakeFileHandle : public IFileHandle

@@ -357,7 +357,15 @@ public:
 	virtual void OnChanged(EConsoleVariableFlags SetBy, bool bForce)
 	{	
 		// Every variable type ends here once its new value is readable on the game thread, SetOnly and NoSinkCall writes included.
-		GConsoleVariableChangeGeneration.fetch_add(1, std::memory_order_acq_rel);
+		// An atomic write cannot be rolled back, so it is done in the open. An abort restores the old value, which is a change too.
+		UE_AUTORTFM_OPEN
+		{
+			GConsoleVariableChangeGeneration.fetch_add(1, std::memory_order_acq_rel);
+		};
+		UE_AUTORTFM_ONABORT()
+		{
+			GConsoleVariableChangeGeneration.fetch_add(1, std::memory_order_acq_rel);
+		};
 
 		// SetBy can include set flags. Discard them here
 		bool bIsSetOnly = SetBy & ECVF_Set_SetOnly_Unsafe;
