@@ -34,12 +34,15 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
 		/**
 		 * The asset whose Parameter variables the parameters mirror.
 		 * Assets played below should declare the same parameters.
+		 * Editor only, so a cooked build doesn't load it.
 		 */
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFRigVMAsset> Signature;
+#endif
 
 		/** Values for the Parameter variables of Signature, which override those of the asset played below. */
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
