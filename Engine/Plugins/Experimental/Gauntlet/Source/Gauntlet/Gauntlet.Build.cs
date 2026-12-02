@@ -13,6 +13,22 @@ namespace UnrealBuildTool.Rules
 					"Engine"
 				});
 
+			// Startup progress is posted as the RPC registry's listener message; the registry is compiled out of Shipping and so is the reporting
+			if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[] {
+						"ExternalRpcRegistry",
+						"HTTP",
+						"Projects"
+					});
+				PrivateDefinitions.Add("WITH_RPC_REGISTRY=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("WITH_RPC_REGISTRY=0");
+			}
+
 			if (Target.bCompileAgainstEditor)
 			{
 				PublicDependencyModuleNames.AddRange(new string[]

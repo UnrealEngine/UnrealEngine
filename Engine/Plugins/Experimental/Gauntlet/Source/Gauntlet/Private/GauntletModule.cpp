@@ -10,6 +10,32 @@
 #include "Containers/Ticker.h"
 #include "GameFramework/GameStateBase.h"
 #include "UnrealClient.h"
+#if WITH_RPC_REGISTRY
+#include "ExternalRpcListenerMessage.h"
+#include "HttpModule.h"
+#include "HttpManager.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "Interfaces/IPluginManager.h"
+#include "ModuleDescriptor.h"
+
+namespace GauntletStartupProgress
+{
+	static const TCHAR* Route = TEXT("startupprogress");
+	static const TCHAR* Category = TEXT("StartupProgress");
+	static const TCHAR* CompleteEvent = TEXT("EngineInitComplete");
+	/** The first post: the listener answers it with the token of this launch, which every later report is signed with */
+	static const TCHAR* HelloEvent = TEXT("Hello");
+	/** Seconds between posts of one kind: the module-load throttle and the completion re-attempts */
+	static constexpr double MinIntervalSecs = 1.0;
+	/** Seconds a post may take before it counts as failed */
+	static constexpr float PostTimeoutSecs = 5.0f;
+	/** Seconds one completion attempt may take, post and interval together */
+	static constexpr double AttemptSecs = PostTimeoutSecs + MinIntervalSecs;
+	/** Seconds a commandlet, which never ticks a frame, spends on its completion report before it gives up */
+	static constexpr double CommandletBudgetSecs = 4 * AttemptSecs;
+}
+#endif
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -73,6 +99,26 @@ protected:
 	/** Prints a heartbeat message to the log */
 	GAUNTLET_API void		LogHeartbeat();
 
+#if WITH_RPC_REGISTRY
+	/** Startup progress reporting: the game thread posts each step of engine init to the harness listener, so a wedge shows as silence */
+	void					InitStartupProgressReporting();
+	void					StopStartupProgressReporting();
+	FHttpRequestPtr			ReportStartupProgress(const FString& Event, TFunction<void(int32, const FString&)> OnAnswered = nullptr);
+	void					RequestStartupToken();
+	void					CancelStartupHello();
+	/** False once the listener refused the sender; OutToken stays empty until the hello is answered */
+	bool					ReadStartupToken(FString& OutToken) const;
+	void					OnStartupModuleLoaded(FName ModuleName, EModuleChangeReason Reason);
+	void					OnStartupLoadingPhaseComplete(ELoadingPhase::Type Phase, bool bSuccess);
+	void					OnStartupPostEngineInit();
+	void					OnStartupModulesLoaded();
+	void					OnStartupPreLoadMap(const FString& MapName);
+	void					OnStartupPostLoadMap(UWorld* World);
+	void					OnStartupEngineInitComplete();
+	void					OnStartupFrame();
+	bool					AdvanceStartupComplete();
+#endif
+
 private:
 
 	/** Handle to our tick callback */
@@ -106,6 +152,69 @@ private:
 	float LastHeartbeatTime;
 	/** Optional status message to include with Active heartbeats */
 	FString HeartbeatStatus;
+
+#if WITH_RPC_REGISTRY
+	/** Listener (host:port) and the sender id from -externalrpclistenaddress / -gauntletstartupid; reporting stays off when either is missing */
+	FString StartupListenerAddress;
+	FString StartupSenderId;
+	/** Signs every report (-gauntletstartupkey); see UnrealStartupProgress.IsSigned */
+	FString StartupKey;
+	/** Counts the posts, signed into each one, so the listener takes none of them twice */
+	int64 StartupSequence;
+	/** Platform time of the last progress post; throttles the per-module events */
+	double LastStartupProgressTime;
+	/** True while a report is being posted, so a module load the post itself triggers cannot re-enter it */
+	bool bReportingStartupProgress;
+	FDelegateHandle StartupModulesChangedHandle;
+	FDelegateHandle StartupLoadingPhaseHandle;
+	FDelegateHandle StartupPreLoadMapHandle;
+	FDelegateHandle StartupPostLoadMapHandle;
+	FDelegateHandle StartupFrameHandle;
+	/** GFrameCounter when the frame hook went in; FEngineLoop::Tick bumps it after its OnEndFrame broadcast */
+	uint64 StartupHookFrame = 0;
+
+	struct FStartupPost
+	{
+		double PostedAt;
+		FHttpRequestPtr Request;
+	};
+	/** Progress posts in flight, cancelled past their budget; see FExternalRpcListenerMessage::PostTo */
+	TArray<FStartupPost> StartupPosts;
+	void					CancelStartupPosts(double OlderThanSecs);
+
+	/** The one post nothing follows: the frame tick repeats it, one request at a time, until the listener took it */
+	struct FStartupCompleteState
+	{
+		FHttpRequestPtr InFlight;
+		int32 AttemptIndex = 0;
+		bool bDelivered = false;
+
+		void Cancel()
+		{
+			if (InFlight.IsValid())
+			{
+				InFlight->CancelRequest();
+				InFlight.Reset();
+			}
+		}
+	};
+	/** Shared so a completion that lands after module shutdown finds nothing to write to */
+	TSharedPtr<FStartupCompleteState> StartupComplete;
+
+	/** The token the listener issued for this launch; written on the HTTP thread by the hello answer, read on the game thread by every post */
+	struct FStartupToken
+	{
+		FCriticalSection Lock;
+		FString Value;
+		/** Counts the hellos, so a cancelled one's late answer is dropped */
+		int32 HelloIndex = 0;
+		/** Set by a 404 to the hello: no slot for this sender, so nothing more is posted */
+		bool bRefused = false;
+	};
+	TSharedPtr<FStartupToken> StartupToken;
+	FHttpRequestPtr StartupHello;
+	double StartupHelloSentAt;
+#endif
 };
 
 
@@ -127,6 +236,14 @@ void FGauntletModuleImpl::StartupModule()
 	HeartbeatPeriod = 0.0f;
 	LastHeartbeatTime = 0.f;
 	HeartbeatStatus = FString();
+#if WITH_RPC_REGISTRY
+	LastStartupProgressTime = 0.0;
+	bReportingStartupProgress = false;
+	StartupSequence = 0;
+	StartupHelloSentAt = 0.0;
+	StartupComplete = MakeShared<FStartupCompleteState>();
+	InitStartupProgressReporting();
+#endif
 
 	if (IsRunningGame() || IsRunningDedicatedServer())
 	{
@@ -172,6 +289,14 @@ void FGauntletModuleImpl::ShutdownModule()
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreUObjectDelegates::PreLoadMap.RemoveAll(this);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
+#if WITH_RPC_REGISTRY
+	StopStartupProgressReporting();
+	StartupComplete->Cancel();
+	CancelStartupPosts(0.0);
+	CancelStartupHello();
+	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
+	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
+#endif
 
 	if (TickHandle.IsValid())
 	{
@@ -182,6 +307,292 @@ void FGauntletModuleImpl::ShutdownModule()
 	UE_LOGF(LogGauntlet, Log, "Gauntlet Shutdown");
 
 }
+
+#if WITH_RPC_REGISTRY
+void FGauntletModuleImpl::InitStartupProgressReporting()
+{
+	FParse::Value(FCommandLine::Get(), TEXT("externalrpclistenaddress="), StartupListenerAddress);
+	FParse::Value(FCommandLine::Get(), TEXT("gauntletstartupid="), StartupSenderId);
+	FParse::Value(FCommandLine::Get(), TEXT("gauntletstartupkey="), StartupKey);
+	if (StartupListenerAddress.IsEmpty() || StartupSenderId.IsEmpty())
+	{
+		return;
+	}
+	StartupToken = MakeShared<FStartupToken>();
+
+	// HTTP goes up before any hook, so the module loads HTTP's own startup triggers cannot post through a half-built module
+	FHttpModule::Get();
+
+	StartupModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FGauntletModuleImpl::OnStartupModuleLoaded);
+	StartupLoadingPhaseHandle = IPluginManager::Get().OnLoadingPhaseComplete().AddRaw(this, &FGauntletModuleImpl::OnStartupLoadingPhaseComplete);
+	// The default map loads between the last module event and init complete, so its two steps report as well
+	StartupPreLoadMapHandle = FCoreUObjectDelegates::PreLoadMap.AddRaw(this, &FGauntletModuleImpl::OnStartupPreLoadMap);
+	StartupPostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FGauntletModuleImpl::OnStartupPostLoadMap);
+	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGauntletModuleImpl::OnStartupPostEngineInit);
+	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FGauntletModuleImpl::OnStartupModulesLoaded);
+	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FGauntletModuleImpl::OnStartupEngineInitComplete);
+	RequestStartupToken();
+}
+
+void FGauntletModuleImpl::RequestStartupToken()
+{
+	// One hello per budget, whether the last one is still out or failed at once, until the listener answers
+	const bool bBudgetElapsed = FPlatformTime::Seconds() - StartupHelloSentAt > GauntletStartupProgress::AttemptSecs;
+	int32 ThisHello;
+	{
+		FScopeLock TokenLock(&StartupToken->Lock);
+		if (!StartupToken->Value.IsEmpty() || StartupToken->bRefused || (StartupToken->HelloIndex > 0 && !bBudgetElapsed))
+		{
+			return;
+		}
+		ThisHello = ++StartupToken->HelloIndex;
+	}
+	CancelStartupHello();
+	StartupHelloSentAt = FPlatformTime::Seconds();
+	TWeakPtr<FStartupToken> WeakToken = StartupToken;
+	StartupHello = ReportStartupProgress(GauntletStartupProgress::HelloEvent, [WeakToken, ThisHello](int32 ResponseCode, const FString& ResponseBody)
+	{
+		TSharedPtr<FStartupToken> PinnedToken = WeakToken.Pin();
+		if (PinnedToken.IsValid())
+		{
+			FScopeLock TokenLock(&PinnedToken->Lock);
+			if (PinnedToken->HelloIndex == ThisHello)
+			{
+				if (EHttpResponseCodes::IsOk(ResponseCode))
+				{
+					PinnedToken->Value = ResponseBody;
+				}
+				else if (ResponseCode == EHttpResponseCodes::NotFound)
+				{
+					PinnedToken->bRefused = true;
+				}
+			}
+		}
+	});
+}
+
+void FGauntletModuleImpl::CancelStartupHello()
+{
+	if (StartupHello.IsValid())
+	{
+		StartupHello->CancelRequest();
+		StartupHello.Reset();
+	}
+}
+
+void FGauntletModuleImpl::StopStartupProgressReporting()
+{
+	if (StartupModulesChangedHandle.IsValid())
+	{
+		FModuleManager::Get().OnModulesChanged().Remove(StartupModulesChangedHandle);
+		StartupModulesChangedHandle.Reset();
+	}
+	if (StartupLoadingPhaseHandle.IsValid())
+	{
+		IPluginManager::Get().OnLoadingPhaseComplete().Remove(StartupLoadingPhaseHandle);
+		StartupLoadingPhaseHandle.Reset();
+	}
+	if (StartupPreLoadMapHandle.IsValid())
+	{
+		FCoreUObjectDelegates::PreLoadMap.Remove(StartupPreLoadMapHandle);
+		StartupPreLoadMapHandle.Reset();
+	}
+	if (StartupPostLoadMapHandle.IsValid())
+	{
+		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(StartupPostLoadMapHandle);
+		StartupPostLoadMapHandle.Reset();
+	}
+	if (StartupFrameHandle.IsValid())
+	{
+		FCoreDelegates::OnEndFrame.Remove(StartupFrameHandle);
+		StartupFrameHandle.Reset();
+	}
+}
+
+void FGauntletModuleImpl::CancelStartupPosts(double OlderThanSecs)
+{
+	// A finished request ignores the cancel, so the list holds at most a budget's worth of posts
+	const double Now = FPlatformTime::Seconds();
+	for (int32 Index = StartupPosts.Num() - 1; Index >= 0; --Index)
+	{
+		if (Now - StartupPosts[Index].PostedAt >= OlderThanSecs)
+		{
+			StartupPosts[Index].Request->CancelRequest();
+			StartupPosts.RemoveAt(Index);
+		}
+	}
+}
+
+void FGauntletModuleImpl::OnStartupModuleLoaded(FName ModuleName, EModuleChangeReason Reason)
+{
+	// One post per second shows the loading loop is moving; the harness reads silence, not names, so the throttle loses nothing.
+	// The thread check comes first: the timestamp is the game thread's
+	if (IsInGameThread() && Reason == EModuleChangeReason::ModuleLoaded
+		&& FPlatformTime::Seconds() - LastStartupProgressTime >= GauntletStartupProgress::MinIntervalSecs)
+	{
+		ReportStartupProgress(FString::Printf(TEXT("Module %s"), *ModuleName.ToString()));
+	}
+}
+
+void FGauntletModuleImpl::OnStartupLoadingPhaseComplete(ELoadingPhase::Type Phase, bool bSuccess)
+{
+	ReportStartupProgress(FString::Printf(TEXT("Phase %s"), ELoadingPhase::ToString(Phase)));
+}
+
+void FGauntletModuleImpl::OnStartupPostEngineInit()
+{
+	ReportStartupProgress(TEXT("PostEngineInit"));
+}
+
+void FGauntletModuleImpl::OnStartupModulesLoaded()
+{
+	ReportStartupProgress(TEXT("ModulesLoaded"));
+	// A commandlet never reaches FEngineLoop::Init or a frame, so it ticks HTTP itself until the listener took the report or its budget ran out
+	if (IsRunningCommandlet())
+	{
+		StopStartupProgressReporting();
+		const double Deadline = FPlatformTime::Seconds() + GauntletStartupProgress::CommandletBudgetSecs;
+		while (!AdvanceStartupComplete() && FPlatformTime::Seconds() < Deadline)
+		{
+			FHttpModule::Get().GetHttpManager().Tick(0.0f);
+			FPlatformProcess::Sleep(0.01f);
+		}
+		StartupComplete->Cancel();
+		CancelStartupPosts(0.0);
+		CancelStartupHello();
+	}
+}
+
+void FGauntletModuleImpl::OnStartupPreLoadMap(const FString& MapName)
+{
+	ReportStartupProgress(FString::Printf(TEXT("PreLoadMap %s"), *MapName));
+}
+
+void FGauntletModuleImpl::OnStartupPostLoadMap(UWorld* World)
+{
+	ReportStartupProgress(TEXT("PostLoadMap"));
+}
+
+void FGauntletModuleImpl::OnStartupEngineInitComplete()
+{
+	// Later subscribers of this broadcast still run inside FEngineLoop::Init, so this post restarts their silence budget; a completed frame is
+	// the proof of a live game thread, since a wedge inside the first tick is a startup hang too
+	ReportStartupProgress(TEXT("EngineLoopInitBroadcast"));
+	StopStartupProgressReporting();
+	StartupHookFrame = GFrameCounter;
+	StartupFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FGauntletModuleImpl::OnStartupFrame);
+}
+
+void FGauntletModuleImpl::OnStartupFrame()
+{
+	// The first end broadcast still belongs to the hook's frame: the counter moves after it, as do its later subscribers; the post keeps the
+	// silence budget fresh for the second frame
+	if (GFrameCounter == StartupHookFrame)
+	{
+		ReportStartupProgress(TEXT("FirstFrameEnd"));
+		return;
+	}
+	if (AdvanceStartupComplete())
+	{
+		FCoreDelegates::OnEndFrame.Remove(StartupFrameHandle);
+		StartupFrameHandle.Reset();
+	}
+}
+
+bool FGauntletModuleImpl::ReadStartupToken(FString& OutToken) const
+{
+	FScopeLock TokenLock(&StartupToken->Lock);
+	OutToken = StartupToken->Value;
+	return !StartupToken->bRefused;
+}
+
+bool FGauntletModuleImpl::AdvanceStartupComplete()
+{
+	FString Token;
+	FStartupCompleteState& State = *StartupComplete;
+	// Once the completion landed, or nothing will be taken, the slot is final and any post still out is moot
+	if (State.bDelivered || !ReadStartupToken(Token))
+	{
+		CancelStartupPosts(0.0);
+		return true;
+	}
+	// After the hooks are gone this tick is the only prune of posts past their budget
+	CancelStartupPosts(GauntletStartupProgress::PostTimeoutSecs);
+	const double SinceLastPost = FPlatformTime::Seconds() - LastStartupProgressTime;
+	if (State.InFlight.IsValid())
+	{
+		if (SinceLastPost <= GauntletStartupProgress::AttemptSecs)
+		{
+			return false;
+		}
+		// -NoTimeouts disables the request timer, so an attempt past its budget is cancelled here before the next one
+		State.Cancel();
+	}
+	else if (State.AttemptIndex > 0 && SinceLastPost < GauntletStartupProgress::MinIntervalSecs)
+	{
+		return false;
+	}
+	if (Token.IsEmpty())
+	{
+		RequestStartupToken();
+		return false;
+	}
+	const int32 ThisAttempt = ++State.AttemptIndex;
+	TWeakPtr<FStartupCompleteState> WeakState = StartupComplete;
+	State.InFlight = ReportStartupProgress(GauntletStartupProgress::CompleteEvent, [WeakState, ThisAttempt](int32 ResponseCode, const FString&)
+	{
+		TSharedPtr<FStartupCompleteState> PinnedState = WeakState.Pin();
+		if (PinnedState.IsValid() && PinnedState->AttemptIndex == ThisAttempt)
+		{
+			PinnedState->InFlight.Reset();
+			// 404 means the listener keeps no slot for this process, so nobody is waiting for the report; it is done as much as a 200
+			PinnedState->bDelivered = EHttpResponseCodes::IsOk(ResponseCode) || ResponseCode == EHttpResponseCodes::NotFound;
+		}
+	});
+	return false;
+}
+
+FHttpRequestPtr FGauntletModuleImpl::ReportStartupProgress(const FString& Event, TFunction<void(int32, const FString&)> OnAnswered)
+{
+	// StartupToken is null when reporting never started; the HTTP thread sends, so a wedged game thread stops the stream without blocking here
+	if (!StartupToken.IsValid() || !IsInGameThread() || bReportingStartupProgress)
+	{
+		return nullptr;
+	}
+	FString Token;
+	if (!ReadStartupToken(Token))
+	{
+		return nullptr;
+	}
+	// Nothing is taken without the launch token, so until it is known a progress post is spent on asking for it instead
+	const bool bHello = Event == GauntletStartupProgress::HelloEvent;
+	if (Token.IsEmpty() && !bHello)
+	{
+		RequestStartupToken();
+		return nullptr;
+	}
+	TGuardValue<bool> ReportGuard(bReportingStartupProgress, true);
+	LastStartupProgressTime = FPlatformTime::Seconds();
+	// Only the completion is answered on the game thread; it alone runs after the first frame
+	const bool bProgressPost = !OnAnswered;
+
+	// Bounded so an unreachable listener never piles up requests or holds the HTTP shutdown flush
+	const FString Body = FExternalRpcListenerMessage::BuildBody(StartupSenderId, GauntletStartupProgress::Category, Event, StartupKey, Token,
+		++StartupSequence);
+	FHttpRequestPtr Request = FExternalRpcListenerMessage::PostTo(StartupListenerAddress, GauntletStartupProgress::Route, Body,
+		GauntletStartupProgress::PostTimeoutSecs, MoveTemp(OnAnswered), bProgressPost || bHello);
+	if (!Request.IsValid())
+	{
+		UE_LOGF(LogGauntlet, Verbose, "Startup progress post did not start: %ls", *Event);
+	}
+	else if (bProgressPost)
+	{
+		StartupPosts.Add({ LastStartupProgressTime, Request });
+		CancelStartupPosts(GauntletStartupProgress::PostTimeoutSecs);
+	}
+	return Request;
+}
+#endif // WITH_RPC_REGISTRY
 
 void FGauntletModuleImpl::LoadControllers()
 {

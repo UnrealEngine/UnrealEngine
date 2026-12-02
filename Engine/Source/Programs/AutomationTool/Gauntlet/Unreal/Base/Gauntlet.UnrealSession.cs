@@ -4,13 +4,20 @@ using AutomationTool;
 using EpicGames.Core;
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using UnrealBuildTool;
 using Gauntlet.Utils;
 using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace Gauntlet
@@ -430,6 +437,7 @@ namespace Gauntlet
 
 		#region IDisposable Support
 		private bool disposedValue = false; // To detect redundant calls
+		private bool bHasShutdown = false; // Set by a completed Shutdown; cleared when a role gets a live process again
 
 		protected virtual void Dispose(bool disposing)
 		{
@@ -522,6 +530,7 @@ namespace Gauntlet
 					DeferredRoleToAppInstall.Remove(AllRoles[CurrentRoleInstanceIndex]);
 					RoleInstance = new RoleInstance(Role, Instance);
 					AllRoles[CurrentRoleInstanceIndex] = RoleInstance;
+					bHasShutdown = false;
 				}
 
 				Success = true;
@@ -559,6 +568,7 @@ namespace Gauntlet
 				{
 					// Update to the new wowrking instance.
 					AllRoles[CurrentRoleInstanceIndex].AppInstance = Instance;
+					bHasShutdown = false;
 				}
 
 				Success = true;
@@ -578,6 +588,12 @@ namespace Gauntlet
 		/// <returns></returns>
 		public void Shutdown(bool GenerateDumpOnKill = false)
 		{
+			// Set once a shutdown completed: Dispose shuts down as well and must not repeat the kills and the usage records; an interrupted one is retried
+			if (bHasShutdown)
+			{
+				return;
+			}
+
 			// Kill any remaining client processes
 			if (ClientApps != null)
 			{
@@ -621,6 +637,7 @@ namespace Gauntlet
 			RunningRoles.Where(R => !R.Role.InstallOnly).ToList().ForEach(R => R.AppInstance.WaitForExit());
 
 			Thread.Sleep(3000);
+			bHasShutdown = true;
 		}
 	}
 
@@ -665,6 +682,319 @@ namespace Gauntlet
 		}
 	}
 
+
+	/// <summary>
+	/// Startup progress reports of launched roles, posted by the Gauntlet engine module to the listener's startupprogress route, a route of
+	/// this class's own, so the RPC message delegates and queues tests own are never involved. One listener per process; a slot per issued sender id.
+	/// </summary>
+	static class UnrealStartupProgress
+	{
+		public class Report
+		{
+			/// <summary>Stopwatch timestamp of the arrival; that clock only moves forward</summary>
+			public long LastReportTicks;
+			public string LastEvent;
+			/// <summary>The sender's count of its posts; a report at or below the slot's is one the slot already took</summary>
+			public long Sequence;
+			public bool bEngineInitComplete => LastEvent == EngineInitCompleteEvent;
+
+			/// <summary>True while the report is not a completion and older than the given seconds</summary>
+			public bool IsSilentFor(int Secs) => !bEngineInitComplete && Stopwatch.GetElapsedTime(LastReportTicks).TotalSeconds > Secs;
+		}
+
+		/// <summary>
+		/// Mirrors FExternalRpcListenerMessage::BuildBody
+		/// </summary>
+		class ReportBody : RpcExecutor.GauntletIncomingRpcMessage
+		{
+			public long Sequence { get; set; }
+			public string Signature { get; set; }
+		}
+
+		/// <summary>
+		/// One expected sender: the key from its command line, the token issued to this launch, and its last report (null until the first)
+		/// </summary>
+		class Slot
+		{
+			public string Key;
+			public string Token;
+			public Report Report;
+		}
+
+		const string Route = "/startupprogress";
+		const string Category = "StartupProgress";
+		const string EngineInitCompleteEvent = "EngineInitComplete";
+		/// <summary>The first post, answered with the launch token; a repeated one leaves the slot as it is (Merge)</summary>
+		const string HelloEvent = "Hello";
+		const string SenderIdPrefix = "Startup_";
+		/// <summary>The route's answer to a body it cannot read, which the probe relies on</summary>
+		const HttpStatusCode BadBodyStatus = HttpStatusCode.UnprocessableEntity;
+		/// <summary>The base class has public fields and the body lower-case keys</summary>
+		static readonly JsonSerializerOptions BodyOptions = new JsonSerializerOptions { IncludeFields = true, PropertyNameCaseInsensitive = true };
+
+		/// <summary>
+		/// A slot per expected sender
+		/// </summary>
+		static readonly ConcurrentDictionary<string, Slot> Slots = new ConcurrentDictionary<string, Slot>();
+		static readonly object ListenLock = new object();
+		static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+		static readonly GauntletHttpClient ProbeClient = new GauntletHttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = ProbeTimeout };
+		static bool bListenerStarted;
+		static bool bListenerUnavailable;
+
+		/// <summary>
+		/// Makes sure the listener runs with the report route on it, restarting it after an RPC test's Dispose shut it down; null when it cannot bind
+		/// </summary>
+		public static string EnsureListening()
+		{
+			lock (ListenLock)
+			{
+				if (bListenerUnavailable)
+				{
+					return null;
+				}
+				try
+				{
+					if (!bListenerStarted || RpcExecutor.Instance.bHasReceivedTerminationCall)
+					{
+						// The executor logs a failed bind as an Error, which an unchecked run must not carry, so the first start probes the endpoint
+						// unless this process already listens; a restart is the executor's, which waits for its dying host before it binds
+						if (!bListenerStarted && RpcExecutor.Instance.BoundEndpoint == null
+							&& !CanBind(RpcExecutor.Instance.GetListenEndpoint(), out SocketError Error))
+						{
+							// Not sticky: whoever holds the endpoint may be gone by the next launch
+							Log.Warning(KnownLogEvents.Gauntlet, "The RPC listener endpoint cannot be bound ({Error}); this launch is not checked",
+								Error);
+							return null;
+						}
+						RpcExecutor.Instance.StartListenThread();
+						if (!bListenerStarted)
+						{
+							AppDomain.CurrentDomain.ProcessExit += (Sender, Args) => RpcExecutor.Instance.ShutdownListenThread();
+							AppDomain.CurrentDomain.DomainUnload += (Sender, Args) => RpcExecutor.Instance.ShutdownListenThread();
+						}
+						bListenerStarted = true;
+						// Routes outlive a registry's Dispose, which clears only the message delegates and queues
+						RpcExecutor.Instance.RegisterHttpRoute(new RouteMapping(Route), HandleReport, true);
+					}
+				}
+				catch (Exception Ex)
+				{
+					// A start or route failure past the probe; startup then goes unchecked for the run instead of failing every launch
+					Log.Warning(KnownLogEvents.Gauntlet, "The RPC listener could not start, so startup progress is not checked: {Message}",
+						Ex.Message);
+					bListenerUnavailable = true;
+					return null;
+				}
+			}
+			return RpcExecutor.GetListenAddressAndPort();
+		}
+
+		/// <summary>
+		/// A sender id with a random part only the launched process holds
+		/// </summary>
+		public static string NewSenderId(UnrealTargetRole RoleType)
+		{
+			return string.Format("{0}{1}_{2}", SenderIdPrefix, RoleType, Guid.NewGuid().ToString("N"));
+		}
+
+		/// <summary>
+		/// A secret for one role: the signing key handed to it on its command line, or the token issued to its launch
+		/// </summary>
+		public static string NewKey()
+		{
+			return Guid.NewGuid().ToString("N");
+		}
+
+		/// <summary>
+		/// True when a socket can bind the listener's endpoint; otherwise the error says why not
+		/// </summary>
+		static bool CanBind(IPEndPoint Endpoint, out SocketError Error)
+		{
+			try
+			{
+				using (Socket Probe = new Socket(Endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp))
+				{
+					Probe.Bind(Endpoint);
+				}
+				Error = SocketError.Success;
+				return true;
+			}
+			catch (SocketException Ex)
+			{
+				Error = Ex.SocketErrorCode;
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// True when the listener answers its own report route with that route's reply
+		/// </summary>
+		public static bool ListenerAnswers()
+		{
+			string Url = "http://" + RpcExecutor.GetListenAddressAndPort() + Route;
+			try
+			{
+				// An empty body gets the route's own refusal, so only this handler's answer counts, not a proxy's or another server's
+				using (HttpResponseMessage Response = ProbeClient.PostAsync(Url, new StringContent(string.Empty)).GetAwaiter().GetResult())
+				{
+					return Response.StatusCode == BadBodyStatus;
+				}
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("The startup route probe to {Url} failed: {Message}", Url, Ex.Message);
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// The last report of a sender; null until its first report arrives or when it has no slot
+		/// </summary>
+		public static Report GetReport(string SenderId)
+		{
+			if (SenderId == null || !Slots.TryGetValue(SenderId, out Slot Found))
+			{
+				return null;
+			}
+			lock (Found)
+			{
+				return Found.Report;
+			}
+		}
+
+		/// <summary>
+		/// The sender's report while it is still silent for that long; null once a newer report or a completion has landed
+		/// </summary>
+		public static Report GetSilentReport(string SenderId, int Secs)
+		{
+			Report Found = GetReport(SenderId);
+			return Found != null && Found.IsSilentFor(Secs) ? Found : null;
+		}
+
+		/// <summary>
+		/// Opens an empty slot for a sender with the key its reports must carry and a fresh token, so nothing an earlier launch sent is accepted
+		/// </summary>
+		public static void Expect(string SenderId, string Key)
+		{
+			if (SenderId != null)
+			{
+				Slots[SenderId] = new Slot { Key = Key, Token = NewKey() };
+			}
+		}
+
+		public static void Forget(string SenderId)
+		{
+			if (SenderId != null)
+			{
+				Slots.TryRemove(SenderId, out _);
+			}
+		}
+
+		/// <summary>
+		/// True when the body carries the HMAC-SHA1 of its fields and the token under the key, as FExternalRpcListenerMessage::BuildBody computes it
+		/// </summary>
+		static bool IsSigned(ReportBody Body, string Key, string Token)
+		{
+			if (string.IsNullOrEmpty(Key) || string.IsNullOrEmpty(Body.Signature))
+			{
+				return false;
+			}
+			string Signed = string.Join("\n", Body.SenderId, Body.Category, Body.Payload, Token, Body.Sequence.ToString());
+			using (HMACSHA1 Hmac = new HMACSHA1(Encoding.UTF8.GetBytes(Key)))
+			{
+				string Expected = Convert.ToHexString(Hmac.ComputeHash(Encoding.UTF8.GetBytes(Signed)));
+				return Expected.Equals(Body.Signature, StringComparison.OrdinalIgnoreCase);
+			}
+		}
+
+		/// <summary>
+		/// Takes the standard listener message into the sender's slot on arrival
+		/// </summary>
+		static void HandleReport(string MessageBody, ResponseData CallResponse)
+		{
+			ReportBody Body = null;
+			try
+			{
+				Body = JsonSerializer.Deserialize<ReportBody>(MessageBody, BodyOptions);
+			}
+			catch (JsonException)
+			{
+			}
+			if (Body == null)
+			{
+				CallResponse.ResponseCode = (int)BadBodyStatus;
+				CallResponse.ResponseBody = "Body could not be processed";
+				return;
+			}
+			// Every refusal is a 404, the answer the module reads as "nobody waits for this report"
+			bool bHello = Body.Payload == HelloEvent;
+			string Refusal = null;
+			string Answer = null;
+			if (Body.SenderId == null || !Slots.TryGetValue(Body.SenderId, out Slot Expected))
+			{
+				Refusal = "no slot";
+			}
+			else if (Body.Category != Category)
+			{
+				Refusal = "not a startup report";
+			}
+			else if (!IsSigned(Body, Expected.Key, bHello ? string.Empty : Expected.Token))
+			{
+				Refusal = bHello ? "hello not signed with the sender's key" : "not signed for this launch";
+			}
+			else if (!Apply(Expected, Body))
+			{
+				Refusal = "already taken";
+			}
+			else
+			{
+				Answer = bHello ? Expected.Token : string.Format("Startup progress noted for {0}: {1}", Body.SenderId, Body.Payload);
+			}
+			CallResponse.ResponseCode = (int)(Refusal == null ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+			CallResponse.ResponseBody = Refusal == null ? Answer : string.Format("Startup report from {0} refused: {1}", Body.SenderId, Refusal);
+			Log.Verbose(Refusal == null && bHello ? string.Format("Startup token issued to {0}", Body.SenderId) : CallResponse.ResponseBody);
+		}
+
+		/// <summary>
+		/// The slot after a report: unchanged on a repeated hello, so hellos alone never reset the silence clock; null for one it already took
+		/// (by sequence); unchanged once complete; otherwise the new report
+		/// </summary>
+		static Report Merge(Report Old, Report New)
+		{
+			if (Old != null && New.LastEvent == HelloEvent)
+			{
+				return Old;
+			}
+			if (Old != null && New.Sequence <= Old.Sequence)
+			{
+				return null;
+			}
+			if (Old != null && Old.bEngineInitComplete)
+			{
+				return Old;
+			}
+			return New;
+		}
+
+		/// <summary>
+		/// False when the slot already took the report; the write goes to the slot the signature was checked against, never to a relaunch's
+		/// </summary>
+		static bool Apply(Slot Expected, ReportBody Body)
+		{
+			Report NewReport = new Report { LastReportTicks = Stopwatch.GetTimestamp(), LastEvent = Body.Payload, Sequence = Body.Sequence };
+			lock (Expected)
+			{
+				Report Merged = Merge(Expected.Report, NewReport);
+				if (Merged == null)
+				{
+					return false;
+				}
+				Expected.Report = Merged;
+				return true;
+			}
+		}
+	}
 
 	/// <summary>
 	/// Helper class that understands how to launch/monitor/stop an Unreal test (clients + server) based on params contained in the test context and config
@@ -721,6 +1051,38 @@ namespace Gauntlet
 		/// </summary>
 		[AutoParam(120)]
 		public int DeviceReservationRetryTime { get; set; }
+
+		/// <summary>
+		/// Seconds a role may stay silent after its last startup report before it counts as hung; the session then relaunches once. 0 disables it;
+		/// a value under MinStartupTimeoutSecs is raised to it
+		/// </summary>
+		[AutoParam(0)]
+		public int StartupTimeout { get; set; }
+
+		/// <summary>
+		/// The smallest usable timeout: the module's commandlet completion budget (4 x 6 s) plus the harness's 5 s listener probe
+		/// </summary>
+		const int MinStartupTimeoutSecs = 30;
+
+		/// <summary>
+		/// Sender ids this session issued, by role, kept until their slots close
+		/// </summary>
+		private readonly Dictionary<UnrealSessionRole, string> StartupSenderIds = new Dictionary<UnrealSessionRole, string>();
+
+		/// <summary>
+		/// Roles that sent no report within the first-report window; cleared with the slots
+		/// </summary>
+		private readonly HashSet<UnrealSessionRole> StartupUnjudgedRoles = new HashSet<UnrealSessionRole>();
+
+		/// <summary>
+		/// Set once a launch has been retried for a startup hang, so a second hang is left to the test's own timeouts
+		/// </summary>
+		private bool bRelaunchedAfterStartupFailure;
+
+		/// <summary>
+		/// Listener address given to this launch's roles; null when startup is not checked
+		/// </summary>
+		private string StartupListenAddress;
 
 		/// <summary>
 		/// If true, a reservation attempt will require a wait period
@@ -826,6 +1188,7 @@ namespace Gauntlet
 					// TODO: dispose managed state (managed objects).
 				}
 
+				ForgetStartupReports();
 				ShutdownSession(true);
 				disposedValue = true;
 			}
@@ -1214,6 +1577,14 @@ namespace Gauntlet
 				return Legacy_LaunchSession();
 			}
 
+			// Startup is checked on this path only; one relaunch per LaunchSession call
+			bRelaunchedAfterStartupFailure = false;
+			if (StartupTimeout > 0 && StartupTimeout < MinStartupTimeoutSecs)
+			{
+				Log.Info("-StartupTimeout={Secs} is below the floor; using {Min}", StartupTimeout, MinStartupTimeoutSecs);
+				StartupTimeout = MinStartupTimeoutSecs;
+			}
+
 			// Clear any existing session from a previous iteration
 			SessionInstance = null;
 
@@ -1223,6 +1594,9 @@ namespace Gauntlet
 			// If LaunchSession() fails LaunchSessionAttempts amount of times, an exception is thrown.
 			for (int RemainingAttempts = LaunchSessionAttempts; RemainingAttempts > 0; --RemainingAttempts)
 			{
+				// Each attempt prepares the listener before the roles are configured with its address
+				StartupListenAddress = StartupTimeout > 0 ? UnrealStartupProgress.EnsureListening() : null;
+
 				// Reserve devices, if needed
 				if (!TryReserveDevices(DeviceReservationAttempts))
 				{
@@ -1276,6 +1650,9 @@ namespace Gauntlet
 					return null;
 				}
 
+				// The roles' sender ids exist now, fresh or cached; their slots open empty and the delegate is in place before the processes start
+				ResetStartupReports();
+
 				// All roles should now be assigned device with an associated IAppInstall.
 				// Launch all the processes!
 				try
@@ -1299,19 +1676,45 @@ namespace Gauntlet
 					return null;
 				}
 
+				UnrealSessionInstance Judged;
 				// For cook-on-the-fly sessions, hold here until the cook server is accepting connections,
 				// then launch the roles that depend on it. A cook server failure is a session failure,
 				// not a device problem, so it does not trigger a device retry.
 				if (BuildSource.IsCookOnTheFly)
 				{
+					// The cook server is judged first; a commandlet reports engine init once its modules are loaded, before its main runs
+					switch (JudgeStartupStep(out Judged))
+					{
+						case EStartupStep.Relaunch:
+							++RemainingAttempts;
+							continue;
+						case EStartupStep.Return:
+							return Judged;
+						case EStartupStep.Proceed:
+							break;
+					}
+					// A second hang of the cook server goes to its readiness wait
 					if (!WaitForCookServerAndLaunchDeferredRoles())
 					{
+						ForgetStartupReports();
 						ShutdownInstance();
 						ReleaseSessionDevices(true);
 						throw new AutomationException("Cook-on-the-fly server failed to become ready. See the CookServer log in the test artifacts.");
 					}
 				}
 
+				// The relaunch is bounded by its own once-only flag, not by the device attempts
+				switch (JudgeStartupStep(out Judged))
+				{
+					case EStartupStep.Relaunch:
+						++RemainingAttempts;
+						continue;
+					case EStartupStep.Return:
+						return Judged;
+					case EStartupStep.Proceed:
+						break;
+				}
+				ForgetStartupReports();
 				return SessionInstance;
 			}
 
@@ -1329,6 +1732,309 @@ namespace Gauntlet
 			// AG-TODO - want to preserve device reservations here...
 
 			return LaunchSession();
+		}
+
+		/// <summary>
+		/// True for a role whose Gauntlet module can report; the registry, and the reporting with it, is compiled out of Shipping
+		/// </summary>
+		static bool ReportsStartupProgress(UnrealSessionRole Role)
+		{
+			return !Role.IsNullRole() && !Role.InstallOnly && Role.Configuration != UnrealTargetConfiguration.Shipping;
+		}
+
+		/// <summary>
+		/// Gives a role the listener address, the sender id (-gauntletstartupid) and the key (-gauntletstartupkey) its module reports with;
+		/// a role already pointed at another listener is left alone. Runs with the role's install, which copies the command line, so a role
+		/// configured while the listener was unavailable stays unchecked for the session
+		/// </summary>
+		void ConfigureStartupReporting(UnrealSessionRole Role, UnrealAppConfig AppConfig)
+		{
+			if (StartupListenAddress == null || !ReportsStartupProgress(Role))
+			{
+				return;
+			}
+			if (AppConfig.CommandLineParams.GetParamValue("externalrpclistenaddress")?.ToString() is string Other
+				&& Other.Trim('"') != StartupListenAddress)
+			{
+				return;
+			}
+			AppConfig.CommandLineParams.AddUnique("externalrpclistenaddress", StartupListenAddress);
+			AppConfig.CommandLineParams.AddUnique("gauntletstartupid", UnrealStartupProgress.NewSenderId(Role.RoleType));
+			AppConfig.CommandLineParams.AddUnique("gauntletstartupkey", UnrealStartupProgress.NewKey());
+		}
+
+		/// <summary>
+		/// Opens an empty slot for each role this session gave a sender id, so a launch judges only its own processes
+		/// </summary>
+		void ResetStartupReports()
+		{
+			if (StartupListenAddress == null)
+			{
+				return;
+			}
+			ForgetStartupReports();
+			foreach (KeyValuePair<UnrealSessionRole, UnrealAppConfig> Entry in RolesToConfigs
+				.Where(E => E.Value.CommandLineParams.HasParam("gauntletstartupid")))
+			{
+				string SenderId = Entry.Value.CommandLineParams.GetParamValue("gauntletstartupid").ToString();
+				UnrealStartupProgress.Expect(SenderId, Entry.Value.CommandLineParams.GetParamValue("gauntletstartupkey")?.ToString());
+				StartupSenderIds[Entry.Key] = SenderId;
+			}
+		}
+
+		/// <summary>
+		/// Closes the slots this session opened, so neither a relaunch nor a later session inherits its reports and a late resend finds no slot
+		/// </summary>
+		void ForgetStartupReports()
+		{
+			foreach (string SenderId in StartupSenderIds.Values)
+			{
+				UnrealStartupProgress.Forget(SenderId);
+			}
+			StartupSenderIds.Clear();
+			StartupUnjudgedRoles.Clear();
+		}
+
+		/// <summary>
+		/// Seconds a role gets to send its first startup report, whatever the timeout, counted from the start of the wait, so a role launched
+		/// earlier gets at least this long; the module reports within seconds of launch wherever the channel works
+		/// </summary>
+		const int StartupFirstReportSecs = 120;
+
+		/// <summary>
+		/// The whole wait is bounded at this many timeouts; a role that keeps posting without finishing is the test's to time out. At the
+		/// timeout floor the bound equals the first-report window, so a hang after a late first report is the test's there too
+		/// </summary>
+		const int StartupGateTimeouts = 4;
+
+		/// <summary>
+		/// The launch gate: None when every reporting role reached engine init, otherwise what the startup failure handler decided
+		/// </summary>
+		EStartupFailureAction JudgeStartup()
+		{
+			return StartupListenAddress == null || WaitForRolesToReportEngineInit() ? EStartupFailureAction.None : HandleStartupFailure();
+		}
+
+		/// <summary>
+		/// Holds the launch until every role this session gave a sender id reports engine init; false when one goes StartupTimeout seconds silent.
+		/// Never-reporting roles are not judged, in this wait or a later one; any role's exit, or a wait past StartupGateTimeouts x StartupTimeout,
+		/// hands the launch to the test; slots stay open for a later wait of the same launch
+		/// </summary>
+		bool WaitForRolesToReportEngineInit()
+		{
+			long LaunchTicks = Stopwatch.GetTimestamp();
+			Dictionary<UnrealSessionInstance.RoleInstance, string> Pending = SessionInstance.RunningRoles
+				.Where(R => StartupSenderIds.ContainsKey(R.Role) && !StartupUnjudgedRoles.Contains(R.Role))
+				.ToDictionary(R => R, R => StartupSenderIds[R.Role]);
+
+			UnrealSessionInstance.RoleInstance ExitedRole() => SessionInstance.RunningRoles
+				.FirstOrDefault(R => !R.Role.InstallOnly && !R.Role.IsNullRole() && R.AppInstance.HasExited);
+
+			bool bAllReported = true;
+			bool bListenerDown = false;
+			while (bAllReported && !bListenerDown && Pending.Count > 0 && !Globals.CancelSignalled)
+			{
+				// Another test shutting the shared listener down ends the channel, so the rest of this launch is not judged
+				if (RpcExecutor.Instance.bHasReceivedTerminationCall)
+				{
+					Log.Info("The RPC listener was shut down during startup; the remaining roles are not checked");
+					break;
+				}
+				// An exit of any role is the test's to judge with its usual crash reporting, so the launch goes to the test as it is; only silence is a hang
+				UnrealSessionInstance.RoleInstance Exited = ExitedRole();
+				if (Exited != null)
+				{
+					string LastEvent = StartupSenderIds.TryGetValue(Exited.Role, out string ExitedId)
+						? UnrealStartupProgress.GetReport(ExitedId)?.LastEvent : null;
+					Log.Info("{Role} exited during startup (last report: {Event}); the test reports it", Exited.Role, LastEvent ?? "none");
+					break;
+				}
+				foreach (KeyValuePair<UnrealSessionInstance.RoleInstance, string> Entry in Pending.ToList())
+				{
+					UnrealSessionInstance.RoleInstance Role = Entry.Key;
+					UnrealStartupProgress.Report Report = UnrealStartupProgress.GetReport(Entry.Value);
+					if (Report == null)
+					{
+						if (Stopwatch.GetElapsedTime(LaunchTicks).TotalSeconds > StartupFirstReportSecs)
+						{
+							Log.Info("{Role} sent no startup report within {Secs}s, so its startup is not checked", Role.Role, StartupFirstReportSecs);
+							StartupUnjudgedRoles.Add(Role.Role);
+							Pending.Remove(Role);
+						}
+						continue;
+					}
+					if (Report.bEngineInitComplete)
+					{
+						Log.Info("{Role} reported engine init after {Secs:0}s", Role.Role, Stopwatch.GetElapsedTime(LaunchTicks).TotalSeconds);
+						Pending.Remove(Role);
+						continue;
+					}
+					if (Report.IsSilentFor(StartupTimeout))
+					{
+						// Silence is judged only while the listener itself answers, so a broken channel is never read as a hang
+						if (!UnrealStartupProgress.ListenerAnswers())
+						{
+							Log.Warning(KnownLogEvents.Gauntlet, "The RPC listener does not answer its startup route; the remaining roles are not checked");
+							bListenerDown = true;
+							break;
+						}
+						// The probe takes time: a cancel or an exit meanwhile goes to the loop top before any verdict; the slot is read last, so a
+						// report that landed counts
+						if (Globals.CancelSignalled || ExitedRole() != null)
+						{
+							break;
+						}
+						Report = UnrealStartupProgress.GetSilentReport(Entry.Value, StartupTimeout);
+						if (Report == null)
+						{
+							continue;
+						}
+						// An error, not a warning: a run that passes after the relaunch must not pass silently
+						Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Role} sent no startup report for {Secs}s after '{Event}'; treating it as hung",
+							Role.Role, StartupTimeout, Report.LastEvent);
+						bAllReported = false;
+						break;
+					}
+				}
+				// After the pass, so a first report or a completion in it counts before the gate gives up
+				if (bAllReported && Pending.Count > 0 && Stopwatch.GetElapsedTime(LaunchTicks).TotalSeconds > StartupTimeout * StartupGateTimeouts)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Startup still reporting after {Secs}s; the test's own timeouts take over",
+						StartupTimeout * StartupGateTimeouts);
+					break;
+				}
+				if (bAllReported && Pending.Count > 0)
+				{
+					Thread.Sleep(TimeSpan.FromSeconds(2));
+				}
+			}
+			return bAllReported;
+		}
+
+		/// <summary>
+		/// What a judgement found and what was done about it
+		/// </summary>
+		enum EStartupFailureAction
+		{
+			/// <summary>Every reporting role reached engine init</summary>
+			None,
+			/// <summary>The instance was torn down with its evidence kept; launch again</summary>
+			Relaunch,
+			/// <summary>The roles were killed but their evidence could not all be saved; the test collects their artifacts as they are</summary>
+			ReturnKilledSession,
+			/// <summary>A second hang; the roles keep running and the test's own timeouts take it from here</summary>
+			LeaveRunning
+		}
+
+		/// <summary>
+		/// What the attempt loop does after a judgement, the same at both judge sites
+		/// </summary>
+		enum EStartupStep
+		{
+			/// <summary>The launch goes on with these roles</summary>
+			Proceed,
+			/// <summary>The instance was torn down; the loop launches again</summary>
+			Relaunch,
+			/// <summary>The caller returns the session it was given: the killed one, or null on a cancel</summary>
+			Return
+		}
+
+		/// <summary>
+		/// Judges the launch and folds the verdict with a cancel; a second hang leaves the roles running, so it proceeds like a pass
+		/// </summary>
+		EStartupStep JudgeStartupStep(out UnrealSessionInstance Returned)
+		{
+			Returned = null;
+			switch (JudgeStartup())
+			{
+				case EStartupFailureAction.Relaunch:
+					return EStartupStep.Relaunch;
+				case EStartupFailureAction.ReturnKilledSession:
+					ForgetStartupReports();
+					Returned = SessionInstance;
+					return EStartupStep.Return;
+				case EStartupFailureAction.None:
+				case EStartupFailureAction.LeaveRunning:
+					break;
+			}
+			// A cancel during the judgement ends the launch as a cancel, not as a startup failure
+			if (Globals.CancelSignalled)
+			{
+				ForgetStartupReports();
+				ReleaseSessionDevices(true);
+				return EStartupStep.Return;
+			}
+			return EStartupStep.Proceed;
+		}
+
+		/// <summary>
+		/// Keeps the evidence of a startup hang and tears the instance down for one relaunch
+		/// </summary>
+		EStartupFailureAction HandleStartupFailure()
+		{
+			if (bRelaunchedAfterStartupFailure)
+			{
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "A role is hung in startup again after the relaunch; the test's own timeouts take over");
+				return EStartupFailureAction.LeaveRunning;
+			}
+			bRelaunchedAfterStartupFailure = true;
+
+			// The dump flag writes a pre-kill minidump for local Windows roles, the only callstack a hang leaves
+			SessionInstance.Shutdown(true);
+			bool bEvidenceKept = true;
+			foreach (UnrealSessionInstance.RoleInstance Role in SessionInstance.RunningRoles.Where(R => !R.Role.InstallOnly && !R.Role.IsNullRole()))
+			{
+				// The relaunch cleans and rewrites the role's artifact paths, so the log and the dump move next to the Gauntlet log first
+				string Label = StartupSenderIds.TryGetValue(Role.Role, out string SenderId) ? SenderId : Role.Role.RoleType.ToString();
+				string LogPath = GenerateNotTakenFilePath(Path.Combine(Globals.LogDir, string.Format("StartupFailure_{0}.log", Label)));
+				string Stem = Path.ChangeExtension(LogPath, null);
+				try
+				{
+					bool bSaved = Role.AppInstance.WriteOutputToFile(LogPath);
+					// That dump lands under a desktop role's local artifact path; a device's artifact path is a pull the relaunch does not need
+					string ArtifactPath = Role.Role.Platform.HasValue && Role.Role.Platform.Value.IsInGroup(UnrealPlatformGroup.Desktop)
+						? Role.AppInstance.ArtifactPath : null;
+					string CrashDir = string.IsNullOrEmpty(ArtifactPath) ? null : Path.Combine(ArtifactPath, "Crashes");
+					if (CrashDir != null && Directory.Exists(CrashDir))
+					{
+						bSaved &= CommandUtils.CopyDirectory_NoExceptions(CrashDir, Stem, true);
+					}
+					if (bSaved)
+					{
+						Log.Info("Saved the startup evidence of {Role} under {Path}", Role.Role, Stem);
+					}
+					else
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Could not save all of the startup evidence of {Role} under {Path}",
+							Role.Role, Stem);
+						bEvidenceKept = false;
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Could not save the startup evidence of {Role}: {Message}", Role.Role, Ex.Message);
+					bEvidenceKept = false;
+				}
+			}
+			if (!bEvidenceKept)
+			{
+				// The killed session goes to the test, which collects the artifacts as they are
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "The startup evidence could not all be saved, so the killed session goes to the test");
+				return EStartupFailureAction.ReturnKilledSession;
+			}
+			ShutdownInstance();
+			// RPC messages the killed roles posted must not be read as the relaunch's, which reuses their sender ids; other senders' stay
+			List<RpcExecutor.GauntletRpcDelegateRegistryFilter> KilledSenders = RolesToConfigs.Values
+				.Select(Config => Config.CommandLineParams.GetParamValue("rpcsenderid")?.ToString())
+				.Where(Id => Id != null)
+				.Select(Id => new RpcExecutor.GauntletRpcDelegateRegistryFilter(Id, null, null, false))
+				.ToList();
+			if (KilledSenders.Count > 0)
+			{
+				RpcExecutor.Instance.ConsumeIncomingMessagesFromAllQueues(KilledSenders, true);
+			}
+			Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Relaunching the session once after a startup hang");
+			return EStartupFailureAction.Relaunch;
 		}
 
 		///<summary>
@@ -2136,6 +2842,7 @@ namespace Gauntlet
 						AppConfig = BuildSource.CreateConfiguration(Role, OtherRoles);
 						AppConfig.Sandbox = Sandbox;
 						AppConfig.CommandLineParams.AddUnique("DeviceTag", Device.Name);
+						ConfigureStartupReporting(Role, AppConfig);
 						RolesToConfigs.Add(Role, AppConfig);
 
 						if (DLCRequest.InstallOnlyDLC && AppConfig.FullClean)

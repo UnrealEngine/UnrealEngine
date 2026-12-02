@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExternalRpcRegistrationComponent.h"
+#include "ExternalRpcListenerMessage.h"
 
 #include "HttpModule.h"
 #include "HttpServerResponse.h"
@@ -69,35 +70,19 @@ bool UExternalRpcRegistrationComponent::HttpSendMessageToListener(FString Messag
 		return false;
 	}
 
-	FString RequestUri = FString::Printf(TEXT("http://%s/sendmessage"), *ListenerAddress);
-	FHttpModule& HttpModule = FHttpModule::Get();
+	FString RequestUri = FExternalRpcListenerMessage::GetUri(ListenerAddress, FExternalRpcListenerMessage::SendMessageRoute);
+	FString RequestString = FExternalRpcListenerMessage::BuildBody(SenderID, MessageCategory, MessagePayload);
 
-	FString RequestString;
-
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> MessageRequest = HttpModule.CreateRequest();
-
-	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&RequestString);
-	JsonWriter->WriteObjectStart();
-	JsonWriter->WriteValue(TEXT("senderid"), SenderID);
-	JsonWriter->WriteValue(TEXT("category"), MessageCategory);
-	JsonWriter->WriteValue(TEXT("payload"), MessagePayload);
-	JsonWriter->WriteObjectEnd();
-	JsonWriter->Close();
-
-	MessageRequest->SetVerb(TEXT("POST"));
-	MessageRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-	MessageRequest->SetContentAsString(RequestString);
-	MessageRequest->SetURL(RequestUri);
-
-	bool bRequestProcessed = MessageRequest->ProcessRequest();
+	bool bRequestProcessed = FExternalRpcListenerMessage::PostTo(ListenerAddress, FExternalRpcListenerMessage::SendMessageRoute,
+		RequestString).IsValid();
 
 	if (bRequestProcessed)
 	{
-		GLog->Log(TEXT("BotRPC"), ELogVerbosity::Log, FString::Printf(TEXT("Successfully sent message to %s from SenderID %s! body: %s"), *MessageRequest->GetURL(), *SenderID, *RequestString));
+		GLog->Log(TEXT("BotRPC"), ELogVerbosity::Log, FString::Printf(TEXT("Successfully sent message to %s from SenderID %s! body: %s"), *RequestUri, *SenderID, *RequestString));
 	}
 	else
 	{
-		GLog->Log(TEXT("BotRPC"), ELogVerbosity::Error, FString::Printf(TEXT("Failed to send message to %s from SenderID %s!"), *MessageRequest->GetURL(), *SenderID));
+		GLog->Log(TEXT("BotRPC"), ELogVerbosity::Error, FString::Printf(TEXT("Failed to send message to %s from SenderID %s!"), *RequestUri, *SenderID));
 	}
 	return bRequestProcessed;
 #else
