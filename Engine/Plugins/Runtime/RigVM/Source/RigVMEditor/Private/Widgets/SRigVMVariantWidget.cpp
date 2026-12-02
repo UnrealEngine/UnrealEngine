@@ -13,6 +13,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMVariantWidget"
 
@@ -133,6 +135,14 @@ SRigVMVariantWidget::SRigVMVariantWidget()
 
 SRigVMVariantWidget::~SRigVMVariantWidget()
 {
+	if (AssetRegistryFilesLoadedHandle.IsValid())
+	{
+		// The asset registry can already be gone during editor shutdown.
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			AssetRegistry->OnFilesLoaded().Remove(AssetRegistryFilesLoadedHandle);
+		}
+	}
 }
 
 void SRigVMVariantWidget::Construct(
@@ -251,12 +261,58 @@ void SRigVMVariantWidget::Construct(
 		.OnContextMenuOpening(this, &SRigVMVariantWidget::OnVariantRefTreeContextMenu)
 	];
 
+	// The first tick reads the variant refs, so a widget that never ticks (a collapsed row) never queries the asset registry.
+	bRefreshPending = true;
 	SetCanTick(true);
+
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		if (AssetRegistry->IsLoadingAssets())
+		{
+			AssetRegistryFilesLoadedHandle = AssetRegistry->OnFilesLoaded().AddSP(this, &SRigVMVariantWidget::HandleAssetRegistryFilesLoaded);
+		}
+	}
 }
 
 void SRigVMVariantWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SBox::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Reading the variant guid does not query the asset registry, the variant refs do. A split, a join or an undo changes the guid.
+	// Refreshing here, and not in the undo or asset registry callbacks, means a widget that does not tick (a hidden tab) pays nothing,
+	// and several undos in one frame cost one query.
+	if (bRefreshPending || VariantAttribute.Get().Guid != RefreshedVariantGuid)
+	{
+		RefreshVariantRefs();
+	}
+}
+
+void SRigVMVariantWidget::PostUndo(bool bSuccess)
+{
+	bRefreshPending = true;
+}
+
+void SRigVMVariantWidget::PostRedo(bool bSuccess)
+{
+	bRefreshPending = true;
+}
+
+void SRigVMVariantWidget::HandleAssetRegistryFilesLoaded()
+{
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnFilesLoaded().Remove(AssetRegistryFilesLoadedHandle);
+	}
+	AssetRegistryFilesLoadedHandle.Reset();
+	bRefreshPending = true;
+}
+
+void SRigVMVariantWidget::RefreshVariantRefs()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRigVMVariantWidget::RefreshVariantRefs);
+
+	bRefreshPending = false;
+	RefreshedVariantGuid = VariantAttribute.Get().Guid;
 
 	uint32 NewHash = 0;
 	const TArray<FRigVMVariantRef> NewVariantRefs = VariantRefsAttribute.Get();
@@ -604,7 +660,7 @@ TSharedPtr<SWidget> SRigVMVariantWidget::CreateDefaultVariantRefContextMenu(cons
 				 FUIAction(FExecuteAction::CreateLambda([this, InVariantRef, BuildData]()
 					{
 				 		BuildData->SplitVariantFromSet(InVariantRef);
-				 		RebuildVariantRefList();
+				 		RefreshVariantRefs();
 					}),
 					FCanExecuteAction::CreateLambda([MatchingVariants]() -> bool
 					{
@@ -626,7 +682,7 @@ TSharedPtr<SWidget> SRigVMVariantWidget::CreateDefaultVariantRefContextMenu(cons
 							FPlatformApplicationMisc::ClipboardPaste(TextToImport);
 						 	const FGuid GuidToCheck(TextToImport);
 					 		BuildData->JoinVariantSet(InVariantRef, GuidToCheck);
-							RebuildVariantRefList();
+							RefreshVariantRefs();
 						}),
 						FCanExecuteAction::CreateLambda([InVariantRef]() -> bool
 						{

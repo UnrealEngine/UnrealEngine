@@ -286,7 +286,9 @@ FRigVMGraphFunctionHeader URigVMLibraryNode::GetFunctionHeader(IRigVMGraphFuncti
 
 	if (!Header.Variant.Guid.IsValid())
 	{
-		Header.Variant.Guid = FRigVMVariant::GenerateGUID();
+		// Derive the guid from the path, so that callers get the same value on every call.
+		// URigVMBuildData::GatherAllFunctionVariantRefs derives the same guid for a loaded function with no variant.
+		Header.Variant.Guid = FRigVMVariant::GenerateGUID(GetPathName());
 	}
 
     Header.Name = GetFName();
