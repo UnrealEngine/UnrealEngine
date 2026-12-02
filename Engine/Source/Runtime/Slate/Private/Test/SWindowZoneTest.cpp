@@ -120,6 +120,8 @@ namespace
 		TSharedRef<SWindow> Result = SNew(SWindow)
 			.UseOSWindowBorder(bUseOSWindowBorder)
 			.ClientSize(FVector2f(WindowSize, WindowSize))
+			// FTestPositions assume a WindowSize window: don't scale it by the DPI of the monitor it opens on.
+			.AdjustInitialSizeAndPositionForDPIScale(false)
 			.ScreenPosition(FVector2f(256, 256))
 			.CreateTitleBar(false)
 			.SizingRule(SizingRule)
@@ -143,6 +145,8 @@ namespace
 		TSharedRef<SWindow> Result = SNew(SWindow)
 			.UseOSWindowBorder(bUseOSWindowBorder)
 			.ClientSize(FVector2f(WindowSize, WindowSize))
+			// FTestPositions assume a WindowSize window: don't scale it by the DPI of the monitor it opens on.
+			.AdjustInitialSizeAndPositionForDPIScale(false)
 			.ScreenPosition(FVector2f(100, 100))
 			.CreateTitleBar(false)
 			.SizingRule(SizingRule)
