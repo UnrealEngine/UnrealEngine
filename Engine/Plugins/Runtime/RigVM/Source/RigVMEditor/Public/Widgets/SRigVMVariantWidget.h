@@ -7,6 +7,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/SToolTip.h"
+#include "EditorUndoClient.h"
 #include "RigVMCore/RigVMVariant.h"
 #include "Widgets/SRigVMVariantTagWidget.h"
 
@@ -66,7 +67,7 @@ private:
 	FRigVMVariantWidget_OnContextMenu OnContextMenu;
 };
 
-class SRigVMVariantWidget : public SBox
+class SRigVMVariantWidget : public SBox, public FSelfRegisteringEditorUndoClient
 {
 public:
 	
@@ -79,6 +80,9 @@ public:
 	}
 	SLATE_ATTRIBUTE(FRigVMVariant, Variant)
 	SLATE_ATTRIBUTE(FRigVMVariantRef, SubjectVariantRef)
+	// Read on the first tick and after a split or join. Also read on the next tick after a Variant guid change,
+	// an undo or redo, or the end of the asset registry scan.
+	// The query can be expensive, so the widget does not poll it every frame.
 	SLATE_ATTRIBUTE(TArray<FRigVMVariantRef>, VariantRefs)
 	SLATE_ATTRIBUTE(FRigVMVariantWidgetContext, Context)
 	SLATE_EVENT(FRigVMVariantWidget_OnVariantChanged, OnVariantChanged)
@@ -99,6 +103,12 @@ public:
 	UE_API void Construct(const FArguments& InArgs);
 
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	// FEditorUndoClient interface
+	// An undo or redo can change the variants of any function in the list, not only the subject.
+	// The refresh runs on the next tick.
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
 
 private:
 
@@ -129,6 +139,10 @@ private:
 	UE_API TSharedRef<ITableRow> GenerateVariantTreeRow(TSharedPtr<FVariantTreeRowInfo> InRowInfo, const TSharedRef<STableViewBase>& OwnerTable);
 	UE_API void GetChildrenForVariantInfo(TSharedPtr<FVariantTreeRowInfo> InInfo, TArray<TSharedPtr<FVariantTreeRowInfo>>& OutChildren);
 	UE_API TSharedPtr<SWidget> CreateDefaultVariantRefRow(const FRigVMVariantRef& InVariantRef) const;
+	// Queries the variant refs and rebuilds the list if they changed. The query can scan the asset registry, so do not call this on every frame.
+	void RefreshVariantRefs();
+	// A widget built during the initial asset registry scan sees only the assets found so far.
+	void HandleAssetRegistryFilesLoaded();
 	UE_API void RebuildVariantRefList();
 	UE_API const FSlateBrush* GetThumbnailBorder(TSharedRef<SBorder> InThumbnailBorder) const;
 	UE_API TSharedPtr<SWidget> OnVariantRefTreeContextMenu();
@@ -147,6 +161,11 @@ private:
 	TArray<FRigVMVariantRef> VariantRefs;
 	TArray<TSharedPtr<FVariantTreeRowInfo>> VariantTreeRowInfos;
 	uint32 VariantRefHash;
+	// The subject variant guid at the last refresh. A change means the matching variants can have changed too.
+	FGuid RefreshedVariantGuid;
+	// Set by Construct and by the undo and asset registry callbacks. The next tick refreshes the variant refs.
+	bool bRefreshPending = false;
+	FDelegateHandle AssetRegistryFilesLoadedHandle;
 	TSharedPtr<SVerticalBox> VariantRefListBox;
 	TSharedPtr<STreeView<TSharedPtr<FVariantTreeRowInfo>>> VariantRefTreeView;
 	TAttribute<FRigVMVariantWidgetContext> ContextAttribute;

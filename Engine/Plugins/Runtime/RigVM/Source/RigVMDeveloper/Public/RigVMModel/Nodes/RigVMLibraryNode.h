@@ -68,6 +68,9 @@ public:
 	// Stamped into the header by GetFunctionHeader so references resolve arguments by Guid, not name.
 	UE_API virtual FGuid GetArgumentGuidForPin(const URigVMPin* InPin) const;
 
+	// The variant guid comes from the function library or the function store. With neither, it is derived from the node path,
+	// so it is the same on every call. If the function store holds the function with no variant guid, a new random guid is
+	// stored there and returned.
 	UE_API FRigVMGraphFunctionHeader GetFunctionHeader(IRigVMGraphFunctionHost* InHostObject = nullptr) const;
 	
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
