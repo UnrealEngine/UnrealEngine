@@ -1701,6 +1701,25 @@ TMap<FTopLevelAssetPath, TSet<FName>> ResolveFilterTags(Impl::FFilterTagRules& I
 	return Result;
 }
 
+#if WITH_EDITOR
+/** Returns the class path that class CoreRedirects resolve a saved asset class path to, as FLinkerLoad::FindNewPathNameForClass does for an instance. */
+static FTopLevelAssetPath GetRedirectedAssetClassPath(const FTopLevelAssetPath& AssetClassPath)
+{
+	const FCoreRedirectObjectName OldName(AssetClassPath);
+	FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, OldName);
+	if (NewName == OldName)
+	{
+		NewName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, OldName);
+	}
+	// A new name without a package is resolved by the loader against the loaded classes, which may not exist yet; keep the saved path.
+	if (NewName.PackageName.IsNone() || NewName.ObjectName.IsNone() || !NewName.OuterName.IsNone())
+	{
+		return AssetClassPath;
+	}
+	return FTopLevelAssetPath(NewName.PackageName, NewName.ObjectName);
+}
+#endif
+
 }
 
 uint64 FAssetRegistryImpl::GetCurrentGeneratorClassesVersionNumber()
@@ -8175,6 +8194,9 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		}
 
 #if WITH_EDITOR
+		// Assets keep their saved class path until resaved, so store the path CoreRedirects resolve it to; class queries then find them.
+		BackgroundResult->AssetClassPath = Utils::GetRedirectedAssetClassPath(BackgroundResult->AssetClassPath);
+
 		// Resolve the package's on-disk versions so tag upgraders can gate their work.
 		// The package data is gathered alongside the asset but ingested into State in a later loop, so prefer the
 		// same-tick dependency results and fall back to State for reprocessed/deferred assets.
