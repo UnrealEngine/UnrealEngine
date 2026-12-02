@@ -272,13 +272,13 @@ namespace verse
 		if (SharedBodyInstance.IsValid())
 		{
 			// This appears to never be shared with other instances, modify if that changes
-			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FBodyInstance) + sizeof(SharedPointerInternals::TReferenceControllerBase<ESPMode::ThreadSafe>));
+			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FBodyInstance) + TSharedPtr<FBodyInstance>::GetReferenceControllerSize());
 			SharedBodyInstance->GetBodyInstanceResourceSizeEx(CumulativeResourceSize);
 		}
 		if (ChaosUserData.IsValid())
 		{
 			// This appears to never be shared with other instances
-			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FEntityComponentChaosData) + sizeof(SharedPointerInternals::TReferenceControllerBase<ESPMode::ThreadSafe>));
+			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FEntityComponentChaosData) + TSharedPtr<FEntityComponentChaosData>::GetReferenceControllerSize());
 		}
 	}
 

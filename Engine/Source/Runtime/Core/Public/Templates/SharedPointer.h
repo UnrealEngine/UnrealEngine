@@ -540,6 +540,15 @@ public:
 		return SharedReferenceCount.IsUnique();
 	}
 
+	/**
+	 * Returns the reference-counting overhead of a shared pointer's controller block, for use in memory reporting.
+	 * This excludes the object and anything else the block may also store, such as a custom deleter.
+	 */
+	[[nodiscard]] UE_REWRITE static constexpr SIZE_T GetReferenceControllerSize()
+	{
+		return sizeof(SharedPointerInternals::TReferenceControllerBase<Mode>);
+	}
+
 	/////////////////////////////////////////////////////
 	// Start - intrusive TOptional<TSharedRef> state //
 	/////////////////////////////////////////////////////
@@ -1176,6 +1185,15 @@ public:
 	[[nodiscard]] UE_REWRITE bool IsUnique() const
 	{
 		return SharedReferenceCount.IsUnique();
+	}
+
+	/**
+	 * Returns the reference-counting overhead of a shared pointer's controller block, for use in memory reporting.
+	 * This excludes the object and anything else the block may also store, such as a custom deleter.
+	 */
+	[[nodiscard]] UE_REWRITE static constexpr SIZE_T GetReferenceControllerSize()
+	{
+		return sizeof(SharedPointerInternals::TReferenceControllerBase<Mode>);
 	}
 
 	/**
