@@ -554,7 +554,16 @@ namespace Metasound
 		UE_API Audio::FAudioBufferTable* GetOrCreateBufferTable(const FOperatorSettings& InSettings, FName InOwner);
 
 		// Correct only while the +1 in SetGraph and the -1 before caching stay paired.
-		UE_API void AdjustGraphOutputConsumers(int32 InDelta);
+		UE_API void BufferTableAdjustGraphOutputConsumers(int32 InDelta);
+
+		// Hosts read graph outputs after OnGenerateAudio, so their rows outlive the end-of-block sweep while they are bound.
+		UE_API void BufferTableSetGraphOutputsRetained(bool bInRetained);
+
+		// Taken before a dynamic edit replaces the graph's outputs, for BufferTableUpdateRetainedGraphOutputs.
+		UE_API TArray<FAnyDataReference> BufferTableGatherRetainedGraphOutputs() const;
+
+		// After a dynamic edit changes the graph's outputs, the buffer table keeps the new outputs' rows past the block and stops keeping the old ones', so a host never reads a recycled row.
+		UE_API void BufferTableUpdateRetainedGraphOutputs(TConstArrayView<FAnyDataReference> InPreviousOutputs);
 
 		Audio::FAudioBufferTableRef BufferTable;
 

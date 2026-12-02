@@ -159,6 +159,7 @@ namespace Audio
 		// here: FindLiveRow rejects it on the table id before it ever indexes Rows.
 		Rows.Reset();
 		Rows.AddDefaulted(InNumRows);
+		RetainedRows.Init(false, InNumRows);
 
 		FreeRows.Reset();
 		FreeRows.Reserve(InNumRows);
@@ -243,6 +244,7 @@ namespace Audio
 
 		InOutHandle.RowIndex = RowIndex;
 		InOutHandle.Generation = Row.Generation;
+		MarkRowIfRetained(InOutHandle);
 
 		return Row.GetMutableSamples();
 	}
@@ -274,6 +276,7 @@ namespace Audio
 
 		InOutHandle.RowIndex = CloneIndex;
 		InOutHandle.Generation = CloneRow.Generation;
+		MarkRowIfRetained(InOutHandle);
 
 		++NumClones;
 
@@ -292,8 +295,14 @@ namespace Audio
 		check(FreeRows.Num() == Rows.Num());
 	}
 
-	void FAudioBufferTable::RecycleAllRows()
+	void FAudioBufferTable::RecycleAllRows(const ERecycleRows InRecycle)
 	{
+		if (InRecycle == ERecycleRows::KeepRetained)
+		{
+			RecycleUnretainedRows();
+			return;
+		}
+
 #if !UE_BUILD_SHIPPING
 		// Kept through one more block, so a pointer cached before the previous sweep still reads poison, not freed memory.
 		// Swapped rather than moved, so neither array reallocates on the render thread each block.
@@ -315,6 +324,43 @@ namespace Audio
 		AudioBufferMemory::PublishRowCounts(UnpublishedResidentBytes, UnpublishedNumAllocations);
 		UnpublishedResidentBytes = 0;
 		UnpublishedNumAllocations = 0;
+	}
+
+	void FAudioBufferTable::SetRetained(FAudioBufferHandle& InOutHandle, const bool bInRetained)
+	{
+		InOutHandle.bRetained = bInRetained;
+		if (bInRetained && FindLiveRow(InOutHandle) != nullptr)
+		{
+			MarkRowIfRetained(InOutHandle);
+		}
+	}
+
+	void FAudioBufferTable::RecycleUnretainedRows()
+	{
+		// Walked from the end: recycling swaps the last resident row into the freed slot, and that one was already kept.
+		for (int32 Slot = ResidentRows.Num() - 1; Slot >= 0; --Slot)
+		{
+			const int32 RowIndex = ResidentRows[Slot];
+			if (!RetainedRows.IsValidIndex(RowIndex) || !RetainedRows[RowIndex])
+			{
+				RecycleRow(RowIndex);
+			}
+		}
+	}
+
+	void FAudioBufferTable::MarkRowIfRetained(const FAudioBufferHandle& InHandle)
+	{
+		if (!InHandle.bRetained)
+		{
+			return;
+		}
+
+		// Rows grow on demand, so the bits catch up here rather than in TakeFreeRow.
+		if (!RetainedRows.IsValidIndex(InHandle.RowIndex))
+		{
+			RetainedRows.SetNum(Rows.Num(), false);
+		}
+		RetainedRows[InHandle.RowIndex] = true;
 	}
 
 	void FAudioBufferTable::Forward(const FAudioBufferHandle& InSource, FAudioBufferHandle& InOutDestination)
@@ -350,6 +396,7 @@ namespace Audio
 
 		InOutDestination.RowIndex = InSource.RowIndex;
 		InOutDestination.Generation = InSource.Generation;
+		MarkRowIfRetained(InOutDestination);
 	}
 
 	bool FAudioBufferTable::CanClaim(const FAudioBufferHandle& InHandle) const
@@ -404,6 +451,7 @@ namespace Audio
 
 		InOutDestination.RowIndex = RowIndex;
 		InOutDestination.Generation = InOutSource.Generation;
+		MarkRowIfRetained(InOutDestination);
 
 		InOutSource.RowIndex = INDEX_NONE;
 		InOutSource.Generation = 0;
@@ -577,6 +625,10 @@ namespace Audio
 		Row.LiveConsumers = 0;
 		Row.ShareCount = 0;
 		Row.OwnerId = FNameEntryId();
+		if (RetainedRows.IsValidIndex(InRowIndex))
+		{
+			RetainedRows[InRowIndex] = false;
+		}
 
 		// Nothing is told, and nothing repairs the handles still referring to this row. They compare their
 		// generation against this one at next use and read absent, which is the same state as

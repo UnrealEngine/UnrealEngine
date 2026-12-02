@@ -3,6 +3,7 @@
 #include "DSP/AudioBufferLifetime.h"
 
 #include "AudioParameter.h"
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundGeneratorBuilder.h"
@@ -12,6 +13,7 @@
 #include "MetasoundOutputNode.h"
 #include "MetasoundOperatorCache.h"
 #include "MetasoundParameterTransmitter.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundRouter.h"
 #include "MetasoundThreadLocalDebug.h"
 #include "MetasoundTrace.h"
@@ -230,6 +232,14 @@ FAutoConsoleVariableRef CVarMetaSoundReleaseGraphDataOnSetGraph(
 	TEXT("Default: true (set false to restore the previous behavior)"),
 	ECVF_Default);
 
+static bool bMetaSoundSweepAudioBufferTableAtEndOfBlock = false;
+FAutoConsoleVariableRef CVarMetaSoundSweepAudioBufferTableAtEndOfBlock(
+	TEXT("au.AudioBuffer.SweepAtEndOfBlock"),
+	bMetaSoundSweepAudioBufferTableAtEndOfBlock,
+	TEXT("A generator returns its buffer table rows at the end of each block as well as the start of the next, keeping only its graph outputs' rows between blocks. Read every block.\n")
+	TEXT("Default: false"),
+	ECVF_Default);
+
 FAutoConsoleVariableRef CVarMetaSoundEnableParameterQueueSingleConsumerGuard(
 	TEXT("au.MetaSound.Parameter.EnableSingleConsumerGuard"),
 	Metasound::ConsoleVariables::bEnableParameterQueueSingleConsumerGuard,
@@ -270,6 +280,27 @@ namespace Metasound
 		bool HasOneShotInterface(const FVertexInterface& Interface)
 		{
 			return Interface.GetOutputInterface().Contains(Frontend::SourceOneShotInterface::Outputs::OnFinished);
+		}
+
+		// Only the two types that take a buffer table hold rows, matched the way the builder finds the generator's outputs.
+		void SetRetained(const FAnyDataReference& InOutputRef, const bool bInRetained)
+		{
+			if (!InOutputRef.CanReceiveAudioBufferTable())
+			{
+				return;
+			}
+
+			const FName& TypeName = InOutputRef.GetDataTypeName();
+			if (TypeName == GetMetasoundDataTypeName<FAudioBuffer>())
+			{
+				static_cast<FAudioBuffer*>(InOutputRef.GetRaw())->SetRetained(bInRetained);
+			}
+			else if (IsCastable(TypeName, GetMetasoundDataTypeName<FChannelAgnosticType>()))
+			{
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				static_cast<FChannelAgnosticType*>(InOutputRef.GetRaw())->SetRetained(bInRetained);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			}
 		}
 	}
 
@@ -427,7 +458,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// The generator reads every graph output itself, so it counts as one more consumer than the builder
 	// saw. Paired with the -1 before an operator goes back to the cache: without that, each reuse ran
 	// SetGraph again and added another.
-	void FMetasoundGenerator::AdjustGraphOutputConsumers(int32 InDelta)
+	void FMetasoundGenerator::BufferTableAdjustGraphOutputConsumers(int32 InDelta)
 	{
 		// Every table-capable graph output, not only the ones interleaved every block - side data the host
 		// may fetch counts too. Over-counting only costs a fast path; under-counting lets a row be
@@ -454,6 +485,55 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (PredictedConsumers > 0)
 			{
 				OutputRef->SetPredictedConsumers(PredictedConsumers + InDelta);
+			}
+		}
+	}
+
+	// Set regardless of the sweep cvar, so flipping it needs no rebuild.
+	void FMetasoundGenerator::BufferTableSetGraphOutputsRetained(bool bInRetained)
+	{
+		for (const VertexDataPrivate::FOutputBinding& Binding : VertexInterfaceData.GetOutputs())
+		{
+			if (const FAnyDataReference* OutputRef = Binding.GetDataReference())
+			{
+				MetasoundGeneratorPrivate::SetRetained(*OutputRef, bInRetained);
+			}
+		}
+	}
+
+	TArray<FAnyDataReference> FMetasoundGenerator::BufferTableGatherRetainedGraphOutputs() const
+	{
+		// Copied, because replacing the outputs can drop the last reference to an old object.
+		TArray<FAnyDataReference> Outputs;
+		for (const VertexDataPrivate::FOutputBinding& Binding : VertexInterfaceData.GetOutputs())
+		{
+			if (const FAnyDataReference* OutputRef = Binding.GetDataReference(); OutputRef != nullptr && OutputRef->CanReceiveAudioBufferTable())
+			{
+				Outputs.Add(*OutputRef);
+			}
+		}
+		return Outputs;
+	}
+
+	void FMetasoundGenerator::BufferTableUpdateRetainedGraphOutputs(TConstArrayView<FAnyDataReference> InPreviousOutputs)
+	{
+		// One edit can replace more than the vertex it names, so the whole old set is compared with the new one.
+		TSet<const void*> CurrentObjects;
+		for (const VertexDataPrivate::FOutputBinding& Binding : VertexInterfaceData.GetOutputs())
+		{
+			if (const FAnyDataReference* OutputRef = Binding.GetDataReference())
+			{
+				CurrentObjects.Add(OutputRef->GetRaw());
+				MetasoundGeneratorPrivate::SetRetained(*OutputRef, true);
+			}
+		}
+
+		// One data object can back several outputs, so an old one keeps its flag while any output still binds it.
+		for (const FAnyDataReference& PreviousRef : InPreviousOutputs)
+		{
+			if (!CurrentObjects.Contains(PreviousRef.GetRaw()))
+			{
+				MetasoundGeneratorPrivate::SetRetained(PreviousRef, false);
 			}
 		}
 	}
@@ -602,7 +682,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TEXT("MetaSound generator has %d expected channels but no audio output configured (GraphOutputAudio=%d, CatOutput=%s)"),
 			NumChannels, GraphOutputAudio.Num(), GraphCatOutput.IsSet() ? TEXT("set") : TEXT("unset"));
 
-		AdjustGraphOutputConsumers(1);
+		BufferTableAdjustGraphOutputConsumers(1);
+		BufferTableSetGraphOutputsRetained(true);
 
 		GraphAnalyzer = MoveTemp(InData->GraphAnalyzer);
 
@@ -661,6 +742,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			VertexInterfaceChangesSinceLastBroadcast.Add({ Binding.GetVertex().VertexName, EMetasoundFrontendClassType::Output, EVertexInterfaceChangeType::Removed });
 		}
 
+		BufferTableSetGraphOutputsRetained(false);
 		RootExecuter.ReleaseOperator();
 		VertexInterfaceData = FVertexInterfaceData();
 		GraphOutputAudio.Reset();
@@ -882,6 +964,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				MetasoundGeneratorPrivate::FBlockRenderScope RuntimelBlockRenderScope(RenderTimer.Get());
 				RootExecuter.PostExecute();
 
+				if (bMetaSoundSweepAudioBufferTableAtEndOfBlock && BufferTable.IsValid())
+				{
+					BufferTable->RecycleAllRows(Audio::ERecycleRows::KeepRetained);
+				}
 				if (BufferTable.IsValid())
 				{
 					// The resident-bytes stat is read between blocks, so this block's rows have to be in it by now.
@@ -1284,7 +1370,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// Hand back the consumer SetGraph added. Outside the EnvironmentPtr guard below, so an
 				// operator cached without one still leaves its counts as the builder set them.
-				AdjustGraphOutputConsumers(-1);
+				BufferTableAdjustGraphOutputConsumers(-1);
 
 				// give the operator a chance to reduce its memory footprint before being cached
 				// in the future this should be a conanical phase of an operator's lifecycle (i.e. Reset, Execute, Hybernate)
@@ -1419,7 +1505,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FMetasoundDynamicGraphGenerator::OnOutputAdded(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InGraphOutputs)
 	{
 		MetasoundGeneratorPrivate::LogErrorIfIsAudioVertex(InVertexName, TEXT("The MetaSound Generator cannot dynamically add audio outputs"));
+		const TArray<FAnyDataReference> PreviousOutputs = BufferTableGatherRetainedGraphOutputs();
 		VertexInterfaceData.GetOutputs() = InGraphOutputs;
+		BufferTableUpdateRetainedGraphOutputs(PreviousOutputs);
 
 		if (Frontend::SourceOneShotInterface::Outputs::OnFinished == InVertexName)
 		{
@@ -1434,7 +1522,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FMetasoundDynamicGraphGenerator::OnOutputUpdated(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InGraphOutputs)
 	{
+		const TArray<FAnyDataReference> PreviousOutputs = BufferTableGatherRetainedGraphOutputs();
 		VertexInterfaceData.GetOutputs() = InGraphOutputs;
+		BufferTableUpdateRetainedGraphOutputs(PreviousOutputs);
 
 		// If it's an output audio buffer, update the internal reference	
 		int32 AudioOutputIndex = AudioOutputNames.IndexOfByKey(InVertexName);
@@ -1469,7 +1559,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		MetasoundGeneratorPrivate::LogErrorIfIsAudioVertex(InVertexName, TEXT("The MetaSound Generator cannot dynamically remove audio outputs"));
 
+		const TArray<FAnyDataReference> PreviousOutputs = BufferTableGatherRetainedGraphOutputs();
 		VertexInterfaceData.GetOutputs() = InGraphOutputs;
+		BufferTableUpdateRetainedGraphOutputs(PreviousOutputs);
 		VertexInterfaceChangesSinceLastBroadcast.Add({ InVertexName, EMetasoundFrontendClassType::Output, EVertexInterfaceChangeType::Removed });
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bVertexInterfaceHasChanged.store(true);

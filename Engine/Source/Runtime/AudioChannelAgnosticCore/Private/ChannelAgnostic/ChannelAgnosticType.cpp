@@ -37,7 +37,22 @@ namespace Audio
 			for (int32 Index = 0; Index < NumChannelsPrivate; ++Index)
 			{
 				ChannelHandles[Index] = Table->CreateHandle(PredictedConsumers);
+				Table->SetRetained(ChannelHandles[Index], bRetained);
 			}
+		}
+	}
+
+	void FChannelAgnosticType::SetRetained(const bool bInRetained)
+	{
+		bRetained = bInRetained;
+		if (Table == nullptr)
+		{
+			return;
+		}
+
+		for (FAudioBufferHandle& Handle : ChannelHandles)
+		{
+			Table->SetRetained(Handle, bInRetained);
 		}
 	}
 

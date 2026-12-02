@@ -78,11 +78,26 @@ namespace Metasound
 
 		DeliveredTable = NewTable;
 
+		// The same table back keeps the handle, and a SetRetained while detached never reached it.
+		if (DeliveredTable != nullptr && DeliveredTable->GetTableId() == Handle.GetTableId())
+		{
+			DeliveredTable->SetRetained(Handle, bRetained);
+		}
+
 		// Never written, so there is nothing to keep: a table writes into a row, and without one the first write sizes
 		// the inline storage again.
 		if (DeliveredTable != nullptr && !Handle.IsBound())
 		{
 			Buffer.Empty();
+		}
+	}
+
+	void FAudioBuffer::SetRetained(const bool bInRetained)
+	{
+		bRetained = bInRetained;
+		if (DeliveredTable != nullptr && DeliveredTable->GetTableId() == Handle.GetTableId())
+		{
+			DeliveredTable->SetRetained(Handle, bInRetained);
 		}
 	}
 
@@ -398,6 +413,7 @@ namespace Metasound
 			if (DeliveredTable->GetTableId() != Handle.GetTableId())
 			{
 				Handle = DeliveredTable->CreateHandle(PredictedConsumers);
+				DeliveredTable->SetRetained(Handle, bRetained);
 				Buffer.Empty();
 			}
 

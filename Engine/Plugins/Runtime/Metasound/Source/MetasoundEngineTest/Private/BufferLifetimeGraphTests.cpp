@@ -80,6 +80,8 @@ namespace Metasound::Test::BufferLifetimeGraphs
 		const EngineTest::FScopedBufferTableLever Lever(1);
 		// No audio wall clock here, so a cold DDC leaves the players silent for longer than any block budget.
 		const FScopedCVar<int32> BlockingChunkLoads(TEXT("au.streamcaching.ForceBlockForLoad"), 1);
+		// Rows held between blocks are the measure here, and the end-of-block sweep would leave only the graph output's.
+		const FScopedCVar<bool> NoEndOfBlockSweep(TEXT("au.AudioBuffer.SweepAtEndOfBlock"), false, "IdlePlayersCostNothing");
 
 		USoundWave* Wave = LoadObject<USoundWave>(nullptr, TestWavePath);
 		UTEST_NOT_NULL(FString::Printf(TEXT("Loaded '%s'"), TestWavePath), Wave);

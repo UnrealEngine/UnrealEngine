@@ -153,6 +153,10 @@ namespace Audio
 		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
 		UE_API void NotifyConsumerFinished() const;
 
+		// The host reads this output after execute, so its row survives RecycleAllRows(KeepRetained); the next RecycleAllRows frees it. Covers every channel's row.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API void SetRetained(const bool bInRetained = true);
+
 	private:
 		friend class FChannelAgnosticUtils;
 
@@ -163,6 +167,8 @@ namespace Audio
 		FAudioBufferTable* Table = nullptr;
 
 		int32 PredictedConsumers = 0;
+
+		bool bRetained = false;
 
 		const FChannelTypeFamily* Type = nullptr;	// Keep this as pointer internally for easy of copying.
 		int32 NumFramesPrivate = 0;

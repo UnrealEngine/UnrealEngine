@@ -134,6 +134,9 @@ namespace Metasound
 			// silence for the latter, so this, not an empty view, is what a node checks to leave its own output absent.
 			[[nodiscard]] METASOUNDGRAPHCORE_API bool IsAbsent() const;
 
+			// The host reads this output after execute, so its row survives RecycleAllRows(KeepRetained); the next RecycleAllRows frees it.
+			METASOUNDGRAPHCORE_API void SetRetained(const bool bInRetained = true);
+
 			inline void SetPredictedConsumers(int32 InPredictedConsumers)
 			{
 				PredictedConsumers = InPredictedConsumers;
@@ -251,6 +254,8 @@ namespace Metasound
 			int32 NumSamples = 0;
 
 			int32 PredictedConsumers = 0;
+
+			bool bRetained = false;
 
 			Audio::FAudioBufferTable* DeliveredTable = nullptr;
 	};

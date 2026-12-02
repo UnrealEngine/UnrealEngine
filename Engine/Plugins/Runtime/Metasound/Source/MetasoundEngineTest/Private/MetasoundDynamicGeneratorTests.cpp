@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/AnyOf.h"
 #include "BufferTableLeverScope.h"
 #include "DSP/AudioBufferLifetime.h"
+#include "EngineTestMetaSoundAutomatedNodeTest.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundPolymorphic.h"
+#include "MetasoundStandardNodesNames.h"
 
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -142,6 +146,16 @@ namespace Metasound::Test::Generator::Dynamic
 		{
 			Transactor.RemoveOutputDataSource(Name);
 			Transactor.RemoveNode(NodeGuid);
+		}
+
+		bool AddNode(const FGuid& NodeGuid, TUniquePtr<INode> Node)
+		{
+			return Node.IsValid() && Transactor.AddNode(NodeGuid, MoveTemp(Node));
+		}
+
+		void AddDataEdge(const FGuid& FromNode, const FVertexName& FromVertex, const FGuid& ToNode, const FVertexName& ToVertex)
+		{
+			Transactor.AddDataEdge(FromNode, FromVertex, ToNode, ToVertex);
 		}
 
 		void Execute()
@@ -295,6 +309,83 @@ namespace Metasound::Test::Generator::Dynamic
 			Table->GetNumRows(), Table->GetNumFrames(), Table->GetPeakResidentRows(), Table->GetNumRowsMaterialized()));
 		UTEST_EQUAL("Without CAT nothing wrote a row", Table->GetNumRowsMaterialized(), 0);
 
+		return true;
+	}
+
+	namespace Private
+	{
+		struct FAddedOutputRender
+		{
+			TArray<float> OutputAfterRender;
+			int32 RowsHeldWhileBound = INDEX_NONE;
+			int32 RowsHeldAfterRemoval = INDEX_NONE;
+			bool bRendered = false;
+		};
+
+		// A Sine wired to an output added mid-play, read the way a host reads it, then the output removed again.
+		FAddedOutputRender RenderAddedOutput(FAutomationTestBase& InTest, const bool bInSweepAtEndOfBlock)
+		{
+			FAddedOutputRender Result;
+			const EngineTest::FScopedBufferTableLever Lever(1);
+			const FScopedCVar<bool> Sweep(TEXT("au.AudioBuffer.SweepAtEndOfBlock"), bInSweepAtEndOfBlock, "DynamicGeneratorSweepTest");
+			if (!InTest.TestTrue(TEXT("Found au.AudioBuffer.UseTable"), Lever.IsValid()))
+			{
+				return Result;
+			}
+
+			FDynamicGeneratorBuilder GeneratorBuilder{ 48000, 480 };
+			GeneratorBuilder.Execute();
+
+			const FVertexName OutName = "AddedOut";
+			const FGuid SineGuid = FGuid::NewGuid();
+			const FGuid OutGuid = FGuid::NewGuid();
+			if (!InTest.TestTrue(TEXT("Added a Sine"), GeneratorBuilder.AddNode(SineGuid, EngineTest::CreateNodeWithHighestMinorVersion({ StandardNodes::Namespace, TEXT("Sine"), StandardNodes::AudioVariant })))
+				|| !InTest.TestTrue(TEXT("Added an audio output"), GeneratorBuilder.AddOutput<FAudioBuffer>(OutName, OutGuid)))
+			{
+				return Result;
+			}
+			GeneratorBuilder.AddDataEdge(SineGuid, TEXT("Audio"), OutGuid, OutName);
+
+			constexpr int32 NumBlocks = 4;
+			for (int32 Block = 0; Block < NumBlocks; ++Block)
+			{
+				GeneratorBuilder.Execute();
+			}
+
+			const Audio::FAudioBufferTable* Table = GeneratorBuilder.Generator.GetBufferTable();
+			const TOptional<FAudioBufferReadRef> Output = GeneratorBuilder.Generator.GetOutputReadReference<FAudioBuffer>(OutName);
+			if (!InTest.TestNotNull(TEXT("The generator leased a table"), Table) || !InTest.TestTrue(TEXT("Found the added output"), Output.IsSet()))
+			{
+				return Result;
+			}
+			Result.RowsHeldWhileBound = Table->GetNumResidentRows();
+			Result.OutputAfterRender = TArray<float>((*Output)->GetView());
+
+			GeneratorBuilder.RemoveOutput(OutName, OutGuid);
+			GeneratorBuilder.Execute();
+			GeneratorBuilder.Execute();
+			Result.RowsHeldAfterRemoval = Table->GetNumResidentRows();
+
+			Result.bRendered = true;
+			return Result;
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMetasoundGeneratorDynamicSweepKeepsAddedOutputTest,
+		"Audio.Metasound.Generator.Dynamic.SweepAtEndOfBlockKeepsAddedOutput",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMetasoundGeneratorDynamicSweepKeepsAddedOutputTest::RunTest(const FString& Parameters)
+	{
+		const Private::FAddedOutputRender Held = Private::RenderAddedOutput(*this, false);
+		const Private::FAddedOutputRender Swept = Private::RenderAddedOutput(*this, true);
+		UTEST_TRUE("Both renders ran", Held.bRendered && Swept.bRendered);
+
+		UTEST_EQUAL("With the sweep, the added output's row is held between blocks", Swept.RowsHeldWhileBound, 1);
+		UTEST_EQUAL("The added output reads a full block after OnGenerateAudio", Swept.OutputAfterRender.Num(), 480);
+		UTEST_TRUE("And reads what the generator rendered", Swept.OutputAfterRender == Held.OutputAfterRender);
+		UTEST_TRUE("The output is not silence", Algo::AnyOf(Swept.OutputAfterRender, [](const float InSample) { return InSample != 0.0f; }));
+		UTEST_EQUAL("Once the output is removed, the sweep returns the Sine's row too", Swept.RowsHeldAfterRemoval, 0);
 		return true;
 	}
 

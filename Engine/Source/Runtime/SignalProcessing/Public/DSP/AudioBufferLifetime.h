@@ -5,6 +5,7 @@
 #include <atomic>
 
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -45,6 +46,14 @@ namespace Audio
 	// Unique ptr with Custom deleter (above)
 	using FAudioBufferSamples = TUniquePtr<float[], FAudioBufferSamplesDeleter>;
 
+	enum class ERecycleRows : uint8
+	{
+		All,
+
+		/** Spares rows a retained handle is bound to. */
+		KeepRetained,
+	};
+
 	enum class EAudioBufferInit : uint8
 	{
 		/**
@@ -77,6 +86,7 @@ namespace Audio
 			, RowIndex(InOther.RowIndex)
 			, Generation(InOther.Generation)
 			, PredictedConsumers(InOther.PredictedConsumers)
+			, bRetained(InOther.bRetained)
 			, OwnerId(InOther.OwnerId)
 		{
 			InOther.Forget();
@@ -92,6 +102,7 @@ namespace Audio
 				RowIndex = InOther.RowIndex;
 				Generation = InOther.Generation;
 				PredictedConsumers = InOther.PredictedConsumers;
+				bRetained = InOther.bRetained;
 				OwnerId = InOther.OwnerId;
 				InOther.Forget();
 			}
@@ -139,6 +150,7 @@ namespace Audio
 			RowIndex = INDEX_NONE;
 			Generation = 0;
 			PredictedConsumers = 0;
+			bRetained = false;
 			OwnerId = FName();
 		}
 		
@@ -147,6 +159,7 @@ namespace Audio
 		int32 RowIndex = INDEX_NONE;					// [transient].   		
 		int32 Generation = 0;							// [transient]
 		int32 PredictedConsumers = 0;					// [set at creation, or by FAudioBufferTable::SetPredictedConsumers]
+		bool bRetained = false;							// [set by FAudioBufferTable::SetRetained]
 		FName OwnerId;									// [set once]
 	};
 	
@@ -291,8 +304,19 @@ namespace Audio
 		// Release this handle. This decrements the share count in the row and wipes the handles memory (row index/generation) of this row.
 		SIGNALPROCESSING_API void Release(FAudioBufferHandle& InOutHandle);
 
-		// Recycle ALL rows. (Sweeping) This called in between graph executes and is what frees any allocactions (that aren't marked persistent)
-		SIGNALPROCESSING_API void RecycleAllRows();
+		/**
+		 * Recycle ALL rows. (Sweeping) This called in between graph executes and is what frees any allocactions (that aren't marked persistent).
+		 * KeepRetained is for a host returning rows at the end of a block: it spares the retained rows and is not a block boundary,
+		 * so NumBlocks and the poisoned rows' age are left to the next All.
+		 */
+		SIGNALPROCESSING_API void RecycleAllRows(const ERecycleRows InRecycle = ERecycleRows::All);
+
+		/**
+		 * Keeps the rows this handle is bound to after the block ends, for a reader outside the graph, so
+		 * RecycleAllRows(KeepRetained) leaves them for the next RecycleAllRows to free. Covers the row it holds now and every row it is bound to later. Clearing it only affects later binds: a row already kept stays
+		 * kept until the next RecycleAllRows, since another flagged handle may share it.
+		 */
+		SIGNALPROCESSING_API void SetRetained(FAudioBufferHandle& InOutHandle, const bool bInRetained = true);
 
 		/**
 		 * Adds this table's row allocations and frees since the last call to AudioBufferMemory's process-wide counters. The
@@ -457,6 +481,11 @@ namespace Audio
 		// Bumps the generation, so outstanding handles read absent.
 		void RecycleRow(int32 InRowIndex);
 
+		void RecycleUnretainedRows();
+
+		// Every path that binds a row to a handle ends here, so a retained handle cannot pick up a row the sweep would take.
+		void MarkRowIfRetained(const FAudioBufferHandle& InHandle);
+
 		[[nodiscard]] SIZE_T GetRowBytes() const;
 
 		// Every resident row, without counting a block boundary.
@@ -493,6 +522,9 @@ namespace Audio
 		// serves which vertex.
 		TArray<int32> FreeRows;
 		TArray<int32> ResidentRows;
+
+		// Indexed by row, so the end-of-block sweep is a bit test per resident row. Kept off the row to keep it 32 bytes.
+		TBitArray<> RetainedRows;
 
 #if !UE_BUILD_SHIPPING
 		// Recycled blocks au.AudioBuffer.PoisonRecycledRows keeps alive, filled with NaN: those recycled since the last

@@ -24,6 +24,8 @@ struct FMetaSoundFrontendNodeConfiguration;
 #if WITH_EDITORONLY_DATA
 
 // Forward declare
+struct FMetasoundFrontendClassName;
+
 namespace Audio
 {
 	class FMixerDevice;
@@ -141,6 +143,9 @@ namespace Metasound::EngineTest
 
 	// Create a node from a node registry key
 	TUniquePtr<INode> CreateNodeFromRegistry(const Frontend::FNodeRegistryKey& InNodeRegistryKey);
+
+	// Same lookup as FNodeTestGraphBuilder::AddNode, so a node's minor version bump doesn't break a test. Null if not found.
+	TUniquePtr<INode> CreateNodeWithHighestMinorVersion(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion = 1);
 
 	// Run InRunChecks against each concrete instantiation of InNode: once for a node with a single
 	// default instantiation, or once per configuration declared by the node class's configuration

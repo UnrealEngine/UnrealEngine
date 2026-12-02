@@ -25,16 +25,6 @@
 
 namespace Metasound::EngineTest::RebindableGraphTable
 {
-	// Same lookup as FNodeTestGraphBuilder::AddNode, so a node's minor version bump doesn't break the test.
-	static TUniquePtr<INode> CreateNode(const FMetasoundFrontendClassName& InClassName)
-	{
-		FMetasoundFrontendClass NodeClass;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const bool bFound = Frontend::ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, 1, NodeClass);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return bFound ? CreateNodeFromRegistry(Frontend::FNodeClassRegistryKey(NodeClass.Metadata)) : TUniquePtr<INode>();
-	}
-
 	// The sine's output is an edge inside the graph, so only the graph's own Reset can reach it.
 	static bool CheckResetDeliversTable(FAutomationTestBase& InTest, bool bInRebindable)
 	{
@@ -50,8 +40,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const Audio::FAudioBufferTableRef BuiltTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultSettings.GetNumFramesPerBlock());
 		const Audio::FAudioBufferTableRef ResetTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultSettings.GetNumFramesPerBlock());
 
-		TUniquePtr<INode> Sine = CreateNode({ StandardNodes::Namespace, TEXT("Sine"), StandardNodes::AudioVariant });
-		TUniquePtr<INode> Gain = CreateNode({ StandardNodes::Namespace, TEXT("Multiply"), TEXT("Audio by Float") });
+		TUniquePtr<INode> Sine = CreateNodeWithHighestMinorVersion({ StandardNodes::Namespace, TEXT("Sine"), StandardNodes::AudioVariant });
+		TUniquePtr<INode> Gain = CreateNodeWithHighestMinorVersion({ StandardNodes::Namespace, TEXT("Multiply"), TEXT("Audio by Float") });
 		if (!Sine.IsValid() || !Gain.IsValid())
 		{
 			InTest.AddError(TEXT("Sine and gain nodes were not created"));

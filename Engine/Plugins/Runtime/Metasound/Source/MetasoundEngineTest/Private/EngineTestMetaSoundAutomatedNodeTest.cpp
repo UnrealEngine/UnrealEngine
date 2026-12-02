@@ -696,6 +696,15 @@ namespace Metasound::EngineTest
 	static const FLazyName TestVertexName{"TEXT_VERTEX"};
 	static constexpr FGuid TestNodeID{0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5};
 
+	TUniquePtr<INode> CreateNodeWithHighestMinorVersion(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion)
+	{
+		FMetasoundFrontendClass NodeClass;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bFound = Frontend::ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, InMajorVersion, NodeClass);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return bFound ? CreateNodeFromRegistry(Frontend::FNodeClassRegistryKey(NodeClass.Metadata)) : TUniquePtr<INode>();
+	}
+
 	// Create a node from a node registry key
 	TUniquePtr<INode> CreateNodeFromRegistry(const Frontend::FNodeRegistryKey& InNodeRegistryKey)
 	{
