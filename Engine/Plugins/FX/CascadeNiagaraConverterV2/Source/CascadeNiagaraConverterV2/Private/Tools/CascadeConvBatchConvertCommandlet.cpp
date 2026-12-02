@@ -47,6 +47,7 @@
 #include "UObject/SavePackage.h"
 
 #include "NiagaraComponent.h"
+#include "NiagaraMeshRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSystem.h"
@@ -58,6 +59,7 @@
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
@@ -101,6 +103,9 @@ namespace CascadeConvBatchConvertCommandletPrivate
 	{
 		FSystemSamples Result;
 		TMap<FName, int32> NameUseCounts;
+		// Cascade's renderers multiply every size by the component scale, so report the drawn size.
+		const FTransform& ComponentTransform = Component->GetComponentTransform();
+		const FVector OwnerScale = ComponentTransform.GetScale3D();
 		for (const FParticleEmitterInstance* Instance : Component->EmitterInstances)
 		{
 			if (Instance == nullptr || Instance->SpriteTemplate == nullptr)
@@ -126,14 +131,22 @@ namespace CascadeConvBatchConvertCommandletPrivate
 			}
 
 			Emitter.Count += Instance->ActiveParticles;
+			const UParticleModuleRequired* Required = Instance->CurrentLODLevel != nullptr ? Instance->CurrentLODLevel->RequiredModule.Get() : nullptr;
+			const bool bLocalSpace = Required != nullptr && Required->bUseLocalSpace;
+			// Square sprite alignments draw Size.X on both axes (GetParticleSize).
+			const EParticleScreenAlignment Alignment = Required != nullptr ? Required->ScreenAlignment.GetValue() : PSA_Square;
+			const bool bSquareSprite = Instance->CurrentLODLevel != nullptr && Instance->CurrentLODLevel->TypeDataModule == nullptr && (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend);
 			for (int32 ParticleIndex = 0; ParticleIndex < Instance->ActiveParticles; ++ParticleIndex)
 			{
 				const FBaseParticle& Particle = *reinterpret_cast<const FBaseParticle*>(Instance->ParticleData + Instance->ParticleStride * Instance->ParticleIndices[ParticleIndex]);
 				const float Lifetime = Particle.OneOverMaxLifetime > 0.0f ? 1.0f / Particle.OneOverMaxLifetime : 0.0f;
-				AddValues(Emitter, TEXT("Position"), { float(Particle.Location.X), float(Particle.Location.Y), float(Particle.Location.Z) });
+				// Niagara positions are read in world space; Cascade draws local space through the scaled component transform.
+				const FVector WorldLocation = bLocalSpace ? ComponentTransform.TransformPosition(Particle.Location) : Particle.Location;
+				AddValues(Emitter, TEXT("Position"), { float(WorldLocation.X), float(WorldLocation.Y), float(WorldLocation.Z) });
 				AddValues(Emitter, TEXT("Velocity"), { Particle.Velocity.X, Particle.Velocity.Y, Particle.Velocity.Z });
 				AddValues(Emitter, TEXT("Color"), { Particle.Color.R, Particle.Color.G, Particle.Color.B, Particle.Color.A });
-				AddValues(Emitter, TEXT("Size"), { Particle.Size.X, Particle.Size.Y, Particle.Size.Z });
+				const double SizeY = bSquareSprite ? Particle.Size.X * OwnerScale.X : Particle.Size.Y * OwnerScale.Y;
+				AddValues(Emitter, TEXT("Size"), { float(Particle.Size.X * OwnerScale.X), float(SizeY), float(Particle.Size.Z * OwnerScale.Z) });
 				AddValues(Emitter, TEXT("RotationDegrees"), { FMath::RadiansToDegrees(Particle.Rotation) });
 				AddValues(Emitter, TEXT("NormalizedAge"), { Particle.RelativeTime });
 				AddValues(Emitter, TEXT("Age"), { Particle.RelativeTime * Lifetime });
@@ -143,7 +156,37 @@ namespace CascadeConvBatchConvertCommandletPrivate
 		return Result;
 	}
 
-	FSystemSamples SampleNiagara(const UNiagaraSimCache* SimCache, int32 CacheFrame)
+	// Per emitter, what its renderers multiply SpriteSize and Scale by when drawing.
+	struct FDrawnScale
+	{
+		FVector SpriteSize = FVector::OneVector;
+		FVector Scale = FVector::OneVector;
+	};
+
+	TMap<FString, FDrawnScale> GetNiagaraDrawnScales(const UNiagaraSystem* NiagaraSystem, const FVector& OwnerScale)
+	{
+		TMap<FString, FDrawnScale> Result;
+		for (const FNiagaraEmitterHandle& Handle : NiagaraSystem->GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
+			if (EmitterData == nullptr)
+			{
+				continue;
+			}
+			FDrawnScale& Drawn = Result.FindOrAdd(Handle.GetName().ToString());
+			for (const UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			{
+				// Local-space meshes draw through the owner transform, scale included.
+				if (Cast<UNiagaraMeshRendererProperties>(Renderer) != nullptr && EmitterData->bLocalSpace)
+				{
+					Drawn.Scale = OwnerScale.GetAbs();
+				}
+			}
+		}
+		return Result;
+	}
+
+	FSystemSamples SampleNiagara(const UNiagaraSimCache* SimCache, int32 CacheFrame, const TMap<FString, FDrawnScale>& DrawnScales)
 	{
 		static const FName AttributeNames[] = { FName("Velocity"), FName("Color"), FName("SpriteSize"), FName("Scale"), FName("RibbonWidth"), FName("ScaledRibbonWidth"), FName("SpriteRotation"), FName("NormalizedAge"), FName("Age"), FName("Lifetime") };
 
@@ -176,7 +219,13 @@ namespace CascadeConvBatchConvertCommandletPrivate
 				TArray<float> Floats;
 				TArray<FFloat16> Halfs;
 				TArray<int32> Ints;
-				SimCache->ReadAttribute(Floats, Halfs, Ints, AttributeName, EmitterName, CacheFrame);
+				// A converted renderer draws Particles.CascadeDrawn<Name> in place of <Name> when emulating Cascade's owner scale.
+				SimCache->ReadAttribute(Floats, Halfs, Ints, FName(TEXT("CascadeDrawn") + AttributeName.ToString()), EmitterName, CacheFrame);
+				const bool bReadDrawn = Floats.Num() + Halfs.Num() > 0;
+				if (!bReadDrawn)
+				{
+					SimCache->ReadAttribute(Floats, Halfs, Ints, AttributeName, EmitterName, CacheFrame);
+				}
 				const int32 NumComponents = (Floats.Num() + Halfs.Num()) / Emitter.Count;
 				if (NumComponents == 0)
 				{
@@ -188,12 +237,23 @@ namespace CascadeConvBatchConvertCommandletPrivate
 				Samples.NumComponents = NumComponents;
 				Samples.Values.SetNumUninitialized(NumComponents * Emitter.Count);
 				const int32 NumFloatComponents = Floats.Num() / Emitter.Count;
+				const FDrawnScale* Drawn = bReadDrawn ? nullptr : DrawnScales.Find(EmitterName.ToString());
+				const FVector* DrawnScale = nullptr;
+				if (Drawn != nullptr && AttributeName == FName("SpriteSize"))
+				{
+					DrawnScale = &Drawn->SpriteSize;
+				}
+				else if (Drawn != nullptr && AttributeName == FName("Scale"))
+				{
+					DrawnScale = &Drawn->Scale;
+				}
 				for (int32 Component = 0; Component < NumComponents; ++Component)
 				{
+					const float ComponentScale = DrawnScale != nullptr && Component < 3 ? float((*DrawnScale)[Component]) : 1.0f;
 					for (int32 Instance = 0; Instance < Emitter.Count; ++Instance)
 					{
 						const float Value = Component < NumFloatComponents ? Floats[Component * Emitter.Count + Instance] : float(Halfs[(Component - NumFloatComponents) * Emitter.Count + Instance]);
-						Samples.Values[Instance * NumComponents + Component] = Value;
+						Samples.Values[Instance * NumComponents + Component] = Value * ComponentScale;
 					}
 				}
 			}
@@ -318,6 +378,25 @@ namespace
 		bool bValidRandomParameterMode = true;
 		FString SkelMeshPath; // -SkelMesh=<path>: bind this skeletal mesh to the systems' bone/socket and vert/surface sources
 		bool bGpuAsCpu = false; // -GpuAsCpu: simulate the Cascade side's GPU emitters on the CPU so their attributes can be read
+		FVector OwnerScale = FVector::OneVector; // -OwnerScale=S or X,Y,Z: scale both components
+		bool bIgnoreOwnerScale = false; // -IgnoreOwnerScale: convert with the Ignore owner scale mode
+		FVector OwnerLocation = FVector::ZeroVector; // -OwnerLocation=X,Y,Z: place both components
+		FRotator OwnerRotation = FRotator::ZeroRotator; // -OwnerRotation=Pitch,Yaw,Roll: rotate both components
+		bool bValidOwnerTransform = true;
+		bool bOwnerPlacementSet = false; // -OwnerLocation or -OwnerRotation given
+		bool bAtOrigin = false; // -AtOrigin: place both components at the origin instead of a per-asset location and yaw
+
+		// Off the origin by default, so owner-transform bugs show; seeded by the asset so reruns compare alike.
+		FTransform GetOwnerTransform(const UObject* Asset) const
+		{
+			if (bAtOrigin || bOwnerPlacementSet)
+			{
+				return FTransform(OwnerRotation, OwnerLocation, OwnerScale);
+			}
+			FRandomStream Stream(GetTypeHash(Asset->GetPathName()));
+			const FVector Location(Stream.FRandRange(-5000.0f, 5000.0f), Stream.FRandRange(-5000.0f, 5000.0f), Stream.FRandRange(-500.0f, 500.0f));
+			return FTransform(FRotator(0.0, Stream.FRandRange(0.0f, 360.0f), 0.0), Location, OwnerScale);
+		}
 	};
 
 	// A skeletal mesh actor in the preview scene, handed to Cascade's actor parameters and Niagara's user parameters.
@@ -382,7 +461,7 @@ namespace
 		return Use;
 	}
 
-	FBoundSkelMesh SpawnBoundSkelMesh(FPreviewScene& PreviewScene, const UParticleSystem* CascadeSystem, const FBatchArgs& Args)
+	FBoundSkelMesh SpawnBoundSkelMesh(FPreviewScene& PreviewScene, const UParticleSystem* CascadeSystem, const FBatchArgs& Args, const FTransform& OwnerTransform)
 	{
 		FBoundSkelMesh Bound;
 		if (Args.SkelMeshPath.IsEmpty())
@@ -402,11 +481,45 @@ namespace
 			return Bound;
 		}
 		Bound.ParameterNames = MoveTemp(Use.ParameterNames);
-		ASkeletalMeshActor* MeshActor = PreviewScene.GetWorld()->SpawnActor<ASkeletalMeshActor>();
+		// Placed on the owner, so the systems sample the mesh where they would around the origin.
+		ASkeletalMeshActor* MeshActor = PreviewScene.GetWorld()->SpawnActor<ASkeletalMeshActor>(OwnerTransform.GetLocation(), OwnerTransform.Rotator());
 		MeshActor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh);
 		Bound.Actor = MeshActor;
 		Bound.Component = MeshActor->GetSkeletalMeshComponent();
 		return Bound;
+	}
+
+	// Parses Name=X,Y,Z (or a single number when bAllowSingle) into OutValue; false only when the flag is present but malformed.
+	bool ParseVectorArg(const FString& Params, const TCHAR* Name, bool bAllowSingle, FVector& OutValue)
+	{
+		FString Text;
+		if (!FParse::Value(*Params, Name, Text, false))
+		{
+			return true;
+		}
+		TArray<FString> Parts;
+		Text.ParseIntoArray(Parts, TEXT(","), false);
+		TArray<double> Values;
+		for (const FString& Part : Parts)
+		{
+			double Value = 0.0;
+			if (!LexTryParseString(Value, *Part))
+			{
+				return false;
+			}
+			Values.Add(Value);
+		}
+		if (Values.Num() == 3)
+		{
+			OutValue = FVector(Values[0], Values[1], Values[2]);
+			return true;
+		}
+		if (bAllowSingle && Values.Num() == 1)
+		{
+			OutValue = FVector(Values[0]);
+			return true;
+		}
+		return false;
 	}
 
 	FBatchArgs ParseArgs(const FString& Params)
@@ -473,6 +586,14 @@ namespace
 		Args.bLWEWorldSpace = FParse::Param(*Params, TEXT("LWEWorldSpace"));
 		FParse::Value(*Params, TEXT("SkelMesh="), Args.SkelMeshPath);
 		Args.bGpuAsCpu = FParse::Param(*Params, TEXT("GpuAsCpu"));
+		FVector OwnerRotation = FVector::ZeroVector;
+		Args.bValidOwnerTransform = ParseVectorArg(Params, TEXT("OwnerScale="), true, Args.OwnerScale)
+			&& ParseVectorArg(Params, TEXT("OwnerLocation="), false, Args.OwnerLocation)
+			&& ParseVectorArg(Params, TEXT("OwnerRotation="), false, OwnerRotation);
+		Args.OwnerRotation = FRotator(OwnerRotation.X, OwnerRotation.Y, OwnerRotation.Z);
+		Args.bOwnerPlacementSet = Params.Contains(TEXT("OwnerLocation=")) || Params.Contains(TEXT("OwnerRotation="));
+		Args.bAtOrigin = FParse::Param(*Params, TEXT("AtOrigin"));
+		Args.bIgnoreOwnerScale = FParse::Param(*Params, TEXT("IgnoreOwnerScale"));
 		FString MaterialUsagePolicy;
 		if (FParse::Value(*Params, TEXT("MaterialUsagePolicy="), MaterialUsagePolicy))
 		{
@@ -944,7 +1065,7 @@ namespace
 	}
 
 	// Both systems sit at the origin; each capture restricts itself to its own component (ShowOnlyComponent).
-	UParticleSystemComponent* CreateCascadeComponent(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, const FBatchArgs& Args, const FBoundSkelMesh& BoundMesh)
+	UParticleSystemComponent* CreateCascadeComponent(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, const FBatchArgs& Args, const FTransform& OwnerTransform, const FBoundSkelMesh& BoundMesh)
 	{
 		UParticleSystemComponent* CascadeComp = NewObject<UParticleSystemComponent>();
 		CascadeComp->SetTemplate(Args.bGpuAsCpu ? MakeCpuCopy(CascadeSystem) : CascadeSystem);
@@ -955,7 +1076,7 @@ namespace
 				CascadeComp->SetActorParameter(ParameterName, BoundMesh.Actor);
 			}
 		}
-		PreviewScene.AddComponent(CascadeComp, FTransform::Identity);
+		PreviewScene.AddComponent(CascadeComp, OwnerTransform);
 		CascadeComp->ActivateSystem(true);
 		CascadeComp->ResetBurstLists(); // fire bursts deterministically from t=0
 		CascadeComp->SetComponentTickEnabled(false); // preview-world ticks don't dispatch components; driven manually
@@ -975,7 +1096,7 @@ namespace
 	}
 
 	// Mirror the sim-cache preview setup so AdvanceSimulation has a valid instance controller in a headless world.
-	UNiagaraComponent* CreateNiagaraComponent(FPreviewScene& PreviewScene, UNiagaraSystem* NiagaraSystem, const FBoundSkelMesh& BoundMesh)
+	UNiagaraComponent* CreateNiagaraComponent(FPreviewScene& PreviewScene, UNiagaraSystem* NiagaraSystem, const FTransform& OwnerTransform, const FBoundSkelMesh& BoundMesh)
 	{
 		UNiagaraComponent* NiagaraComp = NewObject<UNiagaraComponent>();
 		NiagaraComp->SetAllowScalability(false);
@@ -988,7 +1109,7 @@ namespace
 				NiagaraComp->SetVariableObject(ParameterName, BoundMesh.Component);
 			}
 		}
-		PreviewScene.AddComponent(NiagaraComp, FTransform::Identity);
+		PreviewScene.AddComponent(NiagaraComp, OwnerTransform);
 		NiagaraComp->Activate(true);
 		NiagaraComp->SetComponentTickEnabled(false); // driven manually via AdvanceSimulation
 		return NiagaraComp;
@@ -1005,9 +1126,11 @@ namespace
 		TSharedPtr<FFXSystemInterface> FXSystem = FFXSystemInterface::Create(Scene->GetFeatureLevel(), Scene);
 		Scene->SetFXSystem(FXSystem.Get());
 
-		const FBoundSkelMesh BoundMesh = SpawnBoundSkelMesh(PreviewScene, CascadeSystem, Args);
-		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, BoundMesh);
-		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, BoundMesh);
+		const FTransform OwnerTransform = Args.GetOwnerTransform(CascadeSystem);
+		UE_LOGF(LogFXConverterV2, Display, "Owner transform for %ls: %ls", *CascadeSystem->GetName(), *OwnerTransform.ToString());
+		const FBoundSkelMesh BoundMesh = SpawnBoundSkelMesh(PreviewScene, CascadeSystem, Args, OwnerTransform);
+		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, OwnerTransform, BoundMesh);
+		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, OwnerTransform, BoundMesh);
 
 		UTextureRenderTarget2D* CascadeRT = CreateRenderTarget();
 		UTextureRenderTarget2D* NiagaraRT = CreateRenderTarget();
@@ -1069,12 +1192,13 @@ namespace
 		// reset keeps warmup particles alive. Shader priming lives on the materials, so it carries over.
 		PreviewScene.RemoveComponent(CascadeComp);
 		PreviewScene.RemoveComponent(NiagaraComp);
-		CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, BoundMesh);
-		NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, BoundMesh);
+		CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, OwnerTransform, BoundMesh);
+		NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, OwnerTransform, BoundMesh);
 
 		using namespace CascadeConvBatchConvertCommandletPrivate;
 		UNiagaraSimCache* SimCache = nullptr;
 		TArray<FAttributeFrame> AttributeFrames;
+		const TMap<FString, FDrawnScale> DrawnScales = GetNiagaraDrawnScales(NiagaraSystem, Args.OwnerScale);
 		if (Args.bAttributes)
 		{
 			FNiagaraSimCacheCreateParameters CreateParameters;
@@ -1116,7 +1240,7 @@ namespace
 				AttributeFrame.Cascade = SampleCascade(CascadeComp);
 				if (SimCache != nullptr && !NiagaraComp->IsComplete() && SimCache->WriteFrame(NiagaraComp))
 				{
-					AttributeFrame.Niagara = SampleNiagara(SimCache, SimCache->GetNumFrames() - 1);
+					AttributeFrame.Niagara = SampleNiagara(SimCache, SimCache->GetNumFrames() - 1, DrawnScales);
 				}
 				else
 				{
@@ -1169,6 +1293,11 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 	if (!Args.bValidRandomParameterMode)
 	{
 		UE_LOGF(LogFXConverterV2, Error, "Invalid -RandomParameterMode. Expected IgnoreAndWarn, LowWithMarkerValue, or LowWithBoolGate.");
+		return 1;
+	}
+	if (!Args.bValidOwnerTransform)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Invalid -OwnerScale, -OwnerLocation or -OwnerRotation. Expected X,Y,Z (or one number for -OwnerScale).");
 		return 1;
 	}
 
@@ -1280,6 +1409,7 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		ConvOptions.bConvertWorldSpaceToLightweight = Args.bLWEWorldSpace;
 		ConvOptions.MaterialUsagePolicy = Args.MaterialUsagePolicy;
 		ConvOptions.RandomParameterMode = Args.RandomParameterMode;
+		ConvOptions.OwnerScaleMode = Args.bIgnoreOwnerScale ? ECascadeConvOwnerScaleMode::Ignore : ECascadeConvOwnerScaleMode::EmulateCascade;
 		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report, ConvOptions);
 
 		if (NiagaraSystem != nullptr)

@@ -31,6 +31,11 @@ class UNiagaraSystem;
  *   -SkelMesh=P               Spawn skeletal mesh P and bind it to both sides' bone/socket and vert/surface actor parameters.
  *                             P = Generate builds a mesh per system carrying every bone and socket the system lists.
  *   -GpuAsCpu                 Simulate the Cascade side's GPU emitters on the CPU so their attributes can be compared.
+ *   -OwnerScale=S | X,Y,Z     Scale both components. Cascade sizes are reported times the scale, as its renderers draw them.
+ *   -IgnoreOwnerScale         Convert with the Ignore owner scale mode instead of emulating Cascade.
+ *   -OwnerLocation=X,Y,Z      Place both components here. By default each asset gets its own location and yaw, seeded by its path.
+ *   -OwnerRotation=P,Y,R      Rotate both components (pitch, yaw, roll in degrees).
+ *   -AtOrigin                 Place both components at the origin (unless -OwnerLocation/-OwnerRotation are given).
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.
