@@ -11,7 +11,7 @@ namespace ASDCore
 
 // Setup-to-compile contract; only the current schema is accepted.
 // Compile verifies SODB/DLL hashes and profile version. Upload checks CompileInputsId against the plan.
-inline constexpr int32 ASDCompileJobListVersion = 5;
+inline constexpr int32 ASDCompileJobListVersion = 6;
 
 /** How a run publishes its payloads; one value per job list. Maps onto the manifest's per-entry
  *  ASDCore::EASDPSDBArtifactKind. */
@@ -46,15 +46,24 @@ struct FASDCompileJobItem
 	FIoHash CompileInputsId;        // Same for every job of one (AdapterFamily, ABI) group
 };
 
+/** One planned library of a per-library job list. */
+struct FASDCompileJobLibrary
+{
+	FString Name;  // SODB base filename (FASDCompileJobItem::SODBName)
+	// Publish directory relative to the output root and the CDN base path (ShaderIndex::GetLibraryPublishDir): empty
+	// for the default group, otherwise the name. Stored so UAT uploads without knowing the default group.
+	FString Dir;
+};
+
 /** Top-level job list. */
 struct FASDCompileJobList
 {
-	FApplicationDesc           AppDesc;
-	EPSDBDelivery              Delivery = EPSDBDelivery::File;
-	TArray<FASDCompileJobItem> Jobs;
+	FApplicationDesc              AppDesc;
+	EPSDBDelivery                 Delivery = EPSDBDelivery::File;
+	TArray<FASDCompileJobItem>    Jobs;
 	// Per library only: every library setup planned, including NoOp libraries without jobs. Compile and upload
-	// handle exactly these <OutputDir>/<library>/ folders. Empty for a single-manifest job list.
-	TArray<FString>            Libraries;
+	// handle exactly these <OutputDir>/<Dir> folders. Empty for a single-manifest job list.
+	TArray<FASDCompileJobLibrary> Libraries;
 };
 
 /** Returns true on success. On failure, populates OutError. */

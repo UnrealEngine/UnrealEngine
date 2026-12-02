@@ -70,11 +70,27 @@ ASDCORE_API bool WriteBufferToFileAtomically(TArrayView64<const uint8> Bytes, co
 /** Streaming BLAKE3 over a file's contents. Reads in chunks so multi-gigabyte PSDBs never materialize in memory. */
 ASDCORE_API bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int64& OutSize);
 
-/** Resolves this boot's PSDB manifest path, relative to every CDN root (e.g.
- *  "asd/<artifact>/<build>/manifest.json"): the -ASDManifestPath= override first, then the packaged
- *  ASD.ini PSDBManifestPath. The override is compiled out in shipping. An override that fails
+/** Resolves this boot's PSDB base path, the publish directory relative to every CDN root (e.g.
+ *  "asd/<artifact>/<build>"), without a trailing '/': the -ASDBasePath= override first, then the
+ *  packaged ASD.ini PSDBBasePath. The override is compiled out in shipping. An override that fails
  *  validation returns empty instead of falling back to ASD.ini, so a mistyped override cannot
- *  silently pass against the packaged manifest. Empty means "nothing published", not an error. */
-ASDCORE_API FString ResolvePSDBManifestPath();
+ *  silently pass against the packaged path. Empty means "nothing published", not an error.
+ *
+ *  Layout under the base path:
+ *  - <base>/manifest.json: the default manifest, for the Global library and shaders no library claims. A
+ *    per-library build has none when that group is empty.
+ *  - <base>/<library>/manifest.json: a shader library's own manifest, only in builds made with library
+ *    manifests (ASD.ini PSDBLibraryManifests). */
+ASDCORE_API FString ResolvePSDBBasePath();
+
+/** True when Name can name a shader library in a per-library publish: [A-Za-z0-9_-] only and not a Windows device
+ *  name (CON, NUL, COM1, ...). It becomes a folder under the publish directory, locally and on the CDN, so it never
+ *  reaches another folder or the default manifest's files. ASDTool and the runtime both use this rule. */
+ASDCORE_API bool IsValidPSDBLibraryName(const FString& Name);
+
+/** Path of a manifest under BasePath (see ResolvePSDBBasePath): the default manifest for an empty
+ *  LibraryName, otherwise that shader library's manifest. Empty when BasePath is empty or LibraryName is not
+ *  valid (see IsValidPSDBLibraryName). */
+ASDCORE_API FString GetPSDBManifestPath(const FString& BasePath, const FString& LibraryName);
 
 } // namespace ASDCore

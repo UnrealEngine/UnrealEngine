@@ -30,9 +30,10 @@ namespace AutomationTool.Tasks
 		public string OutputFile { get; set; }
 
 		/// <summary>
-		/// Optional build info metadata file: a JSON object holding ASD.ManifestPath or ASD.BasePath, the CDN-relative
-		/// path also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store
-		/// can find the PSDBs, since the random upload path cannot be derived from the build.
+		/// Optional build info metadata file: a JSON object holding ASD.ManifestPath, the CDN-relative path of the default
+		/// manifest (&lt;base&gt;/manifest.json under the base path written to ASD.ini). PostBuild's MetadataJsonFilename
+		/// attaches it to the posted build so the store can find the PSDBs, since the random upload path cannot be
+		/// derived from the build. Library manifests are fetched by the game, not the store.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string BuildMetadataFile { get; set; }
@@ -53,8 +54,8 @@ namespace AutomationTool.Tasks
 		public bool WriteClientConfig { get; set; } = false;
 
 		/// <summary>
-		/// PSDBs are published per shader library: ASD.ini and the build metadata carry the base path holding one
-		/// folder per library (PSDBBasePath, ASD.BasePath) instead of a manifest path.
+		/// Publish per shader library (AsdBuildInfo.PerLibrary). Decided only here: SODB generation, compile, upload and
+		/// ASD.ini read it from the build info.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool PerLibrary { get; set; } = false;
@@ -87,7 +88,8 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("GenerateAsdBuildInfo WriteClientConfig needs Project.");
 			}
 
-			AsdBuildInfo buildInfo = AsdBuildInfo.CreateWithRandomUploadPath(_parameters.ArtifactId, _parameters.BuildVersion, _parameters.UploadRoot);
+			AsdBuildInfo buildInfo = AsdBuildInfo.CreateWithRandomUploadPath(_parameters.ArtifactId, _parameters.BuildVersion, _parameters.UploadRoot,
+				_parameters.PerLibrary);
 			FileReference outputFile = ResolveFile(_parameters.OutputFile);
 			DirectoryReference.CreateDirectory(outputFile.Directory);
 			await buildInfo.WriteAsync(outputFile);
@@ -97,15 +99,10 @@ namespace AutomationTool.Tasks
 			{
 				FileReference metadataFile = ResolveFile(_parameters.BuildMetadataFile);
 				DirectoryReference.CreateDirectory(metadataFile.Directory);
-				Dictionary<string, string> metadata = new Dictionary<string, string>();
-				if (_parameters.PerLibrary)
+				Dictionary<string, string> metadata = new Dictionary<string, string>
 				{
-					metadata["ASD.BasePath"] = AsdToolUtils.GetCdnBasePath(buildInfo.UploadPath);
-				}
-				else
-				{
-					metadata["ASD.ManifestPath"] = AsdToolUtils.GetCdnManifestPath(buildInfo.UploadPath);
-				}
+					["ASD.ManifestPath"] = AsdToolUtils.GetCdnBasePath(buildInfo.UploadPath) + "/manifest.json",
+				};
 				await FileReference.WriteAllTextAsync(metadataFile, JsonSerializer.Serialize(metadata));
 				outputFiles.Add(metadataFile);
 			}
@@ -116,7 +113,7 @@ namespace AutomationTool.Tasks
 				FileReference projectFile = ResolveFile(_parameters.Project);
 				if (_parameters.WriteClientConfig)
 				{
-					buildProducts.Add(await AsdToolUtils.WriteClientConfigAsync(projectFile, buildInfo, _parameters.DistributionPointsUrl, _parameters.PerLibrary));
+					buildProducts.Add(await AsdToolUtils.WriteClientConfigAsync(projectFile, buildInfo, _parameters.DistributionPointsUrl));
 				}
 				else
 				{

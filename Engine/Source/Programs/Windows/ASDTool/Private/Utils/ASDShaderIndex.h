@@ -17,17 +17,22 @@
 namespace ASDTool::ShaderIndex
 {
 
-/** Group that receives everything without a library SODB of its own: the global library and shaders in no library. */
-inline const TCHAR* const SharedGroupName = TEXT("Shared");
+/** Group that receives everything without a library SODB of its own: the global library and shaders in no library.
+ *  Single mode puts every shader in it. It publishes the default manifest, at the root of the output and the CDN
+ *  base path. */
+inline const TCHAR* const DefaultGroupName = TEXT("default");
 
 /** ShaderLibraryAssignment version this reader understands. */
 inline constexpr int32 LibraryAssignmentVersion = 1;
 
 /**
- * True when Name can be used as a SODB base name and a per-library folder name: only [A-Za-z0-9_.-], no leading
- * or trailing dot (so never '.' or '..') and no Windows device name (CON, NUL, COM1, ...).
+ * Publish directory of a group, relative to the output root and the CDN base path: empty for DefaultGroupName,
+ * otherwise the group name. The only place that maps the default group to the root.
  */
-bool IsSafeGroupFileName(const FString& Name);
+FString GetLibraryPublishDir(const FString& GroupName);
+
+/** Root / Dir for a dir from GetLibraryPublishDir: Root itself, without a trailing '/', for the default group. */
+FString GetPublishDirPath(const FString& Root, const FString& Dir);
 
 /** Parses one 16-character hex hash. Returns false on any other length or a non-hex character. */
 bool TryParseShaderHash(FStringView Text, FShaderHash& OutHash);
@@ -46,14 +51,14 @@ struct FLibraryAssignment
 };
 
 /**
- * True when the library's shaders go to the Shared group instead of a group of its own: only the global
+ * True when the library's shaders go to the default group instead of a group of its own: only the global
  * library. Encrypted libraries keep their own group; it is only fetched once the library mounts.
  */
-bool IsSharedLibrary(const FLibraryAssignment& Library);
+bool IsDefaultGroupLibrary(const FLibraryAssignment& Library);
 
 /**
  * Parses a library assignment. Fails on a version mismatch, a missing field, a malformed hash, an invalid
- * library name (see IsSafeGroupFileName, plus the reserved Shared name) or two names differing only in case.
+ * library name (ASDCore::IsValidPSDBLibraryName, or the reserved DefaultGroupName) or two names differing only in case.
  */
 bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError);
 
@@ -61,8 +66,9 @@ bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatfo
 bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, TArray<FLibraryAssignment>& OutLibraries, FString& OutError);
 
 /**
- * Turns libraries into SODB group hash sets: one per library that is not shared, plus SharedGroupName holding
- * every shader of the shared libraries. Shaders in several libraries are in every matching set.
+ * Turns libraries into SODB group hash sets: one per library that is not in the default group, plus
+ * DefaultGroupName holding every shader of the default group's libraries. Shaders in several libraries are in
+ * every matching set.
  */
 void BuildLibraryGroups(TConstArrayView<FLibraryAssignment> Libraries, TMap<FString, TSet<FShaderHash>>& OutGroups);
 

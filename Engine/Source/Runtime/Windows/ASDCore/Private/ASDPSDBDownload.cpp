@@ -175,7 +175,7 @@ namespace ASDCore
 		return true;
 	}
 
-	/** The distribution points endpoint from the packaged ASD.ini, written per build next to PSDBManifestPath.
+	/** The distribution points endpoint from the packaged ASD.ini, written per build next to PSDBBasePath.
 	 *  Read from ASD.ini rather than engine config so it reaches every packaged project, including those
 	 *  without binary config. Empty when not configured or not https. */
 	static FString GetDistributionPointsUrl()

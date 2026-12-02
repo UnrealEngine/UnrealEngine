@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/ASDShaderIndex.h"
+#include "ASDUtils.h"
 
 #include "Dom/JsonObject.h"
 #include "Hash/xxhash.h"
@@ -11,41 +12,14 @@
 namespace ASDTool::ShaderIndex
 {
 
-static bool IsWindowsDeviceName(FStringView Stem)
+FString GetLibraryPublishDir(const FString& GroupName)
 {
-	static const TCHAR* const DeviceNames[] = { TEXT("CON"), TEXT("PRN"), TEXT("AUX"), TEXT("NUL") };
-	for (const TCHAR* DeviceName : DeviceNames)
-	{
-		if (Stem.Equals(DeviceName, ESearchCase::IgnoreCase))
-		{
-			return true;
-		}
-	}
-	// COM1-9 and LPT1-9
-	return Stem.Len() == 4
-		&& (Stem.StartsWith(TEXT("COM"), ESearchCase::IgnoreCase) || Stem.StartsWith(TEXT("LPT"), ESearchCase::IgnoreCase))
-		&& Stem[3] >= TEXT('1') && Stem[3] <= TEXT('9');
+	return GroupName.Equals(DefaultGroupName, ESearchCase::IgnoreCase) ? FString() : GroupName;
 }
 
-bool IsSafeGroupFileName(const FString& Name)
+FString GetPublishDirPath(const FString& Root, const FString& Dir)
 {
-	// Leading or trailing dots would allow '.' and '..' (escaping the output directory) and Windows strips trailing dots
-	if (Name.IsEmpty() || Name.StartsWith(TEXT(".")) || Name.EndsWith(TEXT(".")))
-	{
-		return false;
-	}
-	for (const TCHAR Char : Name)
-	{
-		const bool bAllowed = FChar::IsAlnum(Char) || Char == TEXT('_') || Char == TEXT('-') || Char == TEXT('.');
-		if (!bAllowed || Char > 0x7F)
-		{
-			return false;
-		}
-	}
-	int32 DotIndex = INDEX_NONE;
-	const FStringView NameView(Name);
-	const FStringView Stem = NameView.FindChar(TEXT('.'), DotIndex) ? NameView.Left(DotIndex) : NameView;
-	return !IsWindowsDeviceName(Stem);
+	return Dir.IsEmpty() ? Root : Root / Dir;
 }
 
 bool TryParseShaderHash(FStringView Text, FShaderHash& OutHash)
@@ -67,7 +41,7 @@ bool TryParseShaderHash(FStringView Text, FShaderHash& OutHash)
 	return true;
 }
 
-bool IsSharedLibrary(const FLibraryAssignment& Library)
+bool IsDefaultGroupLibrary(const FLibraryAssignment& Library)
 {
 	return Library.bIsGlobal;
 }
@@ -151,10 +125,10 @@ bool ParseLibraryAssignment(const FString& JsonText, FString& OutFormatAndPlatfo
 			OutError = FString::Printf(TEXT("Libraries[%d] is missing Library, CodeContainer or a flag"), Index);
 			return false;
 		}
-		// Library names become SODB/PSDB file names
-		if (!IsSafeGroupFileName(Library.Name) || Library.Name.Equals(SharedGroupName, ESearchCase::IgnoreCase))
+		// Library names become SODB/PSDB file names and, per library, publish folder names
+		if (!ASDCore::IsValidPSDBLibraryName(Library.Name) || Library.Name.Equals(DefaultGroupName, ESearchCase::IgnoreCase))
 		{
-			OutError = FString::Printf(TEXT("library '%s' has an invalid name (allowed: [A-Za-z0-9_.-], not '%s')"), *Library.Name, SharedGroupName);
+			OutError = FString::Printf(TEXT("library '%s' has an invalid name (allowed: [A-Za-z0-9_-], not '%s')"), *Library.Name, DefaultGroupName);
 			return false;
 		}
 		for (int32 Previous = 0; Previous < OutLibraries.Num() - 1; ++Previous)
@@ -195,11 +169,11 @@ bool LoadLibraryAssignment(const FString& Path, FString& OutFormatAndPlatform, T
 
 void BuildLibraryGroups(TConstArrayView<FLibraryAssignment> Libraries, TMap<FString, TSet<FShaderHash>>& OutGroups)
 {
-	// Shared always exists: it is also where shaders in no library go
-	OutGroups.FindOrAdd(SharedGroupName);
+	// The default group always exists: it is also where shaders in no library go
+	OutGroups.FindOrAdd(DefaultGroupName);
 	for (const FLibraryAssignment& Library : Libraries)
 	{
-		OutGroups.FindOrAdd(IsSharedLibrary(Library) ? FString(SharedGroupName) : Library.Name).Append(Library.Shaders);
+		OutGroups.FindOrAdd(IsDefaultGroupLibrary(Library) ? FString(DefaultGroupName) : Library.Name).Append(Library.Shaders);
 	}
 }
 

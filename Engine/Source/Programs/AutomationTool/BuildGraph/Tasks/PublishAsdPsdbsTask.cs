@@ -25,7 +25,8 @@ namespace AutomationTool.Tasks
 		public string Bucket { get; set; }
 
 		/// <summary>
-		/// ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build.
+		/// ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build, in its layout
+		/// (AsdBuildInfo.PerLibrary).
 		/// </summary>
 		[TaskParameter]
 		public string BuildInfoFile { get; set; }
@@ -47,12 +48,6 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter]
 		public string CredentialsProfile { get; set; }
-
-		/// <summary>
-		/// Upload a per-library compile: every library in its job list goes to &lt;upload path&gt;/&lt;library&gt;.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public bool PerLibrary { get; set; } = false;
 	}
 
 	/// <summary>
@@ -83,7 +78,7 @@ namespace AutomationTool.Tasks
 				_parameters.Region,
 				_parameters.CredentialsFile,
 				_parameters.CredentialsProfile,
-				perLibrary: _parameters.PerLibrary);
+				perLibrary: buildInfo.PerLibrary);
 
 			return Task.CompletedTask;
 		}

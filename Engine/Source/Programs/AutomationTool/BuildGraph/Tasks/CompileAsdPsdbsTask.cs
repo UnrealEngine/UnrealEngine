@@ -68,12 +68,6 @@ namespace AutomationTool.Tasks
 		public string PsdbDelivery { get; set; }
 
 		/// <summary>
-		/// Compile one PSDB per SODB (shader library), each with its own manifest under &lt;PSDB dir&gt;/&lt;library&gt;/.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public bool PerLibrary { get; set; } = false;
-
-		/// <summary>
 		/// Write an Insights trace of the compile.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -126,8 +120,7 @@ namespace AutomationTool.Tasks
 				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
 				projectProfileFile: string.IsNullOrEmpty(_parameters.ProjectProfileFile) ? null : ResolveFile(_parameters.ProjectProfileFile),
 				ddcFetchOnly: _parameters.DdcFetchOnly,
-				psdbDelivery: _parameters.PsdbDelivery,
-				perLibrary: _parameters.PerLibrary);
+				psdbDelivery: _parameters.PsdbDelivery);
 
 			return Task.CompletedTask;
 		}

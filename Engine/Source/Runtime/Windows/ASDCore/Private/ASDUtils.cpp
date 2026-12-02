@@ -5,6 +5,7 @@
 #include "ASDPSDBManifest.h"
 
 #include "Misc/App.h"
+#include "Misc/Char.h"
 #include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -242,17 +243,16 @@ FString SanitizeAdapterFamilyName(const FString& RawName)
 	return Safe;
 }
 
-static bool IsAllowedPSDBManifestPath(const FString& ManifestPath)
+static bool IsAllowedPSDBBasePath(const FString& BasePath)
 {
 	// The path is appended to CDN roots, so it must stay a plain relative path: no scheme, query,
 	// fragment, rooted or parent segments.
-	return IsSafePSDBManifestPath(ManifestPath)
-		&& !ManifestPath.Contains(TEXT("?"))
-		&& !ManifestPath.Contains(TEXT("#"))
-		&& !FPaths::GetCleanFilename(ManifestPath).IsEmpty();
+	return IsSafePSDBManifestPath(BasePath)
+		&& !BasePath.Contains(TEXT("?"))
+		&& !BasePath.Contains(TEXT("#"));
 }
 
-static FString ReadPackagedPSDBManifestPath()
+static FString ReadPackagedPSDBBasePath()
 {
 	// Loaded as a single named file rather than a base-ini hierarchy: there is one value and no
 	// platform layering to resolve. A build with no publish destination writes no ASD.ini.
@@ -262,18 +262,25 @@ static FString ReadPackagedPSDBManifestPath()
 		return FString();
 	}
 
-	FString ManifestPath;
-	ASDConfig.GetString(TEXT("ASD"), TEXT("PSDBManifestPath"), ManifestPath);
-	return ManifestPath;
+	FString BasePath;
+	ASDConfig.GetString(TEXT("ASD"), TEXT("PSDBBasePath"), BasePath);
+	return BasePath;
 }
 
-FString ResolvePSDBManifestPath()
+FString ResolvePSDBBasePath()
 {
-	FString ManifestPath;
+	FString BasePath;
 	const TCHAR* Source = TEXT("ASD.ini");
 	bool bFromCommandLine = false;
 #if !UE_BUILD_SHIPPING
-	bFromCommandLine = FParse::Value(FCommandLine::Get(), TEXT("ASDManifestPath="), ManifestPath);
+	// Like a mistyped -ASDBasePath=, a manifest-path override from an older test setup must not fall back to the packaged path
+	FString RemovedManifestPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ASDManifestPath="), RemovedManifestPath))
+	{
+		UE_LOGF(LogASDCore, Warning, "-ASDManifestPath= is no longer supported; no PSDBs are downloaded. Pass the publish directory as -ASDBasePath=, the same value as ASD.ini PSDBBasePath");
+		return FString();
+	}
+	bFromCommandLine = FParse::Value(FCommandLine::Get(), TEXT("ASDBasePath="), BasePath);
 #endif
 	if (bFromCommandLine)
 	{
@@ -281,23 +288,65 @@ FString ResolvePSDBManifestPath()
 	}
 	else
 	{
-		ManifestPath = ReadPackagedPSDBManifestPath();
+		BasePath = ReadPackagedPSDBBasePath();
 	}
 
-	ManifestPath.TrimStartAndEndInline();
-	if (ManifestPath.IsEmpty())
+	BasePath.TrimStartAndEndInline();
+	BasePath.RemoveFromEnd(TEXT("/"));
+	if (BasePath.IsEmpty())
 	{
-		UE_LOGF(LogASDCore, Verbose, "PSDB manifest path is empty; no published PSDBs configured");
+		UE_LOGF(LogASDCore, Verbose, "PSDB base path is empty; no published PSDBs configured");
 		return FString();
 	}
-	if (!IsAllowedPSDBManifestPath(ManifestPath))
+	if (!IsAllowedPSDBBasePath(BasePath))
 	{
-		UE_LOGF(LogASDCore, Warning, "Ignoring invalid PSDB manifest path from %ls: %ls", Source, *ManifestPath);
+		UE_LOGF(LogASDCore, Warning, "Ignoring invalid PSDB base path from %ls: %ls", Source, *BasePath);
 		return FString();
 	}
 
-	UE_LOGF(LogASDCore, Verbose, "PSDB manifest path resolved from %ls: %ls", Source, *ManifestPath);
-	return ManifestPath;
+	UE_LOGF(LogASDCore, Verbose, "PSDB base path resolved from %ls: %ls", Source, *BasePath);
+	return BasePath;
+}
+
+static bool IsWindowsDeviceName(const FString& Name)
+{
+	static const TCHAR* const DeviceNames[] = { TEXT("CON"), TEXT("PRN"), TEXT("AUX"), TEXT("NUL") };
+	for (const TCHAR* DeviceName : DeviceNames)
+	{
+		if (Name.Equals(DeviceName, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	// COM1-9 and LPT1-9
+	return Name.Len() == 4
+		&& (Name.StartsWith(TEXT("COM"), ESearchCase::IgnoreCase) || Name.StartsWith(TEXT("LPT"), ESearchCase::IgnoreCase))
+		&& Name[3] >= TEXT('1') && Name[3] <= TEXT('9');
+}
+
+bool IsValidPSDBLibraryName(const FString& Name)
+{
+	if (Name.IsEmpty() || IsWindowsDeviceName(Name))
+	{
+		return false;
+	}
+	for (const TCHAR Char : Name)
+	{
+		if (Char > 0x7F || !(FChar::IsAlnum(Char) || Char == TEXT('_') || Char == TEXT('-')))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString GetPSDBManifestPath(const FString& BasePath, const FString& LibraryName)
+{
+	if (BasePath.IsEmpty() || (!LibraryName.IsEmpty() && !IsValidPSDBLibraryName(LibraryName)))
+	{
+		return FString();
+	}
+	return LibraryName.IsEmpty() ? BasePath / TEXT("manifest.json") : BasePath / LibraryName / TEXT("manifest.json");
 }
 
 } // namespace ASDCore

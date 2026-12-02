@@ -25,6 +25,8 @@ namespace JsonFields
 	static const TCHAR* Jobs    = TEXT("Jobs");
 	static const TCHAR* PSDBDelivery = TEXT("PSDBDelivery");
 	static const TCHAR* Libraries = TEXT("Libraries");
+	static const TCHAR* LibraryName = TEXT("Name");
+	static const TCHAR* LibraryDir  = TEXT("Dir");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -99,9 +101,12 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	if (!List.Libraries.IsEmpty())
 	{
 		TArray<TSharedPtr<FJsonValue>> LibraryValues;
-		for (const FString& Library : List.Libraries)
+		for (const FASDCompileJobLibrary& Library : List.Libraries)
 		{
-			LibraryValues.Add(MakeShared<FJsonValueString>(Library));
+			const TSharedRef<FJsonObject> LibraryObj = MakeShared<FJsonObject>();
+			LibraryObj->SetStringField(JsonFields::LibraryName, Library.Name);
+			LibraryObj->SetStringField(JsonFields::LibraryDir, Library.Dir);
+			LibraryValues.Add(MakeShared<FJsonValueObject>(LibraryObj));
 		}
 		Root->SetArrayField(JsonFields::Libraries, LibraryValues);
 	}
@@ -199,7 +204,7 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		return false;
 	}
 
-	// Library names become folder names under the output root
+	// Dirs become folder names under the output root and the CDN base path
 	if (Root->HasField(JsonFields::Libraries))
 	{
 		const TArray<TSharedPtr<FJsonValue>>* LibraryValues = nullptr;
@@ -208,12 +213,29 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 			OutError = FString::Printf(TEXT("Compile job list '%s': '%s' is not an array"), *FilePath, JsonFields::Libraries);
 			return false;
 		}
+		TSet<FString> Names;   // FString keys compare case-insensitively
 		for (const TSharedPtr<FJsonValue>& LibraryValue : *LibraryValues)
 		{
-			FString Library;
-			if (!LibraryValue.IsValid() || !LibraryValue->TryGetString(Library) || !ASDTool::ShaderIndex::IsSafeGroupFileName(Library))
+			const TSharedPtr<FJsonObject>* LibraryObj = nullptr;
+			FASDCompileJobLibrary Library;
+			if (!LibraryValue.IsValid() || !LibraryValue->TryGetObject(LibraryObj) || !LibraryObj->IsValid()
+				|| !(*LibraryObj)->TryGetStringField(JsonFields::LibraryName, Library.Name)
+				|| !(*LibraryObj)->TryGetStringField(JsonFields::LibraryDir, Library.Dir))
 			{
-				OutError = FString::Printf(TEXT("Compile job list '%s': '%s' holds a name that is not a safe folder name"), *FilePath, JsonFields::Libraries);
+				OutError = FString::Printf(TEXT("Compile job list '%s': '%s' holds an entry without Name and Dir"), *FilePath, JsonFields::Libraries);
+				return false;
+			}
+			if (!ASDCore::IsValidPSDBLibraryName(Library.Name) || !Library.Dir.Equals(ASDTool::ShaderIndex::GetLibraryPublishDir(Library.Name), ESearchCase::CaseSensitive))
+			{
+				OutError = FString::Printf(TEXT("Compile job list '%s': library '%s' has an invalid name or a Dir ('%s') that is not its publish dir"),
+					*FilePath, *Library.Name, *Library.Dir);
+				return false;
+			}
+			bool bAlreadyInSet = false;
+			Names.Add(Library.Name, &bAlreadyInSet);
+			if (bAlreadyInSet)
+			{
+				OutError = FString::Printf(TEXT("Compile job list '%s': library '%s' is listed twice"), *FilePath, *Library.Name);
 				return false;
 			}
 			OutList.Libraries.Add(MoveTemp(Library));

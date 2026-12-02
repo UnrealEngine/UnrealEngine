@@ -389,6 +389,18 @@ static bool UploadItems(UE::FS3Client& Client, const FPSDBUploadConfig& Args, co
 	return FailureCount.GetValue() == 0;
 }
 
+// The manifest is published only after all its payloads, so a remote copy equal to it means an earlier attempt of
+// this same publish finished. A per-library retry then passes libraries that were published before another failed.
+static bool IsManifestAlreadyPublished(UE::FS3Client& Client, const FString& Bucket, const FPSDBUploadItem& Manifest)
+{
+	TArray<uint8> Data;
+	FS3ObjectData Remote;
+	FString ReadError;
+	return FFileHelper::LoadFileToArray(Data, *Manifest.LocalPath)
+		&& ReadS3Object(Client, Bucket, Manifest.ObjectKey, Remote, ReadError)
+		&& MakeMemoryView(Data).EqualBytes(Remote.Body.GetView());
+}
+
 // Verify baseline bytes against the origin and return their ETag for the conditional manifest PUT.
 static bool VerifyRemoteBaseline(
 	UE::FS3Client& Client,
@@ -516,6 +528,13 @@ int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 	UE::FS3ClientConfig Config;
 	Config.Region = Args.Region;
 	UE::FS3Client Client(Config, Credentials);
+
+	if (Plan.bHasBaseline && IsManifestAlreadyPublished(Client, Args.Bucket, Plan.Manifest))
+	{
+		UE_LOGF(LogASDTool, Display, "uploadpsdbs: 's3://%ls/%ls' already holds this manifest; nothing left to publish",
+			*Args.Bucket, *Plan.Manifest.ObjectKey);
+		return 0;
+	}
 
 	FString BaselineETag;
 	if (Plan.bHasBaseline && !VerifyRemoteBaseline(Client, Args, Plan.Manifest.ObjectKey, BaselineData, BaselineETag))

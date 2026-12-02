@@ -271,13 +271,15 @@ int32 DownloadManifest()
 //          [-PSDBDelivery=File|BPT]  (default: the baseline's delivery, else File; must match a same-SODB baseline, a new SODB may switch)
 //          [-PerLibrary [-ExistingManifestDir=<dir>]]
 //
-// -PerLibrary: every SODB in -SODBPath is a library with its own PSDB and manifest. Each library is
-// planned against <ExistingManifestDir>/<library>/manifest.json and writes its outputs and
-// publish_plan.json under <OutputDir>/<library>/; compile_jobs.json holds every library's jobs. No
-// baselines: every library is Initial. With baselines and -RequireSameSODB the libraries must match them
-// exactly. All libraries publish with one delivery, so every library must resolve the same one.
-// compile_jobs.json lists the libraries; compilepsdbs then needs -PerLibrary too, and uploadpsdbs runs once
-// per listed library.
+// -PerLibrary: every SODB in -SODBPath is a library with its own PSDB and manifest, in the published
+// layout: default.sodb (the default group, if it has shaders) publishes the default manifest at the
+// root, every other library in <library>/. Each library is planned against its baseline in that layout
+// under -ExistingManifestDir and writes its outputs and publish_plan.json in its folder under
+// -OutputDir. Without baselines every library is Initial. With baselines and -RequireSameSODB the
+// libraries must match them exactly. All libraries publish with one delivery, so every library must
+// resolve the same one. compile_jobs.json holds every library's jobs and lists every library with its
+// publish dir (empty for the default group); compilepsdbs then compiles per library, and uploadpsdbs
+// runs once per listed library.
 // ================================================================================================
 static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
 {
@@ -376,8 +378,9 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
 //         [-GroupPSDBValues] (orders PSDB rows by object code for better compression)
 //         [-ManifestPath=<path>] [-SourceBuild=<id>] [-KeepReports]
-//         [-PerLibrary] (JSON mode: the job list came from setupcompilejobs -PerLibrary with this
-//          -OutputDir; each library publishes <OutputDir>/<library>/manifest.json, no -ManifestPath)
+//         A per-library job list (setupcompilejobs -PerLibrary) needs that run's -OutputDir and no
+//          -ManifestPath: the default group publishes <OutputDir>/manifest.json, every other library
+//          <OutputDir>/<library>/manifest.json.
 //         Published groups' report folders are deleted (-KeepReports keeps the reports); failed or
 //         withheld groups keep theirs. Empty Temp/ folders are removed. A failed publish keeps every
 //         report folder.
@@ -477,20 +480,12 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		&& !Config.ManifestPath.IsEmpty();
 	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
 	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
-	Config.bPerLibrary = FParse::Param(CmdLine, TEXT("PerLibrary"));
+	// The job list decides the mode: setupcompilejobs -PerLibrary lists the libraries.
+	Config.bPerLibrary = !JobList.Libraries.IsEmpty();
 	FString ArgError;
-	if (Config.bPerLibrary)
+	if (Config.bPerLibrary && (bHasManifestPathArg || Config.OutputDir.IsEmpty()))
 	{
-		// Each library publishes <OutputDir>/<library>/manifest.json, so there is no single manifest path.
-		if (bHasManifestPathArg || Config.OutputDir.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Error, "compilepsdbs: -PerLibrary needs -OutputDir= (the setup output root) and takes no -ManifestPath=");
-			return 1;
-		}
-	}
-	else if (!JobList.Libraries.IsEmpty())
-	{
-		UE_LOGF(LogASDTool, Error, "compilepsdbs: the job list is per library; pass -PerLibrary and -OutputDir=");
+		UE_LOGF(LogASDTool, Error, "compilepsdbs: a per-library job list needs -OutputDir= (the setup output root) and takes no -ManifestPath=");
 		return 1;
 	}
 	// Per library there is one manifest per library under -OutputDir, so the single -ManifestPath check does not apply

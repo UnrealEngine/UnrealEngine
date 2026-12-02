@@ -72,10 +72,17 @@ namespace AutomationTool
 		public string UploadPath { get; set; }
 
 		/// <summary>
+		/// Per shader library publish: one SODB, PSDB set and manifest per library, the default group's at the base path
+		/// and every other library's in &lt;base&gt;/&lt;library&gt;/. Decided once here; SODB generation, compile, upload and
+		/// ASD.ini all read it from this file. Absent means false.
+		/// </summary>
+		public bool PerLibrary { get; set; }
+
+		/// <summary>
 		/// Creates an unpredictable publication directory, independent of the application and build version.
 		/// Persist this once as a build product; all consumers must read it rather than regenerate it.
 		/// </summary>
-		public static AsdBuildInfo CreateWithRandomUploadPath(string artifactId, string buildVersion, string uploadRoot)
+		public static AsdBuildInfo CreateWithRandomUploadPath(string artifactId, string buildVersion, string uploadRoot, bool perLibrary = false)
 		{
 			if (string.IsNullOrWhiteSpace(artifactId) || string.IsNullOrWhiteSpace(buildVersion))
 			{
@@ -90,6 +97,7 @@ namespace AutomationTool
 				ArtifactId = artifactId,
 				BuildVersion = buildVersion,
 				UploadPath = uploadRoot + "/" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
+				PerLibrary = perLibrary,
 			};
 		}
 
@@ -250,16 +258,9 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Creates the CDN-relative manifest path corresponding to an S3 upload prefix.
-		/// </summary>
-		public static string GetCdnManifestPath(string uploadPath)
-		{
-			return GetCdnBasePath(uploadPath) + "/manifest.json";
-		}
-
-		/// <summary>
-		/// Creates the CDN-relative directory corresponding to an S3 upload prefix. Per-library builds publish
-		/// each library's manifest at &lt;base&gt;/&lt;library&gt;/manifest.json beneath it.
+		/// Creates the CDN-relative directory corresponding to an S3 upload prefix. Every build publishes its
+		/// default manifest at &lt;base&gt;/manifest.json; per-library builds also publish each library's manifest
+		/// at &lt;base&gt;/&lt;library&gt;/manifest.json.
 		/// </summary>
 		public static string GetCdnBasePath(string uploadPath)
 		{
@@ -277,14 +278,14 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Writes ASD.ini, which tells the client where to download PSDBs from: PSDBManifestPath for a single
-		/// manifest, or PSDBBasePath (the directory holding one folder per library) for per-library builds.
+		/// Writes ASD.ini, which tells the client where to download PSDBs from: PSDBBasePath, the publish
+		/// directory holding the default manifest and, for per-library builds, one folder per library. Per-library
+		/// builds also write PSDBLibraryManifests=true, so the client looks for library manifests.
 		/// </summary>
 		/// <param name="projectFile">Project whose ASD.ini is written.</param>
 		/// <param name="buildInfo">Publication identity holding the upload path.</param>
 		/// <param name="distributionPointsUrl">HTTPS endpoint returning the ordered CDN roots.</param>
-		/// <param name="perLibrary">Write PSDBBasePath instead of PSDBManifestPath.</param>
-		public static async Task<FileReference> WriteClientConfigAsync(FileReference projectFile, AsdBuildInfo buildInfo, string distributionPointsUrl, bool perLibrary)
+		public static async Task<FileReference> WriteClientConfigAsync(FileReference projectFile, AsdBuildInfo buildInfo, string distributionPointsUrl)
 		{
 			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
 			if (!IsValidDistributionPointsUrl(distributionPointsUrl))
@@ -295,11 +296,11 @@ namespace AutomationTool
 			FileReference iniFile = GetIniFile(projectFile);
 			DirectoryReference.CreateDirectory(iniFile.Directory);
 
-			// The paths are relative to every CDN root; the runtime resolves the roots from the endpoint.
-			string pathLine = perLibrary
-				? "PSDBBasePath=\"" + GetCdnBasePath(buildInfo.UploadPath) + "\"\n"
-				: "PSDBManifestPath=\"" + GetCdnManifestPath(buildInfo.UploadPath) + "\"\n";
-			string iniText = "[ASD]\n" + pathLine + "DistributionPointsUrl=\"" + distributionPointsUrl + "\"\n";
+			// The path is relative to every CDN root; the runtime resolves the roots from the endpoint.
+			string iniText = "[ASD]\n"
+				+ "PSDBBasePath=\"" + GetCdnBasePath(buildInfo.UploadPath) + "\"\n"
+				+ "DistributionPointsUrl=\"" + distributionPointsUrl + "\"\n"
+				+ (buildInfo.PerLibrary ? "PSDBLibraryManifests=true\n" : "");
 			await FileReference.WriteAllTextAsync(iniFile, iniText);
 			return iniFile;
 		}
@@ -513,8 +514,8 @@ namespace AutomationTool
 		/// <param name="shaderCodeDirOverride">Cooked shader bytecode directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">SODB output directory, when not the conventional one.</param>
 		/// <param name="projectStore">Explicit selected Zen cook marker, mutually exclusive with shaderCodeDirOverride.</param>
-		/// <param name="libraryAssignmentFile">Shader library assignment written by the pak (IoStore staging). When set,
-		/// writes one SODB per shader library plus Shared instead of a single SODB.</param>
+		/// <param name="libraryAssignmentFile">Shader library assignment written by the pak (IoStore staging). Required when
+		/// buildInfo.PerLibrary, and only then: writes one SODB per shader library plus the default group instead of a single SODB.</param>
 		/// <param name="allPartial">Also write partial programs (-AllPartial).</param>
 		public static async Task<AsdGenerateSodbResult> GenerateSodbAsync(
 			FileReference projectFile,
@@ -534,6 +535,12 @@ namespace AutomationTool
 			if (string.IsNullOrEmpty(cookPlatform))
 			{
 				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
+			}
+			if (buildInfo.PerLibrary != (libraryAssignmentFile != null))
+			{
+				throw new AutomationException(buildInfo.PerLibrary
+					? "GenerateSodbAsync: the build info is per library but no library assignment file was given."
+					: "GenerateSodbAsync: a library assignment file was given but the build info is not per library.");
 			}
 			AsdGenerateSodbResult result = new AsdGenerateSodbResult();
 
@@ -612,11 +619,14 @@ namespace AutomationTool
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
 		/// <param name="projectProfileFile">Optional project compile profile file adding names to the central file, or null.</param>
-		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
+		/// <param name="existingManifest">Single SODB: baseline used by setup to select groups and write the publication plan.</param>
 		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
 		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null to use the baseline manifest's delivery, else File.</param>
-		/// <param name="perLibrary">Compile one PSDB per SODB (library) with its own manifest under &lt;output&gt;/&lt;library&gt;/.
-		/// Baselines are not supported yet, so existingManifest must be null.</param>
+		/// <param name="existingManifestDir">Per library: baselines in the published layout (the default manifest at the root,
+		/// a library's in &lt;library&gt;/), each library planned against its own. See DownloadLibraryManifests.</param>
+		/// <remarks>The mode comes from the SODB directory's ASDBuild.json (AsdBuildInfo.PerLibrary): per library, every
+		/// SODB is a library with its own manifest, the default group's at &lt;output&gt;/ and every other library's under
+		/// &lt;output&gt;/&lt;library&gt;/.</remarks>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
@@ -631,7 +641,7 @@ namespace AutomationTool
 			FileReference existingManifest = null,
 			bool ddcFetchOnly = false,
 			string psdbDelivery = null,
-			bool perLibrary = false)
+			DirectoryReference existingManifestDir = null)
 		{
 			if (projectFile == null)
 			{
@@ -641,14 +651,14 @@ namespace AutomationTool
 			{
 				throw new AutomationException("CompilePsdbs requires a cook platform.");
 			}
-			if (perLibrary && existingManifest != null)
-			{
-				throw new AutomationException("CompilePsdbs does not support baselines for per-library compiles yet.");
-			}
 
 			// Resolve the profile first so a bad name or file fails before ASDTool runs.
 			FileReference profileFile = ResolveCompileProfileFile(profile, projectProfileFile);
+
+			// The build info GenerateSodbAsync wrote beside the SODBs decides the mode; setupcompilejobs rejects a baseline
+			// of the other form.
 			DirectoryReference sodbDir = sodbDirOverride ?? GetSodbDir(projectFile);
+			bool perLibrary = AsdBuildInfo.Read(AsdBuildInfo.GetFile(sodbDir)).PerLibrary;
 			DirectoryReference outputDir = outputDirOverride ?? GetPsdbDir(projectFile);
 			DirectoryReference pluginDir = pluginDirOverride ?? GetDefaultPluginDir();
 
@@ -669,6 +679,10 @@ namespace AutomationTool
 			if (existingManifest != null)
 			{
 				setupArgs.Add($"-ExistingManifest=\"{existingManifest}\"");
+			}
+			if (existingManifestDir != null)
+			{
+				setupArgs.Add($"-ExistingManifestDir=\"{existingManifestDir}\"");
 			}
 			if (!string.IsNullOrEmpty(psdbDelivery))
 			{
@@ -692,9 +706,8 @@ namespace AutomationTool
 			};
 			if (perLibrary)
 			{
-				// Each library publishes <output>/<library>/manifest.json.
+				// The default group publishes <output>/manifest.json, every other library <output>/<library>/manifest.json.
 				compileArgs.Add($"-OutputDir=\"{outputDir}\"");
-				compileArgs.Add("-PerLibrary");
 			}
 			else
 			{
@@ -730,9 +743,11 @@ namespace AutomationTool
 		/// <param name="credentialsFile">AWS credentials file.</param>
 		/// <param name="credentialsProfile">AWS credentials profile.</param>
 		/// <param name="inputDirOverride">PSDB input directory, when not the conventional one.</param>
-		/// <param name="existingManifest">Exact baseline used by setup; upload applies the publication plan against it.</param>
-		/// <param name="perLibrary">Upload the &lt;input&gt;/&lt;library&gt;/ folder of every library in the job list to
-		/// &lt;uploadPath&gt;/&lt;library&gt;. Baselines are not supported yet, so existingManifest must be null.</param>
+		/// <param name="existingManifest">Single SODB: exact baseline used by setup; upload applies the publication plan against it.</param>
+		/// <param name="perLibrary">AsdBuildInfo.PerLibrary of the build. Per library, uploads every library in the job list from
+		/// &lt;input&gt;/&lt;Dir&gt; to &lt;uploadPath&gt;/&lt;Dir&gt;, the root Dir (the default group) last. The job list must agree with it.</param>
+		/// <param name="existingManifestDir">Per library: the baselines setup used (CompilePsdbs existingManifestDir); each
+		/// library publishes against &lt;dir&gt;/&lt;Dir&gt;/manifest.json when present.</param>
 		public static void UploadPsdbs(
 			FileReference projectFile,
 			string bucket,
@@ -742,7 +757,8 @@ namespace AutomationTool
 			string credentialsProfile,
 			DirectoryReference inputDirOverride = null,
 			FileReference existingManifest = null,
-			bool perLibrary = false)
+			bool perLibrary = false,
+			DirectoryReference existingManifestDir = null)
 		{
 			if (projectFile == null)
 			{
@@ -758,21 +774,35 @@ namespace AutomationTool
 			}
 
 			DirectoryReference inputDir = inputDirOverride ?? GetPsdbDir(projectFile);
+			// A mismatch would publish a layout the client's ASD.ini does not describe.
+			List<string> libraryDirs = ReadJobListLibraryDirs(FileReference.Combine(inputDir, "compile_jobs.json"));
+			if (perLibrary != (libraryDirs.Count > 0))
+			{
+				throw new AutomationException(perLibrary
+					? "UploadPsdbs: the build is per library but the compile job list names no libraries."
+					: "UploadPsdbs: the compile job list is per library but the build is not.");
+			}
+			if (perLibrary ? existingManifest != null : existingManifestDir != null)
+			{
+				throw new AutomationException(perLibrary
+					? "UploadPsdbs: a per-library build takes its baselines as existingManifestDir."
+					: "UploadPsdbs: a single-SODB build takes its baseline as existingManifest.");
+			}
 			if (perLibrary)
 			{
-				if (existingManifest != null)
+				// Same layout locally and in S3. The root (the default manifest, when the default group has shaders) goes
+				// last, after every library manifest.
+				foreach (string libraryDir in libraryDirs.OrderBy(dir => dir.Length == 0))
 				{
-					throw new AutomationException("UploadPsdbs does not support baselines for per-library uploads yet.");
-				}
-
-				foreach (string library in ReadJobListLibraries(FileReference.Combine(inputDir, "compile_jobs.json")))
-				{
-					string libraryUploadPath = uploadPath + "/" + library;
-					if (!AsdBuildInfo.IsCanonicalKey(libraryUploadPath))
+					string libraryUploadPath = GetLibraryUploadPath(uploadPath, libraryDir);
+					FileReference libraryBaseline = existingManifestDir == null
+						? null
+						: FileReference.Combine(GetLibraryDir(existingManifestDir, libraryDir), "manifest.json");
+					if (libraryBaseline != null && !FileReference.Exists(libraryBaseline))
 					{
-						throw new AutomationException("UploadPsdbs: library '{0}' is not a safe upload path segment.", library);
+						libraryBaseline = null;
 					}
-					UploadPsdbFolder(DirectoryReference.Combine(inputDir, library), bucket, libraryUploadPath, region, credentialsFile, credentialsProfile, null);
+					UploadPsdbFolder(GetLibraryDir(inputDir, libraryDir), bucket, libraryUploadPath, region, credentialsFile, credentialsProfile, libraryBaseline);
 				}
 				return;
 			}
@@ -781,20 +811,55 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Reads the libraries setupcompilejobs -PerLibrary planned, each with a folder beside the job list.
+		/// S3 prefix of a library's publish dir under the build's upload path; the empty dir is the upload path itself.
 		/// </summary>
-		static List<string> ReadJobListLibraries(FileReference jobListFile)
+		static string GetLibraryUploadPath(string uploadPath, string libraryDir)
+		{
+			string libraryUploadPath = libraryDir.Length == 0 ? uploadPath : uploadPath + "/" + libraryDir;
+			if (!AsdBuildInfo.IsCanonicalKey(libraryUploadPath))
+			{
+				throw new AutomationException("ASD library '{0}' is not a safe upload path segment.", libraryDir);
+			}
+			return libraryUploadPath;
+		}
+
+		/// <summary>
+		/// Local folder of a library's publish dir under root; the empty dir is root itself.
+		/// </summary>
+		static DirectoryReference GetLibraryDir(DirectoryReference root, string libraryDir)
+		{
+			return libraryDir.Length == 0 ? root : DirectoryReference.Combine(root, libraryDir);
+		}
+
+		/// <summary>
+		/// Reads the publish dirs of the libraries setupcompilejobs -PerLibrary planned, each a folder under the job
+		/// list's directory (empty for the default group at the root). Empty for a single-manifest job list.
+		/// </summary>
+		static List<string> ReadJobListLibraryDirs(FileReference jobListFile)
 		{
 			if (!FileReference.Exists(jobListFile))
 			{
 				throw new AutomationException("UploadPsdbs: missing compile job list {0}.", jobListFile.FullName);
 			}
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllText(jobListFile));
-			if (!document.RootElement.TryGetProperty("Libraries", out JsonElement libraries) || libraries.ValueKind != JsonValueKind.Array || libraries.GetArrayLength() == 0)
+			if (!document.RootElement.TryGetProperty("Libraries", out JsonElement libraries))
 			{
-				throw new AutomationException("UploadPsdbs: {0} names no libraries; run the compile with perLibrary.", jobListFile.FullName);
+				return new List<string>();
 			}
-			return libraries.EnumerateArray().Select(library => library.GetString()).ToList();
+			if (libraries.ValueKind != JsonValueKind.Array)
+			{
+				throw new AutomationException("UploadPsdbs: {0} has a Libraries field that is not an array.", jobListFile.FullName);
+			}
+			List<string> libraryDirs = new List<string>();
+			foreach (JsonElement library in libraries.EnumerateArray())
+			{
+				if (library.ValueKind != JsonValueKind.Object || !library.TryGetProperty("Dir", out JsonElement dir) || dir.ValueKind != JsonValueKind.String)
+				{
+					throw new AutomationException("UploadPsdbs: {0} has a library without a Dir; rerun setupcompilejobs.", jobListFile.FullName);
+				}
+				libraryDirs.Add(dir.GetString());
+			}
+			return libraryDirs;
 		}
 
 		/// <summary>
@@ -896,6 +961,82 @@ namespace AutomationTool
 				throw new AutomationException(ex, "Missing or invalid ASD manifest fetch result {0}. Rerun the manifest fetch node: {1}", outputFile, ex.Message);
 			}
 			throw new AutomationException("Unexpected ASD manifest fetch result in {0}. Rerun the manifest fetch node.", outputFile);
+		}
+
+		/// <summary>
+		/// Written into the per-library baseline folder once its fetch completed, so a retry can tell "nothing is published"
+		/// (an empty folder, which temp storage does not keep) from a lost fetch. Not a manifest, so setup ignores it.
+		/// </summary>
+		public const string LibraryManifestsFetchResultFileName = "fetch_result.json";
+
+		/// <summary>
+		/// Per-library baselines: downloads the default manifest (&lt;uploadPath&gt;/manifest.json) and &lt;uploadPath&gt;/&lt;name&gt;/manifest.json
+		/// for every SODB in sodbDir into outputDir, in the published layout setupcompilejobs -ExistingManifestDir reads. A
+		/// manifest that is not published is left out; the default group's SODB has no folder of its own, so its request
+		/// finds nothing. Read the result with ReadDownloadedLibraryManifests.
+		/// </summary>
+		public static void DownloadLibraryManifests(
+			string bucket,
+			string uploadPath,
+			string region,
+			string credentialsFile,
+			string credentialsProfile,
+			DirectoryReference sodbDir,
+			DirectoryReference outputDir)
+		{
+			// Beside outputDir, not in it: setup takes every folder under outputDir holding a manifest.json as a library
+			DirectoryReference fetchDir = DirectoryReference.Combine(outputDir.ParentDirectory, outputDir.GetDirectoryName() + "Fetch");
+			// A retry must not keep a manifest the previous attempt found and this one does not
+			foreach (DirectoryReference dir in new[] { outputDir, fetchDir })
+			{
+				if (DirectoryReference.Exists(dir))
+				{
+					DirectoryReference.Delete(dir, true);
+				}
+			}
+			DirectoryReference.CreateDirectory(outputDir);
+			DirectoryReference.CreateDirectory(fetchDir);
+
+			List<string> folders = new List<string> { "" };
+			folders.AddRange(DirectoryReference.EnumerateFiles(sodbDir, "*.sodb").Select(file => file.GetFileNameWithoutExtension()));
+			List<string> foundFolders = new List<string>();
+			foreach (string folder in folders)
+			{
+				FileReference resultFile = FileReference.Combine(fetchDir, (folder.Length == 0 ? "_root" : folder) + ".json");
+				DownloadManifest(bucket, GetLibraryUploadPath(uploadPath, folder), region, credentialsFile, credentialsProfile, resultFile, allowMissing: true);
+				if (ReadDownloadedManifest(resultFile, allowMissing: true) != null)
+				{
+					FileReference manifestFile = FileReference.Combine(GetLibraryDir(outputDir, folder), "manifest.json");
+					DirectoryReference.CreateDirectory(manifestFile.Directory);
+					FileReference.Copy(resultFile, manifestFile);
+					foundFolders.Add(folder);
+				}
+			}
+			DirectoryReference.Delete(fetchDir, true);
+			FileReference.WriteAllText(FileReference.Combine(outputDir, LibraryManifestsFetchResultFileName), JsonSerializer.Serialize(foundFolders));
+		}
+
+		/// <summary>
+		/// Resolves a DownloadLibraryManifests result: the baseline folder, or null when nothing is published. A lost or
+		/// invalid result always fails, including on node retries.
+		/// </summary>
+		public static DirectoryReference ReadDownloadedLibraryManifests(DirectoryReference outputDir)
+		{
+			FileReference resultFile = FileReference.Combine(outputDir, LibraryManifestsFetchResultFileName);
+			List<string> foundFolders;
+			try
+			{
+				foundFolders = JsonSerializer.Deserialize<List<string>>(FileReference.ReadAllText(resultFile));
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+			{
+				throw new AutomationException(ex, "Missing or invalid ASD manifest fetch result {0}. Rerun the manifest fetch node: {1}", resultFile, ex.Message);
+			}
+			if (foundFolders == null || foundFolders.Any(folder => !FileReference.Exists(FileReference.Combine(GetLibraryDir(outputDir, folder), "manifest.json"))))
+			{
+				throw new AutomationException("ASD manifest fetch result {0} does not match the fetched manifests. Rerun the manifest fetch node.", resultFile);
+			}
+			return foundFolders.Count > 0 ? outputDir : null;
 		}
 
 		/// <summary>

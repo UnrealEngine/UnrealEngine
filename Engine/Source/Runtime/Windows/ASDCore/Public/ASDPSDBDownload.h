@@ -21,7 +21,7 @@ struct FASDPSDBRemoteManifest
 	FString BaseUrl;
 };
 
-/** Download and parse the manifest at ManifestPath (see ResolvePSDBManifestPath) under each CDN root in
+/** Download and parse the manifest at ManifestPath (see GetPSDBManifestPath) under each CDN root in
  *  preference order: the non-shipping -ASDCdnRoot= override (comma-separated roots), otherwise the roots
  *  returned by the distribution points endpoint. Transport errors, HTTP errors and malformed manifests
  *  move on to the next root. Discovery and manifest requests share one timeout budget; a non-positive

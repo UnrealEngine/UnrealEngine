@@ -32,10 +32,10 @@ struct FBuildCompileJobListParams
 	FString CompileProfileFile;   // Optional compile-profile JSON path
 	FString ProfileName;          // Profile to select within the file
 	FString ExistingManifestPath; // Optional published baseline manifest for incremental planning; not with bPerLibrary
-	// Each SODB is a library planned against its own baseline, written under <OutputDir>/<SODB name>/
+	// Each SODB is a library planned against its own baseline, written in its publish dir (ShaderIndex::GetLibraryPublishDir)
 	// with its own publish plan and manifest. The jobs of every library share one job list.
 	bool    bPerLibrary = false;
-	FString ExistingManifestDir;  // bPerLibrary: baselines at <dir>/<SODB name>/manifest.json (see BuildPerLibraryCompileJobList)
+	FString ExistingManifestDir;  // bPerLibrary: baselines in the published layout (see ShaderIndex::GetLibraryPublishDir)
 	bool    bLocalAdapter = false;// Restrict to installed-GPU families
 
 	bool    bRequireSameSODB = false;   // A baseline with a different SODB is an error instead of a Replace
@@ -59,7 +59,7 @@ bool BuildCompileJobList(
 struct FLibraryPublishPlan
 {
 	FString LibraryName;     // SODB base name
-	FString OutputDir;       // <OutputDir>/<LibraryName>: job outputs, publish plan and manifest
+	FString OutputDir;       // Its publish dir (ShaderIndex::GetLibraryPublishDir) under OutputDir: job outputs, publish plan and manifest
 	FASDPublishPlan Plan;
 };
 

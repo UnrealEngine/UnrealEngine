@@ -651,10 +651,11 @@ bool RegisterASDApplication(
 	}
 
 	// LocalOnly is fully local: it must not read the command line, ASD.ini, or any manifest.
+	// Only the default manifest: library manifests need the PSDBDownloader plugin.
 	FString ManifestPath;
 	if (Mode == EASDAutoRegisterMode::CheckManifest)
 	{
-		ManifestPath = ResolvePSDBManifestPath();
+		ManifestPath = GetPSDBManifestPath(ResolvePSDBBasePath(), FString());
 	}
 
 	if (!ManifestPath.IsEmpty())

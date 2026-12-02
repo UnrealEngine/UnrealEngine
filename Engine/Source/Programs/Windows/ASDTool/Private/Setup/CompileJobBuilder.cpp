@@ -131,7 +131,9 @@ static void BuildCompileJobsForFamily(
 		{
 			const FString SODBName = FPaths::GetBaseFilename(SODBFile);
 			// Per library, each library root holds its own manifest, three levels above its outputs.
-			const FString OutputRoot = Params.bPerLibrary ? Params.OutputDir / SODBName : Params.OutputDir;
+			const FString OutputRoot = Params.bPerLibrary
+				? ShaderIndex::GetPublishDirPath(Params.OutputDir, ShaderIndex::GetLibraryPublishDir(SODBName))
+				: Params.OutputDir;
 			FASDCompileJobItem Job;
 			Job.AdapterFamily   = Family.Name;
 			Job.ABI             = ABI;
@@ -1187,23 +1189,29 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 	return true;
 }
 
-/** Library names with a baseline manifest at <ExistingManifestDir>/<library>/manifest.json. */
-static TSet<FString> FindBaselineLibraries(const FString& ExistingManifestDir)
+/** Publish dirs (see ShaderIndex::GetLibraryPublishDir) with a baseline manifest under ExistingManifestDir, in the
+ *  published layout: empty for the root manifest, otherwise the folder name. */
+static TSet<FString> FindBaselineDirs(const FString& ExistingManifestDir)
 {
-	TSet<FString> BaselineLibraries;
+	TSet<FString> BaselineDirs;
 	if (!ExistingManifestDir.IsEmpty())
 	{
+		if (FPaths::FileExists(ExistingManifestDir / TEXT("manifest.json")))
+		{
+			BaselineDirs.Add(FString());
+		}
+
 		TArray<FString> Dirs;
 		IFileManager::Get().FindFiles(Dirs, *(ExistingManifestDir / TEXT("*")), /*Files=*/false, /*Directories=*/true);
 		for (const FString& Dir : Dirs)
 		{
 			if (FPaths::FileExists(ExistingManifestDir / Dir / TEXT("manifest.json")))
 			{
-				BaselineLibraries.Add(Dir);
+				BaselineDirs.Add(Dir);
 			}
 		}
 	}
-	return BaselineLibraries;
+	return BaselineDirs;
 }
 
 static bool IsSameApplicationIdentity(const FApplicationDesc& A, const FApplicationDesc& B)
@@ -1240,52 +1248,93 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 	TArray<FString> SODBFiles = Discovered.SODBFiles;
 	SODBFiles.Sort();
 	// Library names become folder names; names differing only in case would share a folder on Windows.
-	TArray<FString> LibraryNames;
-	TSet<FString> UniqueLibraryNames;   // FString keys compare case-insensitively
+	TArray<ASDCore::FASDCompileJobLibrary> Libraries;   // Same order as SODBFiles
+	TSet<FString> PlannedDirs;                          // FString keys compare case-insensitively
 	for (const FString& SODBFile : SODBFiles)
 	{
-		const FString LibraryName = FPaths::GetBaseFilename(SODBFile);
-		// The compile temp root lives beside the library folders and is wiped at the start of every run
-		if (!ShaderIndex::IsSafeGroupFileName(LibraryName) || LibraryName.Equals(CompileTempDirectoryName, ESearchCase::IgnoreCase))
+		ASDCore::FASDCompileJobLibrary& Library = Libraries.AddDefaulted_GetRef();
+		Library.Name = FPaths::GetBaseFilename(SODBFile);
+		Library.Dir = ShaderIndex::GetLibraryPublishDir(Library.Name);
+		// Library folders sit beside the default group's root files (manifest.json, publish_plan.json, ...), the
+		// compile temp root and PSDBData/.
+		if (!ASDCore::IsValidPSDBLibraryName(Library.Name)
+			|| Library.Name.Equals(CompileTempDirectoryName, ESearchCase::IgnoreCase)
+			|| Library.Name.Equals(PublishedDataDirectoryName, ESearchCase::IgnoreCase))
 		{
-			OutError = FString::Printf(TEXT("SODB '%s' cannot be a library: its name is not a safe folder name or is reserved ('%s')."), *SODBFile, CompileTempDirectoryName);
+			OutError = FString::Printf(TEXT("SODB '%s' cannot be a library: its name is not [A-Za-z0-9_-] or is reserved ('%s', '%s')."),
+				*SODBFile, CompileTempDirectoryName, PublishedDataDirectoryName);
 			return false;
 		}
 		bool bAlreadyInSet = false;
-		UniqueLibraryNames.Add(LibraryName, &bAlreadyInSet);
+		PlannedDirs.Add(Library.Dir, &bAlreadyInSet);
 		if (bAlreadyInSet)
 		{
-			OutError = FString::Printf(TEXT("Two SODBs map to library '%s'; library names must differ in more than case."), *LibraryName);
+			OutError = FString::Printf(TEXT("Two SODBs map to library '%s'; library names must differ in more than case."), *Library.Name);
 			return false;
 		}
-		LibraryNames.Add(LibraryName);
+	}
+	// The default group's family folders also sit beside the library folders, and cleanup removes family folders
+	for (const FASDCompileJobItem& Job : Discovered.Jobs)
+	{
+		const FString FamilyFolderName = ASDCore::SanitizeAdapterFamilyName(Job.AdapterFamily);
+		if (PlannedDirs.Contains(FamilyFolderName))
+		{
+			OutError = FString::Printf(TEXT("Library '%s' has the folder name of adapter family '%s'."), *FamilyFolderName, *Job.AdapterFamily);
+			return false;
+		}
 	}
 
-	// No baselines: every library is Initial. With baselines and RequireSameSODB (an update of a published build),
+	// Without baselines every library is Initial. With baselines and RequireSameSODB (an update of a published build),
 	// the SODB set is fixed, so the libraries must match the baselines exactly; DecidePublishPlan checks each SODB.
 	// Without RequireSameSODB a library without a baseline is Initial and one with a different SODB is Replace.
-	const TSet<FString> BaselineLibraries = FindBaselineLibraries(Setup.ExistingManifestDir);
-	for (const FString& BaselineLibrary : BaselineLibraries)
+	const TSet<FString> BaselineDirs = FindBaselineDirs(Setup.ExistingManifestDir);
+	for (const FString& BaselineDir : BaselineDirs)
 	{
-		if (!UniqueLibraryNames.Contains(BaselineLibrary))
+		if (!PlannedDirs.Contains(BaselineDir))
 		{
+			const FString BaselineManifest = ShaderIndex::GetPublishDirPath(Setup.ExistingManifestDir, BaselineDir) / TEXT("manifest.json");
 			if (Setup.bRequireSameSODB)
 			{
-				OutError = FString::Printf(TEXT("Library '%s' has a baseline manifest but no SODB in this run."), *BaselineLibrary);
+				OutError = FString::Printf(TEXT("Baseline manifest '%s' has no SODB in this run."), *BaselineManifest);
 				return false;
 			}
 			// Nothing removes the old published manifest of a dropped library
-			UE_LOGF(LogASDTool, Warning, "Library %ls has a baseline manifest but no SODB in this run; it is not republished.", *BaselineLibrary);
+			UE_LOGF(LogASDTool, Warning, "Baseline manifest %ls has no SODB in this run; it is not republished.", *BaselineManifest);
 		}
 	}
-	if (Setup.bRequireSameSODB && !BaselineLibraries.IsEmpty())
+	if (Setup.bRequireSameSODB && !BaselineDirs.IsEmpty())
 	{
-		for (const FString& LibraryName : LibraryNames)
+		for (const ASDCore::FASDCompileJobLibrary& Library : Libraries)
 		{
-			if (!BaselineLibraries.Contains(LibraryName))
+			if (!BaselineDirs.Contains(Library.Dir))
 			{
-				OutError = FString::Printf(TEXT("Library '%s' has no baseline manifest in '%s'."), *LibraryName, *Setup.ExistingManifestDir);
+				OutError = FString::Printf(TEXT("Library '%s' has no baseline manifest in '%s'."), *Library.Name, *Setup.ExistingManifestDir);
 				return false;
+			}
+		}
+	}
+
+	// All libraries publish with one delivery. Without -PSDBDelivery each baseline brings its own, so a library
+	// without one (a new library, or one a failed publish never reached) takes the delivery of those published.
+	if (!Setup.bDeliveryGiven)
+	{
+		TArray<FString> SortedBaselineDirs = BaselineDirs.Array();
+		SortedBaselineDirs.Sort();
+		for (const FString& BaselineDir : SortedBaselineDirs)
+		{
+			ASDCore::FASDPSDBManifest Baseline;
+			FIoHash UnusedDigest;
+			const FString BaselinePath = ShaderIndex::GetPublishDirPath(Setup.ExistingManifestDir, BaselineDir) / TEXT("manifest.json");
+			if (!LoadBaselineManifest(BaselinePath, Baseline, UnusedDigest, OutError))
+			{
+				return false;
+			}
+			if (TryGetBaselineDelivery(Baseline, Setup.Delivery))
+			{
+				Setup.bDeliveryGiven = true;
+				UE_LOGF(LogASDTool, Display, "Using the PSDB delivery of baseline %ls for every library: %ls.",
+					*BaselinePath, ASDCore::GetPSDBDeliveryName(Setup.Delivery));
+				break;
 			}
 		}
 	}
@@ -1299,7 +1348,8 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 	for (int32 LibraryIndex = 0; LibraryIndex < SODBFiles.Num(); ++LibraryIndex)
 	{
 		const FString& SODBFile = SODBFiles[LibraryIndex];
-		const FString& LibraryName = LibraryNames[LibraryIndex];
+		const FString& LibraryName = Libraries[LibraryIndex].Name;
+		const FString& LibraryDir = Libraries[LibraryIndex].Dir;
 		TArray<FASDCompileJobItem> LibraryJobs = Discovered.Jobs.FilterByPredicate([&SODBFile](const FASDCompileJobItem& Job)
 		{
 			return Job.SODBPath == SODBFile;
@@ -1311,8 +1361,8 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 			return false;
 		}
 
-		const FString BaselinePath = BaselineLibraries.Contains(LibraryName)
-			? Setup.ExistingManifestDir / LibraryName / TEXT("manifest.json")
+		const FString BaselinePath = BaselineDirs.Contains(LibraryDir)
+			? ShaderIndex::GetPublishDirPath(Setup.ExistingManifestDir, LibraryDir) / TEXT("manifest.json")
 			: FString();
 		const int32 NumLibraryJobs = LibraryJobs.Num();
 		FSODBJobPlan Result;
@@ -1351,7 +1401,7 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 		AllJobs.Append(MoveTemp(LibraryJobs));
 		FLibraryPublishPlan& LibraryPlan = OutPlans.AddDefaulted_GetRef();
 		LibraryPlan.LibraryName = LibraryName;
-		LibraryPlan.OutputDir = Setup.OutputDir / LibraryName;
+		LibraryPlan.OutputDir = ShaderIndex::GetPublishDirPath(Setup.OutputDir, LibraryDir);
 		LibraryPlan.Plan = MoveTemp(Result.Plan);
 	}
 
@@ -1369,10 +1419,7 @@ bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FAS
 	OutJobList.AppDesc = *RunAppDesc;
 	OutJobList.Delivery = RunDelivery;
 	OutJobList.Jobs = MoveTemp(AllJobs);
-	for (const FLibraryPublishPlan& LibraryPlan : OutPlans)
-	{
-		OutJobList.Libraries.Add(LibraryPlan.LibraryName);
-	}
+	OutJobList.Libraries = MoveTemp(Libraries);
 	return true;
 }
 

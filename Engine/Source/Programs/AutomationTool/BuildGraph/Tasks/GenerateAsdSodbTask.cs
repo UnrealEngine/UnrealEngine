@@ -46,8 +46,9 @@ namespace AutomationTool.Tasks
 		public string BuildInfoFile { get; set; }
 
 		/// <summary>
-		/// Shader library assignment the pak (IoStore staging, -WriteShaderLibraryAssignment) writes. When set, writes one
-		/// SODB per shader library plus Shared instead of a single SODB.
+		/// Shader library assignment the pak (IoStore staging, -WriteShaderLibraryAssignment) writes. Required when the build
+		/// info is per library (AsdBuildInfo.PerLibrary), and only then: writes one SODB per shader library plus the default
+		/// group instead of a single SODB.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string LibraryAssignmentFile { get; set; }
