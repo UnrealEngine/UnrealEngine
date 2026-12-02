@@ -307,7 +307,7 @@ namespace UE::AIAssistant
 
 		// Write and Close accept calls from every frame. Random channel IDs prevent
 		// a frame from deriving the IDs of other channels.
-		const FString ChannelId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
+		const FString ChannelId = FGuid::NewGuidFromRandom().ToString(EGuidFormats::DigitsLower);
 		ChannelsById.Add(ChannelId, Process.StealValue());
 
 		FAgentProcessEvent Event;

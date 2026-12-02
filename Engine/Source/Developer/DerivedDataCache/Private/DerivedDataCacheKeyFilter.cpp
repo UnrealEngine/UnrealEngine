@@ -6,9 +6,8 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/Find.h"
 #include "DerivedDataCacheKey.h"
-#include "Hash/xxhash.h"
+#include "HAL/PlatformMisc.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/Guid.h"
 #include "Misc/Parse.h"
 #include "Misc/StringBuilder.h"
 #include "String/Find.h"
@@ -137,10 +136,8 @@ void FCacheKeyFilter::SetSalt(uint32 Salt)
 	Salt &= MAX_int32;
 	while (Salt == 0)
 	{
-		// A new guid is the most reliable random value that the engine can generate.
-		// Other options are not consistently seeded in a way that guarantees a random value when this executes.
-		const FGuid Guid = FGuid::NewGuid();
-		Salt = uint32(FXxHash64::HashBuffer(&Guid, sizeof(FGuid)).Hash & MAX_int32);
+		FPlatformMisc::GetFastRandomBytes(&Salt, sizeof(Salt));
+		Salt &= MAX_int32;
 	}
 	if (State)
 	{

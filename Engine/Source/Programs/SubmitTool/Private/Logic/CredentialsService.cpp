@@ -10,6 +10,7 @@
 
 #include "JsonObjectConverter.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HttpServerModule.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -155,15 +156,8 @@ void FCredentialsService::LoadKey()
 
 void FCredentialsService::GenerateKey()
 {
-	TArray<uint8> dataArray;
-	for(size_t i = 0; i < FAES::FAESKey::KeySize; ++i)
-	{
-		int32 random = FMath::Rand();
-		dataArray.Add(random);
-	}
-
 	Key = MakeUnique<FAES::FAESKey>();
-	FMemory::Memcpy(Key->Key, dataArray.GetData(), sizeof(FAES::FAESKey::Key));
+	FPlatformMisc::GetSecureRandomBytes(Key->Key, sizeof(FAES::FAESKey::Key));
 
 	FArchive* File = IFileManager::Get().CreateFileWriter(*GetKeyFilepath(), EFileWrite::FILEWRITE_EvenIfReadOnly);
 	int32 Size = FAES::FAESKey::KeySize;
@@ -179,7 +173,7 @@ void FCredentialsService::GenerateKey()
 			*File << Garbage;
 		}
 
-		*File << dataArray[i];
+		*File << Key->Key[i];
 	}
 
 	File->Close();

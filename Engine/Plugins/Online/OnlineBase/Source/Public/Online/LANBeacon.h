@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/PlatformMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 
@@ -15,12 +16,7 @@
  */
 inline void GenerateNonce(uint8* Nonce, uint32 Length)
 {
-	//@todo joeg -- switch to CryptGenRandom() if possible or something equivalent
-		// Loop through generating a random value for each byte
-	for (uint32 NonceIndex = 0; NonceIndex < Length; NonceIndex++)
-	{
-		Nonce[NonceIndex] = (uint8)(FMath::Rand() & 255);
-	}
+	FPlatformMisc::GetSecureRandomBytes(Nonce, Length);
 }
 
 /**

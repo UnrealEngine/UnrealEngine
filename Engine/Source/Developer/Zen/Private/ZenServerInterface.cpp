@@ -39,7 +39,6 @@
 #include "String/Find.h"
 #include "String/LexFromString.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Misc/Guid.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 
 #if PLATFORM_WINDOWS
@@ -454,7 +453,9 @@ ConditionalUpdateSecurityConfig(ERemoteNetworkService RemoteNetworkService, cons
 	FString GeneratedStaticKey;
 	if (!GetGeneratedStaticKey(GeneratedStaticKey))
 	{
-		FString NewKey = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		uint8 KeyBytes[16];
+		FPlatformMisc::GetSecureRandomBytes(KeyBytes, sizeof(KeyBytes));
+		FString NewKey = BytesToHex(KeyBytes, sizeof(KeyBytes));
 		SetGeneratedStaticKey(NewKey);
 		GeneratedStaticKey = NewKey;
 	}

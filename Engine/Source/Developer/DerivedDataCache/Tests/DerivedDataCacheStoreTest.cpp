@@ -8,6 +8,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataPrivate.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
@@ -1157,9 +1158,10 @@ void TestPartialCacheRecords(ICache& Cache, const ETestPartialCacheRecordsFlags 
 void TestCacheDeterminism(ICache& Cache, const ETestCacheDeterminismFlags Flags)
 {
 	const FValue Value(MakeSequentialIntegerBuffer(8 * 1024 * 1024));
-	// A new guid is the most reliable random value that the engine can generate at this time.
 	// Add [1, 1024] bytes to create an OtherValue that tends to differ between tests.
-	const int32 OtherValueExtraSize = 1 + (FGuid::NewGuid().D & 1023);
+	uint32 Random;
+	FPlatformMisc::GetFastRandomBytes(&Random, sizeof(Random));
+	const int32 OtherValueExtraSize = 1 + int32(Random & 1023);
 	const FValue OtherValue(MakeSequentialIntegerBuffer(8 * 1024 * 1024 + OtherValueExtraSize));
 
 	const FValueId ValueId = FValueId::FromName(ANSITEXTVIEW("Value"));

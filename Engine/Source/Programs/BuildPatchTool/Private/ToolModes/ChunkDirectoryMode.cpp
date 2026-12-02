@@ -6,6 +6,7 @@
 #include "BuildPatchFeatureLevel.h"
 #include "BuildPatchTool.h"
 #include "Common/MetadataSerialiser.h"
+#include "HAL/PlatformMisc.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
 #include "Interfaces/IDirectoryChunker.h"
 #include "Interfaces/ToolMode.h"
@@ -591,11 +592,9 @@ FString FChunkDirectoryToolMode::GenerateRandomManifestFilename()
 	FMemoryWriter MemoryWriter(OutputFilenameBytes);
 
 	// First add some random bytes for security
-	for (uint8 i = 0; i < 6; ++i)
-	{
-		uint8 RandomByte = FMath::Rand();
-		MemoryWriter << RandomByte;
-	}
+	uint8 RandomBytes[6];
+	FPlatformMisc::GetSecureRandomBytes(RandomBytes, sizeof(RandomBytes));
+	MemoryWriter.Serialize(RandomBytes, sizeof(RandomBytes));
 
 	// Now add a GUID for uniqueness
 	FGuid OutputFilenameGuid = FGuid::NewGuid();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MultiServerTransport.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
@@ -401,9 +402,6 @@ void FMultiServerTransport::InitiateOutboundConnections()
 
 	TSharedRef<FInternetAddr> RemoteAddress = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 
-	FRandomStream RandomStream;
-	RandomStream.GenerateNewSeed();
-
 	for (int32 RemotePeerCount = 0; RemotePeerCount < NumToConnectTo; ++RemotePeerCount)
 	{
 		const int32 RemotePeerIndex = (LocalPeerIndex + RemotePeerCount + 1) % AllServerAddresses.Num();
@@ -422,16 +420,8 @@ void FMultiServerTransport::InitiateOutboundConnections()
 
 			if(Socket->Connect(*RemoteAddress))
 			{
-				union
-				{
-					uint8 Nonce[NonceSize];
-					struct { uint32 NonceA; uint32 NonceB; uint32 NonceC; };
-				};
-
-				static_assert(NonceSize == 12);
-				NonceA = RandomStream.GetUnsignedInt();
-				NonceB = RandomStream.GetUnsignedInt();
-				NonceC = RandomStream.GetUnsignedInt();
+				uint8 Nonce[NonceSize];
+				FPlatformMisc::GetSecureRandomBytes(Nonce, sizeof(Nonce));
 				
 				// when we initiate a connection, we are responsible for sending the magic number and initial auth packet
 				uint8 AuthMessageBytes[AuthMessageSize];

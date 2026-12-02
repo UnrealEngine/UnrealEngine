@@ -2,7 +2,11 @@
 
 #include "DataLinkOAuthDefaultSharedData.h"
 
+#include "HAL/PlatformMisc.h"
+
 FDataLinkOAuthDefaultSharedData::FDataLinkOAuthDefaultSharedData()
-	: State(FGuid::NewGuid().ToString())
 {
+	uint8 StateBytes[16];
+	FPlatformMisc::GetSecureRandomBytes(StateBytes, sizeof(StateBytes));
+	State = BytesToHex(StateBytes, sizeof(StateBytes));
 }

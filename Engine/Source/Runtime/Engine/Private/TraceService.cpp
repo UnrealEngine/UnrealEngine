@@ -2,13 +2,13 @@
 #include "TraceService.h"
 
 #include "CoreGlobals.h"
+#include "HAL/PlatformMisc.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "ProfilingDebugging/TraceScreenshot.h"
 #include "Runtime/EngineMessages/Public/TraceControlMessages.h"
-#include "Serialization/ArrayWriter.h"
 #include "Serialization/MemoryArchive.h"
 #include "Trace/Trace.h"
 #include "TraceControlMessages.h"
@@ -302,9 +302,9 @@ void FTraceService::OnSecure(const FTraceControlSecure& Message, const TSharedRe
 #if UE_TRACE_ALLOW_SECURE_TRACING 
 
 	// Generate a random authorization token
-	FGuid AuthToken = FGuid::NewGuid();
-	FArrayWriter AuthData;
-	AuthData << AuthToken;
+	TArray<uint8> AuthData;
+	AuthData.SetNumUninitialized(16);
+	FPlatformMisc::GetSecureRandomBytes(AuthData.GetData(), AuthData.Num());
 	uint32 AuthTokenSize = AuthData.Num();
 	
 	// Setup the security options

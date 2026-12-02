@@ -22,7 +22,7 @@ namespace UE
 		{
 		}
 
-		/** Returns a random key derived from FGuid::NewGuid(), as unpredictable as the platform's GUIDs. */
+		/** Returns a random key from FPlatformMisc::GetSecureRandomBytes(). */
 		[[nodiscard]] static CORE_API UE_COLD FSipHashKey MakeRandom();
 	};
 

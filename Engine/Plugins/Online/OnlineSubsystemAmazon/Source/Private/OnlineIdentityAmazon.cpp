@@ -5,6 +5,7 @@
 #include "OnlineSubsystemAmazon.h"
 #include "OnlineError.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
 
 // FUserOnlineAccountAmazon
 
@@ -227,7 +228,9 @@ bool FOnlineIdentityAmazon::Login(int32 LocalUserNum, const FOnlineAccountCreden
 	bool bWasSuccessful = false;
 	if (!bHasLoginOutstanding && AmazonEndpoint.Len() && RedirectUrl.Len() && ClientId.Len())
 	{
-		State = FString::FromInt(FMath::Rand() % 100000);
+		uint8 StateBytes[16];
+		FPlatformMisc::GetSecureRandomBytes(StateBytes, sizeof(StateBytes));
+		State = BytesToHex(StateBytes, sizeof(StateBytes));
 		const FString& Command = FString::Printf(TEXT("%s?scope=profile&response_type=code&redirect_uri=%s&client_id=%s&state=%s"), *AmazonEndpoint, *RedirectUrl, *ClientId, *State);
 		// This should open the browser with the command as the URL
 		bHasLoginOutstanding = bWasSuccessful = FPlatformMisc::OsExecute(TEXT("open"), *Command);

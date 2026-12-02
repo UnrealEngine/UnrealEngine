@@ -2,6 +2,7 @@
 
 #include "JiraService.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "HAL/PlatformMisc.h"
 #include "Logic/Services/Interfaces/IDialogService.h"
 #include "Logging/SubmitToolLog.h"
 #include "SubmitToolCoreUtils.h"
@@ -20,12 +21,24 @@
 #include "JsonObjectConverter.h"
 #include "Configuration/Configuration.h"
 
+namespace
+{
+	FString MakeOAuthState()
+	{
+		uint8 StateBytes[16];
+		FPlatformMisc::GetSecureRandomBytes(StateBytes, sizeof(StateBytes));
+		return BytesToHex(StateBytes, sizeof(StateBytes));
+	}
+}
+
 
 FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	Definition(InJiraSettings),
 	MaxResults(InMaxResults),
 	ServiceProvider(InServiceProvider)
 {
+	OAuthState = MakeOAuthState();
+
 	bLastBroadcastCredentialsState = CanQuery();
 	if(!Definition.ServerAddress.IsEmpty())
 	{
@@ -61,7 +74,7 @@ void FJiraService::ObtainOAuth(FOnJiraLoginComplete InCallback)
 			HttpServerListener = MakeUnique<FHttpServerListener>(TEXT("/submittool/code"), EHttpServerRequestVerbs::VERB_GET, 8451, FHttpRequestHandler::CreateLambda([this](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 			{
 				bool bStateMatched = false;
-				OnComplete(MakeOAuthCallbackResponse(Request, UserId.ToString(EGuidFormats::Digits), bStateMatched));
+				OnComplete(MakeOAuthCallbackResponse(Request, OAuthState, bStateMatched));
 
 				if (!bStateMatched)
 				{
@@ -71,7 +84,7 @@ void FJiraService::ObtainOAuth(FOnJiraLoginComplete InCallback)
 				}
 
 				// Consumed: a reload or a second tab of this attempt now gets the expired-link page.
-				UserId = FGuid::NewGuid();
+				OAuthState = MakeOAuthState();
 
 				if (Request.QueryParams.Contains(TEXT("code")))
 				{
@@ -103,7 +116,7 @@ void FJiraService::ObtainOAuth(FOnJiraLoginComplete InCallback)
 
 FString FJiraService::BuildAuthorizeUrl() const
 {
-	return FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=offline_access%20read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, UserId.ToString(EGuidFormats::Digits) });
+	return FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=offline_access%20read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, OAuthState });
 }
 
 TUniquePtr<FHttpServerResponse> FJiraService::MakeOAuthCallbackResponse(const FHttpServerRequest& InRequest, const FString& InExpectedState, bool& bOutStateMatched)

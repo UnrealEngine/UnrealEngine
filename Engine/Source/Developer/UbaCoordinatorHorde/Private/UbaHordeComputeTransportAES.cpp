@@ -3,6 +3,7 @@
 #if WITH_SSL // OpenSSL library required for AES encryption
 
 #include "UbaHordeComputeTransportAES.h"
+#include "HAL/PlatformMisc.h"
 
 #include <openssl/evp.h>
 #include <openssl/aes.h>
@@ -48,11 +49,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 	{
 		FMemory::Memcpy(Key, InKey, sizeof(InKey));
 
-		// Initialize nonce for encryption with random numbers
-		for (uint8& NonceWord : EncryptNonce)
-		{
-			NonceWord = (uint8)(FMath::Rand() % 256);
-		}
+		FPlatformMisc::GetSecureRandomBytes(EncryptNonce, sizeof(EncryptNonce));
 
 		// Flush any potential OpenSSL error codes that were left in the queue before this context was established
 		while (unsigned long ErrorCode = ERR_get_error())

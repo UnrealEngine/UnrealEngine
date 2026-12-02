@@ -26,8 +26,8 @@
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/Thread.h"
-#include "Hash/xxhash.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -145,10 +145,11 @@ DERIVEDDATACACHE_API void BuildPathForCacheContent(const FIoHash& RawHash, FStri
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static uint64 RandFromGuid()
+static uint32 MakeRandomSeed()
 {
-	const FGuid Guid = FGuid::NewGuid();
-	return FXxHash64::HashBuffer(&Guid, sizeof(FGuid)).Hash;
+	uint32 Seed;
+	FPlatformMisc::GetFastRandomBytes(&Seed, sizeof(Seed));
+	return Seed;
 }
 
 /** A LCG in which the modulus is a power of two where the exponent is the bit width of T. */
@@ -321,7 +322,7 @@ private:
 
 	TArray<TUniquePtr<FRoot>> Roots;
 	TUniquePtr<FLegacyRoot> LegacyRoot;
-	FRandomStream Random{uint32(RandFromGuid())};
+	FRandomStream Random{MakeRandomSeed()};
 
 	mutable FManualResetEvent IdleEvent;
 	FEventRef WaitEvent;

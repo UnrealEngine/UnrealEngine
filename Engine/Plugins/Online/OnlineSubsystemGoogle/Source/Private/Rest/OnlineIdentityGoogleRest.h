@@ -7,6 +7,7 @@
 #include "OnlineIdentityGoogleCommon.h"
 #include "OnlineSubsystemGoogleTypes.h"
 #include "OnlineAccountGoogleCommon.h"
+#include "HAL/PlatformMisc.h"
 #include "PlatformHttp.h"
 #include "OnlineSubsystemGooglePackage.h"
 
@@ -75,8 +76,10 @@ struct FGoogleLoginURL
 
 	FString GenerateNonce()
 	{
-		// random number to represent client generated state for verification on login
-		State = FString::FromInt(FMath::Rand() % 100000);
+		// The redirect after login must return this state
+		uint8 StateBytes[16];
+		FPlatformMisc::GetSecureRandomBytes(StateBytes, sizeof(StateBytes));
+		State = BytesToHex(StateBytes, sizeof(StateBytes));
 		return State;
 	}
 

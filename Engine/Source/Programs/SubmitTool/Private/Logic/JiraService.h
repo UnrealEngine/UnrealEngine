@@ -105,7 +105,8 @@ private:
 	bool bRefreshInProgress = false;
 	TArray<TFunction<void(bool)>> RefreshWaiters;
 
-	FGuid UserId = FGuid::NewGuid();
+	/** The OAuth state sent with the authorization request; the redirect must return it. */
+	FString OAuthState;
 	FString AuthCode;
 	const FJiraParameters Definition;
 	FHttpRequestPtr JiraRequest = nullptr;

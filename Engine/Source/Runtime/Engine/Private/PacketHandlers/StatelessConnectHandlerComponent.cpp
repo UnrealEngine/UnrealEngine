@@ -3,6 +3,7 @@
 #include "PacketHandlers/StatelessConnectHandlerComponent.h"
 #include "Serialization/MemoryWriter.h"
 #include "EngineStats.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/SecureHash.h"
 #include "Engine/NetConnection.h"
 #include "Net/Core/Misc/PacketAudit.h"
@@ -1830,12 +1831,7 @@ void StatelessConnectHandlerComponent::UpdateSecret()
 		HandshakeSecret[0].AddUninitialized(SECRET_BYTE_SIZE);
 		HandshakeSecret[1].AddUninitialized(SECRET_BYTE_SIZE);
 
-		TArray<uint8>& CurArray = HandshakeSecret[1];
-
-		for (int32 i=0; i<SECRET_BYTE_SIZE; i++)
-		{
-			CurArray[i] = FMath::Rand() % 255;
-		}
+		FPlatformMisc::GetSecureRandomBytes(HandshakeSecret[1].GetData(), SECRET_BYTE_SIZE);
 
 		ActiveSecret = 0;
 	}
@@ -1844,12 +1840,7 @@ void StatelessConnectHandlerComponent::UpdateSecret()
 		ActiveSecret = (uint8)!ActiveSecret;
 	}
 
-	TArray<uint8>& CurArray = HandshakeSecret[ActiveSecret];
-
-	for (int32 i=0; i<SECRET_BYTE_SIZE; i++)
-	{
-		CurArray[i] = FMath::Rand() % 255;
-	}
+	FPlatformMisc::GetSecureRandomBytes(HandshakeSecret[ActiveSecret].GetData(), SECRET_BYTE_SIZE);
 }
 
 int32 StatelessConnectHandlerComponent::GetReservedPacketBits() const

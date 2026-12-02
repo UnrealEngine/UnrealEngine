@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HttpDigestAuth.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/SecureHash.h"
-#include "Misc/Guid.h"
 
 bool FHttpDigestAuthHelper::ParseDigestChallenge(const FString& AuthHeader, FDigestChallenge& OutChallenge)
 {
@@ -155,9 +155,9 @@ FString FHttpDigestAuthHelper::ComputeMD5Hash(const FString& Input)
 
 FString FHttpDigestAuthHelper::GenerateNonce()
 {
-	// Generate random nonce using GUID
-	FGuid Guid = FGuid::NewGuid();
-	return Guid.ToString(EGuidFormats::Digits);
+	uint8 Nonce[16];
+	FPlatformMisc::GetSecureRandomBytes(Nonce, sizeof(Nonce));
+	return BytesToHex(Nonce, sizeof(Nonce));
 }
 
 bool FHttpDigestAuthHelper::ParseHeaderPair(const FString& Pair, FString& OutKey, FString& OutValue)
