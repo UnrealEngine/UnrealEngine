@@ -165,5 +165,7 @@ namespace Chaos::SpatialPartition
 		FNSquaredAabb DynamicGlobal;
 		TUniquePtr<FStaticAabbTree::FRebuildContext> StaticRebuildContext;
 		TArray<FEntryHandle> DirtyStaticEntries;
+		// The number of objects in StaticDirty. DirtyStaticEntries isn't updated when a dirty static is removed or changes category, so it can be larger.
+		int32 NumDirtyStatics = 0;
 	};
 } // namespace Chaos::SpatialPartition

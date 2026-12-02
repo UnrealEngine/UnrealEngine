@@ -10,13 +10,6 @@
 
 namespace Chaos::SpatialPartition
 {
-	inline FAABB3 Union(const FAABB3& Aabb0, const FAABB3& Aabb1)
-	{
-		FAABB3 Result = Aabb0;
-		Result.GrowToInclude(Aabb1);
-		return Result;
-	}
-
 	inline bool IsValidNodeIndex(int32 NodeIndex)
 	{
 		return NodeIndex != INDEX_NONE;

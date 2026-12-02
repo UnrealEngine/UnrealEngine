@@ -4,6 +4,8 @@
 
 #include "ChaosSpatialPartitions/Common.h"
 
+#include <limits>
+
 namespace Chaos::SpatialPartition
 {
 	inline FAABB3 BuildAabbMinExtents(const FVec3& Min, const FVec3& Extents)
@@ -16,6 +18,19 @@ namespace Chaos::SpatialPartition
 		const FVec3 Min = Center - Extents * 0.5f;
 		const FVec3 Max = Center + Extents * 0.5f;
 		return FAABB3(Min, Max);
+	}
+
+	inline FAABB3 Union(const FAABB3& Aabb0, const FAABB3& Aabb1)
+	{
+		FAABB3 Result = Aabb0;
+		Result.GrowToInclude(Aabb1);
+		return Result;
+	}
+
+	inline FAABB3 MakeInfiniteAabb()
+	{
+		const FReal Inf = std::numeric_limits<FReal>::infinity();
+		return FAABB3(FVec3(-Inf), FVec3(Inf));
 	}
 
 	// Build the index for a 1D array using 3D coordinates.

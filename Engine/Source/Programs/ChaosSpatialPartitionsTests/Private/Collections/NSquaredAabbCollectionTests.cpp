@@ -93,6 +93,30 @@ namespace Chaos::SpatialPartition
 		TestCollectionBasicOverlapPerf(Collection);
 	}
 
+	TEST_CASE("NSquaredAabbCollection - Infinite Bounds", "[Chaos][NSquaredAabbCollection][spatial-partition]")
+	{
+		FNSquaredAabbCollection Collection;
+		TestCollectionInfiniteBounds(Collection);
+	}
+
+	TEST_CASE("NSquaredAabbCollection - Category Change", "[Chaos][NSquaredAabbCollection][spatial-partition]")
+	{
+		FNSquaredAabbCollection Collection;
+		TestCollectionCategoryChange(Collection);
+	}
+
+	TEST_CASE("NSquaredAabbCollection - Finite And Infinite Bounds Change", "[Chaos][NSquaredAabbCollection][spatial-partition]")
+	{
+		FNSquaredAabbCollection Collection;
+		TestCollectionFiniteInfiniteBoundsChange(Collection);
+	}
+
+	TEST_CASE("NSquaredAabbCollection - Remove From Each Category", "[Chaos][NSquaredAabbCollection][spatial-partition]")
+	{
+		FNSquaredAabbCollection Collection;
+		TestCollectionRemoveFromEachCategory(Collection);
+	}
+
 	TEST_CASE("NSquaredAabbCollection - Stale and invalid handles", "[Chaos][NSquaredAabbCollection][spatial-partition]")
 	{
 		FNSquaredAabbCollection SpatialPartition;

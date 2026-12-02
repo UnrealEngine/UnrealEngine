@@ -127,7 +127,7 @@ namespace Chaos::SpatialPartition
 
 	bool FDefaultSpatialPartitionCollection::NeedsRebuilding() const
 	{
-		return !DirtyStaticEntries.IsEmpty() || StaticRebuildContext.IsValid();
+		return NumDirtyStatics > 0 || StaticRebuildContext.IsValid();
 	}
 
 	FDefaultSpatialPartitionCollection::ERebuildStatus FDefaultSpatialPartitionCollection::Rebuild()
@@ -136,7 +136,7 @@ namespace Chaos::SpatialPartition
 		if (!StaticRebuildContext.IsValid())
 		{
 			// There's no work to do
-			if (DirtyStaticEntries.IsEmpty())
+			if (NumDirtyStatics == 0)
 			{
 				return ERebuildStatus::Finished;
 			}
@@ -144,19 +144,19 @@ namespace Chaos::SpatialPartition
 			// Insert all dirty static objects into the static tree
 			for (const FEntryHandle& Handle : DirtyStaticEntries)
 			{
+				// The list has every object that became a dirty static since it was last cleared.
+				// It would be expensive to search for and remove objects from this array on insert/update/remove, so instead it is filtered here.
+				// An object can become a dirty static, then be removed or move to dynamic (and other changes) before a rebuild, so we only process objects that still exist and are currently dirty statics.
+				// Duplicates are handled by clearing the flag after we process an entry.
 				FEntry* Entry = Entries.Get(Handle);
-				check(Entry != nullptr);
-
-				// This list contains every static object that became dirty, however a dirty static object can become dynamic after the fact.
-				// It would be expensive to search for and remove those objects from this array, so instead we simply skip those objects when doing a clean rebuild.
-				if (Entry->Category == ESpatialCategory::Static)
+				if (Entry != nullptr && Entry->InternalCategory == EInternalCategory::StaticDirty)
 				{
-					check(EnumHasAnyFlags(Entry->InternalCategory, EInternalCategory::Dirty));
 					EnumRemoveFlags(Entry->InternalCategory, EInternalCategory::Dirty);
 					StaticTree.InsertDeferred(Handle.AsUint(), Entry->Aabb, Entry->Handle);
 				}
 			}
 			DirtyStaticEntries.Reset();
+			NumDirtyStatics = 0;
 
 			// Begin rebuilding
 			StaticRebuildContext = MakeUnique<FStaticAabbTree::FRebuildContext>();
@@ -204,7 +204,8 @@ namespace Chaos::SpatialPartition
 	{
 		// Kinematics get grouped with dynamics
 		EInternalCategory InternalCategory = (Category == ESpatialCategory::Static) ? EInternalCategory::Static : EInternalCategory::Dynamic;
-		InternalCategory = SetOrClearFlag(InternalCategory, EInternalCategory::Dirty, bDirty);
+		// Global objects live in the global lists, which have no dirty state.
+		InternalCategory = SetOrClearFlag(InternalCategory, EInternalCategory::Dirty, bDirty && !bGlobal);
 		InternalCategory = SetOrClearFlag(InternalCategory, EInternalCategory::Global, bGlobal);
 		return InternalCategory;
 	}
@@ -245,6 +246,7 @@ namespace Chaos::SpatialPartition
 			case EInternalCategory::StaticDirty:
 				StaticDirty.Insert(UserData, Aabb, OutHandle);
 				DirtyStaticEntries.Add(EntryHandle);
+				++NumDirtyStatics;
 				break;
 			case EInternalCategory::StaticGlobal:
 				StaticGlobal.Insert(UserData, Aabb, OutHandle);
@@ -258,7 +260,7 @@ namespace Chaos::SpatialPartition
 				DynamicGlobal.Insert(UserData, Aabb, OutHandle);
 				break;
 			default:
-				ensure(false);
+				ensureMsgf(false, TEXT("InsertInternal: invalid category. Category(%d)"), EnumToUnderlyingType(Category));
 				break;
 		}
 	}
@@ -287,7 +289,7 @@ namespace Chaos::SpatialPartition
 				DynamicGlobal.Update(UserData, Aabb, InOutHandle);
 				break;
 			default:
-				ensure(false);
+				ensureMsgf(false, TEXT("UpdateInternal: invalid category. Category(%d)"), EnumToUnderlyingType(Category));
 				break;
 		}
 	}
@@ -301,6 +303,12 @@ namespace Chaos::SpatialPartition
 				break;
 			case EInternalCategory::StaticDirty:
 				StaticDirty.Remove(InOutHandle);
+				--NumDirtyStatics;
+				// Nothing left in the list is a dirty static, so drop the stale handles.
+				if (NumDirtyStatics == 0)
+				{
+					DirtyStaticEntries.Reset();
+				}
 				break;
 			case EInternalCategory::StaticGlobal:
 				StaticGlobal.Remove(InOutHandle);
@@ -314,7 +322,7 @@ namespace Chaos::SpatialPartition
 				DynamicGlobal.Remove(InOutHandle);
 				break;
 			default:
-				ensure(false);
+				ensureMsgf(false, TEXT("RemoveInternal: invalid category. Category(%d)"), EnumToUnderlyingType(Category));
 				break;
 		}
 	}

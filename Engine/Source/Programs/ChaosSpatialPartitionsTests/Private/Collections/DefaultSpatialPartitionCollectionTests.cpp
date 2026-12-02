@@ -228,6 +228,58 @@ namespace Chaos::SpatialPartition
 		}
 	}
 
+	TEST_CASE("DefaultSpatialPartitionCollection - NeedsRebuilding After Dirty Static Leaves", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		// Inserts a static without rebuilding, then takes it out of the dirty statics: expects no rebuild to be needed.
+		FTestDefaultSpatialPartitionCollection Collection;
+		Collection.bAutoRebuild = false;
+		FObjectData Object{ .Aabb = FAABB3(FVec3(0), FVec3(1)), .UserData = 0, .Classification = FSpatialClassification(ESpatialCategory::Static) };
+		Collection.Insert(Object);
+		REQUIRE(Collection.NeedsRebuilding());
+
+		SECTION("Update To Dynamic")
+		{
+			Object.Classification = FSpatialClassification(ESpatialCategory::Dynamic);
+			Collection.Update(Object);
+
+			CHECK_FALSE(Collection.NeedsRebuilding());
+		}
+		SECTION("Remove")
+		{
+			Collection.Remove(Object);
+
+			CHECK_FALSE(Collection.NeedsRebuilding());
+		}
+	}
+
+	TEST_CASE("DefaultSpatialPartitionCollection - Infinite Bounds", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		FTestDefaultSpatialPartitionCollection Collection;
+		Collection.bAutoRebuild = false;
+		TestCollectionInfiniteBounds(Collection);
+	}
+
+	TEST_CASE("DefaultSpatialPartitionCollection - Category Change", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		FTestDefaultSpatialPartitionCollection Collection;
+		Collection.bAutoRebuild = false;
+		TestCollectionCategoryChange(Collection);
+	}
+
+	TEST_CASE("DefaultSpatialPartitionCollection - Finite And Infinite Bounds Change", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		FTestDefaultSpatialPartitionCollection Collection;
+		Collection.bAutoRebuild = false;
+		TestCollectionFiniteInfiniteBoundsChange(Collection);
+	}
+
+	TEST_CASE("DefaultSpatialPartitionCollection - Remove From Each Category", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
+	{
+		FTestDefaultSpatialPartitionCollection Collection;
+		Collection.bAutoRebuild = false;
+		TestCollectionRemoveFromEachCategory(Collection);
+	}
+
 	TEST_CASE("DefaultSpatialPartitionCollection - Stale and invalid handles", "[Chaos][DefaultSpatialPartitionCollection][spatial-partition]")
 	{
 		FTestDefaultSpatialPartitionCollection SpatialPartition;

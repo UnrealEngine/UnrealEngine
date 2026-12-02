@@ -732,4 +732,225 @@ namespace Chaos::SpatialPartition
 			}
 		};
 	}
+
+	template <typename CollectionType>
+	void TestCollectionInfiniteBounds(CollectionType& Collection)
+	{
+		// Puts an object with infinite bounds next to a finite one: expects queries to find it everywhere after an insert or an update, and nowhere after a remove, before and after a rebuild.
+		const TArray<FSpatialClassification> Classifications = GetClassifications();
+		const FAABB3 FiniteAabb = BuildAabbCenterExtents(FVec3(0), FVec3(1));
+		const FAABB3 FarAabb = BuildAabbCenterExtents(FVec3(1000), FVec3(1));
+		const FUserDataType InfiniteUserData = 0;
+		const FUserDataType FiniteUserData = 1;
+		const TArray<FUserDataType> InfiniteResults{ InfiniteUserData };
+		const TArray<FUserDataType> FiniteResults{ FiniteUserData };
+		const TArray<FUserDataType> BothResults{ InfiniteUserData, FiniteUserData };
+
+		const int32 CategoryIndex = GenerateCategoryIndex(Classifications);
+		const bool bRebuildBefore = GENERATE(false, true);
+		CAPTURE(CategoryIndex, bRebuildBefore);
+
+		FObjectData InfiniteObject{ .Aabb = MakeInfiniteAabb(), .UserData = InfiniteUserData, .Classification = Classifications[CategoryIndex] };
+		FObjectData FiniteObject{ .Aabb = FiniteAabb, .UserData = FiniteUserData, .Classification = Classifications[CategoryIndex] };
+		InsertObject(Collection, InfiniteObject);
+		InsertObject(Collection, FiniteObject);
+		if (bRebuildBefore)
+		{
+			Rebuild(Collection);
+		}
+
+		SECTION("Insert")
+		{
+			// Validate both objects are found near the finite object and only the infinite one far away
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == BothResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == InfiniteResults);
+
+			// Rebuild and validate the same results
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == BothResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == InfiniteResults);
+		}
+		SECTION("Update")
+		{
+			// Update the infinite object without changing it and validate both objects are found near the finite object and only the infinite one far away
+			UpdateObject(Collection, InfiniteObject);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == BothResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == InfiniteResults);
+
+			// Rebuild and validate the same results
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == BothResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == InfiniteResults);
+		}
+		SECTION("Remove")
+		{
+			// Remove the infinite object and validate only the finite one is left
+			RemoveObject(Collection, InfiniteObject);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == FiniteResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All).IsEmpty());
+
+			// Rebuild and validate the same results
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == FiniteResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All).IsEmpty());
+		}
+	}
+
+	template <typename CollectionType>
+	void TestCollectionCategoryChange(CollectionType& Collection)
+	{
+		// Changes an object's category, optionally changing it back before a rebuild: expects queries to find it only for its current category, before and after a rebuild.
+		const TArray<FSpatialClassification> Classifications = GetClassifications();
+		const FAABB3 ObjectAabb = BuildAabbCenterExtents(FVec3(0), FVec3(1));
+
+		const int32 FromIndex = GenerateCategoryIndex(Classifications);
+		const int32 ToOffset = GenerateCategoryOffset(Classifications);
+		const int32 ToIndex = (FromIndex + ToOffset) % Classifications.Num();
+		const bool bRebuildBefore = GENERATE(false, true);
+		const ESpatialCategoryMask FromMask = ToCategoryMask(Classifications[FromIndex].GetCategory());
+		const ESpatialCategoryMask ToMask = ToCategoryMask(Classifications[ToIndex].GetCategory());
+		CAPTURE(FromIndex, ToIndex, FromMask, ToMask, bRebuildBefore);
+
+		FObjectData Object{ .Aabb = ObjectAabb, .UserData = 0, .Classification = Classifications[FromIndex] };
+		InsertObject(Collection, Object);
+		if (bRebuildBefore)
+		{
+			Rebuild(Collection);
+		}
+
+		SECTION("Change")
+		{
+			// Update and validate the old/new categories
+			Object.Classification = Classifications[ToIndex];
+			UpdateObject(Collection, Object);
+			CHECK(CollectOverlaps(Collection, Object.Aabb, ToMask) == TArray<FUserDataType>{ Object.UserData });
+			CHECK(CollectOverlaps(Collection, Object.Aabb, FromMask).IsEmpty());
+
+			// Rebuild and validate the old/new categories
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, Object.Aabb, ToMask) == TArray<FUserDataType>{ Object.UserData });
+			CHECK(CollectOverlaps(Collection, Object.Aabb, FromMask).IsEmpty());
+		}
+		SECTION("Change And Back")
+		{
+			// Update to the new category and back, then validate the old/new categories
+			Object.Classification = Classifications[ToIndex];
+			UpdateObject(Collection, Object);
+			Object.Classification = Classifications[FromIndex];
+			UpdateObject(Collection, Object);
+			CHECK(CollectOverlaps(Collection, Object.Aabb, FromMask) == TArray<FUserDataType>{ Object.UserData });
+			CHECK(CollectOverlaps(Collection, Object.Aabb, ToMask).IsEmpty());
+
+			// Rebuild and validate the old/new categories
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, Object.Aabb, FromMask) == TArray<FUserDataType>{ Object.UserData });
+			CHECK(CollectOverlaps(Collection, Object.Aabb, ToMask).IsEmpty());
+		}
+	}
+
+	template <typename CollectionType>
+	void TestCollectionFiniteInfiniteBoundsChange(CollectionType& Collection)
+	{
+		// Changes an object's bounds, optionally changing them back before a rebuild: expects queries to find it exactly where its current aabb overlaps, before and after a rebuild.
+		const TArray<FSpatialClassification> Classifications = GetClassifications();
+		const FAABB3 FiniteAabb = BuildAabbCenterExtents(FVec3(0), FVec3(1));
+		const FAABB3 FarAabb = BuildAabbCenterExtents(FVec3(1000), FVec3(1));
+		const TArray<FAABB3> Aabbs{ FiniteAabb, MakeInfiniteAabb() };
+		const FUserDataType ObjectUserData = 0;
+		const TArray<FUserDataType> NoResults;
+		const TArray<FUserDataType> ObjectResults{ ObjectUserData };
+
+		const int32 CategoryIndex = GenerateCategoryIndex(Classifications);
+		const int32 FromIndex = GENERATE(0, 1);
+		const int32 ToIndex = (FromIndex + 1) % Aabbs.Num();
+		const bool bRebuildBefore = GENERATE(false, true);
+		// Only the infinite aabb (index 1) is found far away.
+		const TArray<FUserDataType>& ExpectedFarFrom = (FromIndex == 1) ? ObjectResults : NoResults;
+		const TArray<FUserDataType>& ExpectedFarTo = (ToIndex == 1) ? ObjectResults : NoResults;
+		CAPTURE(Classifications[CategoryIndex], FromIndex, ToIndex, bRebuildBefore);
+
+		FObjectData Object{ .Aabb = Aabbs[FromIndex], .UserData = ObjectUserData, .Classification = Classifications[CategoryIndex] };
+		InsertObject(Collection, Object);
+		if (bRebuildBefore)
+		{
+			Rebuild(Collection);
+		}
+
+		SECTION("Change")
+		{
+			// Update and validate the new/old locations
+			Object.Aabb = Aabbs[ToIndex];
+			UpdateObject(Collection, Object);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == ObjectResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == ExpectedFarTo);
+
+			// Rebuild and validate the new/old locations
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == ObjectResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == ExpectedFarTo);
+		}
+		SECTION("Change And Back")
+		{
+			// Update to the new bounds and back, then validate the new/old locations
+			Object.Aabb = Aabbs[ToIndex];
+			UpdateObject(Collection, Object);
+			Object.Aabb = Aabbs[FromIndex];
+			UpdateObject(Collection, Object);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == ObjectResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == ExpectedFarFrom);
+
+			// Rebuild and validate the new/old locations
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, FiniteAabb, ESpatialCategoryMask::All) == ObjectResults);
+			CHECK(CollectOverlaps(Collection, FarAabb, ESpatialCategoryMask::All) == ExpectedFarFrom);
+		}
+	}
+
+	template <typename CollectionType>
+	void TestCollectionRemoveFromEachCategory(CollectionType& Collection)
+	{
+		// Removes one of two objects, optionally updating it first without a rebuild: expects queries to return only the other one, before and after a rebuild.
+		const TArray<FSpatialClassification> Classifications = GetClassifications();
+		const FAABB3 Aabb0 = BuildAabbCenterExtents(FVec3(0), FVec3(1));
+		const FAABB3 Aabb1 = BuildAabbCenterExtents(FVec3(3, 0, 0), FVec3(1));
+		const FAABB3 Aabb01 = Union(Aabb0, Aabb1);
+		// Between the two objects, so it's still inside Aabb01.
+		const FAABB3 MovedAabb1 = BuildAabbCenterExtents(FVec3(1.5, 0, 0), FVec3(1));
+
+		const int32 CategoryIndex = GenerateCategoryIndex(Classifications);
+		const bool bRebuildBefore = GENERATE(false, true);
+		CAPTURE(CategoryIndex, bRebuildBefore);
+
+		FObjectData Object0{ .Aabb = Aabb0, .UserData = 0, .Classification = Classifications[CategoryIndex] };
+		FObjectData Object1{ .Aabb = Aabb1, .UserData = 1, .Classification = Classifications[CategoryIndex] };
+		InsertObject(Collection, Object0);
+		InsertObject(Collection, Object1);
+		if (bRebuildBefore)
+		{
+			Rebuild(Collection);
+		}
+
+		SECTION("Remove")
+		{
+			// Remove object 1 and validate only object 0 is left
+			RemoveObject(Collection, Object1);
+			CHECK(CollectOverlaps(Collection, Aabb01, ESpatialCategoryMask::All) == TArray<FUserDataType>{ Object0.UserData });
+
+			// Rebuild and validate only object 0 is left
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, Aabb01, ESpatialCategoryMask::All) == TArray<FUserDataType>{ Object0.UserData });
+		}
+		SECTION("Update Then Remove")
+		{
+			// Move object 1, then remove it, and validate only object 0 is left
+			Object1.Aabb = MovedAabb1;
+			UpdateObject(Collection, Object1);
+			RemoveObject(Collection, Object1);
+			CHECK(CollectOverlaps(Collection, Aabb01, ESpatialCategoryMask::All) == TArray<FUserDataType>{ Object0.UserData });
+
+			// Rebuild and validate only object 0 is left
+			Rebuild(Collection);
+			CHECK(CollectOverlaps(Collection, Aabb01, ESpatialCategoryMask::All) == TArray<FUserDataType>{ Object0.UserData });
+		}
+	}
 } // namespace Chaos::SpatialPartition

@@ -4,6 +4,7 @@
 
 #include <ostream>
 
+#include "ChaosSpatialPartitions/SpatialClassification.h"
 #include "ChaosSpatialPartitions/Visitors.h"
 #include "Misc/CoreMiscDefines.h"
 
@@ -109,10 +110,19 @@ namespace Chaos::SpatialPartition
 	template <typename SpatialPartitionType>
 	TArray<FUserDataType> CollectOverlaps(const SpatialPartitionType& SpatialPartition, const FAABB3& Aabb)
 	{
-		// Runs an overlap query against Aabb and returns the user data of every object visited, in visit order.
+		// Runs an overlap query against Aabb and returns the user data of every object visited, sorted.
 		FOverlapQueryRuntimeData QueryData(Aabb);
 		FTestOverlapCollectorVisitor Visitor;
 		SpatialPartition.Overlap(QueryData, Visitor);
+		return MoveTemp(Visitor.Results);
+	}
+
+	template <typename CollectionType>
+	TArray<FUserDataType> CollectOverlaps(const CollectionType& Collection, const FAABB3& Aabb, const ESpatialCategoryMask CategoryMask)
+	{
+		// Collection version: runs an overlap query against Aabb for the given categories and returns the user data of every object visited, sorted.
+		FTestOverlapCollectorVisitor Visitor;
+		Collection.Overlap(FOverlapQueryData{ .Aabb = Aabb }, Visitor, CategoryMask);
 		return MoveTemp(Visitor.Results);
 	}
 
