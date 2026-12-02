@@ -2977,6 +2977,7 @@ FGraphEventRef STableTreeView::StartSortingTask(FGraphEventRef Prerequisite)
 {
 	if (!CurrentSorter.IsValid())
 	{
+		CurrentAsyncOpSorter = nullptr;
 		return Prerequisite;
 	}
 
