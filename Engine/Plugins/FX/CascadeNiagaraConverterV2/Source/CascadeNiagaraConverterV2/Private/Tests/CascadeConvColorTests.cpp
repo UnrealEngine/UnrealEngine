@@ -10,6 +10,8 @@
 #include "Distributions/DistributionVectorConstant.h"
 #include "Distributions/DistributionVectorConstantCurve.h"
 #include "Distributions/DistributionVectorParticleParameter.h"
+#include "Distributions/DistributionVectorUniform.h"
+#include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSimCache.h"
@@ -24,6 +26,7 @@
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
 
@@ -233,6 +236,69 @@ bool FCascadeConvColorScaleOnDeathEventTest::RunTest(const FString& Parameters)
 	const FName Names[] = { TEXT("Popped") };
 	const TMap<FName, TArray<FLinearColor>> Colors = SimulateColors(Converted, Names, 15);
 	TestColors(*this, Colors, TEXT("Popped"), FLinearColor(12.0f, 1.98f, 0.0f, 1.0f));
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvColorGpuStartColorTest, "CascadeConvV2.Color.GpuStartColorIsCompiledConstant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvColorGpuStartColorTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvColorTestsPrivate;
+
+	// A ranged start color is per particle on CPU, but Cascade's GPU sim draws one at compile time for every particle.
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+	UParticleModuleColor* GpuColor = nullptr;
+	for (const TCHAR* Name : { TEXT("CpuRange"), TEXT("GpuRange") })
+	{
+		UParticleLODLevel* Lod = AddBurstEmitter(Source, Name, FVector::OneVector);
+		UParticleModuleColor* Color = CastChecked<UParticleModuleColor>(Lod->Modules.Last());
+		UDistributionVectorUniform* Range = NewObject<UDistributionVectorUniform>(Color);
+		Range->Min = FVector(0.5, 0.0, 0.0);
+		Range->Max = FVector(1.0, 1.0, 0.5);
+		Color->StartColor.Distribution = Range;
+		if (FCString::Strcmp(Name, TEXT("GpuRange")) == 0)
+		{
+			Lod->TypeDataModule = NewObject<UParticleModuleTypeDataGpu>(Source);
+			GpuColor = Color;
+		}
+	}
+
+	if (GpuColor == nullptr)
+	{
+		AddError(TEXT("The GPU emitter has no Color module."));
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_GpuStartColor"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("Converted"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->WaitForCompilationComplete(true);
+
+	const FName Names[] = { TEXT("CpuRange"), TEXT("GpuRange") };
+	const TMap<FName, TArray<FLinearColor>> Colors = SimulateColors(Converted, Names, 5);
+
+	// UParticleModuleColor::CompileModule's draw.
+	FRandomStream RandomStream(GetTypeHash(GpuColor->GetName()));
+	const FVector CompiledColor = GpuColor->StartColor.GetValue(0.0f, nullptr, 0, &RandomStream);
+	const float CompiledAlpha = GpuColor->StartAlpha.GetValue(0.0f, nullptr, &RandomStream);
+	TestColors(*this, Colors, TEXT("GpuRange"), FLinearColor(CompiledColor.X, CompiledColor.Y, CompiledColor.Z, CompiledAlpha));
+
+	const TArray<FLinearColor>* CpuColors = Colors.Find(TEXT("CpuRange"));
+	TSet<FLinearColor> Distinct;
+	if (CpuColors != nullptr)
+	{
+		Distinct.Append(*CpuColors);
+	}
+	TestTrue(FString::Printf(TEXT("CPU start colors stay per particle (%d distinct)"), Distinct.Num()), Distinct.Num() > 1);
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
 	return true;
