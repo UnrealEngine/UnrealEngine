@@ -2267,6 +2267,9 @@ void FSkyAtmosphereSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& G
 		}
 
 		// Camera Atmosphere Volume
+		// Every reader tests the apply flag set from the same function, so the volume is not needed when it is off.
+		const bool bGenerateCameraVolume = ShouldApplyAerialPerspective(View.GetShaderPlatform());
+		if (bGenerateCameraVolume)
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "SkyAtmosphere::CameraVolumeLut");
 			FRenderCameraAerialPerspectiveVolumeCS::FPermutationDomain PermutationVector;

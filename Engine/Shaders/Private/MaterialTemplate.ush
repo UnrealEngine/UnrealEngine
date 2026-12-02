@@ -2407,6 +2407,12 @@ float3 MaterialExpressionSkyAtmosphereViewLuminance(FMaterialPixelParameters Par
 float4 MaterialExpressionSkyAtmosphereAerialPerspective(FMaterialPixelParameters Parameters, float3 TranslatedWorldPosition)
 {
 #if MATERIAL_SKY_ATMOSPHERE && PROJECT_SUPPORT_SKY_ATMOSPHERE
+	// Same test as the fog and base passes, the volume is not generated when aerial perspective is not applied.
+	if (ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume <= 0.0f)
+	{
+		return float4(0.0f, 0.0f, 0.0f, 1.0f);
+	}
+
 	const float3 SkyTranslatedWorldPosition = TranslatedWorldPosition * CM_TO_SKY_UNIT;
 	const float3 SkyCameraTranslatedWorldOrigin = ResolvedView.SkyCameraTranslatedWorldOrigin.xyz * CM_TO_SKY_UNIT;
 

@@ -1453,7 +1453,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 #endif
 #endif // SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 
-	if (RenderVolumetricCloudParameters.EnableAerialPerspectiveSampling && bApplyFogOnCloud)
+	if (RenderVolumetricCloudParameters.EnableAerialPerspectiveSampling && bApplyFogOnCloud && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f)
 	{
 		float4 AerialPerspective;
 
@@ -1562,7 +1562,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 		float3 FogSampleWorldPositionRelativeToCameraCm = ClosestTAP * Raydir;
 		float4 ClipPos = mul(float4(RayTranslatedWorldOriginKm * KILOMETER_TO_CENTIMETER + FogSampleWorldPositionRelativeToCameraCm, 1.0f), PrimaryView.TranslatedWorldToClip);
 
-		if (RenderVolumetricCloudParameters.EnableAerialPerspectiveSampling && bApplyFogOnClosestCloud)
+		if (RenderVolumetricCloudParameters.EnableAerialPerspectiveSampling && bApplyFogOnClosestCloud && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f)
 		{
 			float4 AerialPerspective;
 
