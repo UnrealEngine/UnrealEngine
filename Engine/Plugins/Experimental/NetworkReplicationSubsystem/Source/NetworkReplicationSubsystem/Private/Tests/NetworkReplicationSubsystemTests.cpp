@@ -1238,9 +1238,10 @@ bool FNetworkReplicationSubsystemSampleStatPeriodWaitTest::RunTest(const FString
 			const FNetworkMetricValue* Min = FindValue(Value.Mutators, FName("OutRateMin"));
 			const FNetworkMetricValue* Max = FindValue(Value.Mutators, FName("OutRateMax"));
 			const FNetworkMetricValue* Avg = FindValue(Value.Mutators, FName("OutRateAvg"));
-			const bool bMutatorsSampled = TestNotNull(FString::Printf(TEXT("%s: Min is sampled"), Label), Min)
-				& TestNotNull(FString::Printf(TEXT("%s: Max is sampled"), Label), Max)
-				& TestNotNull(FString::Printf(TEXT("%s: Avg is sampled"), Label), Avg);
+			const bool bMinSampled = TestNotNull(FString::Printf(TEXT("%s: Min is sampled"), Label), Min);
+			const bool bMaxSampled = TestNotNull(FString::Printf(TEXT("%s: Max is sampled"), Label), Max);
+			const bool bAvgSampled = TestNotNull(FString::Printf(TEXT("%s: Avg is sampled"), Label), Avg);
+			const bool bMutatorsSampled = bMinSampled && bMaxSampled && bAvgSampled;
 			if (bMutatorsSampled && TestEqual(FString::Printf(TEXT("%s: the final OutRate is read"), Label), Value.Metrics.Num(), 1))
 			{
 				// The driver updated once before the window and not during it, so every frame in the window has the final value.
