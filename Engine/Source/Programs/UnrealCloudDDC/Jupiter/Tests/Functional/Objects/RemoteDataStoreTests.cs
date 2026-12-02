@@ -156,7 +156,7 @@ public class RemoteDataStoreTests : FunctionalTestBase
 	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
-	public async Task TypedLegacyMergeHasTheSameFinalizationLocallyAndRemotelyAsync(bool remote)
+	public async Task TypedMergeFinalizesOnlyTheSameMutationLocallyAndRemotelyAsync(bool remote)
 	{
 		await StartPairAsync(remote ? new[] { TableType.Ref } : Array.Empty<TableType>());
 		IDataStoreTable<DataStoreRefRecord> table = _worker!.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>();
@@ -168,12 +168,21 @@ public class RemoteDataStoreTests : FunctionalTestBase
 		await table.InsertAsync(keyspace, s_bucket.ToString(), key, native, false, default);
 		Assert.IsFalse((await table.FindAsync(keyspace, s_bucket.ToString(), key)).IsFinalized);
 		int callbacks = _workerResolver.Calls + _apiResolver.Calls;
-		Assert.AreEqual(DataStoreMergeOutcome.Updated, await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
-		DataStoreRecordView result = await table.FindAsync(keyspace, s_bucket.ToString(), key);
-		Assert.IsTrue(result.IsFinalized);
-		result.AsObject(out DataStoreRefRecord merged);
-		Assert.AreEqual(native.Metadata with { IsFinalized = true }, merged.Metadata);
 		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
+		DataStoreRecordView result = await table.FindAsync(keyspace, s_bucket.ToString(), key);
+		Assert.IsFalse(result.IsFinalized);
+		result.AsObject(out DataStoreRefRecord merged);
+		Assert.AreEqual(native.Metadata, merged.Metadata);
+
+		DataStoreRefRecord finalized = native with { Metadata = native.Metadata with { IsFinalized = true } };
+		Assert.AreEqual(DataStoreMergeOutcome.Updated, await table.MergeAsync(keyspace, s_bucket.ToString(), key, finalized, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await table.MergeAsync(keyspace, s_bucket.ToString(), key, native, default));
+		Assert.AreEqual(DataStoreMergeOutcome.NoOp, await table.MergeAsync(keyspace, s_bucket.ToString(), key, legacy, default));
+		result = await table.FindAsync(keyspace, s_bucket.ToString(), key);
+		Assert.IsTrue(result.IsFinalized);
+		result.AsObject(out merged);
+		Assert.AreEqual(finalized.Metadata, merged.Metadata);
+		CollectionAssert.AreEqual(payload, merged.Blob);
 		Assert.AreEqual(callbacks, _workerResolver.Calls + _apiResolver.Calls, "Typed imports must not run ordinary-use callbacks.");
 	}
 
