@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 #include "Containers/Map.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
@@ -50,7 +51,14 @@ public:
 				float Value = 0.f;
 				if (OriginMaterial.GetScalarParameterValue(Param, Value, true))
 				{
-					DestMaterial.SetScalarParameterValueEditorOnly(Param.Name, Value);
+					if constexpr (std::is_same_v<MaterialType, UMaterial>)
+					{
+						DestMaterial.template GetPartial<FMaterialBuildData>().SetScalarParameterValueEditorOnly(Param.Name, Value);
+					}
+					else
+					{
+						DestMaterial.SetScalarParameterValueEditorOnly(Param.Name, Value);
+					}
 				}
 			}
 			
@@ -66,7 +74,14 @@ public:
 				FLinearColor Value;
 				if (OriginMaterial.GetVectorParameterValue(Param, Value, true))
 				{
-					DestMaterial.SetVectorParameterValueEditorOnly(Param.Name, Value);
+					if constexpr (std::is_same_v<MaterialType, UMaterial>)
+					{
+						DestMaterial.template GetPartial<FMaterialBuildData>().SetVectorParameterValueEditorOnly(Param.Name, Value);
+					}
+					else
+					{
+						DestMaterial.SetVectorParameterValueEditorOnly(Param.Name, Value);
+					}
 				}
 			}
 		}
@@ -85,9 +100,9 @@ public:
 					// For some reason UMaterialInstance::SetStaticSwitchParameterValueEditorOnly signature is different than UMaterial::SetStaticSwitchParameterValueEditorOnly
 					if constexpr (std::is_same_v<MaterialType, UMaterial>)
 					{
-						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value, ExpressionsGuid);
+						DestMaterial.template GetPartial<FMaterialBuildData>().SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value, ExpressionsGuid);
 					}
-					else if (std::is_same_v<MaterialType, UMaterialInstanceConstant>)
+					else if constexpr (std::is_same_v<MaterialType, UMaterialInstanceConstant>)
 					{
 						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value);
 					}
@@ -110,7 +125,14 @@ public:
 			{
 				if (OutParameterInfo.IsValidIndex(It.Key))
 				{
-					DestMaterial.SetTextureParameterValueEditorOnly(OutParameterInfo[It.Key].Name, It.Value);
+					if constexpr (std::is_same_v<MaterialType, UMaterial>)
+					{
+						DestMaterial.template GetPartial<FMaterialBuildData>().SetTextureParameterValueEditorOnly(OutParameterInfo[It.Key].Name, It.Value);
+					}
+					else
+					{
+						DestMaterial.SetTextureParameterValueEditorOnly(OutParameterInfo[It.Key].Name, It.Value);
+					}
 				}
 			}			
 		}

@@ -6,6 +6,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "ScopedTransaction.h"
 
@@ -130,12 +131,12 @@ static void SetParameters(UMaterialExpressionUMSL* Expression, TArray<FParameter
 
 	if (UMaterial* Material = Expression->Material)
 	{
-		Material->UpdateExpressionParameterName(Expression);
+		Material->GetPartial<FMaterialBuildData>().UpdateExpressionParameterName(Expression);
 		TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
 		Expression->GetInnerParameters(InnerParameters);
 		if (const TPair<FName, FMaterialParameterMetadata>* EditedParameter = InnerParameters.FindByPredicate([Edited](const TPair<FName, FMaterialParameterMetadata>& Candidate) { return !Edited.IsNone() && Candidate.Key == Edited; }))
 		{
-			Material->PropagateExpressionParameterChanges(EditedParameter->Key, EditedParameter->Value);
+			Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(EditedParameter->Key, EditedParameter->Value);
 		}
 	}
 	NotifyEdited(Expression, GET_MEMBER_NAME_CHECKED(UMaterialExpressionUMSL, Parameters));

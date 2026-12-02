@@ -28,13 +28,19 @@ class FShaderPipelineType;
 class FShaderType;
 class FVertexFactoryType;
 class ITargetPlatform;
+class UFont;
 class UMaterialExpression;
 class UMaterialExpressionComment;
 class UMaterialExpressionStaticBoolParameter;
 class UMaterialFunctionInterface;
 class UMaterialGraph;
 class UMaterialInterface;
+class URuntimeVirtualTexture;
+class USparseVolumeTexture;
 class UTexture;
+class UTextureCollection;
+class UToonProfile;
+struct FMaterialParameterMetadata;
 struct FODSCRequestPayload;
 struct FStaticParameterSet;
 
@@ -61,6 +67,20 @@ namespace UE::MaterialBuild
 	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
 	 */
 	ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters);
+
+	/**
+	 * Return whether the provided expression node is a parameter.
+	 *
+	 * @param	Expression	The expression node to inspect.
+	 */
+	ENGINE_API bool IsParameter(const UMaterialExpression* Expression);
+
+	/**
+	 * Return whether the provided expression node is a dynamic parameter.
+	 *
+	 * @param	Expression	The expression node to inspect.
+	 */
+	ENGINE_API bool IsDynamicParameter(const UMaterialExpression* Expression);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -170,7 +190,80 @@ struct FMaterialBuildData
 	 * away. Returns false if nothing changed or no registry is configured.
 	 */
 	ENGINE_API bool SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
+
+	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+	ENGINE_API bool SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue);
+	ENGINE_API bool SetScalarParameterValueEditorOnly(FName ParameterName, float InValue);
+	ENGINE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, UTexture* InValue);
+	ENGINE_API bool SetTextureCollectionParameterValueEditorOnly(FName ParameterName, UTextureCollection* InValue);
+	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, URuntimeVirtualTexture* InValue);
+	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, USparseVolumeTexture* InValue);
+	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, UToonProfile* InValue);
+	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, UFont* InFontValue, int32 InFontPage);
+	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
+	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
+
+	/**
+	 * Add an expression node that represents a parameter to the list of material parameters.
+	 * @param	Expression	Pointer to the node that is going to be inserted if it's a parameter type.
+	 */
+	ENGINE_API bool AddExpressionParameter(UMaterialExpression* Expression);
+
+	/**
+	 * Removes an expression node that represents a parameter from the list of material parameters.
+	 * @param	Expression	Pointer to the node that is going to be removed if it's a parameter type.
+	 */
+	ENGINE_API bool RemoveExpressionParameter(UMaterialExpression* Expression);
+
+	/**
+	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
+	 * the expression nodes will not accurately display the final compiled material.
+	 * @param	Parameter	Pointer to the expression node whose state needs to be propagated.
+	 */
+	ENGINE_API void PropagateExpressionParameterChanges(const UMaterialExpression* Parameter);
+
+	/**
+	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
+	 * the expression nodes will not accurately display the final compiled material.
+	 * @param	ParameterName	Name of the parameter to update
+	 * @param	Meta			New value of the parameter
+	 */
+	ENGINE_API void PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
+
+	/**
+	 * Remove the expression from the editor parameters list (if it exists) and then re-adds it.
+	 * @param	Expression	The expression node that represents a parameter that needs updating.
+	 */
+	ENGINE_API void UpdateExpressionParameterName(UMaterialExpression* Expression);
+
+	/**
+	 * Iterate through all of the expression nodes in the material and finds any parameters to put in EditorParameters.
+	 */
+	ENGINE_API void BuildEditorParameterList();
+
+	/**
+	 * Return whether the provided expression parameter has duplicates.
+	 * @param	Expression	The expression parameter to check for duplicates.
+	 */
+	ENGINE_API bool HasDuplicateParameters(const UMaterialExpression* Expression);
+
+	/**
+	 * Return whether the provided expression dynamic parameter has duplicates.
+	 * @param	Expression	The expression dynamic parameter to check for duplicates.
+	 */
+	ENGINE_API bool HasDuplicateDynamicParameters(const UMaterialExpression* Expression);
+
+	/**
+	 * Iterate through all of the expression nodes and fix up changed properties on
+	 * matching dynamic parameters when a change occurs.
+	 *
+	 * @param	Expression	The expression dynamic parameter.
+	 */
+	ENGINE_API void UpdateExpressionDynamicParameters(const UMaterialExpression* Expression);
 #endif // WITH_EDITOR
+
+	/** Used to detect duplicate parameters. Does not contain parameters in referenced functions! */
+	TMap<FName, TArray<UMaterialExpression*>> EditorParameters;
 
 	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
 	FString Description;

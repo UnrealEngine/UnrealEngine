@@ -1815,10 +1815,10 @@ void UMaterial::AssignExpressionCollection(const FMaterialExpressionCollection& 
 	GetEditorOnlyData()->ExpressionCollection = InCollection;
 }
 
-bool UMaterial::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
+bool FMaterialBuildData::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
 {
 	bool bResult = false;
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		if (Expression && Expression->SetParameterValue(ParameterName, Meta, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
 		{
@@ -1849,63 +1849,63 @@ bool UMaterial::SetParameterValueEditorOnly(const FName& ParameterName, const FM
 	return bResult;
 }
 
-bool UMaterial::SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue)
+bool FMaterialBuildData::SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetScalarParameterValueEditorOnly(FName ParameterName, float InValue)
+bool FMaterialBuildData::SetScalarParameterValueEditorOnly(FName ParameterName, float InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetTextureParameterValueEditorOnly(FName ParameterName, class UTexture* InValue)
+bool FMaterialBuildData::SetTextureParameterValueEditorOnly(FName ParameterName, UTexture* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetTextureCollectionParameterValueEditorOnly(FName ParameterName, class UTextureCollection* InValue)
+bool FMaterialBuildData::SetTextureCollectionParameterValueEditorOnly(FName ParameterName, UTextureCollection* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue)
+bool FMaterialBuildData::SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, URuntimeVirtualTexture* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue)
+bool FMaterialBuildData::SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, USparseVolumeTexture* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
+bool FMaterialBuildData::SetToonProfileParameterValueEditorOnly(FName ParameterName, UToonProfile* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage)
+bool FMaterialBuildData::SetFontParameterValueEditorOnly(FName ParameterName, UFont* InFontValue, int32 InFontPage)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = FMaterialParameterValue(InFontValue, InFontPage);
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 }
 
-bool UMaterial::SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool InValue, FGuid InExpressionGuid)
+bool FMaterialBuildData::SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool InValue, FGuid InExpressionGuid)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
@@ -1981,7 +1981,7 @@ bool FMaterialBuildData::SetStaticSwitchBranchOverride(UMaterialExpressionStatic
 	return Registry && Registry->SetOverride(GetOwner(), *Expression, ShaderPlatform, Override);
 }
 
-bool UMaterial::SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid InExpressionGuid)
+bool FMaterialBuildData::SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid InExpressionGuid)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = FMaterialParameterValue(R, G, B, A);
@@ -6118,7 +6118,18 @@ static EMaterialParameterType GetExpressionParameterType(const UMaterialExpressi
 	return InnerParameter ? InnerParameter->Value.Value.Type : EMaterialParameterType::None;
 }
 
-bool UMaterial::AddExpressionParameter(UMaterialExpression* Expression, TMap<FName, TArray<UMaterialExpression*> >& ParameterTypeMap)
+static bool GetExpressionParameterName(const UMaterialExpression* Expression, FName& OutName)
+{
+	bool bRet = false;
+	if (Expression->HasAParameterName())
+	{
+		OutName = Expression->GetParameterName();
+		bRet = true;
+	}
+	return bRet;
+}
+
+bool FMaterialBuildData::AddExpressionParameter(UMaterialExpression* Expression)
 {
 	if (!Expression)
 	{
@@ -6127,7 +6138,7 @@ bool UMaterial::AddExpressionParameter(UMaterialExpression* Expression, TMap<FNa
 
 	if (Expression->HasAParameterName())
 	{
-		ParameterTypeMap.FindOrAdd(Expression->GetParameterName()).Add(Expression);
+		EditorParameters.FindOrAdd(Expression->GetParameterName()).Add(Expression);
 		return true;
 	}
 
@@ -6136,12 +6147,12 @@ bool UMaterial::AddExpressionParameter(UMaterialExpression* Expression, TMap<FNa
 	Expression->GetInnerParameters(InnerParameters);
 	for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
 	{
-		ParameterTypeMap.FindOrAdd(InnerParameter.Key).AddUnique(Expression);
+		EditorParameters.FindOrAdd(InnerParameter.Key).AddUnique(Expression);
 	}
 	return !InnerParameters.IsEmpty();
 }
 
-bool UMaterial::RemoveExpressionParameter(UMaterialExpression* Expression)
+bool FMaterialBuildData::RemoveExpressionParameter(UMaterialExpression* Expression)
 {
 	if (Expression && Expression->HasAParameterName())
 	{
@@ -6163,12 +6174,12 @@ bool UMaterial::RemoveExpressionParameter(UMaterialExpression* Expression)
 	return bRemoved;
 }
 
-bool UMaterial::IsParameter(const UMaterialExpression* Expression)
+bool UE::MaterialBuild::IsParameter(const UMaterialExpression* Expression)
 {
 	return Expression->HasAParameterName();
 }
 
-bool UMaterial::IsDynamicParameter(const UMaterialExpression* Expression)
+bool UE::MaterialBuild::IsDynamicParameter(const UMaterialExpression* Expression)
 {
 	if (Expression->IsA(UMaterialExpressionDynamicParameter::StaticClass()))
 	{
@@ -6178,27 +6189,27 @@ bool UMaterial::IsDynamicParameter(const UMaterialExpression* Expression)
 	return false;
 }
 
-void UMaterial::BuildEditorParameterList()
+void FMaterialBuildData::BuildEditorParameterList()
 {
 	EditorParameters.Empty();
-	for(UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
-		AddExpressionParameter(Expression, EditorParameters);
+		AddExpressionParameter(Expression);
 	}
 }
 
-bool UMaterial::HasDuplicateParameters(const UMaterialExpression* Expression)
+bool FMaterialBuildData::HasDuplicateParameters(const UMaterialExpression* Expression)
 {
 	FName ExpressionName;
-	if(GetExpressionParameterName(Expression, ExpressionName))
+	if (GetExpressionParameterName(Expression, ExpressionName))
 	{
 		const TArray<UMaterialExpression*>* ExpressionList = EditorParameters.Find(ExpressionName);
-		if(ExpressionList)
+		if (ExpressionList)
 		{
 			const EMaterialParameterType ParameterType = Expression->GetParameterType();
 			for (UMaterialExpression* CurNode : *ExpressionList)
 			{
-				if(CurNode != Expression && GetExpressionParameterType(*CurNode, ExpressionName) == ParameterType)
+				if (CurNode != Expression && GetExpressionParameterType(*CurNode, ExpressionName) == ParameterType)
 				{
 					return true;
 				}
@@ -6209,12 +6220,12 @@ bool UMaterial::HasDuplicateParameters(const UMaterialExpression* Expression)
 	return false;
 }
 
-bool UMaterial::HasDuplicateDynamicParameters(const UMaterialExpression* InExpression)
+bool FMaterialBuildData::HasDuplicateDynamicParameters(const UMaterialExpression* InExpression)
 {
 	const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(InExpression);
 	if (DynParam)
 	{
-		for (UMaterialExpression* Expression : GetExpressions())
+		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 		{
 			UMaterialExpressionDynamicParameter* CheckDynParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckDynParam != InExpression)
@@ -6226,12 +6237,12 @@ bool UMaterial::HasDuplicateDynamicParameters(const UMaterialExpression* InExpre
 	return false;
 }
 
-void UMaterial::UpdateExpressionDynamicParameters(const UMaterialExpression* InExpression)
+void FMaterialBuildData::UpdateExpressionDynamicParameters(const UMaterialExpression* InExpression)
 {
 	const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(InExpression);
 	if (DynParam)
 	{
-		for (UMaterialExpression* Expression : GetExpressions())
+		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 		{
 			UMaterialExpressionDynamicParameter* CheckParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckParam && CheckParam->CopyDynamicParameterProperties(DynParam))
@@ -6242,7 +6253,7 @@ void UMaterial::UpdateExpressionDynamicParameters(const UMaterialExpression* InE
 	}
 }
 
-void UMaterial::PropagateExpressionParameterChanges(const UMaterialExpression* Parameter)
+void FMaterialBuildData::PropagateExpressionParameterChanges(const UMaterialExpression* Parameter)
 {
 	FMaterialParameterMetadata Meta;
 	if (Parameter->GetParameterValue(Meta))
@@ -6251,7 +6262,7 @@ void UMaterial::PropagateExpressionParameterChanges(const UMaterialExpression* P
 	}
 }
 
-void UMaterial::PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
+void FMaterialBuildData::PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
 {
 	TArray<UMaterialExpression*>* ExpressionList = EditorParameters.Find(ParameterName);
 	if (ExpressionList && ExpressionList->Num() > 1)
@@ -6275,18 +6286,18 @@ void UMaterial::PropagateExpressionParameterChanges(const FName& ParameterName, 
 	}
 }
 
-void UMaterial::UpdateExpressionParameterName(UMaterialExpression* Expression)
+void FMaterialBuildData::UpdateExpressionParameterName(UMaterialExpression* Expression)
 {
-	for(TMap<FName, TArray<UMaterialExpression*> >::TIterator Iter(EditorParameters); Iter; ++Iter)
+	for (TMap<FName, TArray<UMaterialExpression*>>::TIterator Iter(EditorParameters); Iter; ++Iter)
 	{
-		if(Iter.Value().Remove(Expression) > 0)
+		if (Iter.Value().Remove(Expression) > 0)
 		{
-			if(Iter.Value().Num() == 0)
+			if (Iter.Value().Num() == 0)
 			{
 				EditorParameters.Remove(Iter.Key());
 			}
 
-			AddExpressionParameter(Expression, EditorParameters);
+			AddExpressionParameter(Expression);
 			break;
 		}
 	}
@@ -6741,17 +6752,6 @@ void UMaterial::RebuildShadingModelField()
 	};
 	GetPartial<FMaterialBuildData>().UsedShadingModels = GetShadingModelFieldString(ShadingModels, FShadingModelToStringDelegate::CreateLambda(ShadingModelToStringLambda), " | ");
 #endif
-}
-
-bool UMaterial::GetExpressionParameterName(const UMaterialExpression* Expression, FName& OutName)
-{
-	bool bRet = false;
-	if (Expression->HasAParameterName())
-	{
-		OutName = Expression->GetParameterName();
-		bRet = true;
-	}
-	return bRet;
 }
 #endif // WITH_EDITOR
 

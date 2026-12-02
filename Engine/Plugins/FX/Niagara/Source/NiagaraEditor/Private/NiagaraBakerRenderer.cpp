@@ -20,6 +20,7 @@
 #include "AssetCompilingManager.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/FileHelper.h"
@@ -881,12 +882,12 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 		DuplicateMat->ClearFlags(RF_Standalone);
 
 		FGuid ExprGuid;
-		DuplicateMat->SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask", false, true, false, false, ExprGuid);
+		DuplicateMat->GetPartial<FMaterialBuildData>().SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask", false, true, false, false, ExprGuid);
 
 		FGuid SwitchGuid;
-		DuplicateMat->SetStaticSwitchParameterValueEditorOnly("Temperature (Attributes B)", false, SwitchGuid);
+		DuplicateMat->GetPartial<FMaterialBuildData>().SetStaticSwitchParameterValueEditorOnly("Temperature (Attributes B)", false, SwitchGuid);
 
-		DuplicateMat->SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", SVT);
+		DuplicateMat->GetPartial<FMaterialBuildData>().SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", SVT);
 
 		SVTPreviewComponent->OverrideMaterials.Add(DuplicateMat);
 
@@ -906,7 +907,7 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 	
 	if (OldSVT != SVT)
 	{
-		SVTPreviewComponent->OverrideMaterials[0]->GetMaterial()->SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", SVT);
+		SVTPreviewComponent->OverrideMaterials[0]->GetMaterial()->GetPartial<FMaterialBuildData>().SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", SVT);
 	}
 	
 	int32 NumFrames = SVT->GetNumFrames();

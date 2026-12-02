@@ -178,7 +178,7 @@ bool FMaterialUMSLEditingLibraryTest::RunTest(const FString& Parameters)
 		UMaterialExpressionScalarParameter* Gloss = AddExpression<UMaterialExpressionScalarParameter>(*Material);
 		Gloss->ParameterName = TEXT("Gloss");
 		Gloss->UpdateParameterGuid(true, false);
-		Material->BuildEditorParameterList();
+		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 
 		const FGuid GlossGuid = UMSL->GetParameterGuid(UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Gloss"))]);
 		TMap<FGuid, TObjectPtr<UMaterialExpression>> Guids;
@@ -191,7 +191,7 @@ bool FMaterialUMSLEditingLibraryTest::RunTest(const FString& Parameters)
 		UTEST_TRUE(TEXT("The metadata of a texture parameter has its sampler type"), UMSL->GetInnerParameter(PaintGuid, nullptr, &FoundMeta) && FoundMeta.SamplerType.Get(SAMPLERTYPE_MAX) == UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Paint"))].SamplerType.GetValue());
 		UTEST_FALSE(TEXT("No parameter has another GUID"), UMSL->GetInnerParameter(FGuid::NewGuid(), nullptr, nullptr));
 		UTEST_TRUE(TEXT("A parameter is found by its name"), UMSL->MatchesSearchQuery(TEXT("Gloss")) && !UMSL->MatchesSearchQuery(TEXT("Shine")));
-		UTEST_TRUE(TEXT("A parameter expression of the same name and type is a duplicate"), Material->HasDuplicateParameters(Gloss));
+		UTEST_TRUE(TEXT("A parameter expression of the same name and type is a duplicate"), Material->GetPartial<FMaterialBuildData>().HasDuplicateParameters(Gloss));
 
 		FParameter Edited = UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Gloss"))];
 		Edited.ScalarValue = 0.8f;
@@ -199,11 +199,11 @@ bool FMaterialUMSLEditingLibraryTest::RunTest(const FString& Parameters)
 		UTEST_EQUAL(TEXT("The parameter expression of the same name takes its value"), Gloss->DefaultValue, 0.8f);
 
 		Gloss->DefaultValue = 0.3f;
-		Material->PropagateExpressionParameterChanges(Gloss);
+		Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(Gloss);
 		UTEST_EQUAL(TEXT("It takes the value of the parameter expression of the same name"), UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Gloss"))].ScalarValue, 0.3f);
 
 		UTEST_TRUE(TEXT("A parameter is removed"), ULibrary::RemoveParameter(UMSL, TEXT("Gloss")));
-		UTEST_FALSE(TEXT("The parameter expression is no longer a duplicate"), Material->HasDuplicateParameters(Gloss));
+		UTEST_FALSE(TEXT("The parameter expression is no longer a duplicate"), Material->GetPartial<FMaterialBuildData>().HasDuplicateParameters(Gloss));
 	}
 	return true;
 }

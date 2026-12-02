@@ -21,6 +21,7 @@
 #include "MaterialEditingLibrary.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -365,7 +366,7 @@ public:
 			}
 			if (Material->IsA<UMaterial>())
 			{
-				Material->AddExpressionParameter(Expression, Material->EditorParameters);
+				Material->GetPartial<FMaterialBuildData>().AddExpressionParameter(Expression);
 			}
 
 			Expression->MarkPackageDirty();

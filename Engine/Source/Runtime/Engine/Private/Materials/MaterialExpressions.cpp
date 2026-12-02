@@ -1711,7 +1711,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 					// Note: since this could create a transaction, avoid creating a secondary nested transition.
 					if (!GIsTransacting)
 					{
-						Material->PropagateExpressionParameterChanges(this);
+						Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(this);
 					}
 				}
 			}

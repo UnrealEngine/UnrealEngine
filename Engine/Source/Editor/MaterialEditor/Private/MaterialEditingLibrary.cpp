@@ -858,7 +858,7 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 			}
 		}
 
-		Material->RemoveExpressionParameter(Expression);
+		Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(Expression);
 
 		Material->GetExpressionCollection().RemoveExpression(Expression);
 
@@ -929,7 +929,7 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 
 		if (Material)
 		{
-			Material->AddExpressionParameter(NewExpression, Material->EditorParameters);
+			Material->GetPartial<FMaterialBuildData>().AddExpressionParameter(NewExpression);
 		}
 
 		NewExpression->MarkPackageDirty();
@@ -1062,7 +1062,7 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 
 		if (Material)
 		{
-			Material->AddExpressionParameter(NewExpression, Material->EditorParameters);
+			Material->GetPartial<FMaterialBuildData>().AddExpressionParameter(NewExpression);
 		}
 
 		if (bAllowMarkingPackageDirty)

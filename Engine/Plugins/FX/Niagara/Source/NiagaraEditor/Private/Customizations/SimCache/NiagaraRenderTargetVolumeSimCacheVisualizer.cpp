@@ -20,6 +20,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "SceneView.h"
 
 #include "Widgets/Input/SButton.h"
@@ -298,10 +299,11 @@ void SNiagaraVolumeTextureViewport::Construct(const FArguments&, TSharedPtr<FNia
 
 	FGuid ExprGuid;
 	FGuid SwitchGuid;
-	DuplicateMat->SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask", false, true, false, false, ExprGuid);
-	DuplicateMat->SetStaticSwitchParameterValueEditorOnly("Temperature (Attributes B)", false, SwitchGuid);
-	DuplicateMat->SetScalarParameterValueEditorOnly("Density Scale", DensityScale);
-	DuplicateMat->SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", const_cast<UAnimatedSparseVolumeTexture*>(InVolumeTexture));
+	FMaterialBuildData& DuplicateMatBuildData = DuplicateMat->GetPartial<FMaterialBuildData>();
+	DuplicateMatBuildData.SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask", false, true, false, false, ExprGuid);
+	DuplicateMatBuildData.SetStaticSwitchParameterValueEditorOnly("Temperature (Attributes B)", false, SwitchGuid);
+	DuplicateMatBuildData.SetScalarParameterValueEditorOnly("Density Scale", DensityScale);
+	DuplicateMatBuildData.SetSparseVolumeTextureParameterValueEditorOnly("SparseVolumeTexture", const_cast<UAnimatedSparseVolumeTexture*>(InVolumeTexture));
 
 	PreviewComponent->OverrideMaterials.Add(DuplicateMat);
 	PreviewComponent->bIssueBlockingRequests = false;
@@ -369,7 +371,7 @@ void SNiagaraVolumeTextureViewport::SetTemperatureMask(ENiagaraRenderTargetVolum
 		{
 			UMaterial *DuplicateMat = DuplicateObject<UMaterial>(CurrentMat, PreviewComponent.Get());
 			FGuid ExprGuid;
-			DuplicateMat->SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask",
+			DuplicateMat->GetPartial<FMaterialBuildData>().SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask",
 				NewMask == ENiagaraRenderTargetVolumeVisualizerMask::R,
 				NewMask == ENiagaraRenderTargetVolumeVisualizerMask::G,
 				NewMask == ENiagaraRenderTargetVolumeVisualizerMask::B,

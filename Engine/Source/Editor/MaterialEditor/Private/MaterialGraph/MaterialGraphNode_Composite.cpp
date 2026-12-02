@@ -9,6 +9,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "MaterialEditingLibrary.h"
@@ -124,7 +125,7 @@ void UMaterialGraphNode_Composite::OnRenameNode(const FString& NewName)
 	MaterialExpression->MarkPackageDirty();
 	MaterialExpression->ValidateParameterName();
 
-	CastChecked<UMaterialGraph>(GetGraph())->Material->UpdateExpressionParameterName(MaterialExpression);
+	CastChecked<UMaterialGraph>(GetGraph())->Material->GetPartial<FMaterialBuildData>().UpdateExpressionParameterName(MaterialExpression);
 	MaterialDirtyDelegate.ExecuteIfBound();
 }
 

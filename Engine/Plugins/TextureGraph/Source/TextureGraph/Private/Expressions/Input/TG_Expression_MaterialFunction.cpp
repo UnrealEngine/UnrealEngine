@@ -17,6 +17,9 @@
 #include "MaterialExpressionIO.h"
 
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -180,7 +183,7 @@ MaterialExpressionType* CreateMaterialExpression(UMaterialInterface* InMaterial,
 	}
 	if (AsMaterial)
 	{
-		AsMaterial->AddExpressionParameter(Expression, AsMaterial->EditorParameters);
+		AsMaterial->GetPartial<FMaterialBuildData>().AddExpressionParameter(Expression);
 	}
 
 	Expression->MarkPackageDirty();
@@ -265,7 +268,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 	UMaterialExpressionMaterialFunctionCall* ExpMFC = CreateMaterialExpression<UMaterialExpressionMaterialFunctionCall>(RefMaterial);
 	ExpMFC->SetMaterialFunction(MaterialFunction);
 	ExpMFC->UpdateFromFunctionResource();
-	RefMaterial->AddExpressionParameter(ExpMFC, RefMaterial->EditorParameters);
+	RefMaterial->GetPartial<FMaterialBuildData>().AddExpressionParameter(ExpMFC);
 
 	// Now collect the inputs and outputs info from the function
 	TArray<struct FFunctionExpressionInput> FunctionInputs;

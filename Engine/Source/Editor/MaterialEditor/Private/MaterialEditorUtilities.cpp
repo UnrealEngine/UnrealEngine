@@ -4,6 +4,7 @@
 #include "UObject/UObjectHash.h"
 #include "EdGraph/EdGraph.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "IMaterialEditor.h"
@@ -653,7 +654,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 		}
 	}
 
-	Material->BuildEditorParameterList();
+	Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 
 	// Propagate RF_Transactional to all referenced material expressions.
 	Material->SetFlags( RF_Transactional );

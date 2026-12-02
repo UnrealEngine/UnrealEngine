@@ -18,6 +18,7 @@
 #include "MaterialEditor/MaterialEditorMeshComponent.h"
 #include "MaterialEditorModule.h"
 #include "MaterialCachedData.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInstanceBuildData.h"
@@ -466,7 +467,7 @@ void UMaterialEditorPreviewParameters::CopyToSourceInstance(const bool bForceSta
 					FMaterialParameterMetadata EditorValue;
 					if (Parameter->GetValue(EditorValue))
 					{
-						PreviewMaterial->SetParameterValueEditorOnly(Parameter->ParameterInfo.Name, EditorValue);
+						PreviewMaterial->GetPartial<FMaterialBuildData>().SetParameterValueEditorOnly(Parameter->ParameterInfo.Name, EditorValue);
 					}
 					else if (UDEditorMaterialLayersParameterValue* LayersParameter = Cast<UDEditorMaterialLayersParameterValue>(Parameter))
 					{

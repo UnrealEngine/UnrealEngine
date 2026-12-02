@@ -990,11 +990,6 @@ public:
 	 */
 	class FDefaultMaterialInstance* DefaultMaterialInstance;
 
-#if WITH_EDITORONLY_DATA
-	/** Used to detect duplicate parameters.  Does not contain parameters in referenced functions! */
-	TMap<FName, TArray<UMaterialExpression*> > EditorParameters;
-#endif //WITH_EDITORONLY_DATA
-
 private:
 	/** Inline material resources serialized from disk. To be processed on game thread in PostLoad. */
 	TArray<FMaterialResource> LoadedMaterialResources;
@@ -1201,18 +1196,6 @@ public:
 	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
 	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
 	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
-
-	ENGINE_API bool SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
-	ENGINE_API bool SetVectorParameterValueEditorOnly(FName ParameterName, FLinearColor InValue);
-	ENGINE_API bool SetScalarParameterValueEditorOnly(FName ParameterName, float InValue);
-	ENGINE_API bool SetTextureParameterValueEditorOnly(FName ParameterName, class UTexture* InValue);
-	ENGINE_API bool SetTextureCollectionParameterValueEditorOnly(FName ParameterName, class UTextureCollection* InValue);
-	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue);
-	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue);
-	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue);
-	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
-	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
-	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
 #endif // WITH_EDITOR
 
 	/** Tracking of in-flight uniform expression cache update operations for the DefaultMaterialInstance, for thread safety destroying the resource. */
@@ -1427,88 +1410,8 @@ private:
 
 public:
 #if WITH_EDITOR
-	/**
-	 * Add an expression node that represents a parameter to the list of material parameters.
-	 * @param	Expression	Pointer to the node that is going to be inserted if it's a parameter type.
-	 */
-	ENGINE_API virtual bool AddExpressionParameter(UMaterialExpression* Expression, TMap<FName, TArray<UMaterialExpression*> >& ParameterTypeMap);
-
-	/**
-	 * Removes an expression node that represents a parameter from the list of material parameters.
-	 * @param	Expression	Pointer to the node that is going to be removed if it's a parameter type.
-	 */
-	ENGINE_API virtual bool RemoveExpressionParameter(UMaterialExpression* Expression);
-
-	/**
-	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
-	 * the expression nodes will not accurately display the final compiled material.
-	 * @param	Parameter	Pointer to the expression node whose state needs to be propagated.
-	 */
-	ENGINE_API virtual void PropagateExpressionParameterChanges(const UMaterialExpression* Parameter);
-
-	/**
-	 * A parameter with duplicates has to update its peers so that they all have the same value. If this step isn't performed then
-	 * the expression nodes will not accurately display the final compiled material.
-	 * @param	ParameterName	Name of the parameter to update
-	 * @param	Meta			New value of the parameter
-	 */
-	ENGINE_API virtual void PropagateExpressionParameterChanges(const FName& ParameterName, const FMaterialParameterMetadata& Meta);
-
-	/**
-	 * Remove the expression from the editor parameters list (if it exists) and then re-adds it.
-	 * @param	Expression	The expression node that represents a parameter that needs updating.
-	 */
-	ENGINE_API virtual void UpdateExpressionParameterName(UMaterialExpression* Expression);
-
-	/**
-	 * Iterate through all of the expression nodes in the material and finds any parameters to put in EditorParameters.
-	 */
-	ENGINE_API virtual void BuildEditorParameterList();
-
-	/**
-	 * Return whether the provided expression parameter has duplicates.
-	 * @param	Expression	The expression parameter to check for duplicates.
-	 */
-	ENGINE_API virtual bool HasDuplicateParameters(const UMaterialExpression* Expression);
-
-	/**
-	 * Return whether the provided expression dynamic parameter has duplicates.
-	 * @param	Expression	The expression dynamic parameter to check for duplicates.
-	 */
-	ENGINE_API virtual bool HasDuplicateDynamicParameters(const UMaterialExpression* Expression);
-
-	/**
-	 * Iterate through all of the expression nodes and fix up changed properties on
-	 * matching dynamic parameters when a change occurs.
-	 *
-	 * @param	Expression	The expression dynamic parameter.
-	 */
-	ENGINE_API virtual void UpdateExpressionDynamicParameters(const UMaterialExpression* Expression);
-
 	/** Collect all material expressions fomr this material and all its functions and figure out which possible shading models exist in this material */
 	ENGINE_API void RebuildShadingModelField();
-
-	/**
-	 * Get the name of a parameter.
-	 * @param	Expression	The expression to retrieve the name from.
-	 * @param	OutName		The variable that will hold the parameter name.
-	 * @return	true if the expression is a parameter with a name.
-	 */
-	static bool GetExpressionParameterName(const UMaterialExpression* Expression, FName& OutName);
-
-	/**
-	 * Return whether the provided expression node is a parameter.
-	 *
-	 * @param	Expression	The expression node to inspect.
-	 */
-	ENGINE_API static bool IsParameter(const UMaterialExpression* Expression);
-
-	/**
-	 * Return whether the provided expression node is a dynamic parameter.
-	 *
-	 * @param	Expression	The expression node to inspect.
-	 */
-	ENGINE_API static bool IsDynamicParameter(const UMaterialExpression* Expression);
 #endif // WITH_EDITOR
 
 	/* Helper functions for text output of properties. */

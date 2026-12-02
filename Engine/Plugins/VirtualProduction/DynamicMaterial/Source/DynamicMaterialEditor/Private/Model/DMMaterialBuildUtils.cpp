@@ -7,6 +7,7 @@
 #include "DynamicMaterialEditorModule.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAppendVector.h"
@@ -125,7 +126,7 @@ UMaterialExpression* FDMMaterialBuildUtils::CreateExpressionParameter(TSubclassO
 
 	BuildState.GetDynamicMaterial()->GetEditorOnlyData()->ExpressionCollection.AddExpression(NewExpression);
 
-	TArray<UMaterialExpression*>& ExpressionList = BuildState.GetDynamicMaterial()->EditorParameters.FindOrAdd(InParameterName);
+	TArray<UMaterialExpression*>& ExpressionList = BuildState.GetDynamicMaterial()->GetPartial<FMaterialBuildData>().EditorParameters.FindOrAdd(InParameterName);
 	ExpressionList.Add(NewExpression);
 
 	return NewExpression;

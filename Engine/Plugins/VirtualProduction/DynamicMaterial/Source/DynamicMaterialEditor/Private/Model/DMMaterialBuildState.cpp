@@ -10,6 +10,7 @@
 #include "DynamicMaterialEditorSettings.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Model/DMMaterialNodeArranger.h"
@@ -38,7 +39,7 @@ FDMMaterialBuildState::FDMMaterialBuildState(UMaterial* InDynamicMaterial, UDyna
 	}
 
 	DynamicMaterial->GetEditorOnlyData()->ExpressionCollection.Empty();
-	DynamicMaterial->EditorParameters.Empty();
+	DynamicMaterial->GetPartial<FMaterialBuildData>().EditorParameters.Empty();
 }
 
 FDMMaterialBuildState::~FDMMaterialBuildState()

@@ -9,6 +9,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "DynamicMeshBuilder.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PrimitiveDrawingUtils.h"
@@ -426,7 +427,7 @@ void UStereoLayerShapeQuad::DrawShapeVisualization(const class FSceneView* View,
 	DebugTextureMaterial->GetTextureParameterValue(TextureParameterName, BoundTexture);
 	if (BoundTexture != StereoLayerComp->GetTexture())
 	{
-		DebugTextureMaterial->SetTextureParameterValueEditorOnly(TextureParameterName, StereoLayerComp->GetTexture());
+		DebugTextureMaterial->GetPartial<FMaterialBuildData>().SetTextureParameterValueEditorOnly(TextureParameterName, StereoLayerComp->GetTexture());
 	}
 	
 	const FTransform& Transform = StereoLayerComp->GetComponentTransform();

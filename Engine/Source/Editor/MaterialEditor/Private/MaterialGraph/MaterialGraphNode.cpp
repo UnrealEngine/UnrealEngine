@@ -12,6 +12,7 @@
 #include "ToolMenus.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionPinBase.h"
 
@@ -141,7 +142,7 @@ void UMaterialGraphNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 				{
 					MaterialExpression->Desc = NodeComment;
 					MaterialExpression->bCommentBubbleVisible = !NodeComment.IsEmpty();
-					MaterialExpression->Material->PropagateExpressionParameterChanges(MaterialExpression);
+					MaterialExpression->Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(MaterialExpression);
 				}
 			}
 		}
@@ -354,9 +355,9 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 		// Substrate expressions tested before Parameters below, because we still want the substrate Toon BSDF node to retain its look even if its ToonProfile is a named parameter.
 		return FColor(181, 29, 230);
 	}
-	else if (UMaterial::IsParameter(MaterialExpression))
+	else if (UE::MaterialBuild::IsParameter(MaterialExpression))
 	{
-		if (Material->HasDuplicateParameters(MaterialExpression))
+		if (Material->GetPartial<FMaterialBuildData>().HasDuplicateParameters(MaterialExpression))
 		{
 			return FColor( 0, 255, 255 );
 		}
@@ -365,9 +366,9 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 			return FColor( 0, 128, 128 );
 		}
 	}
-	else if (UMaterial::IsDynamicParameter(MaterialExpression))
+	else if (UE::MaterialBuild::IsDynamicParameter(MaterialExpression))
 	{
-		if (Material->HasDuplicateDynamicParameters(MaterialExpression))
+		if (Material->GetPartial<FMaterialBuildData>().HasDuplicateDynamicParameters(MaterialExpression))
 		{
 			return FColor( 0, 255, 255 );
 		}
@@ -1095,7 +1096,7 @@ void UMaterialGraphNode::OnUpdateCommentText( const FString& NewComment )
 		{
 			MaterialExpression->Desc = NewComment;
 			MaterialExpression->bCommentBubbleVisible = !NewComment.IsEmpty();
-			MaterialExpression->Material->PropagateExpressionParameterChanges(MaterialExpression);
+			MaterialExpression->Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(MaterialExpression);
 		}
 		MaterialDirtyDelegate.ExecuteIfBound();
 	}
@@ -1166,7 +1167,7 @@ void UMaterialGraphNode::SetParameterName(const FString& NewName)
 	MaterialExpression->SetEditableName(NewName);
 
 	//@TODO: Push into the SetEditableName interface
-	CastChecked<UMaterialGraph>(GetGraph())->Material->UpdateExpressionParameterName(MaterialExpression);
+	CastChecked<UMaterialGraph>(GetGraph())->Material->GetPartial<FMaterialBuildData>().UpdateExpressionParameterName(MaterialExpression);
 }
 
 bool UMaterialGraphNode::UsesBoolColour(UMaterialExpression* Expression)

@@ -6674,7 +6674,7 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 
 	if (!ExpressionNode && Expression->bIsParameterExpression)
 	{
-		TArray<UMaterialExpression*>* GraphExpressions = Material->EditorParameters.Find(Expression->GetParameterName());
+		TArray<UMaterialExpression*>* GraphExpressions = Material->GetPartial<FMaterialBuildData>().EditorParameters.Find(Expression->GetParameterName());
 		if (GraphExpressions && GraphExpressions->Num() == 1)
 		{
 			ExpressionNode = GraphExpressions->Last()->GraphNode;
@@ -6913,7 +6913,7 @@ void FMaterialEditor::DeleteNodesInternal(const TArray<class UEdGraphNode*>& Nod
 				{
 					MaterialExpression->Modify();
 					Material->GetExpressionCollection().RemoveExpression( MaterialExpression );
-					Material->RemoveExpressionParameter(MaterialExpression);
+					Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(MaterialExpression);
 					// Make sure the deleted expression is caught by gc
 					MaterialExpression->MarkAsGarbage();
 				}
@@ -7028,7 +7028,7 @@ void FMaterialEditor::PostPasteMaterialExpression(UMaterialExpression* NewExpres
 	}
 
 	NewExpression->UpdateParameterGuid(true, true);
-	Material->AddExpressionParameter(NewExpression, Material->EditorParameters);
+	Material->GetPartial<FMaterialBuildData>().AddExpressionParameter(NewExpression);
 
 	UMaterialExpressionFunctionInput* FunctionInput = Cast<UMaterialExpressionFunctionInput>(NewExpression);
 	if (FunctionInput)
@@ -7603,7 +7603,7 @@ void FMaterialEditor::UndoGraphAction()
 
 	if(NumExpressions != Material->GetExpressions().Num())
 	{
-		Material->BuildEditorParameterList();
+		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 	}
 }
 
@@ -7632,7 +7632,7 @@ void FMaterialEditor::RedoGraphAction()
 
 	if(NumExpressions != Material->GetExpressions().Num())
 	{
-		Material->BuildEditorParameterList();
+		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 	}
 
 	UpdateGenerator();
@@ -7915,7 +7915,7 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 
 		RestoreExpressionBackReferences(Material);
 
-		Material->BuildEditorParameterList();
+		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 
 		// Update the current preview material.
 		UpdatePreviewMaterial();
@@ -8032,11 +8032,11 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 			{
 				if(NameOfPropertyThatChanged == FName(TEXT("ParameterName")))
 				{
-					Material->UpdateExpressionParameterName(SelectedNode->MaterialExpression);
+					Material->GetPartial<FMaterialBuildData>().UpdateExpressionParameterName(SelectedNode->MaterialExpression);
 				}
 				else if (SelectedNode->MaterialExpression->IsA(UMaterialExpressionDynamicParameter::StaticClass()))
 				{
-					Material->UpdateExpressionDynamicParameters(SelectedNode->MaterialExpression);
+					Material->GetPartial<FMaterialBuildData>().UpdateExpressionDynamicParameters(SelectedNode->MaterialExpression);
 				}
 				else if (PropertyThatChanged->IsA<FTextProperty>())
 				{
@@ -8044,7 +8044,7 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 				}
 				else
 				{
-					Material->PropagateExpressionParameterChanges(SelectedNode->MaterialExpression);
+					Material->GetPartial<FMaterialBuildData>().PropagateExpressionParameterChanges(SelectedNode->MaterialExpression);
 				}
 			}
 		}
@@ -8788,7 +8788,7 @@ void FMaterialEditor::CleanUnusedExpressions()
 
 				MaterialExpression->Modify();
 				Material->GetExpressionCollection().RemoveExpression(MaterialExpression);
-				Material->RemoveExpressionParameter(MaterialExpression);
+				Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(MaterialExpression);
 				// Make sure the deleted expression is caught by gc
 				MaterialExpression->MarkAsGarbage();
 			}
@@ -9507,7 +9507,7 @@ void FMaterialEditor::RefreshGraphFromOriginal()
 		FMaterialEditorUtilities::InitExpressions(Material);
 	}
 
-	Material->BuildEditorParameterList();
+	Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 	// RebuildGraph appends to SubGraphs but never empties it; clear before the rebuild so composite-expression
 	// materials don't accumulate stale subgraph entries pointing at the orphaned old preview.
 	Material->GetPartial<FMaterialBuildData>().MaterialGraph->SubGraphs.Empty();

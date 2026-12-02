@@ -12,6 +12,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialInterface.h"
 #include "String/ParseTokens.h"
@@ -109,7 +110,7 @@ static void RemoveMaterialParameters(USkeletalMesh* InSkeletalMesh, TConstArrayV
 					Material->PreEditChange(nullptr);
 
 					Material->GetExpressionCollection().RemoveExpression(Parameter);
-					Material->RemoveExpressionParameter(Parameter);
+					Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(Parameter);
 					Parameter->MarkAsGarbage();
 
 					Material->PostEditChange();

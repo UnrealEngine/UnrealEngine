@@ -4,6 +4,9 @@
 
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/Translation/MaterialEmitter.h"
@@ -149,7 +152,7 @@ void UMaterialExpressionMeshPartitionChannelSwitch::PostEditChangeProperty(FProp
 	// The parameter name is derived from the channel: keep the material's parameter name lookup in sync
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialExpressionMeshPartitionChannelSwitch, Channel) && Material)
 	{
-		Material->UpdateExpressionParameterName(this);
+		Material->GetPartial<FMaterialBuildData>().UpdateExpressionParameterName(this);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);

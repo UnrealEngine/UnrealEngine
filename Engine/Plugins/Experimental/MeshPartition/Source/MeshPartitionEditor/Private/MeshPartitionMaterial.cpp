@@ -9,6 +9,7 @@
 #include "MeshPartitionChannelCollection.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialInstanceBuildData.h"
@@ -51,7 +52,7 @@ MaterialExpressionType* NewExpression(UMaterial* InMaterial)
 		Expression->ValidateParameterName(false);
 	}
 
-	InMaterial->AddExpressionParameter(Expression, InMaterial->EditorParameters);
+	InMaterial->GetPartial<FMaterialBuildData>().AddExpressionParameter(Expression);
 
 	Expression->MarkPackageDirty();
 

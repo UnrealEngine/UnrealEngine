@@ -51,6 +51,7 @@
 
 #if WITH_EDITOR
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialBuildData.h"
 #endif //WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "InterchangeMaterialFactory"
@@ -389,7 +390,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 					{
 						MaterialExpression->Modify();
 						Material->GetExpressionCollection().RemoveExpression(MaterialExpression);
-						Material->RemoveExpressionParameter(MaterialExpression);
+						Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(MaterialExpression);
 						// Make sure the deleted expression is caught by gc
 						MaterialExpression->MarkAsGarbage();
 					}

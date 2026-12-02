@@ -3,6 +3,7 @@
 #include "BakeRenderCaptureTool.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -735,7 +736,8 @@ void UBakeRenderCaptureTool::CreateAssets(UWorld* SourceWorld)
 				if (ensure(NewMaterial->GetStaticSwitchParameterValue(SwitchName, bUnusedValue, SwitchGuid)))
 				{
 					const bool bUseTexture = Texture.bIsFallbackTexture == false;
-					ensure(NewMaterial->SetStaticSwitchParameterValueEditorOnly(SwitchName, bUseTexture, SwitchGuid));
+					FMaterialBuildData& NewMaterialBuildData = NewMaterial->GetPartial<FMaterialBuildData>();
+					ensure(NewMaterialBuildData.SetStaticSwitchParameterValueEditorOnly(SwitchName, bUseTexture, SwitchGuid));
 
 					// To eliminate soft references to the textures used by the UMaterialExpressionTextureSampleParameter2D
 					// expressions in the material we duplicated (eg /Engine/EngineResources/DefaultTexture.DefaultTexture)
@@ -744,7 +746,7 @@ void UBakeRenderCaptureTool::CreateAssets(UWorld* SourceWorld)
 					// way I could get rid of the references. Removing those references is needed to make the generated
 					// material usable in UEFN: if the material has soft references to those textures we hit data
 					// validation errors when we try to use the material on a mesh uploaded to the client.
-					ensure(NewMaterial->SetTextureParameterValueEditorOnly(FName(TextureName), Texture.Texture));
+					ensure(NewMaterialBuildData.SetTextureParameterValueEditorOnly(FName(TextureName), Texture.Texture));
 				}
 			}
 		};
