@@ -171,7 +171,7 @@ protected:
 
 private:
 	/** Allocates the reserved buffer the first resize then commits memory in. */
-	void AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc);
+	void AllocateReservedBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
 };
 
 struct FFloat4BufferTraits

@@ -883,17 +883,18 @@ void FReflectionEnvironmentSceneExtension::FRenderer::UpdateSkyIrradianceBuffer(
 	// Structured and usable as a uniform buffer, since it is read through the View.SkyIrradianceEnvironmentMap uniform block.
 	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
 	BufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
-	const bool bNewAlloc = AllocatePooledBuffer(
-		BufferDesc,
-		Buffer,
-		TEXT("SkyIrradianceEnvironmentMap"),
-		ERDGPooledBufferAlignment::None);
+
+	// A new buffer is allocated by the graph, so early async compute work of this graph and the next one can read it.
+	const bool bNewAlloc = !Buffer || Buffer->Desc != BufferDesc;
+	if (bNewAlloc)
+	{
+		Buffer = AllocatePooledBuffer(GraphBuilder, BufferDesc, TEXT("SkyIrradianceEnvironmentMap"), ERDGPooledBufferAlignment::None);
+	}
 
 	Extension.SkyLightSceneData.SkyIrradianceEnvironmentMapSRV = Buffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 
 	FRDGBufferRef BufferRDG = GraphBuilder.RegisterExternalBuffer(Buffer, TEXT("SkyIrradianceEnvironmentMap"));
 	const uint32 BufferSizeInBytes = BufferRDG->GetSize();
-	check(BufferRDG);
 
 	if (bNewAlloc && !bUploadIrradiance)
 	{

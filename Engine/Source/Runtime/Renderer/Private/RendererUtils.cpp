@@ -329,7 +329,7 @@ bool FPersistentBuffer::IsReserved() const
 	return ReservedBytes != 0;
 }
 
-void FPersistentBuffer::AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc)
+void FPersistentBuffer::AllocateReservedBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
 {
 	if (PooledBuffer || ReservedBytes == 0)
 	{
@@ -343,7 +343,7 @@ void FPersistentBuffer::AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc)
 	// IsReserved() promised a reserved buffer: a reservation smaller than the first request is a caller error.
 	if (ensureMsgf(ReservedDesc.NumElements >= BufferDesc.NumElements, TEXT("%s: the reservation (%u elements) cannot hold the first request (%u elements)."), Name, ReservedDesc.NumElements, BufferDesc.NumElements))
 	{
-		PooledBuffer = AllocatePooledBuffer(ReservedDesc, Name);
+		PooledBuffer = AllocatePooledBuffer(GraphBuilder, ReservedDesc, Name);
 	}
 }
 
@@ -351,7 +351,7 @@ FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, c
 {
 	FRDGBufferDesc BufferDesc = InBufferDesc;
 	BufferDesc.Usage |= ExtraUsage;
-	AllocateReservedBuffer(BufferDesc);
+	AllocateReservedBuffer(GraphBuilder, BufferDesc);
 	NumRequestedElements = BufferDesc.NumElements;
 	return ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 }
@@ -361,7 +361,7 @@ FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBu
 	FRDGBufferDesc BufferDesc = InBufferDesc;
 	BufferDesc.Usage |= ExtraUsage;
 	const uint32 PrevNumElements = PooledBuffer ? NumRequestedElements : 0u;
-	AllocateReservedBuffer(BufferDesc);
+	AllocateReservedBuffer(GraphBuilder, BufferDesc);
 	FRDGBuffer* NewBuffer = ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 	if (BufferDesc.NumElements > PrevNumElements)
 	{

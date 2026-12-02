@@ -1383,6 +1383,9 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		OutDynamicGeometryScratchBuffer = GraphBuilder.CreateBuffer(ScratchBufferDesc, TEXT("DynamicGeometry.BLASSharedScratchBuffer"));
 	}
 
+	const bool bIsBuildAsync = EnumHasAnyFlags(ComputePassFlags, ERDGPassFlags::AsyncCompute);
+	const ERHIPipeline ConverterOutputPipelines = bIsBuildAsync ? ResourceAccessPipelines | ERHIPipeline::AsyncCompute : ResourceAccessPipelines;
+
 	for (TPair<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*>& ViewDispatchCommands : DispatchCommandsPerView)
 	{
 		if (ViewDispatchCommands.Value == nullptr || ViewDispatchCommands.Value->IsEmpty())
@@ -1399,10 +1402,11 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		// (TODO: this might also prevent dispatches for different views from overlapping, so investigate better solution)
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer; 
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[ResourceAccessPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		// Converter dispatches stay on graphics: they bind view/scene uniform buffers and write raw outputs read by graphics passes.
+		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			[ConverterOutputPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
-				DispatchUpdates(RHICmdList, DispatchCommands, RHICmdList.GetPipeline(), ResourceAccessPipelines);
+				DispatchUpdates(RHICmdList, DispatchCommands, RHICmdList.GetPipeline(), ConverterOutputPipelines);
 			});
 	}
 

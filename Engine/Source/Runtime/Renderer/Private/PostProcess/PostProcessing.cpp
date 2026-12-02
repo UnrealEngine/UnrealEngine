@@ -1713,10 +1713,11 @@ void AddPostProcessingPasses(
 		RespondToSceneColorBeforeTonemapRequest(GraphBuilder, View, SceneColorBeforeTonemapSlice, false);
 
 		// Work for the next frame (early async compute) can overlap with tone mapping and the rest of post processing.
-		// Mesh passes after tone mapping read skinned vertex data through raw views, so they keep the fork at the graph end.
+		// Mesh and ray tracing passes after tone mapping read skinned vertex data through raw views, so they keep the fork at the graph end.
 		const bool bDrawsMeshesAfterTonemap = PassSequence.IsEnabled(EPass::AuthoringOverlay) || PassSequence.IsEnabled(EPass::VisualizeLevelInstance);
+		const bool bTracesSceneAfterTonemap = PassSequence.IsEnabled(EPass::VisualizeLumenScene) || PassSequence.IsEnabled(EPass::VisualizeLumenSceneOverview) || PassSequence.IsEnabled(EPass::VisualizeLumenPT) || PassSequence.IsEnabled(EPass::VisualizeLumenPTOverview) || PassSequence.IsEnabled(EPass::VisualizeMegaLights) || PassSequence.IsEnabled(EPass::VisualizeMegaLightsOverview);
 
-		if (View.IsLastInFamily() && !bDrawsMeshesAfterTonemap)
+		if (View.IsLastInFamily() && !bDrawsMeshesAfterTonemap && !bTracesSceneAfterTonemap)
 		{
 			GraphBuilder.SetEarlyAsyncComputeForkPoint();
 		}
