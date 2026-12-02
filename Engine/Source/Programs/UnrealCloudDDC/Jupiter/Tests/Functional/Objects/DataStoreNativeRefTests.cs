@@ -31,11 +31,15 @@ namespace Jupiter.FunctionalTests.References;
 public class DataStoreNativeRefTests : FunctionalTestBase
 {
 	[TestMethod]
-	[DataRow(false, false)]
-	[DataRow(true, false)]
-	[DataRow(false, true)]
-	[DataRow(true, true)]
-	public async Task NativeRefNeedsAndDeletionSurviveRealSegmentReplayAsync(bool paged, bool redis)
+	[DataRow(false, false, false)]
+	[DataRow(true, false, false)]
+	[DataRow(false, true, false)]
+	[DataRow(true, true, false)]
+	[DataRow(false, false, true)]
+	[DataRow(true, false, true)]
+	[DataRow(false, true, true)]
+	[DataRow(true, true, true)]
+	public async Task NativeRefNeedsAndDeletionSurviveRealSegmentReplayAsync(bool paged, bool redis, bool fifo)
 	{
 		string? redisConnection = Environment.GetEnvironmentVariable("JUPITER_FLUSH_TEST_REDIS");
 		if (redis && String.IsNullOrWhiteSpace(redisConnection))
@@ -59,6 +63,7 @@ public class DataStoreNativeRefTests : FunctionalTestBase
 			["DataStore:DehydrationEnabled"] = "true",
 			["DataStore:RootDir"] = root,
 			["DataStore:BlockPartitions:Enabled"] = paged.ToString(),
+			["DataStore:BlockPartitions:PayloadPaging:UseFifoAdmission"] = fifo.ToString(),
 			["DataStore:BlockPartitions:PayloadPaging:Enabled"] = paged.ToString(),
 			["DataStore:BlockPartitions:PayloadPaging:RootDir"] = Path.Combine(root, "payloads"),
 			["CacheRef:Enabled"] = "false",
@@ -98,6 +103,7 @@ public class DataStoreNativeRefTests : FunctionalTestBase
 		{
 			await host.StartAsync();
 			IServiceProvider services = host.GetTestServer().Services;
+			Assert.IsFalse(services.GetRequiredService<BlockMaintenanceService>().Budget.UseFifoAdmission);
 			IRefService refs = services.GetRequiredService<IRefService>();
 			IReferencesStore store = services.GetRequiredService<IReferencesStore>();
 			IDataStoreTableService tables = services.GetRequiredService<IDataStoreTableService>();

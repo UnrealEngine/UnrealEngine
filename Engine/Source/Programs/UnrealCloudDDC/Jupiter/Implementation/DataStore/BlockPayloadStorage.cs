@@ -23,6 +23,8 @@ namespace Jupiter.DataStore;
 public sealed class BlockPayloadPagingSettings
 {
 	public bool Enabled { get; set; }
+	/// <summary>Use FIFO direct grants for shared payload reads, including replay reads; requires restart.</summary>
+	public bool UseFifoAdmission { get; set; }
 	public string RootDir { get; set; } = "";
 	/// <summary>Optional per-process serving-file limit in bytes; zero allows unlimited growth.</summary>
 	public long MaxDiskBytes { get; set; }
@@ -85,6 +87,12 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	private readonly Counter<long> _errors;
 	private readonly Counter<long> _hits;
 	private readonly Histogram<double> _latency;
+	private readonly Histogram<double> _admissionLatency;
+	private readonly Histogram<double> _ioLatency;
+	private static readonly InstrumentAdvice<double> s_readTimingAdvice = new()
+	{
+		HistogramBucketBoundaries = [0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600],
+	};
 	private readonly Dictionary<CacheKey, LinkedListNode<CacheEntry>> _cache = new();
 	private readonly LinkedList<CacheEntry> _lru = new();
 	private readonly ConcurrentQueue<PayloadFile> _cleanup = new();
@@ -132,7 +140,7 @@ internal sealed class BlockPayloadStorage : BackgroundService
 		BlockPayloadPagingSettings source = settings.CurrentValue.BlockPartitions.PayloadPaging;
 		_limits = new()
 		{
-			Enabled = source.Enabled, RootDir = source.RootDir, MaxDiskBytes = source.MaxDiskBytes,
+			Enabled = source.Enabled, UseFifoAdmission = source.UseFifoAdmission, RootDir = source.RootDir, MaxDiskBytes = source.MaxDiskBytes,
 			MaxResidentBytes = source.MaxResidentBytes, IdleThreshold = source.IdleThreshold, SweepInterval = source.SweepInterval,
 			MaxConcurrentReads = source.MaxConcurrentReads, MaxReadBytes = source.MaxReadBytes, MaxQueuedReads = source.MaxQueuedReads,
 		};
@@ -142,11 +150,19 @@ internal sealed class BlockPayloadStorage : BackgroundService
 		{
 			throw new ArgumentException("Invalid Block payload paging settings.", nameof(settings));
 		}
-		_reads = new(Enabled ? _limits.MaxReadBytes : 1, Enabled ? _limits.MaxConcurrentReads : 1);
+		_reads = new(Enabled ? _limits.MaxReadBytes : 1, Enabled ? _limits.MaxConcurrentReads : 1, _limits.UseFifoAdmission);
+		_logger.LogInformation("Block payload read limits: {ReadBytes} bytes, {Concurrency} operations, {QueuedReads} queued callers; FIFO admission {UseFifoAdmission}. Limits require restart.",
+			_reads.MaxBytes, Enabled ? _limits.MaxConcurrentReads : 1, _limits.MaxQueuedReads, _reads.UseFifoAdmission);
 		_readBytes = _meter.CreateCounter<long>("datastore.block.payload.read_bytes", "By");
 		_errors = _meter.CreateCounter<long>("datastore.block.payload.errors");
 		_hits = _meter.CreateCounter<long>("datastore.block.payload.cache_hits");
 		_latency = _meter.CreateHistogram<double>("datastore.block.payload.read_duration", "s");
+		_admissionLatency = _meter.CreateHistogram<double>("datastore.block.payload.admission_duration", "s",
+			"Shared producer admission wait, including canceled waits; recorded once per producer, not per consumer.", advice: s_readTimingAdvice);
+		_ioLatency = _meter.CreateHistogram<double>("datastore.block.payload.io_duration", "s",
+			"Shared producer file read and validation time, excluding admission and consumer copies.", advice: s_readTimingAdvice);
+		_meter.CreateObservableGauge("datastore.block.payload.pending_reservations", () => _reads.WaitingOperations);
+		_meter.CreateObservableGauge("datastore.block.payload.active_reservations", () => _reads.Usage.Operations);
 		_meter.CreateObservableGauge("datastore.block.payload.disk_bytes", () => Statistics.DiskBytes, "By");
 		_meter.CreateObservableGauge("datastore.block.payload.cache_bytes", () => Statistics.ResidentBytes, "By");
 		_meter.CreateObservableGauge("datastore.block.payload.read_buffer_bytes", () => _reads.Usage.ScratchBytes, "By");
@@ -577,6 +593,8 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			finally
 			{
 				read.AdmissionTicks = Stopwatch.GetTimestamp() - admissionStarted;
+				_admissionLatency.Record((double)read.AdmissionTicks / Stopwatch.Frequency,
+					new KeyValuePair<string, object?>("outcome", read.Admission != null ? "granted" : token.IsCancellationRequested ? "canceled" : "error"));
 			}
 			byte[]? cached = key.UseCache ? TryReadCached(file, key.Offset, length, Volatile.Read(ref read.PopulateCache), token) : null;
 			if (cached != null)
@@ -592,6 +610,7 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			BeforeRead?.Invoke();
 			byte[] payload;
 			long ioStarted = Stopwatch.GetTimestamp();
+			string ioOutcome = "error";
 			try
 			{
 				using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess))
@@ -610,11 +629,19 @@ internal sealed class BlockPayloadStorage : BackgroundService
 					}
 				}
 				read.ReadFromDisk = true;
+				ioOutcome = "success";
+			}
+			catch (OperationCanceledException) when (token.IsCancellationRequested)
+			{
+				ioOutcome = "canceled";
+				throw;
 			}
 			finally
 			{
 				read.IoTicks = Stopwatch.GetTimestamp() - ioStarted;
 				Volatile.Write(ref read.IoCompleted, true);
+				_ioLatency.Record((double)read.IoTicks / Stopwatch.Frequency,
+					new KeyValuePair<string, object?>("outcome", ioOutcome));
 			}
 			bool populateCache = Volatile.Read(ref read.PopulateCache);
 			_readBytes.Add(length, new KeyValuePair<string, object?>("reason", populateCache ? "foreground" : "maintenance"));

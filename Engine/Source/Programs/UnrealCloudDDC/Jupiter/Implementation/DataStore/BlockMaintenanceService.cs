@@ -89,7 +89,8 @@ internal sealed class BlockMaintenanceService : BackgroundService
 		{
 			throw new ArgumentException("Invalid Block maintenance limits.", nameof(settings));
 		}
-		Budget = new(limits.MaintenanceBytes, limits.MaintenanceConcurrency);
+		// Nonblocking packing must not be excluded by queued construction reservations.
+		Budget = new(limits.MaintenanceBytes, limits.MaintenanceConcurrency, useFifoAdmission: false);
 		_logger = logger;
 		_queueWait = _meter.CreateHistogram<double>("datastore.block.queue.wait", "s");
 		_meter.CreateObservableGauge("datastore.block.queue.items", ObserveQueue);
@@ -117,8 +118,8 @@ internal sealed class BlockMaintenanceService : BackgroundService
 		}, "By");
 		Gauge("handoff.awaiting_capture", s => s.GetStatistics().ReadersAwaitingCapture);
 		_meter.CreateObservableGauge("datastore.block.pending.age", ObserveAge, "s");
-		_logger.LogInformation("Block maintenance limits: {MaintenanceBytes} bytes, {Concurrency} operations; per partition pending limits {PendingBytes} bytes and {PendingEntries} entries. Limits require restart.",
-			limits.MaintenanceBytes, limits.MaintenanceConcurrency, limits.PendingBytes, limits.PendingEntries);
+		_logger.LogInformation("Block maintenance limits: {MaintenanceBytes} bytes, {Concurrency} operations; FIFO admission {UseFifoAdmission}; per partition pending limits {PendingBytes} bytes and {PendingEntries} entries. Limits require restart.",
+			limits.MaintenanceBytes, limits.MaintenanceConcurrency, Budget.UseFifoAdmission, limits.PendingBytes, limits.PendingEntries);
 	}
 
 	internal int PendingWork

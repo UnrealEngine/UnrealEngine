@@ -68,6 +68,10 @@ Local memory, disk, cache, admission, queues and reader handoffs.
 - `datastore.block.payload.read_bytes`
 - `datastore.block.payload.read_duration`
 - `datastore.block.payload.read_requests`
+- `datastore.block.payload.pending_reservations`: pending unique producers, not joined consumers.
+- `datastore.block.payload.active_reservations`: admitted producers, including completed results retained through the last consumer copy or abandoned I/O still running.
+- `datastore.block.payload.admission_duration`: seconds per producer, including canceled waits; `outcome` is `granted`, `canceled` or `error`.
+- `datastore.block.payload.io_duration`: seconds per producer file read and integrity validation, excluding admission and consumer copies; `outcome` is `success`, `canceled` or `error`. Cache rechecks that avoid I/O do not record this histogram.
 - `datastore.block.pending.age`
 - `datastore.block.pending.bytes`
 - `datastore.block.pending.entries`
@@ -80,6 +84,8 @@ Local memory, disk, cache, admission, queues and reader handoffs.
 - `datastore.block.retry`
 - `datastore.block.scratch`
 - `datastore.block.stores`
+
+The producer timing histograms use explicit boundaries from 0.0001 seconds through 3600 seconds. Values and bucket boundaries are seconds, not milliseconds; retain the instrument unit when configuring backend queries. The existing `read_duration` remains end-to-end per uncached consumer, including admission and copies; joining a producer does not duplicate its admission/I/O samples.
 
 ### Block maintenance work
 

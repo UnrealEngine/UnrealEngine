@@ -738,6 +738,7 @@ The chart's `values.yaml` defaults `config.DataStore.BlockPartitions.PayloadPagi
 | `PayloadPaging` setting | Default | Meaning |
 |---|---|---|
 | `Enabled` | `false` | Page Ref payloads for the process lifetime. |
+| `UseFifoAdmission` | `false` | FIFO direct grants for shared payload reads, including foreground, comparison and replay reads; restart required. |
 | `RootDir` | Empty; `/data/block-page-cache` in Helm | Dedicated serving directory on local disk. |
 | `MaxDiskBytes` | `0` (unlimited) | Optional per-process hard ceiling on payload files, including file headers, retired generations and failed deletions; negative values are invalid. |
 | `MaxResidentBytes` | `8589934592` (8 GiB) | Retained payload cache allowance, including an estimated per-entry overhead; zero disables caching. |
@@ -746,6 +747,10 @@ The chart's `values.yaml` defaults `config.DataStore.BlockPartitions.PayloadPagi
 | `MaxConcurrentReads` | `16` | Maximum admitted file reads. |
 | `MaxReadBytes` | `67108864` | In-flight read allowance, including header and possible cache copy. An oversized record runs alone and is charged at its full size. |
 | `MaxQueuedReads` | `128` | Maximum additional waiting read requests; excess requests receive retryable admission errors. |
+
+Shared payload-read admission defaults to the broadcast scheduler. Set `DataStore.BlockPartitions.PayloadPaging.UseFifoAdmission: true` to grant queued reads in FIFO order without waking unrelated waiters. Foreground and replay reads share this scheduler with unchanged byte, concurrency and outstanding-request limits. A large or oversized queue head can leave capacity idle until earlier owners drain. Construction and maintenance scratch use a separate budget and retain legacy admission so nonblocking packing and compaction are not excluded by queued construction.
+
+For a regional canary, set `config.DataStore.BlockPartitions.PayloadPaging.UseFifoAdmission: true` (and `worker.config.DataStore.BlockPartitions.PayloadPaging.UseFifoAdmission: true` for workers), then roll all affected processes. Payload-read startup logs report the effective mode. Compare admission latency, queued/active reservations, request tails, replay and maintenance through cold hydration and representative serving load before expanding. To roll back the read scheduler alone, restore `false` and roll the affected processes; do not change admission limits or disable payload paging at the same time. Configuration reload does not switch a live budget's scheduler.
 
 Cold hydration and rebuilds use the disk replay spool even when `DiskBackedRebuild.Enabled` is false. Its byte limits still apply. Surviving payloads are copied in bounded chunks into immutable serving files; replay history and complete serving payloads are not retained in a managed arena. Packing new writes and compacting old blocks also produce cold files. Startup trades additional disk I/O for reduced managed memory, so measure readiness duration on the intended storage.
 
