@@ -129,7 +129,10 @@ bool FEngineShowFlags::SetFromString(const TCHAR* In)
 				bSet = false;
 			}
 
-			++p;
+			if(*p)
+			{
+				++p;
+			}
 		}
 
 		if(Index == INDEX_NONE)
@@ -146,7 +149,7 @@ bool FEngineShowFlags::SetFromString(const TCHAR* In)
 		{
 			++p;
 		}
-		else
+		else if(*p)
 		{
 			// parse error;
 			return false;
