@@ -29,6 +29,7 @@
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundSettings.h"
+#include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/Char.h"
 #include "Misc/Guid.h"
@@ -129,6 +130,34 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 				*ToDisplayPath(&Builder.CastDocumentObjectChecked<UObject>()), *InputName.ToString()));
 		}
 		return Input;
+	}
+
+	bool RaiseIfTypeTakesNoValue(const TCHAR* FunctionName, const FString& Subject, FName DataType, const FString& Value)
+	{
+		using namespace Metasound;
+		const bool bTakesNoValue = DataType == GetMetasoundDataTypeName<FTrigger>()
+			|| Frontend::IDataTypeRegistry::Get().GetDesiredLiteralType(DataType) == ELiteralType::None;
+		if (bTakesNoValue && !Value.IsEmpty())
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("%s takes no value. Its type, %s, has none"), *Subject, *DataType.ToString()));
+			return true;
+		}
+		return false;
+	}
+
+	bool RaiseIfUndefinedEnumValue(const TCHAR* FunctionName, FName DataType, const FMetasoundFrontendLiteral& Literal)
+	{
+		using namespace Metasound;
+		const TSharedPtr<const Frontend::IEnumDataTypeInterface> Enum = Frontend::IDataTypeRegistry::Get().GetEnumInterfaceForDataType(DataType);
+		int32 EnumValue = 0;
+		if (Enum && Literal.TryGet(EnumValue) && !Enum->FindByValue(EnumValue).IsSet())
+		{
+			const FString Values = FString::JoinBy(Enum->GetAllEntries(), TEXT(", "),
+				[](const FEnumEntry& Entry) { return FString::Printf(TEXT("%d (%s)"), Entry.Value, *Entry.Name.ToString()); });
+			RaiseError(FunctionName, FString::Printf(TEXT("%d isn't a %s value. Values: %s"), EnumValue, *DataType.ToString(), *Values));
+			return true;
+		}
+		return false;
 	}
 
 	// As the editor's Members panel decides it: a declared interface has a member of the same name and type.
@@ -807,7 +836,7 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 	const FMetasoundFrontendClassInput* Input = FindGraphInput(FunctionName, DocBuilder, InputName);
 	const FMetaSoundPageSettings* PageSettings = Input ? FindPageSettings(FunctionName, PageName) : nullptr;
-	if (!PageSettings)
+	if (!PageSettings || RaiseIfTypeTakesNoValue(FunctionName, FString::Printf(TEXT("'%s'"), *InputName.ToString()), Input->TypeName, Value))
 	{
 		return;
 	}
@@ -817,6 +846,10 @@ void UMetaSoundEditorSubsystem::SetGraphInputPageDefault(UObject* MetaSound, FNa
 	{
 		RaiseError(FunctionName, FString::Printf(TEXT("'%s' can't be the default of '%s', a %s input: %s"),
 			*Value, *InputName.ToString(), *Input->TypeName.ToString(), *ParseError));
+		return;
+	}
+	if (RaiseIfUndefinedEnumValue(FunctionName, Input->TypeName, Literal))
+	{
 		return;
 	}
 	if (!Metasound::Frontend::IDataTypeRegistry::Get().IsLiteralTypeSupported(Input->TypeName, Literal.GetType()))
@@ -1343,7 +1376,7 @@ void UMetaSoundEditorSubsystem::SetNodeInputDefault(UObject* MetaSound, FName Pa
 	const FNodeIndex Index(DocBuilder, Page.PageID);
 	const FMetaSoundNodeInstance* Resolved = ResolveNode(FunctionName, Index, Node);
 	const FMetasoundFrontendVertex* Input = Resolved ? FindPin(FunctionName, DocBuilder, *Resolved, Page.PageID, PinName, EGPD_Input) : nullptr;
-	if (!Input)
+	if (!Input || RaiseIfTypeTakesNoValue(FunctionName, FString::Printf(TEXT("'%s' input '%s'"), *Resolved->Ref, *Input->Name.ToString()), Input->TypeName, Value))
 	{
 		return;
 	}
@@ -1355,37 +1388,23 @@ void UMetaSoundEditorSubsystem::SetNodeInputDefault(UObject* MetaSound, FName Pa
 			*Value, *Resolved->Ref, *Input->Name.ToString(), *Input->TypeName.ToString(), *ParseError));
 		return;
 	}
-	const Metasound::Frontend::IDataTypeRegistry& Registry = Metasound::Frontend::IDataTypeRegistry::Get();
 	if (Literal.GetType() == EMetasoundFrontendLiteralType::None)
 	{
 		// The parser reads empty text as no value, which a String pin stores as the empty string.
-		if (Value.IsEmpty() && Registry.GetDesiredLiteralType(Input->TypeName) == Metasound::ELiteralType::String)
+		if (Metasound::Frontend::IDataTypeRegistry::Get().GetDesiredLiteralType(Input->TypeName) == Metasound::ELiteralType::String)
 		{
 			Literal.Set(FString());
 		}
-		else if (Value.IsEmpty())
+		else
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("Value is empty, which '%s' input '%s', a %s pin, can't store. RemoveNodeInputDefault removes a stored value"),
 				*Resolved->Ref, *Input->Name.ToString(), *Input->TypeName.ToString()));
 			return;
 		}
-		else
-		{
-			RaiseError(FunctionName, FString::Printf(TEXT("'%s' input '%s' takes no value. Its type, %s, has none"),
-				*Resolved->Ref, *Input->Name.ToString(), *Input->TypeName.ToString()));
-			return;
-		}
 	}
-	if (const TSharedPtr<const Metasound::Frontend::IEnumDataTypeInterface> Enum = Registry.GetEnumInterfaceForDataType(Input->TypeName))
+	if (RaiseIfUndefinedEnumValue(FunctionName, Input->TypeName, Literal))
 	{
-		int32 EnumValue = 0;
-		if (Literal.TryGet(EnumValue) && !Enum->FindByValue(EnumValue).IsSet())
-		{
-			const FString Values = FString::JoinBy(Enum->GetAllEntries(), TEXT(", "),
-				[](const Metasound::FEnumEntry& Entry) { return FString::Printf(TEXT("%d (%s)"), Entry.Value, *Entry.Name.ToString()); });
-			RaiseError(FunctionName, FString::Printf(TEXT("%d isn't a %s value. Values: %s"), EnumValue, *Input->TypeName.ToString(), *Values));
-			return;
-		}
+		return;
 	}
 
 	const FScopedTransaction Transaction(FText::Format(LOCTEXT("SetNodeInputDefault", "Set MetaSound Node '{0}' Input '{1}' Value"), FText::FromString(Resolved->Ref), FText::FromName(Input->Name)));

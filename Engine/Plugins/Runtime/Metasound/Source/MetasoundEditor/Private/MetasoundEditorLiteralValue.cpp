@@ -126,12 +126,19 @@ FString Metasound::Editor::FormatLiteralValue(const FMetasoundFrontendLiteral& L
 	using namespace Metasound;
 
 	// Arrays as JSON, scalars bare, so a read value can be written straight back.
-	auto SerializeArray = [](const TArray<TSharedPtr<FJsonValue>>& Items)
+	auto FormatArray = [&Literal](auto Parsed, auto FormatItem)
 	{
-		FString Json;
-		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
-		FJsonSerializer::Serialize(Items, Writer);
-		return Json;
+		if (!Literal.TryGet(Parsed))
+		{
+			return FString();
+		}
+		TArray<FString> Items;
+		Items.Reserve(Parsed.Num());
+		for (const auto& Item : Parsed)
+		{
+			Items.Add(FormatItem(Item));
+		}
+		return FString::Printf(TEXT("[%s]"), *FString::Join(Items, TEXT(", ")));
 	};
 
 	switch (static_cast<ELiteralType>(Literal.GetType()))
@@ -164,78 +171,15 @@ FString Metasound::Editor::FormatLiteralValue(const FMetasoundFrontendLiteral& L
 			return (Literal.TryGet(Parsed) && Parsed) ? Parsed->GetPathName() : FString();
 		}
 		case ELiteralType::BooleanArray:
-		{
-			TArray<bool> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (bool Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueBoolean>(Item));
-			}
-			return SerializeArray(Items);
-		}
+			return FormatArray(TArray<bool>(), [](bool Item) { return FString(Item ? TEXT("true") : TEXT("false")); });
 		case ELiteralType::IntegerArray:
-		{
-			TArray<int32> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (int32 Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueNumber>(Item));
-			}
-			return SerializeArray(Items);
-		}
+			return FormatArray(TArray<int32>(), [](int32 Item) { return LexToString(Item); });
 		case ELiteralType::FloatArray:
-		{
-			TArray<float> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			// Hand-built rather than routed through FJsonValueNumber, which stores a double: widening
-			// each float first renders 0.1f as 0.10000000149011612.
-			TArray<FString> Items;
-			Items.Reserve(Parsed.Num());
-			for (float Item : Parsed)
-			{
-				Items.Add(LiteralValuePrivate::FormatFloatRoundTrip(Item));
-			}
-			return FString::Printf(TEXT("[%s]"), *FString::Join(Items, TEXT(", ")));
-		}
+			return FormatArray(TArray<float>(), [](float Item) { return LiteralValuePrivate::FormatFloatRoundTrip(Item); });
 		case ELiteralType::StringArray:
-		{
-			TArray<FString> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (const FString& Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueString>(Item));
-			}
-			return SerializeArray(Items);
-		}
+			return FormatArray(TArray<FString>(), [](const FString& Item) { return EscapeJsonString(Item); });
 		case ELiteralType::UObjectProxyArray:
-		{
-			TArray<UObject*> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (UObject* Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueString>(Item ? Item->GetPathName() : FString()));
-			}
-			return SerializeArray(Items);
-		}
+			return FormatArray(TArray<UObject*>(), [](const UObject* Item) { return EscapeJsonString(Item ? Item->GetPathName() : FString()); });
 		default:
 			// None, NoneArray and Invalid all mean "carries no value".
 			return FString();

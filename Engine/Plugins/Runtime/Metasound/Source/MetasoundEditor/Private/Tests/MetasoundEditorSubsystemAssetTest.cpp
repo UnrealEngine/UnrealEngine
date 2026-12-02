@@ -30,6 +30,7 @@
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
+#include "Sound/SoundWave.h"
 #include "UObject/Package.h"
 #include "UObject/PerPlatformProperties.h"
 #include "UObject/StrongObjectPtr.h"
@@ -234,6 +235,62 @@ BEGIN_DEFINE_SPEC(
 	UMetaSoundBuilderBase& AssetBuilder()
 	{
 		return Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*MetaSound);
+	}
+
+	bool AddInput(FName Name, FName DataType)
+	{
+		FMetasoundFrontendLiteral Default;
+		Default.SetFromLiteral(Metasound::Frontend::IDataTypeRegistry::Get().CreateDefaultLiteral(DataType));
+		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+		AssetBuilder().AddGraphInputNode(Name, DataType, Default, Result);
+		return TestEqual(FString::Printf(TEXT("Added a %s input"), *DataType.ToString()), Result, EMetaSoundBuilderResult::Succeeded);
+	}
+
+	static FName FindEnumDataType(bool bArray)
+	{
+		using namespace Metasound::Frontend;
+		const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+		TArray<FName> DataTypes;
+		Registry.GetRegisteredDataTypeNames(DataTypes);
+		const FName* Found = DataTypes.FindByPredicate([&Registry, bArray](FName DataType)
+		{
+			FDataTypeRegistryInfo Info;
+			const FName ElementType = bArray ? Metasound::CreateElementTypeNameFromArrayTypeName(DataType) : DataType;
+			return Registry.GetDataTypeInfo(DataType, Info) && Info.bIsArrayType == bArray
+				&& Registry.GetEnumInterfaceForDataType(ElementType).IsValid();
+		});
+		return Found ? *Found : NAME_None;
+	}
+
+	FString ReadDefaultText(FName Name)
+	{
+		const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), Name);
+		return Defaults.IsEmpty() ? FString() : Defaults[0].Value;
+	}
+
+	FMetasoundFrontendLiteral ReadStoredDefault(FName Name)
+	{
+		const FMetasoundFrontendClassInput* Input = AssetBuilder().GetConstBuilder().FindGraphInput(Name);
+		const FMetasoundFrontendLiteral* Value = Input ? Input->FindConstDefault(Metasound::Frontend::DefaultPageID) : nullptr;
+		return Value ? *Value : FMetasoundFrontendLiteral();
+	}
+
+	void TestDefaultRoundTrips(FName DataType, const FString& Written, const FString& ExpectedText)
+	{
+		const FString Type = DataType.ToString();
+		const FName Name = *FString::Printf(TEXT("RoundTrip%s"), *Type.Replace(TEXT(":"), TEXT("")));
+		if (!AddInput(Name, DataType))
+		{
+			return;
+		}
+		ExpectNoRaise([this, Name, &Written]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Name, Metasound::Frontend::DefaultPageName, Written); });
+		const FMetasoundFrontendLiteral Stored = ReadStoredDefault(Name);
+		const FString Read = ReadDefaultText(Name);
+		TestEqual(FString::Printf(TEXT("%s reads back"), *Type), Read, ExpectedText);
+
+		ExpectNoRaise([this, Name, &Read]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), Name, Metasound::Frontend::DefaultPageName, Read); });
+		TestTrue(FString::Printf(TEXT("%s stores the same value from the text it read"), *Type), ReadStoredDefault(Name).IsEqual(Stored));
+		TestEqual(FString::Printf(TEXT("%s reads back the same text"), *Type), ReadDefaultText(Name), Read);
 	}
 
 	TMap<FGuid, TMap<FGuid, FVector2D>> ReadLocations(FName PageName = Metasound::Frontend::DefaultPageName)
@@ -640,6 +697,64 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			{
 				TestEqual(TEXT("Value text"), Low->Value, FString(TEXT("0.1")));
 			}
+		});
+
+		It(TEXT("array defaults read back as the text that sets them"), [this]()
+		{
+			const TStrongObjectPtr<USoundWave> Wave(NewObject<USoundWave>(GetTransientPackage()));
+			const FString WavePath = Wave->GetPathName();
+			TestDefaultRoundTrips("Bool:Array", TEXT("[true, false]"), TEXT("[true, false]"));
+			TestDefaultRoundTrips("Int32:Array", TEXT("[1,2, 3]"), TEXT("[1, 2, 3]"));
+			TestDefaultRoundTrips("Float:Array", TEXT("[1.0, 2.5]"), TEXT("[1, 2.5]"));
+			TestDefaultRoundTrips("String:Array", TEXT("[\"a, b\", \"say \\\"hi\\\"\"]"), TEXT("[\"a, b\", \"say \\\"hi\\\"\"]"));
+			TestDefaultRoundTrips("WaveAsset:Array", FString::Printf(TEXT("[\"%s\"]"), *WavePath), FString::Printf(TEXT("[\"%s\"]"), *WavePath));
+			TestDefaultRoundTrips("Float:Array", TEXT("[]"), TEXT("[]"));
+
+			const FName EnumArrayType = FindEnumDataType(true);
+			if (EnumArrayType.IsNone())
+			{
+				AddInfo(TEXT("No registered enum array type; enum arrays not checked"));
+				return;
+			}
+			const TArrayView<const Metasound::FEnumEntry> Entries = Metasound::Frontend::IDataTypeRegistry::Get()
+				.GetEnumInterfaceForDataType(Metasound::CreateElementTypeNameFromArrayTypeName(EnumArrayType))->GetAllEntries();
+			if (TestTrue(TEXT("Enum has entries"), Entries.Num() > 0))
+			{
+				const FString Value = FString::Printf(TEXT("[%d, %d]"), Entries[0].Value, Entries.Last().Value);
+				TestDefaultRoundTrips(EnumArrayType, Value, Value);
+			}
+		});
+
+		It(TEXT("SetGraphInputPageDefault raises on an enum value the enum doesn't define"), [this]()
+		{
+			const FName EnumType = FindEnumDataType(false);
+			if (!TestFalse(TEXT("Found an enum type"), EnumType.IsNone()) || !AddInput("Mode", EnumType))
+			{
+				return;
+			}
+			ExpectRaise(FString::Printf(TEXT("9999 isn't a %s value. Values: "), *EnumType.ToString()),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Mode", LowPage, TEXT("9999")); });
+			TestEqual(TEXT("Defaults after the raise"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), "Mode").Num(), 1);
+		});
+
+		It(TEXT("SetGraphInputPageDefault raises on a Trigger input"), [this]()
+		{
+			if (!AddInput("Play", "Trigger"))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("'Play' takes no value. Its type, Trigger, has none"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "Play", LowPage, TEXT("true")); });
+		});
+
+		It(TEXT("SetGraphInputPageDefault raises on an Audio input"), [this]()
+		{
+			if (!AddInput("In", "Audio"))
+			{
+				return;
+			}
+			ExpectRaise(TEXT("'In' takes no value. Its type, Audio, has none"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputPageDefault(MetaSound.Get(), "In", LowPage, TEXT("1")); });
 		});
 
 		It(TEXT("SetGraphInputPageDefault with empty text stores no value"), [this]()
@@ -1210,6 +1325,29 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 			}
 			ExpectRaise(FString::Printf(TEXT("'%s' input '%s' takes no value. Its type, Audio, has none"), *AudioNode, *AudioPin.ToString()),
 				[this, &AudioNode, AudioPin]() { UMetaSoundEditorSubsystem::SetNodeInputDefault(MetaSound.Get(), DefaultPage, AudioNode, AudioPin, TEXT("1")); });
+		});
+
+		It(TEXT("SetNodeInputDefault raises on a Trigger pin"), [this]()
+		{
+			FString TriggerNode;
+			FName TriggerPin;
+			for (const FMetaSoundNodeInstance& Node : GetNodes())
+			{
+				for (const FMetaSoundNodeInstancePin& Pin : GetNodePins(Node.Ref).Inputs)
+				{
+					if (Pin.DataType == "Trigger")
+					{
+						TriggerNode = Node.Ref;
+						TriggerPin = Pin.Name;
+					}
+				}
+			}
+			if (!TestFalse(TEXT("Found a Trigger input"), TriggerNode.IsEmpty()))
+			{
+				return;
+			}
+			ExpectRaise(FString::Printf(TEXT("'%s' input '%s' takes no value. Its type, Trigger, has none"), *TriggerNode, *TriggerPin.ToString()),
+				[this, &TriggerNode, TriggerPin]() { UMetaSoundEditorSubsystem::SetNodeInputDefault(MetaSound.Get(), DefaultPage, TriggerNode, TriggerPin, TEXT("true")); });
 		});
 
 		It(TEXT("SetNodeInputDefault raises on an enum value the enum doesn't define"), [this]()
