@@ -5,6 +5,7 @@
 
 #include "EditorSubsystem.h"
 
+#include "KeyParams.h"
 #include "MovieSceneFwd.h"
 #include "MovieSceneTimeUnit.h"
 #include "Containers/SortedMap.h"
@@ -605,6 +606,33 @@ public:
 	 */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void ApplyCurveEditorFilter(TSubclassOf<UCurveEditorFilterBase> FilterClass, const TMap<FName, FString>& FilterSettings);
+
+	/**
+	 * Set the interpolation of the selected keys, as the Curve Editor's key menu does. Acts on the keys selected in the
+	 * active Sequencer's Curve Editor when it is open and has some, otherwise on the float and double keys selected in
+	 * Sequencer. Raises when no such key is selected. Raises without changing any key when a selected Sequencer key is on
+	 * a locked section.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation Interpolation);
+
+	/**
+	 * Turn tangent weighting on or off for the selected keys. Turning it on makes Auto and SmartAuto keys User; keys that
+	 * were unweighted get default weights. Acts on the keys selected in the active Sequencer's Curve Editor when it is
+	 * open and has some, otherwise on the float and double keys selected in Sequencer. Raises when no such key is
+	 * selected. Raises without changing any key when a selected Sequencer key is on a locked section.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetSelectedKeysTangentWeighted(bool bWeighted);
+
+	/**
+	 * Set the tangents of the selected cubic keys to zero, as the Curve Editor's Flatten does, resetting weighted keys to
+	 * default weights. Acts on the keys selected in the active Sequencer's Curve Editor when it is open and has some,
+	 * otherwise on the float and double keys selected in Sequencer. Raises when no such key is selected. Raises without
+	 * changing any key when a selected Sequencer key is on a locked section.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void FlattenSelectedKeyTangents();
 
 	/** Whether the active Sequencer limits viewport selection to the objects it binds, as its Limit Viewport Selection
 	 * toggle shows. Raises when no level sequence is open in Sequencer, the sequence is hidden from scripting, or the host

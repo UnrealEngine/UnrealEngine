@@ -5,6 +5,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Channels/MovieSceneCurveChannelCommon.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Containers/Set.h"
 #include "Delegates/IDelegateInstance.h"
@@ -49,6 +51,46 @@ namespace UE::SequencerScripting::Tests
 		}
 		OutChannel = Channels[0];
 		return true;
+	}
+
+	// Adds keys at frames 0, 10 and 20 with values 0, 5 and 10, in the default SmartAuto interpolation.
+	inline TArray<FMovieSceneNumericKeyDescriptor> AddRampKeys(const FMovieSceneNumericChannelDescriptor& Channel)
+	{
+		TArray<FMovieSceneNumericKeyDescriptor> Keys;
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			Keys.Add(Channel.ChannelType == EMovieSceneNumericChannelType::Float
+				? UMovieSceneSectionExtensions::AddFloatKey(Channel, Index * 10, Index * 5.f)
+				: UMovieSceneSectionExtensions::AddDoubleKey(Channel, Index * 10, Index * 5.0));
+		}
+		return Keys;
+	}
+
+	// The raw tangent data of the middle key (index 1) of a float or double channel, or defaults when it cannot be read.
+	inline FMovieSceneTangentData GetMiddleKeyTangent(const FMovieSceneNumericChannelDescriptor& Channel)
+	{
+		UMovieSceneSection* Section = Channel.Section.Get();
+		if (!Section)
+		{
+			return FMovieSceneTangentData();
+		}
+		if (Channel.ChannelType == EMovieSceneNumericChannelType::Float)
+		{
+			const FMovieSceneFloatChannel* Native = Section->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(Channel.ChannelIndex);
+			if (Native && Native->GetValues().Num() > 1)
+			{
+				return Native->GetValues()[1].Tangent;
+			}
+		}
+		else
+		{
+			const FMovieSceneDoubleChannel* Native = Section->GetChannelProxy().GetChannel<FMovieSceneDoubleChannel>(Channel.ChannelIndex);
+			if (Native && Native->GetValues().Num() > 1)
+			{
+				return Native->GetValues()[1].Tangent;
+			}
+		}
+		return FMovieSceneTangentData();
 	}
 
 	struct FNumericChannelAssetFixture
@@ -112,8 +154,8 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 	{
 		UClass* Provider = UMovieSceneSectionExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), Provider->ImplementsInterface(UToolsetProvider::StaticClass()));
-		const TSet<FName> ReadNames = { "GetNumericChannels", "GetKeys", "GetKeyTime", "GetFloatKeyValue", "GetDoubleKeyValue", "HasDefault", "GetFloatDefault", "GetDoubleDefault", "GetShowCurve" };
-		const TSet<FName> WriteNames = { "AddFloatKey", "AddDoubleKey", "RemoveKey", "SetKeyTime", "SetFloatKeyValue", "SetDoubleKeyValue", "SetFloatDefault", "SetDoubleDefault", "RemoveDefault", "SetShowCurve" };
+		const TSet<FName> ReadNames = { "GetNumericChannels", "GetKeys", "GetKeyTime", "GetFloatKeyValue", "GetDoubleKeyValue", "HasDefault", "GetFloatDefault", "GetDoubleDefault", "GetShowCurve", "GetKeyInterpolation", "IsKeyTangentWeighted" };
+		const TSet<FName> WriteNames = { "AddFloatKey", "AddDoubleKey", "RemoveKey", "SetKeyTime", "SetFloatKeyValue", "SetDoubleKeyValue", "SetFloatDefault", "SetDoubleDefault", "RemoveDefault", "SetShowCurve", "SetKeyInterpolation", "SetKeyTangentWeighted", "FlattenKeyTangents" };
 		int32 Count = 0;
 		TSet<FName> ExpectedNames = ReadNames;
 		ExpectedNames.Append(WriteNames);
@@ -133,7 +175,7 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Tool count"), Count, 19);
+		TestEqual(TEXT("Tool count"), Count, 24);
 	});
 
 	It("finds float and double descriptors and preserves display/subframe units across GC", [this]()
@@ -575,6 +617,210 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 			TestEqual(TEXT("Redone key value"), UMovieSceneSectionExtensions::GetFloatKeyValue(Channel, RedoneKeys[0]), 3.f);
 		}
 		TestEqual(TEXT("Default redone"), UMovieSceneSectionExtensions::GetFloatDefault(Channel), 7.f);
+		if (RedoneKeys.Num() != 1)
+		{
+			return;
+		}
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSectionExtensionsTests", "EditInterpolation", "Edit key interpolation"));
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, { RedoneKeys[0] }, EMovieSceneKeyInterpolation::Linear);
+		}
+		const TArray<FMovieSceneNumericKeyDescriptor> LinearKeys = UMovieSceneSectionExtensions::GetKeys(Channel);
+		if (!TestEqual(TEXT("Key kept by the interpolation change"), LinearKeys.Num(), 1))
+		{
+			return;
+		}
+		TestTrue(TEXT("Interpolation set"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, LinearKeys[0]) == EMovieSceneKeyInterpolation::Linear);
+		TestTrue(TEXT("Undo interpolation"), GEditor->UndoTransaction());
+		const TArray<FMovieSceneNumericKeyDescriptor> UndoneKeys = UMovieSceneSectionExtensions::GetKeys(Channel);
+		if (TestEqual(TEXT("Key kept by the interpolation undo"), UndoneKeys.Num(), 1))
+		{
+			TestTrue(TEXT("Interpolation undone"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, UndoneKeys[0]) == EMovieSceneKeyInterpolation::SmartAuto);
+		}
+		TestTrue(TEXT("Redo interpolation"), GEditor->RedoTransaction());
+		const TArray<FMovieSceneNumericKeyDescriptor> RelinearKeys = UMovieSceneSectionExtensions::GetKeys(Channel);
+		if (TestEqual(TEXT("Key kept by the interpolation redo"), RelinearKeys.Num(), 1))
+		{
+			TestTrue(TEXT("Interpolation redone"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, RelinearKeys[0]) == EMovieSceneKeyInterpolation::Linear);
+		}
+	});
+
+	It("reads and sets every interpolation on float and double keys", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FMovieSceneNumericChannelDescriptor FloatChannel;
+		FMovieSceneNumericChannelDescriptor DoubleChannel;
+		if (!FindFirstNumericChannel(*this, FloatSection.Get(), FloatChannel) || !FindFirstNumericChannel(*this, DoubleSection.Get(), DoubleChannel))
+		{
+			return;
+		}
+		for (const FMovieSceneNumericChannelDescriptor& Channel : { FloatChannel, DoubleChannel })
+		{
+			const TArray<FMovieSceneNumericKeyDescriptor> Keys = AddRampKeys(Channel);
+			const TArray<FMovieSceneNumericKeyDescriptor> Middle = { Keys[1] };
+			TestTrue(TEXT("Keys start SmartAuto"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, Keys[1]) == EMovieSceneKeyInterpolation::SmartAuto);
+			for (const EMovieSceneKeyInterpolation Interpolation : { EMovieSceneKeyInterpolation::Constant, EMovieSceneKeyInterpolation::Linear,
+				EMovieSceneKeyInterpolation::Auto, EMovieSceneKeyInterpolation::SmartAuto, EMovieSceneKeyInterpolation::User, EMovieSceneKeyInterpolation::Break })
+			{
+				UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, Interpolation);
+				TestTrue(TEXT("Interpolation reads back"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, Keys[1]) == Interpolation);
+			}
+			// Flattening zeroes the tangents first, so only AutoSetTangents can slope them again
+			UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Middle);
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::Auto);
+			TestTrue(TEXT("Auto tangents are recomputed"), GetMiddleKeyTangent(Channel).LeaveTangent != 0.f);
+		}
+	});
+
+	It("turns tangent weighting on and off like the Curve Editor", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FMovieSceneNumericChannelDescriptor FloatChannel;
+		FMovieSceneNumericChannelDescriptor DoubleChannel;
+		if (!FindFirstNumericChannel(*this, FloatSection.Get(), FloatChannel) || !FindFirstNumericChannel(*this, DoubleSection.Get(), DoubleChannel))
+		{
+			return;
+		}
+		for (const FMovieSceneNumericChannelDescriptor& Channel : { FloatChannel, DoubleChannel })
+		{
+			const TArray<FMovieSceneNumericKeyDescriptor> Keys = AddRampKeys(Channel);
+			const TArray<FMovieSceneNumericKeyDescriptor> Middle = { Keys[1] };
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::Auto);
+			TestFalse(TEXT("An Auto key is unweighted"), UMovieSceneSectionExtensions::IsKeyTangentWeighted(Channel, Keys[1]));
+
+			UMovieSceneSectionExtensions::SetKeyTangentWeighted(Channel, Middle, true);
+			TestTrue(TEXT("Weighting is on"), UMovieSceneSectionExtensions::IsKeyTangentWeighted(Channel, Keys[1]));
+			TestTrue(TEXT("Weighting makes the key User"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, Keys[1]) == EMovieSceneKeyInterpolation::User);
+			const FMovieSceneTangentData Weighted = GetMiddleKeyTangent(Channel);
+			TestTrue(TEXT("Arrive weight has a default"), Weighted.ArriveTangentWeight > 0.f);
+			TestTrue(TEXT("Leave weight has a default"), Weighted.LeaveTangentWeight > 0.f);
+
+			UMovieSceneSectionExtensions::SetKeyTangentWeighted(Channel, Middle, false);
+			TestFalse(TEXT("Weighting is off"), UMovieSceneSectionExtensions::IsKeyTangentWeighted(Channel, Keys[1]));
+
+			UMovieSceneSectionExtensions::SetKeyTangentWeighted(Channel, Middle, true);
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::SmartAuto);
+			TestFalse(TEXT("SmartAuto clears weighting"), UMovieSceneSectionExtensions::IsKeyTangentWeighted(Channel, Keys[1]));
+		}
+	});
+
+	It("flattens cubic tangents and leaves linear keys alone", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FMovieSceneNumericChannelDescriptor FloatChannel;
+		FMovieSceneNumericChannelDescriptor DoubleChannel;
+		if (!FindFirstNumericChannel(*this, FloatSection.Get(), FloatChannel) || !FindFirstNumericChannel(*this, DoubleSection.Get(), DoubleChannel))
+		{
+			return;
+		}
+		for (const FMovieSceneNumericChannelDescriptor& Channel : { FloatChannel, DoubleChannel })
+		{
+			const TArray<FMovieSceneNumericKeyDescriptor> Keys = AddRampKeys(Channel);
+			const TArray<FMovieSceneNumericKeyDescriptor> Middle = { Keys[1] };
+			// Flattening zeroes the tangents first, so only AutoSetTangents can slope them again
+			UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Middle);
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::Auto);
+			TestTrue(TEXT("The Auto key starts sloped"), GetMiddleKeyTangent(Channel).LeaveTangent != 0.f);
+			UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Middle);
+			TestTrue(TEXT("Flattening an Auto key makes it User"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, Keys[1]) == EMovieSceneKeyInterpolation::User);
+			const FMovieSceneTangentData Flat = GetMiddleKeyTangent(Channel);
+			TestEqual(TEXT("Arrive tangent is flat"), Flat.ArriveTangent, 0.f);
+			TestEqual(TEXT("Leave tangent is flat"), Flat.LeaveTangent, 0.f);
+
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::Linear);
+			const FMovieSceneTangentData Before = GetMiddleKeyTangent(Channel);
+			UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Middle);
+			TestTrue(TEXT("A linear key stays linear"), UMovieSceneSectionExtensions::GetKeyInterpolation(Channel, Keys[1]) == EMovieSceneKeyInterpolation::Linear);
+			const FMovieSceneTangentData After = GetMiddleKeyTangent(Channel);
+			TestEqual(TEXT("Linear arrive tangent is unchanged"), After.ArriveTangent, Before.ArriveTangent);
+			TestEqual(TEXT("Linear leave tangent is unchanged"), After.LeaveTangent, Before.LeaveTangent);
+		}
+	});
+
+	It("resets a weighted key to default weights when flattening, like the Curve Editor", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FMovieSceneNumericChannelDescriptor Channel;
+		if (!FindFirstNumericChannel(*this, FloatSection.Get(), Channel))
+		{
+			return;
+		}
+		FMovieSceneFloatChannel* Native = FloatSection->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(Channel.ChannelIndex);
+		if (!Native)
+		{
+			AddError(TEXT("The float section has no raw float channel"));
+			return;
+		}
+		const TArray<FMovieSceneNumericKeyDescriptor> Keys = AddRampKeys(Channel);
+		const TArray<FMovieSceneNumericKeyDescriptor> Middle = { Keys[1] };
+		UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Middle, EMovieSceneKeyInterpolation::Auto);
+		UMovieSceneSectionExtensions::SetKeyTangentWeighted(Channel, Middle, true);
+		TArrayView<FMovieSceneFloatValue> Values = Native->GetData().GetValues();
+		if (Values.Num() != 3)
+		{
+			AddError(TEXT("The ramp should have three keys"));
+			return;
+		}
+		Values[1].Tangent.ArriveTangentWeight = 0.5f;
+		Values[1].Tangent.LeaveTangentWeight = 0.5f;
+		Values[1].Tangent.TangentWeightMode = RCTWM_WeightedArrive;
+
+		UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Middle);
+
+		const FMovieSceneTangentData Flat = GetMiddleKeyTangent(Channel);
+		const TArrayView<const FFrameNumber> Times = Native->GetTimes();
+		const FFrameRate TickResolution = Sequence->GetMovieScene()->GetTickResolution();
+		const float ExpectedArrive = static_cast<float>(TickResolution.AsSeconds(Times[1].Value - Times[0].Value)) / 3.f;
+		const float ExpectedLeave = static_cast<float>(TickResolution.AsSeconds(Times[2].Value - Times[1].Value)) / 3.f;
+		TestEqual(TEXT("Arrive tangent is flat"), Flat.ArriveTangent, 0.f);
+		TestEqual(TEXT("Leave tangent is flat"), Flat.LeaveTangent, 0.f);
+		TestTrue(TEXT("The key is weighted on both sides"), Flat.TangentWeightMode == RCTWM_WeightedBoth);
+		TestEqual(TEXT("Arrive weight is the flat default"), Flat.ArriveTangentWeight, ExpectedArrive, KINDA_SMALL_NUMBER);
+		TestEqual(TEXT("Leave weight is the flat default"), Flat.LeaveTangentWeight, ExpectedLeave, KINDA_SMALL_NUMBER);
+	});
+
+	It("checks every key before changing any", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FMovieSceneNumericChannelDescriptor First;
+		FMovieSceneNumericChannelDescriptor Second;
+		if (!FindFirstNumericChannel(*this, FloatSection.Get(), First) || !FindFirstNumericChannel(*this, OtherFloatSection.Get(), Second))
+		{
+			return;
+		}
+		const TArray<FMovieSceneNumericKeyDescriptor> Keys = AddRampKeys(First);
+		const FMovieSceneNumericKeyDescriptor StaleKey = UMovieSceneSectionExtensions::AddFloatKey(First, 30, 1.f);
+		UMovieSceneSectionExtensions::RemoveKey(First, StaleKey);
+		const FMovieSceneNumericKeyDescriptor ForeignKey = UMovieSceneSectionExtensions::AddFloatKey(Second, 1, 1.f);
+
+		TestTrue(TEXT("A stale key rejects the whole call"), IsSingleError(CaptureScriptErrors([&]()
+		{
+			UMovieSceneSectionExtensions::SetKeyInterpolation(First, { Keys[1], StaleKey }, EMovieSceneKeyInterpolation::Constant);
+		}), TEXT("The key is no longer present in this numeric channel")));
+		TestTrue(TEXT("The valid key is unchanged"), UMovieSceneSectionExtensions::GetKeyInterpolation(First, Keys[1]) == EMovieSceneKeyInterpolation::SmartAuto);
+
+		TestTrue(TEXT("An empty key list is rejected"), IsSingleError(CaptureScriptErrors([&]()
+		{
+			UMovieSceneSectionExtensions::SetKeyInterpolation(First, TArray<FMovieSceneNumericKeyDescriptor>(), EMovieSceneKeyInterpolation::Constant);
+		}), TEXT("At least one key is required")));
+
+		TestTrue(TEXT("A foreign key is rejected"), IsSingleError(CaptureScriptErrors([&]()
+		{
+			UMovieSceneSectionExtensions::SetKeyInterpolation(First, { ForeignKey }, EMovieSceneKeyInterpolation::Constant);
+		}), TEXT("The key descriptor belongs to another numeric channel")));
+
+		FloatSection->SetIsLocked(true);
+		const TArray<FString> LockedErrors = CaptureScriptErrors([&]()
+		{
+			UMovieSceneSectionExtensions::SetKeyInterpolation(First, { Keys[1] }, EMovieSceneKeyInterpolation::Constant);
+			UMovieSceneSectionExtensions::SetKeyTangentWeighted(First, { Keys[1] }, true);
+			UMovieSceneSectionExtensions::FlattenKeyTangents(First, { Keys[1] });
+		});
+		TestEqual(TEXT("One error per locked write"), LockedErrors.Num(), 3);
+		TestTrue(TEXT("Locked section diagnostic"), AllErrorsContain(LockedErrors, TEXT("The owning section is locked and read-only")));
+		FloatSection->SetIsLocked(false);
+		TestTrue(TEXT("The locked key is unchanged"), UMovieSceneSectionExtensions::GetKeyInterpolation(First, Keys[1]) == EMovieSceneKeyInterpolation::SmartAuto);
+		TestFalse(TEXT("The locked key stays unweighted"), UMovieSceneSectionExtensions::IsKeyTangentWeighted(First, Keys[1]));
 	});
 
 	It("reads and toggles show curve through descriptors", [this]()

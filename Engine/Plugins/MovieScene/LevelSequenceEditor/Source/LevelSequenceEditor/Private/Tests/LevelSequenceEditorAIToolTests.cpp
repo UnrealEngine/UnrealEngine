@@ -91,6 +91,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"FixActorReferences", "AddActorsToBinding", "ReplaceBindingWithActors",
 		"RemoveActorsFromBinding", "RemoveAllBindings", "RemoveInvalidBindings", "RebindComponent",
 		"OpenCurveEditor", "CloseCurveEditor", "SelectCurveEditorKeys", "EmptyCurveEditorSelection", "ShowCurve", "SetPreviewLanguage", "ApplyCurveEditorFilter",
+		"SetSelectedKeysInterpolation", "SetSelectedKeysTangentWeighted", "FlattenSelectedKeyTangents",
 		"AddActors", "CreateCameraBinding", "ConvertToSpawnable", "ConvertToPossessable",
 		"ConvertToCustomBinding", "ChangeActorTemplateClass", "SaveDefaultSpawnableState",
 		"CopyBindingsToText", "CopyTracksToText", "CopySectionsToText", "CopyFoldersToText",
@@ -176,6 +177,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "EmptyCurveEditorSelection" || Name == "ShowCurve" || Name == "IsCurveShown"
 			|| Name == "SetPreviewLanguage" || Name == "GetPreviewLanguage"
 			|| Name == "ApplyCurveEditorFilter"
+			|| Name == "SetSelectedKeysInterpolation" || Name == "SetSelectedKeysTangentWeighted" || Name == "FlattenSelectedKeyTangents"
 			|| Name == "CreateCameraBinding" || Name == "SetLockCameraBindingToViewport" || Name == "IsCameraBindingLockedToViewport"
 			|| Name == "CopyBindingsToText" || Name == "CopyTracksToText"
 			|| Name == "CopySectionsToText" || Name == "CopyFoldersToText"

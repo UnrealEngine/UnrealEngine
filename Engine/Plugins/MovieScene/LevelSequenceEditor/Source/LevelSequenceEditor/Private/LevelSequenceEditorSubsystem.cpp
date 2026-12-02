@@ -23,6 +23,28 @@
 #include "SequencerCurveEditorObject.h"
 #include "Filters/CurveEditorBakeFilter.h"
 #include "Filters/CurveEditorFilterBase.h"
+#include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelHandle.h"
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneDoubleChannel.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "CurveDataAbstraction.h"
+#include "CurveEditor.h"
+#include "CurveEditorSelection.h"
+#include "CurveEditorTypes.h"
+#include "CurveModel.h"
+#include "Curves/KeyHandle.h"
+#include "Curves/RichCurve.h"
+#include "ExtensionLibraries/MovieSceneNumericChannelTypes.h"
+#include "ExtensionLibraries/MovieSceneSectionExtensions.h"
+#include "IKeyArea.h"
+#include "ISequencer.h"
+#include "Misc/Optional.h"
+#include "Modification/Keys/CurvesSnapshotBuilder.h"
+#include "Modification/Utils/ScopedCurveChange.h"
+#include "MovieSceneSection.h"
+#include "MVVM/ViewModels/ChannelModel.h"
+#include "Templates/Function.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/StringOutputDevice.h"
 #include "Evaluation/MovieScenePlayback.h"
@@ -1748,6 +1770,263 @@ void ULevelSequenceEditorSubsystem::ApplyCurveEditorFilter(TSubclassOf<UCurveEdi
 
 	// ApplyFilter would initialize again and could reset the overrides
 	CurveEditor->ApplyInitializedFilter(Filter);
+}
+
+namespace
+{
+	/** The keys selected on one float or double channel, as the numeric key functions take them */
+	struct FSelectedChannelKeys
+	{
+		FMovieSceneNumericChannelDescriptor Channel;
+		TArray<FMovieSceneNumericKeyDescriptor> Keys;
+	};
+
+	/** The Curve Editor key attributes for Interpolation, as its key menu sets them */
+	FKeyAttributes MakeInterpolationAttributes(EMovieSceneKeyInterpolation Interpolation)
+	{
+		switch (Interpolation)
+		{
+		case EMovieSceneKeyInterpolation::Constant:
+			return FKeyAttributes().SetInterpMode(RCIM_Constant).SetTangentMode(RCTM_Auto);
+		case EMovieSceneKeyInterpolation::Linear:
+			return FKeyAttributes().SetInterpMode(RCIM_Linear).SetTangentMode(RCTM_Auto);
+		case EMovieSceneKeyInterpolation::SmartAuto:
+			return FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_SmartAuto);
+		case EMovieSceneKeyInterpolation::User:
+			return FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_User);
+		case EMovieSceneKeyInterpolation::Break:
+			return FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Break);
+		default:
+			return FKeyAttributes().SetInterpMode(RCIM_Cubic).SetTangentMode(RCTM_Auto);
+		}
+	}
+
+	/** Sets Attributes on every key selected in CurveEditor in one change named Description, as its key menu does */
+	void SetSelectedCurveKeyAttributes(const TSharedRef<FCurveEditor>& CurveEditor, const FKeyAttributes& Attributes, const FText& Description)
+	{
+		using namespace UE::CurveEditor;
+
+		const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes).TrackSelectedCurves(), Description);
+		for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->GetSelection().GetAll())
+		{
+			if (FCurveModel* const Curve = CurveEditor->FindCurve(Pair.Key))
+			{
+				Curve->SetKeyAttributes(Pair.Value.AsArray(), Attributes);
+			}
+		}
+	}
+
+	/** The descriptor of the float or double channel ChannelModel shows, or nothing for any other channel */
+	TOptional<FMovieSceneNumericChannelDescriptor> MakeNumericChannelDescriptor(const UE::Sequencer::FChannelModel& ChannelModel)
+	{
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel.GetKeyArea();
+		UMovieSceneSection* const Section = ChannelModel.GetSection();
+		if (!KeyArea.IsValid() || !Section)
+		{
+			return {};
+		}
+
+		FMovieSceneNumericChannelDescriptor Descriptor;
+		const FName ChannelTypeName = KeyArea->GetChannel().GetChannelTypeName();
+		if (ChannelTypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+		{
+			Descriptor.ChannelType = EMovieSceneNumericChannelType::Float;
+		}
+		else if (ChannelTypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+		{
+			Descriptor.ChannelType = EMovieSceneNumericChannelType::Double;
+		}
+		else
+		{
+			return {};
+		}
+
+		Descriptor.Section = Section;
+		Descriptor.ChannelIndex = Section->GetChannelProxy().FindIndex(ChannelTypeName, ChannelModel.GetChannel());
+		Descriptor.ChannelName = ChannelModel.GetChannelName();
+		return Descriptor;
+	}
+
+	/**
+	 * Collects the keys selected in Sequencer on float and double channels, grouped by channel. Returns false after raising
+	 * when no key is selected, when no selected key is on a float or double channel, or when one is on a locked section.
+	 */
+	bool GetSelectedChannelKeys(ISequencer& Sequencer, const TCHAR* Operation, TArray<FSelectedChannelKeys>& OutSelectedKeys)
+	{
+		using namespace UE::Sequencer;
+
+		const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer.GetViewModel();
+		const TSharedPtr<FSequencerSelection> Selection = ViewModel.IsValid() ? ViewModel->GetSelection() : TSharedPtr<FSequencerSelection>();
+		if (!Selection.IsValid() || Selection->KeySelection.Num() == 0)
+		{
+			RaiseScriptingError(FString::Printf(TEXT("%s requires selected keys in the Curve Editor or Sequencer"), Operation));
+			return false;
+		}
+
+		TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> KeysByChannel;
+		for (const FKeyHandle Key : Selection->KeySelection)
+		{
+			if (const TSharedPtr<FChannelModel> ChannelModel = Selection->KeySelection.GetModelForKey(Key))
+			{
+				KeysByChannel.FindOrAdd(ChannelModel).Add(Key);
+			}
+		}
+
+		for (const TPair<TSharedPtr<FChannelModel>, TArray<FKeyHandle>>& Pair : KeysByChannel)
+		{
+			const TOptional<FMovieSceneNumericChannelDescriptor> Channel = MakeNumericChannelDescriptor(*Pair.Key);
+			FMovieSceneChannel* const NativeChannel = Pair.Key->GetChannel();
+			if (!Channel.IsSet() || !NativeChannel)
+			{
+				continue;
+			}
+
+			if (Channel->Section->IsLocked())
+			{
+				RaiseScriptingError(FString::Printf(TEXT("%s cannot change keys on a locked section"), Operation));
+				return false;
+			}
+
+			// The selection keeps the handles of keys a script removed or whose add was undone, so this channel may have none left
+			if (NativeChannel->GetNumKeys() == 0)
+			{
+				continue;
+			}
+
+			// A channel that still has keys gives none back only when GetKeys has raised
+			const TArray<FMovieSceneNumericKeyDescriptor> ChannelKeys = UMovieSceneSectionExtensions::GetKeys(Channel.GetValue());
+			if (ChannelKeys.IsEmpty())
+			{
+				return false;
+			}
+
+			// GetKeys lists the keys in channel order, so a key's index in the channel finds its descriptor; a stale handle has
+			// no index and is skipped
+			TArray<FMovieSceneNumericKeyDescriptor> Keys;
+			for (const FKeyHandle Key : Pair.Value)
+			{
+				const int32 KeyIndex = NativeChannel->GetIndex(Key);
+				if (ChannelKeys.IsValidIndex(KeyIndex))
+				{
+					Keys.Add(ChannelKeys[KeyIndex]);
+				}
+			}
+
+			if (!Keys.IsEmpty())
+			{
+				FSelectedChannelKeys& SelectedKeys = OutSelectedKeys.AddDefaulted_GetRef();
+				SelectedKeys.Channel = Channel.GetValue();
+				SelectedKeys.Keys = MoveTemp(Keys);
+			}
+		}
+
+		if (OutSelectedKeys.IsEmpty())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("%s requires selected keys on float or double channels"), Operation));
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Runs EditCurveEditor when the Curve Editor is open and has selected keys, otherwise runs EditChannel on each float or
+	 * double channel holding keys selected in Sequencer, in one transaction named Description. Raises, before changing any
+	 * key, when nothing is selected, when no selected Sequencer key is on a float or double channel, or when one is on a
+	 * locked section.
+	 */
+	void EditSelectedKeys(const USequencerCurveEditorObject& CurveEditorObject, ISequencer& Sequencer, const TCHAR* Operation, const FText& Description,
+		TFunctionRef<void(const TSharedRef<FCurveEditor>&)> EditCurveEditor,
+		TFunctionRef<void(const FMovieSceneNumericChannelDescriptor&, const TArray<FMovieSceneNumericKeyDescriptor>&)> EditChannel)
+	{
+		// Count rather than IsEmpty, since a curve stays in the selection after its selected keys are gone
+		const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorObject.GetCurveEditor();
+		if (CurveEditor.IsValid() && CurveEditorObject.IsCurveEditorOpen() && CurveEditor->GetSelection().Count() > 0)
+		{
+			EditCurveEditor(CurveEditor.ToSharedRef());
+			return;
+		}
+
+		TArray<FSelectedChannelKeys> SelectedKeys;
+		if (!GetSelectedChannelKeys(Sequencer, Operation, SelectedKeys))
+		{
+			return;
+		}
+
+		const FScopedTransaction Transaction(Description);
+		for (const FSelectedChannelKeys& ChannelKeys : SelectedKeys)
+		{
+			EditChannel(ChannelKeys.Channel, ChannelKeys.Keys);
+		}
+
+		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
+}
+
+void ULevelSequenceEditorSubsystem::SetSelectedKeysInterpolation(EMovieSceneKeyInterpolation Interpolation)
+{
+	const TCHAR* const Operation = TEXT("SetSelectedKeysInterpolation");
+	USequencerCurveEditorObject* const CurveEditorObject = GetActiveCurveEditorOrReport(Operation, /*bRequireWritable*/ true);
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!CurveEditorObject || !Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const FText Description = LOCTEXT("SetSelectedKeysInterpolation", "Set Key Interpolation");
+	EditSelectedKeys(*CurveEditorObject, *Sequencer, Operation, Description,
+		[Interpolation, &Description](const TSharedRef<FCurveEditor>& CurveEditor)
+		{
+			SetSelectedCurveKeyAttributes(CurveEditor, MakeInterpolationAttributes(Interpolation), Description);
+		},
+		[Interpolation](const FMovieSceneNumericChannelDescriptor& Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys)
+		{
+			UMovieSceneSectionExtensions::SetKeyInterpolation(Channel, Keys, Interpolation);
+		});
+}
+
+void ULevelSequenceEditorSubsystem::SetSelectedKeysTangentWeighted(bool bWeighted)
+{
+	const TCHAR* const Operation = TEXT("SetSelectedKeysTangentWeighted");
+	USequencerCurveEditorObject* const CurveEditorObject = GetActiveCurveEditorOrReport(Operation, /*bRequireWritable*/ true);
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!CurveEditorObject || !Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const FText Description = LOCTEXT("SetSelectedKeysTangentWeighted", "Set Weighted Tangents");
+	EditSelectedKeys(*CurveEditorObject, *Sequencer, Operation, Description,
+		[bWeighted, &Description](const TSharedRef<FCurveEditor>& CurveEditor)
+		{
+			SetSelectedCurveKeyAttributes(CurveEditor, FKeyAttributes().SetTangentWeightMode(bWeighted ? RCTWM_WeightedBoth : RCTWM_WeightedNone), Description);
+		},
+		[bWeighted](const FMovieSceneNumericChannelDescriptor& Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys)
+		{
+			UMovieSceneSectionExtensions::SetKeyTangentWeighted(Channel, Keys, bWeighted);
+		});
+}
+
+void ULevelSequenceEditorSubsystem::FlattenSelectedKeyTangents()
+{
+	const TCHAR* const Operation = TEXT("FlattenSelectedKeyTangents");
+	USequencerCurveEditorObject* const CurveEditorObject = GetActiveCurveEditorOrReport(Operation, /*bRequireWritable*/ true);
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!CurveEditorObject || !Sequencer.IsValid())
+	{
+		return;
+	}
+
+	// FlattenSelection names its own change "Flatten Tangents"
+	EditSelectedKeys(*CurveEditorObject, *Sequencer, Operation, LOCTEXT("FlattenSelectedKeyTangents", "Flatten Tangents"),
+		[](const TSharedRef<FCurveEditor>& CurveEditor)
+		{
+			CurveEditor->FlattenSelection();
+		},
+		[](const FMovieSceneNumericChannelDescriptor& Channel, const TArray<FMovieSceneNumericKeyDescriptor>& Keys)
+		{
+			UMovieSceneSectionExtensions::FlattenKeyTangents(Channel, Keys);
+		});
 }
 
 /** InSequencer when scripting may read its sequences and its host supports limiting viewport selection, or null after raising */
