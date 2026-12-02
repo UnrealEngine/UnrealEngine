@@ -8,6 +8,11 @@
 
 class UControlRigSequencerTestSuite;
 
+namespace UE::ControlRigSequencerTests
+{
+	enum class EControlRigAssetType : uint8;
+}
+
 /** Converts a normal Control Rig track to a layered one with Sequencer's Convert To Layered action (QMetry UE-TC-13367). */
 UCLASS()
 class UConvertToLayeredControlRigSpec : public UModularSpec
@@ -22,8 +27,11 @@ public:
 	virtual void Define() override;
 
 private:
-	/** The Describes for a rig built at test time, with and without a Backwards Solve event, of the type the enclosing BeforeEach chose. */
-	void DefineBuiltRigConversions();
+	/** The test, run with a Control Rig of AssetType built at test time with a Backwards Solve event: Convert To Layered converts its track in place. */
+	void TestConvertingBuiltRigWithBackwardsSolve(UE::ControlRigSequencerTests::EControlRigAssetType AssetType);
+
+	/** The test, run with a Control Rig of AssetType built at test time without a Backwards Solve event: Convert To Layered is refused and the track stays normal. */
+	void TestRefusingToConvertBuiltRigWithoutBackwardsSolve(UE::ControlRigSequencerTests::EControlRigAssetType AssetType);
 
 	/** The suite of the current dispatch, which holds the per-test content. */
 	UPROPERTY(Transient)

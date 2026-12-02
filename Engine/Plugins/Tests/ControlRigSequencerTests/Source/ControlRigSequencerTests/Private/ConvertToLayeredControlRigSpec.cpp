@@ -24,31 +24,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ConvertToLayeredControlRigSpec)
 
-/*
- * QMetry UE-TC-13367: Verify that the user can convert a normal Control Rig track to a Layered Control Rig track in Sequencer.
- *
- * The track context menu entry "Convert To Layered" (FControlRigParameterTrackEditor::ConvertIsLayered, private) calls
- * UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(Track, !Rig->IsAdditive()) and shows as checked while the
- * rig IsAdditive(). ConvertTrackToLayered below makes the same call; the Its read the result back from the track, its
- * rig and its sections. The case's CR_Mannequin_Body (ControlRigExample project) is not engine content, so the tests use
- * an FK Control Rig and rigs built from /Engine/EngineMeshes/SkeletalCube at test time, once as a Control Rig Runtime
- * asset (the default since 5.8) and once as a Control Rig Blueprint (RigVM.BlueprintIndependentAssets false).
- *
- * QMetry steps -> Its:
- *   Step 1 (a normal Control Rig track on a bound skeletal mesh, Convert To Layered unchecked):
- *       the BeforeEach blocks, plus the "starts as a normal track" preconditions (TEST_REQUIRE) at the top of each
- *       converting It.
- *   Step 2 (Convert To Layered: the track becomes a layered Control Rig track):
- *       "with an FK Control Rig track" -> "converts to a layered track in place",
- *                                          "keeps its sections, recreated for the layered rig without their absolute keys",
- *                                          "keeps the range of a keyed section to key" (known issue, expected failure);
- *       "with a Control Rig Runtime asset" and "with a Control Rig Blueprint" (the same Its for each rig type, see
- *       DefineBuiltRigConversions):
- *           "that has a Backwards Solve event" -> "converts to a layered track in place";
- *           "that has no Backwards Solve event" -> "refuses to convert and stays a normal track".
- *   Step 3 (clean-up, Asset Actions > Reload on the level sequence):
- *       "with an FK Control Rig track" -> "is a normal track again after the saved sequence is reloaded".
- */
+//UE-TC-13367: Verify that the user can convert a normal Control Rig track to a Layered Control Rig track in Sequencer
 
 using namespace UE::ControlRigSequencerTests;
 
@@ -184,7 +160,7 @@ TSubclassOf<UModularTestSuite> UConvertToLayeredControlRigSpec::GetTestSuite_Imp
 
 FString UConvertToLayeredControlRigSpec::GetTags_Implementation() const
 {
-	return TEXT("[Sequencer][ControlRig][LayeredControlRig][UE-TC-13367]");
+	return TEXT("[Sequencer][ControlRig][LayeredControlRig]");
 }
 
 void UConvertToLayeredControlRigSpec::Setup_Implementation(UModularTestSuite* Suite)
@@ -200,7 +176,7 @@ void UConvertToLayeredControlRigSpec::Teardown_Implementation(UModularTestSuite*
 
 void UConvertToLayeredControlRigSpec::Define()
 {
-	Describe(TEXT("UE-TC-13367 Convert To Layered on a normal Control Rig track in Sequencer"), [this]()
+	Describe(TEXT("Convert To Layered on a normal Control Rig track in Sequencer"), [this]()
 	{
 		BeforeEach([this]()
 		{
@@ -221,8 +197,9 @@ void UConvertToLayeredControlRigSpec::Define()
 				TestSuite->AddControlRigTrack(TestSuite->FirstActor, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())));
 			});
 
-			It(TEXT("converts to a layered track in place"), [this]()
+			It(TEXT("converts to a layered track in place, and is a normal track again after the saved sequence is reloaded"), [this]()
 			{
+				// Step 1: a normal Control Rig track on the bound skeletal mesh, Convert To Layered unchecked.
 				UMovieSceneControlRigParameterTrack* Track = TestSuite->FirstActor.ControlRigTrack;
 				UControlRig* RigBefore = TestSuite->FirstActor.ControlRig;
 				TEST_REQUIRE_TRUE(TEXT("The track's rig is an FK Control Rig"), UControlRigSequencerEditorLibrary::IsFKControlRig(RigBefore));
@@ -231,8 +208,12 @@ void UConvertToLayeredControlRigSpec::Define()
 				TEST_REQUIRE_EQUAL_STRING(TEXT("The track starts with the absolute rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
 				TEST_REQUIRE_TRUE(TEXT("The FK rig starts in Replace mode"),
 					UControlRigSequencerEditorLibrary::GetFKControlRigApplyMode(RigBefore) == EControlRigFKRigExecuteMode::Replace);
+				// The case ends by reloading the level sequence, which brings it back as it was last saved.
+				UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+				TEST_REQUIRE_TRUE(TEXT("The sequence with the normal track is saved"), EditorAssetSubsystem->SaveLoadedAsset(TestSuite->LevelSequence, /*bOnlyIfIsDirty*/ false));
 				const FControlRigTrackSnapshot TrackBefore(Track);
 
+				// Step 2: Convert To Layered turns the track into a layered Control Rig track.
 				TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
 
 				TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
@@ -245,6 +226,22 @@ void UConvertToLayeredControlRigSpec::Define()
 				TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
 				TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TrackBefore.SectionRanges);
 				TEST_ASSERT_EQUAL_INT(TEXT("Every section is recreated with channels for the rig's controls"), CountSectionsWithoutChannels(Track), 0);
+
+				// Step 3: Asset Actions > Reload on the level sequence brings back the saved normal track.
+				TestSuite->ReloadLevelSequenceFromDisk();
+				if (HasFatalFailure())
+				{
+					return;
+				}
+
+				const TArray<FControlRigSequencerBindingProxy> ReloadedControlRigs = UControlRigSequencerEditorLibrary::GetControlRigs(TestSuite->LevelSequence);
+				TEST_REQUIRE_EQUAL_INT(TEXT("The reloaded sequence has one Control Rig track"), ReloadedControlRigs.Num(), 1);
+				UControlRig* ReloadedRig = ReloadedControlRigs[0].ControlRig;
+				TEST_REQUIRE_VALID(TEXT("The reloaded track has a Control Rig"), ReloadedRig);
+				TEST_ASSERT_FALSE(TEXT("The reloaded track is a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(ReloadedRig));
+				TEST_ASSERT_FALSE(TEXT("The Convert To Layered menu entry is unchecked on the reloaded track"), IsConvertToLayeredChecked(ReloadedRig));
+				TEST_ASSERT_EQUAL_STRING(TEXT("The reloaded track shows the absolute rig track color"),
+					ReloadedControlRigs[0].Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
 			});
 
 			It(TEXT("keeps its sections, recreated for the layered rig without their absolute keys"), [this]()
@@ -293,127 +290,101 @@ void UConvertToLayeredControlRigSpec::Define()
 				MarkExpectedFailure(TEXT("Known issue UE-XXXXXX: Convert To Layered extends a keyed section to key back to the current time (60-120 becomes 0-120)"));
 				TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TwoSectionRanges);
 			});
-
-			It(TEXT("is a normal track again after the saved sequence is reloaded"), [this]()
-			{
-				UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
-				TEST_REQUIRE_TRUE(TEXT("The sequence with the normal track is saved"), EditorAssetSubsystem->SaveLoadedAsset(TestSuite->LevelSequence, /*bOnlyIfIsDirty*/ false));
-				TEST_REQUIRE_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(TestSuite->FirstActor.ControlRigTrack));
-				TEST_REQUIRE_TRUE(TEXT("The track is layered before the reload"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(TestSuite->FirstActor.ControlRig));
-
-				TestSuite->ReloadLevelSequenceFromDisk();
-				if (HasFatalFailure())
-				{
-					return;
-				}
-
-				const TArray<FControlRigSequencerBindingProxy> ReloadedControlRigs = UControlRigSequencerEditorLibrary::GetControlRigs(TestSuite->LevelSequence);
-				TEST_REQUIRE_EQUAL_INT(TEXT("The reloaded sequence has one Control Rig track"), ReloadedControlRigs.Num(), 1);
-				UControlRig* ReloadedRig = ReloadedControlRigs[0].ControlRig;
-				TEST_REQUIRE_VALID(TEXT("The reloaded track has a Control Rig"), ReloadedRig);
-				TEST_ASSERT_FALSE(TEXT("The reloaded track is a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(ReloadedRig));
-				TEST_ASSERT_FALSE(TEXT("The Convert To Layered menu entry is unchecked on the reloaded track"), IsConvertToLayeredChecked(ReloadedRig));
-				TEST_ASSERT_EQUAL_STRING(TEXT("The reloaded track shows the absolute rig track color"),
-					ReloadedControlRigs[0].Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
-			});
 		});
 
-		// A rig built at test time, once per rig type; the FK Control Rig above is a native rig class, which has no asset type.
-		for (const EControlRigAssetType AssetType : { EControlRigAssetType::RuntimeAsset, EControlRigAssetType::Blueprint })
+		// Rigs built at test time, one test per rig type; the FK Control Rig above is a native rig class, which has no asset type.
+		It(TEXT("converts a Control Rig Runtime asset track that has a Backwards Solve event to a layered track in place"), [this]()
 		{
-			Describe(FString::Printf(TEXT("with a %s"), LexToString(AssetType)), [this, AssetType]()
-			{
-				BeforeEach([this, AssetType]()
-				{
-					TestSuite->SetNewControlRigAssetType(AssetType);
-				});
+			TestConvertingBuiltRigWithBackwardsSolve(EControlRigAssetType::RuntimeAsset);
+		});
 
-				DefineBuiltRigConversions();
-			});
-		}
+		It(TEXT("converts a Control Rig Blueprint track that has a Backwards Solve event to a layered track in place"), [this]()
+		{
+			TestConvertingBuiltRigWithBackwardsSolve(EControlRigAssetType::Blueprint);
+		});
+
+		It(TEXT("refuses to convert a Control Rig Runtime asset track that has no Backwards Solve event, which stays a normal track"), [this]()
+		{
+			TestRefusingToConvertBuiltRigWithoutBackwardsSolve(EControlRigAssetType::RuntimeAsset);
+		});
+
+		It(TEXT("refuses to convert a Control Rig Blueprint track that has no Backwards Solve event, which stays a normal track"), [this]()
+		{
+			TestRefusingToConvertBuiltRigWithoutBackwardsSolve(EControlRigAssetType::Blueprint);
+		});
 	});
 }
 
-void UConvertToLayeredControlRigSpec::DefineBuiltRigConversions()
+void UConvertToLayeredControlRigSpec::TestConvertingBuiltRigWithBackwardsSolve(EControlRigAssetType AssetType)
 {
-	Describe(TEXT("that has a Backwards Solve event"), [this]()
+	// Step 1: a normal Control Rig track for a rig with a Backwards Solve event, Convert To Layered unchecked.
+	TestSuite->SetNewControlRigAssetType(AssetType);
+	UObject* RigAsset = TestSuite->CreateControlRigAsset(MakeTestRigDescription(*TestSuite, TEXT("CR_WithBackwardsSolve"), /*bWithBackwardsSolve*/ true));
+	TEST_REQUIRE_VALID(*FString::Printf(TEXT("A %s with a Backwards Solve event"), LexToString(AssetType)), RigAsset);
+	TestSuite->AddControlRigTrack(TestSuite->FirstActor, FControlRigAssetStrongReference(RigAsset));
+
+	UMovieSceneControlRigParameterTrack* Track = TestSuite->FirstActor.ControlRigTrack;
+	UControlRig* RigBefore = TestSuite->FirstActor.ControlRig;
+	TEST_REQUIRE_FALSE(TEXT("The rig is not an FK Control Rig"), UControlRigSequencerEditorLibrary::IsFKControlRig(RigBefore));
+	TEST_REQUIRE_TRUE(TEXT("The rig supports a backwards solve, so it can be layered"), RigBefore->SupportsBackwardsSolve());
+	TEST_REQUIRE_FALSE(TEXT("The track starts as a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
+	TEST_REQUIRE_FALSE(TEXT("The Convert To Layered menu entry starts unchecked"), IsConvertToLayeredChecked(RigBefore));
+	TEST_REQUIRE_EQUAL_STRING(TEXT("The track starts with the absolute rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
+	const FControlRigTrackSnapshot TrackBefore(Track);
+
+	// Step 2: Convert To Layered turns the track into a layered Control Rig track.
+	TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
+
+	TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
+	TEST_ASSERT_EQUAL_STRING(TEXT("The converted track keeps the same rig instance"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(RigBefore));
+	TEST_ASSERT_TRUE(TEXT("IsLayeredControlRig is true after Convert To Layered"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
+	TEST_ASSERT_TRUE(TEXT("The Convert To Layered menu entry now shows checked"), IsConvertToLayeredChecked(RigBefore));
+	TEST_ASSERT_EQUAL_STRING(TEXT("The track shows the layered rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::LayeredRigTrackColor.ToString());
+	TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
+	TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TrackBefore.SectionRanges);
+	TEST_REQUIRE_EQUAL_INT(TEXT("The layered track has one section"), Track->GetAllSections().Num(), 1);
+	TEST_ASSERT_TRUE(TEXT("The layered section is recreated with the rig control's channels, so the control is animatable"),
+		Track->GetAllSections()[0]->GetChannelProxy().GetChannelByName<FMovieSceneFloatChannel>(RigControlLocationXChannelName).Get() != nullptr);
+}
+
+void UConvertToLayeredControlRigSpec::TestRefusingToConvertBuiltRigWithoutBackwardsSolve(EControlRigAssetType AssetType)
+{
+	// Step 1: a normal Control Rig track for a rig without a Backwards Solve event.
+	TestSuite->SetNewControlRigAssetType(AssetType);
+	UObject* RigAsset = TestSuite->CreateControlRigAsset(MakeTestRigDescription(*TestSuite, TEXT("CR_WithoutBackwardsSolve"), /*bWithBackwardsSolve*/ false));
+	TEST_REQUIRE_VALID(*FString::Printf(TEXT("A %s without a Backwards Solve event"), LexToString(AssetType)), RigAsset);
+	TestSuite->AddControlRigTrack(TestSuite->FirstActor, FControlRigAssetStrongReference(RigAsset));
+
+	UMovieSceneControlRigParameterTrack* Track = TestSuite->FirstActor.ControlRigTrack;
+	UControlRig* Rig = TestSuite->FirstActor.ControlRig;
+	// These pin the refusal's reason to the missing backwards solve: an FK Control Rig converts without one, and a
+	// track that is already layered is refused for that instead.
+	TEST_REQUIRE_FALSE(TEXT("The rig is not an FK Control Rig"), UControlRigSequencerEditorLibrary::IsFKControlRig(Rig));
+	TEST_REQUIRE_FALSE(TEXT("The rig has no backwards solve"), Rig->SupportsBackwardsSolve());
+	TEST_REQUIRE_FALSE(TEXT("The track starts as a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(Rig));
+
+	// Step 2: Convert To Layered is refused. SetControlRigLayeredMode reports a refusal as one script exception
+	// (FFrame::KismetExecutionMessage), which the default handler writes to the log as the message and its script call
+	// stack. Counting the exceptions, rather than expecting log text, keeps the test independent of the wording and of how
+	// the message is split into log lines, and it still fails if the refusal reports nothing or more than one message. Any
+	// other error goes to the log and fails the test as unexpected.
+	int32 NumScriptMessages = 0;
+	int32 NumScriptErrors = 0;
+	bool bIsConverted = false;
 	{
-		BeforeEach([this]()
+		const FScopedScriptExceptionHandler ScriptMessageCounter([&NumScriptMessages, &NumScriptErrors](ELogVerbosity::Type Verbosity, const TCHAR* /*ExceptionMessage*/, const TCHAR* /*StackMessage*/)
 		{
-			UObject* RigAsset = TestSuite->CreateControlRigAsset(MakeTestRigDescription(*TestSuite, TEXT("CR_WithBackwardsSolve"), /*bWithBackwardsSolve*/ true));
-			TEST_REQUIRE_VALID(*FString::Printf(TEXT("A %s with a Backwards Solve event"), LexToString(GetNewControlRigAssetType())), RigAsset);
-			TestSuite->AddControlRigTrack(TestSuite->FirstActor, FControlRigAssetStrongReference(RigAsset));
+			++NumScriptMessages;
+			NumScriptErrors += Verbosity <= ELogVerbosity::Error ? 1 : 0;
 		});
+		bIsConverted = ConvertTrackToLayered(Track);
+	}
 
-		It(TEXT("converts to a layered track in place"), [this]()
-		{
-			UMovieSceneControlRigParameterTrack* Track = TestSuite->FirstActor.ControlRigTrack;
-			UControlRig* RigBefore = TestSuite->FirstActor.ControlRig;
-			TEST_REQUIRE_FALSE(TEXT("The rig is not an FK Control Rig"), UControlRigSequencerEditorLibrary::IsFKControlRig(RigBefore));
-			TEST_REQUIRE_TRUE(TEXT("The rig supports a backwards solve, so it can be layered"), RigBefore->SupportsBackwardsSolve());
-			TEST_REQUIRE_FALSE(TEXT("The track starts as a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
-			TEST_REQUIRE_FALSE(TEXT("The Convert To Layered menu entry starts unchecked"), IsConvertToLayeredChecked(RigBefore));
-			TEST_REQUIRE_EQUAL_STRING(TEXT("The track starts with the absolute rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
-			const FControlRigTrackSnapshot TrackBefore(Track);
-
-			TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
-
-			TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The converted track keeps the same rig instance"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(RigBefore));
-			TEST_ASSERT_TRUE(TEXT("IsLayeredControlRig is true after Convert To Layered"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
-			TEST_ASSERT_TRUE(TEXT("The Convert To Layered menu entry now shows checked"), IsConvertToLayeredChecked(RigBefore));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The track shows the layered rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::LayeredRigTrackColor.ToString());
-			TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TrackBefore.SectionRanges);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The layered track has one section"), Track->GetAllSections().Num(), 1);
-			TEST_ASSERT_TRUE(TEXT("The layered section is recreated with the rig control's channels, so the control is animatable"),
-				Track->GetAllSections()[0]->GetChannelProxy().GetChannelByName<FMovieSceneFloatChannel>(RigControlLocationXChannelName).Get() != nullptr);
-		});
-	});
-
-	Describe(TEXT("that has no Backwards Solve event"), [this]()
-	{
-		BeforeEach([this]()
-		{
-			UObject* RigAsset = TestSuite->CreateControlRigAsset(MakeTestRigDescription(*TestSuite, TEXT("CR_WithoutBackwardsSolve"), /*bWithBackwardsSolve*/ false));
-			TEST_REQUIRE_VALID(*FString::Printf(TEXT("A %s without a Backwards Solve event"), LexToString(GetNewControlRigAssetType())), RigAsset);
-			TestSuite->AddControlRigTrack(TestSuite->FirstActor, FControlRigAssetStrongReference(RigAsset));
-		});
-
-		It(TEXT("refuses to convert and stays a normal track"), [this]()
-		{
-			UMovieSceneControlRigParameterTrack* Track = TestSuite->FirstActor.ControlRigTrack;
-			UControlRig* Rig = TestSuite->FirstActor.ControlRig;
-			// These pin the refusal's reason to the missing backwards solve: an FK Control Rig converts without one, and a
-			// track that is already layered is refused for that instead.
-			TEST_REQUIRE_FALSE(TEXT("The rig is not an FK Control Rig"), UControlRigSequencerEditorLibrary::IsFKControlRig(Rig));
-			TEST_REQUIRE_FALSE(TEXT("The rig has no backwards solve"), Rig->SupportsBackwardsSolve());
-			TEST_REQUIRE_FALSE(TEXT("The track starts as a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(Rig));
-
-			// SetControlRigLayeredMode reports a refusal as one script exception (FFrame::KismetExecutionMessage), which the
-			// default handler writes to the log as the message and its script call stack. Counting the exceptions, rather than
-			// expecting log text, keeps the It independent of the wording and of how the message is split into log lines,
-			// and it still fails if the refusal reports nothing or more than one message. Any other error goes to the log
-			// and fails the It as unexpected.
-			int32 NumScriptMessages = 0;
-			int32 NumScriptErrors = 0;
-			bool bIsConverted = false;
-			{
-				const FScopedScriptExceptionHandler ScriptMessageCounter([&NumScriptMessages, &NumScriptErrors](ELogVerbosity::Type Verbosity, const TCHAR* /*ExceptionMessage*/, const TCHAR* /*StackMessage*/)
-				{
-					++NumScriptMessages;
-					NumScriptErrors += Verbosity <= ELogVerbosity::Error ? 1 : 0;
-				});
-				bIsConverted = ConvertTrackToLayered(Track);
-			}
-
-			TEST_ASSERT_FALSE(TEXT("Convert To Layered is refused"), bIsConverted);
-			TEST_ASSERT_EQUAL_INT(TEXT("The refusal reports exactly one script message"), NumScriptMessages, 1);
-			TEST_ASSERT_EQUAL_INT(TEXT("The refusal's script message is an error"), NumScriptErrors, 1);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps its rig"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(Rig));
-			TEST_ASSERT_FALSE(TEXT("The track stays a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(Rig));
-			TEST_ASSERT_FALSE(TEXT("The Convert To Layered menu entry stays unchecked"), IsConvertToLayeredChecked(Rig));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the absolute rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
-		});
-	});
+	TEST_ASSERT_FALSE(TEXT("Convert To Layered is refused"), bIsConverted);
+	TEST_ASSERT_EQUAL_INT(TEXT("The refusal reports exactly one script message"), NumScriptMessages, 1);
+	TEST_ASSERT_EQUAL_INT(TEXT("The refusal's script message is an error"), NumScriptErrors, 1);
+	TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps its rig"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(Rig));
+	TEST_ASSERT_FALSE(TEXT("The track stays a normal (absolute) track"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(Rig));
+	TEST_ASSERT_FALSE(TEXT("The Convert To Layered menu entry stays unchecked"), IsConvertToLayeredChecked(Rig));
+	TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the absolute rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor.ToString());
 }
