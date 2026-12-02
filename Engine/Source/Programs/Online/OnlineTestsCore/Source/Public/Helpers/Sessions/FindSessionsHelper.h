@@ -73,9 +73,13 @@ struct FFindSessionsHelper : public FAsyncTestStep
 						{
 							Promise->SetValue(true);
 						};
+						// CHECK, not REQUIRE, as in the success branch: a throw here would still unwind through the implementation's continuations.
 						const UE::Online::FOnlineError* ErrorValue = Result.TryGetErrorValue();
-						REQUIRE(ErrorValue != nullptr);
-						REQUIRE(*ErrorValue == HelperParams.ExpectedError->GetErrorValue());
+						CHECK(ErrorValue != nullptr);
+						if (ErrorValue != nullptr)
+						{
+							CHECK(*ErrorValue == HelperParams.ExpectedError->GetErrorValue());
+						}
 					}
 				});
 

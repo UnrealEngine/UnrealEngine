@@ -657,19 +657,32 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Double", 
 			{
 				ISessionsPtr SessionsInterface = OnlineServices->GetSessionsInterface();
 				SessionsInterface->FindSessions(MoveTemp(*FifteenthFindSessionsHelperParams.OpParams))
-					.OnComplete([Promise = MoveTemp(Promise), SessionsInterface, &DoubleSettingValue](const TOnlineResult<FFindSessions>& Result)
+					.OnComplete([Promise = MoveTemp(Promise), SessionsInterface, DoubleSettingValue](const TOnlineResult<FFindSessions>& Result)
 						{
-							REQUIRE_OP(Result);
-							REQUIRE(!Result.GetOkValue().FoundSessionIds.IsEmpty());
+							// CHECK, not REQUIRE: this runs inside the sessions implementation's TFuture continuations, and a failed REQUIRE would
+							// throw through them and abort the process. A false result ends the test in the async lambda step instead.
+							CHECK_OP(Result);
+							if (!Result.IsOk() || Result.GetOkValue().FoundSessionIds.IsEmpty())
+							{
+								CHECK((Result.IsOk() && !Result.GetOkValue().FoundSessionIds.IsEmpty()));
+								Promise->SetValue(false);
+								return;
+							}
 
 							FGetSessionById::Params GetSessionParams;
 							GetSessionParams.SessionId = Result.GetOkValue().FoundSessionIds[0];
 
-							const FSessionSettings& Settings = SessionsInterface->GetSessionById(MoveTemp(GetSessionParams)).GetOkValue().Session->GetSessionSettings();
+							TOnlineResult<FGetSessionById> GetSessionResult = SessionsInterface->GetSessionById(MoveTemp(GetSessionParams));
+							CHECK_OP(GetSessionResult);
+							if (!GetSessionResult.IsOk())
+							{
+								Promise->SetValue(false);
+								return;
+							}
+							const FSessionSettings& Settings = GetSessionResult.GetOkValue().Session->GetSessionSettings();
 							const FCustomSessionSetting* SettingValue = Settings.CustomSettings.Find(FName("DoubleSettingName"));
 							CHECK(SettingValue != nullptr);
-							CHECK(SettingValue->Data == DoubleSettingValue);
-
+							CHECK((SettingValue != nullptr && SettingValue->Data == DoubleSettingValue));
 
 							Promise->SetValue(true);
 						});
