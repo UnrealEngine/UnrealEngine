@@ -8,6 +8,7 @@
 #include "BlueprintEditorSettings.h"
 #include "BlueprintNodeBinder.h"
 #include "BlueprintNodeSpawner.h"
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Engine/Blueprint.h"
@@ -20,6 +21,7 @@
 #include "Logging/LogMacros.h"
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ITransaction.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
@@ -267,6 +269,9 @@ FBlueprintNodeTemplateCache::FBlueprintNodeTemplateCache()
 {
 	using namespace BlueprintNodeTemplateCacheImpl; // for MakeCompatibleBlueprint()
 
+	// The cache outlives the caller's transaction, so an undo must not destroy what it holds
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+
 	UBlueprint* StandardBlueprint = MakeCompatibleBlueprint(UBlueprint::StaticClass(), AActor::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 	CacheBlueprintOuter(StandardBlueprint);
 
@@ -306,6 +311,8 @@ UEdGraphNode* FBlueprintNodeTemplateCache::GetNodeTemplate(UBlueprintNodeSpawner
 	}
 	else if (NodeSpawner->NodeClass != nullptr)
 	{
+		TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+
 		UEdGraphNode* NodeCDO = NodeSpawner->NodeClass->GetDefaultObject<UEdGraphNode>();
 		check(NodeCDO != nullptr);
 
