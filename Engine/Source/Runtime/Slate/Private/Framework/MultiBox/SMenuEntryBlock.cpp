@@ -11,6 +11,7 @@
 #include "Widgets/Layout/SLinkedBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/SDeferredToolTip.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Styling/StyleColors.h"
@@ -670,8 +671,12 @@ TSharedRef< SWidget > SMenuEntryBlock::BuildMenuEntryWidget( const FMenuEntryBui
 		// Set our click method for this menu item.  It will be different for pull-down/context menus.
 		.ClickMethod( ButtonClickMethod )
 		.ContentPadding(StyleSet->GetMargin(StyleName,".Block.Padding"))
-		// Pass along the block's tool-tip string
-		.ToolTip( FMultiBoxSettings::ToolTipConstructor.Execute(EntryToolTip, nullptr, UICommand, /*ShowActionShortcut=*/ false ) )
+		// Build the tool-tip when it is first needed (usually on hover) instead of for every entry when the menu opens
+		.ToolTip( MakeShared<SDeferredToolTip>(FOnGetDeferredToolTip::CreateLambda(
+			[EntryToolTip, UICommand]() -> TSharedPtr<IToolTip>
+			{
+				return FMultiBoxSettings::ToolTipConstructor.Execute(EntryToolTip, nullptr, UICommand, /*ShowActionShortcut=*/ false);
+			})) )
 		// Bind the button's "on clicked" event to our object's method for this
 		.OnClicked(this, &SMenuEntryBlock::OnMenuItemButtonClicked)
 		[
@@ -929,8 +934,12 @@ TSharedRef< SWidget> SMenuEntryBlock::BuildSubMenuWidget( const FMenuEntryBuildP
 		[
 			// Create a button
 			SNew( SSubMenuButton )
-			// Pass along the block's tool-tip string
-			.ToolTip( FMultiBoxSettings::ToolTipConstructor.Execute(EntryToolTip, nullptr, UICommand, /*ShowActionShortcut=*/ false) )
+			// Build the tool-tip when it is first needed (usually on hover) instead of for every entry when the menu opens
+			.ToolTip( MakeShared<SDeferredToolTip>(FOnGetDeferredToolTip::CreateLambda(
+				[EntryToolTip, UICommand]() -> TSharedPtr<IToolTip>
+				{
+					return FMultiBoxSettings::ToolTipConstructor.Execute(EntryToolTip, nullptr, UICommand, /*ShowActionShortcut=*/ false);
+				})) )
 			// Style to use
 			.ButtonStyle( &StyleSet->GetWidgetStyle<FButtonStyle>( ISlateStyle::Join( StyleName, ".Button" ) ) )
 			.ContentPadding(StyleSet->GetMargin(StyleName, ".Block.Padding"))
