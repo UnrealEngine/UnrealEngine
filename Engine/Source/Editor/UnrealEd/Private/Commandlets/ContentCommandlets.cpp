@@ -538,6 +538,23 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 			}
 		}
 	}
+	
+	// determine if the resave operation should be constrained to certain engine changelists
+	MinResaveEngineChangelist = 0;
+	MaxResaveEngineChangelist = 0;
+	for ( int32 SwitchIdx = 0; SwitchIdx < Switches.Num(); SwitchIdx++ )
+	{
+		const FString& CurrentSwitch = Switches[SwitchIdx];
+		if ( MinResaveEngineChangelist == 0 )
+		{
+			FParse::Value(*CurrentSwitch,TEXT("MINENGINECL="),MinResaveEngineChangelist);
+		}
+
+		if ( MaxResaveEngineChangelist == 0 )
+		{
+			FParse::Value(*CurrentSwitch,TEXT("MAXENGINECL="),MaxResaveEngineChangelist);
+		}
+	}
 
 	FString ClassList;
 	for (const FString& CurrentSwitch : Switches)
@@ -1674,18 +1691,33 @@ void UResavePackagesCommandlet::PerformPreloadOperations( FLinkerLoad* PackageLi
 
 	// If the package was saved with a higher engine version do not try to resave it. This also addresses problem with people 
 	// building editor locally and resaving content with a 0 CL version (e.g. BUILD_FROM_CL == 0)
-	if (!bIgnoreChangelist && PackageLinker->Summary.SavedByEngineVersion.GetChangelist() > FEngineVersion::Current().GetChangelist())
+	const uint32 SavedByEngineVersionCL = PackageLinker->Summary.SavedByEngineVersion.GetChangelist();
+	if (!bIgnoreChangelist && SavedByEngineVersionCL > FEngineVersion::Current().GetChangelist())
 	{
 		UE_LOGF(LogContentCommandlet, Warning, "Skipping resave of %ls due to engine version mismatch (Package:%d, Editor:%d) ", 
 			*PackageLinker->GetArchiveName(),
-			PackageLinker->Summary.SavedByEngineVersion.GetChangelist(), 
+			SavedByEngineVersionCL, 
 			FEngineVersion::Current().GetChangelist());
 		bSavePackage = false;
 		return;
 	}
 
 	// Check if the changelist number is zero
-	if (bOnlyUnversioned && PackageLinker->Summary.SavedByEngineVersion.GetChangelist() != 0)
+	if (bOnlyUnversioned && SavedByEngineVersionCL != 0)
+	{
+		bSavePackage = false;
+		return;
+	}
+	
+	// Check if the engine changelist number minimum is limited
+	if (MinResaveEngineChangelist != 0 && SavedByEngineVersionCL < MinResaveEngineChangelist)
+	{
+		bSavePackage = false;
+		return;
+	}
+	
+	// Check if the engine changelist number maximum is limited
+	if (MaxResaveEngineChangelist != 0 && SavedByEngineVersionCL > MaxResaveEngineChangelist)
 	{
 		bSavePackage = false;
 		return;

@@ -45,6 +45,15 @@ protected:
 	 */
 	int32 MaxResaveLicenseeUEVersion;
 
+	/** Only packages that have this engine changelist or higher will be resaved; a value of 0 indicates that there is no minimum changelist */
+	uint32 MinResaveEngineChangelist;
+
+	/**
+	 * Limits resaving to packages with this engine changelist or lower.
+	 * A value of 0 (default) removes this limitation. Use bOnlyUnversioned if you want to resave packages with a changelist of 0
+	 */
+	uint32 MaxResaveEngineChangelist;
+
 	/** 
 	 * Maximum number of packages to resave to avoid having a massive sync
 	 * A value of -1 (default) removes this limitation.
