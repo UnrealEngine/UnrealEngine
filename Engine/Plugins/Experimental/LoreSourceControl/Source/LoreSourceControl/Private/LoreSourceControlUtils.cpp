@@ -136,6 +136,26 @@ void Reset()
 	CachedSourceControlRepositories.Empty();
 }
 
+void Reset(const FString& InRepositoryRoot)
+{
+	FString RepositoryRoot = FPaths::ConvertRelativePathToFull(InRepositoryRoot);
+	FPaths::NormalizeDirectoryName(RepositoryRoot);
+
+	FScopeLock ScopedLock(&CachedLock);
+
+	CachedRepositoryV1Roots.Remove(RepositoryRoot);
+	CachedRepositoryV2Roots.Remove(RepositoryRoot);
+	CachedRepositoryDataDirs.Remove(RepositoryRoot);
+
+	for (TMap<FString, FString>::TIterator It = CachedRepositoryDirs.CreateIterator(); It; ++It)
+	{
+		if (It.Value() == RepositoryRoot)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void UnlinkPackages(const TArray<FString>& InFiles)
 {
 	TArray<FString> PackageNames;

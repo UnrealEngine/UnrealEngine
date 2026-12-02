@@ -45,6 +45,11 @@ bool CanPromptUser();
 void Reset();
 
 /**
+ * Resets cached values for a single repository root.
+ */
+void Reset(const FString& InRepositoryRoot);
+
+/**
  * Unlinks packages to release file handles.
  */
 void UnlinkPackages(const TArray<FString>& InFiles);

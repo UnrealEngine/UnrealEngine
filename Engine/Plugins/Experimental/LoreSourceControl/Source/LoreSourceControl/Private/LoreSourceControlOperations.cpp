@@ -5220,8 +5220,8 @@ bool FLoreCloneWorker::PostExecuteRepository(const FRepositoryInputContext& InCo
 			const FString DataDirectoryLore = FPaths::Combine(RepositoryRoot, TEXT(".lore"));
 			IFileManager::Get().DeleteDirectory(*DataDirectoryLore, false /*RequireExists*/, true /*Tree*/);
 
-			// Cleanup project roots cache.
-			LoreSourceControlUtils::Reset();
+			// Cleanup repository root cache, scoped so other open projects keep theirs.
+			LoreSourceControlUtils::Reset(RepositoryRoot);
 		}
 	}
 
