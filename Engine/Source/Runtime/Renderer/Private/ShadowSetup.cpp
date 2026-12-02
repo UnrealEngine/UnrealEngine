@@ -2203,8 +2203,8 @@ struct FDynamicShadowsTaskData
 	// Command list used to allocate shadow depth render targets.
 	FRHICommandList* RHICmdListForAllocateTargets = nullptr;
 
-	// Used by RenderThread
-	FGraphEventRef TaskEvent;
+	// Completes when the caster gather has completed, and its finalize too when that runs on a task.
+	UE::Tasks::FTaskEvent GatherDone{ UE_SOURCE_LOCATION };
 
 	FShadowMeshCollector& GetSerialMeshCollector() const
 	{
@@ -2314,7 +2314,7 @@ TConstArrayView<FProjectedShadowInfo*> GetProjectedDistanceFieldShadows(const FD
 {
 	if (TaskData)
 	{
-		check(!TaskData->TaskEvent);
+		check(TaskData->FilterDynamicShadowsTask.IsCompleted());
 		return TaskData->ShadowArrays.ProjectedDistanceFieldShadows;
 	}
 	return TConstArrayView<FProjectedShadowInfo*>();
@@ -5908,14 +5908,6 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 	TaskData.SetupMeshPassTask.Trigger();
 }
 
-FAutoConsoleTaskPriority CPrio_GatherShadowPrimitives(
-	TEXT("TaskGraph.TaskPriorities.GatherShadowPrimitives"),
-	TEXT("Task and thread priority for GatherShadowPrimitives tasks."),
-	ENamedThreads::HighThreadPriority,
-	ENamedThreads::NormalTaskPriority,
-	ENamedThreads::HighTaskPriority
-);
-
 // Packets are allocated per octree node during the gather and destroyed later in the same frame
 struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGatherShadowPrimitivesPacket>
 {
@@ -6276,228 +6268,159 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 	}
 };
 
-struct FGatherShadowPrimitivesPrepareTask
+namespace UE::Shadow
 {
-	FDynamicShadowsTaskData& TaskData;
 
-	FGatherShadowPrimitivesPrepareTask(FDynamicShadowsTaskData& InTaskData)
-		: TaskData(InTaskData)
+static void CreateGatherPackets(FDynamicShadowsTaskData& TaskData)
+{
+	SceneData::FTaskAccessScope AccessScope(TaskData.SceneDataAccessHandle);
+
+	if (TaskData.PreShadows.IsEmpty() && TaskData.ViewDependentWholeSceneShadows.IsEmpty())
 	{
+		return;
 	}
 
-	static FORCEINLINE TStatId GetStatId()
+	TaskData.GatherStats.AddDefaulted(TaskData.ViewDependentWholeSceneShadows.Num());
+
+	TaskData.ViewDependentShadowCasterFilters.Reset(TaskData.ViewDependentWholeSceneShadows.Num());
+	for (const FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ViewDependentWholeSceneShadows)
 	{
-		return TStatId();
+		const FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
+		const FLightSceneProxy& LightProxy = *LightSceneInfo.Proxy;
+		check(ProjectedShadowInfo->DependentView);
+
+		UE::Shadow::FViewDependentShadowCasterFilter& Filter = TaskData.ViewDependentShadowCasterFilters.AddDefaulted_GetRef();
+		Filter.LightDirection = LightProxy.GetDirection();
+		Filter.ViewOrigin = ProjectedShadowInfo->DependentView->GetShadowViewMatrices().GetViewOrigin();
+		Filter.MinScreenRadiusSquared = FMath::Square(GMinScreenRadiusForShadowCaster);
+		Filter.LODScaleSquared = FMath::Square(ProjectedShadowInfo->DependentView->LODDistanceFactor);
+		Filter.bUseCSMForDynamicObjects = LightProxy.UseCSMForDynamicObjects();
+		Filter.bAcceptsCasters = !LightProxy.HasStaticLighting() || !LightSceneInfo.IsPrecomputedLightingValid() || Filter.bUseCSMForDynamicObjects;
+		Filter.bCreatesStationaryObjectShadows = UE::Shadow::ShouldLightCreateObjectShadowsForStationaryLight(&LightSceneInfo);
 	}
 
-	static ENamedThreads::Type GetDesiredThread()
+	if (TaskData.bUseOctreeForShadowCulling)
 	{
-		return CPrio_GatherShadowPrimitives.Get();
-	}
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_ShadowSceneOctreeTraversal);
 
-	static ESubsequentsMode::Type GetSubsequentsMode()
-	{
-		return ESubsequentsMode::TrackSubsequents;
-	}
+		TaskData.Packets.Reserve(100);
 
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesPrepareTask", FColor::Green);
-		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		const auto PrimitiveOctree = TaskData.Scene->GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView();
 
-		if (TaskData.bMultithreadedCreateAndFilterShadows)
-		{
-			// Shadow creation reads the declared static mesh data off the render thread; scoped so it
-			// closes before AnyThreadTask enters the handle itself.
-			SceneData::FTaskAccessScope AccessScope(TaskData.SceneDataAccessHandle);
-			TaskData.SceneRenderer->CreateDynamicShadows(TaskData);
-		}
-
-		AnyThreadTask();
-
-		// Kick off any child tasks if we added them
-
-		FGraphEventArray Prereqs;
-		Prereqs.Reserve(TaskData.Packets.Num());
-
-		const FParallelTaskRanges TaskRanges(TaskData.Packets.Num(), FTaskGraphInterface::Get().GetNumWorkerThreads());
-
-		for (int32 TaskIndex = 0; TaskIndex < TaskRanges.NumTasks; TaskIndex++)
-		{
-			const int32 FirstPacketToProcess = TaskRanges.GetFirstItem(TaskIndex);
-			const int32 NumPacketsToProcess = TaskRanges.GetNumItems(TaskIndex);
-
-			Prereqs.Emplace(FFunctionGraphTask::CreateAndDispatchWhenReady([TaskData = &TaskData, FirstPacketToProcess, NumPacketsToProcess]()
-				{
-					SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesTask", FColor::Green);
-					for (int32 PacketIndex = 0; PacketIndex < NumPacketsToProcess; PacketIndex++)
-					{
-						if (int32 PacketToProcess = FirstPacketToProcess + PacketIndex; PacketToProcess < TaskData->Packets.Num())
-						{
-							TaskData->Packets[PacketToProcess]->AnyThreadTask(*TaskData);
-						}
-					}
-				},
-				TStatId(),
-				nullptr,
-				CPrio_GatherShadowPrimitives.Get()));
-
-			MyCompletionGraphEvent->DontCompleteUntil(Prereqs.Last());
-		}
-
-		if (TaskData.bMultithreadedCreateAndFilterShadows)
-		{
-			FGraphEventRef FinalizeTask = FFunctionGraphTask::CreateAndDispatchWhenReady([TaskData = &TaskData]()
-				{
-					SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesFinalizeTask", FColor::Green);
-					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-					SceneData::FTaskAccessScope AccessScope(TaskData->SceneDataAccessHandle);
-
-					// Reserve only once up to total number of elements gathered from stats to avoid reallocations, especially important for really dense scenes
-					TaskData->PresizeViewDependentWholeSceneShadows();
-					
-					for (FGatherShadowPrimitivesPacket* Packet : TaskData->Packets)
-					{
-						Packet->AnyThreadFinalize(*TaskData);
-						delete Packet;
-					}
-					TaskData->Packets.Empty();
-					TaskData->SceneRenderer->FilterDynamicShadows(*TaskData);
-				},
-				TStatId(),
-				&Prereqs,
-				CPrio_GatherShadowPrimitives.Get());
-
-			MyCompletionGraphEvent->DontCompleteUntil(FinalizeTask);
-
-			if (TaskData.bMultithreadedGDME)
+		// Find primitives that are in a shadow frustum in the octree.
+		PrimitiveOctree->FindNodesWithPredicate(
+			[&TaskData](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& NodeBounds)
 			{
-				Prereqs.Reset();
-				Prereqs.Emplace(FinalizeTask);
+				// Check that the child node is in the frustum for at least one shadow.
 
-				FFunctionGraphTask::CreateAndDispatchWhenReady([TaskData = &TaskData]
-					{
-						SCOPED_NAMED_EVENT_TEXT("GatherShadowDynamicMeshElements", FColor::Green);
-						FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-						TaskData->SceneRenderer->GatherShadowDynamicMeshElements(*TaskData);
-					},
-					TStatId(),
-					&Prereqs,
-					CPrio_GatherShadowPrimitives.Get());
-			}
-		}
-	}
-
-	void AddSubTask(FPrimitiveOctree::FNodeIndex NodeIndex, int32 StartChunkIndex, int32 NumChunks)
-	{
-		TaskData.Packets.Add(new FGatherShadowPrimitivesPacket(NodeIndex, StartChunkIndex, NumChunks));
-	}
-
-	void AnyThreadTask()
-	{
-		SceneData::FTaskAccessScope AccessScope(TaskData.SceneDataAccessHandle);
-
-		if (TaskData.PreShadows.IsEmpty() && TaskData.ViewDependentWholeSceneShadows.IsEmpty())
-		{
-			return;
-		}
-
-		TaskData.GatherStats.AddDefaulted(TaskData.ViewDependentWholeSceneShadows.Num());
-
-		TaskData.ViewDependentShadowCasterFilters.Reset(TaskData.ViewDependentWholeSceneShadows.Num());
-		for (const FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ViewDependentWholeSceneShadows)
-		{
-			const FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
-			const FLightSceneProxy& LightProxy = *LightSceneInfo.Proxy;
-			check(ProjectedShadowInfo->DependentView);
-
-			UE::Shadow::FViewDependentShadowCasterFilter& Filter = TaskData.ViewDependentShadowCasterFilters.AddDefaulted_GetRef();
-			Filter.LightDirection = LightProxy.GetDirection();
-			Filter.ViewOrigin = ProjectedShadowInfo->DependentView->GetShadowViewMatrices().GetViewOrigin();
-			Filter.MinScreenRadiusSquared = FMath::Square(GMinScreenRadiusForShadowCaster);
-			Filter.LODScaleSquared = FMath::Square(ProjectedShadowInfo->DependentView->LODDistanceFactor);
-			Filter.bUseCSMForDynamicObjects = LightProxy.UseCSMForDynamicObjects();
-			Filter.bAcceptsCasters = !LightProxy.HasStaticLighting() || !LightSceneInfo.IsPrecomputedLightingValid() || Filter.bUseCSMForDynamicObjects;
-			Filter.bCreatesStationaryObjectShadows = UE::Shadow::ShouldLightCreateObjectShadowsForStationaryLight(&LightSceneInfo);
-		}
-
-		if (TaskData.bUseOctreeForShadowCulling)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_ShadowSceneOctreeTraversal);
-
-			TaskData.Packets.Reserve(100);
-
-			const auto PrimitiveOctree = TaskData.Scene->GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView();
-
-			// Find primitives that are in a shadow frustum in the octree.
-			PrimitiveOctree->FindNodesWithPredicate(
-				[this](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex /*NodeIndex*/, const FBoxCenterAndExtent& NodeBounds)
+				// Check for subjects of preshadows.
+				for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData.PreShadows)
 				{
-					// Check that the child node is in the frustum for at least one shadow.
-
-					// Check for subjects of preshadows.
-					for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData.PreShadows)
+					check(ProjectedShadowInfo->CasterOuterFrustum.PermutedPlanes.Num());
+					// Check if this primitive is in the shadow's frustum.
+					if (ProjectedShadowInfo->CasterOuterFrustum.IntersectBox(
+						NodeBounds.Center + ProjectedShadowInfo->PreShadowTranslation,
+						NodeBounds.Extent))
 					{
-						check(ProjectedShadowInfo->CasterOuterFrustum.PermutedPlanes.Num());
-						// Check if this primitive is in the shadow's frustum.
-						if (ProjectedShadowInfo->CasterOuterFrustum.IntersectBox(
-							NodeBounds.Center + ProjectedShadowInfo->PreShadowTranslation,
-							NodeBounds.Extent))
-						{
-							return true;
-						}
+						return true;
 					}
+				}
 
-					for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ViewDependentWholeSceneShadows)
-					{
-						//check(ProjectedShadowInfo->CasterFrustum.PermutedPlanes.Num());
-						// Check if this primitive is in the shadow's frustum.
-						if (ProjectedShadowInfo->CasterOuterFrustum.IntersectBox(
-							NodeBounds.Center + ProjectedShadowInfo->PreShadowTranslation,
-							NodeBounds.Extent))
-						{
-							return true;
-						}
-					}
-
-					// If the child node was in the frustum of at least one preshadow, push it on
-					// the iterator's pending node stack.
-					return false;
-				},
-				[this, &PrimitiveOctree](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& /*NodeBounds*/)
+				for (FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ViewDependentWholeSceneShadows)
 				{
-					if (PrimitiveOctree->GetElementsForNode(NodeIndex).Num() > 0)
+					//check(ProjectedShadowInfo->CasterFrustum.PermutedPlanes.Num());
+					// Check if this primitive is in the shadow's frustum.
+					if (ProjectedShadowInfo->CasterOuterFrustum.IntersectBox(
+						NodeBounds.Center + ProjectedShadowInfo->PreShadowTranslation,
+						NodeBounds.Extent))
 					{
-						AddSubTask(NodeIndex, 0, 0);
+						return true;
 					}
-				});
-		}
-		else
+				}
+
+				// If the child node was in the frustum of at least one preshadow, push it on
+				// the iterator's pending node stack.
+				return false;
+			},
+			[&TaskData, &PrimitiveOctree](FPrimitiveOctree::FNodeIndex /*ParentNodeIndex*/, FPrimitiveOctree::FNodeIndex NodeIndex, const FBoxCenterAndExtent& /*NodeBounds*/)
+			{
+				if (PrimitiveOctree->GetElementsForNode(NodeIndex).Num() > 0)
+				{
+					TaskData.Packets.Add(new FGatherShadowPrimitivesPacket(NodeIndex, 0, 0));
+				}
+			});
+	}
+	else
+	{
+		// Collect the id chunks that hold live primitives, then hand each packet a range of that list
+		const SceneData::FChunkBitMask& AllocatedChunkMask = TaskData.Scene->PrimitiveData.GetAllocatedChunkMask();
+
+		TaskData.LiveChunks.Reserve(AllocatedChunkMask.Num());
+		for (SceneData::FChunkBitMask::FSetBitIterator ChunkIt(AllocatedChunkMask); ChunkIt; ++ChunkIt)
 		{
-			// Collect the id chunks that hold live primitives, then hand each packet a range of that list
-			const SceneData::FChunkBitMask& AllocatedChunkMask = TaskData.Scene->PrimitiveData.GetAllocatedChunkMask();
+			TaskData.LiveChunks.Add(ChunkIt.GetIndex());
+		}
 
-			TaskData.LiveChunks.Reserve(AllocatedChunkMask.Num());
-			for (SceneData::FChunkBitMask::FSetBitIterator ChunkIt(AllocatedChunkMask); ChunkIt; ++ChunkIt)
-			{
-				TaskData.LiveChunks.Add(ChunkIt.GetIndex());
-			}
+		const int32 PacketSizeChunks = FMath::Max(1, FMath::DivideAndRoundUp(CVarParallelGatherNumPrimitivesPerPacket.GetValueOnAnyThread(), SceneData::FIdAllocator::ChunkSize));
+		const int32 NumPackets = FMath::DivideAndRoundUp(TaskData.LiveChunks.Num(), PacketSizeChunks);
 
-			const int32 PacketSizeChunks = FMath::Max(1, FMath::DivideAndRoundUp(CVarParallelGatherNumPrimitivesPerPacket.GetValueOnAnyThread(), SceneData::FIdAllocator::ChunkSize));
-			const int32 NumPackets = FMath::DivideAndRoundUp(TaskData.LiveChunks.Num(), PacketSizeChunks);
+		TaskData.Packets.Reserve(NumPackets);
 
-			TaskData.Packets.Reserve(NumPackets);
+		for (int32 PacketIndex = 0; PacketIndex < NumPackets; PacketIndex++)
+		{
+			const int32 StartChunkIndex = PacketIndex * PacketSizeChunks;
+			const int32 NumChunks = FMath::Min(PacketSizeChunks, TaskData.LiveChunks.Num() - StartChunkIndex);
 
-			for (int32 PacketIndex = 0; PacketIndex < NumPackets; PacketIndex++)
-			{
-				const int32 StartChunkIndex = PacketIndex * PacketSizeChunks;
-				const int32 NumChunks = FMath::Min(PacketSizeChunks, TaskData.LiveChunks.Num() - StartChunkIndex);
-
-				AddSubTask(INDEX_NONE, StartChunkIndex, NumChunks);
-			}
+			TaskData.Packets.Add(new FGatherShadowPrimitivesPacket(INDEX_NONE, StartChunkIndex, NumChunks));
 		}
 	}
-};
+}
+
+static void GatherPackets(FDynamicShadowsTaskData& TaskData, int32 FirstPacket, int32 NumPackets)
+{
+	SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesTask", FColor::Green);
+
+	for (FGatherShadowPrimitivesPacket* Packet : TArrayView<FGatherShadowPrimitivesPacket*>(TaskData.Packets).Mid(FirstPacket, NumPackets))
+	{
+		Packet->AnyThreadTask(TaskData);
+	}
+}
+
+static TArray<UE::Tasks::FTask, SceneRenderingAllocator> LaunchGatherPackets(FDynamicShadowsTaskData& TaskData)
+{
+	const UE::Tasks::EExtendedTaskPriority PacketExtendedPriority = TaskData.bMultithreaded ? UE::Tasks::EExtendedTaskPriority::None : UE::Tasks::EExtendedTaskPriority::Inline;
+	const FParallelTaskRanges TaskRanges(TaskData.Packets.Num(), TaskData.bMultithreaded ? FTaskGraphInterface::Get().GetNumWorkerThreads() : 1);
+	TArray<UE::Tasks::FTask, SceneRenderingAllocator> PacketTasks;
+	PacketTasks.Reserve(TaskRanges.NumTasks);
+
+	for (int32 TaskIndex = 0; TaskIndex < TaskRanges.NumTasks; TaskIndex++)
+	{
+		const int32 FirstPacket = TaskRanges.GetFirstItem(TaskIndex);
+		const int32 NumPackets = TaskRanges.GetNumItems(TaskIndex);
+		PacketTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [TaskData = &TaskData, FirstPacket, NumPackets]
+		{
+			GatherPackets(*TaskData, FirstPacket, NumPackets);
+		}, UE::Tasks::ETaskPriority::High, PacketExtendedPriority));
+	}
+
+	return PacketTasks;
+}
+
+static void FinalizeGatherPackets(FDynamicShadowsTaskData& TaskData)
+{
+	SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesFinalizeTask", FColor::Green);
+
+	// Reserve only once up to total number of elements gathered from stats to avoid reallocations, especially important for really dense scenes
+	TaskData.PresizeViewDependentWholeSceneShadows();
+
+	for (FGatherShadowPrimitivesPacket* Packet : TaskData.Packets)
+	{
+		Packet->AnyThreadFinalize(TaskData);
+		delete Packet;
+	}
+
+	TaskData.Packets.Empty();
+}
 
 // Gathers casters for cascades whose predicted depth reuse the final atlas placement overturned. Reruns the gather over just these cascades
 static void GatherDeferredCSMCasters(FDynamicShadowsTaskData& TaskData, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>&& Shadows)
@@ -6510,22 +6433,12 @@ static void GatherDeferredCSMCasters(FDynamicShadowsTaskData& TaskData, TArray<F
 	TaskData.LiveChunks.Reset();
 	TaskData.ViewDependentWholeSceneShadows = MoveTemp(Shadows);
 
-	FGatherShadowPrimitivesPrepareTask(TaskData).AnyThreadTask();
-	ParallelFor(TaskData.Packets.Num(),
-		[&TaskData](int32 Index)
-		{
-			TaskData.Packets[Index]->AnyThreadTask(TaskData);
-		},
-		!TaskData.bMultithreaded);
-
-	TaskData.PresizeViewDependentWholeSceneShadows();
-	for (FGatherShadowPrimitivesPacket* Packet : TaskData.Packets)
-	{
-		Packet->AnyThreadFinalize(TaskData);
-		delete Packet;
-	}
-	TaskData.Packets.Empty();
+	CreateGatherPackets(TaskData);
+	UE::Tasks::Wait(LaunchGatherPackets(TaskData));
+	FinalizeGatherPackets(TaskData);
 }
+
+} // namespace UE::Shadow
 
 void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskData, IVisibilityTaskData* VisibilityTaskData)
 {
@@ -6551,6 +6464,9 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 	// Shadow relevance reads which skinned meshes still draw their cached static meshes.
 	Scene->GetExtension<FSkinningSceneExtension>().DeclareRasterModeReadAccess(ShadowSetupPrerequisites);
 
+	// Late and single-threaded setup run the gather inline on the render thread.
+	const bool bGatherOnTask = TaskData->bMultithreaded && TaskData->bRunningEarly;
+
 	{
 		// Declare the scene data the gather tasks read: they enter the handle via FTaskAccessScope, so the
 		// reads are validated and ordered after pending writers by prerequisites. Only the octree dependency
@@ -6574,10 +6490,11 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		}
 
 		TArray<UE::Tasks::FTask> GatherPrerequisites;
-		TaskData->SceneDataAccessHandle = SceneData::DeclareExternalTaskAccess(SceneDataParams, TaskData->bMultithreaded && TaskData->bRunningEarly, GatherPrerequisites, TaskData->SceneDataReadsCompleteTask, TEXT("GatherShadowPrimitives"));
+		TaskData->SceneDataAccessHandle = SceneData::DeclareExternalTaskAccess(SceneDataParams, bGatherOnTask, GatherPrerequisites, TaskData->SceneDataReadsCompleteTask, TEXT("GatherShadowPrimitives"));
 		ShadowSetupPrerequisites.AddPrerequisites(GatherPrerequisites);
 	}
 
+	ShadowSetupPrerequisites.AddPrerequisites(FSceneRenderBuilder::GetAsyncCleanupTask());
 	ShadowSetupPrerequisites.Trigger();
 
 	// The FSceneRenderBuilder clean-up task clears shadow mesh passes. Cached pre-shadows are the only shadow type that is persistently
@@ -6615,40 +6532,51 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		}
 	}
 
-	if (!TaskData->bMultithreaded || !TaskData->bRunningEarly)
-	{
-		if (TaskData->PreShadows.Num() || TaskData->ViewDependentWholeSceneShadows.Num())
-		{
-			ShadowSetupPrerequisites.Wait();
-			FSceneRenderBuilder::WaitForAsyncCleanupTask();
-			FGatherShadowPrimitivesPrepareTask(*TaskData).AnyThreadTask();
+	check(bGatherOnTask || ShadowSetupPrerequisites.IsCompleted());
 
-			if (!TaskData->bRunningEarly)
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, TaskData]
+	{
+		SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesPrepareTask", FColor::Green);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
+		if (TaskData->bMultithreadedCreateAndFilterShadows)
+		{
+			// Shadow creation reads the declared static mesh data off the render thread; scoped so it
+			// closes before CreateGatherPackets enters the handle itself.
+			SceneData::FTaskAccessScope AccessScope(TaskData->SceneDataAccessHandle);
+			CreateDynamicShadows(*TaskData);
+		}
+
+		UE::Shadow::CreateGatherPackets(*TaskData);
+		const TArray<UE::Tasks::FTask, SceneRenderingAllocator> PacketTasks = UE::Shadow::LaunchGatherPackets(*TaskData);
+
+		TaskData->GatherDone.AddPrerequisites(PacketTasks);
+
+		if (TaskData->bMultithreadedCreateAndFilterShadows)
+		{
+			UE::Tasks::FTask FinalizeTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, TaskData]
 			{
-				ParallelFor(TaskData->Packets.Num(),
-					[TaskData](int32 Index)
-					{
-						TaskData->Packets[Index]->AnyThreadTask(*TaskData);
-					},
-					!TaskData->bMultithreaded);
-			}
-			else
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				SceneData::FTaskAccessScope AccessScope(TaskData->SceneDataAccessHandle);
+				UE::Shadow::FinalizeGatherPackets(*TaskData);
+				FilterDynamicShadows(*TaskData);
+			}, PacketTasks, UE::Tasks::ETaskPriority::High);
+
+			TaskData->GatherDone.AddPrerequisites(FinalizeTask);
+
+			if (TaskData->bMultithreadedGDME)
 			{
-				for (FGatherShadowPrimitivesPacket* Packet : TaskData->Packets)
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, TaskData]
 				{
-					Packet->AnyThreadTask(*TaskData);
-				}
+					SCOPED_NAMED_EVENT_TEXT("GatherShadowDynamicMeshElements", FColor::Green);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					GatherShadowDynamicMeshElements(*TaskData);
+				}, FinalizeTask, UE::Tasks::ETaskPriority::High);
 			}
 		}
-	}
-	else
-	{
-		FGraphEventArray Prereqs;
-		Prereqs.Emplace(CreateCompatibilityGraphEvent(ShadowSetupPrerequisites));
-		Prereqs.Emplace(FSceneRenderBuilder::GetAsyncCleanupTask());
 
-		TaskData->TaskEvent = TGraphTask<FGatherShadowPrimitivesPrepareTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*TaskData);
-	}
+		TaskData->GatherDone.Trigger();
+	}, ShadowSetupPrerequisites, UE::Tasks::ETaskPriority::High, bGatherOnTask ? UE::Tasks::EExtendedTaskPriority::None : UE::Tasks::EExtendedTaskPriority::Inline);
 }
 
 static void DebugDrawPrimitiveOctree(FViewInfo& View, const FPrimitiveOctree& PrimitiveOctree)
@@ -6674,11 +6602,7 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 
 	check(TaskData);
 
-	if (TaskData->TaskEvent)
-	{
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(TaskData->TaskEvent, ENamedThreads::GetRenderThread_Local());
-		TaskData->TaskEvent = nullptr;
-	}
+	TaskData->GatherDone.Wait();
 
 	// All main gather tasks (and their octree reads) have completed on every path that reaches this point. 
 	// A late CSM caster gather may still read in FilterDynamicShadows, before GDME.
@@ -6691,17 +6615,7 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 
 	if (!TaskData->bMultithreadedCreateAndFilterShadows)
 	{
-		SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesTask", FColor::Green);
-		
-		// Reserve only once up to total number of elements gathered from stats to avoid reallocations, especially important for really dense scenes
-		TaskData->PresizeViewDependentWholeSceneShadows();
-		
-		for (FGatherShadowPrimitivesPacket* Packet : TaskData->Packets)
-		{
-			Packet->AnyThreadFinalize(*TaskData);
-			delete Packet;
-		}
-		TaskData->Packets.Empty();
+		UE::Shadow::FinalizeGatherPackets(*TaskData);
 		FilterDynamicShadows(*TaskData);
 	}
 
@@ -7153,7 +7067,7 @@ void FSceneRenderer::AllocateShadowDepthTargets(FDynamicShadowsTaskData& TaskDat
 	}
 	if (!DeferredCastersToGather.IsEmpty())
 	{
-		GatherDeferredCSMCasters(TaskData, MoveTemp(DeferredCastersToGather));
+		UE::Shadow::GatherDeferredCSMCasters(TaskData, MoveTemp(DeferredCastersToGather));
 	}
 
 	// Update translucent shadow map uniform buffers.
