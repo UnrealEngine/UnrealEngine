@@ -175,6 +175,24 @@ uint64_t GetProcessId()
 	return GetCurrentProcessId();
 }
 
+bool GetWorkingDirectory(char* Out, size_t Capacity)
+{
+	if (Capacity == 0 || Capacity > MAXDWORD)
+	{
+		return false;
+	}
+
+	// A directory that does not fit reports the size it needs, counting its
+	// terminator, and leaves Out as it was.
+	const DWORD Length = GetCurrentDirectoryA(static_cast<DWORD>(Capacity), Out);
+	if (Length == 0 || Length >= Capacity)
+	{
+		Out[0] = '\0';
+		return false;
+	}
+	return true;
+}
+
 uint64_t GetWallClockNanoseconds()
 {
 	// A FILETIME counts 100 nanosecond intervals.

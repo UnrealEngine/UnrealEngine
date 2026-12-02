@@ -18,10 +18,11 @@ namespace UnrealBuildTool.Rules
 
 			// Closed-function coverage, see Documentation/Coverage.md. The coverage files take the build version,
 			// changelist and build URL from the autortfm_build_info that Core passes to autortfm_initialize, and the
-			// target identity from a definition.
+			// target identity from a definition. AUTORTFM_COVERAGE is public, so that every module can tell a
+			// coverage build by it and use Public/AutoRTFM/Coverage.h.
 			if (AutoRTFMCoverageIndex.IsEnabled(Target))
 			{
-				PrivateDefinitions.Add("AUTORTFM_COVERAGE=1");
+				PublicDefinitions.Add("AUTORTFM_COVERAGE=1");
 				PrivateDefinitions.Add($"AUTORTFM_COVERAGE_TARGET_ID=\"{AutoRTFMCoverageIndex.GetTargetId(Target)}\"");
 			}
 

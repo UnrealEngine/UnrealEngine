@@ -1,6 +1,6 @@
 # Closed-Function Coverage
 
-Last updated: 2026-11-30
+Last updated: 2026-12-02
 
 A target built with `bAutoRTFMCoverage` records which AutoRTFM-enabled functions
 actually executed in closed (transactional) context. The point is triage rather
@@ -58,9 +58,10 @@ way the rest of the engine does. `BuildSettings` has no target identity, so
 
 | File | Contents |
 |---|---|
+| `Public/AutoRTFM/Coverage.h` | What a program needs to collect the coverage files of its own process (see [Collecting a process's coverage files](#collecting-a-processs-coverage-files)). |
 | `Private/Coverage.h` | The coverage file header layout, and the runtime's entry points. |
 | `Private/CoveragePlatform.h` | Everything the exporter needs from the operating system and the object format. |
-| `Private/Coverage.cpp` | The image list, the exporter, and the two `autortfm_coverage_*` functions, with no platform conditionals of their own. |
+| `Private/Coverage.cpp` | The image list, the exporter, the `autortfm_coverage_*` functions and the functions of `Public/AutoRTFM/Coverage.h`, with no platform conditionals of their own. |
 | `Private/Windows/CoveragePlatform.cpp` | The Windows implementation. |
 | `Private/Linux/CoveragePlatform.cpp` | The Linux implementation. |
 
@@ -314,6 +315,39 @@ transaction. A dedicated server restored from a snapshot of its parent process r
 the engine's ordinary child code without forking, through
 `FUnixPlatformProcess::WaitAndFork` with `-WaitAndForkSkipFork`, and that path
 makes the call.
+
+### Collecting a process's coverage files
+
+A program that collects the coverage files of its own process, such as a server
+that packs them into an archive at the end of its match and has them uploaded,
+uses `Public/AutoRTFM/Coverage.h`. The header exists only when
+`AUTORTFM_COVERAGE` is set, which `AutoRTFM.Build.cs` makes a public definition
+of every coverage build, so that such code is compiled into no other build.
+
+`AutoRTFM::Coverage::GetProcessDirectory` gives the full path of the directory
+that holds every coverage file the process writes and no other process's. That
+is `AUTORTFM_COVERAGE_DIR` with its substitutions expanded and, when it is
+relative, joined to the working directory, which is what the runtime's own
+relative paths are resolved against. Only a directory that spells
+`${PROCESS_ID}` belongs to one process, and one that spells `${IMAGE_NAME}` or
+`${UNIQUE_ID}` names more than one directory, so for any other directory, and
+when `AUTORTFM_COVERAGE_FILE` is absolute, it returns false. The program must
+then leave the files alone, because they may belong to other processes too.
+
+The directory can hold files that are not complete coverage files, such as a
+file the runtime is still exporting, which has no header yet. Every file in it
+is a candidate whatever its name, because `AUTORTFM_COVERAGE_FILE` chooses the
+names, and `AutoRTFM::Coverage::IsCompleteFile` says whether a copy of one is a
+complete coverage file of the format this runtime writes. The process's own
+mappings keep its files open for writing, so on Windows a copy must be read
+with write access shared.
+`AutoRTFM::Coverage::GetRunKind` gives the run kind the runtime writes into
+every coverage file of the process, which is empty when none was set.
+
+A copy taken while the process runs lacks only the marks the process makes
+afterwards, as [Getting the data out](#getting-the-data-out) describes. Deleting
+the directory loses those marks, so a program deletes it only once it has no
+further use for the process's coverage.
 
 ## The coverage file
 

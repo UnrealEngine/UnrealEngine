@@ -57,6 +57,11 @@ AUTORTFM_DISABLE bool GetExecutableName(char* Out, size_t Capacity);
 // instances of one program apart while they are all running.
 AUTORTFM_DISABLE uint64_t GetProcessId();
 
+// Copies the full path of this process's working directory, which every
+// relative path is resolved against, into Out, returning false when it does
+// not fit or the platform cannot say what it is.
+AUTORTFM_DISABLE bool GetWorkingDirectory(char* Out, size_t Capacity);
+
 // The wall-clock time in nanoseconds since the platform's epoch, which together
 // with the process identifier makes a name no other process has used.
 AUTORTFM_DISABLE uint64_t GetWallClockNanoseconds();

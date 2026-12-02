@@ -402,7 +402,7 @@ AUTORTFM_DISABLE uint64_t Size(const autortfm_coverage_image& Image)
 
 AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const autortfm_coverage_image& Image, const FImageInfo& Info, uint64_t FlagCount, uint64_t BitmapFileOffset)
 {
-	std::memcpy(Header.Magic, "RTFMCOV", sizeof(Header.Magic));
+	std::memcpy(Header.Magic, FileMagic, sizeof(Header.Magic));
 	Header.FormatVersion = FormatVersion;
 	Header.FlagEncoding = static_cast<uint32_t>(EFlagEncoding::Bytes);
 	Header.FlagCount = FlagCount;
@@ -785,6 +785,92 @@ void ExportPendingImages()
 
 	char FirstPath[PathCapacity] = {};
 	ExportAllPendingLocked(FirstPath, sizeof(FirstPath));
+}
+
+// Initialize writes the run kind once, before anything can ask for it.
+const char* GetRunKind()
+{
+	return GRunKind;
+}
+
+bool GetProcessDirectory(char* Out, size_t Capacity)
+{
+	if (Capacity == 0)
+	{
+		return false;
+	}
+	Out[0] = '\0';
+
+	std::lock_guard Lock(GMutex);
+
+	// The directory belongs to this process alone only when it names the
+	// process, and is a single directory only when it names no image and no
+	// export. An absolute file name puts every file somewhere else.
+	if (!GInitialized || GDisabled || IsAbsolute(GFileTemplate)
+		|| !std::strstr(GDirectory, ProcessIdToken)
+		|| std::strstr(GDirectory, ImageNameToken)
+		|| std::strstr(GDirectory, UniqueIdToken))
+	{
+		return false;
+	}
+
+	char Directory[PathCapacity] = {};
+	if (!ExpandPath(GDirectory, "", Directory, sizeof(Directory)))
+	{
+		return false;
+	}
+
+	// Every coverage file is opened by a path made from this directory, so a
+	// relative one is resolved against the working directory, as those paths are.
+	char Working[PathCapacity] = {};
+	if (!IsAbsolute(Directory) && !GetWorkingDirectory(Working, sizeof(Working)))
+	{
+		return false;
+	}
+
+	const size_t WorkingLength = std::strlen(Working);
+	const bool bSeparator = WorkingLength > 0 && !IsSeparator(Working[WorkingLength - 1]);
+	const int Length = std::snprintf(Out, Capacity, "%s%s%s", Working, bSeparator ? "/" : "", Directory);
+	if (Length < 0 || static_cast<size_t>(Length) >= Capacity)
+	{
+		Out[0] = '\0';
+		return false;
+	}
+	return true;
+}
+
+bool IsCompleteFile(const void* Data, size_t Size)
+{
+	FFileHeader Header;
+	if (!Data || Size < sizeof(Header))
+	{
+		return false;
+	}
+
+	// The exporter writes the header last, so a file it is still exporting has
+	// no magic yet.
+	std::memcpy(&Header, Data, sizeof(Header));
+	if (std::memcmp(Header.Magic, FileMagic, sizeof(Header.Magic)) != 0 || Header.FormatVersion != FormatVersion)
+	{
+		return false;
+	}
+
+	uint64_t BitmapSize = 0;
+	switch (static_cast<EFlagEncoding>(Header.FlagEncoding))
+	{
+	case EFlagEncoding::Bytes:
+		BitmapSize = Header.FlagCount;
+		break;
+	case EFlagEncoding::Bits:
+		BitmapSize = Header.FlagCount / 8 + (Header.FlagCount % 8 != 0 ? 1 : 0);
+		break;
+	default:
+		return false;
+	}
+
+	return Header.BitmapFileOffset >= sizeof(Header)
+		&& Header.BitmapFileOffset <= Size
+		&& BitmapSize <= Size - Header.BitmapFileOffset;
 }
 
 }  // namespace AutoRTFM::Coverage

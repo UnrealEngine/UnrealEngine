@@ -3,17 +3,12 @@
 #pragma once
 
 #include "AutoRTFM/CAPI.h"
+#include "AutoRTFM/Coverage.h"
 #include "AutoRTFM/Defines.h"
 
 #include <atomic>
 #include <cstdint>
 #include <type_traits>
-
-// AUTORTFM_COVERAGE is set by UnrealBuildTool when a target is built with
-// bAutoRTFMCoverage, and must agree with the compiler's -autortfm-coverage.
-#ifndef AUTORTFM_COVERAGE
-#define AUTORTFM_COVERAGE 0
-#endif
 
 #if AUTORTFM_COVERAGE
 
@@ -136,6 +131,9 @@ enum class EFlagEncoding : uint32_t
 	// Bits past the last flag are written as zero and ignored.
 	Bits = 1,
 };
+
+// The FFileHeader::Magic of every coverage file.
+constexpr char FileMagic[sizeof(FFileHeader::Magic)] = "RTFMCOV";
 
 // The FormatVersion this runtime writes.
 constexpr uint32_t FormatVersion = 2;

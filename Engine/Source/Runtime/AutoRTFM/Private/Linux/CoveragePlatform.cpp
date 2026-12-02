@@ -221,6 +221,21 @@ uint64_t GetProcessId()
 	return static_cast<uint64_t>(getpid());
 }
 
+bool GetWorkingDirectory(char* Out, size_t Capacity)
+{
+	if (Capacity == 0)
+	{
+		return false;
+	}
+
+	if (!getcwd(Out, Capacity))
+	{
+		Out[0] = '\0';
+		return false;
+	}
+	return true;
+}
+
 uint64_t GetWallClockNanoseconds()
 {
 	timespec Now{};
