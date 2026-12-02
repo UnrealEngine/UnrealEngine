@@ -411,9 +411,16 @@ namespace UE::Audio::Insights
 			{
 				const uint32 DirectTracePort = UnrealInsightsModule.StartAnalysisWithDirectTrace();
 
-				const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
+				if (DirectTracePort != 0)
+				{
+					const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
 
-				bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+					bTraceStarted = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+				}
+				else
+				{
+					UE_LOGF(LogAudioInsights, Error, "Could not start monitoring: no port is available to listen for the direct trace.");
+				}
 			}
 
 			if (!bTraceStarted)
