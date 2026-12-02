@@ -9,6 +9,7 @@
 #include "Engine/PointLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 
 namespace UE::LevelSnapshots::Private::Tests
@@ -90,6 +91,14 @@ namespace UE::LevelSnapshots::Private::Tests
 		ASnapshotTestActor* FromExternalToWorld = nullptr;
 		ASnapshotTestActor* MaterialAndMesh = nullptr;
 
+		// The Cube mesh uses Nanite. Gradient_Linear has no "Used with Nanite" flag, so it gives a usage-flag warning.
+		// BasicShapeMaterial has the Nanite and instanced static mesh usage flags.
+		UMaterialInterface* NaniteMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (!TestNotNull(TEXT("BasicShapeMaterial loaded"), NaniteMaterial))
+		{
+			return false;
+		}
+
 		FSnapshotTestRunner()
 			.ModifyWorld([&](UWorld* World)
 			{
@@ -108,7 +117,7 @@ namespace UE::LevelSnapshots::Private::Tests
 				FromExternalToWorld->SetObjectReference(FromExternalToWorld->CubeMesh);
 			
 				MaterialAndMesh->InstancedMeshComponent->SetStaticMesh(MaterialAndMesh->CubeMesh);
-				MaterialAndMesh->InstancedMeshComponent->SetMaterial(0, MaterialAndMesh->GradientLinearMaterial);
+				MaterialAndMesh->InstancedMeshComponent->SetMaterial(0, NaniteMaterial);
 			})
 			.TakeSnapshot()
 
@@ -121,7 +130,7 @@ namespace UE::LevelSnapshots::Private::Tests
 				FromExternalToWorld->SetObjectReference(FirstActor);
 			
 				MaterialAndMesh->InstancedMeshComponent->SetStaticMesh(MaterialAndMesh->CylinderMesh);
-				MaterialAndMesh->InstancedMeshComponent->SetMaterial(0, MaterialAndMesh->GradientLinearMaterial);
+				MaterialAndMesh->InstancedMeshComponent->SetMaterial(0, NaniteMaterial);
 			})
 			.ApplySnapshot()
 
@@ -134,7 +143,7 @@ namespace UE::LevelSnapshots::Private::Tests
 				TestTrue(TEXT("External > World > External"), FromExternalToWorld->HasObjectReference(FromExternalToWorld->CubeMesh));
 
 				TestEqual(TEXT("Mesh"), MaterialAndMesh->InstancedMeshComponent->GetStaticMesh().Get(), ToRawPtr(MaterialAndMesh->CubeMesh));
-				TestEqual(TEXT("Material"), MaterialAndMesh->InstancedMeshComponent->GetMaterial(0), ToRawPtr(MaterialAndMesh->GradientLinearMaterial));
+				TestEqual(TEXT("Material"), MaterialAndMesh->InstancedMeshComponent->GetMaterial(0), NaniteMaterial);
 			
 			});
 
