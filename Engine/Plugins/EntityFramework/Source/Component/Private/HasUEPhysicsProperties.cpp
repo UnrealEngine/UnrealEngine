@@ -395,6 +395,8 @@ namespace verse
 			return;
 		}
 		
+		const FName ProfileName(*VerseStringToFString(CollisionProfileNameInternal.Get()));
+		bool bChangedBodyProfile = false;
 		for (FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
@@ -402,12 +404,22 @@ namespace verse
 				if (Body->GetPhysicsActor())
 				{
 					FBodyInstance& BodyInstance = Body->GetBodyInstance();
-					BodyInstance.SetCollisionProfileName(*VerseStringToFString(CollisionProfileNameInternal.Get()));
+					bChangedBodyProfile |= BodyInstance.GetCollisionProfileName() != ProfileName;
+					BodyInstance.SetCollisionProfileName(ProfileName);
 				}
 				else
 				{
 					bPendingCollisionProfileNamePhysicsActor = true;
 				}
+			}
+		}
+
+		// The new profile changes what collision queries hit
+		if (bChangedBodyProfile)
+		{
+			if (mesh_component* MeshComponent = Owner->GetOwner())
+			{
+				MeshComponent->SignalMeshChanged();
 			}
 		}
 	}

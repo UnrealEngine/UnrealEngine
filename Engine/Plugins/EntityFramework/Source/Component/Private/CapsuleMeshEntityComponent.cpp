@@ -398,6 +398,9 @@ namespace verse
 			}
 		}
 
+		// The new size changes the capsule's collision shape and bounds
+		SignalMeshChanged();
+
 		if (!RenderData || RenderData->LODResources.IsEmpty() || !VertexBases.IsValid())
 		{
 			return;

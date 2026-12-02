@@ -65,6 +65,7 @@ namespace verse {
 	class FVerseRigidBody;
 	class subscribable_event_intrnl;
 	class mesh_part;
+	class has_ue_physics_properties_impl;
 
 	class mesh_component : public component, public IPhysicsBodyInstanceOwnerResolver
 	{
@@ -263,8 +264,8 @@ namespace verse {
 
 		/**
 		 * The mesh changed connector. It is registered on the first call, and unregistered when the mesh is uninitialized or destroyed.
-		 * Signaled when enabled, Collidable, Queryable, the local bounds or world presence change, or when the mesh is removed from an entity that stays in the scene.
-		 * Not signaled for moves, render-only changes or rigid body settings.
+		 * Signaled when enabled, Collidable, Queryable, a part's collision profile name, the local bounds or world presence change, or when the mesh is removed from an entity that stays in the scene.
+		 * Not signaled for moves, render-only changes or other rigid body settings.
 		 */
 		UE_API const FUpdateConnector& GetMeshChangedConnector() const;
 
@@ -571,6 +572,8 @@ namespace verse {
 		friend struct FMeshComponentRecordMappings;
 		// The entity metadata tests' record validation of this component, which names its private properties the same way.
 		friend struct FMeshComponentMetaDataTestAccess;
+		// Signals the mesh changed connector when a part's collision profile changes.
+		friend class has_ue_physics_properties_impl;
 
 		TVal<::FBoundedBox> CachedLocalBounds;
 
