@@ -211,38 +211,47 @@ namespace UE::RenderCore::RenderGraphNeverMergeTests
 		return SP_NumPlatforms;
 	}
 
-	bool ExecuteMergeCase(FRHICommandListImmediate& RHICmdList, EShaderPlatform ShaderPlatform, ERDGPassFlags EmptyPassFlags)
+	struct FMergeCaseResult
 	{
 		bool bFirstPassSkipsRenderPassEnd = false;
+		bool bEmptyPassIsAsync = false;
+	};
 
-		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NeverMergeTest"), ERDGBuilderFlags::None, ShaderPlatform);
+	FMergeCaseResult ExecuteMergeCase(FRHICommandListImmediate& RHICmdList, EShaderPlatform ShaderPlatform, ERDGPassFlags EmptyPassFlags)
+	{
+		FMergeCaseResult Result;
 
-		const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
-			FIntPoint(4, 4),
-			PF_R8G8B8A8,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable);
-
-		FRDGTextureRef RenderTarget = GraphBuilder.CreateTexture(ColorDesc, TEXT("NeverMergeTest.RenderTarget"));
-
-		FRasterParameters* FirstParameters = GraphBuilder.AllocParameters<FRasterParameters>();
-		FirstParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
-
-		FRDGPass* FirstPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.First"), FirstParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
-
-		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Empty"), EmptyPassFlags, [FirstPass, &bFirstPassSkipsRenderPassEnd](FRHICommandListImmediate&)
 		{
-			bFirstPassSkipsRenderPassEnd = FirstPass->SkipRenderPassEnd();
-		});
+			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NeverMergeTest"), ERDGBuilderFlags::None, ShaderPlatform);
 
-		FRasterParameters* SecondParameters = GraphBuilder.AllocParameters<FRasterParameters>();
-		SecondParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+			const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
+				FIntPoint(4, 4),
+				PF_R8G8B8A8,
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_RenderTargetable);
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Second"), SecondParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
+			FRDGTextureRef RenderTarget = GraphBuilder.CreateTexture(ColorDesc, TEXT("NeverMergeTest.RenderTarget"));
 
-		GraphBuilder.Execute();
+			FRasterParameters* FirstParameters = GraphBuilder.AllocParameters<FRasterParameters>();
+			FirstParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
 
-		return bFirstPassSkipsRenderPassEnd;
+			FRDGPass* FirstPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.First"), FirstParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
+
+			FRDGPass* EmptyPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Empty"), EmptyPassFlags, [FirstPass, &Result](FRDGAsyncTask, FRHICommandList&)
+			{
+				Result.bFirstPassSkipsRenderPassEnd = FirstPass->SkipRenderPassEnd();
+			});
+			Result.bEmptyPassIsAsync = EmptyPass->GetTaskMode() == ERDGPassTaskMode::Async;
+
+			FRasterParameters* SecondParameters = GraphBuilder.AllocParameters<FRasterParameters>();
+			SecondParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+
+			GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Second"), SecondParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
+
+			GraphBuilder.Execute();
+		}
+
+		return Result;
 	}
 }
 
@@ -268,18 +277,20 @@ bool FRenderGraphNeverMergeEmptyPassTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	bool bDefaultMerged = false;
-	bool bNeverMergeMerged = false;
+	FMergeCaseResult DefaultResult;
+	FMergeCaseResult NeverMergeResult;
 
-	ENQUEUE_RENDER_COMMAND(TestNeverMergeEmptyPass)([ShaderPlatform, &bDefaultMerged, &bNeverMergeMerged](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(TestNeverMergeEmptyPass)([ShaderPlatform, &DefaultResult, &NeverMergeResult](FRHICommandListImmediate& RHICmdList)
 	{
-		bDefaultMerged = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::None);
-		bNeverMergeMerged = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::NeverMerge);
+		DefaultResult = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::None);
+		NeverMergeResult = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::NeverMerge);
 	});
 	FlushRenderingCommands();
 
-	TestTrue(TEXT("Default.FirstPassSkipsRenderPassEnd"), bDefaultMerged);
-	TestFalse(TEXT("NeverMerge.FirstPassSkipsRenderPassEnd"), bNeverMergeMerged);
+	TestTrue(TEXT("Default.EmptyPassIsAsync"), DefaultResult.bEmptyPassIsAsync);
+	TestTrue(TEXT("NeverMerge.EmptyPassIsAsync"), NeverMergeResult.bEmptyPassIsAsync);
+	TestTrue(TEXT("Default.FirstPassSkipsRenderPassEnd"), DefaultResult.bFirstPassSkipsRenderPassEnd);
+	TestFalse(TEXT("NeverMerge.FirstPassSkipsRenderPassEnd"), NeverMergeResult.bFirstPassSkipsRenderPassEnd);
 	return true;
 }
 

@@ -78,22 +78,25 @@ public:
 	}
 
 #if WITH_MGPU
-	void AddCrossGPUTransfers(uint32 SourceGPUIndex, uint32 DestGPUIndex, TArray<FTransferResourceParams>& OutTransfers)
+	void GatherCrossGPUTransferTextures(TArray<TRefCountPtr<IPooledRenderTarget>, SceneRenderingAllocator>& OutTextures) const
 	{
-		#define TRANSFER_LUMEN_RESOURCE(NAME) \
-			if (NAME) OutTransfers.Add(FTransferResourceParams(NAME->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false))
+		auto AddTexture = [&OutTextures](const TRefCountPtr<IPooledRenderTarget>& Target)
+		{
+			if (Target)
+			{
+				OutTextures.Add(Target);
+			}
+		};
 
-		TRANSFER_LUMEN_RESOURCE(DiffuseIndirectHistoryRT);
-		TRANSFER_LUMEN_RESOURCE(RoughSpecularIndirectHistoryRT);
-		TRANSFER_LUMEN_RESOURCE(FastUpdateMode_NumFramesAccumulatedHistoryRT);
-		TRANSFER_LUMEN_RESOURCE(ShortRangeAOHistoryRT);
-		TRANSFER_LUMEN_RESOURCE(ShortRangeGIHistoryRT);
-		TRANSFER_LUMEN_RESOURCE(HistoryScreenProbeSceneDepth);
-		TRANSFER_LUMEN_RESOURCE(HistoryScreenProbeTranslatedWorldPosition);
-		TRANSFER_LUMEN_RESOURCE(ProbeHistoryScreenProbeRadiance);
-		TRANSFER_LUMEN_RESOURCE(ImportanceSamplingHistoryScreenProbeRadiance);
-
-		#undef TRANSFER_LUMEN_RESOURCE
+		AddTexture(DiffuseIndirectHistoryRT);
+		AddTexture(RoughSpecularIndirectHistoryRT);
+		AddTexture(FastUpdateMode_NumFramesAccumulatedHistoryRT);
+		AddTexture(ShortRangeAOHistoryRT);
+		AddTexture(ShortRangeGIHistoryRT);
+		AddTexture(HistoryScreenProbeSceneDepth);
+		AddTexture(HistoryScreenProbeTranslatedWorldPosition);
+		AddTexture(ProbeHistoryScreenProbeRadiance);
+		AddTexture(ImportanceSamplingHistoryScreenProbeRadiance);
 	}
 #endif  // WITH_MGPU
 
@@ -200,16 +203,19 @@ public:
 	}
 
 #if WITH_MGPU
-	void AddCrossGPUTransfers(uint32 SourceGPUIndex, uint32 DestGPUIndex, TArray<FTransferResourceParams>& OutTransfers)
+	void GatherCrossGPUTransferTextures(TArray<TRefCountPtr<IPooledRenderTarget>, SceneRenderingAllocator>& OutTextures) const
 	{
-		#define TRANSFER_LUMEN_RESOURCE(NAME) \
-			if (NAME) OutTransfers.Add(FTransferResourceParams(NAME->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false))
+		auto AddTexture = [&OutTextures](const TRefCountPtr<IPooledRenderTarget>& Target)
+		{
+			if (Target)
+			{
+				OutTextures.Add(Target);
+			}
+		};
 
-		TRANSFER_LUMEN_RESOURCE(SpecularAndSecondMomentHistory);
-		TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistory);
-		TRANSFER_LUMEN_RESOURCE(DepthWithTranslucencyHistory);
-
-		#undef TRANSFER_LUMEN_RESOURCE
+		AddTexture(SpecularAndSecondMomentHistory);
+		AddTexture(NumFramesAccumulatedHistory);
+		AddTexture(DepthWithTranslucencyHistory);
 	}
 #endif  // WITH_MGPU
 
@@ -299,31 +305,43 @@ public:
 	}
 
 #if WITH_MGPU
-	void AddCrossGPUTransfers(uint32 SourceGPUIndex, uint32 DestGPUIndex, TArray<FTransferResourceParams>& OutTransfers)
+	void GatherCrossGPUTransferResources(TArray<TRefCountPtr<IPooledRenderTarget>, SceneRenderingAllocator>& OutTextures, TArray<TRefCountPtr<FRDGPooledBuffer>, SceneRenderingAllocator>& OutBuffers) const
 	{
-		#define TRANSFER_LUMEN_RESOURCE(NAME) \
-			if (NAME) OutTransfers.Add(FTransferResourceParams(NAME->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false))
+		auto AddTexture = [&OutTextures](const TRefCountPtr<IPooledRenderTarget>& Target)
+		{
+			if (Target)
+			{
+				OutTextures.Add(Target);
+			}
+		};
 
-		TRANSFER_LUMEN_RESOURCE(RadianceProbeIndirectionTexture);
-		TRANSFER_LUMEN_RESOURCE(RadianceProbeAtlasTexture);
-		TRANSFER_LUMEN_RESOURCE(SkyVisibilityProbeAtlasTexture);
-		TRANSFER_LUMEN_RESOURCE(FinalRadianceAtlas);
-		TRANSFER_LUMEN_RESOURCE(FinalIrradianceAtlas);
-		TRANSFER_LUMEN_RESOURCE(ProbeOcclusionAtlas);
-		TRANSFER_LUMEN_RESOURCE(DepthProbeAtlasTexture);
-		TRANSFER_LUMEN_RESOURCE(ProbeAllocator);
-		TRANSFER_LUMEN_RESOURCE(ProbeFreeListAllocator);
-		TRANSFER_LUMEN_RESOURCE(ProbeFreeList);
-		TRANSFER_LUMEN_RESOURCE(ProbeLastUsedFrame);
-		TRANSFER_LUMEN_RESOURCE(ProbeLastTracedFrame);
-		TRANSFER_LUMEN_RESOURCE(ProbeWorldOffset);
-		TRANSFER_LUMEN_RESOURCE(ProbeInterpolationMisses);
-		TRANSFER_LUMEN_RESOURCE(ProbeAdaptiveIndices);
-		TRANSFER_LUMEN_RESOURCE(ProbeValid);
-		TRANSFER_LUMEN_RESOURCE(AllocatedProbeData);
-		TRANSFER_LUMEN_RESOURCE(DispatchAllocatedProbesIndirectArgs);
+		auto AddBuffer = [&OutBuffers](const TRefCountPtr<FRDGPooledBuffer>& Buffer)
+		{
+			if (Buffer)
+			{
+				OutBuffers.Add(Buffer);
+			}
+		};
 
-		#undef TRANSFER_LUMEN_RESOURCE
+		AddTexture(RadianceProbeIndirectionTexture);
+		AddTexture(RadianceProbeAtlasTexture);
+		AddTexture(SkyVisibilityProbeAtlasTexture);
+		AddTexture(FinalRadianceAtlas);
+		AddTexture(FinalIrradianceAtlas);
+		AddTexture(ProbeOcclusionAtlas);
+		AddTexture(DepthProbeAtlasTexture);
+
+		AddBuffer(ProbeAllocator);
+		AddBuffer(ProbeFreeListAllocator);
+		AddBuffer(ProbeFreeList);
+		AddBuffer(ProbeLastUsedFrame);
+		AddBuffer(ProbeLastTracedFrame);
+		AddBuffer(ProbeWorldOffset);
+		AddBuffer(ProbeInterpolationMisses);
+		AddBuffer(ProbeAdaptiveIndices);
+		AddBuffer(ProbeValid);
+		AddBuffer(AllocatedProbeData);
+		AddBuffer(DispatchAllocatedProbesIndirectArgs);
 	}
 #endif  // WITH_MGPU
 
@@ -390,21 +408,23 @@ public:
 	}
 
 #if WITH_MGPU
-	void AddCrossGPUTransfers(uint32 SourceGPUIndex, uint32 DestGPUIndex, TArray<FTransferResourceParams>& OutTransfers)
+	void GatherCrossGPUTransferResources(TArray<TRefCountPtr<IPooledRenderTarget>, SceneRenderingAllocator>& OutTextures, TArray<TRefCountPtr<FRDGPooledBuffer>, SceneRenderingAllocator>& OutBuffers) const
 	{
-		#define TRANSFER_LUMEN_RESOURCE(NAME) \
-			if (NAME) OutTransfers.Add(FTransferResourceParams(NAME->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false))
+		if (TranslucencyVolume0)
+		{
+			OutTextures.Add(TranslucencyVolume0);
+		}
 
-		TRANSFER_LUMEN_RESOURCE(TranslucencyVolume0);
-		TRANSFER_LUMEN_RESOURCE(TranslucencyVolume1);
+		if (TranslucencyVolume1)
+		{
+			OutTextures.Add(TranslucencyVolume1);
+		}
 
-		#undef TRANSFER_LUMEN_RESOURCE
-
-		ScreenProbeGatherState.AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, OutTransfers);
-		ReflectionState.AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, OutTransfers);
-		TranslucentReflectionState.AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, OutTransfers);
-		RadianceCacheState.AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, OutTransfers);
-		TranslucencyVolumeRadianceCacheState.AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, OutTransfers);
+		ScreenProbeGatherState.GatherCrossGPUTransferTextures(OutTextures);
+		ReflectionState.GatherCrossGPUTransferTextures(OutTextures);
+		TranslucentReflectionState.GatherCrossGPUTransferTextures(OutTextures);
+		RadianceCacheState.GatherCrossGPUTransferResources(OutTextures, OutBuffers);
+		TranslucencyVolumeRadianceCacheState.GatherCrossGPUTransferResources(OutTextures, OutBuffers);
 	}
 #endif  // WITH_MGPU
 

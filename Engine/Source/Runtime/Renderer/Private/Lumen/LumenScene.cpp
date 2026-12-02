@@ -2080,57 +2080,83 @@ void FLumenSceneData::UpdateGPUMask(FRDGBuilder& GraphBuilder, const FLumenScene
 
 			#undef ADD_LUMEN_FRAME_TEMPORARY
 
-			AddPass(GraphBuilder, RDG_EVENT_NAME("LumenCrossGPUTransfer"),
-				[LumenSceneData, LumenView = &LumenViewState, FrameTemporaryTextures, SourceGPUMask, DestGPUMask](FRHICommandList& RHICmdList)
-			{
-				uint32 SourceGPUIndex = SourceGPUMask.GetFirstIndex();
+			TArray<TRefCountPtr<IPooledRenderTarget>, SceneRenderingAllocator>& TransferTextures = GraphBuilder.AllocArray<TRefCountPtr<IPooledRenderTarget>>();
+			TArray<TRefCountPtr<FRDGPooledBuffer>, SceneRenderingAllocator>& TransferBuffers = GraphBuilder.AllocArray<TRefCountPtr<FRDGPooledBuffer>>();
 
-				TArray<FTransferResourceParams> CrossGPUTransferResources;
+			auto AddTexture = [&TransferTextures](const TRefCountPtr<IPooledRenderTarget>& Target)
+			{
+				if (Target)
+				{
+					TransferTextures.Add(Target);
+				}
+			};
+
+			auto AddBuffer = [&TransferBuffers](const TRefCountPtr<FRDGPooledBuffer>& Buffer)
+			{
+				if (Buffer)
+				{
+					TransferBuffers.Add(Buffer);
+				}
+			};
+
+			AddBuffer(LumenSceneData->CardBuffer);
+			AddBuffer(LumenSceneData->MeshCardsBuffer);
+			AddBuffer(LumenSceneData->HeightfieldBuffer);
+			AddBuffer(LumenSceneData->SceneInstanceIndexToMeshCardsIndexBuffer);
+			AddBuffer(LumenSceneData->CardPageBuffer);
+			AddBuffer(LumenSceneData->CardPageUpdateDataBuffer);
+			AddBuffer(LumenSceneData->CardPageLastUsedBuffer);
+			AddBuffer(LumenSceneData->CardPageHighResLastUsedBuffer);
+			AddBuffer(LumenSceneData->PageTableBuffer);
+
+			AddTexture(LumenSceneData->AlbedoAtlas);
+			AddTexture(LumenSceneData->NormalAtlas);
+			AddTexture(LumenSceneData->EmissiveAtlas);
+			AddTexture(LumenSceneData->DepthAtlas);
+			AddTexture(LumenSceneData->DirectLightingAtlas);
+			AddTexture(LumenSceneData->IndirectLightingAtlas);
+			AddTexture(LumenSceneData->RadiosityNumFramesAccumulatedAtlas);
+			AddTexture(LumenSceneData->FinalLightingAtlas);
+			AddBuffer(LumenSceneData->TileShadowDownsampleFactorAtlas);
+			AddTexture(LumenSceneData->RadiosityTraceRadianceAtlas);
+			AddTexture(LumenSceneData->RadiosityTraceHitDistanceAtlas);
+			AddTexture(LumenSceneData->RadiosityProbeSHRedAtlas);
+			AddTexture(LumenSceneData->RadiosityProbeSHGreenAtlas);
+			AddTexture(LumenSceneData->RadiosityProbeSHBlueAtlas);
+
+			LumenViewState.GatherCrossGPUTransferResources(TransferTextures, TransferBuffers);
+
+			const TArrayView<const TRefCountPtr<IPooledRenderTarget>> TransferTexturesView = MakeArrayView(TransferTextures);
+			const TArrayView<const TRefCountPtr<FRDGPooledBuffer>> TransferBuffersView = MakeArrayView(TransferBuffers);
+
+			AddPass(GraphBuilder, RDG_EVENT_NAME("LumenCrossGPUTransfer"),
+				[TransferTexturesView, TransferBuffersView, FrameTemporaryTextures, SourceGPUMask](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				const uint32 SourceGPUIndex = SourceGPUMask.GetFirstIndex();
+				const bool bPullData = false;
+				const bool bLockStepGPUs = false;
+				const int32 ResourcesPerGPU = TransferTexturesView.Num() + TransferBuffersView.Num() + FrameTemporaryTextures.Num();
+
+				TArray<FTransferResourceParams, SceneRenderingAllocator> CrossGPUTransferResources;
+				CrossGPUTransferResources.Reserve(ResourcesPerGPU * (FRHIGPUMask::All().GetNumActive() - SourceGPUMask.GetNumActive()));
 				for (uint32 DestGPUIndex : FRHIGPUMask::All())
 				{
 					if (!SourceGPUMask.Contains(DestGPUIndex))
 					{
-						#define TRANSFER_LUMEN_RESOURCE(NAME) \
-							if (LumenSceneData->NAME) CrossGPUTransferResources.Add(FTransferResourceParams(LumenSceneData->NAME->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false))
+						for (const TRefCountPtr<IPooledRenderTarget>& Texture : TransferTexturesView)
+						{
+							CrossGPUTransferResources.Add(FTransferResourceParams(Texture->GetRHI(), SourceGPUIndex, DestGPUIndex, bPullData, bLockStepGPUs));
+						}
 
-						TRANSFER_LUMEN_RESOURCE(CardBuffer);
-						TRANSFER_LUMEN_RESOURCE(MeshCardsBuffer);
-						TRANSFER_LUMEN_RESOURCE(HeightfieldBuffer);
-						TRANSFER_LUMEN_RESOURCE(SceneInstanceIndexToMeshCardsIndexBuffer);
-						TRANSFER_LUMEN_RESOURCE(CardPageBuffer);
-						TRANSFER_LUMEN_RESOURCE(CardPageUpdateDataBuffer);
-
-						TRANSFER_LUMEN_RESOURCE(CardPageLastUsedBuffer);
-						TRANSFER_LUMEN_RESOURCE(CardPageHighResLastUsedBuffer);
-
-						TRANSFER_LUMEN_RESOURCE(AlbedoAtlas);
-						TRANSFER_LUMEN_RESOURCE(NormalAtlas);
-						TRANSFER_LUMEN_RESOURCE(EmissiveAtlas);
-						TRANSFER_LUMEN_RESOURCE(DepthAtlas);
-
-						TRANSFER_LUMEN_RESOURCE(DirectLightingAtlas);
-						TRANSFER_LUMEN_RESOURCE(IndirectLightingAtlas);
-						TRANSFER_LUMEN_RESOURCE(RadiosityNumFramesAccumulatedAtlas);
-						TRANSFER_LUMEN_RESOURCE(FinalLightingAtlas);
-						TRANSFER_LUMEN_RESOURCE(TileShadowDownsampleFactorAtlas);
-
-						TRANSFER_LUMEN_RESOURCE(RadiosityTraceRadianceAtlas);
-						TRANSFER_LUMEN_RESOURCE(RadiosityTraceHitDistanceAtlas);
-						TRANSFER_LUMEN_RESOURCE(RadiosityProbeSHRedAtlas);
-						TRANSFER_LUMEN_RESOURCE(RadiosityProbeSHGreenAtlas);
-						TRANSFER_LUMEN_RESOURCE(RadiosityProbeSHBlueAtlas);
-
-						TRANSFER_LUMEN_RESOURCE(PageTableBuffer);
-
-						#undef TRANSFER_LUMEN_RESOURCE
+						for (const TRefCountPtr<FRDGPooledBuffer>& Buffer : TransferBuffersView)
+						{
+							CrossGPUTransferResources.Add(FTransferResourceParams(Buffer->GetRHI(), SourceGPUIndex, DestGPUIndex, bPullData, bLockStepGPUs));
+						}
 
 						for (FRDGTextureRef Texture : FrameTemporaryTextures)
 						{
-							CrossGPUTransferResources.Add(FTransferResourceParams(Texture->GetRHI(), SourceGPUIndex, DestGPUIndex, false, false));
+							CrossGPUTransferResources.Add(FTransferResourceParams(Texture->GetRHI(), SourceGPUIndex, DestGPUIndex, bPullData, bLockStepGPUs));
 						}
-
-						// Also transfer the view state resources cross GPU
-						LumenView->AddCrossGPUTransfers(SourceGPUIndex, DestGPUIndex, CrossGPUTransferResources);
 					}
 				}
 

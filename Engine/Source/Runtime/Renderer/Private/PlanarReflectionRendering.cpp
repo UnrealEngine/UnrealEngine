@@ -785,6 +785,27 @@ void FReflectionEnvironmentSceneExtension::RenderDeferredPlanarReflections(
 {
 	check(HasDeferredPlanarReflections(ViewFamily, View));
 
+	TArray<TUniformBufferRef<FPlanarReflectionUniformParameters>, SceneRenderingAllocator>& ReflectionUniformBuffers = GraphBuilder.AllocArray<TUniformBufferRef<FPlanarReflectionUniformParameters>>();
+	TArray<FName, SceneRenderingAllocator>& ReflectionNames = GraphBuilder.AllocArray<FName>();
+
+	for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : PlanarReflections)
+	{
+		if (!View.GetCullingFrustum().IntersectBox(ReflectionSceneProxy->WorldBounds.GetCenter(), ReflectionSceneProxy->WorldBounds.GetExtent()))
+		{
+			continue;
+		}
+
+		FPlanarReflectionUniformParameters ReflectionParameters;
+		SetupPlanarReflectionUniformParameters(View, ReflectionSceneProxy, ReflectionParameters);
+		ReflectionUniformBuffers.Add(CreateUniformBufferImmediate(ReflectionParameters, UniformBuffer_SingleFrame));
+		ReflectionNames.Add(ReflectionSceneProxy->OwnerName);
+	}
+
+	if (ReflectionUniformBuffers.IsEmpty())
+	{
+		return;
+	}
+
 	// Allocate planar reflection texture
 	bool bClearReflectionsOutputTexture = false;
 	if (!ReflectionsOutputTexture)
@@ -814,13 +835,27 @@ void FReflectionEnvironmentSceneExtension::RenderDeferredPlanarReflections(
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(
 		ReflectionsOutputTexture, bClearReflectionsOutputTexture ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
 
+	FDeferredLightVS::FPermutationDomain PermutationVector;
+	const bool bRadialLight = false;
+	PermutationVector.Set<FDeferredLightVS::FRadialLight>(bRadialLight);
+	TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVector);
+	TShaderMapRef<FPlanarReflectionPS> PixelShader(View.ShaderMap);
+
+	FDeferredLightVS::FParameters* ParametersVS = GraphBuilder.AllocParameters<FDeferredLightVS::FParameters>();
+	*ParametersVS = FDeferredLightVS::GetParameters(View);
+
+	const FIntRect ViewRect = View.ViewRect;
+	const FIntPoint SceneTexturesExtent = View.GetSceneTexturesConfig().Extent;
+	const TArrayView<const TUniformBufferRef<FPlanarReflectionUniformParameters>> ReflectionUniformBuffersView = MakeArrayView(ReflectionUniformBuffers);
+	const TArrayView<const FName> ReflectionNamesView = MakeArrayView(ReflectionNames);
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("CompositePlanarReflections"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, &View, this](FRHICommandListImmediate& RHICmdList)
+		[PassParameters, ParametersVS, VertexShader, PixelShader, ViewRect, SceneTexturesExtent, ReflectionUniformBuffersView, ReflectionNamesView](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+		RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -831,48 +866,33 @@ void FReflectionEnvironmentSceneExtension::RenderDeferredPlanarReflections(
 		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Max, BF_One, BF_One>::GetRHI();
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		FRHIVertexShader* VertexShaderRHI = VertexShader.GetVertexShader();
+		FRHIPixelShader* PixelShaderRHI = PixelShader.GetPixelShader();
 
-		for (FPlanarReflectionSceneProxy* ReflectionSceneProxy : PlanarReflections)
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+
+		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+		SetShaderParameters(RHICmdList, VertexShader, VertexShaderRHI, *ParametersVS);
+
+		for (int32 ReflectionIndex = 0; ReflectionIndex < ReflectionUniformBuffersView.Num(); ++ReflectionIndex)
 		{
-			if (!View.GetCullingFrustum().IntersectBox(ReflectionSceneProxy->WorldBounds.GetCenter(), ReflectionSceneProxy->WorldBounds.GetExtent()))
-			{
-				continue;
-			}
+			SCOPED_DRAW_EVENTF(RHICmdList, PlanarReflection, TEXT("PlanarReflection: %s"), ReflectionNamesView[ReflectionIndex]);
 
-			SCOPED_DRAW_EVENTF(RHICmdList, PlanarReflection, TEXT("PlanarReflection: %s"), ReflectionSceneProxy->OwnerName);
-
-			FDeferredLightVS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FDeferredLightVS::FRadialLight>(false);
-			TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVector);
-			TShaderMapRef<FPlanarReflectionPS> PixelShader(View.ShaderMap);
-
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-			FDeferredLightVS::FParameters ParametersVS = FDeferredLightVS::GetParameters(View);
-			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
-
-			{
-				FPlanarReflectionUniformParameters PlanarReflectionUniformParameters;
-				SetupPlanarReflectionUniformParameters(View, ReflectionSceneProxy, PlanarReflectionUniformParameters);
-		
-				FPlanarReflectionPS::FParameters ShaderParameters = *PassParameters;
-				ShaderParameters.PlanarReflectionParameters = CreateUniformBufferImmediate(PlanarReflectionUniformParameters, UniformBuffer_SingleDraw);
-				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), ShaderParameters);
-			}
+			FPlanarReflectionPS::FParameters ShaderParameters = *PassParameters;
+			ShaderParameters.PlanarReflectionParameters = ReflectionUniformBuffersView[ReflectionIndex];
+			SetShaderParameters(RHICmdList, PixelShader, PixelShaderRHI, ShaderParameters);
 
 			DrawRectangle(
 				RHICmdList,
 				0, 0,
-				View.ViewRect.Width(), View.ViewRect.Height(),
-				View.ViewRect.Min.X, View.ViewRect.Min.Y,
-				View.ViewRect.Width(), View.ViewRect.Height(),
-				View.ViewRect.Size(),
-				View.GetSceneTexturesConfig().Extent,
+				ViewRect.Width(), ViewRect.Height(),
+				ViewRect.Min.X, ViewRect.Min.Y,
+				ViewRect.Width(), ViewRect.Height(),
+				ViewRect.Size(),
+				SceneTexturesExtent,
 				VertexShader,
 				EDRF_UseTriangleOptimization);
 		}

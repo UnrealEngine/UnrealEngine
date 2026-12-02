@@ -4126,14 +4126,6 @@ DECLARE_GPU_STAT_NAMED(PathTracingPost, TEXT("Path Tracing Post"));
 DECLARE_GPU_STAT_NAMED(PathTracingCopy, TEXT("Path Tracing Copy"));
 #endif
 
-BEGIN_SHADER_PARAMETER_STRUCT(FHeterogeneousVolumesCallableShadersParameters, )
-	RDG_BUFFER_ACCESS(IntersectShaderIds, ERHIAccess::CopyDest)
-	RDG_BUFFER_ACCESS(GetDensityBoundsShaderIds, ERHIAccess::CopyDest)
-	RDG_BUFFER_ACCESS(GetDensityShaderIds, ERHIAccess::CopyDest)
-	RDG_BUFFER_ACCESS(SampleDistanceShaderIds, ERHIAccess::CopyDest)
-	RDG_BUFFER_ACCESS(GetTransmittanceShaderIds, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
 void FPathTracingSceneExtension::UpdateViewState(const FViewInfo& View, FSceneViewState& ViewState, uint32 SceneInvalidationCounter) const
 {
 	static const auto CVarTemporalDenoiser = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PathTracing.TemporalDenoiser.mode"));
@@ -4659,103 +4651,40 @@ void FPathTracingSceneExtension::Render(
 	FRDGBufferRef GetTransmittanceShaderIdsBuffer = GraphBuilder.CreateBuffer(ShaderIdsDesc, TEXT("GetTransmittanceShaderId"));
 	if (bCallableShaderHeterogeneousVolumesPipeline)
 	{
-		FHeterogeneousVolumesCallableShadersParameters* HeterogeneousVolumesCallableShadersParameters = GraphBuilder.AllocParameters<FHeterogeneousVolumesCallableShadersParameters>();
+		const uint32 NumElements = ShaderIdsDesc.NumElements;
+		const uint32 UploadBytes = NumElements * sizeof(int32);
+
+		TArrayView<int32> IntersectShaderIds = GraphBuilder.AllocPODArrayView<int32>(NumElements);
+		TArrayView<int32> GetDensityBoundsShaderIds = GraphBuilder.AllocPODArrayView<int32>(NumElements);
+		TArrayView<int32> GetDensityShaderIds = GraphBuilder.AllocPODArrayView<int32>(NumElements);
+		TArrayView<int32> SampleDistanceShaderIds = GraphBuilder.AllocPODArrayView<int32>(NumElements);
+		TArrayView<int32> GetTransmittanceShaderIds = GraphBuilder.AllocPODArrayView<int32>(NumElements);
+
+		const uint32 CallableCount = FMath::Min<uint32>(PathTracingState->HeterogeneousVolumesCallableInfo.Num(), NumElements);
+		for (uint32 Index = 0; Index < CallableCount; ++Index)
 		{
-			HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds = IntersectShaderIdsBuffer;
-			HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds = GetDensityBoundsShaderIdsBuffer;
-			HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds = GetDensityShaderIdsBuffer;
-			HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds = SampleDistanceShaderIdsBuffer;
-			HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds = GetTransmittanceShaderIdsBuffer;
+			const FPathTracingHeterogeneousVolumesCallableInfo& CallableInfo = PathTracingState->HeterogeneousVolumesCallableInfo[Index];
+			IntersectShaderIds[Index] = CallableInfo.IntersectShaderId;
+			GetDensityBoundsShaderIds[Index] = CallableInfo.GetDensityBoundsShaderId;
+			GetDensityShaderIds[Index] = CallableInfo.GetDensityShaderId;
+			SampleDistanceShaderIds[Index] = CallableInfo.SampleDistanceShaderId;
+			GetTransmittanceShaderIds[Index] = CallableInfo.GetTransmittanceShaderId;
 		}
 
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("UploadShaderIds"),
-			HeterogeneousVolumesCallableShadersParameters,
-			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-			[
-				ShaderIdsDesc,
-				HeterogeneousVolumesCallableShadersParameters,
-				PathTracingState
-			](FRHICommandList& RHICmdList)
-			{
-				int32 SizeInBytes = ShaderIdsDesc.NumElements * ShaderIdsDesc.BytesPerElement;
+		for (uint32 Index = CallableCount; Index < NumElements; ++Index)
+		{
+			IntersectShaderIds[Index] = 0;
+			GetDensityBoundsShaderIds[Index] = 0;
+			GetDensityShaderIds[Index] = 0;
+			SampleDistanceShaderIds[Index] = 0;
+			GetTransmittanceShaderIds[Index] = 0;
+		}
 
-				// Intersect
-				{
-					// TODO: Convert to SoA style
-					TArray<int32> IntersectShaderIds;
-					IntersectShaderIds.Reserve(ShaderIdsDesc.NumElements);
-					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
-					{
-						IntersectShaderIds.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].IntersectShaderId);
-					}
-
-					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
-					FPlatformMemory::Memcpy(Dest, IntersectShaderIds.GetData(), SizeInBytes);
-					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->IntersectShaderIds->GetRHI());
-				}
-
-				// GetDensityBounds
-				{
-					// TODO: Convert to SoA style
-					TArray<int32> GetDensityBoundsShaderId;
-					GetDensityBoundsShaderId.Reserve(ShaderIdsDesc.NumElements);
-					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
-					{
-						GetDensityBoundsShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityBoundsShaderId);
-					}
-
-					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
-					FPlatformMemory::Memcpy(Dest, GetDensityBoundsShaderId.GetData(), SizeInBytes);
-					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityBoundsShaderIds->GetRHI());
-				}
-
-				// GetDensity
-				{
-					// TODO: Convert to SoA style
-					TArray<int32> GetDensityShaderId;
-					GetDensityShaderId.Reserve(ShaderIdsDesc.NumElements);
-					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
-					{
-						GetDensityShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetDensityShaderId);
-					}
-
-					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
-					FPlatformMemory::Memcpy(Dest, GetDensityShaderId.GetData(), SizeInBytes);
-					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetDensityShaderIds->GetRHI());
-				}
-
-				// SampleDistance
-				{
-					// TODO: Convert to SoA style
-					TArray<int32> SampleDistanceShaderId;
-					SampleDistanceShaderId.Reserve(ShaderIdsDesc.NumElements);
-					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
-					{
-						SampleDistanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].SampleDistanceShaderId);
-					}
-
-					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
-					FPlatformMemory::Memcpy(Dest, SampleDistanceShaderId.GetData(), SizeInBytes);
-					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->SampleDistanceShaderIds->GetRHI());
-				}
-
-				//  GetTransmittance
-				{
-					// TODO: Convert to SoA style
-					TArray<int32> GetTransmittanceShaderId;
-					GetTransmittanceShaderId.Reserve(ShaderIdsDesc.NumElements);
-					for (uint32 i = 0; i < ShaderIdsDesc.NumElements; ++i)
-					{
-						GetTransmittanceShaderId.Add(PathTracingState->HeterogeneousVolumesCallableInfo[i].GetTransmittanceShaderId);
-					}
-
-					void* Dest = RHICmdList.LockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI(), 0, SizeInBytes, RLM_WriteOnly);
-					FPlatformMemory::Memcpy(Dest, GetTransmittanceShaderId.GetData(), SizeInBytes);
-					RHICmdList.UnlockBuffer(HeterogeneousVolumesCallableShadersParameters->GetTransmittanceShaderIds->GetRHI());
-				}
-			}
-		);
+		GraphBuilder.QueueBufferUpload(IntersectShaderIdsBuffer, IntersectShaderIds.GetData(), UploadBytes, ERDGInitialDataFlags::NoCopy);
+		GraphBuilder.QueueBufferUpload(GetDensityBoundsShaderIdsBuffer, GetDensityBoundsShaderIds.GetData(), UploadBytes, ERDGInitialDataFlags::NoCopy);
+		GraphBuilder.QueueBufferUpload(GetDensityShaderIdsBuffer, GetDensityShaderIds.GetData(), UploadBytes, ERDGInitialDataFlags::NoCopy);
+		GraphBuilder.QueueBufferUpload(SampleDistanceShaderIdsBuffer, SampleDistanceShaderIds.GetData(), UploadBytes, ERDGInitialDataFlags::NoCopy);
+		GraphBuilder.QueueBufferUpload(GetTransmittanceShaderIdsBuffer, GetTransmittanceShaderIds.GetData(), UploadBytes, ERDGInitialDataFlags::NoCopy);
 	}
 
 	// Prepare radiance buffer (will be shared with display pass)

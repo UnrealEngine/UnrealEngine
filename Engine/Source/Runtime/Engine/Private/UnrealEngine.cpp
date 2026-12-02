@@ -4955,19 +4955,21 @@ public:
 		FScreenUnwrapSlicesPass* Params = GraphBuilder.AllocParameters<FScreenUnwrapSlicesPass>();
 		Params->SrcTexture = SrcTexture;
 		Params->RenderTargets[0] = FRenderTargetBinding(BackBuffer, ERenderTargetLoadAction::EClear);
+
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+		TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
+		TShaderMapRef<FScreenUnwrapSlicesPS> PixelShader(ShaderMap);
+		IRendererModule& RendererModule = FModuleManager::GetModuleChecked<IRendererModule>(FName("Renderer"));
+		const FIntPoint TargetSize(Width, Height);
+
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RenderTexture_RenderThread"), Params, ERDGPassFlags::Raster,
-			[Params, this](FRHICommandListImmediate& RHICmdList)
+			[Params, VertexShader, PixelShader, &RendererModule, TargetSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
-
-				TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
-				TShaderMapRef<FScreenUnwrapSlicesPS> PixelShader(ShaderMap);
 
 				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
@@ -4978,23 +4980,14 @@ public:
 
 				SetShaderParametersLegacyPS(RHICmdList, PixelShader, TStaticSamplerState<SF_Point>::GetRHI(), Params->SrcTexture->GetRHI());
 
-				const int SourceWidth = Width;
-				const int SourceHeight = Height;
-				const int TargetWidth = Width;
-				const int TargetHeight = Height;
-
-				const int TargetX = 0;
-				const int TargetY = 0;
-
-				IRendererModule& RendererModule = FModuleManager::GetModuleChecked<IRendererModule>(FName("Renderer"));
 				RendererModule.DrawRectangle(
 					RHICmdList,
-					(float)TargetX, (float)TargetY,
-					(float)SourceWidth, (float)SourceHeight,
 					0.f, 0.f,
-					(float)SourceWidth, (float)SourceHeight,
-					FIntPoint(TargetWidth, TargetHeight),
-					FIntPoint(TargetWidth, TargetHeight),
+					(float)TargetSize.X, (float)TargetSize.Y,
+					0.f, 0.f,
+					(float)TargetSize.X, (float)TargetSize.Y,
+					TargetSize,
+					TargetSize,
 					VertexShader,
 					EDRF_UseTriangleOptimization);
 			});
