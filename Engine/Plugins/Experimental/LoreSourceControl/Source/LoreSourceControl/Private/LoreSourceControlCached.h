@@ -20,6 +20,11 @@ void Reset();
 void SetLocalRewound(const FString& InRepositoryRoot, bool bRewound);
 
 /**
+ * Saves the revision (or the current one) on the branch as the repository root's marker, to restore a lost data directory to.
+ */
+void SetLocalMarker(const FString& InRepositoryRoot, const FString& InRevisionId = FString());
+
+/**
  * Gets the *** cached *** current user id.
  */
 FString GetUserId();

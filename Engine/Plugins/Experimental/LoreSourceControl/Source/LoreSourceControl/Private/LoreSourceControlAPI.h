@@ -613,7 +613,6 @@ bool RunRepositoryMinimalState(
 
 bool RunRepositoryInfo(
 	const FString& InRepositoryRoot,
-	const FString& InRepositoryUrl,
 	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,

@@ -11,6 +11,7 @@
 #include "LoreSourceControlPrivateOperations.h"
 #include "LoreSourceControlPublicOperations.h"
 #include "LoreSourceControlChangelist.h"
+#include "LoreSourceControlMarkers.h"
 #include "LoreSourceControlRevision.h"
 #include "LoreSourceControlMetadata.h"
 #include "LoreSourceControlCommand.h"
@@ -930,161 +931,6 @@ void ProcessCheckedOutOther(
 	}
 }
 
-bool Clone(
-	const FString& InRepositoryRoot,
-	const FString& InRepositoryUrl,
-	TArray<FString>& OutMessages,
-	TArray<FString>& OutWarnings,
-	TArray<FString>& OutErrors,
-	TSet<FString>& OutAffectedFiles)
-{
-	// Safety check.
-	if (InRepositoryRoot.IsEmpty())
-	{
-		return false;
-	}
-
-	// Does the project exist?
-	TArray<FString> DummyMessages;
-	TArray<FString> DummyWarnings;
-	TArray<FString> DummyErrors;
-	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, TEXT("@1"), FString(), TArray<FString>{ TEXT("--bare") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles))
-	{
-		return false;
-	}
-
-	if (!LoreSourceControlAPI::RunRepositoryInfo(InRepositoryRoot, FString(), TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors))
-	{
-		return false;
-	}
-
-	const FDateTime TimeStarted = FDateTime::UtcNow();
-
-	// Stage and commit the current disk state as a temporary local revision so we can diff remote revisions against it.
-	// Fine if any of these fail - it'll end up restoring HEAD revision.
-	LoreSourceControlAPI::RunFileStage(InRepositoryRoot, TArray<FString>{ TEXT("--scan") }, TArray<FString>{ TEXT(".") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles);
-	LoreSourceControlAPI::RunRevisionCommit(InRepositoryRoot, TEXT("Temp"), TArray<FString>{ TEXT("--local") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles);
-
-	// Find a better revision to clone by diff'ing revisions against just committed revision that represents the disk state.
-	FString RevisionToClone;
-	int32   RevisionToCloneChanges = MAX_int32;
-	int64   RevisionToCloneNumber = 0;
-
-	const FString CurrentRevision = LoreSourceControlCached::GetCurrentRevisionId(InRepositoryRoot);
-	if (CurrentRevision.Len() > 0)
-	{
-		const int32 BatchSize = 256;
-
-		FScopedSlowTask SlowTask(0.f, LOCTEXT("LoreProjectEncounteredMissingUrc", "Restoring data directory for Revision Control. This can take a while..."));
-		SlowTask.Visibility = ESlowTaskVisibility::Important;
-		SlowTask.ForceRefresh();
-		SlowTask.MakeDialog();
-
-		TArray<int32> RevisionChanges;
-		FString       RevisionNext;
-		
-		bool bDone = false;
-		while (!bDone)
-		{
-			TArray<FLoreSourceControlSnapshotRef> Revisions;
-			if (!LoreSourceControlAPI::RunRevisionHistory(InRepositoryRoot, FString(), RevisionNext, BatchSize, 0, TArray<FString>{ TEXT("--remote") }, DummyMessages, DummyWarnings, DummyErrors, Revisions) || Revisions.Num() == 0)
-			{
-				break;
-			}
-
-			for (const FLoreSourceControlSnapshotRef& Revision : Revisions)
-			{
-				SlowTask.TickProgress();
-
-				const FString& SourceRevision = Revision->Id;
-				const FString& TargetRevision = CurrentRevision;
-
-				TArray<FString> Files;
-				TArray<FString> Actions;
-				if (LoreSourceControlAPI::RunRevisionDiff(InRepositoryRoot, SourceRevision, TargetRevision, TArray<FString>{ TEXT("--raw") }, DummyMessages, DummyWarnings, DummyErrors, Files, Actions))
-				{
-					// Check if this revision is a better match.
-					if (Files.Num() < RevisionToCloneChanges)
-					{
-						RevisionToClone = Revision->Id;
-						RevisionToCloneChanges = Files.Num();
-						RevisionToCloneNumber = Revision->Sequence;
-					}
-					if (Files.Num() == 0)
-					{
-						bDone = true;
-						break; // Perfect match.
-					}
-
-					// Check if we're diverging away from a match.
-					RevisionChanges.Add(Files.Num());
-
-					const int32 WindowSize = 20;
-					const int32 Num = RevisionChanges.Num();
-					if (Num >= WindowSize)
-					{
-						bool bWindowAscending = true;
-						for (int32 Index = 0; Index < WindowSize - 1; ++Index)
-						{
-							if (RevisionChanges[Num - Index - 1] < RevisionChanges[Num - Index - 2])
-							{
-								bWindowAscending = false;
-								break;
-							}
-						}
-
-						// Is the window ascending?
-						if (bWindowAscending)
-						{
-							// Is the window not all equal number of changes?
-							if (RevisionChanges[Num - 1] > RevisionChanges[Num - WindowSize])
-							{
-								bDone = true;
-								break; // Diverging away.
-							}
-						}
-					}
-				}
-			}
-
-			// Next batch.
-			RevisionNext = Revisions.Last()->ParentIdSelf;
-			bDone |= LoreSourceControlHelpers::IsEmptyOrZeros(RevisionNext); // Reached end.
-		}
-	}
-
-	// Make sure no pending tasks are left running before attempting to delete the data directory.
-	LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
-
-	// Make sure no pending stores are left open before attempting to delete the data directory.
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.Library.StoreKeepAliveSeconds")); ensure(CVar))
-	{
-		FPlatformProcess::Sleep(CVar->GetFloat() + 0.5f);
-	}
-
-	const FString DataDirectoryUrc = FPaths::Combine(InRepositoryRoot, TEXT(".urc"));
-	const FString DataDirectoryLore = FPaths::Combine(InRepositoryRoot, TEXT(".lore"));
-
-	bool bDeletedDataDirectory = true;
-	bDeletedDataDirectory &= FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*DataDirectoryUrc);
-	bDeletedDataDirectory &= FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*DataDirectoryLore);
-	if (!bDeletedDataDirectory)
-	{
-		UE_LOGF(LogSourceControl, Error, "Failed to restore data directory.");
-		return false;
-	}
-
-	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, RevisionToClone, FString(), TArray<FString>{ TEXT("--bare") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
-	{
-		UE_LOGF(LogSourceControl, Error, "Failed to restore data directory.");
-		return false;
-	}
-
-	FTimespan Taken = FDateTime::UtcNow() - TimeStarted;
-	UE_LOGF(LogSourceControl, Log, "Restored data directory to revision %lld - took %ls.", RevisionToCloneNumber, *Taken.ToString(TEXT("%m.%s:%f")));
-	return true;
-}
-
 bool IsRevisionOnRepository(
 	const FString& InRepositoryRoot,
 	const FString& InRevision,
@@ -1168,6 +1014,179 @@ bool IsRevisionSyncable(
 		}
 	}
 
+	return true;
+}
+
+bool Clone(
+	const FString& InRepositoryRoot,
+	const FString& InRepositoryUrl,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TSet<FString>& OutAffectedFiles)
+{
+	TArray<FString> DummyMessages;
+	TArray<FString> DummyWarnings;
+	TArray<FString> DummyErrors;
+
+	// Safety check.
+	if (InRepositoryRoot.IsEmpty())
+	{
+		return false;
+	}
+
+	// Does the project exist?
+	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, TEXT("@1"), FString(), TArray<FString>{ TEXT("--bare") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles))
+	{
+		return false;
+	}
+
+	if (!LoreSourceControlAPI::RunRepositoryInfo(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors))
+	{
+		return false;
+	}
+
+	const FDateTime TimeStarted = FDateTime::UtcNow();
+
+	FString RevisionToClone;
+	int32   RevisionToCloneChanges = MAX_int32;
+
+	// Find a marker that specifies the revision, which the remote may not have if it was never pushed.
+	FString RevisionMarker;
+	if (LoreSourceControlMarkers::Load(InRepositoryRoot, LoreSourceControlCached::GetLocalRepositoryId(InRepositoryRoot), RevisionMarker))
+	{
+		if (IsRevisionOnRepository(InRepositoryRoot, RevisionMarker, DummyMessages, DummyWarnings, DummyErrors))
+		{
+			RevisionToClone = RevisionMarker;
+		}
+	}
+
+	if (RevisionToClone.IsEmpty())
+	{
+		// Stage and commit the current disk state as a temporary local revision so we can diff remote revisions against it.
+		// Fine if any of these fail - it'll end up restoring HEAD revision.
+		if (!LoreSourceControlAPI::RunFileStage(InRepositoryRoot, TArray<FString>{ TEXT("--scan") }, TArray<FString>{ TEXT(".") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles))
+		{
+			// Not fatal.
+		}
+		if (!LoreSourceControlAPI::RunRevisionCommit(InRepositoryRoot, TEXT("Temp"), TArray<FString>{ TEXT("--local") }, DummyMessages, DummyWarnings, DummyErrors, OutAffectedFiles))
+		{
+			// Not fatal.
+		}
+	}
+
+	// Find a better revision to clone by diff'ing revisions against just committed revision that represents the disk state.
+	const FString CurrentRevision = LoreSourceControlCached::GetCurrentRevisionId(InRepositoryRoot);
+	if (RevisionToClone.IsEmpty() && CurrentRevision.Len() > 0)
+	{
+		const int32 BatchSize = 256;
+
+		FScopedSlowTask SlowTask(0.f, LOCTEXT("LoreProjectEncounteredMissingUrc", "Restoring data directory for Revision Control. This can take a while..."));
+		SlowTask.Visibility = ESlowTaskVisibility::Important;
+		SlowTask.ForceRefresh();
+		SlowTask.MakeDialog();
+
+		TArray<int32> RevisionChanges;
+		FString       RevisionNext;
+		
+		bool bDone = false;
+		while (!bDone)
+		{
+			TArray<FLoreSourceControlSnapshotRef> Revisions;
+			if (!LoreSourceControlAPI::RunRevisionHistory(InRepositoryRoot, FString(), RevisionNext, BatchSize, 0, TArray<FString>{ TEXT("--remote") }, DummyMessages, DummyWarnings, DummyErrors, Revisions) || Revisions.Num() == 0)
+			{
+				break;
+			}
+
+			for (const FLoreSourceControlSnapshotRef& Revision : Revisions)
+			{
+				SlowTask.TickProgress();
+
+				const FString& SourceRevision = Revision->Id;
+				const FString& TargetRevision = CurrentRevision;
+
+				TArray<FString> Files;
+				TArray<FString> Actions;
+				if (LoreSourceControlAPI::RunRevisionDiff(InRepositoryRoot, SourceRevision, TargetRevision, TArray<FString>{ TEXT("--raw") }, DummyMessages, DummyWarnings, DummyErrors, Files, Actions))
+				{
+					// Check if this revision is a better match.
+					if (Files.Num() < RevisionToCloneChanges)
+					{
+						RevisionToClone = Revision->Id;
+						RevisionToCloneChanges = Files.Num();
+					}
+					if (Files.Num() == 0)
+					{
+						bDone = true;
+						break; // Perfect match.
+					}
+
+					// Check if we're diverging away from a match.
+					RevisionChanges.Add(Files.Num());
+
+					const int32 WindowSize = 20;
+					const int32 Num = RevisionChanges.Num();
+					if (Num >= WindowSize)
+					{
+						bool bWindowAscending = true;
+						for (int32 Index = 0; Index < WindowSize - 1; ++Index)
+						{
+							if (RevisionChanges[Num - Index - 1] < RevisionChanges[Num - Index - 2])
+							{
+								bWindowAscending = false;
+								break;
+							}
+						}
+
+						// Is the window ascending?
+						if (bWindowAscending)
+						{
+							// Is the window not all equal number of changes?
+							if (RevisionChanges[Num - 1] > RevisionChanges[Num - WindowSize])
+							{
+								bDone = true;
+								break; // Diverging away.
+							}
+						}
+					}
+				}
+			}
+
+			// Next batch.
+			RevisionNext = Revisions.Last()->ParentIdSelf;
+			bDone |= LoreSourceControlHelpers::IsEmptyOrZeros(RevisionNext); // Reached end.
+		}
+	}
+
+	// Make sure no pending tasks are left running before attempting to delete the data directory.
+	LoreSourceControlAPI::RunRepositoryFlush(InRepositoryRoot, TArray<FString>(), DummyMessages, DummyWarnings, DummyErrors);
+
+	// Make sure no pending stores are left open before attempting to delete the data directory.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Lore.Library.StoreKeepAliveSeconds")); ensure(CVar))
+	{
+		FPlatformProcess::Sleep(CVar->GetFloat() + 0.5f);
+	}
+
+	const FString DataDirectoryUrc = FPaths::Combine(InRepositoryRoot, TEXT(".urc"));
+	const FString DataDirectoryLore = FPaths::Combine(InRepositoryRoot, TEXT(".lore"));
+
+	bool bDeletedDataDirectory = true;
+	bDeletedDataDirectory &= FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*DataDirectoryUrc);
+	bDeletedDataDirectory &= FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*DataDirectoryLore);
+	if (!bDeletedDataDirectory)
+	{
+		UE_LOGF(LogSourceControl, Error, "Failed to restore data directory.");
+		return false;
+	}
+
+	if (!LoreSourceControlAPI::RunRepositoryClone(InRepositoryRoot, InRepositoryUrl, RevisionToClone, FString(), TArray<FString>{ TEXT("--bare") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+	{
+		UE_LOGF(LogSourceControl, Error, "Failed to restore data directory.");
+		return false;
+	}
+
+	FTimespan Taken = FDateTime::UtcNow() - TimeStarted;
+	UE_LOGF(LogSourceControl, Log, "Restored data directory to revision '%ls' - took %ls.", *RevisionToClone, *Taken.ToString(TEXT("%m.%s:%f")));
 	return true;
 }
 
@@ -1851,8 +1870,8 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 
 	// Make sure the repository exists and can be queried.
-	// This also caches the default branch id and default branch name.
-	if (!LoreSourceControlAPI::RunRepositoryInfo(InContext.RepositoryRoot, FString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	// This also caches the repository id, default branch id and default branch name.
+	if (!LoreSourceControlAPI::RunRepositoryInfo(InContext.RepositoryRoot, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 	{
 	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectInfoError")));
@@ -3042,6 +3061,11 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
 	}
 
+	if (bCommitSuccessful && bPushSuccessful && !bCommitTransient)
+	{
+		LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot, CreatedRevisionId);
+	}
+
 	OutContext.AffectedFiles.Append(InContext.Files);
 	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
@@ -3932,10 +3956,12 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
 		LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, /*bRewound*/false);
+		LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot, SyncedRevisionId);
 	}
 	else
 	{
 		LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, SyncedRevisionId != HeadRevisionId && SyncedRevisionId != FString());
+		LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot, SyncedRevisionId);
 	}
 
 	if (OutContext.States.Num() > 0)
@@ -5104,7 +5130,7 @@ bool FLoreCloneWorker::ExecuteRepository(const FRepositoryInputContext& InContex
 		return OutContext.bCommandSuccessful;
 	}
 
-	if (!LoreSourceControlAPI::RunRepositoryInfo(RepositoryRoot, FString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+	if (!LoreSourceControlAPI::RunRepositoryInfo(RepositoryRoot, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 	{
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
@@ -5290,7 +5316,7 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 	else
 	{
-		if (!LoreSourceControlAPI::RunRepositoryInfo(InContext.RepositoryRoot, FString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
+		if (!LoreSourceControlAPI::RunRepositoryInfo(InContext.RepositoryRoot, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 		{
 			OutContext.bCommandSuccessful = false;
 			return OutContext.bCommandSuccessful;
@@ -6122,8 +6148,6 @@ bool FLoreRestoreWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		return OutContext.bCommandSuccessful;
 	}
 
-	LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
-
 	const FString CreatedRevisionId = LoreSourceControlCached::GetCurrentRevisionId(InContext.RepositoryRoot);
 	const uint64  CreatedRevisionNumber = LoreSourceControlCached::GetRevisionNumber(CreatedRevisionId);
 
@@ -6132,6 +6156,9 @@ bool FLoreRestoreWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}
+
+	LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
+	LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot, CreatedRevisionId);
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
@@ -6567,6 +6594,16 @@ bool FLoreBranchPushWorker::ExecuteRepository(const FRepositoryInputContext& InC
 		OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchPush(InContext.RepositoryRoot, Branch, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages);
 	}
 
+	if (OutContext.bCommandSuccessful)
+	{
+		const FString CurrentBranchId = LoreSourceControlCached::GetBranchId(InContext.RepositoryRoot);
+		const FString CurrentBranchName = LoreSourceControlCached::GetBranchName(InContext.RepositoryRoot, CurrentBranchId);
+		if (Branch.IsEmpty() || Branch == CurrentBranchId || Branch == CurrentBranchName)
+		{
+			LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot);
+		}
+	}
+
 	return OutContext.bCommandSuccessful;
 }
 
@@ -6964,6 +7001,7 @@ bool FLoreBranchCreateWorker::ExecuteRepository(const FRepositoryInputContext& I
 	}
 
 	LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
+	LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot);
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 
@@ -7097,6 +7135,7 @@ bool FLoreBranchSwitchWorker::ExecuteRepository(const FRepositoryInputContext& I
 	LoreSourceControlHelpers::CacheLockState(InContext.RepositoryRoot, Locks, OutContext.States);
 
 	LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
+	LoreSourceControlCached::SetLocalMarker(InContext.RepositoryRoot);
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
 

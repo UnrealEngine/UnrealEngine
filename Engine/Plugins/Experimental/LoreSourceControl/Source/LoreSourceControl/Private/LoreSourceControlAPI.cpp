@@ -4,6 +4,7 @@
 #include "LoreSourceControlCached.h"
 #include "LoreSourceControlCVars.h"
 #include "LoreSourceControlGuidCache.h"
+#include "LoreSourceControlMarkers.h"
 #include "LoreSourceControlRevision.h"
 #include "LoreSourceControlProgress.h"
 #include "LoreSourceControlModule.h"
@@ -6319,7 +6320,6 @@ bool RunRepositoryMinimalState(
 
 bool RunRepositoryInfo(
 	const FString& InRepositoryRoot,
-	const FString& InRepositoryUrl,
 	const TArray<FString>& InParameters,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
@@ -6330,13 +6330,15 @@ bool RunRepositoryInfo(
 	{
 		FScopedCall Call(ANSI_TO_TCHAR(__FUNCTION__));
 
+		FString RepositoryId;
 		FString DefaultBranchId;
 		FString DefaultBranchName;
 
-		const auto Handler = [&DefaultBranchId, &DefaultBranchName](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&RepositoryId, &DefaultBranchId, &DefaultBranchName](FLoreEventView Event, uint64 UserContext)
 		{
 			if (FLoreRepositoryDataEventDataView RepositoryEvent = Event.AsRepositoryData())
 			{
+				RepositoryId = RepositoryEvent.GetId().ToString();
 				DefaultBranchId = RepositoryEvent.GetDefaultBranch().ToString();
 				DefaultBranchName = RepositoryEvent.GetDefaultBranchName().ToString();
 			}
@@ -6348,7 +6350,6 @@ bool RunRepositoryInfo(
 			.SetLocal(InParameters.Contains(TEXT("--local")));
 
 		FLoreRepositoryInfoArgs Args{};
-		Args.SetRepositoryUrl(InRepositoryUrl);
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
@@ -6365,6 +6366,7 @@ bool RunRepositoryInfo(
 
 		LoreSourceControlCached::Lock.Lock();
 		{
+			LoreSourceControlCached::LocalRepositoryId.Emplace(InRepositoryRoot, RepositoryId);
 			LoreSourceControlCached::DefaultBranchId.Emplace(InRepositoryRoot, DefaultBranchId);
 			LoreSourceControlCached::DefaultBranchName.Emplace(InRepositoryRoot, DefaultBranchName);
 		}
@@ -8660,6 +8662,18 @@ void Reset()
 void SetLocalRewound(const FString& InRepositoryRoot, bool bRewound)
 {
 	Helpers::UpdateRewoundCache(InRepositoryRoot, bRewound);
+}
+
+void SetLocalMarker(const FString& InRepositoryRoot, const FString& InRevisionId /* = FString() */)
+{
+	const FString BranchId = GetBranchId(InRepositoryRoot);
+	const FString RevisionId = InRevisionId.IsEmpty() ? GetCurrentRevisionId(InRepositoryRoot) : InRevisionId;
+	const FString RepositoryId = GetLocalRepositoryId(InRepositoryRoot);
+	if (!BranchId.IsEmpty() && !RevisionId.IsEmpty() && !RepositoryId.IsEmpty())
+	{
+		const FString Revision = BranchId + TEXT("@") + RevisionId;
+		LoreSourceControlMarkers::Save(InRepositoryRoot, RepositoryId, Revision);
+	}
 }
 
 FString GetUserId()
