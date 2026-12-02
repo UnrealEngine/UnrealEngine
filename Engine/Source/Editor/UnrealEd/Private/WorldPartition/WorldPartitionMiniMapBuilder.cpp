@@ -217,8 +217,8 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 
 	// Compute relevant UV space for the minimap
 	{
-		FVector2D TexturePOW2ScaleFactor = FVector2D((float)MinimapImageSizeX / FMath::RoundUpToPowerOfTwo(MinimapImageSizeX),
-			(float)MinimapImageSizeY / FMath::RoundUpToPowerOfTwo(MinimapImageSizeY));
+		FVector2D TexturePOW2ScaleFactor = FVector2D((float)MinimapImageSizeX / FMath::Max(1u, FMath::RoundUpToPowerOfTwo(MinimapImageSizeX)),
+			(float)MinimapImageSizeY / FMath::Max(1u, FMath::RoundUpToPowerOfTwo(MinimapImageSizeY)));
 
 		WorldMiniMap->UVOffset.Min = FVector2d(0, 0);
 		WorldMiniMap->UVOffset.Max = TexturePOW2ScaleFactor;
@@ -258,7 +258,8 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 		WorldMiniMap->MiniMapNonVTTexture->VirtualTextureStreaming = false;
 		WorldMiniMap->MiniMapNonVTTexture->PostEditChange();
 
-		const FVector2D NonVTPOW2ScaleFactor((float)NonVTSizeX / FMath::RoundUpToPowerOfTwo(NonVTSizeX), (float)NonVTSizeY / FMath::RoundUpToPowerOfTwo(NonVTSizeY));
+		const FVector2D NonVTPOW2ScaleFactor((float)NonVTSizeX / FMath::Max(1u, FMath::RoundUpToPowerOfTwo(NonVTSizeX)),
+			(float)NonVTSizeY / FMath::Max(1u, FMath::RoundUpToPowerOfTwo(NonVTSizeY)));
 		WorldMiniMap->MiniMapNonVTUVOffset.Min = FVector2D(0, 0);
 		WorldMiniMap->MiniMapNonVTUVOffset.Max = NonVTPOW2ScaleFactor;
 		WorldMiniMap->MiniMapNonVTUVOffset.bIsValid = true;
