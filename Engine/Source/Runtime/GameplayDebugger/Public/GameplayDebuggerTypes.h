@@ -56,6 +56,9 @@ public:
 	/** default position of cursor */
 	float DefaultX, DefaultY;
 
+	/** when false, Print and Printf still advance the cursor but draw nothing (PrintAt restores it), DrawItem and DrawIcon do nothing; draws made directly on Canvas are unaffected */
+	bool bCanvasDrawingEnabled = true;
+
 	/** Whether DrawData runs for a text capture rather than for the HUD; world debug draws made during a capture would linger on screen. */
 	bool IsCapturing() const { return CapturedLines != nullptr; }
 

@@ -1016,7 +1016,7 @@ bool FGameplayDebuggerCanvasContext::IsLocationVisible(const FVector& Location) 
 void FGameplayDebuggerCanvasContext::DrawItem(FCanvasItem& Item, float PosX, float PosY)
 {
 	UCanvas* CanvasOb = Canvas.Get();
-	if (CanvasOb && !CapturedLines)
+	if (CanvasOb && bCanvasDrawingEnabled && !CapturedLines)
 	{
 		CanvasOb->DrawItem(Item, PosX, PosY);
 	}
@@ -1025,7 +1025,7 @@ void FGameplayDebuggerCanvasContext::DrawItem(FCanvasItem& Item, float PosX, flo
 void FGameplayDebuggerCanvasContext::DrawIcon(const FColor& Color, const FCanvasIcon& Icon, float PosX, float PosY, float Scale)
 {
 	UCanvas* CanvasOb = Canvas.Get();
-	if (CanvasOb && !CapturedLines)
+	if (CanvasOb && bCanvasDrawingEnabled && !CapturedLines)
 	{
 		CanvasOb->SetDrawColor(Color);
 		CanvasOb->DrawIcon(Icon, PosX, PosY, Scale);

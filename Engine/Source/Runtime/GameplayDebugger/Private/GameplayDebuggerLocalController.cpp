@@ -43,6 +43,22 @@ bool UGameplayDebuggerLocalController::bConsoleCommandsEnabled = true;
 bool UGameplayDebuggerLocalController::bConsoleCommandsEnabled = false;
 #endif
 
+#if WITH_GAMEPLAY_DEBUGGER_MENU
+namespace UE::GameplayDebugger::Private
+{
+	bool bShowHeader = true;
+	bool bShowCategoryText = true;
+
+	/** extra top padding in simulate mode, keeps the text below the editor viewport toolbar */
+	constexpr float SimulateModePaddingTop = 30.0f;
+
+	FAutoConsoleVariableRef CVars_LocalController[] = {
+		FAutoConsoleVariableRef(TEXT("gdt.ShowHeader"), bShowHeader, TEXT("Draw the gameplay debugger header (categories, debug actor, key hints)."), ECVF_Default),
+		FAutoConsoleVariableRef(TEXT("gdt.ShowCategoryText"), bShowCategoryText, TEXT("Draw category headers and anything categories draw through the canvas context (text, shape labels, icons). World shapes are drawn either way, and so are labels a category draws through its own scene proxy (such as EQS item labels)."), ECVF_Default)
+	};
+}
+#endif // WITH_GAMEPLAY_DEBUGGER_MENU
+
 UGameplayDebuggerLocalController::UGameplayDebuggerLocalController(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	bSimulateMode = false;
@@ -265,14 +281,27 @@ void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerContr
 
 	FGameplayDebuggerCanvasContext CanvasContext(Canvas, HUDFont);
 	CanvasContext.CursorX = CanvasContext.DefaultX = PaddingLeft;
-	CanvasContext.CursorY = CanvasContext.DefaultY = PaddingTop;
+	CanvasContext.CursorY = CanvasContext.DefaultY = PaddingTop + (bSimulateMode ? UE::GameplayDebugger::Private::SimulateModePaddingTop : 0.0f);
 
 	CanvasContext.FontRenderInfo.bEnableShadow = bEnableTextShadow;
 
 	CanvasContext.PlayerController = ReplicationOwner;
 	CanvasContext.World = ReplicationOwner ? ReplicationOwner->GetWorld() : CachedReplicator->GetWorld();
 
-	DrawHeader(CanvasContext);
+#if WITH_EDITOR
+	if (bSimulateMode)
+	{
+		// reactivate editor mode when this is being drawn = show flag is set
+		FGameplayDebuggerModule::OnDebuggerEdModeActivation.Broadcast();
+	}
+#endif // WITH_EDITOR
+
+	if (UE::GameplayDebugger::Private::bShowHeader)
+	{
+		DrawHeader(CanvasContext);
+	}
+
+	CanvasContext.bCanvasDrawingEnabled = UE::GameplayDebugger::Private::bShowCategoryText;
 
 	if (DataPackMap.Num() != NumCategories)
 	{
@@ -322,7 +351,7 @@ void UGameplayDebuggerLocalController::DrawHeader(FGameplayDebuggerCanvasContext
 	const int32 NumExtensionRows = (NumExtensions > 0) ? 1 : 0;
 	const float DPIScale = CanvasContext.Canvas->GetDPIScale();
 	const float CanvasSizeX = (CanvasContext.Canvas->SizeX / DPIScale) - PaddingLeft - PaddingRight;
-	const float UsePaddingTop = PaddingTop + (bSimulateMode ? 30.0f : 0);
+	const float UsePaddingTop = PaddingTop + (bSimulateMode ? UE::GameplayDebugger::Private::SimulateModePaddingTop : 0.0f);
 	
 	const float BackgroundPadding = 5.0f;
 	const float BackgroundPaddingBothSides = BackgroundPadding * 2.0f;
@@ -352,11 +381,6 @@ void UGameplayDebuggerLocalController::DrawHeader(FGameplayDebuggerCanvasContext
 	if (bSimulateMode)
 	{
 		CanvasContext.Printf(TEXT("Clear {yellow}DebugAI{white} show flag to close, use %s to toggle categories."), *CategoryKeysDesc);
-
-		// reactivate editor mode when this is being drawn = show flag is set
-#if WITH_EDITOR
-	FGameplayDebuggerModule::OnDebuggerEdModeActivation.Broadcast();
-#endif // WITH_EDITOR
 	}
 	else
 	{
