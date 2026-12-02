@@ -77,6 +77,11 @@ public class LiveLinkHubTarget : TargetRules
 			// nodes fail to import and the Blueprint compile fails in the LLH DDC step.
 			"Cascade",
 
+			// Agent access over MCP: execute_python comes from EditorToolset; advertised toolsets are filtered in DefaultGame.ini.
+			"ModelContextProtocol",
+			"ToolsetRegistry",
+			"EditorToolset",
+
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
