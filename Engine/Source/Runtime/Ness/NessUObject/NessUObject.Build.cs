@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64")]
 public class NessUObject : ModuleRules
 {
 	public NessUObject(ReadOnlyTargetRules Target) : base(Target)

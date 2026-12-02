@@ -7,15 +7,11 @@
 	"CreatedByURL": "https://epicgames.com",
 	"EnabledByDefault": false,
 	"IsExperimentalVersion": true,
-	"SupportedTargetPlatforms": [
-		"Win64"
-	],
 	"Modules": [
 		{
 			"Name": "NessEngine",
 			"Type": "Runtime",
-			"LoadingPhase": "EarliestPossible",
-			"PlatformAllowList": [ "Win64" ]
+			"LoadingPhase": "EarliestPossible"
 		}
 	],
 	"Plugins": [

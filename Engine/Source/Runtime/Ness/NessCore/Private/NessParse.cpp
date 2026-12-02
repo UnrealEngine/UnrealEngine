@@ -158,11 +158,16 @@ TOptional<T> ParseHex(FUtf8StringView String)
 template<Arithmetic T> 
 TOptional<T> Parse(FUtf8StringView String) requires (std::is_floating_point_v<T>)
 {
+#if defined(__cpp_lib_to_chars) || (defined(_LIBCPP_AVAILABILITY_HAS_FROM_CHARS_FLOATING_POINT) && _LIBCPP_AVAILABILITY_HAS_FROM_CHARS_FLOATING_POINT)
 	const char* First = reinterpret_cast<const char*>(String.GetData());
 	const char* Last = First + String.Len();
 	T Out;
 	std::from_chars_result Result = std::from_chars(First, Last, Out, std::chars_format::general);
 	return Result.ec == std::errc{} ? Out : TOptional<T>{ NullOpt };
+#else
+	unimplemented(); // Todo: Replace with an explicit third party lib for optimized cross-platform float parsing
+	return NullOpt;
+#endif
 }
 
 template<>

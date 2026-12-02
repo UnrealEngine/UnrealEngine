@@ -6,6 +6,7 @@
 #include "NessBuild.h"
 #include "NessLoadMember.h"
 #include "NessSave.h"
+#include "Concepts/SameAs.h"
 #include "Delegates/IntegerSequence.h"
 
 namespace Ness
@@ -22,7 +23,7 @@ template<class T, Enumeration Kind, class Base, uint32 Num = static_cast<uint32>
 struct TChoiceBinding : Base
 {
 	static_assert(std::is_base_of_v<ICustomBinding, Base>, "The base of a choice binding must derive from ICustomBinding");
-	static_assert(requires (const T& Src) { { Base::GetKind(Src) } -> std::same_as<Kind>; }, "The base of a choice binding must have a static GetKind(const T&) that returns the enum");
+	static_assert(requires (const T& Src) { { Base::GetKind(Src) } -> ::UE::CSameAs<Kind>; }, "The base of a choice binding must have a static GetKind(const T&) that returns the enum");
 
 	using Type = T;
 	static constexpr EMemberPresence Occupancy = EMemberPresence::RequireAll;

@@ -27,7 +27,7 @@ struct TMemberSpec
 	static constexpr bool bInnermostStaticId =  !(Arithmetic<InnermostT> || bInnermostDynamicStruct);
 	static constexpr bool bInnermostStaticStruct = !(LeafType<InnermostT> || bInnermostDynamicStruct);
 	static constexpr FMemberType ReflectedInnermost = bInnermostDynamicStruct ? DynamicStructType : ReflectInnermostType<InnermostT>();
-	static constexpr FMemberType ReflectedTypes[] = {(FMemberType(Rs))..., ReflectedInnermost};
+	static constexpr std::array<FMemberType, sizeof...(Rs) + 1> ReflectedTypes = {(FMemberType(Rs))..., ReflectedInnermost};
 
 	static TConstArrayView<ESizeType> GetRanges()
 	{

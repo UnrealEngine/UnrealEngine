@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-// All platforms so platform extensions can build it, NessUObjectTests.Build.cs only adds the Ness modules where they're supported
+// All platforms so platform extensions can build it
 [SupportedPlatforms(UnrealPlatformClass.All)]
 public class NessUObjectTestsTarget : TestTargetRules
 {

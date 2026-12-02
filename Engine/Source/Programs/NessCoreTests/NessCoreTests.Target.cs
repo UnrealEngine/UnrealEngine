@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-// All platforms so platform extensions can build it, NessCoreTests.Build.cs only adds NessCore where it's supported
+// All platforms so platform extensions can build it
 [SupportedPlatforms(UnrealPlatformClass.All)]
 public class NessCoreTestsTarget : TestTargetRules
 {

@@ -9,6 +9,7 @@
 #include "NessSave.h"
 #include "NessSpecifyMember.h"
 #include "NessVisitMember.h"
+#include "Concepts/SameAs.h"
 #include "Misc/Optional.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -134,7 +135,8 @@ class TOut : protected FOutMemberBase
 public:
 	static constexpr bool bDynamic = std::is_same_v<T, FDynamicStruct>;
 
-	using FOutMemberBase::FOutMemberBase;
+	// Not inherited from FOutMemberBase since older clang then fails with a false -Walign-mismatch
+	explicit TOut(FOutMember& InRef) : FOutMemberBase(InRef) {}
 
 	// Save all members
 	inline void SaveFull(const T& Struct) requires (!bDynamic)
@@ -177,9 +179,10 @@ template<LeafType T>
 class TOut<T> : protected FOutMemberBase
 {
 public:
-	using FOutMemberBase::FOutMemberBase;
+	// Not inherited from FOutMemberBase since older clang then fails with a false -Walign-mismatch
+	explicit TOut(FOutMember& InRef) : FOutMemberBase(InRef) {}
 
-	inline void operator=(std::same_as<T> auto Value)
+	inline void operator=(::UE::CSameAs<T> auto Value)
 	{
 		Ref.Assign({.Leaf = ValueCast(Value)});
 	}
@@ -270,7 +273,7 @@ public:
 	~TFiller() { check(Pos == Super::Num()); }
 
 	template<class InT>
-	TFiller& operator<<(InT&& Item) requires (N == 1 && LeafType<T> && std::same_as<std::remove_cvref_t<InT>, T>)
+	TFiller& operator<<(InT&& Item) requires (N == 1 && LeafType<T> && ::UE::CSameAs<std::remove_cv_t<std::remove_reference_t<InT>>, T>)
 	{
 		Super::operator[](Pos++) = Forward<InT>(Item);
 		return *this;
@@ -689,7 +692,7 @@ namespace Private
 template<class Spec>
 inline constexpr auto BuiltTypes = []
 {
-	std::array<FMemberType, Spec::NumRanges + 1> Out = std::to_array(Spec::ReflectedTypes);
+	std::array<FMemberType, Spec::NumRanges + 1> Out = Spec::ReflectedTypes;
 	if (Spec::bInnermostDynamicStruct)
 	{
 		Out[Spec::NumRanges] = DefaultStructType;
@@ -769,12 +772,20 @@ struct TMemberwiseBase
 	static constexpr uint16 NumInnerIds = InnerIdIndices[NumMembers];
 
 	UE_NO_UNIQUE_ADDRESS std::array<FMemberId, NumNamed>	MemberIds;
-	UE_NO_UNIQUE_ADDRESS std::array<FInnerId, NumInnerIds>	InnerIds;
+	// FNoId if there are no inner ids, some standard libraries can't construct std::array<T, 0> unless T is default constructible
+	UE_NO_UNIQUE_ADDRESS std::conditional_t<NumInnerIds == 0, FNoId, std::array<FInnerId, NumInnerIds>>	InnerIds;
 
 	// FInnerId lacks a default constructor, make dummy ids that InitSuper() and InitMember() overwrite
 	static constexpr auto MakeDummyInnerIds = []<uint16... Is>(TIntegerSequence<uint16, Is...>)
 	{
-		return std::array<FInnerId, sizeof...(Is)>{ ((void)Is, FInnerId(FStructId()))... };
+		if constexpr (sizeof...(Is) == 0)
+		{
+			return NoId;
+		}
+		else
+		{
+			return std::array<FInnerId, sizeof...(Is)>{ ((void)Is, FInnerId(FStructId()))... };
+		}
 	};
 
 	TMemberwiseBase(TCustomSpecifier<Ids, NumNamed>& Spec)
@@ -1124,7 +1135,7 @@ struct TMemberwiseBinding : TMemberwiseBase<Serializer>, ICustomBinding
 		if constexpr (requires { M::Pointer_; })
 		{
 			using Innermost = typename Spec::InnermostType;
-			if constexpr (Spec::NumRanges == 0 && Spec::bInnermostStaticStruct && std::is_same_v<std::remove_cvref_t<decltype(Op.Src.*M::Pointer_)>, Innermost>)
+			if constexpr (Spec::NumRanges == 0 && Spec::bInnermostStaticStruct && std::is_same_v<std::remove_cv_t<std::remove_reference_t<decltype(Op.Src.*M::Pointer_)>>, Innermost>)
 			{
 				// A struct member that is saved as its own type can be delta-saved from the same member of the baseline
 				if (Op.Base)
@@ -1401,7 +1412,7 @@ struct TMemberwiseBinding : TMemberwiseBase<Serializer>, ICustomBinding
 			const auto& A = Op.A.*M::Pointer_;
 			const auto& B = Op.B.*M::Pointer_;
 			bool bDiff;
-			if constexpr (Arithmetic<std::remove_cvref_t<decltype(A)>>)
+			if constexpr (Arithmetic<std::remove_cv_t<std::remove_reference_t<decltype(A)>>>)
 			{
 				bDiff = DiffLeaves(A, B);
 			}

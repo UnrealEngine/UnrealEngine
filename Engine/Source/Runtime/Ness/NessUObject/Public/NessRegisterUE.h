@@ -4,6 +4,7 @@
 
 #include "NessDeclare.h"
 #include "NessIndexUE.h"
+#include "Concepts/SameAs.h"
 #include <string_view>
 
 #define UE_API NESSUOBJECT_API
@@ -12,7 +13,7 @@ namespace Ness::UE::Macro // Private helpers for UE_NESS_ bind macros
 
 // USTRUCT that is reflected itself, unlike a non-USTRUCT that inherits StaticStruct() from a USTRUCT super like UEdGraphPin does
 template<class T>
-concept ReflectedStruct = ::UE::CUScriptStruct<T> && (!requires { typename T::ThisClass; } || std::same_as<typename T::ThisClass, T>);
+concept ReflectedStruct = ::UE::CUScriptStruct<T> && (!requires { typename T::ThisClass; } || ::UE::CSameAs<typename T::ThisClass, T>);
 
 // Type that UE already reflects and Ness already names, i.e. a USTRUCT or UCLASS
 template<class T>
@@ -53,7 +54,7 @@ UE_API void			CheckSchemaBound(FBindId Id);
 template<Enumeration E, SIZE_T N, class NamesType>
 FEnumId DeclareEnum(FEnumId Id, EEnumMode Mode, const NamesType& Names, const E (&Constants)[N])
 {
-	static_assert(std::size(Names) == N);
+	static_assert(std::tuple_size_v<NamesType> == N);
 	FEnumerator Enumerators[N];
 	for (SIZE_T Idx = 0; Idx < N; ++Idx)
 	{

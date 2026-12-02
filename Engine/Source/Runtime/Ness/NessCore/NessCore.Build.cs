@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64")]
 public class NessCore : ModuleRules
 {
 	public NessCore(ReadOnlyTargetRules Target) : base(Target)
