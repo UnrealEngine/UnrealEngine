@@ -21,6 +21,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialBuildData.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -113,7 +114,7 @@ namespace UE::MaterialBakeTool::Tests
 	static void ConnectConstant(UMaterial& Material, FExpressionInput& Input, float Value)
 	{
 		UMaterialExpressionConstant* Expression = NewConstant(Material, Value);
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Input.Connect(0, Expression);
 	}
 
@@ -121,7 +122,7 @@ namespace UE::MaterialBakeTool::Tests
 	{
 		UMaterialExpressionConstant3Vector* Expression = NewObject<UMaterialExpressionConstant3Vector>(&Material);
 		Expression->Constant = Value;
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Input.Connect(0, Expression);
 	}
 
@@ -131,7 +132,7 @@ namespace UE::MaterialBakeTool::Tests
 		Expression->ParameterName = ParameterName;
 		Expression->DefaultValue = DefaultValue;
 		Expression->ExpressionGUID = FGuid::NewGuid();
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Input.Connect(0, Expression);
 	}
 
@@ -141,7 +142,7 @@ namespace UE::MaterialBakeTool::Tests
 		Expression->ParameterName = ParameterName;
 		Expression->DefaultValue = DefaultValue;
 		Expression->ExpressionGUID = FGuid::NewGuid();
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Input.Connect(0, Expression);
 	}
 
@@ -150,8 +151,8 @@ namespace UE::MaterialBakeTool::Tests
 	{
 		UMaterialExpressionConstant* TrueExpression = NewConstant(Material, TrueValue);
 		UMaterialExpressionConstant* FalseExpression = NewConstant(Material, FalseValue);
-		Material.GetExpressionCollection().AddExpression(TrueExpression);
-		Material.GetExpressionCollection().AddExpression(FalseExpression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TrueExpression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(FalseExpression);
 
 		UMaterialExpressionStaticSwitchParameter* Switch = NewObject<UMaterialExpressionStaticSwitchParameter>(&Material);
 		Switch->ParameterName = ParameterName;
@@ -159,7 +160,7 @@ namespace UE::MaterialBakeTool::Tests
 		Switch->ExpressionGUID = FGuid::NewGuid();
 		Switch->A.Connect(0, TrueExpression);
 		Switch->B.Connect(0, FalseExpression);
-		Material.GetExpressionCollection().AddExpression(Switch);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Switch);
 		Input.Connect(0, Switch);
 	}
 
@@ -171,7 +172,7 @@ namespace UE::MaterialBakeTool::Tests
 		Expression->Texture = DefaultTexture;
 		Expression->SamplerType = SAMPLERTYPE_LinearColor;
 		Expression->ExpressionGUID = FGuid::NewGuid();
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Input.Connect(0, Expression);
 	}
 
@@ -193,7 +194,7 @@ namespace UE::MaterialBakeTool::Tests
 	static void ConnectFunctionCall(UMaterial& Material, FExpressionInput& Input, UMaterialFunction& Function)
 	{
 		UMaterialExpressionMaterialFunctionCall* Call = NewObject<UMaterialExpressionMaterialFunctionCall>(&Material);
-		Material.GetExpressionCollection().AddExpression(Call);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Call);
 		Call->SetMaterialFunction(&Function);
 		Input.Connect(0, Call);
 	}
@@ -1724,16 +1725,16 @@ bool FMaterialBakeToolFailedStaticPermutationTest::RunTest(const FString& Parame
 	UMaterial* Material = NewTestMaterial();
 	UMaterialExpressionConstant4Vector* Vector = NewObject<UMaterialExpressionConstant4Vector>(Material);
 	Vector->Constant = FLinearColor(0.2f, 0.3f, 0.4f, 1.0f);
-	Material->GetExpressionCollection().AddExpression(Vector);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Vector);
 	UMaterialExpressionConstant* Scalar = NewConstant(*Material, 0.1f);
-	Material->GetExpressionCollection().AddExpression(Scalar);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Scalar);
 	UMaterialExpressionAppendVector* InvalidExpression = NewObject<UMaterialExpressionAppendVector>(Material);
 	InvalidExpression->A.Connect(0, Vector);
 	InvalidExpression->B.Connect(0, Scalar);
-	Material->GetExpressionCollection().AddExpression(InvalidExpression);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(InvalidExpression);
 
 	UMaterialExpressionConstant* ValidExpression = NewConstant(*Material, 0.4f);
-	Material->GetExpressionCollection().AddExpression(ValidExpression);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ValidExpression);
 
 	UMaterialExpressionStaticSwitchParameter* Switch = NewObject<UMaterialExpressionStaticSwitchParameter>(Material);
 	Switch->ParameterName = TEXT("Bake Invalid Branch");
@@ -1741,7 +1742,7 @@ bool FMaterialBakeToolFailedStaticPermutationTest::RunTest(const FString& Parame
 	Switch->ExpressionGUID = FGuid::NewGuid();
 	Switch->A.Connect(0, InvalidExpression);
 	Switch->B.Connect(0, ValidExpression);
-	Material->GetExpressionCollection().AddExpression(Switch);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Switch);
 	Material->GetEditorOnlyData()->Roughness.Connect(0, Switch);
 	CompileMaterial(*Material);
 	const FMaterialResource* BaseResource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -2654,7 +2655,7 @@ bool FMaterialBakeToolPropertyUseValidationTest::RunTest(const FString& Paramete
 	{
 		UMaterial* Material = NewTestMaterial();
 		UMaterialExpressionSubstrateSlabBSDF* Slab = NewObject<UMaterialExpressionSubstrateSlabBSDF>(Material);
-		Material->GetExpressionCollection().AddExpression(Slab);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Slab);
 		Material->GetEditorOnlyData()->FrontMaterial.Connect(0, Slab);
 		CompileMaterial(*Material);
 		const EMaterialProperty Properties[] = { MP_BaseColor, MP_Normal, MP_EmissiveColor, MP_Opacity };

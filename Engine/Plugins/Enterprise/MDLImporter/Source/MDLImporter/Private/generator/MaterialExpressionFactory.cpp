@@ -16,6 +16,7 @@
 #include "mdl/ApiContext.h"
 
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialBuildData.h"
 
 MDLSDK_INCLUDES_START
 #include "Materials/MaterialExpressionArctangent2.h"
@@ -806,7 +807,7 @@ namespace Generator
 				check(FunctionName == TEXT("operator[](<0>[],int)") || FunctionName == TEXT("operator[](%3C0%3E[],int)"));
 
 				const int32 Index = (int32)Cast<UMaterialExpressionConstant>(Inputs[1].GetExpressionUnused())->R;
-				CurrentMaterial->GetExpressionCollection().RemoveExpression(Inputs[1].GetExpressionUnused());
+				CurrentMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Inputs[1].GetExpressionUnused());
 
 				return {NewMaterialExpressionComponentMask(CurrentMaterial, Inputs[0], 1 << Index)};
 			}
@@ -1246,12 +1247,12 @@ namespace Generator
 			if (UMaterialExpressionConstant* Index = Cast<UMaterialExpressionConstant>(InputExpression))
 			{
 				CoordinateIndex = Index->R;
-				CurrentMaterial->GetExpressionCollection().RemoveExpression(Index);
+				CurrentMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Index);
 			}
 			else if (UMaterialExpressionScalarParameter* ScalarExpression = Cast<UMaterialExpressionScalarParameter>(InputExpression))
 			{
 				CoordinateIndex = ScalarExpression->DefaultValue;
-				CurrentMaterial->GetExpressionCollection().RemoveExpression(ScalarExpression);
+				CurrentMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(ScalarExpression);
 			}
 			else
 			{

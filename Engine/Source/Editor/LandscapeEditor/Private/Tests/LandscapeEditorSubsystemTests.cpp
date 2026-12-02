@@ -28,6 +28,7 @@
 #include "LandscapeSettings.h"
 #include "LandscapeTiledImage.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionLandscapeLayerWeight.h"
 #include "Math/Box.h"
 #include "Misc/PackageName.h"
@@ -2191,7 +2192,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		{
 			UMaterialExpressionLandscapeLayerWeight* Expression = NewObject<UMaterialExpressionLandscapeLayerWeight>(Material);
 			Expression->ParameterName = PaintLayerName;
-			Material->GetExpressionCollection().AddExpression(Expression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		}
 		Material->UpdateCachedExpressionData();
 		return Material;

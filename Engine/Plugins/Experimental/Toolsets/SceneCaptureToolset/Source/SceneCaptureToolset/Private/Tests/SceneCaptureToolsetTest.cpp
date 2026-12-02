@@ -40,6 +40,7 @@
 #include "IImageWrapperModule.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
@@ -1172,7 +1173,7 @@ void FSceneCaptureToolsetSpec::Define()
 			Material->SetShadingModel(MSM_Unlit);
 			UMaterialExpressionConstant3Vector* Color = NewObject<UMaterialExpressionConstant3Vector>(Material);
 			Color->Constant = FLinearColor(0.11f, 0.73f, 0.29f);
-			Material->GetExpressionCollection().AddExpression(Color);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Color);
 			Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Color);
 			Material->PostEditChange();
 

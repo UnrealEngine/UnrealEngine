@@ -25,6 +25,7 @@
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Misc/AutomationTest.h"
@@ -325,7 +326,7 @@ UMaterial* CreateAerialPerspectiveSkyMaterial()
 	Material->SetShadingModel(MSM_Unlit);
 	UMaterialExpression* AerialPerspective = NewObject<UMaterialExpression>(Material, AerialPerspectiveClass);
 	AerialPerspective->Material = Material;
-	Material->GetExpressionCollection().AddExpression(AerialPerspective);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(AerialPerspective);
 	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, AerialPerspective);
 	Material->PostEditChange();
 	return Material;

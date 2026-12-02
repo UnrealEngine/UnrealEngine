@@ -19,6 +19,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Misc/Guid.h"
 #include "ModularTestSuite.h"
@@ -969,7 +970,7 @@ void UReferenceViewerReferencingPropertiesTest::RunTest_Implementation(UModularT
 
 		UMaterialExpressionTextureSample* const Expression = NewObject<UMaterialExpressionTextureSample>(Material);
 		Expression->Texture = Texture;
-		Material->GetExpressionCollection().AddExpression(Expression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 
 		ExpectReferencingProperties(Material, Texture, {
 			FExpectedProperty{ Expression->GetName() + TEXT(".Texture"), /*bIsIndirect=*/ true }

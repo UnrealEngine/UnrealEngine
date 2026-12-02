@@ -1813,14 +1813,14 @@ TConstArrayView<TObjectPtr<UMaterialExpressionComment>> FMaterialBuildData::GetE
 	return GetOwner().GetEditorOnlyData()->ExpressionCollection.EditorComments;
 }
 
-const FMaterialExpressionCollection& UMaterial::GetExpressionCollection() const
+const FMaterialExpressionCollection& FMaterialBuildData::GetExpressionCollection() const
 {
-	return GetEditorOnlyData()->ExpressionCollection;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection;
 }
 
-FMaterialExpressionCollection& UMaterial::GetExpressionCollection()
+FMaterialExpressionCollection& FMaterialBuildData::GetExpressionCollection()
 {
-	return GetEditorOnlyData()->ExpressionCollection;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection;
 }
 
 void FMaterialBuildData::AssignExpressionCollection(const FMaterialExpressionCollection& InCollection)

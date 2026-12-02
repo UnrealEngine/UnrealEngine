@@ -7,6 +7,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
@@ -32,7 +33,7 @@ namespace UE::MaterialTranslationTests
 	ExpressionType* AddExpression(UMaterial& Material)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&Material);
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &Material;
 		return Expression;
 	}

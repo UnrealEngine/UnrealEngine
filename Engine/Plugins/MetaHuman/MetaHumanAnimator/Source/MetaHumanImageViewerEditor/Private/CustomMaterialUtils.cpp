@@ -11,6 +11,7 @@
 #include "MaterialDomain.h"
 #include "UObject/Package.h"
 
+#include "Materials/MaterialBuildData.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Materials/MaterialEditorOnlyData.h"
 
@@ -130,7 +131,7 @@ return MovieSample;
 	ClipMaterial->SetShadingModel(EMaterialShadingModel::MSM_Unlit);
 
 	UMaterialEditorOnlyData* ClipMaterialEditorOnly = ClipMaterial->GetEditorOnlyData();
-	ClipMaterial->GetExpressionCollection().AddExpression(ClipCustomNode);
+	ClipMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ClipCustomNode);
 	ClipMaterialEditorOnly->EmissiveColor.Expression = ClipCustomNode;
 
 	ClipMaterial->MaterialDomain = EMaterialDomain::MD_Surface;
@@ -305,7 +306,7 @@ return float4(0.1, 0.1, 0.1, 1);
 	CustomOutput.OutputType = ECustomMaterialOutputType::CMOT_Float3;
 	DepthCustomNode->AdditionalOutputs.Add(CustomOutput);
 
-	DepthMaterial->GetExpressionCollection().AddExpression(DepthCustomNode);
+	DepthMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(DepthCustomNode);
 
 	DepthMaterialEditorOnly->BaseColor.Expression = DepthCustomNode;
 	DepthMaterialEditorOnly->BaseColor.OutputIndex = 0;

@@ -3,6 +3,7 @@
 #include "Factories/SparseVolumeTextureMaterialFactory.h"
 
 #include "Engine/RendererSettings.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -33,7 +34,7 @@ UObject* USparseVolumeTextureMaterialFactoryNew::FactoryCreateNew(UClass* Class,
 		TextureSampler->SparseVolumeTexture = InitialTexture;
 	}
 
-	NewMaterial->GetExpressionCollection().AddExpression(TextureSampler);
+	NewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureSampler);
 
 	UMaterialEditorOnlyData* NewMaterialEditorOnly = NewMaterial->GetEditorOnlyData();
 	{

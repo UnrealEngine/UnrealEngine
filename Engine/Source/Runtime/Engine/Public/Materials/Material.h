@@ -35,7 +35,6 @@ class USubsurfaceProfile;
 class USpecularProfile;
 class UToonProfile;
 class UTexture;
-struct FMaterialExpressionCollection;
 
 namespace UE::MaterialBuild
 {
@@ -1179,11 +1178,6 @@ public:
 
 	/** Useful to customize rendering if that case (e.g. hide the object) */
 	ENGINE_API bool IsCompilingOrHadCompileError(EShaderPlatform InShaderPlatform);
-
-#if WITH_EDITOR
-	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
-	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
-#endif // WITH_EDITOR
 
 	/** Tracking of in-flight uniform expression cache update operations for the DefaultMaterialInstance, for thread safety destroying the resource. */
 	void StartCacheUniformExpressions() const;

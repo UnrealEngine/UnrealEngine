@@ -20,6 +20,7 @@
 #include "MassSignalSubsystem.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInterface.h"
@@ -125,7 +126,7 @@ namespace UE::MassEngine::Decal::Debug
 
 		UMaterialExpression* DecalColor = NewObject<UMaterialExpression>(Material, DecalColorClass);
 		DecalColor->Material = Material;
-		Material->GetExpressionCollection().AddExpression(DecalColor);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(DecalColor);
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, DecalColor);
 		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, DecalColor);
 		Material->PostEditChange();

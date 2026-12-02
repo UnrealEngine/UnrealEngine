@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
@@ -44,7 +45,7 @@ TExpression* AddParameterExpression(UMaterial& Material, FName ParameterName)
 	Expression->Material = &Material;
 	Expression->ParameterName = ParameterName;
 	Expression->ExpressionGUID = FGuid::NewGuid();
-	Material.GetExpressionCollection().AddExpression(Expression);
+	Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 	return Expression;
 }
 

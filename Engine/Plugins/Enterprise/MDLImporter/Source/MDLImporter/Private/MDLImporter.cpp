@@ -21,6 +21,7 @@
 #include "Engine/RendererSettings.h"
 #include "Factories/TextureFactory.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
@@ -91,7 +92,7 @@ namespace MDLImporterImpl
 		MaterialEditorOnly->ClearCoatRoughness.Expression = nullptr;
 		MaterialEditorOnly->Normal.Expression             = nullptr;
 
-		Material->GetExpressionCollection().Empty();
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 	}
 }
 

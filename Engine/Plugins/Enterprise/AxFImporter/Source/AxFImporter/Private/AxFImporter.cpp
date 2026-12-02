@@ -351,7 +351,7 @@ public:
 
 			if (Material->IsA<UMaterial>())
 			{
-				Material->GetExpressionCollection().AddExpression(Expression);
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 				Expression->Material = Material;
 			}
 			// MaterialFunction->FunctionExpressions.Add(NewExpression);
@@ -2533,7 +2533,7 @@ private:
 			MaterialEditorOnly->ClearCoat.Expression = nullptr;
 			MaterialEditorOnly->ClearCoatRoughness.Expression = nullptr;
 			MaterialEditorOnly->Normal.Expression = nullptr;
-			Material->GetExpressionCollection().Empty();
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 		}
 
 		for (auto& CreatedMaterialPtr : CreatedMaterials)

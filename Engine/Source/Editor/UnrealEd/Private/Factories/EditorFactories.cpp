@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
+#include "Materials/MaterialBuildData.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/CoreMisc.h"
@@ -543,7 +544,7 @@ UObject* UMaterialFactoryNew::FactoryCreateNew(UClass* Class,UObject* InParent,F
 			TextureSampler->AutoSetSampleType();
 		}
 
-		NewMaterial->GetExpressionCollection().AddExpression(TextureSampler);
+		NewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureSampler);
 
 		UMaterialEditorOnlyData* NewMaterialEditorOnly = NewMaterial->GetEditorOnlyData();
 
@@ -4355,7 +4356,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 
 		// Create a texture reference for the texture we just imported and hook it up to the diffuse channel
 		UMaterialExpression* Expression = NewObject<UMaterialExpression>(Material, UMaterialExpressionTextureSample::StaticClass());
-		Material->GetExpressionCollection().AddExpression( Expression );
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( Expression );
 		TArray<FExpressionOutput> Outputs;
 
 		// If the user hasn't turned on any of the link checkboxes, default "bRGBToBaseColor" to being on.

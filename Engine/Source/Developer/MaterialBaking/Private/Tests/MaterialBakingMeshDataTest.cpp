@@ -9,6 +9,7 @@
 #include "IMaterialBakingModule.h"
 #include "MaterialBakingStructures.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -128,7 +129,7 @@ namespace UE::MaterialBaking::Tests
 	ExpressionType* AddExpression(UMaterial* Material)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(Material);
-		Material->GetExpressionCollection().AddExpression(Expression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		return Expression;
 	}
 

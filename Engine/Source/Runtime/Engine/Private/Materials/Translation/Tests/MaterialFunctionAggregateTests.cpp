@@ -6,6 +6,7 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Material.h"
@@ -48,7 +49,7 @@ namespace MaterialFunctionAggregateTests
 	static ExpressionType* AddExpression(UMaterial& InOutMaterial)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutMaterial);
-		InOutMaterial.GetExpressionCollection().AddExpression(Expression);
+		InOutMaterial.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &InOutMaterial;
 		return Expression;
 	}

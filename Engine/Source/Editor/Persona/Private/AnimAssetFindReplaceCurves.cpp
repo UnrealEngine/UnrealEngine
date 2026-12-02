@@ -109,7 +109,7 @@ static void RemoveMaterialParameters(USkeletalMesh* InSkeletalMesh, TConstArrayV
 				{
 					Material->PreEditChange(nullptr);
 
-					Material->GetExpressionCollection().RemoveExpression(Parameter);
+					Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Parameter);
 					Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(Parameter);
 					Parameter->MarkAsGarbage();
 

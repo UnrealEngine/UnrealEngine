@@ -15,6 +15,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EditorFramework/AssetImportData.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
@@ -157,7 +158,7 @@ namespace MDLImporterImpl
 		if (UnderClearcoatNormal && !UnderClearcoatNormal->Input.Expression)
 		{
 			// delete if unused
-			Material.GetExpressionCollection().RemoveExpression(UnderClearcoatNormal);
+			Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(UnderClearcoatNormal);
 			UnderClearcoatNormal = nullptr;
 		}
 

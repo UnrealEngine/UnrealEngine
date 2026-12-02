@@ -27,6 +27,7 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "LightCardTemplates/DisplayClusterLightCardTemplate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "MaterialShared.h"
@@ -1033,7 +1034,7 @@ void FLightCardEditorScriptSpec::Define()
 					UMaterial* ScreenMaterial = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
 					UMaterialExpressionConstant* UniqueConstant = NewObject<UMaterialExpressionConstant>(ScreenMaterial);
 					UniqueConstant->R = FMath::FRand();
-					ScreenMaterial->GetExpressionCollection().AddExpression(UniqueConstant);
+					ScreenMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(UniqueConstant);
 					ScreenMaterial->GetEditorOnlyData()->EmissiveColor.Expression = UniqueConstant;
 					ScreenMaterial->PostEditChange();
 

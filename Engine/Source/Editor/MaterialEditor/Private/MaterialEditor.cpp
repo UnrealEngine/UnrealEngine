@@ -1610,7 +1610,7 @@ void FMaterialEditor::ExpandNode(UEdGraphNode* InNodeToExpand, UEdGraph* InSourc
 	{
 		UMaterialExpressionPinBase* PinBase = Cast<UMaterialExpressionPinBase>(Cast<UMaterialGraphNode>(Entry)->MaterialExpression);
 		PinBase->DeleteReroutePins();
-		Material->GetExpressionCollection().RemoveExpression(PinBase);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(PinBase);
 		PinBase->MarkAsGarbage();
 		Entry->DestroyNode();
 		bPreviewExpressionDeleted |= PinBase == PreviewExpression;
@@ -1620,7 +1620,7 @@ void FMaterialEditor::ExpandNode(UEdGraphNode* InNodeToExpand, UEdGraph* InSourc
 	{
 		UMaterialExpressionPinBase* PinBase = Cast<UMaterialExpressionPinBase>(Cast<UMaterialGraphNode>(Result)->MaterialExpression);
 		PinBase->DeleteReroutePins();
-		Material->GetExpressionCollection().RemoveExpression(PinBase);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(PinBase);
 		PinBase->MarkAsGarbage();
 		Result->DestroyNode();
 		bPreviewExpressionDeleted |= PinBase == PreviewExpression;
@@ -1636,7 +1636,7 @@ void FMaterialEditor::ExpandNode(UEdGraphNode* InNodeToExpand, UEdGraph* InSourc
 	// Remove the gateway node and source graph
 	UMaterialExpression* CompositeExpression = Cast<UMaterialGraphNode>(InNodeToExpand)->MaterialExpression;
 	CompositeExpression->Modify();
-	Material->GetExpressionCollection().RemoveExpression(CompositeExpression);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(CompositeExpression);
 	CompositeExpression->MarkAsGarbage();
 	InNodeToExpand->DestroyNode();
 	bPreviewExpressionDeleted |= CompositeExpression == PreviewExpression;
@@ -2910,7 +2910,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 
 		// The preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 		ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 
@@ -3087,7 +3087,7 @@ bool FMaterialEditor::UpdateOriginalMaterial(bool bShowDialogs)
 	if (MaterialFunction)
 	{
 		// Copy the expressions back from the preview material
-		MaterialFunction->AssignExpressionCollection(Material->GetExpressionCollection());
+		MaterialFunction->AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// Preserve the thumbnail info
 		UThumbnailInfo* OriginalThumbnailInfo = MaterialFunction->ParentFunction->ThumbnailInfo;
@@ -6306,7 +6306,7 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 
 		if (ExpressionPreviewMaterial)
 		{
-			ExpressionPreviewMaterial->GetExpressionCollection().Empty();
+			ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 		}
 		
 		// Set Preview Material to the material we're working on
@@ -6362,7 +6362,7 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 
 		// The expression preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// The preview window should now show the expression preview material
 		SetPreviewMaterial( ExpressionPreviewMaterial );
@@ -6583,7 +6583,7 @@ UMaterialExpressionComment* FMaterialEditor::CreateNewMaterialExpressionComment(
 		NewComment = NewObject<UMaterialExpressionComment>(ExpressionOuter, NAME_None, RF_Transactional);
 
 		// Add to the list of comments associated with this material.
-		Material->GetExpressionCollection().AddComment( NewComment );
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddComment( NewComment );
 
 		FSlateRect Bounds;
 		if (FocusedGraphEd && FocusedGraphEd->GetBoundsForSelectedNodes(Bounds, 50.0f))
@@ -6912,7 +6912,7 @@ void FMaterialEditor::DeleteNodesInternal(const TArray<class UEdGraphNode*>& Nod
 				if(MaterialExpression)
 				{
 					MaterialExpression->Modify();
-					Material->GetExpressionCollection().RemoveExpression( MaterialExpression );
+					Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression( MaterialExpression );
 					Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(MaterialExpression);
 					// Make sure the deleted expression is caught by gc
 					MaterialExpression->MarkAsGarbage();
@@ -6923,7 +6923,7 @@ void FMaterialEditor::DeleteNodesInternal(const TArray<class UEdGraphNode*>& Nod
 				CommentNode->Modify();
 				CommentNode->BreakAllNodeLinks();
 				CommentNode->MaterialExpressionComment->Modify();
-				Material->GetExpressionCollection().RemoveComment( CommentNode->MaterialExpressionComment );
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveComment( CommentNode->MaterialExpressionComment );
 			}
 
 			// Now that we are done with the node, remove it
@@ -7158,7 +7158,7 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 			}
 
 			NewMaterialExpressions.Add(NewExpression);
-			Material->GetExpressionCollection().AddExpression(NewExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 
 			ensure(NewExpression->GraphNode == GraphNode);
 			PostPasteMaterialExpression(NewExpression, NewSubgraphExpressions);
@@ -7171,7 +7171,7 @@ void FMaterialEditor::PasteNodesHereFromBuffer(const FVector2D& Location, const 
 				CommentNode->MaterialExpressionComment->Material = Material;
 				CommentNode->MaterialExpressionComment->Function = MaterialFunction;
 				CommentNode->MaterialExpressionComment->SubgraphExpression = ExpressionGraph->SubgraphExpression;
-				Material->GetExpressionCollection().AddComment(CommentNode->MaterialExpressionComment);
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddComment(CommentNode->MaterialExpressionComment);
 			}
 		}
 
@@ -8787,7 +8787,7 @@ void FMaterialEditor::CleanUnusedExpressions()
 				}
 
 				MaterialExpression->Modify();
-				Material->GetExpressionCollection().RemoveExpression(MaterialExpression);
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(MaterialExpression);
 				Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(MaterialExpression);
 				// Make sure the deleted expression is caught by gc
 				MaterialExpression->MarkAsGarbage();
@@ -9356,7 +9356,7 @@ void FMaterialEditor::UpdateStatsMaterials()
 		FString EmptyMaterialName = FString(TEXT("MEStatsMaterial_Empty_")) + Material->GetName();
 		EmptyMaterial = (UMaterial*)StaticDuplicateObject(Material, GetTransientPackage(), *EmptyMaterialName, ~RF_Standalone, UPreviewMaterial::StaticClass());
 
-		EmptyMaterial->GetExpressionCollection().Empty();
+		EmptyMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 
 		//Disconnect all properties from the expressions
 		for (int32 PropIdx = 0; PropIdx < MP_MAX; ++PropIdx)

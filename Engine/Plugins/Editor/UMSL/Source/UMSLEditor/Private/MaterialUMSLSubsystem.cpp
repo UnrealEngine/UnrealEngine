@@ -102,14 +102,14 @@ FUMSLCompileResult UMaterialUMSLSubsystem::CompileUMSL(const FString& Code, cons
 	UMSL->Material = Material;
 	UMSL->Code = Code;
 	UMSL->NumOutputs = 1;
-	Material->GetExpressionCollection().AddExpression(UMSL);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(UMSL);
 
 	for (const TPair<FName, FLinearColor>& Input : Inputs)
 	{
 		UMaterialExpressionConstant4Vector* Constant = NewObject<UMaterialExpressionConstant4Vector>(Material);
 		Constant->Material = Material;
 		Constant->Constant = Input.Value;
-		Material->GetExpressionCollection().AddExpression(Constant);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Constant);
 
 		FMaterialExpressionUMSLInput& UMSLInput = UMSL->Inputs.AddDefaulted_GetRef();
 		UMSLInput.Name = Input.Key;

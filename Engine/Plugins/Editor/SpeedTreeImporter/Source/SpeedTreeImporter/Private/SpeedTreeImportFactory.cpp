@@ -742,7 +742,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 	{
 		UMaterialExpressionTextureCoordinate* SeamTexcoordExpression = NewObject<UMaterialExpressionTextureCoordinate>(UnrealMaterial);
 		SeamTexcoordExpression->CoordinateIndex = 4;
-		UnrealMaterial->GetExpressionCollection().AddExpression(SeamTexcoordExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SeamTexcoordExpression);
 
 		UMaterialExpressionComponentMask* ComponentMaskExpression = NewObject<UMaterialExpressionComponentMask>(UnrealMaterial);
 		ComponentMaskExpression->R = 0;
@@ -750,16 +750,16 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 		ComponentMaskExpression->B = 0;
 		ComponentMaskExpression->A = 0;
 		ComponentMaskExpression->Input.Expression = SeamTexcoordExpression;
-		UnrealMaterial->GetExpressionCollection().AddExpression(ComponentMaskExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ComponentMaskExpression);
 
 		UMaterialExpressionPower* PowerExpression = NewObject<UMaterialExpressionPower>(UnrealMaterial);
 		PowerExpression->Base.Expression = ComponentMaskExpression;
 		PowerExpression->ConstExponent = RenderState->m_fBranchSeamWeight;
-		UnrealMaterial->GetExpressionCollection().AddExpression(PowerExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(PowerExpression);
 
 		BranchSeamAmount = NewObject<UMaterialExpressionClamp>(UnrealMaterial);
 		BranchSeamAmount->Input.Expression = PowerExpression;
-		UnrealMaterial->GetExpressionCollection().AddExpression(BranchSeamAmount);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BranchSeamAmount);
 	}
 
 	// textures and properties
@@ -770,7 +770,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 		UMaterialExpressionTextureSample* TextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 		TextureExpression->Texture = DiffuseTexture;
 		TextureExpression->SamplerType = SAMPLERTYPE_Color;
-		UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 
 		// hook to the material diffuse/mask
 		UnrealMaterialEditorOnly->BaseColor.Expression = TextureExpression;
@@ -786,19 +786,19 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 			// perform branch seam smoothing
 			UMaterialExpressionTextureCoordinate* SeamTexcoordExpression = NewObject<UMaterialExpressionTextureCoordinate>(UnrealMaterial);
 			SeamTexcoordExpression->CoordinateIndex = 6;
-			UnrealMaterial->GetExpressionCollection().AddExpression(SeamTexcoordExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SeamTexcoordExpression);
 
 			UMaterialExpressionTextureSample* SeamTextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 			SeamTextureExpression->Texture = DiffuseTexture;
 			SeamTextureExpression->SamplerType = SAMPLERTYPE_Color;
 			SeamTextureExpression->Coordinates.Expression = SeamTexcoordExpression;
-			UnrealMaterial->GetExpressionCollection().AddExpression(SeamTextureExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SeamTextureExpression);
 
 			UMaterialExpressionLinearInterpolate* InterpolateExpression = NewObject<UMaterialExpressionLinearInterpolate>(UnrealMaterial);
 			InterpolateExpression->A.Expression = SeamTextureExpression;
 			InterpolateExpression->B.Expression = TextureExpression;
 			InterpolateExpression->Alpha.Expression = BranchSeamAmount;
-			UnrealMaterial->GetExpressionCollection().AddExpression(InterpolateExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(InterpolateExpression);
 
 			UnrealMaterialEditorOnly->BaseColor.Expression = InterpolateExpression;
 		}
@@ -811,14 +811,14 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 				// add/find UVSet
 				UMaterialExpressionTextureCoordinate* DetailTexcoordExpression = NewObject<UMaterialExpressionTextureCoordinate>(UnrealMaterial);
 				DetailTexcoordExpression->CoordinateIndex = 5;
-				UnrealMaterial->GetExpressionCollection().AddExpression(DetailTexcoordExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(DetailTexcoordExpression);
 				
 				// make texture sampler
 				UMaterialExpressionTextureSample* DetailTextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 				DetailTextureExpression->Texture = DetailTexture;
 				DetailTextureExpression->SamplerType = SAMPLERTYPE_Color;
 				DetailTextureExpression->Coordinates.Expression = DetailTexcoordExpression;
-				UnrealMaterial->GetExpressionCollection().AddExpression(DetailTextureExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(DetailTextureExpression);
 
 				// interpolate the detail
 				UMaterialExpressionLinearInterpolate* InterpolateExpression = NewObject<UMaterialExpressionLinearInterpolate>(UnrealMaterial);
@@ -830,7 +830,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 				InterpolateExpression->Alpha.MaskG = 0;
 				InterpolateExpression->Alpha.MaskB = 0;
 				InterpolateExpression->Alpha.MaskA = 1;
-				UnrealMaterial->GetExpressionCollection().AddExpression(InterpolateExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(InterpolateExpression);
 
 				// hook final to diffuse
 				UnrealMaterialEditorOnly->BaseColor.Expression = InterpolateExpression;
@@ -849,7 +849,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 			TextureExpression->Texture = SpecularTexture;
 			TextureExpression->SamplerType = SAMPLERTYPE_Color;
 			
-			UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 			UnrealMaterialEditorOnly->Specular.Expression = TextureExpression;
 			bMadeSpecular = true;
 		}
@@ -859,7 +859,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 	{
 		UMaterialExpressionConstant* ZeroExpression = NewObject<UMaterialExpressionConstant>(UnrealMaterial);
 		ZeroExpression->R = 0.0f;
-		UnrealMaterial->GetExpressionCollection().AddExpression(ZeroExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ZeroExpression);
 		UnrealMaterialEditorOnly->Specular.Expression = ZeroExpression;
 	}
 
@@ -873,7 +873,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 			TextureExpression->Texture = NormalTexture;
 			TextureExpression->SamplerType = SAMPLERTYPE_Normal;
 			
-			UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 			UnrealMaterialEditorOnly->Normal.Expression = TextureExpression;
 
 			if (BranchSeamAmount != NULL)
@@ -881,19 +881,19 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 				// perform branch seam smoothing
 				UMaterialExpressionTextureCoordinate* SeamTexcoordExpression = NewObject<UMaterialExpressionTextureCoordinate>(UnrealMaterial);
 				SeamTexcoordExpression->CoordinateIndex = 6;
-				UnrealMaterial->GetExpressionCollection().AddExpression(SeamTexcoordExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SeamTexcoordExpression);
 
 				UMaterialExpressionTextureSample* SeamTextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 				SeamTextureExpression->Texture = NormalTexture;
 				SeamTextureExpression->SamplerType = SAMPLERTYPE_Normal;
 				SeamTextureExpression->Coordinates.Expression = SeamTexcoordExpression;
-				UnrealMaterial->GetExpressionCollection().AddExpression(SeamTextureExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SeamTextureExpression);
 
 				UMaterialExpressionLinearInterpolate* InterpolateExpression = NewObject<UMaterialExpressionLinearInterpolate>(UnrealMaterial);
 				InterpolateExpression->A.Expression = SeamTextureExpression;
 				InterpolateExpression->B.Expression = TextureExpression;
 				InterpolateExpression->Alpha.Expression = BranchSeamAmount;
-				UnrealMaterial->GetExpressionCollection().AddExpression(InterpolateExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(InterpolateExpression);
 
 				UnrealMaterialEditorOnly->Normal.Expression = InterpolateExpression;
 			}
@@ -921,7 +921,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 		else
 			SpeedTreeExpression->GeometryType = STG_FacingLeaf;
 
-		UnrealMaterial->GetExpressionCollection().AddExpression(SpeedTreeExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SpeedTreeExpression);
 		UnrealMaterialEditorOnly->WorldPositionOffset.Expression = SpeedTreeExpression;
 	}
 
@@ -929,7 +929,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 		!(RenderState->m_bVertBillboard || RenderState->m_bHorzBillboard))
 	{
 		UMaterialExpressionVertexColor* VertexColor = NewObject<UMaterialExpressionVertexColor>(UnrealMaterial);
-		UnrealMaterial->GetExpressionCollection().AddExpression(VertexColor);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(VertexColor);
 		UnrealMaterialEditorOnly->AmbientOcclusion.Expression = VertexColor;
 		UnrealMaterialEditorOnly->AmbientOcclusion.Mask = VertexColor->GetOutputs()[0].Mask;
 		UnrealMaterialEditorOnly->AmbientOcclusion.MaskR = 1;
@@ -942,16 +942,16 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 	if (UnrealMaterial->TwoSided)
 	{
 		UMaterialExpressionTwoSidedSign* TwoSidedSign = NewObject<UMaterialExpressionTwoSidedSign>(UnrealMaterial);
-		UnrealMaterial->GetExpressionCollection().AddExpression(TwoSidedSign);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TwoSidedSign);
 
 		auto Multiply = NewObject<UMaterialExpressionMultiply>(UnrealMaterial);
-		UnrealMaterial->GetExpressionCollection().AddExpression(Multiply);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Multiply);
 		Multiply->A.Expression = TwoSidedSign;
 
 		if (UnrealMaterialEditorOnly->Normal.Expression == NULL)
 		{
 			auto VertexNormalExpression = NewObject<UMaterialExpressionConstant3Vector>(UnrealMaterial);
-			UnrealMaterial->GetExpressionCollection().AddExpression(VertexNormalExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(VertexNormalExpression);
 			VertexNormalExpression->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
 
 			Multiply->B.Expression = VertexNormalExpression;
@@ -971,7 +971,7 @@ UMaterialInterface* CreateSpeedTreeMaterial7(UObject* Parent, FString MaterialFu
 		if (ColorVariationFunction)
 		{
 			UMaterialExpressionMaterialFunctionCall* ColorVariation = NewObject<UMaterialExpressionMaterialFunctionCall>(UnrealMaterial);
-			UnrealMaterial->GetExpressionCollection().AddExpression(ColorVariation);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ColorVariation);
 
 			ColorVariation->MaterialFunction = ColorVariationFunction;
 			ColorVariation->UpdateFromFunctionResource( );
@@ -1073,7 +1073,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 	if (GeomType != STG_Billboard)
 	{
 		VertexColor = NewObject<UMaterialExpressionVertexColor>(UnrealMaterial);
-		UnrealMaterial->GetExpressionCollection().AddExpression(VertexColor);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(VertexColor);
 		UnrealMaterialEditorOnly->AmbientOcclusion.Expression = VertexColor;
 		UnrealMaterialEditorOnly->AmbientOcclusion.Mask = VertexColor->GetOutputs()[0].Mask;
 		UnrealMaterialEditorOnly->AmbientOcclusion.MaskR = 1;
@@ -1090,7 +1090,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 			UMaterialExpressionConstant3Vector* ColorExpression = NewObject<UMaterialExpressionConstant3Vector>(UnrealMaterial);
 			GameEngine8::Vec4 Color = SpeedTreeMaterial.Maps()[0].Color();
 			ColorExpression->Constant = FLinearColor(FColor(Color.x * 255, Color.y * 255, Color.z * 255));
-			UnrealMaterial->GetExpressionCollection().AddExpression(ColorExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ColorExpression);
 			UnrealMaterialEditorOnly->BaseColor.Expression = ColorExpression;
 
 			if (VertexColor != NULL)
@@ -1120,7 +1120,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 				UMaterialExpressionTextureSample* TextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 				TextureExpression->Texture = DiffuseTexture;
 				TextureExpression->SamplerType = SAMPLERTYPE_Color;
-				UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 				UnrealMaterialEditorOnly->BaseColor.Expression = TextureExpression;
 
 				if (VertexColor == NULL)
@@ -1129,7 +1129,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 					if (BillboardCrossfadeFunction)
 					{
 						UMaterialExpressionMaterialFunctionCall* BillboardCrossfade = NewObject<UMaterialExpressionMaterialFunctionCall>(UnrealMaterial);
-						UnrealMaterial->GetExpressionCollection().AddExpression(BillboardCrossfade);
+						UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BillboardCrossfade);
 						BillboardCrossfade->MaterialFunction = BillboardCrossfadeFunction;
 						BillboardCrossfade->UpdateFromFunctionResource();
 
@@ -1151,7 +1151,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 				{
 					// make mask with blend value and opacity
 					auto Multiply = NewObject<UMaterialExpressionMultiply>(UnrealMaterial);
-					UnrealMaterial->GetExpressionCollection().AddExpression(Multiply);
+					UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Multiply);
 					Multiply->B.Expression = VertexColor;
 					Multiply->B.Mask = VertexColor->GetOutputs()[0].Mask;
 					Multiply->B.MaskR = 0;
@@ -1177,7 +1177,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 		{
 			UMaterialExpressionConstant* RoughExpression = NewObject<UMaterialExpressionConstant>(UnrealMaterial);
 			RoughExpression->R = SpeedTreeMaterial.Maps()[1].Color().w;
-			UnrealMaterial->GetExpressionCollection().AddExpression(RoughExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(RoughExpression);
 			UnrealMaterialEditorOnly->Roughness.Expression = RoughExpression;
 		}
 		else
@@ -1198,10 +1198,10 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 				UMaterialExpressionTextureSample* TextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 				TextureExpression->Texture = NormalTexture;
 				TextureExpression->SamplerType = SAMPLERTYPE_LinearColor;
-				UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 
 				UMaterialExpressionConstantBiasScale* BiasScale = NewObject<UMaterialExpressionConstantBiasScale>(UnrealMaterial);
-				UnrealMaterial->GetExpressionCollection().AddExpression(BiasScale);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BiasScale);
 				BiasScale->Bias = -0.5f;
 				BiasScale->Scale = 2.0f;
 				BiasScale->Input.Expression = TextureExpression;
@@ -1212,7 +1212,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 					if (BillboardNormalFunction)
 					{
 						UMaterialExpressionMaterialFunctionCall* BillboardNormals = NewObject<UMaterialExpressionMaterialFunctionCall>(UnrealMaterial);
-						UnrealMaterial->GetExpressionCollection().AddExpression(BillboardNormals);
+						UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BillboardNormals);
 						BillboardNormals->MaterialFunction = BillboardNormalFunction;
 						BillboardNormals->UpdateFromFunctionResource();
 
@@ -1252,7 +1252,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 			UMaterialExpressionConstant3Vector* ColorExpression = NewObject<UMaterialExpressionConstant3Vector>(UnrealMaterial);
 			GameEngine8::Vec4 Color = SpeedTreeMaterial.Maps()[2].Color();
 			ColorExpression->Constant = FLinearColor(FColor(Color.x * 255, Color.y * 255, Color.z * 255));
-			UnrealMaterial->GetExpressionCollection().AddExpression(ColorExpression);
+			UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ColorExpression);
 			UnrealMaterialEditorOnly->SubsurfaceColor.Expression = ColorExpression;
 		}
 		else
@@ -1264,7 +1264,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 				UMaterialExpressionTextureSample* TextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
 				TextureExpression->Texture = SubsurfaceTexture;
 				TextureExpression->SamplerType = SAMPLERTYPE_Color;
-				UnrealMaterial->GetExpressionCollection().AddExpression(TextureExpression);
+				UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureExpression);
 				UnrealMaterialEditorOnly->SubsurfaceColor.Expression = TextureExpression;
 
 				UnrealMaterial->SetShadingModel(MSM_TwoSidedFoliage);
@@ -1280,7 +1280,7 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 		SpeedTreeExpression->WindType = WindType;
 		SpeedTreeExpression->BillboardThreshold = 1.0f; // billboards use crossfade technique now in v8
 		SpeedTreeExpression->GeometryType = GeomType;
-		UnrealMaterial->GetExpressionCollection().AddExpression(SpeedTreeExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SpeedTreeExpression);
 		UnrealMaterialEditorOnly->WorldPositionOffset.Expression = SpeedTreeExpression;
 	}
 

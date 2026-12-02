@@ -6,6 +6,7 @@
 #include "generator/MaterialExpressionConnection.h"
 #include "generator/MaterialExpressions.h"
 #include "material/MaterialFactory.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 namespace Mat
@@ -27,7 +28,7 @@ namespace Mat
 				return;
 
 			UMaterialExpression* Expression = Parameters[Parameter];
-			Material.GetExpressionCollection().RemoveExpression(Expression);
+			Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Expression);
 		}
 
 		void DeleteExpressionMap(EMaterialParameter Parameter)

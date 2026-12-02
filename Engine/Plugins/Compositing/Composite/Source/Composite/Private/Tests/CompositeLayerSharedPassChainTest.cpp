@@ -20,6 +20,7 @@
 #include "Components/ActorTestSpawner.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
@@ -274,7 +275,7 @@ bool FCompositeLayerSharedMaterialInputsTest::RunTest(const FString& Parameter)
 		UMaterialExpression* Expression = Case.bUseEyeAdaptation
 			? static_cast<UMaterialExpression*>(NewObject<UMaterialExpressionEyeAdaptation>(Material.Get()))
 			: NewObject<UMaterialExpressionConstant>(Material.Get());
-		Material->GetExpressionCollection().AddExpression(Expression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Expression);
 		Material->PostEditChange();
 		FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);

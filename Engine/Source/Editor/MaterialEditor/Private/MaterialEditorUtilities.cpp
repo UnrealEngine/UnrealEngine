@@ -632,7 +632,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 {
 	FString ParmName;
 
-	Material->GetExpressionCollection().Empty();
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 
 	TArray<UObject*> ChildObjects;
 	GetObjectsWithOuter(Material, ChildObjects, EGetObjectsFlags::None);
@@ -645,11 +645,11 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 			// Comment expressions are stored in a separate list.
 			if ( MaterialExpression->IsA( UMaterialExpressionComment::StaticClass() ) )
 			{
-				Material->GetExpressionCollection().AddComment( static_cast<UMaterialExpressionComment*>(MaterialExpression) );
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddComment( static_cast<UMaterialExpressionComment*>(MaterialExpression) );
 			}
 			else
 			{
-				Material->GetExpressionCollection().AddExpression( MaterialExpression );
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( MaterialExpression );
 			}
 		}
 	}

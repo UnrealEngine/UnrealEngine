@@ -9,6 +9,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ScopedTransaction.h"
@@ -497,7 +498,7 @@ bool FCharacterMaterialEditToolOverrideParametersTest::RunTest(const FString& Pa
 		UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(BaseMaterial.Get());
 		Expression->ParameterName = ParameterName;
 		Expression->DefaultValue = 0.1f;
-		BaseMaterial->GetExpressionCollection().AddExpression(Expression);
+		BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 	}
 	BaseMaterial->PostEditChange();
 

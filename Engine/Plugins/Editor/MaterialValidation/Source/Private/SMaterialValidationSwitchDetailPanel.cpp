@@ -78,7 +78,7 @@ void SSwitchDetailPanel::CompileBranchStats(
 		TempMaterial->SetShadingModel(MSM_Unlit); // Minimize baseline shader overhead
 
 		// Share the source material's expression collection so all expressions are available
-		TempMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(SourceMaterial->GetExpressionCollection());
+		TempMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(SourceMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// Directly connect the branch expression to the emissive input
 		// Avoid ConnectToPreviewMaterial which has Substrate side effects that can

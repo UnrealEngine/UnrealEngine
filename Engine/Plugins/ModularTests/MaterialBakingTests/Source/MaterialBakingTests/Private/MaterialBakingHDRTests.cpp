@@ -4,6 +4,7 @@
 
 #if WITH_EDITORONLY_DATA
 
+#include "Materials/MaterialBuildData.h"
 #include "Tests/MaterialBakingTestAccess.h"
 #include "AssetCompilingManager.h"
 #include "IMaterialBakingModule.h"
@@ -41,68 +42,68 @@ namespace UE::MaterialBaking::HDRTests
 
 		UMaterialExpressionConstant3Vector* BaseColor = NewObject<UMaterialExpressionConstant3Vector>(Material);
 		BaseColor->Constant = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
-		Material->GetExpressionCollection().AddExpression(BaseColor);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BaseColor);
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, BaseColor);
 
 		if (bUseRoughnessGradient)
 		{
 			UMaterialExpressionTextureCoordinate* UV = NewObject<UMaterialExpressionTextureCoordinate>(Material);
 			UV->CoordinateIndex = 1;
-			Material->GetExpressionCollection().AddExpression(UV);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(UV);
 
 			UMaterialExpressionConstant* GradientScale = NewObject<UMaterialExpressionConstant>(Material);
 			GradientScale->R = 0.25f;
-			Material->GetExpressionCollection().AddExpression(GradientScale);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(GradientScale);
 
 			UMaterialExpressionMultiply* Gradient = NewObject<UMaterialExpressionMultiply>(Material);
 			Gradient->A.Connect(0, UV);
 			Gradient->B.Connect(0, GradientScale);
-			Material->GetExpressionCollection().AddExpression(Gradient);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Gradient);
 
 			UMaterialExpressionConstant* RoughnessBase = NewObject<UMaterialExpressionConstant>(Material);
 			RoughnessBase->R = 0.5f;
-			Material->GetExpressionCollection().AddExpression(RoughnessBase);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(RoughnessBase);
 
 			UMaterialExpressionAdd* Roughness = NewObject<UMaterialExpressionAdd>(Material);
 			Roughness->A.Connect(0, RoughnessBase);
 			Roughness->B.Connect(0, Gradient);
-			Material->GetExpressionCollection().AddExpression(Roughness);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Roughness);
 			Material->GetEditorOnlyData()->Roughness.Connect(0, Roughness);
 		}
 		else
 		{
 			UMaterialExpressionConstant* Roughness = NewObject<UMaterialExpressionConstant>(Material);
 			Roughness->R = 0.5f;
-			Material->GetExpressionCollection().AddExpression(Roughness);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Roughness);
 			Material->GetEditorOnlyData()->Roughness.Connect(0, Roughness);
 		}
 
 		UMaterialExpressionConstant3Vector* Emissive = NewObject<UMaterialExpressionConstant3Vector>(Material);
 		Emissive->Constant = EmissiveColor;
-		Material->GetExpressionCollection().AddExpression(Emissive);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Emissive);
 		if (bUseEmissiveGradient)
 		{
 			UMaterialExpressionTextureCoordinate* UV = NewObject<UMaterialExpressionTextureCoordinate>(Material);
 			UV->CoordinateIndex = 1;
-			Material->GetExpressionCollection().AddExpression(UV);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(UV);
 
 			UMaterialExpressionConstant* GradientScale = NewObject<UMaterialExpressionConstant>(Material);
 			GradientScale->R = 0.25f;
-			Material->GetExpressionCollection().AddExpression(GradientScale);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(GradientScale);
 
 			UMaterialExpressionMultiply* Gradient = NewObject<UMaterialExpressionMultiply>(Material);
 			Gradient->A.Connect(0, UV);
 			Gradient->B.Connect(0, GradientScale);
-			Material->GetExpressionCollection().AddExpression(Gradient);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Gradient);
 
 			UMaterialExpressionConstant* EmissiveBase = NewObject<UMaterialExpressionConstant>(Material);
 			EmissiveBase->R = 0.5f;
-			Material->GetExpressionCollection().AddExpression(EmissiveBase);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(EmissiveBase);
 
 			UMaterialExpressionAdd* EmissiveGradient = NewObject<UMaterialExpressionAdd>(Material);
 			EmissiveGradient->A.Connect(0, EmissiveBase);
 			EmissiveGradient->B.Connect(0, Gradient);
-			Material->GetExpressionCollection().AddExpression(EmissiveGradient);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(EmissiveGradient);
 			Material->GetEditorOnlyData()->EmissiveColor.Connect(0, EmissiveGradient);
 		}
 		else
@@ -112,7 +113,7 @@ namespace UE::MaterialBaking::HDRTests
 
 		UMaterialExpressionConstant3Vector* Normal = NewObject<UMaterialExpressionConstant3Vector>(Material);
 		Normal->Constant = FLinearColor(0.0f, 0.0f, 1.0f, 1.0f);
-		Material->GetExpressionCollection().AddExpression(Normal);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Normal);
 		Material->GetEditorOnlyData()->Normal.Connect(0, Normal);
 
 		Material->PostEditChange();

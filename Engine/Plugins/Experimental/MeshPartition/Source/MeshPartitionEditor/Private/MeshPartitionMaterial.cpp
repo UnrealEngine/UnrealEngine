@@ -39,7 +39,7 @@ template<class MaterialExpressionType>
 MaterialExpressionType* NewExpression(UMaterial* InMaterial)
 {
 	MaterialExpressionType* Expression = NewObject<MaterialExpressionType>(InMaterial);
-	InMaterial->GetExpressionCollection().AddExpression(Expression);
+	InMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 
 	Expression->Material = InMaterial;
 

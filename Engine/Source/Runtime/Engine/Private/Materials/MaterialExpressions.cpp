@@ -931,7 +931,7 @@ void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpressi
 			SrcToDestMap.Add( SrcExpression, NewExpression );
 
 			// Add to list of material expressions associated with the copy buffer.
-			Material->GetExpressionCollection().AddExpression( NewExpression );
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( NewExpression );
 
 			// There can be only one default mesh paint texture.
 			UMaterialExpressionTextureBase* TextureSample = Cast<UMaterialExpressionTextureBase>( NewExpression );
@@ -993,7 +993,7 @@ void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpressi
 		NewComment->Material = Material;
 
 		// Add reference to the material
-		Material->GetExpressionCollection().AddComment(NewComment);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddComment(NewComment);
 
 		// Add to the output array.
 		OutNewComments.Add(NewComment);
@@ -12385,12 +12385,12 @@ void UMaterialExpressionPinBase::DeleteReroutePins()
 		if (Reroute.Expression)
 		{
 			Reroute.Expression->Modify();
-			Material->GetExpressionCollection().RemoveExpression(Reroute.Expression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Reroute.Expression);
 			Reroute.Expression->MarkAsGarbage();
 		}
 		else
 		{
-			Material->GetExpressionCollection().RemoveExpression(Reroute.Expression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Reroute.Expression);
 		}
 	}
 	ReroutePins.Empty();
@@ -12430,7 +12430,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 			AddedReroute.Expression->Material = Material;
 			AddedReroute.Name = AddedReroute.Name.IsNone() ? FName(FString::Printf(TEXT("Pin %u"), AddedRerouteIndex + 1)) : AddedReroute.Name;
 
-			Material->GetExpressionCollection().AddExpression(AddedReroute.Expression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(AddedReroute.Expression);
 		}
 		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 		{
@@ -12440,12 +12440,12 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 			if (RemovedReroute)
 			{
 				RemovedReroute->Modify();
-				Material->GetExpressionCollection().RemoveExpression(RemovedReroute);
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(RemovedReroute);
 				RemovedReroute->MarkAsGarbage();
 			}
 			else
 			{
-				Material->GetExpressionCollection().RemoveExpression(RemovedReroute);
+				Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(RemovedReroute);
 			}
 		}
 		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear)
@@ -12455,12 +12455,12 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 				if (RemovedReroute)
 				{
 					RemovedReroute->Modify();
-					Material->GetExpressionCollection().RemoveExpression(RemovedReroute);
+					Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(RemovedReroute);
 					RemovedReroute->MarkAsGarbage();
 				}
 				else
 				{
-					Material->GetExpressionCollection().RemoveExpression(RemovedReroute);
+					Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(RemovedReroute);
 				}
 			}
 		}
@@ -12479,7 +12479,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 	PreEditRereouteExpresions.Empty();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	
-	if (Material && Material->GetExpressionCollection().Expressions.Remove(nullptr))
+	if (Material && Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Expressions.Remove(nullptr))
 	{
 		UE_LOGF(LogMaterial, Warning, "Null expressions detected in material expressions list after execution of UMaterialExpressionPinBase::PostEditChangeProperty.");
 	}

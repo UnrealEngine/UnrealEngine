@@ -4,6 +4,7 @@
 #include "MaterialBakingHelpers.h"
 #include "IMaterialBakingModule.h"
 #include "MaterialBakingStructures.h"
+#include "Materials/MaterialBuildData.h"
 #include "Tests/MaterialBakingTestAccess.h"
 #include "Math/Float16Color.h"
 #include "HAL/UnrealMemory.h"
@@ -291,7 +292,7 @@ namespace UE::MaterialBaking::Tests
 		{
 			UMaterialExpressionTextureCoordinate* UV = NewObject<UMaterialExpressionTextureCoordinate>(Material);
 			UV->CoordinateIndex = 1;
-			Material->GetExpressionCollection().AddExpression(UV);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(UV);
 			Material->GetEditorOnlyData()->BaseColor.Connect(0, UV);
 			Material->GetEditorOnlyData()->Roughness.Connect(0, UV);
 		}
@@ -299,23 +300,23 @@ namespace UE::MaterialBaking::Tests
 		{
 			UMaterialExpressionConstant3Vector* BaseColor = NewObject<UMaterialExpressionConstant3Vector>(Material);
 			BaseColor->Constant = FLinearColor(0.25f, 0.5f, 0.75f, 1.0f);
-			Material->GetExpressionCollection().AddExpression(BaseColor);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BaseColor);
 			Material->GetEditorOnlyData()->BaseColor.Connect(0, BaseColor);
 
 			UMaterialExpressionConstant* Roughness = NewObject<UMaterialExpressionConstant>(Material);
 			Roughness->R = 0.4f;
-			Material->GetExpressionCollection().AddExpression(Roughness);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Roughness);
 			Material->GetEditorOnlyData()->Roughness.Connect(0, Roughness);
 		}
 
 		UMaterialExpressionConstant3Vector* Normal = NewObject<UMaterialExpressionConstant3Vector>(Material);
 		Normal->Constant = FLinearColor(0.0f, 0.0f, 1.0f, 1.0f);
-		Material->GetExpressionCollection().AddExpression(Normal);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Normal);
 		Material->GetEditorOnlyData()->Normal.Connect(0, Normal);
 
 		UMaterialExpressionConstant3Vector* Emissive = NewObject<UMaterialExpressionConstant3Vector>(Material);
 		Emissive->Constant = bGradient ? FLinearColor(2.0f, 1.5f, 3.0f, 1.0f) : FLinearColor(0.2f, 0.3f, 0.4f, 1.0f);
-		Material->GetExpressionCollection().AddExpression(Emissive);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Emissive);
 		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Emissive);
 
 		Material->PostEditChange();

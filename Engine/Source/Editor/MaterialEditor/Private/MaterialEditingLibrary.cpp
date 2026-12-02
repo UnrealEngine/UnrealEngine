@@ -460,7 +460,7 @@ namespace MaterialEditingLibraryImpl
 	{
 		if (UMaterial* Material = Cast<UMaterial>(MaterialOrFunction))
 		{
-			return &Material->GetExpressionCollection();
+			return &Material->GetPartial<FMaterialBuildData>().GetExpressionCollection();
 		}
 		if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(MaterialOrFunction))
 		{
@@ -870,7 +870,7 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 
 		Material->GetPartial<FMaterialBuildData>().RemoveExpressionParameter(Expression);
 
-		Material->GetExpressionCollection().RemoveExpression(Expression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Expression);
 
 		Expression->MarkAsGarbage();
 
@@ -931,7 +931,7 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 
 		if (Material)
 		{
-			Material->GetExpressionCollection().AddExpression(NewExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 			NewExpression->Material = Material;
 		}
 
@@ -981,7 +981,7 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 
 		if (Material)
 		{
-			Material->GetExpressionCollection().AddExpression(NewExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NewExpression);
 			NewExpression->Material = Material;
 		}
 

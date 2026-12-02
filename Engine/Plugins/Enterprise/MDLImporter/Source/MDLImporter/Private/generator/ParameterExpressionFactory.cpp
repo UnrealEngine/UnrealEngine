@@ -14,6 +14,7 @@
 #include "mdl/Utility.h"
 
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Misc/Paths.h"
 
@@ -457,7 +458,7 @@ namespace Generator
 				{
 					if (Connection.GetConnectionType() == EConnectionType::Expression)
 					{
-						CurrentMaterial->GetExpressionCollection().RemoveExpression(Connection.GetExpressionUnused());
+						CurrentMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(Connection.GetExpressionUnused());
 						Connection.DestroyExpression();
 					}
 				}

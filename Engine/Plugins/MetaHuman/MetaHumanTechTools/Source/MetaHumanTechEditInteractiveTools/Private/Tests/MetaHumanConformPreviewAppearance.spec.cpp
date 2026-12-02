@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -42,11 +43,11 @@ bool FMetaHumanConformPreviewAppearanceTest::RunTest(const FString&)
 	{
 		UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(PreviewMaterial.Get());
 		Expression->ParameterName = Parameter;
-		PreviewMaterial->GetExpressionCollection().AddExpression(Expression);
+		PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 	}
 	UMaterialExpressionVectorParameter* Color = NewObject<UMaterialExpressionVectorParameter>(PreviewMaterial.Get());
 	Color->ParameterName = TEXT("BaseColor");
-	PreviewMaterial->GetExpressionCollection().AddExpression(Color);
+	PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Color);
 	PreviewMaterial->UpdateCachedExpressionData();
 	TStrongObjectPtr<UStaticMesh> Source(NewObject<UStaticMesh>());
 	UMaterialInterface* SourceMaterial = UMaterial::GetDefaultMaterial(MD_Surface);

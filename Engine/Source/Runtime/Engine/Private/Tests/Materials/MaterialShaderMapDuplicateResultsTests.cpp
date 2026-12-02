@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "LocalVertexFactory.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "MeshMaterialShaderType.h"
 #include "Materials/Material.h"
@@ -102,7 +103,7 @@ namespace MaterialShaderMapDuplicateResultsTests
 	{
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
 		UMaterialExpressionConstant3Vector* Constant = NewObject<UMaterialExpressionConstant3Vector>(Material.Get());
-		Material->GetExpressionCollection().AddExpression(Constant);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Constant);
 		Constant->Material = Material.Get();
 		Constant->Constant = FLinearColor(0.3f, 0.5f, 0.7f);
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, Constant);

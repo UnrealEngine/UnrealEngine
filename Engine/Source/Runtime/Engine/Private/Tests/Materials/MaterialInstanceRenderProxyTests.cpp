@@ -6,6 +6,7 @@
 
 #include "Containers/Array.h"
 #include "MaterialDomain.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -40,7 +41,7 @@ namespace MaterialInstanceRenderProxyTests
 	static ExpressionType* AddExpression(UMaterial& Material)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&Material);
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &Material;
 		return Expression;
 	}

@@ -232,6 +232,8 @@ struct FMaterialBuildData
 
 #if WITH_EDITOR
 	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpressionComment>> GetEditorComments() const;
+	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
+	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();
 	ENGINE_API void AssignExpressionCollection(const FMaterialExpressionCollection& InCollection);
 
 	/**

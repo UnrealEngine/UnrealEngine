@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
+#include "Materials/MaterialBuildData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -330,7 +331,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 
 						// and link it to the material 
 						UMaterialExpressionTextureSample* UnrealTextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
-						UnrealMaterial->GetExpressionCollection().AddExpression( UnrealTextureExpression );
+						UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( UnrealTextureExpression );
 						MaterialInput.Expression = UnrealTextureExpression;
 						UnrealTextureExpression->Texture = UnrealTexture;
 						UnrealTextureExpression->SamplerType = bSetupAsNormalMap ? 
@@ -352,7 +353,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 						{
 							// Create a texture coord node for the texture sample
 							UMaterialExpressionTextureCoordinate* MyCoordExpression = NewObject<UMaterialExpressionTextureCoordinate>(UnrealMaterial);
-							UnrealMaterial->GetExpressionCollection().AddExpression(MyCoordExpression);
+							UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(MyCoordExpression);
 							MyCoordExpression->CoordinateIndex = (SetIndex >= 0) ? SetIndex : 0;
 							MyCoordExpression->UTiling = ScaleU;
 							MyCoordExpression->VTiling = ScaleV;
@@ -395,7 +396,7 @@ void UnFbx::FFbxImporter::FixupMaterial( const FbxSurfaceMaterial& FbxMaterial, 
 		FbxDouble3 DiffuseColor;
 		
 		UMaterialExpressionVectorParameter* MyColorExpression = NewObject<UMaterialExpressionVectorParameter>(UnrealMaterial);
-		UnrealMaterial->GetExpressionCollection().AddExpression( MyColorExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( MyColorExpression );
 		UnrealMaterialEditorOnly->BaseColor.Expression = MyColorExpression;
 
 		bool bFoundDiffuseColor = true;

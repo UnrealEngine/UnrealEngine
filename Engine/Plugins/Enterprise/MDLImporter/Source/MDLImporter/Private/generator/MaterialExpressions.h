@@ -5,6 +5,7 @@
 #include "MaterialExpressionConnection.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 
 class UMaterialExpressionAbs;
@@ -409,7 +410,7 @@ namespace Generator
 
 		if (Parent->IsA<UMaterial>())
 		{
-			Cast<UMaterial>(Parent)->GetExpressionCollection().AddExpression(Expression);
+			Cast<UMaterial>(Parent)->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		}
 		else if (Parent->IsA<UMaterialFunction>())
 		{

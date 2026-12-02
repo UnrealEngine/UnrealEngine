@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/DumpMaterialExpressionInfo.h"
+#include "Materials/MaterialBuildData.h"
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
@@ -429,7 +430,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 		const FMaterialExpressionCollection* Expressions = nullptr;
 		if (UMaterial* Material = Cast<UMaterial>(AssetData.GetAsset()))
 		{
-			Expressions = &Material->GetExpressionCollection();
+			Expressions = &Material->GetPartial<FMaterialBuildData>().GetExpressionCollection();
 		}
 		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(AssetData.GetAsset()))
 		{

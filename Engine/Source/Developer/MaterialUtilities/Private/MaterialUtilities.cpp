@@ -1074,7 +1074,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		BasecolorExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		BasecolorExpression->MaterialExpressionEditorX = -400;
 		BasecolorExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(BasecolorExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BasecolorExpression);
 		MaterialEditorOnly->BaseColor.Expression = BasecolorExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1087,7 +1087,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		BaseColorExpression->Constant = BaseColor;
 		BaseColorExpression->MaterialExpressionEditorX = -400;
 		BaseColorExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(BaseColorExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BaseColorExpression);
 		MaterialEditorOnly->BaseColor.Expression = BaseColorExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1154,7 +1154,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		MergedExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		MergedExpression->MaterialExpressionEditorX = -400;
 		MergedExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(MergedExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(MergedExpression);
 
 		// Metallic
 		if (bHasMetallic)
@@ -1206,7 +1206,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 			MetallicExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 			MetallicExpression->MaterialExpressionEditorX = -400;
 			MetallicExpression->MaterialExpressionEditorY = MaterialNodeY;
-			Material->GetExpressionCollection().AddExpression(MetallicExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(MetallicExpression);
 			MaterialEditorOnly->Metallic.Expression = MetallicExpression;
 
 			MaterialNodeY += MaterialNodeStepY;
@@ -1225,7 +1225,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 			SpecularExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 			SpecularExpression->MaterialExpressionEditorX = -400;
 			SpecularExpression->MaterialExpressionEditorY = MaterialNodeY;
-			Material->GetExpressionCollection().AddExpression(SpecularExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SpecularExpression);
 			MaterialEditorOnly->Specular.Expression = SpecularExpression;
 
 			MaterialNodeY += MaterialNodeStepY;
@@ -1244,7 +1244,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 			RoughnessExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 			RoughnessExpression->MaterialExpressionEditorX = -400;
 			RoughnessExpression->MaterialExpressionEditorY = MaterialNodeY;
-			Material->GetExpressionCollection().AddExpression(RoughnessExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(RoughnessExpression);
 			MaterialEditorOnly->Roughness.Expression = RoughnessExpression;
 
 			MaterialNodeY += MaterialNodeStepY;
@@ -1257,7 +1257,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		MetallicExpression->R = MaterialProxySettings.bMetallicMap ? FLinearColor(InFlattenMaterial.GetPropertySamples(EFlattenMaterialProperties::Metallic)[0]).R : MaterialProxySettings.MetallicConstant;
 		MetallicExpression->MaterialExpressionEditorX = -400;
 		MetallicExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(MetallicExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(MetallicExpression);
 		MaterialEditorOnly->Metallic.Expression = MetallicExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1270,7 +1270,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		SpecularExpression->R = MaterialProxySettings.bSpecularMap ? FLinearColor(InFlattenMaterial.GetPropertySamples(EFlattenMaterialProperties::Specular)[0]).R : MaterialProxySettings.SpecularConstant;
 		SpecularExpression->MaterialExpressionEditorX = -400;
 		SpecularExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(SpecularExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SpecularExpression);
 		MaterialEditorOnly->Specular.Expression = SpecularExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1283,7 +1283,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		RoughnessExpression->R = MaterialProxySettings.bRoughnessMap ? FLinearColor(InFlattenMaterial.GetPropertySamples(EFlattenMaterialProperties::Roughness)[0]).R : MaterialProxySettings.RoughnessConstant;
 		RoughnessExpression->MaterialExpressionEditorX = -400;
 		RoughnessExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(RoughnessExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(RoughnessExpression);
 		MaterialEditorOnly->Roughness.Expression = RoughnessExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1302,7 +1302,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		NormalExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Normal;
 		NormalExpression->MaterialExpressionEditorX = -400;
 		NormalExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(NormalExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NormalExpression);
 		MaterialEditorOnly->Normal.Expression = NormalExpression;
 
 		MaterialNodeY+= MaterialNodeStepY;
@@ -1319,7 +1319,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 			EmissiveColorExpression->Constant = EmissiveColor.ReinterpretAsLinear() * InFlattenMaterial.EmissiveScale;
 			EmissiveColorExpression->MaterialExpressionEditorX = -400;
 			EmissiveColorExpression->MaterialExpressionEditorY = MaterialNodeY;
-			Material->GetExpressionCollection().AddExpression(EmissiveColorExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(EmissiveColorExpression);
 			MaterialEditorOnly->EmissiveColor.Expression = EmissiveColorExpression;
 
 			MaterialNodeY += MaterialNodeStepY;
@@ -1338,14 +1338,14 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		EmissiveColorExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		EmissiveColorExpression->MaterialExpressionEditorX = -400;
 		EmissiveColorExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(EmissiveColorExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(EmissiveColorExpression);
 
 		UMaterialExpressionMultiply* EmissiveColorScale = NewObject<UMaterialExpressionMultiply>(Material);
 		EmissiveColorScale->A.Expression = EmissiveColorExpression;
 		EmissiveColorScale->ConstB = InFlattenMaterial.EmissiveScale;
 		EmissiveColorScale->MaterialExpressionEditorX = -200;
 		EmissiveColorScale->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(EmissiveColorScale);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(EmissiveColorScale);
 
 		MaterialEditorOnly->EmissiveColor.Expression = EmissiveColorScale;
 		MaterialNodeY += MaterialNodeStepY;
@@ -1359,7 +1359,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		OpacityExpression->R = Opacity.R;
 		OpacityExpression->MaterialExpressionEditorX = -400;
 		OpacityExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(OpacityExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(OpacityExpression);
 		MaterialEditorOnly->Opacity.Expression = OpacityExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1377,7 +1377,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		OpacityExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		OpacityExpression->MaterialExpressionEditorX = -400;
 		OpacityExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(OpacityExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(OpacityExpression);
 		MaterialEditorOnly->Opacity.Expression = OpacityExpression;
 		MaterialNodeY += MaterialNodeStepY;
 	}
@@ -1390,7 +1390,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		OpacityMaskExpression->R = OpacityMask.R;
 		OpacityMaskExpression->MaterialExpressionEditorX = -400;
 		OpacityMaskExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(OpacityMaskExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(OpacityMaskExpression);
 		MaterialEditorOnly->OpacityMask.Expression = OpacityMaskExpression;
 
 		MaterialNodeY += MaterialNodeStepY;
@@ -1408,7 +1408,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		OpacityMaskExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		OpacityMaskExpression->MaterialExpressionEditorX = -400;
 		OpacityMaskExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(OpacityMaskExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(OpacityMaskExpression);
 		MaterialEditorOnly->OpacityMask.Expression = OpacityMaskExpression;
 		MaterialNodeY += MaterialNodeStepY;
 	}
@@ -1425,7 +1425,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 			SubSurfaceColorExpression->Constant = (SubSurfaceColor.ReinterpretAsLinear());
 			SubSurfaceColorExpression->MaterialExpressionEditorX = -400;
 			SubSurfaceColorExpression->MaterialExpressionEditorY = MaterialNodeY;
-			Material->GetExpressionCollection().AddExpression(SubSurfaceColorExpression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SubSurfaceColorExpression);
 			MaterialEditorOnly->SubsurfaceColor.Expression = SubSurfaceColorExpression;
 
 			MaterialNodeY += MaterialNodeStepY;
@@ -1447,7 +1447,7 @@ UMaterial* FMaterialUtilities::CreateMaterial(const FFlattenMaterial& InFlattenM
 		SubSurfaceColorExpression->SamplerType = EMaterialSamplerType::SAMPLERTYPE_Color;
 		SubSurfaceColorExpression->MaterialExpressionEditorX = -400;
 		SubSurfaceColorExpression->MaterialExpressionEditorY = MaterialNodeY;
-		Material->GetExpressionCollection().AddExpression(SubSurfaceColorExpression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SubSurfaceColorExpression);
 
 		MaterialEditorOnly->SubsurfaceColor.Expression = SubSurfaceColorExpression;
 		MaterialNodeY += MaterialNodeStepY;

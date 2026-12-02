@@ -4,6 +4,7 @@
 
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -37,8 +38,8 @@ bool FCompositeDepthMaterialTest::RunTest(const FString& Parameters)
 	Color->Constant = ExpectedOutput;
 	UMaterialExpressionConstant* Alpha = NewObject<UMaterialExpressionConstant>(Material.Get());
 	Alpha->R = ExpectedOutput.A;
-	Material->GetExpressionCollection().AddExpression(Color);
-	Material->GetExpressionCollection().AddExpression(Alpha);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Color);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Alpha);
 	Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Color);
 	Material->GetEditorOnlyData()->Opacity.Connect(0, Alpha);
 	Material->PostEditChange();

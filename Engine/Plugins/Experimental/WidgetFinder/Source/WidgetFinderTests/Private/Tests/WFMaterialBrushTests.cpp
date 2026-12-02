@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -118,7 +119,7 @@ namespace UE::WidgetFinderTests::MaterialBrush
 			UMaterialExpressionTextureSampleParameter2D* Icon = NewObject<UMaterialExpressionTextureSampleParameter2D>(Material.Get());
 			Icon->ParameterName = TEXT("Icon");
 			Icon->Texture = DefaultTexture.Get();
-			Material->GetExpressionCollection().AddExpression(Icon);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Icon);
 			Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Icon);
 			Material->PostEditChange();
 
@@ -134,7 +135,7 @@ namespace UE::WidgetFinderTests::MaterialBrush
 			UMaterialExpressionTextureSampleParameter2D* OddIcon = NewObject<UMaterialExpressionTextureSampleParameter2D>(OddMaterial.Get());
 			OddIcon->ParameterName = OddParameterName;
 			OddIcon->Texture = BlackTexture.Get();
-			OddMaterial->GetExpressionCollection().AddExpression(OddIcon);
+			OddMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(OddIcon);
 			OddMaterial->GetEditorOnlyData()->EmissiveColor.Connect(0, OddIcon);
 			OddMaterial->PostEditChange();
 
@@ -146,12 +147,12 @@ namespace UE::WidgetFinderTests::MaterialBrush
 			UMaterialExpressionTextureSampleParameter2D* Shown = NewObject<UMaterialExpressionTextureSampleParameter2D>(PartialMaterial.Get());
 			Shown->ParameterName = TEXT("Shown");
 			Shown->Texture = DefaultTexture.Get();
-			PartialMaterial->GetExpressionCollection().AddExpression(Shown);
+			PartialMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Shown);
 			PartialMaterial->GetEditorOnlyData()->EmissiveColor.Connect(0, Shown);
 			UMaterialExpressionTextureSampleParameter2D* Unwired = NewObject<UMaterialExpressionTextureSampleParameter2D>(PartialMaterial.Get());
 			Unwired->ParameterName = TEXT("Unwired");
 			Unwired->Texture = BlackTexture.Get();
-			PartialMaterial->GetExpressionCollection().AddExpression(Unwired);
+			PartialMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Unwired);
 			PartialMaterial->PostEditChange();
 
 			// Compiled before the window shows them, so what each material samples is known when its widget is read.

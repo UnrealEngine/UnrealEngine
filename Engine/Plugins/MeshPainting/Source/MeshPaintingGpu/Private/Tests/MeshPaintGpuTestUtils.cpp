@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -111,7 +112,7 @@ namespace UE::MeshPaintingGpu::Tests
 	static ExpressionType* AddTestExpression(UMaterial& InOutMaterial)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutMaterial);
-		InOutMaterial.GetExpressionCollection().AddExpression(Expression);
+		InOutMaterial.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &InOutMaterial;
 		return Expression;
 	}
@@ -185,7 +186,7 @@ namespace UE::MeshPaintingGpu::Tests
 				return nullptr;
 			}
 			UMaterialExpression* Output = NewObject<UMaterialExpression>(Material, OutputClass);
-			Material->GetExpressionCollection().AddExpression(Output);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Output);
 			Output->Material = Material;
 		}
 

@@ -9,6 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Misc/ScopeExit.h"
@@ -50,7 +51,7 @@ namespace MaterialDefaultTextureRenderThreadTests
 	static UMaterialExpressionTextureSample* AddTextureSample(UMaterial& Material, UTexture2D* Texture)
 	{
 		UMaterialExpressionTextureSample* Sample = NewObject<UMaterialExpressionTextureSample>(&Material);
-		Material.GetExpressionCollection().AddExpression(Sample);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Sample);
 		Sample->Material = &Material;
 		Sample->Texture = Texture;
 		return Sample;

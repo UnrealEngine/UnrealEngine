@@ -11,6 +11,7 @@
 #include "Logging/LogVerbosity.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -53,7 +54,7 @@ namespace UE::MaterialTranslationSharedStateTests
 	static ExpressionType* AddMaterialExpression(UMaterial& InOutMaterial)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutMaterial);
-		InOutMaterial.GetExpressionCollection().AddExpression(Expression);
+		InOutMaterial.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &InOutMaterial;
 		return Expression;
 	}

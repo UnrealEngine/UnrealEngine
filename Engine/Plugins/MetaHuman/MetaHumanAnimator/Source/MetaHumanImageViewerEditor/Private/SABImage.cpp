@@ -19,6 +19,7 @@
 #include "MaterialDomain.h"
 #include "UObject/Package.h"
 
+#include "Materials/MaterialBuildData.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Materials/MaterialEditorOnlyData.h"
 
@@ -141,7 +142,7 @@ return Result;
 	Material->SetShadingModel(EMaterialShadingModel::MSM_Unlit);
 
 #if UE_VERSION_NEWER_THAN(5, 0, ENGINE_PATCH_VERSION)
-	Material->GetExpressionCollection().AddExpression(CustomNode);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(CustomNode);
 	Material->GetEditorOnlyData()->EmissiveColor.Expression = CustomNode;
 #else
 	Material->Expressions.Add(CustomNode);

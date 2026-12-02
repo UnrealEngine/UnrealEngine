@@ -111,6 +111,7 @@
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialOverrideNanite.h"
@@ -407,7 +408,7 @@ namespace FPackedMeshRenderTests
 			UMaterial* Material = NewObject<UMaterial>(World, NAME_None, RF_Transient);
 			// Set up front: drawing on instances would otherwise flip the usage flag and recompile the material's shaders.
 			Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
-			Material->GetExpressionCollection().AddExpression(NewObject<UMaterialExpression>(Material, ExpressionClass, NAME_None, RF_Transient));
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(NewObject<UMaterialExpression>(Material, ExpressionClass, NAME_None, RF_Transient));
 			Material->UpdateCachedExpressionData();
 			return Material;
 		}

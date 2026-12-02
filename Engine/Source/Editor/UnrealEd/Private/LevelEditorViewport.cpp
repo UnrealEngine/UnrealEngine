@@ -4,6 +4,7 @@
 #include "LevelEditorViewport.h"
 #include "FXCommon.h"
 #include "Animation/Skeleton.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
@@ -729,7 +730,7 @@ static bool TryAndCreateMaterialInput( UMaterial* UnrealMaterial, EMaterialKind 
 
 	// Create a new texture sample expression, this is our texture input node into the material output.
 	UMaterialExpressionTextureSample* UnrealTextureExpression = NewObject<UMaterialExpressionTextureSample>(UnrealMaterial);
-	UnrealMaterial->GetExpressionCollection().AddExpression( UnrealTextureExpression );
+	UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( UnrealTextureExpression );
 	MaterialInput.Expression = UnrealTextureExpression;
 	UnrealTextureExpression->Texture = UnrealTexture;
 	UnrealTextureExpression->AutoSetSampleType();
@@ -746,12 +747,12 @@ static bool TryAndCreateMaterialInput( UMaterial* UnrealMaterial, EMaterialKind 
 		UMaterialExpressionTransformPosition* TransformPositionExpression = NewObject<UMaterialExpressionTransformPosition>(UnrealMaterial);
 		UMaterialExpressionWorldPosition* WorldPosExpression = NewObject<UMaterialExpressionWorldPosition>(UnrealMaterial);
 
-		UnrealMaterial->GetExpressionCollection().AddExpression( DivideExpression );
-		UnrealMaterial->GetExpressionCollection().AddExpression( BoundsRelativePosExpression );
-		UnrealMaterial->GetExpressionCollection().AddExpression( BoundsSizeExpression );
-		UnrealMaterial->GetExpressionCollection().AddExpression( LocalBoundsExpression );
-		UnrealMaterial->GetExpressionCollection().AddExpression( TransformPositionExpression );
-		UnrealMaterial->GetExpressionCollection().AddExpression( WorldPosExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( DivideExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( BoundsRelativePosExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( BoundsSizeExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( LocalBoundsExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( TransformPositionExpression );
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression( WorldPosExpression );
 
 		int32 EditorPosX = UnrealTextureExpression->MaterialExpressionEditorX;
 		int32 EditorPosY = UnrealTextureExpression->MaterialExpressionEditorY;
@@ -804,7 +805,7 @@ static bool TryAndCreateMaterialInput( UMaterial* UnrealMaterial, EMaterialKind 
 		// If it's a cube texture, add a reflection vector expression to the UVW input to satisfy the expression input requirement
 		UMaterialExpressionReflectionVectorWS* ReflectionVectorExpression = NewObject<UMaterialExpressionReflectionVectorWS>(UnrealMaterial);
 
-		UnrealMaterial->GetExpressionCollection().AddExpression(ReflectionVectorExpression);
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ReflectionVectorExpression);
 
 		ReflectionVectorExpression->MaterialExpressionEditorX = UnrealTextureExpression->MaterialExpressionEditorX - 250; // Place node to the left to avoid overlap
 		ReflectionVectorExpression->MaterialExpressionEditorY = UnrealTextureExpression->MaterialExpressionEditorY;

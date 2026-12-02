@@ -375,7 +375,7 @@ bool FDatasmithMaterialExpressions::MatOrFuncDelExpression(UObject* Object, UMat
 	if (Object->IsA< UMaterial >())
 	{
 		UMaterial* Mat = (UMaterial*)Object;
-		Mat->GetExpressionCollection().RemoveExpression(ToBeConnected);
+		Mat->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(ToBeConnected);
 		return true;
 	}
 	else if (Object->IsA< UMaterialFunction >())
@@ -2517,7 +2517,7 @@ UMaterialInterface* FDatasmithMaterialExpressions::CreateDatasmithMaterial(UPack
 		UnrealMaterialEditorOnly->EmissiveColor.Expression = nullptr;
 		UnrealMaterialEditorOnly->Opacity.Expression = nullptr;
 		UnrealMaterialEditorOnly->OpacityMask.Expression = nullptr;
-		UnrealMaterial->GetExpressionCollection().Empty();
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 	}
 	UnrealMaterial->bUseMaterialAttributes = true;
 
@@ -2587,7 +2587,7 @@ UMaterialInterface* FDatasmithMaterialExpressions::CreateDatasmithMaterial(UPack
 		UnrealMaterialEditorOnly->EmissiveColor.Expression = nullptr;
 		UnrealMaterialEditorOnly->Opacity.Expression = nullptr;
 		UnrealMaterialEditorOnly->OpacityMask.Expression = nullptr;
-		UnrealMaterial->GetExpressionCollection().Empty();
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 	}
 
 	CreateDatasmithMaterialHelper(Package, ShaderElement, AssetsContext, UnrealMaterial);
@@ -2673,7 +2673,7 @@ UMaterialInterface* FDatasmithMaterialExpressions::CreateDatasmithEnvironmentMat
 		UnrealMaterialEditorOnly->EmissiveColor.Expression = nullptr;
 		UnrealMaterialEditorOnly->Opacity.Expression = nullptr;
 		UnrealMaterialEditorOnly->OpacityMask.Expression = nullptr;
-		UnrealMaterial->GetExpressionCollection().Empty();
+		UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 	}
 
 	Package->SetDirtyFlag(true);

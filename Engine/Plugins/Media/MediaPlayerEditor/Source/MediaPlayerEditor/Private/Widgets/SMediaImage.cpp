@@ -5,6 +5,7 @@
 #include "Engine/Texture.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConvert.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -137,9 +138,9 @@ namespace MediaPlayerEditor
 
 			Material->BlendMode = BLEND_AlphaComposite;
 
-			Material->GetExpressionCollection().AddExpression(TextureParameter);
-			Material->GetExpressionCollection().AddExpression(TextureSampler);
-			Material->GetExpressionCollection().AddExpression(ConvertNode);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureParameter);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureSampler);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ConvertNode);
 			Material->MaterialDomain = EMaterialDomain::MD_UI;
 			Material->PostEditChange();
 
@@ -238,9 +239,9 @@ namespace MediaPlayerEditor
 
 			Material->BlendMode = BLEND_Opaque;
 
-			Material->GetExpressionCollection().AddExpression(TextureParameter);
-			Material->GetExpressionCollection().AddExpression(TextureSampler);
-			Material->GetExpressionCollection().AddExpression(ConvertNode);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureParameter);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(TextureSampler);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(ConvertNode);
 			Material->MaterialDomain = EMaterialDomain::MD_UI;
 			Material->PostEditChange();
 

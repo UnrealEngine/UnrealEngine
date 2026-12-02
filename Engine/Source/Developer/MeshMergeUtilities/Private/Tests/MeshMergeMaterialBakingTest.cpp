@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "IMeshMergeUtilities.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialUtilities.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -94,7 +95,7 @@ namespace UE::MeshMergeUtilities::Tests
 	ExpressionType* AddExpression(UMaterial* Material)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(Material);
-		Material->GetExpressionCollection().AddExpression(Expression);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		return Expression;
 	}
 

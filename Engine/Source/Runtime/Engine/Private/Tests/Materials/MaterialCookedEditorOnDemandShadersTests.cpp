@@ -8,6 +8,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LocalVertexFactory.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -111,7 +112,7 @@ namespace MaterialCookedEditorOnDemandShadersTests
 	{
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
 		UMaterialExpressionConstant3Vector* Constant = NewObject<UMaterialExpressionConstant3Vector>(Material.Get());
-		Material->GetExpressionCollection().AddExpression(Constant);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Constant);
 		Constant->Material = Material.Get();
 		Constant->Constant = FLinearColor(0.2f, 0.4f, 0.6f);
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, Constant);
@@ -656,11 +657,11 @@ bool FCookedEditorOnDemandShadersDefaultQualityRequestTest::RunTest(const FStrin
 	const EMaterialQualityLevel::Type SwitchQualityLevel = ActiveQualityLevel == EMaterialQualityLevel::Low ? EMaterialQualityLevel::High : EMaterialQualityLevel::Low;
 	const TStrongObjectPtr<UMaterial> Material = CreateTestMaterial();
 	UMaterialExpressionConstant3Vector* SwitchQualityConstant = NewObject<UMaterialExpressionConstant3Vector>(Material.Get());
-	Material->GetExpressionCollection().AddExpression(SwitchQualityConstant);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(SwitchQualityConstant);
 	SwitchQualityConstant->Material = Material.Get();
 	SwitchQualityConstant->Constant = FLinearColor(0.6f, 0.4f, 0.2f);
 	UMaterialExpressionQualitySwitch* QualitySwitch = NewObject<UMaterialExpressionQualitySwitch>(Material.Get());
-	Material->GetExpressionCollection().AddExpression(QualitySwitch);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(QualitySwitch);
 	QualitySwitch->Material = Material.Get();
 	QualitySwitch->Default.Connect(0, Material->GetEditorOnlyData()->BaseColor.Expression);
 	QualitySwitch->Inputs[SwitchQualityLevel].Connect(0, SwitchQualityConstant);

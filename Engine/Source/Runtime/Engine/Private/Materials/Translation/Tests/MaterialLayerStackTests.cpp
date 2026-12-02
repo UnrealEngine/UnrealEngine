@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialBuildData.h"
 #include "Math/UnrealMathUtility.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -158,7 +159,7 @@ namespace MaterialLayerStackTests
 	static ExpressionType* AddMaterialExpression(UMaterial& InOutMaterial)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&InOutMaterial);
-		InOutMaterial.GetExpressionCollection().AddExpression(Expression);
+		InOutMaterial.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &InOutMaterial;
 		return Expression;
 	}
@@ -212,7 +213,7 @@ namespace MaterialLayerStackTests
 		Material->bUseMaterialAttributes = !InSettings.bUnpackPayloadIntoRoughness;
 
 		UMaterialExpressionMaterialAttributeLayers* Layers = NewObject<UMaterialExpressionMaterialAttributeLayers>(Material.Get());
-		Material->GetExpressionCollection().AddExpression(Layers);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Layers);
 		Layers->Material = Material.Get();
 		Layers->DefaultLayers = InStack;
 		Layers->PayloadAggregate = InSettings.PayloadAggregate;

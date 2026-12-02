@@ -459,7 +459,7 @@ void FMaterialDiffPanel::SetPreviewExpression(UMaterialExpression* NewPreviewExp
 		PreviewExpression = nullptr;
 		if(ExpressionPreviewMaterial)
 		{
-			ExpressionPreviewMaterial->GetExpressionCollection().Empty();
+			ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().Empty();
 		}
 		SetPreviewMaterial(MaterialGraph->Material);
 		// Recompile the preview material to get changes that might have been made during previewing
@@ -508,7 +508,7 @@ void FMaterialDiffPanel::SetPreviewExpression(UMaterialExpression* NewPreviewExp
 
 		// The expression preview material's expressions array must stay up to date before recompiling
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 
 		// The preview window should now show the expression preview material
 		SetPreviewMaterial(ExpressionPreviewMaterial);
@@ -556,7 +556,7 @@ void FMaterialDiffPanel::UpdatePreviewMaterial() const
 
 		// The preview material's expressions array must stay up to date before recompiling
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetPartial<FMaterialBuildData>().GetExpressionCollection());
 		ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 

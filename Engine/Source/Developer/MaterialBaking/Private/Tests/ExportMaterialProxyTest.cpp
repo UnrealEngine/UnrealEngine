@@ -6,6 +6,7 @@
 
 #include "ExportMaterialProxy.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "AssetCompilingManager.h"
@@ -35,7 +36,7 @@ bool FExportMaterialProxyAnisotropyTest::RunTest(const FString& Parameters)
 	UMaterialExpressionConstant3Vector* BaseColorExpr = NewObject<UMaterialExpressionConstant3Vector>(Material);
 	BaseColorExpr->Constant = FLinearColor(0.5f, 0.5f, 0.5f);
 	Material->GetEditorOnlyData()->BaseColor.Connect(0, BaseColorExpr);
-	Material->GetExpressionCollection().AddExpression(BaseColorExpr);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(BaseColorExpr);
 
 	Material->SetShadingModel(MSM_DefaultLit);
 

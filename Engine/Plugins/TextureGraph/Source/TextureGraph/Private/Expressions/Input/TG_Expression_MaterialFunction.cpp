@@ -168,7 +168,7 @@ MaterialExpressionType* CreateMaterialExpression(UMaterialInterface* InMaterial,
 	UMaterial* AsMaterial = Cast<UMaterial>(InMaterial);
 	if (AsMaterial)
 	{
-		AsMaterial->GetExpressionCollection().AddExpression(Expression);
+		AsMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = AsMaterial;
 	}
 	// MaterialFunction->FunctionExpressions.Add(NewExpression);

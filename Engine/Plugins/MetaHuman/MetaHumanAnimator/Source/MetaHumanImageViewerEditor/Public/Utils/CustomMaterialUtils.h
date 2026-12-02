@@ -7,6 +7,7 @@
 #include "Misc/EngineVersionComparison.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -28,7 +29,7 @@ public:
 
 		SetupExpression(Expression, InName, bInUseExternalSampler);
 
-		InMaterial->GetExpressionCollection().AddExpression(Expression);
+		InMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 
 		FCustomInput CustomInput;
 		CustomInput.InputName = InName;

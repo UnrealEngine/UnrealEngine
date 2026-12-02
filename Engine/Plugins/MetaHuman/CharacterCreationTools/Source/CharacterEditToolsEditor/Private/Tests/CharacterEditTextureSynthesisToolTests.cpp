@@ -7,6 +7,7 @@
 #include "CharacterEditTextureSynthesisToolTestTypes.h"
 #include "CharacterEditToolsLatentTestSteps.h"
 
+#include "Materials/MaterialBuildData.h"
 #include "Misc/DataValidation.h"
 #include "ResourceSource.h"
 #include "StylizedTextureSynthesisConfig.h"
@@ -773,7 +774,7 @@ namespace UE::CharacterEditToolsEditor::TextureSynthesisToolTests
 		Albedo->Texture = InDefaultAlbedo;
 		Albedo->SamplerType = SAMPLERTYPE_Color;
 		Albedo->ExpressionGUID = FGuid::NewGuid();
-		Material->GetExpressionCollection().AddExpression(Albedo);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Albedo);
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, Albedo);
 		Material->PostEditChange();
 		FAssetCompilingManager::Get().FinishAllCompilation();
@@ -808,7 +809,7 @@ namespace UE::CharacterEditToolsEditor::TextureSynthesisToolTests
 		Gate->Alpha.Connect(0, UseAlbedo);
 		for (UMaterialExpression* Expression : TArray<UMaterialExpression*>({ Albedo, OwnColor, UseAlbedo, Gate }))
 		{
-			Material->GetExpressionCollection().AddExpression(Expression);
+			Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		}
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, Gate);
 		Material->PostEditChange();

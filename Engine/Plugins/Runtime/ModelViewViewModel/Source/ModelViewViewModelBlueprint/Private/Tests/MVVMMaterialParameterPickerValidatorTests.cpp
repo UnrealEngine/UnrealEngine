@@ -19,6 +19,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Logging/TokenizedMessage.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -92,7 +93,7 @@ namespace MaterialParameterValidatorTests
 		Scalar->Material = Material.Get();
 		Scalar->ParameterName = ScalarParameterName;
 		Scalar->ExpressionGUID = FGuid::NewGuid();
-		Material->GetExpressionCollection().AddExpression(Scalar);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Scalar);
 		Material->UpdateCachedExpressionData();
 
 		const UFunction* Function = UMVVMSlateBrushConversionLibrary::StaticClass()->FindFunctionByName(

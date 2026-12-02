@@ -12,6 +12,7 @@
 #include "mdl/Utility.h"
 
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialBuildData.h"
 
 MDLSDK_INCLUDES_START
 #include "Materials/MaterialExpressionConstant4Vector.h"
@@ -226,7 +227,7 @@ namespace Generator
 		{
 			if (!ExpressionHandle.Expression->UserCount)
 			{
-				CurrentMaterial->GetExpressionCollection().RemoveExpression(ExpressionHandle.GetMaterialExpression());
+				CurrentMaterial->GetPartial<FMaterialBuildData>().GetExpressionCollection().RemoveExpression(ExpressionHandle.GetMaterialExpression());
 				ExpressionHandle.DestroyExpression();
 			}
 		}

@@ -52,7 +52,7 @@ namespace MaterialStaticSwitchForceDynamicTests
 	static ExpressionType* AddExpression(UMaterial& Material)
 	{
 		ExpressionType* Expression = NewObject<ExpressionType>(&Material);
-		Material.GetExpressionCollection().AddExpression(Expression);
+		Material.GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 		Expression->Material = &Material;
 		return Expression;
 	}

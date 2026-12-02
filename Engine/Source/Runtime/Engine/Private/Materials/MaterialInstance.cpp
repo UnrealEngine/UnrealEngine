@@ -9042,11 +9042,11 @@ bool FMaterialParameterFullTraversalSkipsMissingClassExpressionTest::RunTest(con
 	using namespace MaterialInstance_Private;
 
 	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
-	Material->GetExpressionCollection().Expressions.Add(nullptr);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().Expressions.Add(nullptr);
 	UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(Material, NAME_None, RF_Transient);
 	Expression->ParameterName = FName("AfterMissingClass");
 	Expression->ExpressionGUID = FGuid::NewGuid();
-	Material->GetExpressionCollection().AddExpression(Expression);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionCollection().AddExpression(Expression);
 	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	UTEST_TRUE(TEXT("The missing-class entry precedes the parameter"), Expressions.Num() == 2 && !Expressions[0] && Expressions[1] == Expression);
 
