@@ -3708,7 +3708,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		DesignerSettings->bExecutePreConstructEvent = true;
 		UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount = 0;
 		TestNotNull(TEXT("Thumbnail with PreConstruct on"), UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint));
-		TestTrue(TEXT("PreConstruct runs when the setting is on"), UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount > 0);
+		TestTrue(TEXT("PreConstruct runs when the setting is on"), UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount > 0); //-V547
 
 		DesignerSettings->bExecutePreConstructEvent = false;
 		UUMGEditorTestWidgetCountingPreConstruct::PreConstructCount = 0;
