@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "Editor.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 
 #include "SceneView.h"
@@ -285,8 +286,13 @@ bool UMetaHumanCharacterThumbnailRenderer::CanVisualizeAsset(UObject* InObject)
 {
 	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(InObject))
 	{
-		return Character->IsCharacterValid()
-			&& UMetaHumanCharacterEditorSubsystem::Get()->IsObjectAddedForEditing(Character);
+		// The editor subsystems are deinitialized in PreExit, before the editor windows still open at exit are destroyed,
+		// so the subsystem can be gone while a Character that was being edited is still loaded
+		const UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>() : nullptr;
+
+		return Subsystem
+			&& Character->IsCharacterValid()
+			&& Subsystem->IsObjectAddedForEditing(Character);
 	}
 
 	return false;
