@@ -21,11 +21,11 @@ struct FRigidAssetBoneInfo
 	FRigidAssetBoneInfo() = default;
 	FRigidAssetBoneInfo(FName InName, int32 InIndex, int32 InDepth);
 
-	// Bone name in the skeleton
+	// Bone name
 	UPROPERTY()
 	FName Name = NAME_None;
 
-	// Raw bone index in the skeleton
+	// Raw bone index in the skeletal mesh ref skeleton, which may order bones differently from the skeleton
 	UPROPERTY()
 	int32 Index = INDEX_NONE;
 

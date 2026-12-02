@@ -380,7 +380,7 @@ void FDataflowSelectBonesByName::Evaluate(UE::Dataflow::FContext& Context, const
 		}
 
 		const FWildcardString Pattern = SearchString;
-		const FReferenceSkeleton RefSkel = Skeleton->GetReferenceSkeleton();
+		const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
 
 		FRigidAssetBoneSelection NewSelection;
 		NewSelection.Skeleton = Skeleton;
@@ -445,14 +445,14 @@ void FDataflowSelectConnectedBones::Evaluate(UE::Dataflow::FContext& Context, co
 	{
 		const FRigidAssetBoneSelection& InSelection = GetValue(Context, &Selection);
 
-		if(!InSelection.Skeleton)
+		if(!InSelection.Mesh)
 		{
-			Context.Error(TEXT("Attempted to make a selection without a Skeleton"), this);
+			Context.Error(TEXT("Attempted to make a selection without a SkeletalMesh"), this);
 			SafeForwardInput(Context, &Selection, &Selection);
 			return;
 		}
 
-		const FReferenceSkeleton& RefSkel = InSelection.Skeleton->GetReferenceSkeleton();
+		const FReferenceSkeleton& RefSkel = InSelection.Mesh->GetRefSkeleton();
 
 		FRigidAssetBoneSelection NewSelection = InSelection;
 
