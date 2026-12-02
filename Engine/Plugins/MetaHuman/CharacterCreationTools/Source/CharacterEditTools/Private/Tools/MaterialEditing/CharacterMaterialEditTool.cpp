@@ -854,7 +854,8 @@ namespace UE::CharacterMaterialEditTool::Private
 	/**
 	 * Bakes InAppearance's bound slots from the materials InFindSlotMaterial reports for them. The baked materials and
 	 * their textures are transient objects outered to InOuter. OutBakedTextures holds the textures baked, keyed by the
-	 * name of the bake output that produced each. Returns true only when every bound slot was baked.
+	 * name of the bake output that produced each. Returns true only when every bound slot got a baked material; a slot
+	 * may also be bound to entries without a target material, which only feed other entries of the bake.
 	 */
 	bool BakeAppearanceSlots(
 		TNotNull<const UCharacterMaterialAppearance*> InAppearance,
@@ -934,12 +935,18 @@ namespace UE::CharacterMaterialEditTool::Private
 			OutBakedTextures.Add(TexturePair.Key, TexturePair.Value);
 		}
 
+		TArray<FCharacterMaterialMeshSlot> BoundSlots;
+		TArray<FCharacterMaterialMeshSlot> BakedSlots;
 		for (const FCharacterMaterialBakeBinding& Binding : InAppearance->BakeBindings)
 		{
+			BoundSlots.AddUnique(Binding.Slot);
+
 			const FMaterialBakeEntry* Entry = Algo::FindBy(InAppearance->GetBakeAsset()->Entries, Binding.EntryName, &FMaterialBakeEntry::Name);
 			const TObjectPtr<UMaterialInstanceConstant>* BakedMaterial = Entry ? Result.Materials.Find(Entry->TargetMaterial.Name) : nullptr;
 			if (BakedMaterial && *BakedMaterial)
 			{
+				BakedSlots.AddUnique(Binding.Slot);
+
 				FCharacterBakedSlotMaterial& Baked = OutBakedSlots.AddDefaulted_GetRef();
 				Baked.Slot = Binding.Slot;
 				Baked.Material = *BakedMaterial;
@@ -947,10 +954,20 @@ namespace UE::CharacterMaterialEditTool::Private
 			}
 		}
 
-		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: baked %d of %d entries of appearance '%ls' in %.0f ms",
-			OutBakedSlots.Num(), InAppearance->BakeBindings.Num(), *InAppearanceName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: baked %d of %d slots of appearance '%ls' (%d entries) in %.0f ms",
+			BakedSlots.Num(), BoundSlots.Num(), *InAppearanceName.ToString(), Options.EntryNames.Num(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 
-		return OutBakedSlots.Num() == InAppearance->BakeBindings.Num();
+		for (const FCharacterMaterialMeshSlot& Slot : BoundSlots)
+		{
+			if (!BakedSlots.Contains(Slot))
+			{
+				UE_LOGF(LogCharacterEditTools, Warning,
+					"Material edit tool: slot '%ls' of '%ls' got no baked material from appearance '%ls': none of its bake entries has a target material that baked",
+					*Slot.MaterialSlotName.ToString(), *Slot.MeshName.ToString(), *InAppearanceName.ToString());
+			}
+		}
+
+		return BakedSlots.Num() == BoundSlots.Num();
 	}
 }
 #endif
