@@ -124,7 +124,8 @@ EVisibility SSequencerPlayRateCombo::GetFrameLockedVisibility() const
 EVisibility SSequencerPlayRateCombo::GetFrameRateIsMultipleOfErrorVisibility() const
 {
 	TSharedPtr<FSequencer> Sequencer  = WeakSequencer.Pin();
-	if (!Sequencer.IsValid() || Sequencer->GetFocusedDisplayRate().IsMultipleOf(Sequencer->GetFocusedTickResolution()))
+	// The focused sequence is missing between undoing the creation of the root sequence and the deferred close of Sequencer
+	if (!Sequencer.IsValid() || !Sequencer->GetFocusedMovieSceneSequence() || Sequencer->GetFocusedDisplayRate().IsMultipleOf(Sequencer->GetFocusedTickResolution()))
 	{
 		return EVisibility::Collapsed;
 	}
@@ -134,7 +135,8 @@ EVisibility SSequencerPlayRateCombo::GetFrameRateIsMultipleOfErrorVisibility() c
 EVisibility SSequencerPlayRateCombo::GetFrameRateMismatchErrorVisibility() const
 {
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (Sequencer.IsValid())
+	// The root sequence is missing between undoing its creation and the deferred close of Sequencer
+	if (Sequencer.IsValid() && Sequencer->GetRootMovieSceneSequence())
 	{
 		FFrameRate DisplayRate = Sequencer->GetRootDisplayRate();
 
@@ -164,7 +166,8 @@ EVisibility SSequencerPlayRateCombo::GetFrameRateMismatchErrorVisibility() const
 FText SSequencerPlayRateCombo::GetFrameRateIsMultipleOfErrorDescription() const
 {
 	TSharedPtr<FSequencer> Sequencer  = WeakSequencer.Pin();
-	if (Sequencer.IsValid())
+	// The focused sequence is missing between undoing the creation of the root sequence and the deferred close of Sequencer, and Slate can query this tooltip then
+	if (Sequencer.IsValid() && Sequencer->GetFocusedMovieSceneSequence())
 	{
 		FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
 		FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
@@ -184,7 +187,8 @@ FText SSequencerPlayRateCombo::GetFrameRateIsMultipleOfErrorDescription() const
 FText SSequencerPlayRateCombo::GetFrameRateMismatchErrorDescription() const
 {
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (Sequencer.IsValid())
+	// The root sequence is missing between undoing its creation and the deferred close of Sequencer, and Slate can query this tooltip then
+	if (Sequencer.IsValid() && Sequencer->GetRootMovieSceneSequence())
 	{
 		FFrameRate DisplayRate = Sequencer->GetRootDisplayRate();
 

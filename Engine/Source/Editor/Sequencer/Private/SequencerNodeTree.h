@@ -191,5 +191,5 @@ private:
 	/** A multicast delegate which is called whenever the node tree has been updated. */
 	FOnUpdated OnUpdatedDelegate;
 
-	bool bFilteringOnNodeGroups;
+	bool bFilteringOnNodeGroups = false;
 };

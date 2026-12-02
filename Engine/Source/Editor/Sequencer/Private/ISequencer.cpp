@@ -40,7 +40,7 @@ FFrameRate ISequencer::GetRootTickResolution() const
 		return RootSequence->GetMovieScene()->GetTickResolution();
 	}
 
-	ensureMsgf(false, TEXT("No valid sequence found."));
+	// No ensure: Sequencer is still open without its root sequence from undoing the root's creation until Sequencer closes, and its widgets read the rates then
 	return FFrameRate();
 }
 
@@ -52,7 +52,7 @@ FFrameRate ISequencer::GetRootDisplayRate() const
 		return RootSequence->GetMovieScene()->GetDisplayRate();
 	}
 
-	ensureMsgf(false, TEXT("No valid sequence found."));
+	// See GetRootTickResolution
 	return FFrameRate();
 }
 
@@ -64,7 +64,8 @@ FFrameRate ISequencer::GetFocusedTickResolution() const
 		return FocusedSequence->GetMovieScene()->GetTickResolution();
 	}
 
-	ensureMsgf(false, TEXT("No valid sequence found."));
+	// The focused sequence is missing when it is the root sequence and the root is missing (see GetRootTickResolution), so only ensure when the root exists
+	ensureMsgf(!GetRootMovieSceneSequence(), TEXT("No valid sequence found."));
 	return FFrameRate();
 }
 
@@ -76,7 +77,8 @@ FFrameRate ISequencer::GetFocusedDisplayRate() const
 		return FocusedSequence->GetMovieScene()->GetDisplayRate();
 	}
 
-	ensureMsgf(false, TEXT("No valid sequence found."));
+	// The focused sequence is missing when it is the root sequence and the root is missing (see GetRootTickResolution), so only ensure when the root exists
+	ensureMsgf(!GetRootMovieSceneSequence(), TEXT("No valid sequence found."));
 	return FFrameRate();
 }
 

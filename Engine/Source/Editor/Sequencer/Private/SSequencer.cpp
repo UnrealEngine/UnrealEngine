@@ -1624,6 +1624,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			TAttribute<FSlateIcon> SaveIcon;
 			SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
+				// HasDirtyMovieScenePackages handles the missing root sequence that a tool bar refresh can see (see below)
 				const TSharedPtr<FSequencer> PinnedSequencer = WeakSequencer.Pin();
 				if (PinnedSequencer.IsValid() && PinnedSequencer->HasDirtyMovieScenePackages())
 				{
@@ -1676,8 +1677,9 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 				Section.AddEntry(RenderMovieOptionsEntry);
 			}
 
+			// The root sequence is missing between undoing its creation and the deferred close of Sequencer
 			UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
-			if (RootSequence->GetTypedOuter<UBlueprint>() == nullptr && UMovieScene::IsTrackClassAllowed(UMovieSceneEventTrack::StaticClass()))
+			if (RootSequence && RootSequence->GetTypedOuter<UBlueprint>() == nullptr && UMovieScene::IsTrackClassAllowed(UMovieSceneEventTrack::StaticClass()))
 			{
 				// Only show this button where it makes sense (ie, if the sequence is not contained within a blueprint already)
 				FToolMenuEntry OpenDirectorBlueprintEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().OpenDirectorBlueprint, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.OpenLevelBlueprint"));
@@ -1851,8 +1853,9 @@ TSharedRef<SWidget> SSequencer::MakeActionsMenu()
 
 	MenuBuilder.BeginSection("SequenceOptions", LOCTEXT("SequenceOptionsHeader", "Sequence"));
 	{
+		// The root sequence is missing from undoing its creation until Sequencer closes
 		UMovieSceneSequence* RootSequence = Sequencer->GetRootMovieSceneSequence();
-		if (RootSequence->GetTypedOuter<UBlueprint>() == nullptr)
+		if (RootSequence && RootSequence->GetTypedOuter<UBlueprint>() == nullptr)
 		{
 			// Only show this button where it makes sense (ie, if the sequence is not contained within a blueprint already)
 			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().OpenDirectorBlueprint, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.OpenLevelBlueprint"));
@@ -1968,9 +1971,14 @@ void SSequencer::FillAdvancedMenu(FMenuBuilder& MenuBuilder)
 			TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
 			if (SequencerPin)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("ToggleVolatility", "Toggle Volatility"));
-
+				// See MakeActionsMenu
 				UMovieSceneSequence* RootSequence = SequencerPin->GetRootMovieSceneSequence();
+				if (!RootSequence)
+				{
+					return;
+				}
+
+				const FScopedTransaction Transaction(LOCTEXT("ToggleVolatility", "Toggle Volatility"));
 
 				RootSequence->Modify();
 
@@ -1983,7 +1991,7 @@ void SSequencer::FillAdvancedMenu(FMenuBuilder& MenuBuilder)
 			if (SequencerPin)
 			{
 				UMovieSceneSequence* RootSequence = SequencerPin->GetRootMovieSceneSequence();
-				return ((uint8)RootSequence->GetFlags() & (uint8)InFlags) != 0;
+				return RootSequence && ((uint8)RootSequence->GetFlags() & (uint8)InFlags) != 0;
 			}
 			return false;
 		};
@@ -2111,8 +2119,16 @@ void SSequencer::OpenTaggedBindingManager()
 		return;
 	}
 
+	// The bindings belong to the root sequence, which is missing from undoing its creation until Sequencer closes (see MakeActionsMenu)
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	const UMovieSceneSequence* RootSequence = Sequencer ? Sequencer->GetRootMovieSceneSequence() : nullptr;
+	if (!RootSequence)
+	{
+		return;
+	}
+
 	TSharedRef<SWindow> ExposedBindingsWindow = SNew(SWindow)
-		.Title(FText::Format(LOCTEXT("ExposedBindings_Title", "Bindings Exposed in {0}"), FText::FromName(SequencerPtr.Pin()->GetRootMovieSceneSequence()->GetFName())))
+		.Title(FText::Format(LOCTEXT("ExposedBindings_Title", "Bindings Exposed in {0}"), FText::FromName(RootSequence->GetFName())))
 		.SupportsMaximize(false)
 		.ClientSize(FVector2f(600.f, 500.f))
 		.Content()
@@ -2141,8 +2157,16 @@ void SSequencer::OpenNodeGroupsManager()
 		return;
 	}
 
+	// See OpenTaggedBindingManager
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	const UMovieSceneSequence* RootSequence = Sequencer ? Sequencer->GetRootMovieSceneSequence() : nullptr;
+	if (!RootSequence)
+	{
+		return;
+	}
+
 	TSharedRef<SWindow> NodeGroupManagerWindow = SNew(SWindow)
-		.Title(FText::Format(LOCTEXT("NodeGroup_Title", "Groups in {0}"), FText::FromName(SequencerPtr.Pin()->GetRootMovieSceneSequence()->GetFName())))
+		.Title(FText::Format(LOCTEXT("NodeGroup_Title", "Groups in {0}"), FText::FromName(RootSequence->GetFName())))
 		.SupportsMaximize(false)
 		.ClientSize(FVector2f(600.f, 500.f))
 		.Content()

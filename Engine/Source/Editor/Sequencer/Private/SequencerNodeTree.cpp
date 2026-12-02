@@ -44,6 +44,18 @@
 #include "SequencerCommonHelpers.h"
 #include "SSequencer.h"
 
+namespace UE::Sequencer::Private
+{
+
+/** The focused movie scene, or null when the focused sequence no longer exists, as after undoing the creation of the root sequence */
+static UMovieScene* GetFocusedMovieScene(const FSequencer& InSequencer)
+{
+	const UMovieSceneSequence* FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
+	return FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+}
+
+} // namespace UE::Sequencer::Private
+
 FSequencerNodeTree::~FSequencerNodeTree()
 {
 }
@@ -233,7 +245,12 @@ void FSequencerNodeTree::SaveExpansionState(const UE::Sequencer::FViewModel& Nod
 	using namespace UE::Sequencer;
 
 	// @todo Sequencer - This should be moved to the sequence level
-	UMovieScene* MovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieScene* MovieScene = UE::Sequencer::Private::GetFocusedMovieScene(Sequencer);
+	if (!MovieScene)
+	{
+		return;
+	}
+
 	FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
 
 	EditorData.ExpansionStates.Add(IOutlinerExtension::GetPathName(Node), FMovieSceneExpansionState(bExpanded));
@@ -243,7 +260,12 @@ TOptional<bool> FSequencerNodeTree::GetSavedExpansionState( const FViewModel& No
 {
 	using namespace UE::Sequencer;
 
-	UMovieScene* MovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieScene* MovieScene = UE::Sequencer::Private::GetFocusedMovieScene(Sequencer);
+	if (!MovieScene)
+	{
+		return TOptional<bool>();
+	}
+
 	FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
 	FMovieSceneExpansionState* ExpansionState = EditorData.ExpansionStates.Find(IOutlinerExtension::GetPathName(Node));
 
@@ -254,7 +276,12 @@ void FSequencerNodeTree::SavePinnedState(const UE::Sequencer::FViewModel& Node, 
 {
 	using namespace UE::Sequencer;
 
-	UMovieScene* MovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieScene* MovieScene = UE::Sequencer::Private::GetFocusedMovieScene(Sequencer);
+	if (!MovieScene)
+	{
+		return;
+	}
+
 	FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
 
 	if (bPinned)
@@ -272,7 +299,12 @@ bool FSequencerNodeTree::GetSavedPinnedState(const UE::Sequencer::FViewModel& No
 {
 	using namespace UE::Sequencer;
 
-	UMovieScene* MovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieScene* MovieScene = UE::Sequencer::Private::GetFocusedMovieScene(Sequencer);
+	if (!MovieScene)
+	{
+		return false;
+	}
+
 	FMovieSceneEditorData& EditorData = MovieScene->GetEditorData();
 	bool bPinned = EditorData.PinnedNodes.Contains(IOutlinerExtension::GetPathName(Node));
 
@@ -321,7 +353,8 @@ int32 FSequencerNodeTree::GetFilteredDisplayNodeCount() const
 
 void FSequencerNodeTree::NodeGroupsCollectionChanged()
 {
-	if (Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter() || bFilteringOnNodeGroups)
+	UMovieScene* MovieScene = UE::Sequencer::Private::GetFocusedMovieScene(Sequencer);
+	if ((MovieScene && MovieScene->GetNodeGroups().HasAnyActiveFilter()) || bFilteringOnNodeGroups)
 	{
 		RequestFilterUpdate();
 	}

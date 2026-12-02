@@ -410,7 +410,12 @@ void FPreAnimatedStateExtension::RestoreGlobalState(const FRestoreStateParams& P
 				TEXT("Terminal instance handle is not valid anymore, was the sequence destroyed?")))
 	{
 		FSequenceInstance& TerminalInstance = Linker->GetInstanceRegistry()->MutateInstance(Params.TerminalInstanceHandle);
-		TerminalInstance.InvalidateCachedData(ESequenceInstanceInvalidationType::All);
+
+		// InvalidateCachedData needs the root sequence, which is null once it is garbage (e.g. its creation was undone while it was open in an editor)
+		if (TerminalInstance.GetSharedPlaybackState()->GetRootSequence())
+		{
+			TerminalInstance.InvalidateCachedData(ESequenceInstanceInvalidationType::All);
+		}
 	}
 }
 

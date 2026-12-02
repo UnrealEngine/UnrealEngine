@@ -13,6 +13,7 @@
 #include "SequencerNodeTree.h"
 #include "SequencerTimeDomainOverride.h"
 #include "UObject/GCObject.h"
+#include "UObject/StrongObjectPtr.h"
 #include "MovieSceneMarkedFrame.h"
 #include "MovieSceneSequenceID.h"
 #include "IMovieScenePlayer.h"
@@ -1257,6 +1258,16 @@ protected:
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 	// End of FEditorUndoClient
 
+	/** Closes this Sequencer's asset editors before the next Slate tick when its root sequence no longer exists, as after undoing the creation of the root sequence */
+	void RequestCloseForMissingRootSequence();
+
+	/**
+	 * Runs the close requested by RequestCloseForMissingRootSequence. If the root sequence was restored in the meantime (e.g. by a redo), rebuilds the
+	 * tool bar instead. Otherwise closes the asset editors of the missing root sequence, which destroys this Sequencer, or leaves this Sequencer open
+	 * but inert when no asset editor hosts it.
+	 */
+	void CloseForMissingRootSequence(float InDeltaTime);
+
 	void OnSelectionChanged();
 	// Called on Tick after OnSelectionChanged has been called
 	void HandleSelectedOutlinerNodesChanged();
@@ -1569,6 +1580,15 @@ private:
 
 	TWeakObjectPtr<UMovieSceneSequence> RootSequence;
 	FMovieSceneRootEvaluationTemplateInstance RootTemplateInstance;
+
+	/** The pending close requested by RequestCloseForMissingRootSequence */
+	FDelegateHandle CloseForMissingRootSequenceHandle;
+
+	/** Keeps the missing root sequence in memory until the pending close finds its asset editors */
+	TStrongObjectPtr<UMovieSceneSequence> MissingRootSequence;
+
+	/** Set when no asset editor hosts the missing root sequence, so this Sequencer stays open without it and doesn't request the close again every tick */
+	bool bMissingRootSequenceHasNoAssetEditor = false;
 
 	/** A stack of the current sequence hierarchy for keeping track of nestled sequences. */
 	TArray<FMovieSceneSequenceID> ActiveTemplateIDs;

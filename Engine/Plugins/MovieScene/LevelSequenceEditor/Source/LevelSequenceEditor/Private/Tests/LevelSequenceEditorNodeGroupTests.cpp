@@ -6,30 +6,125 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "Framework/MultiBox/MultiBox.h"
 #include "GameFramework/Actor.h"
 #include "IAssetTools.h"
+#include "Internationalization/Text.h"
 #include "ISequencer.h"
+#include "Layout/Children.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelSequenceEditorOutlinerTypes.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/Parse.h"
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
 #include "MovieSceneSequenceID.h"
+#include "MRUFavoritesList.h"
+#include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "SequencerCommands.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/SharedPointer.h"
+#include "ToolMenus.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "Widgets/IToolTip.h"
+#include "Widgets/SWidget.h"
 
 namespace UE::LevelSequenceEditor::Tests
 {
+
+/** Whether the editor was started without a user, as on a build machine or with -unattended. FApp::IsUnattended() is also true whenever automation tests run. */
+static bool IsUnattendedProcess()
+{
+	return GIsBuildMachine || FParse::Param(FCommandLine::Get(), TEXT("unattended"));
+}
+
+/**
+ * Restores the editor's recent-assets list to its state at construction. Opening a test sequence adds its package to the list,
+ * and can push the oldest real entry out of a full list, which removing the test's entry afterwards would not bring back.
+ */
+struct FScopedRecentAssetsRestore
+{
+	FScopedRecentAssetsRestore()
+	{
+		if (const FMainMRUFavoritesList* const RecentAssets = GetRecentAssets())
+		{
+			Items = GetItems(*RecentAssets);
+		}
+	}
+
+	~FScopedRecentAssetsRestore()
+	{
+		Restore();
+	}
+
+	/** Restores the list once, after the test's asset editors are closed */
+	void Restore()
+	{
+		if (bRestored)
+		{
+			return;
+		}
+		bRestored = true;
+
+		UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		FMainMRUFavoritesList* const RecentAssets = GetRecentAssets();
+		if (!AssetEditorSubsystem || !RecentAssets || GetItems(*RecentAssets) == Items)
+		{
+			return;
+		}
+
+		// Adding an item moves it to the top, so add the oldest first
+		RecentAssets->ClearMRUItems();
+		for (int32 Index = Items.Num() - 1; Index >= 0; --Index)
+		{
+			RecentAssets->AddMRUItem(Items[Index]);
+		}
+
+		// The editors saved for the recent assets are index-aligned with the list, so save them again
+		AssetEditorSubsystem->SaveOpenAssetEditors(/*bOnShutdown*/ false);
+	}
+
+	/** Whether the list is as it was at construction */
+	bool IsUnchanged() const
+	{
+		const FMainMRUFavoritesList* const RecentAssets = GetRecentAssets();
+		return !RecentAssets || GetItems(*RecentAssets) == Items;
+	}
+
+private:
+	static FMainMRUFavoritesList* GetRecentAssets()
+	{
+		const UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		return AssetEditorSubsystem ? AssetEditorSubsystem->GetRecentlyOpenedAssets() : nullptr;
+	}
+
+	static TArray<FString> GetItems(const FMainMRUFavoritesList& RecentAssets)
+	{
+		TArray<FString> Result;
+		for (int32 Index = 0; Index < RecentAssets.GetNumItems(); ++Index)
+		{
+			Result.Add(RecentAssets.GetMRUItem(Index));
+		}
+		return Result;
+	}
+
+	TArray<FString> Items;
+	bool bRestored = false;
+};
 
 /**
  * A level sequence opened in Sequencer for the fixture's lifetime, with a possessable carrying a transform track, a root
@@ -79,6 +174,8 @@ struct FOpenNodeGroupSequence
 		ChildPackage->SetDirtyFlag(false);
 	}
 
+	/** Declared first, so the list is captured before the sequence opens and restored after it closes */
+	FScopedRecentAssetsRestore RecentAssetsRestore;
 	FString FolderPath;
 	TStrongObjectPtr<UPackage> Package;
 	TStrongObjectPtr<UPackage> ChildPackage;
@@ -130,6 +227,47 @@ static TArray<FString> GetSortedPaths(const TArray<FLevelSequenceOutlinerNodeHan
 	}
 	Paths.Sort();
 	return Paths;
+}
+
+/** Queries the tooltip of the widget and all its descendants, as Slate does for the hovered widget during input processing */
+static void QueryToolTips(const TSharedRef<SWidget>& InWidget, int32& OutNumToolTips)
+{
+	if (const TSharedPtr<IToolTip> ToolTip = InWidget->GetToolTip())
+	{
+		ToolTip->IsEmpty();
+		++OutNumToolTips;
+	}
+
+	FChildren* Children = InWidget->GetChildren();
+	for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+	{
+		QueryToolTips(Children->GetChildAt(Index), OutNumToolTips);
+	}
+}
+
+/** Whether a live tool bar under the widget has a button for the command. FMultiBox doesn't keep the name of the tool menu it was generated from. */
+static bool HasToolBarButton(const TSharedRef<SWidget>& InWidget, const TSharedPtr<const FUICommandInfo>& InCommand)
+{
+	if (InWidget->GetType() == TEXT("SMultiBoxWidget"))
+	{
+		for (const TSharedRef<const FMultiBlock>& Block : StaticCastSharedRef<SMultiBoxWidget>(InWidget)->GetMultiBox()->GetBlocks())
+		{
+			if (Block->GetType() == EMultiBlockType::ToolBarButton && Block->GetAction() == InCommand)
+			{
+				return true;
+			}
+		}
+	}
+
+	FChildren* Children = InWidget->GetChildren();
+	for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+	{
+		if (HasToolBarButton(Children->GetChildAt(Index), InCommand))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace UE::LevelSequenceEditor::Tests
@@ -392,6 +530,208 @@ bool FLevelSequenceEditorNodeGroupErrorTests::RunTest(const FString& Parameters)
 	Subsystem->RemoveNodePathsFromNodeGroup(ClosedGroup.Get(), {});
 	Subsystem->SetNodeGroupFilterEnabled(ClosedGroup.Get(), true);
 	TestFalse(TEXT("IsNodeGroupFilterEnabled rejects a closed Sequencer"), Subsystem->IsNodeGroupFilterEnabled(ClosedGroup.Get()));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNodeGroupUndoCreationTests,
+	"AI.Sequencer.LevelSequenceEditorTools.NodeGroups.UndoSequenceCreation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorNodeGroupUndoCreationTests::RunTest(const FString& Parameters)
+{
+	if (!TestNotNull(TEXT("Editor"), GEditor) || !GEditor || !GEditor->Trans)
+	{
+		return false;
+	}
+
+	// Beginning the test's transaction would discard the editor's redo history, which nothing can restore. In an unattended run that history
+	// belongs to earlier tests, but in an interactive session it is the user's. FApp::IsUnattended() is true for every automation test, so check how
+	// the process was started instead.
+	if (!UE::LevelSequenceEditor::Tests::IsUnattendedProcess() && GEditor->Trans->GetUndoCount() > 0)
+	{
+		AddWarning(TEXT("Skipped: the editor has redo history that this test's transaction would discard"));
+		return true;
+	}
+
+	const FText TransactionName = FText::FromString(TEXT("Create And Open Level Sequence"));
+	TStrongObjectPtr<UPackage> Package;
+	TStrongObjectPtr<ULevelSequence> Sequence;
+	const TSharedRef<UE::LevelSequenceEditor::Tests::FScopedRecentAssetsRestore> RecentAssetsRestore = MakeShared<UE::LevelSequenceEditor::Tests::FScopedRecentAssetsRestore>();
+	bool bOpened = false;
+	{
+		// One transaction creates and opens the sequence, as a script does, so undoing it leaves Sequencer without its root sequence
+		const FScopedTransaction Transaction(TransactionName);
+		const FString PackageName = FString::Printf(TEXT("/Game/Automation/LevelSequenceEditorNodeGroups/%s/Created"), *FGuid::NewGuid().ToString());
+		Package.Reset(CreatePackage(*PackageName));
+		Sequence.Reset(NewObject<ULevelSequence>(Package.Get(), TEXT("Created"), RF_Public | RF_Standalone | RF_Transactional));
+		Sequence->Initialize();
+		bOpened = ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Sequence.Get());
+	}
+
+	if (!TestTrue(TEXT("The created sequence is open in Sequencer"), bOpened)
+		|| !TestTrue(TEXT("The creating transaction is the next undo"), GEditor->Trans->GetUndoContext().Title.EqualTo(TransactionName)))
+	{
+		ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+		RecentAssetsRestore->Restore();
+		Sequence->ClearFlags(RF_Public | RF_Standalone);
+		Package->SetDirtyFlag(false);
+		return false;
+	}
+
+	TestTrue(TEXT("Undoing the creation succeeds"), GEditor->UndoTransaction());
+	TestFalse(TEXT("Undo removes the created sequence"), IsValid(Sequence.Get()));
+
+	// Slate queries the tooltip of the hovered widget during input processing, which runs before the deferred close of Sequencer.
+	// Query all of Sequencer's tooltips, as hovering each of them would.
+	if (const TSharedPtr<ISequencer> OpenSequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+	{
+		int32 NumToolTips = 0;
+		UE::LevelSequenceEditor::Tests::QueryToolTips(OpenSequencer->GetSequencerWidget(), NumToolTips);
+		TestTrue(TEXT("Sequencer's tooltips are queried after the undo"), NumToolTips > 0);
+	}
+
+	// Sequencer can't run without its root sequence, so it closes before the next Slate tick. Waiting a few frames also catches anything that still reads
+	// the missing root after the undo: Sequencer's tick, the toolbar refresh, and the widgets when they are painted.
+	int32 FramesToWait = 10;
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([FramesToWait]() mutable
+	{
+		return --FramesToWait <= 0;
+	}));
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Package, Sequence, RecentAssetsRestore]()
+	{
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		const bool bSequencerClosed = !ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer().IsValid();
+		TestTrue(TEXT("Sequencer closes once its root sequence is undone"), bSequencerClosed);
+		TestEqual(TEXT("No editor is open for the undone sequence"), AssetEditorSubsystem->FindEditorsForAsset(Sequence.Get()).Num(), 0);
+
+		if (!bSequencerClosed)
+		{
+			// CloseLevelSequence finds the editor through its root sequence, so the sequence is restored before closing
+			TestTrue(TEXT("Redoing the creation succeeds"), GEditor->RedoTransaction());
+			ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+			TestFalse(TEXT("No Sequencer is open after the test"), ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer().IsValid());
+		}
+
+		RecentAssetsRestore->Restore();
+		TestTrue(TEXT("The recent-assets list is restored after the test"), RecentAssetsRestore->IsUnchanged());
+		Sequence->ClearFlags(RF_Public | RF_Standalone);
+		Package->SetDirtyFlag(false);
+		return true;
+	}));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNodeGroupUndoRedoCreationTests,
+	"AI.Sequencer.LevelSequenceEditorTools.NodeGroups.UndoRedoSequenceCreation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorNodeGroupUndoRedoCreationTests::RunTest(const FString& Parameters)
+{
+	if (!TestNotNull(TEXT("Editor"), GEditor) || !GEditor || !GEditor->Trans)
+	{
+		return false;
+	}
+
+	// See UndoSequenceCreation
+	if (!UE::LevelSequenceEditor::Tests::IsUnattendedProcess() && GEditor->Trans->GetUndoCount() > 0)
+	{
+		AddWarning(TEXT("Skipped: the editor has redo history that this test's transaction would discard"));
+		return true;
+	}
+
+	const FText TransactionName = FText::FromString(TEXT("Create And Open Level Sequence"));
+	TStrongObjectPtr<UPackage> Package;
+	TStrongObjectPtr<ULevelSequence> Sequence;
+	const TSharedRef<UE::LevelSequenceEditor::Tests::FScopedRecentAssetsRestore> RecentAssetsRestore = MakeShared<UE::LevelSequenceEditor::Tests::FScopedRecentAssetsRestore>();
+	bool bOpened = false;
+	{
+		const FScopedTransaction Transaction(TransactionName);
+		const FString PackageName = FString::Printf(TEXT("/Game/Automation/LevelSequenceEditorNodeGroups/%s/Created"), *FGuid::NewGuid().ToString());
+		Package.Reset(CreatePackage(*PackageName));
+		Sequence.Reset(NewObject<ULevelSequence>(Package.Get(), TEXT("Created"), RF_Public | RF_Standalone | RF_Transactional));
+		Sequence->Initialize();
+		bOpened = ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Sequence.Get());
+	}
+
+	const auto Cleanup = [this, Package, Sequence, RecentAssetsRestore]()
+	{
+		// CloseLevelSequence finds the editor through its root sequence, so the sequence is restored before closing
+		if (!IsValid(Sequence.Get()))
+		{
+			GEditor->RedoTransaction();
+		}
+		ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+		TestFalse(TEXT("No Sequencer is open after the test"), ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer().IsValid());
+		RecentAssetsRestore->Restore();
+		TestTrue(TEXT("The recent-assets list is restored after the test"), RecentAssetsRestore->IsUnchanged());
+		Sequence->ClearFlags(RF_Public | RF_Standalone);
+		Package->SetDirtyFlag(false);
+	};
+
+	if (!TestTrue(TEXT("The created sequence is open in Sequencer"), bOpened))
+	{
+		Cleanup();
+		return false;
+	}
+
+	// Let the tool bar refreshes that opening Sequencer queued run first, so that only the cancelled close can rebuild the tool bar after the redo
+	int32 FramesToSettle = 3;
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([FramesToSettle]() mutable
+	{
+		return --FramesToSettle <= 0;
+	}));
+
+	const FName ToolBarMenuName(TEXT("Sequencer.MainToolBar"));
+	const TSharedPtr<const FUICommandInfo> OpenDirectorBlueprint = FSequencerCommands::Get().OpenDirectorBlueprint;
+	const TSharedRef<bool> bUndoneAndRedone = MakeShared<bool>(false);
+
+	// Undo the creation, rebuild the tool bar while the root sequence is missing, and redo, all in one frame and so before the deferred close
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Sequence, TransactionName, ToolBarMenuName, OpenDirectorBlueprint, bUndoneAndRedone]()
+	{
+		using namespace UE::LevelSequenceEditor::Tests;
+
+		const TSharedPtr<ISequencer> OpenSequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+		if (!TestTrue(TEXT("Sequencer is open before the undo"), OpenSequencer.IsValid())
+			|| !TestTrue(TEXT("The tool bar has Open Director Blueprint before the undo"), HasToolBarButton(OpenSequencer->GetSequencerWidget(), OpenDirectorBlueprint))
+			|| !TestTrue(TEXT("The creating transaction is the next undo"), GEditor->Trans->GetUndoContext().Title.EqualTo(TransactionName)))
+		{
+			return true;
+		}
+
+		TestTrue(TEXT("Undoing the creation succeeds"), GEditor->UndoTransaction());
+		TestFalse(TEXT("Undo removes the created sequence"), IsValid(Sequence.Get()));
+
+		TestTrue(TEXT("The tool bar is refreshed while the root sequence is missing"), UToolMenus::Get()->RefreshMenuWidget(ToolBarMenuName));
+		TestFalse(TEXT("The tool bar refreshed without the root sequence has no Open Director Blueprint"), HasToolBarButton(OpenSequencer->GetSequencerWidget(), OpenDirectorBlueprint));
+
+		TestTrue(TEXT("Redoing the creation succeeds"), GEditor->RedoTransaction());
+		*bUndoneAndRedone = TestTrue(TEXT("Redo restores the created sequence"), IsValid(Sequence.Get()));
+		return true;
+	}));
+
+	int32 FramesToWait = 10;
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([FramesToWait]() mutable
+	{
+		return --FramesToWait <= 0;
+	}));
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Sequence, OpenDirectorBlueprint, bUndoneAndRedone, Cleanup]()
+	{
+		if (*bUndoneAndRedone)
+		{
+			const TSharedPtr<ISequencer> OpenSequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+			const bool bStillOpen = OpenSequencer.IsValid() && OpenSequencer->GetRootMovieSceneSequence() == Sequence.Get();
+			TestTrue(TEXT("Sequencer stays open on the redone sequence"), bStillOpen);
+			TestTrue(TEXT("The tool bar has Open Director Blueprint after the redo"),
+				bStillOpen && UE::LevelSequenceEditor::Tests::HasToolBarButton(OpenSequencer->GetSequencerWidget(), OpenDirectorBlueprint));
+		}
+
+		Cleanup();
+		return true;
+	}));
 
 	return true;
 }

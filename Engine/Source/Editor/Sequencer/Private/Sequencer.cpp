@@ -187,6 +187,7 @@
 #include "Misc/Thumbnail/ThumbnailCaptureUtils.h"
 #include "ToolMenus.h"
 #include "SequencerToolMenuContext.h"
+#include "SimpleView/Menus/SequencerToolbarExtension.h"
 #include "Tools/SequencerSelectionAlignmentUtils.h"
 
 #include "EngineModule.h"
@@ -498,17 +499,21 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 		FDelegateHandle OnObjectsReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddLambda([&](const TMap<UObject*, UObject*>& ReplacementMap)
 		{
-			// Close sequencer if any of the objects being replaced is itself
-			TArray<UPackage*> AllSequences;
-			if (UMovieSceneSequence* Sequence = RootSequence.Get())
+			// The root sequence is missing from undoing its creation until Sequencer closes, and GetDataID needs it
+			UMovieSceneSequence* RootSequencePtr = RootSequence.Get();
+			if (!RootSequencePtr)
 			{
-				if (UPackage* Package = Sequence->GetOutermost())
-				{
-					AllSequences.AddUnique(Package);
-				}
+				return;
 			}
 
-			FMovieSceneCompiledDataID DataID = CompiledDataManager->GetDataID(RootSequence.Get());
+			// Close sequencer if any of the objects being replaced is itself
+			TArray<UPackage*> AllSequences;
+			if (UPackage* Package = RootSequencePtr->GetOutermost())
+			{
+				AllSequences.AddUnique(Package);
+			}
+
+			FMovieSceneCompiledDataID DataID = CompiledDataManager->GetDataID(RootSequencePtr);
 			if (const FMovieSceneSequenceHierarchy* Hierarchy = CompiledDataManager->FindHierarchy(DataID))
 			{
 				for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : Hierarchy->AllSubSequenceData())
@@ -953,6 +958,11 @@ FSequencer::~FSequencer()
 		GEditor->UnregisterForUndo(this);
 	}
 
+	if (CloseForMissingRootSequenceHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnPreTick().Remove(CloseForMissingRootSequenceHandle);
+	}
+
 	if (!GExitPurge)
 	{
 		if (OldMaxTickRate.IsSet())
@@ -1166,6 +1176,20 @@ void FSequencer::Tick(float InDeltaTime)
 		}
 	}
 
+	// Nothing can be compiled, evaluated or shown without the root sequence. This Sequencer closes before the next Slate tick.
+	if (!RootSequence.IsValid())
+	{
+		RequestCloseForMissingRootSequence();
+		return;
+	}
+
+	// A redo restored the root sequence of a Sequencer that stayed open without it
+	if (bMissingRootSequenceHasNoAssetEditor)
+	{
+		bMissingRootSequenceHasNoAssetEditor = false;
+		UToolMenus::Get()->RefreshMenuWidget(UE::Sequencer::SimpleView::FSequencerToolbarExtension::SequencerToolbarMenuName);
+	}
+	
 	if (bNeedsInvalidateCachedData)
 	{
 		InvalidateCachedData();
@@ -1489,7 +1513,14 @@ UMovieSceneSubSection* FSequencer::FindSubSection(FMovieSceneSequenceID Sequence
 		return nullptr;
 	}
 
-	FMovieSceneCompiledDataID DataID = CompiledDataManager->Compile(RootSequence.Get());
+	// The root sequence is missing between undoing its creation and the deferred close of Sequencer
+	UMovieSceneSequence* RootSequencePtr = RootSequence.Get();
+	if (!RootSequencePtr)
+	{
+		return nullptr;
+	}
+
+	FMovieSceneCompiledDataID DataID = CompiledDataManager->Compile(RootSequencePtr);
 	const FMovieSceneSequenceHierarchy* Hierarchy = CompiledDataManager->FindHierarchy(DataID);
 	if (!Hierarchy)
 	{
@@ -1524,6 +1555,7 @@ void FSequencer::ResetToNewRootSequence(UMovieSceneSequence& NewSequence)
 
 	const UMovieSceneSequence* PreviousRootSequence = RootSequence.Get();
 	RootSequence = &NewSequence;
+	bMissingRootSequenceHasNoAssetEditor = false;
 	CachedHasDirtyMovieScenePackages.Reset();
 	RestorePreAnimatedState();
 
@@ -3091,13 +3123,29 @@ FAnimatedRange FSequencer::GetViewRange() const
 
 FAnimatedRange FSequencer::GetClampRange() const
 {
-	return GetFocusedMovieSceneSequence()->GetMovieScene()->GetEditorData().GetWorkingRange();
+	// The focused sequence can be missing, e.g. when it is the root sequence, from undoing the root's creation until Sequencer closes, and the widgets still read the range
+	const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	const UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return GetViewRange();
+	}
+
+	return FocusedMovieScene->GetEditorData().GetWorkingRange();
 }
 
 
 void FSequencer::SetClampRange(TRange<double> InNewClampRange)
 {
-	FMovieSceneEditorData& EditorData = GetFocusedMovieSceneSequence()->GetMovieScene()->GetEditorData();
+	// See GetClampRange. The view range stands in for the working range then, so zooming out or panning sets it.
+	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	FMovieSceneEditorData& EditorData = FocusedMovieScene->GetEditorData();
 	EditorData.WorkStart = InNewClampRange.GetLowerBoundValue();
 	EditorData.WorkEnd   = InNewClampRange.GetUpperBoundValue();
 }
@@ -3119,7 +3167,9 @@ TRange<FFrameNumber> FSequencer::GetSelectionRange() const
 	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!FocusedMovieScene)
 	{
-		return TRange<FFrameNumber>();
+		// No focused sequence (see GetClampRange). Return an empty range rather than TRange's default, which
+		// is unbounded and so neither empty nor has bounds to draw.
+		return TRange<FFrameNumber>(0, 0);
 	}
 
 	return FocusedMovieScene->GetSelectionRange();
@@ -3128,7 +3178,9 @@ TRange<FFrameNumber> FSequencer::GetSelectionRange() const
 
 void FSequencer::SetSelectionRange(TRange<FFrameNumber> Range)
 {
-	UMovieScene* FocusedMovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
+	// See GetClampRange
+	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!FocusedMovieScene)
 	{
 		return;
@@ -3150,6 +3202,13 @@ void FSequencer::SetSelectionRange(TRange<FFrameNumber> Range)
 void FSequencer::SetSelectionRangeEnd(FFrameTime EndFrame)
 {
 	using namespace UE::MovieScene;
+
+	// See GetClampRange
+	const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || !FocusedSequence->GetMovieScene())
+	{
+		return;
+	}
 
 	const bool bInitiallyEmpty = GetSelectionRange().IsEmpty();
 	SnapSequencerTime(EndFrame);
@@ -3173,6 +3232,13 @@ void FSequencer::SetSelectionRangeEnd(FFrameTime EndFrame)
 void FSequencer::SetSelectionRangeStart(FFrameTime StartFrame)
 {
 	using namespace UE::MovieScene;
+
+	// See GetClampRange
+	const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || !FocusedSequence->GetMovieScene())
+	{
+		return;
+	}
 
 	const bool bInitiallyEmpty = GetSelectionRange().IsEmpty();
 	SnapSequencerTime(StartFrame);
@@ -3461,7 +3527,16 @@ void FSequencer::SelectBackward()
 
 TRange<FFrameNumber> FSequencer::GetPlaybackRange() const
 {
-	return GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+	// See GetClampRange. The widgets take the lower and upper bound of the playback range, so return an empty range with closed bounds rather than
+	// TRange's default, which is unbounded. [0, 0) rather than Empty()'s (0, 0), whose first frame would come after its end.
+	const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	const UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return TRange<FFrameNumber>(0, 0);
+	}
+
+	return FocusedMovieScene->GetPlaybackRange();
 }
 
 
@@ -3471,7 +3546,9 @@ void FSequencer::SetPlaybackRange(TRange<FFrameNumber> Range)
 	{
 		if (!IsPlaybackRangeLocked())
 		{
-			UMovieScene* FocusedMovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
+			// See GetClampRange
+			UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+			UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 			if (FocusedMovieScene)
 			{
 				TRange<FFrameNumber> CurrentRange = FocusedMovieScene->GetPlaybackRange();
@@ -5176,6 +5253,12 @@ TSharedRef<STemporarilyFocusedSpinBox<double>> FSequencer::MakePlayTimeDisplay()
 		.MinValue(TOptional<double>())
 		.MaxValue(TOptional<double>())
 		.ToolTipText_Lambda([this] {
+			// Slate queries the tooltip of the hovered widget before the deferred close of Sequencer, so the focused sequence can be missing here
+			if (!GetFocusedMovieSceneSequence())
+			{
+				return FText::GetEmpty();
+			}
+
 			FFrameRate TickResolution = GetFocusedTickResolution();
 			FFrameRate DisplayRate = GetFocusedDisplayRate();
 
@@ -6268,10 +6351,7 @@ void FSequencer::OnClampRangeChanged( TRange<double> NewClampRange )
 {
 	if (!NewClampRange.IsEmpty())
 	{
-		FMovieSceneEditorData& EditorData =  GetFocusedMovieSceneSequence()->GetMovieScene()->GetEditorData();
-
-		EditorData.WorkStart = NewClampRange.GetLowerBoundValue();
-		EditorData.WorkEnd   = NewClampRange.GetUpperBoundValue();
+		SetClampRange(NewClampRange);
 	}
 }
 
@@ -6978,6 +7058,13 @@ bool FSequencer::MatchesContext(const FTransactionContext& InContext, const TArr
 
 void FSequencer::PostUndo(bool bSuccess)
 {
+	// Undoing the transaction that created the root sequence marks it as garbage. There is nothing left to refresh, so close.
+	if (!RootSequence.IsValid())
+	{
+		RequestCloseForMissingRootSequence();
+		return;
+	}
+
 	if (UE::Sequencer::bEvaluateOnUndo)
 	{
 		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);
@@ -6996,6 +7083,67 @@ void FSequencer::PostUndo(bool bSuccess)
 	NodeTree->RequestFilterUpdate();
 
 	OnActivateSequenceEvent.Broadcast(ActiveTemplateIDs.Top());
+}
+
+void FSequencer::RequestCloseForMissingRootSequence()
+{
+	if (CloseForMissingRootSequenceHandle.IsValid() || bMissingRootSequenceHasNoAssetEditor)
+	{
+		return;
+	}
+
+	// Closing destroys this Sequencer and its widgets, so it can't happen inside the undo, which can run from Slate input handling with
+	// Sequencer's widgets on the stack. Close at the start of the next Slate widget tick instead, which normally comes before the widgets are painted
+	// again. Input dispatched from another OnPreTick handler (e.g. Pixel Streaming) can still paint one frame without the root, so the widgets
+	// also tolerate a missing root.
+	if (FSlateApplication::IsInitialized())
+	{
+		// The asset editors are found through the garbage root, so keep it alive until the close. Otherwise it could be collected once nothing else
+		// references it, e.g. when a new transaction clears the redo buffer. A reference reported from AddReferencedObjects could be eliminated as garbage.
+		MissingRootSequence.Reset(RootSequence.Get(/*bEvenIfPendingKill*/ true));
+		CloseForMissingRootSequenceHandle = FSlateApplication::Get().OnPreTick().AddSP(this, &FSequencer::CloseForMissingRootSequence);
+	}
+}
+
+void FSequencer::CloseForMissingRootSequence(float InDeltaTime)
+{
+	FSlateApplication::Get().OnPreTick().Remove(CloseForMissingRootSequenceHandle);
+	CloseForMissingRootSequenceHandle.Reset();
+
+	const TStrongObjectPtr<UMovieSceneSequence> RootSequenceToClose = MoveTemp(MissingRootSequence);
+
+	// The root sequence was restored before this tick, e.g. by a redo
+	if (RootSequence.IsValid())
+	{
+		// A toolbar refresh while the root was missing left out its root-dependent entries, so rebuild the toolbar with the root
+		UToolMenus::Get()->RefreshMenuWidget(UE::Sequencer::SimpleView::FSequencerToolbarExtension::SequencerToolbarMenuName);
+		return;
+	}
+
+	// Close the way the editor closes when a sequence is replaced (see OnObjectsReplaced in InitSequencer). CloseAllEditorsForAsset
+	// skips garbage assets, but FindEditorsForAsset still finds the editors of the garbage root.
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (RootSequenceToClose && AssetEditorSubsystem)
+	{
+		const TArray<IAssetEditorInstance*> AssetEditors = AssetEditorSubsystem->FindEditorsForAsset(RootSequenceToClose.Get());
+		if (AssetEditors.Num() > 0)
+		{
+			for (IAssetEditorInstance* AssetEditor : AssetEditors)
+			{
+				// Closing one editor can destroy others that share its host, so only close editors that are still registered
+				if (AssetEditorSubsystem->FindEditorsForAsset(RootSequenceToClose.Get()).Contains(AssetEditor))
+				{
+					AssetEditor->CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
+				}
+			}
+			return;
+		}
+	}
+
+	// No asset editor hosts this Sequencer for its root sequence (e.g. one made with ISequencerModule::CreateSequencer). Closing it from here
+	// would leave its host holding a Sequencer without widgets, so it stays open but inert: Tick and PostUndo skip their work without the root,
+	// and the widgets tolerate it. Don't request the close again, which would keep the garbage root in memory.
+	bMissingRootSequenceHasNoAssetEditor = true;
 }
 
 void FSequencer::OnNewActorsDropped(const TArray<UObject*>& DroppedObjects, const TArray<AActor*>& DroppedActors)
@@ -13913,6 +14061,11 @@ void FSequencer::OnCurveModelDisplayChanged(FCurveModel *InCurveModel, bool bDis
 void FSequencer::ToggleAsyncEvaluation()
 {
 	UMovieSceneSequence* Sequence = GetRootMovieSceneSequence();
+	// The root sequence is missing from undoing its creation until Sequencer closes, or while Sequencer stays open without it (see CloseForMissingRootSequence)
+	if (!Sequence)
+	{
+		return;
+	}
 
 	EMovieSceneSequenceFlags NewFlags = Sequence->GetFlags();
 	NewFlags ^= EMovieSceneSequenceFlags::BlockingEvaluation;
@@ -13925,7 +14078,9 @@ void FSequencer::ToggleAsyncEvaluation()
 
 bool FSequencer::UsesAsyncEvaluation()
 {
-	return !EnumHasAnyFlags(GetRootMovieSceneSequence()->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation);
+	// See ToggleAsyncEvaluation
+	const UMovieSceneSequence* Sequence = GetRootMovieSceneSequence();
+	return Sequence && !EnumHasAnyFlags(Sequence->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation);
 }
 
 void FSequencer::ToggleDynamicWeighting()
