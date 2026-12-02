@@ -98,6 +98,9 @@ void FShowFlagMenuCommands::BuildShowFlagsMenu(UToolMenu* Menu, const FShowFlagF
 
 void FShowFlagMenuCommands::PopulateCommonShowFlagsSection(FToolMenuSection& Section, const FShowFlagFilter& Filter) const
 {
+	// The filter may hold menu items for flags that registered after the commands were created
+	UpdateCustomShowFlags();
+
 	const FShowFlagFilter::FGroupedShowFlagIndices& GroupedFlagIndices = Filter.GetFilteredIndices();
 	const TArray<uint32>& FlagIndices = GroupedFlagIndices[SFG_Normal];
 
@@ -257,6 +260,8 @@ void FShowFlagMenuCommands::CreateShowFlagsSubMenu(UToolMenu* Menu, TArray<uint3
 {
 	// Generate entries for the standard show flags.
 	// Assumption: the first 'n' entries types like 'Show All' and 'Hide All' buttons, so insert a separator after them.
+
+	UpdateCustomShowFlags();
 
 	FToolMenuSection& Section = Menu->AddSection("Section");
 	for (int32 ArrayIndex = 0; ArrayIndex < FlagIndices.Num(); ++ArrayIndex)
