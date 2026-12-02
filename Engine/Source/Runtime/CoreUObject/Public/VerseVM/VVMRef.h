@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/AnsiString.h"
+#include "Containers/SparseSet.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMRestValue.h"
@@ -15,6 +16,7 @@ namespace Verse
 {
 enum class EValueStringFormat;
 struct FRefAwaiter;
+struct VRefRareData;
 
 struct AUTORTFM_DISABLE FRefAwaiterHeader
 {
@@ -23,14 +25,22 @@ struct AUTORTFM_DISABLE FRefAwaiterHeader
 	FSetElementId Prev;
 	FSetElementId Next;
 
-	// Non-reentrant
-	template <typename UnaryFunction>
-	void ForEach(const TSet<FRefAwaiter>&, UnaryFunction) const;
-
-	// Reentrant
-	template <typename UnaryFunction>
-	bool AnyOf(const TSet<FRefAwaiter>&, UnaryFunction) const;
+	// Calls F with each awaiter's element id and the awaiter, in list order. F must not change the list.
+	template <typename BinaryFunction>
+	void ForEach(const TSparseSet<FRefAwaiter>&, BinaryFunction) const;
 };
+
+// A copy of an awaiter entry, taken under the ref's cell lock. Task is only safe to use after
+// VRefRareData::IsStillAwaiting confirms the entry.
+struct FRefAwaiterSnapshot
+{
+	VRefRareData* RareData;
+	FSetElementId Id;
+	VTask* Task;
+	const FOp* AwaitPC;
+};
+
+using FRefAwaiterSnapshots = TArray<FRefAwaiterSnapshot, TInlineAllocator<8>>;
 
 struct AUTORTFM_DISABLE FRefAwaiter : FRefAwaiterHeader
 {
@@ -39,11 +49,14 @@ struct AUTORTFM_DISABLE FRefAwaiter : FRefAwaiterHeader
 	TWriteBarrier<VTask> Task;
 	const FOp* AwaitPC;
 
+	// Task->AwaitArmingEpoch when the task last registered this entry.
+	uint64 ArmingEpoch;
+
 	friend bool operator==(const FRefAwaiter&, const FRefAwaiter&);
 
 	friend uint32 GetTypeHash(const FRefAwaiter&);
 
-	void Attach(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ThisElementId)
+	void Attach(TSparseSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ThisElementId)
 	{
 		Prev = Header.Prev;
 		Get(Set, Header, Prev).Next = ThisElementId;
@@ -51,14 +64,14 @@ struct AUTORTFM_DISABLE FRefAwaiter : FRefAwaiterHeader
 		Get(Set, Header, Next).Prev = ThisElementId;
 	}
 
-	void Detach(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header)
+	void Detach(TSparseSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header)
 	{
 		Get(Set, Header, Prev).Next = Next;
 		Get(Set, Header, Next).Prev = Prev;
 	}
 
 private:
-	static FRefAwaiterHeader& Get(TSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ElementId)
+	static FRefAwaiterHeader& Get(TSparseSet<FRefAwaiter>& Set, FRefAwaiterHeader& Header, FSetElementId ElementId)
 	{
 		if (ElementId.IsValidId())
 		{
@@ -105,16 +118,31 @@ struct AUTORTFM_DISABLE VRefRareData : VCell
 
 	bool HasOnlyPredictsField() const
 	{
-		return PredictsFieldName && !GetDomain() && !LiveTask && AwaiterBuffer.IsEmpty();
+		if (!PredictsFieldName || GetDomain() || LiveTask)
+		{
+			return false;
+		}
+		FCellUniqueLock Lock(Mutex);
+		return AwaiterBuffer.IsEmpty();
 	}
 
 	void AddAwaitTask(FAccessContext, VTask&);
 
-	template <typename UnaryFunction>
-	void ForEachAwaitTask(UnaryFunction) const;
+	// Appends the awaiters that can be signalled now. Check each copy with IsStillAwaiting before using its task. The
+	// copies hold raw pointers: the collector cannot finish a cycle while a transaction is in flight, and Verse code
+	// always runs inside one, so they stay valid until the caller returns to the VM's entry point.
+	void AppendAwaiters(FRefAwaiterSnapshots& OutAwaiters);
+
+	// Whether the copied awaiter is still in this ref's list for the same task and await, and can still be signalled.
+	// A task that registered again since the copy is not skipped: the pass that registered may yet be rolled back
+	// (registrations outlive their transaction), and skipping would lose the wake. At worst the task's guard runs again.
+	bool IsStillAwaiting(const FRefAwaiterSnapshot& Awaiter);
 
 	template <typename UnaryFunction>
-	bool AnyAwaitTask(UnaryFunction) const;
+	void ForEachAwaitTask(UnaryFunction);
+
+	template <typename UnaryFunction>
+	bool AnyAwaitTask(UnaryFunction);
 
 	size_t GetAllocatedSize() const
 	{
@@ -144,12 +172,16 @@ private:
 
 	static bool ContainsAwaitTask(const VTask&, const FOp&);
 
+	static bool CanSignal(const FRefAwaiter&);
+
 	TWriteBarrier<VValue> Domain;
 	TWriteBarrier<VValue> PredictsOwner;
 	// Owned by the owner's UVerseClass, which the visited PredictsOwner keeps alive.
 	const FAnsiString* PredictsFieldName = nullptr;
 	TWriteBarrier<VTask> LiveTask;
-	TSet<FRefAwaiter> AwaiterBuffer;
+	// The list links entries by element id, so ids must stay stable across removals. A TCompactSet, which TSet is
+	// when bUseCompactSetAsDefault is set, moves its last element into the freed slot.
+	TSparseSet<FRefAwaiter> AwaiterBuffer;
 	FRefAwaiterHeader AwaiterHeader;
 };
 
@@ -212,6 +244,14 @@ struct AUTORTFM_DISABLE VRef : VHeapValue
 	bool AnyAwaitTask(UnaryFunction F) const
 	{
 		return RareData && RareData->AnyAwaitTask(F);
+	}
+
+	void AppendAwaiters(FRefAwaiterSnapshots& OutAwaiters) const
+	{
+		if (RareData)
+		{
+			RareData->AppendAwaiters(OutAwaiters);
+		}
 	}
 
 	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);

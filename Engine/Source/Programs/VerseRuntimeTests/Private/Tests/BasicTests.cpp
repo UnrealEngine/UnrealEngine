@@ -16,6 +16,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
+#include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBitMap.h"
 #include "VerseVM/VVMBytecode.h"
@@ -541,6 +542,87 @@ AUTORTFM_DISABLE VFunction& NewRetryOnceBlockFunction(FRunningContext Context)
 	return VFunction::New(Context, Procedure, GlobalFalse());
 }
 } // namespace ErrorUnwindTest
+
+namespace RefAwaiterTest
+{
+using namespace Verse;
+
+// Runs a cell's VisitReferencesImpl without a GC cycle or recursing into what it visits, and records the tasks it
+// visits, which for VRefRareData are the awaiters the visit kept.
+struct AUTORTFM_DISABLE FNonRecursiveVisitor final : public FAbstractVisitor
+{
+	TArray<VCell*> VisitedTasks;
+
+	virtual void VisitNonNull(VCell* InCell, const TCHAR* ElementName) override
+	{
+		if (InCell->IsA<VTask>())
+		{
+			VisitedTasks.Add(InCell);
+		}
+	}
+	virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName) override {}
+	virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName) override {}
+	virtual bool IsMarked(VCell* InCell, const TCHAR* ElementName) override { return true; }
+	virtual void ReportNativeBytes(size_t Bytes) override {}
+	virtual void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) override {}
+};
+
+// Only the address matters: ContainsAwaitTask compares a task's ResumePC with its AwaitPC, and nothing executes or
+// decodes this op, so a bare FOp header stands in for a real instruction. Tasks keep pointing at it after a test
+// ends, so it has to outlive every test.
+AUTORTFM_DISABLE FOp& GetAwaitPC()
+{
+	static FOp AwaitPC{EOpcode::Reset};
+	return AwaitPC;
+}
+
+AUTORTFM_DISABLE VTask& NewSuspendedTask(FRunningContext Context, FOp& AwaitPC)
+{
+	VTask& Task = VTask::New(Context, /*YieldPC*/ nullptr, VHeapFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+	Task.bRunning = false;
+	Task.AwaitPC = &AwaitPC;
+	Task.ResumePC = &AwaitPC;
+	return Task;
+}
+
+AUTORTFM_DISABLE TArray<VTask*> CollectAwaiters(VRefRareData& RareData)
+{
+	TArray<VTask*> Awaiters;
+	RareData.ForEachAwaitTask([&Awaiters](VTask& Task) {
+		Awaiters.Add(&Task);
+	});
+	return Awaiters;
+}
+
+// Checks that the visit kept exactly the expected awaiters. The walk cannot show this: it skips stale entries
+// whether or not they were removed.
+AUTORTFM_DISABLE void TestKeptAwaiters(FAutomationTestBase& Test, const FNonRecursiveVisitor& Visitor, TConstArrayView<VTask*> Expected)
+{
+	Test.TestEqual(TEXT("Awaiters kept by the visit"), Visitor.VisitedTasks.Num(), Expected.Num());
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		Test.TestTrue(*FString::Printf(TEXT("The visit kept expected awaiter %d"), Index), Visitor.VisitedTasks.Contains(Expected[Index]));
+	}
+}
+
+// Reports each awaiter by its position in Expected (INDEX_NONE when it is not expected at all), and each expected
+// awaiter the walk never reached, so a failure shows which part of the list is wrong.
+AUTORTFM_DISABLE void TestAwaiterOrder(FAutomationTestBase& Test, VRefRareData& RareData, TConstArrayView<VTask*> Expected)
+{
+	const TArray<VTask*> Awaiters = CollectAwaiters(RareData);
+	Test.TestEqual(TEXT("Awaiter count"), Awaiters.Num(), Expected.Num());
+
+	for (int32 Index = 0; Index < Awaiters.Num(); ++Index)
+	{
+		Test.TestEqual(*FString::Printf(TEXT("Expected position of awaiter %d"), Index), Expected.Find(Awaiters[Index]), Index);
+	}
+
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		Test.TestTrue(*FString::Printf(TEXT("Expected awaiter %d is in the list"), Index), Awaiters.Contains(Expected[Index]));
+	}
+}
+} // namespace RefAwaiterTest
 
 void FVerseVMBasicTestFixture::Define()
 {
@@ -3848,6 +3930,470 @@ void FVerseVMBasicTestFixture::Define()
 					BitMap.Init(Context, 32, true);
 					check(BitMap.Storage.Get().AsInt64() == UINT32_MAX);
 				}
+			});
+		});
+	});
+
+	Describe("VRefRareData drops stale awaiters while visiting references", [this]() {
+		// The awaiter list links entries by set element id, so removing a stale entry must not move the survivors. The
+		// first four cases lay out the list so that a set which fills a freed slot with its last element (TCompactSet)
+		// would move a surviving awaiter. A task goes stale when it starts a new arming pass, which bumps its epoch.
+		// Each case checks both which entries the visit kept and the order the walk then sees.
+		It("keeps the remaining awaiters linked in order", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& StaleTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& LastTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, FirstTask);
+				RareData.AddAwaitTask(Context, StaleTask);
+				RareData.AddAwaitTask(Context, LastTask);
+
+				StaleTask.BumpAwaitArmingEpoch();
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&FirstTask, &LastTask});
+
+				// Appending through the header's tail link must reach the end of the list.
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&FirstTask, &LastTask, &AppendedTask});
+			});
+		});
+
+		// A relocating set would move C into B's slot, making C the list head with A as its successor.
+		It("keeps the list intact when the awaiter after the removed one is the head", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& TaskA = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& TaskB = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& TaskC = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				// Re-adding A moves it to the tail: the list is B, C, A while the set slots hold A, B, C.
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, TaskA);
+				RareData.AddAwaitTask(Context, TaskB);
+				RareData.AddAwaitTask(Context, TaskC);
+				RareData.AddAwaitTask(Context, TaskA);
+
+				TaskB.BumpAwaitArmingEpoch();
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&TaskA, &TaskC});
+
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				// Re-adding A detaches it through its Prev link, which must still name C.
+				RareData.AddAwaitTask(Context, TaskA);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&TaskC, &AppendedTask, &TaskA});
+			});
+		});
+
+		// A relocating set would move C into X's slot, in the middle of the list with awaiters on both sides.
+		It("keeps the list intact when the last slot holds an awaiter with neighbours on both sides", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& TaskX = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& TaskB = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& TaskD = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& TaskC = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				// Re-adding D moves it to the tail: the list is X, B, C, D while the set slots hold X, B, D, C.
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, TaskX);
+				RareData.AddAwaitTask(Context, TaskB);
+				RareData.AddAwaitTask(Context, TaskD);
+				RareData.AddAwaitTask(Context, TaskC);
+				RareData.AddAwaitTask(Context, TaskD);
+
+				TaskX.BumpAwaitArmingEpoch();
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&TaskB, &TaskC, &TaskD});
+
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				// Re-adding D detaches it through its Prev link, which must still name C.
+				RareData.AddAwaitTask(Context, TaskD);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&TaskB, &TaskC, &AppendedTask, &TaskD});
+			});
+		});
+
+		// A relocating set would move the last awaiter into the first slot, meet it again there, and find it stale too.
+		It("keeps the list intact across chained removals in one visit", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				// The visit drops the stale tasks from the awaiter set. A collection cannot finish while the test runs,
+				// so these pointers stay valid.
+				TArray<VTask*, TInlineAllocator<5>> Tasks;
+
+				for (int32 Index = 0; Index < 5; ++Index)
+				{
+					VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+					RareData.AddAwaitTask(Context, Task);
+					Tasks.Add(&Task);
+				}
+
+				Tasks[0]->BumpAwaitArmingEpoch();
+				Tasks[4]->BumpAwaitArmingEpoch();
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {Tasks[1], Tasks[2], Tasks[3]});
+
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {Tasks[1], Tasks[2], Tasks[3], &AppendedTask});
+			});
+		});
+
+		// The stale awaiter is the list tail, so the header's tail link must move back to the awaiter before it.
+		It("keeps the list intact when the last slot is removed", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& SecondTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& StaleTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, FirstTask);
+				RareData.AddAwaitTask(Context, SecondTask);
+				RareData.AddAwaitTask(Context, StaleTask);
+
+				StaleTask.BumpAwaitArmingEpoch();
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&FirstTask, &SecondTask});
+
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&FirstTask, &SecondTask, &AppendedTask});
+			});
+		});
+
+		// Removing every awaiter must leave AwaiterHeader linking to nothing, so the list accepts new awaiters again.
+		It("empties the list when every awaiter is stale", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				TArray<VTask*, TInlineAllocator<3>> Tasks;
+
+				// A predicts field makes HasOnlyPredictsField report whether the awaiter set is empty. The visit and the
+				// list walk both skip stale entries, so only this shows that the visit removed them.
+				static const FAnsiString PredictsFieldName("RefAwaiterTestField");
+				RareData.SetPredictsField(Context, VValue{}, PredictsFieldName);
+
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+					RareData.AddAwaitTask(Context, Task);
+					Task.BumpAwaitArmingEpoch();
+					Tasks.Add(&Task);
+				}
+
+				TestFalse(TEXT("The stale awaiters are in the set before the visit"), RareData.HasOnlyPredictsField());
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {});
+				TestTrue(TEXT("The visit removed every stale awaiter from the set"), RareData.HasOnlyPredictsField());
+
+				VTask& AppendedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				RareData.AddAwaitTask(Context, AppendedTask);
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&AppendedTask});
+			});
+		});
+
+		// While a task is being armed it is running and not parked at its await, so it cannot be signalled yet. Its
+		// entry is still current and must survive, or the task never wakes for this ref.
+		It("keeps an awaiter armed in the current pass while its task cannot be signalled", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& ArmingTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, ArmingTask);
+
+				ArmingTask.bRunning = true;
+				ArmingTask.ResumePC = nullptr;
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&ArmingTask});
+
+				ArmingTask.bRunning = false;
+				ArmingTask.ResumePC = &AwaitPC;
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&ArmingTask});
+			});
+		});
+
+		// Registering again in a new arming pass must restamp the existing entry, so the visit keeps it.
+		It("keeps an awaiter that registered again after its task started a new arming pass", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& RearmedTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, RearmedTask);
+				RareData.AddAwaitTask(Context, FirstTask);
+
+				RearmedTask.BumpAwaitArmingEpoch();
+				RareData.AddAwaitTask(Context, RearmedTask);
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&FirstTask, &RearmedTask});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&FirstTask, &RearmedTask});
+			});
+		});
+
+		// A resumed task registers on the same ref again, which moves its entry to the list tail during the walk. The
+		// walk must still reach every awaiter once.
+		It("lets a ForEachAwaitTask callback register its task on the same ref again", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& SecondTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& ThirdTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, FirstTask);
+				RareData.AddAwaitTask(Context, SecondTask);
+				RareData.AddAwaitTask(Context, ThirdTask);
+
+				TArray<VTask*, TInlineAllocator<3>> Visited;
+				RareData.ForEachAwaitTask([Context, &RareData, &Visited](VTask& Task) {
+					Visited.Add(&Task);
+					RareData.AddAwaitTask(Context, Task);
+				});
+
+				TestEqual(TEXT("Awaiters visited"), Visited.Num(), 3);
+				TestTrue(TEXT("Visited in registration order"), Visited.Num() == 3 && Visited[0] == &FirstTask && Visited[1] == &SecondTask && Visited[2] == &ThirdTask);
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&FirstTask, &SecondTask, &ThirdTask});
+			});
+		});
+
+		// Signalling one awaiter can wake another through a nested write in a failure context that then fails. The woken
+		// task registered again before the rollback parked it at the same await, and the registration outlives the
+		// rollback, but the task never saw the write being signalled, so the walk must still wake it.
+		It("visits an awaiter whose nested resume during the walk was rolled back", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& SecondTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, FirstTask);
+				RareData.AddAwaitTask(Context, SecondTask);
+
+				TArray<VTask*, TInlineAllocator<2>> Visited;
+				RareData.ForEachAwaitTask([Context, &RareData, &SecondTask, &Visited](VTask& Task) {
+					Visited.Add(&Task);
+					if (&Task != &SecondTask)
+					{
+						AutoRTFM::TransactThenOpen([Context, &RareData, &SecondTask] {
+							SecondTask.BumpAwaitArmingEpoch();
+							RareData.AddAwaitTask(Context, SecondTask);
+							AutoRTFM::AbortTransaction();
+						});
+					}
+				});
+
+				TestEqual(TEXT("Awaiters visited"), Visited.Num(), 2);
+				TestTrue(TEXT("Both awaiters were visited in order"), Visited.Num() == 2 && Visited[0] == &FirstTask && Visited[1] == &SecondTask);
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&FirstTask, &SecondTask});
+			});
+		});
+
+		// A transaction that resumes a task starts a new arming pass, and its rollback parks the task at the same await
+		// again. The entries from before must survive a visit during that transaction, while the task is running, or the
+		// task never wakes for them.
+		It("keeps the awaiters of a task whose new arming pass is rolled back", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, Task);
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([&Task, &RareData, &Visitor] {
+					Task.BumpAwaitArmingEpoch();
+					AutoRTFM::RecordOpenWrite(&Task.bRunning);
+					Task.bRunning = true;
+					AutoRTFM::RecordOpenWrite(&Task.ResumePC);
+					Task.ResumePC = nullptr;
+					RareData.VisitReferences(Visitor);
+					AutoRTFM::AbortTransaction();
+				});
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::AbortedByRequest);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&Task});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&Task});
+			});
+		});
+
+		// An await guard registers inside a failure context, which fails when the await is first armed and whenever the
+		// guard fails. The registration must outlive that rollback, or the task never wakes for what the guard read.
+		It("keeps an awaiter whose registering failure context is rolled back", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& OtherTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, OtherTask);
+
+				AutoRTFM::ETransactionResult GuardResult = AutoRTFM::ETransactionResult::Committed;
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &Task, &RareData, &GuardResult] {
+					Task.BumpAwaitArmingEpoch();
+					GuardResult = AutoRTFM::TransactThenOpen([Context, &Task, &RareData] {
+						RareData.AddAwaitTask(Context, Task);
+						AutoRTFM::AbortTransaction();
+					});
+				});
+				TestEqual(TEXT("Guard transaction result"), GuardResult, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&OtherTask, &Task});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&OtherTask, &Task});
+			});
+		});
+
+		// A bump inside a transaction takes effect for the collector when the transaction commits.
+		It("drops the awaiters of an earlier pass once the transaction starting the next one commits", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& OtherTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, Task);
+				RareData.AddAwaitTask(Context, OtherTask);
+
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([&Task] {
+					Task.BumpAwaitArmingEpoch();
+				});
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::Committed);
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&OtherTask});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&OtherTask});
+			});
+		});
+
+		// A task created by a transaction that rolls back never runs again, so its registrations, which outlive the
+		// rollback, must not keep it alive.
+		It("drops the awaiters of a task whose creation is rolled back", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& OtherTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, OtherTask);
+
+				// The lambda runs in the open, so the abort does not reset Task.
+				VTask* Task = nullptr;
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([Context, &AwaitPC, &RareData, &Task] {
+					Task = &RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+					Task->BumpAwaitArmingEpoch();
+					RareData.AddAwaitTask(Context, *Task);
+					AutoRTFM::AbortTransaction();
+				});
+				TestEqual(TEXT("Transaction result"), Result, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestTrue(TEXT("The rolled-back task ended"), Task && Task->bEndCommitted.load());
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {&OtherTask});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&OtherTask});
+			});
+		});
+
+		// Only the rollback of the transaction that created a task ends it: once that commits, a later transaction that
+		// rolls back must leave the task's awaiters alone.
+		It("keeps the awaiters of a task whose creation committed when a later transaction rolls back", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+
+				// The lambdas run in the open, so the abort does not reset Task.
+				VTask* Task = nullptr;
+				const AutoRTFM::ETransactionResult CreateResult = AutoRTFM::TransactThenOpen([Context, &AwaitPC, &RareData, &Task] {
+					Task = &RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+					Task->BumpAwaitArmingEpoch();
+					RareData.AddAwaitTask(Context, *Task);
+				});
+				TestEqual(TEXT("Creating transaction result"), CreateResult, AutoRTFM::ETransactionResult::Committed);
+
+				const AutoRTFM::ETransactionResult LaterResult = AutoRTFM::TransactThenOpen([] {
+					AutoRTFM::AbortTransaction();
+				});
+				TestEqual(TEXT("Later transaction result"), LaterResult, AutoRTFM::ETransactionResult::AbortedByRequest);
+				TestFalse(TEXT("The task did not end"), Task && Task->bEndCommitted.load());
+
+				RefAwaiterTest::FNonRecursiveVisitor Visitor;
+				RareData.VisitReferences(Visitor);
+				RefAwaiterTest::TestKeptAwaiters(*this, Visitor, {Task});
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {Task});
+			});
+		});
+
+		// Signalling one awaiter can move another past its await before the walk reaches it, and the walk must not
+		// resume that one at an await it has left.
+		It("skips an awaiter that left its await after the walk copied it", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& FirstTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& SecondTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, FirstTask);
+				RareData.AddAwaitTask(Context, SecondTask);
+
+				TArray<VTask*, TInlineAllocator<2>> Visited;
+				RareData.ForEachAwaitTask([&SecondTask, &Visited](VTask& Task) {
+					Visited.Add(&Task);
+					SecondTask.ResumePC = nullptr;
+				});
+
+				TestEqual(TEXT("Awaiters visited"), Visited.Num(), 1);
+				TestTrue(TEXT("Only the first awaiter was visited"), Visited.Num() == 1 && Visited[0] == &FirstTask);
+			});
+		});
+
+		// Until the collector prunes them, the walk itself must skip the entries of a pass the task has since left.
+		It("skips the awaiters of an earlier pass before they are pruned", [this]() {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
+				FOp& AwaitPC = RefAwaiterTest::GetAwaitPC();
+				VTask& Task = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+				VTask& OtherTask = RefAwaiterTest::NewSuspendedTask(Context, AwaitPC);
+
+				VRefRareData& RareData = VRefRareData::New(Context, VValue{});
+				RareData.AddAwaitTask(Context, Task);
+				RareData.AddAwaitTask(Context, OtherTask);
+				Task.BumpAwaitArmingEpoch();
+
+				RefAwaiterTest::TestAwaiterOrder(*this, RareData, {&OtherTask});
 			});
 		});
 	});

@@ -13,6 +13,7 @@
 #include "VVMContextImpl.h"
 #include "VVMValue.h"
 #include "VVMVerse.h"
+#include <atomic>
 #include <type_traits>
 
 namespace Verse
@@ -184,6 +185,23 @@ struct AUTORTFM_DISABLE TWriteBarrier
 	}
 
 	AUTORTFM_ENABLE TValue Get() const { return Value; }
+
+	// For the collector, which reads while mutators store: a single atomic load, so the value read is the value used.
+	TValue LoadForCollector() const
+		requires bValueIsTPtr
+	{
+		return reinterpret_cast<const std::atomic<TValue>*>(&Value)->load(std::memory_order_relaxed);
+	}
+
+	// For the collector: clears the slot only if it still holds Expected. A mutator store, including an AutoRTFM undo,
+	// is a single aligned word store that runs the barrier first, so a concurrent store is never lost. Clearing needs
+	// no barrier.
+	bool ClearIfEqual(TValue Expected)
+		requires bValueIsTPtr
+	{
+		return reinterpret_cast<std::atomic<TValue>*>(&Value)->compare_exchange_strong(Expected, nullptr, std::memory_order_relaxed);
+	}
+
 	template <typename TResult = TValue>
 	AUTORTFM_ENABLE std::enable_if_t<bIsVValue, TResult> Follow() const { return Get().Follow(); }
 

@@ -21,28 +21,31 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VRefRareData);
 TGlobalTrivialEmergentTypePtr<&VRefRareData::StaticCppClassInfo> VRefRareData::EmergentType;
 
-COREUOBJECT_API extern FOpErr StopInterpreterSentry;
-
 template <typename TVisitor>
 void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Domain, TEXT("Domain"));
 	Visitor.Visit(PredictsOwner, TEXT("PredictsOwner"));
-	if (LiveTask)
+	// A ref set or an AutoRTFM undo can store a new live task at any time without the cell lock, so clear only the ended
+	// task that was read. A store that wins ran the write barrier first, and Visit reads the slot again. An undo can only
+	// run while marking is still on, since a collection cannot finish while a transaction is in flight.
+	VTask* const ObservedLiveTask = LiveTask.LoadForCollector();
+	const bool bClearedEndedTask = ObservedLiveTask
+		&& ObservedLiveTask->bEndCommitted.load(std::memory_order_acquire)
+		&& LiveTask.ClearIfEqual(ObservedLiveTask);
+	if (!bClearedEndedTask && LiveTask)
 	{
-		if (LiveTask->ResumePC == &StopInterpreterSentry)
-		{
-			LiveTask.Reset();
-		}
-		else
-		{
-			Visitor.Visit(LiveTask, TEXT("LiveTask"));
-		}
+		Visitor.Visit(LiveTask, TEXT("LiveTask"));
 	}
+
 	FCellUniqueLock Lock(Mutex);
 	for (auto I = AwaiterBuffer.CreateIterator(); I; ++I)
 	{
-		if (ContainsAwaitTask(*I->Task, *I->AwaitPC))
+		// Prune by committed arming epoch, not ContainsAwaitTask: a task that cannot be signalled right now may still
+		// be arming its await, and this thread cannot read its scheduling state safely. An entry registered in a pass
+		// that rolled back is kept, and keeps its task alive, until the task commits a later arming epoch, ends or is
+		// terminated.
+		if (I->ArmingEpoch >= I->Task->CommittedAwaitArmingEpoch.load(std::memory_order_relaxed))
 		{
 			Visitor.Visit(I->Task, TEXT("Tasks"));
 		}
@@ -67,14 +70,19 @@ VTask* VRefRareData::GetLiveTask() const
 
 void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task)
 {
+	// Not undone on abort: the await guard that registers runs in a failure context, which fails when the await is
+	// first armed (bArmAndFail) and whenever the guard fails, and the task must still wake for what the guard read.
+	// Entries from an outer pass that rolls back are pruned once the task commits a later arming epoch.
 	FCellUniqueLock Lock(Mutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
 	FRefAwaiter Key{Context, Task, *Task.AwaitPC};
+	const uint64 NewEpoch = Task.AwaitArmingEpoch.load(std::memory_order_relaxed);
 	FSetElementId ElementId;
 	FRefAwaiter* Awaiter;
 	if (ElementId = AwaiterBuffer.FindId(Key); ElementId.IsValidId())
 	{
 		Awaiter = &AwaiterBuffer[ElementId];
+		Awaiter->ArmingEpoch = NewEpoch;
 		Awaiter->Detach(AwaiterBuffer, AwaiterHeader);
 	}
 	else

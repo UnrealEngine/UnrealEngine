@@ -2413,15 +2413,36 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return true;
 		}
-		TSet<VTask*> AwaitTasks;
-		BatchedRefs->ForEach([&](VRef& BatchedRef) {
-			BatchedRef.ForEachAwaitTask([&](VTask& AwaitTask) {
-				AwaitTasks.Add(&AwaitTask);
-			});
+		// Collect every batched ref's awaiters before signalling any, then check each one again just before signalling
+		// it: signalling one task can move another past its await. A task awaiting several of the refs is signalled
+		// once. A ref written several times in the batch is listed once per write, but nothing can change its awaiters
+		// between these calls, so its later copies would match its first: collect it once.
+		FRefAwaiterSnapshots Awaiters;
+		TSet<VRef*, DefaultKeyFuncs<VRef*>, TInlineSetAllocator<8>> CollectedRefs;
+		BatchedRefs->ForEach([&Awaiters, &CollectedRefs](VRef& BatchedRef) {
+			bool bAlreadyCollected = false;
+			CollectedRefs.Add(&BatchedRef, &bAlreadyCollected);
+			if (bAlreadyCollected)
+			{
+				return;
+			}
+
+			BatchedRef.AppendAwaiters(Awaiters);
 		});
-		for (VTask* AwaitTask : AwaitTasks)
+		TSet<VTask*, DefaultKeyFuncs<VTask*>, TInlineSetAllocator<8>> SignaledTasks;
+		for (const FRefAwaiterSnapshot& Awaiter : Awaiters)
 		{
-			if (!SignalAwaiter(VValue::EffectDoneMarker(), *AwaitTask))
+			if (!Awaiter.RareData->IsStillAwaiting(Awaiter))
+			{
+				continue;
+			}
+			bool bAlreadySignaled = false;
+			SignaledTasks.Add(Awaiter.Task, &bAlreadySignaled);
+			if (bAlreadySignaled)
+			{
+				continue;
+			}
+			if (!SignalAwaiter(VValue::EffectDoneMarker(), *Awaiter.Task))
 			{
 				return false;
 			}
@@ -4756,6 +4777,7 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE_IF(Task->bAwaitInitializing);
 		V_DIE_IF(Task->AwaitPC);
 		Task->bAwaitInitializing = true;
+		Task->BumpAwaitArmingEpoch();
 		Task->AwaitPC = NextPC;
 		return {FOpResult::Return};
 	}
@@ -4769,10 +4791,9 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			// Awaiter-set entries registered by a completing pass are reclaimed
-			// by ContainsAwaitTask's lazy filtering, like entries staled by
-			// cancellation.
+			// Leaving the await ages out the awaiter entries its passes registered, so the collector prunes them.
 			Task->bAwaitInitializing = false;
+			Task->BumpAwaitArmingEpoch();
 			Task->AwaitPC = nullptr;
 		}
 		return {FOpResult::Return};
@@ -6081,6 +6102,16 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VTask* CompletedTask = Task;
 
+		// Age out the task's awaiter entries, including those of an await it was cancelled in, so the collector
+		// prunes them. A task that never armed an await has none.
+		if (CompletedTask->HasArmedAwait())
+		{
+			CompletedTask->BumpAwaitArmingEpoch();
+		}
+		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([CompletedTask] {
+			CompletedTask->bEndCommitted.store(true, std::memory_order_release);
+		});
+
 		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
 		V_DIE_IF(State.Frame->IsStackFrame());
 		CompletedTask->SetResumePCTransactionally(&StopInterpreterSentry);
@@ -7036,6 +7067,7 @@ public:
 		Task.Resume(Context);
 		if (AwaitPC)
 		{
+			Task.BumpAwaitArmingEpoch();
 			Task.AwaitPC = AwaitPC;
 		}
 

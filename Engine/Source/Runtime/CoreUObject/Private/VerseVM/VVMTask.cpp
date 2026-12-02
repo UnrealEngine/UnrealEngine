@@ -5,6 +5,7 @@
 #include "VerseVM/VVMTask.h"
 
 #include "AutoRTFM.h"
+#include "Math/NumericLimits.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
@@ -31,6 +32,13 @@ VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* Y
 	, YieldTask(Context, YieldTask)
 	, RootFrame(Context, InRootFrame)
 {
+	// A task whose creation is rolled back is unreachable to the VM and never commits an arming epoch of its own, but
+	// its awaiter registrations outlive the rollback. Age them all out, and let a ref drop it as a live task, as if it
+	// had ended.
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+		CommitAwaitArmingEpoch(TNumericLimits<uint64>::Max());
+		bEndCommitted.store(true, std::memory_order_release);
+	});
 }
 
 void VTask::AddToTaskGroup(FAllocationContext Context)
@@ -343,6 +351,12 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	NativeAwaitsTail.Reset();
 
 	// Resetting the task fields will allow objects associated with the terminated task to be GCed sooner.
+	// The epoch bump ages out this task's awaiter entries. Termination is not rolled back, so neither is the bump.
+	if (HasArmedAwait())
+	{
+		BumpAwaitArmingEpochNonTransactionally();
+	}
+	bEndCommitted.store(true, std::memory_order_release);
 	ResumeFrame.Reset();
 	ResumePC = nullptr;
 	YieldFrame.Reset();

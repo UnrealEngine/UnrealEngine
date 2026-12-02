@@ -19,6 +19,8 @@
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
+#include <atomic>
+
 namespace Verse
 {
 struct FOp;
@@ -53,6 +55,20 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	// A read during an await registers the current Task/AwaitPC pair with the VRef.
 	// This field is only meaningful when the effect token is concrete.
 	FOp* AwaitPC{nullptr};
+
+	// Await arming epochs. Arming an await, leaving it, ending the task and terminating it each take a new value from
+	// AwaitArmingEpoch, which awaiter entries are stamped with. It is never rolled back, so no value is reused.
+	// CommittedAwaitArmingEpoch catches up when the outermost transaction that took a value commits (at once outside a
+	// transaction). The collector prunes entries stamped below it rather than reading bRunning or ResumePC, which it
+	// cannot synchronize with, so a bump that a transaction later rolls back never makes an entry look stale. Relaxed
+	// suffices: a stale read only keeps an entry for longer.
+	std::atomic<uint64> AwaitArmingEpoch{0};
+	std::atomic<uint64> CommittedAwaitArmingEpoch{0};
+
+	// Set when the transaction that ended this task commits, when the task is terminated, or when the transaction that
+	// created it rolls back, so the collector can drop a ref's link to its finished live task without reading ResumePC,
+	// which a rollback can restore.
+	std::atomic<bool> bEndCommitted{false};
 
 	// To be run on resume or unwind. May point back to the resumer.
 	TWriteBarrier<VTaskNativeHook> NativeDefers;
@@ -142,6 +158,34 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	void SetResumePCTransactionally(FOp* NewResumePC)
 	{
 		AutoRTFM::Assign(ResumePC, NewResumePC);
+	}
+
+	void BumpAwaitArmingEpoch()
+	{
+		const uint64 NewEpoch = AwaitArmingEpoch.fetch_add(1, std::memory_order_relaxed) + 1;
+		AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this, NewEpoch] {
+			CommitAwaitArmingEpoch(NewEpoch);
+		});
+	}
+
+	// For non-transactional paths such as termination, whose effects are not rolled back either.
+	void BumpAwaitArmingEpochNonTransactionally()
+	{
+		CommitAwaitArmingEpoch(AwaitArmingEpoch.fetch_add(1, std::memory_order_relaxed) + 1);
+	}
+
+	// Whether this task ever armed an await, and so can have awaiter entries.
+	bool HasArmedAwait() const
+	{
+		return AwaitArmingEpoch.load(std::memory_order_relaxed) != 0;
+	}
+
+	void CommitAwaitArmingEpoch(uint64 NewEpoch)
+	{
+		uint64 CommittedEpoch = CommittedAwaitArmingEpoch.load(std::memory_order_relaxed);
+		while (CommittedEpoch < NewEpoch && !CommittedAwaitArmingEpoch.compare_exchange_weak(CommittedEpoch, NewEpoch, std::memory_order_relaxed))
+		{
+		}
 	}
 
 	void SetYieldPCTransactionally(FOp* NewYieldPC)

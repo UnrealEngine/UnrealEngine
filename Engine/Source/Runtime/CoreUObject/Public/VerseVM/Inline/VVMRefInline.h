@@ -26,37 +26,19 @@ inline void VRestValue::SetTrailed(FAllocationContext Context, FTrail& Trail, VV
 	Value.SetTrailed(Context, Trail, NewValue);
 }
 
-template <typename UnaryFunction>
-void FRefAwaiterHeader::ForEach(const TSet<FRefAwaiter>& Set, UnaryFunction F) const
+template <typename BinaryFunction>
+void FRefAwaiterHeader::ForEach(const TSparseSet<FRefAwaiter>& Set, BinaryFunction F) const
 {
 	for (FSetElementId I = Next; I.IsValidId(); I = Set.Get(I).Next)
 	{
-		F(Set[I]);
+		F(I, Set[I]);
 	}
-}
-
-template <typename UnaryFunction>
-bool FRefAwaiterHeader::AnyOf(const TSet<FRefAwaiter>& Set, UnaryFunction F) const
-{
-	TArray<FSetElementId> ElementIds;
-	ElementIds.Reserve(Set.Num());
-	for (FSetElementId I = Next; I.IsValidId(); I = Set.Get(I).Next)
-	{
-		ElementIds.Add(I);
-	}
-	for (FSetElementId ElementId : ElementIds)
-	{
-		if (F(Set[ElementId]))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 FRefAwaiter::FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
 	: Task{Context, Task}
 	, AwaitPC{&AwaitPC}
+	, ArmingEpoch{Task.AwaitArmingEpoch.load(std::memory_order_relaxed)}
 {
 }
 
@@ -73,22 +55,64 @@ inline uint32 GetTypeHash(const FRefAwaiter& Arg)
 	return Result;
 }
 
-template <typename UnaryFunction>
-void VRefRareData::ForEachAwaitTask(UnaryFunction F) const
+inline bool VRefRareData::CanSignal(const FRefAwaiter& Awaiter)
 {
-	AwaiterHeader.ForEach(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
-		if (ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC))
+	return ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC)
+		&& Awaiter.ArmingEpoch >= Awaiter.Task->CommittedAwaitArmingEpoch.load(std::memory_order_relaxed);
+}
+
+inline void VRefRareData::AppendAwaiters(FRefAwaiterSnapshots& OutAwaiters)
+{
+	// The collector removes entries under the cell lock.
+	FCellUniqueLock Lock(Mutex);
+	AwaiterHeader.ForEach(AwaiterBuffer, [this, &OutAwaiters](FSetElementId Id, const FRefAwaiter& Awaiter) {
+		if (CanSignal(Awaiter))
 		{
-			F(*Awaiter.Task);
+			OutAwaiters.Add(FRefAwaiterSnapshot{this, Id, Awaiter.Task.Get(), Awaiter.AwaitPC});
 		}
 	});
 }
 
-template <typename UnaryFunction>
-bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
+inline bool VRefRareData::IsStillAwaiting(const FRefAwaiterSnapshot& Awaiter)
 {
-	return AwaiterHeader.AnyOf(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
-		return ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC) && F(*Awaiter.Task);
+	checkSlow(Awaiter.RareData == this);
+	// Ids are stable, so an entry at the same id holding the same task and await is the copied awaiter. The task is not
+	// read until the entry is confirmed.
+	FCellUniqueLock Lock(Mutex);
+	if (!AwaiterBuffer.IsValidId(Awaiter.Id))
+	{
+		return false;
+	}
+	const FRefAwaiter& Entry = AwaiterBuffer[Awaiter.Id];
+	return Entry.Task.Get() == Awaiter.Task
+		&& Entry.AwaitPC == Awaiter.AwaitPC
+		&& CanSignal(Entry);
+}
+
+// F runs outside the cell lock, because a resumed task registers on this ref again. Each copied awaiter is checked
+// again just before F, so one that stopped awaiting in the meantime, for example through an earlier F of the same
+// walk, is skipped.
+template <typename UnaryFunction>
+bool VRefRareData::AnyAwaitTask(UnaryFunction F)
+{
+	FRefAwaiterSnapshots Awaiters;
+	AppendAwaiters(Awaiters);
+	for (const FRefAwaiterSnapshot& Awaiter : Awaiters)
+	{
+		if (IsStillAwaiting(Awaiter) && F(*Awaiter.Task))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+template <typename UnaryFunction>
+void VRefRareData::ForEachAwaitTask(UnaryFunction F)
+{
+	AnyAwaitTask([&](VTask& Task) {
+		F(Task);
+		return false;
 	});
 }
 
