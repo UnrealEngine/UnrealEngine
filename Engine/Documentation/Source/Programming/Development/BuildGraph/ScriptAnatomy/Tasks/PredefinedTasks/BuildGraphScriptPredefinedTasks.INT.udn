@@ -415,14 +415,14 @@ Spawns DotNet and waits for it to complete.
 
 ### FindModifiedFiles
 
-Compiles C# project files, and their dependencies.
+Finds the files modified by a change or a range of changes that match a list of path specs, and optionally writes them to a file.
 
 |           |               |          |                                                                                                                              |
 | --------- | ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Path      | FileSpec      | Optional | List of file specifications separated by semicolon (default is ...)                                                          |
 | Change    | String        | Optional | The change to find the files of: a change number, or in Lore mode also the job's preflight commit id (a revision signature). |
 | MinChange | String        | Optional | The first change of a range: a change number, or in Lore mode also a commit id (Horde's last-pass commit).                   |
-| MaxChange | Integer       | Optional | The configuration to compile.                                                                                                |
+| MaxChange | Integer       | Optional | The last change of a range that starts at MinChange; zero for no upper bound (in Lore mode, the synced change).              |
 | Output    | FileReference | Optional | The file to write to                                                                                                         |
 | If        | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                            |
 
