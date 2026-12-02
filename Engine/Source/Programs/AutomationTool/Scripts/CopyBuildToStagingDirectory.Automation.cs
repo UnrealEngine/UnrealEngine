@@ -3057,6 +3057,12 @@ namespace AutomationScripts
 		/// <returns>True if the suffix should be staged, false if not, null if unknown</returns>
 		static Nullable<bool> ShouldStageConfigSuffix(DeploymentContext SC, FileReference ConfigFile, string InvariantSuffix)
 		{
+			// Read only by editor builds, which include cooked editors (FCoreRedirects::ReadRedirectsFromEngineAndProject)
+			if (InvariantSuffix == "coreredirectseditor.ini")
+			{
+				return SC.StageTargets.Any(x => x.Receipt.TargetType == TargetType.Editor);
+			}
+
 			if (SC.IniSuffixAllowList != null && SC.IniSuffixAllowList.Contains(InvariantSuffix))
 			{
 				return true;

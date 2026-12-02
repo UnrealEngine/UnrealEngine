@@ -20,6 +20,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
@@ -3065,7 +3066,7 @@ static void ParseConfigRedirect(const TMap<FName, ECoreRedirectFlags>& ConfigKey
 		{
 			UE_CLOGF(bMatchSubstring, LogCoreRedirects, Warning, "ReadRedirectsFromIni(%ls) 'MatchSubstring=' is deprecated. "
 				"Please prefer `MatchWildcard=' instead for redirect %ls.\n\t"
-				"For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceName, *ValueString);
+				"For more information refer to the documentation in Engine/Config/BaseCoreRedirects.ini.", *SourceName, *ValueString);
 
 			constexpr FStringView WildcardMarker(TEXTVIEW("..."));
 			bool bMatchPrefix = OldName.EndsWith(WildcardMarker, ESearchCase::CaseSensitive);
@@ -3087,7 +3088,7 @@ static void ParseConfigRedirect(const TMap<FName, ECoreRedirectFlags>& ConfigKey
 				|| (WildcardCount > ((int)bMatchPrefix + (int)bMatchSuffix))) // Ensure we don't have more wildcards than necessary
 			{
 				UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse OldName for wildcard redirect %ls! "
-					"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceName, *ValueString);
+					"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseCoreRedirects.ini.", *SourceName, *ValueString);
 				return;
 			}
 
@@ -3250,6 +3251,54 @@ void FCoreRedirects::ReadRedirectsFromPluginDirs(TConstArrayView<FString> Plugin
 	ReadRedirectsFromFiles(Filenames, true);
 }
 
+void FCoreRedirects::ReadRedirectsFromEngineAndProject()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromEngineAndProject");
+	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
+	if (GConfig == nullptr)
+	{
+		return;
+	}
+
+	// Editor builds alone read CoreRedirectsEditor, as with Editor.ini
+	static constexpr const TCHAR* RedirectsConfigTypes[] = { TEXT("CoreRedirects"),
+#if WITH_EDITOR
+		TEXT("CoreRedirectsEditor"),
+#endif
+	};
+	for (const TCHAR* RedirectsConfigType : RedirectsConfigTypes)
+	{
+		// Read into a local file that goes away once its redirects are added, so nothing stays in the config system
+		FConfigFile RedirectsFile;
+		FConfigContext Context = FConfigContext::ReadIntoLocalFile(RedirectsFile);
+		// Lets a staged build find each layer in the staged config list instead of looking on disk
+		Context.ConfigSystem = GConfig;
+		Context.Load(RedirectsConfigType);
+#if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
+		// A load into a local file skips the -ini: command-line overrides that config branches get
+		FConfigCommandStream CommandLineOverrides;
+		FConfigFile::OverrideFromCommandline(&CommandLineOverrides, RedirectsConfigType);
+		RedirectsFile.ApplyFile(&CommandLineOverrides);
+#endif
+
+		const FConfigSection* Section = RedirectsFile.FindSection(TEXT("CoreRedirects"));
+		if (Section == nullptr)
+		{
+			UE_LOGF(LogCoreRedirects, Verbose, "ReadRedirectsFromEngineAndProject(%ls) did not find any redirects", RedirectsConfigType);
+			continue;
+		}
+
+		const FString SourceName(RedirectsConfigType);
+		TArray<FCoreRedirect> NewRedirects;
+		NewRedirects.Reserve(Section->Num());
+		for (FConfigSection::TConstIterator It(*Section); It; ++It)
+		{
+			ParseConfigRedirect(GetConfigKeyMap(), It.Key(), It.Value().GetValue(), SourceName, NewRedirects);
+		}
+		AddRedirectList(NewRedirects, SourceName);
+	}
+}
+
 void FCoreRedirects::ReadRedirectsFromRegisteredPlugins(TConstArrayView<FName> PluginNames)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromRegisteredPlugins");
@@ -3361,7 +3410,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 
 		if (NewRedirect.IsWildcardMatch())
 		{
-			UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceString, *NewRedirect.OldName.ToString());
+			UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseCoreRedirects.ini.", *SourceString, *NewRedirect.OldName.ToString());
 		}
 		
 		if (AddSingleRedirectUnderWriteLock(NewRedirect, SourceString, LockedContext))
@@ -3538,7 +3587,7 @@ bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirect
 
 		if (RedirectToRemove.IsWildcardMatch())
 		{
-			UE_LOGF(LogCoreRedirects, Verbose, "RemoveRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceString, *RedirectToRemove.OldName.ToString());
+			UE_LOGF(LogCoreRedirects, Verbose, "RemoveRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseCoreRedirects.ini.", *SourceString, *RedirectToRemove.OldName.ToString());
 		}
 
 		bRemovedAny |= RemoveSingleRedirectUnderWriteLock(RedirectToRemove, SourceString, LockedContext);

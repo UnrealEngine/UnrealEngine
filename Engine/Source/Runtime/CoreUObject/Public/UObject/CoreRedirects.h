@@ -401,6 +401,14 @@ struct FCoreRedirects
 	static COREUOBJECT_API void ReadRedirectsFromPluginDirs(TConstArrayView<FString> PluginDirs);
 
 	/**
+	 * Reads the [CoreRedirects] of the engine's and project's CoreRedirects config hierarchy (BaseCoreRedirects.ini,
+	 * DefaultCoreRedirects.ini and their Restricted and platform layers), and in editor builds the CoreRedirectsEditor
+	 * hierarchy. Each is read into a local config file that is discarded afterwards. InitUObject calls this once, before
+	 * anything can load a package.
+	 */
+	static COREUOBJECT_API void ReadRedirectsFromEngineAndProject();
+
+	/**
 	 * Reads the CoreRedirects*.ini files that FConfigCacheIni::RegisterPlugin found for each of the given plugins, with no
 	 * existence checks of their own. Each file is added once, however often its plugin is read.
 	 */

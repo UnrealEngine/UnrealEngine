@@ -689,6 +689,7 @@ public class DeploymentContext //: ProjectParams
 		{
 			".ini",
 			"compat.ini",
+			"coreredirects.ini",
 			"deviceprofiles.ini",
 			"engine.ini",
 			"enginechunkoverrides.ini",

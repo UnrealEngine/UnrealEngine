@@ -7,7 +7,7 @@
 #include "UObject/CoreRedirects.h"
 
 // UAudioComponent::PlayQuantized (member) was relocated to UAudioMixerBlueprintLibrary::PlayQuantized (static).
-// Backward compat for existing Blueprint graphs relies on two BaseEngine.ini [CoreRedirects] entries:
+// Backward compat for existing Blueprint graphs relies on two Engine/Config/BaseCoreRedirects.ini entries:
 //   FunctionRedirects: Engine.AudioComponent.PlayQuantized -> AudioMixer.AudioMixerBlueprintLibrary.PlayQuantized
 //   PropertyRedirects: AudioMixerBlueprintLibrary.PlayQuantized.self -> Component  (old implicit target pin)
 // This locks both down so a future edit to those entries fails loudly instead of silently orphaning BP pins.

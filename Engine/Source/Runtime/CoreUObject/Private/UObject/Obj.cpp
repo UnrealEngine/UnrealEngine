@@ -5798,6 +5798,10 @@ void InitUObject()
 
 	// Initialize redirects map
 	FCoreRedirects::Initialize();
+	// The engine and project redirects go first, ahead of those in config branches and the plugins' files
+	FCoreRedirects::ReadRedirectsFromEngineAndProject();
+	// [CoreRedirects] still in config branches (unmigrated files, -ini:Engine:[CoreRedirects] command-line overrides),
+	// and the legacy ActiveClassRedirects
 	for (const FString& Filename : GConfig->GetFilenames())
 	{
 		FCoreRedirects::ReadRedirectsFromIni(Filename);

@@ -2140,7 +2140,7 @@ static void ConditionalInitializeLoadType(FConfigCommandStream* File, UE::Config
 #endif
 
 template<typename FileType>
-void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCommands, const FString& FileHint)
+void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCommands, const FString& FileHint, bool* bOutHasCoreRedirectsEntries)
 {
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 
@@ -2168,6 +2168,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 	FString ProcessedValue;
 	bool Done = false;
 	bool bHasHandledMetadata = false;
+	bool bInCoreRedirectsSection = false;
 
 	FParse::ELineExtendedFlags Flags = 
 		FParse::ELineExtendedFlags::SwallowDoubleSlashComments |
@@ -2236,6 +2237,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 			// If we don't have an existing section by this name, add one
 			CurrentSectionName = Start;
 			CurrentKeyName = NAME_None;
+			bInCoreRedirectsSection = CurrentSectionName == TEXTVIEW("CoreRedirects");
 			
 			// lookup to see if there is an entry in the SectionName remap
 			const FString* FoundRemap;
@@ -2288,6 +2290,11 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 			// Ignore any lines that don't contain a key-value pair
 			if( Value )
 			{
+				if (bInCoreRedirectsSection && bOutHasCoreRedirectsEntries != nullptr)
+				{
+					*bOutHasCoreRedirectsEntries = true;
+				}
+
 				SectionType* OriginalCurrentSection = CurrentSection;
 
 				// determine how this line will be merged
@@ -2425,39 +2432,49 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 	File->Shrink();
 }
 
-/** Whether ini text has a [CoreRedirects] section with at least one entry; comment lines and empty sections don't count. */
-static bool HasCoreRedirectsEntries(FStringView Text)
+/** For callers that don't need to know whether the buffer had [CoreRedirects] entries. */
+template<typename FileType>
+static void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCommands, const FString& FileHint)
 {
-	bool bInSection = false;
-	while (!Text.IsEmpty())
-	{
-		int32 LineEnd = INDEX_NONE;
-		Text.FindChar(TEXT('\n'), LineEnd);
-		const FStringView Line = (LineEnd == INDEX_NONE ? Text : Text.Left(LineEnd)).TrimStartAndEnd();
-		Text.RightChopInline(LineEnd == INDEX_NONE ? Text.Len() : LineEnd + 1);
-
-		if (Line.StartsWith(TEXT('[')))
-		{
-			bInSection = Line == TEXTVIEW("[CoreRedirects]");
-		}
-		else if (bInSection && !Line.IsEmpty() && !Line.StartsWith(TEXT(';')) && !Line.StartsWith(TEXT('#')) && !Line.StartsWith(TEXTVIEW("//")))
-		{
-			return true;
-		}
-	}
-	return false;
+	FillFileFromBuffer(File, Buffer, bHandleSymbolCommands, FileHint, nullptr);
 }
 
-/** Logs once per file about [CoreRedirects] in a plugin's config files, which moved to the plugin's Config/CoreRedirects.ini. */
-static void WarnOnDeprecatedPluginRedirects(const FString& Filename, const FString& Text)
+/**
+ * Where the [CoreRedirects] of a config file should move to, for the deprecation message. A plugin's go to its
+ * Config/CoreRedirects.ini. Otherwise the file's type is swapped for CoreRedirects in the same layer: BaseEngine.ini
+ * becomes BaseCoreRedirects.ini, WindowsGame.ini WindowsCoreRedirects.ini, and DefaultEditor.ini
+ * DefaultCoreRedirectsEditor.ini.
+ */
+static FString GetCoreRedirectsDestination(const FString& Filename)
 {
 	const bool bIsPluginConfig = Filename.Contains(TEXT("/Plugins/"), ESearchCase::IgnoreCase) || Filename.Contains(TEXT("\\Plugins\\"), ESearchCase::IgnoreCase);
-	if (!bIsPluginConfig || !Text.Contains(TEXT("[CoreRedirects]"), ESearchCase::CaseSensitive))
+	if (bIsPluginConfig)
 	{
-		return;
+		return TEXT("the plugin's Config/CoreRedirects.ini, or Config/CoreRedirectsEditor.ini for editor-only ones");
 	}
-	const FStringView CleanFilename = FPathViews::GetCleanFilename(Filename);
-	if (CleanFilename == TEXTVIEW("CoreRedirects.ini") || CleanFilename == TEXTVIEW("CoreRedirectsEditor.ini") || !HasCoreRedirectsEntries(Text))
+
+	const FStringView BaseFilename = FPathViews::GetBaseFilename(Filename);
+	static constexpr FStringView TypeReplacements[][2] = {
+		{ TEXTVIEW("Engine"), TEXTVIEW("CoreRedirects") },
+		{ TEXTVIEW("Game"), TEXTVIEW("CoreRedirects") },
+		{ TEXTVIEW("Editor"), TEXTVIEW("CoreRedirectsEditor") },
+	};
+	for (const FStringView (&Replacement)[2] : TypeReplacements)
+	{
+		if (BaseFilename.EndsWith(Replacement[0], ESearchCase::IgnoreCase))
+		{
+			TStringBuilder<256> Result;
+			Result << FPathViews::GetPath(Filename) << TEXT('/') << BaseFilename.LeftChop(Replacement[0].Len()) << Replacement[1] << TEXTVIEW(".ini");
+			return FString(Result);
+		}
+	}
+	return TEXT("the matching CoreRedirects ini file");
+}
+
+/** Logs once per file about [CoreRedirects] in a config file other than the CoreRedirects ones. */
+static void WarnOnDeprecatedRedirects(const FString& Filename)
+{
+	if (FPathViews::GetCleanFilename(Filename).Contains(TEXTVIEW("CoreRedirects"), ESearchCase::IgnoreCase))
 	{
 		return;
 	}
@@ -2473,8 +2490,8 @@ static void WarnOnDeprecatedPluginRedirects(const FString& Filename, const FStri
 			return;
 		}
 	}
-	UE_LOGF(LogConfig, Display, "%ls has a deprecated [CoreRedirects] section. Move its redirects to the plugin's Config/CoreRedirects.ini, "
-		"or Config/CoreRedirectsEditor.ini for editor-only ones.", *Filename);
+
+	UE_LOGF(LogConfig, Display, "%ls has a deprecated [CoreRedirects] section. Move its redirects to %ls.", *Filename, *GetCoreRedirectsDestination(Filename));
 }
 
 template<typename FileType>
@@ -2487,8 +2504,12 @@ bool FillFileFromDisk(FileType* File, const FString& Filename, bool bHandleSymbo
 
 	if (LoadConfigFileWrapper(*FinalFileName, Text, bFoundOverride))
 	{
-		WarnOnDeprecatedPluginRedirects(FinalFileName, Text);
-		FillFileFromBuffer(File, Text, bHandleSymbolCommands, Filename);
+		bool bHasCoreRedirectsEntries = false;
+		FillFileFromBuffer(File, Text, bHandleSymbolCommands, Filename, &bHasCoreRedirectsEntries);
+		if (bHasCoreRedirectsEntries)
+		{
+			WarnOnDeprecatedRedirects(FinalFileName);
+		}
 		return true;
 	}
 

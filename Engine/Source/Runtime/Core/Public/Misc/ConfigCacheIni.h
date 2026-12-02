@@ -941,7 +941,7 @@ private:
 
 	// allow the templated helper to access FindOrAddSectionInternal
 	template<typename FileType>
-	friend void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCommands, const FString& FileHint);
+	friend void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCommands, const FString& FileHint, bool* bOutHasCoreRedirectsEntries);
 
 public:
 	CORE_API void Dump(FOutputDevice& Ar);
