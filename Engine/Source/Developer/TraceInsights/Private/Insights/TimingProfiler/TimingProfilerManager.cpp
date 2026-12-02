@@ -813,6 +813,21 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		return true;
 	}
 
+	if (FParse::Command(&Cmd, TEXT("TimingInsights.ExportGpuFences")))
+	{
+		Ar.Logf(TEXT("TimingInsights.ExportGpuFences %s"), Cmd);
+		check(FInsightsManager::Get().IsValid() && FInsightsManager::Get()->GetSession().IsValid());
+		FTimingExporter Exporter(*FInsightsManager::Get()->GetSession().Get());
+
+		const bool bUseEscape = true;
+		FString Filename = FParse::Token(Cmd, bUseEscape);
+		Filename.TrimQuotesInline();
+		Ar.Logf(TEXT("  Filename: \"%s\""), *Filename);
+
+		Exporter.ExportGpuFencesAsText(Filename);
+		return true;
+	}
+
 	if (FParse::Command(&Cmd, TEXT("TimingInsights.ExportTimers")))
 	{
 		Ar.Logf(TEXT("TimingInsights.ExportTimers %s"), Cmd);

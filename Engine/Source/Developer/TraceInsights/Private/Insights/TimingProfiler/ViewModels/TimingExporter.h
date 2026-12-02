@@ -239,6 +239,9 @@ public:
 
 	int32 ExportTimersAsText(const FString& Filename, FExportTimersParams& Params) const;
 
+	/** Exports every GPU queue fence (signals and waits) with its queue, resolved timestamp and value. Returns the fence count, or -1 on error. */
+	int32 ExportGpuFencesAsText(const FString& Filename) const;
+
 	int32 ExportTimingEventsAsText(const FString& Filename, FExportTimingEventsParams& Params) const;
 
 	/**

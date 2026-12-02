@@ -214,6 +214,93 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+int32 FTimingExporter::ExportGpuFencesAsText(const FString& Filename) const
+{
+	const TCHAR* ErrorTitle = TEXT("Failed to export GPU fences!");
+
+	const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
+	if (!TimingProfilerProvider)
+	{
+		Error(ErrorTitle, TEXT("The session has no timing profiler provider."));
+		return -1;
+	}
+
+	TUniquePtr<IFileHandle> ExportFileHandle = OpenExportFile(*Filename);
+	if (!ExportFileHandle)
+	{
+		Error(ErrorTitle, *FString::Printf(TEXT("Cannot write the export file (\"%s\")."), *Filename));
+		return -1;
+	}
+
+	const bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
+	Writer.Append(UTF8TEXTVIEW("Queue"));
+	Writer.AppendSeparator();
+	Writer.Append(UTF8TEXTVIEW("Type"));
+	Writer.AppendSeparator();
+	Writer.Append(UTF8TEXTVIEW("Timestamp"));
+	Writer.AppendSeparator();
+	Writer.Append(UTF8TEXTVIEW("Value"));
+	Writer.AppendSeparator();
+	Writer.Append(UTF8TEXTVIEW("WaitForQueue"));
+	Writer.AppendLineEnd();
+
+	int32 FenceCount = 0;
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+		TMap<uint32, FString> QueueNames;
+		TimingProfilerProvider->EnumerateGpuQueues([&QueueNames](const TraceServices::FGpuQueueInfo& QueueInfo)
+		{
+			QueueNames.Add(QueueInfo.Id, QueueInfo.GetDisplayName());
+		});
+
+		for (const TPair<uint32, FString>& Queue : QueueNames)
+		{
+			TimingProfilerProvider->EnumerateGpuFences(Queue.Key, -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), [&](const TraceServices::FGpuFenceWrapper& Fence)
+			{
+				Writer.AppendValue(Queue.Value);
+				Writer.AppendSeparator();
+				if (Fence.FenceType == TraceServices::EGpuFenceType::SignalFence)
+				{
+					const TraceServices::FGpuSignalFence& Signal = *Fence.Fence.Get<const TraceServices::FGpuSignalFence*>();
+					Writer.Append(UTF8TEXTVIEW("Signal"));
+					Writer.AppendSeparator();
+					Writer.AppendValueAsTimestamp(Signal.Timestamp);
+					Writer.AppendSeparator();
+					Writer.AppendValue(Signal.Value);
+					Writer.AppendSeparator();
+				}
+				else
+				{
+					const TraceServices::FGpuWaitFence& Wait = *Fence.Fence.Get<const TraceServices::FGpuWaitFence*>();
+					const FString* WaitForName = QueueNames.Find(Wait.QueueToWaitForId);
+					Writer.Append(UTF8TEXTVIEW("Wait"));
+					Writer.AppendSeparator();
+					Writer.AppendValueAsTimestamp(Wait.Timestamp);
+					Writer.AppendSeparator();
+					Writer.AppendValue(Wait.Value);
+					Writer.AppendSeparator();
+					Writer.AppendValue(WaitForName ? *WaitForName : FString::Printf(TEXT("Queue%u"), Wait.QueueToWaitForId));
+				}
+
+				Writer.AppendLineEnd();
+				++FenceCount;
+				return TraceServices::EEnumerateResult::Continue;
+			});
+		}
+	}
+
+	Writer.Flush();
+	ExportFileHandle->Flush();
+	ExportFileHandle.Reset();
+
+	UE_LOGF(TraceInsights, Log, "Exported %d GPU fences to file (\"%ls\").", FenceCount, *Filename);
+	return FenceCount;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimersParams& Params) const
 {
 	const TCHAR* ErrorTitle = TEXT("Failed to export timers!");
