@@ -487,7 +487,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 
 #if USE_PARTICLE_POSITION
 	Result.Particle.TranslatedWorldPositionAndSize = Intermediates.TranslatedWorldPositionAndSize;
-	Result.Particle.PrevTranslatedWorldPositionAndSize = Result.Particle.TranslatedWorldPositionAndSize;
+	Result.Particle.PrevTranslatedWorldPositionAndSize = Intermediates.PrevTranslatedWorldPositionAndSize;
 #endif
 
 #if USE_PARTICLE_VELOCITY
@@ -1023,6 +1023,8 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	FLWCVector3 PrevParticlePosition;
 	float3 PrevParticleTranslatedWorldPosition;
 	float3 PrevCameraOffset = CameraOffset;
+	const float3 SphericalNormalRecenter = mul(Size * (float2(.5, .5) - PivotOffset), Tangents);
+	float3 PrevSphericalNormalRecenter = SphericalNormalRecenter;
 	if ( NiagaraSpriteVF.AccurateMotionVectors != 0 )
 	{
 		PrevParticlePosition = GetNiagaraPreviousParticlePosition(ParticleID);
@@ -1063,6 +1065,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 			
 		const float2x3 PrevTangents = float2x3(PrevRight, PrevUp);
 		const float3 PrevVertexOffset = PrevCameraOffset + mul(abs(PrevParticleSize) * PixelSizeRatio * (PrevUVForPosition - PrevPivotOffset), PrevTangents);
+		PrevSphericalNormalRecenter = mul(abs(PrevParticleSize) * (float2(.5, .5) - PrevPivotOffset), PrevTangents);
 		
 		Intermediates.PreviousVertexWorldPosition = LWCAdd(PrevParticlePosition, PrevVertexOffset);
 		Intermediates.PreviousVertexTranslatedWorldPosition = PrevParticleTranslatedWorldPosition + PrevVertexOffset;
@@ -1091,7 +1094,8 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.PrevTranslatedWorldPositionAndSize.w = .5f * min(Size.x, Size.y);
 #if GENERATE_SPHERICAL_PARTICLE_NORMALS
 	// Recenter the particle position for GENERATE_SPHERICAL_PARTICLE_NORMALS to use the right center.
-	Intermediates.TranslatedWorldPositionAndSize.xyz += mul(Size * (float2(.5, .5) - PivotOffset), Tangents);
+	Intermediates.TranslatedWorldPositionAndSize.xyz += SphericalNormalRecenter;
+	Intermediates.PrevTranslatedWorldPositionAndSize.xyz += PrevSphericalNormalRecenter;
 #endif // GENERATE_SPHERICAL_PARTICLE_NORMALS
 #endif // USE_PARTICLE_POSITION
 	
