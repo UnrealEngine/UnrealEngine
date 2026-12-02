@@ -13,12 +13,16 @@
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraMeshRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Size/ParticleModuleSize.h"
@@ -49,14 +53,14 @@ namespace CascadeConvSizeTestsPrivate
 	}
 
 	// The live particles' values of a float or vector attribute on the named emitter after half a second.
-	TArray<float> SimulateAttribute(UNiagaraSystem* System, const TCHAR* EmitterName, const TCHAR* AttributeName)
+	TArray<float> SimulateAttribute(UNiagaraSystem* System, const TCHAR* EmitterName, const TCHAR* AttributeName, const FTransform& OwnerTransform = FTransform::Identity)
 	{
 		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
 		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
 		Component->SetAllowScalability(false);
 		Component->SetAsset(System);
 		Component->SetForceSolo(true);
-		PreviewScene.AddComponent(Component, FTransform::Identity);
+		PreviewScene.AddComponent(Component, OwnerTransform);
 		Component->Activate(true);
 		Component->SetComponentTickEnabled(false);
 
@@ -78,7 +82,8 @@ namespace CascadeConvSizeTestsPrivate
 		return Values;
 	}
 
-	// The live Trail particles' ScaledRibbonWidth after half a second.
+	// The live Trail particles' drawn ScaledRibbonWidth after half a second, on an unscaled owner. The renderer binds the drawn
+	// copy, so ScaledRibbonWidth itself is trimmed from the particle data.
 	TArray<float> SimulateScaledRibbonWidth(UNiagaraSystem* System)
 	{
 		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
@@ -98,7 +103,7 @@ namespace CascadeConvSizeTestsPrivate
 			UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
 			if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
 			{
-				CapturedCache->ReadFloatAttribute(Widths, TEXT("ScaledRibbonWidth"), TEXT("Trail"));
+				CapturedCache->ReadFloatAttribute(Widths, TEXT("CascadeDrawnScaledRibbonWidth"), TEXT("Trail"));
 			}
 		}
 
@@ -317,6 +322,145 @@ bool FCascadeConvGpuSizeOverrideTest::RunTest(const FString& Parameters)
 	// The same module object listed twice applies once, from its last entry.
 	TestTrue(TEXT("First entry of a repeated Size Scale is replaced"), Overriding({ SizeScale, SizeScale }, 0) == SizeScale);
 	TestNull(TEXT("Last entry of a repeated Size Scale is kept"), Overriding({ SizeScale, SizeScale }, 1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvOwnerScaleDrawnSizeTest, "CascadeConvV2.Size.OwnerScaleDrawnSize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvOwnerScaleDrawnSizeTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvSizeTestsPrivate;
+
+	struct FDrawnCase
+	{
+		const TCHAR* EmitterName;
+		const TCHAR* SourceAttribute;
+		const TCHAR* DrawnAttribute;
+		// Per component; empty when the renderer already draws Cascade's size.
+		TArray<float> Factors;
+	};
+
+	// Negative Y checks that sprites take the absolute scale while meshes keep its sign.
+	const FTransform OwnerTransform(FRotator(0.0, 40.0, 0.0), FVector(-1500.0, 2700.0, 420.0), FVector(2.0, -3.0, 4.0));
+	const TArray<FDrawnCase> Cases = {
+		{ TEXT("Sprite"), TEXT("SpriteSize"), TEXT("CascadeDrawnSpriteSize"), { 2.0f, 3.0f } },
+		{ TEXT("SquareSprite"), TEXT("SpriteSize"), TEXT("CascadeDrawnSpriteSize"), { 2.0f, 2.0f } },
+		{ TEXT("WorldMesh"), TEXT("Scale"), TEXT("CascadeDrawnScale"), { 2.0f, -3.0f, 4.0f } },
+		{ TEXT("LocalMesh"), TEXT("Scale"), TEXT("CascadeDrawnScale"), {} },
+		{ TEXT("Ribbon"), TEXT("RibbonWidth"), TEXT("CascadeDrawnRibbonWidth"), { 2.0f } },
+	};
+
+	for (const ECascadeConvOwnerScaleMode Mode : { ECascadeConvOwnerScaleMode::EmulateCascade, ECascadeConvOwnerScaleMode::Ignore })
+	{
+		const bool bEmulate = Mode == ECascadeConvOwnerScaleMode::EmulateCascade;
+		const TCHAR* ModeLabel = bEmulate ? TEXT("emulate") : TEXT("ignore");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		for (const FDrawnCase& Case : Cases)
+		{
+			UParticleSpriteEmitter* CascadeEmitter = NewObject<UParticleSpriteEmitter>(Source);
+			CascadeEmitter->SetEmitterName(Case.EmitterName);
+			CascadeEmitter->CreateLODLevel(0);
+			UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
+			Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 30.0f);
+			const FString EmitterName = Case.EmitterName;
+			Lod->RequiredModule->ScreenAlignment = EmitterName == TEXT("Sprite") ? PSA_Rectangle : PSA_Square;
+			Lod->RequiredModule->bUseLocalSpace = EmitterName == TEXT("LocalMesh");
+			if (EmitterName.EndsWith(TEXT("Mesh")))
+			{
+				Lod->TypeDataModule = NewObject<UParticleModuleTypeDataMesh>(Source);
+			}
+			else if (EmitterName == TEXT("Ribbon"))
+			{
+				Lod->TypeDataModule = NewObject<UParticleModuleTypeDataRibbon>(Source);
+			}
+
+			UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+			Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+			UParticleModuleSize* Size = NewObject<UParticleModuleSize>(Source);
+			UDistributionVectorConstant* SizeValue = NewObject<UDistributionVectorConstant>(Size);
+			SizeValue->Constant = FVector(10.0, 20.0, 30.0);
+			Size->StartSize.Distribution = SizeValue;
+			Lod->Modules.Append({ Lifetime, Size });
+			Source->Emitters.Add(CascadeEmitter);
+		}
+
+		FCascadeConvOptions Options;
+		Options.OwnerScaleMode = Mode;
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_OwnerScaleDrawn"), &Report, Options);
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), ModeLabel), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		for (const FDrawnCase& Case : Cases)
+		{
+			const bool bExpectDrawn = bEmulate && Case.Factors.Num() > 0;
+			const TArray<float> SourceValues = SimulateAttribute(Converted, Case.EmitterName, Case.SourceAttribute, OwnerTransform);
+			const TArray<float> DrawnValues = SimulateAttribute(Converted, Case.EmitterName, Case.DrawnAttribute, OwnerTransform);
+			TestTrue(FString::Printf(TEXT("%s %s: has live particles (%d values)"), ModeLabel, Case.EmitterName, SourceValues.Num()), SourceValues.Num() > 0);
+			if (!bExpectDrawn)
+			{
+				TestEqual(FString::Printf(TEXT("%s %s: no %s attribute"), ModeLabel, Case.EmitterName, Case.DrawnAttribute), DrawnValues.Num(), 0);
+				continue;
+			}
+
+			// Both reads are component-major and come from identical, deterministic simulations.
+			if (!TestEqual(FString::Printf(TEXT("%s %s: %s matches %s in count"), ModeLabel, Case.EmitterName, Case.DrawnAttribute, Case.SourceAttribute), DrawnValues.Num(), SourceValues.Num()))
+			{
+				continue;
+			}
+			const int32 NumParticles = SourceValues.Num() / Case.Factors.Num();
+			for (int32 Index = 0; Index < SourceValues.Num(); ++Index)
+			{
+				const float Expected = SourceValues[Index] * Case.Factors[Index / NumParticles];
+				TestTrue(FString::Printf(TEXT("%s %s: %s value %d is %f, expected %f"), ModeLabel, Case.EmitterName, Case.DrawnAttribute, Index, DrawnValues[Index], Expected), FMath::IsNearlyEqual(DrawnValues[Index], Expected, 0.01f) && Expected != 0.0f);
+			}
+		}
+
+		// Each renderer draws the drawn attribute when emulating and its own otherwise.
+		for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+		{
+			const FString EmitterName = Handle.GetName().ToString();
+			const FDrawnCase* Case = Cases.FindByPredicate([&EmitterName](const FDrawnCase& Candidate) { return EmitterName == Candidate.EmitterName; });
+			if (Case == nullptr)
+			{
+				continue;
+			}
+			const FString Expected = FString(TEXT("Particles.")) + (bEmulate && Case->Factors.Num() > 0 ? Case->DrawnAttribute : Case->SourceAttribute);
+			int32 NumBindingsChecked = 0;
+			for (const UNiagaraRendererProperties* Renderer : Handle.GetEmitterData()->GetRenderers())
+			{
+				const FNiagaraVariableAttributeBinding* Binding = nullptr;
+				if (const UNiagaraSpriteRendererProperties* Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+				{
+					Binding = &Sprite->SpriteSizeBinding;
+				}
+				else if (const UNiagaraMeshRendererProperties* Mesh = Cast<UNiagaraMeshRendererProperties>(Renderer))
+				{
+					Binding = &Mesh->ScaleBinding;
+				}
+				else if (const UNiagaraRibbonRendererProperties* Ribbon = Cast<UNiagaraRibbonRendererProperties>(Renderer))
+				{
+					Binding = &Ribbon->RibbonWidthBinding;
+				}
+				if (Binding != nullptr)
+				{
+					const FString Bound = Binding->GetParamMapBindableVariable().GetName().ToString();
+					TestEqual(FString::Printf(TEXT("%s %s: renderer binds %s"), ModeLabel, *EmitterName, *Expected), Bound, Expected);
+					++NumBindingsChecked;
+				}
+			}
+			TestEqual(FString::Printf(TEXT("%s %s: one size renderer"), ModeLabel, *EmitterName), NumBindingsChecked, 1);
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
 	return true;
 }
 

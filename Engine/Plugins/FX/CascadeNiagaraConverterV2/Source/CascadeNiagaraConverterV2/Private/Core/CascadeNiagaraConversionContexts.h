@@ -165,6 +165,15 @@ public:
 	/** Add a particle spawn set-parameter pasted directly before the named module, inside any event handling placed around it. */
 	void SetParameterBeforeModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput);
 
+	/** Add a set-parameter pasted at the very end of its script, below every deferred module. */
+	void SetParameterAtEnd(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory);
+	void SetParameterAtEnd(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction);
+
+	const TArray<FCascadeConvEventHandlerAddAction>& GetEventHandlers() const { return EventHandlerAddActions; }
+
+	/** True when a set-parameter staged through SetParameterDirectly writes ParameterName in the category. */
+	bool HasSetParameter(FName ParameterName, ECascadeConvScriptExecutionCategory Category) const;
+
 	/** Add a renderer to this emitter through renderer properties. */
 	void AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties);
 
@@ -226,6 +235,9 @@ private:
 
 	UPROPERTY()
 	TArray<FCascadeConvStackEntryAddAction> BeforeModuleSetActions;
+
+	UPROPERTY()
+	TArray<FCascadeConvStackEntryAddAction> AtEndSetActions;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UNiagaraRendererProperties>> RendererNameToStagedRendererPropertiesMap;
@@ -309,6 +321,9 @@ public:
 	void SetRandomParameterMode(ECascadeConvRandomParameterMode InMode) { RandomParameterMode = InMode; }
 	ECascadeConvRandomParameterMode GetRandomParameterMode() const { return RandomParameterMode; }
 
+	void SetOwnerScaleMode(ECascadeConvOwnerScaleMode InMode) { OwnerScaleMode = InMode; }
+	ECascadeConvOwnerScaleMode GetOwnerScaleMode() const { return OwnerScaleMode; }
+
 	/** Apply all staged emitter changes and request a compile. */
 	void Finalize();
 
@@ -345,6 +360,8 @@ private:
 	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeSpawnEventGenerators;
 
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+
+	ECascadeConvOwnerScaleMode OwnerScaleMode = ECascadeConvOwnerScaleMode::EmulateCascade;
 
 	// Deferred system-state completion reaction (from Cascade bKillOnDeactivate); applied in Finalize.
 	bool bSetInactiveResponseToKill = false;

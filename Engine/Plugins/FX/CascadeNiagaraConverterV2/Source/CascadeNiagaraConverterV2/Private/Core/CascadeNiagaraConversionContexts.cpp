@@ -525,6 +525,34 @@ void UCascadeConvEmitterContext::SetParameterBeforeModule(FName ModuleName, FStr
 	}
 }
 
+void UCascadeConvEmitterContext::SetParameterAtEnd(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory)
+{
+	FCascadeConvStackEntryAddAction Action;
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(SetParameterExecutionCategory), Action))
+	{
+		AtEndSetActions.Add(MoveTemp(Action));
+	}
+}
+
+void UCascadeConvEmitterContext::SetParameterAtEnd(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction)
+{
+	FCascadeConvStackEntryAddAction Action;
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(EventHandlerAddAction), Action))
+	{
+		AtEndSetActions.Add(MoveTemp(Action));
+	}
+}
+
+bool UCascadeConvEmitterContext::HasSetParameter(FName ParameterName, ECascadeConvScriptExecutionCategory Category) const
+{
+	using namespace CascadeNiagaraConversionContextsPrivate;
+
+	return StackEntryAddActions.ContainsByPredicate([ParameterName, Category](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return AddAction.StackEntryID.ScriptExecutionCategory == Category && IsSetParameterOf(AddAction, ParameterName);
+	});
+}
+
 void UCascadeConvEmitterContext::PrivateSetParameterDirectly(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID)
 {
 	FCascadeConvStackEntryAddAction Action;
@@ -992,6 +1020,10 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 				AddModuleToBatch(*DeferredAction);
 			}
 		}
+	}
+	for (const FCascadeConvStackEntryAddAction& AtEndAction : AtEndSetActions)
+	{
+		AddSetParameterToBatch(AtEndAction);
 	}
 	FlushBatch();
 

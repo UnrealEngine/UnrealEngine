@@ -5,6 +5,7 @@
 namespace CascadeConvPaths
 {
 	// Dynamic-input scripts
+	const TCHAR* const DI_AbsFloat = TEXT("/Niagara/DynamicInputs/Math/Abs_Float.Abs_Float");
 	const TCHAR* const DI_AddFloats = TEXT("/Niagara/DynamicInputs/Add/Add_Float.Add_Float");
 	const TCHAR* const DI_AddVector = TEXT("/Niagara/DynamicInputs/Add/Add_Vector.Add_Vector");
 	const TCHAR* const DI_AddVectorToPosition = TEXT("/Niagara/DynamicInputs/Vectors/Position/AddVectorToPosition.AddVectorToPosition");
@@ -151,6 +152,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Enum_PositionInitializationMode = TEXT("/Niagara/Enums/ENiagara_PositionInitializationMode.ENiagara_PositionInitializationMode");
 	const TCHAR* const Enum_RandomnessEvaluation = TEXT("/Niagara/Enums/ENiagaraRandomnessEvaluation.ENiagaraRandomnessEvaluation");
 	const TCHAR* const Enum_RotationMode = TEXT("/Niagara/Enums/Transforms/ENiagara_RotationMode.ENiagara_RotationMode");
+	const TCHAR* const Enum_ScaleMode = TEXT("/Niagara/Enums/Transforms/ENiagara_ScaleMode.ENiagara_ScaleMode");
 	const TCHAR* const Enum_ScaleSpriteSize = TEXT("/Niagara/Enums/SpriteRenderer/ENiagara_ScaleSpriteSize.ENiagara_ScaleSpriteSize");
 	const TCHAR* const Enum_ShapePrimitive = TEXT("/Niagara/Enums/Location/ENiagara_LocationShapes.ENiagara_LocationShapes");
 	const TCHAR* const Enum_SizeScaleMode = TEXT("/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode");

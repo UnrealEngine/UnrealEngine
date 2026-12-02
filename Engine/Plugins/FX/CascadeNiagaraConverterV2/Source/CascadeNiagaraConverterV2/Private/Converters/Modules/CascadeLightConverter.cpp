@@ -5,6 +5,7 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Components/PointLightComponent.h"
@@ -72,9 +73,12 @@ private:
 		LightProps->bAffectsTranslucency = Module->bAffectsTranslucency;
 
 		// Cascade scales light radius by component scale at render time, square alignments by X only (GetParticleSize).
-		const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
-		const bool bSquare = Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend;
-		LightProps->RadiusOwnerScaleMode = bSquare ? ENiagaraLightRadiusOwnerScaleMode::XAxis : ENiagaraLightRadiusOwnerScaleMode::AverageXY;
+		if (Utils::EmulatesCascadeOwnerScale())
+		{
+			const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
+			const bool bSquare = Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend;
+			LightProps->RadiusOwnerScaleMode = bSquare ? ENiagaraLightRadiusOwnerScaleMode::XAxis : ENiagaraLightRadiusOwnerScaleMode::AverageXY;
+		}
 
 		ApplySpawnFraction(Module, Emitter, LightProps);
 		ApplyLightExponent(Module, Emitter);

@@ -4,6 +4,7 @@
 
 #include "CascadeNiagaraConverterV2Module.h"
 #include "Converters/FFXConverterRegistry.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Converters/IFXConverters.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 #include "Core/CascadeConvMaterialConversion.h"
@@ -182,6 +183,7 @@ namespace
 
 			ModuleConverter->Convert(Args);
 		}
+		CascadeConv::Utils::ApplyCascadeOwnerScaleToRenderers(EmitterCtx, Required);
 		SystemCtx->LogRandomParameterUsage(*EmitterCtx);
 
 		if (OutReport != nullptr)
@@ -234,6 +236,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 
 	UCascadeConvSystemContext* SystemCtx = CascadeConv::CreateSystemConversionContext(NewSystem);
 	SystemCtx->SetRandomParameterMode(Options.RandomParameterMode);
+	SystemCtx->SetOwnerScaleMode(Options.OwnerScaleMode);
 
 	// Warmup time (fractional round-up at an assumed 30fps tick).
 	const float WarmupTime = CascadeSystem->WarmupTime;

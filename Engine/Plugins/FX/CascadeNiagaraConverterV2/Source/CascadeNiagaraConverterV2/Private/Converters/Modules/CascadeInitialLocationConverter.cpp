@@ -42,6 +42,10 @@ public:
 
 		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
 		TransformScript->SetParameter(TEXT("Vector"), Utils::RotateByEmitterRotation(PositionInput, Args.RequiredModule));
+		if (Utils::EmulatesCascadeOwnerScale())
+		{
+			TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(false));
+		}
 		UCascadeConvScriptInput* TransformInput = CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 
 		// Particles.Position += offset, via the core AddVectorToPosition dynamic input.

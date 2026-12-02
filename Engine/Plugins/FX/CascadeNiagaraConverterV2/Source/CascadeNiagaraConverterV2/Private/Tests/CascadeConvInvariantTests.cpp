@@ -170,7 +170,7 @@ bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
 
 	const TCHAR* const DynamicInputs[] =
 	{
-		DI_AddFloats, DI_AddVector, DI_AddVectorToPosition, DI_AngleConversion, DI_BreakVec2, DI_BreakVector, DI_CascadeRandomFloat, DI_CascadeRandomVector, DI_ClampFloat,
+		DI_AbsFloat, DI_AddFloats, DI_AddVector, DI_AddVectorToPosition, DI_AngleConversion, DI_BreakVec2, DI_BreakVector, DI_CascadeRandomFloat, DI_CascadeRandomVector, DI_ClampFloat,
 		DI_ColorFromCurve, DI_ColorFromVecAndFloat, DI_DivideFloat, DI_FloatFromCurve, DI_FloatFromInt, DI_FloatFromVec2,
 		DI_FloatFromVector, DI_IntFromFloat, DI_LerpFloat, DI_LerpVec2, DI_LerpVector, DI_MakeCustomFloatFromBool, DI_MakeCustomVectorFromBool, DI_MakeQuaternion, DI_MakeVector,
 		DI_MakeVector2D, DI_MakeVector4FromVectorAndFloat, DI_MultiplyFloat, DI_MultiplyInt, DI_MultiplyLinearColor,
@@ -189,7 +189,7 @@ bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
 		Enum_EmitterStateOptions, Enum_FPSPlayrate, Enum_GPUCollisionType, Enum_InactiveMode, Enum_InfiniteLoopDuration,
 		Enum_IntegerConversionMode, Enum_KillVolumeOptions, Enum_LWCConvertPosToVec, Enum_MeshOrientationOptions, Enum_OffsetMode,
 		Enum_OrbitChainMode, Enum_OrientationAxis, Enum_PositionInitializationMode, Enum_RandomnessEvaluation, Enum_RotationMode,
-		Enum_ScaleSpriteSize, Enum_ShapePrimitive, Enum_SizeScaleMode, Enum_SkelSamplingModeFull, Enum_SocketSamplingMode,
+		Enum_ScaleMode, Enum_ScaleSpriteSize, Enum_ShapePrimitive, Enum_SizeScaleMode, Enum_SkelSamplingModeFull, Enum_SocketSamplingMode,
 		Enum_SpriteRotationMode, Enum_SubUVLookupModeV2, Enum_UnsetDirectSet, Enum_Vec3Channel, Enum_VelocityMode,
 		Enum_Vector3Channels, Enum_WrapClamp,
 	};

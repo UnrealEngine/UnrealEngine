@@ -12,6 +12,7 @@
 namespace CascadeConvPaths
 {
 	// Dynamic-input scripts
+	extern const TCHAR* const DI_AbsFloat;
 	extern const TCHAR* const DI_AddFloats;
 	extern const TCHAR* const DI_AddVector;
 	extern const TCHAR* const DI_AddVectorToPosition;
@@ -160,6 +161,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Enum_PositionInitializationMode;
 	extern const TCHAR* const Enum_RandomnessEvaluation;
 	extern const TCHAR* const Enum_RotationMode;
+	extern const TCHAR* const Enum_ScaleMode;
 	extern const TCHAR* const Enum_ScaleSpriteSize;
 	extern const TCHAR* const Enum_ShapePrimitive;
 	extern const TCHAR* const Enum_SizeScaleMode;

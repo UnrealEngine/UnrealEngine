@@ -7,8 +7,119 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "HAL/IConsoleManager.h"
 #include "NiagaraEmitterScalabilitySettings.h"
+#include "NiagaraMeshRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraSettings.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "Particles/ParticleModuleRequired.h"
+
+namespace CascadeNiagaraUtilsPrivate
+{
+	enum class EDrawnAttribute : uint8
+	{
+		SpriteSize,
+		SquareSpriteSize,
+		MeshScale,
+		RibbonWidth,
+	};
+
+	UCascadeConvScriptInput* MakeOwnerScaleChannel(const TCHAR* Channel, bool bAbsolute)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* ChannelScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+		ChannelScript->SetParameter(TEXT("Vector"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Scale"), ECascadeConvScriptInputType::Vec3));
+		ChannelScript->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vector3Channels, Channel));
+		UCascadeConvScriptInput* Value = CreateScriptInputDynamic(ChannelScript, ECascadeConvScriptInputType::Float);
+		if (!bAbsolute)
+		{
+			return Value;
+		}
+
+		UCascadeConvScriptContext* AbsScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AbsFloat)));
+		AbsScript->SetParameter(TEXT("Float"), Value);
+		return CreateScriptInputDynamic(AbsScript, ECascadeConvScriptInputType::Float);
+	}
+
+	// Cascade draws sprites at |size x scale| per axis (square alignments take X for both), meshes at size x scale and
+	// ribbons at width x scale X.
+	UCascadeConvScriptInput* MakeDrawnValue(EDrawnAttribute Attribute, const FString& SourceName)
+	{
+		using namespace CascadeConv;
+
+		switch (Attribute)
+		{
+		case EDrawnAttribute::SpriteSize:
+		case EDrawnAttribute::SquareSpriteSize:
+		{
+			UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeVector2D)));
+			ScaleScript->SetParameter(TEXT("X"), MakeOwnerScaleChannel(TEXT("X"), true));
+			ScaleScript->SetParameter(TEXT("Y"), MakeOwnerScaleChannel(Attribute == EDrawnAttribute::SquareSpriteSize ? TEXT("X") : TEXT("Y"), true));
+			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVec2)));
+			MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(SourceName, ECascadeConvScriptInputType::Vec2));
+			MultiplyScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Vec2));
+			return CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec2);
+		}
+		case EDrawnAttribute::MeshScale:
+		{
+			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+			MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(SourceName, ECascadeConvScriptInputType::Vec3));
+			MultiplyScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Scale"), ECascadeConvScriptInputType::Vec3));
+			return CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec3);
+		}
+		case EDrawnAttribute::RibbonWidth:
+		default:
+		{
+			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(SourceName, ECascadeConvScriptInputType::Float));
+			MultiplyScript->SetParameter(TEXT("B"), MakeOwnerScaleChannel(TEXT("X"), false));
+			return CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Float);
+		}
+		}
+	}
+
+	// Writes Particles.CascadeDrawn<Source> last in every particle script, so it sees the final value, and binds the renderer to it.
+	void BindDrawnAttribute(UCascadeConvEmitterContext* Emitter, UNiagaraRendererProperties* Renderer, FName BindingName, const FNiagaraVariableAttributeBinding& Binding, EDrawnAttribute Attribute, TSet<FName>& WrittenAttributes)
+	{
+		const FString SourceName = Binding.GetParamMapBindableVariable().GetName().ToString();
+		FString SourceAttribute = SourceName;
+		if (!SourceAttribute.RemoveFromStart(TEXT("Particles.")))
+		{
+			return;
+		}
+
+		const FString DrawnName = TEXT("Particles.CascadeDrawn") + SourceAttribute;
+		bool bAlreadyWritten = false;
+		WrittenAttributes.Add(FName(DrawnName), &bAlreadyWritten);
+		if (!bAlreadyWritten)
+		{
+			Emitter->SetParameterAtEnd(DrawnName, MakeDrawnValue(Attribute, SourceName), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+			// Initialize Particle writes the renderers' default attributes at spawn; others (e.g. one only set in update) can't
+			// be read there, and keep their zero default until update, as the drawn attribute then does.
+			static const FName InitializedAttributes[] = { FName("Particles.SpriteSize"), FName("Particles.Scale"), FName("Particles.RibbonWidth") };
+			const FName SourceFName(SourceName);
+			const bool bSetAtSpawn = MakeArrayView(InitializedAttributes).Contains(SourceFName) || Emitter->HasSetParameter(SourceFName, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+			if (bSetAtSpawn)
+			{
+				Emitter->SetParameterAtEnd(DrawnName, MakeDrawnValue(Attribute, SourceName), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+				// Handlers are found by event name, so one set per name.
+				TSet<FName> HandledEvents;
+				for (const FCascadeConvEventHandlerAddAction& EventHandler : Emitter->GetEventHandlers())
+				{
+					bool bAlreadyHandled = false;
+					HandledEvents.Add(EventHandler.SourceEventName, &bAlreadyHandled);
+					if (!bAlreadyHandled)
+					{
+						Emitter->SetParameterAtEnd(DrawnName, MakeDrawnValue(Attribute, SourceName), EventHandler);
+					}
+				}
+			}
+		}
+		Emitter->SetRendererBinding(Renderer, BindingName, FName(DrawnName), ENiagaraRendererSourceDataMode::Particles);
+	}
+}
 
 namespace CascadeConv::Utils
 {
@@ -50,12 +161,56 @@ namespace CascadeConv::Utils
 		return NumAdded;
 	}
 
+	bool EmulatesCascadeOwnerScale()
+	{
+		const UCascadeConvSystemContext* Conversion = GetActiveConversion();
+		return Conversion == nullptr || Conversion->GetOwnerScaleMode() == ECascadeConvOwnerScaleMode::EmulateCascade;
+	}
+
+	void ApplyCascadeOwnerScaleToRenderers(UCascadeConvEmitterContext* Emitter, const UParticleModuleRequired* Required)
+	{
+		using namespace CascadeNiagaraUtilsPrivate;
+
+		if (!EmulatesCascadeOwnerScale())
+		{
+			return;
+		}
+
+		const EParticleScreenAlignment Alignment = Required != nullptr ? Required->ScreenAlignment.GetValue() : PSA_Square;
+		const bool bSquare = Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend;
+		TSet<FName> WrittenAttributes;
+		for (UNiagaraRendererProperties* Renderer : Emitter->GetAllRenderers())
+		{
+			if (UNiagaraSpriteRendererProperties* Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+			{
+				BindDrawnAttribute(Emitter, Sprite, TEXT("SpriteSizeBinding"), Sprite->SpriteSizeBinding, bSquare ? EDrawnAttribute::SquareSpriteSize : EDrawnAttribute::SpriteSize, WrittenAttributes);
+			}
+			else if (UNiagaraMeshRendererProperties* Mesh = Cast<UNiagaraMeshRendererProperties>(Renderer))
+			{
+				// Local-space meshes already draw through the scaled owner transform, as Cascade's do.
+				if (!Emitter->GetLocalSpace())
+				{
+					BindDrawnAttribute(Emitter, Mesh, TEXT("ScaleBinding"), Mesh->ScaleBinding, EDrawnAttribute::MeshScale, WrittenAttributes);
+				}
+			}
+			else if (UNiagaraRibbonRendererProperties* Ribbon = Cast<UNiagaraRibbonRendererProperties>(Renderer))
+			{
+				BindDrawnAttribute(Emitter, Ribbon, TEXT("RibbonWidthBinding"), Ribbon->RibbonWidthBinding, EDrawnAttribute::RibbonWidth, WrittenAttributes);
+			}
+		}
+	}
+
+	// Cascade's emitter-to-simulation transform drops the component scale.
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input)
 	{
 		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
 		TransformScript->SetParameter(TEXT("Vector"), Input);
 		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
 		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+		if (EmulatesCascadeOwnerScale())
+		{
+			TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(false));
+		}
 		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 	}
 
@@ -65,6 +220,10 @@ namespace CascadeConv::Utils
 		TransformScript->SetParameter(TEXT("Vector"), Input);
 		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
 		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
+		if (EmulatesCascadeOwnerScale())
+		{
+			TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(false));
+		}
 		return CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 	}
 

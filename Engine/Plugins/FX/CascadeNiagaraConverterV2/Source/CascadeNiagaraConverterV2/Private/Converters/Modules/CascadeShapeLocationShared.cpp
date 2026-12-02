@@ -61,6 +61,11 @@ UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCas
 
 	// The module writes Particles.Position = Shape Origin + shape offset; Shape Origin defaults to the simulation position.
 	ShapeScript->SetParameter(TEXT("Shape Origin"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+	// Cascade's emitter-to-simulation transform drops the component scale.
+	if (Utils::EmulatesCascadeOwnerScale())
+	{
+		ShapeScript->SetParameter(TEXT("Scale Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_ScaleMode, TEXT("None")));
+	}
 
 	return ShapeScript;
 }

@@ -39,6 +39,16 @@ enum class ECascadeConvRandomParameterMode : uint8
 	LowWithBoolGate UMETA(DisplayName = "Add _Low and _UseRange parameters"),
 };
 
+/** How the converted system responds to its owner's scale. */
+UENUM()
+enum class ECascadeConvOwnerScaleMode : uint8
+{
+	/** Match Cascade: positions, shape offsets and velocities ignore the owner scale, while drawn sprite sizes, world-space mesh scales, ribbon widths and light radii are multiplied by it. Adds per-particle attributes the renderers bind to. */
+	EmulateCascade UMETA(DisplayName = "Emulate Cascade"),
+	/** Use Niagara's own owner scale handling, which scales shape offsets and local-space positions but leaves sprite sizes, world-space mesh scales, ribbon widths and light radii unscaled. Suits systems never placed on a scaled owner. */
+	Ignore UMETA(DisplayName = "Ignore"),
+};
+
 /** User-facing options for a Cascade->Niagara conversion, chosen in the convert dialog (or defaulted for headless). */
 USTRUCT()
 struct FCascadeConvOptions
@@ -52,6 +62,10 @@ struct FCascadeConvOptions
 	/** Stateless emitters always simulate in local space. By default a world-space Cascade emitter falls back to the stateful stack; enable this to convert it to Lightweight anyway (position-affecting motion may differ). */
 	UPROPERTY(EditAnywhere, Category = "Emitters", meta = (DisplayName = "Include World-Space Emitters", EditCondition = "bConvertToLightweightEmitters"))
 	bool bConvertWorldSpaceToLightweight = false;
+
+	/** How the converted system responds to its owner's scale. Hover each choice for details. */
+	UPROPERTY(EditAnywhere, Category = "Emitters", meta = (DisplayName = "Owner Scale", SegmentedDisplay))
+	ECascadeConvOwnerScaleMode OwnerScaleMode = ECascadeConvOwnerScaleMode::EmulateCascade;
 
 	/** How to handle materials that lack the Niagara usage flags the converted renderers need. Hover each choice for details. */
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (DisplayName = "Material Usage"))

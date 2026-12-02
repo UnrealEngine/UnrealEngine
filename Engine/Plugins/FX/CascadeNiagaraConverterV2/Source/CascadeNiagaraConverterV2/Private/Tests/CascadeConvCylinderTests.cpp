@@ -14,6 +14,7 @@
 #include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/Location/ParticleModuleLocation.h"
 #include "Particles/Location/ParticleModuleLocationPrimitiveCylinder.h"
 #include "Particles/Location/ParticleModuleLocationPrimitiveSphere.h"
 #include "Particles/ParticleLODLevel.h"
@@ -35,7 +36,7 @@ namespace CascadeConvCylinderTestsPrivate
 
 	// Simulates two frames on a rotated component and reads Dust's positions and velocities in simulation space. The emitters
 	// use a small velocity scale, so particles have barely moved off their spawn positions.
-	void SimulateDust(UNiagaraSystem* System, const FRotator& OwnerRotation, TArray<FVector>& OutPositions, TArray<FVector>& OutVelocities)
+	void SimulateDust(UNiagaraSystem* System, const FTransform& OwnerTransform, TArray<FVector>& OutPositions, TArray<FVector>& OutVelocities)
 	{
 		System->RequestCompile(false);
 		System->WaitForCompilationComplete(true);
@@ -45,7 +46,7 @@ namespace CascadeConvCylinderTestsPrivate
 		Component->SetAllowScalability(false);
 		Component->SetAsset(System);
 		Component->SetForceSolo(true);
-		PreviewScene.AddComponent(Component, FTransform(OwnerRotation));
+		PreviewScene.AddComponent(Component, OwnerTransform);
 		Component->Activate(true);
 		Component->SetComponentTickEnabled(false);
 
@@ -110,7 +111,7 @@ bool FCascadeConvCylinderRadialVelocityTest::RunTest(const FString& Parameters)
 			}
 			TArray<FVector> Positions;
 			TArray<FVector> Velocities;
-			SimulateDust(Converted, OwnerRotation, Positions, Velocities);
+			SimulateDust(Converted, FTransform(OwnerRotation), Positions, Velocities);
 
 			// Cascade zeroes the velocity along the cylinder's own height axis, then moves it into simulation space. In world
 			// space that is the owner's rotated axis; in local space positions and velocities stay in the component's frame.
@@ -187,7 +188,7 @@ bool FCascadeConvCylinderRestrictedRotatedOwnerTest::RunTest(const FString& Para
 
 		TArray<FVector> Positions;
 		TArray<FVector> Velocities;
-		SimulateDust(Converted, OwnerRotation, Positions, Velocities);
+		SimulateDust(Converted, FTransform(OwnerRotation), Positions, Velocities);
 
 		const FVector Up = bLocalSpace ? FVector::ZAxisVector : OwnerRotation.RotateVector(FVector::ZAxisVector);
 		const FVector KeptSide = bLocalSpace ? FVector::YAxisVector : OwnerRotation.RotateVector(FVector::YAxisVector);
@@ -254,7 +255,7 @@ bool FCascadeConvSphereRadialVelocityTest::RunTest(const FString& Parameters)
 
 		TArray<FVector> Positions;
 		TArray<FVector> Velocities;
-		SimulateDust(Converted, OwnerRotation, Positions, Velocities);
+		SimulateDust(Converted, FTransform(OwnerRotation), Positions, Velocities);
 
 		// Cascade's sphere velocity points away from the centre, however the owner is rotated.
 		TestTrue(FString::Printf(TEXT("%s: Dust has particles (%d)"), Label, Positions.Num()), Positions.Num() > 5 && Positions.Num() == Velocities.Num());
@@ -269,6 +270,90 @@ bool FCascadeConvSphereRadialVelocityTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s: velocity %s points out along %s"), Label, *Velocities[Index].ToString(), *Positions[Index].ToString()), Velocities[Index].Size() > 0.1 && Velocities[Index].GetSafeNormal().Equals(Positions[Index].GetSafeNormal(), 0.01));
 		}
 		TestTrue(FString::Printf(TEXT("%s: few particles sit on the centre (%d of %d)"), Label, NumNearCentre, Positions.Num()), NumNearCentre * 10 < Positions.Num());
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvShapeLocationOwnerScaleTest, "CascadeConvV2.Location.ShapeLocationOwnerScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvShapeLocationOwnerScaleTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvCylinderTestsPrivate;
+
+	// Cascade's emitter-to-simulation transform has no scale, so a scaled owner leaves Initial Location and sphere offsets
+	// and the sphere velocity at their authored size, in world and local space. Ignore keeps Niagara's scaled world-space offsets.
+	const FTransform OwnerTransform(FRotator(0.0, 35.0, 0.0), FVector(1700.0, -2300.0, 450.0), FVector(3.0));
+	const FVector InitialOffset(50.0, 0.0, 0.0);
+	const double Radius = 30.0;
+	const double VelocityScale = 0.1;
+	const TPair<bool, bool> LocalSpaceAndEmulateCases[] = { { false, true }, { true, true }, { false, false } };
+	for (const TPair<bool, bool>& Case : LocalSpaceAndEmulateCases)
+	{
+		const bool bLocalSpace = Case.Key;
+		const bool bEmulate = Case.Value;
+		const double OffsetScale = bEmulate ? 1.0 : OwnerTransform.GetScale3D().X;
+		const FString Label = FString::Printf(TEXT("%s, %s"), bLocalSpace ? TEXT("local space") : TEXT("world space"), bEmulate ? TEXT("emulate") : TEXT("ignore"));
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Dust = NewObject<UParticleSpriteEmitter>(Source);
+		Dust->SetEmitterName(TEXT("Dust"));
+		Dust->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Dust->GetLODLevel(0);
+		Lod->RequiredModule->bUseLocalSpace = bLocalSpace;
+		Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 600.0f);
+
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+		UParticleModuleLocation* Initial = NewObject<UParticleModuleLocation>(Source);
+		UDistributionVectorConstant* InitialValue = NewObject<UDistributionVectorConstant>(Initial);
+		InitialValue->Constant = InitialOffset;
+		Initial->StartLocation.Distribution = InitialValue;
+		UParticleModuleLocationPrimitiveSphere* Sphere = NewObject<UParticleModuleLocationPrimitiveSphere>(Source);
+		Sphere->StartRadius.Distribution = MakeConstant(Sphere, float(Radius));
+		Sphere->Velocity = true;
+		Sphere->VelocityScale.Distribution = MakeConstant(Sphere, float(VelocityScale));
+		Lod->Modules.Append({ Lifetime, Initial, Sphere });
+		Source->Emitters.Add(Dust);
+
+		FCascadeConvOptions Options;
+		Options.OwnerScaleMode = bEmulate ? ECascadeConvOwnerScaleMode::EmulateCascade : ECascadeConvOwnerScaleMode::Ignore;
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_OwnerScale"), &Report, Options);
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), *Label), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+
+		TArray<FVector> Positions;
+		TArray<FVector> Velocities;
+		SimulateDust(Converted, OwnerTransform, Positions, Velocities);
+		TestTrue(FString::Printf(TEXT("%s: Dust has particles (%d)"), *Label, Positions.Num()), Positions.Num() > 5 && Positions.Num() == Velocities.Num());
+
+		// Positions are in simulation space: world space places Cascade's unscaled offset on the owner, rotated.
+		const FVector Centre = bLocalSpace ? InitialOffset : OwnerTransform.GetLocation() + OwnerTransform.GetRotation().RotateVector(InitialOffset);
+		double MaxOffset = 0.0;
+		double MaxSpeed = 0.0;
+		for (int32 Index = 0; Index < FMath::Min(Positions.Num(), Velocities.Num()); ++Index)
+		{
+			MaxOffset = FMath::Max(MaxOffset, FVector::Dist(Positions[Index], Centre));
+			MaxSpeed = FMath::Max(MaxSpeed, Velocities[Index].Size());
+		}
+		// Two frames of travel at the largest speed add well under a unit.
+		const double ExpectedSpeed = Radius * VelocityScale * OffsetScale;
+		if (bEmulate)
+		{
+			TestTrue(FString::Printf(TEXT("%s: offsets reach the authored radius %.1f (largest %.2f)"), *Label, Radius, MaxOffset), MaxOffset > 0.75 * Radius && MaxOffset < Radius + 1.0);
+		}
+		else
+		{
+			// Niagara scales the offsets, so particles leave Cascade's sphere.
+			TestTrue(FString::Printf(TEXT("%s: offsets pass the authored radius %.1f (largest %.2f)"), *Label, Radius, MaxOffset), MaxOffset > 1.5 * Radius);
+		}
+		TestTrue(FString::Printf(TEXT("%s: speeds reach the expected %.2f (largest %.2f)"), *Label, ExpectedSpeed, MaxSpeed), MaxSpeed > 0.75 * ExpectedSpeed && MaxSpeed < ExpectedSpeed + 0.1);
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 	}
