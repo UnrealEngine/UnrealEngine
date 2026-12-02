@@ -74,9 +74,12 @@ bool FInstancedActorsInjectedPersistenceTest::RunTest(const FString& Parameters)
 
 		// 2. Live injected instance accepts lifecycle phase & elapsed time deltas; RemoveInstanceDeltas decrements both counters
 		Deltas.SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex(0), 2);
-		Deltas.SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex(0), FFloat16(3.5f));
 		TestEqual(TEXT("Live injected instance records lifecycle phase delta"), Deltas.GetNumLifecyclePhaseDeltas(), uint16(1));
+		// Elapsed time deltas only exist with server code
+#if WITH_SERVER_CODE
+		Deltas.SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex(0), FFloat16(3.5f));
 		TestEqual(TEXT("Live injected instance records lifecycle elapsed time delta"), Deltas.GetNumLifecyclePhaseTimeElapsedDeltas(), uint16(1));
+#endif // WITH_SERVER_CODE
 		Deltas.RemoveInstanceDeltas(FInstancedActorsInstanceIndex(0));
 		TestEqual(TEXT("RemoveInstanceDeltas decrements lifecycle phase count"), Deltas.GetNumLifecyclePhaseDeltas(), uint16(0));
 		TestEqual(TEXT("RemoveInstanceDeltas decrements lifecycle elapsed time count"), Deltas.GetNumLifecyclePhaseTimeElapsedDeltas(), uint16(0));
@@ -86,16 +89,20 @@ bool FInstancedActorsInjectedPersistenceTest::RunTest(const FString& Parameters)
 		Injected->DestroyInstance(FInstancedActorsInstanceIndex(0));
 		TestFalse(TEXT("Slot 0 is no longer live"), Injected->IsInjectedInstanceLive(FInstancedActorsInstanceIndex(0)));
 		Deltas.SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex(0), 3);
+#if WITH_SERVER_CODE
 		Deltas.SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex(0), FFloat16(4.0f));
+#endif // WITH_SERVER_CODE
 		TestEqual(TEXT("Removed injected slot ignores phase index writes"), Deltas.GetNumLifecyclePhaseDeltas(), uint16(0));
 		TestEqual(TEXT("Removed injected slot ignores phase elapsed time writes"), Deltas.GetNumLifecyclePhaseTimeElapsedDeltas(), uint16(0));
 		TestTrue(TEXT("Removed injected slot creates no delta entry"), Deltas.GetInstanceDeltas().IsEmpty());
 
 		// 4. Surviving slot 1 still accepts phase and time elapsed writes
 		Deltas.SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex(1), 1);
-		Deltas.SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex(1), FFloat16(1.25f));
 		TestEqual(TEXT("Surviving slot still accepts phase index delta"), Deltas.GetNumLifecyclePhaseDeltas(), uint16(1));
+#if WITH_SERVER_CODE
+		Deltas.SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex(1), FFloat16(1.25f));
 		TestEqual(TEXT("Surviving slot still accepts elapsed time delta"), Deltas.GetNumLifecyclePhaseTimeElapsedDeltas(), uint16(1));
+#endif // WITH_SERVER_CODE
 		return !HasAnyErrors();
 	}
 
