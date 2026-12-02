@@ -118,6 +118,7 @@ private:
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
 	TSet<FBindId>			PendingDefaultBinds;
+	int32					NumBuildingDefaults = 0;
 	std::atomic<int32>		NumPendingDefaultBinds{0};
 	TSet<FName>				CompletedCompiledInPackages;
 };
@@ -256,7 +257,7 @@ void FNessBindingCapture::QueueDefaultBind(FIndexedStruct Bound)
 	}
 
 	PendingDefaultBinds.Add(Bound.Id);
-	NumPendingDefaultBinds.store(PendingDefaultBinds.Num(), std::memory_order_release);
+	NumPendingDefaultBinds.store(PendingDefaultBinds.Num() + NumBuildingDefaults, std::memory_order_release);
 }
 
 void FNessBindingCapture::OnNewCompiledInTypes()
@@ -356,7 +357,8 @@ void FNessBindingCapture::DispatchDefaultBinds()
 			}
 			Ready.Add(Id);
 		}
-		NumPendingDefaultBinds.store(PendingDefaultBinds.Num(), std::memory_order_release);
+		NumBuildingDefaults += Ready.Num();
+		NumPendingDefaultBinds.store(PendingDefaultBinds.Num() + NumBuildingDefaults, std::memory_order_release);
 	}
 
 	// Built apart from the runtime globals: constructors are foreign code, some load or create objects (even though they
@@ -387,6 +389,8 @@ void FNessBindingCapture::DispatchDefaultBinds()
 		}
 		CommitStructDefault(Item.Id, MoveTemp(Item.Default));
 	}
+	NumBuildingDefaults -= Ready.Num();
+	NumPendingDefaultBinds.store(PendingDefaultBinds.Num() + NumBuildingDefaults, std::memory_order_release);
 }
 
 
