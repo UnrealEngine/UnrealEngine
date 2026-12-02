@@ -16,6 +16,7 @@ namespace Gauntlet
 		WorkerDiscoveryTimeout,         // Gave up waiting to discover automation workers
 		TestFailure,                    // A test is known to have failed
 		EngineTestError,                // Unreal exited with an error code related to Engine Tests
+		DeviceConnectionLost,           // The host lost its device-management connection mid-test (e.g. iOS CoreDeviceError/Mercury tunnel drop)
 		Unknown,                        // Something not in the above
 	}
 }

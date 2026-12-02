@@ -216,6 +216,7 @@ namespace Gauntlet
 			_loggedPlatformInfo = new(() => _parser.GetPlatformInfo());
 			_logEntries = new(() => _parser.LogEntries);
 			_fatalError = new(() => _parser.GetFatalError());
+			_deviceConnectionError = new(() => _parser.GetDeviceConnectionError());
 			_ensures = new(() => _parser.GetEnsures());
 			_lineCount = new(() => _parser.GetLogReader().GetAvailableLineCount());
 			_hasTestExitCode = new(() => _parser.GetTestExitCode(out _testExitCode));
@@ -329,6 +330,12 @@ namespace Gauntlet
 		/// </summary>
 		public CallstackMessage FatalError { get { return _fatalError.Value; } set { _fatalError = new(value); } }
 		private Lazy<CallstackMessage> _fatalError;
+
+		/// <summary>
+		/// Device-management connection error (e.g. iOS CoreDeviceError/Mercury tunnel drop) if one occurred
+		/// </summary>
+		public CallstackMessage DeviceConnectionError { get { return _deviceConnectionError.Value; } set { _deviceConnectionError = new(value); } }
+		private Lazy<CallstackMessage> _deviceConnectionError;
 
 		/// <summary>
 		/// A list of ensures if any occurred
@@ -1082,6 +1089,20 @@ namespace Gauntlet
 			}
 			// Keep the one with the most information.
 			return Traces.Count() > 0 ? Traces.OrderBy(T => T.Callstack.Length).Last() : null;
+		}
+
+		/// <summary>
+		/// If the log contains a device-management connection error (e.g. iOS CoreDeviceError/Mercury tunnel
+		/// drop) return that information. Deliberately narrower than the generic "No provider was found"
+		/// CoreDeviceError, which can also appear transiently in otherwise-successful runs - this only
+		/// matches the explicit "connection was invalidated" signature, which has only ever been observed
+		/// on tests that actually failed.
+		/// </summary>
+		public UnrealLog.CallstackMessage GetDeviceConnectionError()
+		{
+			string[] DeviceConnectionErrorMatches = new string[] { @"(The connection was invalidated\.\s*\(com\.apple\.Mercury\.error.*)" };
+			var Traces = ParseTracedErrors(DeviceConnectionErrorMatches, 1);
+			return Traces.Any() ? Traces.First() : null;
 		}
 
 		/// <summary>

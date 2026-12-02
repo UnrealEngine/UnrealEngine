@@ -1626,6 +1626,11 @@ namespace Gauntlet
 			}
 
 			// Checked ahead of InitializationFailure - UpdateStepMessage is first-wins, and these are more accurate.
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.DeviceConnectionLost))
+			{
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.DeviceConnectionLost);
+			}
+
 			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout))
 			{
 				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.WorkerDiscoveryTimeout);
@@ -1675,6 +1680,22 @@ namespace Gauntlet
 				}
 				else if (!GetCachedConfiguration().IgnoreRoleFailures)
 				{
+					UnrealRoleResult FailedRole = RoleResults.FirstOrDefault(R => R.ProcessResult != UnrealProcessResult.ExitOk);
+					if (FailedRole != null)
+					{
+						if (FailedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Client)
+						{
+							Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.ClientErrorAfterTestPass);
+						}
+						else if (FailedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Server)
+						{
+							Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.ServerErrorAfterTestPass);
+						}
+						else if (FailedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
+						{
+							Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.EditorErrorAfterTestPass);
+						}
+					}
 					SetTestResult(TestResult.OperationalException);
 				}
 			}
@@ -2573,6 +2594,17 @@ namespace Gauntlet
 				ExitReason = "Process encountered fatal error";
 				ExitCode = -1;
 				return UnrealProcessResult.EncounteredFatalError;
+			}
+
+			// Checked ahead of the generic engine-init bucket below: a device-management connection drop
+			// (e.g. iOS CoreDeviceError/Mercury tunnel) is a distinct, specific cause that otherwise gets
+			// reported as a vague "exited/killed before engine init completed", hiding the real reason
+			// that's already visible in the client log.
+			if (InLog.DeviceConnectionError != null)
+			{
+				ExitReason = string.Format("Device connection was lost: {0}", InLog.DeviceConnectionError.Message);
+				ExitCode = -1;
+				return UnrealProcessResult.DeviceConnectionLost;
 			}
 
 			// The platform's own watch ended the application (IWithAppMonitor); its verdict is the reason, ahead of what the log says about init or the kill.
