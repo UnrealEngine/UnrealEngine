@@ -1287,6 +1287,13 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 
 	if (!InitializePython())
 	{
+		// A failure after Py_Initialize leaves this thread holding the GIL, which deadlocks the next thread to take it (e.g. a GC worker
+		// in FPyReferenceCollector::AddReferencedObjects). ShutdownPython restores from PyMainThreadState before finalizing.
+		if (Py_IsInitialized() && !PyMainThreadState && PyGILState_Check())
+		{
+			PyMainThreadState = PyEval_SaveThread();
+		}
+
 		bIsEnabled = false;
 		UE_LOGF(LogPython, Error, "Python could not be initialized and was disabled.")
 		if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
