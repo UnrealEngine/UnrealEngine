@@ -114,7 +114,7 @@ private:
 	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
 	void					QueueDefaultBind(FIndexedStruct Bound);
-	
+	static void				DropField(const UField* Field);
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
 	TSet<FBindId>			PendingDefaultBinds;
@@ -181,6 +181,11 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	}
 
 	// Bindings are found by pointer, drop them before another type reuses this address
+	DropField(Field);
+}
+
+void FNessBindingCapture::DropField(const UField* Field)
+{
 	if (const UEnum* Enum = Cast<UEnum>(Field))
 	{
 		DropEnum(Enum);
@@ -326,7 +331,7 @@ void FNessBindingCapture::BindStaticRegistrations()
 
 void FNessBindingCapture::DispatchDefaultBinds()
 {
-	if (NumPendingDefaultBinds.load(std::memory_order_acquire) == 0)
+	if (!IsInGameThread() || NumPendingDefaultBinds.load(std::memory_order_acquire) == 0)
 	{
 		return;
 	}
