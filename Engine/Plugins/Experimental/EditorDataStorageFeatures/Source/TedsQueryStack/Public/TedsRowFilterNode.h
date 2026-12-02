@@ -2,6 +2,7 @@
  
 #pragma once
 
+#include "Containers/Map.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
@@ -77,6 +78,23 @@ namespace UE::Editor::DataStorage::QueryStack
 		/** Call this when external inputs into the filter, such as search strings or filtering groups, have been updated. */
 		TEDSQUERYSTACK_API void ForceRefresh();
 
+		/**
+		 * When incremental, a change to the parent only filters the rows that weren't in it before, instead of every row.
+		 * The other rows keep the result of the last time they were filtered, so the owner has to call RefreshRows for rows whose result
+		 * may have changed, or ForceRefresh when that's every row. Off by default.
+		 *
+		 * Each change to the parent still goes through all of the parent's rows once to carry their results over. That isn't spread over
+		 * several updates (see SetMaxFrameDuration), so for a very large parent that changes often it can use up the time an update has
+		 * and hold the filtering back. A warning is logged the first time that happens.
+		 *
+		 * The filter has to return a result for every row it's given. A filter that stops early with EFlowControl::Break leaves the rows
+		 * after that one recorded as not passing, and they aren't filtered again until they're refreshed.
+		 */
+		TEDSQUERYSTACK_API void SetIncremental(bool bInIncremental);
+
+		/** Filters the given rows again on the next update. Only needed when the node is incremental. */
+		TEDSQUERYSTACK_API void RefreshRows(FRowHandleArrayView InRows);
+
 		/** Whether a filtering pass spread over several updates is under way. */
 		TEDSQUERYSTACK_API bool IsFiltering() const;
 
@@ -104,6 +122,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		void StartSpreadPass();
 		void FilterNextRows(FTimespan StepDuration, uint64 StepStartCycles);
 		void ResetSpreadPass();
+		// Appends the rows that pass the filter to OutPassed, in the order of InRows. When incremental, only rows without a known result are filtered.
+		void FilterRows(FRowHandleArray& OutPassed, FRowHandleArrayView InRows);
 
 		ICoreProvider* Storage;
 		Queries::TConstQueryFunction<bool> Filter;
@@ -120,7 +140,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		uint64 LastPublishCycles = 0;
 		// The next snapshot row to filter, or INDEX_NONE when no spread-out filtering pass is under way.
 		int32 NextParentRowIndex = INDEX_NONE;
+		// Whether each of the parent's rows passed the filter when it was last filtered. Only used when incremental.
+		TMap<RowHandle, bool> RowResults;
 		ICoreProvider::EFilterOptions Options;
 		bool bHasDeferredFirstPass = false;
+		bool bIncremental = false;
+		bool bHasWarnedAboutSlowIncrementalUpdate = false;
 	};
 }

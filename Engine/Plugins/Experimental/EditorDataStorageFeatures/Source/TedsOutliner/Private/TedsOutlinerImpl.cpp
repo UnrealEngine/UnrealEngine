@@ -437,6 +437,8 @@ void FTedsOutlinerImpl::Init()
 			EventData.Type = FSceneOutlinerHierarchyChangedData::Moved;
 			EventData.ItemIDs.Add(TargetRow);
 			HierarchyChangedEvent.Broadcast(EventData);
+
+			PendingMovedRows.Add(TargetRow);
 		});
 	}
 
@@ -473,12 +475,71 @@ void FTedsOutlinerImpl::FullRefresh() const
 
 void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
 {
-	PendingAddedRows.Append(InRows);
+	if (FilterNodes.IsEmpty() && ClassFilterNodes.IsEmpty())
+	{
+		PendingAddedRows.Append(InRows);
+	}
+	else
+	{
+		// The row can already be in the Outliner and have gained a column, which can make it start or stop passing the filters
+		RefilterRows(InRows);
+	}
 }
 
 void FTedsOutlinerImpl::OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows)
 {
+	if (FilterNodes.IsEmpty() && ClassFilterNodes.IsEmpty())
+	{
+		PendingRemovedRows.Append(InRows);
+	}
+	else
+	{
+		// The row can still match the query after losing a column, which can make it start or stop passing the filters
+		RefilterRows(InRows);
+	}
+}
+
+void FTedsOutlinerImpl::RefilterRows(DataStorage::FRowHandleArrayView InRows)
+{
+	if (FilterNodes.IsEmpty() && ClassFilterNodes.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TSharedPtr<DataStorage::QueryStack::FRowFilterNode>& FilterNode : FilterNodes)
+	{
+		FilterNode->RefreshRows(InRows);
+	}
+	for (const TSharedPtr<DataStorage::QueryStack::FRowFilterNode>& FilterNode : ClassFilterNodes)
+	{
+		FilterNode->RefreshRows(InRows);
+	}
+
+	// A row can start or stop passing the filters, so once the query stack has been updated ProcessPendingMonitoredRows adds the rows
+	// that pass to the tree and removes the ones that don't
+	PendingAddedRows.Append(InRows);
 	PendingRemovedRows.Append(InRows);
+}
+
+bool FTedsOutlinerImpl::IsForceShownParent(DataStorage::RowHandle Row) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!bForceShowParents || !Storage->IsRowAssigned(Row))
+	{
+		return false;
+	}
+
+	// The tree already knows which rows are shown below this one, so the hierarchy doesn't need to be walked
+	const FSceneOutlinerTreeItemPtr Item = SceneOutliner->GetTreeItem(Row);
+	if (!Item || Item->GetChildren().IsEmpty())
+	{
+		return false;
+	}
+
+	// A parent is only force-shown while it matches the initial query, as in GetParentRow
+	InitialQueryResultsSortedNodeExecutor->Update();
+	return InitialQueryResultsSortedNode->GetRows().Contains(Row);
 }
 
 void FTedsOutlinerImpl::ProcessPendingMonitoredRows()
@@ -533,6 +594,12 @@ void FTedsOutlinerImpl::ProcessPendingMonitoredRows()
 			// A monitored column being removed doesn't necessarily mean the row should leave the Outliner, it can still match the query
 			// through another condition so make sure it's not in the results.
 			if (RowHandleSortNode->GetRows().Contains(RowToRemove))
+			{
+				continue;
+			}
+
+			// A row that doesn't pass the filters stays in the tree while it has rows shown below it
+			if (IsForceShownParent(RowToRemove))
 			{
 				continue;
 			}
@@ -1037,7 +1104,19 @@ int32 FTedsOutlinerImpl::GetTotalRowCount() const
 {
 	if (FinalCombinedRowNode)
 	{
-		return FinalCombinedRowNode->GetRows().Num() + ForceShownParentRows.Num();
+		int32 RowCount = FinalCombinedRowNode->GetRows().Num();
+
+		// ForceShownParentRows is only rebuilt on a full refresh, so a row in it can have started passing the filters since then.
+		// RowHandleSortNode holds the same rows as FinalCombinedRowNode, sorted for a fast lookup.
+		const DataStorage::FRowHandleArrayView FilteredRows = RowHandleSortNode->GetRows();
+		for (DataStorage::RowHandle Row : ForceShownParentRows.GetRows())
+		{
+			if (!FilteredRows.Contains(Row))
+			{
+				++RowCount;
+			}
+		}
+		return RowCount;
 	}
 	return 0;
 }
@@ -1243,6 +1322,16 @@ void FTedsOutlinerImpl::RefreshQueries() const
 	const RowHandle ScopeRow = GetEditingScopeRowIfAvailable();
 	Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
 
+	// The filters only filter the rows that are new to them, so a refresh has to ask for every row to be filtered again
+	for (const TSharedPtr<QueryStack::FRowFilterNode>& FilterNode : FilterNodes)
+	{
+		FilterNode->ForceRefresh();
+	}
+	for (const TSharedPtr<QueryStack::FRowFilterNode>& FilterNode : ClassFilterNodes)
+	{
+		FilterNode->ForceRefresh();
+	}
+
 	InitialRowCollectorNode->Refresh();
 	CombinedRowCollectorNode->Refresh();
 	QueryStackExecutor->Update();
@@ -1300,12 +1389,15 @@ void FTedsOutlinerImpl::RecompileQueries()
 		MonitoredCollectorNode = RowMonitorNode;
 	}
 
+	// The filter nodes are incremental so that rows added to or removed from the Outliner don't filter every other row again. The rows
+	// whose result can change without leaving the Outliner are passed to RefilterRows, and a full refresh filters every row again.
 	FilterNodes.Empty();
 	TSharedPtr<IRowNode> PrimaryFilterNode = MonitoredCollectorNode;
 	// Combines all active external filters using AND
 	for (const TPair<FName, TConstQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
 	{
 		TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, PrimaryFilterNode, ExternalQueryFunction.Value);
+		FilterNode->SetIncremental(true);
 		FilterNodes.Add(FilterNode);
 		PrimaryFilterNode = FilterNode;
 	}
@@ -1316,7 +1408,9 @@ void FTedsOutlinerImpl::RecompileQueries()
 	{
 		for (const TPair<FName, TConstQueryFunction<bool>>& ClassFilter : ClassFilters)
 		{
-			ClassFilterNodes.Add(MakeShared<FRowFilterNode>(Storage, InitialRowCollectorNode, ClassFilter.Value));
+			TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, InitialRowCollectorNode, ClassFilter.Value);
+			FilterNode->SetIncremental(true);
+			ClassFilterNodes.Add(FilterNode);
 		}
 		
 		TArray<TSharedPtr<IRowNode>> ClassBaseFilterNodes(ClassFilterNodes);
@@ -1520,6 +1614,28 @@ void FTedsOutlinerImpl::Tick()
 		OnTedsOutlinerSelectionChanged.Broadcast(PendingSelectionType);
 		PendingSelectionType = ESelectInfo::Direct;
 		bSelectionDirty = false;
+	}
+
+	// A filter can depend on the rows above a row in the hierarchy, so rows that moved are filtered again along with the rows below them
+	if (!PendingMovedRows.IsEmpty())
+	{
+		// Without filters there is nothing to filter again, so the hierarchy doesn't need to be walked
+		if (!FilterNodes.IsEmpty() || !ClassFilterNodes.IsEmpty())
+		{
+			FRowHandleArray MovedRows;
+			for (RowHandle Row : PendingMovedRows.GetRows())
+			{
+				if (Storage->IsRowAssigned(Row))
+				{
+					HierarchyData->WalkDepthFirst(*Storage, Row, [&MovedRows](const ICoreProvider&, RowHandle, RowHandle Target)
+					{
+						MovedRows.Add(Target);
+					});
+				}
+			}
+			RefilterRows(MovedRows.GetRows());
+		}
+		PendingMovedRows.Reset();
 	}
 
 	if (!CreationParams.OnCanPopulate.IsBound() || CreationParams.OnCanPopulate.Execute(Storage, OutlinerRowHandle))

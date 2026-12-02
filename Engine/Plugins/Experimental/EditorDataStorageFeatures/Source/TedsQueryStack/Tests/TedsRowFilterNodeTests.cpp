@@ -31,7 +31,8 @@ namespace UE::Editor::DataStorage::Testing
 		explicit FRowFilterNodeFixture(ICoreProvider& InStorage)
 			: Storage(InStorage)
 			, KeptRows(MakeShared<TSet<RowHandle>>())
-			, Filter(MakeFilter(KeptRows))
+			, FilterCallCount(MakeShared<int32>(0))
+			, Filter(MakeFilter(KeptRows, FilterCallCount))
 		{
 			// Tables cannot be unregistered, so repeated runs reuse the one from the first run.
 			Table = Storage.FindTable(TableName);
@@ -98,12 +99,34 @@ namespace UE::Editor::DataStorage::Testing
 			return Result;
 		}
 
+		/** Changes what the filter answers for a row from now on. */
+		void SetKept(RowHandle Row, bool bKept)
+		{
+			if (bKept)
+			{
+				KeptRows->Add(Row);
+			}
+			else
+			{
+				KeptRows->Remove(Row);
+			}
+		}
+
+		/** How many rows the filter has been called on since this was last called. */
+		int32 TakeFilterCallCount()
+		{
+			const int32 Count = *FilterCallCount;
+			*FilterCallCount = 0;
+			return Count;
+		}
+
 	private:
-		static Queries::TConstQueryFunction<bool> MakeFilter(TSharedRef<const TSet<RowHandle>> InKeptRows)
+		static Queries::TConstQueryFunction<bool> MakeFilter(TSharedRef<const TSet<RowHandle>> InKeptRows, TSharedRef<int32> InFilterCallCount)
 		{
 			return Queries::BuildConstQueryFunction<bool>(
-				[InKeptRows](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+				[InKeptRows, InFilterCallCount](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
 				{
+					++(*InFilterCallCount);
 					return InKeptRows->Contains(Context.GetCurrentRow());
 				});
 		}
@@ -114,6 +137,7 @@ namespace UE::Editor::DataStorage::Testing
 		TableHandle Table = InvalidTableHandle;
 		TArray<RowHandle> Rows;
 		TSharedRef<TSet<RowHandle>> KeptRows;
+		TSharedRef<int32> FilterCallCount;
 		Queries::TConstQueryFunction<bool> Filter;
 	};
 
@@ -429,6 +453,93 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowFilterNode_Tests, "Editor::DataStorage::Query
 
 			Node->ForceRefresh();
 			CHECK_EQUALS(TEXT("Progress after a refresh during the pass"), Node->GetFilterProgress().Get(-1.0f), 0.0f);
+		}
+
+		SECTION("An incremental node only filters the rows that are new to the parent")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			const TArray<RowHandle> Rows = Fixture.AddRows(RowCount);
+			const TArray<RowHandle> SecondHalf(Rows.GetData() + RowCount / 2, RowCount / 2);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(SecondHalf);
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, FTimespan::Zero());
+			Node->SetIncremental(true);
+
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered by the first update"), Fixture.TakeFilterCallCount(), RowCount / 2);
+
+			// The new rows come before the earlier ones, so the result has to follow the parent's order rather than the order of filtering.
+			FRowFilterNodeFixture::SetSourceRows(*Source, Rows);
+			const FRowHandleArray Expected = Fixture.FilterInOneCall(Source->GetRows());
+			Fixture.TakeFilterCallCount();
+
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after rows were added"), Fixture.TakeFilterCallCount(), RowCount / 2);
+			CHECK_MESSAGE(TEXT("The rows differ from a single call over the parent."), AreSameRows(Node->GetRows(), Expected.GetRows()));
+
+			// Rows that leave the parent are filtered again when they come back.
+			FRowFilterNodeFixture::SetSourceRows(*Source, SecondHalf);
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after rows were removed"), Fixture.TakeFilterCallCount(), 0);
+			FRowFilterNodeFixture::SetSourceRows(*Source, Rows);
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after removed rows came back"), Fixture.TakeFilterCallCount(), RowCount / 2);
+		}
+
+		SECTION("An incremental node keeps a row's result until the row or the node is refreshed")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			const TArray<RowHandle> Rows = Fixture.AddRows(RowCount);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(Rows);
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, FTimespan::Zero());
+			Node->SetIncremental(true);
+			StepNode(Node);
+			Fixture.TakeFilterCallCount();
+
+			// The filter keeps the rows at even indices, so this changes its answer for one row either way.
+			const RowHandle NoLongerKept = Rows[0];
+			const RowHandle NowKept = Rows[1];
+			Fixture.SetKept(NoLongerKept, false);
+			Fixture.SetKept(NowKept, true);
+
+			FRowFilterNodeFixture::SetSourceRows(*Source, Rows);
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after the parent changed"), Fixture.TakeFilterCallCount(), 0);
+			CHECK_MESSAGE(TEXT("The row that passed should keep its result."), Node->GetRows().Contains(NoLongerKept));
+			CHECK_MESSAGE(TEXT("The row that failed should keep its result."), !Node->GetRows().Contains(NowKept));
+
+			const INode::RevisionId RevisionBeforeRefresh = Node->GetRevision();
+			Node->RefreshRows(FRowHandleArrayView({ NoLongerKept }, FRowHandleArrayView::EFlags::IsUnique));
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after refreshing one"), Fixture.TakeFilterCallCount(), 1);
+			CHECK_MESSAGE(TEXT("Refreshing a row should filter it without a parent change."), Node->GetRevision() > RevisionBeforeRefresh);
+			CHECK_MESSAGE(TEXT("The refreshed row should have been filtered again."), !Node->GetRows().Contains(NoLongerKept));
+			CHECK_MESSAGE(TEXT("The row that wasn't refreshed should keep its result."), !Node->GetRows().Contains(NowKept));
+
+			Node->ForceRefresh();
+			StepNode(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after refreshing the node"), Fixture.TakeFilterCallCount(), RowCount);
+			CHECK_MESSAGE(TEXT("The rows differ from a single call over the parent."),
+				AreSameRows(Node->GetRows(), Fixture.FilterInOneCall(Source->GetRows()).GetRows()));
+		}
+
+		SECTION("An incremental node that spreads its filtering only filters the rows that are new to the parent")
+		{
+			FRowFilterNodeFixture Fixture(*Storage);
+			const TArray<RowHandle> Rows = Fixture.AddRows(RowCount);
+			TSharedRef<FRowArrayNode> Source = FRowFilterNodeFixture::MakeSource(TArray<RowHandle>(Rows.GetData() + RowCount / 2, RowCount / 2));
+			TSharedRef<FRowFilterNode> Node = Fixture.MakeNode(Source, OneTick);
+			Node->SetPublishInterval(NeverPublish);
+			Node->SetIncremental(true);
+			UpdateUntilFiltered(Node);
+			CHECK_EQUALS(TEXT("Rows filtered by the first pass"), Fixture.TakeFilterCallCount(), RowCount / 2);
+
+			FRowFilterNodeFixture::SetSourceRows(*Source, Rows);
+			const FRowHandleArray Expected = Fixture.FilterInOneCall(Source->GetRows());
+			Fixture.TakeFilterCallCount();
+
+			UpdateUntilFiltered(Node);
+			CHECK_EQUALS(TEXT("Rows filtered after rows were added"), Fixture.TakeFilterCallCount(), RowCount / 2);
+			CHECK_MESSAGE(TEXT("The rows differ from a single call over the parent."), AreSameRows(Node->GetRows(), Expected.GetRows()));
 		}
 	}
 }

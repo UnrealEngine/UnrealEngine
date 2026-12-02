@@ -6,6 +6,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "TedsQueryStackLog.h"
 
 namespace UE::Editor::DataStorage::QueryStack
 {
@@ -38,12 +39,41 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		if (CachedParentRevisionID != ParentRowNode->GetRevision())
 		{
+			if (bIncremental)
+			{
+				// Results of rows that left the parent are dropped, so those rows are filtered again if they come back.
+				TMap<RowHandle, bool> PreviousResults = MoveTemp(RowResults);
+				RowResults.Reset();
+				for (RowHandle Row : ParentRowNode->GetRows())
+				{
+					if (const bool* bPassed = PreviousResults.Find(Row))
+					{
+						RowResults.Add(Row, *bPassed);
+					}
+				}
+
+				// The loop above goes through every row of the parent in one go, even when the filtering is spread over several updates.
+				if (!MaxFrameDuration.IsZero() && !bHasWarnedAboutSlowIncrementalUpdate)
+				{
+					const FTimespan StepDuration = AllottedTime == INode::UnlimitedTime ? MaxFrameDuration : AllottedTime;
+					const FTimespan TimeSpent = FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StepStartCycles));
+					if (TimeSpent >= StepDuration)
+					{
+						bHasWarnedAboutSlowIncrementalUpdate = true;
+						UE_LOGF(LogTedsQueryStack, Warning,
+							"An incremental FRowFilterNode spent %.2f ms carrying over the results of its parent's %d rows, which is all of the "
+							"%.2f ms it has per update. This isn't spread over several updates, so a parent that changes often holds the filtering back.",
+							TimeSpent.GetTotalMilliseconds(), ParentRowNode->GetRows().Num(), StepDuration.GetTotalMilliseconds());
+					}
+				}
+			}
+
 			if (MaxFrameDuration.IsZero())
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR("[TEDS] FRowFilterNode Update");
 
 				Rows.Reset();
-				Storage->FilterRowsBy(Rows, ParentRowNode->GetRows(), Options, Filter);
+				FilterRows(Rows, ParentRowNode->GetRows());
 
 				++Revision;
 				CachedParentRevisionID = ParentRowNode->GetRevision();
@@ -127,7 +157,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		while (NextParentRowIndex < ParentRows.Num())
 		{
 			const int32 SliceCount = FMath::Min(Private::RowFilterSliceSize, ParentRows.Num() - NextParentRowIndex);
-			Storage->FilterRowsBy(PendingRows, FRowHandleArrayView(ParentRows.GetData() + NextParentRowIndex, SliceCount, SliceFlags), Options, Filter);
+			FilterRows(PendingRows, FRowHandleArrayView(ParentRows.GetData() + NextParentRowIndex, SliceCount, SliceFlags));
 			NextParentRowIndex += SliceCount;
 
 			if (FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StepStartCycles)) >= StepDuration)
@@ -157,6 +187,47 @@ namespace UE::Editor::DataStorage::QueryStack
 		NextParentRowIndex = INDEX_NONE;
 	}
 
+	void FRowFilterNode::FilterRows(FRowHandleArray& OutPassed, FRowHandleArrayView InRows)
+	{
+		if (!bIncremental)
+		{
+			Storage->FilterRowsBy(OutPassed, InRows, Options, Filter);
+			return;
+		}
+		
+		// Collect rows with no result yet
+		FRowHandleArray NewRows;
+		for (RowHandle Row : InRows)
+		{
+			if (!RowResults.Contains(Row))
+			{
+				// Also record it in RowResults as false for now to handle duplicates
+				RowResults.Add(Row, false);
+				NewRows.Add(Row);
+			}
+		}
+		
+		// Filter the new rows
+		if (!NewRows.IsEmpty())
+		{
+			FRowHandleArray NewPassedRows;
+			Storage->FilterRowsBy(NewPassedRows, NewRows.GetRows(), Options, Filter);
+			for (RowHandle Row : NewPassedRows.GetRows())
+			{
+				RowResults.Add(Row, true);
+			}
+		}
+
+		// Collate both old and new filtered rows
+		for (RowHandle Row : InRows)
+		{
+			if (RowResults.FindRef(Row))
+			{
+				OutPassed.Add(Row);
+			}
+		}
+	}
+
 	void FRowFilterNode::VisitParents(ParentListCallback Callback)
 	{
 		Callback(ParentRowNode);
@@ -164,7 +235,28 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowFilterNode::ForceRefresh()
 	{
+		RowResults.Reset();
 		CachedParentRevisionID = TNumericLimits<RevisionId>::Max();
+	}
+
+	void FRowFilterNode::SetIncremental(bool bInIncremental)
+	{
+		bIncremental = bInIncremental;
+		ForceRefresh();
+	}
+
+	void FRowFilterNode::RefreshRows(FRowHandleArrayView InRows)
+	{
+		bool bForgotResult = false;
+		for (RowHandle Row : InRows)
+		{
+			bForgotResult |= RowResults.Remove(Row) > 0;
+		}
+		if (bForgotResult)
+		{
+			// Filters them on the next update, even if the parent doesn't change before then.
+			CachedParentRevisionID = TNumericLimits<RevisionId>::Max();
+		}
 	}
 
 	bool FRowFilterNode::IsFiltering() const

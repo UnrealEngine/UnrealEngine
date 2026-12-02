@@ -286,6 +286,11 @@ public:
 	UE_API void Init();
 	UE_API void FullRefresh() const;
 
+	// Has the filters filter the given rows again on the next tick, and shows or hides the rows in the tree to match the result.
+	// The filters don't filter a row again while it stays in the Outliner, so a filter that reads data that can change in that time
+	// calls this for the rows it changed for. Cheaper than a FullRefresh, which filters every row again and rebuilds the tree.
+	UE_API void RefilterRows(DataStorage::FRowHandleArrayView InRows);
+
 	// Record rows that were added/removed to be turned into (or removed from) Outliner items.
 	UE_API void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
 	UE_API void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
@@ -397,6 +402,8 @@ private:
 	void OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet);
 	RowHandle GetRowHandleFromOutlinerItem(const ISceneOutlinerTreeItem& Item) const;
 	void MarkItemForRename(DataStorage::RowHandle Row);
+	// Whether a row that doesn't pass the filters is kept in the tree because its item has other items below it
+	bool IsForceShownParent(DataStorage::RowHandle Row) const;
 
 protected:
 	// TEDS Storage Constructs
@@ -487,6 +494,9 @@ protected:
 	// These are processed once per tick by ProcessPendingMonitoredRows(), after the query stack has been updated.
 	DataStorage::FRowHandleArray PendingAddedRows;
 	DataStorage::FRowHandleArray PendingRemovedRows;
+
+	// Rows whose parent changed that the filters still need to filter again. Processed once per tick, before the query stack is updated.
+	DataStorage::FRowHandleArray PendingMovedRows;
 
 	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
 	// This handler is responsible for setting bSelectionDirty
