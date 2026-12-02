@@ -16,6 +16,7 @@
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "RHIResourceUtils.h"
+#include "Templates/AlignmentTemplates.h"
 #include "SceneViewState.h"
 
 namespace ShaderPrint
@@ -777,7 +778,11 @@ namespace ShaderPrint
 			GetPackedSymbolUintSize() * In.MaxCharacterCount +
 			GetPackedLineUintSize() * In.MaxLineCount + 
 			GetPackedTriangleUintSize() * In.MaxTriangleCount;
-		return UintElementCount;
+		
+		// The entry buffer is copied in full every frame to build the typed draw buffer.
+		// Some RHIs fall back from a compute copy to a much slower DMA copy for large sizes that aren't 1 KiB aligned; 2 KiB also selects their wider copy variant.
+		constexpr uint32 CopyAlignmentInUint = 2048 / sizeof(uint32);
+		return Align(UintElementCount, CopyAlignmentInUint);
 	}
 
 	FShaderPrintData CreateShaderPrintData(FRDGBuilder& GraphBuilder, FShaderPrintSetup const& InSetup, FShaderPrintStateData* InState)
@@ -1315,7 +1320,6 @@ namespace ShaderPrint
 		auto CreateTypedBufferFromStructured = [](FRDGBuilder& GraphBuilder, FRDGBufferRef Input, const TCHAR* ResultBufferName) -> FRDGBufferRef
 		{
 			FRDGBufferRef Result = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(Input->Desc.BytesPerElement, Input->Desc.NumElements), ResultBufferName);
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result, PF_R32_UINT), 0u);
 			AddCopyBufferPass(GraphBuilder, Result, Input);
 			return Result;
 		};
