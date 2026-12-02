@@ -151,6 +151,7 @@ static void UpdateLooseParameter(
 	LooseParameters.VertexFetch_BoneTransformBuffer = BoneTransformSRV;
 	LooseParameters.VertexFetch_BonePrevTransformBuffer = BonePrevTransformSRV;
 	LooseParameters.VertexFetch_BoneMapBuffer = BoneMapSRV;
+	LooseParameters.BoneUpdatedFrameNumber = VertexFactory.GetBoneUpdatedFrameNumber();
 
 	RHICmdList.UpdateUniformBuffer(VertexFactory.LooseParameterUniformBuffer, &LooseParameters);
 }
@@ -359,6 +360,8 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 				VertexFactory.SetBoneTransformSRV(TransformBuffer.VertexBufferSRV);
 				VertexFactory.SetBonePrevTransformSRV(PrevTransformBuffer.VertexBufferSRV);
+				// Truncated to match the 32 bit FrameCounter in the view uniform buffer.
+				VertexFactory.SetBoneUpdatedFrameNumber(static_cast<uint32>(DynamicData->FrameIndex));
 
 				TransformBuffer.UpdateDynamicData(RHICmdList, DynamicData->Transforms, LockMode);
 
@@ -944,6 +947,7 @@ void FGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHICommandListB
 		{
 			VertexFactoryDebugColor.SetBoneTransformSRV(TransformBuffer.VertexBufferSRV);
 			VertexFactoryDebugColor.SetBonePrevTransformSRV(PrevTransformBuffer.VertexBufferSRV);
+			VertexFactoryDebugColor.SetBoneUpdatedFrameNumber(static_cast<uint32>(DynamicData->FrameIndex));
 			UpdateLooseParameter(RHICmdList, VertexFactoryDebugColor, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
 		}
 #endif

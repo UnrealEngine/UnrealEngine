@@ -389,11 +389,17 @@ FTransformData LoadTransformData(FSceneDataIntermediates SceneData, uint VertexI
 
 	TransformData.LocalToWorld = DFMultiply(LocalToInstance, InstanceLocalToWorld);
 
-	float4x4 PrevLocalToInstance = float4x4(
-		float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 0].xyz, 0.0f),
-		float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 1].xyz, 0.0f),
-		float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 2].xyz, 0.0f),
-		float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 3].xyz, 1.0f));
+	// The previous transform buffer is only cycled when new transforms are uploaded.
+	// On any other frame the bones are at rest, and reading it would give a stale velocity.
+	float4x4 PrevLocalToInstance = LocalToInstance;
+	if (GCBoneLooseParameters.BoneUpdatedFrameNumber == ResolvedView.FrameCounter)
+	{
+		PrevLocalToInstance = float4x4(
+			float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 0].xyz, 0.0f),
+			float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 1].xyz, 0.0f),
+			float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 2].xyz, 0.0f),
+			float4(GCBoneLooseParameters.VertexFetch_BonePrevTransformBuffer[4 * BoneIndex + 3].xyz, 1.0f));
+	}
 
 	TransformData.PrevLocalToWorld = DFMultiply(PrevLocalToInstance, PrevInstanceLocalToWorld);
 #else

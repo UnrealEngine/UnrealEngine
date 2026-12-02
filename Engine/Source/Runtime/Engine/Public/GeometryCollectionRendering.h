@@ -25,6 +25,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGCBoneLooseParameters, ENGINE_API)
 	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_BoneTransformBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_BonePrevTransformBuffer)
 	SHADER_PARAMETER_SRV(Buffer<uint>, VertexFetch_BoneMapBuffer)
+	SHADER_PARAMETER(uint32, BoneUpdatedFrameNumber)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 typedef TUniformBufferRef<FGCBoneLooseParameters> FGCBoneLooseParametersRef;
@@ -70,6 +71,7 @@ public:
 		FRHIShaderResourceView* BoneTransformSRV = nullptr;
 		FRHIShaderResourceView* BonePrevTransformSRV = nullptr;
 		FRHIShaderResourceView* BoneMapSRV = nullptr;
+		uint32 BoneUpdatedFrameNumber = 0;
 	};
 
 	//
@@ -189,6 +191,16 @@ public:
 	inline FRHIShaderResourceView* GetBoneMapSRV() const
 	{
 		return Data.BoneMapSRV;
+	}
+
+	inline void SetBoneUpdatedFrameNumber(uint32 InBoneUpdatedFrameNumber)
+	{
+		Data.BoneUpdatedFrameNumber = InBoneUpdatedFrameNumber;
+	}
+
+	inline uint32 GetBoneUpdatedFrameNumber() const
+	{
+		return Data.BoneUpdatedFrameNumber;
 	}
 
 	FUniformBufferRHIRef LooseParameterUniformBuffer;

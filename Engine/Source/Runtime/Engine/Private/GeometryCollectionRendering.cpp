@@ -275,6 +275,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		LooseParameters.VertexFetch_BoneTransformBuffer = GetBoneTransformSRV();
 		LooseParameters.VertexFetch_BonePrevTransformBuffer = GetBonePrevTransformSRV();
 		LooseParameters.VertexFetch_BoneMapBuffer = GetBoneMapSRV();
+		LooseParameters.BoneUpdatedFrameNumber = GetBoneUpdatedFrameNumber();
 
 		LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 	}
