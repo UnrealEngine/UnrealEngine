@@ -24,7 +24,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderingThread.h"
 #include "ScenePrivate.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "StateStream/StateStreamGameInterface.h"
 #include "StateStream/StateStreamPrimitiveUtils.h"
 #include "StaticMeshResources.h"
@@ -457,7 +457,7 @@ public:
 
 	void Arm(SceneData::FLightId Light)
 	{
-		TArray<FCachedShadowMapData>& Datas = Scene.GetExtension<FCSMSceneExtension>().GetAllCachedShadowMaps().FindOrAdd(Light);
+		TArray<FCachedShadowMapData>& Datas = Scene.GetExtension<FShadowSceneExtension>().GetAllCachedShadowMaps().FindOrAdd(Light);
 		if (Datas.IsEmpty())
 		{
 			Datas.Emplace(FWholeSceneProjectedShadowInitializer(), 0.0f);
@@ -474,7 +474,7 @@ public:
 
 	bool WasFlushed(SceneData::FLightId Light) const
 	{
-		const FCachedShadowMapData* Data = Scene.GetExtension<FCSMSceneExtension>().GetCachedShadowMapData(Light);
+		const FCachedShadowMapData* Data = Scene.GetExtension<FShadowSceneExtension>().GetCachedShadowMapData(Light);
 		if (!Data)
 		{
 			return true;

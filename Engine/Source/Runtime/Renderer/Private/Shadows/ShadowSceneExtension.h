@@ -4,10 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "ShadowDepthCaptureView.h"
-#include "SceneExtensions.h"
 #include "SceneManagement.h"
 #include "SceneRendering.h"
+#include "SceneExtensions.h"
+#include "TextureLayout.h"
+#include "Visualization/ShadowFrustumsVisualization.h"
 
+class FProjectedShadowInfo;
 class FScene;
 struct FLightSceneChangeSet;
 class FScenePreUpdateChangeSet;
@@ -19,7 +22,7 @@ class FSceneUniformBuffer;
 extern int32 GetCSMDepthReuseStateIndex();
 extern void BumpCSMDepthReuseStateIndex();
 
-// CSM shadow depth reuse CVars (defined in CSMSceneExtension.cpp)
+// CSM shadow depth reuse CVars (defined in ShadowSceneExtension.cpp)
 extern TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask;
@@ -187,19 +190,39 @@ public:
 };
 
 /**
- * Scene extension for Cascaded Shadow Map (CSM) state management.
- * This extension owns all persistent CSM-related state.
+ * Persistent state of non-virtual shadow maps: whole-scene shadow caches, CSM depth reuse, captured views and cached preshadows.
+ * Virtual shadow maps keep theirs in FVirtualShadowScene. The renderer holds the per-frame shadow state common to all shadow techniques.
  */
-class FCSMSceneExtension : public ISceneExtension
+class FShadowSceneExtension : public ISceneExtension
 {
-	DECLARE_SCENE_EXTENSION(RENDERER_API, FCSMSceneExtension);
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FShadowSceneExtension);
 
 public:
+	/** Only created for the frames that need it. */
+	class FRenderer : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FShadowSceneExtension);
+
+	public:
+		explicit FRenderer(FSceneRenderer& InSceneRenderer);
+
+		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
+
+		FSceneRenderer& SceneRenderer;
+
+		/** Mutable: gathered lazily, including by the authoring overlay, which only has a const scene renderer. */
+		mutable UE::Renderer::ShadowFrustums::FFrameCache ShadowFrustumsCache;
+	};
+
 	using ISceneExtension::ISceneExtension;
+
+	// Defined out of line: FProjectedShadowInfo is incomplete in this header.
+	virtual ~FShadowSceneExtension();
 
 	//~ ISceneExtension interface
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
 	/**
 	 * Remove cached shadow map entries that haven't been used recently and report stats.
@@ -230,27 +253,43 @@ public:
 	const FCSMDepthReuse* GetCSMDepthReuse(SceneData::FLightId SceneLightId, int32 ShadowMapIndex = 0) const;
 	TMap<SceneData::FLightId, TArray<FCSMDepthReuse>>& GetAllCSMDepthReuseData() const { return CSMDepthReuseData; }
 
-
 	const FShadowDepthCaptureView* GetCapturedView(SceneData::FLightId SceneLightId) const;
 	bool IsShadowDepthFrozen(SceneData::FLightId SceneLightId) const;
 	void SetCapturedView(SceneData::FLightId SceneLightId, const FShadowDepthCaptureView& View) const;
 	void ClearCapturedView(SceneData::FLightId SceneLightId) const;
 	void NotifyCSMDepthRendered(SceneData::FLightId SceneLightId) const;
 
+	/** Moves the cached preshadows with a world origin shift. */
+	void ApplyWorldOffset(const FVector& Offset);
+
+	/** Drops the cached preshadow at CachedPreshadowIndex and frees its rectangle in PreshadowCacheLayout. The index must be valid. */
+	void ReleaseCachedPreshadow(int32 CachedPreshadowIndex);
+
+	/** Atlas HZB textures from the previous render. */
+	TArray<TRefCountPtr<IPooledRenderTarget>> PrevAtlasHZBs;
+
+	TRefCountPtr<IPooledRenderTarget> PreShadowCacheDepthZ;
+
+	/** Preshadows that are currently cached in the PreshadowCache render target. */
+	TArray<TRefCountPtr<FProjectedShadowInfo>> CachedPreshadows;
+
+	/** Texture layout that tracks current allocations in the PreshadowCache render target. */
+	FTextureLayout PreshadowCacheLayout = FTextureLayout(0, 0, 0, 0);
+
 private:
 	class FUpdater : public ISceneExtensionUpdater
 	{
 	public:
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FCSMSceneExtension);
+		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FShadowSceneExtension);
 
-		FUpdater(FCSMSceneExtension& InCSMScene) : CSMScene(InCSMScene) {}
+		FUpdater(FShadowSceneExtension& InShadowSceneExtension) : ShadowSceneExtension(InShadowSceneExtension) {}
 
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 		virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
 		virtual void PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
 
-		FCSMSceneExtension& CSMScene;
+		FShadowSceneExtension& ShadowSceneExtension;
 	};
 
 	friend class FUpdater;

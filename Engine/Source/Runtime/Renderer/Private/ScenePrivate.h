@@ -501,18 +501,6 @@ public:
 	FRayTracingPersistentSBTState RayTracingPersistentSBTState;
 #endif // RHI_RAYTRACING
 
-	/** Atlas HZB textures from the previous render. */
-	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasHZBs;
-	TArray<TRefCountPtr<IPooledRenderTarget>>	PrevAtlasCompleteHZBs;
-
-	TRefCountPtr<IPooledRenderTarget> PreShadowCacheDepthZ;
-
-	/** Preshadows that are currently cached in the PreshadowCache render target. */
-	TArray<TRefCountPtr<FProjectedShadowInfo> > CachedPreshadows;
-
-	/** Texture layout that tracks current allocations in the PreshadowCache render target. */
-	FTextureLayout PreshadowCacheLayout;
-
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */
 
 	/** Precomputed visibility data for the scene. */

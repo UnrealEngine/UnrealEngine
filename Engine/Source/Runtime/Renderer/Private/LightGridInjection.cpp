@@ -30,7 +30,7 @@ LightGridInjection.cpp
 #include "VolumetricFog.h"
 #include "VolumetricCloudRendering.h"
 #include "Components/LightComponent.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "Components/RectLightComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "PixelShaderUtils.h"

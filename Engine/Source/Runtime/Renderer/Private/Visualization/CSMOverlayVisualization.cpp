@@ -15,7 +15,7 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "ShadowRendering.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 
 static TAutoConsoleVariable<int32> CVarVisualizeCSMOverlay(
 	TEXT("r.Shadow.VisualizeCSMOverlay"),
@@ -160,11 +160,11 @@ namespace UE::Renderer::CSMOverlay
 			// The interval of the far cascades' static pass: FarInterval when set (>= 0), otherwise the near Interval.
 			const int32 FarIntervalCVar = CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread();
 			const int32 FarInterval = FarIntervalCVar >= 0 ? FMath::Max(1, FarIntervalCVar) : NearInterval;
-			const FCSMSceneExtension& CSMExtension = Scene->GetExtension<FCSMSceneExtension>();
+			const FShadowSceneExtension& ShadowSceneExtension = Scene->GetExtension<FShadowSceneExtension>();
 
-			auto ComputeCascadeFreshness = [&CSMExtension, CurrentFrame](const FProjectedShadowInfo* ShadowInfo, int32 Interval, float& OutFreshness)
+			auto ComputeCascadeFreshness = [&ShadowSceneExtension, CurrentFrame](const FProjectedShadowInfo* ShadowInfo, int32 Interval, float& OutFreshness)
 			{
-				const TArray<FCSMDepthReuse>* DepthReuseArray = CSMExtension.GetCSMDepthReuseData(ShadowInfo->GetLightSceneInfo().Id);
+				const TArray<FCSMDepthReuse>* DepthReuseArray = ShadowSceneExtension.GetCSMDepthReuseData(ShadowInfo->GetLightSceneInfo().Id);
 				const int32 ReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
 				if (!DepthReuseArray || !DepthReuseArray->IsValidIndex(ReuseIndex))
 				{

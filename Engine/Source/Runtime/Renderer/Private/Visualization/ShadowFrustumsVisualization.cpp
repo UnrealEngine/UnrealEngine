@@ -14,7 +14,7 @@
 #include "SceneRendering.h"
 #include "ScreenPass.h"
 #include "ShadowRendering.h"
-#include "Shadows/ShadowScene.h"
+#include "Shadows/ShadowSceneExtension.h"
 
 static TAutoConsoleVariable<int32> CVarDrawPreshadowFrustum(
 	TEXT("r.Shadow.DrawPreshadowFrustums"),

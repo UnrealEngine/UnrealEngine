@@ -324,22 +324,3 @@ ISceneExtensionRenderer* FVirtualShadowScene::CreateRenderer(FSceneRendererBase&
 
 	return nullptr;
 }
-
-IMPLEMENT_SCENE_EXTENSION(FShadowSceneExtension);
-
-ISceneExtensionRenderer* FShadowSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
-{
-	FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
-	return SceneRenderer ? new FRenderer(*SceneRenderer) : nullptr;
-}
-
-FShadowSceneExtension::FRenderer::FRenderer(FSceneRenderer& InSceneRenderer)
-	: ISceneExtensionRenderer(InSceneRenderer)
-	, SceneRenderer(InSceneRenderer)
-{
-}
-
-void FShadowSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
-{
-	UE::Renderer::ShadowFrustums::RespondToEndpointRequests(GraphBuilder, SceneRenderer, ShadowFrustumsCache);
-}

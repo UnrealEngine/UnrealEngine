@@ -8,7 +8,6 @@
 #include "Tasks/Task.h"
 #include "SceneExtensions.h"
 #include "LightSceneInfo.h"
-#include "Visualization/ShadowFrustumsVisualization.h"
 
 class FProjectedShadowInfo;
 class FScene;
@@ -21,37 +20,6 @@ class FPrimitiveSceneInfo;
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FSceneRenderer;
-
-/**
- * Per-frame shadow rendering common to all shadow techniques and renderers. The persistent state of the techniques is kept by their own
- * extensions: FVirtualShadowScene for virtual shadow maps, FCSMSceneExtension for shadow maps.
- */
-class FShadowSceneExtension : public ISceneExtension
-{
-	DECLARE_SCENE_EXTENSION(, FShadowSceneExtension);
-
-public:
-	/** Only created for the frames that need it. */
-	class FRenderer : public ISceneExtensionRenderer
-	{
-		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FShadowSceneExtension);
-
-	public:
-		explicit FRenderer(FSceneRenderer& InSceneRenderer);
-
-		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
-
-		FSceneRenderer& SceneRenderer;
-
-		/** Mutable: gathered lazily, including by the authoring overlay, which only has a const scene renderer. */
-		mutable UE::Renderer::ShadowFrustums::FFrameCache ShadowFrustumsCache;
-	};
-
-	using ISceneExtension::ISceneExtension;
-
-	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
-};
-
 
 /**
  * Persistent scene-representation for VSM shadow rendering.

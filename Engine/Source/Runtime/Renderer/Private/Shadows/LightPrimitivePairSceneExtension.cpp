@@ -9,7 +9,7 @@
 #include "RendererPrivateUtils.h"
 #include "RenderCore.h"
 #include "ScenePrivate.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 
 extern bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatform);
 extern bool MobileRequiresStaticMeshUpdateOnLocalLightChange(const FStaticShaderPlatform Platform);
@@ -362,7 +362,7 @@ FLightPrimitivePairSceneExtension::EPairSpan FLightPrimitivePairSceneExtension::
 
 void FLightPrimitivePairSceneExtension::InvalidateCachedShadowMaps(const FLightState& State)
 {
-	if (TArray<FCachedShadowMapData>* CachedShadowMapDatas = Scene.GetExtension<FCSMSceneExtension>().GetCachedShadowMapDatas(State.LightSceneInfo->Id))
+	if (TArray<FCachedShadowMapData>* CachedShadowMapDatas = Scene.GetExtension<FShadowSceneExtension>().GetCachedShadowMapDatas(State.LightSceneInfo->Id))
 	{
 		for (FCachedShadowMapData& CachedShadowMapData : *CachedShadowMapDatas)
 		{

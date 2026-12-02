@@ -88,7 +88,7 @@
 #include "ShadowRendering.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ShadowRasterView.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "ShowFlags.h"
 #include "Stats/Stats.h"
 #include "SystemTextures.h"
@@ -992,7 +992,7 @@ void FProjectedShadowInfo::CopyCachedShadowMap(
 	const FMeshPassProcessorRenderState& DrawRenderState)
 {
 	check(CacheMode == SDCM_MovablePrimitivesOnly || CacheMode == SDCM_CSMScrolling);
-	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(GetLightSceneInfo().Id, FMath::Max(CascadeSettings.ShadowSplitIndex, 0));
+	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetExtension<FShadowSceneExtension>().GetCachedShadowMapDataRef(GetLightSceneInfo().Id, FMath::Max(CascadeSettings.ShadowSplitIndex, 0));
 
 	if (CachedShadowMapData.bCachedShadowMapHasPrimitives && CachedShadowMapData.ShadowMap.IsValid())
 	{
@@ -1244,17 +1244,17 @@ void FProjectedShadowInfo::RenderDepth(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderShadowDepth);
 
 	FScene* Scene = SceneRenderer->Scene;
+	FShadowSceneExtension& ShadowSceneExtension = Scene->GetExtension<FShadowSceneExtension>();
 
 	if (IsCSMDepthReuseCandidate())
 	{
-		FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
 		int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
-		const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+		const FCSMDepthReuse* CSMDepthReuse = ShadowSceneExtension.GetCSMDepthReuse(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
 
 		if (CSMDepthReuse != nullptr)
 		{
 			// Mark the slot live so the LRU sweep in RemoveExpiredCacheEntries doesn't release an atlas still mapped to a cascade.
-			CSMExt.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex).LastUsedTime = SceneRenderer->ViewFamily.Time.GetRealTimeSeconds();
+			ShadowSceneExtension.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex).LastUsedTime = SceneRenderer->ViewFamily.Time.GetRealTimeSeconds();
 
 			if (bCSMDepthReusedThisFrame)
 			{
@@ -1271,7 +1271,7 @@ void FProjectedShadowInfo::RenderDepth(
 				Y = CSMDepthReuse->Y;
 
 				// A captured atlas is anchored to the capture pose, shifting its depth range with camera motion would cut shadows from nearby pixels.
-				const bool bReprojectSplits = !CSMExt.IsShadowDepthFrozen(GetLightSceneInfo().Id);
+				const bool bReprojectSplits = !ShadowSceneExtension.IsShadowDepthFrozen(GetLightSceneInfo().Id);
 
 				// Reproject the frozen cascade depth range into the current view to keep shadow coverage world-space-anchored to the frozen frustum
 				if (bReprojectSplits && DependentView != nullptr && !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
@@ -1430,9 +1430,8 @@ void FProjectedShadowInfo::RenderDepth(
 
 		if (AtlasRenderTarget != nullptr && AtlasRenderTarget->IsValid())
 		{
-			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
 			int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
-			FCSMDepthReuse& CSMDepthReuseRef = CSMExt.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+			FCSMDepthReuse& CSMDepthReuseRef = ShadowSceneExtension.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
 
 			CSMDepthReuseRef.PreviousAtlas = *AtlasRenderTarget;
 			CSMDepthReuseRef.bHasEverRendered = true;
@@ -1471,7 +1470,7 @@ void FProjectedShadowInfo::RenderDepth(
 	// Outside the reuse gate: the capture flow has to see every CSM depth render, including cached cascades that can never be reuse candidates.
 	if (IsWholeSceneDirectionalShadow() && !HasVirtualShadowMap())
 	{
-		Scene->GetExtension<FCSMSceneExtension>().NotifyCSMDepthRendered(GetLightSceneInfo().Id);
+		ShadowSceneExtension.NotifyCSMDepthRendered(GetLightSceneInfo().Id);
 	}
 }
 
@@ -1632,7 +1631,7 @@ static void RenderShadowDepthAtlasNanite(
 	const FIntPoint AtlasSize = ShadowMapAtlas.RenderTargets.DepthTarget->GetDesc().Extent;
 
 	const bool bUseHZB = (CVarNaniteShadowsUseHZB.GetValueOnRenderThread() != 0);
-	TArray<TRefCountPtr<IPooledRenderTarget>>&	PrevAtlasHZBs = Scene.PrevAtlasHZBs;
+	TArray<TRefCountPtr<IPooledRenderTarget>>&	PrevAtlasHZBs = Scene.GetExtension<FShadowSceneExtension>().PrevAtlasHZBs;
 
 	auto& StaticShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 	auto& MovableShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
@@ -1829,10 +1828,11 @@ bool IsParallelDispatchEnabled(const FProjectedShadowInfo* ProjectedShadowInfo, 
 void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::RenderShadowDepthMapAtlases);
+	FShadowSceneExtension& ShadowSceneExtension = Scene->GetExtension<FShadowSceneExtension>();
 
 	const bool bNaniteEnabled = ::ShouldRenderNanite(ShaderPlatform, ViewFamily) && CVarNaniteShadows.GetValueOnRenderThread() != 0;
 
-	Scene->PrevAtlasHZBs.SetNum(SortedShadowsForShadowDepthPass.ShadowMapAtlases.Num());
+	ShadowSceneExtension.PrevAtlasHZBs.SetNum(SortedShadowsForShadowDepthPass.ShadowMapAtlases.Num());
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
@@ -1918,8 +1918,6 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		bool bNeedsFullClear = true;
 		if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
 		{
-			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
-
 			// Check if any cascades are being reused this frame
 			bool bNewAtlas = true;
 			bool bHasReusedCascades = false;
@@ -1927,7 +1925,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 			{
 				if (ProjectedShadowInfo->bDirectionalLight)
 				{
-					const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+					const FCSMDepthReuse* CSMDepthReuse = ShadowSceneExtension.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
 
 					if (CSMDepthReuse != nullptr && CSMDepthReuse->PreviousAtlas.IsValid() && CSMDepthReuse->PreviousAtlas.DepthTarget == ShadowMapAtlas.RenderTargets.DepthTarget)
 					{
@@ -2028,7 +2026,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 
 	FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionRendererPtr<FShadowSceneRenderer>();
 
-	// Exit early if dynamic shadows are disabled (avoids the unnecessary BeginDeferredCulling call, and prevents RenderShadowDepthMapAtlases from overwriting Scene->PrevAtlasHZBs)
+	// Exit early if dynamic shadows are disabled (avoids the unnecessary BeginDeferredCulling call, and prevents RenderShadowDepthMapAtlases from overwriting PrevAtlasHZBs)
 	if (!ViewFamily.EngineShowFlags.DynamicShadows)
 	{
 		// Earlier code should not have added shadows to be processed, or created dynamic shadow related tasks or queries, if DynamicShadows are disabled
@@ -2083,7 +2081,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 		RDG_EVENT_SCOPE(GraphBuilder, "Cubemap %s %u^2", *LightNameWithLevel, TargetSize.X, TargetSize.Y);
 
 		// Only clear when we're not copying from a cached shadow map.
-		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0)).bCachedShadowMapHasPrimitives)
+		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetExtension<FShadowSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0)).bCachedShadowMapHasPrimitives)
 		{
 			AddClearShadowDepthPass(GraphBuilder, ShadowDepthTexture);
 		}

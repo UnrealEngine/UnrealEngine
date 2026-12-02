@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CSMSceneExtension.h"
+#include "ShadowSceneExtension.h"
 #include "LightSceneExtension.h"
 #include "ScenePrivate.h"
+#include "ShadowRendering.h"
 #include "ScenePrimitiveUpdates.h"
 #include "StateStream/StateStreamRenderInterface.h"
 #include "HAL/IConsoleManager.h"
@@ -171,8 +172,6 @@ static void CSMDepthReuseCVarSinkFunction()
 
 static FAutoConsoleVariableSink GCSMDepthReuseCVarSink(FConsoleCommandDelegate::CreateStatic(&CSMDepthReuseCVarSinkFunction));
 
-IMPLEMENT_SCENE_EXTENSION(FCSMSceneExtension);
-
 FCachedShadowMapData::FCachedShadowMapData(const FWholeSceneProjectedShadowInitializer& InInitializer, float InLastUsedTime)
 	: Initializer(InInitializer)
 	, LastUsedTime(InLastUsedTime)
@@ -313,18 +312,40 @@ bool FCSMDepthReuse::ShouldRenderDepthThisFrame(const FCSMDepthReuseFrameState& 
 	return (FrameGap >= Interval) && ((Current.CurrentFrameNumber % Interval) == CascadeOffset);
 }
 
-void FCSMSceneExtension::InitExtension(FScene& InScene)
+FShadowSceneExtension::~FShadowSceneExtension() = default;
+
+void FShadowSceneExtension::ApplyWorldOffset(const FVector& Offset)
+{
+	for (const TRefCountPtr<FProjectedShadowInfo>& Preshadow : CachedPreshadows)
+	{
+		Preshadow->PreShadowTranslation -= Offset;
+		Preshadow->ShadowBounds.Center += Offset;
+	}
+}
+
+void FShadowSceneExtension::ReleaseCachedPreshadow(int32 CachedPreshadowIndex)
+{
+	const FProjectedShadowInfo& CachedShadow = *CachedPreshadows[CachedPreshadowIndex];
+	verify(PreshadowCacheLayout.RemoveElement(
+		CachedShadow.X,
+		CachedShadow.Y,
+		CachedShadow.ResolutionX + CachedShadow.BorderSize * 2,
+		CachedShadow.ResolutionY + CachedShadow.BorderSize * 2));
+	CachedPreshadows.RemoveAt(CachedPreshadowIndex);
+}
+
+void FShadowSceneExtension::InitExtension(FScene& InScene)
 {
 	// Prime so the first sweep doesn't read as a layout change and drop caches populated earlier in that same frame.
 	LastSweptStateIndex = GetCSMDepthReuseStateIndex();
 }
 
-ISceneExtensionUpdater* FCSMSceneExtension::CreateUpdater()
+ISceneExtensionUpdater* FShadowSceneExtension::CreateUpdater()
 {
 	return new FUpdater(*this);
 }
 
-void FCSMSceneExtension::RemoveExpiredCacheEntries(float CurrentRealTime)
+void FShadowSceneExtension::RemoveExpiredCacheEntries(float CurrentRealTime)
 {
 	for (TMap<SceneData::FLightId, TArray<FCachedShadowMapData>>::TIterator CachedShadowMapIt(CachedShadowMaps); CachedShadowMapIt; ++CachedShadowMapIt)
 	{
@@ -383,7 +404,7 @@ void FCSMSceneExtension::RemoveExpiredCacheEntries(float CurrentRealTime)
 #endif
 }
 
-int64 FCSMSceneExtension::GetCSMDepthReuseAtlasesSize() const
+int64 FShadowSceneExtension::GetCSMDepthReuseAtlasesSize() const
 {
 	// Slots of a split cascade reference the same atlas texture, so dedupe by target rather than summing per slot.
 	TSet<const IPooledRenderTarget*> CountedTargets;
@@ -408,7 +429,7 @@ int64 FCSMSceneExtension::GetCSMDepthReuseAtlasesSize() const
 	return TotalSize;
 }
 
-int64 FCSMSceneExtension::GetCachedWholeSceneShadowMapsSize() const
+int64 FShadowSceneExtension::GetCachedWholeSceneShadowMapsSize() const
 {
 	int64 CachedShadowmapMemory = 0;
 
@@ -428,19 +449,19 @@ int64 FCSMSceneExtension::GetCachedWholeSceneShadowMapsSize() const
 	return CachedShadowmapMemory;
 }
 
-TArray<FCachedShadowMapData>* FCSMSceneExtension::GetCachedShadowMapDatas(SceneData::FLightId SceneLightId) const
+TArray<FCachedShadowMapData>* FShadowSceneExtension::GetCachedShadowMapDatas(SceneData::FLightId SceneLightId) const
 {
 	return CachedShadowMaps.Find(SceneLightId);
 }
 
-FCachedShadowMapData& FCSMSceneExtension::GetCachedShadowMapDataRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
+FCachedShadowMapData& FShadowSceneExtension::GetCachedShadowMapDataRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
 {
 	TArray<FCachedShadowMapData>& CachedShadowMapDatas = CachedShadowMaps.FindChecked(SceneLightId);
 	checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas.Num());
 	return CachedShadowMapDatas[ShadowMapIndex];
 }
 
-const FCachedShadowMapData* FCSMSceneExtension::GetCachedShadowMapData(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
+const FCachedShadowMapData* FShadowSceneExtension::GetCachedShadowMapData(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
 {
 	const TArray<FCachedShadowMapData>* CachedShadowMapDatas = CachedShadowMaps.Find(SceneLightId);
 	if (CachedShadowMapDatas && ShadowMapIndex >= 0 && ShadowMapIndex < CachedShadowMapDatas->Num())
@@ -450,19 +471,19 @@ const FCachedShadowMapData* FCSMSceneExtension::GetCachedShadowMapData(SceneData
 	return nullptr;
 }
 
-TArray<FCSMDepthReuse>* FCSMSceneExtension::GetCSMDepthReuseData(SceneData::FLightId SceneLightId) const
+TArray<FCSMDepthReuse>* FShadowSceneExtension::GetCSMDepthReuseData(SceneData::FLightId SceneLightId) const
 {
 	return CSMDepthReuseData.Find(SceneLightId);
 }
 
-FCSMDepthReuse& FCSMSceneExtension::GetCSMDepthReuseRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
+FCSMDepthReuse& FShadowSceneExtension::GetCSMDepthReuseRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
 {
 	TArray<FCSMDepthReuse>& CSMDepthReuseDatas = CSMDepthReuseData.FindChecked(SceneLightId);
 	checkSlow(ShadowMapIndex >= 0 && ShadowMapIndex < CSMDepthReuseDatas.Num());
 	return CSMDepthReuseDatas[ShadowMapIndex];
 }
 
-const FCSMDepthReuse* FCSMSceneExtension::GetCSMDepthReuse(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
+const FCSMDepthReuse* FShadowSceneExtension::GetCSMDepthReuse(SceneData::FLightId SceneLightId, int32 ShadowMapIndex) const
 {
 	const TArray<FCSMDepthReuse>* CSMDepthReuseDatas = CSMDepthReuseData.Find(SceneLightId);
 	if (CSMDepthReuseDatas && ShadowMapIndex >= 0 && ShadowMapIndex < CSMDepthReuseDatas->Num())
@@ -473,7 +494,7 @@ const FCSMDepthReuse* FCSMSceneExtension::GetCSMDepthReuse(SceneData::FLightId S
 }
 
 
-const FShadowDepthCaptureView* FCSMSceneExtension::GetCapturedView(SceneData::FLightId SceneLightId) const
+const FShadowDepthCaptureView* FShadowSceneExtension::GetCapturedView(SceneData::FLightId SceneLightId) const
 {
 	if (const FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(SceneLightId))
 	{
@@ -482,7 +503,7 @@ const FShadowDepthCaptureView* FCSMSceneExtension::GetCapturedView(SceneData::FL
 	return nullptr;
 }
 
-bool FCSMSceneExtension::IsShadowDepthFrozen(SceneData::FLightId SceneLightId) const
+bool FShadowSceneExtension::IsShadowDepthFrozen(SceneData::FLightId SceneLightId) const
 {
 	if (const FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(SceneLightId))
 	{
@@ -491,19 +512,19 @@ bool FCSMSceneExtension::IsShadowDepthFrozen(SceneData::FLightId SceneLightId) c
 	return false;
 }
 
-void FCSMSceneExtension::SetCapturedView(SceneData::FLightId SceneLightId, const FShadowDepthCaptureView& View) const
+void FShadowSceneExtension::SetCapturedView(SceneData::FLightId SceneLightId, const FShadowDepthCaptureView& View) const
 {
 	FShadowDepthCaptureState& State = CapturedViewStatePerLight.FindOrAdd(SceneLightId);
 	State.CapturedView = View;
 	State.bShadowDepthFrozen = false;
 }
 
-void FCSMSceneExtension::ClearCapturedView(SceneData::FLightId SceneLightId) const
+void FShadowSceneExtension::ClearCapturedView(SceneData::FLightId SceneLightId) const
 {
 	CapturedViewStatePerLight.Remove(SceneLightId);
 }
 
-void FCSMSceneExtension::NotifyCSMDepthRendered(SceneData::FLightId SceneLightId) const
+void FShadowSceneExtension::NotifyCSMDepthRendered(SceneData::FLightId SceneLightId) const
 {
 	if (FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(SceneLightId))
 	{
@@ -516,14 +537,14 @@ void FCSMSceneExtension::NotifyCSMDepthRendered(SceneData::FLightId SceneLightId
 	}
 }
 
-void FCSMSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
+void FShadowSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	// Invalidate cached shadows when a shadow-casting primitive is removed. CSMDepthReuse is deliberately not invalidated here - see the StateIndex doc.
-	FScene* ScenePtr = static_cast<FScene*>(&CSMScene.Scene);
+	FScene* ScenePtr = static_cast<FScene*>(&ShadowSceneExtension.Scene);
 
 	for (const FLightSceneInfo* LightSceneInfo : ScenePtr->DirectionalLights)
 	{
-		TArray<FCachedShadowMapData>* CachedShadowMapDatas = CSMScene.GetCachedShadowMapDatas(LightSceneInfo->Id);
+		TArray<FCachedShadowMapData>* CachedShadowMapDatas = ShadowSceneExtension.GetCachedShadowMapDatas(LightSceneInfo->Id);
 
 		if (CachedShadowMapDatas)
 		{
@@ -544,13 +565,13 @@ void FCSMSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, con
 	}
 }
 
-void FCSMSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+void FShadowSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
 {
 	// Resize primitive tracking bitmaps to match new scene size
-	FScene* ScenePtr = static_cast<FScene*>(&CSMScene.Scene);
+	FScene* ScenePtr = static_cast<FScene*>(&ShadowSceneExtension.Scene);
 	const int32 MaxPersistentPrimitiveIndex = ScenePtr->GetMaxPersistentPrimitiveIndex();
 
-	for (auto& Pair : CSMScene.CachedShadowMaps)
+	for (auto& Pair : ShadowSceneExtension.CachedShadowMaps)
 	{
 		for (FCachedShadowMapData& CachedShadowMapData : Pair.Value)
 		{
@@ -559,21 +580,35 @@ void FCSMSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, co
 	}
 }
 
-void FCSMSceneExtension::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+void FShadowSceneExtension::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
-	// Remove cached shadow maps and depth reuse data for removed lights
+	// Remove cached shadow maps, depth reuse data and cached preshadows for removed lights
 	for (SceneData::FLightId SceneLightId : LightSceneChangeSet.RemovedLightIds)
 	{
-		CSMScene.CachedShadowMaps.Remove(SceneLightId);
-		CSMScene.CSMDepthReuseData.Remove(SceneLightId);
-		CSMScene.CapturedViewStatePerLight.Remove(SceneLightId);
+		ShadowSceneExtension.CachedShadowMaps.Remove(SceneLightId);
+		ShadowSceneExtension.CSMDepthReuseData.Remove(SceneLightId);
+		ShadowSceneExtension.CapturedViewStatePerLight.Remove(SceneLightId);
+	}
+
+	if (LightSceneChangeSet.RemovedLightIds.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 CachedShadowIndex = ShadowSceneExtension.CachedPreshadows.Num() - 1; CachedShadowIndex >= 0; CachedShadowIndex--)
+	{
+		const SceneData::FLightId LightId = ShadowSceneExtension.CachedPreshadows[CachedShadowIndex]->GetLightSceneInfo().Id;
+		if (LightSceneChangeSet.RemovedLightsMask[LightId])
+		{
+			ShadowSceneExtension.ReleaseCachedPreshadow(CachedShadowIndex);
+		}
 	}
 }
 
-void FCSMSceneExtension::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+void FShadowSceneExtension::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	// The captured views ride the light state stream entities, written with the light's id once FLightSceneExtension has bound it.
-	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&CSMScene.Scene);
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&ShadowSceneExtension.Scene);
 	if (!Consumer)
 	{
 		return;
@@ -585,15 +620,34 @@ void FCSMSceneExtension::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, c
 		if (View.IsValid())
 		{
 			// A request seen again (the component reported dirty without a new write) must not unfreeze its capture.
-			const FShadowDepthCaptureView* CapturedView = CSMScene.GetCapturedView(SceneLightId);
+			const FShadowDepthCaptureView* CapturedView = ShadowSceneExtension.GetCapturedView(SceneLightId);
 			if (!CapturedView || CapturedView->RequestId != View.RequestId)
 			{
-				CSMScene.SetCapturedView(SceneLightId, View);
+				ShadowSceneExtension.SetCapturedView(SceneLightId, View);
 			}
 		}
 		else
 		{
-			CSMScene.ClearCapturedView(SceneLightId);
+			ShadowSceneExtension.ClearCapturedView(SceneLightId);
 		}
 	});
+}
+
+IMPLEMENT_SCENE_EXTENSION(FShadowSceneExtension);
+
+ISceneExtensionRenderer* FShadowSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
+	return SceneRenderer ? new FRenderer(*SceneRenderer) : nullptr;
+}
+
+FShadowSceneExtension::FRenderer::FRenderer(FSceneRenderer& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+	, SceneRenderer(InSceneRenderer)
+{
+}
+
+void FShadowSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
+{
+	UE::Renderer::ShadowFrustums::RespondToEndpointRequests(GraphBuilder, SceneRenderer, ShadowFrustumsCache);
 }

@@ -15,7 +15,7 @@
 #include "ClearQuad.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ScreenSpaceShadows.h"
 #include "Shadows/FirstPersonSelfShadow.h"

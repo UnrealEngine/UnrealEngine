@@ -9,7 +9,6 @@
 #include "Engine/TextureLightProfile.h"
 #include "PostProcess/ACESUtils.h"
 #include "ShadowDepthCaptureView.h"
-#include "Shadows/CSMSceneExtension.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "HAL/PlatformFileManager.h"
 #include "Stats/Stats.h"
@@ -147,6 +146,7 @@
 
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "Shadows/ShadowScene.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "VariableRateShadingImageManager.h"
 #include "StateStream/StateStreamPrimitiveUtils.h"
@@ -662,7 +662,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
 #endif
 ,	GPUScene(*this)
-,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	PrecomputedVisibilityHandler(NULL)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
 ,	bIsEditorScene(bInIsEditorScene)
@@ -2540,12 +2539,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 
 	GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().ApplyWorldOffset(InOffset);
 
-	// Cached preshadows
-	for (auto It = CachedPreshadows.CreateIterator(); It; ++It)
-	{
-		(*It)->PreShadowTranslation-= InOffset;
-		(*It)->ShadowBounds.Center+= InOffset;
-	}
+	GetExtension<FShadowSceneExtension>().ApplyWorldOffset(InOffset);
 
 	// Wind sources
 	GetExtension<FWindSceneExtension>().ApplyWorldOffset(InOffset);

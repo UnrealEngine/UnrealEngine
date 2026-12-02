@@ -23,7 +23,7 @@
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "ScenePrivate.h"
-#include "Shadows/CSMSceneExtension.h"
+#include "Shadows/ShadowSceneExtension.h"
 #include "ShadowDepthCaptureView.h"
 #include "StateStream/StateStreamGameInterface.h"
 #include "UObject/Package.h"
@@ -258,7 +258,7 @@ bool FLightStateStreamDirectionalTest::RunTest(const FString& Parameters)
 
 	// Coronado's CSM capture view rides the light's entity.
 	const SceneData::FLightId LightId = Light->SceneProxy->GetLightSceneInfo()->Id;
-	const FCSMSceneExtension& CSMSceneExtension = LightWorld.Scene->GetExtension<FCSMSceneExtension>();
+	const FShadowSceneExtension& CSMSceneExtension = LightWorld.Scene->GetExtension<FShadowSceneExtension>();
 	FShadowDepthCaptureView View;
 	View.WorldToView = FMatrix::Identity;
 	View.ViewToClip = FMatrix::Identity;
