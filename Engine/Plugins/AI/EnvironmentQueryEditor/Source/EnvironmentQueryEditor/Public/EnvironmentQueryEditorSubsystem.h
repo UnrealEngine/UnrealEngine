@@ -8,6 +8,43 @@
 
 class UEnvironmentQueryGraphNode;
 class UEnvQuery;
+class UEnvQueryTest;
+
+/** The Preview row of an EQS test's details: its scoring curve with the filter and clamp marks. */
+USTRUCT(meta = (PythonType))
+struct FEnvQueryScoringPreview
+{
+	GENERATED_BODY()
+
+	/** Normalized score at evenly spaced normalized test values from 0 to 1; 21 samples for the built-in equations. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<float> Samples;
+
+	/** The filter and clamp positions are the fixed illustrations the panel draws (0.2, 0.8, 0.3, 0.7), not the test's values. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bShowFilterLow = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FilterLow = 0.f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bShowFilterHigh = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FilterHigh = 0.f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bShowClampMin = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float ClampMin = 0.f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bShowClampMax = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float ClampMax = 0.f;
+};
 
 /**
  * Editor operations on Environment Query (EQS) assets for scripts. Options and tests are the query graph nodes the EQS editor
@@ -46,4 +83,12 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
 	ENVIRONMENTQUERYEDITOR_API UEnvironmentQueryGraphNode* CopyTest(UEnvironmentQueryGraphNode* Test, UEnvironmentQueryGraphNode* TargetOption, int32 Index = -1);
+
+	/**
+	 * The Preview row of a test's details, computed from the test's scoring settings on every call: the curve, and the filter and clamp marks.
+	 * For a test that was just created it is the curve the details draw after the first edit of a scoring setting; until then they draw none.
+	 * @param Test an EQS test instance, such as EnvironmentQueryToolset.GetTestInstance returns.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
+	ENVIRONMENTQUERYEDITOR_API FEnvQueryScoringPreview GetScoringPreview(UEnvQueryTest* Test) const;
 };

@@ -4,6 +4,7 @@
 
 #include "EdGraphUtilities.h"
 #include "EnvironmentQuery/EnvQuery.h"
+#include "EnvironmentQuery/EnvQueryTest.h"
 #include "EnvironmentQueryGraph.h"
 #include "EnvironmentQueryGraphNode_Option.h"
 #include "EnvironmentQueryGraphNode_Root.h"
@@ -344,6 +345,87 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryEditorSubsystem::CopyTest(UEnvironm
 
 	FinishGraphEdit(*TargetGraph);
 	return NewTest;
+}
+
+FEnvQueryScoringPreview UEnvironmentQueryEditorSubsystem::GetScoringPreview(UEnvQueryTest* Test) const
+{
+	using namespace UE::EnvironmentQueryEditor::Private;
+
+	FEnvQueryScoringPreview Preview;
+	if (Test == nullptr || Test->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		RaiseScriptError(FString::Printf(TEXT("GetScoringPreview needs a test instance of an Environment Query (see EnvironmentQueryToolset.GetTestInstance); got %s"),
+			Test ? *FString::Printf(TEXT("the class default object of %s"), *Test->GetClass()->GetName()) : TEXT("None")));
+		return Preview;
+	}
+
+	// a copy of UEnvQueryTest::UpdatePreviewData (EnvQueryTest.cpp) writing into Preview, so the read leaves the test's PreviewData alone
+	constexpr int32 NumSamples = FEnvQueryTestScoringPreview::DefaultSamplesCount;
+	Preview.Samples.Reserve(NumSamples);
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+	{
+		const float Value = static_cast<float>(SampleIndex) / (NumSamples - 1);
+		switch (Test->ScoringEquation)
+		{
+		case EEnvTestScoreEquation::Linear:
+			Preview.Samples.Add(Value);
+			break;
+		case EEnvTestScoreEquation::Square:
+			Preview.Samples.Add(FMath::Square(Value));
+			break;
+		case EEnvTestScoreEquation::InverseLinear:
+			Preview.Samples.Add(1.f - Value);
+			break;
+		case EEnvTestScoreEquation::SquareRoot:
+			Preview.Samples.Add(FMath::Sqrt(Value));
+			break;
+		case EEnvTestScoreEquation::Constant:
+			Preview.Samples.Add(0.5f);
+			break;
+		default:
+			RaiseScriptError(FString::Printf(TEXT("GetScoringPreview: %s has an unknown scoring equation (%d)"), *Test->GetName(), Test->ScoringEquation.GetIntValue()));
+			return FEnvQueryScoringPreview();
+		}
+	}
+
+	const bool bInversed = Test->ScoringFactor.GetValue() < 0.0f;
+	if (bInversed)
+	{
+		for (float& Sample : Preview.Samples)
+		{
+			Sample = 1.f - Sample;
+		}
+	}
+
+	Preview.bShowClampMin = (Test->ClampMinType != EEnvQueryTestClamping::None);
+	Preview.bShowClampMax = (Test->ClampMaxType != EEnvQueryTestClamping::None);
+	const bool bCanFilter = (Test->TestPurpose != EEnvTestPurpose::Score);
+	Preview.bShowFilterHigh = ((Test->FilterType == EEnvTestFilterType::Maximum) || (Test->FilterType == EEnvTestFilterType::Range)) && bCanFilter;
+	Preview.bShowFilterLow = ((Test->FilterType == EEnvTestFilterType::Minimum) || (Test->FilterType == EEnvTestFilterType::Range)) && bCanFilter;
+
+	Preview.FilterLow = 0.2f;
+	Preview.FilterHigh = 0.8f;
+	Preview.ClampMin = (Test->ClampMinType == EEnvQueryTestClamping::FilterThreshold) ? Preview.FilterLow : 0.3f;
+	Preview.ClampMax = (Test->ClampMaxType == EEnvQueryTestClamping::FilterThreshold) ? Preview.FilterHigh : 0.7f;
+
+	if (Preview.bShowClampMin)
+	{
+		const int32 FixedIdx = FMath::RoundToInt(Preview.ClampMin * (Preview.Samples.Num() - 1));
+		for (int32 Idx = 0; Idx < FixedIdx; Idx++)
+		{
+			Preview.Samples[Idx] = Preview.Samples[FixedIdx];
+		}
+	}
+
+	if (Preview.bShowClampMax)
+	{
+		const int32 FixedIdx = FMath::RoundToInt(Preview.ClampMax * (Preview.Samples.Num() - 1));
+		for (int32 Idx = FixedIdx + 1; Idx < Preview.Samples.Num(); Idx++)
+		{
+			Preview.Samples[Idx] = Preview.Samples[FixedIdx];
+		}
+	}
+	return Preview;
 }
 
 #undef LOCTEXT_NAMESPACE
