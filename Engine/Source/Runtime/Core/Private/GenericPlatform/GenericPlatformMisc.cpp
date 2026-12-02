@@ -1190,7 +1190,11 @@ void FGenericPlatformMisc::CreateGuid(FGuid& Guid)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FGenericPlatformMisc_CreateGuid);
 
-	Guid = FGuid::NewGuidFromRandom();
+	FPlatformMisc::GetFastRandomBytes(&Guid, sizeof(Guid));
+
+	// Set the version 4 and variant bits. RFC 9562 § 5.4.
+	Guid[1] = (Guid[1] & 0xffff0fff) | 0x00004000;
+	Guid[2] = (Guid[2] & 0x3fffffff) | 0x80000000;
 }
 
 void FGenericPlatformMisc::GetFastRandomBytes(void* Dest, SIZE_T Size)

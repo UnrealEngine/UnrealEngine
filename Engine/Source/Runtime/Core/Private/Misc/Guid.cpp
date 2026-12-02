@@ -7,12 +7,10 @@
 #include "Containers/StaticArray.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformString.h"
-#include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
 #include "Hash/Blake3.h"
 #include "Math/Int128.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/AssertionMacros.h"
 #include "Misc/Base64.h"
 #include "Misc/ByteSwap.h"
 #include "Misc/CString.h"
@@ -25,8 +23,6 @@
 #include "Serialization/StructuredArchiveSlots.h"
 #include "Templates/AlignmentTemplates.h"
 #include "UObject/PropertyPortFlags.h"
-
-#include <atomic>
 
 static const char CharsLUTLower[36] =
 {
@@ -326,68 +322,6 @@ FGuid FGuid::NewGuid()
 	FPlatformMisc::CreateGuid(Result);
 
 	return Result;
-}
-
-namespace UE::Core::Private
-{
-	// Holds the timestamp of the last GUID that NewGuidFromTimeAndRandom() made, as milliseconds shifted left 12 bits plus the fraction.
-	// Fills a cache line of its own, so updates to it do not slow access to other globals.
-	struct alignas(PLATFORM_CACHE_LINE_SIZE) FLastGuidTimestamp
-	{
-		std::atomic<uint64> Value{0};
-	};
-	static FLastGuidTimestamp GLastGuidTimestamp;
-}
-
-// FPlatformMisc::CreateGuid() can call NewGuidFromRandom() and NewGuidFromTimeAndRandom(), so they must not call anything that creates
-// a GUID.
-FGuid FGuid::NewGuidFromRandom()
-{
-	FGuid Guid;
-	FPlatformMisc::GetFastRandomBytes(&Guid, sizeof(Guid));
-
-	// Set the version 4 and variant bits. RFC 9562 § 5.4.
-	Guid.B = (Guid.B & 0xffff0fff) | 0x00004000;
-	Guid.C = (Guid.C & 0x3fffffff) | 0x80000000;
-	return Guid;
-}
-
-FGuid FGuid::NewGuidFromTimeAndRandom()
-{
-	const int64 UnixNanoseconds = FPlatformTime::UnixTimeNanoseconds();
-	// ensureMsgf() reports only once per call site and sets its reported flag before reporting, so a GUID made while reporting is not reported again.
-	if (!ensureMsgf(UnixNanoseconds >= 0,
-		TEXT("The system clock is invalid: it cannot be read or is set before 1970. Set the system clock to the correct time.")))
-	{
-		return FGuid();
-	}
-	uint32 Random[2];
-	FPlatformMisc::GetFastRandomBytes(Random, sizeof(Random));
-
-	// The 12 bits after the millisecond timestamp hold the fraction of the millisecond in 1/4096ths. RFC 9562 § 6.2, method 3.
-	constexpr uint64 NanosecondsPerMillisecond = 1'000'000;
-	const uint64 Milliseconds = static_cast<uint64>(UnixNanoseconds) / NanosecondsPerMillisecond;
-	const uint64 Fraction = (static_cast<uint64>(UnixNanoseconds) % NanosecondsPerMillisecond) * 4096 / NanosecondsPerMillisecond;
-	const uint64 ClockTimestamp = (Milliseconds << 12) | Fraction;
-
-	// Each GUID takes a timestamp past the last one, even when the clock has not advanced or has stepped back.
-	uint64 Last = UE::Core::Private::GLastGuidTimestamp.Value.load(std::memory_order_relaxed);
-	uint64 Timestamp;
-	do
-	{
-		Timestamp = FMath::Max(ClockTimestamp, Last + 1);
-	}
-	while (!UE::Core::Private::GLastGuidTimestamp.Value.compare_exchange_weak(Last, Timestamp, std::memory_order_relaxed));
-
-	// The millisecond part of the timestamp fills A and the high half of B, the version and the 12-bit fraction fill the low half of B,
-	// and the variant and random bits fill C and D. RFC 9562 § 5.7.
-	constexpr uint32 Version = 7;
-	constexpr uint32 Variant = 0b10;
-	return FGuid(
-		static_cast<uint32>(Timestamp >> 28),
-		(static_cast<uint32>(Timestamp >> 12) << 16) | (Version << 12) | static_cast<uint32>(Timestamp & 0xfff),
-		(Random[0] & 0x3fffffff) | (Variant << 30),
-		Random[1]);
 }
 
 FGuid FGuid::NewDeterministicGuid(FStringView ObjectPath, uint64 Seed)

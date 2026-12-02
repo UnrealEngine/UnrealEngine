@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
@@ -79,12 +78,6 @@ struct FGenericPlatformTime
 	/** Returns the UTC time. */
 	static CORE_API void UtcTime( int32& Year, int32& Month, int32& DayOfWeek, int32& Day, int32& Hour, int32& Min, int32& Sec, int32& MSec );
 #endif
-
-	/**
-	 * Returns the wall-clock time in nanoseconds since the Unix epoch. Thread-safe.
-	 * The value can step when the system clock is set. Returns a negative value if the clock cannot be read or is set before 1970.
-	 */
-	[[nodiscard]] AUTORTFM_OPEN static CORE_API int64 UnixTimeNanoseconds();
 
 	/**
 	 * Get the system date

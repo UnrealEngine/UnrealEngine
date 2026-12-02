@@ -95,15 +95,6 @@ struct FFiletimeMisc
 	}
 };
 
-int64 FWindowsPlatformTime::UnixTimeNanoseconds()
-{
-	// FILETIME counts 100-nanosecond intervals since 1601-01-01.
-	constexpr int64 UnixEpochAsFileTime = 116'444'736'000'000'000;
-	FILETIME Time;
-	GetSystemTimePreciseAsFileTime(&Time);
-	return (static_cast<int64>(FFiletimeMisc::TicksFromFileTime(Time)) - UnixEpochAsFileTime) * 100;
-}
-
 
 bool FWindowsPlatformTime::UpdateCPUTime( float /*DeltaTime*/ )
 {
