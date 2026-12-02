@@ -162,6 +162,25 @@ bool UMetaHumanCharacterPalette::K2_TryAddItemFromWardrobeItem(FName SlotName, U
 		return false;
 	}
 
+	if (WardrobeItem && WardrobeItem->IsExternal())
+	{
+		const FSoftObjectPath WardrobeItemPath(WardrobeItem);
+		const FMetaHumanCharacterPaletteItem* ExistingItem = Items.FindByPredicate(
+			[SlotName, &WardrobeItemPath](const FMetaHumanCharacterPaletteItem& Item)
+			{
+				return Item.SlotName == SlotName
+					&& Item.WardrobeItem
+					&& Item.WardrobeItem->IsExternal()
+					&& FSoftObjectPath(Item.WardrobeItem) == WardrobeItemPath;
+			});
+
+		if (ExistingItem)
+		{
+			OutNewItemKey = ExistingItem->GetItemKey();
+			return true;
+		}
+	}
+
 	return TryAddItemFromWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
 }
 

@@ -498,6 +498,66 @@ bool FMetaHumanCharacterCollectionTest::RunTest(const FString& InParams)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMetaHumanCharacterCollectionScriptAddWardrobeItemTest,
+	"MetaHuman.Creator.Collection.ScriptAddWardrobeItemReusesExistingItem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterCollectionScriptAddWardrobeItemTest::RunTest(const FString& InParams)
+{
+	const FName SlotA("A");
+	const FName SlotB("B");
+
+	// A Collection that isn't an asset, like a character's internal collection, which scripts edit directly
+	UMetaHumanCollection* Collection = NewObject<UMetaHumanCollection>();
+
+	UMetaHumanCharacterPipelineSpecification* Spec = NewObject<UMetaHumanCharacterPipelineSpecification>();
+	UMetaHumanCharacterEditorPipelineSpecification* EditorSpec = NewObject<UMetaHumanCharacterEditorPipelineSpecification>();
+	for (const FName SlotName : { SlotA, SlotB })
+	{
+		Spec->Slots.Add(SlotName);
+		EditorSpec->SlotEditorData.Add(SlotName).SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+	}
+
+	UMetaHumanCharacterTestPipeline* Pipeline = NewObject<UMetaHumanCharacterTestPipeline>();
+	Pipeline->SetSpecification(Spec);
+	Collection->SetPipeline(Pipeline);
+	CastChecked<UMetaHumanCharacterTestEditorPipeline>(Pipeline->GetMutableEditorPipeline())->SetSpecification(EditorSpec);
+
+	// Outered to a package, so the Wardrobe Item is external
+	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage());
+	WardrobeItem->PrincipalAsset = FSoftObjectPath(NewObject<USkeletalMesh>());
+	UMetaHumanWardrobeItem* OtherWardrobeItem = NewObject<UMetaHumanWardrobeItem>(GetTransientPackage());
+	OtherWardrobeItem->PrincipalAsset = FSoftObjectPath(NewObject<USkeletalMesh>());
+	UTEST_TRUE("The test Wardrobe Item is external", WardrobeItem->IsExternal());
+
+	FMetaHumanPaletteItemKey FirstKey;
+	UTEST_TRUE("The script add adds a new Wardrobe Item", Collection->K2_TryAddItemFromWardrobeItem(SlotA, WardrobeItem, FirstKey));
+	UTEST_EQUAL("The first script add creates one item", Collection->GetItems().Num(), 1);
+
+	FMetaHumanPaletteItemKey RepeatKey;
+	UTEST_TRUE("Adding the same Wardrobe Item to the same slot again succeeds", Collection->K2_TryAddItemFromWardrobeItem(SlotA, WardrobeItem, RepeatKey));
+	UTEST_TRUE("Adding it again returns the existing item's key", RepeatKey == FirstKey);
+	UTEST_EQUAL("Adding it again doesn't add an item", Collection->GetItems().Num(), 1);
+
+	FMetaHumanPaletteItemKey OtherSlotKey;
+	UTEST_TRUE("The same Wardrobe Item can be added to another slot", Collection->K2_TryAddItemFromWardrobeItem(SlotB, WardrobeItem, OtherSlotKey));
+	UTEST_FALSE("The item in another slot gets its own key", OtherSlotKey == FirstKey);
+	UTEST_EQUAL("Adding to another slot adds an item", Collection->GetItems().Num(), 2);
+
+	FMetaHumanPaletteItemKey OtherItemKey;
+	UTEST_TRUE("A different Wardrobe Item can be added to the same slot", Collection->K2_TryAddItemFromWardrobeItem(SlotA, OtherWardrobeItem, OtherItemKey));
+	UTEST_FALSE("A different Wardrobe Item gets its own key", OtherItemKey == FirstKey);
+	UTEST_EQUAL("Adding a different Wardrobe Item adds an item", Collection->GetItems().Num(), 3);
+
+	FMetaHumanPaletteItemKey NativeKey;
+	UTEST_TRUE("The native add still adds another variation", Collection->TryAddItemFromWardrobeItem(SlotA, WardrobeItem, NativeKey));
+	UTEST_FALSE("The native add's variation has its own key", NativeKey == FirstKey);
+	UTEST_EQUAL("The native add adds an item", Collection->GetItems().Num(), 4);
+
+	return true;
+}
+
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(
 	FMetaHumanCollectionPostAssemblyParameterWritebackTest,
 	"MetaHuman.Creator.Collection.PostAssemblyParameters",

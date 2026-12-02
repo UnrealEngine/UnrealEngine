@@ -96,8 +96,12 @@ public:
 	 * Adds a Wardrobe Item to the palette. 
 	 * 
 	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
-	 * another palette. 
-	 * 
+	 * another palette.
+	 *
+	 * If the slot already holds an item added from this Wardrobe Item, no item is added and the
+	 * existing item's key is returned, so a script can safely call this again. Palettes that import
+	 * Wardrobe Items as their own copies are the exception: each call imports another copy.
+	 *
 	 * Refuses Collection assets and editing session staged copies. Use the session handle's
 	 * AddWardrobeItem for those.
 	 */
