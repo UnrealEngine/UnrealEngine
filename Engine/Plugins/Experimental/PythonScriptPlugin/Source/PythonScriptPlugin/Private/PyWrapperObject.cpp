@@ -4,6 +4,7 @@
 #include "PyWrapperOwnerContext.h"
 #include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PythonScriptPlugin.h"
 #include "PyGIL.h"
 #include "PyCore.h"
 #include "PyUtil.h"
@@ -804,6 +805,17 @@ PyTypeObject InitializePyWrapperObjectType()
 			return PyUnicode_FromFormat("<Object '%s' (%p) Class '%s'>", TCHAR_TO_UTF8(*InSelf->ObjectInstance->GetPathName()), InSelf->ObjectInstance.Get(), TCHAR_TO_UTF8(*InSelf->ObjectInstance->GetClass()->GetName()));
 		}
 
+		static PyObject* GetAttro(FPyWrapperObject* InSelf, PyObject* InAttrName)
+		{
+			// A ScriptMethod appears on its type once the library declaring it is wrapped, which may not have happened yet
+			PyObject* Value = PyObject_GenericGetAttr((PyObject*)InSelf, InAttrName);
+			if (!Value && PyErr_ExceptionMatches(PyExc_AttributeError))
+			{
+				Value = FPythonScriptPlugin::ResolveMissingUnrealMethod((PyObject*)InSelf, InAttrName, FPyWrapperObjectMetaData::GetClass(InSelf));
+			}
+			return Value;
+		}
+
 		static PyUtil::FPyHashType Hash(FPyWrapperObject* InSelf)
 		{
 			if (!FPyWrapperObject::ValidateInternalState(InSelf))
@@ -1324,6 +1336,7 @@ PyTypeObject InitializePyWrapperObjectType()
 	PyType.tp_str = (reprfunc)&FFuncs::Str;
 	PyType.tp_repr = (reprfunc)&FFuncs::Str;
 	PyType.tp_hash = (hashfunc)&FFuncs::Hash;
+	PyType.tp_getattro = (getattrofunc)&FFuncs::GetAttro;
 
 	PyType.tp_methods = PyMethods;
 

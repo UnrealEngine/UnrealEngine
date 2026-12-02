@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.UHT.Serialization;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
@@ -53,6 +55,13 @@ internal sealed class UhtClassManifestExporter
 					manifest.Structs.Sort(System.StringComparer.Ordinal);
 					manifest.Enums.Sort(System.StringComparer.Ordinal);
 					manifest.Delegates.Sort(System.StringComparer.Ordinal);
+					foreach (SortedDictionary<string, List<string>> methods in manifest.ScriptMethods.Values)
+					{
+						foreach (List<string> libraries in methods.Values)
+						{
+							libraries.Sort(System.StringComparer.Ordinal);
+						}
+					}
 					// Always written, even when empty: an EMPTY entry is authoritative ("this
 					// module defines no reflected types"), and skipping the write would leave a
 					// stale file from an earlier header set for the aggregation to trust.
@@ -97,6 +106,9 @@ internal sealed class UhtClassManifestExporter
 					? $"{owner.EngineName}:{functionType.EngineName}"
 					: functionType.EngineName);
 				break;
+			case UhtFunction functionType when functionType.Outer is UhtClass && functionType.MetaData.ContainsKey(ScriptMethodMetaDataKey):
+				CollectScriptMethod(manifest, functionType);
+				break;
 			default:
 				break;
 		}
@@ -104,6 +116,66 @@ internal sealed class UhtClassManifestExporter
 		foreach (UhtType child in type.Children)
 		{
 			Collect(manifest, child);
+		}
+	}
+
+	private const string ScriptMethodMetaDataKey = "ScriptMethod";
+
+	private static void CollectScriptMethod(UhtModuleClasses manifest, UhtFunction function)
+	{
+		// Only static functions can be hoisted, onto the type of their first input parameter, as the script layer does
+		if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
+		{
+			return;
+		}
+		UhtType? targetType = null;
+		foreach (UhtProperty parameter in function.ParameterProperties.Span)
+		{
+			bool isOutput = parameter.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && !parameter.PropertyFlags.HasAnyFlags(EPropertyFlags.ConstParm);
+			if (parameter.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) || (isOutput && !parameter.PropertyFlags.HasAnyFlags(EPropertyFlags.ReferenceParm)))
+			{
+				continue;
+			}
+			targetType = parameter switch
+			{
+				UhtObjectPropertyBase objectProperty => objectProperty.Class,
+				UhtStructProperty structProperty => structProperty.ScriptStruct,
+				_ => null,
+			};
+			break;
+		}
+		if (targetType == null)
+		{
+			return;
+		}
+
+		string names = function.MetaData.GetValueOrDefault(ScriptMethodMetaDataKey);
+		if (String.IsNullOrWhiteSpace(names))
+		{
+			names = function.MetaData.GetValueOrDefault(UhtNames.ScriptName);
+		}
+		if (String.IsNullOrWhiteSpace(names))
+		{
+			names = function.EngineName;
+		}
+
+		if (!manifest.ScriptMethods.TryGetValue(targetType.EngineName, out SortedDictionary<string, List<string>>? methods))
+		{
+			methods = new(System.StringComparer.Ordinal);
+			manifest.ScriptMethods.Add(targetType.EngineName, methods);
+		}
+		string libraryName = ((UhtClass)function.Outer!).EngineName;
+		foreach (string name in names.Split(';', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries))
+		{
+			if (!methods.TryGetValue(name, out List<string>? libraries))
+			{
+				libraries = [];
+				methods.Add(name, libraries);
+			}
+			if (!libraries.Contains(libraryName))
+			{
+				libraries.Add(libraryName);
+			}
 		}
 	}
 

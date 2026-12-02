@@ -55,4 +55,12 @@ public sealed class UhtModuleClasses
 	/// under their engine name and have no entry.
 	/// </summary>
 	public SortedDictionary<string, string> ScriptNames { get; } = new(System.StringComparer.Ordinal);
+
+	/// <summary>
+	/// The module's extension methods: static functions with ScriptMethod meta-data, which script layers expose as
+	/// methods of their first parameter's type. Keyed by that type's engine name (a class or struct of any module),
+	/// then by each name the function is exposed under as authored (every ScriptMethod entry, else every ScriptName
+	/// entry, else its engine name), mapped to the engine names of the module's classes declaring it.
+	/// </summary>
+	public SortedDictionary<string, SortedDictionary<string, List<string>>> ScriptMethods { get; } = new(System.StringComparer.Ordinal);
 }

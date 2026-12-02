@@ -17,6 +17,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/OutputDeviceNull.h"
 #include "Misc/StringBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/Stack.h"
 #include "UObject/Package.h"
@@ -291,6 +292,8 @@ void FGeneratedWrappedDynamicMethodsMixinBase::AddDynamicMethodImpl(FGeneratedWr
 	{
 		FPyScopedGIL GIL;
 		FPyMethodWithClosureDef::AddMethod(&DynamicMethod->PyMethod, InPyType);
+		// The type may already be in use, with a lookup of this name cached as a miss
+		PyType_Modified(InPyType);
 	}
 }
 
@@ -3250,6 +3253,21 @@ FString PythonizeValue(const FProperty* InProp, const void* InPropValue, const E
 
 FString PythonizeDefaultValue(const FProperty* InProp, const FString& InDefaultValue, const EPythonizeFlags InFlags)
 {
+	// Printing the value means constructing one, and a struct constructor is its module's code, which can expect state
+	// its StartupModule sets up. A struct can be registered while its module never started: commonly in a monolithic
+	// host that links in modules it doesn't start, and in a modular one for a DLL loaded only as another DLL's import.
+	// Then print it default-constructed, which reads no value and stays valid Python in docstrings and stubs alike.
+	if (const FStructProperty* StructProp = CastField<FStructProperty>(InProp))
+	{
+		FNameBuilder PackageName(StructProp->Struct->GetOutermost()->GetFName());
+		if (FPackageName::IsScriptPackage(PackageName.ToView()) && !FModuleManager::Get().IsModuleLoaded(FPackageName::GetShortFName(PackageName.ToView())))
+		{
+			FString DefaultConstructed;
+			PythonizeStructValueImpl(StructProp->Struct, nullptr, InFlags | EPythonizeFlags::DefaultConstructStructs, DefaultConstructed);
+			return DefaultConstructed;
+		}
+	}
+
 	PyUtil::FPropValueOnScope PropValue(PyUtil::FConstPropOnScope::ExternalReference(InProp));
 	PyUtil::ImportDefaultValue(InProp, PropValue.GetValue(), InDefaultValue);
 	return PythonizeValue(InProp, PropValue.GetValue(), InFlags);

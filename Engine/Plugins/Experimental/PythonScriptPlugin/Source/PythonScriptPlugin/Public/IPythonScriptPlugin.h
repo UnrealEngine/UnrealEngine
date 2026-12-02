@@ -99,6 +99,19 @@ public:
 	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() = 0;
 
 	/**
+	 * Delegate asked when Python looks up an attribute that an instance of a wrapped native class or struct doesn't
+	 * have, for the function library classes whose static ScriptMethod functions Python would expose on that type
+	 * or one of its super types under that name. Python only adds such a method to its type once it wraps the class
+	 * declaring it, and that class may be in a module that hasn't started. Return those classes, starting their
+	 * modules first; Python wraps them and retries the lookup, which still raises the original AttributeError if
+	 * none exposes the name. Not asked for names starting with '_', and otherwise called under the same conditions
+	 * as OnResolveMissingUnrealName (game thread, GIL released, exact name, not while either is running). Unbound by
+	 * default, which leaves the miss an AttributeError; it has a single owner, the host process, which should check
+	 * IsBound before binding it.
+	 */
+	virtual FOnPythonResolveMissingUnrealMethod& OnResolveMissingUnrealMethod() = 0;
+
+	/**
 	 * Log an error for each native function that a struct names as its make/break ('HasNativeMake'/'HasNativeBreak'
 	 * meta-data) and that still hasn't been found, typically because its module isn't loaded; once per function. Python
 	 * does this once the PostEngineInit loading phase completes; a host that starts modules later can call it once they

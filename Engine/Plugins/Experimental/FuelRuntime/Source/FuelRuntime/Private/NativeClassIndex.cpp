@@ -40,6 +40,8 @@ namespace Private
 		TArray<FString> Enums;
 		TArray<FString> Delegates;
 		TMap<FString, FString> ScriptNames;
+		// Extension methods: target type engine name -> authored method name -> engine names of the declaring classes
+		TMap<FString, TMap<FString, TArray<FString>>> ScriptMethods;
 	};
 
 	// UHT name (prefix stripped; case-insensitive, as FString map keys are) -> modules that define it,
@@ -68,6 +70,34 @@ namespace Private
 	static TMap<FString, FEngineNameList, FDefaultSetAllocator, TCaseSensitiveKeyFuncs<FEngineNameList>> GScriptNameToEngineNames;
 	static TSet<FString> GEngineNamesWithScriptName;
 
+	// Script layers expose a method under a case-converted form of its authored name (snake_case for Python), so
+	// methods are keyed by the name with case and underscores folded away
+	static FString FoldScriptMethodName(FStringView Name)
+	{
+		FString Folded;
+		Folded.Reserve(Name.Len());
+		for (TCHAR Char : Name)
+		{
+			if (Char != TEXT('_'))
+			{
+				Folded.AppendChar(FChar::ToLower(Char));
+			}
+		}
+		return Folded;
+	}
+
+	static FString MakeScriptMethodKey(FStringView TargetTypeName, FStringView MethodName)
+	{
+		return FString(TargetTypeName) + TEXT(":") + FoldScriptMethodName(MethodName);
+	}
+
+	// "Target:foldedmethodname" (target type engine name case-sensitive) -> the classes that declare such a method,
+	// every module the manifests describe, loaded or not
+	static TMap<FString, TArray<FScriptMethodLibrary, TInlineAllocator<1>>, FDefaultSetAllocator, TCaseSensitiveKeyFuncs<TArray<FScriptMethodLibrary, TInlineAllocator<1>>>> GScriptMethodLibraries;
+
+	// Every folded method name in GScriptMethodLibraries, whatever its target, so most misses are rejected with one lookup
+	static TSet<FString> GScriptMethodNames;
+
 	static void AddTypeNames(FName ModuleName, const FModuleTypeNames& Types)
 	{
 		for (const FString& ClassName : Types.Classes)
@@ -92,6 +122,18 @@ namespace Private
 			GScriptNameToEngineNames.FindOrAdd(ScriptName.Key).AddUnique(ScriptName.Value);
 			GEngineNamesWithScriptName.Add(ScriptName.Value);
 		}
+		for (const TPair<FString, TMap<FString, TArray<FString>>>& Target : Types.ScriptMethods)
+		{
+			for (const TPair<FString, TArray<FString>>& Method : Target.Value)
+			{
+				TArray<FScriptMethodLibrary, TInlineAllocator<1>>& Libraries = GScriptMethodLibraries.FindOrAdd(MakeScriptMethodKey(Target.Key, Method.Key));
+				GScriptMethodNames.Add(FoldScriptMethodName(Method.Key));
+				for (const FString& ClassName : Method.Value)
+				{
+					Libraries.AddUnique(FScriptMethodLibrary{ ModuleName, ClassName });
+				}
+			}
+		}
 	}
 
 	static void AddTypeNames(FName ModuleName, const FJsonObject& ModuleEntry)
@@ -110,6 +152,36 @@ namespace Private
 				if (ScriptName.Value.IsValid() && ScriptName.Value->TryGetString(EngineName))
 				{
 					Types.ScriptNames.Add(FString(FStringView(ScriptName.Key)), MoveTemp(EngineName));
+				}
+			}
+		}
+		const TSharedPtr<FJsonObject>* ScriptMethods = nullptr;
+		if (ModuleEntry.TryGetObjectField(TEXT("ScriptMethods"), ScriptMethods))
+		{
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Target : (*ScriptMethods)->Values)
+			{
+				const TSharedPtr<FJsonObject>* Methods = nullptr;
+				if (!Target.Value.IsValid() || !Target.Value->TryGetObject(Methods))
+				{
+					continue;
+				}
+				TMap<FString, TArray<FString>>& TargetMethods = Types.ScriptMethods.FindOrAdd(FString(FStringView(Target.Key)));
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Method : (*Methods)->Values)
+				{
+					const TArray<TSharedPtr<FJsonValue>>* ClassNameValues = nullptr;
+					if (!Method.Value.IsValid() || !Method.Value->TryGetArray(ClassNameValues))
+					{
+						continue;
+					}
+					TArray<FString>& ClassNames = TargetMethods.FindOrAdd(FString(FStringView(Method.Key)));
+					for (const TSharedPtr<FJsonValue>& ClassNameValue : *ClassNameValues)
+					{
+						FString ClassName;
+						if (ClassNameValue.IsValid() && ClassNameValue->TryGetString(ClassName))
+						{
+							ClassNames.Add(MoveTemp(ClassName));
+						}
+					}
 				}
 			}
 		}
@@ -207,9 +279,10 @@ namespace Private
 		{
 			TSharedPtr<FJsonObject> Manifest;
 			const TSharedPtr<FJsonObject>* Modules = nullptr;
-			if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::CreateFromView(ManifestText), Manifest) || !Manifest.IsValid())
+			const TSharedRef<TJsonReader<>> ManifestReader = TJsonReaderFactory<>::CreateFromView(ManifestText);
+			if (!FJsonSerializer::Deserialize(ManifestReader, Manifest) || !Manifest.IsValid())
 			{
-				UE_LOGF(LogFuelClassIndex, Warning, "Could not parse the native-class manifest");
+				UE_LOGF(LogFuelClassIndex, Warning, "Could not parse the native-class manifest: %ls", *ManifestReader->GetErrorMessage());
 			}
 			else if (Manifest->TryGetObjectField(TEXT("Modules"), Modules))
 			{
@@ -526,6 +599,26 @@ namespace Private
 	bool HasScriptName(const FString& EngineName)
 	{
 		return Private::EnsureIndexBuilt() && Private::GEngineNamesWithScriptName.Contains(EngineName);
+	}
+
+	bool HasScriptMethodNamed(FStringView MethodName)
+	{
+		return Private::EnsureIndexBuilt() && Private::GScriptMethodNames.Contains(Private::FoldScriptMethodName(MethodName));
+	}
+
+	int32 FindScriptMethodLibraries(const FString& TargetTypeName, FStringView MethodName, TArray<FScriptMethodLibrary>& OutLibraries)
+	{
+		if (Private::EnsureIndexBuilt())
+		{
+			if (const TArray<FScriptMethodLibrary, TInlineAllocator<1>>* Libraries = Private::GScriptMethodLibraries.Find(Private::MakeScriptMethodKey(TargetTypeName, MethodName)))
+			{
+				for (const FScriptMethodLibrary& Library : *Libraries)
+				{
+					OutLibraries.AddUnique(Library);
+				}
+			}
+		}
+		return OutLibraries.Num();
 	}
 
 #if IS_MONOLITHIC

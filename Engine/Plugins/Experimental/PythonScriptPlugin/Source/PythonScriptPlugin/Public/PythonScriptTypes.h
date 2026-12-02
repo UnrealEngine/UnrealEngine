@@ -35,6 +35,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPythonContentModuleEvent, const FPythonCo
 /** Delegate asked for the native type a missing unreal.<Name> refers to; returns null if there is none. */
 DECLARE_DELEGATE_RetVal_OneParam(const UField*, FOnPythonResolveMissingUnrealName, const FString& /*PythonName*/);
 
+/** Delegate asked for the classes whose ScriptMethod functions may expose a missing attribute of a native type; returns an empty array if there are none. */
+DECLARE_DELEGATE_RetVal_TwoParams(TArray<const UClass*>, FOnPythonResolveMissingUnrealMethod, const UStruct* /*Type*/, const FString& /*PythonName*/);
+
 /** Types of log output that Python can give. */
 UENUM()
 enum class EPythonLogOutputType : uint8

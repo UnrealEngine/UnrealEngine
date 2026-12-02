@@ -72,6 +72,34 @@ namespace UE::Fuel::NativeClassIndex
 	 */
 	bool HasScriptName(const FString& EngineName);
 
+	/** A class whose static function a script layer exposes as a method of another type (ScriptMethod meta-data) */
+	struct FScriptMethodLibrary
+	{
+		/** The module that defines the class */
+		FName Module;
+
+		/** The class's UHT engine name, without its U prefix */
+		FString ClassName;
+
+		bool operator==(const FScriptMethodLibrary& Other) const
+		{
+			return Module == Other.Module && ClassName.Equals(Other.ClassName, ESearchCase::CaseSensitive);
+		}
+	};
+
+	/**
+	 * Adds the classes declaring an extension method (ScriptMethod meta-data) that script layers expose on the class
+	 * or struct TargetTypeName (UHT engine name, case-sensitive) under MethodName, whether or not their module is
+	 * loaded, and returns OutLibraries.Num(). Methods only on a super type of TargetTypeName aren't included. Names
+	 * match ignoring case and underscores, so a case-converted name (Python's generated_class for GeneratedClass)
+	 * finds its method; an unrelated name that only differs from one that way matches too. Adds nothing off the game
+	 * thread.
+	 */
+	int32 FindScriptMethodLibraries(const FString& TargetTypeName, FStringView MethodName, TArray<FScriptMethodLibrary>& OutLibraries);
+
+	/** Whether FindScriptMethodLibraries could find anything for MethodName on any type. False off the game thread. */
+	bool HasScriptMethodNamed(FStringView MethodName);
+
 #if IS_MONOLITHIC
 	/**
 	 * Called before the program delays compiled-in types: returns whether the monolithic executable has a readable,

@@ -1039,6 +1039,11 @@ FOnPythonResolveMissingUnrealName& FPythonScriptPlugin::OnResolveMissingUnrealNa
 	return OnResolveMissingUnrealNameDelegate;
 }
 
+FOnPythonResolveMissingUnrealMethod& FPythonScriptPlugin::OnResolveMissingUnrealMethod()
+{
+	return OnResolveMissingUnrealMethodDelegate;
+}
+
 void FPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions()
 {
 #if WITH_PYTHON
@@ -2136,6 +2141,89 @@ PyObject* FPythonScriptPlugin::OnPythonGarbageCollection(PyObject* InSelf, PyObj
 	Py_RETURN_NONE;
 }
 
+// Starting a module can run arbitrary code, including more Python that misses another name; that nested miss just
+// raises rather than starting modules from inside a module's startup
+namespace UE::Python::Private
+{
+	static bool bIsResolvingMissingName = false;
+}
+
+bool FPythonScriptPlugin::CanResolveMissingNames()
+{
+	// The resolvers may load modules, so they only run on the game thread, and the delegates are only touched there
+	// too. Nor when loading a module is unsafe: Python finalizers run during garbage collection, PostLoad can run
+	// script, and nothing should start once exit is underway.
+	if (!IsInGameThread() || UE::Python::Private::bIsResolvingMissingName)
+	{
+		return false;
+	}
+	const FPythonScriptPlugin* Plugin = FPythonScriptPlugin::Get();
+	return Plugin && !Plugin->bIsShuttingDown && Plugin->PythonGarbageCollectionDepth == 0
+		&& !IsGarbageCollecting() && !FUObjectThreadContext::Get().IsRoutingPostLoad && !IsEngineExitRequested();
+}
+
+PyObject* FPythonScriptPlugin::ResolveMissingUnrealMethod(PyObject* InSelf, PyObject* InName, const UStruct* InType)
+{
+	// Only names an extension method could have; '_' names are Python's own probes (__len__, __iter__...)
+	if (!InType || !PyUnicode_Check(InName) || PyUnicode_GetLength(InName) == 0 || PyUnicode_ReadChar(InName, 0) == '_' || !CanResolveMissingNames())
+	{
+		return nullptr;
+	}
+	FPythonScriptPlugin* Plugin = FPythonScriptPlugin::Get();
+	if (!Plugin->OnResolveMissingUnrealMethodDelegate.IsBound())
+	{
+		return nullptr;
+	}
+
+	// The original AttributeError is kept to restore unless a library adds the name
+	PyObject* ErrorType = nullptr;
+	PyObject* ErrorValue = nullptr;
+	PyObject* ErrorTraceback = nullptr;
+	PyErr_Fetch(&ErrorType, &ErrorValue, &ErrorTraceback);
+
+	// The type has this name, so the AttributeError came from it (a property getter, say) and retrying would run it twice
+	if (_PyType_Lookup(Py_TYPE(InSelf), InName) != nullptr)
+	{
+		PyErr_Restore(ErrorType, ErrorValue, ErrorTraceback);
+		return nullptr;
+	}
+
+	PyObject* Value = nullptr;
+	{
+		const FString Name = PyUtil::PyObjectToUEString(InName);
+		TGuardValue<bool> ResolvingGuard(UE::Python::Private::bIsResolvingMissingName, true);
+
+		TArray<const UClass*> Libraries;
+		Py_BEGIN_ALLOW_THREADS
+		Libraries = Plugin->OnResolveMissingUnrealMethodDelegate.Execute(InType, Name);
+		Py_END_ALLOW_THREADS
+
+		bool bWrappedAny = false;
+		for (const UClass* Library : Libraries)
+		{
+			bWrappedAny |= Library && FPyWrapperTypeRegistry::Get().GenerateWrappedTypeOnDemand(Library);
+		}
+		if (bWrappedAny)
+		{
+			Value = PyObject_GenericGetAttr(InSelf, InName);
+			if (!Value && PyErr_ExceptionMatches(PyExc_AttributeError))
+			{
+				PyErr_Clear();
+			}
+		}
+	}
+
+	if (Value || PyErr_Occurred())
+	{
+		Py_XDECREF(ErrorType);
+		Py_XDECREF(ErrorValue);
+		Py_XDECREF(ErrorTraceback);
+		return Value;
+	}
+	PyErr_Restore(ErrorType, ErrorValue, ErrorTraceback);
+	return nullptr;
+}
+
 PyObject* FPythonScriptPlugin::UnrealModuleGetAttr(PyObject* InSelf, PyObject* InName)
 {
 	// A script can call unreal.__getattr__ directly, with anything
@@ -2145,46 +2233,36 @@ PyObject* FPythonScriptPlugin::UnrealModuleGetAttr(PyObject* InSelf, PyObject* I
 		return nullptr;
 	}
 
-	// '_' names are Python's own probes (__path__, __wrapped__...), never reflected types. The resolver may load
-	// modules, so it only runs on the game thread, and the delegate is only touched there too.
-	if (IsInGameThread() && PyUnicode_GetLength(InName) > 0 && PyUnicode_ReadChar(InName, 0) != '_')
+	// '_' names are Python's own probes (__path__, __wrapped__...), never reflected types
+	if (PyUnicode_GetLength(InName) > 0 && PyUnicode_ReadChar(InName, 0) != '_' && CanResolveMissingNames())
 	{
-		// Starting a module can run arbitrary code, including more Python that misses another name; that nested
-		// miss just raises rather than starting modules from inside a module's startup
-		// Nor while loading a module is unsafe: Python finalizers run during garbage collection, PostLoad can run
-		// script, and nothing should start once exit is underway
-		static bool bResolving = false;
-		const bool bSafeToLoadModules = !IsGarbageCollecting() && !FUObjectThreadContext::Get().IsRoutingPostLoad && !IsEngineExitRequested();
 		FPythonScriptPlugin* Plugin = FPythonScriptPlugin::Get();
-		if (!bResolving && bSafeToLoadModules && Plugin && !Plugin->bIsShuttingDown && Plugin->PythonGarbageCollectionDepth == 0)
+		const FString Name = PyUtil::PyObjectToUEString(InName);
+		TGuardValue<bool> ResolvingGuard(UE::Python::Private::bIsResolvingMissingName, true);
+
+		// InSelf is the live module; the plugin's cached pointer is cleared before the interpreter finalizes
+		PyObject* Value = nullptr;
+		auto LookUpAgain = [InSelf, InName, &Value]()
 		{
-			const FString Name = PyUtil::PyObjectToUEString(InName);
-			TGuardValue<bool> ResolvingGuard(bResolving, true);
+			Value = PyDict_GetItemWithError(PyModule_GetDict(InSelf), InName);
+			return Value != nullptr || PyErr_Occurred() != nullptr;
+		};
 
-			// InSelf is the live module; the plugin's cached pointer is cleared before the interpreter finalizes
-			PyObject* Value = nullptr;
-			auto LookUpAgain = [InSelf, InName, &Value]()
-			{
-				Value = PyDict_GetItemWithError(PyModule_GetDict(InSelf), InName);
-				return Value != nullptr || PyErr_Occurred() != nullptr;
-			};
+		// The lookup is retried rather than trusting the type: it may not be exposed under this name
+		bool bFound = false;
+		if (Plugin->OnResolveMissingUnrealNameDelegate.IsBound())
+		{
+			const UField* Type = nullptr;
+			Py_BEGIN_ALLOW_THREADS
+			Type = Plugin->OnResolveMissingUnrealNameDelegate.Execute(Name);
+			Py_END_ALLOW_THREADS
+			bFound = Type && FPyWrapperTypeRegistry::Get().GenerateWrappedTypeOnDemand(Type) && LookUpAgain();
+		}
 
-			// The lookup is retried rather than trusting the type: it may not be exposed under this name
-			bool bFound = false;
-			if (Plugin->OnResolveMissingUnrealNameDelegate.IsBound())
-			{
-				const UField* Type = nullptr;
-				Py_BEGIN_ALLOW_THREADS
-				Type = Plugin->OnResolveMissingUnrealNameDelegate.Execute(Name);
-				Py_END_ALLOW_THREADS
-				bFound = Type && FPyWrapperTypeRegistry::Get().GenerateWrappedTypeOnDemand(Type) && LookUpAgain();
-			}
-
-			if (bFound)
-			{
-				Py_XINCREF(Value);
-				return Value;
-			}
+		if (bFound)
+		{
+			Py_XINCREF(Value);
+			return Value;
 		}
 	}
 

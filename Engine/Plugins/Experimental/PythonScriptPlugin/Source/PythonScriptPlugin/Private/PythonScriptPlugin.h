@@ -144,6 +144,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
 	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() override;
+	virtual FOnPythonResolveMissingUnrealMethod& OnResolveMissingUnrealMethod() override;
 	virtual void ReportUnresolvedMakeBreakFunctions() override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleLoaded() override;
 	virtual FDelegateHandle RegisterOnPythonContentModuleLoaded(FOnPythonContentModuleEvent::FDelegate&& Callback) override;
@@ -253,6 +254,13 @@ public:
 	{
 		return bIsStubFileCurrent;
 	}
+
+	/**
+	 * Called by the tp_getattro of wrapped native objects and structs with the AttributeError their generic lookup of
+	 * InName on InSelf just raised: asks OnResolveMissingUnrealMethod for classes whose ScriptMethods InType could
+	 * gain, wraps them and retries. Returns the attribute (new reference), or null with the original error restored.
+	 */
+	static PyObject* ResolveMissingUnrealMethod(PyObject* InSelf, PyObject* InName, const UStruct* InType);
 #endif	// WITH_PYTHON
 
 protected:
@@ -276,6 +284,9 @@ private:
 
 	/** unreal.__getattr__ (PEP 562): only reached for names the module doesn't have */
 	static PyObject* UnrealModuleGetAttr(PyObject* InSelf, PyObject* InName);
+
+	/** Whether a miss may be passed to the resolver delegates now, which may start modules */
+	static bool CanResolveMissingNames();
 
 	/** gc.callbacks entry: tracks Python collections in progress */
 	static PyObject* OnPythonGarbageCollection(PyObject* InSelf, PyObject* InArgs);
@@ -662,6 +673,7 @@ private:
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
 	FOnPythonResolveMissingUnrealName OnResolveMissingUnrealNameDelegate;
+	FOnPythonResolveMissingUnrealMethod OnResolveMissingUnrealMethodDelegate;
 
 	/** Nesting depth of Python garbage collections in progress on the game thread (gc.callbacks), whose finalizers may miss unreal.<Name> lookups */
 	int32 PythonGarbageCollectionDepth = 0;

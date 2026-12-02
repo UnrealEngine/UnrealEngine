@@ -184,9 +184,24 @@ def _():
     return [getattr(unreal, n).static_class().get_name() for n in ("Material", "Texture2D", "StaticMesh", "Blueprint", "World", "SoundWave")]
 
 
+@check("types.script_method_unstarted_module")
+def _():
+    # Actor.get_actor_bounds_pcg is a ScriptMethod of PCGBlueprintHelpers, in the PCG module the host doesn't start at
+    # boot. Python only adds it to Actor once that library is wrapped, so the attribute miss itself has to resolve it.
+    # Runs before anything names a PCG type. Boot already wraps the other libraries tried (SkeletalMeshEditor,
+    # AnimationModifiers), so this uses PCG.
+    require("PCGBlueprintHelpers" not in vars(unreal), "PCGBlueprintHelpers was already wrapped")
+    actor = unreal.get_default_object(unreal.Actor)
+    unrelated = hasattr(actor, "no_such_script_method")
+    require("PCGBlueprintHelpers" not in vars(unreal), "an unrelated attribute miss wrapped PCGBlueprintHelpers")
+    bounds = actor.get_actor_bounds_pcg()
+    return {"unrelated_miss": unrelated, "bounds_type": type(bounds).__name__}
+
+
 @check("types.resolver_unloaded_modules")
 def _():
     # Types from modules boot does not start: each lookup either resolves through the on-demand resolver or not
+    # (PCGGraph resolves either way: types.script_method_unstarted_module above has started PCG)
     names = ("NiagaraSystem", "InterchangeGenericAssetsPipeline", "EditorAssetLibrary", "MaterialEditingLibrary",
              "BlueprintEditorLibrary", "StaticMeshEditorSubsystem", "LevelEditorSubsystem", "GameFeatureData",
              "PCGGraph", "ControlRigBlueprint")
