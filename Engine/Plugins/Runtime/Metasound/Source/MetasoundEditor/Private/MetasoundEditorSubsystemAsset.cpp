@@ -7,6 +7,7 @@
 #include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "Editor.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundAssetBase.h"
@@ -32,6 +33,7 @@
 #include "Misc/Char.h"
 #include "Misc/Guid.h"
 #include "Modules/ModuleManager.h"
+#include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorGraphTypes)
@@ -195,8 +197,9 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return;
 		}
 
-		// Modify without dirtying, so a call that places nothing cancels cleanly: no undo entry, no unsaved change.
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
 		FScopedTransaction Transaction(TransactionName);
+		// Modify without dirtying, so a call that places nothing cancels cleanly: no undo entry, no unsaved change.
 		constexpr bool bAlwaysMarkDirty = false;
 		MetaSound->Modify(bAlwaysMarkDirty);
 		// The editor graph exists only once the asset editor has opened the MetaSound.
@@ -208,7 +211,10 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		const TOptional<TArray<FGuid>> PositionedNodeIDs = Metasound::Editor::LayoutPage(DocBuilder, PageSettings->UniqueId, Mode);
 		if (!PositionedNodeIDs.IsSet() || PositionedNodeIDs->IsEmpty())
 		{
-			Transaction.Cancel();
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
 			return;
 		}
 
@@ -570,6 +576,13 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		return Pin;
 	}
 
+	bool IsGraphInputNode(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FGuid& PageID, const FGuid& NodeID)
+	{
+		const FMetasoundFrontendNode* Node = DocBuilder.FindNode(NodeID, &PageID);
+		const FMetasoundFrontendClass* Class = Node ? DocBuilder.FindDependency(Node->ClassID) : nullptr;
+		return Class && Class->Metadata.GetType() == EMetasoundFrontendClassType::Input;
+	}
+
 	void MarkNodesModified(UObject& MetaSound, const TSet<FGuid>& NodeIDs)
 	{
 		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
@@ -644,6 +657,7 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			return { };
 		}
 
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("AddVariableNode", "Add MetaSound Variable Node '{0}'"), FText::FromName(VariableName)));
 		MetaSound->Modify();
 		const FMetasoundFrontendNode* NewNode = nullptr;
@@ -664,7 +678,10 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		}
 		if (!NewNode)
 		{
-			Transaction.Cancel();
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
 			RaiseError(FunctionName, FString::Printf(TEXT("The document refused a node for variable '%s'. The output log has the reason"), *VariableName.ToString()));
 			return { };
 		}
@@ -1087,12 +1104,16 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddNode(UObject* MetaSound, FN
 	}
 
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
 	FScopedTransaction Transaction(FText::Format(LOCTEXT("AddNode", "Add MetaSound Node '{0}'"), FText::FromName(ClassName.Name)));
 	MetaSound->Modify();
 	const FMetasoundFrontendNode* NewNode = DocBuilder.AddNodeByClassName(ClassName, Class->Metadata.GetVersion().Major, FGuid::NewGuid(), &Page.PageID);
 	if (!NewNode)
 	{
-		Transaction.Cancel();
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
 		RaiseError(FunctionName, FString::Printf(TEXT("The document refused a '%s' node. The output log has the reason"), *ClassName.ToString()));
 		return { };
 	}
@@ -1115,6 +1136,45 @@ FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddVariableSetNode(UObject* Me
 {
 	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
 	return AddVariableNode(TEXT("AddVariableSetNode"), MetaSound, PageName, VariableName, EMetasoundFrontendClassType::VariableMutator);
+}
+
+FMetaSoundNodeInstance UMetaSoundEditorSubsystem::AddGraphInputNode(UObject* MetaSound, FName PageName, FName InputName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("AddGraphInputNode");
+	const FPageAccess Page = FindPage(FunctionName, MetaSound, PageName, EAssetAccess::Write);
+	if (!Page.IsValid())
+	{
+		return { };
+	}
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
+	if (!FindGraphInput(FunctionName, DocBuilder, InputName))
+	{
+		return { };
+	}
+	if (!DocBuilder.FindGraphInputNode(InputName, &Page.PageID))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("Page '%s' has no node for graph input '%s'"), *PageName.ToString(), *InputName.ToString()));
+		return { };
+	}
+
+	const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("AddGraphInputNode", "Add MetaSound Graph Input Node '{0}'"), FText::FromName(InputName)));
+	MetaSound->Modify();
+	const FMetasoundFrontendNode* TemplateNode = Metasound::Frontend::FInputNodeTemplate::CreateNode(DocBuilder, InputName, &Page.PageID);
+	if (!TemplateNode)
+	{
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
+		RaiseError(FunctionName, FString::Printf(TEXT("The document refused a node for graph input '%s'. The output log has the reason"), *InputName.ToString()));
+		return { };
+	}
+	const FGuid TemplateNodeID = TemplateNode->GetID();
+	DocBuilder.RemoveNodeLocation(TemplateNodeID, nullptr, &Page.PageID);
+	return PlaceAddedNode(*MetaSound, DocBuilder, Page.PageID, TemplateNodeID);
 }
 
 void UMetaSoundEditorSubsystem::RemoveNode(UObject* MetaSound, FName PageName, const FString& Node)
@@ -1186,6 +1246,12 @@ void UMetaSoundEditorSubsystem::ConnectNodes(UObject* MetaSound, FName PageName,
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = Page.Builder->GetBuilder();
 	const FNodeIndex Index(DocBuilder, Page.PageID);
 	const FMetaSoundNodeInstance* From = ResolveNode(FunctionName, Index, FromNode);
+	if (From && IsGraphInputNode(DocBuilder, Page.PageID, From->NodeID))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is the node of graph input '%s', which the editor doesn't draw. Call AddGraphInputNode and connect from the node it returns"),
+			*From->Ref, *From->MemberName.ToString()));
+		return;
+	}
 	const FMetasoundFrontendVertex* Output = From ? FindPin(FunctionName, DocBuilder, *From, Page.PageID, FromPin, EGPD_Output) : nullptr;
 	const FMetaSoundNodeInstance* To = Output ? ResolveNode(FunctionName, Index, ToNode) : nullptr;
 	const FMetasoundFrontendVertex* Input = To ? FindPin(FunctionName, DocBuilder, *To, Page.PageID, ToPin, EGPD_Input) : nullptr;

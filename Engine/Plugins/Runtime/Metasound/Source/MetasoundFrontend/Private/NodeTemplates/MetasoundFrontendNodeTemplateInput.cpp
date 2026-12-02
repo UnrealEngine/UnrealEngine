@@ -130,7 +130,7 @@ namespace Metasound::Frontend
 			const INodeTemplate* ThisTemplate = INodeTemplateRegistry::Get().FindTemplate(ClassName);
 			check(ThisTemplate);
 					
-			const FMetasoundFrontendNode* InputNode = InOutBuilder.FindGraphInputNode(InputName);
+			const FMetasoundFrontendNode* InputNode = InOutBuilder.FindGraphInputNode(InputName, InPageID);
 			if (!InputNode)
 			{
 				return nullptr;

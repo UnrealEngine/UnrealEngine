@@ -397,6 +397,16 @@ public:
 	static UE_API FMetaSoundNodeInstance AddVariableSetNode(UObject* MetaSound, FName PageName, FName VariableName);
 
 	/**
+	 * Adds a node that shows the existing graph input InputName on the canvas. Dragging the input from the Members
+	 * panel does the same. Doesn't create the input. Connect from this node, not from the input's own node, which the
+	 * editor doesn't draw. Each call adds another node.
+	 * Gives it, and every other node on the page without one, a canvas position. Raises if the MetaSound has no
+	 * graph for PageName or no graph input named InputName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstance AddGraphInputNode(UObject* MetaSound, FName PageName, FName InputName);
+
+	/**
 	 * Removes Node and its edges from PageName. Raises if the MetaSound has no graph for PageName or Node names no
 	 * node there. Also raises on a graph input's, output's or variable's own node, which goes with its member.
 	 */
@@ -406,10 +416,8 @@ public:
 	/**
 	 * Connects FromNode's output FromPin to ToNode's input ToPin on PageName, replacing the input's existing edge.
 	 * Raises if a node or pin is missing or the pins differ in data type. Also raises if a constructor input would
-	 * read a non-constructor output, or the edge would make a loop.
-	 *
-	 * An open editor draws a graph input's edges from its template nodes only. An edge from the input's own node,
-	 * named by the input's name, appears there after the asset is reopened.
+	 * read a non-constructor output, or the edge would make a loop. Also raises if FromNode is a graph input's own
+	 * node. Connect from a node AddGraphInputNode returns instead.
 	 *
 	 * @param FromPin None picks the node's only output.
 	 * @param ToPin None picks the node's only input, as on a graph output node.
