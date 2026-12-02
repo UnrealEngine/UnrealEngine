@@ -81,7 +81,7 @@ struct FEngineShowFlags
 	// Define an enum for all of the show flags.
 	// Useful for matching against indices.
 	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) SF_##a,
-	enum EShowFlag
+	enum EShowFlag : int32
 	{
 		#include "ShowFlagsValues.inl"
 		SF_FirstCustom, 
