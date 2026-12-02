@@ -14,6 +14,9 @@ namespace UnrealBuildTool.Tests.TestUtilities
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Required for UnitTesting")]
 		public static void InitializeBuildEnvironment(TestContext context)
 		{
+			// Before the first test method that writes an MSBuild file is compiled
+			MSBuildRegistration.Register();
+
 			// Clean any previous runs linger temp folder
 			// Remarks: this is due to target rules modules dll being held by the test process; full cleanup not feasible on existing run
 			string[] subfolders = Directory.GetDirectories(TestDirs.s_ubtTestFolderRoot, $"{TestDirs.UBTTestFolderPrefix}*", SearchOption.TopDirectoryOnly);

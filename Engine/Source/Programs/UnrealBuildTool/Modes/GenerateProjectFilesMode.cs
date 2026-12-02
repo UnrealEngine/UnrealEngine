@@ -179,6 +179,9 @@ namespace UnrealBuildTool
 
 			CSharpProjectCache csharpProjCache = new(logger);
 
+			// Before the first method that writes an MSBuild file is compiled
+			MSBuildRegistration.Register();
+
 			// Create each project generator and run it
 			Dictionary<ProjectFileFormat, ProjectFileGenerator> generators = [];
 			foreach (ProjectFileFormat projectFileFormat in _projectFileFormats.Distinct())

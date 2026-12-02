@@ -361,17 +361,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Wraps property groups in a property sheet
 		/// </summary>
-		/// <param name="propertyGroups">Property group elements, one per line</param>
+		/// <param name="propertyGroups">Property group elements, which platform project generators write as text</param>
 		/// <returns>Content of the property sheet</returns>
-		internal static string GetConfigurationPropsContent(string propertyGroups)
-		{
-			StringBuilder content = new();
-			content.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			content.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
-			content.Append(propertyGroups);
-			content.AppendLine("</Project>");
-			return content.ToString();
-		}
+		internal static string GetConfigurationPropsContent(string propertyGroups) => MSBuildFile.Save(MSBuildFile.Parse($"<?xml version=\"1.0\" encoding=\"utf-8\"?><Project xmlns=\"{MSBuildFile.Namespace}\">{propertyGroups}</Project>"));
 
 		/// <summary>
 		/// Gets the kind of rebuild and clean command lines that all configurations of a project share

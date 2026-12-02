@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildBase;
 using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests;
@@ -250,6 +251,48 @@ public partial class VCProjectFileTests
 	}
 
 	/// <summary>
+	/// Checks that UECommon.props is written as the expected text for a Windows host with and without system include paths, and for other hosts
+	/// </summary>
+	[TestMethod]
+	public void CommonPropsMatchExpectedText()
+	{
+		const string SystemIncludePaths = @"C:\Kits\Include;C:\R&D\$(Kit)\100%";
+		Assert.AreEqual(GetCommonPropsText(@"    <DefaultSystemIncludePaths>C:\Kits\Include;C:\R&amp;D\%24(Kit)\100%25</DefaultSystemIncludePaths>"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, SystemIncludePaths));
+		Assert.AreEqual(GetCommonPropsText(), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, true, null));
+		Assert.AreEqual(GetCommonPropsText("    <DefaultSystemIncludePaths />"), VCProjectFileGenerator.GetCommonPropsContent(VCProjectFileFormat.VisualStudio2026, false, SystemIncludePaths));
+	}
+
+	/// <summary>
+	/// Checks that AutomationTool.csproj.References references the automation projects B and A in that order, and deletes the .dll, .dll.config and .pdb of each next to AutomationTool after a build
+	/// </summary>
+	[TestMethod]
+	public void AutomationToolReferencesMatchExpectedText()
+	{
+		FileReference[] automationProjects = [FileReference.Combine(Unreal.EngineDirectory, "Platforms", "B", "B.Automation.csproj"), FileReference.Combine(Unreal.EngineSourceDirectory, "Programs", "A", "A.Automation.csproj")];
+		DirectoryReference automationToolBinariesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "AutomationTool");
+		string[] deleteLines = [.. automationProjects.SelectMany(project => new[] { ".dll", ".dll.config", ".pdb" }.Select(extension => $"    <Delete Files=\"{FileReference.Combine(automationToolBinariesDir, project.GetFileNameWithoutExtension() + extension).FullName}\" />"))];
+		string[] lines =
+		[
+			"<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+			$"<Project xmlns=\"{MSBuildFile.Namespace}\" ToolsVersion=\"{VCProjectFileGenerator.GetProjectFileToolVersionString(VCProjectFileFormat.VisualStudio2026)}\" DefaultTargets=\"Build\">",
+			"  <ItemGroup>",
+			NativePath(@"    <ProjectReference Include=""..\..\..\Platforms\B\B.Automation.csproj"">"),
+			"      <Private>false</Private>",
+			"    </ProjectReference>",
+			NativePath(@"    <ProjectReference Include=""..\A\A.Automation.csproj"">"),
+			"      <Private>false</Private>",
+			"    </ProjectReference>",
+			"  </ItemGroup>",
+			"  <Target Name=\"CleanUpStaleDlls\" AfterTargets=\"Build\">",
+			.. deleteLines,
+			"  </Target>",
+			"</Project>",
+			"",
+		];
+		Assert.AreEqual(String.Join(Environment.NewLine, lines), VCProjectFileGenerator.GetAutomationToolReferencesContent(VCProjectFileFormat.VisualStudio2026, automationProjects));
+	}
+
+	/// <summary>
 	/// Gets the property group of a command line sheet and checks its condition
 	/// </summary>
 	/// <param name="kind">The kind of sheet</param>
@@ -261,6 +304,60 @@ public partial class VCProjectFileTests
 		Assert.AreEqual("$(NMakeBuildCommandLine.StartsWith('$(BuildBatchScript) '))", (string?)group.Attribute("Condition"));
 		return group;
 	}
+
+	/// <summary>
+	/// Gets the expected text of UECommon.props
+	/// </summary>
+	/// <param name="systemIncludePathsLines">The lines that set the default system include paths</param>
+	/// <returns>The text of the file</returns>
+	private static string GetCommonPropsText(params string[] systemIncludePathsLines)
+	{
+		string platformToolset = VCProjectFileGenerator.GetProjectFilePlatformToolsetVersionString(VCProjectFileFormat.VisualStudio2026);
+		string toolVersion = VCProjectFileGenerator.GetProjectFileToolVersionString(VCProjectFileFormat.VisualStudio2026);
+		return MSBuildFileTests.GetProjectText([
+			@"  <PropertyGroup Label=""Globals"">",
+			@"    <Keyword>MakeFileProj</Keyword>",
+			$"    <PlatformToolset>{platformToolset}</PlatformToolset>",
+			$"    <MinimumVisualStudioVersion>{toolVersion}</MinimumVisualStudioVersion>",
+			$"    <VCProjectVersion>{toolVersion}</VCProjectVersion>",
+			@"    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>",
+			@"    <TargetRuntime>Native</TargetRuntime>",
+			@"  </PropertyGroup>",
+			@"  <PropertyGroup Label=""Configuration"">",
+			$"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>",
+			$"    <PlatformToolset>{platformToolset}</PlatformToolset>",
+			@"  </PropertyGroup>",
+			@"  <Import Project=""$(VCTargetsPath)\Microsoft.Cpp.Default.props"" />",
+			@"  <Import Project=""$(VCTargetsPath)\Microsoft.Cpp.props"" />",
+			@"  <PropertyGroup>",
+			NativePath(@"    <BuildBatchScript>..\..\Build\BatchFiles\Build.bat</BuildBatchScript>"),
+			NativePath(@"    <RebuildBatchScript>..\..\Build\BatchFiles\Rebuild.bat</RebuildBatchScript>"),
+			NativePath(@"    <CleanBatchScript>..\..\Build\BatchFiles\Clean.bat</CleanBatchScript>"),
+			@"    <NMakeBuildCommandLine>echo The selected platform/configuration is not valid for this target.</NMakeBuildCommandLine>",
+			@"    <NMakeReBuildCommandLine>echo The selected platform/configuration is not valid for this target.</NMakeReBuildCommandLine>",
+			@"    <NMakeCleanCommandLine>echo The selected platform/configuration is not valid for this target.</NMakeCleanCommandLine>",
+			@"    <NMakeOutput>Invalid Output</NMakeOutput>",
+			NativePath(@"    <OutDir>..\Build\Unused\</OutDir>"),
+			NativePath(@"    <IntDir>..\Build\Unused\</IntDir>"),
+			@"    <IncludePath />",
+			@"    <ReferencePath />",
+			@"    <LibraryPath />",
+			@"    <LibraryWPath />",
+			@"    <SourcePath />",
+			@"    <ExcludePath />",
+			.. systemIncludePathsLines,
+			@"  </PropertyGroup>",
+			@"  <ImportGroup Label=""PropertySheets"">",
+			@"    <Import Project=""$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props"" Condition=""exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')"" Label=""LocalAppDataPlatform"" />",
+			@"  </ImportGroup>"]);
+	}
+
+	/// <summary>
+	/// Replaces the backslashes of a line with the directory separator of the host
+	/// </summary>
+	/// <param name="line">The line</param>
+	/// <returns>The line with native directory separators</returns>
+	private static string NativePath(string line) => line.Replace('\\', Path.DirectorySeparatorChar);
 
 	/// <summary>
 	/// Matches the file name of a configuration property sheet

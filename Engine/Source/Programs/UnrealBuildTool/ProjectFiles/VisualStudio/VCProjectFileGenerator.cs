@@ -3,9 +3,8 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
-using System.Xml;
-using System.Xml.Linq;
 using EpicGames.Core;
+using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
@@ -781,94 +780,107 @@ namespace UnrealBuildTool
 
 		private void WriteCommonPropsFile(ILogger logger)
 		{
-			StringBuilder vcCommonTargetFileContent = new();
-			vcCommonTargetFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			vcCommonTargetFileContent.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
+			string? systemIncludePaths = null;
+			if (OperatingSystem.IsWindows())
+			{
+				if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
+				{
+					systemIncludePaths = VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(Settings.ProjectFileFormat), WindowsCompiler.Default, null, null, logger);
+				}
+			}
+			else
+			{
+				logger.LogInformation("Unable to compute VC include paths on non-Windows host");
+			}
+
+			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, "UECommon.props"), GetCommonPropsContent(Settings.ProjectFileFormat, OperatingSystem.IsWindows(), systemIncludePaths), logger);
+
+			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Standard)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Standard), logger);
+			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Test)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Test), logger);
+		}
+
+		/// <summary>
+		/// Gets the property sheet that every C++ project imports, with the globals, the configuration defaults and the values of invalid configurations
+		/// </summary>
+		/// <param name="projectFileFormat">Visual Studio version of the project files</param>
+		/// <param name="isWindowsHost">Whether the host is Windows. Other hosts write an empty value for the default system include paths.</param>
+		/// <param name="systemIncludePaths">The default system include paths separated by ';', or null to write none. Ignored on other hosts than Windows.</param>
+		/// <returns>Content of the property sheet</returns>
+		internal static string GetCommonPropsContent(VCProjectFileFormat projectFileFormat, bool isWindowsHost, string? systemIncludePaths)
+		{
+			ProjectRootElement root = MSBuildFile.Create();
 
 			// Project globals (project GUID, project type, SCC bindings, etc)
 			{
-				string toolVersionString = GetProjectFileToolVersionString(Settings.ProjectFileFormat);
-				vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Globals\">");
-				vcCommonTargetFileContent.AppendLine("    <Keyword>MakeFileProj</Keyword>");
-				AppendPlatformToolsetProperty(vcCommonTargetFileContent, Settings.ProjectFileFormat);
-				vcCommonTargetFileContent.AppendLine("    <MinimumVisualStudioVersion>{0}</MinimumVisualStudioVersion>", toolVersionString);
-				vcCommonTargetFileContent.AppendLine("    <VCProjectVersion>{0}</VCProjectVersion>", toolVersionString);
-				vcCommonTargetFileContent.AppendLine("    <NMakeUseOemCodePage>true</NMakeUseOemCodePage>"); // Fixes mojibake with non-Latin character sets (UE-102825)
-				vcCommonTargetFileContent.AppendLine("    <TargetRuntime>Native</TargetRuntime>");
-				vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
+				string toolVersionString = GetProjectFileToolVersionString(projectFileFormat);
+				ProjectPropertyGroupElement globals = MSBuildFile.AppendPropertyGroup(root, label: "Globals");
+				globals.AddProperty("Keyword", "MakeFileProj");
+				globals.AddProperty("PlatformToolset", GetProjectFilePlatformToolsetVersionString(projectFileFormat));
+				globals.AddProperty("MinimumVisualStudioVersion", toolVersionString);
+				globals.AddProperty("VCProjectVersion", toolVersionString);
+				globals.AddProperty("NMakeUseOemCodePage", "true"); // Fixes mojibake with non-Latin character sets (UE-102825)
+				globals.AddProperty("TargetRuntime", "Native");
 			}
 
 			// Write the default configuration info
-			vcCommonTargetFileContent.AppendLine("  <PropertyGroup Label=\"Configuration\">");
-			vcCommonTargetFileContent.AppendLine($"    <ConfigurationType>{PlatformProjectGenerator.DefaultPlatformConfigurationType}</ConfigurationType>");
-			AppendPlatformToolsetProperty(vcCommonTargetFileContent, Settings.ProjectFileFormat);
-			vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
+			ProjectPropertyGroupElement configuration = MSBuildFile.AppendPropertyGroup(root, label: "Configuration");
+			configuration.AddProperty("ConfigurationType", PlatformProjectGenerator.DefaultPlatformConfigurationType);
+			configuration.AddProperty("PlatformToolset", GetProjectFilePlatformToolsetVersionString(projectFileFormat));
 
-			vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.Default.props\" />");
-			vcCommonTargetFileContent.AppendLine("  <Import Project=\"$(VCTargetsPath)\\Microsoft.Cpp.props\" />");
+			MSBuildFile.AppendImport(root, "$(VCTargetsPath)\\Microsoft.Cpp.Default.props");
+			MSBuildFile.AppendImport(root, "$(VCTargetsPath)\\Microsoft.Cpp.props");
 
 			// Write the common and invalid configuration values
 			{
 				const string InvalidMessage = "echo The selected platform/configuration is not valid for this target.";
 
-				string projectRelativeUnusedDirectory = MSBuildEscaping.EscapeLiteralText(ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused")));
+				string projectRelativeUnusedDirectory = ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused"));
 
-				vcCommonTargetFileContent.AppendLine("  <PropertyGroup>");
+				ProjectPropertyGroupElement common = MSBuildFile.AppendPropertyGroup(root);
 
 				DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-				string BatchScript(string fileName) => MSBuildEscaping.EscapeText(ProjectFile.EscapePath(MSBuildEscaping.EscapeLiteral(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, fileName)))));
-				vcCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", BatchScript("Build.bat"));
-				vcCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", BatchScript("Rebuild.bat"));
-				vcCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", BatchScript("Clean.bat"));
-				vcCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
-				vcCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
-				vcCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
-				vcCommonTargetFileContent.AppendLine("    <NMakeOutput>Invalid Output</NMakeOutput>", InvalidMessage);
-				vcCommonTargetFileContent.AppendLine("    <OutDir>{0}{1}</OutDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
-				vcCommonTargetFileContent.AppendLine("    <IntDir>{0}{1}</IntDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
+				string BatchScript(string fileName) => ProjectFile.EscapePath(MSBuildEscaping.EscapeLiteral(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, fileName))));
+				common.AddProperty("BuildBatchScript", BatchScript("Build.bat"));
+				common.AddProperty("RebuildBatchScript", BatchScript("Rebuild.bat"));
+				common.AddProperty("CleanBatchScript", BatchScript("Clean.bat"));
+				common.AddProperty("NMakeBuildCommandLine", InvalidMessage);
+				common.AddProperty("NMakeReBuildCommandLine", InvalidMessage);
+				common.AddProperty("NMakeCleanCommandLine", InvalidMessage);
+				common.AddProperty("NMakeOutput", "Invalid Output");
+				common.AddProperty("OutDir", MSBuildEscaping.EscapeLiteral(projectRelativeUnusedDirectory + Path.DirectorySeparatorChar));
+				common.AddProperty("IntDir", MSBuildEscaping.EscapeLiteral(projectRelativeUnusedDirectory + Path.DirectorySeparatorChar));
 				// NOTE: We are intentionally overriding defaults for these paths with empty strings.  We never want Visual Studio's
 				//       defaults for these fields to be propagated, since they are version-sensitive paths that may not reflect
 				//       the environment that UBT is building in.  We'll set these environment variables ourselves!
 				// NOTE: We don't touch 'ExecutablePath' because that would result in Visual Studio clobbering the system "Path"
 				//       environment variable
-				vcCommonTargetFileContent.AppendLine("    <IncludePath />");
-				vcCommonTargetFileContent.AppendLine("    <ReferencePath />");
-				vcCommonTargetFileContent.AppendLine("    <LibraryPath />");
-				vcCommonTargetFileContent.AppendLine("    <LibraryWPath />");
-				vcCommonTargetFileContent.AppendLine("    <SourcePath />");
-				vcCommonTargetFileContent.AppendLine("    <ExcludePath />");
+				common.AddProperty("IncludePath", String.Empty);
+				common.AddProperty("ReferencePath", String.Empty);
+				common.AddProperty("LibraryPath", String.Empty);
+				common.AddProperty("LibraryWPath", String.Empty);
+				common.AddProperty("SourcePath", String.Empty);
+				common.AddProperty("ExcludePath", String.Empty);
 
 				// Add all the default system include paths
-				if (OperatingSystem.IsWindows())
+				if (isWindowsHost)
 				{
-					if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
+					if (systemIncludePaths != null)
 					{
 						// The paths come from the INCLUDE environment variable, so none of them contains a ';'
-						string systemIncludePaths = VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(Settings.ProjectFileFormat), WindowsCompiler.Default, null, null, logger);
-						vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", MSBuildEscaping.EscapeText(String.Join(';', systemIncludePaths.Split(';').Select(MSBuildEscaping.EscapeLiteral))));
+						common.AddProperty("DefaultSystemIncludePaths", String.Join(';', systemIncludePaths.Split(';').Select(MSBuildEscaping.EscapeLiteral)));
 					}
 				}
 				else
 				{
-					logger.LogInformation("Unable to compute VC include paths on non-Windows host");
-					vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths />");
+					common.AddProperty("DefaultSystemIncludePaths", String.Empty);
 				}
-
-				vcCommonTargetFileContent.AppendLine("  </PropertyGroup>");
-
 			}
 
 			// Write default import group
-			vcCommonTargetFileContent.AppendLine("  <ImportGroup Label=\"PropertySheets\">");
-			vcCommonTargetFileContent.AppendLine("    <Import Project=\"$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props\" Condition=\"exists('$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props')\" Label=\"LocalAppDataPlatform\" />");
-			vcCommonTargetFileContent.AppendLine("  </ImportGroup>");
+			ProjectImportGroupElement propertySheets = MSBuildFile.AppendImportGroup(root, "PropertySheets");
+			MSBuildFile.AppendImport(propertySheets, "$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props", "exists('$(UserRootDir)\\Microsoft.Cpp.$(Platform).user.props')", "LocalAppDataPlatform");
 
-			vcCommonTargetFileContent.AppendLine("</Project>");
-
-			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, "UECommon.props"), vcCommonTargetFileContent.ToString(), logger);
-
-			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Standard)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Standard), logger);
-			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Test)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Test), logger);
+			return MSBuildFile.Save(root);
 		}
 
 		/// <summary>
@@ -891,27 +903,23 @@ namespace UnrealBuildTool
 		/// <returns>Content of the property sheet</returns>
 		internal static string GetNMakeCommandLinesPropsContent(NMakeCommandLineKind kind)
 		{
-			StringBuilder content = new();
-			content.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-			content.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
+			ProjectRootElement root = MSBuildFile.Create();
 			// Configurations without a build batch file command line keep the invalid configuration values of UECommon.props
-			content.AppendLine("  <PropertyGroup Condition=\"$(NMakeBuildCommandLine.StartsWith('$(BuildBatchScript) '))\">");
+			ProjectPropertyGroupElement group = MSBuildFile.AppendPropertyGroup(root, "$(NMakeBuildCommandLine.StartsWith('$(BuildBatchScript) '))");
 			switch (kind)
 			{
 				case NMakeCommandLineKind.Standard:
-					content.AppendLine("    <NMakeReBuildCommandLine>$(RebuildBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))</NMakeReBuildCommandLine>");
-					content.AppendLine("    <NMakeCleanCommandLine>$(CleanBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))</NMakeCleanCommandLine>");
+					group.AddProperty("NMakeReBuildCommandLine", "$(RebuildBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))");
+					group.AddProperty("NMakeCleanCommandLine", "$(CleanBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))");
 					break;
 				case NMakeCommandLineKind.Test:
-					content.AppendLine("    <NMakeReBuildCommandLine>$(NMakeBuildCommandLine) -RebuildTests</NMakeReBuildCommandLine>");
-					content.AppendLine("    <NMakeCleanCommandLine>$(NMakeBuildCommandLine) -CleanTests</NMakeCleanCommandLine>");
+					group.AddProperty("NMakeReBuildCommandLine", "$(NMakeBuildCommandLine) -RebuildTests");
+					group.AddProperty("NMakeCleanCommandLine", "$(NMakeBuildCommandLine) -CleanTests");
 					break;
 				default:
 					throw new ArgumentOutOfRangeException(nameof(kind), kind, "Literal command lines have no property sheet");
 			}
-			content.AppendLine("  </PropertyGroup>");
-			content.AppendLine("</Project>");
-			return content.ToString();
+			return MSBuildFile.Save(root);
 		}
 
 		/// <summary>
@@ -930,62 +938,51 @@ namespace UnrealBuildTool
 
 			VCProjectFile.DeleteUnwrittenConfigurationPropsFiles(logger);
 
-			// Write AutomationReferences file
-			// Write in in net core expected format
 			if (AutomationProjectFiles.Count != 0)
 			{
-				XNamespace ns = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
-
-				DirectoryReference automationToolDir = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs", "AutomationTool");
-				DirectoryReference automationToolBinariesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "AutomationTool");
-				XDocument automationToolDocument = new(
-					new XElement(ns + "Project",
-						new XAttribute("ToolsVersion", VCProjectFileGenerator.GetProjectFileToolVersionString(Settings.ProjectFileFormat)),
-						new XAttribute("DefaultTargets", "Build"),
-						new XElement(ns + "ItemGroup",
-							from AutomationProject in AutomationProjectFiles
-							select new XElement(ns + "ProjectReference",
-								new XAttribute("Include", AutomationProject.ProjectFilePath.MakeRelativeTo(automationToolDir)),
-								new XElement(ns + "Private", "false")
-							)
-						),
-						// Delete the private copied dlls in case they were ever next to the .exe - that is a bad place for them
-						new XElement(ns + "Target",
-							new XAttribute("Name", "CleanUpStaleDlls"),
-							new XAttribute("AfterTargets", "Build"),
-							AutomationProjectFiles.SelectMany(automationProject =>
-							{
-								string baseFilename = FileReference.Combine(automationToolBinariesDir, automationProject.ProjectFilePath.GetFileNameWithoutExtension()).FullName;
-								return new List<XElement>() {
-										new(ns + "Delete", new XAttribute("Files", baseFilename + ".dll")),
-										new(ns + "Delete", new XAttribute("Files", baseFilename + ".dll.config")),
-										new(ns + "Delete", new XAttribute("Files", baseFilename + ".pdb"))
-									};
-							}
-							)
-						)
-					)
-				);
-
-				StringBuilder output = new();
-				output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-
-				XmlWriterSettings xmlSettings = new();
-				xmlSettings.Indent = true;
-				xmlSettings.OmitXmlDeclaration = true;
-
-				using (XmlWriter writer = XmlWriter.Create(output, xmlSettings))
-				{
-					automationToolDocument.Save(writer);
-				}
-				
-				// We cannot just use the IntermediateProjectFilesPath, as it can be changed to the project scope under "-Game" solution generation; AutomationTool.csproj always comes from 
+				// We cannot just use the IntermediateProjectFilesPath, as it can be changed to the project scope under "-Game" solution generation; AutomationTool.csproj always comes from
 				// Engine/Source/Programs
 				DirectoryReference engineSourceIntermediateProjectFilesPath = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles");
-				Utils.WriteFileIfChanged(FileReference.Combine(engineSourceIntermediateProjectFilesPath, "AutomationTool.csproj.References"), output.ToString(), logger);
+				Utils.WriteFileIfChanged(FileReference.Combine(engineSourceIntermediateProjectFilesPath, "AutomationTool.csproj.References"), GetAutomationToolReferencesContent(Settings.ProjectFileFormat, [.. AutomationProjectFiles.Select(x => x.ProjectFilePath)]), logger);
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Gets the file that AutomationTool.csproj imports, which references the automation projects and deletes copies of their assemblies next to AutomationTool after a build
+		/// </summary>
+		/// <param name="projectFileFormat">Visual Studio version of the project files</param>
+		/// <param name="automationProjects">The automation projects</param>
+		/// <returns>Content of the file</returns>
+		internal static string GetAutomationToolReferencesContent(VCProjectFileFormat projectFileFormat, IReadOnlyList<FileReference> automationProjects)
+		{
+			DirectoryReference automationToolDir = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs", "AutomationTool");
+			DirectoryReference automationToolBinariesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "AutomationTool");
+
+			ProjectRootElement root = MSBuildFile.Create();
+			root.ToolsVersion = GetProjectFileToolVersionString(projectFileFormat);
+			root.DefaultTargets = "Build";
+
+			ProjectItemGroupElement references = MSBuildFile.AppendItemGroup(root);
+			foreach (FileReference automationProject in automationProjects)
+			{
+				MSBuildFile.AppendItem(references, "ProjectReference", automationProject.MakeRelativeTo(automationToolDir)).AddMetadata("Private", "false");
+			}
+
+			// Delete the private copied dlls in case they were ever next to the .exe - that is a bad place for them
+			ProjectTargetElement cleanUpStaleDlls = MSBuildFile.AppendTarget(root, "CleanUpStaleDlls");
+			cleanUpStaleDlls.AfterTargets = "Build";
+			foreach (FileReference automationProject in automationProjects)
+			{
+				string baseFilename = FileReference.Combine(automationToolBinariesDir, automationProject.GetFileNameWithoutExtension()).FullName;
+				foreach (string extension in (string[])[".dll", ".dll.config", ".pdb"])
+				{
+					cleanUpStaleDlls.AddTask("Delete").SetParameter("Files", baseFilename + extension);
+				}
+			}
+
+			return MSBuildFile.Save(root);
 		}
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
