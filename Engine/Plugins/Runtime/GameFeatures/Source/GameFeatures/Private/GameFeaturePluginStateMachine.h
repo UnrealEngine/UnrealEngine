@@ -14,10 +14,18 @@ class UGameFeaturePluginStateMachine;
 struct FComponentRequestHandle;
 enum class EInstallBundleResult : uint32;
 enum class EInstallBundleReleaseResult : uint32;
+enum class EStreamingAssetInstallMode : uint8;
 
 namespace UE::GameFeatures
 {
 	extern TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies;
+
+	/**
+	 * Appends the on demand tag sets that an asset dependency install of PluginName's bundles requests. Used by both
+	 * activation and predownload, so a predownload installs what activation will. Full appends none, which installs
+	 * the whole mount.
+	 */
+	void AppendAssetDependencyInstallTagSets(const FString& PluginName, EStreamingAssetInstallMode InstallMode, TArray<FString>& OutTagSets);
 	extern bool bUseNewExecutor;
 	extern bool bLoadBuiltin_DeferExecution;
 }

@@ -177,6 +177,12 @@ static FAutoConsoleVariableRef CVarOrderIndependentContentStateMerge(TEXT("Insta
 	bOrderIndependentContentStateMerge,
 	TEXT("When true, GetContentState reports the least installed state across bundle sources for each bundle. When false, uses the legacy merge, which can report NeedsUpdate for a bundle that one source reports as NotInstalled, depending on the order sources answer in."));
 
+static bool bTransitiveBundleDependencies = true;
+static FAutoConsoleVariableRef CVarTransitiveBundleDependencies(TEXT("InstallBundleManager.TransitiveBundleDependencies"),
+	bTransitiveBundleDependencies,
+	TEXT("When true, the dependencies of a bundle include the dependencies of every bundle a source returns, resolved across all sources. ")
+	TEXT("When false, each source is only asked about the requested bundles, so a dependency on a bundle another source owns does not bring in that bundle's own dependencies."));
+
 /**
  * Returns true if an on-demand mount was deferred rather than failed. The container stays registered with
  * IoStoreOnDemand and mounts once the dependency becomes available.
@@ -3104,19 +3110,59 @@ void FDefaultInstallBundleManager::TickPauseStatus(bool bForceCallback)
 
 TSet<FName> FDefaultInstallBundleManager::GetBundleDependencies(FName InBundleName, bool* bSkippedUnknownBundles /*= nullptr*/) const
 {
+	return GetBundleDependencies(MakeArrayView(&InBundleName, 1), bSkippedUnknownBundles);
+}
+
+TSet<FName> FDefaultInstallBundleManager::GetBundleDependencies(TArrayView<const FName> InBundleNames, bool* bSkippedUnknownBundles /*= nullptr*/) const
+{
 	TSet<FName> BundlesToLoad;
+	TSet<FName> SkippedUnknownBundles;
+
+	// Each source returns the complete closure of the bundles it knows, but a source can depend on a bundle that another
+	// source owns (e.g. a UEFN module on the install bundle its content is embedded in). Every dependency a source returns
+	// is queried on the other sources too, or that bundle's own dependencies would be missed. A source isn't queried for a
+	// bundle it already returned, since that closure included the bundle's dependencies.
+	TMap<FInstallBundleSourceType, TSet<FName>> BundlesReturnedBySource;
+	TSet<FName> QueriedBundles;
+	TArray<FName> BundlesToQuery(InBundleNames.GetData(), InBundleNames.Num());
+	for (int32 QueryIndex = 0; QueryIndex < BundlesToQuery.Num(); ++QueryIndex)
+	{
+		const FName BundleName = BundlesToQuery[QueryIndex];
+
+		bool bAlreadyQueried = false;
+		QueriedBundles.Add(BundleName, &bAlreadyQueried);
+		if (bAlreadyQueried)
+		{
+			continue;
+		}
+
+		for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
+		{
+			TSet<FName>& ReturnedBundles = BundlesReturnedBySource.FindOrAdd(Pair.Key);
+			if (ReturnedBundles.Contains(BundleName))
+			{
+				continue;
+			}
+
+			TSet<FName> SkippedUnknownBundlesForSource;
+			const TSet<FName> SourceDependencies = Pair.Value->GetBundleDependencies(BundleName, bSkippedUnknownBundles ? &SkippedUnknownBundlesForSource : nullptr);
+			ReturnedBundles.Append(SourceDependencies);
+			for (const FName Dependency : SourceDependencies)
+			{
+				bool bAlreadyFound = false;
+				BundlesToLoad.Add(Dependency, &bAlreadyFound);
+				if (!bAlreadyFound && bTransitiveBundleDependencies)
+				{
+					BundlesToQuery.Add(Dependency);
+				}
+			}
+			SkippedUnknownBundles.Append(SkippedUnknownBundlesForSource);
+		}
+	}
 
 	if (bSkippedUnknownBundles)
 	{
 		*bSkippedUnknownBundles = false;
-
-		TSet<FName> SkippedUnknownBundles;
-		for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
-		{
-			TSet<FName> SkippedUnknownBundlesForSource;
-			BundlesToLoad.Append(Pair.Value->GetBundleDependencies(InBundleName, &SkippedUnknownBundlesForSource));
-			SkippedUnknownBundles.Append(SkippedUnknownBundlesForSource);
-		}
 
 		// Only consider a bundle "skipped" if all sources don't recognize it
 		// Its OK for an individual source not to care about a bundle
@@ -3127,34 +3173,6 @@ TSet<FName> FDefaultInstallBundleManager::GetBundleDependencies(FName InBundleNa
 				LOG_INSTALL_BUNDLE_MAN(Verbose, "Unknown Bundle dependency %ls, skipping", *SkippedBundle.ToString());
 				*bSkippedUnknownBundles = true;
 			}
-		}
-	}
-	else
-	{
-		for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
-		{
-			BundlesToLoad.Append(Pair.Value->GetBundleDependencies(InBundleName));
-		}
-	}
-
-	return BundlesToLoad;
-}
-
-TSet<FName> FDefaultInstallBundleManager::GetBundleDependencies(TArrayView<const FName> InBundleNames, bool* bSkippedUnknownBundles /*= nullptr*/) const
-{
-	if (bSkippedUnknownBundles)
-	{
-		*bSkippedUnknownBundles = false;
-	}
-
-	TSet<FName> BundlesToLoad;
-	for (const FName& InBundleName : InBundleNames)
-	{
-		bool bSkippedUnknownBundlesForBundle = false;
-		BundlesToLoad.Append(GetBundleDependencies(InBundleName, &bSkippedUnknownBundlesForBundle));
-		if (bSkippedUnknownBundles && bSkippedUnknownBundlesForBundle)
-		{
-			*bSkippedUnknownBundles = true;
 		}
 	}
 

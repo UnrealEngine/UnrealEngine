@@ -151,11 +151,12 @@ namespace UE::GameFeatures
 		TEXT("Allow downloading a GFP when requested through LoadBuiltinGameFeaturePlugins after the first time it's set to be downloaded."),
 		ECVF_Default);
 
-	static bool bPredownloadSkipAssetInstallWhenBundlesUnmounted = true;
-	static FAutoConsoleVariableRef CVarPredownloadSkipAssetInstallWhenBundlesUnmounted(
-		TEXT("GameFeaturePlugin.PredownloadSkipAssetInstallWhenBundlesUnmounted"),
-		bPredownloadSkipAssetInstallWhenBundlesUnmounted,
-		TEXT("Predownload doesn't mount content, so skip the on demand asset install of plugins with a dependency bundle that is not mounted. Activation installs them once mounted."),
+	static bool bPredownloadMountBundlesForAssetInstall = true;
+	static FAutoConsoleVariableRef CVarPredownloadMountBundlesForAssetInstall(
+		TEXT("GameFeaturePlugin.PredownloadMountBundlesForAssetInstall"),
+		bPredownloadMountBundlesForAssetInstall,
+		TEXT("Mount the bundles of plugins with on demand asset dependencies, and the bundles they depend on, before the predownload installs those assets. ")
+		TEXT("The install only resolves imports into mounted containers, so without this an import of resident content in a bundle that is not mounted yet fails with ChunkMissingError."),
 		ECVF_Default);
 
 	static FAutoConsoleVariable CVarTrackLoadStats(
@@ -4119,14 +4120,26 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	TMap<FGameFeaturePluginIdentifier, FGFPData> GFPs;
 
 	TArray<FName> PendingBundleDownloads;
+	TArray<FName> PendingBundleMounts;
 	TArray<FName> PendingBundleReleases;
+
+	/** Bundles this predownload requests. Holding them keeps another predownload that completes first from releasing them under this one. */
+	TArray<FName> HeldBundles;
+	/** Number of in-flight predownloads holding each bundle. Predownloads only run on the game thread. */
+	static inline TMap<FName, int32> BundleHoldCounts;
 
 	FInstallBundleCombinedProgressTracker ProgressTracker{ false /*bAutoTick*/};
 
 	TUniqueFunction<void(const UE::GameFeatures::FResult&)> OnComplete;
 	TUniqueFunction<void(float)> OnProgress;
 
-	TMap<FName, EStreamingAssetInstallMode> InstallBundlesWithAssetDependencies;
+	struct FBundleAssetInstall
+	{
+		EStreamingAssetInstallMode InstallMode = EStreamingAssetInstallMode::GfpRequiredOnly;
+		/** Union of the tag sets every plugin referencing the bundle requests at activation. Unused once InstallMode is Full. */
+		TArray<FString> TagSets;
+	};
+	TMap<FName, FBundleAssetInstall> InstallBundlesWithAssetDependencies;
 
 	TArray<UE::IoStore::FOnDemandContentHandle> IoStoreContentHandles;
 	TArray<UE::IoStore::FOnDemandInstallRequest> IoStoreInstallRequests;
@@ -4149,6 +4162,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	virtual ~FGameFeaturePluginPredownloadContext() override
 	{
 		Cleanup();
+		ReleaseBundleHolds();
 	}
 
 	virtual bool IsComplete() const override
@@ -4170,13 +4184,11 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	{
 		bCanceled = true;
 
+		// Pending mounts are left to finish: CancelUpdateContent cancels every request for a bundle, so it would also fail
+		// an activation waiting on the same mount, and the bundles are already on disk.
 		if (PendingBundleDownloads.Num() > 0)
 		{
-			TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
-			if (BundleManager)
-			{
-				BundleManager->CancelUpdateContent(PendingBundleDownloads);
-			}
+			CancelPendingBundleDownloads();
 		}
 
 		UE::TUniqueLock Lock(IoStoreMutex);
@@ -4381,6 +4393,19 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			BundlesToInstall.Append(GFPData.ProtocolMetadata.InstallBundles);
 		}
 
+		// Held from the first request, since another predownload completing would release them and cancel this one's downloads and mounts
+		if (UE::GameFeatures::bPredownloadMountBundlesForAssetInstall)
+		{
+			for (const FName BundleName : BundlesToInstall)
+			{
+				if (!HeldBundles.Contains(BundleName))
+				{
+					++BundleHoldCounts.FindOrAdd(BundleName);
+					HeldBundles.Add(BundleName);
+				}
+			}
+		}
+
 		// Early out if everything is up to date already. This helps avoid enquing UI dialogs for content that doesn't actually need to be downloaded
 		if (bAllBundlesUpToDate)
 		{
@@ -4477,17 +4502,9 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 					("Bundle", BundleResult.BundleName), ("Error", BundleResult.OptionalErrorCode));
 			}
 
-			//Use OptionalErrorCode and/or OptionalErrorText if available
-			const FString ErrorCodeEnding = (BundleResult.OptionalErrorCode.IsEmpty()) ? LexToString(BundleResult.Result) : BundleResult.OptionalErrorCode;
-			FText ErrorText = BundleResult.OptionalErrorCode.IsEmpty() ? UE::GameFeatures::CommonErrorCodes::GetErrorTextForBundleResult(BundleResult.Result) : BundleResult.OptionalErrorText;
-			Result = UE::GameFeatures::FResult(
-				MakeError(FString::Printf(TEXT("%.*s%s"), PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(), *ErrorCodeEnding)),
-				MoveTemp(ErrorText)
-			);
+			SetBundleRequestError(BundleResult);
 
-			// Cancel remaining downloads
-			TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
-			BundleManager->CancelUpdateContent(PendingBundleDownloads);
+			CancelPendingBundleDownloads();
 		}
 
 		if (PendingBundleDownloads.Num() > 0)
@@ -4502,6 +4519,17 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 				Context->OnAllInstallBundlesCompleted();
 				return false;
 			})
+		);
+	}
+
+	void SetBundleRequestError(const FInstallBundleRequestResultInfo& BundleResult)
+	{
+		//Use OptionalErrorCode and/or OptionalErrorText if available
+		const FString ErrorCodeEnding = (BundleResult.OptionalErrorCode.IsEmpty()) ? LexToString(BundleResult.Result) : BundleResult.OptionalErrorCode;
+		FText ErrorText = BundleResult.OptionalErrorCode.IsEmpty() ? UE::GameFeatures::CommonErrorCodes::GetErrorTextForBundleResult(BundleResult.Result) : BundleResult.OptionalErrorText;
+		Result = UE::GameFeatures::FResult(
+			MakeError(FString::Printf(TEXT("%.*s%s"), PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(), *ErrorCodeEnding)),
+			MoveTemp(ErrorText)
 		);
 	}
 
@@ -4528,33 +4556,6 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		}
 	}
 
-	// the install can only resolve imports into mounted containers, and predownload mounts none
-	bool HasUnmountedDependencyBundles(const FGFPData& GFPData) const
-	{
-		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
-		if (!BundleManager)
-		{
-			return false;
-		}
-
-		TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState =
-			BundleManager->GetInstallStateSynchronous(GFPData.ProtocolMetadata.InstallBundles, /*bAddDependencies*/ true);
-		if (MaybeInstallState.HasError())
-		{
-			return false;
-		}
-
-		const FInstallBundleCombinedInstallState& InstallState = MaybeInstallState.GetValue();
-		for (const TPair<FName, EInstallBundleInstallState>& BundleState : InstallState.IndividualBundleStates)
-		{
-			if (!InstallState.MountedBundles.Contains(BundleState.Key))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	void OnAllInstallBundlesCompleted()
 	{
 		if (Result.HasError() || !bHasAssetDependencies)
@@ -4568,27 +4569,23 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		for (TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
 		{
 			FGFPData& GFPData = Pair.Value;
-
-			if (UE::GameFeatures::bPredownloadSkipAssetInstallWhenBundlesUnmounted && HasUnmountedDependencyBundles(GFPData))
-			{
-				UE_LOGFMT(LogGameFeatures, Log, "GFP Predownload skipping the asset install of {PluginURL}, its dependency bundles are not mounted", ("PluginURL", Pair.Key.GetFullPluginURL()));
-				continue;
-			}
+			const FString PluginName(Pair.Key.GetPluginName());
 
 			for (int i = 0; const FName BundleName : GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies)
 			{
 				const EStreamingAssetInstallMode GfpInstallMode = GFPData.BundleInstallModes[i++];
 
-				// Merge install modes from all GFPs that references the bundle
-				EStreamingAssetInstallMode& BundleInstallMode =
-					InstallBundlesWithAssetDependencies.FindOrAdd(BundleName, GfpInstallMode);
-				if (BundleInstallMode == EStreamingAssetInstallMode::GfpRequiredOnly && GfpInstallMode == EStreamingAssetInstallMode::Full)
+				// Merge install modes and tag sets from all GFPs that references the bundle
+				FBundleAssetInstall& BundleInstall = InstallBundlesWithAssetDependencies.FindOrAdd(BundleName, FBundleAssetInstall{ .InstallMode = GfpInstallMode });
+				if (GfpInstallMode == EStreamingAssetInstallMode::Full)
 				{
-					BundleInstallMode = EStreamingAssetInstallMode::Full;
+					BundleInstall.InstallMode = EStreamingAssetInstallMode::Full;
 				}
+				UE::GameFeatures::AppendAssetDependencyInstallTagSets(PluginName, GfpInstallMode, BundleInstall.TagSets);
 			}
 		}
 
+		// No install requests would be issued, so nothing would complete the predownload
 		if (InstallBundlesWithAssetDependencies.IsEmpty())
 		{
 			SetComplete();
@@ -4596,7 +4593,113 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			return;
 		}
 
-		OpenShaderLibrariesAndInstallAssetDependencies();
+		MountBundlesForAssetInstall();
+	}
+
+	// The bundles were requested with SkipMount, which mounts their on demand tocs but not their resident containers, and
+	// the install only resolves imports into mounted containers. A plugin's on demand packages can import resident content
+	// of its own bundles or of the bundles it depends on, so all of them are mounted before the install.
+	void MountBundlesForAssetInstall()
+	{
+		if (bCanceled || !UE::GameFeatures::bPredownloadMountBundlesForAssetInstall)
+		{
+			OpenShaderLibrariesAndInstallAssetDependencies();
+			return;
+		}
+
+		TArray<FName> BundlesForAssetInstall;
+		for (const TPair<FGameFeaturePluginIdentifier, FGFPData>& Pair : GFPs)
+		{
+			const FGFPData& GFPData = Pair.Value;
+			if (GFPData.ProtocolMetadata.InstallBundlesWithAssetDependencies.IsEmpty())
+			{
+				continue;
+			}
+
+			// InstallBundles already includes the dependencies, see Start
+			for (const FName BundleName : GFPData.ProtocolMetadata.InstallBundles)
+			{
+				BundlesForAssetInstall.AddUnique(BundleName);
+			}
+		}
+
+		// Mounted bundles are requested too rather than filtered out: the request cancels a release another predownload
+		// queued for them, and completes them without enqueuing when they stay mounted.
+		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+		TValueOrError<FInstallBundleRequestInfo, EInstallBundleResult> MaybeRequestInfo = BundleManager->RequestUpdateContent(
+			BundlesForAssetInstall, EInstallBundleRequestFlags::ExplicitUpdateList | EInstallBundleRequestFlags::AsyncMount);
+		if (MaybeRequestInfo.HasError())
+		{
+			UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to request the bundle mounts, Error: {Error}", ("Error", LexToString(MaybeRequestInfo.GetError())));
+			UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),
+				PredownloadErrorNamespace.Len(), PredownloadErrorNamespace.GetData(),
+				LexToString(MaybeRequestInfo.GetError())));
+			SetComplete(MoveTemp(ErrorResult));
+			Cleanup();
+			return;
+		}
+
+		FInstallBundleRequestInfo RequestInfo = MaybeRequestInfo.StealValue();
+		if (RequestInfo.BundlesEnqueued.IsEmpty())
+		{
+			OpenShaderLibrariesAndInstallAssetDependencies();
+			return;
+		}
+
+		PendingBundleMounts = MoveTemp(RequestInfo.BundlesEnqueued);
+		UE_LOGFMT(LogGameFeatures, Display, "GFP Predownload mounting {Count} bundle(s) for the asset install: {Bundles}",
+			("Count", PendingBundleMounts.Num()), ("Bundles", FString::JoinBy(PendingBundleMounts, TEXT(","), [](const FName BundleName) { return BundleName.ToString(); })));
+
+		IInstallBundleManager::InstallBundleCompleteDelegate.AddSPLambda(this,
+			[Context = SharedThis(this)](FInstallBundleRequestResultInfo BundleResult)
+			{ Context->OnBundleMountCompleted(MoveTemp(BundleResult)); });
+	}
+
+	void OnBundleMountCompleted(FInstallBundleRequestResultInfo BundleResult)
+	{
+		if (!PendingBundleMounts.Contains(BundleResult.BundleName))
+		{
+			return;
+		}
+
+		PendingBundleMounts.RemoveSwap(BundleResult.BundleName);
+
+		if (!bCanceled && Result.HasValue() && BundleResult.Result != EInstallBundleResult::OK)
+		{
+			UE_LOGFMT(LogGameFeatures, Error, "GFP Predownload failed to mount {Bundle}, Error: {Error}",
+				("Bundle", BundleResult.BundleName),
+				("Error", BundleResult.OptionalErrorCode.IsEmpty() ? FString(LexToString(BundleResult.Result)) : BundleResult.OptionalErrorCode));
+
+			SetBundleRequestError(BundleResult);
+		}
+
+		// The remaining mounts aren't canceled, see Cancel
+		if (PendingBundleMounts.Num() > 0)
+		{
+			return;
+		}
+
+		// Delay call. We don't want to possibly release bundles from within the complete callback.
+		FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateLambda([Context = SharedThis(this)](float)
+			{
+				if (Context->bCanceled)
+				{
+					Context->SetCompleteCanceled();
+					Context->Cleanup();
+				}
+				else if (Context->Result.HasError())
+				{
+					Context->SetComplete();
+					Context->Cleanup();
+				}
+				else
+				{
+					Context->OpenShaderLibrariesAndInstallAssetDependencies();
+				}
+				return false;
+			})
+		);
 	}
 
 	// The shader libraries are attached to the on demand tocs and readable once the bundles are mounted. They are opened
@@ -4661,10 +4764,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		IoStoreContentHandles.SetNum(IoStorePendingInstalls);
 		IoStoreInstallRequests.SetNum(IoStorePendingInstalls);
 		IoStoreProgress.SetNum(IoStorePendingInstalls);
-		for (int i = 0; const TPair<FName, EStreamingAssetInstallMode>& Pair : InstallBundlesWithAssetDependencies)
+		for (int i = 0; const TPair<FName, FBundleAssetInstall>& Pair : InstallBundlesWithAssetDependencies)
 		{
 			const FName InstallBundle = Pair.Key;
-			const EStreamingAssetInstallMode InstallMode = Pair.Value;
+			const FBundleAssetInstall& BundleInstall = Pair.Value;
 
 			FNameBuilder Debugname(InstallBundle);
 			Debugname.Append(TEXTVIEW("/deps"));
@@ -4673,9 +4776,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
 			InstallArgs.MountId = InstallBundle.ToString();
 			InstallArgs.EnabledContentFilters = GetDefault<UGameFeaturesSubsystemSettings>()->OnDemandContentFilters;
-			if (InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
+			// Full sends no tag sets so FOnDemandIoStore::GetContainersAndPackagesForInstall installs every package in the mount.
+			if (BundleInstall.InstallMode == EStreamingAssetInstallMode::GfpRequiredOnly)
 			{
-				InstallArgs.TagSets.Emplace(TEXTVIEW("required"));
+				InstallArgs.TagSets = BundleInstall.TagSets;
 			}
 			InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			if (UE::GameFeatures::CVarAllowMissingOnDemandDependencies.GetValueOnGameThread())
@@ -4824,6 +4928,48 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		OpenedShaderLibraries.Empty();
 	}
 
+	// CancelUpdateContent cancels every request for a bundle, so a bundle another in-flight predownload holds is left
+	// pending, or its downloads and mounts would fail with this one. This predownload no longer needs its bundles, so its
+	// holds are released first, or two predownloads canceled together would each leave the other's bundles pending.
+	void CancelPendingBundleDownloads()
+	{
+		ReleaseBundleHolds();
+
+		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+		if (!BundleManager)
+		{
+			return;
+		}
+
+		TArray<FName> BundlesToCancel;
+		BundlesToCancel.Reserve(PendingBundleDownloads.Num());
+		for (const FName BundleName : PendingBundleDownloads)
+		{
+			if (!BundleHoldCounts.Contains(BundleName))
+			{
+				BundlesToCancel.Add(BundleName);
+			}
+		}
+
+		if (!BundlesToCancel.IsEmpty())
+		{
+			BundleManager->CancelUpdateContent(BundlesToCancel);
+		}
+	}
+
+	void ReleaseBundleHolds()
+	{
+		for (const FName BundleName : HeldBundles)
+		{
+			int32& HoldCount = BundleHoldCounts.FindChecked(BundleName);
+			if (--HoldCount == 0)
+			{
+				BundleHoldCounts.Remove(BundleName);
+			}
+		}
+		HeldBundles.Empty();
+	}
+
 	// Predownload shouldn't pin any cached bundles so release them now
 	void ReleaseBundlesIfPossible()
 	{
@@ -4832,11 +4978,17 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		// Don't need to do anything special with content handles. GFPs will keep their own handles internally.
 		IoStoreContentHandles.Empty();
 
+		ReleaseBundleHolds();
+
 		UGameFeaturesSubsystem& GFPSubSys = UGameFeaturesSubsystem::Get();
 		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 
 		TArray<FName> ReleaseList;
 		TSet<FName> KeepList;
+		for (const TPair<FName, int32>& BundleHoldCount : BundleHoldCounts)
+		{
+			KeepList.Add(BundleHoldCount.Key);
+		}
 		for (const TPair<int64, TObjectPtr<UGameFeaturePluginStateMachine>>& Pair : GFPSubSys.GameFeaturePluginStateMachines)
 		{
 			UGameFeaturePluginStateMachine* Machine = Pair.Value;
@@ -4880,22 +5032,20 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 			ReleaseList.Append(GFPData.ProtocolMetadata.InstallBundles);
 		}
 
-		if (bWaitForBundlesToRelease && ReleaseList.Num() > 0)
+		TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> MaybeReleaseInfo =
+			BundleManager->RequestReleaseContent(ReleaseList, EInstallBundleReleaseRequestFlags::None, KeepList.Array());
+
+		// Only enqueued bundles get a release callback. Kept, already released and unknown bundles are skipped.
+		if (bWaitForBundlesToRelease && MaybeReleaseInfo.HasValue() && !MaybeReleaseInfo.GetValue().BundlesEnqueued.IsEmpty())
 		{
-			FString BundlesStr = ReleaseList[0].ToString();
-			for (int32 BundleIdx = 1; BundleIdx < ReleaseList.Num(); ++BundleIdx)
-			{
-				BundlesStr += TEXT(",") + ReleaseList[BundleIdx].ToString();
-			}
-			UE_LOGFMT(LogGameFeatures, Display, "GFP Predownload is waiting to release bundles before completing. Bundles: {Bundles}", ("Bundles", BundlesStr));
-			PendingBundleReleases = ReleaseList;
+			PendingBundleReleases = MaybeReleaseInfo.StealValue().BundlesEnqueued;
+			UE_LOGFMT(LogGameFeatures, Display, "GFP Predownload is waiting to release bundles before completing. Bundles: {Bundles}",
+				("Bundles", FString::JoinBy(PendingBundleReleases, TEXT(","), [](const FName BundleName) { return BundleName.ToString(); })));
 
 			IInstallBundleManager::ReleasedDelegate.AddSPLambda(this,
 				[Context = SharedThis(this)](FInstallBundleReleaseRequestResultInfo ResultInfo)
 				{ Context->OnBundleReleaseCompleted(MoveTemp(ResultInfo)); });
 		}
-
-		BundleManager->RequestReleaseContent(ReleaseList, EInstallBundleReleaseRequestFlags::None, KeepList.Array());
 	}
 };
 
