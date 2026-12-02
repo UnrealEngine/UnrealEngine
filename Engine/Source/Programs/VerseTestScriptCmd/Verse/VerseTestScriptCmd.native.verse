@@ -10,9 +10,6 @@ DebugToString<public>(Value:any)<reads>:string=ToDiagnostic(Value).String
 # Like Err, but with only the converges effect.
 DebugUnreachable<public><native>()<converges>:false
 
-@doc("Returns true if the debugger is enabled")
-IsDebuggerEnabled<public><native>()<computes>:logic
-
 @doc("Test helper C++ form of CanCallerAccessEpicInternal")
 TestCanCallerAccessEpicInternalFromNative<public><native>()<computes>:logic
 

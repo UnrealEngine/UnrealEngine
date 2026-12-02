@@ -2,9 +2,8 @@
 
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
-IsDebugStackTraceSupported()<computes>:logic =
-    bp_vm_only    { IsDebuggerEnabled() }
-    verse_vm_only { true }
+# --qualify-identifiers reprints the snippet without comments, shifting line numbers.
+auto_qualify_todo{
 
 # A failable call that is the whole body of a branch starts at the same byte code offset as the branch.
 # The frame suspended in that call must map to the branch header, not to an earlier statement.
@@ -24,9 +23,10 @@ ElseBranch(X:int)<decides>:[]string =
         Capture[]
 
 assert:
-    if (IsDebugStackTraceSupported()?):
-        ThenFrames := ThenBranch[1]
-        ElseFrames := ElseBranch[0]
-        bp_vm_only:
-            ThenFrames[1] = "(/Verse.org/VerseTests:)ThenBranch(:int):15"
-            ElseFrames[1] = "(/Verse.org/VerseTests:)ElseBranch(:int):23"
+    ThenFrames := ThenBranch[1]
+    ElseFrames := ElseBranch[0]
+    bp_vm_only:
+        ThenFrames[1] = "(/Verse.org/VerseTests:)ThenBranch(:int):14"
+        ElseFrames[1] = "(/Verse.org/VerseTests:)ElseBranch(:int):22"
+
+}

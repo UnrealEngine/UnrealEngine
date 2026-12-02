@@ -2,20 +2,18 @@
 
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
-IsDebugStackTraceSupported()<computes>:logic =
-    bp_vm_only    { IsDebuggerEnabled() }
-    verse_vm_only { true }
+# --qualify-identifiers reprints the snippet without comments, shifting line numbers.
+auto_qualify_todo{
 
 # Test stack crawls that include when-triggered tasks.
 WhenTriggered()<transacts>:void =
-    if (IsDebugStackTraceSupported()?):
-        Frames := DebugStackTrace()
+    Frames := DebugStackTrace()
 
-        if:
-            Frames[0] = "(/Verse.org/VerseTests:)WhenTriggered:12"
-            Frames[1] = "TestWhen:23"
-        else:
-            Err("stack crawl does not match expectations")
+    if:
+        Frames[0] = "(/Verse.org/VerseTests:)WhenTriggered:10"
+        Frames[1] = "TestWhen:21"
+    else:
+        Err("stack crawl does not match expectations")
 
 TestWhen()<suspends>:void =
     verse_vm_only:
@@ -27,3 +25,5 @@ TestWhen()<suspends>:void =
 assert:
     spawn:
         TestWhen()
+
+}

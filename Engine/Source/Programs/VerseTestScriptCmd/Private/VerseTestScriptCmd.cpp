@@ -9639,10 +9639,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
         }
 #endif
 
-        const bool bAllowDebugging = CmdLine._Switches.Contains("-allow-debugging");
-        SolarisModule.AllowDebugging(bAllowDebugging);
-
-        bool bUseIncrementalCompilation = CmdLine._Switches.Contains("-incremental");
+        SolarisModule.AllowDebugging(true);
 
         bool bUseFingerprints = CmdLine._Switches.Contains("-fingerprints") ||
                                 Verse::CVarUseIncrementalBuildFingerprints.GetValueOnAnyThread();
@@ -9657,8 +9654,6 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
         }
         if ((bUseFingerprints || bUseFingerprintsDebugging))
         {
-            // Fingerprints relies on digests being generated for incremental compilation
-            bUseIncrementalCompilation = true;
             Verse::CVarUseIncrementalBuildFingerprints.AsVariable()->Set((int32)bUseFingerprints +
                                                                          (int32)bUseFingerprintsDebugging);
         }
@@ -9676,16 +9671,6 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
         UE::SetProblematicFloatingPointStateForTesting();
 
         GState.bAmalgamateDigests = CmdLine._Switches.Contains("-amalgamate-digests");
-        // NOTE: (yiliang.siew) If the end-user requested to amalgamate digests, we enable incremental compilation
-        // automatically since that will generate digests in the first place.
-        if (GState.bAmalgamateDigests)
-        {
-            if (!bUseIncrementalCompilation)
-            {
-                ULANG_LOGF(Warning, "`--amalgamate-digests` was specified, which implies `--incremental`.")
-            }
-            bUseIncrementalCompilation = true;
-        }
         GState.bStopAfterSemanticAnalysis = false;
 
         FDelegateHandle VerseProfileEventDelegateHandle;
@@ -9724,12 +9709,10 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
             AlwaysLog("Usage: VerseTestScriptCmd"
                       " [--verbose|-v]"
                       " [--help|-h]"
-                      " [--incremental]"
                       " [--disable-fingerprints]"
                       " [--fingerprints]"
                       " [--fingerprints-debugging]"
                       " [--test-fingerprints]"
-                      " [--allow-debugging]"
                       " [--print-vst]"
                       " [--print-ast]"
                       " [--print-ir]"
@@ -9784,12 +9767,10 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                       "to `stdout`. Implies `--test-disassembly`. WARNING: This can result in really long output!\n\n"
                       "--framework : Makes the framework packages visible to the tests.\n\n"
                       "--amalgamate-digests : Enables amalgamation of digests generated and tries to compile it, along "
-                      "with writing the output to `stdout`. Implies `--incremental`.\n\n"
+                      "with writing the output to `stdout`.\n\n"
                       "--enable-bp-verse : Compiles every test build with the BPVerse dialect.\n\n"
-                      "--test-fingerprints : Drives `incremental_compilation` and "
-                      "`assert_fingerprint_determinism` macros. Performs multi-phase builds with source mutations "
-                      "between, then asserts on the set of packages rebuilt vs skipped. Implies fingerprints-on / "
-                      "incremental compilation.\n\n"
+                      "--test-fingerprints : Checks that plugin and asset dependencies survive an incremental rebuild "
+                      "after the project build and after each test script. Implies fingerprints-on.\n\n"
                       "--qualify-identifiers : Enables automatically qualifying all un-qualified identifiers and "
                       "running the tests against those sources to verify.\n\n"
                       "--print-qualified-code : Only used together with `--qualify-identifiers`, in which case it "
@@ -9815,15 +9796,12 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
         }
         else if (bRunTests)
         {
-            VerboseLog("*** VerseTestScriptCmd incremental=%s, fingerprints=%s, fingerprints-debugging=%s, "
-                       "test-fingerprints=%s"
-                       "allow-debugging=%s, print-disassembly=%s, print-vst=%s, "
+            VerboseLog("*** VerseTestScriptCmd fingerprints=%s, fingerprints-debugging=%s, "
+                       "test-fingerprints=%s, print-disassembly=%s, print-vst=%s, "
                        "trace=%s, amalgamate-digests=%s, qualify-identifiers=%s, dialect=%s ***",
-                       bUseIncrementalCompilation ? "YES" : "NO",
                        bUseFingerprints ? "YES" : "NO",
                        bUseFingerprintsDebugging ? "YES" : "NO",
                        bTestFingerprints ? "YES" : "NO",
-                       bAllowDebugging ? "YES" : "NO",
                        bPrintDisassembly ? "YES" : "NO",
                        bPrintVst ? "YES" : "NO",
                        GState.bTraceTests ? "YES" : "NO",
@@ -9888,8 +9866,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                     // Generate the source project
                     GState.MaybeSourceProject =
                         uLang::CreateSourceProject(TEXT("VerseTestScriptCmd"),
-                                                   bUseIncrementalCompilation ? ISolarisModule::EBuildMode::Incremental
-                                                                              : ISolarisModule::EBuildMode::All);
+                                                   ISolarisModule::EBuildMode::Incremental);
 
                     if (GState.MaybeSourceProject)
                     {
@@ -9898,7 +9875,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                             ISolarisModule::Get().MakeDevEnvironment(GetDefaultIdeConfig());
                         SolarisIde->SetSourceProject(*GState.MaybeSourceProject);
 
-                        FSolIdeBuildSettings BuildSettings{.bGenerateDigests = bUseIncrementalCompilation,
+                        FSolIdeBuildSettings BuildSettings{.bGenerateDigests = true,
                                                            .bGenerateCode = true,
                                                            .bQualifyIdentifiers = GState.bQualifyIdentifiers,
                                                            .bPrintQualifiedCode = GState.bPrintQualifiedCode,
@@ -9922,7 +9899,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
                                 TestIncrementalDependencies(
                                     SolarisIde, *GState.MaybeSourceProject, BuildParams, BuildSettings, {});
                             }
-                            else if (bUseIncrementalCompilation || bUseFingerprints)
+                            else
                             {
                                 ISolarisModule::Get().IncrementalizeProjectSource(*GState.MaybeSourceProject,
                                                                                   BuildParams);
@@ -10245,8 +10222,6 @@ EVerseFalse DebugUnreachable()
     ULANG_ERRORF("DebugUnreachable was called.");
     ULANG_UNREACHABLE();
 }
-
-bool IsDebuggerEnabled() { return ISolarisModule::Get().IsDebuggingAllowed(); }
 
 bool TestCanCallerAccessEpicInternalFromNative()
 {
