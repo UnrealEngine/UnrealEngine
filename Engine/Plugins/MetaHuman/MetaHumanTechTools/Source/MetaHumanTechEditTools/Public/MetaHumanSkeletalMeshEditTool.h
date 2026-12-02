@@ -1159,7 +1159,7 @@ private:
 	TSharedPtr<FIdentityModels> IdentityModels;
 
 	/** Identity configuration used to resolve fixed body selections. */
-	UPROPERTY()
+	UPROPERTY(VisibleInstanceOnly, Category = "Debug")
 	TObjectPtr<const UMetaHumanSkeletalMeshEditToolConfig> Config;
 
 	/**
@@ -1169,15 +1169,15 @@ private:
 	TArray<FString> MissingAutorigDataFiles;
 
 	// Outer for the meshes this tool generates, from Initialize.
-	UPROPERTY()
+	UPROPERTY(VisibleInstanceOnly, Category = "Debug")
 	TObjectPtr<UObject> OuterForGeneratedAssets;
 
 	// Prefix for the names of the DNA copied into generated meshes, from Initialize.
-	UPROPERTY()
+	UPROPERTY(VisibleInstanceOnly, Category = "Debug")
 	FString GeneratedAssetNamePrefix;
 
 	// Last committed state
-	UPROPERTY()
+	UPROPERTY(VisibleInstanceOnly, Category = "Debug")
 	FMetaHumanSkelMeshToolEditState CommittedEditState;
 	
 	// Live state
@@ -1207,14 +1207,14 @@ private:
 	FMetaHumanSkelMeshEditTarget BodyTarget;
 
 	// Merged head+body mesh used for fast outfit resizing while editing (LOD0 only).
-	UPROPERTY(Transient, NonTransactional)
+	UPROPERTY(Transient, NonTransactional, VisibleInstanceOnly, Category = "Debug")
 	TObjectPtr<USkeletalMesh> PreviewMergedHeadAndBodyMesh;
 
 	// Non-reflected companion mapping for PreviewMergedHeadAndBodyMesh; the same live-edit invariant applies.
 	UE::MetaHuman::FMergedMeshMapping PreviewMergedMeshMapping;
 
 	// Combined mesh corresponding to the current fixed body selection.
-	UPROPERTY(NonTransactional)
+	UPROPERTY(NonTransactional, VisibleInstanceOnly, Category = "Debug")
 	TObjectPtr<USkeletalMesh> FixedBodyCombinedMesh;
 
 	// Nontransactional observation for reconciliation; CommittedEditState owns the selection.
