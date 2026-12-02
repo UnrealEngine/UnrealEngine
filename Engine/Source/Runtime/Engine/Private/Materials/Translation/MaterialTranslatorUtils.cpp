@@ -9,6 +9,9 @@
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
@@ -326,7 +329,7 @@ void FinalCompileValidation(
 			OutErrors.Add(TEXT("SingleLayerWater materials cannot be combined with other shading models.")); // Simply untested for now
 		}
 
-		if (!Material->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>()
+		if (!Material->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSingleLayerWaterMaterialOutput>()
 			&& (!bSubstrateEnabled || (bSubstrateHiddenConversionEnabled && !bSubstrateFrontMaterialPluggedIn))
 			)
 		{
@@ -349,7 +352,7 @@ void FinalCompileValidation(
 		{
 			OutErrors.Add(TEXT("ThinTranslucent materials cannot be combined with other shading models.")); // Simply untested for now
 		}
-		if (!Material->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>())
+		if (!Material->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionThinTranslucentMaterialOutput>())
 		{
 			OutErrors.Add(TEXT("ThinTranslucent materials requires the use of ThinTranslucentMaterial output node."));
 		}
@@ -360,7 +363,7 @@ void FinalCompileValidation(
 		}
 	}
 
-	if (Material->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionAbsorptionMediumMaterialOutput>())
+	if (Material->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionAbsorptionMediumMaterialOutput>())
 	{
 		// User placed an AbsorptionMedium node, make sure default lit is being used
 		if (!MaterialShadingModels.HasShadingModel(MSM_DefaultLit))

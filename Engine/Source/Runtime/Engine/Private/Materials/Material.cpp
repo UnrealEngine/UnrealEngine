@@ -363,12 +363,12 @@ int32 FMaterialResource::CompileCustomAttribute(const FGuid& AttributeID, FMater
 #if WITH_EDITORONLY_DATA
 void FMaterialResource::GatherCustomOutputExpressions(TArray<UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
 {
-	Material->GetAllCustomOutputExpressions(OutCustomOutputs);
+	Material->GetPartial<FMaterialBuildData>().GetAllCustomOutputExpressions(OutCustomOutputs);
 }
 
 void FMaterialResource::GatherExpressionsForCustomInterpolators(TArray<UMaterialExpression*>& OutExpressions) const
 {
-	Material->GetAllExpressionsForCustomInterpolators(OutExpressions);
+	Material->GetPartial<FMaterialBuildData>().GetAllExpressionsForCustomInterpolators(OutExpressions);
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -1787,12 +1787,13 @@ TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterial::GetExpressions() con
 	return GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
 
-TArray<TObjectPtr<UMaterialExpression>> UMaterial::GetAllExpressions() const
+TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() const
 {
+	const UMaterial& Owner = GetOwner();
 	TArray<TObjectPtr<UMaterialExpression>> Expressions;
-	Expressions.Append(GetEditorOnlyData()->ExpressionCollection.Expressions);
+	Expressions.Append(Owner.GetEditorOnlyData()->ExpressionCollection.Expressions);
 
-	for (const FMaterialFunctionInfo& FunctionInfo : GetCachedExpressionData().FunctionInfos)
+	for (const FMaterialFunctionInfo& FunctionInfo : Owner.GetCachedExpressionData().FunctionInfos)
 	{
 		if (!FunctionInfo.Function)
 		{
@@ -1807,9 +1808,9 @@ TArray<TObjectPtr<UMaterialExpression>> UMaterial::GetAllExpressions() const
 #endif
 
 #if WITH_EDITOR
-TConstArrayView<TObjectPtr<UMaterialExpressionComment>> UMaterial::GetEditorComments() const
+TConstArrayView<TObjectPtr<UMaterialExpressionComment>> FMaterialBuildData::GetEditorComments() const
 {
-	return GetEditorOnlyData()->ExpressionCollection.EditorComments;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection.EditorComments;
 }
 
 const FMaterialExpressionCollection& UMaterial::GetExpressionCollection() const
@@ -1822,9 +1823,9 @@ FMaterialExpressionCollection& UMaterial::GetExpressionCollection()
 	return GetEditorOnlyData()->ExpressionCollection;
 }
 
-void UMaterial::AssignExpressionCollection(const FMaterialExpressionCollection& InCollection)
+void FMaterialBuildData::AssignExpressionCollection(const FMaterialExpressionCollection& InCollection)
 {
-	GetEditorOnlyData()->ExpressionCollection = InCollection;
+	GetOwner().GetEditorOnlyData()->ExpressionCollection = InCollection;
 }
 
 bool FMaterialBuildData::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
@@ -2538,9 +2539,9 @@ static bool ForEachExpressionInFunction(UMaterialFunctionInterface* MaterialFunc
 	return true;
 }
 
-bool UMaterial::ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const
+bool FMaterialBuildData::ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		if (!Predicate(Expression))
 		{
@@ -2634,9 +2635,9 @@ static UMaterialExpression* FindExpressionByGUIDRecursiveInternal(const FGuid& I
 	return nullptr;
 }
 
-UMaterialExpression* UMaterial::FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass)
+UMaterialExpression* FMaterialBuildData::FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass)
 {
-	return FindExpressionByGUIDRecursiveInternal(InGUID, GetExpressions(), ExpectedClass);
+	return FindExpressionByGUIDRecursiveInternal(InGUID, GetOwner().GetExpressions(), ExpectedClass);
 }
 
 static void UpdateTransientExpressionData(UMaterial& Material)
@@ -2872,20 +2873,22 @@ void UMaterial::SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<clas
 }
 
 #if WITH_EDITOR
-void UMaterial::GetShaderTags(TArray<FName>& OutShaderTags) const
+void FMaterialBuildData::GetShaderTags(TArray<FName>& OutShaderTags) const
 {
-	if (!CachedExpressionData || !CachedExpressionData->EditorOnlyData)
+	const UMaterial& Owner = GetOwner();
+	if (!Owner.CachedExpressionData || !Owner.CachedExpressionData->EditorOnlyData)
 	{
 		return;
 	}
 
-	OutShaderTags.Append(CachedExpressionData->EditorOnlyData->ShaderTags);
+	OutShaderTags.Append(Owner.CachedExpressionData->EditorOnlyData->ShaderTags);
 }
 
-EMaterialTranslateValidationFlags UMaterial::GetMaterialTranslateValidationFlags() const
+EMaterialTranslateValidationFlags FMaterialBuildData::GetMaterialTranslateValidationFlags() const
 {
+	const UMaterial& Owner = GetOwner();
 	EMaterialTranslateValidationFlags Flags = EMaterialTranslateValidationFlags::None;
-	if (!bRelaxRuntimeVirtualTextureRestrictions && !bRelaxRuntimeVirtualTextureRestrictionsForOldContent)
+	if (!Owner.bRelaxRuntimeVirtualTextureRestrictions && !Owner.bRelaxRuntimeVirtualTextureRestrictionsForOldContent)
 	{
 		Flags |= EMaterialTranslateValidationFlags::Strict_RuntimeVirtualTexture;
 	}
@@ -2968,7 +2971,7 @@ uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 	}
 
 	uint64 ForceRecompileTexturesHash = 0;
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetPartial<FMaterialBuildData>().GetAllExpressions();
 	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)
@@ -2993,7 +2996,7 @@ bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture)
 	bool bReferencesTexture = false;
 	uint64 ForceRecompileTexturesHash = 0;
 	TArray<UTexture*> ExpressionForceRecompileTextures;
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions = Owner.GetAllExpressions();
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
 	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)
@@ -3086,7 +3089,7 @@ void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMater
 	}
 
 	// Always rebuild the shading model field on recompile
-	RebuildShadingModelField();
+	GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 #endif //WITH_EDITOR
 
 	if (bRegenerateId)
@@ -4190,12 +4193,12 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	}
 	else if (bRequestedByUser && EditorOnly->FrontMaterial.IsConnected())
 	{
-		RebuildShadingModelField();
+		GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 		return false; // We do not convert if the front material pin has is already connected.
 	}
 	else if(Substrate::IsHiddenMaterialAssetConversionEnabled() && !bRequestedByUser)
 	{
-		RebuildShadingModelField();
+		GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 		return false; // This is to work with ShouldAllowSubstrateReset. So that a material authored with IsHiddenMaterialAssetConversionEnabled using the root node inputs can then be converted to substrate.
 	}
 
@@ -4405,7 +4408,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		{
 			bCustomNodesGathered = true;
 			TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-			GetAllCustomOutputExpressions(CustomOutputExpressions);
+			BuildData.GetAllCustomOutputExpressions(CustomOutputExpressions);
 			for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 			{
 				// Gather custom output for thin translucency
@@ -4460,7 +4463,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
 		// Connect all the legacy pin into the conversion node
 		{
-			const bool bHasAnySubstrateNodes = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
+			const bool bHasAnySubstrateNodes = BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 			if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex, {}) && !bHasAnySubstrateNodes) // M_Rifle cause issues there
 			{
 				UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(this);
@@ -4832,7 +4835,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	}
 
 	// For rebuild the shading mode since we have change it
-	RebuildShadingModelField();
+	BuildData.RebuildShadingModelField();
 
 	if (bInvalidateShader)
 	{
@@ -4913,7 +4916,7 @@ static void ConvertSlabExpressionGlintDensity(UMaterial* InMaterial)
 	if (EditorOnly && EditorOnly->SubstrateVersion < 0 && EditorOnly->FrontMaterial.IsConnected())
 	{
 		TArray<UMaterialExpressionSubstrateSlabBSDF*> SlabExpressions;
-		InMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateSlabBSDF>(SlabExpressions);
+		InMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateSlabBSDF>(SlabExpressions);
 		for (UMaterialExpressionSubstrateSlabBSDF* SlabExpression : SlabExpressions)
 		{
 			if (SlabExpression->GlintValue.IsConnected())
@@ -5288,9 +5291,9 @@ void UMaterial::PostLoad()
 	if (MaterialDomain == MD_Volume && UE5MainVer < FUE5MainStreamObjectVersion::MaterialHasIsUsedWithVolumetricCloudFlag)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bUsedWithVolumetricCloud = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionCloudSampleAttribute>()
-								|| HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialOutput>()
-								|| HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialInput>();
+		bUsedWithVolumetricCloud = BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionCloudSampleAttribute>()
+								|| BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialOutput>()
+								|| BuildData.HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialInput>();
 		if (bUsedWithVolumetricCloud)
 		{
 			static constexpr FGuid BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid(TEXT("6F6336BF-D377-4FA5-9887-A7457BE6DE92"));
@@ -6070,7 +6073,7 @@ static bool IsMaterialAlreadyConvertedToSubstrate(const UMaterial* InMaterial, c
 {
 	return 
 		InEditorOnly->FrontMaterial.IsConnected() || 
-		InMaterial->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
+		InMaterial->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 }
 
 static bool ShouldAllowSubstrateReset(const UMaterialEditorOnlyData* EditorOnly)
@@ -6392,19 +6395,20 @@ void FMaterialBuildData::UpdateExpressionParameterName(UMaterialExpression* Expr
 	}
 }
 
-void UMaterial::RebuildShadingModelField()
+void FMaterialBuildData::RebuildShadingModelField()
 {
-	ShadingModels.ClearShadingModels();
-	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	UMaterial& Owner = GetOwner();
+	Owner.ShadingModels.ClearShadingModels();
+	UMaterialEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
 
 	if (Substrate::IsSubstrateEnabled() && EditorOnly->FrontMaterial.IsConnected())
 	{
 		FSubstrateMaterialInfo SubstrateMaterialInfo = GetSubstrateMaterialInfo(EditorOnly);
-		UpdatePropertyConnectedMask(SubstrateMaterialInfo, this->CachedExpressionData.Get());
+		UpdatePropertyConnectedMask(SubstrateMaterialInfo, Owner.CachedExpressionData.Get());
 
 #if WITH_EDITOR
 		extern bool IsPreviewUnlitMaterial(const UMaterial * InMaterial);
-		const bool bIsMaterialFunctionPreview = IsPreviewUnlitMaterial(this);
+		const bool bIsMaterialFunctionPreview = IsPreviewUnlitMaterial(&Owner);
 #else
 		const bool bIsMaterialFunctionPreview = false;
 #endif
@@ -6412,11 +6416,11 @@ void UMaterial::RebuildShadingModelField()
 		if (SubstrateMaterialInfo.IsValid() && SubstrateMaterialInfo.GetSubstrateTreeOutOfStackDepthOccurred())
 		{
 			SubstrateMaterialInfo.AddShadingModel(SSM_Unlit);
-			MaterialDomain = EMaterialDomain::MD_Surface;
-			ShadingModel = MSM_Unlit;
-			ShadingModels.AddShadingModel(MSM_Unlit);
-			CancelOutstandingCompilation();
-			UE_LOGF(LogMaterial, Error, "%ls: Substrate - Cyclic graph detected when we only support acyclic graph.", *GetName());
+			Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+			Owner.ShadingModel = MSM_Unlit;
+			Owner.ShadingModels.AddShadingModel(MSM_Unlit);
+			Owner.CancelOutstandingCompilation();
+			UE_LOGF(LogMaterial, Error, "%ls: Substrate - Cyclic graph detected when we only support acyclic graph.", *Owner.GetName());
 			return;
 		}
 
@@ -6424,7 +6428,7 @@ void UMaterial::RebuildShadingModelField()
 		if (!SubstrateMaterialInfo.IsValid() && !SubstrateMaterialInfo.HasShadingModelFromExpression() )
 		{
 			bSanitizeMaterial = true;
-			UE_LOGF(LogMaterial, Error, "%ls: Material information is invalid.", *GetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Material information is invalid.", *Owner.GetName());
 		}
 
 		if (SubstrateMaterialInfo.HasShadingModel(SSM_Decal))
@@ -6438,7 +6442,7 @@ void UMaterial::RebuildShadingModelField()
 		{
 			if (SubstrateMaterialInfo.HasShadingModelFromExpression())
 			{
-				if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					// Nothing
 				}
@@ -6450,7 +6454,7 @@ void UMaterial::RebuildShadingModelField()
 			}
 			else if (SubstrateMaterialInfo.CountShadingModels() == 2 && SubstrateMaterialInfo.HasShadingModel(ESubstrateShadingModel::SSM_DefaultLit) && SubstrateMaterialInfo.HasShadingModel(ESubstrateShadingModel::SSM_SubsurfaceMFP))
 			{
-				if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					SubstrateMaterialInfo.SetSingleShadingModel(SSM_SubsurfaceMFP);	// We only consider SSS subsurface post process for opaque materials.
 				}
@@ -6461,7 +6465,7 @@ void UMaterial::RebuildShadingModelField()
 			}
 			else if (SubstrateMaterialInfo.CountShadingModels() == 2 && SubstrateMaterialInfo.HasShadingModel(ESubstrateShadingModel::SSM_DefaultLit) && SubstrateMaterialInfo.HasShadingModel(ESubstrateShadingModel::SSM_SubsurfaceProfile))
 			{
-				if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					SubstrateMaterialInfo.SetSingleShadingModel(SSM_SubsurfaceProfile);// We only consider SSS subsurface post process for opaque materials.
 				}
@@ -6474,7 +6478,7 @@ void UMaterial::RebuildShadingModelField()
 			{
 				// When we gather the worst case slab material, we can hit multiple shading models when gathering from multiple BSDF possibilities of switch nodes.
 				// We do not want to sanitize the material in this case, but only keep the worst case: subsurface with all potential features on a slab.
-				if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					// We only consider SSS subsurface post process for opaque materials. This can also be triggered by switch node accumulating multiple slab node.
 					// We still keep all the other material info to consider the worst case when encountering multiple shading models. And we also keep around the encountered subsurface profiles.
@@ -6490,7 +6494,7 @@ void UMaterial::RebuildShadingModelField()
 			{
 				// When we gather the worst case slab material, we can hit multiple shading models when gathering from multiple BSDF possibilities of switch nodes.
 				// We do not want to sanitize the material in this case, but only keep the worst case: subsurface with all potential features on a slab.
-				if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					// We only consider SSS subsurface post process for opaque materials. This can also be triggered by switch node accumulating multiple slab node.
 					// We still keep all the other material info to consider the worst case when encountering multiple shading models. And we also keep around the encountered subsurface profiles.
@@ -6505,33 +6509,33 @@ void UMaterial::RebuildShadingModelField()
 			else if (SubstrateMaterialInfo.CountShadingModels() == 2 && SubstrateMaterialInfo.HasShadingModel(ESubstrateShadingModel::SSM_Decal))
 			{
 				// If material has SSM_Decal it has to have 'decal' domain and DefaultLit shading model
-				if (MaterialDomain != MD_DeferredDecal || !SubstrateMaterialInfo.HasShadingModel(SSM_DefaultLit))
+				if (Owner.MaterialDomain != MD_DeferredDecal || !SubstrateMaterialInfo.HasShadingModel(SSM_DefaultLit))
 				{
 					bSanitizeMaterial = true;
 				}
 
 				// If blend mode is not one of the translucent blend modes, force sanitization
-				if (!(IsTranslucentOnlyBlendMode(BlendMode) || BlendMode == BLEND_AlphaComposite || IsModulateBlendMode(BlendMode)))
+				if (!(IsTranslucentOnlyBlendMode(Owner.BlendMode) || Owner.BlendMode == BLEND_AlphaComposite || IsModulateBlendMode(Owner.BlendMode)))
 				{
 					bSanitizeMaterial = true;
 				}
 			}
-			else if (SubstrateMaterialInfo.CountShadingModels() > 1 && MaterialDomain == MD_Surface)
+			else if (SubstrateMaterialInfo.CountShadingModels() > 1 && Owner.MaterialDomain == MD_Surface)
 			{
 				// Some BSDF such as Eye relies on the subsurface post process to recover its diffuse albedo (see AdjustBaseColorAndSpecularColorForSubsurfaceProfileLighting).
 				// That post process is only scheduled when a subsurface shading model is present in the view (see GetUseSubsurfaceProfileShadingModelMask), so we must keep MSM_Eye in the shading model field for the pass to be triggered.
 				// This happens for instance when a Substrate Select node can output either a Toon or an Eye BSDF per pixel, we keep the shading model that matters.
-				auto AppendScreenSpaceSubsurfaceScatteringModels = [this, &SubstrateMaterialInfo]()
+				auto AppendScreenSpaceSubsurfaceScatteringModels = [&Owner, &SubstrateMaterialInfo]()
 				{
-					if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked) // SSSSS only is applied in this case.
+					if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked) // SSSSS only is applied in this case.
 					{
 						if (SubstrateMaterialInfo.HasShadingModel(SSM_SubsurfaceProfile))
 						{
-							ShadingModels.AddShadingModel(MSM_SubsurfaceProfile);
+							Owner.ShadingModels.AddShadingModel(MSM_SubsurfaceProfile);
 						}
 						if (SubstrateMaterialInfo.HasShadingModel(SSM_Eye))
 						{
-							ShadingModels.AddShadingModel(MSM_Eye);
+							Owner.ShadingModels.AddShadingModel(MSM_Eye);
 						}
 					}
 				};
@@ -6541,14 +6545,14 @@ void UMaterial::RebuildShadingModelField()
 					// Using default lit here would be fine but on mobile we need to know if a specific substrate material is used together in order to know when Toon shading pixels can be present and needs to be rendered.
 					// We also append the MSM_DefaultLit model in case this is used with a Substrate Select node. SUBSTRATE_TODO: make that more general?
 					// So Toon shading uses Strata on top of existing model that can be accounted for on mobile using the r.Mobile.ShadingModelsMask. 
-					ShadingModel = MSM_Strata;
-					ShadingModels.AddShadingModel(MSM_Strata);
-					ShadingModels.AddShadingModel(MSM_DefaultLit);
+					Owner.ShadingModel = MSM_Strata;
+					Owner.ShadingModels.AddShadingModel(MSM_Strata);
+					Owner.ShadingModels.AddShadingModel(MSM_DefaultLit);
 					// Do not sanitize, we want to keep what is in the info such as all the profiles.
 
 					AppendScreenSpaceSubsurfaceScatteringModels();
 				}
-				else if (BlendMode == EBlendMode::BLEND_Opaque || BlendMode == EBlendMode::BLEND_Masked)
+				else if (Owner.BlendMode == EBlendMode::BLEND_Opaque || Owner.BlendMode == EBlendMode::BLEND_Masked)
 				{
 					AppendScreenSpaceSubsurfaceScatteringModels();
 
@@ -6565,12 +6569,12 @@ void UMaterial::RebuildShadingModelField()
 			{
 				// Clear the material to default Lit
 				bSanitizeMaterial = true;
-				UE_LOGF(LogMaterial, Error, "%ls: Material has more than a single material represented.", *GetName());
+				UE_LOGF(LogMaterial, Error, "%ls: Material has more than a single material represented.", *Owner.GetName());
 			}
 		}
 
 		if ((SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceMFP) || SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceProfile)) 
-			&& (BlendMode != EBlendMode::BLEND_Opaque && BlendMode != EBlendMode::BLEND_Masked))
+			&& (Owner.BlendMode != EBlendMode::BLEND_Opaque && Owner.BlendMode != EBlendMode::BLEND_Masked))
 		{
 			// For transparent, we will fall back to use DefaultLit with simple volumetric
 			bSanitizeMaterial = true;
@@ -6582,31 +6586,31 @@ void UMaterial::RebuildShadingModelField()
 			SubstrateMaterialInfo = FSubstrateMaterialInfo();
 			SubstrateMaterialInfo.AddShadingModel(SSM_DefaultLit);
 
-			if (MaterialDomain == MD_DeferredDecal || PreSanitizeSubstrateMaterialInfo.HasShadingModel(SSM_Decal))
+			if (Owner.MaterialDomain == MD_DeferredDecal || PreSanitizeSubstrateMaterialInfo.HasShadingModel(SSM_Decal))
 			{
 				SubstrateMaterialInfo.AddShadingModel(SSM_Decal);
 			}
-			else if (MaterialDomain == MD_LightFunction)
+			else if (Owner.MaterialDomain == MD_LightFunction)
 			{
 				SubstrateMaterialInfo.AddShadingModel(SSM_LightFunction);
 			}
-			else if (MaterialDomain == MD_Volume)
+			else if (Owner.MaterialDomain == MD_Volume)
 			{
 				SubstrateMaterialInfo.AddShadingModel(SSM_VolumetricFogCloud);
 			}
-			else if (MaterialDomain == MD_PostProcess)
+			else if (Owner.MaterialDomain == MD_PostProcess)
 			{
 				SubstrateMaterialInfo.AddShadingModel(SSM_PostProcess);
 			}
-			else if (MaterialDomain == MD_UI)
+			else if (Owner.MaterialDomain == MD_UI)
 			{
 				SubstrateMaterialInfo.AddShadingModel(SSM_UI);
 			}
-			else if (MaterialDomain == MD_RuntimeVirtualTexture)
+			else if (Owner.MaterialDomain == MD_RuntimeVirtualTexture)
 			{
 				// TODO
 			}
-			else if (MaterialDomain == MD_Surface)
+			else if (Owner.MaterialDomain == MD_Surface)
 			{
 				// Nothing to do, the node should have added its own type. And if not type but from expression, we are going to generate that below.
 				//AddSurfaceSubstrateShadingModelFromMaterialShadingModel(SubstrateMaterialInfo, ShadingModel);
@@ -6615,8 +6619,8 @@ void UMaterial::RebuildShadingModelField()
 		
 		if (SubstrateMaterialInfo.HasShadingModelFromExpression())
 		{
-			MaterialDomain = EMaterialDomain::MD_Surface;
-			ShadingModel = MSM_FromMaterialExpression;
+			Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+			Owner.ShadingModel = MSM_FromMaterialExpression;
 
 			{
 				TArray<UMaterialExpressionShadingModel*> ShadingModelExpressions;
@@ -6627,15 +6631,15 @@ void UMaterial::RebuildShadingModelField()
 					// Ensure the Shading model is valid
 					if (MatExpr->ShadingModel < MSM_NUM)
 					{
-						ShadingModels.AddShadingModel(MatExpr->ShadingModel);
+						Owner.ShadingModels.AddShadingModel(MatExpr->ShadingModel);
 						AddSurfaceSubstrateShadingModelFromMaterialShadingModel(SubstrateMaterialInfo, MatExpr->ShadingModel);
 					}
 				}
 
 				// If no expressions have been found, set a default
-				if (!ShadingModels.IsValid())
+				if (!Owner.ShadingModels.IsValid())
 				{
-					ShadingModels.AddShadingModel(MSM_DefaultLit);
+					Owner.ShadingModels.AddShadingModel(MSM_DefaultLit);
 					AddSurfaceSubstrateShadingModelFromMaterialShadingModel(SubstrateMaterialInfo, MSM_DefaultLit);
 				}
 			}
@@ -6645,48 +6649,48 @@ void UMaterial::RebuildShadingModelField()
 			if (bIsMaterialFunctionPreview)
 			{
 				// Keep material domain selected from the preview window and set unlit for preview to work.
-				ShadingModel = MSM_Unlit;
+				Owner.ShadingModel = MSM_Unlit;
 			}
 			// Now derive some properties from the material into the legacy fields
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Unlit))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_Unlit;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_Unlit;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_DefaultLit))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_DefaultLit;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_DefaultLit;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceProfile) || SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceMFP))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_SubsurfaceProfile;
-				if (BlendMode != EBlendMode::BLEND_Opaque && BlendMode != EBlendMode::BLEND_Masked)
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_SubsurfaceProfile;
+				if (Owner.BlendMode != EBlendMode::BLEND_Opaque && Owner.BlendMode != EBlendMode::BLEND_Masked)
 				{
-					UE_LOGF(LogMaterial, Error, "%ls: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque.", *GetName());
-					BlendMode = EBlendMode::BLEND_Opaque;
+					UE_LOGF(LogMaterial, Error, "%ls: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque.", *Owner.GetName());
+					Owner.BlendMode = EBlendMode::BLEND_Opaque;
 				}
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceWrap))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_Subsurface;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_Subsurface;
 				// This is a valid shading mode for both opaque/masked/translucent blend modes
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SubsurfaceThinTwoSided))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_TwoSidedFoliage;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_TwoSidedFoliage;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_ThinTranslucent))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_ThinTranslucent;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_ThinTranslucent;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_VolumetricFogCloud))
 			{
-				MaterialDomain = EMaterialDomain::MD_Volume;
+				Owner.MaterialDomain = EMaterialDomain::MD_Volume;
 				// Volumetric shading model do support Unlit as an EmissiveOnly mode, on top of the lit mode.
 				TArray<UMaterialExpressionSubstrateVolumetricFogCloudBSDF*> ShadingModelExpressions;
 				GetAllExpressionsInMaterialAndFunctionsOfType(ShadingModelExpressions);
@@ -6694,142 +6698,142 @@ void UMaterial::RebuildShadingModelField()
 				{
 					// We can only keep a single shading model due to an assert in UMaterialInstance::UpdateOverridableBaseProperties which want a single shading model for non material attribute workflow.
 					UMaterialExpressionSubstrateVolumetricFogCloudBSDF* MatExpr = ShadingModelExpressions[0];
-					ShadingModel = MatExpr->bEmissiveOnly ? MSM_Unlit : MSM_DefaultLit;
+					Owner.ShadingModel = MatExpr->bEmissiveOnly ? MSM_Unlit : MSM_DefaultLit;
 				}
-				BlendMode = EBlendMode::BLEND_Additive;
+				Owner.BlendMode = EBlendMode::BLEND_Additive;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Hair))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_Hair;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_Hair;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Eye))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_Eye;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_Eye;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Cloth))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_Cloth;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_Cloth;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_ClearCoat))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_ClearCoat;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_ClearCoat;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_SingleLayerWater))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
-				ShadingModel = MSM_SingleLayerWater;
-				if (BlendMode != EBlendMode::BLEND_Opaque && BlendMode != EBlendMode::BLEND_Masked)
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.ShadingModel = MSM_SingleLayerWater;
+				if (Owner.BlendMode != EBlendMode::BLEND_Opaque && Owner.BlendMode != EBlendMode::BLEND_Masked)
 				{
-					BlendMode = EBlendMode::BLEND_Opaque;
+					Owner.BlendMode = EBlendMode::BLEND_Opaque;
 				}
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Toon))
 			{
-				MaterialDomain = EMaterialDomain::MD_Surface;
+				Owner.MaterialDomain = EMaterialDomain::MD_Surface;
 				// Using default lit here would be fine but on mobile we need to know if a specific substrate material is used together in order to know when Toon shading pixels can be present and needs to be rendered.
 				// So Toon shading uses Strata as shading model that can be accounted for on mobile using the r.Mobile.ShadingModelsMask. 
-				ShadingModel = MSM_Strata;
+				Owner.ShadingModel = MSM_Strata;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_LightFunction))
 			{
-				MaterialDomain = EMaterialDomain::MD_LightFunction;
-				ShadingModel = MSM_Unlit;
-				BlendMode = EBlendMode::BLEND_Opaque;
+				Owner.MaterialDomain = EMaterialDomain::MD_LightFunction;
+				Owner.ShadingModel = MSM_Unlit;
+				Owner.BlendMode = EBlendMode::BLEND_Opaque;
 			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_PostProcess))
 			{
-				MaterialDomain = EMaterialDomain::MD_PostProcess;
-				ShadingModel = MSM_Unlit;
+				Owner.MaterialDomain = EMaterialDomain::MD_PostProcess;
+				Owner.ShadingModel = MSM_Unlit;
 				// We keep the blend mode resulting from ConvertLegacyToSubstrateBlendMode because post processes can be translucent.
 				// However, we do force opaque mode if blending has been disabled via the post-process specific BlendableOutputAlpha option.
-				if (!IsPostProcessMaterialOutputingAlpha())
+				if (!Owner.IsPostProcessMaterialOutputingAlpha())
 				{
-					BlendMode = BLEND_Opaque;
+					Owner.BlendMode = BLEND_Opaque;
 				}
 				}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_UI))
 			{
-				MaterialDomain = EMaterialDomain::MD_UI;
-				ShadingModel = MSM_Unlit;
+				Owner.MaterialDomain = EMaterialDomain::MD_UI;
+				Owner.ShadingModel = MSM_Unlit;
 			}
 			else if (SubstrateMaterialInfo.HasShadingModel(SSM_Decal))
 			{
 				// Decal can have multiple shading model
-				MaterialDomain = EMaterialDomain::MD_DeferredDecal;
-				ShadingModel = MSM_DefaultLit;
+				Owner.MaterialDomain = EMaterialDomain::MD_DeferredDecal;
+				Owner.ShadingModel = MSM_DefaultLit;
 
-				if (!(IsTranslucentOnlyBlendMode(BlendMode) || BlendMode == BLEND_AlphaComposite || IsModulateBlendMode(BlendMode)))
+				if (!(IsTranslucentOnlyBlendMode(Owner.BlendMode) || Owner.BlendMode == BLEND_AlphaComposite || IsModulateBlendMode(Owner.BlendMode)))
 				{
-					BlendMode = BLEND_TranslucentGreyTransmittance;
+					Owner.BlendMode = BLEND_TranslucentGreyTransmittance;
 				}
 			}
 
 			// Also update the ShadingModels for remaining pipeline operation
-			ShadingModels.AddShadingModel(ShadingModel);
+			Owner.ShadingModels.AddShadingModel(Owner.ShadingModel);
 		}
 
 		// Now, reset the subsurface profile (in case it has been removed from any slab before) and set it only if needed.
-		SubsurfaceProfile = nullptr;
+		Owner.SubsurfaceProfile = nullptr;
 		if ((SubstrateMaterialInfo.HasShadingModel(SSM_Eye) || SubstrateMaterialInfo.HasShadingModel(SSM_SubsurfaceProfile)) && SubstrateMaterialInfo.CountSubsurfaceProfiles() > 0)
 		{
-			SubsurfaceProfile = SubstrateMaterialInfo.GetSubsurfaceProfile(0);
+			Owner.SubsurfaceProfile = SubstrateMaterialInfo.GetSubsurfaceProfile(0);
 		}
 
 		// Set subsurface profiles if any
-		SubsurfaceProfiles.SetNum(SubstrateMaterialInfo.CountSubsurfaceProfiles());
+		Owner.SubsurfaceProfiles.SetNum(SubstrateMaterialInfo.CountSubsurfaceProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountSubsurfaceProfiles(); It < Count; ++It)
 		{
-			SubsurfaceProfiles[It] = SubstrateMaterialInfo.GetSubsurfaceProfile(It);
+			Owner.SubsurfaceProfiles[It] = SubstrateMaterialInfo.GetSubsurfaceProfile(It);
 		}
 
 		// Set specular profile if any
-		SpecularProfiles.SetNum(SubstrateMaterialInfo.CountSpecularProfiles());
+		Owner.SpecularProfiles.SetNum(SubstrateMaterialInfo.CountSpecularProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountSpecularProfiles(); It<Count; ++It)
 		{
-			SpecularProfiles[It] = SubstrateMaterialInfo.GetSpecularProfile(It);
+			Owner.SpecularProfiles[It] = SubstrateMaterialInfo.GetSpecularProfile(It);
 		}
 
 		// Set Toon profile if any
-		ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
+		Owner.ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It<Count; ++It)
 		{
 			const FSubstrateMaterialInfo::FDefaultToonProfileEntry* Entry = SubstrateMaterialInfo.GetToonProfile(It);
-			ToonProfiles[It].ToonProfile = Entry->ToonProfile;
-			ToonProfiles[It].ParameterName = Entry->ParameterName;
+			Owner.ToonProfiles[It].ToonProfile = Entry->ToonProfile;
+			Owner.ToonProfiles[It].ParameterName = Entry->ParameterName;
 		}
 	}
 	// If using shading model from material expression, go through the expressions and look for the ShadingModel expression to figure out what shading models need to be supported in this material.
 	// This might not be the same as what is actually compiled in to the shader, since there might be feature switches, static switches etc. that skip certain shading models.
-	else if (ShadingModel == MSM_FromMaterialExpression)
+	else if (Owner.ShadingModel == MSM_FromMaterialExpression)
 	{
 		TArray<UMaterialExpressionShadingModel*> ShadingModelExpressions;
 		GetAllExpressionsInMaterialAndFunctionsOfType(ShadingModelExpressions);
 
-		ShadingModel = MSM_FromMaterialExpression;
+		Owner.ShadingModel = MSM_FromMaterialExpression;
 
 		for (UMaterialExpressionShadingModel* MatExpr : ShadingModelExpressions)
 		{
 			// Ensure the Shading model is valid
 			if (MatExpr->ShadingModel < MSM_NUM)
 			{
-				ShadingModels.AddShadingModel(MatExpr->ShadingModel);
+				Owner.ShadingModels.AddShadingModel(MatExpr->ShadingModel);
 			}
 		}
 
 		// If no expressions have been found, set a default
-		if (!ShadingModels.IsValid())
+		if (!Owner.ShadingModels.IsValid())
 		{
-			ShadingModels.AddShadingModel(MSM_DefaultLit);
+			Owner.ShadingModels.AddShadingModel(MSM_DefaultLit);
 		}
 	}
 	else 
 	{
 		// If a shading model has been selected directly for the material, set it here
-		ShadingModels.AddShadingModel(ShadingModel);
+		Owner.ShadingModels.AddShadingModel(Owner.ShadingModel);
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -6839,7 +6843,7 @@ void UMaterial::RebuildShadingModelField()
 	{ 
 		return StaticEnum<EMaterialShadingModel>()->GetDisplayNameTextByValue(InShadingModel).ToString();
 	};
-	GetPartial<FMaterialBuildData>().UsedShadingModels = GetShadingModelFieldString(ShadingModels, FShadingModelToStringDelegate::CreateLambda(ShadingModelToStringLambda), " | ");
+	UsedShadingModels = GetShadingModelFieldString(Owner.ShadingModels, FShadingModelToStringDelegate::CreateLambda(ShadingModelToStringLambda), " | ");
 #endif
 }
 #endif // WITH_EDITOR
@@ -7329,7 +7333,7 @@ bool UMaterial::UpdateLightmassTextureTracking()
 
 #if WITH_EDITOR
 
-FExpressionInput* UMaterial::GetExpressionInputForProperty(EMaterialProperty InProperty)
+FExpressionInput* FMaterialBuildData::GetExpressionInputForProperty(EMaterialProperty InProperty)
 {
 	FMaterialInputDescription InputDescription;
 	if (GetExpressionInputDescription(InProperty, InputDescription))
@@ -7403,9 +7407,9 @@ static void SetMaterialInputDescription(FSubstrateMaterialInput& Input, bool bHi
 	OutDescription.bHidden = bHidden;
 }
 
-bool UMaterial::GetExpressionInputDescription(EMaterialProperty InProperty, FMaterialInputDescription& OutDescription)
+bool FMaterialBuildData::GetExpressionInputDescription(EMaterialProperty InProperty, FMaterialInputDescription& OutDescription)
 {
-	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	UMaterialEditorOnlyData* EditorOnly = GetOwner().GetEditorOnlyData();
 	switch (InProperty)
 	{
 	case MP_EmissiveColor: SetMaterialInputDescription(EditorOnly->EmissiveColor, false, OutDescription); return true;
@@ -7443,9 +7447,9 @@ bool UMaterial::GetExpressionInputDescription(EMaterialProperty InProperty, FMat
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-void UMaterial::GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const
+void FMaterialBuildData::GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
 		if (FunctionOutput)
@@ -7455,9 +7459,9 @@ void UMaterial::GetAllFunctionOutputExpressions(TArray<class UMaterialExpression
 	}
 }
 
-void UMaterial::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
+void FMaterialBuildData::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
 		if (CustomOutput)
@@ -7467,9 +7471,9 @@ void UMaterial::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCu
 	}
 }
 
-void UMaterial::GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const
+void FMaterialBuildData::GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 	{
 		if (Expression &&
 			(Expression->IsA(UMaterialExpressionVertexInterpolator::StaticClass()) ||
@@ -7502,10 +7506,11 @@ bool FMaterialBuildData::SupportsShadingModelOverride() const
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-bool UMaterial::GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
+bool FMaterialBuildData::GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 	ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality, ERHIShadingPath::Type InShadingPath, const bool bInRecurseIntoMaterialFunctions, TSet<UClass*>* InMobileCustomOutputExpressionTypesToQuery)
 {
 	using namespace MaterialImpl;
+	UMaterial& Owner = GetOwner();
 
 	TSet<UMaterialExpression*> TmpExpressions;
 	OutExpressions.Empty();
@@ -7513,7 +7518,7 @@ bool UMaterial::GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExp
 	// For mobile only consider nodes connected to material properties that affect mobile, and exclude any custom outputs
 	if (InFeatureLevel <= ERHIFeatureLevel::ES3_1)
 	{
-		if (bUseMaterialAttributes)
+		if (Owner.bUseMaterialAttributes)
 		{
 			TArray<UMaterialExpression*> MPRefdExpressions;
 			if (GetExpressionsInPropertyChain(MP_MaterialAttributes, MPRefdExpressions, InStaticParameterSet, InFeatureLevel, InQuality, InShadingPath, bInRecurseIntoMaterialFunctions) == true)
@@ -7599,7 +7604,7 @@ bool UMaterial::GetAllReferencedExpressions(TArray<UMaterialExpression*>& OutExp
 }
 
 
-bool UMaterial::GetExpressionsInPropertyChain(EMaterialProperty InProperty, 
+bool FMaterialBuildData::GetExpressionsInPropertyChain(EMaterialProperty InProperty, 
 	TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 	ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality, ERHIShadingPath::Type InShadingPath, const bool bInRecurseIntoMaterialFunctions)
 {
@@ -7654,7 +7659,7 @@ bool UMaterial::GetTexturesInPropertyChain(EMaterialProperty InProperty, TArray<
 	ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality)
 {
 	TArray<UMaterialExpression*> ChainExpressions;
-	if (GetExpressionsInPropertyChain(InProperty, ChainExpressions, InStaticParameterSet, InFeatureLevel, InQuality) == true)
+	if (GetPartial<FMaterialBuildData>().GetExpressionsInPropertyChain(InProperty, ChainExpressions, InStaticParameterSet, InFeatureLevel, InQuality) == true)
 	{
 		// Extract the texture and texture parameter expressions...
 		for (int32 ExpressionIdx = 0; ExpressionIdx < ChainExpressions.Num(); ExpressionIdx++)
@@ -7691,7 +7696,7 @@ bool UMaterial::GetTexturesInPropertyChain(EMaterialProperty InProperty, TArray<
 	return false;
 }
 
-bool UMaterial::RecursiveGetExpressionChain(
+bool FMaterialBuildData::RecursiveGetExpressionChain(
 	UMaterialExpression* InExpression, TSet<FExpressionInput*>& InOutProcessedInputs, 
 	TSet<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 	ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality, ERHIShadingPath::Type InShadingPath, EShaderFrequency InShaderFrequency, EMaterialProperty InProperty, const bool bInRecurseIntoMaterialFunctions)
@@ -7802,7 +7807,7 @@ bool UMaterial::RecursiveGetExpressionChain(
 			// Only follow the specified InProperty.
 			FExpressionInput* Input = MakeMaterialAttributesExp->GetExpressionInput(InProperty);
 			if ((Input != nullptr) 
-				&& (!bMobileOnly || IsPropertyRelevantForMobile(InProperty)))
+				&& (!bMobileOnly || UMaterial::IsPropertyRelevantForMobile(InProperty)))
 			{
 				Inputs.Add(Input);
 				InputsFrequency.Add(InShaderFrequency);
@@ -7857,7 +7862,7 @@ bool UMaterial::RecursiveGetExpressionChain(
 			{
 				FExpressionInput* AttributeInput = SetMaterialAttributesExp->GetInput(FoundAttributeIndex + 1); // Need +1 for MaterialAttributes input pin.
 				if ((AttributeInput != nullptr)
-					&& (!bMobileOnly || IsPropertyRelevantForMobile(InProperty)))
+					&& (!bMobileOnly || UMaterial::IsPropertyRelevantForMobile(InProperty)))
 				{ 
 					Inputs.Add(AttributeInput);
 					InputsFrequency.Add(InShaderFrequency);
@@ -8155,12 +8160,13 @@ bool UMaterial::TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTe
 }
 #endif
 
-bool UMaterial::CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const
+bool FMaterialBuildData::CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const
 {
+	const UMaterial& Owner = GetOwner();
 	bool bSuccess = true;
 	
 	// Check and report errors due to duplicate parameters set to distinct values.
-	for (const auto& Param : CachedExpressionData->ParameterExpressionsAndValues)
+	for (const auto& Param : Owner.CachedExpressionData->ParameterExpressionsAndValues)
 	{
 		const FString ParamName = Param.Key.ToString();
 		const FMaterialCachedExpressionData::FParamExpressionsValues& ParameterExpressionsValues = Param.Value;
@@ -9023,7 +9029,7 @@ bool FMaterialBuildData::HasFlippedCoordinates()
 	// Check inputs to see if they are right of the root node
 	for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 	{
-		FExpressionInput* Input = Owner.GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+		FExpressionInput* Input = GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 		if (Input && Input->Expression)
 		{
 			if (Input->Expression->MaterialExpressionEditorX > MaterialEditorX)
@@ -9108,7 +9114,7 @@ bool UMaterial::IsRefractionPinPluggedIn(const UMaterialEditorOnlyData* EditorOn
 		// It however do not check if the node is really connected to the graph so it can be over conservative.
 
 		TArray<UMaterialExpressionMakeMaterialAttributes*> MakeAttributeExpressions;
-		GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionMakeMaterialAttributes>(MakeAttributeExpressions);
+		GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionMakeMaterialAttributes>(MakeAttributeExpressions);
 		for (UMaterialExpressionMakeMaterialAttributes* MakeAttributeExpression : MakeAttributeExpressions)
 		{
 			if (MakeAttributeExpression && MakeAttributeExpression->Refraction.Expression)
@@ -9118,7 +9124,7 @@ bool UMaterial::IsRefractionPinPluggedIn(const UMaterialEditorOnlyData* EditorOn
 		}
 
 		TArray<UMaterialExpressionSetMaterialAttributes*> SetMaterialAttributesExpressions;
-		GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSetMaterialAttributes>(SetMaterialAttributesExpressions);
+		GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSetMaterialAttributes>(SetMaterialAttributesExpressions);
 		for (UMaterialExpressionSetMaterialAttributes* SetMaterialAttributesExpression : SetMaterialAttributesExpressions)
 		{
 			for (int32 InputIndex = 0; InputIndex < SetMaterialAttributesExpression->Inputs.Num(); InputIndex++)

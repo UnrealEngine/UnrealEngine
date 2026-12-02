@@ -238,7 +238,7 @@ namespace MaterialEditingLibraryImpl
 		{
 			for ( int32 MaterialPropertyIndex = 0; MaterialPropertyIndex < MP_MAX; ++MaterialPropertyIndex )
 			{
-				FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty( EMaterialProperty(MaterialPropertyIndex) );
+				FExpressionInput* ExpressionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty( EMaterialProperty(MaterialPropertyIndex) );
 		
 				if ( ExpressionInput  )
 				{
@@ -641,7 +641,7 @@ namespace MaterialEditingLibraryImpl
 	// MP_MAX, are not material inputs.
 	FExpressionInput* RequireMaterialPropertyInput(UMaterial* Material, EMaterialProperty Property)
 	{
-		FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+		FExpressionInput* Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Property);
 		if (!Input)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Material '%s' has no input for property %s."), *Material->GetPathName(), *StaticEnum<EMaterialProperty>()->GetNameStringByValue(Property)));
@@ -861,7 +861,7 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 		// Check material parameter inputs, to make sure expression is not connected to it
 		for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 		{
-			FExpressionInput* Input = Material->GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+			FExpressionInput* Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 			if (Input && Input->Expression == Expression)
 			{
 				Input->Expression = nullptr;
@@ -2473,7 +2473,7 @@ static bool GetParameterSource(UMaterialInterface* Material, const TArray<FMater
 		if (Info[Index].Name == ParameterName)
 		{
 			UMaterial* BaseMaterial = Material->GetBaseMaterial();
-			UMaterialExpression* Expression = BaseMaterial->FindExpressionByGUID<UMaterialExpression>(Guids[Index]);
+			UMaterialExpression* Expression = BaseMaterial->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(Guids[Index]);
 			if (Expression)
 			{
 				bResult = true;

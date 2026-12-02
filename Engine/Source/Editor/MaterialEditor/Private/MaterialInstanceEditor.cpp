@@ -346,7 +346,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	}
 	if (UMaterialFunction* BaseFunction = Cast<UMaterialFunction>(BaseFunctionInterface))
 	{
-		FunctionMaterialProxy->AssignExpressionCollection(BaseFunction->GetExpressionCollection());
+		FunctionMaterialProxy->GetPartial<FMaterialBuildData>().AssignExpressionCollection(BaseFunction->GetExpressionCollection());
 	}
 
 	// Set expressions to be used with preview material

@@ -17,6 +17,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
+#include "Materials/MaterialBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialFunction)
 
@@ -75,7 +76,7 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::PerformAssetDiff(const FA
 			OldMaterialGraph->Material->Serialize(DummyArchive);
 		}
 		OldMaterialGraph->Material->SetShadingModel(MSM_Unlit);
-		OldMaterialGraph->Material->AssignExpressionCollection(OldMaterialGraph->MaterialFunction->GetExpressionCollection());
+		OldMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(OldMaterialGraph->MaterialFunction->GetExpressionCollection());
 		OldMaterialGraph->RebuildGraph();
 	}
 
@@ -91,7 +92,7 @@ EAssetCommandResult UAssetDefinition_MaterialFunction::PerformAssetDiff(const FA
 			NewMaterialGraph->Material->Serialize(DummyArchive);
 		}
 		NewMaterialGraph->Material->SetShadingModel(MSM_Unlit);
-		NewMaterialGraph->Material->AssignExpressionCollection(NewMaterialGraph->MaterialFunction->GetExpressionCollection());
+		NewMaterialGraph->Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewMaterialGraph->MaterialFunction->GetExpressionCollection());
 		NewMaterialGraph->RebuildGraph();
 	}
 

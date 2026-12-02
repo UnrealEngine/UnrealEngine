@@ -2101,7 +2101,7 @@ bool ULandscapeComponent::GetRenderPhysicalMaterials(TArray<UPhysicalMaterial*>&
 		ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
 		{
 			TArray<const UMaterialExpressionLandscapePhysicalMaterialOutput*> Expressions;
-			Material->GetMaterial()->GetAllExpressionsOfType<UMaterialExpressionLandscapePhysicalMaterialOutput>(Expressions);
+			Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetAllExpressionsOfType<UMaterialExpressionLandscapePhysicalMaterialOutput>(Expressions);
 			if (Expressions.Num() > 0)
 			{
 				// Assume only one valid physical material output material node
@@ -7740,7 +7740,7 @@ static void GetAllMobileRelevantLayerNames(TSet<FName>& OutLayerNames, UMaterial
 
 	const bool bRecurseIntoMaterialFunctions = true;
 	TArray<UMaterialExpression*> ES31Expressions;
-	InMaterial->GetAllReferencedExpressions(ES31Expressions, nullptr, ERHIFeatureLevel::ES3_1, EMaterialQualityLevel::Num, ERHIShadingPath::Num, bRecurseIntoMaterialFunctions, &MobileCustomOutputExpressionTypesToQuery);
+	InMaterial->GetPartial<FMaterialBuildData>().GetAllReferencedExpressions(ES31Expressions, nullptr, ERHIFeatureLevel::ES3_1, EMaterialQualityLevel::Num, ERHIShadingPath::Num, bRecurseIntoMaterialFunctions, &MobileCustomOutputExpressionTypesToQuery);
 
 	TArray<UMaterialExpression*> MobileExpressions = MoveTemp(ES31Expressions);
 	for (UMaterialExpression* Expression : MobileExpressions)

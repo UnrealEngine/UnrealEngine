@@ -113,7 +113,7 @@ const FExpressionInput* FGLTFMaterialUtilities::GetInputForProperty(const UMater
 	}
 
 	UMaterial* UnderlyingMaterial = const_cast<UMaterial*>(Material->GetMaterial());
-	return UnderlyingMaterial->GetExpressionInputForProperty(Property.Type);
+	return UnderlyingMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Property.Type);
 }
 
 UMaterialExpressionCustomOutput* FGLTFMaterialUtilities::GetCustomOutputByName(const UMaterialInterface* Material, const FString& FunctionName)

@@ -22,6 +22,9 @@
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionParticleColor.h"
@@ -349,7 +352,7 @@ void UNiagaraDecalRendererProperties::GetRendererFeedback(const FVersionedNiagar
 		if (const UMaterial* BaseMaterial = MaterialInterface->GetMaterial())
 		{
 			TArray<UMaterialExpression*> Expressions;
-			BaseMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+			BaseMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
 
 			TArray<FText> UnsupportedNodeNames;
 			for (const TPair<const UClass*, FText>& UnsupportedExpression : NiagaraDecalRendererPropertiesLocal::GetUnsupportedDecalMaterialExpressions())

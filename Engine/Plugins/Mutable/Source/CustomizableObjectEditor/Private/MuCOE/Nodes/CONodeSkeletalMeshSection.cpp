@@ -7,6 +7,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -159,7 +160,7 @@ FName UCONodeSkeletalMeshSection::GetPinName(const EMaterialParameterType Type, 
 
 int32 UCONodeSkeletalMeshSection::GetExpressionTextureCoordinate(UMaterial* Material, const FGuid& ImageId)
 {
-	if (const UMaterialExpressionTextureSample* TextureSample = Material->FindExpressionByGUID<UMaterialExpressionTextureSample>(ImageId))
+	if (const UMaterialExpressionTextureSample* TextureSample = Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpressionTextureSample>(ImageId))
 	{
 		if (!TextureSample->Coordinates.Expression)
 		{

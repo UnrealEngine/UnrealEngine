@@ -42,6 +42,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
@@ -1221,7 +1224,7 @@ bool UsesSharedGrassAtlasSampler(UMaterialInterface* Material)
 	}
 
 	TArray<UMaterialExpressionTextureSample*> TextureSamples;
-	BaseMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
+	BaseMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
 	for (const UMaterialExpressionTextureSample* TextureSample : TextureSamples)
 	{
 		if (TextureSample && GridSampleGrassDataValidationTextureSampleUsesAtlasParameter(TextureSample) && TextureSample->SamplerSource != SSM_FromTextureAsset)

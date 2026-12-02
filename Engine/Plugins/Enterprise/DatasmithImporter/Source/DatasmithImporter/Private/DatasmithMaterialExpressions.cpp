@@ -302,7 +302,7 @@ void FDatasmithMaterialExpressions::GetTextureSamplersMaterial(UMaterialInterfac
 	// all the connections to the material
 	for (int32 MaterialPropertyIndex = 0; MaterialPropertyIndex < MP_MAX; ++MaterialPropertyIndex)
 	{
-		FExpressionInput* FirstLevelExpression = Material->GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
+		FExpressionInput* FirstLevelExpression = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
 		ExpressionInputs.Add(FirstLevelExpression);
 	}
 
@@ -904,7 +904,7 @@ FExpressionInput* FDatasmithMaterialExpressions::GetMaterialOrFunctionSlot( UObj
 
 	if ( UMaterial* UnrealMaterial = Cast< UMaterial >( UnrealMatOrFunc ) )
 	{
-		ExpressionInput = UnrealMaterial->GetExpressionInputForProperty( DatasmithTextureSlotToMaterialProperty( InSlot ) );
+		ExpressionInput = UnrealMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty( DatasmithTextureSlotToMaterialProperty( InSlot ) );
 	}
 	else if ( UMaterialFunction* Func = Cast< UMaterialFunction >( UnrealMatOrFunc ) )
 	{

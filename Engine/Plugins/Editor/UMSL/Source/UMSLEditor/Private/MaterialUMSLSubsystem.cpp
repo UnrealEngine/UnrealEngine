@@ -6,6 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/MaterialInsights.h"
@@ -85,7 +86,7 @@ FUMSLCompileResult UMaterialUMSLSubsystem::CompileUMSL(const FString& Code, cons
 	Material->bMaterialTranslatorProfileOverridden = true;
 	Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
-	FExpressionInput* OutputInput = Material->GetExpressionInputForProperty(Output);
+	FExpressionInput* OutputInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Output);
 	if (OutputInput == nullptr)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Output %d is not a material input an expression can connect to."), static_cast<int32>(Output)));

@@ -590,7 +590,7 @@ bool FMatExpressionPreview::IsUsingNewHLSLGenerator() const
 
 bool FMatExpressionPreview::CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const
 {
-	return Expression.IsValid() && Expression->Material && Expression->Material->CheckInValidStateForCompilation(Compiler);
+	return Expression.IsValid() && Expression->Material && Expression->Material->GetPartial<FMaterialBuildData>().CheckInValidStateForCompilation(Compiler);
 }
 
 /////////////////////
@@ -918,7 +918,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		MaterialFunction->MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 		MaterialFunction->EditorMaterial = Material;
 
-		Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
+		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
 		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetExpressions();
 
 		// Ensure there are no null entries
@@ -2910,7 +2910,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 
 		// The preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
 		ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 
@@ -3565,7 +3565,7 @@ void FMaterialEditor::UpdateGraphNodeStates()
 
 	if (bPreviewFeaturesChanged)
 	{
-		Material->GetAllReferencedExpressions(VisibleExpressions, StaticSwitchSet.IsEmpty() ? nullptr : &StaticSwitchSet, NodeFeatureLevel, NodeQualityLevel);
+		Material->GetPartial<FMaterialBuildData>().GetAllReferencedExpressions(VisibleExpressions, StaticSwitchSet.IsEmpty() ? nullptr : &StaticSwitchSet, NodeFeatureLevel, NodeQualityLevel);
 		if (NodeFeatureLevel != ERHIFeatureLevel::Num || NodeQualityLevel != EMaterialQualityLevel::Num || !StaticSwitchSet.IsEmpty())
 		{
 			bShowAllNodes = false;
@@ -6362,7 +6362,7 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 
 		// The expression preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
 
 		// The preview window should now show the expression preview material
 		SetPreviewMaterial( ExpressionPreviewMaterial );
@@ -6681,7 +6681,7 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 		}
 		else
 		{
-			UMaterialExpressionParameter* GraphExpression = Material->FindExpressionByGUID<UMaterialExpressionParameter>(Expression->GetParameterExpressionId());
+			UMaterialExpressionParameter* GraphExpression = Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpressionParameter>(Expression->GetParameterExpressionId());
 			ExpressionNode = GraphExpression ? ToRawPtr(GraphExpression->GraphNode) : nullptr;
 		}
 	}
@@ -6691,7 +6691,7 @@ void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 		if (UMaterialExpressionFunctionOutput* ExpressionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
 		{
 			TArray<UMaterialExpressionFunctionOutput*> FunctionOutputExpressions;
-			Material->GetAllFunctionOutputExpressions(FunctionOutputExpressions);
+			Material->GetPartial<FMaterialBuildData>().GetAllFunctionOutputExpressions(FunctionOutputExpressions);
 			UMaterialExpressionFunctionOutput** GraphExpression = FunctionOutputExpressions.FindByPredicate(
 				[&](const UMaterialExpressionFunctionOutput* GraphExpressionOutput)
 				{
@@ -8973,7 +8973,7 @@ void FMaterialEditor::JumpToNodeByGuid(const FGuid& InGuid)
 		return;
 	}
 
-	UMaterialExpression* Expression = Material->FindExpressionByGUID<UMaterialExpression>(InGuid);
+	UMaterialExpression* Expression = Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(InGuid);
 
 	if (!Expression)
 	{
@@ -9053,7 +9053,7 @@ void FMaterialEditor::JumpToNodeByGuid(const FGuid& InGuid)
 		return;
 	}
 
-	Expression = PreviewMaterial->FindExpressionByGUID<UMaterialExpression>(InGuid);
+	Expression = PreviewMaterial->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(InGuid);
 
 	if (Expression)
 	{
@@ -9361,7 +9361,7 @@ void FMaterialEditor::UpdateStatsMaterials()
 		//Disconnect all properties from the expressions
 		for (int32 PropIdx = 0; PropIdx < MP_MAX; ++PropIdx)
 		{
-			FExpressionInput* ExpInput = EmptyMaterial->GetExpressionInputForProperty((EMaterialProperty)PropIdx);
+			FExpressionInput* ExpInput = EmptyMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)PropIdx);
 			if(ExpInput)
 			{
 				ExpInput->Expression = NULL;
@@ -9467,7 +9467,7 @@ void FMaterialEditor::RefreshGraphFromOriginal()
 		// Function-mode wiring: throwaway Material shadows the function's expression collection (see InitMaterialEditor).
 		NewPreview->MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 		NewPreview->EditorMaterial = Material;
-		Material->AssignExpressionCollection(NewPreview->GetExpressionCollection());
+		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(NewPreview->GetExpressionCollection());
 
 		Material->GetPartial<FMaterialBuildData>().MaterialGraph->MaterialFunction = NewPreview;
 		MaterialFunction = NewPreview;

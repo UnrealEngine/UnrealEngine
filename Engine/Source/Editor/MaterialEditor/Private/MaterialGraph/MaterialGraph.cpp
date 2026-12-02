@@ -45,7 +45,7 @@ FExpressionInput& FMaterialInputInfo::GetExpressionInput(UMaterial* Material) co
 {
 	check(Material);
 
-	auto Ret = Material->GetExpressionInputForProperty(Property);
+	auto Ret = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Property);
 
 	// if this happens UMaterialGraph::RebuildGraph() registered something it shouldn't
 	check(Ret);
@@ -171,7 +171,7 @@ void UMaterialGraph::RebuildGraph()
 	{
 		SubgraphExpressionMap.FindOrAdd(Expression->SubgraphExpression).Add(Expression);
 	}
-	for (UMaterialExpressionComment* Comment : Material->GetEditorComments())
+	for (UMaterialExpressionComment* Comment : Material->GetPartial<FMaterialBuildData>().GetEditorComments())
 	{
 		if (Comment)
 		{
@@ -321,7 +321,7 @@ void UMaterialGraph::RebuildGraphInternal(const TMap<UMaterialExpression*, TArra
 	if (!MaterialFunction && !SubgraphExpression)
 	{
 		// This needs to be done before building the new material inputs to guarantee that the shading model field is up to date
-		Material->RebuildShadingModelField();
+		Material->GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 
 		// Initialize the material input list.
 		MaterialInputs.Add(FMaterialInputInfo(FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(MP_BaseColor, Material), MP_BaseColor, LOCTEXT("BaseColorToolTip", "Defines the overall color of the Material. Each channel is automatically clamped between 0 and 1")));
@@ -822,7 +822,7 @@ void UMaterialGraph::GetUnusedMaterialExpressions(UMaterial* Material, TArray<UM
 	// Seed from all material property inputs
 	for (int32 InputIndex = 0; InputIndex < MP_MAX; ++InputIndex)
 	{
-		FExpressionInput* Input = Material->GetExpressionInputForProperty(EMaterialProperty(InputIndex));
+		FExpressionInput* Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(EMaterialProperty(InputIndex));
 		if (Input && Input->Expression)
 		{
 			ToCheck.Push(Input->Expression);

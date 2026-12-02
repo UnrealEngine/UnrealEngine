@@ -4,6 +4,9 @@
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
@@ -928,7 +931,7 @@ void FMaterialCachedExpressionData::UpdatePropertyConnections(UMaterial& Materia
 		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 		{
 			const EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			const FExpressionInput* Input = Material.GetExpressionInputForProperty(Property);
+			const FExpressionInput* Input = Material.GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Property);
 			if (Input && Input->IsConnected())
 			{
 				SetPropertyConnected(Property);

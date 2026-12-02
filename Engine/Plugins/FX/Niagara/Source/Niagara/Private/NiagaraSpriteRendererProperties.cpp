@@ -2,6 +2,9 @@
 
 #include "NiagaraSpriteRendererProperties.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "NiagaraRenderer.h"
 #include "NiagaraConstants.h"
 #include "NiagaraGPUSortInfo.h"
@@ -770,7 +773,7 @@ void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()
 	for (const EMaterialProperty MaterialProperty : {MP_OpacityMask, MP_Opacity})
 	{
 		TArray<UMaterialExpression*> MaterialExpressions;
-		Material->GetMaterial()->GetExpressionsInPropertyChain(MaterialProperty, MaterialExpressions, nullptr);
+		Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressionsInPropertyChain(MaterialProperty, MaterialExpressions, nullptr);
 		for (UMaterialExpression* MaterialExpression : MaterialExpressions)
 		{
 			UMaterialExpressionTextureSample* TextureExpression = MaterialExpression ? Cast<UMaterialExpressionTextureSample>(MaterialExpression) : nullptr;

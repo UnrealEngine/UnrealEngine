@@ -29,6 +29,7 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "MaterialEditingLibrary.h"
 #include "PluginDescriptor.h"
@@ -294,7 +295,7 @@ TArray<UMaterialExpression*> UMetaHumanDefaultEditorPipelineUEFN::ReconnectPathT
 			// the correct link will be made
 			for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 			{
-				FExpressionInput* Input = Material->GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+				FExpressionInput* Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 				if (Input && Input->Expression == PathTrackingQualitySwitchExpression)
 				{
 					Input->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);

@@ -28,6 +28,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/UnrealMathSSE.h"
@@ -662,7 +663,7 @@ void FCustomPrimitiveDataCustomization::OnNavigate(TWeakObjectPtr<UMaterialInter
 {
 	UMaterial* Material = MaterialInterface.IsValid() ? MaterialInterface->GetMaterial() : NULL;
 	
-	if (UMaterialExpression* Expression = Material ? Material->FindExpressionByGUID<UMaterialExpression>(ExpressionID) : NULL)
+	if (UMaterialExpression* Expression = Material ? Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(ExpressionID) : NULL)
 	{
 		// FindExpression is recursive, so we need to ensure we open the correct asset
 		UObject* Asset = Expression->GetOutermostObject();

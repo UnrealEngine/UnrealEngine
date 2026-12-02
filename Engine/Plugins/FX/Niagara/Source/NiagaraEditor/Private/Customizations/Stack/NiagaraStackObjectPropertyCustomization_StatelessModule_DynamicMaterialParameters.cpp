@@ -13,6 +13,7 @@
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "NiagaraRendererProperties.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyHandle.h"
@@ -144,7 +145,7 @@ FText FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialPa
 
 		for (int32 MaterialPropertyIndex = 0; MaterialPropertyIndex < MP_MAX; ++MaterialPropertyIndex)
 		{
-			FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
+			FExpressionInput* ExpressionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
 			if (ExpressionInput != nullptr)
 			{
 				ExpressionInputsToProcess.Emplace(Material, ExpressionInput);
@@ -152,7 +153,7 @@ FText FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialPa
 		}
 		
 		TArray<UMaterialExpression*> Expressions;
-		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+		Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			for (FExpressionInputIterator It{ Expression}; It; ++It)

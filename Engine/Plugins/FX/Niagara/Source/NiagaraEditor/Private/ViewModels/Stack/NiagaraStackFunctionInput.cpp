@@ -48,6 +48,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
@@ -1323,7 +1324,7 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 
 		for (int32 MaterialPropertyIndex = 0; MaterialPropertyIndex < MP_MAX; ++MaterialPropertyIndex)
 		{
-			FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
+			FExpressionInput* ExpressionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
 			if (ExpressionInput != nullptr)
 			{
 				ExpressionInputsToProcess.Emplace(Material, ExpressionInput);
@@ -1331,7 +1332,7 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 		}
 
 		TArray<UMaterialExpression*> Expressions;
-		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+		Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			for (FExpressionInputIterator It{ Expression}; It; ++It)

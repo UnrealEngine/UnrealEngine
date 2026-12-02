@@ -115,7 +115,7 @@ static void DisconnectRemovedOutputs(UMaterialExpressionUMSL* Expression, int32 
 	{
 		for (int32 Property = 0; Property < MP_MAX; ++Property)
 		{
-			Disconnect(Material, Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(Property)));
+			Disconnect(Material, Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(static_cast<EMaterialProperty>(Property)));
 		}
 	}
 }

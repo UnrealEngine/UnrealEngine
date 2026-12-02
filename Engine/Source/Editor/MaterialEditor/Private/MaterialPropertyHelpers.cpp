@@ -18,6 +18,7 @@
 #include "Styling/AppStyle.h"
 #include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
@@ -843,7 +844,7 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 		{
 			UMaterialInterface* MI = MaterialEditorParameters->GetMaterialInterface();
 			UMaterial* Material = MI ? MI->GetMaterial() : nullptr;
-			const UMaterialExpression* SourceExpr = Material ? Material->FindExpressionByGUID<UMaterialExpression>(SwitchParam->ExpressionId) : nullptr;
+			const UMaterialExpression* SourceExpr = Material ? Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(SwitchParam->ExpressionId) : nullptr;
 			if (const UMaterialExpressionStaticBoolParameter* SwitchExpr = Cast<UMaterialExpressionStaticBoolParameter>(SourceExpr))
 			{
 				TrueLabel = SwitchExpr->TrueLabel;
@@ -1099,7 +1100,7 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 		UMaterial* Material = Cast<UMaterial>(MaterialEditorParameters->GetMaterialInterface());
 		if (Material != nullptr)
 		{
-			UMaterialExpression* Expression = Material->FindExpressionByGUID<UMaterialExpression>(TextureParam->ExpressionId);
+			UMaterialExpression* Expression = Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(TextureParam->ExpressionId);
 			SamplerExpression = Cast<UMaterialExpressionTextureSampleParameter>(Expression);
 			FMaterialParameterMetadata InnerMeta;
 			if (!SamplerExpression.IsValid() && Expression && Expression->GetInnerParameter(TextureParam->ExpressionId, nullptr, &InnerMeta))

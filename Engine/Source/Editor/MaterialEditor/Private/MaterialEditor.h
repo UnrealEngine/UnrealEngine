@@ -23,6 +23,7 @@
 #include "MaterialEditorActions.h"
 #include "SMaterialEditorViewport.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Tickable.h"
 #include "UObject/WeakFieldPtr.h"
@@ -174,7 +175,7 @@ public:
 	{
 		if(Expression.IsValid() && Expression->Material)
 		{
-			Expression->Material->GetAllExpressionsForCustomInterpolators(OutExpressions);
+			Expression->Material->GetPartial<FMaterialBuildData>().GetAllExpressionsForCustomInterpolators(OutExpressions);
 		}
 	}
 

@@ -4,6 +4,7 @@
 #include "MaterialEditor/MaterialEditorPreviewParameters.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Widgets/SToolTip.h"
+#include "Materials/MaterialBuildData.h"
 
 class SCustomSharedSamplerRow : public SMultiColumnTableRow<TSharedPtr<FSharedSamplerDataRowData>>
 {
@@ -124,7 +125,7 @@ void SMaterialExpressionsOverviewPanel::Refresh()
 
 	TMap<FString, int32> SamplerPairs;
 	TArray<UMaterialExpressionTextureSample*> TextureSamples;
-	MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
+	MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
 
 	for (const UMaterialExpressionTextureSample* Expr : TextureSamples)
 	{
@@ -169,7 +170,7 @@ void SMaterialExpressionsOverviewPanel::OnMouseButtonClick(const TSharedPtr<FSha
 	}
 
 	TArray<UMaterialExpressionTextureSample*> TextureSamples;
-	MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
+	MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionTextureSample>(TextureSamples);
 
 	UObject* SelectedObject = nullptr;
 	for (UMaterialExpressionTextureSample* Expr : TextureSamples)

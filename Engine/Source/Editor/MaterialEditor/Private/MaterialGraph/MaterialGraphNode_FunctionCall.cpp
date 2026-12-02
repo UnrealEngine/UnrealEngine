@@ -11,6 +11,7 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
@@ -377,7 +378,7 @@ void SGraphNodeMaterialFunctionCall::BuildPreviewGraph()
 	// duplicate to avoid clobbering a function that is open in another material editor.
 	UMaterialFunction* FunctionCopy = CastChecked<UMaterialFunction>(StaticDuplicateObject(BaseFunction, GetTransientPackage(), NAME_None, ~RF_Standalone, UMaterialFunction::StaticClass()));
 
-	PreviewMaterial->AssignExpressionCollection(FunctionCopy->GetExpressionCollection());
+	PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FunctionCopy->GetExpressionCollection());
 	FMaterialEditorUtilities::SetupMFExpressionsForPreview(PreviewMaterial->GetExpressions(), PreviewMaterial);
 
 	// Expression preview thumbnails are live renders served by an open FMaterialEditor, which this

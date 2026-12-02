@@ -8,6 +8,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionArctangent2.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -786,9 +787,9 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 	Switch->A.Connect(0, AddMask(Material, TexCoord, false, true));
 	Switch->B.Connect(0, AddConstant(Material, 0.75f));
 
-	Material->GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Select);
-	Material->GetExpressionInputForProperty(MP_Roughness)->Connect(0, IfThenElse);
-	Material->GetExpressionInputForProperty(MP_Metallic)->Connect(0, Switch);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Select);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness)->Connect(0, IfThenElse);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Metallic)->Connect(0, Switch);
 	Material->UpdateCachedExpressionData();
 
 	FTranslation Translation{ TestShaderPlatform };
@@ -880,8 +881,8 @@ bool FMIRPreshaderBoolVectorTest::RunTest(const FString& Parameters)
 	IfThenElse->True.Connect(0, AddMask(Material, TexCoord, true, false));
 	IfThenElse->False.Connect(0, AddConstant(Material, 0.5f));
 
-	Material->GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Select);
-	Material->GetExpressionInputForProperty(MP_Roughness)->Connect(0, IfThenElse);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Select);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness)->Connect(0, IfThenElse);
 	Material->UpdateCachedExpressionData();
 
 	FTranslation Translation{ TestShaderPlatform };
@@ -997,11 +998,11 @@ bool FMIRPreshaderCompatibilityUniformTest::RunTest(const FString& Parameters)
 	VaryingByIf->A.Connect(0, AddMask(Material, AddExpression<UMaterialExpressionTextureCoordinate>(*Material), true, false));
 	VaryingByIf->B.Connect(0, IfX);
 
-	Material->GetExpressionInputForProperty(MP_BaseColor)->Connect(0, IfAtan2);
-	Material->GetExpressionInputForProperty(MP_Roughness)->Connect(0, ParameterAtan2);
-	Material->GetExpressionInputForProperty(MP_EmissiveColor)->Connect(0, Min);
-	Material->GetExpressionInputForProperty(MP_Specular)->Connect(0, IfByParameter);
-	Material->GetExpressionInputForProperty(MP_Metallic)->Connect(0, VaryingByIf);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor)->Connect(0, IfAtan2);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness)->Connect(0, ParameterAtan2);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor)->Connect(0, Min);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Specular)->Connect(0, IfByParameter);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Metallic)->Connect(0, VaryingByIf);
 	Material->UpdateCachedExpressionData();
 
 	FTranslation Translation{ TestShaderPlatform };

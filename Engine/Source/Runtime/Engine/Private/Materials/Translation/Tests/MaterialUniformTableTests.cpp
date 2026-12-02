@@ -9,6 +9,7 @@
 #include "Engine/Texture2D.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -107,8 +108,8 @@ bool FMaterialUniformTableFillTest::RunTest(const FString& Parameters)
 	TintedSample->A.Connect(0, Tint);
 	TintedSample->B.Connect(0, Sample);
 
-	Material->GetExpressionInputForProperty(MP_Roughness)->Connect(0, Roughness);
-	Material->GetExpressionInputForProperty(MP_BaseColor)->Connect(0, TintedSample);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness)->Connect(0, Roughness);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor)->Connect(0, TintedSample);
 	Material->PreEditChange(nullptr);
 	Material->PostEditChange();
 

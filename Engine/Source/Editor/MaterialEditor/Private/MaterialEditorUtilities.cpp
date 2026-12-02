@@ -404,7 +404,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 
 	for (uint32 i = 0; i < MP_MAX; ++i)
 	{
-		FExpressionInput* ExpressionInput = ((UMaterial*)Material)->GetExpressionInputForProperty((EMaterialProperty)i);
+		FExpressionInput* ExpressionInput = ((UMaterial*)Material)->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)i);
 
 		if (ExpressionInput)
 		{
@@ -413,7 +413,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	}
 
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
-	Material->GetAllCustomOutputExpressions(CustomOutputExpressions);
+	Material->GetPartial<FMaterialBuildData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
 	for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
 	{
 		// A vertex interpolator only contributes if its output is consumed by the pixel graph
@@ -426,7 +426,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	}
 
 	TArray<UMaterialExpressionFunctionOutput*> FunctionOutputExpressions;
-	Material->GetAllFunctionOutputExpressions(FunctionOutputExpressions);
+	Material->GetPartial<FMaterialBuildData>().GetAllFunctionOutputExpressions(FunctionOutputExpressions);
 	for (UMaterialExpressionFunctionOutput* Expression : FunctionOutputExpressions)
 	{
 		GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(Expression, 0), MaterialInstance, VisibleExpressions, FunctionStack);
@@ -665,7 +665,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 			MaterialExpression->SetFlags( RF_Transactional );
 		}
 	}
-	for(UMaterialExpressionComment* Comment : Material->GetEditorComments())
+	for(UMaterialExpressionComment* Comment : Material->GetPartial<FMaterialBuildData>().GetEditorComments())
 	{
 		Comment->SetFlags( RF_Transactional );
 	}

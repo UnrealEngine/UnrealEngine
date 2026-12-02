@@ -611,7 +611,7 @@ void LayoutMaterial(UMaterialInterface* MaterialInterface, bool bOffsetOddColumn
 				// connections to the material (these are weighted more)
 				for (int32 MaterialPropertyIndex = 0; MaterialPropertyIndex < MP_MAX; ++MaterialPropertyIndex)
 				{
-					FExpressionInput* FirstLevelExpression = Material->GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
+					FExpressionInput* FirstLevelExpression = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
 					if (FirstLevelExpression != NULL && FirstLevelExpression->Expression == Expression)
 					{
 						Expression->MaterialExpressionEditorY += MaterialPropertyIndex * 25 * 100;

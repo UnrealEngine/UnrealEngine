@@ -22,6 +22,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "SceneTypes.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "MaterialCachedData.h"
@@ -599,13 +600,13 @@ public:
 	{
 		if(Material)
 		{
-			Material->GetAllExpressionsForCustomInterpolators(OutExpressions);
+			Material->GetPartial<FMaterialBuildData>().GetAllExpressionsForCustomInterpolators(OutExpressions);
 		}
 	}
 
 	virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override
 	{
-		return Material && Material->CheckInValidStateForCompilation(Compiler);
+		return Material && Material->GetPartial<FMaterialBuildData>().CheckInValidStateForCompilation(Compiler);
 	}
 
 	virtual bool HasFirstPersonOutput() const override

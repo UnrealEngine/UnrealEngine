@@ -2,6 +2,7 @@
 
 #include "NiagaraDynamicMaterialParameterUtils.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraEmitterInstance.h"
@@ -135,7 +136,7 @@ TOptional<float> NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaul
 		}
 
 		TArray<UMaterialExpression*> Expressions;
-		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+		Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			const UMaterialExpressionDynamicParameter* DynamicParameterExpression = Cast<UMaterialExpressionDynamicParameter>(Expression);

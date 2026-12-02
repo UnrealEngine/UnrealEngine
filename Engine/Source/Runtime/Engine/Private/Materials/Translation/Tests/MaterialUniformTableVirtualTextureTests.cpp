@@ -6,6 +6,7 @@
 
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -112,8 +113,8 @@ bool FMaterialUniformTableRuntimeVirtualTextureTest::RunTest(const FString& Para
 	Sample->VirtualTexture = VirtualTexture.Get();
 	Sample->MaterialType = VirtualTexture->GetMaterialType();
 	Sample->bSinglePhysicalSpace = VirtualTexture->GetSinglePhysicalSpace();
-	Material->GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Sample);
-	Material->GetExpressionInputForProperty(MP_Roughness)->Connect(2, Sample);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor)->Connect(0, Sample);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness)->Connect(2, Sample);
 	Material->UpdateCachedExpressionData();
 
 	FTranslation Translation;
@@ -189,7 +190,7 @@ bool FMaterialUniformTableSparseVolumeTextureTest::RunTest(const FString& Parame
 	const TStrongObjectPtr<UMaterial> Material = NewTestMaterial();
 	UMaterialExpressionSparseVolumeTextureSample* Sample = AddExpression<UMaterialExpressionSparseVolumeTextureSample>(*Material);
 	Sample->SparseVolumeTexture = SparseVolumeTexture.Get();
-	Material->GetExpressionInputForProperty(MP_EmissiveColor)->Connect(0, Sample);
+	Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor)->Connect(0, Sample);
 	Material->UpdateCachedExpressionData();
 
 	FTranslation Translation;

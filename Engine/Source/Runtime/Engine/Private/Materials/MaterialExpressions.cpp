@@ -1690,7 +1690,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 					// Fetch all nodes in the material that refer to a parameter.
 					TArray<UMaterialExpressionParameter*> ParameterExpressions;
-					Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionParameter>(ParameterExpressions);
+					Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionParameter>(ParameterExpressions);
 
 					for (UMaterialExpressionParameter* ExpressionParameter : ParameterExpressions)
 					{
@@ -2290,7 +2290,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 					InMaterial->SetShadingModel(MSM_DefaultLit);
 				}
 				InMaterial->bUseMaterialAttributes = false;
-				FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_FrontMaterial);
+				FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_FrontMaterial);
 				check(MaterialInput);
 				ConnectExpression(MaterialInput, OutputIndex);
 			}
@@ -2307,7 +2307,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				{
 					InMaterial->bUseMaterialAttributes = true;
 				}
-				FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_MaterialAttributes);
+				FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_MaterialAttributes);
 				check(MaterialInput);
 				ConnectExpression( MaterialInput, OutputIndex );
 
@@ -2343,7 +2343,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				ShadingModelsNode->ShadingModelOverride = *ShadingModelOverride;
 				ShadingModelsNode->EmissiveColor.Connect(OutputIndex, this);
 
-				FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_FrontMaterial);
+				FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_FrontMaterial);
 				check(MaterialInput);
 				MaterialInput->Connect(0, ShadingModelsNode);
 			}
@@ -2353,7 +2353,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				UMaterialExpressionSubstrateUnlitBSDF* UnlitBSDF = NewObject<UMaterialExpressionSubstrateUnlitBSDF>(this);
 				UnlitBSDF->EmissiveColor.Connect(OutputIndex, this);
 
-				FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_FrontMaterial);
+				FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_FrontMaterial);
 				check(MaterialInput);
 				MaterialInput->Connect(0, UnlitBSDF);
 			}
@@ -2362,7 +2362,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 		{
 			InMaterial->SetShadingModel(ShadingModelOverride.Get(MSM_DefaultLit));
 			InMaterial->bUseMaterialAttributes = true;
-			FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_MaterialAttributes);
+			FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_MaterialAttributes);
 			check(MaterialInput);
 			ConnectExpression( MaterialInput, OutputIndex );
 		}
@@ -2372,7 +2372,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 			InMaterial->bUseMaterialAttributes = false;
 
 			// Connect the selected expression to the emissive node of the expression preview material.  The emissive material is not affected by light which is why its a good choice.
-			FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_EmissiveColor);
+			FExpressionInput* MaterialInput = InMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor);
 			check(MaterialInput);
 			ConnectExpression( MaterialInput, OutputIndex );
 		}
@@ -6695,7 +6695,7 @@ static void ForEachInputConnectedTo(UMaterialExpression* Expression, TFunctionRe
 	{
 		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 		{
-			FExpressionInput* Input = Expression->Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(PropertyIndex));
+			FExpressionInput* Input = Expression->Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(static_cast<EMaterialProperty>(PropertyIndex));
 			if (Input && Input->Expression == Expression)
 			{
 				Visit(*Expression->Material, *Input);
@@ -14443,7 +14443,7 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		PreviewMaterial = NewObject<UMaterial>(this, NAME_None, RF_Transient | RF_Public);
 		PreviewMaterial->bIsPreviewMaterial = true;
 
-		PreviewMaterial->AssignExpressionCollection(GetExpressionCollection());
+		PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(GetExpressionCollection());
 		//Update cached expression data to ensure function calls are populated for resolving the preview
 		PreviewMaterial->UpdateCachedExpressionData();
 
@@ -15018,7 +15018,7 @@ static bool IsFunctionCallUpToDate(UMaterialExpressionMaterialFunctionCall& Func
 		{
 			for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 			{
-				const FExpressionInput* MaterialInput = FunctionCall.Material->GetExpressionInputForProperty((EMaterialProperty)PropertyIndex);
+				const FExpressionInput* MaterialInput = FunctionCall.Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)PropertyIndex);
 				if (MaterialInput && !IsReferenceUpToDate(*MaterialInput))
 				{
 					return false;
@@ -17232,7 +17232,7 @@ bool UMaterialExpressionMaterialFunctionCall::SetMaterialFunctionEx(
 			MaterialInputs.Empty(MP_MAX);
 			for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 			{
-				auto Input = Material->GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+				auto Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 
 				if(Input)
 				{
@@ -17313,7 +17313,7 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 			MaterialInputs.Empty(MP_MAX);
 			for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 			{
-				auto Input = Material->GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+				auto Input = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 
 				if(Input)
 				{

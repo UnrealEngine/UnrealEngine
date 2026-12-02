@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionStaticSwitch.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
@@ -77,12 +78,12 @@ void SSwitchDetailPanel::CompileBranchStats(
 		TempMaterial->SetShadingModel(MSM_Unlit); // Minimize baseline shader overhead
 
 		// Share the source material's expression collection so all expressions are available
-		TempMaterial->AssignExpressionCollection(SourceMaterial->GetExpressionCollection());
+		TempMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(SourceMaterial->GetExpressionCollection());
 
 		// Directly connect the branch expression to the emissive input
 		// Avoid ConnectToPreviewMaterial which has Substrate side effects that can
 		// create additional nodes and modify shared expression state.
-		FExpressionInput * EmissiveInput = TempMaterial->GetExpressionInputForProperty(MP_EmissiveColor);
+		FExpressionInput * EmissiveInput = TempMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor);
 		if (EmissiveInput)
 		{
 			EmissiveInput->Expression = BranchExpr;
@@ -119,7 +120,7 @@ void SSwitchDetailPanel::CompileBranchStats(
 		}
 
 		// Clean up — disconnect expressions so we don't corrupt the source material's graph
-		TempMaterial->AssignExpressionCollection(FMaterialExpressionCollection());
+		TempMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FMaterialExpressionCollection());
 
 		// Mark for GC
 		TempMaterial->MarkAsGarbage();
@@ -188,13 +189,13 @@ void SSwitchDetailPanel::OpenBranchDiffWindow(
 					FilteredCollection.Expressions.Add(Expr);
 				}
 			}
-			BranchMat->AssignExpressionCollection(FilteredCollection);
+			BranchMat->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FilteredCollection);
 			BranchExpr->ConnectToPreviewMaterial(BranchMat, OutputIndex);
 		}
 		else
 		{
 			// Empty branch — assign empty collection
-			BranchMat->AssignExpressionCollection(FMaterialExpressionCollection());
+			BranchMat->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FMaterialExpressionCollection());
 		}
 
 		return BranchMat;
@@ -601,7 +602,7 @@ void SSwitchDetailPanel::CountBranchExpressions(
 		TSet<FExpressionInput*> ProcessedInputs;
 		TSet<UMaterialExpression*> ReachableExpressions;
 
-		OwnerMaterial->RecursiveGetExpressionChain(
+		OwnerMaterial->GetPartial<FMaterialBuildData>().RecursiveGetExpressionChain(
 			Input.Expression,
 			ProcessedInputs,
 			ReachableExpressions,
@@ -700,7 +701,7 @@ bool SSwitchDetailPanel::FindBranchExpressions(UMaterialExpression*& OutTrueExpr
 	}
 
 	TArray<UMaterialExpressionStaticSwitchParameter*> SPs;
-	Mat->GetAllExpressionsInMaterialAndFunctionsOfType(SPs);
+	Mat->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType(SPs);
 
 	for (UMaterialExpressionStaticSwitchParameter* Expr : SPs)
 	{
@@ -713,7 +714,7 @@ bool SSwitchDetailPanel::FindBranchExpressions(UMaterialExpression*& OutTrueExpr
 	}
 
 	TArray<UMaterialExpressionStaticSwitch*> SSs;
-	Mat->GetAllExpressionsInMaterialAndFunctionsOfType(SSs);
+	Mat->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType(SSs);
 	for (auto* Sw : SSs)
 	{
 		if (Sw && TraceToStaticBoolParameterName(Sw->Value) == SwitchName)

@@ -11,6 +11,7 @@
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -81,7 +82,7 @@ namespace MaterialSubstrateShadingModelFromExpressionTests
 
 		// Rebuild what an edit of the graph rebuilds: the cached expression data and the shading models.
 		Material->UpdateCachedExpressionData();
-		Material->RebuildShadingModelField();
+		Material->GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 		return Material;
 	}
 

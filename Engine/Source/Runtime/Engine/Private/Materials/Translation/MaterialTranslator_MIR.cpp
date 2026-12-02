@@ -22,6 +22,9 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
@@ -141,7 +144,7 @@ static bool GetExpressionInputDescription(FTranslation& T, EMaterialProperty Pro
 	}
 	else
 	{
-		bool bResult = T.Params.MaterialInterface->GetMaterial()->GetExpressionInputDescription(Property, Input);
+		bool bResult = T.Params.MaterialInterface->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressionInputDescription(Property, Input);
 		/**
 		* MP_SubsurfaceColor is currently hacked in the old translator to float4, 
 		* but we rely on default types (i.e.float3) for default values in the material editor output.

@@ -5,6 +5,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailChildrenBuilder.h"
 #include "SpriteEditor/SpriteEditorViewportClient.h"
@@ -306,7 +307,7 @@ void FSpriteDetailsCustomization::BuildTextureSection(IDetailCategoryBuilder& Sp
 				{
 					// Get a list of sprite samplers
 					TArray<const UMaterialExpressionSpriteTextureSampler*> SpriteSamplerExpressions;
-					DefaultMaterial->GetAllExpressionsOfType(/*inout*/ SpriteSamplerExpressions);
+					DefaultMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsOfType(/*inout*/ SpriteSamplerExpressions);
 
 					// Turn that into a set of labels
 					for (const UMaterialExpressionSpriteTextureSampler* Sampler : SpriteSamplerExpressions)

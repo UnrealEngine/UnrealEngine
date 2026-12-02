@@ -64,6 +64,7 @@
 #include "SMaterialEditorTopologyWidget.h"
 #include "UnrealWidget.h"
 #include "Preferences/MaterialEditorOptions.h"
+#include "Materials/MaterialBuildData.h"
 
 /** Viewport Client for the preview viewport */
 class FMaterialEditorViewportClient : public FEditorViewportClient
@@ -549,7 +550,7 @@ static void GetUserSceneTextureInputs(UMaterialInterface* Material, TSet<FName>&
 		// Get inputs from base material.  TMap key stores input, value stores instance override if present.
 		TMap<FName, FName> NewInputs;
 		TArray<const UMaterialExpressionUserSceneTexture*> UserSceneTextureExpressions;
-		BaseMaterial->GetAllExpressionsInMaterialAndFunctionsOfType(UserSceneTextureExpressions);
+		BaseMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType(UserSceneTextureExpressions);
 
 		for (const UMaterialExpressionUserSceneTexture* UserSceneTextureExpression : UserSceneTextureExpressions)
 		{

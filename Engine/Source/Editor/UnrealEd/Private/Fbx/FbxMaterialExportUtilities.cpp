@@ -90,7 +90,7 @@ namespace UnFbx
 			}
 
 			UMaterial* UnderlyingMaterial = const_cast<UMaterial*>(Material->GetMaterial());
-			return UnderlyingMaterial->GetExpressionInputForProperty(Property.Type);
+			return UnderlyingMaterial->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Property.Type);
 		}
 
 		template <typename ExpressionType>
@@ -1043,20 +1043,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						// Only supported via MF_PhongToMetalRoughness
 						
 						//Diffuse
-						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sDiffuse, FbxSurfaceMaterial::sDiffuseFactor, Material->GetExpressionInputForProperty(MP_BaseColor));
+						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sDiffuse, FbxSurfaceMaterial::sDiffuseFactor, Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor));
 
 						//Specular
-						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sSpecular, FbxSurfaceMaterial::sSpecularFactor, Material->GetExpressionInputForProperty(MP_Specular));
+						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sSpecular, FbxSurfaceMaterial::sSpecularFactor, Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Specular));
 						
 						//Shininess
 						// Only supported via MF_PhongToMetalRoughness
 					}
 
 					//Normal
-					HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sNormalMap, "NoFactorForThisProperty", Material->GetExpressionInputForProperty(MP_Normal));
+					HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sNormalMap, "NoFactorForThisProperty", Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Normal));
 
 					//Emissive
-					HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sEmissive, FbxSurfaceMaterial::sEmissiveFactor, Material->GetExpressionInputForProperty(MP_EmissiveColor));
+					HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sEmissive, FbxSurfaceMaterial::sEmissiveFactor, Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor));
 
 
 					UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInterface);
@@ -1065,10 +1065,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (BlendMode == BLEND_Translucent)
 					{
 						//Opacity
-						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sTransparentColor, "NoFactorForThisProperty", Material->GetExpressionInputForProperty(MP_Opacity));
+						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sTransparentColor, "NoFactorForThisProperty", Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Opacity));
 
 						//OpacityMask
-						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sTransparencyFactor, "NoFactorForThisProperty", Material->GetExpressionInputForProperty(MP_OpacityMask));
+						HandleExpressionInput(MaterialInterface, Scene, FbxMaterial, FbxSurfaceMaterial::sTransparencyFactor, "NoFactorForThisProperty", Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_OpacityMask));
 					}
 				}
 			}

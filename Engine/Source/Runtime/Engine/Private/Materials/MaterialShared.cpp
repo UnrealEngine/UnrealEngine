@@ -18,6 +18,9 @@
 #include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialOnDemandShaders.h"
@@ -2491,7 +2494,7 @@ void FMaterialResource::GetShaderTags(TArray<FName>& OutShaderTags) const
 
 EMaterialTranslateValidationFlags FMaterialResource::GetMaterialTranslateValidationFlags() const
 {
-	return Material->GetMaterialTranslateValidationFlags();
+	return Material->GetPartial<FMaterialBuildData>().GetMaterialTranslateValidationFlags();
 }
 
 void FMaterialResource::NotifyCompilationFinished()
@@ -2530,7 +2533,7 @@ bool FMaterialResource::IsUsingNewHLSLGenerator() const
 
 bool FMaterialResource::CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const
 {
-	return Material && Material->CheckInValidStateForCompilation(Compiler);
+	return Material && Material->GetPartial<FMaterialBuildData>().CheckInValidStateForCompilation(Compiler);
 }
 
 void FMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const

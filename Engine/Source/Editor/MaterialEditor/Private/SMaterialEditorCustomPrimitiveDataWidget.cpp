@@ -13,6 +13,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SToolTip.h"
 #include "IMaterialEditor.h"
+#include "Materials/MaterialBuildData.h"
 
 #define LOCTEXT_NAMESPACE "SMaterialEditorCustomPrimitiveDataWidget"
 
@@ -89,7 +90,7 @@ void SMaterialCustomPrimitiveDataPanel::Refresh()
 		Items.Empty();
 
 		TArray<UMaterialExpressionScalarParameter*> Scalars;
-		MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionScalarParameter>(Scalars);
+		MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionScalarParameter>(Scalars);
 
 		for (const UMaterialExpressionScalarParameter* Expr : Scalars)
 		{
@@ -102,7 +103,7 @@ void SMaterialCustomPrimitiveDataPanel::Refresh()
 		}
 
 		TArray<UMaterialExpressionVectorParameter*> Vectors;
-		MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVectorParameter>(Vectors);
+		MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVectorParameter>(Vectors);
 
 		for (const UMaterialExpressionVectorParameter* Expr : Vectors)
 		{
@@ -317,7 +318,7 @@ void SMaterialCustomPrimitiveDataPanel::CopyDefaultToPreviewValues()
 		// Scalars
 		{
 			TArray<UMaterialExpressionScalarParameter*> Scalars;
-			MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionScalarParameter>(Scalars);
+			MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionScalarParameter>(Scalars);
 
 			for (const UMaterialExpressionScalarParameter* Expr : Scalars)
 			{
@@ -331,7 +332,7 @@ void SMaterialCustomPrimitiveDataPanel::CopyDefaultToPreviewValues()
 		// Vectors
 		{
 			TArray<UMaterialExpressionVectorParameter*> Vectors;
-			MaterialEditorInstance->PreviewMaterial->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVectorParameter>(Vectors);
+			MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVectorParameter>(Vectors);
 
 			for (const UMaterialExpressionVectorParameter* Expr : Vectors)
 			{

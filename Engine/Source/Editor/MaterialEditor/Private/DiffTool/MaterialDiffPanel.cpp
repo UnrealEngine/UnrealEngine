@@ -11,6 +11,7 @@
 #include "MaterialDomain.h"
 #include "MaterialEditorActions.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialBuildData.h"
 #include "MaterialEditor/PreviewMaterial.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -507,7 +508,7 @@ void FMaterialDiffPanel::SetPreviewExpression(UMaterialExpression* NewPreviewExp
 
 		// The expression preview material's expressions array must stay up to date before recompiling
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
 
 		// The preview window should now show the expression preview material
 		SetPreviewMaterial(ExpressionPreviewMaterial);
@@ -555,7 +556,7 @@ void FMaterialDiffPanel::UpdatePreviewMaterial() const
 
 		// The preview material's expressions array must stay up to date before recompiling
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
-		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
+		ExpressionPreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(Material->GetExpressionCollection());
 		ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 

@@ -11,6 +11,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -552,7 +553,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 	auto AppendExpressionsToNameMap = [&MaterialExpressionMap](const FMaterialShaderMapId& ShaderMapId, UMaterial* Material) -> void
 		{
 			FMaterialExpressionArray& ExpressionArrayForShaderMap = MaterialExpressionMap.FindOrAdd(ShaderMapId);
-			Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(ExpressionArrayForShaderMap);
+			Material->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(ExpressionArrayForShaderMap);
 		};
 
 	auto FindMaterialExpressionByName = [&MaterialExpressionMap](const FMaterialShaderMapId& ShaderMapId, const FName& Name) -> UMaterialExpression*

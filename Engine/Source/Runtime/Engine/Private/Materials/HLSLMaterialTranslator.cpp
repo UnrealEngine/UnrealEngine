@@ -24,6 +24,9 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
@@ -996,7 +999,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 
 	// Get all expressions in the input chain of the MaterialAttributes output and create a bitmask of all connected attributes, including custom outputs.
 	TArray<UMaterialExpression*> InputExpressions;
-	BaseMaterial->GetExpressionsInPropertyChain(MP_MaterialAttributes, InputExpressions, &StaticParameters, ERHIFeatureLevel::Num, EMaterialQualityLevel::Num, ERHIShadingPath::Num, true /*bInRecurseIntoMaterialFunctions*/);
+	BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressionsInPropertyChain(MP_MaterialAttributes, InputExpressions, &StaticParameters, ERHIFeatureLevel::Num, EMaterialQualityLevel::Num, ERHIShadingPath::Num, true /*bInRecurseIntoMaterialFunctions*/);
 	const uint64 AttributesBitmask = FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(InputExpressions);
 
 	// Get a list of all custom output attribute definitions.
@@ -1177,7 +1180,7 @@ EMaterialExpressionVisitResult FHLSLMaterialTranslator::VisitExpressionsForPrope
 	if (MatIf)
 	{
 		TArray<UMaterialExpression*> InputExpressions;
-		MatIf->GetMaterial()->GetExpressionsInPropertyChain(InProperty, InputExpressions, &StaticParameters);
+		MatIf->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressionsInPropertyChain(InProperty, InputExpressions, &StaticParameters);
 		return VisitExpressionsRecursive(InputExpressions, InVisitor);
 	}
 	return MVR_STOP;
@@ -15644,7 +15647,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	if (Material->GetMaterialDomain() == MD_Volume)
 	{
 		TArray<const UMaterialExpressionVolumetricAdvancedMaterialOutput*> VolumetricAdvancedExpressions;
-		Material->GetMaterialInterface()->GetMaterial()->GetAllExpressionsOfType(VolumetricAdvancedExpressions);
+		Material->GetMaterialInterface()->GetMaterial()->GetPartial<FMaterialBuildData>().GetAllExpressionsOfType(VolumetricAdvancedExpressions);
 		if (VolumetricAdvancedExpressions.Num() > 0)
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)

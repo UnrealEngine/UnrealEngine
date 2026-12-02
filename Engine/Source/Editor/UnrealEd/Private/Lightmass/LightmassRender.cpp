@@ -14,6 +14,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "CanvasItem.h"
@@ -981,7 +982,7 @@ public:
 	{
 		if (Material)
 		{
-			Material->GetAllExpressionsForCustomInterpolators(OutExpressions);
+			Material->GetPartial<FMaterialBuildData>().GetAllExpressionsForCustomInterpolators(OutExpressions);
 		}
 	}
 
@@ -995,7 +996,7 @@ public:
 
 	virtual bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const override
 	{
-		return Material && Material->CheckInValidStateForCompilation(Compiler);
+		return Material && Material->GetPartial<FMaterialBuildData>().CheckInValidStateForCompilation(Compiler);
 	}
 
 private:

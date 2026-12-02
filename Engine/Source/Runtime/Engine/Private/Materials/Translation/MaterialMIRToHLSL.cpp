@@ -12,6 +12,9 @@
 #include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
@@ -3506,7 +3509,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	if (Material->GetMaterialDomain() == MD_Volume)
 	{
 		TArray<const UMaterialExpressionVolumetricAdvancedMaterialOutput*> VolumetricAdvancedExpressions;
-		Material->GetMaterialInterface()->GetMaterial()->GetAllExpressionsOfType(VolumetricAdvancedExpressions);
+		Material->GetMaterialInterface()->GetMaterial()->GetPartial<FMaterialBuildData>().GetAllExpressionsOfType(VolumetricAdvancedExpressions);
 		if (VolumetricAdvancedExpressions.Num() > 0)
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)

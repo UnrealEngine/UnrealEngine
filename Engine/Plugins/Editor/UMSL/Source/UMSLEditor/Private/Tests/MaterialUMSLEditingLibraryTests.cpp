@@ -183,7 +183,7 @@ bool FMaterialUMSLEditingLibraryTest::RunTest(const FString& Parameters)
 		const FGuid GlossGuid = UMSL->GetParameterGuid(UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Gloss"))]);
 		TMap<FGuid, TObjectPtr<UMaterialExpression>> Guids;
 		Material->GetPartial<FMaterialBuildData>().BuildExpressionParametersGuidsMap(Guids);
-		UTEST_TRUE(TEXT("A parameter is found by its GUID"), Material->FindExpressionByGUID<UMaterialExpression>(GlossGuid) == UMSL && Guids.FindRef(GlossGuid) == UMSL);
+		UTEST_TRUE(TEXT("A parameter is found by its GUID"), Material->GetPartial<FMaterialBuildData>().FindExpressionByGUID<UMaterialExpression>(GlossGuid) == UMSL && Guids.FindRef(GlossGuid) == UMSL);
 		FName FoundName;
 		FMaterialParameterMetadata FoundMeta;
 		UTEST_TRUE(TEXT("The expression gives the parameter of a GUID"), UMSL->GetInnerParameter(GlossGuid, &FoundName, &FoundMeta) && FoundName == TEXT("Gloss") && FoundMeta.ExpressionGuid == GlossGuid);

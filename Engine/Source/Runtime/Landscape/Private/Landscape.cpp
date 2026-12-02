@@ -51,6 +51,9 @@ Landscape.cpp: Terrain rendering
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "LandscapeMaterialInstanceConstant.h"
 #include "Engine/CollisionProfile.h"
 #include "LandscapeMeshProxyActor.h"
@@ -1248,7 +1251,7 @@ bool ULandscapeComponent::IsLandscapeHoleMaterialValid() const
 		HoleMaterial = GetLandscapeMaterial();
 	}
 
-	return HoleMaterial ? HoleMaterial->GetMaterial()->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionLandscapeVisibilityMask>() : false;
+	return HoleMaterial ? HoleMaterial->GetMaterial()->GetPartial<FMaterialBuildData>().HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionLandscapeVisibilityMask>() : false;
 }
 
 bool ULandscapeComponent::ComponentHasVisibilityPainted() const

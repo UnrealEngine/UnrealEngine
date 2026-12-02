@@ -14,6 +14,7 @@
 
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
+struct FExpressionInput;
 
 DECLARE_DELEGATE_RetVal( bool, FRealtimeStateGetter );
 DECLARE_DELEGATE( FSetMaterialDirty );

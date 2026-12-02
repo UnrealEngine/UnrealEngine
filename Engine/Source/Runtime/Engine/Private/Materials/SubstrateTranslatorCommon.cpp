@@ -8,6 +8,9 @@
 #include "MIR/MIRModule.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -1823,7 +1826,7 @@ int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelFi
 			TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
 			if (BaseMaterial)
 			{
-				BaseMaterial->GetAllCustomOutputExpressions(CustomOutputExpressions);
+				BaseMaterial->GetPartial<FMaterialBuildData>().GetAllCustomOutputExpressions(CustomOutputExpressions);
 			}
 
 			for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)

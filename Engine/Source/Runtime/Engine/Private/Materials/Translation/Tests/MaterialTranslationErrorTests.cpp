@@ -14,6 +14,7 @@
 #include "Materials/MaterialExpressionUtils.h"
 #include "MIR/MIRValues.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 
 // How the errors of a translation are attributed to the expressions and inputs they come from. The material editor
 // prefixes them with "(Node <Class>)" and shows them on that expression.
@@ -61,7 +62,7 @@ bool FMaterialTranslationExternErrorAttributionTest::RunTest(const FString& Para
 		Value->R = 0.5f;
 		UMaterialExpressionClip* Clip = AddExpression<UMaterialExpressionClip>(*Material);
 		Clip->Value.Connect(0, Value);
-		Material->GetExpressionInputForProperty(Case.Property)->Connect(0, Clip);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Case.Property)->Connect(0, Clip);
 		Material->UpdateCachedExpressionData();
 
 		FTranslation Translation;
@@ -140,8 +141,8 @@ bool FMaterialTranslationOwnSamplerTypeErrorTest::RunTest(const FString& Paramet
 		UMaterialExpressionTextureSample* WrongSample = AddExpression<UMaterialExpressionTextureSample>(*Material);
 		WrongSample->Texture = Texture;
 		WrongSample->SamplerType = WrongSamplerType;
-		Material->GetExpressionInputForProperty(Case.RightProperty)->Connect(0, RightSample);
-		Material->GetExpressionInputForProperty(Case.WrongProperty)->Connect(0, WrongSample);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Case.RightProperty)->Connect(0, RightSample);
+		Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(Case.WrongProperty)->Connect(0, WrongSample);
 		Material->UpdateCachedExpressionData();
 
 		FTranslation Translation;

@@ -16,6 +16,7 @@
 #include "ImageCoreUtils.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -275,7 +276,7 @@ namespace UE::CharacterTextureUpdatePerf
 			return nullptr;
 		}
 		TArray<UMaterialExpressionTextureSampleParameter*> Expressions;
-		Base->GetAllExpressionsInMaterialAndFunctionsOfType(Expressions);
+		Base->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType(Expressions);
 		for (UMaterialExpressionTextureSampleParameter* Expression : Expressions)
 		{
 			if (Expression && Expression->ParameterName == InName)

@@ -1412,7 +1412,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* FrontMaterialExpression = Builder.CreateExpressionsForNode(*FrontMaterial))
 				{
-					if(FExpressionInput* FrontMaterialInput = Material->GetExpressionInputForProperty(MP_FrontMaterial))
+					if(FExpressionInput* FrontMaterialInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_FrontMaterial))
 					{
 						FrontMaterialExpression->ConnectExpression(FrontMaterialInput, GetOutputIndex(*FrontMaterialExpression, OutputName));
 					}
@@ -1434,7 +1434,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* OpacityMaskExpression = Builder.CreateExpressionsForNode(*OpacityMask))
 				{
-					if(FExpressionInput* OpacityMaskInput = Material->GetExpressionInputForProperty(MP_OpacityMask))
+					if(FExpressionInput* OpacityMaskInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_OpacityMask))
 					{
 						OpacityMaskExpression->ConnectExpression(OpacityMaskInput, GetOutputIndex(*OpacityMaskExpression, OutputName));
 					}
@@ -1456,7 +1456,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* DisplacementExpression = Builder.CreateExpressionsForNode(*Displacement))
 				{
-					if(FExpressionInput* DisplacementInput = Material->GetExpressionInputForProperty(MP_Displacement))
+					if(FExpressionInput* DisplacementInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Displacement))
 					{
 						DisplacementExpression->ConnectExpression(DisplacementInput, GetOutputIndex(*DisplacementExpression, OutputName));
 						Material->bEnableTessellation = true;
@@ -1489,7 +1489,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* OcclusionExpression = Builder.CreateExpressionsForNode(*Occlusion))
 				{
-					if(FExpressionInput* OcclusionInput = Material->GetExpressionInputForProperty(MP_AmbientOcclusion))
+					if(FExpressionInput* OcclusionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_AmbientOcclusion))
 					{
 						OcclusionExpression->ConnectExpression(OcclusionInput, GetOutputIndex(*OcclusionExpression, OutputName));
 					}
@@ -1515,7 +1515,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 				{
 					if (UMaterialExpression* RefractionExpression = Builder.CreateExpressionsForNode(*RefractionNode))
 					{
-						if (FExpressionInput* RefractionInput = Material->GetExpressionInputForProperty(MP_Refraction))
+						if (FExpressionInput* RefractionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Refraction))
 						{
 							RefractionExpression->ConnectExpression(RefractionInput, GetOutputIndex(*RefractionExpression, OutputName));
 						}
@@ -1542,7 +1542,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 		{
 			if (UMaterialExpression* MaterialAttributesExpression = Builder.CreateExpressionsForNode(*MaterialAttributes))
 			{
-				if (FExpressionInput* MaterialAttributesInput = Material->GetExpressionInputForProperty(MP_MaterialAttributes))
+				if (FExpressionInput* MaterialAttributesInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_MaterialAttributes))
 				{
 					MaterialAttributesExpression->ConnectExpression(MaterialAttributesInput, GetOutputIndex(*MaterialAttributesExpression, OutputName));
 					Material->bUseMaterialAttributes = true;
@@ -1568,7 +1568,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* BaseColorExpression = Builder.CreateExpressionsForNode(*BaseColor))
 				{
-					if (FExpressionInput* BaseColorInput = Material->GetExpressionInputForProperty(MP_BaseColor))
+					if (FExpressionInput* BaseColorInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_BaseColor))
 					{
 						BaseColorExpression->ConnectExpression(BaseColorInput, GetOutputIndex(*BaseColorExpression, OutputName));
 					}
@@ -1590,7 +1590,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* MetallicExpression = Builder.CreateExpressionsForNode(*MetallicNode))
 				{
-					if (FExpressionInput* MetallicInput = Material->GetExpressionInputForProperty(MP_Metallic))
+					if (FExpressionInput* MetallicInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Metallic))
 					{
 						MetallicExpression->ConnectExpression(MetallicInput, GetOutputIndex(*MetallicExpression, OutputName));
 					}
@@ -1612,7 +1612,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* SpecularExpression = Builder.CreateExpressionsForNode(*SpecularNode))
 				{
-					if (FExpressionInput* SpecularInput = Material->GetExpressionInputForProperty(MP_Specular))
+					if (FExpressionInput* SpecularInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Specular))
 					{
 						SpecularExpression->ConnectExpression(SpecularInput, GetOutputIndex(*SpecularExpression, OutputName));
 					}
@@ -1634,7 +1634,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* RoughnessExpression = Builder.CreateExpressionsForNode(*Roughness))
 				{
-					if (FExpressionInput* RoughnessInput = Material->GetExpressionInputForProperty(MP_Roughness))
+					if (FExpressionInput* RoughnessInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Roughness))
 					{
 						RoughnessExpression->ConnectExpression(RoughnessInput, GetOutputIndex(*RoughnessExpression, OutputName));
 					}
@@ -1656,7 +1656,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* AnisotropyExpression = Builder.CreateExpressionsForNode(*Anisotropy))
 				{
-					if (FExpressionInput* AnisotropyInput = Material->GetExpressionInputForProperty(MP_Anisotropy))
+					if (FExpressionInput* AnisotropyInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Anisotropy))
 					{
 						AnisotropyExpression->ConnectExpression(AnisotropyInput, GetOutputIndex(*AnisotropyExpression, OutputName));
 					}
@@ -1678,7 +1678,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* EmissiveExpression = Builder.CreateExpressionsForNode(*EmissiveColor))
 				{
-					if (FExpressionInput* EmissiveInput = Material->GetExpressionInputForProperty(MP_EmissiveColor))
+					if (FExpressionInput* EmissiveInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_EmissiveColor))
 					{
 						EmissiveExpression->ConnectExpression(EmissiveInput, GetOutputIndex(*EmissiveExpression, OutputName));
 					}
@@ -1700,7 +1700,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* NormalExpression = Builder.CreateExpressionsForNode(*NormalNode))
 				{
-					if (FExpressionInput* NormalInput = Material->GetExpressionInputForProperty(MP_Normal))
+					if (FExpressionInput* NormalInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Normal))
 					{
 						NormalExpression->ConnectExpression(NormalInput, GetOutputIndex(*NormalExpression, OutputName));
 					}
@@ -1722,7 +1722,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* TangentExpression = Builder.CreateExpressionsForNode(*TangentNode))
 				{
-					if(FExpressionInput* TangentInput = Material->GetExpressionInputForProperty(MP_Tangent))
+					if(FExpressionInput* TangentInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Tangent))
 					{
 						TangentExpression->ConnectExpression(TangentInput, GetOutputIndex(*TangentExpression, OutputName));
 					}
@@ -1744,7 +1744,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* SubsurfaceColorExpression = Builder.CreateExpressionsForNode(*SubsurfaceColorNode))
 				{
-					if(FExpressionInput* SubsurfaceColorInput = Material->GetExpressionInputForProperty(MP_SubsurfaceColor))
+					if(FExpressionInput* SubsurfaceColorInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_SubsurfaceColor))
 					{
 						SubsurfaceColorExpression->ConnectExpression(SubsurfaceColorInput, GetOutputIndex(*SubsurfaceColorExpression, OutputName));
 					}
@@ -1766,14 +1766,14 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* OpacityExpression = Builder.CreateExpressionsForNode(*OpacityNode))
 				{
-					FExpressionInput* OpacityInput = Material->GetExpressionInputForProperty(MP_Opacity);
+					FExpressionInput* OpacityInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Opacity);
 
 					TEnumAsByte<EBlendMode> BlendMode;
 					if (MaterialFactoryNode->GetCustomBlendMode(BlendMode))
 					{
 						if (BlendMode == EBlendMode::BLEND_Masked)
 						{
-							OpacityInput = Material->GetExpressionInputForProperty(MP_OpacityMask);
+							OpacityInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_OpacityMask);
 						}
 					}
 
@@ -1799,7 +1799,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* OcclusionExpression = Builder.CreateExpressionsForNode(*OcclusionNode))
 				{
-					if (FExpressionInput* OcclusionInput = Material->GetExpressionInputForProperty(MP_AmbientOcclusion))
+					if (FExpressionInput* OcclusionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_AmbientOcclusion))
 					{
 						OcclusionExpression->ConnectExpression(OcclusionInput, GetOutputIndex(*OcclusionExpression, OutputName));
 					}
@@ -1821,7 +1821,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* RefractionExpression = Builder.CreateExpressionsForNode(*RefractionNode))
 				{
-					if (FExpressionInput* RefractionInput = Material->GetExpressionInputForProperty(MP_Refraction))
+					if (FExpressionInput* RefractionInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Refraction))
 					{
 						RefractionExpression->ConnectExpression(RefractionInput, GetOutputIndex(*RefractionExpression, OutputName));
 					}
@@ -1843,7 +1843,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* ClearCoatExpression = Builder.CreateExpressionsForNode(*ClearCoatNode))
 				{
-					if (FExpressionInput* ClearCoatInput = Material->GetExpressionInputForProperty(MP_CustomData0))
+					if (FExpressionInput* ClearCoatInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_CustomData0))
 					{
 						ClearCoatExpression->ConnectExpression(ClearCoatInput, GetOutputIndex(*ClearCoatExpression, OutputName));
 					}
@@ -1865,7 +1865,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* ClearCoatRoughnessExpression = Builder.CreateExpressionsForNode(*ClearCoatRoughnessNode))
 				{
-					if (FExpressionInput* ClearCoatRoughnessInput = Material->GetExpressionInputForProperty(MP_CustomData1))
+					if (FExpressionInput* ClearCoatRoughnessInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_CustomData1))
 					{
 						ClearCoatRoughnessExpression->ConnectExpression(ClearCoatRoughnessInput, GetOutputIndex(*ClearCoatRoughnessExpression, OutputName));
 					}
@@ -1947,7 +1947,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* FuzzColorExpression = Builder.CreateExpressionsForNode(*FuzzColorNode))
 				{
-					if (FExpressionInput* FuzzColorInput = Material->GetExpressionInputForProperty(MP_SubsurfaceColor))
+					if (FExpressionInput* FuzzColorInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_SubsurfaceColor))
 					{
 						FuzzColorExpression->ConnectExpression(FuzzColorInput, GetOutputIndex(*FuzzColorExpression, OutputName));
 					}
@@ -1969,7 +1969,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if (UMaterialExpression* ClothExpression = Builder.CreateExpressionsForNode(*ClothNode))
 				{
-					if (FExpressionInput* ClothInput = Material->GetExpressionInputForProperty(MP_CustomData0))
+					if (FExpressionInput* ClothInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_CustomData0))
 					{
 						ClothExpression->ConnectExpression(ClothInput, GetOutputIndex(*ClothExpression, OutputName));
 					}
@@ -1991,7 +1991,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 			{
 				if(UMaterialExpression* DisplacementExpression = Builder.CreateExpressionsForNode(*DisplacementNode))
 				{
-					if(FExpressionInput* DisplacementInput = Material->GetExpressionInputForProperty(MP_Displacement))
+					if(FExpressionInput* DisplacementInput = Material->GetPartial<FMaterialBuildData>().GetExpressionInputForProperty(MP_Displacement))
 					{
 						DisplacementExpression->ConnectExpression(DisplacementInput, GetOutputIndex(*DisplacementExpression, OutputName));
 						Material->bEnableTessellation = true;

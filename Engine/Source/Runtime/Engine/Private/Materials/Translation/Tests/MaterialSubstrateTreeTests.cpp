@@ -19,6 +19,7 @@
 #include "RenderUtils.h"
 #include "UObject/Package.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 
 // Tests of the Substrate tree the translator builds from the Substrate nodes the expressions emit: each builds a front
 // material by hand and checks the Substrate calls the tree of each compilation context translates to.
@@ -140,7 +141,7 @@ namespace UE::MaterialSubstrateTreeTests
 	{
 		Material.GetEditorOnlyData()->FrontMaterial.Connect(0, FrontMaterial);
 		Material.UpdateCachedExpressionData();
-		Material.RebuildShadingModelField();
+		Material.GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 
 		FFrontMaterialTranslation Result;
 		FTranslation Translation;
@@ -383,7 +384,7 @@ bool FMaterialSubstrateTreeMetallicCorrectionTwoBSDFsTest::RunTest(const FString
 
 		Material->GetEditorOnlyData()->FrontMaterial.Connect(0, AddMetallicCorrection(*Material, Add, 1.0f));
 		Material->UpdateCachedExpressionData();
-		Material->RebuildShadingModelField();
+		Material->GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 
 		FTranslation Translation;
 		const bool bTranslated = Translation.Translate(*Material);
@@ -425,7 +426,7 @@ bool FMaterialSubstrateTreeNodePreviewTest::RunTest(const FString& Parameters)
 		QualitySwitchWithDefaultOnly->Default.Connect(0, Slab);
 
 		Material->UpdateCachedExpressionData();
-		Material->RebuildShadingModelField();
+		Material->GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 
 		UMaterialExpression* const PreviewedNodes[] = { Slab, Switch, SwitchWithOneInput, QualitySwitchWithDefaultOnly };
 		for (int32 NodeIndex = 0; NodeIndex < UE_ARRAY_COUNT(PreviewedNodes); ++NodeIndex)
@@ -467,7 +468,7 @@ bool FMaterialSubstrateTreeNodePreviewTest::RunTest(const FString& Parameters)
 		SetAttributes->AttributeSetTypes.Add(FMaterialAttributeDefinitionMap::GetID(MP_FrontMaterial));
 		SetAttributes->Inputs.AddDefaulted_GetRef().Connect(0, AddSlab(*Material, FLinearColor::Red));
 		Material->UpdateCachedExpressionData();
-		Material->RebuildShadingModelField();
+		Material->GetPartial<FMaterialBuildData>().RebuildShadingModelField();
 
 		FTranslation Translation;
 		Translation.PreviewExpression = SetAttributes;
