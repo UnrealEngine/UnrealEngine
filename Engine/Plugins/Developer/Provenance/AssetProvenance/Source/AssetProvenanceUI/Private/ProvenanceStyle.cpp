@@ -55,6 +55,8 @@ static void RegisterLineageStyle(FSlateStyleSet& InStyle)
 	InStyle.Set("ProvenanceLineage.Action.SummaryWidth", 220.0f);
 	InStyle.Set("ProvenanceLineage.Action.TitleFont", FAppStyle::GetFontStyle("BoldFont"));
 
+	InStyle.Set("ProvenanceLineage.Action.DetailKindFont", FCoreStyle::GetDefaultFontStyle("Regular", 8));
+
 	InStyle.Set("ProvenanceLineage.Action.TimePadding", FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 
 	InStyle.Set("ProvenanceLineage.Action.ExpanderWidth", 20.0f);
@@ -72,6 +74,7 @@ static void RegisterLineageStyle(FSlateStyleSet& InStyle)
 	InStyle.Set("ProvenanceLineage.Navigation.Padding", FMargin(4.0f, 4.0f));
 	InStyle.Set("ProvenanceLineage.Navigation.ArrowPadding", FMargin(4.0f, 2.0f));
 	InStyle.Set("ProvenanceLineage.Navigation.TrailPadding", FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+	InStyle.Set("ProvenanceLineage.Navigation.CrumbMaxWidth", 240.0f);
 }
 }
 

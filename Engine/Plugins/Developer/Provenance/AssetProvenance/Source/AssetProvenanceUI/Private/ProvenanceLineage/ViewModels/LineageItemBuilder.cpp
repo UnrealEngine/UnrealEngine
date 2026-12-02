@@ -202,6 +202,8 @@ static FLineageActionItem MakeDescribedItem(FText InActionName, const FString& I
 	{
 		Item.Detail = MakeQuotedSingleLine(InDescription);
 		Item.DetailTooltip = FText::Format(LOCTEXT("DescriptionTooltip", "Description of the action: \"{0}\""), FText::FromString(InDescription));
+		Item.DetailKind = ELineageDetailKind::Description;
+		Item.DetailFullText = InDescription;
 	}
 
 	return Item;
@@ -220,6 +222,12 @@ static FLineageActionItem MakeAIItem(
 	Item.ModelTooltip = MakeModelTooltip(InDisclosure);
 	Item.Detail = MakePromptText(InPrompt, InSensitivePromptUrl);
 	Item.DetailTooltip = MakePromptTooltip(InPrompt, InSensitivePromptUrl);
+	Item.DetailKind = ELineageDetailKind::Prompt;
+	if (InPrompt.IsSet())
+	{
+		Item.DetailFullText = InPrompt->Text;
+	}
+
 	return Item;
 }
 
@@ -319,7 +327,7 @@ static TOptional<FLineageActionItem> TryMakeActionItemOfType(
 	case EProvenanceActionType::Opened:
 		return MakeDescribedItem(LOCTEXT("Opened", "Opened"), InDescription);
 	case EProvenanceActionType::Placed:
-		return MakeItem(LOCTEXT("Placed", "Placed"));
+		return MakeDescribedItem(LOCTEXT("Placed", "Placed"), InDescription);
 	case EProvenanceActionType::Edited:
 		return MakeEditedItem(InUnreal, InGeneric, InActionIndex, InDescription);
 	case EProvenanceActionType::Converted:
@@ -432,6 +440,7 @@ static FLineageIngredientItem MakeIngredientItem(
 	if (!InDescription.IsEmpty())
 	{
 		Item.Description = MakeQuotedSingleLine(InDescription);
+		Item.DescriptionFullText = InDescription;
 	}
 
 	const FString ManifestTitle = Item.ManifestIndex != INDEX_NONE ? ReadManifestTitle(InReader, Item.ManifestIndex) : FString();

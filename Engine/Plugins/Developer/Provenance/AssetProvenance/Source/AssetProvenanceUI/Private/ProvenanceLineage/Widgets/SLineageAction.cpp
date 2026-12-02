@@ -7,6 +7,7 @@
 #include "ProvenanceLineage/ViewModels/Navigation/ProvenanceNavigationViewModel.h"
 #include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
 #include "ProvenanceLineage/Widgets/SLineageIngredient.h"
+#include "ProvenanceLineage/Widgets/Utils/ProvenanceCopyMenu.h"
 #include "ProvenanceLineage/Widgets/Utils/SRelativeTime.h"
 #include "ProvenanceStyle.h"
 #include "Input/Events.h"
@@ -112,8 +113,60 @@ static TSharedRef<SWidget> MakeTime(const FProvenanceStyle& InStyle, const FLine
 		];
 }
 
+/** Empty when the action has no prompt or description text to label. */
+static FText MakeDetailKindText(const FLineageActionItem& InAction)
+{
+	if (InAction.DetailFullText.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	switch (InAction.DetailKind)
+	{
+	case ELineageDetailKind::Prompt:
+		return LOCTEXT("PromptKind", "Prompt");
+	case ELineageDetailKind::Description:
+		return LOCTEXT("DescriptionKind", "Description");
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+/** The detail, labeled below with what it is. */
+static TSharedRef<SWidget> MakeDetail(const FProvenanceStyle& InStyle, const FLineageActionItem& InAction, FPointerEventHandler InOnMouseButtonUp)
+{
+	const FText DetailKindText = MakeDetailKindText(InAction);
+
+	return SNew(SBorder)
+		.BorderImage(FStyleDefaults::GetNoBrush())
+		.Padding(0.0f)
+		.OnMouseButtonUp(MoveTemp(InOnMouseButtonUp))
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+				.Text(InAction.Detail)
+				.ToolTipText(InAction.DetailTooltip)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+				.Text(DetailKindText)
+				.Font(InStyle.GetFontStyle("ProvenanceLineage.Action.DetailKindFont"))
+				.ColorAndOpacity(InStyle.GetSlateColor("SubduedText.Color"))
+				.Visibility(DetailKindText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			]
+		];
+}
+
 /** The number badge, summary, detail and time in one row. */
-static TSharedRef<SWidget> MakeRow(const FProvenanceStyle& InStyle, const FLineageActionItem& InAction)
+static TSharedRef<SWidget> MakeRow(const FProvenanceStyle& InStyle, const FLineageActionItem& InAction, FPointerEventHandler InOnDetailMouseButtonUp)
 {
 	const FMargin ColumnPadding = InStyle.GetMargin("ProvenanceLineage.Action.ColumnPadding");
 
@@ -137,10 +190,7 @@ static TSharedRef<SWidget> MakeRow(const FProvenanceStyle& InStyle, const FLinea
 		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(STextBlock)
-			.Text(InAction.Detail)
-			.ToolTipText(InAction.DetailTooltip)
-			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			MakeDetail(InStyle, InAction, MoveTemp(InOnDetailMouseButtonUp))
 		]
 
 		+ SHorizontalBox::Slot()
@@ -167,6 +217,8 @@ void SLineageAction::Construct(
 	LineageViewModel = InLineageViewModel;
 	NavigationViewModel = InNavigationViewModel;
 	Ingredients = InAction.Ingredients;
+	DetailKind = InAction.DetailKind;
+	DetailFullText = InAction.DetailFullText;
 
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 	const float ExpanderWidth = Style.GetFloat("ProvenanceLineage.Action.ExpanderWidth");
@@ -227,7 +279,7 @@ void SLineageAction::Construct(
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)
 					[
-						MakeRow(Style, InAction)
+						MakeRow(Style, InAction, FPointerEventHandler::CreateSP(this, &SLineageAction::OnDetailMouseButtonUp))
 					]
 				]
 			]
@@ -277,6 +329,25 @@ FReply SLineageAction::OnHeaderMouseButtonDown(const FGeometry& InGeometry, cons
 	}
 
 	ToggleExpansion();
+	return FReply::Handled();
+}
+
+FReply SLineageAction::OnDetailMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (DetailFullText.IsEmpty() || InMouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const bool bIsPrompt = DetailKind == ELineageDetailKind::Prompt;
+	const FCopyMenuEntry Entry{
+		bIsPrompt ? LOCTEXT("CopyPrompt", "Copy Prompt") : LOCTEXT("CopyDescription", "Copy Description"),
+		bIsPrompt
+			? LOCTEXT("CopyPromptTooltip", "Copy the full prompt of this action to the clipboard.")
+			: LOCTEXT("CopyDescriptionTooltip", "Copy the full description of this action to the clipboard."),
+		DetailFullText
+	};
+	OpenCopyMenu(AsShared(), InMouseEvent, MakeConstArrayView(&Entry, 1));
 	return FReply::Handled();
 }
 

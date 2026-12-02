@@ -9,6 +9,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -26,6 +27,15 @@ static TSharedRef<SButton> MakeArrowButton(const FSlateBrush* InIcon)
 			.Image(InIcon)
 			.ColorAndOpacity(FSlateColor::UseForeground())
 		];
+}
+
+/** Returns InTitle with every line break replaced by a space, as MiddleEllipsis does not apply to multiline text. */
+static FText MakeSingleLine(const FText& InTitle)
+{
+	FString SingleLine = InTitle.ToString().Replace(TEXT("\r\n"), TEXT(" "));
+	SingleLine.ReplaceCharInline(TEXT('\n'), TEXT(' '));
+	SingleLine.ReplaceCharInline(TEXT('\r'), TEXT(' '));
+	return FText::FromString(MoveTemp(SingleLine));
 }
 }
 
@@ -130,10 +140,15 @@ TSharedRef<SWidget> SProvenanceNavigationBar::MakeCrumbContent(const int32& InCr
 	const TConstArrayView<FProvenanceCrumb> Crumbs = NavigationViewModel->GetCrumbs();
 	const FText Title = Crumbs.IsValidIndex(InCrumbIndex) ? Crumbs[InCrumbIndex].Title : FText::GetEmpty();
 
-	return SNew(STextBlock)
-		.TextStyle(InTextStyle)
-		.Text(Title)
-		.ToolTipText(NavigationViewModel->GetCrumbTooltip(InCrumbIndex));
+	return SNew(SBox)
+		.MaxDesiredWidth(FProvenanceStyle::Get().GetFloat("ProvenanceLineage.Navigation.CrumbMaxWidth"))
+		[
+			SNew(STextBlock)
+			.TextStyle(InTextStyle)
+			.Text(SProvenanceNavigationBarDetail::MakeSingleLine(Title))
+			.ToolTipText(NavigationViewModel->GetCrumbTooltip(InCrumbIndex))
+			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+		];
 }
 
 void SProvenanceNavigationBar::OnCrumbClicked(const int32& InCrumbIndex)

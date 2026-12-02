@@ -10,6 +10,14 @@
 
 namespace UE::AssetProvenanceUI
 {
+/** What the detail of an action shows. */
+enum class ELineageDetailKind : uint8
+{
+	None,
+	Prompt,
+	Description
+};
+
 /** One action of a manifest, as the lineage displays it. Empty texts hide their line, and empty tooltips hide their tooltip. */
 struct FLineageActionItem
 {
@@ -32,6 +40,12 @@ struct FLineageActionItem
 	/** The prompt of an AI action, otherwise the description of the action. A single line. */
 	FText Detail;
 	FText DetailTooltip;
+
+	/** None when Detail is empty. */
+	ELineageDetailKind DetailKind = ELineageDetailKind::None;
+
+	/** The prompt or description as the manifest records it, line breaks included. Empty when there is none, as for a withheld prompt. */
+	FString DetailFullText;
 
 	TOptional<FDateTime> TimeUtc;
 

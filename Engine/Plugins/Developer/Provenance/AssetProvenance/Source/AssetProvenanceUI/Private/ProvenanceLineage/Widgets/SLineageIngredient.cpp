@@ -6,8 +6,12 @@
 #include "ProvenanceLineage/ViewModels/LineageIngredientItem.h"
 #include "ProvenanceLineage/ViewModels/Navigation/ProvenanceNavigationViewModel.h"
 #include "ProvenanceLineage/ViewModels/ProvenanceLineageViewModel.h"
+#include "ProvenanceLineage/Widgets/Utils/ProvenanceCopyMenu.h"
 #include "ProvenanceLineage/Widgets/Utils/SIngredientThumbnail.h"
 #include "ProvenanceStyle.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
+#include "Styling/StyleDefaults.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -27,6 +31,7 @@ void SLineageIngredient::Construct(
 	NavigationViewModel = InNavigationViewModel;
 	ManifestIndex = InIngredient.ManifestIndex;
 	Title = InIngredient.Title;
+	DescriptionFullText = InIngredient.DescriptionFullText;
 
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 
@@ -76,11 +81,17 @@ void SLineageIngredient::Construct(
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					SNew(STextBlock)
-					.Text(InIngredient.Description)
-					.ToolTipText(InIngredient.Description)
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					SNew(SBorder)
+					.BorderImage(FStyleDefaults::GetNoBrush())
+					.Padding(0.0f)
+					.OnMouseButtonUp(this, &SLineageIngredient::OnDescriptionMouseButtonUp)
 					.Visibility(InIngredient.Description.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+					[
+						SNew(STextBlock)
+						.Text(InIngredient.Description)
+						.ToolTipText(InIngredient.Description)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
 				]
 			]
 
@@ -115,6 +126,22 @@ FText SLineageIngredient::GetViewProvenanceTooltip() const
 FReply SLineageIngredient::OnViewProvenanceClicked()
 {
 	NavigationViewModel->NavigateInto(ManifestIndex, Title);
+	return FReply::Handled();
+}
+
+FReply SLineageIngredient::OnDescriptionMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (DescriptionFullText.IsEmpty() || InMouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FCopyMenuEntry Entry{
+		LOCTEXT("CopyIngredientDescription", "Copy Description"),
+		LOCTEXT("CopyIngredientDescriptionTooltip", "Copy the full description of this ingredient to the clipboard."),
+		DescriptionFullText
+	};
+	OpenCopyMenu(AsShared(), InMouseEvent, MakeConstArrayView(&Entry, 1));
 	return FReply::Handled();
 }
 }

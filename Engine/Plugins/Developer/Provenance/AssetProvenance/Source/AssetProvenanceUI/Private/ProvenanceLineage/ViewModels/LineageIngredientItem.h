@@ -16,7 +16,11 @@ struct FLineageIngredientItem
 	FText Relationship;
 	FText RelationshipTooltip;
 
+	/** Quoted, and a single line. */
 	FText Description;
+
+	/** The description as the manifest records it, line breaks included. Empty when Description is. */
+	FString DescriptionFullText;
 
 	/** The manifest the ingredient carries, as an index into the viewer's reader, or INDEX_NONE if it carries none. */
 	int32 ManifestIndex = INDEX_NONE;

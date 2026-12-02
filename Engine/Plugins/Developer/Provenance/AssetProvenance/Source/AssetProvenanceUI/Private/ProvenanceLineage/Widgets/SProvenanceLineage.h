@@ -41,8 +41,9 @@ private:
 
 	TSharedRef<SWidget> MakeHeader(TConstArrayView<FLineageManifestItem> InManifests, bool bInIsIngredient) const;
 
+	/** @param InManifests Kept by the manifest widgets, for their copy menus. */
 	TSharedRef<SWidget> MakeManifestList(
-		TConstArrayView<FLineageManifestItem> InManifests,
+		const TSharedRef<const TArray<FLineageManifestItem>>& InManifests,
 		const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
 		const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
 		) const;

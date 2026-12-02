@@ -25,7 +25,7 @@ void SProvenanceLineage::Construct(
 	)
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	const TArray<FLineageManifestItem> Manifests = InViewModel->BuildLineage(InRootManifestIndex);
+	const TSharedRef<const TArray<FLineageManifestItem>> Manifests = MakeShared<TArray<FLineageManifestItem>>(InViewModel->BuildLineage(InRootManifestIndex));
 
 	ChildSlot
 	[
@@ -38,7 +38,7 @@ void SProvenanceLineage::Construct(
 			+ SScrollBox::Slot()
 			.Padding(Style.GetMargin("ProvenanceLineage.HeaderPadding"))
 			[
-				MakeHeader(Manifests, InArgs._IsIngredient)
+				MakeHeader(*Manifests, InArgs._IsIngredient)
 			]
 
 			+ SScrollBox::Slot()
@@ -72,13 +72,14 @@ TSharedRef<SWidget> SProvenanceLineage::MakeHeader(TConstArrayView<FLineageManif
 }
 
 TSharedRef<SWidget> SProvenanceLineage::MakeManifestList(
-	TConstArrayView<FLineageManifestItem> InManifests,
+	const TSharedRef<const TArray<FLineageManifestItem>>& InManifests,
 	const TSharedRef<FProvenanceLineageViewModel>& InViewModel,
 	const TSharedRef<FProvenanceNavigationViewModel>& InNavigationViewModel
 	) const
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
-	if (InManifests.IsEmpty())
+	const TArray<FLineageManifestItem>& Manifests = *InManifests;
+	if (Manifests.IsEmpty())
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("NoProvenance", "No provenance recorded."))
@@ -86,14 +87,15 @@ TSharedRef<SWidget> SProvenanceLineage::MakeManifestList(
 	}
 
 	const TSharedRef<SVerticalBox> ManifestList = SNew(SVerticalBox);
-	for (int32 Position = 0; Position < InManifests.Num(); ++Position)
+	for (int32 Position = 0; Position < Manifests.Num(); ++Position)
 	{
 		ManifestList->AddSlot()
 		.AutoHeight()
 		.Padding(Style.GetMargin("ProvenanceLineage.ManifestPadding"))
 		[
-			SNew(SLineageManifest, InManifests[Position], InViewModel, InNavigationViewModel)
+			SNew(SLineageManifest, Manifests[Position], InViewModel, InNavigationViewModel)
 			.InitiallyExpanded(Position == 0)
+			.Lineage(InManifests)
 		];
 	}
 

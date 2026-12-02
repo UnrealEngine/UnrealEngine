@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Input/Reply.h"
+#include "ProvenanceLineage/ViewModels/LineageManifestItem.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -10,9 +14,11 @@ namespace UE::AssetProvenanceUI
 {
 class FProvenanceLineageViewModel;
 class FProvenanceNavigationViewModel;
-struct FLineageManifestItem;
 
-/** One manifest of the lineage. Expanding it lists the manifest's actions. */
+/**
+ * One manifest of the lineage. Expanding it lists the manifest's actions. Right-clicking its header offers to copy a
+ * summary of the actions of this manifest or of the whole lineage.
+ */
 class SLineageManifest : public SCompoundWidget
 {
 public:
@@ -22,6 +28,8 @@ public:
 		{}
 		/** Whether the manifest starts expanded. */
 		SLATE_ARGUMENT(bool, InitiallyExpanded)
+		/** Every manifest of the lineage the manifest belongs to, newest first. Null removes its entry from the copy menu. */
+		SLATE_ARGUMENT(TSharedPtr<const TArray<FLineageManifestItem>>, Lineage)
 	SLATE_END_ARGS()
 
 	/** @param InManifest Read during construction only. */
@@ -38,7 +46,14 @@ private:
 
 	TSharedPtr<FProvenanceNavigationViewModel> NavigationViewModel;
 
-	TSharedRef<SWidget> MakeHeader(const FLineageManifestItem& Manifest) const;
+	/** MakeManifestActionsSummary of this manifest. */
+	FString ManifestActionsSummary;
+
+	TSharedPtr<const TArray<FLineageManifestItem>> Lineage;
+
+	TSharedRef<SWidget> MakeHeader(const FLineageManifestItem& Manifest);
 	TSharedRef<SWidget> MakeBody(const FLineageManifestItem& Manifest) const;
+
+	FReply OnHeaderMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 };
 }

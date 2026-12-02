@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
+#include "ProvenanceLineage/ViewModels/LineageActionItem.h"
 #include "ProvenanceLineage/ViewModels/LineageIngredientItem.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -16,11 +18,11 @@ namespace UE::AssetProvenanceUI
 {
 class FProvenanceLineageViewModel;
 class FProvenanceNavigationViewModel;
-struct FLineageActionItem;
 
 /**
  * One action of a manifest: title, subtitle and detail on the left, its time on the right. An action naming ingredients
- * is expandable, collapsed by default, and lists them below once expanded.
+ * is expandable, collapsed by default, and lists them below once expanded. Right-clicking a prompt or description
+ * offers to copy it.
  */
 class SLineageAction : public SCompoundWidget
 {
@@ -44,6 +46,11 @@ private:
 
 	TArray<FLineageIngredientItem> Ingredients;
 
+	ELineageDetailKind DetailKind = ELineageDetailKind::None;
+
+	/** What the copy menu of the detail copies. Empty disables the menu. */
+	FString DetailFullText;
+
 	/** Receives one SLineageIngredient per ingredient the first time the action is expanded. */
 	TSharedPtr<SVerticalBox> IngredientList;
 
@@ -57,6 +64,7 @@ private:
 
 	FReply OnExpanderClicked();
 	FReply OnHeaderMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
+	FReply OnDetailMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
 	/** Shows or hides the ingredients, building their widgets the first time they are shown. */
 	void ToggleExpansion();

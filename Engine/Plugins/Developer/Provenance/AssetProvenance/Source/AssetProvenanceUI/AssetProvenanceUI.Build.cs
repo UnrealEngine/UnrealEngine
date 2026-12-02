@@ -20,6 +20,8 @@ public class AssetProvenanceUI : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				// FPlatformApplicationMisc, so the lineage can copy prompts, descriptions and action summaries to the clipboard.
+				"ApplicationCore",
 				"ContentBrowser",
 				"CoreUObject",
 				"DesktopPlatform",

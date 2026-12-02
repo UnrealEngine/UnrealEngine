@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
@@ -14,7 +15,10 @@ class FProvenanceLineageViewModel;
 class FProvenanceNavigationViewModel;
 struct FLineageIngredientItem;
 
-/** One ingredient of an action: its thumbnail, title, relationship and description, and a button opening its provenance. */
+/**
+ * One ingredient of an action: its thumbnail, title, relationship and description, and a button opening its provenance.
+ * Right-clicking the description offers to copy it.
+ */
 class SLineageIngredient : public SCompoundWidget
 {
 public:
@@ -38,8 +42,12 @@ private:
 
 	FText Title;
 
+	/** What the copy menu of the description copies. Empty disables the menu. */
+	FString DescriptionFullText;
+
 	bool CanViewProvenance() const;
 	FText GetViewProvenanceTooltip() const;
 	FReply OnViewProvenanceClicked();
+	FReply OnDescriptionMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 };
 }

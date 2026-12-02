@@ -2,13 +2,20 @@
 
 #include "ProvenanceLineage/Widgets/SLineageManifest.h"
 
+#include "Containers/Array.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
+#include "ProvenanceLineage/ViewModels/LineageActionsSummary.h"
 #include "ProvenanceLineage/ViewModels/LineageManifestItem.h"
 #include "ProvenanceLineage/Widgets/SLineageAction.h"
+#include "ProvenanceLineage/Widgets/Utils/ProvenanceCopyMenu.h"
 #include "ProvenanceLineage/Widgets/Utils/SRelativeTime.h"
 #include "ProvenanceLineage/Widgets/Utils/SSectionHeader.h"
 #include "ProvenanceStyle.h"
 #include "SWarningOrErrorBox.h"
+#include "Styling/StyleDefaults.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -28,6 +35,8 @@ void SLineageManifest::Construct(
 {
 	ViewModel = InViewModel;
 	NavigationViewModel = InNavigationViewModel;
+	ManifestActionsSummary = MakeManifestActionsSummary(InManifest);
+	Lineage = InArgs._Lineage;
 
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 
@@ -48,7 +57,7 @@ void SLineageManifest::Construct(
 	];
 }
 
-TSharedRef<SWidget> SLineageManifest::MakeHeader(const FLineageManifestItem& Manifest) const
+TSharedRef<SWidget> SLineageManifest::MakeHeader(const FLineageManifestItem& Manifest)
 {
 	const FProvenanceStyle& Style = FProvenanceStyle::Get();
 	const FText Label = Manifest.Title.IsSet()
@@ -60,29 +69,69 @@ TSharedRef<SWidget> SLineageManifest::MakeHeader(const FLineageManifestItem& Man
 	const FMargin ActionBorderPadding = Style.GetMargin("ProvenanceLineage.Action.BorderPadding");
 	const FMargin AlignedTimePadding(TimePadding.Left, 0.0f, ActionBorderPadding.Right, 0.0f);
 
-	return SNew(SHorizontalBox)
-
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
+	return SNew(SBorder)
+		.BorderImage(FStyleDefaults::GetNoBrush())
+		.Padding(0.0f)
+		.OnMouseButtonUp(this, &SLineageManifest::OnHeaderMouseButtonUp)
 		[
-			SNew(STextBlock)
-			.Text(Label)
-			.ToolTipText(Label)
-			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-		]
+			SNew(SHorizontalBox)
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(AlignedTimePadding)
-		[
-			SNew(SBox)
-			.WidthOverride(Style.GetFloat("ProvenanceLineage.TimeWidth"))
-			.HAlign(HAlign_Left)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
 			[
-				SNew(SRelativeTime)
-				.TimeUtc(Manifest.TimeUtc)
+				SNew(STextBlock)
+				.Text(Label)
+				.ToolTipText(Label)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(AlignedTimePadding)
+			[
+				SNew(SBox)
+				.WidthOverride(Style.GetFloat("ProvenanceLineage.TimeWidth"))
+				.HAlign(HAlign_Left)
+				[
+					SNew(SRelativeTime)
+					.TimeUtc(Manifest.TimeUtc)
+				]
 			]
 		];
+}
+
+FReply SLineageManifest::OnHeaderMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	TArray<FCopyMenuEntry, TInlineAllocator<2>> Entries;
+	Entries.Add({
+		LOCTEXT("CopyManifestActions", "Copy Actions from Manifest"),
+		LOCTEXT(
+			"CopyManifestActionsTooltip",
+			"Copy the actions of this manifest to the clipboard as one line of text, oldest first. "
+			"Each action shows its prompt or description and its ingredients."
+			),
+		ManifestActionsSummary
+	});
+
+	if (Lineage.IsValid())
+	{
+		Entries.Add({
+			LOCTEXT("CopyLineageActions", "Copy Actions from all Manifests"),
+			LOCTEXT(
+				"CopyLineageActionsTooltip",
+				"Copy the actions of every manifest in this lineage to the clipboard, one line per manifest, oldest manifest first."
+				),
+			MakeLineageActionsSummary(*Lineage)
+		});
+	}
+
+	OpenCopyMenu(AsShared(), InMouseEvent, Entries);
+	return FReply::Handled();
 }
 
 TSharedRef<SWidget> SLineageManifest::MakeBody(const FLineageManifestItem& Manifest) const
