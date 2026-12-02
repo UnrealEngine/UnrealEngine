@@ -137,6 +137,13 @@ public:
 	virtual CrossCompiler::FShaderConductorOptions::ETargetEnvironment GetMinimumTargetEnvironment() const = 0;
 	virtual bool IsAndroid() const = 0;
 	virtual bool SupportsOfflineCompiler() const = 0;
+
+	// Whether the types, constants and global variables of the final module are sorted into a canonical order.
+	// Only for a platform where nothing depends on the order they are declared in.
+	virtual bool ShouldSortSpirvGlobals() const
+	{
+		return false;
+	}
 };
 
 
@@ -995,12 +1002,16 @@ static bool BuildShaderOutputFromSpirv(
 		}
 	}
 
+	// Passes of the last optimizer run on the module
+	TArray<const ANSICHAR*, TInlineAllocator<8>> FinalOptArgs;
+
 	// For Android run an additional pass to patch spirv to be compatible across drivers
 	// Applied to every mobile ES3.1 target so the same material produces the same shader everywhere
 	// NOTE: Don't apply these to SM6 passes, those drivers should be recent enough to handle these issues
-	if (InternalState.IsMobileES31() || (InternalState.IsAndroid() && !InternalState.IsSM6()))
+	const bool bApplyAndroidDriverPatches = InternalState.IsMobileES31() || (InternalState.IsAndroid() && !InternalState.IsSM6());
+	if (bApplyAndroidDriverPatches)
 	{
-		const char* OptArgs[] = {
+		FinalOptArgs.Append({
 			"--android-driver-patch",
 			// FORT-733360: Some Adreno drivers have bugs for interpolators, which are arrays,
 			// hence we need to get rid of them.
@@ -1010,12 +1021,31 @@ static bool BuildShaderOutputFromSpirv(
 			"--eliminate-dead-code-aggressive",
 			// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
 			"--patch-missing-fragment-outputs"
-		};
-		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
+		});
+	}
+
+	// DXC defines a constant where it first meets it, even in code that is optimized away later, so the same shader code
+	// compiled behind different vertex factory code can end as modules that differ only by the order of a few definitions
+	// and by the ids that follow from it, and the shader library keeps both. Sort the types, constants and global variables
+	// by what they are, then renumber the ids in that order. Keep these two last: a pass run after them can add
+	// definitions out of order, and the CRC below is taken from the result.
+	if (InternalState.ShouldSortSpirvGlobals())
+	{
+		FinalOptArgs.Add("--sort-globals");
+		FinalOptArgs.Add("--compact-ids");
+	}
+
+	if (!FinalOptArgs.IsEmpty() && !CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, FinalOptArgs.GetData(), FinalOptArgs.Num()))
+	{
+		if (bApplyAndroidDriverPatches)
 		{
 			Output.AddErrorf(TEXT("Failed to apply driver patches for Android"));
-			return false;
 		}
+		else
+		{
+			Output.AddErrorf(TEXT("Failed to sort the definitions of the SPIR-V module"));
+		}
+		return false;
 	}
 
 	// :todo-jn: We don't store the CRC of each member of the hit group, leave the entrypoint untouched on the extra modules

@@ -161,6 +161,12 @@ public:
 		return bSupportsOfflineCompiler;
 	}
 
+	bool ShouldSortSpirvGlobals() const override final
+	{
+		// Vulkan matches bindings, interface variables and specialization constants by decoration, not by declaration order
+		return true;
+	}
+
 private:
 	EVulkanShaderVersion Version;
 	CrossCompiler::FShaderConductorOptions::ETargetEnvironment MinimumTargetEnvironment;
