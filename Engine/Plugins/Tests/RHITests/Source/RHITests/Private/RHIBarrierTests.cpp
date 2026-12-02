@@ -483,3 +483,142 @@ bool FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RawWriterToRDG(FRHIC
 	const uint32 ControlMismatchCount = RunSplitBarrierLoop_RawWriterToRDG(RHICmdList, false);
 	return ReportSplitBarrierResult(TEXT("Split Barrier Unknown Before-State (Raw Writer To RDG)"), HazardMismatchCount, ControlMismatchCount);
 }
+
+bool FRHIBarrierTests::Test_AsyncToAllPipelines_ReadOnlyAccess(FRHICommandListImmediate& RHICmdList)
+{
+	if (!GSupportsEfficientAsyncCompute)
+	{
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping AsyncToAllPipelines_ReadOnlyAccess: async compute is not supported.");
+		return true;
+	}
+
+	const FRHIBufferCreateDesc MainBufferDesc =
+		FRHIBufferCreateDesc::CreateByteAddress(TEXT("AsyncToAllBarrierTest_MainBuffer"), sizeof(uint32) * 16, sizeof(uint32))
+		.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::VertexBuffer | EBufferUsageFlags::SourceCopy)
+		.SetInitialState(ERHIAccess::SRVCompute);
+	FBufferRHIRef MainBuffer = RHICmdList.CreateBuffer(MainBufferDesc);
+	FUnorderedAccessViewRHIRef MainBufferUAV = RHICmdList.CreateUnorderedAccessView(MainBuffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
+
+	const FRHIBufferCreateDesc SiblingBufferDesc =
+		FRHIBufferCreateDesc::CreateByteAddress(TEXT("AsyncToAllBarrierTest_SiblingBuffer"), sizeof(uint32) * 16, sizeof(uint32))
+		.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::SRVCompute);
+	FBufferRHIRef SiblingBuffer = RHICmdList.CreateBuffer(SiblingBufferDesc);
+	FUnorderedAccessViewRHIRef SiblingBufferUAV = RHICmdList.CreateUnorderedAccessView(SiblingBuffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
+
+	const FRHITextureCreateDesc MainTextureDesc =
+		FRHITextureCreateDesc::Create2D(TEXT("AsyncToAllBarrierTest_MainTexture"), 4, 4, PF_R32_UINT)
+		.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::SRVCompute);
+	FTextureRHIRef MainTexture = RHICmdList.CreateTexture(MainTextureDesc);
+	FUnorderedAccessViewRHIRef MainTextureUAV = RHICmdList.CreateUnorderedAccessView(MainTexture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(MainTexture));
+
+	const FRHITextureCreateDesc SiblingTextureDesc =
+		FRHITextureCreateDesc::Create2D(TEXT("AsyncToAllBarrierTest_SiblingTexture"), 4, 4, PF_R32_UINT)
+		.SetFlags(ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::SRVCompute);
+	FTextureRHIRef SiblingTexture = RHICmdList.CreateTexture(SiblingTextureDesc);
+	FUnorderedAccessViewRHIRef SiblingTextureUAV = RHICmdList.CreateUnorderedAccessView(SiblingTexture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(SiblingTexture));
+
+	struct FAsyncToAllCase
+	{
+		ERHIAccess BufferAccess;
+		ERHIAccess TextureAccess;
+		uint32 Value;
+	};
+
+	const FAsyncToAllCase Cases[] =
+	{
+		{ ERHIAccess::SRVCompute | ERHIAccess::VertexOrIndexBuffer, ERHIAccess::SRVMask | ERHIAccess::CopySrc, 0x11223344u },
+		{ ERHIAccess::SRVMask | ERHIAccess::CopySrc, ERHIAccess::SRVMask | ERHIAccess::CopySrc, 0x22334455u },
+		{ ERHIAccess::SRVMask, ERHIAccess::SRVMask, 0x33445566u },
+		{ ERHIAccess::VertexOrIndexBuffer, ERHIAccess::SRVGraphics, 0x44556677u },
+	};
+
+	bool bPassed = true;
+
+	for (const FAsyncToAllCase& Case : Cases)
+	{
+		const FRHITransitionInfo ToAsyncUAV[] =
+		{
+			FRHITransitionInfo(MainBuffer, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(SiblingBuffer, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(MainTexture, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(SiblingTexture, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute),
+		};
+		RHICmdList.Transition(ToAsyncUAV, ERHIPipeline::Graphics, ERHIPipeline::AsyncCompute);
+
+		{
+			FRHICommandListScopedPipeline AsyncScope(RHICmdList, ERHIPipeline::AsyncCompute);
+			RHICmdList.ClearUAVUint(MainBufferUAV, FUintVector4(Case.Value));
+			RHICmdList.ClearUAVUint(SiblingBufferUAV, FUintVector4(Case.Value));
+			RHICmdList.ClearUAVUint(MainTextureUAV, FUintVector4(Case.Value));
+			RHICmdList.ClearUAVUint(SiblingTextureUAV, FUintVector4(Case.Value));
+		}
+
+		// Batch graphics-readable targets alongside compute-only siblings in one AsyncCompute -> All transition.
+		const FRHITransitionInfo ToAllRead[] =
+		{
+			FRHITransitionInfo(MainBuffer, ERHIAccess::UAVCompute, Case.BufferAccess),
+			FRHITransitionInfo(SiblingBuffer, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+			FRHITransitionInfo(MainTexture, ERHIAccess::UAVCompute, Case.TextureAccess),
+			FRHITransitionInfo(SiblingTexture, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+		};
+		RHICmdList.Transition(ToAllRead, ERHIPipeline::AsyncCompute, ERHIPipeline::All);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const bool bBufferHasCopySrc = EnumHasAnyFlags(Case.BufferAccess, ERHIAccess::CopySrc);
+		const bool bTextureHasCopySrc = EnumHasAnyFlags(Case.TextureAccess, ERHIAccess::CopySrc);
+
+		FRHIGPUBufferReadback BufferReadback(TEXT("AsyncToAllBarrierTest_BufferReadback"));
+		FRHIGPUTextureReadback TextureReadback(TEXT("AsyncToAllBarrierTest_TextureReadback"));
+
+		if (bBufferHasCopySrc)
+		{
+			BufferReadback.EnqueueCopy(RHICmdList, MainBuffer, sizeof(uint32));
+		}
+
+		if (bTextureHasCopySrc)
+		{
+			TextureReadback.EnqueueCopy(RHICmdList, MainTexture);
+		}
+
+		const FRHITransitionInfo ToGraphics[] =
+		{
+			FRHITransitionInfo(MainBuffer, Case.BufferAccess, bBufferHasCopySrc ? ERHIAccess::SRVCompute : ERHIAccess::CopySrc),
+			FRHITransitionInfo(SiblingBuffer, ERHIAccess::SRVCompute, ERHIAccess::SRVCompute),
+			FRHITransitionInfo(MainTexture, Case.TextureAccess, bTextureHasCopySrc ? ERHIAccess::SRVCompute : ERHIAccess::CopySrc),
+			FRHITransitionInfo(SiblingTexture, ERHIAccess::SRVCompute, ERHIAccess::SRVCompute),
+		};
+		RHICmdList.Transition(ToGraphics, ERHIPipeline::All, ERHIPipeline::Graphics);
+
+		if (!bBufferHasCopySrc)
+		{
+			BufferReadback.EnqueueCopy(RHICmdList, MainBuffer, sizeof(uint32));
+			RHICmdList.Transition(FRHITransitionInfo(MainBuffer, ERHIAccess::CopySrc, ERHIAccess::SRVCompute));
+		}
+
+		if (!bTextureHasCopySrc)
+		{
+			TextureReadback.EnqueueCopy(RHICmdList, MainTexture);
+			RHICmdList.Transition(FRHITransitionInfo(MainTexture, ERHIAccess::CopySrc, ERHIAccess::SRVCompute));
+		}
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const uint32 BufferValue = *static_cast<const uint32*>(BufferReadback.Lock(sizeof(uint32)));
+		BufferReadback.Unlock();
+
+		int32 RowPitchInPixels = 0;
+		const uint32 TextureValue = *static_cast<const uint32*>(TextureReadback.Lock(RowPitchInPixels));
+		TextureReadback.Unlock();
+
+		if (BufferValue != Case.Value || TextureValue != Case.Value)
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "AsyncToAllBarrierTest: expected 0x%08x, got buffer=0x%08x texture=0x%08x.", Case.Value, BufferValue, TextureValue);
+			bPassed = false;
+		}
+	}
+
+	return bPassed;
+}

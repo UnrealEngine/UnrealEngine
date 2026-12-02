@@ -308,5 +308,11 @@ void FAutomationRHITest::Define()
 			bool bResult = RunOnRenderThreadSynchronous(FRHIBarrierTests::Test_SplitBarrier_UnknownBeforeState_RawWriterToRDG);
 			TestEqual("Split Barrier Unknown Before-State (Raw Writer To RDG) failed", bResult, 1);
 		});
+
+		It("Async To All Pipelines Read-Only Access", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBarrierTests::Test_AsyncToAllPipelines_ReadOnlyAccess);
+			TestEqual("Async To All Pipelines Read-Only Access failed", bResult, 1);
+		});
 	});
 }

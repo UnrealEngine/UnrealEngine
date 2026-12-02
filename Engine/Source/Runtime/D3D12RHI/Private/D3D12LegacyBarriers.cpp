@@ -1405,16 +1405,14 @@ void FD3D12LegacyBarriersForContext::HandleResourceTransitions(
 		}
 
 		const ED3D12QueueType QueueType = Context.GetCommandList().QueueType;
+		const bool bHasAsyncAfterState = EnumHasAnyFlags(ResourceState.AccessAfter, ~ERHIAccess::GraphicsReadableMask);
 
-		// Edge case to handle graphics state transitions on the async compute pipe that needs to be removed with EB
-		// Transitions to read-only Gfx bits get handled on the Gfx pipe
-		// a UAV -> SRVMask on the AsyncPipe get split in two: UAV->SRVCompute on Async and SRVCompute->SRVMask on Gfx
-		// On the Async pipe is going to be : UAV->SRVMask(that is automatically converted in UAV->SRVCompute)
-		// On the Direct(Gfx) pipe instead needs to be SRVCompute->SRVMask therefore the check there to change the Before state only on the Direct pipe.
-		if (TransitionData->bAsyncToAllPipelines && EnumHasAllFlags(ResourceState.AccessAfter, ERHIAccess::SRVMask) && (QueueType == ED3D12QueueType::Direct))
+		if (TransitionData->bAsyncToAllPipelines && !bHasAsyncAfterState && (QueueType == ED3D12QueueType::Async))
 		{
-			ResourceState.AccessBefore = ERHIAccess::SRVCompute;
+			continue;
 		}
+
+		const bool bHasCompletedAsyncHalf = TransitionData->bAsyncToAllPipelines && bHasAsyncAfterState && (QueueType == ED3D12QueueType::Direct);
 
 		// Process transitions which are forced during begin because those contain transition from Graphics to Compute and should
 		// help remove forced patch up command lists for async compute to run on the graphics queue
@@ -1432,7 +1430,11 @@ void FD3D12LegacyBarriersForContext::HandleResourceTransitions(
 
 			D3D12_RESOURCE_STATES StateBefore;
 
-			if (EnumHasAnyFlags(ResourceState.AccessBefore, ERHIAccess::Discard))
+			if (bHasCompletedAsyncHalf)
+			{
+				StateBefore = GetD3D12ResourceState(ConvertToD3D12Access(ResourceState.AccessAfter), ED3D12QueueType::Async, Resource->GetDesc(), Texture);
+			}
+			else if (EnumHasAnyFlags(ResourceState.AccessBefore, ERHIAccess::Discard))
 			{
 				StateBefore = GetDiscardedResourceState(Resource->GetDesc(), QueueType);
 			}
@@ -1447,6 +1449,11 @@ void FD3D12LegacyBarriersForContext::HandleResourceTransitions(
 			}
 
 			D3D12_RESOURCE_STATES StateAfter = GetD3D12ResourceState(ConvertToD3D12Access(ResourceState.AccessAfter), QueueType, Resource->GetDesc(), Texture);
+
+			if (bHasCompletedAsyncHalf && StateBefore == StateAfter)
+			{
+				return;
+			}
 
 			// enqueue the correct transitions
 			if (Info.IsWholeResource() || Resource->GetSubresourceCount() == 1)

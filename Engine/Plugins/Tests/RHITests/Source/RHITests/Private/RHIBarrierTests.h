@@ -15,4 +15,7 @@ public:
 
 	/** Same hazard with a raw RHI writer handing the buffer to RDG: the write is on the raw command list with no transition back, and the read is the buffer's first use in a later graph. */
 	static bool Test_SplitBarrier_UnknownBeforeState_RawWriterToRDG(FRHICommandListImmediate& RHICmdList);
+
+	/** AsyncCompute -> All transitions to read-only combinations including graphics bits, extra compute read bits, and compute-only siblings in the same batch. */
+	static bool Test_AsyncToAllPipelines_ReadOnlyAccess(FRHICommandListImmediate& RHICmdList);
 };
