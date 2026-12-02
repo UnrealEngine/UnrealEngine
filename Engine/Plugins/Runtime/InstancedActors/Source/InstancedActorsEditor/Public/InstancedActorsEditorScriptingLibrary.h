@@ -22,6 +22,7 @@ class AActor;
 class AInstancedActorsManager;
 class UInstancedActorsData;
 class ULevel;
+class UWorld;
 
 /** One UInstancedActorsData of a manager, as IA.AuditInstances prints it. */
 USTRUCT()
@@ -235,6 +236,18 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable), Category = "InstancedActors")
 	static UE_API void SelectInstances(const TArray<FInstancedActorsInstanceHandle>& Instances, bool bAppend = false);
+
+	/**
+	 * Runs IA.AuditPersistence on World and returns the absolute path of the JSON file it wrote.
+	 * Raises for a None or destroyed World, a world that is not a game world, a build without the command (no text archive support, or
+	 * Instanced Actors debug compiled out), and when the file could not be written.
+	 * A refusal made before the command runs (not a game world, no command) is also written to the Visual Logger (owner World, category
+	 * LogInstancedActors, Error) while it records; a file the command could not create is recorded by the command itself.
+	 * @param World The game world whose managers are audited.
+	 * @return The absolute path of the audit file; empty only after a raise.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "InstancedActors")
+	static UE_API FString AuditPersistence(UWorld* World);
 };
 
 #undef UE_API

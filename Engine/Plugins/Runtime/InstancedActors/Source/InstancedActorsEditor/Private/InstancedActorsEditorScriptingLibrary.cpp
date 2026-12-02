@@ -32,12 +32,15 @@
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
 #include "Templates/TypeHash.h"
 #include "Templates/ValueOrError.h"
 #include <initializer_list>
 #include "UObject/Package.h"
+#include "VisualLogger/VisualLogger.h"
 
 namespace UE::InstancedActors::Private
 {
@@ -1395,4 +1398,44 @@ void UInstancedActorsEditorScriptingLibrary::SelectInstances(const TArray<FInsta
 	{
 		SelectionSet->SetSelection(Elements, Options);
 	}
+}
+
+FString UInstancedActorsEditorScriptingLibrary::AuditPersistence(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		UKismetSystemLibrary::RaiseScriptError(World ? FString::Printf(TEXT("%s is destroyed"), *World->GetPathName()) : TEXT("World is None"));
+		return FString();
+	}
+	// refused here so that the command's ensure on a non-game world is never reached from script; the entry repeats the command's text
+	if (!World->IsGameWorld())
+	{
+		UE_VLOG(World, LogInstancedActors, Error, TEXT("IA.AuditPersistence called for non-game world"));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a game world; IA.AuditPersistence audits game worlds only")
+			, *World->GetPathName()));
+		return FString();
+	}
+	IConsoleObject* ConsoleObject = IConsoleManager::Get().FindConsoleObject(TEXT("IA.AuditPersistence"));
+	IConsoleCommand* Command = ConsoleObject ? ConsoleObject->AsCommand() : nullptr;
+	if (Command == nullptr)
+	{
+		UE_VLOG(World, LogInstancedActors, Error, TEXT("IA.AuditPersistence is not registered in this build"));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("IA.AuditPersistence is not registered in this build; ")
+			TEXT("it needs text archive support and Instanced Actors debug"));
+		return FString();
+	}
+	FStringOutputDevice Output;
+	Command->Execute(TArray<FString>(), World, Output);
+	// the command names its file only in its output, as "IAM Persistence Audit saved to:\n\t<path>"; it ensures on a file it could not create
+	FString Path;
+	if (Output.Split(TEXT("saved to:"), nullptr, &Path))
+	{
+		Path.TrimStartAndEndInline();
+	}
+	if (Path.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("IA.AuditPersistence wrote no file for %s"), *World->GetPathName()));
+		return FString();
+	}
+	return FPaths::ConvertRelativePathToFull(Path);
 }
