@@ -143,14 +143,25 @@ public:
 	// CacheLock, never the reverse.
 	static FCriticalSection ComputeLock;
 
+	// Returns whether the key has a cached hash; bOutEqual is then whether it equals ExpectedHash.
+	static bool TryCompareCachedHash(const UClass* Class, const FString& ExpectedHash, bool& bOutEqual);
+	static bool TryCompareCachedHash(const UScriptStruct* Struct, const FString& ExpectedHash, bool& bOutEqual);
+	static bool TryCompareCachedHash(FName PackageName, const FString& ExpectedHash, bool& bOutEqual);
+
 private:
 	static FRWLock CacheLock;
 
 	static FBPDependencyCache& GetCache();
 	static TUniquePtr<FBPDependencyCache> GBPDependencyCache;
 
+	/** The cached hash of Key, or null if it has none. The caller holds CacheLock. */
+	template <typename KeyType>
+	static const FString* FindHashInLock(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key);
 	template <typename KeyType>
 	static bool TryGetHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString& OutHash);
+	// Compares under CacheLock, so a hit copies nothing.
+	template <typename KeyType>
+	static bool TryCompareHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, const FString& ExpectedHash, bool& bOutEqual);
 	template <typename KeyType>
 	static FString StoreHash(TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString&& Hash, FUtf8String&& Source);
 
@@ -158,6 +169,25 @@ private:
 	TMap<const UScriptStruct*, FBPDependencyCacheEntry> StructToHash;
 	TMap<FName, FBPDependencyCacheEntry> PackageToHash;
 	bool bCacheDisabled = false;
+
+#if WITH_DEV_AUTOMATION_TESTS
+public:
+	/**
+	 * Turns the cache on where it is off (outside the cook commandlet). On destruction the cache is turned off again
+	 * and what was stored meanwhile is dropped. Does nothing where the cache is on.
+	 */
+	class FScopedEnableForTest
+	{
+	public:
+		FScopedEnableForTest();
+		~FScopedEnableForTest();
+		/** Whether the cache was off before this scope. */
+		bool WasDisabled() const { return bWasDisabled; }
+
+	private:
+		bool bWasDisabled = false;
+	};
+#endif
 };
 
 // Filesystem helper:
@@ -1103,18 +1133,34 @@ static FString UE::Private::HashPackageFile(FName PackageName)
 }
 
 template <typename KeyType>
+const FString* UE::Private::FBPDependencyCache::FindHashInLock(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key)
+{
+	const FBPDependencyCacheEntry* Entry = Map.Find(Key);
+	return Entry && Entry->Hash.Len() > 0 ? &Entry->Hash : nullptr;
+}
+
+template <typename KeyType>
 bool UE::Private::FBPDependencyCache::TryGetHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, FString& OutHash)
 {
 	// Take CacheLock shared (the caller must not already hold it). Copy the hash out while we still hold the lock
 	// so the returned string is independent of the entry (a later StoreHash on another thread may rehash the map).
 	FReadScopeLock ReadLock(CacheLock);
-	if (const FBPDependencyCacheEntry* Entry = Map.Find(Key))
+	if (const FString* Hash = FindHashInLock(Map, Key))
 	{
-		if (Entry->Hash.Len() > 0)
-		{
-			OutHash = Entry->Hash;
-			return true;
-		}
+		OutHash = *Hash;
+		return true;
+	}
+	return false;
+}
+
+template <typename KeyType>
+bool UE::Private::FBPDependencyCache::TryCompareHash(const TMap<KeyType, FBPDependencyCacheEntry>& Map, const KeyType& Key, const FString& ExpectedHash, bool& bOutEqual)
+{
+	FReadScopeLock ReadLock(CacheLock);
+	if (const FString* Hash = FindHashInLock(Map, Key))
+	{
+		bOutEqual = Hash->Equals(ExpectedHash);
+		return true;
 	}
 	return false;
 }
@@ -1157,6 +1203,24 @@ bool UE::Private::FBPDependencyCache::TryGetCachedHash(FName PackageName, FStrin
 {
 	FBPDependencyCache& Cache = GetCache();
 	return !Cache.bCacheDisabled && TryGetHash(Cache.PackageToHash, PackageName, OutHash);
+}
+
+bool UE::Private::FBPDependencyCache::TryCompareCachedHash(const UClass* Class, const FString& ExpectedHash, bool& bOutEqual)
+{
+	FBPDependencyCache& Cache = GetCache();
+	return !Cache.bCacheDisabled && TryCompareHash(Cache.ClassToHash, Class, ExpectedHash, bOutEqual);
+}
+
+bool UE::Private::FBPDependencyCache::TryCompareCachedHash(const UScriptStruct* Struct, const FString& ExpectedHash, bool& bOutEqual)
+{
+	FBPDependencyCache& Cache = GetCache();
+	return !Cache.bCacheDisabled && TryCompareHash(Cache.StructToHash, Struct, ExpectedHash, bOutEqual);
+}
+
+bool UE::Private::FBPDependencyCache::TryCompareCachedHash(FName PackageName, const FString& ExpectedHash, bool& bOutEqual)
+{
+	FBPDependencyCache& Cache = GetCache();
+	return !Cache.bCacheDisabled && TryCompareHash(Cache.PackageToHash, PackageName, ExpectedHash, bOutEqual);
 }
 
 FString UE::Private::FBPDependencyCache::StoreHash(const UClass* Class, FString Hash, FUtf8String Source)
@@ -1212,6 +1276,29 @@ UE::Private::FBPDependencyCache& UE::Private::FBPDependencyCache::GetCache()
 	return *GBPDependencyCache;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+UE::Private::FBPDependencyCache::FScopedEnableForTest::FScopedEnableForTest()
+{
+	FBPDependencyCache& Cache = GetCache();
+	FWriteScopeLock WriteLock(CacheLock);
+	bWasDisabled = Cache.bCacheDisabled;
+	Cache.bCacheDisabled = false;
+}
+
+UE::Private::FBPDependencyCache::FScopedEnableForTest::~FScopedEnableForTest()
+{
+	if (bWasDisabled)
+	{
+		FBPDependencyCache& Cache = GetCache();
+		FWriteScopeLock WriteLock(CacheLock);
+		Cache.bCacheDisabled = true;
+		Cache.ClassToHash.Empty();
+		Cache.StructToHash.Empty();
+		Cache.PackageToHash.Empty();
+	}
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 static bool UE::Private::ReadBytesFromFile(const TCHAR* Filename, TArray64<uint8>& OutBytes)
 {
 	OutBytes.Reset();
@@ -1258,7 +1345,12 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 		{
 			case EBPDependencyType::Asset:
 			{
-				if(!BPDep.Hash.Equals(UE::Private::HashPackageFile(BPDep.PackageName)))
+				bool bHashEqual = false;
+				if(!FBPDependencyCache::TryCompareCachedHash(BPDep.PackageName, BPDep.Hash, bHashEqual))
+				{
+					bHashEqual = BPDep.Hash.Equals(UE::Private::HashPackageFile(BPDep.PackageName));
+				}
+				if(!bHashEqual)
 				{
 					Context.LogInvalidated(FString::Printf(TEXT("Peer Package Changed: %s"), *BPDep.PackageName.ToString()));
 					return;
@@ -1272,7 +1364,12 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 				{
 					return;
 				}
-				if(!BPDep.Hash.Equals(UE::Private::HashNativeStruct(Struct)))
+				bool bHashEqual = false;
+				if(!FBPDependencyCache::TryCompareCachedHash(Struct, BPDep.Hash, bHashEqual))
+				{
+					bHashEqual = BPDep.Hash.Equals(UE::Private::HashNativeStruct(Struct));
+				}
+				if(!bHashEqual)
 				{
 					Context.LogInvalidated(FString::Printf(TEXT("Native Struct Changed: %s"), *Struct->GetPathName()));
 					return;
@@ -1286,7 +1383,12 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 				{
 					return;
 				}
-				if(!BPDep.Hash.Equals(UE::Private::HashNativeClass(Class)))
+				bool bHashEqual = false;
+				if(!FBPDependencyCache::TryCompareCachedHash(Class, BPDep.Hash, bHashEqual))
+				{
+					bHashEqual = BPDep.Hash.Equals(UE::Private::HashNativeClass(Class));
+				}
+				if(!bHashEqual)
 				{
 					Context.LogInvalidated(FString::Printf(TEXT("Native Class Changed: %s"), *Class->GetPathName()));
 					return;
@@ -1884,6 +1986,107 @@ bool FBlueprintDependenciesImportsExcludeTransientDefaultsTest::RunTest(const FS
 
 	TestTrue(TEXT("A non-transient default reference is imported"), Imports.Contains(USceneComponent::StaticClass()));
 	TestFalse(TEXT("A reference inside a transient default is not imported"), Imports.Contains(TBaseStructure<FColor>::Get()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesValidateRoundTripTest, "System.Core.Cooker.BlueprintDependencies.Validate.RoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FBlueprintDependenciesValidateRoundTripTest::RunTest(const FString& Parameters)
+{
+	// Returns the message of the invalidation, or an empty string if the dependencies are valid.
+	auto Validate = [](const FBlueprintDependencies& Dependencies)
+	{
+		FCbWriter Writer;
+		UE::Private::SaveBPCookDepenenciesImpl(Writer, Dependencies);
+		FBlake3 Hasher;
+		FString InvalidatedMessage;
+		UE::Cook::FCookDependencyContext Context(&Hasher,
+			[&InvalidatedMessage](ELogVerbosity::Type Verbosity, FString&& Message, bool bInvalidated)
+			{
+				if (bInvalidated)
+				{
+					InvalidatedMessage = MoveTemp(Message);
+				}
+			},
+			FName("/Temp/BlueprintDependenciesValidateRoundTripTest"));
+		UE::Private::ValidateBPCookDependenciesImpl(Writer.Save(), Context);
+		return InvalidatedMessage;
+	};
+
+	const UClass* Class = AActor::StaticClass();
+	const UScriptStruct* Struct = TBaseStructure<FVector>::Get();
+	const FName AssetPackageName("/Engine/EngineMaterials/DefaultMaterial");
+
+	FBlueprintDependencies Dependencies;
+	TArray<const TCHAR*> ChangedMessages;
+	Dependencies.BlueprintDependencies.Add({
+		.DependencyType = EBPDependencyType::Class,
+		.PackageName = Class->GetPackage()->GetFName(),
+		.NativeObjectName = Class->GetFName(),
+		.Hash = UE::Private::HashNativeClass(Class)
+	});
+	ChangedMessages.Add(TEXT("Native Class Changed: "));
+	Dependencies.BlueprintDependencies.Add({
+		.DependencyType = EBPDependencyType::Struct,
+		.PackageName = Struct->GetPackage()->GetFName(),
+		.NativeObjectName = Struct->GetFName(),
+		.Hash = UE::Private::HashNativeStruct(Struct)
+	});
+	ChangedMessages.Add(TEXT("Native Struct Changed: "));
+	if (const UEnum* Enum = FindObject<UEnum>(nullptr, TEXT("/Script/Engine.ENetRole")))
+	{
+		Dependencies.BlueprintDependencies.Add({
+			.DependencyType = EBPDependencyType::Enum,
+			.PackageName = Enum->GetPackage()->GetFName(),
+			.NativeObjectName = Enum->GetFName(),
+			.Hash = UE::Private::HashNativeEnum(Enum)
+		});
+		ChangedMessages.Add(TEXT("Native Enum Changed: "));
+	}
+	else
+	{
+		AddInfo(TEXT("ENetRole is not loaded; enum dependency skipped."));
+	}
+	if (FString AssetHash = UE::Private::HashPackageFile(AssetPackageName); !AssetHash.IsEmpty())
+	{
+		Dependencies.BlueprintDependencies.Add({
+			.DependencyType = EBPDependencyType::Asset,
+			.PackageName = AssetPackageName,
+			.NativeObjectName = FName(),
+			.Hash = MoveTemp(AssetHash)
+		});
+		ChangedMessages.Add(TEXT("Peer Package Changed: "));
+	}
+	else
+	{
+		AddInfo(TEXT("DefaultMaterial is not in the AssetRegistry; asset dependency skipped."));
+	}
+
+	auto TestValidation = [this, &Validate, &Dependencies, &ChangedMessages](const TCHAR* Phase)
+	{
+		TestTrue(FString::Printf(TEXT("Dependencies with current hashes are valid (%s)"), Phase), Validate(Dependencies).IsEmpty());
+		for (int32 Index = 0; Index < Dependencies.BlueprintDependencies.Num(); ++Index)
+		{
+			FBlueprintDependencies Changed = Dependencies;
+			Changed.BlueprintDependencies[Index].Hash += TEXT("0");
+			TestTrue(FString::Printf(TEXT("A different stored hash reports %s(%s)"), ChangedMessages[Index], Phase),
+				Validate(Changed).StartsWith(ChangedMessages[Index]));
+		}
+	};
+
+	// Outside the cook commandlet the cache is off and every validation recomputes.
+	TestValidation(TEXT("cache as configured"));
+
+	// With the cache on, the first pass stores the hashes and the second pass compares the stored ones.
+	using UE::Private::FBPDependencyCache;
+	FBPDependencyCache::FScopedEnableForTest EnableCache;
+	TestValidation(TEXT("cache filling"));
+	bool bHashEqual = false;
+	TestTrue(TEXT("The native class hash is cached and equal"),
+		FBPDependencyCache::TryCompareCachedHash(Class, UE::Private::HashNativeClass(Class), bHashEqual) && bHashEqual);
+	TestTrue(TEXT("The native struct hash is cached and equal"),
+		FBPDependencyCache::TryCompareCachedHash(Struct, UE::Private::HashNativeStruct(Struct), bHashEqual) && bHashEqual);
+	TestValidation(TEXT("cache filled"));
 	return true;
 }
 
