@@ -125,20 +125,24 @@ public:
 			}
 		}
 
+		/** Appends transitions for all buffers in the scratch pad and updates expected access state. */
+		void AppendTransitions(TArray<FRHITransitionInfo, SceneRenderingAllocator>& OutTransitions, ERHIAccess InPreviousState, ERHIAccess InNewState, EResourceTransitionFlags InFlags = EResourceTransitionFlags::None)
+		{
+			CurrentAccess = InNewState;
+
+			OutTransitions.Reserve(OutTransitions.Num() + Buffers.Num());
+			for (FBuffer& Buffer : Buffers)
+			{
+				OutTransitions.Emplace(Buffer.Buffer.UAV, InPreviousState, InNewState, InFlags);
+			}
+		}
+
 		/** Transitions all buffers in the scratch pad. */
 		void Transition(FRHICommandList& RHICmdList, ERHIAccess InPreviousState, ERHIAccess InNewState, EResourceTransitionFlags InFlags = EResourceTransitionFlags::None)
 		{
-			//Store off current access state so we can place any new buffers in the same state.
-			CurrentAccess = InNewState;
-
- 			TArray<FRHITransitionInfo, SceneRenderingAllocator> Transitions;
- 			Transitions.Reserve(Buffers.Num());
- 			for (FBuffer& Buffer : Buffers)
- 			{
- 				Transitions.Emplace(Buffer.Buffer.UAV, InPreviousState, InNewState, InFlags);
- 			}
- 
- 			RHICmdList.Transition(Transitions);
+			TArray<FRHITransitionInfo, SceneRenderingAllocator> Transitions;
+			AppendTransitions(Transitions, InPreviousState, InNewState, InFlags);
+			RHICmdList.Transition(Transitions);
 		}
 
 		/** Returns the total bytes allocated for all buffers in the scratch pad. */
@@ -211,6 +215,13 @@ public:
 
 			Transition(RHICmdList, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute);
 		}
+	}
+
+	/** Appends transitions for all buffers in the scratch pad and updates expected access state. */
+	void AppendTransitions(TArray<FRHITransitionInfo, SceneRenderingAllocator>& OutTransitions, ERHIAccess InPreviousState, ERHIAccess InNewState, EResourceTransitionFlags InFlags = EResourceTransitionFlags::None)
+	{
+		ScratchBufferFloat.AppendTransitions(OutTransitions, InPreviousState, InNewState, InFlags);
+		ScratchBufferUInt.AppendTransitions(OutTransitions, InPreviousState, InNewState, InFlags);
 	}
 
 	/** Transitions all buffers in the scratch pad. */
@@ -371,20 +382,24 @@ public:
 		NumUsedBytes = 0;
 	}
 
+	/** Appends transitions for all buffers in the scratch pad and updates expected access state. */
+	void AppendTransitions(TArray<FRHITransitionInfo, SceneRenderingAllocator>& OutTransitions, ERHIAccess InPreviousState, ERHIAccess InNewState, EResourceTransitionFlags InFlags = EResourceTransitionFlags::None)
+	{
+		CurrentAccess = InNewState;
+
+		OutTransitions.Reserve(OutTransitions.Num() + Buffers.Num());
+		for (FBuffer& Buffer : Buffers)
+		{
+			OutTransitions.Emplace(Buffer.Buffer.UAV, InPreviousState, InNewState, InFlags);
+		}
+	}
+
 	/** Transitions all buffers in the scratch pad. */
 	void Transition(FRHICommandList& RHICmdList, ERHIAccess InPreviousState, ERHIAccess InNewState, EResourceTransitionFlags InFlags = EResourceTransitionFlags::None)
 	{
-		//Store off current access state so we can place any new buffers in the same state.
-		CurrentAccess = InNewState;
-
- 		TArray<FRHITransitionInfo, SceneRenderingAllocator> Transitions;
- 		Transitions.Reserve(Buffers.Num());
- 		for (FBuffer& Buffer : Buffers)
- 		{
- 			Transitions.Emplace(Buffer.Buffer.UAV, InPreviousState, InNewState, InFlags);
- 		}
-
- 		RHICmdList.Transition(Transitions);
+		TArray<FRHITransitionInfo, SceneRenderingAllocator> Transitions;
+		AppendTransitions(Transitions, InPreviousState, InNewState, InFlags);
+		RHICmdList.Transition(Transitions);
 	}
 
 	/** Returns the total bytes allocated for all buffers in the scratch pad. */

@@ -3,6 +3,7 @@
 
 #include "RHIDefinitions.h"
 #include "RHIUtilities.h"
+#include "RenderGraphFwd.h"
 #include "FXRenderingUtils.h"
 
 class FPrimitiveComponentId;
@@ -46,15 +47,6 @@ public:
 	FNiagaraAsyncGpuTraceProvider() = delete;
 	virtual ~FNiagaraAsyncGpuTraceProvider() = default;
 
-	// RHI views of RDG resources declared by the pass issuing the traces, only valid for the duration of IssueTraces.
-	struct FHardwareRayTracingResources
-	{
-#if RHI_RAYTRACING
-		FRHIShaderResourceView* TLAS = nullptr;
-		FRHIShaderResourceView* InlineRayTracingBindingData = nullptr;
-#endif
-	};
-
 	struct FDispatchRequest
 	{
 		FRWBufferStructured* TracesBuffer = nullptr;
@@ -65,7 +57,6 @@ public:
 		uint32 TraceCountsOffset = 0;
 		uint32 MaxTraceCount = 0;
 		uint32 MaxRetraceCount = 0;
-		FHardwareRayTracingResources HardwareRayTracingResources;
 	};
 
 	static NIAGARASHADER_API EProviderType ResolveSupportedType(EProviderType InType, const FProviderPriorityArray& Priorities);
@@ -82,23 +73,17 @@ public:
 		uint32 HashTableSize = 0;
 	};
 
-	static NIAGARASHADER_API void BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result);
-
-	UE_DEPRECATED(5.9, "Use the EShaderPlatform overload instead.")
-	static void BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
-	{
-		BuildCollisionGroupHashMap(RHICmdList, GShaderPlatformForFeatureLevel[FeatureLevel], Scene, CollisionGroupMap, Result);
-	}
+	static NIAGARASHADER_API void BuildCollisionGroupHashMap(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result);
 
 	static NIAGARASHADER_API TArray<TUniquePtr<FNiagaraAsyncGpuTraceProvider>> CreateSupportedProviders(EShaderPlatform ShaderPlatform, FNiagaraGpuComputeDispatchInterface* Dispatcher, const FProviderPriorityArray& Priorities);
-	static NIAGARASHADER_API void ClearResults(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, const FDispatchRequest& Request);
+	static NIAGARASHADER_API void ClearResults(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const FDispatchRequest& Request);
 
 	virtual bool IsAvailable() const = 0;
 	virtual EProviderType GetType() const = 0;
 
-	NIAGARASHADER_API virtual void PostRenderOpaque(FRHICommandList& RHICmdList, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash);
+	NIAGARASHADER_API virtual void PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash);
 
-	virtual void IssueTraces(FRHICommandList& RHICmdList, const FDispatchRequest& Request, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash)
+	virtual void IssueTraces(FRDGBuilder& GraphBuilder, const FDispatchRequest& Request, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash, const FFXRayTracingSceneParameters& RayTracingScene)
 	{
 	}
 

@@ -8,6 +8,7 @@
 #include "NiagaraStats.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
 
 int32 GNiagaraAsyncTraceScratchBucketSize = 1024;
@@ -107,12 +108,14 @@ void FNiagaraAsyncGpuTraceHelper::BeginFrame(FRHICommandList& RHICmdList, FNiaga
 	DummyDispatch.Reset();
 }
 
-void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRHICommandList& RHICmdList, FNiagaraGpuComputeDispatchInterface* Dispatcher, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI)
+void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRDGBuilder& GraphBuilder, FNiagaraGpuComputeDispatchInterface* Dispatcher, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer)
 {
+	RDG_EVENT_SCOPE(GraphBuilder, "AsyncGpuTraceHelper::PostRenderOpaque");
+
 #if NIAGARA_ASYNC_GPU_TRACE_COLLISION_GROUPS
 	if (bCollisionGroupMapDirty)
 	{
-		FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(RHICmdList, Dispatcher->GetShaderPlatform(), Dispatcher->GetSceneInterface(), CollisionGroupMap, CollisionGroupHashMapBuffer);
+		FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(GraphBuilder, Dispatcher->GetShaderPlatform(), Dispatcher->GetSceneInterface(), CollisionGroupMap, CollisionGroupHashMapBuffer);
 		bCollisionGroupMapDirty = false;
 	}
 #endif
@@ -123,7 +126,7 @@ void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRHICommandList& RHICmdList, 
 	{
 		if (TraceProvider->IsAvailable())
 		{
-			TraceProvider->PostRenderOpaque(RHICmdList, Views, SceneUniformBufferRHI, CollisionHashMap);
+			TraceProvider->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, CollisionHashMap);
 		}
 	}
 }
@@ -145,22 +148,25 @@ FNiagaraAsyncGpuTraceProvider* FNiagaraAsyncGpuTraceHelper::GetTraceProvider(END
 	return nullptr;
 }
 
-void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagaraGpuComputeDispatchInterface* Dispatcher, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, const FNiagaraAsyncGpuTraceProvider::FHardwareRayTracingResources& HardwareRayTracingResources)
+void FNiagaraAsyncGpuTraceHelper::EndFrame(FRDGBuilder& GraphBuilder, FNiagaraGpuComputeDispatchInterface* Dispatcher, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, const FFXRayTracingSceneParameters& RayTracingScene)
 {
 	if (!Dispatches.Num())
 	{
 		return;
 	}
 
-	// Resolved here rather than in BeginFrame: BeginFrame runs before the scene renderer builds its ray tracing scene, 
+	RDG_EVENT_SCOPE(GraphBuilder, "Niagara::PostRenderFinish");
+
+	// Resolved here rather than in BeginFrame: BeginFrame runs before the scene renderer builds its ray tracing scene,
 	// so the HWRT provider wouldn't see whether the ray tracing scene was built this frame.
 	ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedDefaultProviderType = ENDICollisionQuery_AsyncGpuTraceProvider::None;
 
 	for (const TUniquePtr<FNiagaraAsyncGpuTraceProvider>& TraceProvider : TraceProviders)
 	{
+		const ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType = TraceProvider->GetType();
 #if RHI_RAYTRACING
 		// IsAvailable() is scene-wide, but the TLAS comes from this dispatch's views and HWRT clears its results without one.
-		if (TraceProvider->GetType() == ENDICollisionQuery_AsyncGpuTraceProvider::HWRT && !HardwareRayTracingResources.TLAS)
+		if (ProviderType == ENDICollisionQuery_AsyncGpuTraceProvider::HWRT && !RayTracingScene.TLAS)
 		{
 			continue;
 		}
@@ -168,14 +174,29 @@ void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagara
 
 		if (TraceProvider->IsAvailable())
 		{
-			ResolvedDefaultProviderType = TraceProvider->GetType();
+			ResolvedDefaultProviderType = ProviderType;
 			break;
 		}
 	}
 
-	TraceRequests.Transition(RHICmdList, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);//Ray trace dispatches will read the ray requests.
-	TraceResults.Transition(RHICmdList, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);//Ray trace dispatches will write new results.
-	TraceCounts.Transition(RHICmdList, ERHIAccess::UAVCompute, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute);//Ray trace dispatches read these counts and use them for indirect dispatches.
+	TArray<FRHITransitionInfo, SceneRenderingAllocator>& BeginTransitions = GraphBuilder.AllocArray<FRHITransitionInfo>();
+	TraceRequests.AppendTransitions(BeginTransitions, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);
+	TraceResults.AppendTransitions(BeginTransitions, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);
+	TraceCounts.AppendTransitions(BeginTransitions, ERHIAccess::UAVCompute, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute);
+
+	if (!BeginTransitions.IsEmpty())
+	{
+		const TArrayView<const FRHITransitionInfo> BeginTransitionsView = MakeArrayView(BeginTransitions);
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("NiagaraAsyncGpuTrace::BeginTransitions"),
+			ERDGPassFlags::None,
+			[BeginTransitionsView](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.Transition(BeginTransitionsView);
+		});
+	}
+
+	FNiagaraAsyncGpuTraceProvider::FCollisionGroupHashMap* CollisionHashMap = GetCollisionGroupHashMap();
 
 	for (const auto& DispatchInfoPair : Dispatches)
 	{
@@ -191,25 +212,34 @@ void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagara
 			Request.ResultsOffset = DispatchInfo.TraceResults.Offset;
 			Request.TraceCountsOffset = DispatchInfo.TraceCounts.Offset;
 			Request.MaxRetraceCount = DispatchInfo.MaxRetraces;
-			Request.HardwareRayTracingResources = HardwareRayTracingResources;
-
-			FNiagaraAsyncGpuTraceProvider::FCollisionGroupHashMap* CollisionHashMap = GetCollisionGroupHashMap();
 
 			if (FNiagaraAsyncGpuTraceProvider* TraceProvider = GetTraceProvider(DispatchInfo.ProviderType, ResolvedDefaultProviderType))
 			{
-				TraceProvider->IssueTraces(RHICmdList, Request, SceneUniformBufferRHI, CollisionHashMap);
+				TraceProvider->IssueTraces(GraphBuilder, Request, SceneUniformBuffer, CollisionHashMap, RayTracingScene);
 			}
 			else
 			{
-				// Clear the results
-				FNiagaraAsyncGpuTraceProvider::ClearResults(RHICmdList, ShaderPlatform, Request);
+				FNiagaraAsyncGpuTraceProvider::ClearResults(GraphBuilder, ShaderPlatform, Request);
 			}
 		}
 	}
 
-	TraceRequests.Transition(RHICmdList, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);//Next frame, simulations will write new ray trace requests.
-	TraceResults.Transition(RHICmdList, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);//Next frame these results will be read by simulations shaders.
-	TraceCounts.Transition(RHICmdList, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);//Next frame these counts will be written by simulation shaders.
+	TArray<FRHITransitionInfo, SceneRenderingAllocator>& EndTransitions = GraphBuilder.AllocArray<FRHITransitionInfo>();
+	TraceRequests.AppendTransitions(EndTransitions, ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);
+	TraceResults.AppendTransitions(EndTransitions, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);
+	TraceCounts.AppendTransitions(EndTransitions, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute, ERHIAccess::UAVCompute);
+
+	if (!EndTransitions.IsEmpty())
+	{
+		const TArrayView<const FRHITransitionInfo> EndTransitionsView = MakeArrayView(EndTransitions);
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("NiagaraAsyncGpuTrace::EndTransitions"),
+			ERDGPassFlags::None,
+			[EndTransitionsView](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			RHICmdList.Transition(EndTransitionsView);
+		});
+	}
 }
 
 void FNiagaraAsyncGpuTraceHelper::AddToDispatch(FNiagaraDataInterfaceProxy* DispatchKey, uint32 MaxRays, int32 MaxRetraces, ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType)

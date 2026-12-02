@@ -2191,20 +2191,6 @@ void FNiagaraGpuComputeDispatch::PostInitViews(FRDGBuilder& GraphBuilder, TConst
 	}
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraGpuComputeDispatchParameters,)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	
-	// Resources required by HWRT async traces
-	SHADER_PARAMETER_STRUCT_INCLUDE(FFXRayTracingSceneParameters, RayTracingScene)
-END_SHADER_PARAMETER_STRUCT()
-
-static FNiagaraGpuComputeDispatchParameters *MakeParameters(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRDG)
-{
-	FNiagaraGpuComputeDispatchParameters *Parameters = GraphBuilder.AllocParameters<FNiagaraGpuComputeDispatchParameters>();
-	Parameters->Scene = SceneUniformBufferRDG;
-	return Parameters;
-}
-
 void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, FSceneUniformBuffer &SceneUniformBuffer, bool bAllowGPUParticleUpdate)
 {
 	LLM_SCOPE(ELLMTag::Niagara);
@@ -2256,16 +2242,7 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 
 	if (bAllowGPUParticleUpdate && FNiagaraUtilities::AllowGPUParticles(GetShaderPlatform()))
 	{
-		auto PassParameters = MakeParameters(GraphBuilder, SceneUniformBufferRDG);
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("AsyncGpuTraceHelper::PostRenderOpaque"),
-			PassParameters,
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[this, Views, PassParameters](FRHICommandListImmediate& RHICmdList)
-			{
-				AsyncGpuTraceHelper->PostRenderOpaque(RHICmdList, this, Views, PassParameters->Scene->GetRHIRef());
-			}
-		);
+		AsyncGpuTraceHelper->PostRenderOpaque(GraphBuilder, this, Views, SceneUniformBufferRDG);
 
 		ExecuteTicks(GraphBuilder, Views, ENiagaraGpuComputeTickStage::PostOpaqueRender);
 
@@ -2289,33 +2266,18 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 		}
 	#endif
 	}
+
+	if (bAllowGPUParticleUpdate)
 	{
-		auto PassParameters = MakeParameters(GraphBuilder, SceneUniformBufferRDG);
+		FFXRayTracingSceneParameters RayTracingScene;
 #if RHI_RAYTRACING
 		// Mirrors FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable
-		if (bAllowGPUParticleUpdate && !IsOutsideSceneRenderer() && RequiresRayTracingScene())
+		if (!IsOutsideSceneRenderer() && RequiresRayTracingScene())
 		{
-			UE::FXRenderingUtils::RayTracing::SetupSceneParameters(GraphBuilder, *GetSceneInterface(), Views[0], PassParameters->RayTracingScene);
+			UE::FXRenderingUtils::RayTracing::SetupSceneParameters(GraphBuilder, *GetSceneInterface(), Views[0], RayTracingScene);
 		}
 #endif
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("Niagara::PostRenderFinish"),
-			PassParameters,
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[this, PassParameters, bAllowGPUParticleUpdate](FRHICommandListImmediate& RHICmdList)
-			{
-				if (bAllowGPUParticleUpdate)
-				{
-					FNiagaraAsyncGpuTraceProvider::FHardwareRayTracingResources HardwareRayTracingResources;
-#if RHI_RAYTRACING
-					const FFXRayTracingSceneParameters& RayTracingScene = PassParameters->RayTracingScene;
-					HardwareRayTracingResources.TLAS = RayTracingScene.TLAS ? RayTracingScene.TLAS->GetRHI() : nullptr;
-					HardwareRayTracingResources.InlineRayTracingBindingData = RayTracingScene.RayTracingSceneMetadata ? RayTracingScene.RayTracingSceneMetadata->GetRHI() : nullptr;
-#endif
-					AsyncGpuTraceHelper->EndFrame(RHICmdList, this, PassParameters->Scene->GetRHIRef(), HardwareRayTracingResources);
-				}
-			}
-		);
+		AsyncGpuTraceHelper->EndFrame(GraphBuilder, this, SceneUniformBufferRDG, RayTracingScene);
 	}
 
 	ProcessDebugReadbacks(GraphBuilder);

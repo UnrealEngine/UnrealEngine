@@ -17,15 +17,15 @@ public:
 	FNiagaraAsyncGpuTraceProviderHwrt(EShaderPlatform InShaderPlatform, FNiagaraGpuComputeDispatchInterface* Dispatcher);
 
 	static bool IsSupported();
-	virtual void PostRenderOpaque(FRHICommandList& RHICmdList, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash) override;
+	virtual void PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash) override;
 	virtual bool IsAvailable() const override;
-	virtual void IssueTraces(FRHICommandList& RHICmdList, const FDispatchRequest& Request, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash) override;
+	virtual void IssueTraces(FRDGBuilder& GraphBuilder, const FDispatchRequest& Request, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash, const FFXRayTracingSceneParameters& RayTracingScene) override;
 	virtual void Reset() override;
 	virtual EProviderType GetType() const override { return Type; }
 
 private:
 	FRayTracingPipelineState* RayTracingPipelineState = nullptr;
-	FRHIShaderBindingTable* RayTracingSBT = nullptr; // TODO: Hold reference?
+	FShaderBindingTableRHIRef RayTracingSBT;
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUniformBuffer;
 };
 

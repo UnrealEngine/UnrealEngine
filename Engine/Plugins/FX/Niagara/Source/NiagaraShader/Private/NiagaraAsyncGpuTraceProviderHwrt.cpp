@@ -17,8 +17,10 @@
 #include "NiagaraSettings.h"
 #include "PipelineStateCache.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraphUtils.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
+#include "SystemTextures.h"
 #include "Templates/Function.h"
 #include "RayTracingPayloadType.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -76,14 +78,14 @@ public:
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_REF(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 
 		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, HashTable)
 		SHADER_PARAMETER_SRV(Buffer<UINT>, HashToCollisionGroups)
 		SHADER_PARAMETER(uint32, HashTableSize)
 
-		SHADER_PARAMETER_SRV(RaytracingAccelerationStructure, TLAS)
-		SHADER_PARAMETER_SRV(StructuredBuffer, RayTracingSceneMetadata)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RayTracingSceneMetadata)
 
 		SHADER_PARAMETER_SRV(Buffer<FNiagaraAsyncGpuTrace>, Rays)
 		SHADER_PARAMETER(uint32, RaysOffset)
@@ -274,7 +276,7 @@ static FRayTracingPipelineState* CreateNiagaraRayTracingPipelineState(
 }
 
 static void BindNiagaraRayTracingMeshCommands(
-	FRHICommandList& RHICmdList,
+	FRDGBuilder& GraphBuilder,
 	FRHIShaderBindingTable* SBT,
 	FRHIUniformBuffer* ViewUniformBuffer,
 	TConstArrayView<FRayTracingShaderBindingData> DirtyShaderBindings,
@@ -283,30 +285,11 @@ static void BindNiagaraRayTracingMeshCommands(
 	TFunctionRef<uint32(const FRayTracingMeshCommand&)> PackUserData)
 {
 	const int32 NumTotalBindings = DirtyShaderBindings.Num();
-
-	const uint32 MergedBindingsSize = sizeof(FRayTracingLocalShaderBindings) * NumTotalBindings;
-
 	const uint32 NumUniformBuffers = 1;
-	const uint32 UniformBufferArraySize = sizeof(FRHIUniformBuffer*) * NumUniformBuffers;
 
-	FConcurrentLinearBulkObjectAllocator Allocator;
-	FRayTracingLocalShaderBindings* Bindings = nullptr;
-	FRHIUniformBuffer** UniformBufferArray = nullptr;
-
-	if (RHICmdList.Bypass())
-	{
-		Bindings = reinterpret_cast<FRayTracingLocalShaderBindings*>(Allocator.Malloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings)));
-		UniformBufferArray = reinterpret_cast<FRHIUniformBuffer**>(Allocator.Malloc(UniformBufferArraySize, alignof(FRHIUniformBuffer*)));
-	}
-	else
-	{
-		Bindings = reinterpret_cast<FRayTracingLocalShaderBindings*>(RHICmdList.Alloc(MergedBindingsSize, alignof(FRayTracingLocalShaderBindings)));
-		UniformBufferArray = reinterpret_cast<FRHIUniformBuffer**>(RHICmdList.Alloc(UniformBufferArraySize, alignof(FRHIUniformBuffer*)));
-	}
-
+	TArrayView<FRayTracingLocalShaderBindings> Bindings = GraphBuilder.AllocPODArrayView<FRayTracingLocalShaderBindings>(NumTotalBindings);
+	FRHIUniformBuffer** UniformBufferArray = GraphBuilder.AllocPODArray<FRHIUniformBuffer*>(NumUniformBuffers);
 	UniformBufferArray[0] = ViewUniformBuffer;
-
-	const uint32 NumShaderSlotsPerGeometrySegment = SBT->GetInitializer().NumShaderSlotsPerGeometrySegment;
 
 	uint32 BindingIndex = 0;
 	for (const FRayTracingShaderBindingData DirtyShaderBinding : DirtyShaderBindings)
@@ -322,18 +305,24 @@ static void BindNiagaraRayTracingMeshCommands(
 		Binding.NumUniformBuffers = NumUniformBuffers;
 
 		Bindings[BindingIndex] = Binding;
-		BindingIndex++;
+		++BindingIndex;
 	}
 
-	const bool bCopyDataToInlineStorage = false; // Storage is already allocated from RHICmdList, no extra copy necessary
-	RHICmdList.SetRayTracingHitGroups(
-		SBT,
-		Pipeline,
-		NumTotalBindings,
-		Bindings,
-		bCopyDataToInlineStorage);
-	RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
-	RHICmdList.CommitShaderBindingTable(SBT);
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("NiagaraBindRayTracingMeshCommands"),
+		ERDGPassFlags::None,
+		[SBT, Pipeline, Bindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	{
+		const bool bCopyDataToInlineStorage = true;
+		RHICmdList.SetRayTracingHitGroups(
+			SBT,
+			Pipeline,
+			Bindings.Num(),
+			Bindings.GetData(),
+			bCopyDataToInlineStorage);
+		RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
+		RHICmdList.CommitShaderBindingTable(SBT);
+	});
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -378,7 +367,7 @@ bool FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable() const
 	return UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Dispatcher->GetSceneInterface());
 }
 
-void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmdList, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash)
+void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash)
 {
 	check(IsAvailable());
 	check(Views.Num() > 0);
@@ -400,23 +389,20 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 			uint32 MaxLocalBindingDataSize = 0;
 			RayTracingPipelineState = CreateNiagaraRayTracingPipelineState(
 				ShaderPlatform,
-				RHICmdList,
+				GraphBuilder.RHICmdList,
 				RayGenShader,
 				ClosestHitShader,
 				MissShader,
 				MaxLocalBindingDataSize);
 
-			RayTracingSBT = UE::FXRenderingUtils::RayTracing::CreateShaderBindingTable(RHICmdList, Scene, MaxLocalBindingDataSize);
+			RayTracingSBT = UE::FXRenderingUtils::RayTracing::CreateShaderBindingTable(GraphBuilder.RHICmdList, Scene, MaxLocalBindingDataSize);
 
-			// some options for what we want with our per MeshCommand user data.  For now we'll ignore it, but possibly
-			// something we'd want to incorporate.  Some examples could be if the material is translucent, or possibly the physical material?
-			auto BakeTranslucent = [&](const FRayTracingMeshCommand& MeshCommand) {	return (MeshCommand.bIsTranslucent != 0) & 0x1;	};
-			auto BakeDefault = [&](const FRayTracingMeshCommand& MeshCommand) { return 0; };
+			auto BakeDefault = [](const FRayTracingMeshCommand& MeshCommand) { return 0u; };
 
 			BindNiagaraRayTracingMeshCommands(
-				RHICmdList,
-				RayTracingSBT,
-				ViewUniformBuffer,
+				GraphBuilder,
+				RayTracingSBT.GetReference(),
+				ViewUniformBuffer.GetReference(),
 				UE::FXRenderingUtils::RayTracing::GetVisibleRayTracingShaderBindings(ReferenceView),
 				*UE::FXRenderingUtils::RayTracing::GetRayTracingMeshCommands(Scene),
 				RayTracingPipelineState,
@@ -429,7 +415,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 	}
 }
 
-void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList, const FDispatchRequest& Request, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash)
+void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRDGBuilder& GraphBuilder, const FDispatchRequest& Request, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash, const FFXRayTracingSceneParameters& RayTracingScene)
 {
 	check(IsAvailable());
 
@@ -438,103 +424,118 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 		return;
 	}
 
-	const FHardwareRayTracingResources& HardwareRayTracingResources = Request.HardwareRayTracingResources;
-	const bool bRequiresInlineRayTracingBindingData = SupportsNiagaraAsyncGpuTraceHwrtInline() && PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform);
+	const bool bSupportsInline = SupportsNiagaraAsyncGpuTraceHwrtInline();
+	const bool bRequiresInlineRayTracingBindingData = bSupportsInline && PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform);
 
-	// The issuing pass only provides resources when the views it was given have a ray tracing scene
-	if (!HardwareRayTracingResources.TLAS || (bRequiresInlineRayTracingBindingData && !HardwareRayTracingResources.InlineRayTracingBindingData))
+	if (!RayTracingScene.TLAS || (bRequiresInlineRayTracingBindingData && !RayTracingScene.RayTracingSceneMetadata))
 	{
-		ClearResults(RHICmdList, ShaderPlatform, Request);
+		ClearResults(GraphBuilder, ShaderPlatform, Request);
 		return;
 	}
 
-	SCOPED_DRAW_EVENT(RHICmdList, NiagaraIssueTracesHwrt);
-
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
-	FNiagaraCollisionRayTrace::FParameters Params;
-
-	Params.View = GetShaderBinding(ViewUniformBuffer);
-	Params.Scene = SceneUniformBufferRHI;
+	FNiagaraCollisionRayTrace::FParameters* PassParameters = GraphBuilder.AllocParameters<FNiagaraCollisionRayTrace::FParameters>();
+	PassParameters->View = GetShaderBinding(ViewUniformBuffer);
+	PassParameters->Scene = SceneUniformBuffer;
 
 	if (CollisionGroupHash)
 	{
-		Params.HashTable = CollisionGroupHash->PrimIdHashTable.SRV;
-		Params.HashTableSize = CollisionGroupHash->HashTableSize;
-		Params.HashToCollisionGroups = CollisionGroupHash->HashToCollisionGroups.SRV;
+		PassParameters->HashTable = CollisionGroupHash->PrimIdHashTable.SRV;
+		PassParameters->HashTableSize = CollisionGroupHash->HashTableSize;
+		PassParameters->HashToCollisionGroups = CollisionGroupHash->HashToCollisionGroups.SRV;
 	}
 
-	Params.TLAS = HardwareRayTracingResources.TLAS;
-	Params.Rays = Request.TracesBuffer->SRV;
-	Params.RaysOffset = Request.TracesOffset;
-	Params.CollisionOutput = Request.ResultsBuffer->UAV;
-	Params.CollisionOutputOffset = Request.ResultsOffset;
-	Params.MaxRetraces = Request.MaxRetraceCount;
-	Params.RayTraceCountsOffset = Request.TraceCountsOffset;
+	PassParameters->TLAS = RayTracingScene.TLAS;
+	PassParameters->Rays = Request.TracesBuffer->SRV;
+	PassParameters->RaysOffset = Request.TracesOffset;
+	PassParameters->CollisionOutput = Request.ResultsBuffer->UAV;
+	PassParameters->CollisionOutputOffset = Request.ResultsOffset;
+	PassParameters->MaxRetraces = Request.MaxRetraceCount;
+	PassParameters->RayTraceCountsOffset = Request.TraceCountsOffset;
 
-	FRHIShaderResourceView* NullSRVBinding = GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI.GetReference();
-	Params.RayTracingSceneMetadata = HardwareRayTracingResources.InlineRayTracingBindingData ? HardwareRayTracingResources.InlineRayTracingBindingData : NullSRVBinding;
-	
-	if (SupportsNiagaraAsyncGpuTraceHwrtInline())
+	if (RayTracingScene.RayTracingSceneMetadata)
+	{
+		PassParameters->RayTracingSceneMetadata = RayTracingScene.RayTracingSceneMetadata;
+	}
+	else
+	{
+		PassParameters->RayTracingSceneMetadata = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+	}
+
+	const bool bSupportsCollisionGroups = CollisionGroupHash != nullptr;
+	if (bSupportsInline)
 	{
 		FNiagaraCollisionRayTraceCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FNiagaraCollisionRayTraceCS::FSupportsCollisionGroups>(CollisionGroupHash != nullptr);
+		PermutationVector.Set<FNiagaraCollisionRayTraceCS::FSupportsCollisionGroups>(bSupportsCollisionGroups);
 		TShaderRef<FNiagaraCollisionRayTraceCS> Shader = ShaderMap->GetShader<FNiagaraCollisionRayTraceCS>(PermutationVector);
-		FRHIComputeShader* ShaderRHI = Shader.GetComputeShader();
 
-		Params.RayTraceCounts = Request.TraceCountsBuffer->SRV;
+		PassParameters->RayTraceCounts = Request.TraceCountsBuffer->SRV;
 
-		SetComputePipelineState(RHICmdList, ShaderRHI);
-		SetShaderParameters(RHICmdList, Shader, ShaderRHI, Params);
-
-
-		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(Request.MaxTraceCount, FNiagaraCollisionRayTraceCS::DispatchSize), 1, 1);
-
-		UnsetShaderUAVs(RHICmdList, Shader, ShaderRHI);
+		const FIntVector GroupCount(FMath::DivideAndRoundUp(Request.MaxTraceCount, FNiagaraCollisionRayTraceCS::DispatchSize), 1, 1);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("NiagaraIssueTracesHwrt"),
+			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			Shader,
+			PassParameters,
+			GroupCount);
 	}
 	else if (CanUseRayTracingShaders(ShaderPlatform))
 	{
 		check(RayTracingPipelineState);
 
-		TShaderRef<FNiagaraCollisionRayTraceRG> RGShader = FNiagaraCollisionRayTraceRG::GetShader(ShaderMap, CollisionGroupHash != nullptr);
-		if (FNiagaraCollisionRayTraceRG::SupportsIndirectDispatch())
+		TShaderRef<FNiagaraCollisionRayTraceRG> RGShader = FNiagaraCollisionRayTraceRG::GetShader(ShaderMap, bSupportsCollisionGroups);
+		const bool bSupportsIndirect = FNiagaraCollisionRayTraceRG::SupportsIndirectDispatch();
+		if (!bSupportsIndirect)
+		{
+			PassParameters->RayTraceCounts = Request.TraceCountsBuffer->SRV;
+		}
+
+		FRayTracingPipelineState* Pipeline = RayTracingPipelineState;
+		FRHIShaderBindingTable* SBT = RayTracingSBT.GetReference();
+		FRHIBuffer* TraceCountsBuffer = Request.TraceCountsBuffer->Buffer.GetReference();
+		const uint32 TraceCountsByteOffset = Request.TraceCountsOffset * sizeof(uint32);
+		const uint32 MaxTraceCount = Request.MaxTraceCount;
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("NiagaraIssueTracesHwrt"),
+			PassParameters,
+			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			[PassParameters, RGShader, Pipeline, SBT, bSupportsIndirect, TraceCountsBuffer, TraceCountsByteOffset, MaxTraceCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-			SetShaderParameters(GlobalResources, RGShader, Params);
+			SetShaderParameters(GlobalResources, RGShader, *PassParameters);
 
-			// Can we wrangle things so we can have one indirect dispatch with each internal dispatch pointing to potentially different Ray and Results buffers?
-			// For now have a each as a unique dispatch.
-			RHICmdList.RayTraceDispatchIndirect(
-				RayTracingPipelineState,
-				RGShader.GetRayTracingShader(),
-				RayTracingSBT,
-				GlobalResources,
-				Request.TraceCountsBuffer->Buffer,
-				Request.TraceCountsOffset * sizeof(uint32));
-		}
-		else
-		{
-			Params.RayTraceCounts = Request.TraceCountsBuffer->SRV;
-
-			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-			SetShaderParameters(GlobalResources, RGShader, Params);
-
-			RHICmdList.RayTraceDispatch(
-				RayTracingPipelineState,
-				RGShader.GetRayTracingShader(),
-				RayTracingSBT,
-				GlobalResources,
-				Request.MaxTraceCount,
-				1
-			);
-		}
+			FRHIRayTracingShader* RayGenShaderRHI = RGShader.GetRayTracingShader();
+			if (bSupportsIndirect)
+			{
+				RHICmdList.RayTraceDispatchIndirect(
+					Pipeline,
+					RayGenShaderRHI,
+					SBT,
+					GlobalResources,
+					TraceCountsBuffer,
+					TraceCountsByteOffset);
+			}
+			else
+			{
+				RHICmdList.RayTraceDispatch(
+					Pipeline,
+					RayGenShaderRHI,
+					SBT,
+					GlobalResources,
+					MaxTraceCount,
+					1);
+			}
+		});
 	}
 }
 
 void FNiagaraAsyncGpuTraceProviderHwrt::Reset()
 {
 	RayTracingPipelineState = nullptr;
-	RayTracingSBT = nullptr;
+	RayTracingSBT.SafeRelease();
 	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>();
 }
 

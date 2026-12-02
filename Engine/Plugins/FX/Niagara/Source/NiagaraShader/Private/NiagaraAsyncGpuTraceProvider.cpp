@@ -7,7 +7,6 @@
 #include "NiagaraAsyncGpuTraceProviderGsdf.h"
 #include "NiagaraAsyncGpuTraceProviderHwrt.h"
 #include "NiagaraSettings.h"
-#include "NiagaraShaderParticleID.h"
 
 #include "PrimitiveSceneInfo.h"
 #include "RenderGraphUtils.h"
@@ -54,7 +53,7 @@ class FNiagaraUpdateCollisionGroupMapCS : public FGlobalShader
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWHashTable)
 		SHADER_PARAMETER(uint32, HashTableSize)
 		SHADER_PARAMETER_UAV(Buffer<UINT>, RWHashToCollisionGroups)
-		SHADER_PARAMETER_SRV(Buffer<UINT>, NewPrimIdCollisionGroupPairs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<UINT>, NewPrimIdCollisionGroupPairs)
 		SHADER_PARAMETER(uint32, NumNewPrims)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -174,10 +173,8 @@ TArray<TUniquePtr<FNiagaraAsyncGpuTraceProvider>> FNiagaraAsyncGpuTraceProvider:
 	return Providers;
 }
 
-void FNiagaraAsyncGpuTraceProvider::ClearResults(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, const FDispatchRequest& Request)
+void FNiagaraAsyncGpuTraceProvider::ClearResults(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const FDispatchRequest& Request)
 {
-	SCOPED_DRAW_EVENT(RHICmdList, NiagaraClearAsyncGpuTraceResults);
-
 	if (Request.MaxTraceCount == 0)
 	{
 		return;
@@ -185,22 +182,22 @@ void FNiagaraAsyncGpuTraceProvider::ClearResults(FRHICommandList& RHICmdList, ES
 
 	TShaderMapRef<FNiagaraClearAsyncGpuTraceCS> TraceShader(GetGlobalShaderMap(ShaderPlatform));
 
-	FNiagaraClearAsyncGpuTraceCS::FParameters Params;
-	Params.Results = Request.ResultsBuffer->UAV;
-	Params.ResultsOffset = Request.ResultsOffset;
-	Params.TraceCount = Request.MaxTraceCount;
-
-	SetComputePipelineState(RHICmdList, TraceShader.GetComputeShader());
-
-	SetShaderParameters(RHICmdList, TraceShader, TraceShader.GetComputeShader(), Params);
+	FNiagaraClearAsyncGpuTraceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNiagaraClearAsyncGpuTraceCS::FParameters>();
+	PassParameters->Results = Request.ResultsBuffer->UAV;
+	PassParameters->ResultsOffset = Request.ResultsOffset;
+	PassParameters->TraceCount = Request.MaxTraceCount;
 
 	const FIntVector ThreadGroupCount = FComputeShaderUtils::GetGroupCount(Request.MaxTraceCount, FNiagaraClearAsyncGpuTraceCS::kThreadGroupSizeX);
-	DispatchComputeShader(RHICmdList, TraceShader.GetShader(), ThreadGroupCount.X, ThreadGroupCount.Y, ThreadGroupCount.Z);
-
-	UnsetShaderUAVs(RHICmdList, TraceShader, TraceShader.GetComputeShader());
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("NiagaraClearAsyncGpuTraceResults"),
+		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+		TraceShader,
+		PassParameters,
+		ThreadGroupCount);
 }
 
-void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
+void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FSceneInterface* Scene, const TMap<FPrimitiveComponentId, uint32>& CollisionGroupMap, FCollisionGroupHashMap& Result)
 {
 	const int32 CollisionMapEntryCount = CollisionGroupMap.Num();
 
@@ -212,80 +209,103 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 		return;
 	}
 
-	SCOPED_DRAW_EVENT(RHICmdList, NiagaraUpdateCollisionGroupsMap);
+	RDG_EVENT_SCOPE(GraphBuilder, "NiagaraUpdateCollisionGroupsMap");
 
-	uint32 MinBufferInstances = FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT;
-	uint32 NeededInstances = FMath::Max((uint32)CollisionMapEntryCount, MinBufferInstances);
-	uint32 AllocInstances = Align(NeededInstances, FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT);
+	const uint32 MinBufferInstances = FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT;
+	const uint32 NeededInstances = FMath::Max(static_cast<uint32>(CollisionMapEntryCount), MinBufferInstances);
+	const uint32 AllocInstances = Align(NeededInstances, FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT);
 
-	//We can probably be smarter here but for now just push the whole map over to the GPU each time it's dirty.
-	//Ideally this should be a small amount of data and updated infrequently.
-	FReadBuffer NewPrimIdCollisionGroupPairs;
-	NewPrimIdCollisionGroupPairs.InitializeWithData(RHICmdList, TEXT("NewPrimIdCollisionGroupPairs"), sizeof(uint32) * 2, AllocInstances, EPixelFormat::PF_R32G32_UINT, BUF_Volatile,
-		[Scene, &CollisionGroupMap](FRHIBufferInitializer& Initializer)
-		{
-			Initializer.FillWithValue(0);
+	TArrayView<FUintVector2> PairsData = GraphBuilder.AllocPODArrayView<FUintVector2>(AllocInstances);
+	uint32 WriteIndex = 0;
+	for (const TPair<FPrimitiveComponentId, uint32>& Entry : CollisionGroupMap)
+	{
+		const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Entry.Key);
+		const uint32 ScenePrimitiveId = PrimitiveSceneInfo ? static_cast<uint32>(PrimitiveSceneInfo->GetSceneDataId().Index) : static_cast<uint32>(INDEX_NONE);
+		PairsData[WriteIndex] = FUintVector2(ScenePrimitiveId, Entry.Value);
+		++WriteIndex;
+	}
 
-			uint32* PrimIdCollisionGroupPairPtr = Initializer.GetWriteView<uint32>().GetData();
-			for (auto Entry : CollisionGroupMap)
-			{
-				FPrimitiveComponentId PrimId = Entry.Key;
-				uint32 CollisionGroup = Entry.Value;
+	for (; WriteIndex < AllocInstances; ++WriteIndex)
+	{
+		PairsData[WriteIndex] = FUintVector2(0u, 0u);
+	}
 
-				// Key by the persistent primitive index rather than the instance data offset, so hits on any instance of an instanced primitive resolve to the primitive's collision group.
-				const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimId);
-				const uint32 ScenePrimitiveId = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetSceneDataId().Index) : INDEX_NONE;
+	FRDGBufferRef NewPairsBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32) * 2, AllocInstances),
+		TEXT("NewPrimIdCollisionGroupPairs"));
+	GraphBuilder.QueueBufferUpload(NewPairsBuffer, PairsData.GetData(), AllocInstances * sizeof(FUintVector2), ERDGInitialDataFlags::NoCopy);
 
-				PrimIdCollisionGroupPairPtr[0] = ScenePrimitiveId;
-				PrimIdCollisionGroupPairPtr[1] = CollisionGroup;
-				PrimIdCollisionGroupPairPtr += 2;
-			}
-		});
-
-	//Init the hash table if needed
 	if (Result.HashTableSize < AllocInstances)
 	{
 		Result.HashTableSize = AllocInstances;
 
 		Result.PrimIdHashTable.Release();
-		Result.PrimIdHashTable.Initialize(RHICmdList, TEXT("NiagaraPrimIdHashTable"), sizeof(uint32), AllocInstances, BUF_Static);
+		Result.PrimIdHashTable.Initialize(GraphBuilder.RHICmdList, TEXT("NiagaraPrimIdHashTable"), sizeof(uint32), AllocInstances, BUF_Static);
 
 		Result.HashToCollisionGroups.Release();
-		Result.HashToCollisionGroups.Initialize(RHICmdList, TEXT("NiagaraPrimIdHashToCollisionGroups"), sizeof(uint32), AllocInstances, EPixelFormat::PF_R32_UINT, BUF_Static);
+		Result.HashToCollisionGroups.Initialize(GraphBuilder.RHICmdList, TEXT("NiagaraPrimIdHashToCollisionGroups"), sizeof(uint32), AllocInstances, EPixelFormat::PF_R32_UINT, BUF_Static);
 	}
 
-	RHICmdList.Transition(FRHITransitionInfo(Result.PrimIdHashTable.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+	FRHIUnorderedAccessView* PrimIdHashTableUAV = Result.PrimIdHashTable.UAV.GetReference();
+	FRHIUnorderedAccessView* HashToCollisionGroupsUAV = Result.HashToCollisionGroups.UAV.GetReference();
 
-	//First we have to clear the buffers. Can probably do this better.
-	// PrimIdHashTable is structured (HashTable.ush), NiagaraFillGPUIntBuffer only handles typed buffers.
-	RHICmdList.ClearUAVUint(Result.PrimIdHashTable.UAV, FUintVector4(0, 0, 0, 0));
-	RHICmdList.Transition(FRHITransitionInfo(Result.PrimIdHashTable.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
-	NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, Result.HashToCollisionGroups.UAV, Result.HashToCollisionGroups.NumBytes / sizeof(uint32), INDEX_NONE);
-	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("NiagaraClearCollisionGroupHashMap"),
+		ERDGPassFlags::None,
+		[PrimIdHashTableUAV, HashToCollisionGroupsUAV](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	{
+		const FRHITransitionInfo PreClearTransitions[] =
+		{
+			FRHITransitionInfo(PrimIdHashTableUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(HashToCollisionGroupsUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+		};
+		RHICmdList.Transition(PreClearTransitions);
 
-	TShaderMapRef<FNiagaraUpdateCollisionGroupMapCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
+		RHICmdList.ClearUAVUint(PrimIdHashTableUAV, FUintVector4(0u, 0u, 0u, 0u));
+		RHICmdList.ClearUAVUint(HashToCollisionGroupsUAV, FUintVector4(static_cast<uint32>(INDEX_NONE)));
 
-	FNiagaraUpdateCollisionGroupMapCS::FParameters Params;
-	Params.RWHashTable = Result.PrimIdHashTable.UAV;
-	Params.HashTableSize = Result.HashTableSize;
-	Params.RWHashToCollisionGroups = Result.HashToCollisionGroups.UAV;
-	Params.NewPrimIdCollisionGroupPairs = NewPrimIdCollisionGroupPairs.SRV;
-	Params.NumNewPrims = CollisionGroupMap.Num();
+		const FRHITransitionInfo PostClearTransitions[] =
+		{
+			FRHITransitionInfo(PrimIdHashTableUAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(HashToCollisionGroupsUAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute),
+		};
+		RHICmdList.Transition(PostClearTransitions);
+	});
 
 	// To simplify the shader code, the size of the table must be a multiple of the thread count.
 	check(Result.HashTableSize % FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT == 0);
 
-	SetComputePipelineState(RHICmdList, ShaderRHI);
-	SetShaderParameters(RHICmdList, ComputeShader, ShaderRHI, Params);
-	RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(CollisionGroupMap.Num(), (int32)FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT), 1, 1);
-	UnsetShaderUAVs(RHICmdList, ComputeShader, ShaderRHI);
+	TShaderMapRef<FNiagaraUpdateCollisionGroupMapCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));
+	FNiagaraUpdateCollisionGroupMapCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNiagaraUpdateCollisionGroupMapCS::FParameters>();
+	PassParameters->RWHashTable = PrimIdHashTableUAV;
+	PassParameters->HashTableSize = Result.HashTableSize;
+	PassParameters->RWHashToCollisionGroups = HashToCollisionGroupsUAV;
+	PassParameters->NewPrimIdCollisionGroupPairs = GraphBuilder.CreateSRV(NewPairsBuffer, PF_R32G32_UINT);
+	PassParameters->NumNewPrims = static_cast<uint32>(CollisionMapEntryCount);
 
-	RHICmdList.Transition(FRHITransitionInfo(Result.PrimIdHashTable.UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute));
-	RHICmdList.Transition(FRHITransitionInfo(Result.HashToCollisionGroups.UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute));
+	const FIntVector GroupCount(FMath::DivideAndRoundUp(CollisionMapEntryCount, static_cast<int32>(FNiagaraUpdateCollisionGroupMapCS::THREAD_COUNT)), 1, 1);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("NiagaraUpdateCollisionGroupHashMap"),
+		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+		ComputeShader,
+		PassParameters,
+		GroupCount);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("NiagaraTransitionCollisionGroupHashMap"),
+		ERDGPassFlags::None,
+		[PrimIdHashTableUAV, HashToCollisionGroupsUAV](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	{
+		const FRHITransitionInfo PostUpdateTransitions[] =
+		{
+			FRHITransitionInfo(PrimIdHashTableUAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+			FRHITransitionInfo(HashToCollisionGroupsUAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+		};
+		RHICmdList.Transition(PostUpdateTransitions);
+	});
 }
 
-void FNiagaraAsyncGpuTraceProvider::PostRenderOpaque(FRHICommandList& RHICmdList, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash)
+void FNiagaraAsyncGpuTraceProvider::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash)
 {
 }

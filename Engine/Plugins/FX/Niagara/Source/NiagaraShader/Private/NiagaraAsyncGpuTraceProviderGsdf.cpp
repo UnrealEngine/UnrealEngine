@@ -109,7 +109,7 @@ bool FNiagaraAsyncGpuTraceProviderGsdf::IsAvailable() const
 	return true;
 }
 
-void FNiagaraAsyncGpuTraceProviderGsdf::PostRenderOpaque(FRHICommandList& RHICmdList, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionGroupHash)
+void FNiagaraAsyncGpuTraceProviderGsdf::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionGroupHash)
 {
 	if (const FGlobalDistanceFieldParameterData* DistanceFieldData = UE::FXRenderingUtils::GetGlobalDistanceFieldParameterData(Views))
 	{
@@ -119,10 +119,11 @@ void FNiagaraAsyncGpuTraceProviderGsdf::PostRenderOpaque(FRHICommandList& RHICmd
 	{
 		m_DistanceFieldData = {};
 	}
+
 	m_ViewUniformBuffer = Views[0].ViewUniformBuffer;
 }
 
-void FNiagaraAsyncGpuTraceProviderGsdf::IssueTraces(FRHICommandList& RHICmdList, const FDispatchRequest& Request, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, FCollisionGroupHashMap* CollisionHashMap)
+void FNiagaraAsyncGpuTraceProviderGsdf::IssueTraces(FRDGBuilder& GraphBuilder, const FDispatchRequest& Request, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FCollisionGroupHashMap* CollisionHashMap, const FFXRayTracingSceneParameters& RayTracingScene)
 {
 	check(IsAvailable());
 
@@ -131,30 +132,28 @@ void FNiagaraAsyncGpuTraceProviderGsdf::IssueTraces(FRHICommandList& RHICmdList,
 		return;
 	}
 
-	SCOPED_DRAW_EVENT(RHICmdList, NiagaraIssueTracesGsdf);
-
 	TShaderMapRef<FNiagaraRayMarchGlobalSdfCS> TraceShader(GetGlobalShaderMap(ShaderPlatform));
 
-	FNiagaraRayMarchGlobalSdfCS::FParameters Params;
-	Params.View = GetShaderBinding(m_ViewUniformBuffer);
-	Params.Traces = Request.TracesBuffer->SRV;
-	Params.TraceCounts = Request.TraceCountsBuffer->SRV;
-	Params.Results = Request.ResultsBuffer->UAV;
-	FNiagaraDistanceFieldHelper::SetGlobalDistanceFieldParameters(&m_DistanceFieldData, Params.GlobalDistanceFieldParameters);
-	Params.TracesOffset = Request.TracesOffset;
-	Params.TraceCountsOffset = Request.TraceCountsOffset;
-	Params.ResultsOffset = Request.ResultsOffset;
-	Params.MaxTraceCount = Request.MaxTraceCount;
-	Params.DistanceThreshold = 1.0f;
-
-	SetComputePipelineState(RHICmdList, TraceShader.GetComputeShader());
-
-	SetShaderParameters(RHICmdList, TraceShader, TraceShader.GetComputeShader(), Params);
+	FNiagaraRayMarchGlobalSdfCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNiagaraRayMarchGlobalSdfCS::FParameters>();
+	PassParameters->View = GetShaderBinding(m_ViewUniformBuffer);
+	PassParameters->Traces = Request.TracesBuffer->SRV;
+	PassParameters->TraceCounts = Request.TraceCountsBuffer->SRV;
+	PassParameters->Results = Request.ResultsBuffer->UAV;
+	FNiagaraDistanceFieldHelper::SetGlobalDistanceFieldParameters(&m_DistanceFieldData, PassParameters->GlobalDistanceFieldParameters);
+	PassParameters->TracesOffset = Request.TracesOffset;
+	PassParameters->TraceCountsOffset = Request.TraceCountsOffset;
+	PassParameters->ResultsOffset = Request.ResultsOffset;
+	PassParameters->MaxTraceCount = Request.MaxTraceCount;
+	PassParameters->DistanceThreshold = 1.0f;
 
 	const FIntVector ThreadGroupCount = FComputeShaderUtils::GetGroupCount(Request.MaxTraceCount, FNiagaraRayMarchGlobalSdfCS::kThreadGroupSizeX);
-	DispatchComputeShader(RHICmdList, TraceShader.GetShader(), ThreadGroupCount.X, ThreadGroupCount.Y, ThreadGroupCount.Z);
-
-	UnsetShaderUAVs(RHICmdList, TraceShader, TraceShader.GetComputeShader());
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("NiagaraIssueTracesGsdf"),
+		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+		TraceShader,
+		PassParameters,
+		ThreadGroupCount);
 }
 
 void FNiagaraAsyncGpuTraceProviderGsdf::Reset()
