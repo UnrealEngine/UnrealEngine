@@ -297,7 +297,10 @@ bool FPCGMeshPartitionQueryElement::ExecuteInternal(FPCGContext* InContext) cons
 						BuilderSettings.ModifiersToProcess = MoveTemp(ModifiersToProcess);
 						BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
 						BuilderSettings.MaxSectionComplexity = EditorComponent->GetPreviewBuildVariant().MaxSectionComplexity;
-						BuilderSettings.TypePriorities = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition()->GetModifierTypePriorities() : TArray<FName>{};
+						if (const MeshPartition::UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition())
+						{
+							BuilderSettings.SetDefinitionSettings(*Definition);
+						}
 						switch (QueryParams.QueryType)
 						{
 						case MeshPartition::EPCGQueryType::Base:

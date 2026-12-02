@@ -425,7 +425,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	MeshPartition::FBuilderSettings Settings;
 	Settings.BuildType = MeshPartition::EBuildType::PreviewSection;
 	Settings.Transform = MegaMesh->GetTransform();
-	Settings.TypePriorities = Definition->GetModifierTypePriorities();
+	Settings.SetDefinitionSettings(*Definition);
 	Settings.MaxSectionComplexity = GetPreviewBuildVariant().MaxSectionComplexity;
 	Settings.bRecomputeNormals = true;
 	Settings.bRecomputeTangents = ShouldRecomputeTangents();
@@ -2016,7 +2016,10 @@ void UMeshPartitionEditorComponent::SetInteractiveModifiers(const TArray<MeshPar
 			MeshPartition::FBuilderSettings Settings;
 			Settings.BuildType = MeshPartition::EBuildType::InteractiveBase;
 			Settings.Transform = MegaMesh->GetTransform();
-			Settings.TypePriorities = GetMegaMeshDefinition() ? GetMegaMeshDefinition()->GetModifierTypePriorities() : TArray<FName>{};
+			if (const UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
+			{
+				Settings.SetDefinitionSettings(*Definition);
+			}
 			Settings.MaxSectionComplexity = FMathd::MaxReal;
 			Settings.bRecomputeNormals = true;
 			Settings.bRecomputeTangents = ShouldRecomputeTangents();

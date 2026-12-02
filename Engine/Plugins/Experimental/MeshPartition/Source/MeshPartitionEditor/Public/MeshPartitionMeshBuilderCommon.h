@@ -36,6 +36,12 @@ enum class EFilterBoundsMode
 
 struct FBuilderSettings
 {
+	/** Copy standard build settings from the mesh partition definition */
+	void SetDefinitionSettings(const UMeshPartitionDefinition& InDefinition)
+	{
+		TypePriorities = InDefinition.GetModifierTypePriorities();
+	}
+
 	/** The type of build requested. */
 	MeshPartition::EBuildType BuildType = MeshPartition::EBuildType::Request;
 

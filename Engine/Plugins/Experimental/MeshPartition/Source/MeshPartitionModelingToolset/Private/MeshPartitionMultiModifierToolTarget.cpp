@@ -573,7 +573,7 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		BuilderSettings.FilterBounds = InContext.Ordered.FlattenWorldBounds();
 		BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Inclusive;
 		BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
-		BuilderSettings.TypePriorities = InContext.Definition->GetModifierTypePriorities();
+		BuilderSettings.SetDefinitionSettings(*InContext.Definition);
 		BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(InContext.Definition);
 
 		TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);
@@ -1532,7 +1532,7 @@ void UMultiModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMe
 	BuilderSettings.FilterBounds = ActiveEditFilterBounds;
 	BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 	BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
-	BuilderSettings.TypePriorities = PreviewDefinition->GetModifierTypePriorities();
+	BuilderSettings.SetDefinitionSettings(*PreviewDefinition);
 	BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(PreviewDefinition);
 	BuilderSettings.bRecomputeNormals = true;
 

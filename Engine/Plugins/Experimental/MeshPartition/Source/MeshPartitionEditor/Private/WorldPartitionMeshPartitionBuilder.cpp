@@ -445,7 +445,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		MeshPartition::FBuilderSettings Settings;
 		Settings.BuildType = MeshPartition::EBuildType::CompiledSection;
 		Settings.Transform = Transform;
-		Settings.TypePriorities = MeshPartitionDefinition->GetModifierTypePriorities();
+		Settings.SetDefinitionSettings(*MeshPartitionDefinition);
 		Settings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
 		Settings.bRecomputeNormals = true;
 		Settings.bRecomputeTangents = false;

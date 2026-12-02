@@ -170,7 +170,7 @@ void UModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMeshPro
 				BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 				// Note: Large max section complexity to get a single contiguous/combined mesh
 				BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
-				BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
+				BuilderSettings.SetDefinitionSettings(*Definition);
 				BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
 				BuilderSettings.bRecomputeNormals = true;
 
@@ -337,7 +337,7 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 		BuilderSettings.FilterBounds = ModifierBounds;
 		// Note: Large max section complexity to get a single contiguous/combined mesh
 		BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
-		BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
+		BuilderSettings.SetDefinitionSettings(*Definition);
 		BuilderSettings.TexcoordGenerationOptions = FChannelCollectionUVLayoutOptions::GetFromDefinition(Definition);
 
 		TArray<MeshPartition::FBuildTaskHandle> BuildTaskHandles = UE::MeshPartition::Build::LaunchBuilds(BuilderSettings);

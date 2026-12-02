@@ -754,7 +754,7 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InO
 			});
 		}
 
-		BuilderSettings.TypePriorities = Definition->GetModifierTypePriorities();
+		BuilderSettings.SetDefinitionSettings(*Definition);
 		BuilderSettings.FilterBounds = { Geometry::FOrientedBox3d(FBox3d(SectionBounds)) };
 		BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::InclusiveCut;
 		BuilderSettings.MaxSectionComplexity = BuildVariant.MaxSectionComplexity;
