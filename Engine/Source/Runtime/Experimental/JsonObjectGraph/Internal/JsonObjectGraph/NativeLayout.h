@@ -43,11 +43,15 @@ struct FNativeLayoutDeclaration
 {
 	const UScriptStruct* Layout = nullptr;
 
-	/** When not none: the exports whose outer has a property of this name. Every export otherwise. */
+	/** When not none: only the exports whose outer has a property of this name. */
 	FName OuterProperty;
+
+	/** When not none: only the exports that have a property of this name. */
+	FName Property;
 
 	static FNativeLayoutDeclaration EveryExport(const UScriptStruct* Layout) { return { Layout }; }
 	static FNativeLayoutDeclaration ExportsInside(const UScriptStruct* Layout, FName OuterProperty) { return { Layout, OuterProperty }; }
+	static FNativeLayoutDeclaration ExportsWith(const UScriptStruct* Layout, FName Property) { return { Layout, FName(), Property }; }
 };
 
 /**
@@ -106,6 +110,9 @@ private:
 
 	/** The name at an index of the name table; false when there is none. */
 	bool FindName(int32 NameIndex, FNameEntryId& OutName) const;
+
+	/** Whether a package index is null or names an import or an export of the tables. */
+	bool HasIndex(FPackageIndex Index) const;
 
 	/** The object a package index names, or null. */
 	UObject* FindObject(FPackageIndex Index) const;

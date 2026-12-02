@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -144,10 +145,10 @@ UE_API int64 AddInstanceDataObjectEnumerator(UEnum* Enum, FName ShortName);
 /**
  * Builds a temporary struct to load a value of Placeholder into, with the properties found in the
  * value's tags (a placeholder struct has none). The archive is at the value, SerialSize bytes
- * long, and is left there. Returns null if Placeholder is not a placeholder type, or the value
- * is not tagged data or holds no property.
+ * long when what holds the value records that, and is left there. Returns null if Placeholder is
+ * not a placeholder type, or the value is not tagged data or holds no property.
  */
-UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruct* Placeholder, int64_t SerialSize);
+UE_API UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruct* Placeholder, TOptional<int64_t> SerialSize);
 
 /** Returns the placeholder struct that Struct was built for by CreateInstanceDataObjectStructForValue, or Struct. */
 UE_API const UScriptStruct* FindInstanceDataObjectStructPlaceholder(const UScriptStruct* Struct);

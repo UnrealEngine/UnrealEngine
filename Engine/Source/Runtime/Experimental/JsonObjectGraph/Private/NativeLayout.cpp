@@ -25,13 +25,20 @@ static TMap<const FLinkerLoad*, FNativeLayoutReader*>& GetReaders()
 	return Readers;
 }
 
-/** Reads memory the way FLinkerLoad reads its file: a name is an index into the name table and an object is a package index. */
+/**
+ * Reads memory the way FLinkerLoad reads its file: a name is an index into the name table, an
+ * object a package index and a soft object path an index into the list of the package. As with
+ * FLinkerLoad, an index that is out of range is a critical error and nothing is read past the
+ * bounds: the loader of tagged properties narrows the bounds to the value it reads, and recovers
+ * from a critical error at the end of a value that did not read as what its tag says.
+ */
 class FNativeLayoutArchive final : public FArchiveUObject
 {
 public:
 	FNativeLayoutArchive(FNativeLayoutReader& InReader, TConstArrayView64<uint8> InBytes)
 		: Reader(InReader)
 		, Bytes(InBytes)
+		, Bounds{ 0, InBytes.Num() }
 	{
 		const FLinkerLoad& Linker = Reader.Linker;
 		SetIsLoading(true);
@@ -47,9 +54,9 @@ public:
 
 	virtual void Serialize(void* Data, int64 Num) override
 	{
-		if (Num < 0 || Num > Bytes.Num() - Offset)
+		if (IsCriticalError() || Num < 0 || Num > Bounds.BoundsBasis + Bounds.BoundsSize - Offset || Num > Bytes.Num() - Offset)
 		{
-			SetError();
+			SetCriticalError();
 			return;
 		}
 		FMemory::Memcpy(Data, Bytes.GetData() + Offset, Num);
@@ -83,7 +90,7 @@ public:
 		else
 		{
 			Name = FName();
-			SetError();
+			SetCriticalError();
 		}
 		return *this;
 	}
@@ -92,10 +99,15 @@ public:
 	{
 		FPackageIndex Index;
 		*this << Index;
-		Object = IsError() ? nullptr : Reader.FindObject(Index);
-		if (!Object && !Index.IsNull())
+		Object = nullptr;
+		if (IsError() || !Reader.HasIndex(Index))
 		{
-			SetError();
+			SetCriticalError();
+		}
+		else
+		{
+			Object = Reader.FindObject(Index);
+			bReadMissingObject |= !Object && !Index.IsNull();
 		}
 		return *this;
 	}
@@ -108,17 +120,43 @@ public:
 		return *this;
 	}
 
-	// A package writes a soft object path as an index into its list; no layout holds one yet.
+	// A package that has a list of soft object paths writes one as an index into it.
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override
 	{
-		SetError();
+		const TArray<FSoftObjectPath>& Paths = Reader.Linker.SoftObjectPathList;
+		if (Paths.IsEmpty())
+		{
+			return FArchiveUObject::operator<<(Value);
+		}
+		int32 PathIndex = INDEX_NONE;
+		*this << PathIndex;
+		if (!IsError() && Paths.IsValidIndex(PathIndex))
+		{
+			Value = Paths[PathIndex];
+		}
+		else
+		{
+			Value = FSoftObjectPath();
+			SetCriticalError();
+		}
 		return *this;
 	}
 
+	/**
+	 * Whether a reference was read to an object the reader does not have (see BindImports). It
+	 * is not an error of the archive, which the loader of tagged properties may clear.
+	 */
+	bool HasReadMissingObject() const { return bReadMissingObject; }
+
 private:
+	virtual void SetBoundsImpl(FArchiveBounds NewBounds) override { Bounds = NewBounds; }
+	virtual FArchiveBounds GetBoundsImpl() const override { return Bounds; }
+
 	FNativeLayoutReader& Reader;
 	TConstArrayView64<uint8> Bytes;
+	FArchiveBounds Bounds;
 	int64 Offset = 0;
+	bool bReadMissingObject = false;
 };
 
 } // Private
@@ -203,6 +241,11 @@ bool FNativeLayoutReader::FindName(int32 NameIndex, FNameEntryId& OutName) const
 	}
 	OutName = Names[NameIndex];
 	return true;
+}
+
+bool FNativeLayoutReader::HasIndex(FPackageIndex Index) const
+{
+	return Index.IsNull() || (Index.IsExport() ? Exports.IsValidIndex(Index.ToExport()) : Imports.IsValidIndex(Index.ToImport()));
 }
 
 UObject* FNativeLayoutReader::FindObject(FPackageIndex Index) const
@@ -294,6 +337,10 @@ bool FNativeLayoutReader::ReadExport(TConstArrayView64<uint8> Bytes, UObject* Ex
 		{
 			continue;
 		}
+		if (!Declaration.Property.IsNone() && !HasProperty(Export, Declaration.Property))
+		{
+			continue;
+		}
 		UScriptStruct::ICppStructOps* Ops = Declaration.Layout->GetCppStructOps();
 		if (!Ops || !Ops->HasSerializer())
 		{
@@ -301,7 +348,7 @@ bool FNativeLayoutReader::ReadExport(TConstArrayView64<uint8> Bytes, UObject* Ex
 		}
 		FStructOnScope Instance(Declaration.Layout);
 		Private::FNativeLayoutArchive Ar(*this, Bytes);
-		if (!Ops->Serialize(Ar, Instance.GetStructMemory(), const_cast<UScriptStruct*>(Declaration.Layout), nullptr) || Ar.IsError() || Ar.Tell() != Bytes.Num())
+		if (!Ops->Serialize(Ar, Instance.GetStructMemory(), const_cast<UScriptStruct*>(Declaration.Layout), nullptr) || Ar.IsError() || Ar.HasReadMissingObject() || Ar.Tell() != Bytes.Num())
 		{
 			continue;
 		}

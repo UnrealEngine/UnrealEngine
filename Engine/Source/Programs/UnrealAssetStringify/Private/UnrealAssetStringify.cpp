@@ -2,6 +2,7 @@
 
 #include "JsonObjectGraph/Stringify.h"
 #include "JsonObjectGraph/NativeLayout.h"
+#include "DataTableLayouts.h"
 #include "Dom/JsonObject.h"
 #include "EdGraphPinLayouts.h"
 #include "IO/IoDispatcher.h"
@@ -429,6 +430,18 @@ const UTF8CHAR* UE::Private::LexToString(EReturnCodes Code)
 	}
 }
 
+// The layouts of every module that has some: the reader of each package tries them on its exports.
+static TConstArrayView<UE::FNativeLayoutDeclaration> GetExportDataLayouts()
+{
+	static const TArray<UE::FNativeLayoutDeclaration> Declarations = []()
+	{
+		TArray<UE::FNativeLayoutDeclaration> Result(UE::EdGraphStandalone::GetExportDataLayouts());
+		Result.Append(UE::DataTableStandalone::GetExportDataLayouts());
+		return Result;
+	}();
+	return Declarations;
+}
+
 UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filename, bool bOnDiskOverrides, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName)
 {
 	OutJson.Reset();
@@ -489,7 +502,7 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 		}
 		check(Linker);
 		Linker->LoadAllObjects(false);
-		LayoutReader.Emplace(*Linker, UE::EdGraphStandalone::GetExportDataLayouts());
+		LayoutReader.Emplace(*Linker, GetExportDataLayouts());
 		LayoutReader->BindImports();
 		EndLoad(LoadContext);
 	}

@@ -2103,9 +2103,9 @@ bool FindLoadedPropertyGuid(const FProperty* Property, FGuid& OutGuid)
 	return Guid && FGuid::Parse(*Guid, OutGuid);
 }
 
-UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruct* Placeholder, int64_t SerialSize)
+UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruct* Placeholder, TOptional<int64_t> SerialSize)
 {
-	if (!Placeholder || SerialSize <= 0 || !Ar.IsLoading() || !FPropertyBagRepository::IsPropertyBagPlaceholderType(Placeholder))
+	if (!Placeholder || (SerialSize && *SerialSize <= 0) || !Ar.IsLoading() || !FPropertyBagRepository::IsPropertyBagPlaceholderType(Placeholder))
 	{
 		return nullptr;
 	}
@@ -2133,7 +2133,7 @@ UScriptStruct* CreateInstanceDataObjectStructForValue(FArchive& Ar, UScriptStruc
 		FStructOnScope Value(Placeholder);
 		Placeholder->SerializeItem(Ar, Value.GetStructMemory(), nullptr);
 	}
-	const bool bTaggedData = !Ar.IsCriticalError() && Ar.Tell() == Start + SerialSize;
+	const bool bTaggedData = !Ar.IsCriticalError() && (!SerialSize || Ar.Tell() == Start + *SerialSize);
 	if (!bHadCriticalError && Ar.IsCriticalError())
 	{
 		Ar.ClearCriticalError();

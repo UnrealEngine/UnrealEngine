@@ -14,7 +14,8 @@ public class UnrealAssetStringify : ModuleRules
 				"CoreUObject",
 				"Projects", // required for project manager..
 				"JsonObjectGraph",
-				"EdGraphStandalone"
+				"EdGraphStandalone",
+				"DataTableStandalone"
 			}
 		);
 	}

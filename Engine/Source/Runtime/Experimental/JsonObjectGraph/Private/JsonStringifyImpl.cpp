@@ -1014,6 +1014,12 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 	const bool bWriteStructType = InstancedStructType && 
 		!PropertyBag;
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// The value an instanced struct holds is not part of the layout that has it: every member
+	// it holds is written, in the elements of its arrays too.
+	TGuardValue<bool> WritingNativeLayout(bWritingNativeLayout, bWritingNativeLayout && !InstancedStructType);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 	TUniquePtr<FInstancedStruct> FallbackStruct;
 	if(InstancedStructType)
 	{

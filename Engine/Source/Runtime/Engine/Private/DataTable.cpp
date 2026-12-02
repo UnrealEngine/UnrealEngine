@@ -3,6 +3,7 @@
 #include "Engine/DataTable.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryTagUpgrade.h"
+#include "Engine/Serialization/DataTableSerialization.h"
 #include "Internationalization/StabilizeLocalizationKeys.h"
 #include "Misc/DataValidation.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -131,7 +132,7 @@ void UDataTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 void UDataTable::LoadStructData(FStructuredArchiveSlot Slot)
 {
 	int32 NumRows;
-	FStructuredArchiveArray Array = Slot.EnterArray(NumRows);
+	FStructuredArchiveArray Array = UE::DataTableSerialization::EnterRows(Slot, NumRows);
 
 	UScriptStruct* LoadUsingStruct = RowStruct;
 	if (!LoadUsingStruct)
@@ -154,11 +155,9 @@ void UDataTable::LoadStructData(FStructuredArchiveSlot Slot)
 	RowMap.Reserve(NumRows);
 	for (int32 RowIdx = 0; RowIdx < NumRows; RowIdx++)
 	{
-		FStructuredArchiveRecord RowRecord = Array.EnterElement().EnterRecord();
-
 		// Load row name
 		FName RowName;
-		RowRecord << SA_VALUE(TEXT("Name"), RowName);
+		FStructuredArchiveSlot ValueSlot = UE::DataTableSerialization::EnterRow(Array, RowName);
 
 		// Load row data
 		uint8* RowData = (uint8*)FMemory::Malloc(LoadUsingStruct->GetStructureSize());
@@ -166,7 +165,7 @@ void UDataTable::LoadStructData(FStructuredArchiveSlot Slot)
 		// And be sure to call DestroyScriptStruct later
 		LoadUsingStruct->InitializeStruct(RowData);
 
-		LoadUsingStruct->SerializeItem(RowRecord.EnterField(TEXT("Value")), RowData, nullptr);
+		UE::DataTableSerialization::SerializeRowValue(ValueSlot, LoadUsingStruct, RowData);
 
 		// Add to map
 		RowMap.Add(RowName, RowData);
@@ -186,20 +185,19 @@ void UDataTable::SaveStructData(FStructuredArchiveSlot Slot)
 	}
 
 	int32 NumRows = RowMap.Num();
-	FStructuredArchiveArray Array = Slot.EnterArray(NumRows);
+	FStructuredArchiveArray Array = UE::DataTableSerialization::EnterRows(Slot, NumRows);
 
 	// Now iterate over rows in the map
 	for (auto RowIt = RowMap.CreateIterator(); RowIt; ++RowIt)
 	{
 		// Save out name
 		FName RowName = RowIt.Key();
-		FStructuredArchiveRecord Row = Array.EnterElement().EnterRecord();
-		Row << SA_VALUE(TEXT("Name"), RowName);
+		FStructuredArchiveSlot ValueSlot = UE::DataTableSerialization::EnterRow(Array, RowName);
 
 		// Save out data
 		uint8* RowData = RowIt.Value();
 
-		SaveUsingStruct->SerializeItem(Row.EnterField(TEXT("Value")), RowData, nullptr);
+		UE::DataTableSerialization::SerializeRowValue(ValueSlot, SaveUsingStruct, RowData);
 	}
 }
 
