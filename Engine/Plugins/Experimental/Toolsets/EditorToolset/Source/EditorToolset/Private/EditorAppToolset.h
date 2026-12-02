@@ -39,7 +39,7 @@ enum class EEditorNotificationState : uint8
 /*
  * Configures session launch and when StartPIE completes.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FPIESessionOptions
 {
 	GENERATED_BODY()
@@ -51,14 +51,15 @@ struct FPIESessionOptions
 	 * independently of player input.
 	 * If false (default), starts standard PIE with the player pawn possessed.
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bSimulate = false;
 
 	/*
 	 * Editor play mode (in-viewport, floating window, etc.). Out-of-process
 	 * modes (NewProcess, MobilePreview, VR, QuickLaunch) are downgraded to
 	 * PlayMode_InViewPort with a log warning since this tool requires
-	 * in-process PIE for delegate-based completion tracking.
+	 * in-process PIE for delegate-based completion tracking. No Python attribute, since
+	 * EPlayModeType is not a script type.
 	 */
 	UPROPERTY()
 	TEnumAsByte<EPlayModeType> PlayMode = PlayMode_InViewPort;
@@ -69,7 +70,7 @@ struct FPIESessionOptions
 	 * PlayerStart / GameMode default. To spawn at the editor viewport camera,
 	 * retrieve the current editor camera properties and use the result here.
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<FTransform> StartTransform;
 
 	/*
@@ -77,7 +78,7 @@ struct FPIESessionOptions
 	 * Local worlds usually exist at the event; deferred login time does not count.
 	 * Zero skips warmup, but still waits for the event and world.
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	float WarmupSeconds = 2.f;
 };
 
@@ -511,26 +512,30 @@ public:
 	 * Starts PIE or simulation in the current level, then waits for warmup.
 	 * Local single-player worlds usually exist at PostPIEStarted; deferred online
 	 * login delays warmup until a world exists. The whole request has a 30-second timeout.
-	 * Errors if a session is active or queued.
+	 * Errors if a session is active or queued. A Python call made while execution is stopped at a
+	 * Blueprint breakpoint is dropped by the engine without an error and returns None.
 	 * @param Options Optional session configuration: PIE vs Simulate, play mode, optional
 	 *   spawn transform override, warmup duration. See FPIESessionOptions. When unset, the
 	 *   defaults apply: PIE in the viewport, no start transform, 2 seconds of warmup.
+	 *   Python requires the argument; pass None for the defaults.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable))
 	static UAsyncFunctionResultVoid* StartPIE(TOptional<FPIESessionOptions> Options);
 
 	/*
 	 * Stops PIE or simulation and waits for shutdown. Normally handled on an editor tick;
-	 * pending online login defers shutdown until a world exists. Errors if no session is active.
+	 * pending online login defers shutdown until a world exists. Errors if no session is active. A Python call
+	 * made while execution is stopped at a Blueprint breakpoint is dropped by the engine without an error and returns None.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable))
 	static UAsyncFunctionResultVoid* StopPIE();
 
 	/*
 	 * True for active PIE or simulation, including online login before world creation.
-	 * A queued start alone returns false.
+	 * A queued start alone returns false, and so does a Python call made while execution is stopped at a
+	 * Blueprint breakpoint, which the engine drops.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable))
 	static bool IsPIERunning();
 
 	/*
@@ -538,13 +543,13 @@ public:
 	 * Does nothing if the session is already in that state.
 	 * @param bPaused True to pause, false to resume.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable))
 	static void SetPIEPaused(bool bPaused);
 
 	/*
 	 * True if PIE or simulation is paused by the editor (SetPIEPaused or the toolbar), not by gameplay.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable))
 	static bool IsPIEPaused();
 
 	/*
@@ -552,7 +557,7 @@ public:
 	 * in the editor process advances, and physics steps with it. Errors if the session isn't paused.
 	 * @param NumFrames How many frames to advance, at least 1.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable))
 	static UAsyncFunctionResultVoid* StepPIEFrames(int32 NumFrames = 1);
 
 	/*

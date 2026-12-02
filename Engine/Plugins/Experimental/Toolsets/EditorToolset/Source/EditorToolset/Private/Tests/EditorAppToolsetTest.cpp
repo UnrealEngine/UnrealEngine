@@ -16,6 +16,7 @@
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -36,12 +37,15 @@
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
 #include "FolderTreeItem.h"
+#include "HAL/FileManager.h"
 #include "ILevelEditor.h"
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "WidgetBlueprint.h"
@@ -72,6 +76,35 @@
 
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	// Runs a Python statement through the engine's exec path; a Python exception logs an error the test framework
+	// counts as a failure. The Python plugin takes the command even before its interpreter is initialized and
+	// replays it once the interpreter comes up, so callers gate on IsPythonReady and assert state only the
+	// statement could have produced.
+	bool RunPython(const TCHAR* Statement)
+	{
+		return GEngine->Exec(nullptr, *FString::Printf(TEXT("py %s"), Statement));
+	}
+
+	// True when a Python statement runs synchronously, shown by a marker file it writes. This module does not
+	// depend on the Python plugin, so its initialized state is probed rather than queried; a probe queued by an
+	// uninitialized interpreter only writes the marker later.
+	bool IsPythonReady()
+	{
+		if (!FModuleManager::Get().IsModuleLoaded(TEXT("PythonScriptPlugin")))
+		{
+			return false;
+		}
+		const FString MarkerPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("EditorAppToolsetPythonReady.txt"));
+		IFileManager::Get().Delete(*MarkerPath);
+		RunPython(*FString::Printf(TEXT("open(r'%s', 'w').write('ok')"), *MarkerPath));
+		const bool bReady = IFileManager::Get().FileExists(*MarkerPath);
+		IFileManager::Get().Delete(*MarkerPath);
+		return bReady;
+	}
+}
 
 BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AIAssistant.Toolsets.EditorToolset.EditorAppToolsetSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -2218,6 +2251,76 @@ void FEditorAppToolsetSpec::Define()
 			UEditorAppToolset::SetEditorMode(TEXT("EM_NotARealMode"));
 		});
 		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("Unknown editor mode")));
+	});
+
+	Describe(TEXT("Python"), [this]()
+	{
+		It(TEXT("The PIE tools and FPIESessionOptions carry their script tags with the expected access modes"), [this]()
+		{
+			const TPair<FName, FString> Expected[] = {
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StartPIE), TEXT("Write") },
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StopPIE), TEXT("Write") },
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIERunning), TEXT("Read") },
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, SetPIEPaused), TEXT("Write") },
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIEPaused), TEXT("Read") },
+				{ GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StepPIEFrames), TEXT("Write") },
+			};
+			for (const TPair<FName, FString>& Pair : Expected)
+			{
+				const UFunction* Function = UEditorAppToolset::StaticClass()->FindFunctionByName(Pair.Key);
+				if (!TestNotNull(FString::Printf(TEXT("%s is reflected"), *Pair.Key.ToString()), Function))
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("%s is AICallable"), *Pair.Key.ToString()), Function->HasMetaData(TEXT("AICallable")));
+				TestTrue(FString::Printf(TEXT("%s is PythonCallable"), *Pair.Key.ToString()), Function->HasMetaData(TEXT("PythonCallable")));
+				TestEqual(FString::Printf(TEXT("%s access mode"), *Pair.Key.ToString()), Function->GetMetaData(TEXT("AIAccessMode")), Pair.Value);
+			}
+
+			const UScriptStruct* Options = FPIESessionOptions::StaticStruct();
+			TestTrue(TEXT("FPIESessionOptions carries PythonType"), Options->HasMetaData(TEXT("PythonType")));
+			for (const FName FieldName : { TEXT("bSimulate"), TEXT("StartTransform"), TEXT("WarmupSeconds") })
+			{
+				const FProperty* Field = Options->FindPropertyByName(FieldName);
+				if (!TestNotNull(FString::Printf(TEXT("%s is a reflected field"), *FieldName.ToString()), Field))
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("%s carries PythonReadWrite"), *FieldName.ToString()), Field->HasMetaData(TEXT("PythonReadWrite")));
+			}
+		});
+
+		It(TEXT("The PIE tools and FPIESessionOptions are reachable from Python without a session"), [this]()
+		{
+			if (!IsPythonReady())
+			{
+				AddInfo(TEXT("Skipped: Python is not initialized."));
+				return;
+			}
+			if (!TestFalse(TEXT("No play session leaked from a prior test"), UEditorAppToolset::IsPIERunning()))
+			{
+				return;
+			}
+
+			// The marker file shows the statement ran: the exec path accepts a py command before Python is initialized.
+			const FString MarkerPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("EditorAppToolsetPythonProbe.txt"));
+			IFileManager::Get().Delete(*MarkerPath);
+			TestTrue(TEXT("Python exec handled"), RunPython(*FString::Printf(TEXT(
+				"import unreal; T = unreal.EditorAppToolset;"
+				" assert T.is_pie_running() is False, 'is_pie_running without a session';"
+				" r = T.stop_pie(); assert r.get_editor_property('is_complete'), 'stop_pie result incomplete';"
+				" assert 'not currently running' in r.get_editor_property('error'), 'stop_pie error text';"
+				" import unittest; tc = unittest.TestCase();"
+				" tc.assertRaises(RuntimeError, T.set_pie_paused, True); tc.assertRaises(RuntimeError, T.is_pie_paused);"
+				" r = T.step_pie_frames(1); assert r.get_editor_property('is_complete'), 'step_pie_frames result incomplete';"
+				" assert 'No play session is running' in r.get_editor_property('error'), 'step_pie_frames error text';"
+				" o = unreal.PIESessionOptions(simulate=True, warmup_seconds=0.25);"
+				" assert o.simulate and abs(o.warmup_seconds - 0.25) < 1e-6, 'PIESessionOptions keyword construction';"
+				" o.start_transform = unreal.Transform(); assert o.start_transform is not None, 'start_transform set';"
+				" open(r'%s', 'w').write('ok')"), *MarkerPath)));
+			TestTrue(TEXT("Python statement ran to its end"), IFileManager::Get().FileExists(*MarkerPath));
+			IFileManager::Get().Delete(*MarkerPath);
+		});
 	});
 }
 
