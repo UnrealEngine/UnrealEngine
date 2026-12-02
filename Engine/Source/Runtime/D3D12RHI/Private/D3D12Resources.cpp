@@ -1833,6 +1833,13 @@ void FD3D12DynamicRHI::RHIWriteResourceGPUAddresses(FRHICommandListBase& RHICmdL
 					const FD3D12RayTracingGeometry* RayTracingGeometry = ResourceCast(static_cast<const FRHIRayTracingGeometry*>(Resource));
 					AddressesPtr[ResourceIndex] = RayTracingGeometry->GetGPUVirtualAddress(GPUIndex);
 				}
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+				else if (Resource->GetType() == RRT_RayTracingOpacityMicromapArray)
+				{
+					const FD3D12OpacityMicromapArray* MicromapArray = ResourceCast(static_cast<const FRHIOpacityMicromapArray*>(Resource));
+					AddressesPtr[ResourceIndex] = MicromapArray->GetGPUVirtualAddress(GPUIndex);
+				}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 #endif
 				else
 				{

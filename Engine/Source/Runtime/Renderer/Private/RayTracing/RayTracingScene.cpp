@@ -955,12 +955,12 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 			const uint32 CompactInstancesMargin = FMath::Max(0, CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
 			const uint32 MaxNumViews = ActiveViews.GetMaxIndex();
 
-			TArray<FRHIBuffer*> ReferencedBuffers;
-			ReferencedBuffers.Reserve(PassParams->NaniteDependencies.Num());
+			TArray<FRHIResource*> ReferencedResources;
+			ReferencedResources.Reserve(PassParams->NaniteDependencies.Num());
 
 			for (const FRDGBufferAccess& BufferAccess : PassParams->NaniteDependencies)
 			{
-				ReferencedBuffers.Add(BufferAccess->GetRHI());
+				ReferencedResources.Add(BufferAccess->GetRHI());
 			}
 
 			TArray<FRayTracingSceneBuildParams> BatchedBuildParams;
@@ -1007,7 +1007,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 					}
 					
 					BuildParams.ReferencedGeometries = LayerView.InstanceStream.GetData().ReferencedGeometries;
-					BuildParams.ReferencedBuffers = ReferencedBuffers;
+					BuildParams.ReferencedResources = ReferencedResources;
 
 					RHICmdList.BindAccelerationStructureMemory(LayerView.RayTracingSceneRHI, LayerView.RayTracingSceneBufferRDG->GetRHI(), 0);
 

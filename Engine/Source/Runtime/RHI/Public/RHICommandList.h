@@ -3512,7 +3512,11 @@ public:
 		}
 		else
 		{
-			ALLOC_COMMAND(FRHICommandExecuteMultiIndirectClusterOperation)(Params);
+			FRHICommandExecuteMultiIndirectClusterOperation* Command = ALLOC_COMMAND(FRHICommandExecuteMultiIndirectClusterOperation)(Params);
+			if (Params.Resources.In.ReferencedResources.Num())
+			{
+				Command->Params.Resources.In.ReferencedResources = AllocArray(Params.Resources.In.ReferencedResources);
+			}
 			RHIThreadFence(true);
 		}
 	}
@@ -3605,7 +3609,7 @@ public:
 		}
 		else
 		{
-			// Copy the params themselves as well their ReferencedGeometries/ReferencedBuffers, if there are any.
+			// Copy the params themselves as well their ReferencedGeometries/ReferencedResources, if there are any.
 			// AllocArray() can't be used here directly, as we have to modify the params after copy.
 			size_t DataSize = sizeof(FRayTracingSceneBuildParams) * Params.Num();
 			FRayTracingSceneBuildParams* InlineParams = (FRayTracingSceneBuildParams*)Alloc(DataSize, alignof(FRayTracingSceneBuildParams));
@@ -3617,10 +3621,17 @@ public:
 					InlineParams[Index].ReferencedGeometries = AllocArray(Params[Index].ReferencedGeometries);
 				}
 
+				if (Params[Index].ReferencedResources.Num())
+				{
+					InlineParams[Index].ReferencedResources = AllocArray(Params[Index].ReferencedResources);
+				}
+
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (Params[Index].ReferencedBuffers.Num())
 				{
 					InlineParams[Index].ReferencedBuffers = AllocArray(Params[Index].ReferencedBuffers);
 				}
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			ALLOC_COMMAND(FRHICommandBuildSceneAccelerationStructures)(MakeConstArrayView(InlineParams, Params.Num()));

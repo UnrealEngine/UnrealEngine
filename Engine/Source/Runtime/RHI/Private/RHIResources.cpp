@@ -6,6 +6,7 @@
 #include "Misc/MemStack.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
+#include "RHIContext.h"
 #include "DynamicRHI.h"
 #include "RHIGlobals.h"
 #include "RHITracing.h"
@@ -699,27 +700,39 @@ bool RHIIsRayTracingGeometryBindingEquivalent(const FRayTracingGeometryInitializ
 	return true;
 }
 
-void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers)
+void FRHIRayTracingScene::SetReferencedResources(const FRayTracingSceneBuildParams& SceneBuildParams)
 {
-	ReferencedGeometries.Empty(InReferencedGeometries.Num());
+	ReferencedGeometries.Empty(SceneBuildParams.ReferencedGeometries.Num());
 
-	for (FRHIRayTracingGeometry* ReferencedGeometry : InReferencedGeometries)
+	for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
 	{
 		ReferencedGeometries.Add(ReferencedGeometry);
 	}
 
-	ReferencedBuffers.Empty(InReferencedBuffers.Num());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ReferencedResources.Empty(SceneBuildParams.ReferencedResources.Num() + SceneBuildParams.ReferencedBuffers.Num());
 
-	for (FRHIBuffer* ReferencedBuffer : InReferencedBuffers)
+	for (FRHIResource* ReferencedResource : SceneBuildParams.ReferencedResources)
 	{
-		ReferencedBuffers.Add(ReferencedBuffer);
+		ReferencedResources.Add(ReferencedResource);
 	}
 
+	for (FRHIBuffer* ReferencedBuffer : SceneBuildParams.ReferencedBuffers)
+	{
+		ReferencedResources.Add(ReferencedBuffer);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #if ENABLE_RHI_VALIDATION
-	bContainsOpacityMicromaps = InReferencedGeometries.ContainsByPredicate(
+	bContainsOpacityMicromaps = SceneBuildParams.ReferencedGeometries.ContainsByPredicate(
 		[](const FRHIRayTracingGeometry* ReferencedGeometry)
 		{
 			return ReferencedGeometry != nullptr && !ReferencedGeometry->GetInitializer().SegmentsOpacityMicromaps.IsEmpty();
+		})
+		|| SceneBuildParams.ReferencedResources.ContainsByPredicate(
+		[](const FRHIResource* ReferencedResource)
+		{
+			return ReferencedResource != nullptr && ReferencedResource->GetType() == RRT_RayTracingOpacityMicromapArray;
 		});
 #endif
 }

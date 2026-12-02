@@ -116,7 +116,6 @@ public:
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
 	using FRHIRayTracingScene::ReferencedGeometries;
-	using FRHIRayTracingScene::ReferencedBuffers;
 	using FRHIRayTracingScene::SetReferencedResources;
 
 	FMetalAccelerationStructure* GetAccelerationStructure()

@@ -2682,7 +2682,7 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 		FMetalRHIBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
 		FMetalRHIBuffer* const HitGroupContributionsBuffer = ResourceCast(SceneBuildParams.HitGroupContributionsBuffer); 
 		
-		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
+		Scene->SetReferencedResources(SceneBuildParams);
 
 		Scene->BuildAccelerationStructure(
 			*this,

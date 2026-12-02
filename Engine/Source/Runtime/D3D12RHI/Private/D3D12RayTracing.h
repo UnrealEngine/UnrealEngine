@@ -290,7 +290,7 @@ public:
 
 	using FRHIRayTracingAccelerationStructure::SizeInfo;
 	using FRHIRayTracingScene::ReferencedGeometries;
-	using FRHIRayTracingScene::ReferencedBuffers;
+	using FRHIRayTracingScene::ReferencedResources;
 	using FRHIRayTracingScene::SetReferencedResources;
 
 	uint32 NumInstances = 0;

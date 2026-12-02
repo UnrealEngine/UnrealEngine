@@ -4880,6 +4880,35 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	BufferOffset = InBufferOffset;
 }
 
+// Returns the underlying D3D12 resource that must be resident on the given GPU for a resource referenced by a scene or cluster operation.
+static inline const FD3D12Resource* GetReferencedResourceForResidency(FRHIResource* Resource, uint32 GPUIndex)
+{
+	if (Resource == nullptr)
+	{
+		return nullptr;
+	}
+
+	switch (Resource->GetType())
+	{
+	case RRT_Buffer:
+	{
+		const FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(static_cast<FRHIBuffer*>(Resource), GPUIndex);
+		return Buffer ? Buffer->GetResource() : nullptr;
+	}
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	case RRT_RayTracingOpacityMicromapArray:
+	{
+		const FD3D12OpacityMicromapArray* MicromapArray = FD3D12DynamicRHI::ResourceCast(static_cast<FRHIOpacityMicromapArray*>(Resource));
+		const FD3D12Buffer* ArrayDataBuffer = MicromapArray->GetArrayDataBuffer(GPUIndex);
+		return ArrayDataBuffer ? ArrayDataBuffer->GetResource() : nullptr;
+	}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	default:
+		checkf(false, TEXT("Unsupported referenced resource type %d for ray tracing residency."), int32(Resource->GetType()));
+		return nullptr;
+	}
+}
+
 #if ENABLE_RESIDENCY_MANAGEMENT
 void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& CommandContext)
 {
@@ -5049,16 +5078,18 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 				}
 			};
 
-		GPUState.ResourcesToMakeResident.Reset(GPUState.ResourceRefCounts.Num() + ReferencedBuffers.Num());
+		GPUState.ResourcesToMakeResident.Reset(GPUState.ResourceRefCounts.Num() + ReferencedResources.Num());
 		for (const auto& Pair : GPUState.ResourceRefCounts)
 		{
 			AddUniqueResource(Pair.Key, GPUState.ResourcesToMakeResident);
 		}
 
-		for (FRHIBuffer* ReferencedBuffer : ReferencedBuffers)
+		for (FRHIResource* ReferencedResource : ReferencedResources)
 		{
-			FD3D12Buffer* Buffer = CommandContext.RetrieveObject<FD3D12Buffer>(ReferencedBuffer);
-			AddUniqueResource(Buffer->GetResource(), GPUState.ResourcesToMakeResident);
+			if (const FD3D12Resource* Resource = GetReferencedResourceForResidency(ReferencedResource, GPUIndex))
+			{
+				AddUniqueResource(Resource, GPUState.ResourcesToMakeResident);
+			}
 		}
 
 		GPUState.DispatchResourcesToMakeResident.Reset(GPUState.DispatchResourceRefCounts.Num());
@@ -5673,7 +5704,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 		FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
 		FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
 
-		Scene->SetReferencedResources(SceneBuildParams.ReferencedGeometries, SceneBuildParams.ReferencedBuffers);
+		Scene->SetReferencedResources(SceneBuildParams);
 
 		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddDefaulted_GetRef();
 
@@ -7349,7 +7380,8 @@ FRayTracingClusterOperationSize FD3D12DynamicRHI::RHICalcRayTracingClusterOperat
 	Params.pInfo = &Info;
 
 	NvAPI_Status Result = NvAPI_D3D12_GetRaytracingMultiIndirectClusterOperationRequirementsInfo(GetAdapter().GetD3DDevice5(), &Params);
-	check(Result == NVAPI_OK);
+	checkf(Result == NVAPI_OK, TEXT("NvAPI_D3D12_GetRaytracingMultiIndirectClusterOperationRequirementsInfo failed with status %d (operation type %d, mode %d, flags 0x%x, max arg count %u)."),
+		int32(Result), int32(Inputs.type), int32(Inputs.mode), uint32(Inputs.flags), Inputs.maxArgCount);
 
 	FRayTracingClusterOperationSize Size = {};
 	Size.ResultMaxSizeInBytes = Info.resultDataMaxSizeInBytes;
@@ -7444,14 +7476,23 @@ void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTra
 	UpdateResidency(InDescriptors->GetResource());
 
 	// Update residency for additional resources used by the command (e.g. referenced by descriptor VAs)
-	for (FRHIBuffer* InAdditionalResource : Params.Resources.In.AdditionalResources)
+	for (FRHIResource* InReferencedResource : Params.Resources.In.ReferencedResources)
 	{
-		FD3D12Buffer* Resource = FD3D12DynamicRHI::ResourceCast(InAdditionalResource, GetGPUIndex());
-		if (Resource)
+		if (const FD3D12Resource* Resource = GetReferencedResourceForResidency(InReferencedResource, GetGPUIndex()))
 		{
-			UpdateResidency(Resource->GetResource());
+			UpdateResidency(Resource);
 		}
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (FRHIBuffer* InAdditionalResource : Params.Resources.In.AdditionalResources)
+	{
+		if (const FD3D12Resource* Resource = GetReferencedResourceForResidency(InAdditionalResource, GetGPUIndex()))
+		{
+			UpdateResidency(Resource);
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UpdateResidency(InScratch->GetResource());
 	UpdateResidency(InOutAddresses->GetResource());
@@ -7494,7 +7535,8 @@ void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTra
 
 	// Execute the Cluster Operation
 	NvAPI_Status Result = NvAPI_D3D12_RaytracingExecuteMultiIndirectClusterOperation(GraphicsCommandList4().Get(), &ClusterOpParams);
-	check(Result == NVAPI_OK);
+	checkf(Result == NVAPI_OK, TEXT("NvAPI_D3D12_RaytracingExecuteMultiIndirectClusterOperation failed with status %d (operation type %d, mode %d, flags 0x%x, max arg count %u)."),
+		int32(Result), int32(Inputs.type), int32(Inputs.mode), uint32(Inputs.flags), Inputs.maxArgCount);
 
 	// Wait for the cluster ops to finish
 	AddGlobalBarrier(ED3D12Access::UAVCompute, ED3D12Access::UAVCompute);

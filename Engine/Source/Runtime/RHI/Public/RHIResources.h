@@ -4343,6 +4343,8 @@ protected:
 	FRayTracingGeometryInitializer Initializer = {};
 };
 
+struct FRayTracingSceneBuildParams;
+
 /** Top level ray tracing acceleration structure (contains instances of meshes). */
 class FRHIRayTracingScene
 	: public FRHIRayTracingAccelerationStructure
@@ -4355,15 +4357,15 @@ public:
 	virtual const FRayTracingSceneInitializer& GetInitializer() const = 0;
 
 protected:
-	RHI_API void SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers);
+	RHI_API void SetReferencedResources(const FRayTracingSceneBuildParams& SceneBuildParams);
 
 	// Unique list of geometries referenced by all instances in this scene.
 	// Any referenced geometry is kept alive while the scene is alive.
 	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
 
-	// Unique list of buffers referenced by all instances in this scene.
-	// Any referenced buffer is kept alive while the scene is alive.
-	TArray<TRefCountPtr<FRHIBuffer>> ReferencedBuffers;
+	// Unique list of resources referenced by all instances in this scene.
+	// Any referenced resource is kept alive while the scene is alive.
+	TArray<TRefCountPtr<FRHIResource>> ReferencedResources;
 };
 
 struct FRayTracingClusterOperationSize

@@ -3724,9 +3724,13 @@ namespace Nanite
 					OpParams.Resources.Out.Sizes = PassParams->CLASSizesBuffer->GetRHI();
 					OpParams.Resources.Out.AccelerationStructures = PassParams->CLASBuffer->GetRHI();
 
-					OpParams.Resources.In.AdditionalResources.Add(PassParams->VertexBuffer->GetRHI());
-					OpParams.Resources.In.AdditionalResources.Add(PassParams->IndexBuffer->GetRHI());
-					OpParams.Resources.In.AdditionalResources.Add(PassParams->GeometryIndexAndFlagsBuffer->GetRHI());
+					FRHIResource* ReferencedResources[] =
+					{
+						PassParams->VertexBuffer->GetRHI(),
+						PassParams->IndexBuffer->GetRHI(),
+						PassParams->GeometryIndexAndFlagsBuffer->GetRHI(),
+					};
+					OpParams.Resources.In.ReferencedResources = ReferencedResources;
 
 					RHICmdList.ExecuteMultiIndirectClusterOperation(OpParams);
 				});
@@ -3804,8 +3808,12 @@ namespace Nanite
 					OpParams.Resources.InOut.Addresses = PassParams->DstAddressesBuffer->GetRHI();
 					//OpParams.Resources.Out.Sizes = PassParams->CLASSizesBuffer->GetRHI();
 
-					OpParams.Resources.In.AdditionalResources.Add(PassParams->StagingBuffer->GetRHI());
-					OpParams.Resources.In.AdditionalResources.Add(PassParams->DstBuffer->GetRHI());
+					FRHIResource* ReferencedResources[] =
+					{
+						PassParams->StagingBuffer->GetRHI(),
+						PassParams->DstBuffer->GetRHI(),
+					};
+					OpParams.Resources.In.ReferencedResources = ReferencedResources;
 
 					RHICmdList.ExecuteMultiIndirectClusterOperation(OpParams);
 				});
@@ -5178,8 +5186,12 @@ namespace Nanite
 						OpParams.Resources.Out.Sizes = PassParams->BLASSizesBuffer->GetRHI();
 						OpParams.Resources.Out.AccelerationStructures = PassParams->BLASStagingBuffer->GetRHI();
 
-						OpParams.Resources.In.AdditionalResources.Add(PassParams->CLASAddressesBuffer->GetRHI());
-						OpParams.Resources.In.AdditionalResources.Add(PassParams->CLASBuffer->GetRHI());
+						FRHIResource* ReferencedResources[] =
+						{
+							PassParams->CLASAddressesBuffer->GetRHI(),
+							PassParams->CLASBuffer->GetRHI(),
+						};
+						OpParams.Resources.In.ReferencedResources = ReferencedResources;
 
 						RHICmdList.ExecuteMultiIndirectClusterOperation(OpParams);
 					});
@@ -5274,8 +5286,12 @@ namespace Nanite
 
 						OpParams.Resources.InOut.Addresses = PassParams->DstAddressesBuffer->GetRHI();
 
-						OpParams.Resources.In.AdditionalResources.Add(PassParams->StagingBuffer->GetRHI());
-						OpParams.Resources.In.AdditionalResources.Add(PassParams->DstBuffer->GetRHI());
+						FRHIResource* ReferencedResources[] =
+						{
+							PassParams->StagingBuffer->GetRHI(),
+							PassParams->DstBuffer->GetRHI(),
+						};
+						OpParams.Resources.In.ReferencedResources = ReferencedResources;
 
 						RHICmdList.ExecuteMultiIndirectClusterOperation(OpParams);
 					});

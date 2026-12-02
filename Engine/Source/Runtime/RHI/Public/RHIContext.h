@@ -689,11 +689,23 @@ struct FRayTracingSceneBuildParams
 	// Any referenced geometry is kept alive while the scene is alive.
 	TConstArrayView<FRHIRayTracingGeometry*> ReferencedGeometries;
 
-	// Unique list of buffers referenced by instances in this scene.
-	// Any referenced buffer is kept alive while the scene is alive.
+	// Unique list of resources referenced by instances in this scene.
+	// Any referenced resource is kept alive and resident.
+	TConstArrayView<FRHIResource*> ReferencedResources;
+
+	UE_DEPRECATED(6.0, "Use ReferencedResources instead.")
 	TConstArrayView<FRHIBuffer*> ReferencedBuffers;
 
 	EAccelerationStructureBuildMode BuildMode = EAccelerationStructureBuildMode::Build;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingSceneBuildParams() = default;
+	FRayTracingSceneBuildParams(const FRayTracingSceneBuildParams&) = default;
+	FRayTracingSceneBuildParams(FRayTracingSceneBuildParams&&) = default;
+	FRayTracingSceneBuildParams& operator=(const FRayTracingSceneBuildParams&) = default;
+	FRayTracingSceneBuildParams& operator=(FRayTracingSceneBuildParams&&) = default;
+	~FRayTracingSceneBuildParams() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FRayTracingClusterOperationParams
@@ -714,8 +726,21 @@ struct FRayTracingClusterOperationParams
 			FRHIBuffer* ResultCount = nullptr;				// The number of AS to build, instantiate, or move
 			FRHIBuffer* Descriptors = nullptr;				// Array of descriptors
 			FRHIBuffer* Scratch = nullptr;					// Scratch memory
+			
+			// List of additional resources that need to be resident for this operation
+			TConstArrayView<FRHIResource*> ReferencedResources;
 
-			FAdditionalResourcesArray AdditionalResources;	// List of additional resources that need to be resident for this operation
+			UE_DEPRECATED(6.0, "Use ReferencedResources instead.")
+			FAdditionalResourcesArray AdditionalResources;
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInResources() = default;
+			FInResources(const FInResources&) = default;
+			FInResources(FInResources&&) = default;
+			FInResources& operator=(const FInResources&) = default;
+			FInResources& operator=(FInResources&&) = default;
+			~FInResources() = default;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		} In;
 
 		struct FInOutResources
