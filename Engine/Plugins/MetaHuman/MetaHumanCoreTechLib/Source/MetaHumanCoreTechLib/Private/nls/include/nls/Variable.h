@@ -36,6 +36,15 @@ public:
         : Variable(outputDimension, outputDimension)
     {}
 
+    //! Initial value with an update dimension that differs from its size; the value is stored as is (no manifold projection).
+    Variable(const Vector<T>& vector, int updateDimension)
+        : m_outputDimension(int(vector.size()))
+        , m_updateDimension(updateDimension)
+        , m_constant(false)
+        , m_value(vector)
+        , m_cachedLocalJacobian()
+    {}
+
     virtual ~Variable() = default;
 
     //! accept copy and move constructor as we are not duplicating the objects this way

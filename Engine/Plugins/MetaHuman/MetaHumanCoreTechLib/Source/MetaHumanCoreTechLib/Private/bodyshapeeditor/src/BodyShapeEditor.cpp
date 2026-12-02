@@ -3061,7 +3061,7 @@ DiffDataMatrix<float, 2, -1> ProjectPinhole(const DiffDataMatrix<float, 3, -1>& 
     DiffScalar<float> cx = ExtractScalar<float>(intr, 1);
     DiffScalar<float> cy = ExtractScalar<float>(intr, 2);
     std::vector<DiffScalar<float>> out;
-    out.reserve(static_cast<size_t>(2 * M));
+    out.reserve(2 * static_cast<size_t>(M));
     for (int i = 0; i < M; ++i)
     {
         DiffScalar<float> X = ExtractScalar<float>(camPts, 3 * i + 0);
