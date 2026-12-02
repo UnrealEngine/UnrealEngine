@@ -61,18 +61,34 @@ log<native><public> := class:
     Duration<native><epic_internal>:float = -1.0
 
     @doc("Print `Message` using the given log level.")
-    (log:)Print<public>(Message:string, ?Level:log_level = DefaultLevel)<computes><predicts>:void=PrivatePrintImpl(Message, Level)
+    (log:)Print<public>(Message:string, ?Level:log_level = DefaultLevel)<computes><predicts>:void=PrivatePrintWithContextImpl(Message, Level, false)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Print `Message` using the given log level. When possible, the Visual Logger records this output on {
+         }the debug track of `Context`.")
+    (log:)Print<public>(Context:comparable, Message:string, ?Level:log_level = DefaultLevel)<computes><predicts>:void=PrivatePrintWithContextImpl(Message, Level, option{Context})
 
     @doc("Print `Message` using the given log level.")
-    (log:)Print<epic_internal>(Message:message, ?Level:log_level = DefaultLevel)<reads>:void=PrivatePrintImpl(Localize(Message), Level)
+    (log:)Print<epic_internal>(Message:message, ?Level:log_level = DefaultLevel)<reads>:void=PrivatePrintWithContextImpl(Localize(Message), Level, false)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Print `Message` using the given log level. When possible, the Visual Logger records this output on {
+         }the debug track of `Context`.")
+    (log:)Print<epic_internal>(Context:comparable, Message:message, ?Level:log_level = DefaultLevel)<reads>:void=PrivatePrintWithContextImpl(Localize(Message), Level, option{Context})
 
     @doc("Print `Message` diagnostic using the given log level.")
-    (log:)Print<public>(Message:diagnostic, ?Level:log_level = DefaultLevel)<computes>:void=PrivatePrintImpl(Message.String, Level)
+    (log:)Print<public>(Message:diagnostic, ?Level:log_level = DefaultLevel)<computes>:void=PrivatePrintWithContextImpl(Message.String, Level, false)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Print `Message` diagnostic using the given log level. When possible, the Visual Logger records {
+         }this output on the debug track of `Context`.")
+    (log:)Print<public>(Context:comparable, Message:diagnostic, ?Level:log_level = DefaultLevel)<computes>:void=PrivatePrintWithContextImpl(Message.String, Level, option{Context})
 
     @doc("Prints the current script call stack using the given log level.")
     PrintCallStack<native><public>(?Level:log_level = DefaultLevel)<computes>:void
 
-    # This implements both the string and diagnostic Print methods.
+    # This implements the string, message and diagnostic Print methods.
     # Since it will receive the contents of the opaque diagnostic messages as a string, it needs to be private/final to ensure user-defined subclasses of log
     # can't inspect the contents of diagnostic messages as a string.
-    PrivatePrintImpl<native><private><final>(Message:string, Level:log_level)<computes><predicts>:void
+    # The parameter is not named `Context` because that name is reserved in the generated native thunk.
+    PrivatePrintWithContextImpl<native><private><final>(Message:string, Level:log_level, ContextObject:?comparable)<computes><predicts>:void

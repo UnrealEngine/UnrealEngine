@@ -5,9 +5,11 @@
 #include "Colors/VerseColor.h"
 #include "Components/LineBatchComponent.h"
 #include "Diagnostics/ControllerComponentDebugDraw.h"
+#include "Diagnostics/DiagnosticsLog.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "VerseStm.h"
+#include "VerseValue.h"
 
 #include "Temporary.Diagnostics.debug_draw_duration_policy.gen.h"
 #include "Temporary.Diagnostics.debug_draw_duration_policy.gen.ipp"
@@ -26,12 +28,7 @@ namespace verse
 	using namespace Colors;
 	namespace DebugDraw
 	{
-		constexpr double DefaultFiniteDrawDuration = 5.0f;
 		constexpr double DefaultSingleFrameDrawDuration = 0.f;
-		constexpr double DefaultDrawSize = 100.0f;
-		constexpr double DefaultThickness = 0.0f;
-		constexpr Edebug_draw_duration_policy DefaultDrawDurationPolicy = Edebug_draw_duration_policy::FiniteDuration;
-		static const FColor DefaultDrawColor = FColor::Yellow;
 
 		int32 FramesBetweenRateLimitMessage = 45;
 		static FAutoConsoleVariableRef CVarFramesBetweenRateLimitMessage(TEXT("VerseDebugDraw.FramesBetweenRateLimitMessage")
@@ -49,9 +46,43 @@ namespace verse
 			, TEXT("DebugDraw primitives are also traced and can be visualized by a remote RewindDebugger"));
 	}
 
-	const UObject* debug_draw::GetDebugOwnerObject() const
+	const UObject* debug_draw::GetDebugOwnerObject(TOptional<FVerseValue> const& ContextObject) const
 	{
-		return (DebugDraw::bEnableTraceForRemoteDebugging && Scope.IsValid() ? Scope.Pin()->GetWorldContext() : nullptr);
+		if (!DebugDraw::bEnableTraceForRemoteDebugging)
+		{
+			return nullptr;
+		}
+		if (ContextObject.IsSet())
+		{
+			// A context that is not an object has no debug track of its own.
+			if (const UObject* ContextOwner = ContextObject.GetValue().ExtractUObject())
+			{
+				return ContextOwner;
+			}
+		}
+		return GetScopeWorldContext();
+	}
+
+	const UObject* debug_draw::GetScopeWorldContext() const
+	{
+		if (const TSharedPtr<FContentScope> PinnedScope = Scope.Pin())
+		{
+			return PinnedScope->GetWorldContext();
+		}
+		// Scope is only set when the first ExecuteForEachPlayerOnCommit commits: until then, use the active content scope, as that function does.
+		return FContentScopeGuard::IsActive() ? FContentScopeGuard::GetActiveScope()->GetWorldContext() : nullptr;
+	}
+
+	void debug_draw::RecordOnCommit(const UObject& DebugOwner, TFunction<void(const UObject* CommittedDebugOwner)> RecordFunction) const
+	{
+		// The fallback owner is read now and held weakly: the content scope can be gone when the transaction commits.
+		::Verse::Stm::OnCommit([WeakDebugOwner = TWeakObjectPtr<const UObject>(&DebugOwner), WeakFallbackDebugOwner = TWeakObjectPtr<const UObject>(GetScopeWorldContext()), RecordFunction = MoveTemp(RecordFunction)]()
+		{
+			if (const UObject* CommittedDebugOwner = DiagnosticUtils::ResolveVisualLogOwner(WeakDebugOwner.Get(), WeakFallbackDebugOwner.Get()))
+			{
+				RecordFunction(CommittedDebugOwner);
+			}
+		});
 	}
 
 	void debug_draw::ExecuteForEachPlayerOnCommit(TFunction<void(UControllerComponentDebugDraw&)> Function, const bool bCreateComponents)
@@ -148,32 +179,34 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawSphere(FVVector3 const& Center, TOptional<double> const& Radius, TOptional<color> const& InColor, TOptional<int64> const& NumSegments, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawSphereImpl(FVVector3 const& Center, TOptional<FVerseValue> const& ContextObject, double Radius, color const& InColor, int64 NumSegments, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_SPHERE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Center), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [SphereCenter = VerseSpatialMath::ToFVector(Center), SphereRadius = Radius, Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_SPHERE(CommittedDebugOwner, LogVerseFramework, Display, SphereCenter, SphereRadius, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 		ExecuteForEachPlayerOnCommit([
 			SphereCenter = VerseSpatialMath::ToFVector(Center), 
-			SphereRadius = Radius.Get(DebugDraw::DefaultDrawSize),
-			SphereSegments = NumSegments.Get(12),
+			SphereRadius = Radius,
+			SphereSegments = NumSegments,
 			bPersistentLines, 
 			Color,
-			SphereThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			SphereThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -182,33 +215,35 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawCylinder(FVVector3 const& Start, FVVector3 const& End, TOptional<int64> const& NumSegments, TOptional<double> const& Radius, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawCylinderImpl(FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, int64 NumSegments, double Radius, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_CYLINDER(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Radius.Get(DebugDraw::DefaultDrawSize), Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [CylinderStart = VerseSpatialMath::ToFVector(Start), CylinderEnd = VerseSpatialMath::ToFVector(End), CylinderRadius = Radius, Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_CYLINDER(CommittedDebugOwner, LogVerseFramework, Display, CylinderStart, CylinderEnd, CylinderRadius, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 		ExecuteForEachPlayerOnCommit([
 			CylinderStart = VerseSpatialMath::ToFVector(Start),
 			CylinderEnd = VerseSpatialMath::ToFVector(End), 
-			CylinderRadius = Radius.Get(DebugDraw::DefaultDrawSize),
-			CylinderSegments = NumSegments.Get(12),
+			CylinderRadius = Radius,
+			CylinderSegments = NumSegments,
 			bPersistentLines, 
 			Color,
-			CylinderThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			CylinderThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -217,37 +252,39 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawCone(FVVector3 const& Origin, FVVector3 const& Direction, TOptional<double> const& Height, TOptional<int64> const& NumSides,
-						TOptional<double> const& AngleWidthRadians, TOptional<double> const& AngleHeightRadians, TOptional<color> const& InColor,
-						TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawConeImpl(FVVector3 const& Origin, FVVector3 const& Direction, TOptional<FVerseValue> const& ContextObject, double Height, int64 NumSides,
+						double AngleWidthRadians, double AngleHeightRadians, color const& InColor,
+						double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_CONE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Origin), VerseSpatialMath::ToFVector(Direction), Height.Get(DebugDraw::DefaultDrawSize), AngleWidthRadians.Get(UE_PI / 4.f), Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [ConeOrigin = VerseSpatialMath::ToFVector(Origin), ConeDirection = VerseSpatialMath::ToFVector(Direction), ConeHeight = Height, ConeAngleWidth = AngleWidthRadians, Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_CONE(CommittedDebugOwner, LogVerseFramework, Display, ConeOrigin, ConeDirection, ConeHeight, ConeAngleWidth, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 		ExecuteForEachPlayerOnCommit([
 			ConeOrigin = VerseSpatialMath::ToFVector(Origin),
 			ConeDirection = VerseSpatialMath::ToFVector(Direction), 
-			ConeHeight = Height.Get(DebugDraw::DefaultDrawSize),
-			ConeNumSides = NumSides.Get(12),
-			ConeAngleWidth = AngleWidthRadians.Get(UE_PI / 4.f),
-			ConeAngleHeight = AngleHeightRadians.Get(UE_PI / 4.f),
+			ConeHeight = Height,
+			ConeNumSides = NumSides,
+			ConeAngleWidth = AngleWidthRadians,
+			ConeAngleHeight = AngleHeightRadians,
 			bPersistentLines, 
 			Color,
-			ConeThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			ConeThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -256,24 +293,27 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawBox(FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVVector3> const& InExtent, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawBoxImpl(FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVerseValue> const& ContextObject, FVVector3 const& InExtent, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const FVector Extent = InExtent.IsSet() ? VerseSpatialMath::ToFVector(InExtent.GetValue()) : FVector(DebugDraw::DefaultDrawSize,DebugDraw::DefaultDrawSize,DebugDraw::DefaultDrawSize );
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		// An extent is a size, not a direction: ToFVector negates Left, which would give a box whose Min.Y is above its Max.Y.
+		const FVector Extent = VerseSpatialMath::ToFVector(InExtent).GetAbs();
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
 			const FBox Box(VerseSpatialMath::ToFVector(Center) - Extent, VerseSpatialMath::ToFVector(Center) + Extent);
-			UE_VLOG_OBOX(DebugOwner, LogVerseFramework, Display, Box, Rotation.Quaternion.ToMatrix(), Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [Box, BoxMatrix = Rotation.Quaternion.ToMatrix(), Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_OBOX(CommittedDebugOwner, LogVerseFramework, Display, Box, BoxMatrix, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -283,7 +323,7 @@ namespace verse
 			Rotation,
 			bPersistentLines, 
 			Color,
-			BoxThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			BoxThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -292,33 +332,35 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawCapsule(FVVector3 const& Center, FVRotation const& Rotation, TOptional<double> const& Height, TOptional<double> const& Radius, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawCapsuleImpl(FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVerseValue> const& ContextObject, double Height, double Radius, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_CAPSULE(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Center), Height.Get(DebugDraw::DefaultDrawSize) * 0.5f, Radius.Get(25.f), Rotation.Quaternion, Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [CapsuleCenter = VerseSpatialMath::ToFVector(Center), CapsuleHalfHeight = Height * 0.5f, CapsuleRadius = Radius, CapsuleRotation = Rotation.Quaternion, Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_CAPSULE(CommittedDebugOwner, LogVerseFramework, Display, CapsuleCenter, CapsuleHalfHeight, CapsuleRadius, CapsuleRotation, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 		ExecuteForEachPlayerOnCommit([
 			CapsuleCenter = VerseSpatialMath::ToFVector(Center), 
-			CapsuleHeight = Height.Get(DebugDraw::DefaultDrawSize) * 0.5f,
-			CapsuleRadius = Radius.Get(25.f),
+			CapsuleHeight = Height * 0.5f,
+			CapsuleRadius = Radius,
 			Rotation,
 			bPersistentLines, 
 			Color,
-			CapsuleThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			CapsuleThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -327,22 +369,24 @@ namespace verse
 		});
 	}
 	
-	void debug_draw::DrawLine(FVVector3 const& Start, FVVector3 const& End, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawLineImpl(FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_SEGMENT_THICK(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Thickness.Get(DebugDraw::DefaultThickness), TEXT(""));
+			RecordOnCommit(*DebugOwner, [LineStart = VerseSpatialMath::ToFVector(Start), LineEnd = VerseSpatialMath::ToFVector(End), Color, LineThickness = Thickness](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_SEGMENT_THICK(CommittedDebugOwner, LogVerseFramework, Display, LineStart, LineEnd, Color, LineThickness, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -351,7 +395,7 @@ namespace verse
 			LineEnd = VerseSpatialMath::ToFVector(End), 
 			bPersistentLines, 
 			Color,
-			LineThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			LineThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -360,22 +404,24 @@ namespace verse
 		});
 	}
 	
-	void debug_draw::DrawPoint(FVVector3 const& Position, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawPointImpl(FVVector3 const& Position, TOptional<FVerseValue> const& ContextObject, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_LOCATION(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Position), Thickness.Get(DebugDraw::DefaultThickness), Color, TEXT(""));
+			RecordOnCommit(*DebugOwner, [PointPosition = VerseSpatialMath::ToFVector(Position), PointThickness = Thickness, Color](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_LOCATION(CommittedDebugOwner, LogVerseFramework, Display, PointPosition, PointThickness, Color, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
@@ -383,7 +429,7 @@ namespace verse
 			PointPosition = VerseSpatialMath::ToFVector(Position), 
 			bPersistentLines, 
 			Color,
-			PointThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			PointThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -392,32 +438,34 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawArrow(FVVector3 const& Start, FVVector3 const& End, TOptional<double> const& Size, TOptional<color> const& InColor, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration)
+	void debug_draw::DrawArrowImpl(FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, double Size, color const& InColor, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive() || UpdateAndCheckIfBelowRateLimit())
 		{
 			return;
 		}
 		
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentLines = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? DebugDraw::DefaultSingleFrameDrawDuration : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_ARROW_MAG(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(Start), VerseSpatialMath::ToFVector(End), Color, Size.Get(25.f), TEXT(""));
+			RecordOnCommit(*DebugOwner, [ArrowStart = VerseSpatialMath::ToFVector(Start), ArrowEnd = VerseSpatialMath::ToFVector(End), Color, ArrowSize = Size](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_ARROW_MAG(CommittedDebugOwner, LogVerseFramework, Display, ArrowStart, ArrowEnd, Color, ArrowSize, TEXT(""));
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 		ExecuteForEachPlayerOnCommit([
 			ArrowStart = VerseSpatialMath::ToFVector(Start),
 			ArrowEnd = VerseSpatialMath::ToFVector(End),
-			ArrowSize = Size.Get(25.f),
+			ArrowSize = Size,
 			bPersistentLines, 
 			Color,
-			ArrowThickness = Thickness.Get(DebugDraw::DefaultThickness),
+			ArrowThickness = Thickness,
 			Duration,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
@@ -426,21 +474,23 @@ namespace verse
 		});
 	}
 
-	void debug_draw::DrawText(string const& InText, FVVector3 const& InPosition, TOptional<color> const& InColor, TOptional<Edebug_draw_duration_policy> const& InDrawDurationPolicy, TOptional<double> const& InDuration, TOptional<double> const& InFontScale, TOptional<bool> const& InDrawDropShadow)
+	void debug_draw::DrawTextImpl(string const& InText, FVVector3 const& InPosition, TOptional<FVerseValue> const& ContextObject, color const& InColor, Edebug_draw_duration_policy DrawDurationPolicy, double InDuration, double InFontScale, bool InDrawDropShadow)
 	{
 		if (!UControllerComponentDebugDraw::IsDebugDrawActive())
 		{
 			return;
 		}
-		const Edebug_draw_duration_policy DrawDurationPolicy = InDrawDurationPolicy.Get(DebugDraw::DefaultDrawDurationPolicy);
 		const bool bPersistentText = DrawDurationPolicy == Edebug_draw_duration_policy::Persistent;
-		const FColor Color = InColor.IsSet() ? ToFColor(InColor.GetValue()) : DebugDraw::DefaultDrawColor;
-		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? 0.f : InDuration.Get(DebugDraw::DefaultFiniteDrawDuration);
+		const FColor Color = ToFColor(InColor);
+		const float Duration = DrawDurationPolicy == Edebug_draw_duration_policy::SingleFrame ? 0.f : InDuration;
 
 #if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
-		if (const UObject* DebugOwner = GetDebugOwnerObject())
+		if (const UObject* DebugOwner = GetDebugOwnerObject(ContextObject))
 		{
-			UE_VLOG_WORLDTEXT(DebugOwner, LogVerseFramework, Display, VerseSpatialMath::ToFVector(InPosition), Color, TEXT("%s"), *VerseStringToFString(InText));
+			RecordOnCommit(*DebugOwner, [TextPosition = VerseSpatialMath::ToFVector(InPosition), Color, Text = VerseStringToFString(InText)](const UObject* CommittedDebugOwner)
+			{
+				UE_VLOG_WORLDTEXT(CommittedDebugOwner, LogVerseFramework, Display, TextPosition, Color, TEXT("%s"), *Text);
+			});
 		}
 #endif // UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 
@@ -450,8 +500,8 @@ namespace verse
 			Color,
 			Duration,
 			bPersistentText,
-			bDrawShadow = InDrawDropShadow.Get(false),
-			FontScale = InFontScale.Get(1.f),
+			bDrawShadow = InDrawDropShadow,
+			FontScale = InFontScale,
 			ChannelID = GetChannelID(),
 			InstanceID = GetUniqueID()] (UControllerComponentDebugDraw& DebugDrawComponent)
 		{

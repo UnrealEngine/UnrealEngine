@@ -45,6 +45,18 @@ FLogCategoryBase& DiagnosticUtils::GetVersePrintLogCategoryForTests()
 }
 #endif
 
+const UObject* DiagnosticUtils::ResolveVisualLogOwner(const UObject* ContextOwner, const UObject* FallbackOwner)
+{
+	// The Visual Logger needs a world to record on. Only the object's own world counts: an entity that is not in the scene
+	// has none, even when its outer has one. IsSimulating() is not used because, while a component is added at runtime to a
+	// simulating entity, it reports the reentrance state (Initializing, AddingToScene) and is false.
+	if (ContextOwner == nullptr || ContextOwner->GetWorld() == nullptr)
+	{
+		return FallbackOwner;
+	}
+	return ContextOwner;
+}
+
 DECLARE_STATS_GROUP(TEXT("Verse Diagnostics"), STATGROUP_VerseDiagnostics, STATCAT_Advanced);
 
 DECLARE_CYCLE_STAT(TEXT("Verse Diagnostic Log Time"), STAT_VerseDiagnosticLogTime, STATGROUP_VerseDiagnostics);
@@ -331,14 +343,14 @@ namespace verse
 				return FText::FromString(MessageString);
 			}
 
-			void Log(Elog_level vLogLevel, FStringView ChannelName, TSharedPtr<bool> RollbackFlag, FStringView Message, const UObject* WorldContext)
+			void Log(Elog_level vLogLevel, FStringView ChannelName, TSharedPtr<bool> RollbackFlag, FStringView Message, const UObject* WorldContext, const UObject* ExplicitLogOwner = nullptr)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogTime);
 
 				FLogLineBuilder Builder;
 				FStringView FormattedView = FormatLogEntry(Builder, ChannelName, Message);
 
-				auto VerseUELogFn = [vLogLevel, Message = FString(FormattedView), WeakWorldContext = TWeakObjectPtr(WorldContext)](bool bRollbackPrefix) mutable
+				auto VerseUELogFn = [vLogLevel, Message = FString(FormattedView), WeakWorldContext = TWeakObjectPtr(WorldContext), WeakExplicitLogOwner = TWeakObjectPtr(ExplicitLogOwner)](bool bRollbackPrefix) mutable
 				{
 					SCOPE_CYCLE_COUNTER(STAT_VerseDiagnosticLogTime_CommitEngineLog);
 					#define DIAGNOSTICS_UELOGF(LogOwner, CategoryName, Verbosity, Format, ...)\
@@ -354,23 +366,23 @@ namespace verse
 						}
 
 					const TCHAR* Prefix = bRollbackPrefix ? *RolledBackPrefix : TEXT("");
-					const UObject* WorldContext = WeakWorldContext.Get();
+					const UObject* LogOwner = DiagnosticUtils::ResolveVisualLogOwner(WeakExplicitLogOwner.Get(), WeakWorldContext.Get());
 					switch (vLogLevel)
 					{
 						case Elog_level::Debug:
-							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, VeryVerbose, "%ls%ls", Prefix, *Message);
+							DIAGNOSTICS_UELOGF(LogOwner, LogVerse, VeryVerbose, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Verbose:
-							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Verbose, "%ls%ls", Prefix, *Message);
+							DIAGNOSTICS_UELOGF(LogOwner, LogVerse, Verbose, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Normal:
-							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Log, "%ls%ls", Prefix, *Message);
+							DIAGNOSTICS_UELOGF(LogOwner, LogVerse, Log, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Warning:
-							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Warning, "%ls%ls", Prefix, *Message);
+							DIAGNOSTICS_UELOGF(LogOwner, LogVerse, Warning, "%ls%ls", Prefix, *Message);
 							break;
 						case Elog_level::Error:
-							DIAGNOSTICS_UELOGF(WorldContext, LogVerse, Error, "%ls%ls", Prefix, *Message);
+							DIAGNOSTICS_UELOGF(LogOwner, LogVerse, Error, "%ls%ls", Prefix, *Message);
 							break;
 					}
 					#undef DIAGNOSTICS_UELOGF
@@ -443,7 +455,12 @@ namespace verse
 
 	} // namespace Diagnostics::Utils
 
-	void log::PrivatePrintImpl(verse::string const& Message, Elog_level Level)
+	void log::PrivatePrintWithContextImpl(verse::string const& Message, Elog_level Level, TOptional<FVerseValue> const& ContextObject)
+	{
+		PrintInternal(Message, Level, ContextObject.IsSet() ? ContextObject.GetValue().ExtractUObject() : nullptr);
+	}
+
+	void log::PrintInternal(verse::string const& Message, Elog_level Level, const UObject* ExplicitLogOwner)
 	{
 		// Since printing can be relatively slow, printing in a loop can cause the hang timer to trip long before the BPVM execution limit does.
 		// To mitigate this, poll the execution time during logging to try to raise a runtime error due to execution time before the BPVM execution time limit trips.
@@ -460,10 +477,11 @@ namespace verse
 		MessageBuilder.Append(Message);
 		TSharedPtr<bool> RollbackFlag = verse::Diagnostics::Utils::CreateRollbackFlag();
 
-		const UObject* WorldContext = FContentScopeGuard::IsActive() ? FContentScopeGuard::GetActiveScope().Get().GetWorldContext() : nullptr;
+		// The scope world context is read now: the content scope may no longer be active when the transaction completes.
+		const UObject* ScopeWorldContext = FContentScopeGuard::IsActive() ? FContentScopeGuard::GetActiveScope().Get().GetWorldContext() : nullptr;
 		FNameBuilder ChannelName;
 		Diagnostics::Utils::GetSafeChannelName(ChannelName, Channel);
-		Diagnostics::Utils::Log(Level, ChannelName, RollbackFlag, MessageBuilder, WorldContext);
+		Diagnostics::Utils::Log(Level, ChannelName, RollbackFlag, MessageBuilder, ScopeWorldContext, ExplicitLogOwner);
 
 		if (Duration > 0.0)
 		{

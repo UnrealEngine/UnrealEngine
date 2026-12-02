@@ -42,7 +42,8 @@ debug_draw_channel<native><public> := class<abstract>(){}
 DefaultDebugDrawColor<internal> : color = NamedColors.Yellow
 DefaultDebugDrawDurationPolicy<internal> : debug_draw_duration_policy = debug_draw_duration_policy.FiniteDuration
 DefaultDebugDrawDuration<internal> : float = 5.0
-DefaultDebugDrawSize<internal> : float = 10.0
+# Default size of the shapes drawn by the debug_draw functions.
+DefaultDebugDrawSize<internal> : float = 100.0
 DefaultDebugDrawThickness<internal> : float = 0.0
 DefaultDebugTextFontScale<internal> : float = 1.0
 
@@ -65,65 +66,148 @@ debug_draw<native><public> := class:
     Clear<native><public>()<transacts>:void
 
     @doc("Draws a sphere at the named location, and using the provided draw parameters.")
-    DrawSphere<native><public>(Center:vector3, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?NumSegments:int = 12, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawSphere<public>(Center:vector3, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?NumSegments:int = 12, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawSphereImpl(Center, false, Radius, Color, NumSegments, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a sphere at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawSphere<public>(Context:comparable, Center:vector3, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?NumSegments:int = 12, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawSphereImpl(Center, option{Context}, Radius, Color, NumSegments, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a sphere at the named location, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawSphere` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawSphere<public>(Center:SpatialMath.vector3, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?NumSegments:int = 12, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void = 
-        DrawSphere(SpatialMath.FromVector3(Center), ?Radius:=Radius, ?Color:=Color, ?NumSegments:=NumSegments, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration )
+        DrawSphereImpl(SpatialMath.FromVector3(Center), false, Radius, Color, NumSegments, Thickness, DrawDurationPolicy, Duration)
 
-    @doc("Draws a box at the named location, and using the provided draw parameters")
-    DrawBox<native><public>(Center:vector3, Rotation:rotation, ?Extent:vector3 = vector3{Forward := DefaultDebugDrawSize, Left := DefaultDebugDrawSize, Up := DefaultDebugDrawSize}, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    @doc("Draws a box at the named location, and using the provided draw parameters.")
+    DrawBox<public>(Center:vector3, Rotation:rotation, ?Extent:vector3 = vector3{Forward := DefaultDebugDrawSize, Left := DefaultDebugDrawSize, Up := DefaultDebugDrawSize}, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawBoxImpl(Center, Rotation, false, Extent, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a box at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawBox<public>(Context:comparable, Center:vector3, Rotation:rotation, ?Extent:vector3 = vector3{Forward := DefaultDebugDrawSize, Left := DefaultDebugDrawSize, Up := DefaultDebugDrawSize}, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawBoxImpl(Center, Rotation, option{Context}, Extent, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a box at the named location, and using the provided draw parameters")
     @deprecated{Message := "Use the `DrawBox` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawBox<public>(Center:SpatialMath.vector3, Rotation:SpatialMath.rotation, ?Extent:SpatialMath.vector3 = SpatialMath.vector3{X := DefaultDebugDrawSize, Y := DefaultDebugDrawSize, Z := DefaultDebugDrawSize}, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawBox(SpatialMath.FromVector3(Center), SpatialMath.FromRotation(Rotation), ?Extent:=SpatialMath.FromVector3(Extent), ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawBoxImpl(SpatialMath.FromVector3(Center), SpatialMath.FromRotation(Rotation), false, SpatialMath.FromVector3(Extent), Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a capsule at the named location, and using the provided draw parameters.")
-    DrawCapsule<native><public>(Center:vector3, Rotation:rotation, ?Height:float = DefaultDebugDrawSize, ?Radius:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawCapsule<public>(Center:vector3, Rotation:rotation, ?Height:float = DefaultDebugDrawSize, ?Radius:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawCapsuleImpl(Center, Rotation, false, Height, Radius, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a capsule at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawCapsule<public>(Context:comparable, Center:vector3, Rotation:rotation, ?Height:float = DefaultDebugDrawSize, ?Radius:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawCapsuleImpl(Center, Rotation, option{Context}, Height, Radius, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a capsule at the named location, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawCapsule` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawCapsule<public>(Center:SpatialMath.vector3, Rotation:SpatialMath.rotation, ?Height:float = DefaultDebugDrawSize, ?Radius:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-         DrawCapsule(SpatialMath.FromVector3(Center), SpatialMath.FromRotation(Rotation), ?Height:=Height, ?Radius:=Radius, ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+         DrawCapsuleImpl(SpatialMath.FromVector3(Center), SpatialMath.FromRotation(Rotation), false, Height, Radius, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a cone at the named location, and using the provided draw parameters.")
-    DrawCone<native><public>(Origin:vector3, Direction:vector3, ?Height:float = DefaultDebugDrawSize, ?NumSides:int = 12, ?AngleWidthRadians:float = PiFloat / 4.0, ?AngleHeightRadians:float = PiFloat / 4.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawCone<public>(Origin:vector3, Direction:vector3, ?Height:float = DefaultDebugDrawSize, ?NumSides:int = 12, ?AngleWidthRadians:float = PiFloat / 4.0, ?AngleHeightRadians:float = PiFloat / 4.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawConeImpl(Origin, Direction, false, Height, NumSides, AngleWidthRadians, AngleHeightRadians, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a cone at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawCone<public>(Context:comparable, Origin:vector3, Direction:vector3, ?Height:float = DefaultDebugDrawSize, ?NumSides:int = 12, ?AngleWidthRadians:float = PiFloat / 4.0, ?AngleHeightRadians:float = PiFloat / 4.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawConeImpl(Origin, Direction, option{Context}, Height, NumSides, AngleWidthRadians, AngleHeightRadians, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a cone at the named location, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawCone` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawCone<public>(Origin:SpatialMath.vector3, Direction:SpatialMath.vector3, ?Height:float = DefaultDebugDrawSize, ?NumSides:int = 12, ?AngleWidthRadians:float = PiFloat / 4.0, ?AngleHeightRadians:float = PiFloat / 4.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawCone(SpatialMath.FromVector3(Origin), SpatialMath.FromVector3(Direction), ?Height:=Height, ?NumSides:=NumSides, ?AngleWidthRadians:=AngleWidthRadians, ?AngleHeightRadians:=AngleHeightRadians, ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawConeImpl(SpatialMath.FromVector3(Origin), SpatialMath.FromVector3(Direction), false, Height, NumSides, AngleWidthRadians, AngleHeightRadians, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a cylinder at the named location, and using the provided draw parameters.")
-    DrawCylinder<native><public>(Start:vector3, End:vector3, ?NumSegments:int = 12, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawCylinder<public>(Start:vector3, End:vector3, ?NumSegments:int = 12, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawCylinderImpl(Start, End, false, NumSegments, Radius, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a cylinder at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawCylinder<public>(Context:comparable, Start:vector3, End:vector3, ?NumSegments:int = 12, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawCylinderImpl(Start, End, option{Context}, NumSegments, Radius, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a cylinder at the named location, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawCylinder` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawCylinder<public>(Start:SpatialMath.vector3, End:SpatialMath.vector3, ?NumSegments:int = 12, ?Radius:float = DefaultDebugDrawSize, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawCylinder(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), ?NumSegments:=NumSegments, ?Radius:=Radius, ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawCylinderImpl(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), false, NumSegments, Radius, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a line from Start to End locations, and using the provided draw parameters.")
-    DrawLine<native><public>(Start:vector3, End:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawLine<public>(Start:vector3, End:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawLineImpl(Start, End, false, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a line from Start to End locations, and using the provided draw parameters. When possible, {
+         }the Visual Logger records this output on the debug track of `Context`.")
+    DrawLine<public>(Context:comparable, Start:vector3, End:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawLineImpl(Start, End, option{Context}, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a line from Start to End locations, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawLine` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawLine<public>(Start:SpatialMath.vector3, End:SpatialMath.vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawLine(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawLineImpl(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), false, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a point at the named location, and using the provided draw parameters.")
-    DrawPoint<native><public>(Position:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawPoint<public>(Position:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawPointImpl(Position, false, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a point at the named location, and using the provided draw parameters. When possible, the {
+         }Visual Logger records this output on the debug track of `Context`.")
+    DrawPoint<public>(Context:comparable, Position:vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawPointImpl(Position, option{Context}, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws a point at the named location, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawPoint` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawPoint<public>(Position:SpatialMath.vector3, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawPoint(SpatialMath.FromVector3(Position), ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawPointImpl(SpatialMath.FromVector3(Position), false, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws an arrow pointing from Start to End locations, and using the provided draw parameters.")
-    DrawArrow<native><public>(Start:vector3, End:vector3, ?ArrowSize:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void
+    DrawArrow<public>(Start:vector3, End:vector3, ?ArrowSize:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawArrowImpl(Start, End, false, ArrowSize, Color, Thickness, DrawDurationPolicy, Duration)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws an arrow pointing from Start to End locations, and using the provided draw parameters. When {
+         }possible, the Visual Logger records this output on the debug track of `Context`.")
+    DrawArrow<public>(Context:comparable, Start:vector3, End:vector3, ?ArrowSize:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
+        DrawArrowImpl(Start, End, option{Context}, ArrowSize, Color, Thickness, DrawDurationPolicy, Duration)
+
     @doc("Draws an arrow pointing from Start to End locations, and using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawArrow` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawArrow<public>(Start:SpatialMath.vector3, End:SpatialMath.vector3, ?ArrowSize:float = 25.0, ?Color:color = DefaultDebugDrawColor, ?Thickness:float = DefaultDebugDrawThickness, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration)<transacts>:void =
-        DrawArrow(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), ?ArrowSize:=ArrowSize, ?Color:=Color, ?Thickness:=Thickness, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration)
+        DrawArrowImpl(SpatialMath.FromVector3(Start), SpatialMath.FromVector3(End), false, ArrowSize, Color, Thickness, DrawDurationPolicy, Duration)
 
     @doc("Draws a 3D text using the provided draw parameters.")
-    DrawText<native><public>(Text:string, Position:vector3, ?Color:color = DefaultDebugDrawColor, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration, ?FontScale:float = DefaultDebugTextFontScale, ?DrawDropShadow:logic = false)<transacts>:void
-    
+    DrawText<public>(Text:string, Position:vector3, ?Color:color = DefaultDebugDrawColor, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration, ?FontScale:float = DefaultDebugTextFontScale, ?DrawDropShadow:logic = false)<transacts>:void =
+        DrawTextImpl(Text, Position, false, Color, DrawDurationPolicy, Duration, FontScale, DrawDropShadow)
+
+    @available{MinUploadedAtFNVersion := 4420}
+    @doc("Draws a 3D text using the provided draw parameters. When possible, the Visual Logger records this {
+         }output on the debug track of `Context`.")
+    DrawText<public>(Context:comparable, Text:string, Position:vector3, ?Color:color = DefaultDebugDrawColor, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration, ?FontScale:float = DefaultDebugTextFontScale, ?DrawDropShadow:logic = false)<transacts>:void =
+        DrawTextImpl(Text, Position, option{Context}, Color, DrawDurationPolicy, Duration, FontScale, DrawDropShadow)
+
     @doc("Draws a 3D text using the provided draw parameters.")
     @deprecated{Message := "Use the `DrawText` overload taking `/Verse.org/SpatialMath` types instead."}
     DrawText<public>(Text:string, Position:SpatialMath.vector3, ?Color:color = DefaultDebugDrawColor, ?DrawDurationPolicy:debug_draw_duration_policy = DefaultDebugDrawDurationPolicy, ?Duration:float = DefaultDebugDrawDuration, ?FontScale:float = DefaultDebugTextFontScale, ?DrawDropShadow:logic = false)<transacts>:void =
-        DrawText(Text, SpatialMath.FromVector3(Position), ?Color:=Color, ?DrawDurationPolicy:=DrawDurationPolicy, ?Duration:=Duration, ?FontScale:=FontScale, ?DrawDropShadow:=DrawDropShadow)
+        DrawTextImpl(Text, SpatialMath.FromVector3(Position), false, Color, DrawDurationPolicy, Duration, FontScale, DrawDropShadow)
+
+    # Native implementations of the Draw functions above. Every draw parameter is mandatory: the Verse functions own the defaults.
+    # The context parameter is not named `Context` because that name is reserved in the generated native thunk.
+    DrawSphereImpl<native><private>(Center:vector3, ContextObject:?comparable, Radius:float, Color:color, NumSegments:int, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawBoxImpl<native><private>(Center:vector3, Rotation:rotation, ContextObject:?comparable, Extent:vector3, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawCapsuleImpl<native><private>(Center:vector3, Rotation:rotation, ContextObject:?comparable, Height:float, Radius:float, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawConeImpl<native><private>(Origin:vector3, Direction:vector3, ContextObject:?comparable, Height:float, NumSides:int, AngleWidthRadians:float, AngleHeightRadians:float, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawCylinderImpl<native><private>(Start:vector3, End:vector3, ContextObject:?comparable, NumSegments:int, Radius:float, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawLineImpl<native><private>(Start:vector3, End:vector3, ContextObject:?comparable, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawPointImpl<native><private>(Position:vector3, ContextObject:?comparable, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawArrowImpl<native><private>(Start:vector3, End:vector3, ContextObject:?comparable, ArrowSize:float, Color:color, Thickness:float, DrawDurationPolicy:debug_draw_duration_policy, Duration:float)<transacts>:void
+    DrawTextImpl<native><private>(Text:string, Position:vector3, ContextObject:?comparable, Color:color, DrawDurationPolicy:debug_draw_duration_policy, Duration:float, FontScale:float, DrawDropShadow:logic)<transacts>:void

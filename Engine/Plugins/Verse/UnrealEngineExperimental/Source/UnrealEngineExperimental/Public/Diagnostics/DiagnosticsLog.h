@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Colors/VerseColor.h"
+#include "VerseValue.h"
 #include "Temporary.Diagnostics.log.gen.h"
 #include "Temporary.Diagnostics.log_channel.gen.h"
 #include "Temporary.Diagnostics.log_level.gen.h"
@@ -28,6 +29,14 @@ namespace DiagnosticUtils
 	void Print(verse::string const& Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color);
 	void Print(TNonNullPtr<verse::message> Message, TOptional<double> const& Duration, TOptional<verse::color> const& Color, const UObject* WorldContext);
 	void CachePrintStringDefaultDuration();
+
+	/**
+	 * Selects the object that owns Visual Logger output at the time the output is recorded.
+	 * @param ContextOwner The object given as explicit context, may be null
+	 * @param FallbackOwner The world context of the content scope, may be null
+	 * @return ContextOwner, or FallbackOwner when ContextOwner is null or has no world
+	 */
+	const UObject* ResolveVisualLogOwner(const UObject* ContextOwner, const UObject* FallbackOwner);
 }
 
 namespace verse
@@ -42,11 +51,19 @@ namespace verse
 		LOG_BODY()
 	public:
 		// Verse API
-		void PrivatePrintImpl(verse::string const& Message, Elog_level Level);
+		void PrivatePrintWithContextImpl(verse::string const& Message, Elog_level Level, TOptional<FVerseValue> const& ContextObject);
 		void PrintCallStack(TOptional<Elog_level> const& Level);
 		TVal<verse::subtype<verse::log_channel>> Channel{ EDefaultConstructNativeType::UnsafeDoNotUse };
 		TVal<Elog_level> DefaultLevel;
 		TVal<double> Duration;
 		TVal<verse::color> Color;
+
+	private:
+		/**
+		 * Prints Message. The Visual Logger output exists only when Verse.Diagnostics.UseVLOG is set.
+		 * When ExplicitLogOwner is set, it owns the Visual Logger output instead of the world context of the active content scope.
+		 * The world context of the active content scope owns the output when ExplicitLogOwner has no world at the time the output is recorded.
+		 */
+		void PrintInternal(verse::string const& Message, Elog_level Level, const UObject* ExplicitLogOwner);
 	};
 }

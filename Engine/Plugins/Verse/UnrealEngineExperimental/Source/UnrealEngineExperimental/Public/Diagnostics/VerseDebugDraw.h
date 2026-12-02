@@ -6,6 +6,7 @@
 #include "EpicGamesTemporary.SpatialMath.gen.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Vector3.h"
+#include "VerseValue.h"
 
 // SOL-7637 - There is a clang static analyzer error in this generated header, so we need to suppress it for now.
 #ifndef __clang_analyzer__
@@ -40,8 +41,24 @@ namespace verse
 		uint32 GetChannelID() const;
 		TWeakPtr<FContentScope> Scope;
 
-		/** Helper method to provide the UObject that is considered the owner of the produce debug data */
-		const UObject* GetDebugOwnerObject() const;
+		/**
+		 * Helper method to provide the UObject that is considered the owner of the produced debug data.
+		 * Returns null unless VerseDebugDraw.EnableTraceForRemoteDebugging is set.
+		 * ContextObject, when it holds an object, wins over the world context of the content scope.
+		 * The owner can still change at commit, see RecordOnCommit.
+		 */
+		const UObject* GetDebugOwnerObject(TOptional<FVerseValue> const& ContextObject) const;
+
+		/** Returns the world context of the content scope of this instance, or of the active content scope when the scope is not set yet. Returns null when neither is available. */
+		const UObject* GetScopeWorldContext() const;
+
+		/**
+		 * Runs RecordFunction when the current transaction commits, or immediately outside a transaction,
+		 * so that a draw in a failure context that rolls back leaves no trace.
+		 * DebugOwner owns the record. The world context of the content scope owns it instead when DebugOwner
+		 * has no world at commit.
+		 */
+		void RecordOnCommit(const UObject& DebugOwner, TFunction<void(const UObject* CommittedDebugOwner)> RecordFunction) const;
 
 		void ExecuteForEachPlayerOnCommit(TFunction<void(UControllerComponentDebugDraw&)> Function, const bool bCreateComponents = true);
 		
@@ -52,15 +69,17 @@ namespace verse
 		void ClearChannel();
 		void Clear();
 		void Reset();
-		void DrawSphere( FVVector3 const& Center, TOptional<double> const& Radius, TOptional<color> const& Color, TOptional<int64> const& NumSegments, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawBox( FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVVector3> const& Extent, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawCapsule( FVVector3 const& Center, FVRotation const& Rotation, TOptional<double> const& Height, TOptional<double> const& Radius, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawCone( FVVector3 const& Origin, FVVector3 const& Direction, TOptional<double> const& Height, TOptional<int64> const& NumSides, TOptional<double> const& AngleWidthRadians, TOptional<double> const& AngleHeightRadians, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawCylinder( FVVector3 const& Start, FVVector3 const& End, TOptional<int64> const& NumSegments, TOptional<double> const& Radius, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawLine( FVVector3 const& Start, FVVector3 const& End, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawPoint( FVVector3 const& Position, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawArrow( FVVector3 const& Start, FVVector3 const& End, TOptional<double> const& ArrowSize, TOptional<color> const& Color, TOptional<double> const& Thickness, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration);
-		void DrawText( string const& Text, FVVector3 const& Position, TOptional<color> const& Color, TOptional<Edebug_draw_duration_policy> const& DrawDurationPolicy, TOptional<double> const& Duration, TOptional<double> const& FontScale, TOptional<bool> const& DrawDropShadow);
+		// Natives behind the Verse Draw functions. When VerseDebugDraw.EnableTraceForRemoteDebugging is set, a ContextObject that holds an object owns the recorded primitive.
+		// Every draw parameter is mandatory: the Verse wrappers own the defaults.
+		void DrawSphereImpl( FVVector3 const& Center, TOptional<FVerseValue> const& ContextObject, double Radius, color const& Color, int64 NumSegments, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawBoxImpl( FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVerseValue> const& ContextObject, FVVector3 const& Extent, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawCapsuleImpl( FVVector3 const& Center, FVRotation const& Rotation, TOptional<FVerseValue> const& ContextObject, double Height, double Radius, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawConeImpl( FVVector3 const& Origin, FVVector3 const& Direction, TOptional<FVerseValue> const& ContextObject, double Height, int64 NumSides, double AngleWidthRadians, double AngleHeightRadians, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawCylinderImpl( FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, int64 NumSegments, double Radius, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawLineImpl( FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawPointImpl( FVVector3 const& Position, TOptional<FVerseValue> const& ContextObject, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawArrowImpl( FVVector3 const& Start, FVVector3 const& End, TOptional<FVerseValue> const& ContextObject, double ArrowSize, color const& Color, double Thickness, Edebug_draw_duration_policy DrawDurationPolicy, double Duration);
+		void DrawTextImpl( string const& Text, FVVector3 const& Position, TOptional<FVerseValue> const& ContextObject, color const& Color, Edebug_draw_duration_policy DrawDurationPolicy, double Duration, double FontScale, bool DrawDropShadow);
 
 	protected:
 		static int32 DrawCount; // How many times we have tried to draw since our last frame
