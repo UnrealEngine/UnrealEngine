@@ -15,6 +15,7 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/SharedPointer.h"
 
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
@@ -519,39 +520,39 @@ void FCadenceAlignmentFromClientStateSpec::Define()
 			uint64 TickedFrame = TNumericLimits<uint64>::Max();
 			int32 NumTicksInFrame = 0;
 		};
-		FRaises Raises;
-		ClientPawn->Trace = [&Raises, PlayerInput](const ACadenceTestPawn& Traced, const TCHAR* What, float DeltaTime)
+		const TSharedRef<FRaises> Raises = MakeShared<FRaises>();
+		ClientPawn->Trace = [Raises, PlayerInput](const ACadenceTestPawn& Traced, const TCHAR* What, float DeltaTime)
 		{
 			const UWorld* World = Traced.GetWorld();
 			if (!UCadenceSubsystem::IsResimulatingFrame(World))
 			{
-				Raises.LastMoveFrame = TNumericLimits<uint64>::Max();
-				Raises.TickedFrame = TNumericLimits<uint64>::Max();
+				Raises->LastMoveFrame = TNumericLimits<uint64>::Max();
+				Raises->TickedFrame = TNumericLimits<uint64>::Max();
 				return;
 			}
 			const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
 			if (FCString::Strcmp(What, TEXT("Tick")) == 0)
 			{
-				Raises.NumTicksInFrame = (Frame == Raises.TickedFrame) ? Raises.NumTicksInFrame + 1 : 1;
-				Raises.TickedFrame = Frame;
-				Raises.NumPulseFramesInParts += (Raises.NumTicksInFrame == 2 && Frame == Raises.LastMoveFrame) ? 1 : 0;
+				Raises->NumTicksInFrame = (Frame == Raises->TickedFrame) ? Raises->NumTicksInFrame + 1 : 1;
+				Raises->TickedFrame = Frame;
+				Raises->NumPulseFramesInParts += (Raises->NumTicksInFrame == 2 && Frame == Raises->LastMoveFrame) ? 1 : 0;
 				return;
 			}
 			if (FCString::Strcmp(What, TEXT("Move")) != 0)
 			{
 				return;
 			}
-			++Raises.NumMoves;
-			if (Frame == Raises.LastMoveFrame)
+			++Raises->NumMoves;
+			if (Frame == Raises->LastMoveFrame)
 			{
 				/** Until the frame after is recorded a pulse cannot be told from the first frame of a hold, and is raised as one. */
 				uint64 OldestFrame = 0;
 				uint64 NewestFrame = 0;
 				const bool bNextRecorded = PlayerInput->GetRecordedFrameRange(OldestFrame, NewestFrame) && Frame + 1 <= NewestFrame;
-				Raises.NumMovesInLaterParts += bNextRecorded ? 1 : 0;
-				Raises.NumMovesInLaterPartsOfNewestFrame += bNextRecorded ? 0 : 1;
+				Raises->NumMovesInLaterParts += bNextRecorded ? 1 : 0;
+				Raises->NumMovesInLaterPartsOfNewestFrame += bNextRecorded ? 0 : 1;
 			}
-			Raises.LastMoveFrame = Frame;
+			Raises->LastMoveFrame = Frame;
 		};
 		const uint64 LaterPartsBefore = ClientCadence->GetDriverStats().TotalFromClientStateParts;
 		for (int32 Frame = 0; Frame < CountedFrames; ++Frame)
@@ -567,11 +568,11 @@ void FCadenceAlignmentFromClientStateSpec::Define()
 			ClientPawn->Trace = nullptr;
 		}
 		AddInfo(FString::Printf(TEXT("FROMCLIENTSTATEINPUT|pulses|laterParts=%llu|moves=%d|movesInLaterParts=%d|movesInLaterPartsOfNewestFrame=%d"), static_cast<unsigned long long>(NumLaterParts),
-			Raises.NumMoves, Raises.NumMovesInLaterParts, Raises.NumMovesInLaterPartsOfNewestFrame));
+			Raises->NumMoves, Raises->NumMovesInLaterParts, Raises->NumMovesInLaterPartsOfNewestFrame));
 		TestTrue(TEXT("Resims ran later parts of steps run in parts"), NumLaterParts > 0);
-		TestTrue(TEXT("Resims raised the stick"), Raises.NumMoves > 0);
-		TestTrue(FString::Printf(TEXT("Frames the stick was raised in were resimulated in more than one part (%d)"), Raises.NumPulseFramesInParts), Raises.NumPulseFramesInParts > 0);
-		TestEqual(TEXT("Raises in later parts of a stick raised for one frame, in frames whose next frame is recorded"), Raises.NumMovesInLaterParts, 0);
+		TestTrue(TEXT("Resims raised the stick"), Raises->NumMoves > 0);
+		TestTrue(FString::Printf(TEXT("Frames the stick was raised in were resimulated in more than one part (%d)"), Raises->NumPulseFramesInParts), Raises->NumPulseFramesInParts > 0);
+		TestEqual(TEXT("Raises in later parts of a stick raised for one frame, in frames whose next frame is recorded"), Raises->NumMovesInLaterParts, 0);
 	});
 
 	It(TEXT("a later part of a step run in parts raises a held stick and a held button again"), [this]()
@@ -609,31 +610,31 @@ void FCadenceAlignmentFromClientStateSpec::Define()
 			/** The stick is raised before the button in every part that raises both: the stick's last raise tells which part a button's is in. */
 			bool bLastMoveInLaterPart = false;
 		};
-		FRaises Raises;
-		ClientPawn->Trace = [&Raises](const ACadenceTestPawn& Traced, const TCHAR* What, float DeltaTime)
+		const TSharedRef<FRaises> Raises = MakeShared<FRaises>();
+		ClientPawn->Trace = [Raises](const ACadenceTestPawn& Traced, const TCHAR* What, float DeltaTime)
 		{
 			const UWorld* World = Traced.GetWorld();
 			/** A forward frame's events and tick lie between two resims. */
 			if (!UCadenceSubsystem::IsResimulatingFrame(World))
 			{
-				Raises.LastMoveFrame = TNumericLimits<uint64>::Max();
-				Raises.LastButtonFrame = TNumericLimits<uint64>::Max();
-				Raises.bLastMoveInLaterPart = false;
+				Raises->LastMoveFrame = TNumericLimits<uint64>::Max();
+				Raises->LastButtonFrame = TNumericLimits<uint64>::Max();
+				Raises->bLastMoveInLaterPart = false;
 				return;
 			}
 			const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
 			if (FCString::Strcmp(What, TEXT("Move")) == 0)
 			{
-				++Raises.NumMoves;
-				Raises.bLastMoveInLaterPart = Frame == Raises.LastMoveFrame;
-				Raises.NumMovesInLaterParts += Raises.bLastMoveInLaterPart ? 1 : 0;
-				Raises.LastMoveFrame = Frame;
+				++Raises->NumMoves;
+				Raises->bLastMoveInLaterPart = Frame == Raises->LastMoveFrame;
+				Raises->NumMovesInLaterParts += Raises->bLastMoveInLaterPart ? 1 : 0;
+				Raises->LastMoveFrame = Frame;
 			}
 			else if (FCString::Strcmp(What, TEXT("Button")) == 0)
 			{
-				++Raises.NumButtons;
-				Raises.NumButtonsInLaterParts += (Frame == Raises.LastButtonFrame || Raises.bLastMoveInLaterPart) ? 1 : 0;
-				Raises.LastButtonFrame = Frame;
+				++Raises->NumButtons;
+				Raises->NumButtonsInLaterParts += (Frame == Raises->LastButtonFrame || Raises->bLastMoveInLaterPart) ? 1 : 0;
+				Raises->LastButtonFrame = Frame;
 			}
 		};
 		const uint64 LaterPartsBefore = ClientCadence->GetDriverStats().TotalFromClientStateParts;
@@ -644,13 +645,13 @@ void FCadenceAlignmentFromClientStateSpec::Define()
 			ClientPawn->Trace = nullptr;
 		}
 		AddInfo(FString::Printf(TEXT("FROMCLIENTSTATEINPUT|laterParts=%llu|moves=%d|buttons=%d|movesInLaterParts=%d|buttonsInLaterParts=%d"), static_cast<unsigned long long>(NumLaterParts),
-			Raises.NumMoves, Raises.NumButtons, Raises.NumMovesInLaterParts, Raises.NumButtonsInLaterParts));
+			Raises->NumMoves, Raises->NumButtons, Raises->NumMovesInLaterParts, Raises->NumButtonsInLaterParts));
 		TestTrue(TEXT("Resims ran later parts of steps run in parts"), NumLaterParts > 0);
-		TestTrue(TEXT("Resims raised the button"), Raises.NumButtons > 0);
-		TestEqual(TEXT("Raises of the button in later parts, one per part"), static_cast<int64>(Raises.NumButtonsInLaterParts), static_cast<int64>(NumLaterParts));
-		TestEqual(TEXT("Raises of the stick in later parts, one per part"), static_cast<int64>(Raises.NumMovesInLaterParts), static_cast<int64>(NumLaterParts));
+		TestTrue(TEXT("Resims raised the button"), Raises->NumButtons > 0);
+		TestEqual(TEXT("Raises of the button in later parts, one per part"), static_cast<int64>(Raises->NumButtonsInLaterParts), static_cast<int64>(NumLaterParts));
+		TestEqual(TEXT("Raises of the stick in later parts, one per part"), static_cast<int64>(Raises->NumMovesInLaterParts), static_cast<int64>(NumLaterParts));
 		/** Every part raises both: each was held in the frames beside the one resimulated. */
-		TestEqual(TEXT("Raises of the stick beyond the button's"), Raises.NumMoves - Raises.NumButtons, 0);
+		TestEqual(TEXT("Raises of the stick beyond the button's"), Raises->NumMoves - Raises->NumButtons, 0);
 	});
 
 	for (const FScenario& Scenario : MakeScenarios())
