@@ -249,6 +249,9 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 				UHLODInstancedStaticMeshComponent* ISMComponent = CastChecked<UHLODInstancedStaticMeshComponent>(InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage()));
 				InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
 
+				// Seed from the descriptor hash: the seed is part of the HLOD hash, so a random one never converges
+				ISMComponent->InstancingRandomSeed = static_cast<int32>(Entry.Key ^ 0x9E3779B9u) | 1;
+
 				ISMComponent->SetSourceComponentsToInstancesMap(InstanceBatch.ISMComponentBatcher.GetComponentsToInstancesMap());
 
 				HLODComponents.Add(ISMComponent);

@@ -425,7 +425,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 	FAxisAlignedBox3d SceneBounds = Scene->GetBoundingBox();
 
 	// calculate a voxel size based on target world-space approximation accuracy
-	float WorldBoundsSize = SceneBounds.DiagonalLength();
+	float WorldBoundsSize = (float)SceneBounds.MaxDim();
 	int32 VoxelDimTarget = (int)(WorldBoundsSize / ApproxAccuracy) + 1;
 	if (VoxelDimTarget < 64)
 	{
@@ -1095,7 +1095,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 	SceneBuildOptions.DesiredMinThickness = Options.AutoThickenThicknessMeters * 100.0;		// convert to cm (UE Units)
 	// filter out objects smaller than 10% of voxel size
 	SceneBuildOptions.bFilterTinyObjects = Options.bIgnoreTinyParts;
-	SceneBuildOptions.TinyObjectBoxMaxDimension = Options.TinyPartMaxDimensionMeters;
+	SceneBuildOptions.TinyObjectBoxMaxDimension = Options.TinyPartMaxDimensionMeters * 100.0;	// convert to cm (UE Units)
 	SceneBuildOptions.bOnlySurfaceMaterials = true;				// don't include decal geometry in 3D mesh scene (will be included in renderings)
 	SceneBuildOptions.bEnableUVQueries = SceneBuildOptions.bEnableNormalsQueries = false;		// not required in this context, will reduce memory usage
 	SceneBuildOptions.bPrintDebugMessages = Options.bVerbose;
