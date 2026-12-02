@@ -295,7 +295,9 @@ void FShaderSymbolExport::Initialize()
 // the real extension rather than stripping it. In deterministic export the name carries a trailing
 // ".<16 hex>" content-hash suffix (added in FShaderCompilingManager::ProcessFinishedJob); drop only that
 // suffix so the manifest matches the coalesced on-disk file name. Deterministic export is a debug-only mode.
-static FString GetSymbolInfoName(const FString& Filename)
+// Returns Filename itself when it has no such suffix, so the common case copies nothing; otherwise the name is
+// built in OutStorage.
+static const FString& GetSymbolInfoName(const FString& Filename, FString& OutStorage)
 {
 	const FStringView Ext = FPathViews::GetExtension(Filename);
 	if (Ext.Len() == 16)
@@ -311,10 +313,43 @@ static FString GetSymbolInfoName(const FString& Filename)
 		}
 		if (bAllHex)
 		{
-			return Filename.LeftChop(Ext.Len() + 1);
+			OutStorage = Filename.LeftChop(Ext.Len() + 1);
+			return OutStorage;
 		}
 	}
 	return Filename;
+}
+
+// The one order used to choose the recorded debug string, to order the groups and to order the files in a group.
+// Debug strings that differ only in case are one group, since the manifest keys its groups without case.
+static bool IsDebugInfoLess(const FString& A, const FString& B)
+{
+	return A.Compare(B, ESearchCase::CaseSensitive) < 0;
+}
+
+// A symbol file shared by several shaders is reported once per shader, in an order that varies between runs. The
+// manifest keeps the smallest debug string reported, so its content does not depend on that order. An empty string
+// is never recorded.
+static bool ShouldReplaceDebugInfo(const FString* RecordedDebugData, const FString& DebugData)
+{
+	return !DebugData.IsEmpty() && (!RecordedDebugData || IsDebugInfoLess(DebugData, *RecordedDebugData));
+}
+
+// The caller holds SymbolWriteLock for writing, or is the only thread using ShaderInfos.
+static void RecordSymbolInfo(TMap<FString, FString>& ShaderInfos, const FString& InfoName, const FString& DebugData)
+{
+	FString* RecordedDebugData = ShaderInfos.Find(InfoName);
+	if (ShouldReplaceDebugInfo(RecordedDebugData, DebugData))
+	{
+		if (RecordedDebugData)
+		{
+			*RecordedDebugData = DebugData;
+		}
+		else
+		{
+			ShaderInfos.Add(InfoName, DebugData);
+		}
+	}
 }
 
 void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString& DebugData, const FCompressedBuffer* Contents)
@@ -330,17 +365,32 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 	const bool bShouldWriteSymbols = bSymbolExportEnabled && RawSize > 0;
 	const bool bShouldWriteToZip = ZipWriter != nullptr;
 	const bool bWriteLooseFile = bShouldWriteSymbols && !bShouldWriteToZip;
+	const bool bHasSymbolInfo = bSymbolsInfoEnabled && !DebugData.IsEmpty();
+	// Refers to Filename or to InfoNameStorage; empty when there is no symbol info to record.
+	FString InfoNameStorage;
+	const FString& InfoName = bHasSymbolInfo ? GetSymbolInfoName(Filename, InfoNameStorage) : InfoNameStorage;
 
 	// Fast read-only check: is this shader already tracked?
 	bool bAlreadySeen = false;
+	bool bNeedsInfoUpdate = false;
 	{
 		FRWScopeLock ReadLock(SymbolWriteLock, SLT_ReadOnly);
 		bAlreadySeen = ExportedShaders.Contains(Filename);
+		if (bAlreadySeen && bHasSymbolInfo)
+		{
+			// The write lock is taken only when the recorded string would change.
+			bNeedsInfoUpdate = ShouldReplaceDebugInfo(ShaderInfos.Find(InfoName), DebugData);
+		}
 	}
 
 	if (bAlreadySeen)
 	{
 		DuplicateSymbols.fetch_add(1, std::memory_order_relaxed);
+		if (bNeedsInfoUpdate)
+		{
+			FRWScopeLock WriteLock(SymbolWriteLock, SLT_Write);
+			RecordSymbolInfo(ShaderInfos, InfoName, DebugData);
+		}
 	}
 	else
 	{
@@ -350,6 +400,11 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		bool bAlreadyInSet = false;
 		ExportedShaders.Add(Filename, &bAlreadyInSet);
 
+		if (bHasSymbolInfo)
+		{
+			RecordSymbolInfo(ShaderInfos, InfoName, DebugData);
+		}
+
 		if (bAlreadyInSet)
 		{
 			bAlreadySeen = true;
@@ -357,11 +412,6 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		}
 		else
 		{
-			if (bSymbolsInfoEnabled && !DebugData.IsEmpty())
-			{
-				ShaderInfos.Add({ GetSymbolInfoName(Filename), DebugData });
-			}
-
 			// Size accounting and progress logging only track exported payloads, not info-only entries.
 			if (bShouldWriteSymbols)
 			{
@@ -632,7 +682,6 @@ void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 
 						for (const UE::Shaders::Internal::FShaderSymbolInfoEntry& WorkerEntry : WorkerEntries)
 						{
-							// if this symbol is new to the multiproc owner, store it
 							bool bAlreadyInSet = false;
 							ExportedShaders.Add(WorkerEntry.FileName, &bAlreadyInSet);
 							if (bAlreadyInSet)
@@ -640,10 +689,7 @@ void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 								// The multiproc owner has already seen this hash
 								DuplicateSymbols++;
 							}
-							else
-							{
-								ShaderInfos.Add({ WorkerEntry.FileName, WorkerEntry.DebugInfo });
-							}
+							RecordSymbolInfo(ShaderInfos, WorkerEntry.FileName, WorkerEntry.DebugInfo);
 						}
 					}
 					PlatformFile.DeleteFile(*InfoFile);
@@ -658,7 +704,7 @@ void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 			}
 
 			// Sort for deterministic output: groups by debug string, files within each group.
-			FilesByDebugInfo.KeySort([](const FString& A, const FString& B) { return A < B; });
+			FilesByDebugInfo.KeySort(&IsDebugInfoLess);
 
 			TArray<uint8> Output;
 
@@ -678,7 +724,7 @@ void FShaderSymbolExport::Finalize(const FString& MetadataDir)
 
 			for (TPair<FString, TArray<FString>>& Group : FilesByDebugInfo)
 			{
-				Group.Value.Sort();
+				Group.Value.Sort(&IsDebugInfoLess);
 				AppendLine(Group.Key);
 				for (const FString& SymbolFile : Group.Value)
 				{
