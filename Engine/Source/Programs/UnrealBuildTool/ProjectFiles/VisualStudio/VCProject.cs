@@ -963,19 +963,41 @@ namespace UnrealBuildTool
 		private string[]? _filteredIncludeList = null;
 		private string[]? _filteredPathsList = null;
 
-		bool PathIsFilteredOut(DirectoryReference inPath, ref string[]? filteredList)
+		/// <summary>
+		/// Gets the paths to leave out of the include paths: the excluded include paths and the excluded file paths
+		/// </summary>
+		/// <param name="settings">The project file settings</param>
+		/// <returns>The excluded paths, trimmed and with native directory separators</returns>
+		internal static string[] GetExcludedIncludePaths(VCProjectFileSettings settings) => ParseExcludedPaths($"{settings.ExcludedIncludePaths};{settings.ExcludedFilePaths}");
+
+		/// <summary>
+		/// Gets the paths to leave out of the project files
+		/// </summary>
+		/// <param name="settings">The project file settings</param>
+		/// <returns>The excluded paths, trimmed and with native directory separators</returns>
+		internal static string[] GetExcludedFilePaths(VCProjectFileSettings settings) => ParseExcludedPaths(settings.ExcludedFilePaths);
+
+		/// <summary>
+		/// Splits a semicolon-separated list of excluded paths
+		/// </summary>
+		/// <param name="excludedPaths">The semicolon-separated paths</param>
+		/// <returns>The paths, trimmed and with native directory separators</returns>
+		static string[] ParseExcludedPaths(string excludedPaths)
 		{
-			// Turn the filter string into an array, remove whitespace, and normalize any path statements the first time
-			// we are asked to check a path.
-			if (filteredList == null)
-			{
-				IEnumerable<string> cleanPaths = _settings.ExcludedFilePaths.Split([';'], StringSplitOptions.RemoveEmptyEntries)
-					.Select(p => p.Trim())
-					.Select(p => p.Replace('/', Path.DirectorySeparatorChar));
+			IEnumerable<string> cleanPaths = excludedPaths.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				.Select(p => p.Replace('/', Path.DirectorySeparatorChar));
 
-				filteredList = [.. cleanPaths];
-			}
+			return [.. cleanPaths];
+		}
 
+		/// <summary>
+		/// Checks whether a directory matches one of the excluded paths
+		/// </summary>
+		/// <param name="inPath">The directory to check</param>
+		/// <param name="filteredList">The excluded paths</param>
+		/// <returns>True if the directory is excluded</returns>
+		internal static bool IsPathFilteredOut(DirectoryReference inPath, string[] filteredList)
+		{
 			if (filteredList.Length > 0)
 			{
 				// The user might have specified Foo, \Foo, Foo\, or \Foo\ as excludes.
@@ -1004,12 +1026,14 @@ namespace UnrealBuildTool
 
 		bool IncludePathIsFilteredOut(DirectoryReference includePath)
 		{
-			return PathIsFilteredOut(includePath, ref _filteredIncludeList);
+			_filteredIncludeList ??= GetExcludedIncludePaths(_settings);
+			return IsPathFilteredOut(includePath, _filteredIncludeList);
 		}
 
 		bool FilePathIsFilteredOut(DirectoryReference inPath)
 		{
-			return PathIsFilteredOut(inPath, ref _filteredPathsList);
+			_filteredPathsList ??= GetExcludedFilePaths(_settings);
+			return IsPathFilteredOut(inPath, _filteredPathsList);
 		}
 
 		bool TryGetBuildEnvironment(DirectoryReference baseDir, [NotNullWhen(true)] out BuildEnvironment? outBuildEnvironment)

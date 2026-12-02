@@ -210,6 +210,46 @@ public partial class VCProjectFileTests
 	}
 
 	/// <summary>
+	/// Checks that the include filter of include paths, forced includes and header files uses the excluded include paths and the excluded file paths, and that the file filter uses the excluded file paths only
+	/// </summary>
+	[TestMethod]
+	public void IncludeFilterUsesBothSettingsAndFileFilterUsesExcludedFilePathsOnly()
+	{
+		VCProjectFileSettings settings = new() { ExcludedIncludePaths = "ThirdParty/WebRTC", ExcludedFilePaths = " ThirdParty/Python3 ;" };
+		DirectoryReference root = DirectoryReference.GetCurrentDirectory();
+		DirectoryReference webRtcDir = DirectoryReference.Combine(root, "ThirdParty", "WebRTC", "Include");
+		DirectoryReference pythonDir = DirectoryReference.Combine(root, "ThirdParty", "Python3");
+		DirectoryReference otherDir = DirectoryReference.Combine(root, "ThirdParty", "Other");
+
+		string[] includeList = VCProjectFile.GetExcludedIncludePaths(settings);
+		Assert.IsTrue(VCProjectFile.IsPathFilteredOut(webRtcDir, includeList));
+		Assert.IsTrue(VCProjectFile.IsPathFilteredOut(pythonDir, includeList));
+		Assert.IsFalse(VCProjectFile.IsPathFilteredOut(otherDir, includeList));
+
+		string[] fileList = VCProjectFile.GetExcludedFilePaths(settings);
+		Assert.IsFalse(VCProjectFile.IsPathFilteredOut(webRtcDir, fileList));
+		Assert.IsTrue(VCProjectFile.IsPathFilteredOut(pythonDir, fileList));
+	}
+
+	/// <summary>
+	/// Checks that an excluded path entry of only whitespace filters nothing
+	/// </summary>
+	[TestMethod]
+	public void ExcludedPathEntryOfOnlyWhitespaceFiltersNothing()
+	{
+		VCProjectFileSettings settings = new() { ExcludedIncludePaths = "ThirdParty/WebRTC; ;", ExcludedFilePaths = " " };
+		DirectoryReference root = DirectoryReference.GetCurrentDirectory();
+		DirectoryReference webRtcDir = DirectoryReference.Combine(root, "ThirdParty", "WebRTC");
+		DirectoryReference otherDir = DirectoryReference.Combine(root, "ThirdParty", "Other");
+
+		string[] includeList = VCProjectFile.GetExcludedIncludePaths(settings);
+		Assert.IsTrue(VCProjectFile.IsPathFilteredOut(webRtcDir, includeList));
+		Assert.IsFalse(VCProjectFile.IsPathFilteredOut(otherDir, includeList));
+
+		Assert.IsFalse(VCProjectFile.IsPathFilteredOut(otherDir, VCProjectFile.GetExcludedFilePaths(settings)));
+	}
+
+	/// <summary>
 	/// Gets the property group of a command line sheet and checks its condition
 	/// </summary>
 	/// <param name="kind">The kind of sheet</param>
