@@ -97,10 +97,6 @@ public:
 	/** Return size of container */
 	inline int32 Num() const { return Container.Num() / Extent; }
 
-	/** Return base of data */
-	UE_DEPRECATED(5.0, "This method will be removed.")
-	inline const AttributeType* GetData() const { return Container.GetData(); }
-
 	/** Initializes the array to the given size with the default value */
 	inline void Initialize(const int32 ElementCount, const AttributeType& Default)
 	{
@@ -144,13 +140,6 @@ public:
 
 	/** Remaps elements according to the passed remapping table */
 	void Remap(const TSparseArray<int32>& IndexRemap, const AttributeType& Default);
-
-	/** Element accessors */
-	UE_DEPRECATED(5.0, "Please use GetElementBase() instead.")
-	inline const AttributeType& operator[](const int32 Index) const { return Container[Index]; }
-
-	UE_DEPRECATED(5.0, "Please use GetElementBase() instead.")
-	inline AttributeType& operator[](const int32 Index) { return Container[Index]; }
 
 	inline const AttributeType* GetElementBase(const int32 Index) const { return &Container[Index * Extent]; }
 	inline AttributeType* GetElementBase(const int32 Index) { return &Container[Index * Extent]; }
@@ -528,15 +517,6 @@ public:
 	virtual void Serialize(FArchive& Ar) = 0;
 	virtual void Remap(const TSparseArray<int32>& IndexRemap) = 0;
 
-//	UE_DEPRECATED(5.0, "Please use GetNumChannels().")
-	virtual int32 GetNumIndices() const = 0;
-//	UE_DEPRECATED(5.0, "Please use SetNumChannels().")
-	virtual void SetNumIndices(const int32 NumIndices) = 0;
-//	UE_DEPRECATED(5.0, "Please use InsertChannel().")
-	virtual void InsertIndex(const int32 Index) = 0;
-//	UE_DEPRECATED(5.0, "Please use RemoveChannel().")
-	virtual void RemoveIndex(const int32 Index) = 0;
-
 	virtual int32 GetNumChannels() const = 0;
 	virtual void SetNumChannels(const int32 NumChannels) = 0;
 	virtual void InsertChannel(const int32 Index) = 0;
@@ -674,14 +654,8 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Please use GetNumChannels().")
-	virtual inline int32 GetNumIndices() const override { return GetNumChannels(); }
-
 	/** Return number of channels this attribute has */
 	virtual inline int32 GetNumChannels() const override { return ArrayForChannels.Num(); }
-
-	UE_DEPRECATED(5.0, "Please use SetNumChannels().")
-	virtual void SetNumIndices(const int32 NumIndices) override { SetNumChannels(NumIndices); }
 
 	/** Sets number of channels this attribute has */
 	virtual void SetNumChannels(const int32 NumChannels) override
@@ -699,23 +673,11 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Please use InsertChannel().")
-	virtual void InsertIndex(const int32 Index) override
-	{
-		InsertChannel(Index);
-	}
-
 	/** Insert a new attribute channel */
 	virtual void InsertChannel(const int32 Index) override
 	{
 		TMeshAttributeArrayBase<AttributeType>& Array = ArrayForChannels.EmplaceAt_GetRef(Index, Extent);
 		Array.Initialize(NumElements, DefaultValue);
-	}
-
-	UE_DEPRECATED(5.0, "Please use RemoveChannel().")
-	virtual void RemoveIndex(const int32 Index) override
-	{
-		RemoveChannel(Index);
 	}
 
 	/** Remove the channel at the given index */
@@ -724,11 +686,6 @@ public:
 		ArrayForChannels.RemoveAt(Index);
 	}
 
-
-	UE_DEPRECATED(5.0, "Please use GetArrayForChannel().")
-	inline const TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) const { return ArrayForChannels[ Index ]; }
-	UE_DEPRECATED(5.0, "Please use GetArrayForChannel().")
-	inline TMeshAttributeArrayBase<AttributeType>& GetArrayForIndex( const int32 Index ) { return ArrayForChannels[ Index ]; }
 
 	/** Return the TMeshAttributeArrayBase corresponding to the given attribute channel */
 	inline const TMeshAttributeArrayBase<AttributeType>& GetArrayForChannel( const int32 Index ) const { return ArrayForChannels[ Index ]; }
@@ -850,14 +807,8 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Please use GetNumChannels().")
-	virtual inline int32 GetNumIndices() const override { return GetNumChannels(); }
-
 	/** Return number of channels this attribute has */
 	virtual inline int32 GetNumChannels() const override { return ArrayForChannels.Num(); }
-
-	UE_DEPRECATED(5.0, "Please use SetNumChannels().")
-	virtual void SetNumIndices(const int32 NumIndices) override { SetNumChannels(NumIndices); }
 
 	/** Sets number of channels this attribute has */
 	virtual void SetNumChannels(const int32 NumChannels) override
@@ -875,23 +826,11 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.0, "Please use InsertChannel().")
-	virtual void InsertIndex(const int32 Index) override
-	{
-		InsertChannel(Index);
-	}
-
 	/** Insert a new attribute channel */
 	virtual void InsertChannel(const int32 Index) override
 	{
 		TAttributeArrayContainer<AttributeType>& Array = ArrayForChannels.EmplaceAt_GetRef(Index, DefaultValue);
 		Array.Initialize(NumElements, DefaultValue);
-	}
-
-	UE_DEPRECATED(5.0, "Please use RemoveChannel().")
-	virtual void RemoveIndex(const int32 Index) override
-	{
-		RemoveChannel(Index);
 	}
 
 	/** Remove the channel at the given index */
@@ -1110,12 +1049,6 @@ public:
 	/** Return default value for this attribute type */
 	AttributeType GetDefaultValue() const { return static_cast<ArrayType*>(ArrayPtr)->GetDefaultValue(); }
 
-	UE_DEPRECATED(5.0, "Please use GetNumChannels().")
-	int32 GetNumIndices() const
-	{
-		return static_cast<ArrayType*>(ArrayPtr)->ArrayType::GetNumChannels();	// note: override virtual dispatch
-	}
-
 	/** Return number of indices this attribute has */
 	int32 GetNumChannels() const
 	{
@@ -1173,34 +1106,16 @@ public:
 	/** Copies the given attribute array and channel to this channel */
 	void Copy(TMeshAttributesRef<ElementIDType, const AttributeType> Src, const int32 DestChannel = 0, const int32 SrcChannel = 0);
 
-	UE_DEPRECATED(5.0, "Please use SetNumChannels().")
-	void SetNumIndices(const int32 NumChannels) const
-	{
-		static_cast<ArrayType*>(ArrayPtr)->ArrayType::SetNumChannels(NumChannels);	// note: override virtual dispatch
-	}
-
 	/** Sets number of channels this attribute has */
 	void SetNumChannels(const int32 NumChannels) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->ArrayType::SetNumChannels(NumChannels);	// note: override virtual dispatch
 	}
 
-	UE_DEPRECATED(5.0, "Please use InsertChannel().")
-	void InsertIndex(const int32 Index) const
-	{
-		static_cast<ArrayType*>(ArrayPtr)->ArrayType::InsertChannel(Index);		// note: override virtual dispatch
-	}
-
 	/** Inserts an attribute channel */
 	void InsertChannel(const int32 Channel) const
 	{
 		static_cast<ArrayType*>(ArrayPtr)->ArrayType::InsertChannel(Channel);		// note: override virtual dispatch
-	}
-
-	UE_DEPRECATED(5.0, "Please use RemoveChannel().")
-	void RemoveIndex(const int32 Index) const
-	{
-		static_cast<ArrayType*>(ArrayPtr)->ArrayType::RemoveChannel(Index);		// note: override virtual dispatch
 	}
 
 	/** Removes an attribute channel */
@@ -1362,12 +1277,6 @@ public:
 	/** Return default value for this attribute type */
 	AttributeType GetDefaultValue() const { return static_cast<BoundedArrayType*>(ArrayPtr)->GetDefaultValue(); }
 
-	UE_DEPRECATED(5.0, "Please use GetNumChannels().")
-	int32 GetNumIndices() const
-	{
-		return ArrayPtr->GetNumChannels();
-	}
-
 	/** Return number of channels this attribute has */
 	int32 GetNumChannels() const
 	{
@@ -1443,34 +1352,16 @@ public:
 	/** Copies the given attribute array and index to this index */
 	void Copy(TMeshAttributesConstRef<ElementIDType, TArrayView<AttributeType>> Src, const int32 DestChannel = 0, const int32 SrcChannel = 0);
 
-	UE_DEPRECATED(5.0, "Please use SetNumChannels().")
-	void SetNumIndices(const int32 NumChannels) const
-	{
-		ArrayPtr->SetNumChannels(NumChannels);
-	}
-
 	/** Sets number of channels this attribute has */
 	void SetNumChannels(const int32 NumChannels) const
 	{
 		ArrayPtr->SetNumChannels(NumChannels);
 	}
 
-	UE_DEPRECATED(5.0, "Please use InsertChannel().")
-	void InsertIndex(const int32 Index) const
-	{
-		ArrayPtr->InsertChannel(Index);
-	}
-
 	/** Inserts an attribute channel */
 	void InsertChannel(const int32 Channel) const
 	{
 		ArrayPtr->InsertChannel(Channel);
-	}
-
-	UE_DEPRECATED(5.0, "Please use RemoveChannel().")
-	void RemoveIndex(const int32 Index) const
-	{
-		ArrayPtr->RemoveChannel(Index);
 	}
 
 	/** Removes an attribute channel */
@@ -2130,12 +2021,6 @@ public:
 	}
 
 
-	UE_DEPRECATED(5.0, "Please use GetAttributeChannelCount() instead.")
-	int32 GetAttributeIndexCount(const FName AttributeName) const
-	{
-		return GetAttributeChannelCount(AttributeName);
-	}
-
 	/** Returns the number of indices for the attribute with the given name */
 	int32 GetAttributeChannelCount(const FName AttributeName) const
 	{
@@ -2147,28 +2032,6 @@ public:
 		return 0;
 	}
 
-	template <typename AttributeType>
-	UE_DEPRECATED(5.0, "Please use GetAttributeChannelCount() instead.")
-	int32 GetAttributeIndexCount(const FName AttributeName) const
-	{
-		if (const FAttributesSetEntry* ArraySetPtr = this->Map.Find(AttributeName))
-		{
-			if ((*ArraySetPtr)->HasType<AttributeType>())
-			{
-				using ArrayType = TMeshAttributeArraySet<AttributeType>;
-				return static_cast<const ArrayType*>( ArraySetPtr->Get() )->ArrayType::GetNumChannels();	// note: override virtual dispatch
-			}
-		}
-
-		return 0;
-	}
-
-	UE_DEPRECATED(5.0, "Please use SetAttributeChannelCount() instead.")
-	void SetAttributeIndexCount(const FName AttributeName, const int32 NumChannels)
-	{
-		SetAttributeChannelCount(AttributeName, NumChannels);
-	}
-
 	/** Sets the number of indices for the attribute with the given name */
 	void SetAttributeChannelCount(const FName AttributeName, const int32 NumChannels)
 	{
@@ -2176,26 +2039,6 @@ public:
 		{
 			(*ArraySetPtr)->SetNumChannels(NumChannels);
 		}
-	}
-
-	template <typename AttributeType>
-	UE_DEPRECATED(5.0, "Please use untemplated SetAttributeChannelCount() instead.")
-	void SetAttributeIndexCount(const FName AttributeName, const int32 NumIndices)
-	{
-		if (FAttributesSetEntry* ArraySetPtr = this->Map.Find(AttributeName))
-		{
-			if ((*ArraySetPtr)->HasType<AttributeType>())
-			{
-				using ArrayType = TMeshAttributeArraySet<AttributeType>;
-				static_cast<ArrayType*>(ArraySetPtr->Get())->ArrayType::SetNumChannels(NumIndices);	// note: override virtual dispatch
-			}
-		}
-	}
-
-	UE_DEPRECATED(5.0, "Please use InsertAttributeChannel() instead.")
-	void InsertAttributeIndex(const FName AttributeName, const int32 Index)
-	{
-		InsertAttributeChannel(AttributeName, Index);
 	}
 
 	/** Insert a new index for the attribute with the given name */
@@ -2207,46 +2050,12 @@ public:
 		}
 	}
 
-	template <typename AttributeType>
-	UE_DEPRECATED(5.0, "Please use untemplated InsertAttributeIndexCount() instead.")
-	void InsertAttributeIndex(const FName AttributeName, const int32 Index)
-	{
-		if (FAttributesSetEntry* ArraySetPtr = this->Map.Find(AttributeName))
-		{
-			if ((*ArraySetPtr)->HasType<AttributeType>())
-			{
-				using ArrayType = TMeshAttributeArraySet<AttributeType>;
-				static_cast<ArrayType*>(ArraySetPtr->Get())->ArrayType::InsertChannel(Index);	// note: override virtual dispatch
-			}
-		}
-	}
-
-	UE_DEPRECATED(5.0, "Please use RemoveAttributeChannel() instead.")
-	void RemoveAttributeIndex(const FName AttributeName, const int32 Index)
-	{
-		RemoveAttributeChannel(AttributeName, Index);
-	}
-
 	/** Remove an existing index from the attribute with the given name */
 	void RemoveAttributeChannel(const FName AttributeName, const int32 Index)
 	{
 		if (FAttributesSetEntry* ArraySetPtr = this->Map.Find(AttributeName))
 		{
 			(*ArraySetPtr)->RemoveChannel(Index);
-		}
-	}
-
-	template <typename AttributeType>
-	UE_DEPRECATED(5.0, "Please use untemplated RemoveAttributeIndexCount() instead.")
-	void RemoveAttributeIndex(const FName AttributeName, const int32 Index)
-	{
-		if (FAttributesSetEntry* ArraySetPtr = this->Map.Find(AttributeName))
-		{
-			if ((*ArraySetPtr)->HasType<AttributeType>())
-			{
-				using ArrayType = TMeshAttributeArraySet<AttributeType>;
-				static_cast<ArrayType*>(ArraySetPtr->Get())->ArrayType::RemoveChannel(Index);	// note: override virtual dispatch
-			}
 		}
 	}
 

@@ -73,10 +73,6 @@ struct FElementID	// @todo mesheditor script: BP doesn't have name spaces, so we
 		return Ar;
 	}
 
-	/** Invalid element ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FElementID Invalid;
-
 protected:
 
 	/** The actual mesh element index this ID represents.  Read-only. */
@@ -108,10 +104,6 @@ struct FVertexID : public FElementID
 	{
 		return GetTypeHash( Other.IDValue );
 	}
-
-	/** Invalid vertex ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FVertexID Invalid;
 };
 
 
@@ -138,10 +130,6 @@ struct FVertexInstanceID : public FElementID
 	{
 		return GetTypeHash( Other.IDValue );
 	}
-
-	/** Invalid rendering vertex ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FVertexInstanceID Invalid;
 };
 
 
@@ -168,10 +156,6 @@ struct FEdgeID : public FElementID
 	{
 		return GetTypeHash( Other.IDValue );
 	}
-
-	/** Invalid edge ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FEdgeID Invalid;
 };
 
 
@@ -224,10 +208,6 @@ struct FTriangleID : public FElementID
 	{
 		return GetTypeHash(Other.IDValue);
 	}
-
-	/** Invalid edge ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FTriangleID Invalid;
 };
 
 
@@ -254,10 +234,6 @@ struct FPolygonGroupID : public FElementID
 	{
 		return GetTypeHash( Other.IDValue );
 	}
-
-	/** Invalid section ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FPolygonGroupID Invalid;
 };
 
 
@@ -284,8 +260,4 @@ struct FPolygonID : public FElementID
 	{
 		return GetTypeHash( Other.IDValue );
 	}
-
-	/** Invalid polygon ID */
-	UE_DEPRECATED(4.26, "Please use INDEX_NONE as an invalid ID.")
-	MESHDESCRIPTION_API static const FPolygonID Invalid;	// @todo mesheditor script: Can we expose these to BP nicely?	Do we even need to?
 };

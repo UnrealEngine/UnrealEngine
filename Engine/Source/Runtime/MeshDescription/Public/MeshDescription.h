@@ -519,12 +519,6 @@ public:
 		return VertexToEdges.Find<FEdgeID>(VertexID);
 	}
 
-	UE_DEPRECATED(4.26, "Please use GetVertexConnectedEdgeIDs instead.")
-	TArray<FEdgeID> GetVertexConnectedEdges(const FVertexID VertexID) const
-	{
-		return TArray<FEdgeID>(GetVertexConnectedEdgeIDs(VertexID));
-	}
-
 	/** Returns number of edges connected to this vertex */
 	int32 GetNumVertexConnectedEdges(const FVertexID VertexID) const
 	{
@@ -535,12 +529,6 @@ public:
 	TArrayView<const FVertexInstanceID> GetVertexVertexInstanceIDs(const FVertexID VertexID) const
 	{
 		return VertexToVertexInstances.Find<FVertexInstanceID>(VertexID);
-	}
-
-	UE_DEPRECATED(4.26, "Please use GetVertexVertexInstanceIDs instead.")
-	TArray<FVertexInstanceID> GetVertexVertexInstances(const FVertexID VertexID) const
-	{
-		return TArray<FVertexInstanceID>(GetVertexVertexInstanceIDs(VertexID));
 	}
 
 	/** Returns number of vertex instances created from this vertex */
@@ -691,12 +679,6 @@ public:
 		return VertexInstanceToTriangles.Find<FTriangleID>(VertexInstanceID);
 	}
 
-	UE_DEPRECATED(4.26, "Please use GetVertexInstanceTriangleIDs() instead.")
-	TArray<FTriangleID> GetVertexInstanceConnectedTriangles(const FVertexInstanceID VertexInstanceID) const
-	{
-		return TArray<FTriangleID>(GetVertexInstanceConnectedTriangleIDs(VertexInstanceID));
-	}
-
 	/** Returns the number of triangles connected to this vertex instance */
 	int32 GetNumVertexInstanceConnectedTriangles(const FVertexInstanceID VertexInstanceID) const
 	{
@@ -762,12 +744,6 @@ public:
 	TArrayView<const FTriangleID> GetEdgeConnectedTriangleIDs(const FEdgeID EdgeID) const
 	{
 		return EdgeToTriangles.Find<FTriangleID>(EdgeID);
-	}
-
-	UE_DEPRECATED(4.26, "Please use GetEdgeConnectedTriangleIDs() instead.")
-	TArray<FTriangleID> GetEdgeConnectedTriangles(const FEdgeID EdgeID) const
-	{
-		return TArray<FTriangleID>(GetEdgeConnectedTriangleIDs(EdgeID));
 	}
 
 	int32 GetNumEdgeConnectedTriangles(const FEdgeID EdgeID) const
@@ -859,34 +835,10 @@ public:
 		return TriVertexInstanceIDs[Index];
 	}
 
-	/** Populates the passed array with the vertices which define this triangle */
-	UE_DEPRECATED(4.26, "Use the other form of GetTriangleVertices")
-	void GetTriangleVertices(const FTriangleID TriangleID, TArrayView<FVertexID> OutVertexIDs) const
-	{
-		check(OutVertexIDs.Num() >= 3);
-		TArrayView<const FVertexID> TriVerts = TriangleVertices[TriangleID];
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			OutVertexIDs[Index] = TriVerts[Index];
-		}
-	}
-
 	/** Return the vertices which define this triangle */
 	TArrayView<const FVertexID> GetTriangleVertices(const FTriangleID TriangleID) const
 	{
 		return TriangleVertices[TriangleID];
-	}
-
-	/** Populates the passed array with the edges which define this triangle */
-	UE_DEPRECATED(4.26, "Use the other form of GetTriangleEdges")
-	void GetTriangleEdges(const FTriangleID TriangleID, TArrayView<FEdgeID> OutEdgeIDs) const
-	{
-		check(OutEdgeIDs.Num() >= 3);
-		TArrayView<const FEdgeID> TriEdges = TriangleEdges[TriangleID];
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			OutEdgeIDs[Index] = TriEdges[Index];
-		}
 	}
 
 	/** Return the edges which form this triangle */
@@ -976,12 +928,6 @@ public:
 	TArrayView<const FTriangleID> GetPolygonTriangles(const FPolygonID PolygonID) const
 	{
 		return PolygonToTriangles.Find<FTriangleID>(PolygonID);
-	}
-
-	UE_DEPRECATED(4.26, "Please use GetPolygonTriangles() instead.")
-	TArray<FTriangleID> GetPolygonTriangleIDs(const FPolygonID PolygonID) const
-	{
-		return TArray<FTriangleID>(GetPolygonTriangles(PolygonID));
 	}
 
 	/** Return the number of triangles which comprise this polygon */
@@ -1492,12 +1438,6 @@ public:
 	TArrayView<const FPolygonID> GetPolygonGroupPolygonIDs(const FPolygonGroupID PolygonGroupID) const
 	{
 		return PolygonGroupToPolygons.Find<FPolygonID>(PolygonGroupID);
-	}
-
-	UE_DEPRECATED(4.26, "Please use GetPolygonGroupPolygonIDs() instead.")
-	TArray<FPolygonID> GetPolygonGroupPolygons(const FPolygonGroupID PolygonGroupID) const
-	{
-		return TArray<FPolygonID>(GetPolygonGroupPolygonIDs(PolygonGroupID));
 	}
 
 	/** Returns the triangles associated with the given polygon group */
