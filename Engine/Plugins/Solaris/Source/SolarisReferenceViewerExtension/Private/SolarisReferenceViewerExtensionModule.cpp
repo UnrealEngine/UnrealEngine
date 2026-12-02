@@ -141,6 +141,7 @@ namespace UE::SolarisReferenceViewerExtension::Private
 		UPackage* Package,
 		TArray<FAssetDependency>& InOutDeps)
 	{
+		const int32 NumDepsBefore = InOutDeps.Num();
 		ForEachPrefabComponentClass(Package,
 			[&InOutDeps](const UClass* CompClass)
 			{
@@ -163,6 +164,17 @@ namespace UE::SolarisReferenceViewerExtension::Private
 					"  + component class dep: %ls (class=%ls)",
 					*ClassId.ToString(), *CompClass->GetPathName());
 			});
+
+		// The class nodes replace the AR's package nodes of the Verse packages the prefab imports from. A prefab that
+		// gave no class node keeps them, so that it still shows something.
+		if (InOutDeps.Num() > NumDepsBefore)
+		{
+			InOutDeps.RemoveAll([](const FAssetDependency& Dep)
+				{
+					return Dep.AssetId.ObjectName.IsNone() && !Dep.AssetId.IsValue()
+						&& FPackageName::IsVersePackage(Dep.AssetId.PackageName.ToString());
+				});
+		}
 	}
 
 	static void EmitVerseClassAssetRefs(
