@@ -73,25 +73,13 @@ public:
 	UFUNCTION(Verse = (verse_callable, decides))
 	VERSENATIVE_API TOptional<EVerseTrue> Interrupted();
 
-private:
 	// Coroutine that waits for task to complete - see task.verse for comments
 	// This method implement the Await method on awaitable which isn't a native interface
 	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Await"))
-	VERSENATIVE_API FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call);
+	VERSENATIVE_API FVerseResult Await(TVerseCall<FVerseValue> Call);
 
 	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Cancel"))
-	VERSENATIVE_API FVerseResult CancelImpl(TVerseCall<void> Call);
-
-public:
-	FVerseResult Await(TVerseCall<FVerseValue> Call)
-	{
-		return AwaitImpl(MoveTemp(Call));
-	}
-
-	FVerseResult Cancel(TVerseCall<void> Call)
-	{
-		return CancelImpl(MoveTemp(Call));
-	}
+	VERSENATIVE_API FVerseResult Cancel(TVerseCall<void> Call);
 
 	VERSENATIVE_API void Cancel();
 

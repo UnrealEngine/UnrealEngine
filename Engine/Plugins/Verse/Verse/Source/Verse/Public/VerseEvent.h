@@ -77,15 +77,9 @@ class event : public event_base_intrnl VINTERFACES(verse::Isignalable, verse::Il
 {
 	GENERATED_BODY()
 
-protected:
-	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Await"))
-	UE_API virtual FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call);
-
 public:
-	FVerseResult Await(TVerseCall<FVerseValue> Call)
-	{
-		return AwaitImpl(MoveTemp(Call));
-	}
+	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Await"))
+	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call);
 
 	UFUNCTION(Verse = (verse_callable, override, no_rollback))
 	UE_API virtual void Signal(FVerseValue const& Val) override;

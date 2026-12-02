@@ -26,8 +26,7 @@ public:
 	// UObject interface
 	UE_API virtual void FinishDestroy() override;
 
-protected:
-	UE_API virtual FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call) override;
+	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call) override;
 
 private:
 

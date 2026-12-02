@@ -118,7 +118,7 @@ void event_subscription::Reset()
 	CleanupHandle = FDelegateHandle();
 }
 
-FVerseResult event::AwaitImpl(TVerseCall<FVerseValue> Call)
+FVerseResult event::Await(TVerseCall<FVerseValue> Call)
 {
 	// Note that this mechanism is similar to `task::Await()`
 
