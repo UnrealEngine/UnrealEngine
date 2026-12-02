@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "FinalPostProcessSettings.h"
@@ -114,6 +115,23 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
+
+#if WITH_EDITORONLY_DATA
+const UClass* UMaterialInstance::GetEditorOnlyDataClass() const
+{
+	return UMaterialInstanceEditorOnlyData::StaticClass();
+}
+
+UMaterialInstanceEditorOnlyData* UMaterialInstance::GetEditorOnlyData()
+{
+	return CastChecked<UMaterialInstanceEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed);
+}
+
+const UMaterialInstanceEditorOnlyData* UMaterialInstance::GetEditorOnlyData() const
+{
+	return CastChecked<UMaterialInstanceEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed);
+}
+#endif // WITH_EDITORONLY_DATA
 
 // Per-frame counters for the proxy elision, meant to be read against r.Material.MIDRenderProxyCreationMode A/B captures.
 CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, MaterialInstance, true);

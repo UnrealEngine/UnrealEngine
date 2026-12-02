@@ -11,6 +11,7 @@
 #include "MaterialShared.h"
 #include "Delegates/IntegerSequence.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionSubstrate.h"

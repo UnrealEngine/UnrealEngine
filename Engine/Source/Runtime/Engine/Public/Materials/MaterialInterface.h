@@ -55,6 +55,7 @@ class USpecularProfile;
 class UNeuralProfile;
 class UToonProfile;
 class UTexture;
+class UMaterialInterfaceEditorOnlyData;
 class UMaterialInstance;
 struct FDebugShaderTypeInfo;
 struct FMaterialParameterInfo;
@@ -381,25 +382,6 @@ struct FMaterialCachedTexturesSamplingInfo
 		TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingTextures) const;
 };
 
-UCLASS(Optional)
-class UMaterialInterfaceEditorOnlyData : public UObject
-{
-	GENERATED_BODY()
-public:
-	UMaterialInterfaceEditorOnlyData();
-	UMaterialInterfaceEditorOnlyData(FVTableHelper& Helper);
-	ENGINE_API virtual ~UMaterialInterfaceEditorOnlyData();
-
-	//~ Begin UObject Interface.
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	//~ End UObject Interface.
-
-	TSharedPtr<FMaterialCachedExpressionEditorOnlyData> CachedExpressionData;
-
-	/** Set if CachedExpressionData was loaded from disk, should typically be true when running with cooked data, and false in the editor */
-	bool bLoadedCachedExpressionData = false;
-};
-
 USTRUCT()
 struct FDefaultToonProfileEntry
 {
@@ -437,8 +419,8 @@ protected:
 	ENGINE_API virtual const UClass* GetEditorOnlyDataClass() const;
 
 public:
-	virtual UMaterialInterfaceEditorOnlyData* GetEditorOnlyData() { return EditorOnlyData; }
-	virtual const UMaterialInterfaceEditorOnlyData* GetEditorOnlyData() const { return EditorOnlyData; }
+	UMaterialInterfaceEditorOnlyData* GetEditorOnlyData() { return EditorOnlyData; }
+	const UMaterialInterfaceEditorOnlyData* GetEditorOnlyData() const { return EditorOnlyData; }
 	bool IsEditorOnlyDataValid() const { return EditorOnlyData != nullptr; }
 #endif // WITH_EDITORONLY_DATA
 
@@ -1020,13 +1002,6 @@ public:
 	ENGINE_API bool GetVectorParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, FLinearColor& OutValue) const;
 	ENGINE_API bool GetDoubleVectorParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, FVector4d& OutValue) const;
 	ENGINE_API bool GetTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTexture*& OutValue) const;
-	ENGINE_API bool GetTextureCollectionParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTextureCollection*& OutValue) const;
-	ENGINE_API bool GetParameterCollectionParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue) const;
-	ENGINE_API bool GetRuntimeVirtualTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture*& OutValue) const;
-	ENGINE_API bool GetSparseVolumeTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue) const;
-	ENGINE_API bool GetToonProfileParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue) const;
-	ENGINE_API bool GetMaterialCacheFieldParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialCacheField*& OutValue) const;
-	ENGINE_API bool GetFontParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage) const;
 	
 #if WITH_EDITOR
 	ENGINE_API bool GetStaticSwitchParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, bool& OutValue, FGuid& OutExpressionGuid) const;

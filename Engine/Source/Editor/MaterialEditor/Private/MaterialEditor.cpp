@@ -1275,7 +1275,7 @@ void FMaterialEditor::UpdateMaterialExpressionGroups()
 		}
 
 		const FString GroupName = Group.ToString();
-		if (const FParameterGroupData* GroupData = Material->GetSortingGroup(GroupName))
+		if (const FParameterGroupData* GroupData = Material->GetPartial<FMaterialBuildData>().GetSortingGroup(GroupName))
 		{
 			UpdatedGroups.Add(*GroupData);
 		}

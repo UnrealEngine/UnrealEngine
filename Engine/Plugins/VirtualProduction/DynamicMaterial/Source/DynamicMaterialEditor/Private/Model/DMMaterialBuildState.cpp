@@ -10,6 +10,7 @@
 #include "DynamicMaterialEditorSettings.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Model/DMMaterialNodeArranger.h"
 #include "Model/DMMaterialBuildUtils.h"

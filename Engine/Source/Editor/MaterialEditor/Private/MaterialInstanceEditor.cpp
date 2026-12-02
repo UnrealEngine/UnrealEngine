@@ -14,6 +14,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
@@ -1462,7 +1463,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 			check(MaterialTypeEnum);
 
 			TMap<FGuid, TObjectPtr<UMaterialExpression>> MaterialGuids;
-			BaseMaterial->BuildExpressionParametersGuidsMap(MaterialGuids);
+			BaseMaterial->GetPartial<FMaterialBuildData>().BuildExpressionParametersGuidsMap(MaterialGuids);
 
 			const int32 GroupCount = MaterialEditorInstance->ParameterGroups.Num();
 			for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)

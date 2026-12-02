@@ -11,6 +11,7 @@
 #include "Logging/LogVerbosity.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConvert.h"

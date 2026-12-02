@@ -22,6 +22,7 @@
 #include "Materials/MaterialParameters.h"
 #if WITH_EDITOR
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #endif // WITH_EDITOR
 #include "MeshEntityComponent.h"

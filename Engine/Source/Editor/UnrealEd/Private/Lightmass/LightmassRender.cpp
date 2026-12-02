@@ -13,6 +13,7 @@
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "CanvasItem.h"

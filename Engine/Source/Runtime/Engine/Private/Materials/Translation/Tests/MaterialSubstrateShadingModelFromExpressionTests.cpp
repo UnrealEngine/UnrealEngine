@@ -10,6 +10,7 @@
 #include "MaterialShared.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MaterialExpressionSubstrate.h"

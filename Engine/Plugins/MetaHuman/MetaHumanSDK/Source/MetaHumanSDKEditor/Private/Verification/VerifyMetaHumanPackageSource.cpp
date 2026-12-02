@@ -10,6 +10,7 @@
 #include "Engine/Texture.h"
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Package.h"

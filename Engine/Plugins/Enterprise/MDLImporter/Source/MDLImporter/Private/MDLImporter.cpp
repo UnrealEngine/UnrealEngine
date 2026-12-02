@@ -21,6 +21,7 @@
 #include "Engine/RendererSettings.h"
 #include "Factories/TextureFactory.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
 

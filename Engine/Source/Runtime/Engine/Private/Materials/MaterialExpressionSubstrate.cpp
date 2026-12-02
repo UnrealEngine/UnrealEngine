@@ -18,6 +18,7 @@
 #if WITH_EDITOR
 #include "SubstrateMaterial.h"
 #include "SubstrateTranslatorCommon.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSubstrate)

@@ -3,17 +3,97 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/RefCounting.h"
+
+#if WITH_EDITORONLY_DATA
+#include "MaterialExpressionIO.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#endif
 
 #include "MaterialBuildData.generated.h"
 
+enum class EMaterialStaticSwitchBranchOverride : uint8;
+enum EShaderPlatform : uint16;
+class FMaterialShaderMap;
+class FMaterialShaderMapId;
+class FShaderPipelineType;
+class FShaderType;
+class FVertexFactoryType;
+class ITargetPlatform;
 class UMaterialExpression;
 class UMaterialExpressionComment;
+class UMaterialExpressionStaticBoolParameter;
+class UMaterialFunctionInterface;
 class UMaterialGraph;
+class UMaterialInterface;
+class UTexture;
+struct FODSCRequestPayload;
+struct FStaticParameterSet;
+
+namespace UE::MaterialBuild
+{
+	/** Go through every material, flush the specified types and re-initialize the material's shader maps. */
+	ENGINE_API void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform);
+
+#if WITH_EDITOR
+	/** Builds a map from UMaterialInterface name to the shader maps that are needed for rendering on the given platform. */
+	ENGINE_API void CompileMaterialsForRemoteRecompile(
+		const TArray<UMaterialInterface*>& MaterialsToCompile,
+		EShaderPlatform ShaderPlatform,
+		ITargetPlatform* TargetPlatform,
+		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
+
+	ENGINE_API void CompileODSCMaterialsForRemoteRecompile(
+		TArray<FODSCRequestPayload> ShadersToRecompile,
+		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps,
+		TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial = {});
+
+	/**
+	 * Puts back the static switches RemoveForcedDynamicStaticSwitches removed from a shader map id. Call it on an id
+	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
+	 */
+	ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters);
+#endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	struct FLayersInterfaces
+	{
+		TConstArrayView<UMaterialFunctionInterface*> Layers;
+		TConstArrayView<UMaterialFunctionInterface*> Blends;
+	};
+
+	ENGINE_API UMaterialFunctionInterface* GetExpressionFunctionPointer(const UMaterialExpression* Expression);
+	ENGINE_API TOptional<FLayersInterfaces> GetExpressionLayers(const UMaterialExpression* Expression);
+
+	/**
+	 * Flip the X coordinates of a material's expressions and space them out more
+	 *
+	 * @param Expressions   Array of material expressions
+	 * @param Comments      Array of material expression comments
+	 * @param bScaleCoords  Whether to scale the coordinates to space out nodes
+	 * @param Material      The Material to flip its home coords (optional)
+	 */
+	ENGINE_API void FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* Material = nullptr);
+
+	/**
+	 * Shifts the positions of comments so that they are aligned correctly with other expressions
+	 *
+	 * @param Comments  Array of comments to fix
+	 */
+	ENGINE_API void FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments);
+
+	/** Fixup feature level nodes that haven't set the SM6 pin. Returns true if a fixup was needed. */
+	ENGINE_API bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
+#endif // WITH_EDITORONLY_DATA
+}
 
 #if WITH_EDITORONLY_DATA
 
@@ -37,6 +117,60 @@ struct FMaterialBuildData
 		DiffuseColor_DEPRECATED.Constant = FColor(128, 128, 128);
 		SpecularColor_DEPRECATED.Constant = FColor(128, 128, 128);
 	}
+
+	/** Return true if the material supports shading model override. */
+	ENGINE_API bool SupportsShadingModelOverride() const;
+
+	/** Builds a map with Guids as keys and Expressions as values. */
+	ENGINE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
+
+	/** Try to get an existing sorting group with the given name. Nullptr if none is found. */
+	ENGINE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
+
+	/** Checks whether a Material is arranged in the old style, with inputs flowing from right to left. */
+	bool HasFlippedCoordinates();
+
+#if WITH_EDITOR
+	ENGINE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
+
+	/**
+	 * Like IsPropertyActive(), but should be used in context of editor.
+	 * For example, there is an optimization that transforms masked materials into opaque materials in certain situations. If this optimization is active,
+	 * the opacity mask input will no longer be active normally (since blend mode will be reported as opaque),
+	 * but we still want to be able to connect this input from within the material editor.
+	 */
+	ENGINE_API bool IsPropertyActiveInEditor(EMaterialProperty InProperty) const;
+
+	/** Returns true if this material recompiles on edits to InTexture, and the state of its textures may have changed since its shaders were last cached for rendering. */
+	ENGINE_API bool NeedsRecompileForTextureEdit(UTexture const* InTexture) const;
+
+	/** Recompute the ddc cache key and reload the material in case the key is not the same. It will also make sure lightmass texture reference are up to date. */
+	ENGINE_API void UpdateMaterialShaderCacheAndTextureReferences();
+
+	/**
+	 * Returns the override that UMaterialStaticSwitchBranchOverrideRegistry applies to a static bool expression of this
+	 * material on a shader platform name, or Inherit when none does.
+	 */
+	ENGINE_API EMaterialStaticSwitchBranchOverride GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const;
+
+	/** Returns true if the override registry forces a static switch parameter of this material dynamic on a shader platform. Safe on any thread. */
+	ENGINE_API bool IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const;
+
+	/**
+	 * Removes the static switch parameters the override registry forces dynamic for this material on a shader platform.
+	 * Applied only to static parameters that build the shader map id of a MIR translation; MIR translates a switch in the
+	 * static parameter set but absent from that id as a dynamic branch.
+	 */
+	ENGINE_API void RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const;
+
+	/**
+	 * Sets or clears the override registry's entry for a static bool expression of this material on a shader platform
+	 * name, creating the registry asset when needed, and dirties the registry package. The change takes effect the next
+	 * time the material caches shaders; call ForceRecompileForRendering inside an FMaterialUpdateContext to apply it right
+	 * away. Returns false if nothing changed or no registry is configured.
+	 */
+	ENGINE_API bool SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
+#endif // WITH_EDITOR
 
 	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
 	FString Description;

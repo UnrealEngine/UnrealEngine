@@ -6,6 +6,7 @@
 #include "material/BakedMaterialFactory.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "material/MapConnecter.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 namespace Mat
 {

@@ -12,6 +12,7 @@
 #include "UObject/Package.h"
 
 #include "Misc/EngineVersionComparison.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 void CustomMaterialUtils::SetupExpression(UMaterialExpressionTextureObjectParameter* InExpression, const FName& InName, bool bInUseExternalSampler)
 {

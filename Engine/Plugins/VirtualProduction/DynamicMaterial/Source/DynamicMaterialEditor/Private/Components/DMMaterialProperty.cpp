@@ -19,6 +19,7 @@
 #include "DynamicMaterialEditorModule.h"
 #include "DynamicMaterialEditorSettings.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -756,7 +757,7 @@ bool UDMMaterialProperty::IsValidForModel(const UDynamicMaterialModelEditorOnlyD
 {
 	if (UMaterial* GeneratedMaterial = InEditorOnlyData.GetGeneratedMaterial())
 	{
-		return GeneratedMaterial->IsPropertyActiveInEditor(FDMUtils::MaterialPropertyTypeToMaterialProperty(MaterialProperty));
+		return GeneratedMaterial->GetPartial<FMaterialBuildData>().IsPropertyActiveInEditor(FDMUtils::MaterialPropertyTypeToMaterialProperty(MaterialProperty));
 	}
 
 	return false;

@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "MaterialUMSLEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/MaterialExpressionUtils.h"
@@ -181,7 +182,7 @@ bool FMaterialUMSLEditingLibraryTest::RunTest(const FString& Parameters)
 
 		const FGuid GlossGuid = UMSL->GetParameterGuid(UMSL->Parameters[UMSL->FindParameterIndex(TEXT("Gloss"))]);
 		TMap<FGuid, TObjectPtr<UMaterialExpression>> Guids;
-		Material->BuildExpressionParametersGuidsMap(Guids);
+		Material->GetPartial<FMaterialBuildData>().BuildExpressionParametersGuidsMap(Guids);
 		UTEST_TRUE(TEXT("A parameter is found by its GUID"), Material->FindExpressionByGUID<UMaterialExpression>(GlossGuid) == UMSL && Guids.FindRef(GlossGuid) == UMSL);
 		FName FoundName;
 		FMaterialParameterMetadata FoundMeta;

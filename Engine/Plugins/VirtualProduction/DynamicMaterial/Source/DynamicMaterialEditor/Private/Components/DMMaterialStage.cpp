@@ -11,6 +11,7 @@
 #include "DMComponentPath.h"
 #include "DynamicMaterialEditorModule.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialValueType.h"

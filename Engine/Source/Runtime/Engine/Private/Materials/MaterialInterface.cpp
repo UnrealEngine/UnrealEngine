@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Async/SharedLock.h"
 #include "Cooker/CookCommandLine.h"
 #include "Misc/CommandLine.h"
@@ -1564,84 +1565,6 @@ bool UMaterialInterface::GetTextureParameterDefaultValue(const FHashedMaterialPa
 	if (GetParameterDefaultValue(EMaterialParameterType::Texture, ParameterInfo, Result))
 	{
 		OutValue = Result.Value.Texture;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetTextureCollectionParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UTextureCollection*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::TextureCollection, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.TextureCollection;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetParameterCollectionParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::ParameterCollection, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.ParameterCollection;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetRuntimeVirtualTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::RuntimeVirtualTexture, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.RuntimeVirtualTexture;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetMaterialCacheFieldParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialCacheField*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::MaterialCacheField, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.MaterialCacheField;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetSparseVolumeTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::SparseVolumeTexture, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.SparseVolumeTexture;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetToonProfileParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result))
-	{
-		OutValue = Result.Value.ToonProfile;
-		return true;
-	}
-	return false;
-}
-
-bool UMaterialInterface::GetFontParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage) const
-{
-	FMaterialParameterMetadata Result;
-	if (GetParameterDefaultValue(EMaterialParameterType::Font, ParameterInfo, Result))
-	{
-		OutFontValue = Result.Value.Font.Value;
-		OutFontPage = Result.Value.Font.Page;
 		return true;
 	}
 	return false;

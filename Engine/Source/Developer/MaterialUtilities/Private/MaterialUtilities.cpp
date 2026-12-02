@@ -4,6 +4,7 @@
 #include "ShowFlags.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Engine/Texture2D.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -517,7 +518,7 @@ public:
 		{
 			FStaticParameterSet StaticParameters;
 			Resource->GetStaticParameterSet(StaticParameters);
-			UMaterial::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
+			UE::MaterialBuild::RestoreForcedDynamicStaticSwitches(ResourceId, StaticParameters);
 		}
 		ResourceId.BaseMaterialId = Material->StateId;
 

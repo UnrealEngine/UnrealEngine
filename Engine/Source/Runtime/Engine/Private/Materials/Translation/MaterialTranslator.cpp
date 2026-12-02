@@ -31,6 +31,7 @@ static TAutoConsoleVariable<int32> CVarEnforceLegacySupport(
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
@@ -150,7 +151,7 @@ static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Par
 	// real legacy translation of this resource would produce and the pass can hit entries already populated by legacy mode runs.
 	FMaterialShaderMapId LegacyShaderMapId = *Params.ShaderMapId;
 	LegacyShaderMapId.bUsingNewHLSLGenerator = false;
-	UMaterial::RestoreForcedDynamicStaticSwitches(LegacyShaderMapId, *Params.StaticParameters);
+	UE::MaterialBuild::RestoreForcedDynamicStaticSwitches(LegacyShaderMapId, *Params.StaticParameters);
 
 	// TargetInsights is nulled so the pass cannot clobber the MIR insights payload the material editor reads.
 	FTranslateMaterialParams LegacyParams = Params;

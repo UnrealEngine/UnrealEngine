@@ -54,6 +54,7 @@
 #include "IAssetTools.h"
 #include "LevelSequence.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "Misc/RedirectCollector.h"

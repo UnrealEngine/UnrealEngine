@@ -31,6 +31,7 @@
 #include "K2Node_Variable.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Misc/FileHelper.h"
 
 // Skeleton definitions extracted to avoid clutter

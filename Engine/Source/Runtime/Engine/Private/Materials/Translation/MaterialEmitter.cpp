@@ -22,6 +22,7 @@
 #include "MIR/MIRExtern.h"
 #include "Materials/Translation/Utility.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
@@ -4005,7 +4006,7 @@ bool FMaterialEmitter::IsStaticSwitchBranchDynamic(FName ParameterName, bool bDy
 	{
 		return !ShaderMapId->GetStaticSwitchParameters().ContainsByPredicate(MatchesParameter);
 	}
-	return Material->IsStaticSwitchForcedDynamic(ParameterInfo.Name, GetShaderPlatform());
+	return Material->GetPartial<FMaterialBuildData>().IsStaticSwitchForcedDynamic(ParameterInfo.Name, GetShaderPlatform());
 }
 
 void FMaterialEmitter::ApplyParameterOverrides(FName ParameterName, FMaterialParameterMetadata& InOutMetadata) const

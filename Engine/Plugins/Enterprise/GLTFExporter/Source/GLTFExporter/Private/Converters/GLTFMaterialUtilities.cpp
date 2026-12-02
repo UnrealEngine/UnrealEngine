@@ -6,6 +6,9 @@
 #include "Converters/GLTFProxyMaterialCompiler.h"
 #include "Utilities/GLTFProxyMaterialUtilities.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Modules/ModuleManager.h"
 #include "Engine/RendererSettings.h"
 #include "Materials/MaterialExpressionTextureObject.h"
@@ -418,11 +421,11 @@ void FGLTFMaterialUtilities::GetAllInputExpressionsOfType(const UMaterialInterfa
 			OutExpressions.Add(ExpressionOfType);
 		}
 
-		if (UMaterialFunctionInterface* MaterialFunction = UMaterial::GetExpressionFunctionPointer(Expression))
+		if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(Expression))
 		{
 			MaterialFunction->GetAllExpressionsOfType<ExpressionType>(OutExpressions);
 		}
-		else if (TOptional<UMaterial::FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(Expression))
+		else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(Expression))
 		{
 			for (UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
 			{

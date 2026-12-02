@@ -15,6 +15,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
@@ -381,20 +382,20 @@ bool FMaterialStaticSwitchForceDynamicShaderMapIdTest::RunTest(const FString& Pa
 	UTEST_FALSE(TEXT("Force Dynamic changes the shader map id"), ForcedId == BaselineId);
 	UTEST_TRUE(TEXT("Force Dynamic keeps the switch in the static parameter set"), ContainsTestSwitch(GetResourceStaticParameterSet(Material).StaticSwitchParameters));
 	UTEST_TRUE(TEXT("The override is reported for the expression and shader platform"),
-		Material.GetStaticSwitchBranchOverride(TestMaterial.Switch, GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(TestMaterial.Switch, GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 	UTEST_TRUE(TEXT("No override is reported for another shader platform"),
-		Material.GetStaticSwitchBranchOverride(TestMaterial.Switch, FName("NotTheTestShaderPlatform")) == EMaterialStaticSwitchBranchOverride::Inherit);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(TestMaterial.Switch, FName("NotTheTestShaderPlatform")) == EMaterialStaticSwitchBranchOverride::Inherit);
 	UTEST_TRUE(TEXT("A platform's override is not reported for every platform"),
-		Material.GetStaticSwitchBranchOverride(TestMaterial.Switch, NAME_None) == EMaterialStaticSwitchBranchOverride::Inherit);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(TestMaterial.Switch, NAME_None) == EMaterialStaticSwitchBranchOverride::Inherit);
 
 	const FFunctionSwitch FunctionSwitch = CreateFunctionSwitch();
 	UTEST_TRUE(TEXT("The override is reported for a function's switch with the same name"),
-		Material.GetStaticSwitchBranchOverride(FunctionSwitch.Switch.Get(), GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(FunctionSwitch.Switch.Get(), GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 
 	// Legacy translations of a MIR resource copy its id, so restoring has to give back the id legacy would build.
 	FMaterialShaderMapId LegacyId = ForcedId;
 	LegacyId.bUsingNewHLSLGenerator = false;
-	UMaterial::RestoreForcedDynamicStaticSwitches(LegacyId, GetResourceStaticParameterSet(Material));
+	UE::MaterialBuild::RestoreForcedDynamicStaticSwitches(LegacyId, GetResourceStaticParameterSet(Material));
 	UTEST_TRUE(TEXT("Restoring puts the forced switch back into a copied id"), LegacyId.GetStaticSwitchParameters() == BaselineId.GetStaticSwitchParameters());
 
 	UMaterialStaticSwitchBranchOverrideRegistry::ClearTransientOverrides(Material);
@@ -409,9 +410,9 @@ bool FMaterialStaticSwitchForceDynamicShaderMapIdTest::RunTest(const FString& Pa
 	AddForceDynamicEntry(Material, TestSwitchName, NAME_None);
 	UTEST_FALSE(TEXT("An override without a shader platform applies to every platform"), ContainsTestSwitch(BuildShaderMapId(Material).GetStaticSwitchParameters()));
 	UTEST_TRUE(TEXT("An override without a shader platform is reported for the test shader platform"),
-		Material.GetStaticSwitchBranchOverride(TestMaterial.Switch, GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(TestMaterial.Switch, GetTestShaderPlatformName()) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 	UTEST_TRUE(TEXT("An override without a shader platform is reported for every platform"),
-		Material.GetStaticSwitchBranchOverride(TestMaterial.Switch, NAME_None) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(TestMaterial.Switch, NAME_None) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 
 	const FTestMaterial LegacyMaterial = CreateTestMaterial(false);
 	ON_SCOPE_EXIT
@@ -573,7 +574,7 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 
 	AddExpectedMessage(TEXT("No static switch branch override registry path is configured"), EAutomationExpectedMessageFlags::Contains, 2);
 	UTEST_NULL(TEXT("GetOrCreate needs a configured path"), UMaterialStaticSwitchBranchOverrideRegistry::GetOrCreate());
-	UTEST_FALSE(TEXT("The setter fails without a configured path"), Material.SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::ForceDynamic));
+	UTEST_FALSE(TEXT("The setter fails without a configured path"), Material.GetPartial<FMaterialBuildData>().SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::ForceDynamic));
 
 	UnloadPackage(PackageName, false);
 	UTEST_NULL(TEXT("The saved registry is no longer loaded"), FindPackage(nullptr, *PackageName));
@@ -588,12 +589,12 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 	UTEST_NOT_NULL(TEXT("Refreshing an unchanged path loads a registry that appeared there"), Registry);
 	UTEST_FALSE(TEXT("The loaded entry removes the switch from the shader map id"), ContainsTestSwitch(BuildShaderMapId(Material).GetStaticSwitchParameters()));
 	UTEST_TRUE(TEXT("The loaded entry is reported for the expression and shader platform"),
-		Material.GetStaticSwitchBranchOverride(Switch, ShaderPlatform) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(Switch, ShaderPlatform) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 
 	const FGuid StateId = Material.StateId;
 	const bool bMaterialPackageWasDirty = Material.GetPackage()->IsDirty();
-	UTEST_TRUE(TEXT("The setter clears the stored override"), Material.SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::Inherit));
-	UTEST_FALSE(TEXT("Clearing again changes nothing"), Material.SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::Inherit));
+	UTEST_TRUE(TEXT("The setter clears the stored override"), Material.GetPartial<FMaterialBuildData>().SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::Inherit));
+	UTEST_FALSE(TEXT("Clearing again changes nothing"), Material.GetPartial<FMaterialBuildData>().SetStaticSwitchBranchOverride(Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::Inherit));
 	UTEST_TRUE(TEXT("The setter dirties the registry package"), Registry->GetPackage()->IsDirty());
 	UTEST_TRUE(TEXT("The setter leaves the material package as it was"), Material.GetPackage()->IsDirty() == bMaterialPackageWasDirty);
 	UTEST_TRUE(TEXT("The setter keeps the material state id"), Material.StateId == StateId);
@@ -608,7 +609,7 @@ bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Param
 	UTEST_FALSE(TEXT("The material's switch with the same name already has that entry"),
 		Registry->SetOverride(Material, *Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::ForceDynamic));
 	UTEST_TRUE(TEXT("The entry is reported for the material's switch"),
-		Material.GetStaticSwitchBranchOverride(Switch, ShaderPlatform) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
+		Material.GetPartial<FMaterialBuildData>().GetStaticSwitchBranchOverride(Switch, ShaderPlatform) == EMaterialStaticSwitchBranchOverride::ForceDynamic);
 	UTEST_TRUE(TEXT("Clearing from the material's switch removes the shared entry"),
 		Registry->SetOverride(Material, *Switch, ShaderPlatform, EMaterialStaticSwitchBranchOverride::Inherit));
 	UTEST_TRUE(TEXT("Removing the shared entry restores the baseline shader map id"), BuildShaderMapId(Material) == BaselineId);

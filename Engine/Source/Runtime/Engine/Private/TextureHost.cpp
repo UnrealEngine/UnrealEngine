@@ -26,6 +26,7 @@
 #include "ImageUtils.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "ObjectCacheContext.h"
 #include "ObjectCacheEventSink.h"
 #include "TextureCompiler.h"
@@ -253,10 +254,11 @@ static struct FEngineTextureHost final : ITextureHost
 			BaseMaterialsThatUseThisTexture.Add(Material, &MaterialAlreadyCompute);
 			if (!MaterialAlreadyCompute)
 			{
-				if (Material->NeedsRecompileForTextureEdit(&Texture))
+				FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+				if (BuildData.NeedsRecompileForTextureEdit(&Texture))
 				{
 					MaterialsToUpdate.Add(Material);
-					Material->UpdateMaterialShaderCacheAndTextureReferences();
+					BuildData.UpdateMaterialShaderCacheAndTextureReferences();
 				}
 			}
 		}

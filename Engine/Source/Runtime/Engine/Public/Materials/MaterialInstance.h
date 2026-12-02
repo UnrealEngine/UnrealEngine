@@ -16,6 +16,7 @@
 #include "MaterialInstance.generated.h"
 
 class ITargetPlatform;
+class UMaterialInstanceEditorOnlyData;
 class UPhysicalMaterial;
 class USubsurfaceProfile;
 class UTexture;
@@ -28,6 +29,17 @@ class FMaterialShaderMap;
 class FMaterialShaderMapId;
 class FMaterialUpdateContext;
 class FSHAHash;
+
+#if WITH_EDITOR
+namespace UE::MaterialBuild
+{
+	ENGINE_API void CompileMaterialsForRemoteRecompile(
+		const TArray<UMaterialInterface*>& MaterialsToCompile,
+		EShaderPlatform ShaderPlatform,
+		ITargetPlatform* TargetPlatform,
+		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
+}
+#endif
 
 /** Editable scalar parameter. */
 
@@ -691,25 +703,16 @@ enum class EMaterialInstanceClearParameterFlag
 };
 ENUM_CLASS_FLAGS(EMaterialInstanceClearParameterFlag);
 
-UCLASS(MinimalAPI, Optional)
-class UMaterialInstanceEditorOnlyData : public UMaterialInterfaceEditorOnlyData
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY()
-	FStaticParameterSetEditorOnlyData StaticParameters;
-};
-
 UCLASS(abstract, BlueprintType,MinimalAPI)
 class UMaterialInstance : public UMaterialInterface
 {
 	GENERATED_UCLASS_BODY()
 
 #if WITH_EDITORONLY_DATA
-	virtual const UClass* GetEditorOnlyDataClass() const override { return UMaterialInstanceEditorOnlyData::StaticClass(); }
+	ENGINE_API virtual const UClass* GetEditorOnlyDataClass() const override;
 
-	virtual UMaterialInstanceEditorOnlyData* GetEditorOnlyData() override { return CastChecked<UMaterialInstanceEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
-	virtual const UMaterialInstanceEditorOnlyData* GetEditorOnlyData() const override { return CastChecked<UMaterialInstanceEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
+	ENGINE_API UMaterialInstanceEditorOnlyData* GetEditorOnlyData();
+	ENGINE_API const UMaterialInstanceEditorOnlyData* GetEditorOnlyData() const;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Physical material to use for this graphics material. Used for sounds, effects etc.*/
@@ -1594,4 +1597,7 @@ protected:
 	/** Class that knows how to update MI's */
 	friend class FMaterialUpdateContext;
 	friend class FMaterialInstanceParameterUpdateContext;
+#if WITH_EDITOR
+	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
+#endif
 };

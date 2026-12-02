@@ -13,6 +13,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "MIR/MIRValues.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 // How the errors of a translation are attributed to the expressions and inputs they come from. The material editor
 // prefixes them with "(Node <Class>)" and shows them on that expression.

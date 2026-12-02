@@ -6,6 +6,7 @@
 #include "MaterialShared.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMaterialSample)
 

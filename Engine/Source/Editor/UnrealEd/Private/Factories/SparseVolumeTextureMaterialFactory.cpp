@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "MaterialDomain.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTextureMaterialFactory)

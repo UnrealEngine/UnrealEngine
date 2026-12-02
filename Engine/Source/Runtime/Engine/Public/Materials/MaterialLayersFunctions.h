@@ -4,8 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Materials/MaterialParameters.h"
-#include "MaterialExpression.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 #include "MaterialLayersFunctions.generated.h"
 
@@ -15,7 +13,6 @@ class FArchive;
 class FShaderKeyGenerator;
 class FXxHash64Builder;
 struct FMaterialLayersFunctions;
-class UMaterialExpressionMaterialFunctionCall;
 
 UENUM()
 enum class EMaterialLayerLinkState : uint8

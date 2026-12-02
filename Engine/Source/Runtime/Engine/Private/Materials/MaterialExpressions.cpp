@@ -33,6 +33,10 @@
 #include "MaterialSharedPrivate.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#endif
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
@@ -14719,7 +14723,7 @@ void UMaterialFunction::PostLoad()
 		GMaterialFunctionsThatNeedExpressionsFlipped.Clear(this);
 		if (EditorOnly)
 		{
-			UMaterial::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, true);
+			UE::MaterialBuild::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, true);
 		}
 	}
 	else if (GMaterialFunctionsThatNeedCoordinateCheck.Get(this))
@@ -14729,9 +14733,9 @@ void UMaterialFunction::PostLoad()
 		{
 			if (HasFlippedCoordinates())
 			{
-				UMaterial::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, false);
+				UE::MaterialBuild::FlipExpressionPositions(EditorOnly->ExpressionCollection.Expressions, EditorOnly->ExpressionCollection.EditorComments, false);
 			}
-			UMaterial::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
+			UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 		}
 	}
 	else if (GMaterialFunctionsThatNeedCommentFix.Get(this))
@@ -14739,7 +14743,7 @@ void UMaterialFunction::PostLoad()
 		GMaterialFunctionsThatNeedCommentFix.Clear(this);
 		if (EditorOnly)
 		{
-			UMaterial::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
+			UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 		}
 	}
 
@@ -14748,7 +14752,7 @@ void UMaterialFunction::PostLoad()
 		GMaterialFunctionsThatNeedFeatureLevelSM6Fix.Clear(this);
 		if (EditorOnly)
 		{
-			UMaterial::FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions);
+			UE::MaterialBuild::FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions);
 		}
 	}
 

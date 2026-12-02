@@ -40,6 +40,7 @@
 #include "IImageWrapperModule.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"

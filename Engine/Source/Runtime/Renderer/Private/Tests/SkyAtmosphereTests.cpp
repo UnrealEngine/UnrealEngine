@@ -25,6 +25,7 @@
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"

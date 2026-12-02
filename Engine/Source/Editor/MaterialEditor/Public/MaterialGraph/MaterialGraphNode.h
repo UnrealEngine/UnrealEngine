@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode_Base.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialGraphNode.generated.h"
 
 #define UE_API MATERIALEDITOR_API

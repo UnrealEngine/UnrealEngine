@@ -261,6 +261,7 @@ void UMaterialBakingHDRFloatSmearSentinelCollisionTest::RunTest_Implementation(U
 #include "AssetCompilingManager.h"
 #include "IMaterialBakingModule.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"

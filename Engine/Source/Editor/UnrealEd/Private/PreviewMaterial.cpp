@@ -19,6 +19,7 @@
 #include "MaterialEditorModule.h"
 #include "MaterialCachedData.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"

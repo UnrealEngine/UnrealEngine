@@ -20,6 +20,7 @@
 #include "Components/ActorTestSpawner.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
 #include "MaterialShared.h"

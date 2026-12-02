@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 namespace MDLImporterImpl
 {

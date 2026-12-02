@@ -11,6 +11,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
 #include "MaterialCachedData.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
@@ -1473,7 +1474,7 @@ EVisibility FMaterialInstanceParameterDetails::IsOverriddenAndVisibleShadingMode
 	if (bShouldBeVisible && Substrate::IsSubstrateEnabled())
 	{
 		const UMaterial* ParentMaterial = MaterialEditorInstance->Parent ? MaterialEditorInstance->Parent->GetMaterial() : nullptr;
-		bShouldBeVisible = ParentMaterial ? ParentMaterial->SupportsShadingModelOverride() : false;
+		bShouldBeVisible = ParentMaterial ? ParentMaterial->GetPartial<FMaterialBuildData>().SupportsShadingModelOverride() : false;
 	}
 	return bShouldBeVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }

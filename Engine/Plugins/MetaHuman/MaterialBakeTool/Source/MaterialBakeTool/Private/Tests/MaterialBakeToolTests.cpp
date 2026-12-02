@@ -23,6 +23,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionConstant.h"

@@ -2,6 +2,7 @@
 
 #include "Utils/DMMaterialFunctionLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 

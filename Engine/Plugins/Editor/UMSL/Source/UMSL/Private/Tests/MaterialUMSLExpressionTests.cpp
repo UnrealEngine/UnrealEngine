@@ -9,6 +9,7 @@
 #include "Engine/TextureCube.h"
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionUMSL.h"

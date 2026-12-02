@@ -20,6 +20,7 @@
 #include "UObject/Package.h"
 
 #include "Misc/EngineVersionComparison.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 #define LOCTEXT_NAMESPACE "MetaHuman"
 

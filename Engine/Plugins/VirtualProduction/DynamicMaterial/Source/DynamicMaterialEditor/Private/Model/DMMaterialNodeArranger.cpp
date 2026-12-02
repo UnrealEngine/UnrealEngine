@@ -3,6 +3,7 @@
 #include "Model/DMMaterialNodeArranger.h"
 #include "Containers/ArrayView.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 
 namespace UE::DynamicMaterialEditor::BuildState::Private

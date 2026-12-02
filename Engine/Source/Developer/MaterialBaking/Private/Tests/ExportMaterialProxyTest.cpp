@@ -6,6 +6,7 @@
 
 #include "ExportMaterialProxy.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "AssetCompilingManager.h"
 

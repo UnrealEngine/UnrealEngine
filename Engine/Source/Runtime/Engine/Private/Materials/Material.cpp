@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
@@ -106,10 +107,10 @@
 #endif
 
 #if WITH_EDITORONLY_DATA
-#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #endif
+#include "Materials/MaterialBuildData.h"
 
 #if WITH_EDITOR
 #include "Algo/Count.h"
@@ -144,6 +145,23 @@
 #include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Material)
+
+#if WITH_EDITORONLY_DATA
+const UClass* UMaterial::GetEditorOnlyDataClass() const
+{
+	return UMaterialEditorOnlyData::StaticClass();
+}
+
+UMaterialEditorOnlyData* UMaterial::GetEditorOnlyData()
+{
+	return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed);
+}
+
+const UMaterialEditorOnlyData* UMaterial::GetEditorOnlyData() const
+{
+	return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed);
+}
+#endif // WITH_EDITORONLY_DATA
 
 #define LOCTEXT_NAMESPACE "Material"
 
@@ -393,7 +411,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 		MaterialInstance->GetStaticParameterValues(CompositedStaticParameters);
 		if (OutId.bUsingNewHLSLGenerator)
 		{
-			Material->RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
+			Material->GetPartial<FMaterialBuildData>().RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
 		}
 		OutId.UpdateFromParameterSet(CompositedStaticParameters);
 	}
@@ -403,7 +421,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 		Material->GetStaticParameterValues(CompositedStaticParameters);
 		if (OutId.bUsingNewHLSLGenerator)
 		{
-			Material->RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
+			Material->GetPartial<FMaterialBuildData>().RemoveForcedDynamicStaticSwitches(CompositedStaticParameters, Args.Platform);
 		}
 		OutId.UpdateFromParameterSet(CompositedStaticParameters);
 	}
@@ -1904,18 +1922,18 @@ static bool ContainsForceDynamicOverride(TConstArrayView<FMaterialStaticSwitchBr
 		});
 }
 
-EMaterialStaticSwitchBranchOverride UMaterial::GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const
+EMaterialStaticSwitchBranchOverride FMaterialBuildData::GetStaticSwitchBranchOverride(const UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const
 {
 	return Expression
-		? UMaterialStaticSwitchBranchOverrideRegistry::GetOverride(*this, *Expression, ShaderPlatform)
+		? UMaterialStaticSwitchBranchOverrideRegistry::GetOverride(GetOwner(), *Expression, ShaderPlatform)
 		: EMaterialStaticSwitchBranchOverride::Inherit;
 }
 
-bool UMaterial::IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const
+bool FMaterialBuildData::IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const
 {
 	const FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
 	bool bForcedDynamic = false;
-	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(*this,
+	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(GetOwner(),
 		[ParameterName, ShaderPlatformName, &bForcedDynamic](TConstArrayView<FMaterialStaticSwitchBranchOverride> Overrides)
 		{
 			bForcedDynamic = ContainsForceDynamicOverride(Overrides, ParameterName, ShaderPlatformName);
@@ -1923,10 +1941,10 @@ bool UMaterial::IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform
 	return bForcedDynamic;
 }
 
-void UMaterial::RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const
+void FMaterialBuildData::RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const
 {
 	const FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
-	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(*this,
+	UMaterialStaticSwitchBranchOverrideRegistry::ReadOverrides(GetOwner(),
 		[&InOutParameters, ShaderPlatformName](TConstArrayView<FMaterialStaticSwitchBranchOverride> Overrides)
 		{
 			if (Overrides.IsEmpty())
@@ -1941,7 +1959,7 @@ void UMaterial::RemoveForcedDynamicStaticSwitches(FStaticParameterSet& InOutPara
 		});
 }
 
-void UMaterial::RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters)
+void UE::MaterialBuild::RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const FStaticParameterSet& UnfilteredParameters)
 {
 	// The id's switches are the unfiltered switches minus the forced-dynamic ones, so equal counts mean none was removed.
 	if (InOutId.GetStaticSwitchParameters().Num() != UnfilteredParameters.StaticSwitchParameters.Num())
@@ -1950,7 +1968,7 @@ void UMaterial::RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId
 	}
 }
 
-bool UMaterial::SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override)
+bool FMaterialBuildData::SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override)
 {
 	if (!Expression)
 	{
@@ -1960,7 +1978,7 @@ bool UMaterial::SetStaticSwitchBranchOverride(UMaterialExpressionStaticBoolParam
 	UMaterialStaticSwitchBranchOverrideRegistry* Registry = Override == EMaterialStaticSwitchBranchOverride::Inherit
 		? UMaterialStaticSwitchBranchOverrideRegistry::Get()
 		: UMaterialStaticSwitchBranchOverrideRegistry::GetOrCreate();
-	return Registry && Registry->SetOverride(*this, *Expression, ShaderPlatform, Override);
+	return Registry && Registry->SetOverride(GetOwner(), *Expression, ShaderPlatform, Override);
 }
 
 bool UMaterial::SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid InExpressionGuid)
@@ -2314,11 +2332,11 @@ void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMate
 				OutExpressionMap.Add(ExpressionGuid, TObjectPtr<UMaterialExpression>(ExpressionPtr));
 			}
 		}
-		else if (UMaterialFunctionInterface* MaterialFunction = UMaterial::GetExpressionFunctionPointer(ExpressionPtr))
+		else if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(ExpressionPtr))
 		{
 			BuildExpressionParametersGuidsMapRecursive(MaterialFunction->GetExpressions(), OutExpressionMap);
 		}
-		else if (TOptional<UMaterial::FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(ExpressionPtr))
+		else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(ExpressionPtr))
 		{
 			for (const UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
 			{
@@ -2339,9 +2357,9 @@ void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMate
 	}
 }
 
-void UMaterial::BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap)
+void FMaterialBuildData::BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap)
 {
-	BuildExpressionParametersGuidsMapRecursive(GetExpressions(), OutExpressionMap);
+	BuildExpressionParametersGuidsMapRecursive(GetOwner().GetExpressions(), OutExpressionMap);
 }
 
 #endif // WITH_EDITORONLY_DATA
@@ -2463,7 +2481,7 @@ void UMaterial::GetMaterialInheritanceChain(FMaterialInheritanceChain& OutChain)
 
 #if WITH_EDITORONLY_DATA
 
-UMaterialFunctionInterface* UMaterial::GetExpressionFunctionPointer(const UMaterialExpression* Expression)
+UMaterialFunctionInterface* UE::MaterialBuild::GetExpressionFunctionPointer(const UMaterialExpression* Expression)
 {
 	const UMaterialExpressionMaterialFunctionCall* ExpressionFunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression);
 	if (ExpressionFunctionCall && ExpressionFunctionCall->MaterialFunction)
@@ -2473,7 +2491,7 @@ UMaterialFunctionInterface* UMaterial::GetExpressionFunctionPointer(const UMater
 	return nullptr;
 }
 
-TOptional<UMaterial::FLayersInterfaces> UMaterial::GetExpressionLayers(const UMaterialExpression* Expression)
+TOptional<UE::MaterialBuild::FLayersInterfaces> UE::MaterialBuild::GetExpressionLayers(const UMaterialExpression* Expression)
 {
 	const UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
 	if (LayersExpression)
@@ -2517,14 +2535,14 @@ bool UMaterial::ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMater
 			return false;
 		}
 
-		if (UMaterialFunctionInterface* MaterialFunction = GetExpressionFunctionPointer(Expression))
+		if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(Expression))
 		{
 			if (!ForEachExpressionInFunction(MaterialFunction, Predicate))
 			{
 				return false;
 			}
 		}
-		else if (TOptional<FLayersInterfaces> LayersInterfaces = GetExpressionLayers(Expression))
+		else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(Expression))
 		{
 			for (UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
 			{
@@ -2568,14 +2586,14 @@ static UMaterialExpression* FindExpressionByGUIDRecursiveInternal(const FGuid& I
 			return MatchesExpectedClass(ExpressionPtr);
 		}
 #endif // WITH_EDITOR
-		else if (UMaterialFunctionInterface* MaterialFunction = UMaterial::GetExpressionFunctionPointer(ExpressionPtr))
+		else if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(ExpressionPtr))
 		{
 			if (UMaterialExpression* Expression = FindExpressionByGUIDRecursiveInternal(InGUID, MaterialFunction->GetExpressions(), ExpectedClass))
 			{
 				return Expression;
 			}
 		}
-		else if (TOptional<UMaterial::FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(ExpressionPtr))
+		else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(ExpressionPtr))
 		{
 			for (const auto* Layer : LayersInterfaces->Layers)
 			{
@@ -2609,9 +2627,9 @@ UMaterialExpression* UMaterial::FindExpressionByGUIDInternal(const FGuid& InGUID
 	return FindExpressionByGUIDRecursiveInternal(InGUID, GetExpressions(), ExpectedClass);
 }
 
-void UMaterial::UpdateTransientExpressionData()
+static void UpdateTransientExpressionData(UMaterial& Material)
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : Material.GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
 		{
@@ -2950,16 +2968,17 @@ uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 	return ForceRecompileTexturesHash;
 }
 
-bool UMaterial::NeedsRecompileForTextureEdit(UTexture const* InTexture) const
+bool FMaterialBuildData::NeedsRecompileForTextureEdit(UTexture const* InTexture) const
 {
+	const UMaterial& Owner = GetOwner();
 	// A real hash that happens to equal MAX_uint64 is treated as unset, which only costs a redundant recompile
-	const bool bCompareHash = GTextureStateInShaderMapHash && CachedForceRecompileTextureIdsHash != MAX_uint64;
+	const bool bCompareHash = GTextureStateInShaderMapHash && Owner.CachedForceRecompileTextureIdsHash != MAX_uint64;
 
 	// Single walk that both finds InTexture and accumulates the same hash as GetForceRecompileTextureIdsHash
 	bool bReferencesTexture = false;
 	uint64 ForceRecompileTexturesHash = 0;
 	TArray<UTexture*> ExpressionForceRecompileTextures;
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions = Owner.GetAllExpressions();
 	for (const UMaterialExpression* MaterialExpression : Expressions)
 	{
 		if (!MaterialExpression)
@@ -2984,55 +3003,33 @@ bool UMaterial::NeedsRecompileForTextureEdit(UTexture const* InTexture) const
 		}
 	}
 
-	return bReferencesTexture && ForceRecompileTexturesHash != CachedForceRecompileTextureIdsHash;
+	return bReferencesTexture && ForceRecompileTexturesHash != Owner.CachedForceRecompileTextureIdsHash;
 }
 
-bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)
+void FMaterialBuildData::UpdateMaterialShaderCacheAndTextureReferences()
 {
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions = GetAllExpressions();
-	for (const UMaterialExpression* MaterialExpression : Expressions)
-	{
-		if (!MaterialExpression)
-		{
-			continue;
-		}
-
-		TArray<UTexture*> ExpressionForceRecompileTextures;
-		MaterialExpression->GetTexturesForceMaterialRecompile(ExpressionForceRecompileTextures);
-		for (UTexture *ForceRecompileTexture : ExpressionForceRecompileTextures)
-		{
-			if (Texture == ForceRecompileTexture)
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-void UMaterial::UpdateMaterialShaderCacheAndTextureReferences()
-{
+	UMaterial& Owner = GetOwner();
 	//Cancel any current compilation jobs that are in flight for this material.
-	CancelOutstandingCompilation();
+	Owner.CancelOutstandingCompilation();
 
 	//Force a recompute of the DDC key
-	CacheResourceShadersForRendering(true);
+	Owner.CacheResourceShadersForRendering(true);
 	
 	// Ensure that the ReferencedTextureGuids array is up to date.
 	if (GIsEditor)
 	{
-		UpdateLightmassTextureTracking();
+		Owner.UpdateLightmassTextureTracking();
 	}
 
 	// Ensure that any components with static elements using this material have their render state recreated
 	// so changes are propagated to them. The preview material is only applied to the preview mesh component,
 	// and that reregister is handled by the material editor.
-	if (!bIsPreviewMaterial && !bIsFunctionPreviewMaterial && !bIsMaterialEditorStatsMaterial)
+	if (!Owner.bIsPreviewMaterial && !Owner.bIsFunctionPreviewMaterial && !Owner.bIsMaterialEditorStatsMaterial)
 	{
 		FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
 	}
 	// needed for UMaterial as it doesn't have the InitResources() override where this is called
-	PropagateDataToMaterialProxy();
+	Owner.PropagateDataToMaterialProxy();
 }
 
 #endif //WITH_EDITOR
@@ -3522,10 +3519,11 @@ void UMaterial::ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId)
 	}
 }
 
-const FParameterGroupData* UMaterial::GetSortingGroup(const FString& InGroupName)
+#if WITH_EDITORONLY_DATA
+const FParameterGroupData* FMaterialBuildData::GetSortingGroup(const FString& InGroupName)
 {
 #if WITH_EDITOR
-	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
+	UMaterialEditorOnlyData* LocalData = GetOwner().GetEditorOnlyData();
 	if (LocalData)
 	{
 		return LocalData->ParameterGroupData.FindByKey(InGroupName);
@@ -3533,26 +3531,7 @@ const FParameterGroupData* UMaterial::GetSortingGroup(const FString& InGroupName
 #endif
 	return nullptr;
 }
-
-bool UMaterial::AttemptInsertNewGroupName(const FString& InNewName)
-{
-#if WITH_EDITOR
-	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
-	if (LocalData)
-	{
-		FParameterGroupData* ParameterGroupDataElement = LocalData->ParameterGroupData.FindByKey(InNewName);
-		if (ParameterGroupDataElement == nullptr)
-		{
-			FParameterGroupData NewGroupData;
-			NewGroupData.GroupName = InNewName;
-			NewGroupData.GroupSortPriority = 0;
-			LocalData->ParameterGroupData.Add(NewGroupData);
-			return true;
-		}
-	}
-#endif
-	return false;
-}
+#endif // WITH_EDITORONLY_DATA
 
 FMaterialResource* UMaterial::GetMaterialResource(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type QualityLevel)
 {
@@ -4091,36 +4070,37 @@ static int32 GetSubstrateVersion()				{ return 0; }
 #if WITH_EDITOR
 
 
-bool UMaterial::UserRequestsConvertMaterialToSubstrateMaterial()
+bool FMaterialBuildData::UserRequestsConvertMaterialToSubstrateMaterial()
 {
+	UMaterial& Owner = GetOwner();
 	bool bUpdated = false;
-	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	UMaterialEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
 	if (Substrate::IsSubstrateEnabled() && EditorOnly && !EditorOnly->FrontMaterial.IsConnected())
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SubstrateConversion", "Substrate Conversion"));
 
 		GetTransientPackage()->Modify();
 		EditorOnly->Modify();
-		GEditorMaterialGraphProvider->ModifyMaterialGraph(this);
-		Modify(true);
+		GEditorMaterialGraphProvider->ModifyMaterialGraph(&Owner);
+		Owner.Modify(true);
 
-		bUpdated = ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
+		bUpdated = Owner.ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
 		if (bUpdated)
 		{
-			GEditorMaterialGraphProvider->RebuildMaterialGraph(this);
+			GEditorMaterialGraphProvider->RebuildMaterialGraph(&Owner);
 
 			GetTransientPackage()->MarkPackageDirty();
 			EditorOnly->MarkPackageDirty();
-			GEditorMaterialGraphProvider->MarkMaterialGraphPackageDirty(this);
-			MarkPackageDirty();
+			GEditorMaterialGraphProvider->MarkMaterialGraphPackageDirty(&Owner);
+			Owner.MarkPackageDirty();
 
-			UpdateCachedExpressionData();
+			Owner.UpdateCachedExpressionData();
 
-			PropagateDataToMaterialProxy();
+			Owner.PropagateDataToMaterialProxy();
 
-			PostEditChange();
+			Owner.PostEditChange();
 
-			ForceRecompileForRendering();
+			Owner.ForceRecompileForRendering();
 		}
 	}
 	return bUpdated;
@@ -5248,7 +5228,7 @@ void UMaterial::PostLoad()
 	{
 #if WITH_EDITORONLY_DATA
 		// cooked materials will need to update their expressions, but not their cached expression data.
-		UpdateTransientExpressionData();
+		UpdateTransientExpressionData(*this);
 #endif
 	}
 
@@ -5346,27 +5326,27 @@ void UMaterial::PostLoad()
 	if (GMaterialsThatNeedExpressionsFlipped.Get(this))
 	{
 		GMaterialsThatNeedExpressionsFlipped.Clear(this);
-		FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, true, this);
+		UE::MaterialBuild::FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, true, this);
 	}
 	else if (GMaterialsThatNeedCoordinateCheck.Get(this))
 	{
 		GMaterialsThatNeedCoordinateCheck.Clear(this);
-		if (HasFlippedCoordinates())
+		if (GetPartial<FMaterialBuildData>().HasFlippedCoordinates())
 		{
-			FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, false, this);
+			UE::MaterialBuild::FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, false, this);
 		}
-		FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
+		UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 	}
 	else if (GMaterialsThatNeedCommentFix.Get(this))
 	{
 		GMaterialsThatNeedCommentFix.Clear(this);
-		FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
+		UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 	}
 
 	if (GMaterialsThatNeedFeatureLevelSM6Fix.Get(this))
 	{
 		GMaterialsThatNeedFeatureLevelSM6Fix.Clear(this);
-		if (FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions))
+		if (UE::MaterialBuild::FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions))
 		{
 			// Change this guid if you change the conversion logic.
 			static constexpr FGuid BackwardsCompatibilityFeatureLevelSM6ConversionGuid(TEXT("FC75DED7-2FB3-463B-B56C-8295871A340C"));
@@ -6925,7 +6905,7 @@ void UMaterial::CancelOutstandingCompilation()
 }
 #endif
 
-void UMaterial::UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform)
+void UE::MaterialBuild::UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform)
 {
 	bool bAnyMaterialShaderTypes = VFTypesToFlush.Num() > 0 || ShaderPipelineTypesToFlush.Num() > 0;
 
@@ -6988,7 +6968,7 @@ void UMaterial::UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToF
 }
 
 #if WITH_EDITOR
-void UMaterial::CompileMaterialsForRemoteRecompile(
+void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(
 	const TArray<UMaterialInterface*>& MaterialsToCompile,
 	EShaderPlatform ShaderPlatform,
 	ITargetPlatform* TargetPlatform,
@@ -7051,7 +7031,7 @@ void UMaterial::CompileMaterialsForRemoteRecompile(
 	}
 }
 
-void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayload> ShadersToRecompile, TMap<FString, TArray<TRefCountPtr<class FMaterialShaderMap>>>& OutShaderMaps, 
+void UE::MaterialBuild::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayload> ShadersToRecompile, TMap<FString, TArray<TRefCountPtr<class FMaterialShaderMap>>>& OutShaderMaps, 
 													   TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::CompileODSCMaterialsForRemoteRecompile);
@@ -7412,14 +7392,14 @@ void UMaterial::GetAllExpressionsForCustomInterpolators(TArray<class UMaterialEx
 	}
 }
 
-bool UMaterial::SupportsShadingModelOverride() const
+bool FMaterialBuildData::SupportsShadingModelOverride() const
 {
 	// If the material contains a Substrate's SubstrateShadingModels node, then we can support shading model override.
 	// That is when SubstrateShadingModels nodes are used. And only if hidden conversion is not enabled, otherwise we always display it.
 	bool Out = true;
 	if (Substrate::IsSubstrateEnabled() && !Substrate::IsHiddenMaterialAssetConversionEnabled())
 	{
-		for (UMaterialExpression* Expression : GetExpressions())
+		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
 		{		
 			if (UMaterialExpressionSubstrateShadingModels* ShadingModelNode = Cast<UMaterialExpressionSubstrateShadingModels>(Expression))
 			{
@@ -8848,24 +8828,25 @@ bool UMaterial::IsPropertyActive(EMaterialProperty InProperty) const
 }
 
 #if WITH_EDITOR
-bool UMaterial::IsPropertyActiveInEditor(EMaterialProperty InProperty) const
+bool FMaterialBuildData::IsPropertyActiveInEditor(EMaterialProperty InProperty) const
 {
+	const UMaterial& Owner = GetOwner();
 	// explicitly DON'T use getters for BlendMode/ShadingModel...these getters may return an optimized value
 	// we want the actual value that's been set by the user in the material editor
 	return IsPropertyActive_Internal(InProperty,
-		MaterialDomain,
-		BlendMode,
-		ShadingModels,
-		TranslucencyLightingMode,
-		RefractionMethod,
-		IsTessellationEnabled(),
-		IsPostProcessMaterialOutputingAlpha(),
-		bUsesDistortion,
-		IsShadingModelFromMaterialExpression(),
-		IsTranslucencyWritingVelocity(),
-		IsThinSurface(),
-		IsPropertySupported(InProperty),
-		GetEditorOnlyData()->FrontMaterial.IsConnected());
+		Owner.MaterialDomain,
+		Owner.BlendMode,
+		Owner.ShadingModels,
+		Owner.TranslucencyLightingMode,
+		Owner.RefractionMethod,
+		Owner.IsTessellationEnabled(),
+		Owner.IsPostProcessMaterialOutputingAlpha(),
+		Owner.bUsesDistortion,
+		Owner.IsShadingModelFromMaterialExpression(),
+		Owner.IsTranslucencyWritingVelocity(),
+		Owner.IsThinSurface(),
+		Owner.IsPropertySupported(InProperty),
+		Owner.GetEditorOnlyData()->FrontMaterial.IsConnected());
 }
 #endif // WITH_EDITOR
 
@@ -8899,7 +8880,7 @@ bool UMaterial::IsPropertyActiveInDerived(EMaterialProperty InProperty, const UM
 }
 
 #if WITH_EDITORONLY_DATA
-void UMaterial::FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* InMaterial)
+void UE::MaterialBuild::FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* InMaterial)
 {
 	// Rough estimate of average increase in node size for the new editor
 	const float PosScaling = bScaleCoords ? 1.25f : 1.0f;
@@ -8931,7 +8912,7 @@ void UMaterial::FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpr
 	}
 }
 
-void UMaterial::FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments)
+void UE::MaterialBuild::FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments)
 {
 	// equivalent to 1/1.25 * 0.25 to get the amount that should have been used when first flipping
 	const float SizeScaling = 0.2f;
@@ -8943,16 +8924,17 @@ void UMaterial::FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressi
 	}
 }
 
-bool UMaterial::HasFlippedCoordinates()
+bool FMaterialBuildData::HasFlippedCoordinates()
 {
+	UMaterial& Owner = GetOwner();
 	uint32 ReversedInputCount = 0;
 	uint32 StandardInputCount = 0;
 
-	const int32 MaterialEditorX = GetPartial<FMaterialBuildData>().EditorX;
+	const int32 MaterialEditorX = EditorX;
 	// Check inputs to see if they are right of the root node
 	for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
 	{
-		FExpressionInput* Input = GetExpressionInputForProperty((EMaterialProperty)InputIndex);
+		FExpressionInput* Input = Owner.GetExpressionInputForProperty((EMaterialProperty)InputIndex);
 		if (Input && Input->Expression)
 		{
 			if (Input->Expression->MaterialExpressionEditorX > MaterialEditorX)
@@ -8970,7 +8952,7 @@ bool UMaterial::HasFlippedCoordinates()
 	return ReversedInputCount > StandardInputCount;
 }
 
-bool UMaterial::FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions)
+bool UE::MaterialBuild::FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions)
 {
 	bool bRequiredChange = false;
 	for (int32 ExpressionIndex = 0; ExpressionIndex < InExpressions.Num(); ExpressionIndex++)

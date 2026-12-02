@@ -11,8 +11,6 @@
 #include "RenderCommandFence.h"
 #include "RHIDefinitions.h"
 #include "Materials/MaterialInterface.h"
-#include "MaterialExpressionIO.h"
-#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialOverrideNanite.h"
 #include "Materials/MaterialTranslatorProfile.h"
@@ -23,9 +21,14 @@
 
 enum EMaterialDomain : int;
 enum class EMaterialTranslateValidationFlags : uint32;
-enum class EMaterialStaticSwitchBranchOverride : uint8;
+class FMaterialShaderMap;
 class FMaterialShaderMapId;
+class FShaderPipelineType;
+class FShaderType;
+class FVertexFactoryType;
 class ITargetPlatform;
+class UMaterialEditorOnlyData;
+class UMaterialExpression;
 class UMaterialExpressionComment;
 class UMaterialFunctionInterface;
 class UPhysicalMaterial;
@@ -34,7 +37,21 @@ class USubsurfaceProfile;
 class USpecularProfile;
 class UToonProfile;
 class UTexture;
-struct FODSCRequestPayload;
+struct FExpressionInput;
+struct FMaterialExpressionCollection;
+struct FMaterialInputDescription;
+
+namespace UE::MaterialBuild
+{
+	ENGINE_API void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform);
+#if WITH_EDITOR
+	ENGINE_API void CompileMaterialsForRemoteRecompile(
+		const TArray<UMaterialInterface*>& MaterialsToCompile,
+		EShaderPlatform ShaderPlatform,
+		ITargetPlatform* TargetPlatform,
+		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
+#endif
+}
 
 #if WITH_EDITOR
 
@@ -150,298 +167,6 @@ enum EMaterialTranslucencyPass : int
 	MTP_MAX
 };
 
-// Material input structs.
-//@warning: manually mirrored in MaterialShared.h
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FMaterialInput
-{
-	/** Material expression that this input is connected to, or NULL if not connected. */
-	UPROPERTY()
-	TObjectPtr<class UMaterialExpression> Expression;
-
-	/** Index into Expression's outputs array that this input is connected to. */
-	UPROPERTY()
-	int32 OutputIndex;
-
-	/** 
-	 * Optional name of the input.  
-	 * Note that this is the only member which is not derived from the output currently connected. 
-	 */
-	UPROPERTY()
-	FName InputName;
-
-	UPROPERTY()
-	int32 Mask;
-
-	UPROPERTY()
-	int32 MaskR;
-
-	UPROPERTY()
-	int32 MaskG;
-
-	UPROPERTY()
-	int32 MaskB;
-
-	UPROPERTY()
-	int32 MaskA;
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FColorMaterialInput : public FMaterialInput
-{
-	UPROPERTY()
-	uint32 UseConstant : 1;
-
-	UPROPERTY()
-	FLinearColor Constant;
-
-	FColorMaterialInput() :
-		UseConstant(0) {}
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FScalarMaterialInput : public FMaterialInput
-{
-	UPROPERTY()
-	uint32 UseConstant : 1;
-
-	UPROPERTY()
-	float Constant;
-
-	FScalarMaterialInput() :
-		UseConstant(0) {}
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FShadingModelMaterialInput : public FMaterialInput
-{
-	// No support for constant
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FSubstrateMaterialInput : public FMaterialInput
-{
-	// No support for constant
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FVectorMaterialInput : public FMaterialInput
-{
-	UPROPERTY()
-	uint32 UseConstant : 1;
-
-	UPROPERTY()
-	FVector3f Constant;
-
-	FVectorMaterialInput:
-		UseConstant(0) {}
-};
-#endif
-
-#if !CPP      //noexport struct
-USTRUCT(noexport)
-struct FVector2MaterialInput : public FMaterialInput
-{
-	UPROPERTY()
-	uint32 UseConstant : 1;
-
-	UPROPERTY()
-	float ConstantX=0.0f;
-
-	UPROPERTY()
-	float ConstantY=0.0f;
-
-	FVector2MaterialInput:
-		UseConstant(0) {}
-};
-#endif
-
-struct FMaterialInputDescription
-{
-	FExpressionInput* Input = nullptr;
-	UE::Shader::EValueType Type = UE::Shader::EValueType::Void;
-	UE::Shader::FValue ConstantValue;
-	bool bUseConstant = false;
-	bool bHidden = false;
-};
-
-USTRUCT()
-struct FParameterGroupData
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(VisibleAnywhere, Category = "Group Sorting")
-	FString GroupName;
-
-	UPROPERTY(EditAnywhere, Category = "Group Sorting")
-	int32 GroupSortPriority;
-
-	FParameterGroupData()
-	{
-		GroupName = FString();
-		GroupSortPriority = 0;
-	}
-
-	FParameterGroupData(const FString& InString)
-		: GroupName(InString),
-		GroupSortPriority(0)
-	{
-	}
-
-	FParameterGroupData(const FString& InString, int32 InSortPriority)
-	:	GroupName(InString),
-		GroupSortPriority(InSortPriority)
-	{
-	}
-
-	bool operator<(const FParameterGroupData& Other) const
-	{
-		return GroupName < Other.GroupName;
-	}
-
-	friend uint32 GetTypeHash(const FParameterGroupData& InGroupData)
-	{
-		return GetTypeHash(InGroupData.GroupName);
-	}
-
-	bool operator==(const FParameterGroupData& Other) const
-	{
-		return GroupName == Other.GroupName;
-	}
-};
-
-UCLASS(MinimalAPI, Optional)
-class UMaterialEditorOnlyData : public UMaterialInterfaceEditorOnlyData
-{
-	GENERATED_BODY()
-public:
-	UMaterialEditorOnlyData();
-
-	// Reflection
-	UPROPERTY()
-	FColorMaterialInput BaseColor;
-
-	UPROPERTY()
-	FScalarMaterialInput Metallic;
-
-	UPROPERTY()
-	FScalarMaterialInput Specular;
-
-	UPROPERTY()
-	FScalarMaterialInput Roughness;
-
-	UPROPERTY()
-	FScalarMaterialInput Anisotropy;
-
-	UPROPERTY()
-	FVectorMaterialInput Normal;
-
-	UPROPERTY()
-	FVectorMaterialInput Tangent;
-
-	UPROPERTY()
-	FColorMaterialInput EmissiveColor;
-
-	// Transmission.
-	UPROPERTY()
-	FScalarMaterialInput Opacity;
-
-	UPROPERTY()
-	FScalarMaterialInput OpacityMask;
-
-	/** Adds to world position in the vertex shader. */
-	UPROPERTY()
-	FVectorMaterialInput WorldPositionOffset;
-
-	UPROPERTY()
-	FScalarMaterialInput Displacement;
-
-	/** Inner material color, only used for ShadingModel=Subsurface */
-	UPROPERTY()
-	FColorMaterialInput SubsurfaceColor;
-
-	/**  */
-	UPROPERTY()
-	FScalarMaterialInput ClearCoat;
-
-	/**  */
-	UPROPERTY()
-	FScalarMaterialInput ClearCoatRoughness;
-
-	/** output ambient occlusion to the GBuffer */
-	UPROPERTY()
-	FScalarMaterialInput AmbientOcclusion;
-
-	/**
-	 * output refraction index for translucent rendering
-	 * Air:1.0 Water:1.333 Ice:1.3 Glass:~1.6 Diamond:2.42
-	 */
-	UPROPERTY()
-	FScalarMaterialInput Refraction;
-
-	/**
-	 * These inputs are evaluated in the vertex shader and allow artists to do arbitrary vertex shader operations and access them in the pixel shader.
-	 * When unconnected or hidden they default to passing through the vertex UVs.
-	 */
-	UPROPERTY()
-	FVector2MaterialInput CustomizedUVs[8];
-
-	UPROPERTY()
-	FMaterialAttributesInput MaterialAttributes;
-
-	UPROPERTY()
-	FScalarMaterialInput PixelDepthOffset;
-
-	UPROPERTY()
-	FShadingModelMaterialInput ShadingModelFromMaterialExpression;
-
-	UPROPERTY()
-	FScalarMaterialInput SurfaceThickness;
-
-	UPROPERTY()
-	FSubstrateMaterialInput FrontMaterial;
-
-	UPROPERTY()
-	FMaterialExpressionCollection ExpressionCollection;
-
-	/** Controls where this parameter group is displayed in a material instance parameter list.  The lower the number the higher up in the parameter list. */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Group Sorting")
-	TArray<FParameterGroupData> ParameterGroupData;
-
-	/** Store the version of the Substrate's auto-conversion applied to this material if any (default, no conversion =-1). */
-	UPROPERTY()
-	int32 SubstrateConversionVersion;
-
-	/** Store the version of the Substrate code used by this material (default, no version =-1). */
-	UPROPERTY()
-	int32 SubstrateVersion;
-
-	/** Store Verse type descriptor container for material parameter reflection. */
-	UPROPERTY(Instanced)
-	TObjectPtr<UAssetUserData> VerseTypeDataContainer;
-
-	/** Whether the material has been auto - converted at load time, and hasn't been saved. */
-	UPROPERTY()
-	bool bIsSubsutrateAutoConvertedAndNotSaved = false;
-
-	/** Reset the version of the Substrate's auto-conversion applied to this material */
-	ENGINE_API void ResetSubstrateConversionVersion();
-
-	/** Return true if the Substrate's auto-conversion applied to this material */
-	ENGINE_API bool IsSubstrateAutoConverted() const;
-};
-
 /**
  * A Material is an asset which can be applied to a mesh to control the visual look of the scene. 
  * When light from the scene hits the surface, the shading model of the material is used to calculate how that light interacts with the surface. 
@@ -454,10 +179,10 @@ class UMaterial : public UMaterialInterface
 	GENERATED_UCLASS_BODY()
 
 #if WITH_EDITORONLY_DATA
-	virtual const UClass* GetEditorOnlyDataClass() const override { return UMaterialEditorOnlyData::StaticClass(); }
+	ENGINE_API virtual const UClass* GetEditorOnlyDataClass() const override;
 
-	virtual UMaterialEditorOnlyData* GetEditorOnlyData() override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
-	virtual const UMaterialEditorOnlyData* GetEditorOnlyData() const override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
+	ENGINE_API UMaterialEditorOnlyData* GetEditorOnlyData();
+	ENGINE_API const UMaterialEditorOnlyData* GetEditorOnlyData() const;
 #endif
 
 	// Physics.
@@ -1378,21 +1103,6 @@ public:
 	/** Checks to see if an input property should be active, based on the state of the material */
 	ENGINE_API virtual bool IsPropertyActive(EMaterialProperty InProperty) const override;
 
-#if WITH_EDITORONLY_DATA
-	/** Return true if the material support shading model override */
-	ENGINE_API bool SupportsShadingModelOverride() const;
-#endif
-
-#if WITH_EDITOR
-	/** 
-	* Like IsPropertyActive(), but should be used in context of editor.
-	* For example, there is an optimization that transforms masked materials into opaque materials in certain situations.  If this optimization is active,
-	* the opacity mask input will no longer be active normally (since blend mode will be reported as opaque),
-	* but we still want to be able to connect this input from within the material editor.
-	*/
-	ENGINE_API bool IsPropertyActiveInEditor(EMaterialProperty InProperty) const;
-#endif
-
 	/** Like IsPropertyActive(), but considers any state overriden by DerivedMaterial */
 	ENGINE_API bool IsPropertyActiveInDerived(EMaterialProperty InProperty, const UMaterialInterface* DerivedMaterial) const;
 
@@ -1503,36 +1213,6 @@ public:
 	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
 	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
-
-	/**
-	 * Returns the override that UMaterialStaticSwitchBranchOverrideRegistry applies to a static bool expression of this
-	 * material on a shader platform name, or Inherit when none does.
-	 */
-	ENGINE_API EMaterialStaticSwitchBranchOverride GetStaticSwitchBranchOverride(const class UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform) const;
-
-	/** Returns true if the override registry forces a static switch parameter of this material dynamic on a shader platform. Safe on any thread. */
-	ENGINE_API bool IsStaticSwitchForcedDynamic(FName ParameterName, EShaderPlatform ShaderPlatform) const;
-
-	/**
-	 * Removes the static switch parameters the override registry forces dynamic for this material on a shader platform.
-	 * Applied only to static parameters that build the shader map id of a MIR translation; MIR translates a switch in the
-	 * static parameter set but absent from that id as a dynamic branch.
-	 */
-	ENGINE_API void RemoveForcedDynamicStaticSwitches(struct FStaticParameterSet& InOutParameters, EShaderPlatform ShaderPlatform) const;
-
-	/**
-	 * Puts back the static switches RemoveForcedDynamicStaticSwitches removed from a shader map id. Call it on an id
-	 * copied from a MIR translation before translating with the legacy translator, which reads every switch as static.
-	 */
-	static ENGINE_API void RestoreForcedDynamicStaticSwitches(FMaterialShaderMapId& InOutId, const struct FStaticParameterSet& UnfilteredParameters);
-
-	/**
-	 * Sets or clears the override registry's entry for a static bool expression of this material on a shader platform
-	 * name, creating the registry asset when needed, and dirties the registry package. The change takes effect the next
-	 * time the material caches shaders; call ForceRecompileForRendering inside an FMaterialUpdateContext to apply it right
-	 * away. Returns false if nothing changed or no registry is configured.
-	 */
-	ENGINE_API bool SetStaticSwitchBranchOverride(class UMaterialExpressionStaticBoolParameter* Expression, FName ShaderPlatform, EMaterialStaticSwitchBranchOverride Override);
 #endif // WITH_EDITOR
 
 	/** Tracking of in-flight uniform expression cache update operations for the DefaultMaterialInstance, for thread safety destroying the resource. */
@@ -1597,10 +1277,6 @@ private:
 
 public:
 
-#if WITH_EDITOR
-	ENGINE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
-#endif
-
 	/** Directly set the usage flag on this material. This doesn't validate the usage flag for the material, and it doesn't trigger recompilation. */
 	ENGINE_API void SetUsageByFlag(EMaterialUsage Usage, bool NewValue);
 
@@ -1643,9 +1319,6 @@ public:
 		return nullptr;
 	}
 
-	/** Builds a map with Guids as keys and Expressions as Values */
-	ENGINE_API void BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap);
-
 	/* Get all expressions of the requested type */
 	template<typename ExpressionType>
 	void GetAllExpressionsOfType(TArray<const ExpressionType*>& OutExpressions) const
@@ -1659,15 +1332,6 @@ public:
 			}
 		}
 	}
-
-	static ENGINE_API UMaterialFunctionInterface* GetExpressionFunctionPointer(const UMaterialExpression* Expression);
-
-	struct FLayersInterfaces
-	{
-		TConstArrayView<UMaterialFunctionInterface*> Layers;
-		TConstArrayView<UMaterialFunctionInterface*> Blends;
-	};
-	static ENGINE_API TOptional<FLayersInterfaces> GetExpressionLayers(const UMaterialExpression* Expression);
 
 	/** Visits all expressions in this material and recursively in any referenced material functions/layers. Stops early if Predicate returns false. */
 	ENGINE_API bool ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const;
@@ -1702,19 +1366,11 @@ public:
 		});
 		return bFound;
 	}
-
-	ENGINE_API void UpdateTransientExpressionData();
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	ENGINE_API void UpdateCachedExpressionData();
 #endif
-
-	/** Try to get an existing sorting group with the given name. Nullptr if none is found. */
-	ENGINE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
-
-	/** Attempts to add a new group name to the Group Data struct. True if new name was added. */
-	ENGINE_API bool AttemptInsertNewGroupName(const FString& InNewName);
 
 private:
 	/**
@@ -1771,33 +1427,6 @@ private:
 
 public:
 #if WITH_EDITOR
-	UE_DEPRECATED(6.0, "Use NeedsRecompileForTextureEdit.")
-	ENGINE_API bool IsTextureForceRecompileCacheRessource(UTexture *Texture);
-
-	/** Returns true if this material recompiles on edits to InTexture, and the state of its textures may have changed since its shaders were last cached for rendering. */
-	ENGINE_API bool NeedsRecompileForTextureEdit(UTexture const* InTexture) const;
-
-	/* Recompute the ddc cache key and reload the material in case the key is not the same.
-	 * It will also make sure lightmass texture reference are up to date
-	 */
-	ENGINE_API void UpdateMaterialShaderCacheAndTextureReferences();
-#endif
-
-	/**
-	 * Go through every material, flush the specified types and re-initialize the material's shader maps.
-	 */
-	ENGINE_API static void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform);
-
-#if WITH_EDITOR
-	/** Builds a map from UMaterialInterface name to the shader maps that are needed for rendering on the given platform. */
-	ENGINE_API static void CompileMaterialsForRemoteRecompile(
-		const TArray<UMaterialInterface*>& MaterialsToCompile,
-		EShaderPlatform ShaderPlatform,
-		class ITargetPlatform* TargetPlatform,
-		TMap<FString, TArray<TRefCountPtr<class FMaterialShaderMap> > >& OutShaderMaps);
-
-	ENGINE_API static void CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayload> ShadersToRecompile, TMap<FString, TArray<TRefCountPtr<class FMaterialShaderMap>>>& OutShaderMaps, TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial = {});
-
 	/**
 	 * Add an expression node that represents a parameter to the list of material parameters.
 	 * @param	Expression	Pointer to the node that is going to be inserted if it's a parameter type.
@@ -2033,33 +1662,6 @@ public:
 	// For all materials, UMaterial::CacheResourceShadersForRendering
 	ENGINE_API static void AllMaterialsCacheResourceShadersForRendering(bool bUpdateProgressDialog = false, bool bCacheAllRemainingShaders = true);
 
-#if WITH_EDITORONLY_DATA
-	/**
-	 * Flip the X coordinates of a material's expressions and space them out more
-	 *
-	 * @param	Expressions		Array of material expressions
-	 * @param	Comments		Array of material expression comments
-	 * @param	bScaleCoords	Whether to scale the coordinates to space out nodes
-	 * @param	Material		The Material to flip its home coords (optional)
-	 */
-	static void FlipExpressionPositions(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments, bool bScaleCoords, UMaterial* Material = NULL);
-
-	/**
-	 * Shifts the positions of comments so that they are aligned correctly with other expressions
-	 *
-	 * @param	Comments	Array of comments to fix
-	 */
-	static void FixCommentPositions(TConstArrayView<TObjectPtr<UMaterialExpressionComment>> Comments);
-
-	/**
-	 * Checks whether a Material is arranged in the old style, with inputs flowing from right to left
-	 */
-	bool HasFlippedCoordinates();
-
-	/** Fixup feature level nodes that haven't set the SM6 pin. Returns true if a fixup was needed. */
-	static bool FixFeatureLevelNodesForSM6(TArray<UMaterialExpression*> const& InExpressions);
-
-#endif //WITH_EDITORONLY_DATA
 	/**
 	 * Return the array of physical materials associated with the RenderTrace material outputs.
 	 * @return The physical material array.
@@ -2091,6 +1693,11 @@ private:
 	friend class FMaterialResource;
 	friend class FMaterialEditor;
 	friend class FMaterialDetailCustomization;
+	friend struct FMaterialBuildData;
+	friend void UE::MaterialBuild::UpdateMaterialShaders(TArray<const FShaderType*>&, TArray<const FShaderPipelineType*>&, TArray<const FVertexFactoryType*>&, EShaderPlatform);
+#if WITH_EDITOR
+	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
+#endif
 
 	// DO NOT CALL outside of FMaterialEditor!
 	ENGINE_API static void ForceNoCompilationInPostLoad(bool bForceNoCompilation);

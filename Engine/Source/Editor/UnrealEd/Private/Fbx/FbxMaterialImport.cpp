@@ -9,6 +9,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Factories/MaterialFactoryNew.h"
 #include "Engine/Texture.h"
 #include "Factories/TextureFactory.h"

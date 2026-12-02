@@ -27,6 +27,7 @@
 #include "MaterialPropertyEx.h"
 #include "MaterialBakingStructures.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
@@ -117,11 +118,11 @@ namespace UnFbx
 					OutExpressions.Add(ExpressionOfType);
 				}
 
-				if (UMaterialFunctionInterface* MaterialFunction = UMaterial::GetExpressionFunctionPointer(Expression))
+				if (UMaterialFunctionInterface* MaterialFunction = UE::MaterialBuild::GetExpressionFunctionPointer(Expression))
 				{
 					MaterialFunction->GetAllExpressionsOfType<ExpressionType>(OutExpressions);
 				}
-				else if (TOptional<UMaterial::FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(Expression))
+				else if (TOptional<UE::MaterialBuild::FLayersInterfaces> LayersInterfaces = UE::MaterialBuild::GetExpressionLayers(Expression))
 				{
 					for (UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
 					{

@@ -24,6 +24,9 @@ LandscapeEdit.cpp: Landscape editing
 #include "LandscapeLayerInfoObject.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "Materials/MaterialExpressionLandscapeLayerWeight.h"
@@ -3727,10 +3730,11 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 					if (!MaterialAlreadyCompute)
 					{
-						if (Material->NeedsRecompileForTextureEdit(Texture))
+						FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+						if (BuildData.NeedsRecompileForTextureEdit(Texture))
 						{
 							UpdateContext.AddMaterial(Material);
-							Material->UpdateMaterialShaderCacheAndTextureReferences();
+							BuildData.UpdateMaterialShaderCacheAndTextureReferences();
 						}
 					}
 				}
@@ -5833,10 +5837,11 @@ void ALandscape::SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* Targ
 
 				if (!MaterialAlreadyCompute)
 				{
-					if (Material->NeedsRecompileForTextureEdit(NewHeightmapTexture))
+					FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+					if (BuildData.NeedsRecompileForTextureEdit(NewHeightmapTexture))
 					{
 						InOutUpdateContext->AddMaterial(Material);
-						Material->UpdateMaterialShaderCacheAndTextureReferences();
+						BuildData.UpdateMaterialShaderCacheAndTextureReferences();
 					}
 				}
 			}

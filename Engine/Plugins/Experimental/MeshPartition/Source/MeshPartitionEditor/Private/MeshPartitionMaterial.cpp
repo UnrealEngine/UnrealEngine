@@ -24,6 +24,7 @@
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionBlendMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "MeshPartitionMaterialExpressionUtils.h"
 
 #include "AssetRegistry/IAssetRegistry.h"

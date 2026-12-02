@@ -792,7 +792,7 @@ bool UMaterialGraph::IsInputActive(UEdGraphPin* GraphPin) const
 		) 
 	{
 		const EMaterialProperty Property = MaterialInputs[GraphPin->SourceIndex].GetProperty();
-		return Material->IsPropertyActiveInEditor(Property);
+		return Material->GetPartial<FMaterialBuildData>().IsPropertyActiveInEditor(Property);
 	}
 	return true;
 }

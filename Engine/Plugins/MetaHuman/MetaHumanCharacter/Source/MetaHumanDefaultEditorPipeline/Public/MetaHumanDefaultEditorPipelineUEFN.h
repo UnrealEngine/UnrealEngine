@@ -6,6 +6,8 @@
 
 #include "MetaHumanDefaultEditorPipelineUEFN.generated.h"
 
+class UMaterialExpression;
+
 UCLASS()
 class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineUEFN : public UMetaHumanDefaultEditorPipelineLegacy
 {

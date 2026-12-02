@@ -18,6 +18,7 @@
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "RenderUtils.h"
 #include "UObject/Package.h"
+#include "Materials/MaterialEditorOnlyData.h"
 
 // Tests of the Substrate tree the translator builds from the Substrate nodes the expressions emit: each builds a front
 // material by hand and checks the Substrate calls the tree of each compilation context translates to.

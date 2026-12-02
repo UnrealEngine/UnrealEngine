@@ -13,6 +13,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Animation/AnimSequenceBase.h"
 #include "CanvasItem.h"

@@ -10,6 +10,7 @@
 #include "LocalVertexFactory.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialOnDemandShaders.h"

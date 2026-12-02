@@ -7,6 +7,7 @@
 #include "Materials/Translation/MaterialModuleData.h"
 #include "MIR/MIRModule.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
 #include "Materials/MaterialExpressionSubstrate.h"

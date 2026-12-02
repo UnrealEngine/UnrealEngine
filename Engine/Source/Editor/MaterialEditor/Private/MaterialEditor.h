@@ -23,6 +23,7 @@
 #include "MaterialEditorActions.h"
 #include "SMaterialEditorViewport.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
 #include "Tickable.h"
 #include "UObject/WeakFieldPtr.h"
 

@@ -28,6 +28,7 @@
 #include "MaterialShared.h"
 #include "Math/UnrealMathUtility.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"

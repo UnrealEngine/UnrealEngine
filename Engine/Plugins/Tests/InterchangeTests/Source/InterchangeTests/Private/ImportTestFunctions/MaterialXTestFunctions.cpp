@@ -5,6 +5,7 @@
 #include "InterchangeTestFunction.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialXTestFunctions)

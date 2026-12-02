@@ -10,6 +10,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"

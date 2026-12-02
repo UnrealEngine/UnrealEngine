@@ -27,6 +27,7 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "LightCardTemplates/DisplayClusterLightCardTemplate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "MaterialShared.h"
 #include "Math/UnrealMathUtility.h"

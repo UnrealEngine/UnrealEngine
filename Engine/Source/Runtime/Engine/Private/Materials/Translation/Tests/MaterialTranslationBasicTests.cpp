@@ -27,6 +27,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "MIR/MIRValues.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"

@@ -22,6 +22,7 @@
 #include "Engine/Texture.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameters.h"

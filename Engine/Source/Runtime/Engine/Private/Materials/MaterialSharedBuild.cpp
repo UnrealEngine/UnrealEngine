@@ -8,6 +8,7 @@
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialInstance.h"
@@ -1222,7 +1223,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 			if (ShaderMapId.bUsingNewHLSLGenerator)
 			{
 				ShaderMapId.bUsingNewHLSLGenerator = false;
-				UMaterial::RestoreForcedDynamicStaticSwitches(ShaderMapId, StaticParameterSet);
+				UE::MaterialBuild::RestoreForcedDynamicStaticSwitches(ShaderMapId, StaticParameterSet);
 
 				// Translate_Legacy will fill out FMaterialInsights::Legacy_ShaderStringParameters
 				FMaterialCompilationOutput LegacyNewCompilationOutput;

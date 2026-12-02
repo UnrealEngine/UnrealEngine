@@ -9,6 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"

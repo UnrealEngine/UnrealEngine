@@ -53,6 +53,7 @@
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
 #include "Animation/AnimSequence.h"
 #include "Curves/CurveBase.h"
 #include "Curves/CurveFloat.h"
