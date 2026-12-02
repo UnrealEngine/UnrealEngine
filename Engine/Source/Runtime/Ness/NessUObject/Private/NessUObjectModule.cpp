@@ -644,7 +644,11 @@ void NotifyTypeUnregistered(const UField* Field)
 
 void BindUObjectModuleOnceImpl()
 {
-	UE_CALL_ONCE([](){ BindingScopePtr = MakeUnique<FNessBindingScope>(); });
+	UE_CALL_ONCE([]()
+	{
+		check(IsInGameThread() && !IsAsyncLoadingMultithreaded());
+		BindingScopePtr = MakeUnique<FNessBindingScope>();
+	});
 }
 
 void BindUObjectModuleOnce()
