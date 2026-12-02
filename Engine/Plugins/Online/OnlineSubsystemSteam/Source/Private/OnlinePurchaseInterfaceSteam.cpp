@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "OnlinePurchaseInterfaceSteam.h"
 #include "OnlineSubsystemSteam.h"
+#include "OnlineSubsystemSteamPrivate.h"
 #include "OnlineError.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/OnlineStoreInterfaceV2.h"

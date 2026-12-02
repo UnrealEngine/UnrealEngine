@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "OnlineSubsystemSteamPrivate.h"
+#include "OnlineSubsystem.h"
 #include "Interfaces/OnlinePurchaseInterface.h"
-#include "OnlineSubsystemSteamTypes.h"
 #include "Interfaces/OnlineStoreInterfaceV2.h"
 
 #define USE_STEAM_DEBUG_PURCHASING_LINK 1
