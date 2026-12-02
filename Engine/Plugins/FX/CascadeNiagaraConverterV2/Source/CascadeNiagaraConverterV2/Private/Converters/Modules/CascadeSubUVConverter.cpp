@@ -59,6 +59,11 @@ public:
 		);
 
 		SubUVScript->SetParameter(TEXT("InterpolationMethod"), CreateScriptInputInt(RequiredModule->InterpolationMethod));
+		// Cascade's payload starts at 0, which makes the first update pick a random image.
+		if (!Args.EmitterContext->HasSetParameter(CascadeConvPaths::Attr_CascadeSubUVRandomImageTime, ECascadeConvScriptExecutionCategory::ParticleSpawn))
+		{
+			Args.EmitterContext->SetParameterDirectly(CascadeConvPaths::Attr_CascadeSubUVRandomImageTime.ToString(), CreateScriptInputFloat(0.0f), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		}
 
 		if (RequiredModule->InterpolationMethod == PSUVIM_Linear || RequiredModule->InterpolationMethod == PSUVIM_Linear_Blend)
 		{
@@ -68,6 +73,7 @@ public:
 		{
 			SubUVScript->SetParameter(TEXT("RandomImageChanges"), CreateScriptInputInt(RequiredModule->RandomImageChanges));
 			SubUVScript->SetParameter(TEXT("TotalSubImages"), CreateScriptInputInt(RequiredModule->SubImages_Horizontal * RequiredModule->SubImages_Vertical));
+			SubUVScript->SetParameter(TEXT("RandomValue"), CreateScriptInputRandomRangeFloat(0.0f, 1.0f));
 		}
 	#endif
 

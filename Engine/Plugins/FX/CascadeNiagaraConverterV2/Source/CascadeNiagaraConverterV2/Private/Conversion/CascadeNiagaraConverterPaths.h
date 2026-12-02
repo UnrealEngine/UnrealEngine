@@ -77,6 +77,9 @@ namespace CascadeConvPaths
 	extern const FName Attr_CascadeEventKeepsPosition;
 	extern const FName Attr_CascadeEventPreSetterPosition;
 
+	// Normalized age at the last random sub-image pick (Cascade's SubUV payload RandomImageTime).
+	extern const FName Attr_CascadeSubUVRandomImageTime;
+
 	// Module scripts
 	extern const TCHAR* const Script_AccelerationForce;
 	extern const TCHAR* const Script_AddVelocity;
