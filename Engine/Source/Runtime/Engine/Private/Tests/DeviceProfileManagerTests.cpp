@@ -2,12 +2,14 @@
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "DeviceProfiles/DeviceProfileMatching.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
+#include "Misc/Guid.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
@@ -2633,6 +2635,156 @@ bool FDeviceProfileCVarApplyModePostListenerReapplyTest::RunTest(const FString& 
 		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
 
 		DPManager.RestoreDefaultDeviceProfile();
+	}
+
+	return true;
+}
+
+namespace
+{
+	const FString TestSelectorASection = TEXT("DPTest_SelectorA");
+	const FString TestSelectorBSection = TEXT("DPTest_SelectorB");
+
+	TArray<FString> GetFragmentNames(const TArray<FSelectedFragmentProperties>& Fragments)
+	{
+		TArray<FString> Names;
+		for (const FSelectedFragmentProperties& Fragment : Fragments)
+		{
+			Names.Add(Fragment.Fragment);
+		}
+		return Names;
+	}
+
+	// Fixture for the shared-rule cases: the profile imports two selector sections. A sets a user variable that the
+	// profile's own rule reads, so A's rules must run first; each selector and the profile append one fragment.
+	struct FScopedTestImportedSelectorsConfig
+	{
+		FScopedTestImportedSelectorsConfig()
+		{
+			FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+			check(DeviceProfilesConfig != nullptr);
+
+			DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7") });
+			DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("ImportFragmentSelectors"), { TestSelectorASection, TestSelectorBSection });
+			DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("MatchingRules"),
+				{ TEXT("(RuleName=\"DPTestOwn\",IfConditions=((Arg1=\"$(USR_DPTestTier)\",Operator=\"==\",Arg2=\"deferred\")),OnTrue=((AppendFragments=\"DPTest_Frag\")))") });
+			SetSelectorARules(TEXT("DPTest_FragA"));
+			DeviceProfilesConfig->SetArray(*TestSelectorBSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestSelectorB\",AppendFragments=\"DPTest_FragB\")") });
+			DeviceProfilesConfig->SetArray(*TestFragmentSection, TEXT("CVars"), { TEXT("r.DPTest.Frag=3") });
+			DeviceProfilesConfig->SetArray(*TestFragmentASection, TEXT("CVars"), { TEXT("r.DPTest.A=1") });
+			DeviceProfilesConfig->SetArray(*TestFragmentBSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=30") });
+		}
+
+		~FScopedTestImportedSelectorsConfig()
+		{
+			GConfig->EmptySection(*TestProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestSelectorASection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestSelectorBSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentASection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentBSection, GDeviceProfilesIni);
+		}
+
+		static void SetSelectorARules(const FString& AppendedFragment)
+		{
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestSelectorASection, TEXT("MatchingRules"),
+				{ FString::Printf(TEXT("(RuleName=\"DPTestSelectorA\",SetUserVar=\"USR_DPTestTier=deferred\",AppendFragments=\"%s\")"), *AppendedFragment) });
+		}
+	};
+}
+
+/** Imported selector sections' rules run in import order, before the profile's own, and share user variables with them. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileImportFragmentSelectorsMatchingTest, "System.Engine.DeviceProfiles.ImportFragmentSelectors.Matching",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileImportFragmentSelectorsMatchingTest::RunTest(const FString& Parameters)
+{
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	FScopedTestImportedSelectorsConfig ConfigScope;
+	const TArray<FString> Matched = GetFragmentNames(UDeviceProfileManager::FindMatchingFragments(TestProfileName, GConfig));
+	TestEqual(TEXT("imported rules first, in import order, then the profile's own"), FString::Join(Matched, TEXT(",")), FString(TEXT("DPTest_FragA,DPTest_FragB,DPTest_Frag")));
+
+	return true;
+}
+
+/** Importing a section without MatchingRules warns once per profile and section, and the profile's own rules still match. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileImportFragmentSelectorsMissingSectionTest, "System.Engine.DeviceProfiles.ImportFragmentSelectors.MissingSection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileImportFragmentSelectorsMissingSectionTest::RunTest(const FString& Parameters)
+{
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	// the warning is remembered for the process, so each run imports a section no earlier run has
+	const FString MissingSection = TEXT("DPTest_SelectorMissing_") + FGuid::NewGuid().ToString();
+	FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+	check(DeviceProfilesConfig != nullptr);
+	DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("ImportFragmentSelectors"), { MissingSection });
+	DeviceProfilesConfig->SetArray(*TestProfileSection, TEXT("MatchingRules"), { TEXT("(RuleName=\"DPTestOwn\",AppendFragments=\"DPTest_FragA\")") });
+	ON_SCOPE_EXIT
+	{
+		GConfig->EmptySection(*TestProfileSection, GDeviceProfilesIni);
+	};
+
+	AddExpectedMessagePlain(FString::Printf(TEXT("imports selector [%s], which has no MatchingRules"), *MissingSection), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		const TArray<FString> Matched = GetFragmentNames(UDeviceProfileManager::FindMatchingFragments(TestProfileName, GConfig));
+		TestEqual(*FString::Printf(TEXT("[pass %d] profile's own rules still match"), Pass), FString::Join(Matched, TEXT(",")), FString(TEXT("DPTest_FragA")));
+	}
+
+	return true;
+}
+
+/**
+ * In every apply mode, an imported selector's fragment applies with the profile, and a dynamic config change to the
+ * selector section alone (not the profile's) re-matches the active profile's fragments.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileImportFragmentSelectorsApplyTest, "System.Engine.DeviceProfiles.ImportFragmentSelectors.ApplyAndDynamicUpdate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileImportFragmentSelectorsApplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+	if (IsFragmentSelectionForcedByCommandline())
+	{
+		AddInfo(TEXT("-DPFragments= replaces the matching rules' result, which this test drives"));
+		return true;
+	}
+
+	FScopedTestImportedSelectorsConfig ConfigScope;
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyTestProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("7")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] imported selector's fragment applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile rule reading the imported user variable applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				FScopedTestImportedSelectorsConfig::SetSelectorARules(TEXT("DPTest_FragB"));
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestSelectorASection);
+			});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment the selector no longer appends is cleaned"), Mode), GetCVarStringValue(TEXT("r.DPTest.A")), FString(TEXT("-1")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] fragment the selector now appends is applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] profile's own rule still applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("3")));
+
+		FScopedTestImportedSelectorsConfig::SetSelectorARules(TEXT("DPTest_FragA"));
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
 	}
 
 	return true;

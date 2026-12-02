@@ -719,7 +719,13 @@ void UDeviceProfileManager::ApplyDynamicConfigChange(const TMap<FName, TSet<FStr
 				DeviceProfilesToQuery.Add(Section.LeftChop(DeviceProfilePatternLength));
 			}
 
-			if (Get().DoActiveProfilesReference(DeviceProfilesToQuery))
+			// an imported selector section is not a profile section, but its rules choose the active profile's fragments
+			TArray<FString> ImportedSelectors;
+			GConfig->GetArray(*(Get().GetActiveDeviceProfileName() + TEXT(" ") + UDeviceProfile::StaticClass()->GetName()),
+				TEXT("ImportFragmentSelectors"), ImportedSelectors, GDeviceProfilesIni);
+			const bool bImportedRulesChanged = ImportedSelectors.ContainsByPredicate([DeviceProfileSections](const FString& SelectorSection) { return DeviceProfileSections->Contains(SelectorSection); });
+
+			if (bImportedRulesChanged || Get().DoActiveProfilesReference(DeviceProfilesToQuery))
 			{
 				Get().ReapplyDeviceProfile();
 			}
@@ -935,11 +941,22 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 	return GetDPChain(DeviceProfileName, ConfigSystem, bActiveProfile ? PlatformFragmentsSelected : FindMatchingFragments(DeviceProfileName, ConfigSystem));
 }
 
-// The matching rules live in the profile's own section.
+// The matching rules, as GetMatchedRulesArray reads them: each imported selector section's rules, then the profile's own.
 static TArray<FString> ReadMatchingRules(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem)
 {
+	const FString Section = FString::Printf(TEXT("%s %s"), *DeviceProfileName, *UDeviceProfile::StaticClass()->GetName());
+	TArray<FString> ImportedSelectors;
+	ConfigSystem->GetArray(*Section, TEXT("ImportFragmentSelectors"), ImportedSelectors, GDeviceProfilesIni);
 	TArray<FString> Rules;
-	ConfigSystem->GetArray(*FString::Printf(TEXT("%s %s"), *DeviceProfileName, *UDeviceProfile::StaticClass()->GetName()), TEXT("MatchingRules"), Rules, GDeviceProfilesIni);
+	for (const FString& SelectorSection : ImportedSelectors)
+	{
+		TArray<FString> ImportedRules;
+		ConfigSystem->GetArray(*SelectorSection, TEXT("MatchingRules"), ImportedRules, GDeviceProfilesIni);
+		Rules.Append(MoveTemp(ImportedRules));
+	}
+	TArray<FString> ProfileRules;
+	ConfigSystem->GetArray(*Section, TEXT("MatchingRules"), ProfileRules, GDeviceProfilesIni);
+	Rules.Append(MoveTemp(ProfileRules));
 	return Rules;
 }
 
@@ -2741,6 +2758,11 @@ bool UDeviceProfileManager::AreProfilesTheSame(UDeviceProfile* Profile1, UDevice
 	}
 
 	if (Profile1->MatchingRules != Profile2->MatchingRules)
+	{
+		return false;
+	}
+
+	if (Profile1->ImportFragmentSelectors != Profile2->ImportFragmentSelectors)
 	{
 		return false;
 	}

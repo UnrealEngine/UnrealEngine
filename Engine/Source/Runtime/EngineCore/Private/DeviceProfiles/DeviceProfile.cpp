@@ -229,6 +229,11 @@ void UDeviceProfile::PostEditChangeProperty( FPropertyChangedEvent& PropertyChan
 
 						for (TFieldIterator<FProperty> CurrentObjPropertyIter( GetClass() ); CurrentObjPropertyIter; ++CurrentObjPropertyIter)
 						{
+							// the sections a profile imports rules from are its own choice: a new parent's are not copied into it
+							if (CurrentObjPropertyIter->GetFName() == GET_MEMBER_NAME_CHECKED(UDeviceProfile, ImportFragmentSelectors))
+							{
+								continue;
+							}
 							bool bIsSameParent = CurrentObjPropertyIter->Identical_InContainer( ClassCDO, CurrentGenerationProfile );
 							if( bIsSameParent )
 							{

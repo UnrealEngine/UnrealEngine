@@ -72,6 +72,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "DeviceProfile Matching Rules")
 	TArray<FDPMatchingRulestruct> MatchingRules;
 
+	/** Sections whose +MatchingRules are evaluated before this profile's own, in order, so profiles can share rules. */
+	UPROPERTY(EditAnywhere, config, Category = "DeviceProfile Matching Rules")
+	TArray<FString> ImportFragmentSelectors;
+
 	/** Prefer to load the DP from its platform's hierarchy */
 	virtual const TCHAR* GetConfigOverridePlatform() const override
 	{

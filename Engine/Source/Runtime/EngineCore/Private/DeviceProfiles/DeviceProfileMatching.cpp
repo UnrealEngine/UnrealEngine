@@ -9,6 +9,7 @@
 #include "GenericPlatform/GenericPlatformDriver.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Misc/SecureHash.h"
+#include "Misc/ScopeLock.h"
 #include "UObject/PropertyPortFlags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileMatching)
@@ -586,7 +587,33 @@ static TArray<FString> GetMatchedRulesArray(const FString& ParentDP, FConfigCach
 	FString CurrentSectionName = ParentDP + SectionSuffix;
 	FString ArrayName("MatchingRules");
 	TArray<FString> MatchingRulesArray;
-	ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, MatchingRulesArray, GDeviceProfilesIni);
+
+	// Rules shared by several profiles live in their own sections: each +ImportFragmentSelectors=<Section> adds that section's
+	// +MatchingRules, in order, before the profile's own rules, so a shared rule's SetUserVar is set before they run
+	TArray<FString> ImportedSelectors;
+	ConfigSystem->GetArray(*CurrentSectionName, TEXT("ImportFragmentSelectors"), ImportedSelectors, GDeviceProfilesIni);
+	for (const FString& SelectorSection : ImportedSelectors)
+	{
+		TArray<FString> ImportedRules;
+		ConfigSystem->GetArray(*SelectorSection, *ArrayName, ImportedRules, GDeviceProfilesIni);
+		if (ImportedRules.IsEmpty())
+		{
+			// once per profile and section: one match reads the rules more than once (DPHasMatchingRules, then the match itself)
+			static FCriticalSection WarnedLock;
+			static TSet<FString> Warned;
+			bool bAlreadyWarned = false;
+			{
+				FScopeLock Lock(&WarnedLock);
+				Warned.Add(ParentDP + TEXT("|") + SelectorSection, &bAlreadyWarned);
+			}
+			UE_CLOGF(!bAlreadyWarned, LogInit, Warning, "DeviceProfileMatching: %ls imports selector [%ls], which has no MatchingRules", *ParentDP, *SelectorSection);
+		}
+		MatchingRulesArray.Append(MoveTemp(ImportedRules));
+	}
+
+	TArray<FString> ProfileRules;
+	ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, ProfileRules, GDeviceProfilesIni);
+	MatchingRulesArray.Append(MoveTemp(ProfileRules));
 
 	return MatchingRulesArray;
 }
