@@ -33,7 +33,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 {
 	RendererName = TEXT("PathTraced");
 
-	ShowFlags->ApplyDefaultShowFlagValue(VMI_PathTracing, true);
+	ShowFlags->ApplyDefaultShowFlagValue(FEngineShowFlags::SF_PathTracing, true /*bShowFlagState*/);
 	// TODO: Showflag for SetMotionBlur()?
 
 	// To help user knowledge we pre-seed the additional post processing materials with an array of potentially common passes.
