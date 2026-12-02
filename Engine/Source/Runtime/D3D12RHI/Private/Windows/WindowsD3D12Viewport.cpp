@@ -195,12 +195,12 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 	: FD3D12Viewport(InParent, CreateDesc)
 	, bTargetFullscreen(CreateDesc.bFullScreen)
 	, bNeedSwapChain(!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
-	, NumBackBuffers(InNumBackBuffers)
 {
-	check(NumBackBuffers > 0);
-	BackBuffers.SetNum(NumBackBuffers);
 	check(IsInGameThread());
 	GetParentAdapter()->GetViewports().Add(this);
+
+	check(InNumBackBuffers > 0);
+	BackBuffers.SetNum(InNumBackBuffers);
 
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
@@ -256,8 +256,6 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 		}
 	}
 
-	InitializeBackBufferArrays();
-
 #if UE_TASK_TIMING_ENABLE
 	// Latency 1, so each wake of the flip thread is the newest flip; with N, the first N waits return at once. ThrottlePresentQueue sets the actual queue depth.
 	const int32 MaximumFrameLatency = 1;
@@ -269,9 +267,6 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 	// Create the swapchain.
 	if (bNeedSwapChain)
 	{
-		// The command queue used here is irrelevant in regard to multi - GPU as it gets overridden in the Resize
-		ID3D12CommandQueue* CommandQueue = Adapter->GetDevice(0)->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue;
-
 		UINT SwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 		if (bAllowTearing)
 		{
@@ -325,7 +320,7 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 		SwapChainDesc1.SampleDesc.Count = 1;
 		SwapChainDesc1.SampleDesc.Quality = 0;
 		SwapChainDesc1.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT;
-		SwapChainDesc1.BufferCount = NumBackBuffers;
+		SwapChainDesc1.BufferCount = BackBuffers.Num();
 		SwapChainDesc1.Scaling     = DXGI_SCALING_NONE;
 		SwapChainDesc1.SwapEffect  = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 		SwapChainDesc1.AlphaMode   = DXGI_ALPHA_MODE_UNSPECIFIED;
@@ -338,9 +333,11 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 		FullscreenDesc.Scaling                 = DXGI_MODE_SCALING_UNSPECIFIED;
 		FullscreenDesc.Windowed                = !CreateDesc.bFullScreen;
 
-		HRESULT hr = DXGISwapchainProvider ?
-			DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, CommandQueue, WindowHandle, &SwapChainDesc1, &FullscreenDesc, nullptr, SwapChain1.GetInitReference()) :
-			Factory2->CreateSwapChainForHwnd(CommandQueue, WindowHandle, &SwapChainDesc1, &FullscreenDesc, nullptr, SwapChain1.GetInitReference());
+		ID3D12CommandQueue* CommandQueue = Adapter->GetDevice(0)->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue;
+
+		HRESULT hr = DXGISwapchainProvider
+			? DXGISwapchainProvider->CreateSwapChainForHwnd(Factory2, CommandQueue, WindowHandle, &SwapChainDesc1, &FullscreenDesc, nullptr, SwapChain1.GetInitReference())
+			: Factory2             ->CreateSwapChainForHwnd(          CommandQueue, WindowHandle, &SwapChainDesc1, &FullscreenDesc, nullptr, SwapChain1.GetInitReference());
 
 		if (FAILED(hr))
 		{
@@ -388,7 +385,6 @@ FWindowsD3D12Viewport::FWindowsD3D12Viewport(class FD3D12Adapter* InParent, cons
 		Factory2->MakeWindowAssociation(WindowHandle, DXGI_MWA_NO_WINDOW_CHANGES);
 	}
 
-	// Configure to setup mGPU correctly.
 	Configure(CreateDesc);
 
 	if (bFrameLatencyWaitableObject)
@@ -556,27 +552,6 @@ inline DXGI_MODE_DESC SetupDXGI_MODE_DESC(uint32 SizeX, uint32 SizeY, EPixelForm
 	return Ret;
 }
 
-void FWindowsD3D12Viewport::InitializeBackBufferArrays()
-{
-#if WITH_MGPU
-	// This is a temporary helper to visualize what each GPU is rendering. 
-	// Not specifying a value will cycle swap chain through all GPUs.
-	BackbufferMultiGPUBinding = 0;
-	if (GNumExplicitGPUsForRendering > 1)
-	{
-		if (FParse::Value(FCommandLine::Get(), TEXT("PresentGPU="), BackbufferMultiGPUBinding))
-		{
-			BackbufferMultiGPUBinding = FMath::Clamp<int32>(BackbufferMultiGPUBinding, INDEX_NONE, (int32)GNumExplicitGPUsForRendering - 1) ;
-		}
-	}
-#endif // WITH_MGPU
-
-	for (FBackBufferData& Data : BackBuffers)
-	{
-		Data = FBackBufferData();
-	}
-}
-
 FRHIViewportDesc FWindowsD3D12Viewport::GetAppliedDesc(FIntPoint Size, EPixelFormat PixelFormat) const
 {
 	// Without a swap chain (-RenderOffScreen, or a layered window), there's nothing to be fullscreen or HDR on.
@@ -687,9 +662,9 @@ void FWindowsD3D12Viewport::Configure(const FRHIViewportDesc& TargetDesc)
 			check(Texture == nullptr);
 		};
 
-		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
+		for (int32 Index = 0; Index < BackBuffers.Num(); Index++)
 		{
-			ReleaseBackBufferTexture(BackBuffers[Index].Texture);
+			ReleaseBackBufferTexture(BackBuffers[Index]);
 		}
 	}
 
@@ -773,7 +748,10 @@ void FWindowsD3D12Viewport::ResizeInternal(FIntPoint Size, EPixelFormat PixelFor
 
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
-	InitializeBackBufferArrays();
+	for (TRefCountPtr<FD3D12Texture>& BackBuffer : BackBuffers)
+	{
+		BackBuffer = nullptr;
+	}
 
 	UINT SwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 	if (bAllowTearing)
@@ -785,76 +763,27 @@ void FWindowsD3D12Viewport::ResizeInternal(FIntPoint Size, EPixelFormat PixelFor
 		SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 	}
 
-#if WITH_MGPU
-	if (GNumExplicitGPUsForRendering > 1)
+	if (SwapChain1)
 	{
-		TArray<ID3D12CommandQueue*> CommandQueues;
-		TArray<uint32> NodeMasks;
-
-		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
+		VERIFYD3D12RESULT_LAMBDA(SwapChain1->ResizeBuffers(BackBuffers.Num(), SizeX, SizeY, UE::DXGIUtilities::GetSwapChainFormat(PixelFormat), SwapChainFlags), Adapter->GetD3DDevice(), [this]
 		{
-			// When BackbufferMultiGPUBinding == INDEX_NONE, cycle through each GPU.
-			BackBuffers[Index].GPUIndex = BackbufferMultiGPUBinding == INDEX_NONE ? (Index % GNumExplicitGPUsForRendering) : BackbufferMultiGPUBinding;
-		}
-
-		// Select the GPU for each element in the swapchain 
-		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
-		{
-			FD3D12Device* Device = Adapter->GetDevice(BackBuffers[Index].GPUIndex);
-
-			CommandQueues.Add(Device->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue);
-			NodeMasks.Add(Device->GetGPUMask().GetNative());
-		}
-
-		if (SwapChain3)
-		{
-			VERIFYD3D12RESULT_EX(SwapChain3->ResizeBuffers1(NumBackBuffers, SizeX, SizeY, UE::DXGIUtilities::GetSwapChainFormat(PixelFormat), SwapChainFlags, NodeMasks.GetData(), (IUnknown**)CommandQueues.GetData()), Adapter->GetD3DDevice());
-		}
-
-		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
-		{
-			FD3D12Device* Device = Adapter->GetDevice(BackBuffers[Index].GPUIndex);
-
-			check(BackBuffers[Index].Texture.GetReference() == nullptr);
-			BackBuffers[Index].Texture = GetSwapChainSurface(Device, PixelFormat, SizeX, SizeY, SwapChain1, Index);
-
-			// ResizeBuffers1 fails while a back buffer is alive, so their deletion must not wait for extended resource lifetimes. The swap
-			// chain buffer is wrapped by the link on its GPU, which is not the head link when that GPU is not the first.
-			for (FD3D12Texture::FLinkedObjectIterator It(BackBuffers[Index].Texture.GetReference()); It; ++It)
-			{
-				It->DisableLifetimeExtension();
-			}
-		}
-	}
-	else
-#endif // WITH_MGPU
-	{
-		if (SwapChain1)
-		{
-			VERIFYD3D12RESULT_LAMBDA(SwapChain1->ResizeBuffers(NumBackBuffers, SizeX, SizeY, UE::DXGIUtilities::GetSwapChainFormat(PixelFormat), SwapChainFlags), Adapter->GetD3DDevice(), [this]
-			{
-				return GetStateString();
-			});
-		}
-
-		FD3D12Device* Device = Adapter->GetDevice(0);
-		for (uint32 i = 0; i < NumBackBuffers; ++i)
-		{
-			check(BackBuffers[i].Texture.GetReference() == nullptr);
-			// ResizeBuffers fails while a back buffer is alive, so their deletion must not wait for extended resource lifetimes.
-			BackBuffers[i].Texture = GetSwapChainSurface(Device, PixelFormat, SizeX, SizeY, SwapChain1, i);
-			BackBuffers[i].Texture->DisableLifetimeExtension();
-		}
+			return GetStateString();
+		});
 	}
 
-	uint32 CurrentBackBufferIndex = 0;
-
-	if (SwapChain3)
+	FD3D12Device* Device = Adapter->GetDevice(0);
+	for (int32 i = 0; i < BackBuffers.Num(); ++i)
 	{
-		CurrentBackBufferIndex = SwapChain3->GetCurrentBackBufferIndex();
+		check(BackBuffers[i] == nullptr);
+		// ResizeBuffers fails while a back buffer is alive, so their deletion must not wait for extended resource lifetimes.
+		BackBuffers[i] = GetSwapChainSurface(Device, PixelFormat, SizeX, SizeY, SwapChain1, i);
+		BackBuffers[i]->DisableLifetimeExtension();
 	}
 
-	SetBackBufferIndex_RHIThread(CurrentBackBufferIndex);
+	CurrentBackBufferIndex_RHIThread = SwapChain3
+		? SwapChain3->GetCurrentBackBufferIndex()
+		: 0;
+	check(BackBuffers.IsValidIndex(CurrentBackBufferIndex_RHIThread));
 
 	// Create dummy back buffer which always reference to the actual RHI thread back buffer - can't be bound directly to D3D12
 	DummyBackBuffer_RenderThread = CreateDummyBackBufferTextures(Adapter, PixelFormat, SizeX, SizeY);
@@ -885,37 +814,13 @@ FRHICustomPresent* FWindowsD3D12Viewport::GetCustomPresent() const
 	return CustomPresent;
 }
 
-/** Update the expected next present GPU back buffer index from RenderThread point of view */
-void FWindowsD3D12Viewport::AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent)
-{
-	bool bNeedsNativePresent = IsValidRef(CustomPresent) ? 
-		CustomPresent->NeedsNativePresent() || CustomPresent->NeedsAdvanceBackbuffer() : bPresent;
-
-	if (bNeedsNativePresent && IsPresentAllowed())
-	{
-#if WITH_MGPU
-		FScopeLock Lock(&ExpectedBackBufferIndexLock);
-#endif
-
-		SetBackBufferIndex_RenderThread(ExpectedBackBufferIndex_RenderThread + 1);
-
-#if !UE_BUILD_SHIPPING
-		if (RHIConsoleVariables::LogViewportEvents)
-		{
-			const FString ThreadName(FThreadManager::Get().GetThreadName(FPlatformTLS::GetCurrentThreadId()));
-			UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing Expected RenderThread back buffer index of viewport: %#016llx to value: %u", *ThreadName, this, ExpectedBackBufferIndex_RenderThread);
-		}
-#endif
-	}
-}
-
 FString FWindowsD3D12Viewport::GetStateString()
 {
 	const FRHIViewportDesc& Desc = GetDesc();
 	return FString::Printf(
 		TEXT("Viewport=0x%p, Num=%d, Size=(%d,%d), PF=%d, DXGIFormat=0x%x, Fullscreen=%d, HDR=%d, AllowTearing=%d"),
 		this,
-		NumBackBuffers, Desc.Size.X, Desc.Size.Y, static_cast<int32>(Desc.PixelFormat),
+		BackBuffers.Num(), Desc.Size.X, Desc.Size.Y, static_cast<int32>(Desc.PixelFormat),
 		static_cast<int32>(UE::DXGIUtilities::GetSwapChainFormat(Desc.PixelFormat)),
 		static_cast<int32>(Desc.bFullScreen),
 		static_cast<int32>(Desc.HDR.bEnabled),
@@ -931,7 +836,7 @@ static bool IsTransientPresentationError(HRESULT Result)
 
 FD3D12Texture* FWindowsD3D12Viewport::GetBackBuffer_RHIThread() const
 {
-	return CurrentBackBuffer_RHIThread->Texture;
+	return BackBuffers[CurrentBackBufferIndex_RHIThread];
 }
 
 #if UE_TASK_TIMING_ENABLE
@@ -960,13 +865,10 @@ static TAutoConsoleVariable<float> CVarPresentHoldMinMs(
 
 bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgsWithStats& InPresentArgs)
 {
-	if (!IsPresentAllowed() || !InPresentArgs.bPresent )
+	if (!IsPresentAllowed() || !InPresentArgs.bPresent)
 	{
-		bLastFramePresented = false;
 		return false;
 	}
-	
-	bLastFramePresented = true;
 
 	check(ContextBase.GetParentAdapter() == GetParentAdapter());
 
@@ -1067,18 +969,20 @@ bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, 
 			// Increment back buffer
 			if (bNativelyPresented && SwapChain3)
 			{
-				SetBackBufferIndex_RHIThread(SwapChain3->GetCurrentBackBufferIndex());
+				CurrentBackBufferIndex_RHIThread = SwapChain3->GetCurrentBackBufferIndex();
 			}
 			else
 			{
-				SetBackBufferIndex_RHIThread(CurrentBackBufferIndex_RHIThread + 1);
+				CurrentBackBufferIndex_RHIThread = (CurrentBackBufferIndex_RHIThread + 1) % BackBuffers.Num();
 			}
+
+			check(BackBuffers.IsValidIndex(CurrentBackBufferIndex_RHIThread));
 
 		#if !UE_BUILD_SHIPPING
 			if (RHIConsoleVariables::LogViewportEvents)
 			{
 				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", *ThreadName, this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
+				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", *ThreadName, this, CurrentBackBufferIndex_RHIThread, GetBackBuffer_RHIThread());
 			}
 		#endif
 		}
@@ -1104,18 +1008,7 @@ bool FWindowsD3D12Viewport::CheckSwapChain()
 		}
 	}
 
-	if (!bIsValid)
-	{
-#if WITH_MGPU
-		// Present failed so current expected GPU index will not match anymore, so patch up expected back buffer index
-		// Warning: Present is skipped for this frame but could cause a black screen for the next frame as well
-		FScopeLock Lock(&ExpectedBackBufferIndexLock);
-		SetBackBufferIndex_RenderThread((ExpectedBackBufferIndex_RenderThread == 0) ? NumBackBuffers - 1 : ExpectedBackBufferIndex_RenderThread - 1);
-#endif // WITH_MGPU
-		return false;
-	}
-
-	return true;
+	return bIsValid;
 }
 
 HRESULT FWindowsD3D12Viewport::PresentInternal(int32 SyncInterval)

@@ -29,14 +29,6 @@ public:
 
 	virtual FD3D12Texture* GetBackBuffer_RHIThread() const override;
 
-#if WITH_MGPU
-	virtual uint32 GetNextPresentGPUIndex() const override
-	{
-		FScopeLock Lock(&ExpectedBackBufferIndexLock);
-		return BackBuffers[ExpectedBackBufferIndex_RenderThread].GPUIndex;
-	}
-#endif // WITH_MGPU
-
 	virtual void* GetNativeSwapChain() const override;
 
 	virtual void* GetNativeBackBufferTexture() const override;
@@ -47,10 +39,6 @@ public:
 
 	/** Query the swap chain's current connected output for HDR support. */
 	bool CurrentOutputSupportsHDR() const;
-
-	virtual void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent) override;
-
-	bool PresentedLastFrame(){ return bLastFramePresented; }
 
 #if UE_TASK_TIMING_ENABLE
 	virtual void UpdateFlipTrackingDisplay(bool bForce) override;
@@ -83,9 +71,6 @@ private:
 	bool StopFlipTracking();
 #endif
 
-	// Determine how deep the swapchain should be
-	void InitializeBackBufferArrays();
-
 	/** Enable HDR meta data transmission and set the necessary color space. */
 	void EnableHDR();
 
@@ -94,18 +79,6 @@ private:
 
 	/** Ensure the correct color space is set on the swap chain */
 	void EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace);
-
-	void SetBackBufferIndex_RHIThread(uint32 Index)
-	{
-		CurrentBackBufferIndex_RHIThread = Index % NumBackBuffers;
-		CurrentBackBuffer_RHIThread = &BackBuffers[CurrentBackBufferIndex_RHIThread];
-	}
-
-	void SetBackBufferIndex_RenderThread(uint32 Index)
-	{
-		ExpectedBackBufferIndex_RenderThread = Index % NumBackBuffers;
-		CurrentBackBuffer_RenderThread = &BackBuffers[ExpectedBackBufferIndex_RenderThread];
-	}
 
 private:
 	// The fullscreen state last requested. Game thread. GetDesc().bFullScreen is the state the swap chain is actually in;
@@ -118,7 +91,6 @@ private:
 	bool bIsValid = true;
 	bool bAllowTearing = true;
 	bool bNeedSwapChain = false;
-	bool bLastFramePresented = true;
 	bool bResizeInProgress = false;
 
 	bool bFrameLatencyWaitableObject = false;
@@ -133,6 +105,7 @@ private:
 #endif
 
 	uint32 CheckedPresentFailureCounter = 0;
+	int32 CurrentBackBufferIndex_RHIThread = 0;
 
 	TRefCountPtr<IDXGISwapChain1> SwapChain1;
 	TRefCountPtr<IDXGISwapChain2> SwapChain2;
@@ -141,35 +114,12 @@ private:
 
 	DXGI_COLOR_SPACE_TYPE ColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
 
-	struct FBackBufferData
-	{
-		TRefCountPtr<FD3D12Texture> Texture;
-#if WITH_MGPU
-		uint32                      GPUIndex = 0;
-#endif
-	};
-
-	uint32 NumBackBuffers = 0;
-	TArray<FBackBufferData, TInlineAllocator<D3D12RHI_DEFAULT_NUM_BACKBUFFER>> BackBuffers;
+	TArray<TRefCountPtr<FD3D12Texture>, TInlineAllocator<D3D12RHI_DEFAULT_NUM_BACKBUFFER>> BackBuffers;
 
 	// Dummy back buffer texture which always references the current back buffer on the RHI thread
 	TRefCountPtr<FD3D12Texture> DummyBackBuffer_RenderThread;
 
-	FBackBufferData* CurrentBackBuffer_RHIThread = nullptr;
-	FBackBufferData* CurrentBackBuffer_RenderThread = nullptr;
-
-	uint32 CurrentBackBufferIndex_RHIThread = 0;
-	uint32 ExpectedBackBufferIndex_RenderThread = 0;
-
 	FCustomPresentRHIRef CustomPresent;
-
-#if WITH_MGPU
-	// Where INDEX_NONE cycles through the GPU, otherwise the GPU index.
-	int32 BackbufferMultiGPUBinding = 0;
-
-	// Can very rarely be modified on the RHI thread as well if present is skipped
-	mutable FCriticalSection ExpectedBackBufferIndexLock;
-#endif
 
 	// Of the window's current monitor, in FPlatformTime::Cycles64() units. Written by the game thread.
 	std::atomic<uint64> RefreshPeriod { 0 };

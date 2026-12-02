@@ -1890,9 +1890,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 {
-	// @todo - MGPU AFR is no longer supported. RHIGetViewportNextPresentGPUIndex should be removed.
-	// We cannot call that function here as we no longer have the FRHIViewport instance.
-	return FRHIGPUMask::GPU0();//RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
+	// MGPU AFR is no longer supported.
+	return FRHIGPUMask::GPU0();
 }
 
 void AddStreamingViewInfo(UWorld& World, const FSceneView& View)

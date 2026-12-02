@@ -757,12 +757,6 @@ public:
 		RHI->RHIEndRenderQuery_TopOfPipe(RHICmdList, RenderQuery);
 	}
 
-	// FlushType: Thread safe
-	virtual uint32 RHIGetViewportNextPresentGPUIndex(FRHIViewport* Viewport) override final
-	{
-		return RHI->RHIGetViewportNextPresentGPUIndex(Viewport);
-	}
-
 	// With RHI thread, this is the current backbuffer from the perspective of the render thread.
 	// FlushType: Thread safe
 	virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) override final

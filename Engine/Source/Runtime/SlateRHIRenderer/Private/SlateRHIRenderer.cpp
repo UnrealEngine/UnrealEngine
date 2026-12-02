@@ -1577,12 +1577,9 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 	GetRendererModule().InitializeSystemTextures(GraphBuilder.RHICmdList);
 	
 	TOptional<FSlateDrawWindowPassOutputs> Outputs;
-	
-	uint32 GPUIndex = ViewportInfo.IsViewportRHI()
-		? RHIGetViewportNextPresentGPUIndex(ViewportInfo.GetViewportRHI())
-		: 0;
 
-	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(GPUIndex));
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::GPU0());
+
 #if WANTS_DRAW_MESH_EVENTS
 	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder,  Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = <none>");
 	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, !Inputs.WindowTitle.IsEmpty(), SlateUI, "SlateUI Title = %s", *Inputs.WindowTitle);

@@ -101,17 +101,12 @@ public:
 	virtual FD3D12Texture* GetBackBuffer_RenderThread() const = 0;
 	virtual FD3D12Texture* GetBackBuffer_RHIThread() const = 0;
 
-#if WITH_MGPU
-	virtual uint32 GetNextPresentGPUIndex() const = 0;
-#endif // WITH_MGPU
-
 	virtual void WaitForFrameEventCompletion() override;
 	virtual void IssueFrameEvent() override;
 
 	virtual void* GetNativeWindow(void** AddParam = nullptr) const override { return (void*)WindowHandle; }
 
-	/** Advance and get the next present GPU index */
-	virtual void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent) = 0;
+	virtual void AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent) {}
 
 	virtual void OnResumeRendering() {}
 	virtual void OnSuspendRendering() {}

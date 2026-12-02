@@ -365,28 +365,7 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 	}
 #endif
 
-	// Don't need to do anything on the back because dummy back buffer texture is used to make sure the correct back
-	// buffer index is always used on RHI thread
-
-	// But advance the expected present GPU index so the next call to RHIGetViewportNextPresentGPUIndex returns the expected GPU index for the next present.
-	// Warning: when present fails or is not called on the RHIThread then this might not be in sync but RHI thread will fix up the correct state
-	//          Present doesn't happen so shouldn't matter that the index was wrong then
 	ResourceCast(ViewportRHI)->AdvanceExpectedBackBufferIndex_RenderThread(PresentArgs.bPresent);
-}
-
-uint32 FD3D12DynamicRHI::RHIGetViewportNextPresentGPUIndex(FRHIViewport* ViewportRHI)
-{
-	check(IsInRenderingThread());
-	
-#if WITH_MGPU	
-	const FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	if (Viewport)
-	{
-		return Viewport->GetNextPresentGPUIndex();
-	}
-#endif // WITH_MGPU
-
-	return 0;
 }
 
 FTextureRHIRef FD3D12DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)

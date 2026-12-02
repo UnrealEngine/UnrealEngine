@@ -617,12 +617,6 @@ public:
 	// FlushType: Thread safe, but varies by RHI
 	virtual bool RHIGetRenderQueryResult(FRHIRenderQuery* RenderQuery, uint64& OutResult, bool bWait, uint32 GPUIndex = INDEX_NONE) = 0;
 
-	// FlushType: Thread safe
-	virtual uint32 RHIGetViewportNextPresentGPUIndex(FRHIViewport* Viewport)
-	{
-		return 0; // By default, viewport need to be rendered on GPU0.
-	}
-
 	// With RHI thread, this is the current backbuffer from the perspective of the render thread.
 	// FlushType: Thread safe
 	virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) = 0;
@@ -1194,11 +1188,6 @@ inline bool RHIGetRenderQueryResult(FRHIRenderQuery* RenderQuery, uint64& OutRes
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(RHIGetRenderQueryResult_GPU_Wait, bWait);
 	return GDynamicRHI->RHIGetRenderQueryResult(RenderQuery, OutResult, bWait, GPUIndex);
-}
-
-inline uint32 RHIGetViewportNextPresentGPUIndex(FRHIViewport* Viewport)
-{
-	return GDynamicRHI->RHIGetViewportNextPresentGPUIndex(Viewport);
 }
 
 inline FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport)
