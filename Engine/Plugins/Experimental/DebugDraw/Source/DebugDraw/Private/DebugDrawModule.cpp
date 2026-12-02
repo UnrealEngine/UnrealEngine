@@ -80,6 +80,7 @@ IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
 //
 // Render-state knobs (DebugDrawViewExtension.cpp + DebugDrawCVarNames.h):
 //   UE.DebugDraw.SortTranslucent             Back-to-front sort for the translucent tier.
+//   UE.DebugDraw.SortTranslucent.MaxPrimitives Largest per-family line count, and triangle count, that sort accepts. 0 = no limit.
 //   UE.DebugDraw.TransparencyEnabled         Honor per-shape alpha (when off, every shape is opaque).
 //   UE.DebugDraw.WorldDepthEnabled           Reroute WorldDepth -> AlwaysOnTop when 0 (cheap "draw everything on top").
 //   UE.DebugDraw.SolidOutline                Edge-outline overlay on solid shapes.

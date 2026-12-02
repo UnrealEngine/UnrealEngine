@@ -21,6 +21,7 @@ namespace UE::DebugDraw::CVarNames
 
 	// Render-state knobs
 	inline constexpr const TCHAR* SortTranslucent = TEXT("UE.DebugDraw.SortTranslucent");
+	inline constexpr const TCHAR* SortTranslucentMaxPrimitives = TEXT("UE.DebugDraw.SortTranslucent.MaxPrimitives");
 
 	// Per-shape quality knobs.
 	inline constexpr const TCHAR* SegmentMultiplier = TEXT("UE.DebugDraw.SegmentMultiplier");

@@ -29,6 +29,7 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
+#include "Templates/Sorting.h"
 #include "Textures/SlateShaderResource.h"
 
 namespace UE::DebugDraw::Private
@@ -356,9 +357,22 @@ namespace UE::DebugDraw::Private
 		CVarNames::SortTranslucent,
 		GSortTranslucent,
 		TEXT("Sort WorldDepth-Translucent triangles and lines back-to-front by camera distance before drawing.\n")
-		TEXT("   1 = sort (default, correct alpha-blend order).\n")
+		TEXT("   1 = sort (default, correct alpha-blend order); lines and triangles are each sorted while their count stays within UE.DebugDraw.SortTranslucent.MaxPrimitives.\n")
 		TEXT("   0 = preserve submission order (faster, but overlapping translucents will paint in submission order regardless of depth)."),
-		ECVF_Default);
+		ECVF_RenderThreadSafe);
+
+	// The camera sort of lines and triangles is linear in the element count and runs on the render thread once per view family.
+	// Without a ceiling a scene with hundreds of thousands of translucent primitives still spends milliseconds of every frame sorting them.
+	// At that density nobody can read the blend order.
+	static constexpr int32 DefaultSortTranslucentMaxPrimitives = 100000;
+	static int32 GSortTranslucentMaxPrimitives = DefaultSortTranslucentMaxPrimitives;
+	static FAutoConsoleVariableRef CVarSortTranslucentMaxPrimitives(
+		CVarNames::SortTranslucentMaxPrimitives,
+		GSortTranslucentMaxPrimitives,
+		TEXT("Largest number of WorldDepth-Translucent lines, and separately of triangles, a view family sorts back-to-front when UE.DebugDraw.SortTranslucent is 1.\n")
+		TEXT("Above it that primitive type draws in submission order for the family, as with UE.DebugDraw.SortTranslucent 0, and the log reports it once.\n")
+		TEXT("   0 or less = no limit."),
+		ECVF_RenderThreadSafe);
 
 	// Triangle PS face-normal fake-lighting amplitude. The triangle shader computes:
 	//   ShadingFactor = FakeLighting * Amplitude + (1 - Amplitude)
@@ -428,29 +442,90 @@ namespace UE::DebugDraw::Private
 			/* DepthStencilState */ TStaticDepthStencilState<true, CF_Always>::GetRHI());
 	}
 
-	static void SortTrianglesByCameraDistance(TArrayView<FGpuTriangle> Triangles, const FVector& ViewOrigin)
+	/**
+	 * Sort record of the WD-Translucent back-to-front sort: a camera-distance key and the element's index in its tier array.
+	 * The sort moves these 8 bytes per element instead of the 32-byte line or 48-byte triangle record.
+	 */
+	struct FDepthSortEntry
 	{
-		// Sort key = squared distance from camera to triangle centroid; descending so farther triangles draw first and closer ones alpha-blend over them.
-		// Per-triangle granularity works fine for non-intersecting closed shapes (all triangles cluster at the shape's own depth range).
-		// Intersecting translucents may show z-fighting at the intersection.
-		const FVector3f ViewOriginF = FVector3f(ViewOrigin);
-		Algo::Sort(Triangles, [ViewOriginF](const FGpuTriangle& A, const FGpuTriangle& B)
+		uint32 Key;
+		int32 ElementIndex;
+	};
+
+	/** Key accessor passed to RadixSort32 for FDepthSortEntry. */
+	struct FDepthSortEntryKey
+	{
+		FORCEINLINE uint32 operator()(const FDepthSortEntry& Entry) const
 		{
-			const FVector3f CenterA = (A.V0 + A.V1 + A.V2) * (1.0f / 3.0f);
-			const FVector3f CenterB = (B.V0 + B.V1 + B.V2) * (1.0f / 3.0f);
-			return FVector3f::DistSquared(CenterA, ViewOriginF) > FVector3f::DistSquared(CenterB, ViewOriginF);
-		});
+			return Entry.Key;
+		}
+	};
+
+	// Point of an element the camera distance is measured to.
+	static FORCEINLINE FVector3f GetDepthSortCenter(const FGpuLine& Line)
+	{
+		return (Line.Start + Line.End) * 0.5f;
 	}
 
-	static void SortLinesByCameraDistance(TArrayView<FGpuLine> Lines, const FVector& ViewOrigin)
+	// Per-triangle granularity works fine for non-intersecting closed shapes (all triangles cluster at the shape's own depth range).
+	// Intersecting translucents may show z-fighting at the intersection.
+	static FORCEINLINE FVector3f GetDepthSortCenter(const FGpuTriangle& Triangle)
 	{
-		const FVector3f ViewOriginF = FVector3f(ViewOrigin);
-		Algo::Sort(Lines, [ViewOriginF](const FGpuLine& A, const FGpuLine& B)
+		return (Triangle.V0 + Triangle.V1 + Triangle.V2) * (1.0f / 3.0f);
+	}
+
+	/**
+	 * Appends one sort entry per element of Elements[FirstIndex, FirstIndex + Count).
+	 * The keys are such that an ascending sort puts the element farthest from ViewOrigin first.
+	 */
+	template <typename ElementType>
+	static void AppendDepthSortEntries(
+		const TArray<ElementType>& Elements,
+		const int32 FirstIndex,
+		const int32 Count,
+		const FVector3f& ViewOrigin,
+		TArray<FDepthSortEntry, TMemStackAllocator<>>& OutEntries)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_AppendDepthSortEntries_RT);
+		const ElementType* const ElementData = Elements.GetData();
+		const int32 FirstEntryIndex = OutEntries.AddUninitialized(Count);
+		FDepthSortEntry* Entry = OutEntries.GetData() + FirstEntryIndex;
+		for (int32 ElementIndex = FirstIndex; ElementIndex < FirstIndex + Count; ++ElementIndex, ++Entry)
 		{
-			const FVector3f CenterA = (A.Start + A.End) * 0.5f;
-			const FVector3f CenterB = (B.Start + B.End) * 0.5f;
-			return FVector3f::DistSquared(CenterA, ViewOriginF) > FVector3f::DistSquared(CenterB, ViewOriginF);
-		});
+			const float DistanceSquared = FVector3f::DistSquared(GetDepthSortCenter(ElementData[ElementIndex]), ViewOrigin);
+			// FRadixSortKeyFloat maps a float to a uint32 with the same ordering.
+			// Its complement makes the ascending radix sort farthest-first.
+			*Entry = FDepthSortEntry{ ~FRadixSortKeyFloat()(DistanceSquared), ElementIndex };
+		}
+	}
+
+	/**
+	 * Sorts Entries by key, uploads the elements they index in that order, and returns the buffer.
+	 * Entries is consumed: the radix sort uses it as scratch.
+	 * The sort is stable, so elements at the same distance keep the order of Entries.
+	 */
+	template <typename ElementType>
+	static FRDGBufferRef UploadInDepthSortOrder(
+		FRDGBuilder& GraphBuilder,
+		const TCHAR* const BufferName,
+		const TArray<ElementType>& Elements,
+		TArray<FDepthSortEntry, TMemStackAllocator<>>& Entries)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_UploadInDepthSortOrder_RT);
+		const int32 Count = Entries.Num();
+		TArray<FDepthSortEntry, TMemStackAllocator<>> SortedEntries;
+		SortedEntries.SetNumUninitialized(Count);
+		RadixSort32(SortedEntries.GetData(), Entries.GetData(), Count, FDepthSortEntryKey());
+
+		const ElementType* const ElementData = Elements.GetData();
+		const FDepthSortEntry* const SortedEntryData = SortedEntries.GetData();
+		FRDGUploadData<ElementType> SortedElements(GraphBuilder, static_cast<uint32>(Count));
+		for (int32 SortedIndex = 0; SortedIndex < Count; ++SortedIndex)
+		{
+			SortedElements[SortedIndex] = ElementData[SortedEntryData[SortedIndex].ElementIndex];
+		}
+
+		return CreateStructuredBuffer(GraphBuilder, BufferName, SortedElements);
 	}
 
 	// Index sort for text glyph records. Drops the per-swap cost from 64 B (full record) to 4 B (int32 index).
@@ -697,44 +772,66 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	// In practice the renderer issues family setup -> per-view passes -> next family in order on the render thread, so this does not happen today.
 	// FrameGraphBuilder_RT enforces it: PostRenderView ensures and skips the draw when its builder is not the one that populated this state.
 
-	// Scratch lives on FMemStack: avoids a regular-heap copy of up to ~32 MB lines + ~12 MB triangles
-	// per family per frame (default pool budget) just to feed the back-to-front sort.
-	// FMemStack is render-thread-safe; FMemMark drops everything allocated under it on scope exit.
+	// Sort scratch lives on FMemStack: two 8-byte entries per sorted element, dropped by the FMemMark on scope exit.
+	// FMemStack is render-thread-safe.
 	FMemMark MemMark(FMemStack::Get());
 
-	// Gathers the family's windows of a tier array into one MemStack scratch array, for the per-family camera sort.
-	auto GatherWindows = [](const auto& Source, const FDrawWindowArray& Windows, auto& OutScratch)
+	// Number of elements the family draws from one tier array.
+	auto CountWindowElements = [](const FDrawWindowArray& Windows) -> int32
 	{
 		int32 Total = 0;
 		for (const FDrawWindow& Window : Windows)
 		{
 			Total += Window.Count;
 		}
-		OutScratch.Reserve(Total);
-		for (const FDrawWindow& Window : Windows)
-		{
-			OutScratch.Append(Source.GetData() + Window.FirstIndex, Window.Count);
-		}
+		return Total;
 	};
+
+	// Sort budget, see UE.DebugDraw.SortTranslucent.MaxPrimitives.
+	// Lines and triangles are budgeted separately because they are sorted separately.
+	// Every WD-Translucent line draws before every WD-Translucent triangle.
+	// A type over its budget takes the unsorted path below, which draws it from the pooled upload shared by the families that do not sort it.
+	const int32 TranslucentTierIdx = static_cast<int32>(EPoolTier::WorldDepthTranslucent);
+	const int32 SortMaxPrimitives = GSortTranslucentMaxPrimitives;
+	const int32 TranslucentLineCount = CountWindowElements(FrameLineWindows_RT[TranslucentTierIdx]);
+	const int32 TranslucentTriangleCount = CountWindowElements(FrameTriangleWindows_RT[TranslucentTierIdx]);
+	const bool bSortTranslucentLines = bSortTranslucent && (SortMaxPrimitives <= 0 || TranslucentLineCount <= SortMaxPrimitives);
+	const bool bSortTranslucentTriangles = bSortTranslucent && (SortMaxPrimitives <= 0 || TranslucentTriangleCount <= SortMaxPrimitives);
+	if (bSortTranslucent && !(bSortTranslucentLines && bSortTranslucentTriangles))
+	{
+		static bool bReportedSortBudget = false;
+		if (!bReportedSortBudget)
+		{
+			bReportedSortBudget = true;
+			UE_LOGF(LogDebugDraw, Display, "%hs: the view family draws %d WD-Translucent lines and %d WD-Translucent triangles; a type above %ls (%d) is not sorted"
+				" back-to-front and blends in submission order. Raise the limit, or set it to 0 for no limit, to sort it again.",
+				__FUNCTION__, TranslucentLineCount, TranslucentTriangleCount, UE::DebugDraw::CVarNames::SortTranslucentMaxPrimitives, SortMaxPrimitives);
+		}
+	}
 
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
 		// The camera sort makes WD-Translucent content per-family; everything else is identical across families and shares one pooled upload per generation.
 		// A per-family upload holds only this family's windows, so it is drawn as one window from index 0; the shared upload holds every scene's
 		// runs and is drawn through the windows selected above.
-		const bool bViewDependentOrder = bSortTranslucent && TierIdx == static_cast<int32>(EPoolTier::WorldDepthTranslucent);
+		const bool bTranslucentTier = TierIdx == TranslucentTierIdx;
+		const bool bSortLines = bTranslucentTier && bSortTranslucentLines;
+		const bool bSortTriangles = bTranslucentTier && bSortTranslucentTriangles;
 
 		const TArray<FGpuLine>& Lines = FrameData.Lines[TierIdx];
 		if (FrameLineWindows_RT[TierIdx].Num() > 0)
 		{
-			if (bViewDependentOrder)
+			if (bSortLines)
 			{
-				TArray<FGpuLine, TMemStackAllocator<>> SortedLines;
-				GatherWindows(Lines, FrameLineWindows_RT[TierIdx], SortedLines);
-				SortLinesByCameraDistance(SortedLines, PrimaryViewOrigin);
-				FrameLineBuffer_RT[TierIdx] = UploadLineBuffer(GraphBuilder, SortedLines);
+				TArray<FDepthSortEntry, TMemStackAllocator<>> SortEntries;
+				SortEntries.Reserve(TranslucentLineCount);
+				for (const FDrawWindow& Window : FrameLineWindows_RT[TierIdx])
+				{
+					AppendDepthSortEntries(Lines, Window.FirstIndex, Window.Count, FVector3f(PrimaryViewOrigin), SortEntries);
+				}
+				FrameLineBuffer_RT[TierIdx] = UploadInDepthSortOrder(GraphBuilder, TEXT("DebugDraw.Lines"), Lines, SortEntries);
 				FrameLineWindows_RT[TierIdx].Reset();
-				FrameLineWindows_RT[TierIdx].Add({ 0, SortedLines.Num() });
+				FrameLineWindows_RT[TierIdx].Add({ 0, TranslucentLineCount });
 			}
 			else if (CachedLineBuffers_RT[TierIdx].IsValid())
 			{
@@ -750,14 +847,17 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		const TArray<FGpuTriangle>& Triangles = FrameData.Triangles[TierIdx];
 		if (FrameTriangleWindows_RT[TierIdx].Num() > 0)
 		{
-			if (bViewDependentOrder)
+			if (bSortTriangles)
 			{
-				TArray<FGpuTriangle, TMemStackAllocator<>> SortedTriangles;
-				GatherWindows(Triangles, FrameTriangleWindows_RT[TierIdx], SortedTriangles);
-				SortTrianglesByCameraDistance(SortedTriangles, PrimaryViewOrigin);
-				FrameTriangleBuffer_RT[TierIdx] = UploadTriangleBuffer(GraphBuilder, SortedTriangles);
+				TArray<FDepthSortEntry, TMemStackAllocator<>> SortEntries;
+				SortEntries.Reserve(TranslucentTriangleCount);
+				for (const FDrawWindow& Window : FrameTriangleWindows_RT[TierIdx])
+				{
+					AppendDepthSortEntries(Triangles, Window.FirstIndex, Window.Count, FVector3f(PrimaryViewOrigin), SortEntries);
+				}
+				FrameTriangleBuffer_RT[TierIdx] = UploadInDepthSortOrder(GraphBuilder, TEXT("DebugDraw.Triangles"), Triangles, SortEntries);
 				FrameTriangleWindows_RT[TierIdx].Reset();
-				FrameTriangleWindows_RT[TierIdx].Add({ 0, SortedTriangles.Num() });
+				FrameTriangleWindows_RT[TierIdx].Add({ 0, TranslucentTriangleCount });
 			}
 			else if (CachedTriangleBuffers_RT[TierIdx].IsValid())
 			{

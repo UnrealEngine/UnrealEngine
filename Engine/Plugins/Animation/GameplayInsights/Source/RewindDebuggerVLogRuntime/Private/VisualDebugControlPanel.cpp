@@ -1145,6 +1145,14 @@ void FVisualDebugControlPanel::DrawDebugDrawTab()
 			DrawCVarBoolRow(WorldDepthEnabled,    TEXT("World-depth enabled"),  RowIndent);
 			DrawCVarBoolRow(SolidOutline,         TEXT("Solid outline"),        RowIndent);
 			DrawCVarBoolRow(SortTranslucent,      TEXT("Sort translucent"),     RowIndent);
+		}
+		{
+			// The limit only applies while the sort is on.
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled || !IsPrimaryOn(SortTranslucent));
+			DrawCVarIntRow(SortTranslucentMaxPrimitives, TEXT("Sort translucent max primitives"), RowIndent, TOptional<int32>(0));
+		}
+		{
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled);
 			// Triangle PS face-normal fake-lighting strength. 0 = flat unlit (matches legacy LineBatcher mesh path for parity validation); 0.3 = readability default; 1 = full Lambert.
 			DrawCVarFloatRow(FakeLightingAmplitude, TEXT("Fake lighting amplitude"), RowIndent, TOptional<float>(0.0f), TOptional<float>(1.0f));
 		}
