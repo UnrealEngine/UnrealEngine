@@ -12,25 +12,56 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAssetImportData)
 
-TMap<FString, UClass*> UInterchangeAssetImportData::GetPipelineClassPerName()
+namespace UE::Interchange::Private
 {
-	TMap<FString, UClass*> ClassPerName;
-
-	TArray<UClass*> PipelineCandidates;
-	UInterchangeManager::GetInterchangeManager().FindPipelineCandidate(PipelineCandidates);
-
-	ClassPerName.Reserve(PipelineCandidates.NumBytes());
-
-	for (UClass* PipelineClass : PipelineCandidates)
+	/**
+	 * Resolves a pipeline class from the key stored in CachedPipelines, loading only that class.
+	 * The key is UClass::GetFullName(), so the leading class type must be removed before redirecting or loading the path.
+	 */
+	UClass* LoadCachedPipelineClass(const FString& ClassFullName)
 	{
-		ClassPerName.Add(PipelineClass->GetFullName(), PipelineClass);
-	}
+		FString ClassPath;
+		if (!ClassFullName.Split(TEXT(" "), nullptr, &ClassPath))
+		{
+			ClassPath = ClassFullName;
+		}
 
-	return ClassPerName;
+		const FCoreRedirectObjectName RedirectedObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(ClassPath));
+		if (RedirectedObjectName.IsValid())
+		{
+			ClassPath = RedirectedObjectName.ToString();
+		}
+
+		UClass* PipelineClass = LoadObject<UClass>(nullptr, ClassPath, {}, LOAD_NoWarn);
+		if (!PipelineClass || PipelineClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return nullptr;
+		}
+
+		// Python pipelines are stored wrapped in a UInterchangePythonPipelineAsset (see FImportAsyncHelper::UpdateOriginalPipelines)
+		if (PipelineClass->IsChildOf<UInterchangePythonPipelineAsset>())
+		{
+			return PipelineClass;
+		}
+
+		if (PipelineClass == UInterchangePipelineBase::StaticClass() || !PipelineClass->IsChildOf<UInterchangePipelineBase>())
+		{
+			return nullptr;
+		}
+
+		// Deprecated script pipelines remain usable so that assets imported before the deprecation can still be reimported
+		if (PipelineClass->HasAllClassFlags(CLASS_Native | CLASS_Deprecated))
+		{
+			return nullptr;
+		}
+
+		return PipelineClass;
+	}
 }
 
 void UInterchangeAssetImportData::PostLoad()
@@ -510,27 +541,18 @@ void UInterchangeAssetImportData::ProcessPipelinesCache() const
 	{
 		TransientPipelines.Reset(CachedPipelines->Num());
 
-		TMap<FString, UClass*> ClassPerName = GetPipelineClassPerName();
-
 		for (const TPair<FString, FString>& CachedPipeline : *CachedPipelines)
 		{
-			FString ClassFullName = CachedPipeline.Key;
-			FCoreRedirectObjectName RedirectedObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(ClassFullName));
-			if (RedirectedObjectName.IsValid())
-			{
-				ClassFullName = RedirectedObjectName.ToString();
-			}
+			UClass* ToCreateClass = UE::Interchange::Private::LoadCachedPipelineClass(CachedPipeline.Key);
 
 			//This cannot fail to make sure we have a healthy serialization
-			if (!ensure(ClassPerName.Contains(ClassFullName)))
+			if (!ensure(ToCreateClass))
 			{
 				//We did not successfully serialize the cached pipelines
 				TransientPipelines.Empty();
 				return;
 			}
 
-			UClass* ToCreateClass = ClassPerName.FindChecked(ClassFullName);
-			
 			UObject* Pipeline = DeSerializePipeline(CachedPipeline.Value, ToCreateClass);
 
 			TransientPipelines.Add(Pipeline);

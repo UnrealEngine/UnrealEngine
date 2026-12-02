@@ -1132,13 +1132,6 @@ protected:
 	/** Return true if Interchange can show UI. */
 	static UE_API bool IsAttended();
 
-	/*
-	 * Find all pipeline candidates (C++, Blueprint, and Python).
-	 * @Param SourceData - The source data you need a translator for.
-	 * @return return a matching translator, or nullptr if there is no match.
-	 */
-	UE_API void FindPipelineCandidate(TArray<UClass*>& PipelineCandidates);
-
 	/**
 	 * This function cancels all tasks and finishes them as fast as possible.
 	 * We use this if the user cancels the work or if the editor exits.
@@ -1254,9 +1247,6 @@ private:
 	bool bGCEndDelegateCancellAllTask = false;
 
 	friend class UE::Interchange::FScopedTranslator;
-	
-	// #todo_interchange: Remove when Interchange utility method for pipelines is done
-	friend class UInterchangeAssetImportData;
 };
 
 #undef UE_API

@@ -4,15 +4,12 @@
 
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryHelpers.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #endif
 #include "Async/Async.h"
 #include "CoreGlobals.h"
 #include "Editor/IEditorMiscProvider.h"
-#include "Engine/Blueprint.h"
 #include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "InterchangeAssetImportData.h"
@@ -53,7 +50,6 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -3041,86 +3037,6 @@ bool UInterchangeManager::IsAttended()
 		return false;
 	}
 	return true;
-}
-
-// #todo_interchange: TODO: Can be costly on large project. Using a cache and using the AssetRegistry to monitor addition will be more efficient.
-// This code could also be moved to a utility class.
-void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandidates)
-{
-	//Find in memory pipeline class
-	for (TObjectIterator< UClass > ClassIt; ClassIt; ++ClassIt)
-	{
-		UClass* Class = *ClassIt;
-		// Ignore deprecated
-		if (Class->HasAnyClassFlags(CLASS_Deprecated | CLASS_NewerVersionExists))
-		{
-			continue;
-		}
-
-		// Check this class is a subclass of Base and not the base itself
-		if (Class == UInterchangePipelineBase::StaticClass() || !Class->IsChildOf(UInterchangePipelineBase::StaticClass()))
-		{
-			continue;
-		}
-
-		//We found a candidate
-		PipelineCandidates.AddUnique(Class);
-	}
-
-	//Blueprint and python script discoverability is available only if we compile with the engine
-	// Load the asset registry module
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked< FAssetRegistryModule >(FName("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	TArray< FString > ContentPaths;
-	ContentPaths.Add(TEXT("/Game"));
-	//#todo_interchange: TODO do we have an other alternative, this call is synchronous and will wait unitl the registry database have finish the initial scan. If there is a lot of asset it can take multiple second the first time we call it.
-	AssetRegistry.ScanPathsSynchronous(ContentPaths);
-
-
-	// Use the asset registry to get the set of all class names deriving from Base
-	TSet< FTopLevelAssetPath > DerivedNames;
-	{
-		FTopLevelAssetPath BaseClassName = UInterchangePipelineBase::StaticClass()->GetClassPathName();
-		TSet< FTopLevelAssetPath > Excluded;
-
-		AssetRegistry.GetDerivedClassNames({ BaseClassName }, Excluded, DerivedNames);
-	}
-
-	// Iterate over retrieved blueprint and python pipeline assets
-	FARFilter Filter;
-	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
-	Filter.ClassPaths.Add(UInterchangePythonPipelineAsset::StaticClass()->GetClassPathName());
-	Filter.bRecursiveClasses = true;
-	Filter.bRecursivePaths = true;
-
-	TArray< FAssetData > AssetList;
-	AssetRegistry.GetAssets(Filter, AssetList);
-
-	// Iterate over retrieved blueprint assets
-	for (const FAssetData& Asset : AssetList)
-	{
-		if (UAssetRegistryHelpers::IsAssetDataBlueprintOfClassSet(Asset, DerivedNames))
-		{
-			UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset());
-
-			if (ensure(Blueprint) && ensure(Blueprint->ParentClass->IsChildOf<UInterchangePipelineBase>()))
-			{
-				PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
-			}
-		}
-		else if (UClass* AssetClass = Asset.GetClass())
-		{
-			if (AssetClass->IsChildOf<UInterchangePythonPipelineAsset>())
-			{
-				UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(Asset.GetAsset());
-				if (PythonPipeline && PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
-				{
-					PipelineCandidates.AddUnique(PythonPipeline->GetClass());
-				}
-			}
-		}
-	}
 }
 
 void UInterchangeManager::CancelAllTasks()
