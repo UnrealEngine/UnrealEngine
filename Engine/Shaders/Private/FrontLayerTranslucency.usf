@@ -280,7 +280,7 @@ void BuildFrontLayerTileListCS(uint2 LocalTileCoord : SV_DispatchThreadID)
 		InterlockedAdd(RWTileAllocator[0], 1u, Index);
 
 		// Store view-relative tile coords.
-		RWTileData[Index] = LocalTileCoord.x | (LocalTileCoord.y << 16u);
+		RWTileData[Index] = PackTileCoord12bits(LocalTileCoord);
 	}
 }
 

@@ -508,7 +508,7 @@ void StochasticLightingTileClassificationMarkCS(
 #if TILE_INDIRECT_DISPATCH
 	// TileIndirectDispatchData stores view-relative tile coords.
 	const uint PackedTileCoord = TileIndirectDispatchData[GroupId.x];
-	GroupId = uint2(PackedTileCoord & 0xFFFFu, PackedTileCoord >> 16u);
+	GroupId = UnpackTileCoord12bits(PackedTileCoord);
 	DispatchThreadId = GroupId * uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) + GroupThreadId;
 #endif
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
