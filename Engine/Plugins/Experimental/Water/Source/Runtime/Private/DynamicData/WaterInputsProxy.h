@@ -33,6 +33,8 @@ public:
 
 private:
 	friend class FWaterStageInputRoutingTest;
+	friend class FWaterSceneExtension;
+	friend class FWaterInputPublicationTest;
 
 	void SortInputs() const;
 	void BuildInputLists(TConstArrayView<const FWaterInputProxy*> InInputs) const;

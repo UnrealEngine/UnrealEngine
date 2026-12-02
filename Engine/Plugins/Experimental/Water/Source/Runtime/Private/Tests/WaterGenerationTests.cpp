@@ -10,11 +10,13 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHI.h"
+#include "SceneView.h"
 #include "RHIGPUReadback.h"
 #include "WaterGeneration.h"
 #include "WaterInputsSubsystem.h"
 #include "WaterMeshComponent.h"
 #include "WaterRenderStageRegistry.h"
+#include "WaterSceneExtension.h"
 #include "WaterZoneActor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Components/BoxComponent.h"
@@ -35,6 +37,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Sim/WaterFixedStepClock.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/WaterGenerationTestTypes.h"
 #include "UObject/GarbageCollection.h"
@@ -120,6 +123,32 @@ namespace WaterGenerationTests
 		FDenseTileCullResults& Results;
 		FVector4f InputBounds;
 	};
+	struct FExecutionResults
+	{
+		int32 GameThreadUpdates = 0;
+		bool bFoundStage = false;
+		bool bPreparedInput = false;
+		bool bHeldDuringGeneration = false;
+		bool bReleasedAfterGeneration = false;
+		bool bTimeSnapshot = false;
+		bool bDestroyedOnRenderThread = false;
+	};
+
+	class FExecutionStage final : public TWaterRenderStage<FExecutionStage>
+	{
+	public:
+		static constexpr int32 Order = 10;
+		static const FWaterStageType& StaticType() { static const FWaterStageType Type(TEXT("ExecutionTest")); return Type; }
+
+		explicit FExecutionStage(TSharedRef<FExecutionResults, ESPMode::ThreadSafe> InResults) : Results(MoveTemp(InResults)) {}
+		virtual ~FExecutionStage() override { Results->bDestroyedOnRenderThread = IsInRenderingThread(); }
+		virtual void Update_GameThread(const FWaterStageUpdateContext&) override { ++Results->GameThreadUpdates; }
+		virtual void Render_RenderThread(FRDGBuilder&, const FWaterGenerationContext&, TConstArrayView<FWaterZoneViewVisibility>) override {}
+
+	private:
+		TSharedRef<FExecutionResults, ESPMode::ThreadSafe> Results;
+	};
+
 }
 
 
@@ -1295,6 +1324,298 @@ bool FWaterBatchedMipsTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("All synthetic texture mips were validated"), Results->ComparedMips, 68);
 	AddInfo(FString::Printf(TEXT("Maximum mip difference relative to the first mip peak: %.6f%%"), Results->MaxNormalizedError * 100.0f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterInputPublicationTest, "Water.Generation.InputPublication", EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FWaterInputPublicationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (World == nullptr)
+	{
+		AddError(TEXT("Could not create a test world."));
+		return false;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (World)
+		{
+			World->DestroyWorld(false);
+			FlushRenderingCommands();
+		}
+	};
+
+	UWaterInputsSubsystem* Subsystem = World->GetSubsystem<UWaterInputsSubsystem>();
+	FSceneInterface* Scene = World->Scene;
+	if (Subsystem == nullptr || Scene == nullptr || FWaterSceneExtension::Get(Scene) == nullptr)
+	{
+		AddError(TEXT("Requires a world with the Water subsystem and scene extension."));
+		return false;
+	}
+
+	TStrongObjectPtr<UWaterGenerationTestInput> First(NewObject<UWaterGenerationTestInput>(World));
+	TStrongObjectPtr<UWaterGenerationTestInput> Second(NewObject<UWaterGenerationTestInput>(World));
+	if (First.Get() == nullptr || Second.Get() == nullptr)
+	{
+		AddError(TEXT("Could not create test inputs."));
+		return false;
+	}
+
+	First->ProxyFactory = []() { return new WaterGenerationTests::FInput(false); };
+	Second->ProxyFactory = []() { return new WaterGenerationTests::FInput(false); };
+
+	struct FResults
+	{
+		TWeakPtr<FWaterInputProxy> FirstProxy;
+		TWeakPtr<FWaterInputProxy> SecondProxy;
+		TWeakPtr<FWaterInputsProxy> Manager;
+		bool bAddedIndependently = false;
+		bool bReplacedIndependently = false;
+		bool bRemovedIndependently = false;
+		bool bQueuedRemoval = false;
+		bool bDisabled = false;
+		bool bEnabled = false;
+		bool bUnready = false;
+		bool bReadyAgain = false;
+		bool bRejectedReentrantPublication = false;
+		bool bTeardown = false;
+	};
+	TSharedRef<FResults, ESPMode::ThreadSafe> Results = MakeShared<FResults, ESPMode::ThreadSafe>();
+
+	FWaterInputHandle FirstHandle = Subsystem->RegisterWaterInput(First.Get());
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CaptureFirstWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->Manager = Extension->WaterInputsProxy;
+			if (Extension->WaterInputsProxy->RegisteredInputs.Num() == 1)
+			{
+				Results->FirstProxy = Extension->WaterInputsProxy->RegisteredInputs[0].Input;
+			}
+		}
+	});
+	FWaterInputHandle SecondHandle = Subsystem->RegisterWaterInput(Second.Get());
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CheckAddedWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bAddedIndependently = Results->FirstProxy.IsValid() && Extension->WaterInputsProxy->RegisteredInputs.Num() == 2;
+			if (Results->bAddedIndependently)
+			{
+				Results->SecondProxy = Extension->WaterInputsProxy->RegisteredInputs[1].Input;
+			}
+		}
+	});
+	Subsystem->DirtyRenderState(First.Get());
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CheckChangedWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bReplacedIndependently = !Results->FirstProxy.IsValid() && Results->SecondProxy.IsValid()
+				&& Extension->WaterInputsProxy->GetAllInputs().Num() == 2;
+		}
+	});
+	FirstHandle.Reset();
+	ENQUEUE_RENDER_COMMAND(CheckRemovedWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bRemovedIndependently = Results->SecondProxy.IsValid() && Extension->WaterInputsProxy->GetAllInputs().Num() == 1;
+		}
+	});
+
+	// Publish and remove again without flushing: queued creation must not outlive its input registration.
+	FirstHandle = Subsystem->RegisterWaterInput(First.Get());
+	Subsystem->UpdateRenderState(true);
+	FirstHandle.Reset();
+	ENQUEUE_RENDER_COMMAND(CheckQueuedWaterInputRemoval)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bQueuedRemoval = Results->SecondProxy.IsValid() && Extension->WaterInputsProxy->GetAllInputs().Num() == 1;
+		}
+	});
+
+	Subsystem->UpdateRenderState(false);
+	ENQUEUE_RENDER_COMMAND(CheckDisabledWaterInputs)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bDisabled = !Results->SecondProxy.IsValid() && Extension->WaterInputsProxy->GetAllInputs().IsEmpty();
+		}
+	});
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CheckEnabledWaterInputs)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bEnabled = Extension->WaterInputsProxy->GetAllInputs().Num() == 1;
+		}
+	});
+	Second->bReady = false;
+	Subsystem->DirtyRenderState(Second.Get());
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CheckUnreadyWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bUnready = Extension->WaterInputsProxy->GetAllInputs().IsEmpty();
+		}
+	});
+	Second->bReady = true;
+	Subsystem->Tick(0.0f);
+	Subsystem->UpdateRenderState(true);
+	ENQUEUE_RENDER_COMMAND(CheckReadyWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bReadyAgain = Extension->WaterInputsProxy->GetAllInputs().Num() == 1;
+		}
+	});
+
+	// A callback releasing its registration must not publish a proxy after the removal command.
+	FirstHandle = Subsystem->RegisterWaterInput(First.Get());
+	First->ProxyFactory = [&FirstHandle]()
+	{
+		FirstHandle.Reset();
+		return new WaterGenerationTests::FInput(false);
+	};
+	Subsystem->UpdateRenderState(true);
+	First->ProxyFactory = nullptr;
+	ENQUEUE_RENDER_COMMAND(CheckReentrantWaterInput)([Scene, Results](FRHICommandListImmediate&)
+	{
+		if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene))
+		{
+			Results->bRejectedReentrantPublication = Extension->WaterInputsProxy->GetAllInputs().Num() == 1;
+		}
+	});
+
+	World->DestroyWorld(false);
+	World = nullptr;
+	First.Reset();
+	Second.Reset();
+	CollectGarbage(RF_NoFlags);
+	ENQUEUE_RENDER_COMMAND(CheckWaterInputWorldTeardown)([Results](FRHICommandListImmediate&)
+	{
+		Results->bTeardown = !Results->Manager.IsValid();
+		Results->FirstProxy.Reset();
+		Results->SecondProxy.Reset();
+		Results->Manager.Reset();
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("Registering an input preserves existing proxies"), Results->bAddedIndependently);
+	TestTrue(TEXT("Dirtying an input replaces only its proxy"), Results->bReplacedIndependently);
+	TestTrue(TEXT("Unregistering an input preserves other proxies"), Results->bRemovedIndependently);
+	TestTrue(TEXT("Removal follows an unflushed proxy creation"), Results->bQueuedRemoval);
+	TestTrue(TEXT("Disabling publication releases authored proxies"), Results->bDisabled);
+	TestTrue(TEXT("Enabling publication recreates registered inputs"), Results->bEnabled);
+	TestTrue(TEXT("An unready input releases its published proxy"), Results->bUnready);
+	TestTrue(TEXT("Readiness promotion republishes the input"), Results->bReadyAgain);
+	TestTrue(TEXT("Unregistering during proxy creation rejects the stale publication"), Results->bRejectedReentrantPublication);
+	TestTrue(TEXT("World teardown releases the manager after queued updates"), Results->bTeardown);
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterGenerationContextTest, "Water.Generation.GenerationContext", EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FWaterGenerationContextTest::RunTest(const FString& Parameters)
+{
+	using namespace WaterGenerationTests;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (World == nullptr)
+	{
+		AddError(TEXT("Could not create a test world."));
+		return false;
+	}
+
+	ON_SCOPE_EXIT { World->DestroyWorld(false); FlushRenderingCommands(); };
+	FSceneInterface* Scene = World->Scene;
+	FWaterSceneExtension* Extension = FWaterSceneExtension::Get(Scene);
+	if (Scene == nullptr || Extension == nullptr)
+	{
+		AddError(TEXT("Requires a scene with the Water extension."));
+		return false;
+	}
+
+	TSharedRef<FExecutionResults, ESPMode::ThreadSafe> Results = MakeShared<FExecutionResults, ESPMode::ThreadSafe>();
+	const FWaterStageRegistrationHandle Handle = WaterGeneration::RegisterStage<FExecutionStage>(*Scene, Results);
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, Scene, FEngineShowFlags(ESFIM_Game)));
+	const FWaterStageUpdateContext Update{ World, Scene, ViewFamily, {} };
+	Extension->UpdateStages_GameThread(Update);
+	TestEqual(TEXT("GT updates begin before queued RT registration runs"), Results->GameThreadUpdates, 1);
+
+	ENQUEUE_RENDER_COMMAND(TestWaterGenerationContext)([Scene, Results](FRHICommandListImmediate&)
+	{
+		FWaterSceneExtension* RenderExtension = FWaterSceneExtension::Get(Scene);
+		if (RenderExtension == nullptr)
+		{
+			return;
+		}
+
+		FWaterInputHandle InputHandle;
+		TWeakPtr<FInput> WeakInput;
+		{
+			FWaterGenerationContext Prepare({}, 12.5f, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Prepare);
+			Results->bFoundStage = Prepare.FindStage<FExecutionStage>() != nullptr;
+			TSharedRef<FInput> Input = MakeShared<FInput>(false);
+			WeakInput = Input;
+			InputHandle = Prepare.RegisterInput(Input);
+			Results->bPreparedInput = Prepare.GetInputs<FFirstStage>().Num() == 1;
+		}
+
+		{
+			FWaterGenerationContext Generate({}, 12.5f, RenderExtension->WaterInputsProxy, *RenderExtension, FWaterGenerationContext::EPhase::Generate);
+			const TConstArrayView<const FWaterInputProxy*> Borrowed = Generate.GetInputs<FFirstStage>();
+			InputHandle.Reset();
+			Results->bTimeSnapshot = Generate.GetTime() == 12.5f;
+			Results->bHeldDuringGeneration = WeakInput.IsValid() && Borrowed.Num() == 1
+				&& Generate.GetInputs<FFirstStage>().GetData() == Borrowed.GetData();
+		}
+
+		Results->bReleasedAfterGeneration = !WeakInput.IsValid() && RenderExtension->WaterInputsProxy->GetAllInputs().IsEmpty();
+	});
+	WaterGeneration::UnregisterStage(*Scene, Handle);
+	Extension->UpdateStages_GameThread(Update);
+	TestEqual(TEXT("GT updates stop before queued RT destruction runs"), Results->GameThreadUpdates, 1);
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("RT registration precedes generation context lookup"), Results->bFoundStage);
+	TestTrue(TEXT("Preparation publishes an input to its supported stage"), Results->bPreparedInput);
+	TestTrue(TEXT("Generation uses the supplied time snapshot"), Results->bTimeSnapshot);
+	TestTrue(TEXT("Generation keeps borrowed inputs alive after token release"), Results->bHeldDuringGeneration);
+	TestTrue(TEXT("Ending generation applies deferred input removal"), Results->bReleasedAfterGeneration);
+	TestTrue(TEXT("Scene-stage removal destroys the stage on RT"), Results->bDestroyedOnRenderThread);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWaterFixedStepClockTest, "Water.Generation.FixedStepClock", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWaterFixedStepClockTest::RunTest(const FString& Parameters)
+{
+	FWaterFixedStepClock Clock;
+	constexpr double StepTime = 1.0 / 60.0;
+	TestEqual(TEXT("Half a step retains history"), Clock.Accumulate(1, StepTime * 0.5, StepTime, 3), 0);
+	TestEqual(TEXT("Second half advances once"), Clock.Accumulate(2, StepTime * 0.5, StepTime, 3), 1);
+	TestEqual(TEXT("Another family cannot advance the same frame"), Clock.Accumulate(2, StepTime, StepTime, 3), 0);
+	TestEqual(TEXT("Hitches are limited to three steps"), Clock.Accumulate(3, StepTime * 10.25, StepTime, 3), 3);
+	TestEqual(TEXT("Excess whole steps are dropped"), Clock.Accumulate(4, 0.0, StepTime, 3), 0);
+	Clock.Reset();
+	TestEqual(TEXT("Reset discards the fractional remainder"), Clock.Accumulate(5, StepTime * 0.8, StepTime, 3), 0);
+	Clock.Reset();
+	TestEqual(TEXT("Reset cannot allow a second advance in the same frame"), Clock.Accumulate(5, StepTime, StepTime, 3), 0);
+
+	Clock.Reset();
+	// This delta rounds up to three steps during division but can leave a negative remainder after subtraction.
+	TestEqual(TEXT("A rounded step boundary advances three times"), Clock.Accumulate(6, 0.049999999999999996, StepTime, 3), 3);
+	TestEqual(TEXT("Subtraction round-off cannot produce negative steps"), Clock.Accumulate(7, 0.0, StepTime, 3), 0);
+	TestEqual(TEXT("Subtraction round-off cannot create an extra step"), Clock.Accumulate(8, 1e-17, StepTime, 3), 0);
 	return true;
 }
 

@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WaterGeneration.h"
+
+#include "RenderingThread.h"
+#include "WaterRenderStageRegistry.h"
+#include "WaterSceneExtension.h"
+#include "DynamicData/WaterInputsProxy.h"
+
+FWaterGenerationContext::FWaterGenerationContext(TConstArrayView<const FSceneView*> InWriterViews, float InTime,
+	TSharedPtr<FWaterInputsProxy> InInputs, FWaterSceneExtension& InScene, EPhase InPhase)
+	: WriterViews(InWriterViews)
+	, Time(InTime)
+	, Inputs(MoveTemp(InInputs))
+	, Scene(InScene)
+	, Phase(InPhase)
+{
+	check(IsInRenderingThread());
+	if (Phase == EPhase::Generate && Inputs)
+	{
+		Inputs->BeginInputConsumption();
+	}
+}
+
+FWaterGenerationContext::~FWaterGenerationContext()
+{
+	if (Phase == EPhase::Generate && Inputs)
+	{
+		Inputs->EndInputConsumption();
+	}
+}
+
+FWaterInputHandle FWaterGenerationContext::RegisterInput(TSharedRef<FWaterInputProxy> Input) const
+{
+	check(IsInRenderingThread());
+	if (!ensureMsgf(Phase == EPhase::Prepare, TEXT("Water inputs can only be registered during preparation.")))
+	{
+		return nullptr;
+	}
+
+	return Inputs->RegisterInput(MoveTemp(Input));
+}
+
+TConstArrayView<const FWaterInputProxy*> FWaterGenerationContext::GetInputsByType(FWaterStageTypeId StageType) const
+{
+	return Inputs ? Inputs->GetInputs(StageType) : TConstArrayView<const FWaterInputProxy*>();
+}
+
+void WaterGeneration::UnregisterStage(FSceneInterface& Scene, FWaterStageRegistrationHandle Handle)
+{
+	check(IsInGameThread());
+	if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(&Scene))
+	{
+		Extension->UnregisterStage_GameThread(Handle);
+	}
+}
+
+IWaterRenderStage* FWaterGenerationContext::FindStageByType(FWaterStageTypeId StageType) const
+{
+	return Scene.FindStageByType_RT(StageType);
+}
+
+FWaterStageRegistrationHandle WaterGeneration::Private::RegisterStageInstance(FSceneInterface& Scene, TUniquePtr<IWaterRenderStage> Stage)
+{
+	check(IsInGameThread());
+	check(Stage);
+	const FWaterStageRegistrationHandle Handle = FWaterRenderStageRegistry::GenerateHandle();
+	if (FWaterSceneExtension* Extension = FWaterSceneExtension::Get(&Scene))
+	{
+		Extension->RegisterStage_GameThread(Handle, MoveTemp(Stage));
+	}
+	else
+	{
+		ENQUEUE_RENDER_COMMAND(DeleteUnregisteredWaterStage)([Stage = MoveTemp(Stage)](FRHICommandListImmediate&) {});
+	}
+
+	return Handle;
+}
+

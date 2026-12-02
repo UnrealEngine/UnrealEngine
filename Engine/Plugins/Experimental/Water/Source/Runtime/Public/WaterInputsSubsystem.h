@@ -7,17 +7,20 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Inputs/WaterInputRegistration.h"
 #include "Stats/Stats.h"
+#include "Templates/UniquePtr.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
 
 #include "WaterInputsSubsystem.generated.h"
 
+class FWaterInputProxy;
 struct FResourceSizeEx;
 
-/** Owns registered input objects on the game thread and tracks readiness independently of rendering. */
+/** Owns registered input objects on the game thread and tracks readiness independently of rendering, and publishes dirty render proxies. */
 UCLASS(MinimalAPI)
 class UWaterInputsSubsystem : public UTickableWorldSubsystem
 {
@@ -43,8 +46,17 @@ public:
 	/** Game thread. Retain the token while registered; replacing it cannot release a newer registration of the same object. */
 	[[nodiscard]] WATER_API FWaterInputHandle RegisterWaterInput(const UObject* InInput);
 
-	/** Clear membership. Outstanding handles become stale. Game thread only. */
+	/** Clear membership and queue removal of published proxies. Outstanding handles become stale. Game thread only. */
 	WATER_API void UnregisterAllWaterInputs();
+
+	/** Mark all registered inputs for proxy recreation on the next enabled publication update. Game thread only. */
+	void DirtyRenderState() { check(IsInGameThread()); bAllInputsDirty = true; }
+
+	/** Mark a registered input for proxy recreation; unregistered objects are ignored. Game thread only. */
+	WATER_API void DirtyRenderState(const UObject* Input);
+
+	/** Publish dirty proxies when enabled, otherwise remove published proxies. The caller supplies feature enablement and schedules this update. Game thread only. */
+	void UpdateRenderState(bool bEnabled);
 
 	/** Inputs last observed as ready. Borrow on the game thread until membership changes; recheck readiness before creating proxies. */
 	TConstArrayView<TObjectPtr<const UObject>> GetInputs() const { check(IsInGameThread()); return Inputs; }
@@ -54,6 +66,9 @@ private:
 
 	/** Remove the input only if the supplied registration is still current. */
 	void UnregisterWaterInput(FObjectKey InputKey, uint64 RegistrationId);
+
+	/** Transfer a proxy to the render thread, or queue removal for null. Unpublished IDs need no removal command. */
+	void QueueInputProxyUpdate(uint64 RegistrationId, TUniquePtr<FWaterInputProxy> Proxy);
 
 	/** Current registration ID for each input, used to reject stale handles. */
 	TMap<FObjectKey, uint64> RegistrationIds;
@@ -71,4 +86,15 @@ private:
 	/** Registered inputs waiting to become ready, checked each tick. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UObject>> NotReadyInputs;
+	/** Registered objects awaiting proxy recreation; keys do not add GC ownership. */
+	TSet<FObjectKey> DirtyInputs;
+
+	/** IDs with queued proxy publication that require matching removal. */
+	TSet<uint64> PublishedInputIds;
+
+	/** Recreate every registered input on the next enabled update. */
+	bool bAllInputsDirty = true;
+
+	/** Last processed enable state; re-enabling republishes all registrations. */
+	bool bRenderProxiesEnabled = false;
 };
