@@ -1114,6 +1114,9 @@ private:
 	/** Set when Shutdown() starts. AddNetworkMetricsListeners() refuses from then on. */
 	bool bShuttingDownNetworkMetricsListeners = false;
 
+	/** Set by the first StatPeriod update after stats collection starts, and cleared by UpdateNetworkStats() while it's off. */
+	bool bNetStatsUpdatedSinceCollectionStarted = false;
+
 	/** Register metric listeners provided by the *.ini file. */
 	void SetupNetworkMetricsListeners(bool bIsClient);
 
@@ -1737,6 +1740,15 @@ public:
 	 * - In builds without STATS or server perf counters (e.g. Test clients), the per-frame metrics too, such as InPacketsPerFrame.
 	 */
 	ENGINE_API bool IsCollectingNetStats() const;
+
+	/**
+	 * Returns true if stats are being collected and the StatPeriod metrics (InRate, Ping, ...) have been updated since collection
+	 * last started, so their stored values are current. Collection starting, from any source, makes this false until the next
+	 * StatPeriod update, up to one StatPeriod later. Stopping collection is only noticed at the next TickFlush, so if collection
+	 * stops and starts again within one frame, this stays true, with values at most a frame stale.
+	 * Always false on drivers that don't ShouldUpdateStats().
+	 */
+	ENGINE_API bool HasNetStatsUpdatedSinceCollectionStarted() const;
 
 	/**
 	 * Create metrics listeners owned by this driver's metrics database. See UNetworkMetricsDatabase::AddOwnedListeners().

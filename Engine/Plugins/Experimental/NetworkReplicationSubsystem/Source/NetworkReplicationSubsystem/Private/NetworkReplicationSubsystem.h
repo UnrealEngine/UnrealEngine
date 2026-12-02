@@ -397,8 +397,24 @@ struct FNetworkMetricsPendingSample
 
 	double StartTimeSeconds = 0.0;
 
-	/** Set at the first tick end of the sample's world after the request, where the window starts. */
+	/**
+	 * Set at the tick end where the window starts: the first tick end of the sample's world after the request, or, while
+	 * bAwaitingStatPeriodUpdate, the first one after the driver next updates its StatPeriod metrics.
+	 */
 	bool bWindowStarted = false;
+
+	/**
+	 * Set at the request if the driver's stored StatPeriod metrics (InRate, Ping, ...) were stale or initial zeros, because it hadn't
+	 * updated them since stats collection last started (UNetDriver::HasNetStatsUpdatedSinceCollectionStarted). The window then waits
+	 * for the next update, so the mutators never aggregate the stale values.
+	 */
+	bool bAwaitingStatPeriodUpdate = false;
+
+	/** NumStatPeriodUpdates at the request, so the update the window waits for can be detected. */
+	int64 RequestNumStatPeriodUpdates = 0;
+
+	/** FPlatformTime::Seconds() at the request. The driver's StatPeriod runs on that clock, not the world's. */
+	double RequestPlatformSeconds = 0.0;
 
 	double DurationSeconds = 0.0;
 	int64 StartNumStatPeriodUpdates = 0;
@@ -486,6 +502,10 @@ public:
 	 * Adds metrics listeners to a driver, one per distinct listener class in Configs, each reporting every IntervalSeconds.
 	 * Fails as a whole, adding nothing, if any row is invalid. Unlike ini config, a row whose EnableMode excludes this driver is an
 	 * error rather than skipped. Stats are collected on the driver while it has runtime listeners.
+	 * If the driver wasn't already collecting stats, its StatPeriod metrics (InRate, OutRate, Ping, ...) keep their stored value, an
+	 * initial zero or one left over from earlier collection, until its first StatPeriod update, up to one StatPeriod (1 s by
+	 * default) later. The listeners report that stale value until then, and their mutators aggregate it. The NumStatPeriodUpdates
+	 * metric counts the updates.
 	 * A NetworkMetricsLog listener prints at Log verbosity to the LogNetworkMetrics category, which defaults to Error, so it prints nothing
 	 * until the category is raised, e.g. with Engine.LogSubsystem.SetVerbosity or the console command "Log LogNetworkMetrics Log".
 	 * @param World World from ListNetDrivers.
@@ -520,6 +540,11 @@ public:
 	 * mutator's value aggregated over the window. The window starts at the world's first tick end after the call, since the world's
 	 * clock only advances once per tick. Concurrent samples don't affect each other. Stats are collected on the driver
 	 * while it's sampled.
+	 * The StatPeriod metrics (InRate, OutRate, Ping, ...) keep their stored value, an initial zero or one left over from earlier
+	 * collection, until the driver's first StatPeriod update after collection starts. So on a driver with bUpdatesStatPeriodMetrics
+	 * that hasn't updated them since collection last started, from any source, the window instead starts at the first tick end after
+	 * the next update, which comes up to one StatPeriod (1 s by default) after the call. The call then takes that much longer than
+	 * DurationSeconds, and ElapsedSeconds still measures only the window.
 	 * Completes with an error if the driver shuts down or is replaced, the world is cleaned up, the call is cancelled over MCP, or the
 	 * driver processed no frames. Cancelling a Python await doesn't stop the sample; it still runs to the end.
 	 * Never returns null. Every failure is reported through the result.

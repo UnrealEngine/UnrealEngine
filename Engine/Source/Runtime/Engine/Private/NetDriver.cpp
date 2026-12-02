@@ -6560,6 +6560,11 @@ bool UNetDriver::IsCollectingNetStats() const
 	return bCollectNetStats || GbEnableNetStats || (NetworkMetricsDatabase && NetworkMetricsDatabase->HasOwnedListeners());
 }
 
+bool UNetDriver::HasNetStatsUpdatedSinceCollectionStarted() const
+{
+	return bNetStatsUpdatedSinceCollectionStarted && IsCollectingNetStats();
+}
+
 bool UNetDriver::CanAddNetworkMetricsListeners() const
 {
 	return !bShuttingDownNetworkMetricsListeners && NetworkMetricsDatabase != nullptr;
@@ -8926,6 +8931,11 @@ void UNetDriver::UpdateNetworkStats()
 
 	const bool bIsCollectingNetStats = IsCollectingNetStats();
 
+	if (!bIsCollectingNetStats)
+	{
+		bNetStatsUpdatedSinceCollectionStarted = false;
+	}
+
 	if (bCollectServerStats || bIsCollectingNetStats)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NetTickFlushGatherStats);
@@ -9112,6 +9122,7 @@ void UNetDriver::UpdateNetworkStats()
 				}
 
 				GetMetrics()->SetInt(UE::Net::Metric::NumStatPeriodUpdates, GetMetrics()->GetInt(UE::Net::Metric::NumStatPeriodUpdates) + 1);
+				bNetStatsUpdatedSinceCollectionStarted = true;
 			}
 			
 			GetMetrics()->SetInt(UE::Net::Metric::Ping, Ping);

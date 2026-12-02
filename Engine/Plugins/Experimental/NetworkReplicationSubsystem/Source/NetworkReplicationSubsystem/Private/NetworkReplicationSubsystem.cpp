@@ -16,6 +16,7 @@
 #include "EngineLogs.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemDebugSnapshot.h"
@@ -108,6 +109,28 @@ namespace UE::Net::Private::NetworkReplicationSubsystem
 
 		return nullptr;
 	}
+
+	/** The database's NumStatPeriodUpdates metric, or 0 if there's no database or it doesn't have the metric. */
+	int64 GetNumStatPeriodUpdates(const UNetworkMetricsDatabase* Database)
+	{
+		if (Database)
+		{
+			if (const TOptional<FNetworkMetricValueVariant> NumUpdates = Database->GetValue(Metric::NumStatPeriodUpdates))
+			{
+				if (const int64* NumUpdatesInt = NumUpdates->TryGet<int64>())
+				{
+					return *NumUpdatesInt;
+				}
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * How long past the request a sample waits for the driver's next StatPeriod update before it fails. The update is due within
+	 * one StatPeriod of the request, so this only catches a driver that stopped updating.
+	 */
+	constexpr double StatPeriodUpdateTimeoutMarginSeconds = 5.0;
 
 	/** Whether Driver is still one of the active drivers in World's engine world context. */
 	bool IsActiveNetDriver(const UWorld* World, const UNetDriver* Driver)
@@ -495,6 +518,7 @@ TArray<FNetworkMetricsListenerInfo> UNetworkReplicationSubsystem::ListMetricsLis
 UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames,
 	const TArray<TInstancedStruct<FNetworkMetricsMutator>>& Mutators, float DurationSeconds)
 {
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
 	using UE::AsyncFunctionResult::MakeErrorResult;
 
 	if (bTearingDown)
@@ -547,6 +571,10 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 		return MakeErrorResult<UNetworkMetricsSampleAsyncResult>(Error);
 	}
 
+	// Checked before this sample's listener turns collection on.
+	const int64 RequestNumStatPeriodUpdates = GetNumStatPeriodUpdates(Driver->GetMetrics());
+	const bool bAwaitStatPeriodUpdate = Driver->ShouldUpdateStats() && !Driver->HasNetStatsUpdatedSinceCollectionStarted();
+
 	// Every row has the same class, so this makes exactly one listener, of this call's own.
 	const TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> NewListeners = Driver->AddNetworkMetricsListeners(Rows, 0.0);
 	UNetworkMetricsSamplingListener* Listener = NewListeners.Num() == 1 ? Cast<UNetworkMetricsSamplingListener>(NewListeners[0].Get()) : nullptr;
@@ -566,6 +594,9 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 	Sample.Result = Result;
 	Sample.MetricNames = MetricNames;
 	Sample.DurationSeconds = DurationSeconds;
+	Sample.bAwaitingStatPeriodUpdate = bAwaitStatPeriodUpdate;
+	Sample.RequestNumStatPeriodUpdates = RequestNumStatPeriodUpdates;
+	Sample.RequestPlatformSeconds = FPlatformTime::Seconds();
 
 	BindWorldDelegates();
 	UpdatePendingSampleBindings();
@@ -1004,13 +1035,7 @@ void UNetworkReplicationSubsystem::FinishSample(int32 SampleId, const FString& E
 				Value.Mutators.Add(MakeMetricValue(Mutator.Get().GetName(), Mutator.Get().GetValue()));
 			}
 
-			if (const TOptional<UE::Net::FNetworkMetricValueVariant> NumUpdates = Database->GetValue(UE::Net::Metric::NumStatPeriodUpdates))
-			{
-				if (const int64* NumUpdatesInt = NumUpdates->TryGet<int64>())
-				{
-					Value.NumStatPeriodUpdatesInWindow = static_cast<int32>(*NumUpdatesInt - Sample.StartNumStatPeriodUpdates);
-				}
-			}
+			Value.NumStatPeriodUpdatesInWindow = static_cast<int32>(GetNumStatPeriodUpdates(Database) - Sample.StartNumStatPeriodUpdates);
 		}
 	}
 
@@ -1147,6 +1172,8 @@ TArray<int32> UNetworkReplicationSubsystem::GetPendingSampleIdsInWorld(const UWo
 
 void UNetworkReplicationSubsystem::HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
+	using namespace UE::Net::Private::NetworkReplicationSubsystem;
+
 	// Samples started by a completion callback during this batch wait for the next tick.
 	for (const int32 SampleId : GetPendingSampleIdsInWorld(World))
 	{
@@ -1159,18 +1186,31 @@ void UNetworkReplicationSubsystem::HandleWorldTickEnd(UWorld* World, ELevelTick 
 
 		if (!Sample->bWindowStarted)
 		{
+			// FinishSampleIfEnded just checked that the driver is alive.
+			UNetDriver* Driver = Sample->NetDriver.Get();
+			const int64 NumStatPeriodUpdates = GetNumStatPeriodUpdates(Driver->GetMetrics());
+
+			if (Sample->bAwaitingStatPeriodUpdate)
+			{
+				// The driver updates its stats in TickFlush, before this tick end, so an update this tick is already seen here.
+				if (NumStatPeriodUpdates == Sample->RequestNumStatPeriodUpdates)
+				{
+					const double TimeoutSeconds = Driver->StatPeriod + StatPeriodUpdateTimeoutMarginSeconds;
+					if (FPlatformTime::Seconds() - Sample->RequestPlatformSeconds > TimeoutSeconds)
+					{
+						FinishSample(SampleId, FString::Printf(TEXT("Net driver %s didn't update its StatPeriod metrics within %.1f s of the request, so the sample couldn't start."),
+							*Driver->NetDriverName.ToString(), TimeoutSeconds));
+					}
+					continue;
+				}
+				Sample->bAwaitingStatPeriodUpdate = false;
+			}
+
 			// The world's clock only advances once per tick, so part of the first tick after the request, possibly all of it, comes
 			// from before the request. The window starts at that tick's end instead, with the frames and metrics measured from there.
 			Sample->Listener->RestartWindow();
 			Sample->StartTimeSeconds = World->GetRealTimeSeconds();
-			// FinishSampleIfEnded just checked that the driver is alive.
-			if (const UNetworkMetricsDatabase* Database = Sample->NetDriver->GetMetrics())
-			{
-				if (const TOptional<UE::Net::FNetworkMetricValueVariant> NumUpdates = Database->GetValue(UE::Net::Metric::NumStatPeriodUpdates))
-				{
-					Sample->StartNumStatPeriodUpdates = NumUpdates->IsType<int64>() ? NumUpdates->Get<int64>() : 0;
-				}
-			}
+			Sample->StartNumStatPeriodUpdates = NumStatPeriodUpdates;
 			Sample->bWindowStarted = true;
 		}
 		else if (World->GetRealTimeSeconds() - Sample->StartTimeSeconds >= Sample->DurationSeconds)

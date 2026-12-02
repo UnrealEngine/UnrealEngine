@@ -55,6 +55,26 @@ struct FSubsystemTestAccessor
 	{
 		return Subsystem.WorldTickEndHandle.IsValid() && Subsystem.CoreTickerHandle.IsValid();
 	}
+
+	/** Number of pending samples whose window is waiting for the driver's next StatPeriod update. */
+	static int32 GetNumSamplesAwaitingStatPeriodUpdate(const UNetworkReplicationSubsystem& Subsystem)
+	{
+		int32 Count = 0;
+		for (const FNetworkMetricsPendingSample& Sample : Subsystem.PendingSamples)
+		{
+			Count += Sample.bAwaitingStatPeriodUpdate ? 1 : 0;
+		}
+		return Count;
+	}
+
+	/** Moves every pending sample's request time back by Seconds, so its wait for a StatPeriod update can time out without real waiting. */
+	static void AgeSampleRequests(UNetworkReplicationSubsystem& Subsystem, double Seconds)
+	{
+		for (FNetworkMetricsPendingSample& Sample : Subsystem.PendingSamples)
+		{
+			Sample.RequestPlatformSeconds -= Seconds;
+		}
+	}
 };
 
 /** A server with clients, and a subsystem instance of the test's own so no state leaks between tests. */
@@ -69,6 +89,24 @@ struct FSubsystemTestWorlds
 		{
 			bClientsConnected &= TestWorlds.CreateAndConnectClient();
 		}
+
+		// A fresh driver has never updated its StatPeriod metrics, so a sample on it would wait up to a StatPeriod of wall time for
+		// the first update, longer than most tests tick for. Collecting from the start, with one update forced, lets samples start at
+		// the next tick end. Tests of collection turn it back off with FScopedNetStatsFromListenersOnly.
+		TArray<UNetDriver*> Drivers = { TestWorlds.Server.GetNetDriver() };
+		for (const FTestWorldInstance& Client : TestWorlds.Clients)
+		{
+			Drivers.Add(Client.GetNetDriver());
+		}
+		for (UNetDriver* Driver : Drivers)
+		{
+			if (Driver)
+			{
+				Driver->bCollectNetStats = true;
+				Driver->StatUpdateTime = 0.0;
+			}
+		}
+		TestWorlds.TickAll(1);
 	}
 
 	/** Ends pending samples while the worlds are still alive. */
@@ -1114,6 +1152,169 @@ bool FNetworkReplicationSubsystemSampleResultsTest::RunTest(const FString& Param
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkReplicationSubsystemSampleStatPeriodWaitTest, "System.Engine.Networking.ReplicationSubsystem.SampleStatPeriodWait", TestFlags)
+bool FNetworkReplicationSubsystemSampleStatPeriodWaitTest::RunTest(const FString& Parameters)
+{
+	FSubsystemTestWorlds Worlds;
+	UNetDriver* Driver = Worlds.GetServerDriver();
+	if (!TestServerReady(*this, Worlds, Driver))
+	{
+		return false;
+	}
+
+	const FScopedNetStatsFromListenersOnly ListenersOnly(*this, Driver);
+	if (!ListenersOnly.CanObserveCollection())
+	{
+		// Collection can't be turned off, so samples never wait.
+		return true;
+	}
+
+	UWorld* World = Worlds.GetServerWorld();
+	UNetworkReplicationSubsystem* Subsystem = Worlds.Subsystem.Get();
+	UNetworkMetricsDatabase* Database = Driver->GetMetrics();
+
+	// The driver only updates its StatPeriod metrics once StatPeriod has passed since StatUpdateTime, on the platform clock.
+	auto BlockStatPeriodUpdates = [Driver]() { Driver->StatUpdateTime = FPlatformTime::Seconds() + 1000.0; };
+	auto AllowStatPeriodUpdate = [Driver]() { Driver->StatUpdateTime = FPlatformTime::Seconds() - Driver->StatPeriod - 0.1; };
+
+	auto MakeNamedMutator = [](const UScriptStruct* Type, FName MetricName, FName Name)
+	{
+		TInstancedStruct<FNetworkMetricsMutator> Mutator;
+		Mutator.InitializeAsScriptStruct(Type);
+		SetMutatorNameProperty(Mutator, FName("MetricName"), MetricName);
+		SetMutatorNameProperty(Mutator, FName("NameOverride"), Name);
+		return Mutator;
+	};
+	const TArray<TInstancedStruct<FNetworkMetricsMutator>> Mutators =
+	{
+		MakeNamedMutator(FNetworkMetricsMutatorMin::StaticStruct(), Metric::OutRate, FName("OutRateMin")),
+		MakeNamedMutator(FNetworkMetricsMutatorMax::StaticStruct(), Metric::OutRate, FName("OutRateMax")),
+		MakeNamedMutator(FNetworkMetricsMutatorAvg::StaticStruct(), Metric::OutRate, FName("OutRateAvg")),
+	};
+
+	// The value a stale OutRate would have. The driver never stores a negative rate, and this one is large enough that even one
+	// stale frame among a window's few moves Avg far past its tolerance. Max can't see it, but the window restarts every mutator alike.
+	constexpr int64 StaleOutRate = -1000000;
+
+	// While stats are off, a sample's window waits for the next StatPeriod update, and so does a sample started while it waits,
+	// although its request finds the driver collecting.
+	{
+		// The driver notices that collection stopped at its next flush.
+		Worlds.TestWorlds.TickAll(1);
+		// Blocked after that flush: without STATS or server perf counters, a flush with stats off resets StatUpdateTime.
+		BlockStatPeriodUpdates();
+		TestFalse(TEXT("With stats off, the driver's stats aren't current"), Driver->HasNetStatsUpdatedSinceCollectionStarted());
+		Database->SetInt(Metric::OutRate, StaleOutRate);
+
+		TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> First = StartSample(*this, Subsystem, World, { Metric::OutRate }, Mutators, 0.05f);
+		TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> Second = StartSample(*this, Subsystem, World, { Metric::OutRate }, Mutators, 0.05f);
+		if (!First || !Second)
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Both samples wait for a StatPeriod update"), FSubsystemTestAccessor::GetNumSamplesAwaitingStatPeriodUpdate(*Subsystem), 2);
+		Worlds.TestWorlds.TickAll(10);
+		TestFalse(TEXT("The samples don't finish without a StatPeriod update, though their windows have passed"), First->bIsComplete || Second->bIsComplete);
+		TestEqual(TEXT("Both samples still wait"), FSubsystemTestAccessor::GetNumSamplesAwaitingStatPeriodUpdate(*Subsystem), 2);
+
+		AllowStatPeriodUpdate();
+		Worlds.TestWorlds.TickAll(1);
+		BlockStatPeriodUpdates();
+		TestEqual(TEXT("The update ends the wait"), FSubsystemTestAccessor::GetNumSamplesAwaitingStatPeriodUpdate(*Subsystem), 0);
+		TestTrue(TEXT("The update makes the driver's stats current"), Driver->HasNetStatsUpdatedSinceCollectionStarted());
+		TestNotEqual(TEXT("The update replaces the stale OutRate"), Database->GetInt(Metric::OutRate), StaleOutRate);
+
+		Worlds.TestWorlds.TickAllUntil([&First, &Second]() { return First->bIsComplete && Second->bIsComplete; }, 0.0166f, 20);
+		auto CheckResult = [this](const TCHAR* Label, const UNetworkMetricsSampleAsyncResult* Result)
+		{
+			if (!TestTrue(FString::Printf(TEXT("%s sample succeeds: %s"), Label, *Result->Error), Result->bIsComplete && Result->Error.IsEmpty()))
+			{
+				return;
+			}
+
+			const FNetworkMetricsSampleResult& Value = Result->Value;
+			TestEqual(FString::Printf(TEXT("%s: the update the window waited for isn't counted in it"), Label), Value.NumStatPeriodUpdatesInWindow, 0);
+			const FNetworkMetricValue* Min = FindValue(Value.Mutators, FName("OutRateMin"));
+			const FNetworkMetricValue* Max = FindValue(Value.Mutators, FName("OutRateMax"));
+			const FNetworkMetricValue* Avg = FindValue(Value.Mutators, FName("OutRateAvg"));
+			const bool bMutatorsSampled = TestNotNull(FString::Printf(TEXT("%s: Min is sampled"), Label), Min)
+				& TestNotNull(FString::Printf(TEXT("%s: Max is sampled"), Label), Max)
+				& TestNotNull(FString::Printf(TEXT("%s: Avg is sampled"), Label), Avg);
+			if (bMutatorsSampled && TestEqual(FString::Printf(TEXT("%s: the final OutRate is read"), Label), Value.Metrics.Num(), 1))
+			{
+				// The driver updated once before the window and not during it, so every frame in the window has the final value.
+				const double FinalOutRate = GetNumber(Value.Metrics[0].Value);
+				TestNotEqual(FString::Printf(TEXT("%s: the window doesn't see the stale value"), Label), GetNumber(Min->Value), static_cast<double>(StaleOutRate));
+				TestEqual(FString::Printf(TEXT("%s: Min is the updated value"), Label), GetNumber(Min->Value), FinalOutRate);
+				TestEqual(FString::Printf(TEXT("%s: Max is the updated value"), Label), GetNumber(Max->Value), FinalOutRate);
+				TestEqual(FString::Printf(TEXT("%s: Avg is the updated value"), Label), GetNumber(Avg->Value), FinalOutRate, 0.5);
+			}
+		};
+		CheckResult(TEXT("The first"), First.Get());
+		CheckResult(TEXT("The second"), Second.Get());
+	}
+
+	// Collection turned on by something other than a sample, with no update since, still makes the window wait.
+	{
+		Worlds.TestWorlds.TickAll(1);
+		BlockStatPeriodUpdates();
+		Driver->bCollectNetStats = true;
+		TestFalse(TEXT("Stats aren't current right after collection starts"), Driver->HasNetStatsUpdatedSinceCollectionStarted());
+
+		TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> Result = StartSample(*this, Subsystem, World, { Metric::OutRate }, {}, 0.05f);
+		if (!Result)
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("A sample right after collection starts waits"), FSubsystemTestAccessor::GetNumSamplesAwaitingStatPeriodUpdate(*Subsystem), 1);
+		Worlds.TestWorlds.TickAll(5);
+		TestFalse(TEXT("It doesn't finish without a StatPeriod update"), Result->bIsComplete);
+
+		AllowStatPeriodUpdate();
+		Worlds.TestWorlds.TickAll(1);
+		BlockStatPeriodUpdates();
+		Worlds.TestWorlds.TickAllUntil([&Result]() { return Result->bIsComplete; }, 0.0166f, 20);
+		TestTrue(FString::Printf(TEXT("It finishes after the update: %s"), *Result->Error), Result->bIsComplete && Result->Error.IsEmpty());
+	}
+
+	// A driver that's collecting and has updated since doesn't make the window wait. bCollectNetStats is still on from above.
+	{
+		TestTrue(TEXT("The driver's stats are current"), Driver->HasNetStatsUpdatedSinceCollectionStarted());
+		TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> Result = StartSample(*this, Subsystem, World, { Metric::OutRate }, Mutators, 0.05f);
+		if (!Result)
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("A sample on a driver with current stats doesn't wait"), FSubsystemTestAccessor::GetNumSamplesAwaitingStatPeriodUpdate(*Subsystem), 0);
+		Worlds.TestWorlds.TickAllUntil([&Result]() { return Result->bIsComplete; }, 0.0166f, 20);
+		TestTrue(FString::Printf(TEXT("It finishes without a StatPeriod update: %s"), *Result->Error), Result->bIsComplete && Result->Error.IsEmpty());
+		Driver->bCollectNetStats = false;
+		Worlds.TestWorlds.TickAll(1);
+		BlockStatPeriodUpdates();
+	}
+
+	// A driver that doesn't update in time fails the sample.
+	{
+		TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> Result = StartSample(*this, Subsystem, World, { Metric::OutRate }, {}, 0.05f);
+		if (!Result)
+		{
+			return false;
+		}
+
+		Worlds.TestWorlds.TickAll(1);
+		TestFalse(TEXT("The sample waits"), Result->bIsComplete);
+		FSubsystemTestAccessor::AgeSampleRequests(*Subsystem, 1000.0);
+		Worlds.TestWorlds.TickAll(1);
+		TestTrue(FString::Printf(TEXT("The wait times out with an error: %s"), *Result->Error), Result->bIsComplete && Result->Error.Contains(TEXT("didn't update")));
+		TestEqual(TEXT("The timed out sample releases its listener"), GetNumOwnedListeners(Driver), 0);
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkReplicationSubsystemSampleReentrancyTest, "System.Engine.Networking.ReplicationSubsystem.SampleReentrancy", TestFlags)
 bool FNetworkReplicationSubsystemSampleReentrancyTest::RunTest(const FString& Parameters)
 {
@@ -1385,6 +1586,9 @@ bool FNetworkReplicationSubsystemSampleRequestEndingTest::RunTest(const FString&
 		{
 			return false;
 		}
+
+		// Stats were off at the request, so the sample waits for a StatPeriod update. This stands in for one.
+		Database->SetInt(Metric::NumStatPeriodUpdates, Database->GetInt(Metric::NumStatPeriodUpdates) + 1);
 
 		// Starts the window, then ends it, without the driver ticking.
 		FWorldDelegates::OnWorldTickEnd.Broadcast(World, LEVELTICK_All, 0.0f);
