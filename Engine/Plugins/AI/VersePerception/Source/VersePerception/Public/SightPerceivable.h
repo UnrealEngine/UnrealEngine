@@ -36,10 +36,10 @@ public:
 	verse::component* GetEmitterComponent() const;
 
 	/** Adds the actor an interop entity stands for, if any, to the query's ignore list, so a pawn's own capsule does not occlude it. */
-	VERSEPERCEPTION_API static void AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams);
+	static void AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams);
 
 	/** Adds every collision body on Entity to the query's ignore lists. */
-	VERSEPERCEPTION_API static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
+	static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
 
 	//~ Begin IAIPerceivableInterface
 	VERSEPERCEPTION_API virtual FVector GetPerceptionLocation() const override;
