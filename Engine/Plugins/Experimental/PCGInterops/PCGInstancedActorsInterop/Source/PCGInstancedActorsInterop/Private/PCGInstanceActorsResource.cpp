@@ -6,6 +6,7 @@
 #include "InstancedActorsSubsystem.h"
 
 #include "Helpers/PCGHelpers.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInstancedActorsResource)
 
@@ -88,7 +89,7 @@ void UPCGInstancedActorsManagedResource::ChangeTransientState(EPCGEditorDirtyMod
 {
 	if (NewEditingMode != EPCGEditorDirtyMode::Normal)
 	{
-		UE_LOGF(LogPCGInstancedActorsInterop, Warning, "Instanced actors cannot currently be marked as transient or load as preview. Will flush instances to prevent data corruption.");
+		UE_VLOG_UELOGF(GetOuter(), LogPCGInstancedActorsInterop, Warning, "Instanced actors cannot currently be marked as transient or load as preview. Will flush instances to prevent data corruption.");
 		TSet<TSoftObjectPtr<AActor>> Dummy;
 		Release(/*bHardRelease=*/true, Dummy);
 	}
