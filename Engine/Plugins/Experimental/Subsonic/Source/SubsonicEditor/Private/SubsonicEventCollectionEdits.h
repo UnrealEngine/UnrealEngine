@@ -40,8 +40,25 @@ namespace UE::Subsonic::Editor
 		// Whether the nearest ancestor that defines EventName has it private, so an override of it can't be made public.
 		bool IsPrivateInAncestor(const Core::FSubsonicEventCollectionDefinition& Definition, FName EventName);
 
-		// Makes a local event public or private; making it private clears its auto-audition.
+		// Makes a local event public or private; making it private clears its auto-audition, and the Content Browser's preview
+		// event if it names the event.
 		void SetEventPublic(Core::FSubsonicEventCollectionDefinition& Definition, const Core::FEventHandle& EventHandle, bool bIsPublic);
+
+		// The preview event the collection's asset tag names: its preview event while the preview can play it, else None.
+		FName GetTaggedBrowserPreviewEvent(const Core::FSubsonicEventCollectionDefinition& Definition);
+
+		// Brings the asset registry's tags for Collection in line with it, so the Content Browser's item for it names the
+		// preview event as it is now, for an edit that changes it and tells no one else, as a property change would.
+		// Nothing for a collection that is not an asset.
+		void UpdateBrowserPreviewTag(USubsonicEventCollection& Collection);
+
+		// Clears the Content Browser's preview event of each loaded collection inheriting from Collection whose preview event no
+		// longer resolves, as after Collection removed the event or made it private, for an edit that does not refresh them
+		// (see USubsonicEventCollection::RefreshInheritedContent). Call it inside that edit's transaction.
+		void ClearStaleBrowserPreviewEventsOfDescendants(const USubsonicEventCollection& Collection);
+
+		// Points the Content Browser's preview event at NewName if it names OldName, for an event renamed from OldName.
+		void RenameBrowserPreviewEvent(Core::FSubsonicEventCollectionDefinition& Definition, FName OldName, FName NewName);
 	} // namespace EventCollectionEdits
 
 	// What a selection pointed at before an edit.

@@ -2,9 +2,12 @@
 
 #include "SubsonicEventCollectionEdits.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "SubsonicAudioHandleTypes.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::Subsonic::Editor
 {
@@ -116,6 +119,57 @@ namespace UE::Subsonic::Editor
 			if (!bIsPublic)
 			{
 				Definition.SetAutoAudition(EventHandle.EventName, false);
+				Definition.ClearStaleBrowserPreviewEvent();
+			}
+		}
+
+		void ClearStaleBrowserPreviewEventsOfDescendants(const USubsonicEventCollection& Collection)
+		{
+			const Core::FSubsonicEventCollectionDefinition* EditedDefinition = &Collection.GetDefinition();
+			for (TObjectIterator<USubsonicEventCollection> CollectionIt; CollectionIt; ++CollectionIt)
+			{
+				USubsonicEventCollection* Descendant = *CollectionIt;
+				if (Descendant == &Collection || !IsValid(Descendant) || Descendant->HasAnyFlags(RF_ClassDefaultObject))
+				{
+					continue;
+				}
+
+				// The ancestor walk last, as most collections have no preview event, or one that still plays.
+				const Core::FSubsonicEventCollectionDefinition& Definition = Descendant->GetDefinition();
+				const FName PreviewEventName = Definition.GetBrowserPreviewSettings().EventName;
+				if (PreviewEventName.IsNone() || Definition.CanBrowserPreviewEvent(PreviewEventName) || !Definition.GetEffectiveAncestors().Contains(EditedDefinition))
+				{
+					continue;
+				}
+
+				Descendant->Modify();
+				Descendant->GetMutableDefinition().ClearStaleBrowserPreviewEvent();
+				UpdateBrowserPreviewTag(*Descendant);
+			}
+		}
+
+		FName GetTaggedBrowserPreviewEvent(const Core::FSubsonicEventCollectionDefinition& Definition)
+		{
+			const FName EventName = Definition.GetBrowserPreviewSettings().EventName;
+			return Definition.CanBrowserPreviewEvent(EventName) ? EventName : NAME_None;
+		}
+
+		void UpdateBrowserPreviewTag(USubsonicEventCollection& Collection)
+		{
+			IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+			if (AssetRegistry && Collection.IsAsset())
+			{
+				AssetRegistry->AssetUpdateTags(&Collection, EAssetRegistryTagsCaller::FullUpdate);
+			}
+		}
+
+		void RenameBrowserPreviewEvent(Core::FSubsonicEventCollectionDefinition& Definition, FName OldName, FName NewName)
+		{
+			Core::FSubsonicBrowserPreviewSettings Settings = Definition.GetBrowserPreviewSettings();
+			if (Settings.EventName == OldName && !OldName.IsNone())
+			{
+				Settings.EventName = NewName;
+				Definition.SetBrowserPreviewSettings(Settings);
 			}
 		}
 	} // namespace EventCollectionEdits

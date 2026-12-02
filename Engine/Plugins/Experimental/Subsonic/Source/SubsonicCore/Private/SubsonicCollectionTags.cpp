@@ -10,6 +10,7 @@ namespace UE::Subsonic::Core
 	namespace CollectionAssetTags
 	{
 		const FName TagName_EventInfo("Subsonic.CollectionGraph");
+		const FName TagName_BrowserPreviewEvent("Subsonic.BrowserPreviewEvent");
 
 		void DecodeCollectionGraph(const FString& TagValue, FCollectionEventInfoAssetTag& OutPayload)
 		{

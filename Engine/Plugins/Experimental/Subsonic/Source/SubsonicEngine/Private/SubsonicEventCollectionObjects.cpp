@@ -3,6 +3,7 @@
 #include "SubsonicEventCollectionObjects.h"
 
 #include "Algo/StableSort.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AudioDevice.h"
 #include "Containers/Map.h"
 #include "Engine/World.h"
@@ -120,6 +121,12 @@ namespace UE::Subsonic
 		if (!Payload.LocalEvents.IsEmpty() || !Payload.LocalParameters.IsEmpty() || !Payload.Parents.IsEmpty() || !Payload.AudioHandleTags.IsEmpty())
 		{
 			Context.AddTag(FAssetRegistryTag(Core::CollectionAssetTags::TagName_EventInfo, Core::CollectionAssetTags::EncodeCollectionGraph(Payload), FAssetRegistryTag::TT_Hidden));
+		}
+
+		const FName PreviewEventName = CollectionDefinition.GetBrowserPreviewSettings().EventName;
+		if (CollectionDefinition.CanBrowserPreviewEvent(PreviewEventName))
+		{
+			Context.AddTag(FAssetRegistryTag(Core::CollectionAssetTags::TagName_BrowserPreviewEvent, PreviewEventName.ToString(), FAssetRegistryTag::TT_Hidden));
 		}
 #endif // WITH_EDITOR
 	}
@@ -242,6 +249,10 @@ namespace UE::Subsonic
 			}
 		}
 
+		// A details edit can take the preview event away without removing it through the definition: making it private,
+		// or dropping the parent it comes from.
+		CollectionDefinition.ClearStaleBrowserPreviewEvent();
+
 		// Inherited events / parameters resolve dynamically on descendants, but their VALUES are
 		// materialized onto descendant action fields, so an authored-content edit must re-materialize
 		// every loaded descendant -- a dynamic-view refresh alone would leave those values stale.
@@ -352,6 +363,16 @@ namespace UE::Subsonic
 		// reads the live ancestor stores, so the result reflects the ancestors' current content.
 		CollectionDefinition.RemoveStaleBindings(GetHandle());
 		CollectionDefinition.BindAllParameters();
+
+		// An ancestor that deleted the inherited event the preview plays, or made it private, takes it from the preview too.
+		// No post-edit runs here, so the asset registry, which the Content Browser's play button reads, is told directly.
+		if (CollectionDefinition.ClearStaleBrowserPreviewEvent() && IsAsset())
+		{
+			if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+			{
+				AssetRegistry->AssetUpdateTags(this, EAssetRegistryTagsCaller::FullUpdate);
+			}
+		}
 
 		OnAncestorSignatureChanged.Broadcast(*this);
 	}

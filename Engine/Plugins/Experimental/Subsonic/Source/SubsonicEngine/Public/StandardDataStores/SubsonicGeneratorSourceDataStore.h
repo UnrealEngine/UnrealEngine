@@ -3,6 +3,7 @@
 
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
+#include "AudioDefines.h"
 #include "AudioDeviceHandle.h"
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
@@ -181,7 +182,7 @@ namespace UE::Subsonic
 		void StopAllSounds();
 
 		// At engine exit a device's subsystems deinitialize only after its mixer is destroyed, so this releases first.
-		void OnPreAudioDeviceDestroyed(Audio::FDeviceId InDeviceId);
+		void OnPreAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		FDelegateHandle PreDeviceDestroyedHandle;
 

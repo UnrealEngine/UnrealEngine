@@ -3,6 +3,7 @@
 #include "SubsonicEventCollection.h"
 
 #include "ISubsonicEventRegistry.h"
+#include "Math/UnrealMathUtility.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
@@ -361,6 +362,9 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 			EventMetadata = MoveTemp(InOther.EventMetadata);
 			InOther.EventMetadata.Reset();
+
+			BrowserPreviewSettings = MoveTemp(InOther.BrowserPreviewSettings);
+			InOther.BrowserPreviewSettings = { };
 #endif // WITH_EDITORONLY_DATA
 		}
 	}
@@ -390,6 +394,9 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 			EventMetadata = MoveTemp(InOther.EventMetadata);
 			InOther.EventMetadata.Reset();
+
+			BrowserPreviewSettings = MoveTemp(InOther.BrowserPreviewSettings);
+			InOther.BrowserPreviewSettings = { };
 #endif // WITH_EDITORONLY_DATA
 		}
 
@@ -738,6 +745,7 @@ namespace UE::Subsonic::Core
 	void FSubsonicEventCollectionDefinition::ClearEvents()
 	{
 		Events.Empty();
+		ClearStaleBrowserPreviewEvent();
 	}
 
 	bool FSubsonicEventCollectionDefinition::ContainsBinding(FName EventName, FName ParameterName) const
@@ -1194,6 +1202,34 @@ namespace UE::Subsonic::Core
 		}
 	}
 
+	const FSubsonicBrowserPreviewSettings& FSubsonicEventCollectionDefinition::GetBrowserPreviewSettings() const
+	{
+		return BrowserPreviewSettings;
+	}
+
+	void FSubsonicEventCollectionDefinition::SetBrowserPreviewSettings(const FSubsonicBrowserPreviewSettings& InSettings)
+	{
+		BrowserPreviewSettings = InSettings;
+		BrowserPreviewSettings.Timeout = FMath::Max(0.0f, BrowserPreviewSettings.Timeout);
+	}
+
+	bool FSubsonicEventCollectionDefinition::CanBrowserPreviewEvent(FName EventName) const
+	{
+		const FSubsonicEvent* Event = EventName.IsNone() ? nullptr : FindEffectiveEvent(EventName);
+		return Event && Event->GetAccess() == ESubsonicMemberAccess::Public;
+	}
+
+	bool FSubsonicEventCollectionDefinition::ClearStaleBrowserPreviewEvent()
+	{
+		if (BrowserPreviewSettings.EventName.IsNone() || CanBrowserPreviewEvent(BrowserPreviewSettings.EventName))
+		{
+			return false;
+		}
+
+		BrowserPreviewSettings.EventName = NAME_None;
+		return true;
+	}
+
 	void FSubsonicEventCollectionDefinition::ForEachEffectiveEvent(TFunctionRef<void(FName, const FSubsonicEvent&, bool, const FEventCollectionAncestorMetadata&)> Func) const
 	{
 		TSet<FName> EmittedNames;
@@ -1340,9 +1376,11 @@ namespace UE::Subsonic::Core
 		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
 		FSubsonicExecutor::MarkCollectionsEdited();
 
-		if (InHandle.Collection.CollectionId == CollectionId)
+		if (InHandle.Collection.CollectionId == CollectionId && Events.Remove(InHandle.EventName) > 0)
 		{
-			return Events.Remove(InHandle.EventName) > 0;
+			// Removing an override leaves the inherited event under the name, which the preview may still play.
+			ClearStaleBrowserPreviewEvent();
+			return true;
 		}
 
 		return false;

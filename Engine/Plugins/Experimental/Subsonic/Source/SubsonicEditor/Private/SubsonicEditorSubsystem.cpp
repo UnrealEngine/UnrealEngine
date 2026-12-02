@@ -17,6 +17,7 @@
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionBrowserPreview.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicSoundContainerPreview.h"
 #include "StructUtils/InstancedStruct.h"
@@ -243,6 +244,7 @@ namespace UE::Subsonic
 		}
 
 		SoundContainerPreview.Reset();
+		EventCollectionBrowserPreview.Reset();
 
 		Super::Deinitialize();
 	}
@@ -255,6 +257,7 @@ namespace UE::Subsonic
 		{
 			EditorPreview->Stop();
 		}
+		StopEventCollectionPreview();
 
 		if (!SoundContainerPreview.IsValid())
 		{
@@ -282,6 +285,40 @@ namespace UE::Subsonic
 		{
 			SoundContainerPreview->Update(PreviewId, Sounds);
 		}
+	}
+
+	bool USubsonicEditorSubsystem::PlayEventCollectionPreview(USubsonicEventCollection* Collection)
+	{
+		if (!Collection)
+		{
+			return false;
+		}
+
+		StopSoundContainerPreview();
+
+		if (!EventCollectionBrowserPreview.IsValid())
+		{
+			EventCollectionBrowserPreview = MakeShared<Editor::FEventCollectionBrowserPreview>();
+		}
+		return EventCollectionBrowserPreview->Play(*Collection);
+	}
+
+	void USubsonicEditorSubsystem::StopEventCollectionPreview()
+	{
+		if (EventCollectionBrowserPreview.IsValid())
+		{
+			EventCollectionBrowserPreview->Stop();
+		}
+	}
+
+	bool USubsonicEditorSubsystem::IsEventCollectionPreviewPlaying(const USubsonicEventCollection* Collection) const
+	{
+		return Collection && IsEventCollectionPreviewPlayingAt(FSoftObjectPath(Collection));
+	}
+
+	bool USubsonicEditorSubsystem::IsEventCollectionPreviewPlayingAt(const FSoftObjectPath& CollectionPath) const
+	{
+		return EventCollectionBrowserPreview.IsValid() && EventCollectionBrowserPreview->IsPlaying(CollectionPath);
 	}
 
 	void USubsonicEditorSubsystem::ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const

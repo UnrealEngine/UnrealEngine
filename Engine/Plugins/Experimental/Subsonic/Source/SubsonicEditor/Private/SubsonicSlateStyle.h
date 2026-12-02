@@ -84,6 +84,11 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEditor.Sliders", new IMAGE_BRUSH_SVG(TEXT("Icons/sliders"), Icon20));
 				Set("SubsonicEditor.Variables", new IMAGE_BRUSH_SVG(TEXT("Icons/variables"), Icon20));
 
+				// The toolbar's Auto-Audition Events drop-down: the stop icon's gray while no event auto-auditions, and the event
+				// rows' audition blue while one does.
+				Set("SubsonicEditor.Audition.Transport", new IMAGE_BRUSH_SVG(TEXT("Icons/audition_headphones"), Icon40, FLinearColor(FColor(0xC0, 0xC0, 0xC0))));
+				Set("SubsonicEditor.Audition.Transport.Active", new IMAGE_BRUSH_SVG(TEXT("Icons/audition_headphones"), Icon40, FLinearColor(FColor(0x4F, 0xC3, 0xF7))));
+
 				Set("SubsonicEditor.Color.Audition", FColor(0x4F, 0xC3, 0xF7));
 				Set("SubsonicEditor.Color.Warning", FColor(0xFF, 0xB8, 0x00));
 

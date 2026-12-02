@@ -1094,6 +1094,7 @@ namespace UE::Subsonic
 
 			MutableDefinition.SetAutoAudition(EventName, false);
 			MutableDefinition.SetAutoAudition(NewEventName, bAutoAudition);
+			Editor::EventCollectionEdits::RenameBrowserPreviewEvent(MutableDefinition, EventName, NewEventName);
 		});
 
 		USubsonicEditorSubsystem* EditorSubsystem = GetSubsonicEditorSubsystem();

@@ -179,7 +179,7 @@ namespace UE::Subsonic::Editor::Test
 				return;
 			}
 
-			const Audio::FDeviceId DeviceId = Scene->GetAudioDeviceId();
+			const ::Audio::FDeviceId DeviceId = Scene->GetAudioDeviceId();
 			const FName MixName = MakeUniqueMixName();
 			const TStrongObjectPtr<USubsonicEventCollection> Collection(MakeInstancedCollection(MixName, -1.0));
 			const TStrongObjectPtr<USubsonicEventCollectionExecutor> First(USubsonicEventCollectionExecutor::Create(*Scene->GetEmitterActor(), "InstancedMixFirst", *Collection, DeviceId));
@@ -225,7 +225,7 @@ namespace UE::Subsonic::Editor::Test
 				return;
 			}
 
-			const Audio::FDeviceId DeviceId = Scene->GetAudioDeviceId();
+			const ::Audio::FDeviceId DeviceId = Scene->GetAudioDeviceId();
 			constexpr double DurationSeconds = 0.05;
 			const FName MixName = MakeUniqueMixName();
 			const TStrongObjectPtr<USubsonicEventCollection> Collection(MakeInstancedCollection(MixName, DurationSeconds));

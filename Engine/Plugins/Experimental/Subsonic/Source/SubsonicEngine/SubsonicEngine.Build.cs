@@ -39,6 +39,7 @@ public class SubsonicEngine : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetRegistry",
 					"SlateCore"
 				}
 			);

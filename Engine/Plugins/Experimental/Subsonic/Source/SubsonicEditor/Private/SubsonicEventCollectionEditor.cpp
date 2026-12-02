@@ -23,6 +23,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SSubsonicActionAssetPicker.h"
+#include "SSubsonicAuditionControls.h"
 #include "SSubsonicAudioHandleSelector.h"
 #include "SSubsonicCollectionReferences.h"
 #include "SSubsonicEventCard.h"
@@ -88,7 +89,14 @@ namespace UE::Subsonic::Editor
 		FScopedTransaction Transaction(Description);
 		Collection.Modify();
 		const UPropertyBag* ParametersLayoutBefore = Collection.GetDefinition().GetParameters().GetConstParameters().GetPropertyBagStruct();
+		const FName TaggedPreviewEventBefore = EventCollectionEdits::GetTaggedBrowserPreviewEvent(Collection.GetDefinition());
 		TransactionFunc(Collection.GetMutableDefinition());
+
+		// These edits don't run the collection's post-edit, which tells the Content Browser of a property change.
+		if (EventCollectionEdits::GetTaggedBrowserPreviewEvent(Collection.GetDefinition()) != TaggedPreviewEventBefore)
+		{
+			EventCollectionEdits::UpdateBrowserPreviewTag(Collection);
+		}
 
 		// An edit that adds, removes or retypes actions changes which names they bind, and so the handles that loaded
 		// descendants inherit. The edit may have synced the handles itself, as a rebind does, so a change to the
@@ -1125,6 +1133,10 @@ namespace UE::Subsonic::Editor
 						}
 						const bool bWasPublic = Event->GetAccess() == ESubsonicMemberAccess::Public;
 						EventCollectionEdits::SetEventPublic(Definition, HandleRef->GetEvent(), !bWasPublic);
+						if (const USubsonicEventCollection* EditedCollection = bWasPublic ? GetEventCollection() : nullptr)
+						{
+							EventCollectionEdits::ClearStaleBrowserPreviewEventsOfDescendants(*EditedCollection);
+						}
 					});
 					return FReply::Handled();
 				})
@@ -2855,6 +2867,10 @@ namespace UE::Subsonic::Editor
 					TransactEventCollection(LOCTEXT("ClearAllEventsDescription", "Clear all Subsonic Collection Events"), [&](Core::FSubsonicEventCollectionDefinition& Definition)
 					{
 						Definition.ClearEvents();
+						if (const USubsonicEventCollection* EditedCollection = GetEventCollection())
+						{
+							EventCollectionEdits::ClearStaleBrowserPreviewEventsOfDescendants(*EditedCollection);
+						}
 						RebuildEventTree(true /* bRebuildListView */);
 					});
 					return FReply::Handled();
@@ -3725,8 +3741,13 @@ namespace UE::Subsonic::Editor
 		FScopedTransaction Transaction(LOCTEXT("RenameEventDesc", "Rename Subsonic event"));
 		RenameCollection->Modify();
 
+		// Before the key changes, as the collection's post-edit clears a preview event that names no event.
+		const Core::FSubsonicBrowserPreviewSettings PreviewSettingsBefore = RenameCollection->GetDefinition().GetBrowserPreviewSettings();
+		EventCollectionEdits::RenameBrowserPreviewEvent(RenameCollection->GetMutableDefinition(), OldName, NewName);
+
 		if (EventNameProperty->SetValue(NewName, EPropertyValueSetFlags::NotTransactable) != FPropertyAccess::Success)
 		{
+			RenameCollection->GetMutableDefinition().SetBrowserPreviewSettings(PreviewSettingsBefore);
 			Transaction.Cancel();
 			return OldName;
 		}
@@ -4451,6 +4472,10 @@ namespace UE::Subsonic::Editor
 				: Definition.RemoveAction(HandleVariant.GetAction());
 			if (bRemovedHandleItem)
 			{
+				if (bIsEventRow)
+				{
+					EventCollectionEdits::ClearStaleBrowserPreviewEventsOfDescendants(*Collection);
+				}
 				RebuildEventTree(true /* bRebuildListView */);
 			}
 		});
@@ -4791,10 +4816,78 @@ namespace UE::Subsonic::Editor
 					ToolbarBuilder.EndStyleOverride();
 				}
 				ToolbarBuilder.EndSection();
+
+				// A drop-down of its own, as the level editor's Cinematics is. Not a simple combo box, which the toolbar would fold
+				// into Stop, the button before it, as Stop's options.
+				ToolbarBuilder.BeginSection("AutoAudition");
+				{
+					ToolbarBuilder.BeginStyleOverride("AssetEditorToolbar");
+					{
+						ToolbarBuilder.AddComboButton(
+							FUIAction(),
+							FOnGetContent::CreateSP(this, &FEventCollectionEditor::BuildAutoAuditionMenu),
+							LOCTEXT("AutoAuditionEvents", "Auto-Audition Events"),
+							LOCTEXT("AutoAuditionEvents_ToolTip", "Select from the dropdown events that execute as soon as audition begins in this tool (using spacebar or the adjacent \"play\" icon)."),
+							TAttribute<FSlateIcon>::Create([this]()
+							{
+								static const FSlateIcon IconActive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Audition.Transport.Active");
+								static const FSlateIcon IconInactive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Audition.Transport");
+								const USubsonicEventCollection* EventCollection = GetEventCollection();
+								return EventCollection && AuditionControls::HasAutoAuditionEvents(EventCollection->GetDefinition()) ? IconActive : IconInactive;
+							}));
+					}
+					ToolbarBuilder.EndStyleOverride();
+				}
+				ToolbarBuilder.EndSection();
+
+				// The Content Browser's preview of the collection, which audition does not play. The event's drop-down is laid out as
+				// the level editor's mode drop-down, naming what is picked.
+				ToolbarBuilder.BeginSection("BrowserPreview");
+				{
+					ToolbarBuilder.AddSeparator();
+
+					ToolbarBuilder.BeginStyleOverride("CalloutToolbar");
+					{
+						ToolbarBuilder.AddComboButton(
+							FUIAction(),
+							FOnGetContent::CreateSP(this, &FEventCollectionEditor::BuildPreviewEventMenu),
+							TAttribute<FText>::Create([this]()
+							{
+								const USubsonicEventCollection* EventCollection = GetEventCollection();
+								const FName EventName = EventCollection ? EventCollection->GetDefinition().GetBrowserPreviewSettings().EventName : NAME_None;
+								return EventName.IsNone() ? LOCTEXT("PreviewEvent", "Preview Event") : FText::FromName(EventName);
+							}),
+							LOCTEXT("PreviewEvent_ToolTip", "Event executed in Content Browsers to be previewed."),
+							FSlateIcon("SubsonicStyle", "SubsonicEditor.Speaker"));
+					}
+					ToolbarBuilder.EndStyleOverride();
+
+					ToolbarBuilder.AddWidget(SNew(SSubsonicPreviewTimeout).Collection(GetEventCollection()));
+				}
+				ToolbarBuilder.EndSection();
 			})
 		);
 
 		AddToolbarExtender(ToolbarExtender);
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::BuildAutoAuditionMenu()
+	{
+		FMenuBuilder MenuBuilder(true /* bInShouldCloseWindowAfterMenuSelection */, nullptr);
+		MenuBuilder.BeginSection("AutoAuditionEvents", LOCTEXT("AutoAuditionEventsSection", "Auto-Audition Events"));
+		MenuBuilder.AddWidget(SNew(SSubsonicAutoAuditionEvents).Collection(GetEventCollection()), FText::GetEmpty(), true /* bNoIndent */);
+		MenuBuilder.EndSection();
+		return MenuBuilder.MakeWidget();
+	}
+
+	TSharedRef<SWidget> FEventCollectionEditor::BuildPreviewEventMenu()
+	{
+		return SNew(SSubsonicPreviewEventPicker)
+			.Collection(GetEventCollection())
+			.OnPicked_Lambda([]()
+			{
+				FSlateApplication::Get().DismissAllMenus();
+			});
 	}
 
 	void FEventCollectionEditor::ExecutePreviewEvent(const FEventHandle& EventHandle)

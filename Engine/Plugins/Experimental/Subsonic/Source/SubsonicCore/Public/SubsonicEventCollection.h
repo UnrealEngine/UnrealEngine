@@ -485,6 +485,26 @@ namespace UE::Subsonic::Core
 		UPROPERTY()
 		bool bAutoAudition = false;
 	};
+
+	// How the Content Browser previews a collection: the event its play button plays, and when that preview stops by itself.
+	USTRUCT()
+	struct FSubsonicBrowserPreviewSettings
+	{
+		GENERATED_BODY()
+
+		// The public event the preview plays. None hides the Content Browser's play button.
+		UPROPERTY()
+		FName EventName;
+
+		// Whether the preview stops by itself after Timeout seconds. Without it, the preview plays until stopped, as a
+		// looping sound wave does.
+		UPROPERTY()
+		bool bEnableTimeout = false;
+
+		// How long the preview plays before it stops, while bEnableTimeout is set. Zero never stops it.
+		UPROPERTY(meta = (ClampMin = "0.0", Units = "s"))
+		float Timeout = 0.0f;
+	};
 #endif // WITH_EDITORONLY_DATA
 
 	// A collection's events, its parameters, and the collections it inherits from.
@@ -556,7 +576,8 @@ namespace UE::Subsonic::Core
 		// Clears all actions under the given event
 		UE_INTERNAL UE_API bool ClearActions(const FEventHandle& InHandle);
 
-		// Removes all events in the given collection.
+		// Removes all events in the given collection. A preview event that no longer resolves is cleared (see
+		// ClearStaleBrowserPreviewEvent).
 		UE_INTERNAL UE_API void ClearEvents();
 
 		// Returns true if the collection store, or the named event's store, defines ParameterName.
@@ -679,6 +700,17 @@ namespace UE::Subsonic::Core
 		// SetAutoAudition find-or-adds the local entry and prunes it when it returns to the default state.
 		UE_API bool GetAutoAudition(FName EventName) const;
 		UE_INTERNAL UE_API void SetAutoAudition(FName EventName, bool bInAutoAudition);
+
+		// The Content Browser's preview of the collection, saved with it.
+		UE_API const FSubsonicBrowserPreviewSettings& GetBrowserPreviewSettings() const;
+		UE_INTERNAL UE_API void SetBrowserPreviewSettings(const FSubsonicBrowserPreviewSettings& InSettings);
+
+		// Whether the Content Browser's preview can play EventName: a public event of the effective set.
+		UE_API bool CanBrowserPreviewEvent(FName EventName) const;
+
+		// Clears the preview event once the effective set no longer holds it as a public event, as after the event is
+		// deleted or made private. Returns whether it cleared it.
+		UE_INTERNAL UE_API bool ClearStaleBrowserPreviewEvent();
 #endif // WITH_EDITORONLY_DATA
 
 		UE_API bool IsValid() const;
@@ -696,7 +728,8 @@ namespace UE::Subsonic::Core
 		// Removes action at given handle and returns if successful.
 		UE_INTERNAL UE_API bool RemoveAction(const FActionHandle& InHandle);
 
-		// Removes event at given handle and returns if successful.
+		// Removes event at given handle and returns if successful. A preview event that no longer resolves is cleared (see
+		// ClearStaleBrowserPreviewEvent).
 		UE_INTERNAL UE_API bool RemoveEvent(const FEventHandle& InHandle);
 
 		// Removes all stale property bindings. Defined as stale if type or
@@ -764,6 +797,9 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 		UPROPERTY(Transient)
 		TArray<FSubsonicEditorEventMetadata> EventMetadata;
+
+		UPROPERTY()
+		FSubsonicBrowserPreviewSettings BrowserPreviewSettings;
 #endif // WITH_EDITORONLY_DATA
 	};
 

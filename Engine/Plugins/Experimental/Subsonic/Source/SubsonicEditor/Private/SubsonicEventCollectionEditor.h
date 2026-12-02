@@ -59,7 +59,8 @@ namespace UE::Subsonic
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,
 		 * references, a Content Browser (see SubsonicContentBrowserTab.h), preview viewport and
-		 * submix analyzer, an audition transport, a cross-collection
+		 * submix analyzer, an audition transport, the auto-audition drop-down and the Content
+		 * Browser preview controls (see SSubsonicAuditionControls.h), a cross-collection
 		 * event picker, clipboard and edit commands, and per-row validation diagnostics.
 		 *
 		 * The event tree is an SListView of event cards, each owning a nested SListView of action
@@ -437,6 +438,12 @@ namespace UE::Subsonic
 			void PasteActions(const FSubsonicEventCollectionClipboardData& ClipboardData, const Core::FEventHandle& EventHandle, int32 InsertIndex);
 
 			void BuildTransport();
+
+			// The Auto-Audition Events drop-down's menu, after the transport (see SSubsonicAuditionControls.h).
+			TSharedRef<SWidget> BuildAutoAuditionMenu();
+
+			// The Preview Event drop-down's menu, after the separator past the auto-audition drop-down.
+			TSharedRef<SWidget> BuildPreviewEventMenu();
 
 			void ExecutePreviewEvent(const Core::FEventHandle& EventHandle);
 

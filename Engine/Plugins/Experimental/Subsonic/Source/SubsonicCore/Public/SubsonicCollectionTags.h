@@ -43,6 +43,10 @@ namespace UE::Subsonic::Core
 		// Asset-registry tag with event info used to determine collection inheritance.
 		UE_API extern const FName TagName_EventInfo;
 
+		// Asset-registry tag naming the event the Content Browser's preview plays, present only while it can play one, so
+		// the Content Browser shows its play button without loading the collection.
+		UE_API extern const FName TagName_BrowserPreviewEvent;
+
 		// Serialize the payload to/from the asset-tag string via the struct's ExportText/ImportText, so
 		// names and paths containing reserved characters round-trip.
 		UE_INTERNAL UE_API void DecodeCollectionGraph(const FString& TagValue, FCollectionEventInfoAssetTag& OutPayload);

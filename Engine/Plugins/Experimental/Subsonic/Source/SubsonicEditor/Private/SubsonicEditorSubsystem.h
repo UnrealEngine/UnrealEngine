@@ -24,6 +24,7 @@ class FTransactionObjectEvent;
 
 namespace UE::Subsonic::Editor
 {
+	class FEventCollectionBrowserPreview;
 	class FEventCollectionEditor;
 	class FSoundContainerPreview;
 }
@@ -140,7 +141,8 @@ namespace UE::Subsonic
 		/**
 		 * Plays the wave of the entry at EntryIndex of Sounds as Play Sound plays it, with the container's values and the
 		 * entry's own, on the editor's audio device, so a sound container is heard without a collection asset to play it from.
-		 * A preview already playing stops first, as does the editor's own preview of a sound, such as the Content Browser's.
+		 * A preview already playing stops first, as do the collection preview and the editor's own preview of a sound, such as
+		 * the Content Browser's.
 		 * Returns the preview's id, or -1 when nothing plays: no such entry, an entry with no sound, a sound that fails to
 		 * load or that Play Sound does not play there, or no audio device.
 		 */
@@ -162,6 +164,26 @@ namespace UE::Subsonic
 		 */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		void UpdateSoundContainerPreview(int32 PreviewId, const FSoundContainer& Sounds);
+
+		/**
+		 * Plays the collection's preview event, as the Content Browser's play button does: on the editor's audio device, until
+		 * stopped or until the collection's preview timeout ends it. A preview already playing stops first, as do the sound
+		 * container preview and the editor's own preview of a sound. Returns whether it plays: false when the collection has no
+		 * public preview event, the event does not execute, or there is no audio device.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		bool PlayEventCollectionPreview(USubsonicEventCollection* Collection);
+
+		/** Stops the collection preview playing, and what it started, at once. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void StopEventCollectionPreview();
+
+		/** Whether the collection's preview plays. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		bool IsEventCollectionPreviewPlaying(const USubsonicEventCollection* Collection) const;
+
+		// Whether the preview of the collection at CollectionPath plays, which the Content Browser asks without loading it.
+		bool IsEventCollectionPreviewPlayingAt(const FSoftObjectPath& CollectionPath) const;
 
 	private:
 		// Rescans every action struct, the object classes they declare as bindable properties, and the object classes of
@@ -227,5 +249,8 @@ namespace UE::Subsonic
 
 		// Made by the first preview played.
 		TSharedPtr<Editor::FSoundContainerPreview> SoundContainerPreview;
+
+		// Made by the first collection preview played.
+		TSharedPtr<Editor::FEventCollectionBrowserPreview> EventCollectionBrowserPreview;
 	};
 } // namespace UE::Subsonic
