@@ -5,6 +5,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Async/AsyncFileHandle.h"
+#include "Async/MappedFileHandle.h"
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
@@ -22,6 +23,7 @@
 #include "IO/IoStore.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "IoDispatcherFileBackend.h"
+#include "IoStoreSharedMappedFileRegion.h"
 #include "Memory/MemoryView.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -90,6 +92,12 @@ static bool ContainsIoStoreContainers(IPlatformFile& PlatformFile, const FString
 	});
 
 	return bFoundContainer && (bAllowPakFiles || !bFoundPak);
+}
+
+static bool IsContainerFile(const TCHAR* Filename)
+{
+	const FStringView Extension = FPathViews::GetExtension(Filename);
+	return Extension.Equals(TEXTVIEW("ucas"), ESearchCase::IgnoreCase) || Extension.Equals(TEXTVIEW("utoc"), ESearchCase::IgnoreCase);
 }
 
 static FString GetPaksDirectory()
@@ -612,6 +620,64 @@ UE::IoStore::IIoChunkReader* FIoStoreAsyncReadFileHandle::GetOrOpenReader()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+/**
+ * Maps a chunk stored uncompressed and unencrypted in a container as if it were a file of its own.
+ * Each region is mapped by the I/O dispatcher backend, see IIoDispatcherBackend::OpenMapped.
+ */
+class FIoStoreMappedFileHandle final
+	: public IMappedFileHandle
+{
+public:
+									FIoStoreMappedFileHandle(FSharedIoDispatcherBackendRef InBackend, const FIoChunkId& InChunkId, int64 InFileSize);
+
+	virtual IMappedFileRegion*		MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override;
+
+private:
+	FSharedIoDispatcherBackendRef	Backend;
+	FIoChunkId						ChunkId;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FIoStoreMappedFileHandle::FIoStoreMappedFileHandle(FSharedIoDispatcherBackendRef InBackend, const FIoChunkId& InChunkId, int64 InFileSize)
+	: IMappedFileHandle(InFileSize)
+	, Backend(MoveTemp(InBackend))
+	, ChunkId(InChunkId)
+{
+}
+
+IMappedFileRegion* FIoStoreMappedFileHandle::MapRegion(int64 Offset /*= 0*/, int64 BytesToMap /*= MAX_int64*/, FFileMappingFlags Flags /*= EMappedFileFlags::ENone*/)
+{
+	// Container data is read-only
+	if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
+	{
+		return nullptr;
+	}
+
+	const int64 FileSize = GetFileSize();
+	if (Offset < 0 || Offset >= FileSize || BytesToMap <= 0)
+	{
+		return nullptr;
+	}
+
+	BytesToMap = FMath::Min<int64>(BytesToMap, FileSize - Offset);
+	TIoStatusOr<FIoMappedRegion> Status = Backend->OpenMapped(ChunkId, FIoReadOptions(Offset, BytesToMap));
+	if (!Status.IsOk())
+	{
+		return nullptr;
+	}
+
+	FIoMappedRegion Mapped = Status.ConsumeValueOrDie();
+	TSharedPtr<IMappedFileHandle> MappedHandle(Mapped.MappedFileHandle);
+	TUniquePtr<IMappedFileRegion> MappedRegion(Mapped.MappedFileRegion);
+	if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EPreloadHint))
+	{
+		MappedRegion->PreloadHint();
+	}
+
+	return new FSharedMappedFileRegion(MoveTemp(MappedHandle), MoveTemp(MappedRegion));
+}
+
+////////////////////////////////////////////////////////////////////////////////
 class FSkipVisitedDirectoryVisitor final
 	: public IPlatformFile::FDirectoryVisitor
 {
@@ -809,6 +875,8 @@ public:
 	virtual IFileHandle*			OpenRead(const TCHAR* Filename, bool bAllowWrite = false) override;
 	virtual IFileHandle*			OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) override;
 	virtual IAsyncReadFileHandle*	OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite = false) override;
+	virtual FOpenMappedResult		OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
+	virtual FOpenMappedResult		OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override;
 	virtual bool					DirectoryExists(const TCHAR* Directory) override;
 	virtual bool					CreateDirectory(const TCHAR* Directory) override;
 	virtual bool					DeleteDirectory(const TCHAR* Directory) override;
@@ -832,6 +900,7 @@ private:
 	FSharedMountedContainer			FindContainer(const FString& InContainerName);
 	FSharedMountedContainer			FindContainerContainingFile(const TCHAR* Filename);
 	bool							GetPhysicalFileLocation(const TCHAR* Filename, FPakPhysicalFileLocation& OutLocation);
+	FOpenMappedResult				OpenMappedChunk(const TCHAR* Filename, const FIoChunkId& ChunkId, bool bOpenForWrite, int64 MaximumSize);
 
 	IPakFile*						OnMountContainer(const FString& Path, int32 Order);
 	bool							OnMountContainersEx(TArrayView<UE::FMountPaksExArgs> MountArgs);
@@ -1501,6 +1570,70 @@ IAsyncReadFileHandle* FIoStorePlatformFile::OpenAsyncRead(const TCHAR* Filename,
 	}
 
 	return IsNonPakFilenameAllowed(Filename) ? LowerLevel->OpenAsyncRead(Filename, bAllowWrite) : nullptr;
+}
+
+FOpenMappedResult FIoStorePlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions /*= EOpenReadFlags::None*/, int64 MaximumSize /*= 0*/)
+{
+	FIoChunkId ChunkId;
+	if (!UE::IoStore::Private::IsContainerFile(Filename) && GetChunkSize(Filename, ChunkId) >= 0)
+	{
+		// Some platforms map AllowWrite to a writable mapping, see FUnixPlatformFile::OpenMappedEx
+		const bool bOpenForWrite = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite);
+		return OpenMappedChunk(Filename, ChunkId, bOpenForWrite, MaximumSize);
+	}
+
+	if (!IsNonPakFilenameAllowed(Filename))
+	{
+		return MakeError(FString::Printf(TEXT("Failed to open mapped file '%s'"), Filename));
+	}
+
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FIoStorePlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions /*= EOpenMappedFlags::None*/, int64 MaximumSize /*= 0*/)
+{
+	FIoChunkId ChunkId;
+	if (!UE::IoStore::Private::IsContainerFile(Filename) && GetChunkSize(Filename, ChunkId) >= 0)
+	{
+		const bool bOpenForWrite = EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite);
+		return OpenMappedChunk(Filename, ChunkId, bOpenForWrite, MaximumSize);
+	}
+
+	if (!IsNonPakFilenameAllowed(Filename))
+	{
+		return MakeError(FString::Printf(TEXT("Failed to open mapped file '%s'"), Filename));
+	}
+
+	return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FIoStorePlatformFile::OpenMappedChunk(const TCHAR* Filename, const FIoChunkId& ChunkId, bool bOpenForWrite, int64 MaximumSize)
+{
+	// Same rules as mapping a file in a .pak: read-only, and only when stored uncompressed and unencrypted.
+	// IIoDispatcherBackend::OpenMapped rejects encrypted chunks but maps compressed chunks as is, so check here.
+	// AllowDelete is not honored: the backend maps each partition once, with default flags, and shares that
+	// mapping with bulk data. FPakPlatformFile likewise reuses one mapping per .pak opened with the first caller's flags.
+	if (bOpenForWrite)
+	{
+		return MakeError(FString::Printf(TEXT("Can't map file '%s' in an I/O store container for write"), Filename));
+	}
+
+	UE::IoStore::FIoPhysicalFileLocation Location;
+	if (!IoDispatcherBackend->GetPhysicalChunkLocation(ChunkId, Location))
+	{
+		return MakeError(FString::Printf(TEXT("Failed to resolve the container location of file '%s'"), Filename));
+	}
+
+	if (!Location.CompressionMethod.IsNone() || Location.bEncrypted)
+	{
+		return MakeError(FString::Printf(TEXT("Can't map compressed or encrypted file '%s'"), Filename));
+	}
+
+	const int64 ChunkSize = IntCastChecked<int64>(Location.Size);
+	return MakeValue(new UE::IoStore::Private::FIoStoreMappedFileHandle(
+		IoDispatcherBackend.ToSharedRef(),
+		ChunkId,
+		MaximumSize > 0 ? FMath::Min(MaximumSize, ChunkSize) : ChunkSize));
 }
 
 bool FIoStorePlatformFile::DirectoryExists(const TCHAR* Directory)
