@@ -350,9 +350,10 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
 #endif
     CmdRunner::RunResult Result = CmdRunner::RunResult::Ok;
 
-    // Only log fatal commands from LogAssetRegistry (otherwise stdout gets a little spammed)
+    // Only log fatal commands from LogAssetRegistry (otherwise stdout gets a little spammed). The editor preview platforms'
+    // config hierarchies are never used here, so skip loading them on every run.
     using namespace UE::MainLoop;
-    FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, "-NOCONSOLE -LogCmds=\"LogAssetRegistry Fatal\" -AssetGatherAll=0 -AssetGatherSync=1"));
+    FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, "-NOCONSOLE -LogCmds=\"LogAssetRegistry Fatal\" -AssetGatherAll=0 -AssetGatherSync=1 -NoPreviewPlatforms"));
     FLoop Loop(LoopContext);
     AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit, Steps::EarlyModuleUnload });
     if (!Loop.Init())

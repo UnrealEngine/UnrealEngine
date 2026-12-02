@@ -646,6 +646,8 @@ void FExecutionResultTestFixture::Define()
 		SolarisModule = &ISolarisModule::Get();
 		SolarisEnv = SolarisModule->MakeDevEnvironment({});
 		SolarisEnv->SetSourceProject(*VerseRuntimeTestsCpp::GetConfig().MaybeSourceProject);
+		// Every test builds the same unchanging project, so reuse the previous test's parse.
+		SolarisEnv->GetBuildManager()->EnableVstReuse();
 
 		VerseRuntimeTestsCpp::EnterFrankenGCContext();
 

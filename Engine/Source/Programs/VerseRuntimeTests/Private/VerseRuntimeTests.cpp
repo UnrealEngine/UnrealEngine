@@ -81,8 +81,9 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
 	FGenericPlatformMisc::SetOverrideProjectDir(TEXT("../../Programs/VerseRuntimeTests/"));
 
-	// Suppress AssetRegistry file system scan on init.
-	const char* UECommandLine = "-NOCONSOLE -AssetGatherAll=0 -DisableFrankenGC -DisablePendingKill";
+	// Skip startup work this program never uses: the AssetRegistry file system scan, and the editor preview platforms, whose
+	// config hierarchies are otherwise loaded on every run.
+	const char* UECommandLine = "-NOCONSOLE -AssetGatherAll=0 -NoPreviewPlatforms -DisableFrankenGC -DisablePendingKill";
 
 	using namespace UE::MainLoop;
 	FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, UECommandLine));

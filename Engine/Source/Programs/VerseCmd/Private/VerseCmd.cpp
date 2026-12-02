@@ -145,8 +145,9 @@ struct FVerseCmdMainInitScope
 
         GIsEditor = true;
 
-        // Suppress AssetRegistry file system scan on init.
-        const char* ExtraUECommandLine = "-NOCONSOLE -AssetGatherAll=0 -LogCmds=\"global Warning\"";
+        // Skip startup work this program never uses: the AssetRegistry file system scan, and the editor preview platforms,
+        // whose config hierarchies are otherwise loaded on every run.
+        const char* ExtraUECommandLine = "-NOCONSOLE -AssetGatherAll=0 -NoPreviewPlatforms -LogCmds=\"global Warning\"";
 
         using namespace UE::MainLoop;
         Context.CommandLine = FCommandLine::BuildFromArgV(nullptr, 1, argv, ExtraUECommandLine);
