@@ -6,7 +6,16 @@ namespace UnrealBuildTool.Rules
 	{
 		public GameplayAbilitiesEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.Add("GameplayTasks");
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"GameplayTasks",
+					// UGameplayAbilitiesEditorSubsystem's public header
+					"EditorSubsystem",
+					"GameplayAbilities",
+					"GameplayTags",
+				}
+			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -19,9 +28,7 @@ namespace UnrealBuildTool.Rules
 					"EngineAssetDefinitions",
 					"AssetTools",
 					"ClassViewer",
-					"GameplayTags",
 					"GameplayTagsEditor",
-					"GameplayAbilities",
 					"GameplayTasksEditor",
 					"InputCore",
 					"PropertyEditor",
