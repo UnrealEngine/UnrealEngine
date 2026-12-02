@@ -6,7 +6,7 @@
 
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
-#include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 
 #include "HarmonixMidi/MidiVoiceId.h"
 

@@ -7,7 +7,7 @@
 #include "FrameBasedMusicMap.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMetasound/Components/MusicTimerHandle.h"
-#include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiFile.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UObject/Package.h"

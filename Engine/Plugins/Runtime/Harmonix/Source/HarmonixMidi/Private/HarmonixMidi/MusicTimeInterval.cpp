@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiConstants.h"
 
 FMusicTimeInterval::FMusicTimeInterval() = default;

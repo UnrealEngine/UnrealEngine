@@ -4,7 +4,7 @@
 
 #include "Misc/MusicalTime.h"
 #include "Harmonix/MusicalTimebase.h"
-#include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiSongPos.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMusicTimer, Warning, All);

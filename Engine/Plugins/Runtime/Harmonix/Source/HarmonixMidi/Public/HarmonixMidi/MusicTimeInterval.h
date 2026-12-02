@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MidiClock.h"
+#include "HarmonixMidi/SongMaps.h"
 #include "MusicTimeInterval.generated.h"
 
-#define UE_API HARMONIXMETASOUND_API
+#define UE_API HARMONIXMIDI_API
 
 USTRUCT(MinimalAPI, BlueprintType)
 struct FMusicTimeInterval
@@ -33,12 +33,12 @@ struct FMusicTimeInterval
 
 namespace Harmonix
 {
-	HARMONIXMETASOUND_API void IncrementTimestampByInterval(
+	UE_API void IncrementTimestampByInterval(
 			FMusicTimestamp& Timestamp,
 			const FMusicTimeInterval& Interval,
 			const FTimeSignature& TimeSignature);
 
-	HARMONIXMETASOUND_API void IncrementTimestampByOffset(
+	UE_API void IncrementTimestampByOffset(
 			FMusicTimestamp& Timestamp,
 			const FMusicTimeInterval& Interval,
 			const FTimeSignature& TimeSignature);
