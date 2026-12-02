@@ -14,6 +14,7 @@
 #include "MeshPaintStrokeBrushMath.h"
 #include "MeshPaintTextureAssets.h"
 #include "MeshPaintWorldChannelStroke.h"
+#include "Misc/ScopeExit.h"
 #include "ToolContextInterfaces.h"
 #include "UObject/Package.h"
 
@@ -100,11 +101,27 @@ void UMeshWorldChannelStrokeTool::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
 
-	ApplyPendingInput(false);
+	ApplyPendingInput(false, (double)DeltaTime);
 	if (Session.IsValid())
 	{
 		Session->Tick();
 	}
+	UpdateTraceFilterWarning();
+}
+
+void UMeshWorldChannelStrokeTool::UpdateTraceFilterWarning()
+{
+	if (ChannelProperties == nullptr)
+	{
+		return;
+	}
+	// Two counters, cheap enough for every tick.
+	const bool bNothingSelected = HitFilter.IsValid()
+		&& ChannelProperties->TraceFilter == EMeshPaintWorldChannelTraceFilter::SelectedOnly
+		&& GEditor != nullptr && GEditor->GetSelectedActorCount() == 0 && GEditor->GetSelectedComponentCount() == 0;
+	ChannelProperties->TraceFilterWarning = bNothingSelected
+		? LOCTEXT("NothingSelected", "Nothing is selected, so the brush can't land with Selected Only. Select what to paint, or pick another Trace Filter.")
+		: RefreshedTraceFilterWarning;
 }
 
 void UMeshWorldChannelStrokeTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
@@ -132,6 +149,11 @@ void UMeshWorldChannelStrokeTool::RefreshChannel()
 	ChannelTexture.Reset();
 	HitFilter.Reset();
 	StatusText = FText::GetEmpty();
+	RefreshedTraceFilterWarning = FText::GetEmpty();
+	ON_SCOPE_EXIT
+	{
+		UpdateTraceFilterWarning();
+	};
 
 	UMeshPaintChannelSet* ChannelSet = ChannelProperties != nullptr ? ChannelProperties->ChannelSet.Get() : nullptr;
 	if (ChannelSet == nullptr || ChannelSet->Channels.IsEmpty())
@@ -157,6 +179,15 @@ void UMeshWorldChannelStrokeTool::RefreshChannel()
 		{
 			ChannelTexture = Desc->PaintTexture;
 			HitFilter = MakeUnique<UE::MeshPaintingToolset::FMeshPaintWorldChannelHitFilter>(Desc->PaintTexture, ChannelProperties->TraceFilter);
+			// The materials and terrain are checked here, the selection every tick in UpdateTraceFilterWarning.
+			if (ChannelProperties->TraceFilter == EMeshPaintWorldChannelTraceFilter::UsesChannelTexture && !HitFilter->HasSamplingMaterials())
+			{
+				RefreshedTraceFilterWarning = FText::Format(LOCTEXT("ChannelTextureNotSampled", "No loaded material samples {0}, so the brush can't land with Uses Channel Texture. Pick another Trace Filter to paint anyway."), FText::FromString(Desc->PaintTexture->GetName()));
+			}
+			else if (ChannelProperties->TraceFilter == EMeshPaintWorldChannelTraceFilter::TerrainOnly && !UE::MeshPaintingToolset::HasTerrainComponent(TargetWorld.Get()))
+			{
+				RefreshedTraceFilterWarning = LOCTEXT("NoTerrain", "The level has no landscape or mesh terrain, so the brush can't land with Terrain Only. Pick another Trace Filter to paint anyway.");
+			}
 		}
 	}
 
@@ -338,6 +369,9 @@ void UMeshWorldChannelStrokeTool::OnBeginDrag(const FRay& Ray)
 	bStrokeInverted = GetShiftToggle();
 	Stroke = MakePimpl<UE::MeshPaintingCore::FMeshPaintWorldChannelStroke>(ChannelTexture.Get(), Mapping, MakeBrush(), LOCTEXT("PaintChannel", "Paint World Channel"), Session.Get());
 	DabPlacer.Reset();
+	Tracer.Reset();
+	Airbrush.Reset();
+	CursorHit.Reset();
 	PendingRays.Reset();
 	PendingRays.Add(Ray);
 }
@@ -403,36 +437,70 @@ double UMeshWorldChannelStrokeTool::EstimateMaximumTargetDimension()
 	return FMath::Max(Size.X, Size.Y);
 }
 
-void UMeshWorldChannelStrokeTool::ApplyPendingInput(const bool bInEndOfStroke)
+void UMeshWorldChannelStrokeTool::ApplyPendingInput(const bool bInEndOfStroke, const double InDeltaSeconds)
 {
-	if (!Stroke.IsValid() || (PendingRays.IsEmpty() && !bInEndOfStroke))
+	const bool bAirbrushing = ChannelProperties->bAirbrush && !bInEndOfStroke;
+	if (!Stroke.IsValid() || (PendingRays.IsEmpty() && !bInEndOfStroke && !bAirbrushing))
 	{
 		return;
 	}
 
+	const double Spacing = (double)BrushProperties->Radius * (double)ChannelProperties->DabSpacing;
+	const auto TraceRays = [this](TConstArrayView<FRay> InRays)
+	{
+		TArray<FMeshPaintTraceHit> RayHits;
+		RayHits.Reserve(InRays.Num());
+		for (FRay const& Ray : InRays)
+		{
+			FMeshPaintTraceHit& TraceHit = RayHits.AddDefaulted_GetRef();
+			FHitResult Hit;
+			if (HitTest(Ray, Hit))
+			{
+				TraceHit.bHit = true;
+				TraceHit.Location = Hit.ImpactPoint;
+				TraceHit.Normal = Hit.ImpactNormal;
+				TraceHit.Distance = (float)Hit.Distance;
+			}
+		}
+		return RayHits;
+	};
+
+	// A fast drag gets traces in between its cursor rays, so the dabs keep the spacing.
 	TArray<FMeshPaintTraceHit> Hits;
 	for (FRay const& Ray : PendingRays)
 	{
-		FMeshPaintTraceHit& TraceHit = Hits.AddDefaulted_GetRef();
-		FHitResult Hit;
-		if (HitTest(Ray, Hit))
+		const FMeshPaintTraceHit NewHit = Tracer.AddRay(Ray, Spacing, (double)BrushProperties->Radius, TraceRays, Hits);
+		CursorHit.Reset();
+		if (NewHit.bHit)
 		{
-			TraceHit.bHit = true;
-			TraceHit.Location = Hit.ImpactPoint;
-			TraceHit.Normal = Hit.ImpactNormal;
-			TraceHit.Distance = (float)Hit.Distance;
-			UpdateBrushStamp(Hit.ImpactPoint, Hit.ImpactNormal, Hit.Distance);
+			CursorHit = NewHit;
+			UpdateBrushStamp(NewHit.Location, NewHit.Normal, NewHit.Distance);
 		}
 	}
 	PendingRays.Reset();
-
-	const double Spacing = (double)BrushProperties->Radius * (double)ChannelProperties->DabSpacing;
 	UE::MeshPaintingToolset::FMeshPaintDabOrientation Orientation;
 	TArray<FMeshPaintDab> Dabs;
 	DabPlacer.AddHits(Hits, Spacing, false, Orientation, Dabs);
 	if (bInEndOfStroke)
 	{
 		DabPlacer.Flush(Orientation, Dabs);
+	}
+	if (!Dabs.IsEmpty())
+	{
+		Airbrush.NotifyDabPlaced();
+	}
+	else if (bAirbrushing)
+	{
+		// The operation applies to the whole batch, so the dab itself never erases.
+		TOptional<FMeshPaintDab> CursorDab;
+		if (CursorHit.IsSet())
+		{
+			FMeshPaintDab& Dab = CursorDab.Emplace();
+			Dab.Location = CursorHit->Location;
+			Dab.Normal = CursorHit->Normal;
+			Dab.Tangent = Orientation.ViewUp;
+		}
+		Airbrush.AddTime(InDeltaSeconds, UE::MeshPaintingToolset::FMeshPaintAirbrush::GetDabsPerSecond(ChannelProperties->DabSpacing), CursorDab, Dabs);
 	}
 	if (Dabs.IsEmpty())
 	{
@@ -457,6 +525,7 @@ void UMeshWorldChannelStrokeTool::EndStroke()
 	Stroke->End();
 	Stroke.Reset();
 	PendingRays.Reset();
+	Tracer.Reset();
 	GetToolManager()->PostInvalidation();
 }
 
@@ -469,6 +538,7 @@ void UMeshWorldChannelStrokeTool::CancelStroke()
 	Stroke->Cancel();
 	Stroke.Reset();
 	DabPlacer.Reset();
+	Tracer.Reset();
 	PendingRays.Reset();
 	GetToolManager()->PostInvalidation();
 }

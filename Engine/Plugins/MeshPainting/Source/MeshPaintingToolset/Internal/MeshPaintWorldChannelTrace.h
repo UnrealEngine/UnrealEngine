@@ -40,6 +40,9 @@ namespace UE::MeshPaintingToolset
 	/** Landscape (render, Nanite and collision components) or mesh terrain (MeshPartition static mesh components, found by class path). */
 	MESHPAINTINGTOOLSET_API bool IsTerrainComponent(UPrimitiveComponent const* InComponent);
 
+	/** True when the world holds a component IsTerrainComponent accepts. Walks the object hash of those classes, so not for every frame. */
+	MESHPAINTINGTOOLSET_API bool HasTerrainComponent(UWorld const* InWorld);
+
 	/** Decides which hits the world channel brush accepts. Results are cached per material for the life of the filter. */
 	class FMeshPaintWorldChannelHitFilter
 	{
@@ -51,7 +54,11 @@ namespace UE::MeshPaintingToolset
 		/** First hit along the ray that Accepts. Rejected components are ignored and the ray traced again, up to 16 times. */
 		MESHPAINTINGTOOLSET_API bool FindHit(UWorld* InWorld, FRay const& InRay, FHitResult& OutHit) const;
 
+		/** True when a loaded material samples the texture. Without one, Uses Channel Texture can't accept any hit. */
+		MESHPAINTINGTOOLSET_API bool HasSamplingMaterials() const;
+
 	private:
+		void GatherSamplingMaterials() const;
 		bool DoesMaterialSampleTexture(UMaterialInterface const* InMaterial) const;
 
 		TWeakObjectPtr<UTexture> Texture;

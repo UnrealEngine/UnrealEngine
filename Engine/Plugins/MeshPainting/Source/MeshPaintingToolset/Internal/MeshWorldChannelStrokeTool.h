@@ -67,9 +67,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = Channel, meta = (GetOptions = "GetChannelNames", DisplayPriority = 0))
 	FName Channel;
 
+	/** Keeps adding paint while the brush is held still, as if it moved slowly over the spot. Flow and Strength apply as when moving, a lower Flow (about 0.2) gives a gradual build-up. */
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 4))
+	bool bAirbrush = false;
+
 	/** How much of the stroke's opacity each dab adds, or how far each Smooth dab blurs. Lower values build up where the stroke overlaps itself. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", DisplayPriority = 4))
-	float Flow = 1.0f;
+	float Flow = 0.5f;
 
 	/** Distance between two dabs of a stroke, as a fraction of the brush radius. Lower values give a smoother stroke and cost more. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Spacing", UIMin = "0.05", UIMax = "2.0", ClampMin = "0.05", ClampMax = "2.0", DisplayPriority = 5))
@@ -101,6 +105,10 @@ public:
 	/** Smallest radius, a quarter of a texel of the channel rounded down to 1, 2 or 5 times a power of ten. Kept up to date by the tool. */
 	UPROPERTY(meta = (TransientToolProperty))
 	float MinRadius = 1.0f;
+
+	/** Why the Trace Filter can't accept any hit, empty when it can. Shown as a warning icon beside it. Kept up to date by the tool. */
+	UPROPERTY(meta = (TransientToolProperty))
+	FText TraceFilterWarning;
 };
 
 /**
@@ -162,12 +170,14 @@ protected:
 private:
 	/** Finds the channel, its texture and the hit filter again after a setting changed. */
 	void RefreshChannel();
+	/** Sets the Trace Filter warning of the properties: what RefreshChannel found, or that nothing is selected for Selected Only. */
+	void UpdateTraceFilterWarning();
 	bool CanPaint() const;
 	FMeshPaintBrush MakeBrush() const;
 	/** What Paint and Fill move the channel toward: 1, or Target Value when it is on. */
 	float GetPaintValue() const;
 	UE::MeshPaintingCore::EMeshPaintWorldChannelOp GetStrokeOp() const;
-	void ApplyPendingInput(const bool bInEndOfStroke);
+	void ApplyPendingInput(const bool bInEndOfStroke, const double InDeltaSeconds = 0.0);
 	void EndStroke();
 	void CancelStroke();
 
@@ -179,11 +189,17 @@ private:
 	UE::MeshPaintingCore::FMeshPaintWorldChannelMapping Mapping;
 	TUniquePtr<UE::MeshPaintingToolset::FMeshPaintWorldChannelHitFilter> HitFilter;
 	FText StatusText;
+	/** Why the Trace Filter can't accept any hit in the world as RefreshChannel found it, empty when it can. */
+	FText RefreshedTraceFilterWarning;
 
 	/** Holds the preview. Lives from Setup to Shutdown. */
 	TPimplPtr<UE::MeshPaintingCore::FMeshPaintSession> Session;
 	TPimplPtr<UE::MeshPaintingCore::FMeshPaintWorldChannelStroke> Stroke;
+	UE::MeshPaintingToolset::FMeshPaintStrokeTracer Tracer;
 	UE::MeshPaintingToolset::FMeshPaintDabPlacer DabPlacer;
+	UE::MeshPaintingToolset::FMeshPaintAirbrush Airbrush;
+	/** The latest surface hit of the cursor during a drag, unset after a miss. */
+	TOptional<FMeshPaintTraceHit> CursorHit;
 	TArray<FRay> PendingRays;
 	/** Shift was held when the drag started. */
 	bool bStrokeInverted = false;

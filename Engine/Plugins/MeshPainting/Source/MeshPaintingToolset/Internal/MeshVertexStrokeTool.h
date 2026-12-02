@@ -59,9 +59,13 @@ class UMeshVertexStrokeToolProperties : public UMeshPaintStrokeBrushProperties
 	GENERATED_BODY()
 
 public:
+	/** Keeps adding paint while the brush is held still, as if it moved slowly over the spot. Flow and Strength apply as when moving, a lower Flow (about 0.2) gives a gradual build-up. */
+	UPROPERTY(EditAnywhere, Category = Brush)
+	bool bAirbrush = false;
+
 	/** How much of the stroke's opacity each dab adds. Lower values build up where the stroke overlaps itself. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (ClampMin = "0", ClampMax = "1"))
-	float Flow = 1.0f;
+	float Flow = 0.5f;
 
 	/** Distance between two dabs of a stroke, as a fraction of the brush radius. Lower values give a smoother stroke and cost more. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Spacing", UIMin = "0.05", UIMax = "2.0", ClampMin = "0.05", ClampMax = "2.0"))
@@ -175,6 +179,7 @@ protected:
 	UE_API virtual TPimplPtr<FMeshPaintStroke> MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription) override;
 	UE_API virtual FMeshPaintBrush MakeBrush() const override;
 	UE_API virtual float GetDabSpacingFraction() const override;
+	UE_API virtual bool IsAirbrushEnabled() const override;
 	UE_API virtual bool TickTargets() override;
 	UE_API virtual void OnTargetsRecached() override;
 	UE_API virtual void OnSessionReleased() override;

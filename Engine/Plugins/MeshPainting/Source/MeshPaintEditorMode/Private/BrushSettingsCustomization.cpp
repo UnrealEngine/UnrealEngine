@@ -9,6 +9,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Styling/AppStyle.h"
 #include "SWarningOrErrorBox.h"
 #include "ScopedTransaction.h"
 #include "InteractiveToolManager.h"
@@ -738,6 +740,46 @@ void FWorldChannelStrokePaintingSettingsCustomization::CustomizeDetails(IDetailL
 			];
 	}
 
+	// A warning icon beside the Trace Filter while it can't accept any hit, the tooltip says why.
+	TSharedRef<IPropertyHandle> TraceFilter = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshWorldChannelStrokeToolProperties, TraceFilter));
+	IDetailPropertyRow* TraceFilterRow = DetailLayout.EditDefaultProperty(TraceFilter);
+	if (Properties != nullptr && TraceFilterRow != nullptr)
+	{
+		const TWeakObjectPtr<const UMeshWorldChannelStrokeToolProperties> WeakProperties(Properties);
+		const TAttribute<FText> Warning = TAttribute<FText>::CreateLambda([WeakProperties]()
+		{
+			UMeshWorldChannelStrokeToolProperties const* Current = WeakProperties.Get();
+			return Current != nullptr ? Current->TraceFilterWarning : FText::GetEmpty();
+		});
+		TraceFilterRow->CustomWidget()
+			.NameContent()
+			[
+				TraceFilter->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						TraceFilter->CreatePropertyValueWidget()
+					]
+				+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::GetBrush(TEXT("Icons.WarningWithColor")))
+							.ToolTipText(Warning)
+							.Visibility_Lambda([Warning]()
+							{
+								return Warning.Get().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+							})
+					]
+			];
+	}
+
 	// Erase always goes to 0 and Smooth blurs, only Paint uses the target.
 	TSharedRef<IPropertyHandle> Operation = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshWorldChannelStrokeToolProperties, Operation));
 	TSharedRef<IPropertyHandle> TargetValue = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshWorldChannelStrokeToolProperties, TargetValue));
@@ -975,6 +1017,9 @@ void FTextureAssetStrokePaintingSettingsCustomization::CustomizeDetails(IDetailL
 {
 	// The color, brush and texture painting rows come from the customization of UMeshTextureStrokeToolProperties.
 	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
+
+	// Vertex colors can only mirror mesh texture color painting.
+	DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bPropagateToVertexColor), UMeshTextureStrokeToolProperties::StaticClass())->MarkHiddenByCustomization();
 
 	// The properties can be shown outside the mode, from a script for example. The rows then filter every asset out.
 	TWeakObjectPtr<UMeshTextureAssetStrokeTool> WeakTool;

@@ -70,6 +70,12 @@ protected:
 	/** Whether the dabs turn to follow the direction of the stroke. */
 	UE_API virtual bool ShouldFollowPath() const;
 
+	/** Whether paint keeps building up while the brush is held still. */
+	UE_API virtual bool IsAirbrushEnabled() const;
+
+	/** What a stroke or fill does once its paint is written, inside its undo step. Null for nothing. It may run after the tool shut down, so it must not capture the tool. */
+	UE_API virtual FMeshPaintCommitAction MakeCommitAction() const;
+
 	/** The LOD the tool paints, which the selection is cached at, the cursor is traced against, and a stroke is made for. */
 	UE_API virtual int32 GetPaintLODIndex() const;
 
@@ -151,24 +157,23 @@ private:
 	TArray<FMeshPaintTraceHit> TraceRays(TConstArrayView<FRay> InRays);
 
 	/** Turns the cursor move since the last call into dabs of the running stroke. At the end of the stroke the dab still waiting for a direction is applied too. */
-	void ApplyPendingInput(const bool bInEndOfStroke = false);
+	void ApplyPendingInput(const bool bInEndOfStroke = false, const double InDeltaSeconds = 0.0);
+	/** A dab at the cursor's surface hit, for the airbrush. Unset while the cursor is off the surface. */
+	TOptional<FMeshPaintDab> MakeCursorDab(UE::MeshPaintingToolset::FMeshPaintDabOrientation const& InOrientation) const;
 	void EndStroke();
-	/** Traces a new cursor ray of the drag, and the rays between the last one and it, and appends the hits in drag order. */
-	void TraceTowardRay(FRay const& InNewRay, const double InSpacing, TArray<FMeshPaintTraceHit>& InOutHits);
 
 	FSimpleMulticastDelegate StrokeCommittedDelegate;
 
+	UE::MeshPaintingToolset::FMeshPaintStrokeTracer Tracer;
 	UE::MeshPaintingToolset::FMeshPaintDabPlacer DabPlacer;
+	UE::MeshPaintingToolset::FMeshPaintAirbrush Airbrush;
+	/** The latest surface hit of the cursor during a drag, unset after a miss. */
+	TOptional<FMeshPaintTraceHit> CursorHit;
+	/** Tangent of the last dab applied in the drag, for airbrush dabs that follow the path. */
+	TOptional<FVector> LastDabTangent;
 
 	/** Cursor rays of the drag since the last tick, in order. Using all of them keeps the stroke on the path of the cursor at any frame rate. */
 	TArray<FRay> PendingRays;
-	/** Cursor ray the dabs were placed up to. */
-	FRay LastRay;
-	FVector LastHitLocation = FVector::ZeroVector;
-	/** Distance along the cursor ray of the last surface hit of the drag. Estimates how far the cursor moved while it is off the mesh. */
-	double LastHitDistance = 0.0;
-	bool bHasLastRay = false;
-	bool bLastRayHit = false;
 	/** A drag is running, even after Escape dropped its stroke. Escape is captured while this is set. */
 	bool bInDrag = false;
 	/** Shift was held when the drag started. */

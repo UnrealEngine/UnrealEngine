@@ -59,6 +59,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = ColorPainting)
 	FLinearColor EraseColor = FLinearColor::Transparent;
 
+	/** Copies the painted texture into the vertex colors of every LOD after each stroke, for platforms whose materials read vertex color. Static meshes only. */
+	UPROPERTY(EditAnywhere, Category = ColorPainting)
+	bool bPropagateToVertexColor = false;
+
 	/** Whether strokes write the red channel. */
 	UPROPERTY(EditAnywhere, Category = ColorPainting, meta = (DisplayName = "Red"))
 	bool bWriteRed = true;
@@ -75,9 +79,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = ColorPainting, meta = (DisplayName = "Alpha"))
 	bool bWriteAlpha = false;
 
+	/** Keeps adding paint while the brush is held still, as if it moved slowly over the spot. Flow and Strength apply as when moving, a lower Flow (about 0.2) gives a gradual build-up. */
+	UPROPERTY(EditAnywhere, Category = Brush)
+	bool bAirbrush = false;
+
 	/** How much of the stroke's opacity each dab adds. Lower values build up where the stroke overlaps itself. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (ClampMin = "0", ClampMax = "1"))
-	float Flow = 1.0f;
+	float Flow = 0.5f;
 
 	/** Distance between two dabs of a stroke, as a fraction of the brush radius. Lower values give a smoother stroke and cost more. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Spacing", UIMin = "0.05", UIMax = "2.0", ClampMin = "0.05", ClampMax = "2.0"))
@@ -140,6 +148,7 @@ protected:
 	UE_API virtual TPimplPtr<FMeshPaintStroke> MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription) override;
 	UE_API virtual FMeshPaintBrush MakeBrush() const override;
 	UE_API virtual float GetDabSpacingFraction() const override;
+	UE_API virtual bool IsAirbrushEnabled() const override;
 	UE_API virtual bool ShouldFollowPath() const override;
 	UE_API virtual bool TickTargets() override;
 	UE_API virtual void OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem) override;
@@ -178,6 +187,9 @@ class UMeshTextureStrokeTool : public UMeshTextureStrokeToolBase
 
 public:
 	UE_API UMeshTextureStrokeTool();
+
+protected:
+	UE_API virtual FMeshPaintCommitAction MakeCommitAction() const override;
 };
 
 #undef UE_API

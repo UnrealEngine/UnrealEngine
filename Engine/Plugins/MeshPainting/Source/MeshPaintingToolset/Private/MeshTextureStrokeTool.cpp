@@ -17,6 +17,7 @@
 #include "MeshPaintNaniteFallbackOverride.h"
 #include "MeshPaintSession.h"
 #include "MeshPaintTargetBackend.h"
+#include "MeshPaintVertexColorPropagation.h"
 #include "ToolContextInterfaces.h"
 #include "UObject/Package.h"
 
@@ -198,6 +199,11 @@ float UMeshTextureStrokeToolBase::GetDabSpacingFraction() const
 	return (StrokeProperties != nullptr) ? StrokeProperties->DabSpacing : Super::GetDabSpacingFraction();
 }
 
+bool UMeshTextureStrokeToolBase::IsAirbrushEnabled() const
+{
+	return StrokeProperties != nullptr && StrokeProperties->bAirbrush;
+}
+
 bool UMeshTextureStrokeToolBase::ShouldFollowPath() const
 {
 	return StrokeProperties != nullptr && StrokeProperties->bFollowPath;
@@ -233,6 +239,25 @@ void UMeshTextureStrokeToolBase::OnDabsApplied(TConstArrayView<FMeshPaintTraceHi
 UMeshTextureStrokeTool::UMeshTextureStrokeTool()
 {
 	PropertyClass = UMeshTextureStrokeToolProperties::StaticClass();
+}
+
+FMeshPaintCommitAction UMeshTextureStrokeTool::MakeCommitAction() const
+{
+	if (StrokeProperties == nullptr || !StrokeProperties->bPropagateToVertexColor)
+	{
+		return nullptr;
+	}
+	// Materials on weaker platforms read vertex color where others read the mesh paint texture, so both stay in one undo step.
+	return [](TConstArrayView<UMeshComponent*> InPaintedComponents)
+	{
+		for (UMeshComponent* Component : InPaintedComponents)
+		{
+			if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
+			{
+				UE::MeshPaintingCore::PropagateMeshPaintTextureToVertexColors(*StaticMeshComponent);
+			}
+		}
+	};
 }
 
 #undef LOCTEXT_NAMESPACE

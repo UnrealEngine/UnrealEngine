@@ -7,6 +7,7 @@
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Math/Vector.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -181,6 +182,9 @@ namespace UE::MeshPaintingCore
 	struct FStrokeState;
 }
 
+/** Runs when a stroke's paint was written, inside the stroke's undo transaction, with the components it painted. */
+using FMeshPaintCommitAction = TFunction<void(TConstArrayView<UMeshComponent*> InPaintedComponents)>;
+
 /**
  * Paints a set of mesh components without any tool, selection or viewport.
  * Dabs are applied in order. The result is committed to the components' paint data when the stroke ends,
@@ -217,7 +221,16 @@ public:
 	UE_API void UpdatePreview();
 
 	/** Commits the paint and closes the transaction. Called by the destructor if needed. */
-	UE_API void End();
+	void End()
+	{
+		End(nullptr);
+	}
+
+	/**
+	 * Commits the paint, runs InOnCommitted once the paint is written and before the transaction closes, then closes it.
+	 * The backend may write later than this call. InOnCommitted only runs when the stroke painted something.
+	 */
+	UE_API void End(FMeshPaintCommitAction InOnCommitted);
 
 	/** Drops the paint and the transaction. */
 	UE_API void Cancel();

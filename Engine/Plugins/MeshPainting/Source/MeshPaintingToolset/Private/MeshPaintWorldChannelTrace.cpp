@@ -15,6 +15,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MeshPaintChannelSet.h"
 #include "ObjectCacheContext.h"
+#include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintWorldChannelTrace)
 
@@ -68,10 +69,62 @@ namespace UE::MeshPaintingToolset
 		return MeshTerrainClass != nullptr && InComponent->IsA(MeshTerrainClass);
 	}
 
+	bool HasTerrainComponent(UWorld const* InWorld)
+	{
+		if (InWorld == nullptr)
+		{
+			return false;
+		}
+		TArray<UClass*, TInlineAllocator<4>> TerrainClasses = { ULandscapeComponent::StaticClass(), ULandscapeHeightfieldCollisionComponent::StaticClass(), ULandscapeNaniteComponent::StaticClass() };
+		// Found by path so mesh painting does not depend on the experimental plugin. Null while it is not loaded.
+		if (UClass* MeshTerrainClass = FindObject<UClass>(FTopLevelAssetPath(TEXT("/Script/MeshPartition"), TEXT("MeshPartitionStaticMeshComponent"))))
+		{
+			TerrainClasses.Add(MeshTerrainClass);
+		}
+		for (UClass* TerrainClass : TerrainClasses)
+		{
+			TArray<UObject*> Components;
+			GetObjectsOfClass(TerrainClass, Components, true, RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage);
+			for (UObject const* Component : Components)
+			{
+				if (CastChecked<UActorComponent>(Component)->GetWorld() == InWorld)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	FMeshPaintWorldChannelHitFilter::FMeshPaintWorldChannelHitFilter(UTexture const* InTexture, const EMeshPaintWorldChannelTraceFilter InFilter)
 		: Texture(const_cast<UTexture*>(InTexture))
 		, Filter(InFilter)
 	{
+	}
+
+	void FMeshPaintWorldChannelHitFilter::GatherSamplingMaterials() const
+	{
+		if (bGatheredMaterials)
+		{
+			return;
+		}
+		bGatheredMaterials = true;
+		UTexture* SampledTexture = Texture.Get();
+		if (SampledTexture == nullptr)
+		{
+			return;
+		}
+		FObjectCacheContextScope ObjectCacheScope;
+		for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(SampledTexture))
+		{
+			SamplingMaterials.Add(Material);
+		}
+	}
+
+	bool FMeshPaintWorldChannelHitFilter::HasSamplingMaterials() const
+	{
+		GatherSamplingMaterials();
+		return !SamplingMaterials.IsEmpty();
 	}
 
 	bool FMeshPaintWorldChannelHitFilter::DoesMaterialSampleTexture(UMaterialInterface const* InMaterial) const
@@ -81,18 +134,7 @@ namespace UE::MeshPaintingToolset
 			return *Cached;
 		}
 
-		if (!bGatheredMaterials)
-		{
-			bGatheredMaterials = true;
-			if (UTexture* SampledTexture = Texture.Get())
-			{
-				FObjectCacheContextScope ObjectCacheScope;
-				for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(SampledTexture))
-				{
-					SamplingMaterials.Add(Material);
-				}
-			}
-		}
+		GatherSamplingMaterials();
 
 		// An instance samples what its parents sample, generated landscape instances included.
 		bool bSamples = false;

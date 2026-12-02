@@ -215,7 +215,7 @@ void FMeshPaintStroke::UpdatePreview()
 	}
 }
 
-void FMeshPaintStroke::End()
+void FMeshPaintStroke::End(FMeshPaintCommitAction InOnCommitted)
 {
 	if (!bActive)
 	{
@@ -237,8 +237,20 @@ void FMeshPaintStroke::End()
 	}
 
 	// The transaction has to stay open until the backend has written the component data, which a backend may do later.
-	State->Backend->Commit([Transaction = MoveTemp(State->Transaction)]() mutable
+	State->Backend->Commit([Transaction = MoveTemp(State->Transaction), OnCommitted = MoveTemp(InOnCommitted), PaintedComponents = State->PaintedComponents]() mutable
 	{
+		if (OnCommitted)
+		{
+			TArray<UMeshComponent*> Components;
+			for (TWeakObjectPtr<UMeshComponent> const& Component : PaintedComponents)
+			{
+				if (UMeshComponent* Alive = Component.Get())
+				{
+					Components.Add(Alive);
+				}
+			}
+			OnCommitted(Components);
+		}
 		Transaction.Reset();
 	});
 }

@@ -105,7 +105,7 @@ void UMeshPaintCoreStrokeToolBase::OnTick(float DeltaTime)
 		RecacheTargets(*MeshPaintingSubsystem);
 	}
 
-	ApplyPendingInput();
+	ApplyPendingInput(false, (double)DeltaTime);
 
 	Session->Tick();
 }
@@ -144,13 +144,14 @@ void UMeshPaintCoreStrokeToolBase::OnBeginDrag(const FRay& Ray)
 
 	Stroke = MakeStroke(Components, MakeBrush(), GetStrokeDescription());
 	DabPlacer.Reset();
+	Tracer.Reset();
+	Airbrush.Reset();
+	CursorHit.Reset();
+	LastDabTangent.Reset();
 
 	// The press point gets the first dab on the next tick.
 	PendingRays.Reset();
 	PendingRays.Add(Ray);
-	bHasLastRay = false;
-	bLastRayHit = false;
-	LastHitDistance = 0.0;
 }
 
 void UMeshPaintCoreStrokeToolBase::OnUpdateDrag(const FRay& Ray)
@@ -266,7 +267,7 @@ void UMeshPaintCoreStrokeToolBase::FillSelection()
 
 	FillStroke->Fill();
 	FillStroke->UpdatePreview();
-	FillStroke->End();
+	FillStroke->End(MakeCommitAction());
 	StrokeCommittedDelegate.Broadcast();
 
 	GetToolManager()->PostInvalidation();
@@ -412,46 +413,6 @@ TArray<FMeshPaintTraceHit> UMeshPaintCoreStrokeToolBase::TraceRays(TConstArrayVi
 	return Hits;
 }
 
-void UMeshPaintCoreStrokeToolBase::TraceTowardRay(FRay const& InNewRay, const double InSpacing, TArray<FMeshPaintTraceHit>& InOutHits)
-{
-	// The new ray is traced first: how far its hit is from the last one tells how many rays are needed in between.
-	TArray<FMeshPaintTraceHit> NewHits = TraceRays(MakeArrayView(&InNewRay, 1));
-	if (bHasLastRay)
-	{
-		// Off the mesh there is no hit to measure from, so the cursor move at the depth of the last hit stands in.
-		const double MoveDistance = (bLastRayHit && NewHits[0].bHit)
-			? FVector::Distance(LastHitLocation, NewHits[0].Location)
-			: FVector::Distance(LastRay.PointAt(LastHitDistance), InNewRay.PointAt(LastHitDistance));
-
-		const int32 NumSteps = UE::MeshPaintingToolset::ComputeNumTraceSteps(MoveDistance, InSpacing, (double)BrushProperties->Radius);
-		if (NumSteps > 1)
-		{
-			TArray<FRay> InBetweenRays;
-			InBetweenRays.Reserve(NumSteps - 1);
-			for (int32 StepIndex = 1; StepIndex < NumSteps; ++StepIndex)
-			{
-				const double Alpha = (double)StepIndex / (double)NumSteps;
-				InBetweenRays.Emplace(FMath::Lerp(LastRay.Origin, InNewRay.Origin, Alpha), FMath::Lerp(LastRay.Direction, InNewRay.Direction, Alpha));
-			}
-			InOutHits.Append(TraceRays(InBetweenRays));
-		}
-	}
-
-	FMeshPaintTraceHit const& NewHit = NewHits[0];
-	LastRay = InNewRay;
-	bHasLastRay = true;
-	bLastRayHit = NewHit.bHit;
-	bBrushOnSurface = NewHit.bHit;
-	if (NewHit.bHit)
-	{
-		LastHitLocation = NewHit.Location;
-		LastHitDistance = NewHit.Distance;
-
-		UpdateBrushStamp(NewHit.Location, NewHit.Normal, NewHit.Distance);
-	}
-	InOutHits.Append(MoveTemp(NewHits));
-}
-
 UE::MeshPaintingToolset::FMeshPaintDabOrientation UMeshPaintCoreStrokeToolBase::GetDabOrientation() const
 {
 	UE::MeshPaintingToolset::FMeshPaintDabOrientation Orientation;
@@ -463,9 +424,34 @@ UE::MeshPaintingToolset::FMeshPaintDabOrientation UMeshPaintCoreStrokeToolBase::
 	return Orientation;
 }
 
-void UMeshPaintCoreStrokeToolBase::ApplyPendingInput(const bool bInEndOfStroke)
+bool UMeshPaintCoreStrokeToolBase::IsAirbrushEnabled() const
 {
-	if (!Stroke.IsValid() || (PendingRays.IsEmpty() && !bInEndOfStroke))
+	return false;
+}
+
+FMeshPaintCommitAction UMeshPaintCoreStrokeToolBase::MakeCommitAction() const
+{
+	return nullptr;
+}
+
+TOptional<FMeshPaintDab> UMeshPaintCoreStrokeToolBase::MakeCursorDab(UE::MeshPaintingToolset::FMeshPaintDabOrientation const& InOrientation) const
+{
+	if (!CursorHit.IsSet())
+	{
+		return TOptional<FMeshPaintDab>();
+	}
+	FMeshPaintDab Dab;
+	Dab.Location = CursorHit->Location;
+	Dab.Normal = CursorHit->Normal;
+	Dab.Tangent = (InOrientation.bFollowPath && LastDabTangent.IsSet()) ? LastDabTangent.GetValue() : InOrientation.ViewUp;
+	Dab.bErase = bStrokeErases;
+	return Dab;
+}
+
+void UMeshPaintCoreStrokeToolBase::ApplyPendingInput(const bool bInEndOfStroke, const double InDeltaSeconds)
+{
+	const bool bAirbrushing = IsAirbrushEnabled() && !bInEndOfStroke;
+	if (!Stroke.IsValid() || (PendingRays.IsEmpty() && !bInEndOfStroke && !bAirbrushing))
 	{
 		return;
 	}
@@ -474,7 +460,17 @@ void UMeshPaintCoreStrokeToolBase::ApplyPendingInput(const bool bInEndOfStroke)
 	TArray<FMeshPaintTraceHit> Hits;
 	for (FRay const& Ray : PendingRays)
 	{
-		TraceTowardRay(Ray, Spacing, Hits);
+		const FMeshPaintTraceHit NewHit = Tracer.AddRay(Ray, Spacing, (double)BrushProperties->Radius, [this](TConstArrayView<FRay> InRays)
+		{
+			return TraceRays(InRays);
+		}, Hits);
+		bBrushOnSurface = NewHit.bHit;
+		CursorHit.Reset();
+		if (NewHit.bHit)
+		{
+			CursorHit = NewHit;
+			UpdateBrushStamp(NewHit.Location, NewHit.Normal, NewHit.Distance);
+		}
 	}
 	PendingRays.Reset();
 
@@ -485,10 +481,19 @@ void UMeshPaintCoreStrokeToolBase::ApplyPendingInput(const bool bInEndOfStroke)
 	{
 		DabPlacer.Flush(Orientation, Dabs);
 	}
+	if (!Dabs.IsEmpty())
+	{
+		Airbrush.NotifyDabPlaced();
+	}
+	else if (bAirbrushing)
+	{
+		Airbrush.AddTime(InDeltaSeconds, UE::MeshPaintingToolset::FMeshPaintAirbrush::GetDabsPerSecond(GetDabSpacingFraction()), MakeCursorDab(Orientation), Dabs);
+	}
 	if (Dabs.IsEmpty())
 	{
 		return;
 	}
+	LastDabTangent = Dabs.Last().Tangent;
 
 	// The brush hotkeys work during a drag, the change applies from these dabs on.
 	Stroke->SetBrush(MakeBrush());
@@ -509,10 +514,10 @@ void UMeshPaintCoreStrokeToolBase::EndStroke()
 	// The last cursor move of the drag has not had its tick yet.
 	ApplyPendingInput(true);
 
-	Stroke->End();
+	Stroke->End(MakeCommitAction());
 	Stroke.Reset();
 	PendingRays.Reset();
-	bHasLastRay = false;
+	Tracer.Reset();
 	StrokeCommittedDelegate.Broadcast();
 
 	GetToolManager()->PostInvalidation();
@@ -529,7 +534,7 @@ void UMeshPaintCoreStrokeToolBase::CancelStroke()
 	Stroke.Reset();
 	DabPlacer.Reset();
 	PendingRays.Reset();
-	bHasLastRay = false;
+	Tracer.Reset();
 
 	GetToolManager()->PostInvalidation();
 }

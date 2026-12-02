@@ -335,6 +335,11 @@ float UMeshVertexStrokeToolBase::GetDabSpacingFraction() const
 	return (VertexProperties != nullptr) ? VertexProperties->DabSpacing : Super::GetDabSpacingFraction();
 }
 
+bool UMeshVertexStrokeToolBase::IsAirbrushEnabled() const
+{
+	return VertexProperties != nullptr && VertexProperties->bAirbrush;
+}
+
 /*
  * Vertex color tool
  */
