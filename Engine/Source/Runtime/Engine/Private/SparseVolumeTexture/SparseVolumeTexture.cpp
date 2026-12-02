@@ -142,6 +142,20 @@ static const FString& GetDerivedDataVersion()
 	return CachedVersionString;
 }
 
+// The resolution of a page table covering [PageTableAABBMin, PageTableAABBMax), rounded up to a power of two per axis in
+// order to fit all mips of the page table into the physical mips of the texture resource. For a frame without voxels the
+// OpenVDB importer sets VirtualVolumeAABBMin to INT32_MAX and VirtualVolumeAABBMax to INT32_MIN, so the page table AABB
+// derived from them is inverted and Extent is negative. Clamping each axis of Extent to at least 1 gives such a frame a
+// 1x1x1 page table, whose one entry is 0 (the null tile); FDerivedTextureData::Build reads that entry.
+static FIntVector3 GetPowerOfTwoPageTableResolution(const FIntVector3& PageTableAABBMin, const FIntVector3& PageTableAABBMax)
+{
+	const FIntVector3 Extent = PageTableAABBMax - PageTableAABBMin;
+	return FIntVector3(
+		(int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(Extent.X, 1)),
+		(int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(Extent.Y, 1)),
+		(int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(Extent.Z, 1)));
+}
+
 FHeader::FHeader(const FIntVector3& AABBMin, const FIntVector3& AABBMax, EPixelFormat FormatA, EPixelFormat FormatB, const FVector4f& FallbackValueA, const FVector4f& FallbackValueB)
 {
 	VirtualVolumeAABBMin = AABBMin;
@@ -150,12 +164,7 @@ FHeader::FHeader(const FIntVector3& AABBMin, const FIntVector3& AABBMax, EPixelF
 
 	PageTableVolumeAABBMin = VirtualVolumeAABBMin / SPARSE_VOLUME_TILE_RES;
 	PageTableVolumeAABBMax = (VirtualVolumeAABBMax + FIntVector3(SPARSE_VOLUME_TILE_RES - 1)) / SPARSE_VOLUME_TILE_RES;
-	PageTableVolumeResolution = PageTableVolumeAABBMax - PageTableVolumeAABBMin;
-
-	// We need to ensure a power of two resolution for the page table in order to fit all mips of the page table into the physical mips of the texture resource.
-	PageTableVolumeResolution.X = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.X);
-	PageTableVolumeResolution.Y = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.Y);
-	PageTableVolumeResolution.Z = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.Z);
+	PageTableVolumeResolution = GetPowerOfTwoPageTableResolution(PageTableVolumeAABBMin, PageTableVolumeAABBMax);
 	PageTableVolumeAABBMax = PageTableVolumeAABBMin + PageTableVolumeResolution;
 
 	AttributesFormats[0] = FormatA;
@@ -172,12 +181,7 @@ void FHeader::UpdatePageTableFromGlobalNumMipLevels(int32 NumMipLevelsGlobal)
 
 	PageTableVolumeAABBMin = ((VirtualVolumeAABBMin / SPARSE_VOLUME_TILE_RES) / Alignment) * Alignment;
 	PageTableVolumeAABBMax = (VirtualVolumeAABBMax + FIntVector3(SPARSE_VOLUME_TILE_RES - 1)) / SPARSE_VOLUME_TILE_RES;
-	PageTableVolumeResolution = PageTableVolumeAABBMax - PageTableVolumeAABBMin;
-
-	// We need to ensure a power of two resolution for the page table in order to fit all mips of the page table into the physical mips of the texture resource.
-	PageTableVolumeResolution.X = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.X);
-	PageTableVolumeResolution.Y = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.Y);
-	PageTableVolumeResolution.Z = FMath::RoundUpToPowerOfTwo(PageTableVolumeResolution.Z);
+	PageTableVolumeResolution = GetPowerOfTwoPageTableResolution(PageTableVolumeAABBMin, PageTableVolumeAABBMax);
 	PageTableVolumeAABBMax = PageTableVolumeAABBMin + PageTableVolumeResolution;
 }
 
