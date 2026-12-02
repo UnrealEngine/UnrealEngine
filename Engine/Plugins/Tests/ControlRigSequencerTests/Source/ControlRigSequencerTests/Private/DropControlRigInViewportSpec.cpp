@@ -95,37 +95,11 @@ namespace
 		}
 		return LevelSequenceActors;
 	}
-
-	FString FormatPathNames(TConstArrayView<UObject*> Objects)
-	{
-		TArray<FString> PathNames;
-		for (const UObject* Object : Objects)
-		{
-			PathNames.Add(GetPathNameSafe(Object));
-		}
-		return FString::Join(PathNames, TEXT(", "));
-	}
-}
-
-TSubclassOf<UModularTestSuite> UDropControlRigInViewportSpec::GetTestSuite_Implementation() const
-{
-	return UControlRigSequencerTestSuite::StaticClass();
 }
 
 FString UDropControlRigInViewportSpec::GetTags_Implementation() const
 {
 	return TEXT("[Sequencer][ControlRig][LevelViewport]");
-}
-
-void UDropControlRigInViewportSpec::Setup_Implementation(UModularTestSuite* Suite)
-{
-	TestSuite = Cast<UControlRigSequencerTestSuite>(Suite);
-	TEST_REQUIRE_VALID(TEXT("The Control Rig Sequencer test suite"), TestSuite.Get());
-}
-
-void UDropControlRigInViewportSpec::Teardown_Implementation(UModularTestSuite* Suite)
-{
-	TestSuite.Reset();
 }
 
 void UDropControlRigInViewportSpec::Define()

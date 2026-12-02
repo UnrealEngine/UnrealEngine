@@ -54,6 +54,9 @@ public:
 	/** Deletes the asset SaveSequenceAsAsset made, its package file and the folders left empty under /Game. Safe to call more than once. */
 	void DeleteSavedSequenceAsset();
 
+	/** The objects the level sequence player resolves the cube's binding (CubeBindingId) to; empty without a player. */
+	TArray<UObject*> GetObjectsBoundToCube() const;
+
 	/** Moves the play head to Frame (display rate) and reads the cube's relative transform. */
 	bool EvaluateCubeTransformAtFrame(int32 Frame, EUpdatePositionMethod UpdateMethod, FVector& OutLocation, FRotator& OutRotation) const;
 

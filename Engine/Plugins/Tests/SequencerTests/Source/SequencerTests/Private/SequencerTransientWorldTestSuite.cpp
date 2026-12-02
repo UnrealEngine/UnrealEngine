@@ -12,6 +12,7 @@
 #include "LevelSequencePlayer.h"
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
+#include "MovieSceneObjectBindingID.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "SequencerTestHelpers.h"
@@ -150,6 +151,16 @@ void USequencerTransientWorldTestSuite::DeleteSavedSequenceAsset()
 		FAssetRegistryModule::GetRegistry().RemovePath(Folder);
 	}
 	SavedPackageName.Reset();
+}
+
+TArray<UObject*> USequencerTransientWorldTestSuite::GetObjectsBoundToCube() const
+{
+	ULevelSequencePlayer* Player = SequenceActor ? SequenceActor->GetSequencePlayer() : nullptr;
+	if (!Player)
+	{
+		return {};
+	}
+	return Player->GetBoundObjects(FMovieSceneObjectBindingID(UE::MovieScene::FRelativeObjectBindingID(CubeBindingId)));
 }
 
 bool USequencerTransientWorldTestSuite::EvaluateCubeTransformAtFrame(int32 Frame, EUpdatePositionMethod UpdateMethod, FVector& OutLocation, FRotator& OutRotation) const

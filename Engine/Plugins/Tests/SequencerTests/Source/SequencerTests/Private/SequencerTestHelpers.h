@@ -59,6 +59,9 @@ namespace UE::SequencerTests
 	/** Converts a tick to the nearest display-rate frame. */
 	int32 TickToDisplayFrame(const UMovieScene& MovieScene, FFrameNumber Tick);
 
+	/** "X=1.000 Y=2.000 Z=3.000", for messages. */
+	FString DescribeVector(const FVector& Vector);
+
 	/** The display frames a channel is keyed at, as "0, 149", for assertion messages. */
 	template<typename ChannelType>
 	FString DescribeKeyFrames(const UMovieScene& MovieScene, const ChannelType& Channel)

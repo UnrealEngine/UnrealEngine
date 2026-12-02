@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "Math/Transform.h"
 #include "UObject/NameTypes.h"
+#include "UObject/Object.h"
 
 class IConsoleVariable;
 class UControlRig;
@@ -126,6 +127,18 @@ namespace UE::ControlRigSequencerTests
 
 	/** The number of keys in all channels of a section. */
 	int32 CountKeys(const UMovieSceneSection* Section);
+
+	/** The path names of Objects (any range of object pointers), joined with ", ", for messages that show which objects a list holds. */
+	template<typename ObjectRangeType>
+	FString FormatPathNames(const ObjectRangeType& Objects)
+	{
+		TArray<FString> PathNames;
+		for (const UObject* Object : Objects)
+		{
+			PathNames.Add(GetPathNameSafe(Object));
+		}
+		return FString::Join(PathNames, TEXT(", "));
+	}
 
 	/** The section ranges of a track in display frames, formatted like "[(0, 60), (60, 120)]"; an open bound is "None". */
 	FString FormatSectionRanges(const UMovieSceneTrack* Track);

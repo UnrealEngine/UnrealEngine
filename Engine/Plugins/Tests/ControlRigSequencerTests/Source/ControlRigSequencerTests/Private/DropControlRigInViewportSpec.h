@@ -2,11 +2,9 @@
 
 #pragma once
 
-#include "ModularSpec.h"
+#include "BaseControlRigSequencerSpec.h"
 
 #include "DropControlRigInViewportSpec.generated.h"
-
-class UControlRigSequencerTestSuite;
 
 namespace UE::ControlRigSequencerTests
 {
@@ -15,15 +13,12 @@ namespace UE::ControlRigSequencerTests
 
 /** Finds a Control Rig in the Content Browser and drops it in the level viewport, which opens it in a new level sequence (QMetry UE-TC-23299). */
 UCLASS()
-class UDropControlRigInViewportSpec : public UModularSpec
+class UDropControlRigInViewportSpec : public UBaseControlRigSequencerSpec
 {
 	GENERATED_BODY()
 
 public:
-	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 	virtual FString GetTags_Implementation() const override;
-	virtual void Setup_Implementation(UModularTestSuite* Suite) override;
-	virtual void Teardown_Implementation(UModularTestSuite* Suite) override;
 	virtual void Define() override;
 
 private:
@@ -34,8 +29,4 @@ private:
 	 * fatal failure (TEST_REQUIRE_*) before the wait ends the test without it, and the executor still runs the AfterEach.
 	 */
 	void DropControlRigInViewportBaseTest(UE::ControlRigSequencerTests::EControlRigAssetType AssetType, TFunction<void()> Done);
-
-	/** The suite of the current dispatch, which holds the per-test content. */
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UControlRigSequencerTestSuite> TestSuite;
 };

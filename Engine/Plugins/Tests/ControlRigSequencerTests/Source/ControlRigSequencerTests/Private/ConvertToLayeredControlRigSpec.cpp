@@ -15,7 +15,6 @@
 #include "HAL/IConsoleManager.h"
 #include "LevelSequence.h"
 #include "Misc/CoreMisc.h"
-#include "MovieSceneBindingProxy.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "Rigs/FKControlRig.h"
@@ -69,16 +68,6 @@ namespace
 		return NumChannelsToKey;
 	}
 
-	FString FormatSectionPaths(const UMovieSceneTrack* Track)
-	{
-		TArray<FString> SectionPaths;
-		for (const UMovieSceneSection* Section : Track->GetAllSections())
-		{
-			SectionPaths.Add(GetPathNameSafe(Section));
-		}
-		return FString::Join(SectionPaths, TEXT(", "));
-	}
-
 	FString FormatBlendTypes(const UMovieSceneTrack* Track)
 	{
 		TArray<FString> BlendTypes;
@@ -94,7 +83,7 @@ namespace
 	struct FControlRigTrackSnapshot
 	{
 		explicit FControlRigTrackSnapshot(const UMovieSceneTrack* Track)
-			: SectionPaths(FormatSectionPaths(Track))
+			: SectionPaths(FormatPathNames(Track->GetAllSections()))
 			, SectionRanges(FormatSectionRanges(Track))
 			, BlendTypes(FormatBlendTypes(Track))
 		{
@@ -130,17 +119,6 @@ namespace
 		return Description;
 	}
 
-	/** The path of the binding's only Control Rig track, or a list of them when there are several, so a replaced track shows in the message. */
-	FString GetControlRigTrackPaths(const FMovieSceneBindingProxy& Binding)
-	{
-		TArray<FString> TrackPaths;
-		for (const UMovieSceneTrack* Track : FindControlRigTracks(Binding))
-		{
-			TrackPaths.Add(GetPathNameSafe(Track));
-		}
-		return FString::Join(TrackPaths, TEXT(", "));
-	}
-
 	/** The number of sections of the track that have no channels. */
 	int32 CountSectionsWithoutChannels(const UMovieSceneTrack* Track)
 	{
@@ -153,25 +131,9 @@ namespace
 	}
 }
 
-TSubclassOf<UModularTestSuite> UConvertToLayeredControlRigSpec::GetTestSuite_Implementation() const
-{
-	return UControlRigSequencerTestSuite::StaticClass();
-}
-
 FString UConvertToLayeredControlRigSpec::GetTags_Implementation() const
 {
 	return TEXT("[Sequencer][ControlRig][LayeredControlRig]");
-}
-
-void UConvertToLayeredControlRigSpec::Setup_Implementation(UModularTestSuite* Suite)
-{
-	TestSuite = Cast<UControlRigSequencerTestSuite>(Suite);
-	TEST_REQUIRE_VALID(TEXT("The Control Rig Sequencer test suite"), TestSuite.Get());
-}
-
-void UConvertToLayeredControlRigSpec::Teardown_Implementation(UModularTestSuite* Suite)
-{
-	TestSuite.Reset();
 }
 
 void UConvertToLayeredControlRigSpec::Define()
@@ -216,14 +178,14 @@ void UConvertToLayeredControlRigSpec::Define()
 				// Step 2: Convert To Layered turns the track into a layered Control Rig track.
 				TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
 
-				TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
+				TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), FormatPathNames(FindControlRigTracks(TestSuite->FirstActor.Binding)), GetPathNameSafe(Track));
 				TEST_ASSERT_EQUAL_STRING(TEXT("The converted track keeps the same rig instance"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(RigBefore));
 				TEST_ASSERT_TRUE(TEXT("IsLayeredControlRig is true after Convert To Layered"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
 				TEST_ASSERT_TRUE(TEXT("The Convert To Layered menu entry now shows checked"), IsConvertToLayeredChecked(RigBefore));
 				TEST_ASSERT_EQUAL_STRING(TEXT("The track shows the layered rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::LayeredRigTrackColor.ToString());
 				TEST_ASSERT_TRUE(TEXT("The FK rig now applies additively"),
 					UControlRigSequencerEditorLibrary::GetFKControlRigApplyMode(RigBefore) == EControlRigFKRigExecuteMode::Additive);
-				TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
+				TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatPathNames(Track->GetAllSections()), TrackBefore.SectionPaths);
 				TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TrackBefore.SectionRanges);
 				TEST_ASSERT_EQUAL_INT(TEXT("Every section is recreated with channels for the rig's controls"), CountSectionsWithoutChannels(Track), 0);
 
@@ -257,9 +219,9 @@ void UConvertToLayeredControlRigSpec::Define()
 				TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
 
 				// Section ranges are checked by "keeps the range of a keyed section to key".
-				TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
+				TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), FormatPathNames(FindControlRigTracks(TestSuite->FirstActor.Binding)), GetPathNameSafe(Track));
 				TEST_ASSERT_TRUE(TEXT("IsLayeredControlRig is true after Convert To Layered"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(Track->GetControlRig()));
-				TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same two section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
+				TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same two section objects"), FormatPathNames(Track->GetAllSections()), TrackBefore.SectionPaths);
 				TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their blend types"), FormatBlendTypes(Track), TrackBefore.BlendTypes);
 				TEST_ASSERT_EQUAL_INT(TEXT("Every section is recreated with channels for the rig's controls"), CountSectionsWithoutChannels(Track), 0);
 				// Documented on SetControlRigLayeredMode: every section clears its animation and is recreated for the rig.
@@ -335,12 +297,12 @@ void UConvertToLayeredControlRigSpec::TestConvertingBuiltRigWithBackwardsSolve(E
 	// Step 2: Convert To Layered turns the track into a layered Control Rig track.
 	TEST_ASSERT_TRUE(TEXT("Convert To Layered succeeds"), ConvertTrackToLayered(Track));
 
-	TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), GetControlRigTrackPaths(TestSuite->FirstActor.Binding), GetPathNameSafe(Track));
+	TEST_ASSERT_EQUAL_STRING(TEXT("The binding's only Control Rig track is the converted one, not a replacement"), FormatPathNames(FindControlRigTracks(TestSuite->FirstActor.Binding)), GetPathNameSafe(Track));
 	TEST_ASSERT_EQUAL_STRING(TEXT("The converted track keeps the same rig instance"), GetPathNameSafe(Track->GetControlRig()), GetPathNameSafe(RigBefore));
 	TEST_ASSERT_TRUE(TEXT("IsLayeredControlRig is true after Convert To Layered"), UControlRigSequencerEditorLibrary::IsLayeredControlRig(RigBefore));
 	TEST_ASSERT_TRUE(TEXT("The Convert To Layered menu entry now shows checked"), IsConvertToLayeredChecked(RigBefore));
 	TEST_ASSERT_EQUAL_STRING(TEXT("The track shows the layered rig track color"), Track->GetColorTint().ToString(), UMovieSceneControlRigParameterTrack::LayeredRigTrackColor.ToString());
-	TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatSectionPaths(Track), TrackBefore.SectionPaths);
+	TEST_ASSERT_EQUAL_STRING(TEXT("The track keeps the same section objects"), FormatPathNames(Track->GetAllSections()), TrackBefore.SectionPaths);
 	TEST_ASSERT_EQUAL_STRING(TEXT("The sections keep their ranges"), FormatSectionRanges(Track), TrackBefore.SectionRanges);
 	TEST_REQUIRE_EQUAL_INT(TEXT("The layered track has one section"), Track->GetAllSections().Num(), 1);
 	TEST_ASSERT_TRUE(TEXT("The layered section is recreated with the rig control's channels, so the control is animatable"),

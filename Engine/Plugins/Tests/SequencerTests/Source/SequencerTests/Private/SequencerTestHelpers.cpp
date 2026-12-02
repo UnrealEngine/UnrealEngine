@@ -45,6 +45,11 @@ namespace UE::SequencerTests
 		return FFrameRate::TransformTime(FFrameTime(Tick), MovieScene.GetTickResolution(), MovieScene.GetDisplayRate()).RoundToFrame().Value;
 	}
 
+	FString DescribeVector(const FVector& Vector)
+	{
+		return FString::Printf(TEXT("X=%.3f Y=%.3f Z=%.3f"), Vector.X, Vector.Y, Vector.Z);
+	}
+
 	AStaticMeshActor* SpawnCubeActor(UWorld& World, const FVector& Location, FName Name)
 	{
 		UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);

@@ -6,10 +6,8 @@
 #include "Internationalization/Text.h"
 #include "Engine/StaticMeshActor.h"
 #include "LevelSequence.h"
-#include "LevelSequenceActor.h"
-#include "LevelSequencePlayer.h"
 #include "MovieScene.h"
-#include "MovieSceneObjectBindingID.h"
+#include "MovieSceneSequencePlayer.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "SequencerTestHelpers.h"
 #include "SequencerTransientWorldTestSuite.h"
@@ -170,8 +168,7 @@ void UAdditiveTransformSectionSpec::Define()
 				return;
 			}
 			// The binding resolves to the cube, so the evaluated transform below is the cube's.
-			const TArray<UObject*> BoundObjects = Suite->SequenceActor->GetSequencePlayer()->GetBoundObjects(
-				FMovieSceneObjectBindingID(UE::MovieScene::FRelativeObjectBindingID(Suite->CubeBindingId)));
+			const TArray<UObject*> BoundObjects = Suite->GetObjectsBoundToCube();
 			AssertEqual_Int(TEXT("Objects bound to the AnimateAdditive binding"), BoundObjects.Num(), 1);
 			AssertTrue(TEXT("The AnimateAdditive binding resolves to the cube"), BoundObjects.Contains(Suite->Cube));
 
@@ -197,12 +194,10 @@ void UAdditiveTransformSectionSpec::Define()
 				*Locations[AfterAdditiveKeyFrame].ToString(), *Rotations[AfterAdditiveKeyFrame].ToString()));
 
 			// Frame 0: the Additive section adds nothing yet, so the cube has the base section's values.
-			AssertEqual_Float(TEXT("Frame 0 Location.X (base)"), Locations[FirstFrame].X, BaseLocation.X, Tolerance);
-			AssertEqual_Float(TEXT("Frame 0 Location.Y (base)"), Locations[FirstFrame].Y, BaseLocation.Y, Tolerance);
-			AssertEqual_Float(TEXT("Frame 0 Location.Z (base)"), Locations[FirstFrame].Z, BaseLocation.Z, Tolerance);
-			AssertEqual_Float(TEXT("Frame 0 Rotation.X (Roll)"), Rotations[FirstFrame].Roll, BaseRotation.Roll, Tolerance);
-			AssertEqual_Float(TEXT("Frame 0 Rotation.Y (Pitch)"), Rotations[FirstFrame].Pitch, BaseRotation.Pitch, Tolerance);
-			AssertEqual_Float(TEXT("Frame 0 Rotation.Z (Yaw)"), Rotations[FirstFrame].Yaw, BaseRotation.Yaw, Tolerance);
+			AssertTrue(FString::Printf(TEXT("Frame 0 location is the base %s (got %s)"), *DescribeVector(BaseLocation), *DescribeVector(Locations[FirstFrame])),
+				Locations[FirstFrame].Equals(BaseLocation, Tolerance));
+			AssertTrue(FString::Printf(TEXT("Frame 0 rotation is the base %s (got %s)"), *BaseRotation.ToString(), *Rotations[FirstFrame].ToString()),
+				Rotations[FirstFrame].Equals(BaseRotation, Tolerance));
 
 			// Frame 60: the blend is in progress, strictly between the base and the final values on X, Z and Roll.
 			const FVector& MiddleLocation = Locations[MiddleFrame];
@@ -241,12 +236,10 @@ void UAdditiveTransformSectionSpec::Define()
 			// Frame 120 and after: the QMetry expected Details panel values.
 			for (const int32 Frame : { AdditiveKeyFrame, AfterAdditiveKeyFrame })
 			{
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Location.X"), Frame), Locations[Frame].X, ExpectedBlendedLocation.X, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Location.Y"), Frame), Locations[Frame].Y, ExpectedBlendedLocation.Y, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Location.Z"), Frame), Locations[Frame].Z, ExpectedBlendedLocation.Z, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Rotation.X (Roll)"), Frame), Rotations[Frame].Roll, ExpectedBlendedRotation.Roll, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Rotation.Y (Pitch)"), Frame), Rotations[Frame].Pitch, ExpectedBlendedRotation.Pitch, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("Frame %d Rotation.Z (Yaw)"), Frame), Rotations[Frame].Yaw, ExpectedBlendedRotation.Yaw, Tolerance);
+				AssertTrue(FString::Printf(TEXT("Frame %d location is %s (got %s)"), Frame, *DescribeVector(ExpectedBlendedLocation), *DescribeVector(Locations[Frame])),
+					Locations[Frame].Equals(ExpectedBlendedLocation, Tolerance));
+				AssertTrue(FString::Printf(TEXT("Frame %d rotation is %s (got %s)"), Frame, *ExpectedBlendedRotation.ToString(), *Rotations[Frame].ToString()),
+					Rotations[Frame].Equals(ExpectedBlendedRotation, Tolerance));
 			}
 
 			// Step 3: Content Browser > Asset Actions > Reload discards the unsaved Additive section and its keys.
@@ -282,8 +275,7 @@ void UAdditiveTransformSectionSpec::Define()
 			{
 				return;
 			}
-			const TArray<UObject*> ReloadedBoundObjects = Suite->SequenceActor->GetSequencePlayer()->GetBoundObjects(
-				FMovieSceneObjectBindingID(UE::MovieScene::FRelativeObjectBindingID(Suite->CubeBindingId)));
+			const TArray<UObject*> ReloadedBoundObjects = Suite->GetObjectsBoundToCube();
 			RequireTrue(TEXT("The reloaded sequence's binding resolves to the cube"), ReloadedBoundObjects.Num() == 1 && ReloadedBoundObjects[0] == Suite->Cube);
 			for (const int32 Frame : { AdditiveKeyFrame, AfterAdditiveKeyFrame })
 			{
@@ -295,12 +287,10 @@ void UAdditiveTransformSectionSpec::Define()
 					return;
 				}
 				AddMessage(FString::Printf(TEXT("Reloaded sequence, frame %d: L=%s R=%s"), Frame, *Location.ToString(), *Rotation.ToString()));
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Location.X is the saved base"), Frame), Location.X, BaseLocation.X, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Location.Y is the saved base"), Frame), Location.Y, BaseLocation.Y, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Location.Z is the saved base"), Frame), Location.Z, BaseLocation.Z, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Rotation.X (Roll) is the saved base"), Frame), Rotation.Roll, BaseRotation.Roll, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Rotation.Y (Pitch) is the saved base"), Frame), Rotation.Pitch, BaseRotation.Pitch, Tolerance);
-				AssertEqual_Float(FString::Printf(TEXT("After the reload, frame %d Rotation.Z (Yaw) is the saved base"), Frame), Rotation.Yaw, BaseRotation.Yaw, Tolerance);
+				AssertTrue(FString::Printf(TEXT("After the reload, frame %d location is the saved base %s (got %s)"), Frame, *DescribeVector(BaseLocation), *DescribeVector(Location)),
+					Location.Equals(BaseLocation, Tolerance));
+				AssertTrue(FString::Printf(TEXT("After the reload, frame %d rotation is the saved base %s (got %s)"), Frame, *BaseRotation.ToString(), *Rotation.ToString()),
+					Rotation.Equals(BaseRotation, Tolerance));
 			}
 		});
 	});

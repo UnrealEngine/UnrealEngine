@@ -54,12 +54,6 @@ namespace UE::SequencerTests::StaticMeshActor
 	constexpr float AngleTolerance = 0.01f;
 	constexpr float ScaleTolerance = 0.001f;
 
-	/** "X=1.000 Y=2.000 Z=3.000", for messages. */
-	FString DescribeVector(const FVector& Vector)
-	{
-		return FString::Printf(TEXT("X=%.3f Y=%.3f Z=%.3f"), Vector.X, Vector.Y, Vector.Z);
-	}
-
 	int32 CountBindings(const UMovieScene* MovieScene)
 	{
 		return MovieScene->GetBindings().Num();
