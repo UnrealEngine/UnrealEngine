@@ -44,6 +44,14 @@
 		{
 			"Name": "PhysicsControl",
 			"Enabled": true
+		},
+		{
+			"Name": "MarkingMenus",
+			"Enabled": true
+		},
+		{
+			"Name": "AnimMarkingMenus",
+			"Enabled": true
 		}
 	],
 	"Modules": [

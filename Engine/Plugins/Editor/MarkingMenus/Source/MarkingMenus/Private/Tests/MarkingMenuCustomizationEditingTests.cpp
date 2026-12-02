@@ -782,6 +782,7 @@ bool FMarkingMenuEditingRevertToDefaultsTest::RunTest(const FString& Parameters)
 	Editing::AddCustomMenu(*Settings, "MarkingMenusTest.Provider");
 	Editing::PlaceEntry(*Settings, "M", "Up", EMarkingMenuSlot::E);
 	Editing::SetTriggerEnabled(*Settings, "MarkingMenusTest.Trigger", false);
+	Settings->bEnableMarkingMenus = false;
 	Settings->HoldDelaySeconds = 0.5f;
 	Settings->DeadZone = 20.0f;
 	Settings->SelectionRadius = 50.0f;
@@ -791,6 +792,7 @@ bool FMarkingMenuEditingRevertToDefaultsTest::RunTest(const FString& Parameters)
 
 	Editing::RevertToDefaults(*Settings);
 
+	TestTrue(TEXT("Marking menus are turned back on"), Settings->bEnableMarkingMenus);
 	TestTrue(TEXT("No custom menus"), Settings->CustomMenus.IsEmpty());
 	TestTrue(TEXT("No customizations"), Settings->Menus.IsEmpty());
 	TestTrue(TEXT("No trigger overrides"), Settings->Triggers.IsEmpty());

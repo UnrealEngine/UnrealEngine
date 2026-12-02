@@ -390,6 +390,7 @@ namespace UE::MarkingMenus::Private::Editing
 
 	void RevertToDefaults(UMarkingMenuUserSettings& InOutSettings)
 	{
+		InOutSettings.bEnableMarkingMenus = true;
 		InOutSettings.Menus.Empty();
 		InOutSettings.Triggers.Empty();
 		InOutSettings.CustomMenus.Empty();
