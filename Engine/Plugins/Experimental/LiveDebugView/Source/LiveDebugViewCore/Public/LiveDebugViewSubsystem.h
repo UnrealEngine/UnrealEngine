@@ -53,6 +53,9 @@ public:
 	/** Whether an agent transport is serving this process; while it is, clients auto-connect to their server. */
 	static LIVEDEBUGVIEWCORE_API TDelegate<bool()>& OnIsAgentTransportServing();
 
+	/** How long a client keeps a forwarded reply after it arrives for get_response to collect. */
+	static constexpr double CompletedResponseLifetimeSeconds = 60.0;
+
 	struct FSubmitResult
 	{
 		enum class EStatus : uint8

@@ -54,7 +54,6 @@ TAutoConsoleVariable<bool> CVarAutoConnect(
 constexpr double ConnectTimeoutSeconds = 3.0;
 constexpr double FirstConnectRetrySeconds = 10.0;
 constexpr double MaxConnectRetrySeconds = 60.0;
-constexpr double CompletedResponseLifetimeSeconds = 60.0;
 constexpr int32 MaxCompletedResponses = 64;
 
 /** Most views and trackers one world keeps, whoever added them. */
@@ -489,7 +488,7 @@ ULiveDebugViewSubsystem::FSubmitResult ULiveDebugViewSubsystem::HandleGetRespons
 	}
 	if (!bKnown)
 	{
-		Result.Response = UE::LiveDebugView::MakeErrorResponse(FString::Printf(TEXT("No forwarded request %d (already collected, or never sent from this client)"), RequestId));
+		Result.Response = UE::LiveDebugView::MakeErrorResponse(FString::Printf(TEXT("No forwarded request %d (already collected, expired, or never sent from this client)"), RequestId));
 		return Result;
 	}
 
@@ -879,7 +878,7 @@ void ULiveDebugViewSubsystem::PruneCompletedResponses()
 {
 	using namespace UE::LiveDebugView;
 
-	const double ExpiredBefore = FPlatformTime::Seconds() - Private::CompletedResponseLifetimeSeconds;
+	const double ExpiredBefore = FPlatformTime::Seconds() - CompletedResponseLifetimeSeconds;
 	for (auto It = CompletedResponses.CreateIterator(); It; ++It)
 	{
 		if (It->Value.ReceivedTime < ExpiredBefore)

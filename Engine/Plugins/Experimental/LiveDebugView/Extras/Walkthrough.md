@@ -224,8 +224,8 @@ A client also connects on its own (`WantsAutoConnect`) while `LiveDebugView.Auto
 The MCP tool hides the retry and the pending id. It pins the world's subsystem when the call is submitted, so retries
 and polls never move to another world, then resubmits while connecting and polls `get_response` on a core ticker until
 the reply arrives. Ticks are skipped while an editor slow task or a modal window is up, the same check the MCP server
-makes. Only if the reply takes over 15 s (`ForwardedReplyWaitSeconds`) does it return the pending id, recorded against
-the MCP session so another session's `get_response` can't collect it.
+makes. Only if the reply takes over 15 s (`ForwardedReplyWaitSeconds`) does it return the pending id. Any MCP session on
+that client can collect it (each `ldv.py` run is a new session), and collecting consumes the reply.
 
 On the server, `ALiveDebugViewReplicator::ServerRequest` runs the request as that player only if all of these hold:
 

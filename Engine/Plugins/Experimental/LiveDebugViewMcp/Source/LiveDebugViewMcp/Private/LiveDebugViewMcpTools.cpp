@@ -72,7 +72,7 @@ const TArray<FToolDefinition>& GetToolDefinitions()
 			{ TEXT("Spec"), EParamType::JsonObject, true, TEXT("Tracker spec: {\"id\", \"select\", \"let\", \"window_s\", \"rate_hz\", \"metrics\": [...], \"computed\": [...], \"table\": {...}}.") } } },
 		{ TEXT("get_stats"), TEXT("Get every stat for every row of a tracker, plus totals."), true, {
 			{ TEXT("Id"), EParamType::String, true, TEXT("The tracker's id.") } } },
-		{ TEXT("get_response"), TEXT("Collect the reply to a request this client forwarded to its server, when a tool returned {\"pending\": id} because the server took too long."), true, {
+		{ TEXT("get_response"), TEXT("Collect the reply to a request this client forwarded to its server, when a tool returned {\"pending\": id} because the server took too long. Any MCP session on this client can collect it; collecting consumes the reply, and an uncollected reply expires 60 s after it arrives."), false, {
 			{ TEXT("Id"), EParamType::Integer, true, TEXT("The pending id the tool returned.") } } },
 		{ TEXT("connect"), TEXT("Client only: ask the server for a Live Debug View replicator now, so server views show before the first request."), false, {} }
 	};
@@ -150,9 +150,10 @@ add_tracker spec (stats over time, drawn as a live table with a TOTAL row):
 networked games:
   Talk to your own client's MCP server. When it is connected to a server running Live Debug View, every tool is forwarded
   to the server and waits for the reply, including while the client first asks the server for a replicator. A reply slower
-  than 15 s returns {"pending": id} instead: collect it with debugview_get_response. Servers only accept players allowed
-  cheats, and only while LiveDebugView.AllowClientRequests is on (the default). The server evaluates with full data (AI
-  controllers included) and replicates drawing to you. Views and trackers you add this way are private to you, $Viewer is your
+  than 15 s returns {"pending": id} instead: collect it with debugview_get_response, from any MCP session, within 60 s of
+  the reply arriving (collecting consumes it). Servers only accept players allowed cheats, and only while
+  LiveDebugView.AllowClientRequests is on (the default). The server evaluates with full data (AI controllers included) and
+  replicates drawing to you. Views and trackers you add this way are private to you, $Viewer is your
   pawn, and clear_views only removes yours. Set LiveDebugView.EvaluateOnClient 1 to evaluate on the client instead.
   At most 4 forwarded requests in flight per player; extra ones get a busy error. If a connect times out the client asks
   again with back-off (10 s doubling to 60 s); not_forwarded_because says when.
@@ -301,25 +302,6 @@ struct FPendingCall
 	TWeakObjectPtr<ULiveDebugViewSubsystem> Subsystem;
 };
 
-/** Pending ids handed to MCP sessions, oldest first, so get_response only collects a reply for the session it belongs to. */
-TArray<TPair<int32, FString>> PendingIdSessions;
-
-/** About as many as the subsystem keeps uncollected replies for. */
-constexpr int32 MaxPendingIdSessions = 64;
-
-int32 GetPendingIdParam(const FJsonObject& Params)
-{
-	int32 PendingId = INDEX_NONE;
-	Params.TryGetNumberField(TEXT("Id"), PendingId);
-	return PendingId;
-}
-
-const FString* FindPendingIdSession(int32 PendingId)
-{
-	const TPair<int32, FString>* Found = PendingIdSessions.FindByPredicate([PendingId](const TPair<int32, FString>& Entry) { return Entry.Key == PendingId; });
-	return Found != nullptr ? &Found->Value : nullptr;
-}
-
 class FOperationTool final : public IModelContextProtocolTool
 {
 public:
@@ -376,16 +358,6 @@ public:
 			return;
 		}
 
-		if (IsGetResponse())
-		{
-			const FString* Owner = FindPendingIdSession(GetPendingIdParam(*Params));
-			if (Owner != nullptr && *Owner != RequestId.SessionId)
-			{
-				OnComplete(MakeErrorToolResult(TEXT("That pending reply belongs to another MCP session")));
-				return;
-			}
-		}
-
 		const TSharedRef<FPendingCall> Call = MakeShared<FPendingCall>();
 		Call->RequestId = RequestId;
 		Call->Params = Params;
@@ -438,17 +410,12 @@ private:
 		return false;
 	}
 
-	/** Matches the MCP server's own modal and slow-task check (FModelContextProtocolServer::IsExecutionBlockedByModalOrSlowTask). */
+	/** Same slow-task test as FModelContextProtocolServer::IsExecutionBlockedByModalOrSlowTask; the modal test approximates its bIsTickingDuringModalLoop with an active Slate modal window. */
 	static bool IsExecutionBlocked()
 	{
 		const bool bInEditorSlowTask = GIsEditor && !IsRunningCommandlet() && FSlowTask::IsInSlowTask();
 		const bool bInModal = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetActiveModalWindow().IsValid();
 		return bInEditorSlowTask || bInModal;
-	}
-
-	bool IsGetResponse() const
-	{
-		return FCString::Strcmp(Definition.Operation, TEXT("get_response")) == 0;
 	}
 
 	/** Submits the call, or polls for its forwarded reply; true once OnComplete has been called. */
@@ -477,11 +444,6 @@ private:
 
 		if (Result.Status == EStatus::Done)
 		{
-			if (IsGetResponse())
-			{
-				const int32 CollectedId = GetPendingIdParam(*Call.Params);
-				PendingIdSessions.RemoveAll([CollectedId](const TPair<int32, FString>& Entry) { return Entry.Key == CollectedId; });
-			}
 			Call.OnComplete(MakeToolResult(*Result.Response));
 			return true;
 		}
@@ -499,15 +461,10 @@ private:
 			Call.OnComplete(MakeToolResult(*Result.Response));
 			return true;
 		}
-		PendingIdSessions.Emplace(Call.PendingId, Call.RequestId.SessionId);
-		if (PendingIdSessions.Num() > MaxPendingIdSessions)
-		{
-			PendingIdSessions.RemoveAt(0);
-		}
 		const TSharedRef<FJsonObject> Pending = MakeShared<FJsonObject>();
 		Pending->SetBoolField(TEXT("ok"), true);
 		Pending->SetNumberField(TEXT("pending"), Call.PendingId);
-		Pending->SetStringField(TEXT("note"), FString::Printf(TEXT("The server hasn't replied within %.0f s; collect the reply with debugview_get_response"), ForwardedReplyWaitSeconds));
+		Pending->SetStringField(TEXT("note"), FString::Printf(TEXT("The server hasn't replied within %.0f s; collect the reply with debugview_get_response within %.0f s of it arriving"), ForwardedReplyWaitSeconds, ULiveDebugViewSubsystem::CompletedResponseLifetimeSeconds));
 		Call.OnComplete(MakeToolResult(*Pending));
 		return true;
 	}
