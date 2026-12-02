@@ -226,10 +226,12 @@
 			
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" />
-			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Win64/LiveLinkHub.target" With="#UnrealEditor Win64"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
 			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Win64" Tag="#UnrealEditor Win64" Arguments="-precompile $(ExtraCompileArgs) $(Win64NoPCHArg) $(VS2022Arg)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
+			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Win64/LiveLinkHub.target" With="#UnrealEditor Win64"/>
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Win64/UnrealCanvasApp.target" With="#UnrealEditor Win64"/>
 
 			<Do If="$(EmbedSrcSrvInfo)">
@@ -280,10 +282,12 @@
 
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" />
-			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
 			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Mac" Tag="#UnrealEditor Mac" Arguments="-precompile -EnableDSYM $(ExtraCompileArgsMac) $(MacArchitectureArg)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
+			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Mac/LiveLinkHub.target" With="#UnrealEditor Mac"/>
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Mac/UnrealCanvasApp.target" With="#UnrealEditor Mac"/>
 
 			<Property Name="UnrealEditorExceptions" Value=""/>
@@ -323,10 +327,12 @@
 
 			<!-- Note: We compile LiveLinkHub here because we share a modular build environment with the editor. This drastically reduces its build time and prevents having duplicate files in the MakeInstalledBuild step. -->
 			<Compile Target="LiveLinkHub" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" />
-			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Linux/LiveLinkHub.target" With="#UnrealEditor Linux"/>
 
 			<!-- UnrealCanvasApp shares the editor's modular build environment the same way. Its post-build step copies the receipt into the app's project Binaries folder, where startup reads the enabled plugins. -->
 			<Compile Target="UnrealCanvasApp" Configuration="Development" Platform="Linux" Tag="#UnrealEditor Linux" Arguments="-precompile $(ExtraCompileArgs)" Clean="false" />
+
+			<!-- Keep the Tags below every Compile. Any other task ends the batch, and a target built in a separate UBT call can stamp a new BuildId on only the manifests it owns, leaving the rest stale (UE-418855). -->
+			<Tag Files="Engine/Source/Programs/LiveLinkHub/Binaries/Linux/LiveLinkHub.target" With="#UnrealEditor Linux"/>
 			<Tag Files="Engine/Source/Programs/UnrealCanvasApp/Binaries/Linux/UnrealCanvasApp.target" With="#UnrealEditor Linux"/>
 
 			<Tag Files="#UnrealEditor Linux" Filter="$(LinuxStripFilter)" With="#UnrealEditor Linux Unstripped"/>
