@@ -436,8 +436,32 @@ void FTaskGraphProfilerManager::GetRelationsOnCriticalPath(const TraceServices::
 			return;
 		}
 
-		GetRelationsOnCriticalPathAscendingRec(Task, TasksProvider, Relations);
-		GetRelationsOnCriticalPathDescendingRec(Task, TasksProvider, Relations);
+		auto AddChainRelation = [this, &Relations](const TraceServices::FTaskInfo* SourceTask, const TraceServices::FTaskInfo* TargetTask)
+		{
+			FTaskGraphRelation& NewRelation = Relations.Emplace_GetRef(SourceTask->FinishedTimestamp, SourceTask->StartedThreadId, TargetTask->StartedTimestamp, TargetTask->StartedThreadId, ETaskEventType::CriticalPath);
+			NewRelation.SetSourceDepth(GetDepthOfTaskExecution(SourceTask->StartedTimestamp, SourceTask->FinishedTimestamp, SourceTask->StartedThreadId));
+			NewRelation.SetTargetDepth(GetDepthOfTaskExecution(TargetTask->StartedTimestamp, TargetTask->FinishedTimestamp, TargetTask->StartedThreadId));
+		};
+
+		TArray<const TraceServices::FTaskInfo*> Chain;
+		GetCriticalPathPrerequisiteChain(*Task, *TasksProvider, Chain);
+
+		const TraceServices::FTaskInfo* FirstTask = Chain.Last();
+		FTaskGraphRelation& FirstRelation = Relations.Emplace_GetRef(FirstTask->CreatedTimestamp, FirstTask->CreatedThreadId, FirstTask->StartedTimestamp, FirstTask->StartedThreadId, ETaskEventType::CriticalPath);
+		FirstRelation.SetTargetDepth(GetDepthOfTaskExecution(FirstTask->StartedTimestamp, FirstTask->FinishedTimestamp, FirstTask->StartedThreadId));
+
+		for (int32 ChainIndex = Chain.Num() - 1; ChainIndex > 0; --ChainIndex)
+		{
+			AddChainRelation(Chain[ChainIndex], Chain[ChainIndex - 1]);
+		}
+
+		Chain.Reset();
+		GetCriticalPathSubsequentChain(*Task, *TasksProvider, Chain);
+
+		for (int32 ChainIndex = Chain.Num() - 1; ChainIndex > 0; --ChainIndex)
+		{
+			AddChainRelation(Chain[ChainIndex - 1], Chain[ChainIndex]);
+		}
 	}
 
 	for (FTaskGraphRelation& Relation : Relations)
@@ -731,104 +755,88 @@ int32 FTaskGraphProfilerManager::GetDepthOfTaskExecution(double TaskStartedTime,
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-double FTaskGraphProfilerManager::GetRelationsOnCriticalPathAscendingRec(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, TArray<FTaskGraphRelation>& Relations)
+namespace Private
 {
-	double MaxChainDuration = 0;
-	int32 InitialRelationNum = Relations.Num();
-	const TraceServices::FTaskInfo* NextTaskInChain = nullptr;
 
-	if (Task->Prerequisites.Num() > 0)
+static void GetCriticalPathChain(const TraceServices::FTaskInfo& Task, const TraceServices::ITasksProvider& TasksProvider, TArray<TraceServices::FTaskInfo::FRelationInfo> TraceServices::FTaskInfo::* Relatives, TArray<const TraceServices::FTaskInfo*>& OutChain)
+{
+	struct FSolvedTask
 	{
-		TArray<FTaskGraphRelation> AscendingRelations;
+		double ChainDuration = 0.0;
+		const TraceServices::FTaskInfo* NextTaskInChain = nullptr;
+		bool bIsSolved = false;
+	};
 
-		for (const TraceServices::FTaskInfo::FRelationInfo& PrerequisiteTaskRelation : Task->Prerequisites)
+	struct FPendingTask
+	{
+		const TraceServices::FTaskInfo* Task = nullptr;
+		int32 RelativeIndex = 0;
+		double MaxChainDuration = 0.0;
+		const TraceServices::FTaskInfo* NextTaskInChain = nullptr;
+	};
+
+	TMap<const TraceServices::FTaskInfo*, FSolvedTask> SolvedTasks;
+	TArray<FPendingTask> PendingTasks;
+
+	SolvedTasks.Add(&Task);
+	PendingTasks.Add({ &Task });
+
+	while (PendingTasks.Num() > 0)
+	{
+		FPendingTask& Pending = PendingTasks.Last();
+		const TArray<TraceServices::FTaskInfo::FRelationInfo>& Relations = Pending.Task->*Relatives;
+
+		if (Pending.RelativeIndex < Relations.Num())
 		{
-			const TraceServices::FTaskInfo* PrerequisiteTaskInfo = TasksProvider->TryGetTask(PrerequisiteTaskRelation.RelativeId);
-			if (PrerequisiteTaskInfo != nullptr)
+			const TraceServices::FTaskInfo* RelativeTask = TasksProvider.TryGetTask(Relations[Pending.RelativeIndex].RelativeId);
+			if (RelativeTask != nullptr)
 			{
-				double ChainDuration = GetRelationsOnCriticalPathAscendingRec(PrerequisiteTaskInfo, TasksProvider, AscendingRelations);
-				if (ChainDuration > MaxChainDuration)
+				const FSolvedTask* Solved = SolvedTasks.Find(RelativeTask);
+				if (Solved == nullptr)
 				{
-					MaxChainDuration = ChainDuration;
-					NextTaskInChain = PrerequisiteTaskInfo;
-					// Remove the relations from the shorter branch.
-					if (Relations.Num() > InitialRelationNum)
-					{
-						Relations.RemoveAt(InitialRelationNum, Relations.Num() - InitialRelationNum, EAllowShrinking::No);
-					}
-
-					Relations.Append(AscendingRelations);
+					SolvedTasks.Add(RelativeTask);
+					PendingTasks.Add({ RelativeTask });
+					continue;
 				}
-				AscendingRelations.Empty(AscendingRelations.Max());
+
+				if (Solved->bIsSolved && Solved->ChainDuration > Pending.MaxChainDuration)
+				{
+					Pending.MaxChainDuration = Solved->ChainDuration;
+					Pending.NextTaskInChain = RelativeTask;
+				}
 			}
+			++Pending.RelativeIndex;
+		}
+		else
+		{
+			FSolvedTask& Solved = SolvedTasks.FindChecked(Pending.Task);
+			Solved.ChainDuration = Pending.MaxChainDuration + (Pending.Task->FinishedTimestamp - Pending.Task->StartedTimestamp);
+			Solved.NextTaskInChain = Pending.NextTaskInChain;
+			Solved.bIsSolved = true;
+			PendingTasks.Pop(EAllowShrinking::No);
 		}
 	}
 
-	if (NextTaskInChain)
+	for (const TraceServices::FTaskInfo* ChainTask = &Task; ChainTask != nullptr; ChainTask = SolvedTasks.FindChecked(ChainTask).NextTaskInChain)
 	{
-		int32 SourceDepth = GetDepthOfTaskExecution(NextTaskInChain->StartedTimestamp, NextTaskInChain->FinishedTimestamp, NextTaskInChain->StartedThreadId);
-		int32 TargetDepth = GetDepthOfTaskExecution(Task->StartedTimestamp, Task->FinishedTimestamp, Task->StartedThreadId);
-		FTaskGraphRelation& NewRelation = Relations.Emplace_GetRef(NextTaskInChain->FinishedTimestamp, NextTaskInChain->StartedThreadId, Task->StartedTimestamp, Task->StartedThreadId, ETaskEventType::CriticalPath);
-		NewRelation.SetSourceDepth(SourceDepth);
-		NewRelation.SetTargetDepth(TargetDepth);
+		OutChain.Add(ChainTask);
 	}
-	else
-	{
-		int32 TargetDepth = GetDepthOfTaskExecution(Task->StartedTimestamp, Task->FinishedTimestamp, Task->StartedThreadId);
-		FTaskGraphRelation& NewRelation = Relations.Emplace_GetRef(Task->CreatedTimestamp, Task->CreatedThreadId, Task->StartedTimestamp, Task->StartedThreadId, ETaskEventType::CriticalPath);
-		NewRelation.SetTargetDepth(TargetDepth);
-	}
+}
 
-	double TaskDuration = Task->FinishedTimestamp - Task->StartedTimestamp;
-	return MaxChainDuration + TaskDuration;
+} // namespace Private
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTaskGraphProfilerManager::GetCriticalPathPrerequisiteChain(const TraceServices::FTaskInfo& Task, const TraceServices::ITasksProvider& TasksProvider, TArray<const TraceServices::FTaskInfo*>& OutChain)
+{
+	Private::GetCriticalPathChain(Task, TasksProvider, &TraceServices::FTaskInfo::Prerequisites, OutChain);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-double FTaskGraphProfilerManager::GetRelationsOnCriticalPathDescendingRec(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, TArray<FTaskGraphRelation>& Relations)
+void FTaskGraphProfilerManager::GetCriticalPathSubsequentChain(const TraceServices::FTaskInfo& Task, const TraceServices::ITasksProvider& TasksProvider, TArray<const TraceServices::FTaskInfo*>& OutChain)
 {
-	double MaxChainDuration = 0;
-	const TraceServices::FTaskInfo* NextTaskInChain = nullptr;
-	int32 InitialRelationNum = Relations.Num();
-
-	if (Task->Subsequents.Num() > 0)
-	{
-		TArray<FTaskGraphRelation> DescendingRelations;
-
-		for (const TraceServices::FTaskInfo::FRelationInfo& SubsequentTaskRelation : Task->Subsequents)
-		{
-			const TraceServices::FTaskInfo* SubsequentTaskInfo = TasksProvider->TryGetTask(SubsequentTaskRelation.RelativeId);
-			if (SubsequentTaskInfo != nullptr)
-			{
-				double ChainDuration = GetRelationsOnCriticalPathDescendingRec(SubsequentTaskInfo, TasksProvider, DescendingRelations);
-				if (ChainDuration > MaxChainDuration)
-				{
-					MaxChainDuration = ChainDuration;
-					NextTaskInChain = SubsequentTaskInfo;
-					// Remove the relations from the shorter branch.
-					if (Relations.Num() > InitialRelationNum)
-					{
-						Relations.RemoveAt(InitialRelationNum, Relations.Num() - InitialRelationNum, EAllowShrinking::No);
-					}
-
-					Relations.Append(DescendingRelations);
-				}
-				DescendingRelations.Empty(DescendingRelations.Max());
-			}
-		}
-	}
-
-	if (NextTaskInChain)
-	{
-		int32 SourceDepth = GetDepthOfTaskExecution(Task->StartedTimestamp, Task->FinishedTimestamp, Task->StartedThreadId);
-		int32 TargetDepth = GetDepthOfTaskExecution(NextTaskInChain->StartedTimestamp, NextTaskInChain->FinishedTimestamp, NextTaskInChain->StartedThreadId);
-		FTaskGraphRelation& NewRelation = Relations.Emplace_GetRef(FTaskGraphRelation(Task->FinishedTimestamp, Task->StartedThreadId, NextTaskInChain->StartedTimestamp, NextTaskInChain->StartedThreadId, ETaskEventType::CriticalPath));
-		NewRelation.SetSourceDepth(SourceDepth);
-		NewRelation.SetTargetDepth(TargetDepth);
-	}
-
-	double TaskDuration = Task->FinishedTimestamp - Task->StartedTimestamp;
-	return MaxChainDuration + TaskDuration;
+	Private::GetCriticalPathChain(Task, TasksProvider, &TraceServices::FTaskInfo::Subsequents, OutChain);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

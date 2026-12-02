@@ -32,7 +32,6 @@ namespace UE::Insights::TimingProfiler
 namespace UE::Insights::TaskGraphProfiler
 {
 
-class FTaskGraphRelation;
 class FTaskTimingSharedState;
 class STaskTableTreeView;
 
@@ -144,6 +143,9 @@ public:
 
 	int32 GetDepthOfTaskExecution(double TaskStartedTime, double TaskFinishedTime, uint32 ThreadId);
 
+	static void GetCriticalPathPrerequisiteChain(const TraceServices::FTaskInfo& Task, const TraceServices::ITasksProvider& TasksProvider, TArray<const TraceServices::FTaskInfo*>& OutChain);
+	static void GetCriticalPathSubsequentChain(const TraceServices::FTaskInfo& Task, const TraceServices::ITasksProvider& TasksProvider, TArray<const TraceServices::FTaskInfo*>& OutChain);
+
 	void SelectTaskInTaskTable(TaskTrace::FId);
 
 	void RegisterOnWindowClosedEventHandle();
@@ -161,9 +163,6 @@ private:
 	void GetSingleTaskTransitions(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, const FThreadTrackEvent* InSelectedEvent);
 	void GetSingleTaskConnections(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, const FThreadTrackEvent* InSelectedEvent);
 	void GetRelationsOnCriticalPath(const TraceServices::FTaskInfo* Task);
-
-	double GetRelationsOnCriticalPathAscendingRec(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, TArray<FTaskGraphRelation>& Relations);
-	double GetRelationsOnCriticalPathDescendingRec(const TraceServices::FTaskInfo* Task, const TraceServices::ITasksProvider* TasksProvider, TArray<FTaskGraphRelation>& Relations);
 
 	void InitializeColorCode();
 	int32 GetRelationDisplayDepth(TSharedPtr<const TimingProfiler::FThreadTimingTrack> Track, double Time, int32 KnownDepth);

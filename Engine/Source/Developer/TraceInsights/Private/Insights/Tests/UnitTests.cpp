@@ -13,8 +13,10 @@
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingFlat.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
+#include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestUtils.h"
 #include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
+#include "TraceServices/Model/TasksProfiler.h"
 
 namespace UE::Insights::Automation
 {
@@ -794,6 +796,184 @@ bool FObjectGroupingCategoryBreakdownTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A group-only category"), Breakdown[2].Category, FString(TEXT("Sound Wave")));
 	TestEqual(TEXT("A group-only category: size"), Breakdown[2].MemorySize, int64(50));
 	TestEqual(TEXT("A group-only category: all from the group"), Breakdown[2].UsedContentMemorySize, int64(50));
+
+	return true;
+}
+
+class FCriticalPathTestTasksProvider : public TraceServices::ITasksProvider
+{
+public:
+	TaskTrace::FId AddTask(double StartedTimestamp, double FinishedTimestamp)
+	{
+		TraceServices::FTaskInfo& Task = Tasks.AddDefaulted_GetRef();
+		Task.Id = TaskTrace::FId(Tasks.Num() - 1);
+		Task.CreatedTimestamp = StartedTimestamp;
+		Task.StartedTimestamp = StartedTimestamp;
+		Task.FinishedTimestamp = FinishedTimestamp;
+		return Task.Id;
+	}
+
+	void AddDependency(TaskTrace::FId PrerequisiteId, TaskTrace::FId SubsequentId)
+	{
+		Tasks[int32(SubsequentId)].Prerequisites.Emplace(PrerequisiteId, 0.0, 0);
+		Tasks[int32(PrerequisiteId)].Subsequents.Emplace(SubsequentId, 0.0, 0);
+	}
+
+	const TraceServices::FTaskInfo& GetTask(TaskTrace::FId TaskId) const
+	{
+		return Tasks[int32(TaskId)];
+	}
+
+	int64 GetNumLookups() const
+	{
+		return NumLookups;
+	}
+
+	void ResetNumLookups()
+	{
+		NumLookups = 0;
+	}
+
+	virtual const TraceServices::FTaskInfo* TryGetTask(uint32 ThreadId, double Timestamp) const override
+	{
+		return nullptr;
+	}
+
+	virtual const TraceServices::FTaskInfo* TryGetTask(TaskTrace::FId TaskId) const override
+	{
+		++NumLookups;
+		if (NumLookups > MaxNumLookups || TaskId >= TaskTrace::FId(Tasks.Num()))
+		{
+			return nullptr;
+		}
+		return &Tasks[int32(TaskId)];
+	}
+
+	virtual const TraceServices::FWaitingForTasks* TryGetWaiting(const TCHAR* TimerName, uint32 ThreadId, double Timestamp) const override
+	{
+		return nullptr;
+	}
+
+	virtual TArray<TaskTrace::FId> TryGetParallelForTasks(const TCHAR* TimerName, uint32 ThreadId, double StartTime, double EndTime) const override
+	{
+		return TArray<TaskTrace::FId>();
+	}
+
+	virtual int64 GetNumTasks() const override
+	{
+		return Tasks.Num();
+	}
+
+	virtual void EnumerateTasks(double StartTime, double EndTime, TraceServices::ETaskEnumerationOption EnumerationOption, TaskCallback Callback) const override
+	{
+	}
+
+private:
+	static constexpr int64 MaxNumLookups = 1000000;
+
+	TArray<TraceServices::FTaskInfo> Tasks;
+	mutable int64 NumLookups = 0;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTaskGraphCriticalPathTest, GetTraceInsightsUnitTestBaseName() + TEXT("TaskGraphCriticalPath"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FTaskGraphCriticalPathTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Insights::TaskGraphProfiler;
+
+	auto ChainToString = [](TConstArrayView<const TraceServices::FTaskInfo*> Chain)
+	{
+		TStringBuilder<256> Result;
+		for (const TraceServices::FTaskInfo* Task : Chain)
+		{
+			if (Result.Len() > 0)
+			{
+				Result << TEXT(',');
+			}
+			Result << Task->Id;
+		}
+		return FString(Result.ToView());
+	};
+
+	{
+		FCriticalPathTestTasksProvider Provider;
+		const TaskTrace::FId A = Provider.AddTask(0.0, 1.0);
+		const TaskTrace::FId B = Provider.AddTask(1.0, 6.0);
+		const TaskTrace::FId C = Provider.AddTask(1.0, 3.0);
+		const TaskTrace::FId D = Provider.AddTask(6.0, 7.0);
+		Provider.AddDependency(A, C);
+		Provider.AddDependency(A, B);
+		Provider.AddDependency(C, D);
+		Provider.AddDependency(B, D);
+
+		const TaskTrace::FId TiedFirst = Provider.AddTask(0.0, 1.0);
+		const TaskTrace::FId TiedSecond = Provider.AddTask(0.0, 1.0);
+		const TaskTrace::FId TiedJoin = Provider.AddTask(1.0, 2.0);
+		Provider.AddDependency(TiedFirst, TiedJoin);
+		Provider.AddDependency(TiedSecond, TiedJoin);
+
+		const TaskTrace::FId TiedFork = Provider.AddTask(0.0, 1.0);
+		const TaskTrace::FId TiedForkFirst = Provider.AddTask(1.0, 2.0);
+		const TaskTrace::FId TiedForkSecond = Provider.AddTask(1.0, 2.0);
+		Provider.AddDependency(TiedFork, TiedForkFirst);
+		Provider.AddDependency(TiedFork, TiedForkSecond);
+
+		TArray<const TraceServices::FTaskInfo*> Chain;
+		FTaskGraphProfilerManager::GetCriticalPathPrerequisiteChain(Provider.GetTask(D), Provider, Chain);
+		TestEqual(TEXT("The longer prerequisite wins even when listed second"), ChainToString(Chain), FString::Printf(TEXT("%llu,%llu,%llu"), D, B, A));
+
+		Chain.Reset();
+		FTaskGraphProfilerManager::GetCriticalPathSubsequentChain(Provider.GetTask(A), Provider, Chain);
+		TestEqual(TEXT("The longer subsequent wins even when listed second"), ChainToString(Chain), FString::Printf(TEXT("%llu,%llu,%llu"), A, B, D));
+
+		Chain.Reset();
+		FTaskGraphProfilerManager::GetCriticalPathPrerequisiteChain(Provider.GetTask(TiedJoin), Provider, Chain);
+		TestEqual(TEXT("The first prerequisite wins a tie"), ChainToString(Chain), FString::Printf(TEXT("%llu,%llu"), TiedJoin, TiedFirst));
+
+		Chain.Reset();
+		FTaskGraphProfilerManager::GetCriticalPathSubsequentChain(Provider.GetTask(TiedFork), Provider, Chain);
+		TestEqual(TEXT("The first subsequent wins a tie"), ChainToString(Chain), FString::Printf(TEXT("%llu,%llu"), TiedFork, TiedForkFirst));
+
+		Chain.Reset();
+		FTaskGraphProfilerManager::GetCriticalPathPrerequisiteChain(Provider.GetTask(A), Provider, Chain);
+		TestEqual(TEXT("A task with no prerequisites is its own chain"), ChainToString(Chain), FString::Printf(TEXT("%llu"), A));
+	}
+
+	{
+		constexpr int32 NumLayers = 40;
+		constexpr int32 LayerWidth = 2;
+
+		FCriticalPathTestTasksProvider Provider;
+		int32 NumDependencies = 0;
+		for (int32 Layer = 0; Layer < NumLayers; ++Layer)
+		{
+			for (int32 Column = 0; Column < LayerWidth; ++Column)
+			{
+				const TaskTrace::FId TaskId = Provider.AddTask(double(Layer), double(Layer + 1));
+				if (Layer > 0)
+				{
+					for (int32 PrerequisiteColumn = 0; PrerequisiteColumn < LayerWidth; ++PrerequisiteColumn)
+					{
+						Provider.AddDependency(TaskTrace::FId((Layer - 1) * LayerWidth + PrerequisiteColumn), TaskId);
+						++NumDependencies;
+					}
+				}
+			}
+		}
+
+		const int64 MaxExpectedLookups = 4 * (Provider.GetNumTasks() + NumDependencies);
+
+		TArray<const TraceServices::FTaskInfo*> Chain;
+		FTaskGraphProfilerManager::GetCriticalPathPrerequisiteChain(Provider.GetTask(TaskTrace::FId((NumLayers - 1) * LayerWidth)), Provider, Chain);
+		TestTrue(FString::Printf(TEXT("Prerequisite search on a %d-layer lattice looks up each task a bounded number of times (%lld lookups, at most %lld expected)"), NumLayers, Provider.GetNumLookups(), MaxExpectedLookups), Provider.GetNumLookups() <= MaxExpectedLookups);
+		TestEqual(TEXT("Prerequisite chain spans every layer"), Chain.Num(), NumLayers);
+
+		Provider.ResetNumLookups();
+		Chain.Reset();
+		FTaskGraphProfilerManager::GetCriticalPathSubsequentChain(Provider.GetTask(0), Provider, Chain);
+		TestTrue(FString::Printf(TEXT("Subsequent search on a %d-layer lattice looks up each task a bounded number of times (%lld lookups, at most %lld expected)"), NumLayers, Provider.GetNumLookups(), MaxExpectedLookups), Provider.GetNumLookups() <= MaxExpectedLookups);
+		TestEqual(TEXT("Subsequent chain spans every layer"), Chain.Num(), NumLayers);
+	}
 
 	return true;
 }
