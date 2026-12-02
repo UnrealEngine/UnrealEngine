@@ -42,27 +42,41 @@ struct FQueryAchievementDefinitionsHelper : public FTestPipeline::FStep
 			AchievementsInterface->QueryAchievementDefinitions(MoveTemp(HelperParams.OpParams))
 			.OnComplete([this](const ResultType& Result)
 			{
-				State = EState::Done;
+				// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+				// throw through them and abort the process. Tick REQUIREs the recorded result instead.
 				if (!HelperParams.ExpectedError.IsSet())
 				{
-					REQUIRE_OP(Result);
+					CHECK_OP(Result);
+					bResultAsExpected = Result.IsOk();
 				}
 				else
 				{
-					const UE::Online::FOnlineError* ErrorValue = Result.TryGetErrorValue();
-					REQUIRE(ErrorValue != nullptr);
-					REQUIRE(*ErrorValue == HelperParams.ExpectedError->GetErrorValue());
+					const UE::Online::FOnlineError* ErrorValuePtr = Result.TryGetErrorValue();
+					CHECK(ErrorValuePtr != nullptr);
+					if (ErrorValuePtr != nullptr)
+					{
+						CHECK(*ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue());
+						bResultAsExpected = *ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue();
+					}
 				}
+				// Last, after the result is recorded (as UnlockAchievementsHelper does).
+				State = EState::Done;
 			});
 			break;
 		}
 		}
 
-		return State == EState::Done ? EContinuance::Done : EContinuance::ContinueStepping;
+		if (State == EState::Done)
+		{
+			REQUIRE(bResultAsExpected);
+			return EContinuance::Done;
+		}
+		return EContinuance::ContinueStepping;
 	}
 
 protected:
 	FHelperParams HelperParams;
+	bool bResultAsExpected = false;
 
 	UE::Online::IAchievementsPtr AchievementsInterface = nullptr;
 };

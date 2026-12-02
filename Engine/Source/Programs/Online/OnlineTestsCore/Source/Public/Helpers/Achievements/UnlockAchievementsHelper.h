@@ -49,15 +49,22 @@ struct FUnlockAchievementsHelper : public FTestPipeline::FStep
 			.OnComplete([this](const ResultType& Result)
 			{
 				CHECK(State == EState::Called);
+				// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+				// throw through them and abort the process. Tick REQUIREs the recorded result instead.
 				if (!HelperParams.ExpectedError.IsSet())
 				{
-					REQUIRE_OP(Result);
+					CHECK_OP(Result);
+					bResultAsExpected = Result.IsOk();
 				}
 				else
 				{
-					const UE::Online::FOnlineError* ErrorValue = Result.TryGetErrorValue();
-					REQUIRE(ErrorValue != nullptr);
-					REQUIRE(*ErrorValue == HelperParams.ExpectedError->GetErrorValue());
+					const UE::Online::FOnlineError* ErrorValuePtr = Result.TryGetErrorValue();
+					CHECK(ErrorValuePtr != nullptr);
+					if (ErrorValuePtr != nullptr)
+					{
+						CHECK(*ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue());
+						bResultAsExpected = *ErrorValuePtr == HelperParams.ExpectedError->GetErrorValue();
+					}
 				}
 
 				State = Result.IsOk() && !bEventFired ? EState::AwaitEvent : EState::Done;
@@ -79,6 +86,8 @@ struct FUnlockAchievementsHelper : public FTestPipeline::FStep
 		case EState::Done:
 		{
 			EventHandle.Unbind();
+			REQUIRE(bResultAsExpected);
+			REQUIRE(bEventAsExpected);
 			return EContinuance::Done;
 		}
 		}
@@ -87,14 +96,18 @@ struct FUnlockAchievementsHelper : public FTestPipeline::FStep
 	}
 
 	void OnAchievementStateUpdated(const UE::Online::FAchievementStateUpdated& EventParams)
-	{	
+	{
+		// Broadcast from inside the implementation: CHECK and record, Tick REQUIREs it (see OnComplete above).
 		bEventFired = true;
 		const bool bExpectedIsActual = EventParams == ExpectedEventParams;
-		REQUIRE(bExpectedIsActual);
+		CHECK(bExpectedIsActual);
+		bEventAsExpected = bEventAsExpected && bExpectedIsActual;
 	}
 
 protected:
 	FHelperParams HelperParams;
+	bool bResultAsExpected = false;
+	bool bEventAsExpected = true;
 
 	UE::Online::FAchievementStateUpdated ExpectedEventParams;
 	UE::Online::FOnlineEventDelegateHandle EventHandle;
