@@ -160,6 +160,8 @@ struct FWindowsPlatformMisc
 		std::atomic_signal_fence(std::memory_order_seq_cst);
 	}
 
+	static CORE_API bool GetSHA256Signature(const void* Data, uint32 ByteSize, FSHA256Signature& OutSignature);
+
 	static CORE_API bool IsRemoteSession();
 
 	static CORE_API void SetUTF8Output();

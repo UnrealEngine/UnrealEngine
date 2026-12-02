@@ -77,8 +77,10 @@ THIRD_PARTY_INCLUDES_END
 
 #include "Microsoft/MicrosoftPlatformRandom.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
+	#include <bcrypt.h>
 	#include <Psapi.h>
 #include "Windows/HideWindowsPlatformTypes.h"
+#pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "wbemuuid.lib")
 
@@ -1515,6 +1517,22 @@ void FWindowsPlatformMisc::AsymmetricThreadFenceHeavy()
 bool FWindowsPlatformMisc::IsRemoteSession()
 {
 	return ::GetSystemMetrics(SM_REMOTESESSION) != 0;
+}
+
+bool FWindowsPlatformMisc::GetSHA256Signature(const void* Data, uint32 ByteSize, FSHA256Signature& OutSignature)
+{
+	const NTSTATUS Status = ::BCryptHash(
+		BCRYPT_SHA256_ALG_HANDLE,
+		nullptr, 0,
+		static_cast<PUCHAR>(const_cast<void*>(Data)), ByteSize,
+		OutSignature.Signature, UE_ARRAY_COUNT(OutSignature.Signature));
+	if (!BCRYPT_SUCCESS(Status))
+	{
+		UE_LOGF(LogWindows, Warning, "BCryptHash failed: 0x%08x", static_cast<uint32>(Status));
+		OutSignature = {};
+		return false;
+	}
+	return true;
 }
 
 void FWindowsPlatformMisc::SetUTF8Output()
