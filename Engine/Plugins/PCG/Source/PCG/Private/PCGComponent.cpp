@@ -2311,6 +2311,20 @@ void UPCGComponent::PreEditChange(FProperty* PropertyAboutToChange)
 			// Reset to the the editing mode we were in before entering GenerateAtRuntime mode.
 			SetEditingMode(PreviousEditingMode, SerializedEditingMode);
 		}
+		else
+		{
+			// When about to become runtime-managed, cancel any pending tasks since runtime components go through a different execution path.
+			if (CurrentRefreshTask != InvalidPCGTaskId || CurrentGenerationTask != InvalidPCGTaskId)
+			{
+				if (UPCGSubsystem* Subsystem = GetSubsystem())
+				{
+					Subsystem->CancelGeneration(this);
+				}
+
+				CurrentRefreshTask = InvalidPCGTaskId;
+				CurrentGenerationTask = InvalidPCGTaskId;
+			}
+		}
 	}
 	else if (PropName == GET_MEMBER_NAME_CHECKED(UPCGComponent, bIsComponentPartitioned))
 	{
