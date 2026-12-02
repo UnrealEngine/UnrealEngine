@@ -13,6 +13,56 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Misc/ScopeLock.h"
+
+namespace UE::Slate::Private
+{
+	/**
+	 * Brushes of FSlateStyleSet (BrushResources entries) that are shared with copies of the style set.
+	 * Counted whether or not they have a UObject, because FSlateBrush::SetResourceObject can change that before the style sets are destroyed.
+	 * Maps each shared brush to the number of style sets that own it in addition to the first one. A style set deletes an owned
+	 * brush only when no other style set still owns it, so copies are safe and keep the shallow-copy semantics (the copy and the
+	 * original return the same brush objects). Intentionally leaked so that static style sets can still be destroyed at exit.
+	 */
+	struct FSharedStyleSetBrushes
+	{
+		FCriticalSection Lock;
+		TMap<const FSlateBrush*, int32> AdditionalOwners;
+	};
+
+	static FSharedStyleSetBrushes& GetSharedStyleSetBrushes()
+	{
+		static FSharedStyleSetBrushes* Instance = new FSharedStyleSetBrushes();
+		return *Instance;
+	}
+
+	// The members of FSlateStyleSet, in order, so the static_assert below catches a member the hand-written copy constructor would skip.
+	// Builds without editor-only data have no padding here and catch every added member; editor builds can hide a small one in padding.
+	// Never instantiated.
+	struct FSlateStyleSetCopiedMembers : public ISlateStyle
+	{
+		FName StyleSetName;
+		FString ContentRootDir;
+		FString CoreContentRootDir;
+		TMap<FName, TSharedRef<FSlateWidgetStyle>> WidgetStyleValues;
+		TSet<FName> KnownWidgetStyles;
+		TMap<FName, float> FloatValues;
+		TMap<FName, FVector2f> Vector2DValues;
+		TMap<FName, FLinearColor> ColorValues;
+		TMap<FName, FSlateColor> SlateColorValues;
+		TMap<FName, FMargin> MarginValues;
+		FSlateBrush* DefaultBrush;
+		TMap<FName, FSlateBrush*> BrushResources;
+		TMap<FName, FSlateSound> Sounds;
+		TMap<FName, FSlateFontInfo> FontInfoResources;
+		TMap<FName, TWeakPtr<FSlateDynamicImageBrush>> DynamicBrushes;
+		TSet<FName> MissingResources;
+		FName ParentStyleName;
+	};
+}
+
+static_assert(sizeof(FSlateStyleSet) == sizeof(UE::Slate::Private::FSlateStyleSetCopiedMembers),
+	"FSlateStyleSet members changed: update its copy constructor and FSlateStyleSetCopiedMembers");
 
 
 FSlateStyleSet::FSlateStyleSet(const FName& InStyleSetName)
@@ -24,17 +74,68 @@ FSlateStyleSet::FSlateStyleSet(const FName& InStyleSetName)
 }
 
 FSlateStyleSet::FSlateStyleSet(FSlateStyleSet&&) = default;
-FSlateStyleSet::FSlateStyleSet(const FSlateStyleSet&) = default;
+
+// Member-wise copy (keep it in sync with the members of FSlateStyleSet; the static_assert above checks it).
+// The owned brushes are shared with the copy: the last style set that owns a brush deletes it.
+FSlateStyleSet::FSlateStyleSet(const FSlateStyleSet& Other)
+	: ISlateStyle(Other)
+	, StyleSetName(Other.StyleSetName)
+	, ContentRootDir(Other.ContentRootDir)
+	, CoreContentRootDir(Other.CoreContentRootDir)
+	, WidgetStyleValues(Other.WidgetStyleValues)
+	, KnownWidgetStyles(Other.KnownWidgetStyles)
+	, FloatValues(Other.FloatValues)
+	, Vector2DValues(Other.Vector2DValues)
+	, ColorValues(Other.ColorValues)
+	, SlateColorValues(Other.SlateColorValues)
+	, MarginValues(Other.MarginValues)
+	, DefaultBrush(Other.DefaultBrush)
+	, BrushResources(Other.BrushResources)
+	, Sounds(Other.Sounds)
+	, FontInfoResources(Other.FontInfoResources)
+	, DynamicBrushes(Other.DynamicBrushes)
+	, MissingResources(Other.MissingResources)
+	, ParentStyleName(Other.ParentStyleName)
+{
+	UE::Slate::Private::FSharedStyleSetBrushes& SharedBrushes = UE::Slate::Private::GetSharedStyleSetBrushes();
+	FScopeLock Lock(&SharedBrushes.Lock);
+	for (const TPair<FName, FSlateBrush*>& Pair : BrushResources)
+	{
+		if (Pair.Value)
+		{
+			++SharedBrushes.AdditionalOwners.FindOrAdd(Pair.Value, 0);
+		}
+	}
+}
 
 FSlateStyleSet::~FSlateStyleSet()
 {
-	// Delete all allocated brush resources.
-	for ( TMap< FName, FSlateBrush* >::TIterator It(BrushResources); It; ++It )
+	// Delete all allocated brush resources that no copy of this style set still owns.
+	TArray<FSlateBrush*> BrushesToDelete;
+	BrushesToDelete.Reserve(BrushResources.Num());
 	{
-		if (!It.Value()->HasUObject())
+		UE::Slate::Private::FSharedStyleSetBrushes& SharedBrushes = UE::Slate::Private::GetSharedStyleSetBrushes();
+		FScopeLock Lock(&SharedBrushes.Lock);
+		const bool bAnySharedBrush = SharedBrushes.AdditionalOwners.Num() > 0;
+		for ( TMap< FName, FSlateBrush* >::TIterator It(BrushResources); It; ++It )
 		{
-			delete It.Value();
+			if (int32* AdditionalOwners = bAnySharedBrush ? SharedBrushes.AdditionalOwners.Find(It.Value()) : nullptr)
+			{
+				if (--(*AdditionalOwners) == 0)
+				{
+					SharedBrushes.AdditionalOwners.Remove(It.Value());
+				}
+			}
+			else if (!It.Value()->HasUObject())
+			{
+				BrushesToDelete.Add(It.Value());
+			}
 		}
+	}
+
+	for (FSlateBrush* Brush : BrushesToDelete)
+	{
+		delete Brush;
 	}
 }
 
@@ -207,7 +308,7 @@ FVector2f FSlateStyleSet::GetVector(const FName PropertyName, const ANSICHAR* Sp
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetVector(PropertyName, Specifier, DefaultValue);
+			return ParentStyle->GetVector(PropertyName, Specifier, DefaultValue, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 
@@ -230,7 +331,7 @@ const FLinearColor& FSlateStyleSet::GetColor(const FName PropertyName, const ANS
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetColor(PropertyName, Specifier, DefaultValue);
+			return ParentStyle->GetColor(PropertyName, Specifier, DefaultValue, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 
@@ -259,7 +360,7 @@ const FSlateColor FSlateStyleSet::GetSlateColor(const FName PropertyName, const 
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetSlateColor(PropertyName, Specifier, DefaultValue);
+			return ParentStyle->GetSlateColor(PropertyName, Specifier, DefaultValue, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 
@@ -282,7 +383,7 @@ const FMargin& FSlateStyleSet::GetMargin(const FName PropertyName, const ANSICHA
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetMargin(PropertyName, Specifier, DefaultValue);
+			return ParentStyle->GetMargin(PropertyName, Specifier, DefaultValue, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 
@@ -316,7 +417,7 @@ const FSlateBrush* FSlateStyleSet::GetBrush(const FName PropertyName, const ANSI
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetBrush(PropertyName, Specifier);
+			return ParentStyle->GetBrush(PropertyName, Specifier, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 
@@ -411,7 +512,7 @@ const FSlateSound& FSlateStyleSet::GetSound(const FName PropertyName, const ANSI
 	{
 		if (const ISlateStyle* ParentStyle = GetParentStyle())
 		{
-			return ParentStyle->GetSound(PropertyName, Specifier);
+			return ParentStyle->GetSound(PropertyName, Specifier, RequestingStyle ? RequestingStyle : this);
 		}
 	}
 

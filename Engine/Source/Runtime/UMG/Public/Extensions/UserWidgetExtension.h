@@ -23,8 +23,13 @@ class UUserWidgetExtension : public UObject
 	
 public:
 
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	/** Initialize function called only in Editor */
+	virtual void InitializeInEditor() { }
+#else
+	// Only called in editor builds; the non-editor declaration is kept for the deprecation window.
+	UE_DEPRECATED(6.0,
+		"UUserWidgetExtension::InitializeInEditor is only called in editor builds and will be removed from non-editor builds. Wrap overrides in #if WITH_EDITOR.")
 	virtual void InitializeInEditor() { }
 #endif // WITH_EDITOR
 

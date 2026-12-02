@@ -70,9 +70,17 @@ public:
 	UE_API bool IsEmpty() const;
 
 	static UE_API FName GetPropertyNameForComponent(const UUIComponent* Component, const FName& TargetName);
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	UE_API void RenameWidget(const FName& OldName, const FName& NewName);
 	UE_API void CleanupUIComponents(const UWidgetTree* WidgetTree);	
+#else
+	// Editor-only API; the non-editor declarations are kept for the deprecation window.
+	UE_DEPRECATED(6.0,
+		"UUIComponentContainer::RenameWidget is editor-only and will be removed from non-editor builds. Wrap calls in #if WITH_EDITOR.")
+	UE_API void RenameWidget(const FName& OldName, const FName& NewName);
+	UE_DEPRECATED(6.0,
+		"UUIComponentContainer::CleanupUIComponents is editor-only and will be removed from non-editor builds. Wrap calls in #if WITH_EDITOR.")
+	UE_API void CleanupUIComponents(const UWidgetTree* WidgetTree);
 #endif //WITH_EDITOR
 	
 private:

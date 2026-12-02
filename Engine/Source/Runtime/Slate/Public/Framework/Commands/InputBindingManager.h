@@ -40,7 +40,6 @@ public:
 	 * Returns a list of all known input contexts
 	 *
 	 * @param OutInputContexts	The generated list of contexts
-	 * @return A list of all known input contexts                   
 	 */
 	SLATE_API void GetKnownInputContexts( TArray< TSharedPtr<FBindingContext> >& OutInputContexts ) const;
 
@@ -88,7 +87,6 @@ public:
 	 * @param InBindingContext	The binding context name
 	 * @param InChord			The chord to check against when looking for commands
 	 * @param bCheckDefault		Whether or not to check the default chord of commands instead of active chords
-	 * @param OutActiveChordIndex	The index into the commands active chord array where the passed in chord was matched.  INDEX_NONE if bCheckDefault is true or nothing was found.
 	 */
 	SLATE_API const TSharedPtr<FUICommandInfo> FindCommandInContext( const FName InBindingContext, const FInputChord& InChord, bool bCheckDefault ) const;
 
@@ -142,18 +140,9 @@ public:
 	*
 	* @param InBindingContext	The context in which the command is active
 	* @param InCommandName		The name of the command to get the chord from
-	* @param ChordIndex		The index of the key binding (in the multiple key bindings array)
+	* @param InChordIndex	The index of the key binding (in the multiple key bindings array)
 	*/
 	SLATE_API bool GetUserDefinedChord(const FName InBindingContext, const FName InCommandName, const EMultipleKeyBindingIndex InChordIndex, FInputChord& OutUserDefinedChord);
-
-	/**
-	* Gets the project defined chord (if any) from the provided command name
-	*
-	* @param InBindingContext	The context in which the command is active
-	* @param InCommandName		The name of the command to get the chord from
-	* @param ChordIndex		The index of the key binding (in the multiple key bindings array)
-	*/
-	SLATE_API bool GetProjectDefinedChord(const FName InBindingContext, const FName InCommandName, const EMultipleKeyBindingIndex InChordIndex, FInputChord& OutUserDefinedChord);
 
 	// Type of filter
 	enum class ECommandFilterType
@@ -280,9 +269,6 @@ private:
 
 	/** User defined chord overrides for commands */
 	TSharedPtr< class FUserDefinedChords > UserDefinedChords;
-
-	/** Project defined chord overrides for commands */
-	TSharedPtr< class FUserDefinedChords > ProjectDefinedChords;
 
 	/** Delegate called when a user-defined chord is edited */
 	FOnUserDefinedChordChanged OnUserDefinedChordChanged;

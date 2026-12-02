@@ -91,7 +91,8 @@ void UUIComponentContainer::RemoveAllComponentsOfType(const UClass* ComponentCla
 	for (int32 Index = Components.Num() - 1; Index >= 0; --Index)
 	{
 		FUIComponentTarget& Target = Components[Index];
-		if (Target.GetComponent()->GetClass() == ComponentClass && Target.GetTargetName() == TargetName)
+		// The instanced component can be null, e.g. when its class failed to load.
+		if (Target.GetComponent() && Target.GetComponent()->GetClass() == ComponentClass && Target.GetTargetName() == TargetName)
 		{
 			UpdateModify();
 			Components.RemoveAt(Index);
@@ -134,7 +135,7 @@ void UUIComponentContainer::MoveComponent(FName TargetName, const UClass* Compon
 	{
 		FUIComponentTarget& Target = Components[i];
 		if (Target.GetTargetName() == TargetName &&
-			Target.GetComponent()->GetClass() == ComponentClassToMove)
+			Target.GetComponent() && Target.GetComponent()->GetClass() == ComponentClassToMove)
 		{
 			TargetToMove = Target;
 											
@@ -156,7 +157,7 @@ void UUIComponentContainer::MoveComponent(FName TargetName, const UClass* Compon
 		{
 			FUIComponentTarget& Target = Components[i];
 			if (Target.GetTargetName() == TargetName &&
-				Target.GetComponent()->GetClass() == RelativeToComponentClass)
+				Target.GetComponent() && Target.GetComponent()->GetClass() == RelativeToComponentClass)
 			{
 				IndexToAddTo = bMoveAfter ? (i+1) : i;				
 				break;
@@ -171,7 +172,8 @@ UUIComponent* UUIComponentContainer::GetComponent(const UClass* ComponentClass, 
 	for (int32 Index = Components.Num() - 1; Index >= 0; --Index)
 	{
 		const FUIComponentTarget& Target = Components[Index];
-		if (Target.GetTargetName() == TargetName && Target.GetComponent()->GetClass()->IsChildOf(ComponentClass))
+		// The instanced component can be null, e.g. when its class failed to load.
+		if (Target.GetTargetName() == TargetName && Target.GetComponent() && Target.GetComponent()->GetClass()->IsChildOf(ComponentClass))
 		{
 			return Target.GetComponent();
 		}
@@ -223,7 +225,7 @@ FName UUIComponentContainer::GetPropertyNameForComponent(const UUIComponent* Com
 	return FName(Component->GetName() + "_" + TargetName.ToString());
 }
 
-#ifdef WITH_EDITOR
+// Editor-only API; still compiled in non-editor builds (deprecated there, see UIComponentContainer.h) until the deprecation window ends.
 void UUIComponentContainer::RenameWidget(const FName& OldName, const FName& NewName)
 {
 	bool bModified = false;
@@ -306,4 +308,3 @@ void UUIComponentContainer::CleanupUIComponents(const UWidgetTree* WidgetTree)
 	}
 }
 
-#endif //WITH_EDITOR

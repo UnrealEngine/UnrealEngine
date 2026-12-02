@@ -229,6 +229,11 @@ void SScrollBar::ExecuteOnUserScrolled( const FGeometry& MyGeometry, const FPoin
 	const FGeometry TrackGeometry = FindChildGeometry( MyGeometry, Track.ToSharedRef() );
 	const float UnclampedOffsetInTrack = TrackGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() )[ AxisId ] - DragGrabOffset;
 	const float TrackSizeBiasedByMinThumbSize = TrackGeometry.GetLocalSize()[ AxisId ] - Track->GetMinThumbSize();
+	if (TrackSizeBiasedByMinThumbSize <= 0.0f)
+	{
+		// The track is not longer than the minimum thumb: no room to scroll, and the division below would give NaN or a meaningless offset.
+		return;
+	}
 	const float ThumbOffsetInTrack = FMath::Clamp( UnclampedOffsetInTrack, 0.0f, TrackSizeBiasedByMinThumbSize );
 	const float ThumbOffset = ThumbOffsetInTrack / TrackSizeBiasedByMinThumbSize;
 	OnUserScrolled.ExecuteIfBound( ThumbOffset );
@@ -458,4 +463,28 @@ EVisibility SScrollBar::GetScrollbarDisabledVisibility() const
 bool SScrollBar::AlwaysShowScrollbar() const
 {
 	return bAlwaysShowScrollbar;
+}
+
+bool SScrollBar::AlwaysShowScrollbarTrack() const
+{
+	return bAlwaysShowScrollbarTrack;
+}
+
+EFocusCause SScrollBar::GetDragFocusCause() const
+{
+	return DragFocusCause;
+}
+
+TOptional<FVector2D> SScrollBar::GetThickness() const
+{
+	if (bIsThicknessAttrSet && ThicknessSpacer.IsValid())
+	{
+		return ThicknessSpacer->GetSize();
+	}
+	return TOptional<FVector2D>();
+}
+
+EVisibility SScrollBar::GetUserVisibility() const
+{
+	return UserVisibilityAttribute.Get();
 }

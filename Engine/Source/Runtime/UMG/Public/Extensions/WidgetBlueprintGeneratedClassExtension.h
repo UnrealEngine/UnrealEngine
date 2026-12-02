@@ -9,7 +9,8 @@
 
 
 /**
- * WidgetExtension is the base class for components that define reusable behavior that can be added to different types of Widgets.
+ * WidgetBlueprintGeneratedClassExtension is the base class for extensions stored on a UWidgetBlueprintGeneratedClass.
+ * They extend the lifetime functions (Initialize, PreConstruct, Construct, Destruct) of every UUserWidget instance of that class.
  */
 UCLASS(Abstract, DefaultToInstanced, MinimalAPI)
 class UWidgetBlueprintGeneratedClassExtension : public UObject
@@ -18,8 +19,13 @@ class UWidgetBlueprintGeneratedClassExtension : public UObject
 	
 public:
 
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	/** Initialize function called only in Editor */
+	virtual void InitializeInEditor(UUserWidget* UserWidget) { }
+#else
+	// Only called in editor builds; the non-editor declaration is kept for the deprecation window.
+	UE_DEPRECATED(6.0,
+		"UWidgetBlueprintGeneratedClassExtension::InitializeInEditor is only called in editor builds and will be removed from non-editor builds. Wrap overrides in #if WITH_EDITOR.")
 	virtual void InitializeInEditor(UUserWidget* UserWidget) { }
 #endif
 	/**

@@ -164,6 +164,18 @@ public:
 	/** Returns True when the scrollbar should always be shown, else False */
 	SLATE_API bool AlwaysShowScrollbar() const;
 
+	/** Returns True when the track should always be shown, else False (see SetScrollBarTrackAlwaysVisible). */
+	SLATE_API bool AlwaysShowScrollbarTrack() const;
+
+	/** Get the focus cause used when the user starts dragging the thumb (see SetDragFocusCause). */
+	SLATE_API EFocusCause GetDragFocusCause() const;
+
+	/** Get the thickness set with the Thickness argument or SetThickness, if any. When unset, the style's thickness is used. */
+	SLATE_API TOptional<FVector2D> GetThickness() const;
+
+	/** Get the current value of the UserVisibility attribute (see SetUserVisibility). */
+	SLATE_API EVisibility GetUserVisibility() const;
+
 	/** Allows external scrolling panels to notify the scrollbar when scrolling begins. */
 	SLATE_API virtual void BeginScrolling();
 

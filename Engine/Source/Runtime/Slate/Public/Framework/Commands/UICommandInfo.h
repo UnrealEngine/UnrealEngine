@@ -50,7 +50,8 @@ public:
 private:
 
 	TSharedPtr<class FUICommandInfo> Info;
-	const TSharedRef<FBindingContext>& Context;
+	/** Held by value: FBindingContext::NewCommand constructs the declaration from a temporary (AsShared()). */
+	TSharedRef<FBindingContext> Context;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBindingContextChanged, const FBindingContext&);
@@ -191,7 +192,7 @@ public:
 																	*ActiveChords[static_cast<uint8>(EMultipleKeyBindingIndex::Secondary)] == InChord; }
 
 	/**
-	* @return	Checks if there is an active chord for this command matching the input chord
+	* @return	The primary active chord for this command if it is valid, otherwise the secondary active chord (which may also be invalid)
 	*/
 	const TSharedRef<const FInputChord> GetFirstValidChord() const {
 		return ActiveChords[static_cast<uint8>(EMultipleKeyBindingIndex::Primary)]->IsValidChord()
@@ -200,7 +201,7 @@ public:
 	}
 
 	/**
-	* @return	Checks if there is an active chord for this command matching the input chord
+	* @return	Checks if there is a default chord for this command matching the input chord
 	*/
 	const bool HasDefaultChord(const FInputChord InChord) const {
 		return (DefaultChords[static_cast<uint8>(EMultipleKeyBindingIndex::Primary)] == InChord) ||

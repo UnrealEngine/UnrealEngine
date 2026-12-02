@@ -785,9 +785,30 @@ void SScrollBox::SetOrientation(EOrientation InOrientation)
 		Orientation = InOrientation;
 		if (!bScrollBarIsExternal)
 		{
-			const EVisibility DisabledVisibility = ScrollBar->GetScrollbarDisabledVisibility();
+			// Carry over the settings of the old scrollbar that Construct and the SetScrollBar* setters applied,
+			// and re-bind the visibility changed event like Construct does
+			const TSharedPtr<SScrollBar> OldScrollBar = ScrollBar;
+
 			ScrollBar = ConstructScrollBar();
-			ScrollBar->SetScrollbarDisabledVisibility(DisabledVisibility);
+			ScrollBar->SetOnScrollBarVisibilityChanged(FOnScrollBarVisibilityChanged::CreateSP(this,
+				&SScrollBox::ScrollBar_OnScrollBarVisibilityChanged));
+			if (OldScrollBar.IsValid())
+			{
+				ScrollBar->SetScrollBarAlwaysVisible(OldScrollBar->AlwaysShowScrollbar());
+				ScrollBar->SetScrollBarTrackAlwaysVisible(OldScrollBar->AlwaysShowScrollbarTrack());
+				ScrollBar->SetScrollbarDisabledVisibility(OldScrollBar->GetScrollbarDisabledVisibility());
+				ScrollBar->SetDragFocusCause(OldScrollBar->GetDragFocusCause());
+				ScrollBar->SetUserVisibility(OldScrollBar->GetUserVisibility());
+				if (TOptional<FVector2D> Thickness = OldScrollBar->GetThickness())
+				{
+					ScrollBar->SetThickness(Thickness.GetValue());
+				}
+				// Start from the old scrollbar's state: with a full-size thumb, the rebound visibility event would report overflowing content
+				// as not needing a scrollbar until the next Tick (after SetScrollBarAlwaysVisible, which SetSizes depends on).
+				ScrollBar->SetState(OldScrollBar->DistanceFromTop(), OldScrollBar->ThumbSizeFraction());
+				// That offset is a fraction of the old axis: an animated Tick must not interpolate from it beyond the end of the new axis
+				bAnimateScroll = false;
+			}
 		}
 		ScrollPanel->SetOrientation(Orientation);
 		if (Orientation == Orient_Vertical)
