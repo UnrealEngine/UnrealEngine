@@ -3,7 +3,7 @@
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
 assert_used_assets<depends_on_library>:
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?PackageType:=Assets, ?Scope:=InternalUser, ?Dependencies:=("Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?PackageType:=Assets, ?Scope:=InternalUser, ?Dependencies:=("VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Native }
             using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -85,7 +85,7 @@ assert_used_assets<depends_on_library>:
     expected_used_assets:= array{} # Asset packages are not Content packages so their compilation has no consequence on used asset dependencies
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -95,7 +95,7 @@ assert_used_assets<depends_on_library>:
         "/TestAssetPath/Asset"
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -111,7 +111,7 @@ assert_used_assets<depends_on_library>:
         "/TestAssetPath/Foo/B"
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -153,7 +153,7 @@ assert_used_assets<depends_on_library>:
         "/TestAssetPath/ModuleBaz/Asset_asset"
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -162,7 +162,7 @@ assert_used_assets<depends_on_library>:
         "/TestAssetPath/Bar/block/SetPath"
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -174,7 +174,7 @@ assert_used_assets<depends_on_library>:
         "/TestAssetPath/CircularB_member_AssetB"
 
 
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -184,7 +184,7 @@ assert_used_assets<depends_on_library>:
     # Constructing a reflected component class from content code *uses* it, so its defined member assets
     # are legitimately pulled into the used-asset list. This pins the used-asset list (which drives how many assets
     # are uploaded to the content worker).
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -197,7 +197,7 @@ assert_used_assets<depends_on_library>:
 
 
     # Module-level functions are followed through any number of calls.
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }
@@ -211,7 +211,7 @@ assert_used_assets<depends_on_library>:
     # Instantiating a class reaches the member functions it overrides, of both its base class and interfaces: code that
     # holds it as one of those types can run them without naming them. Its other member functions are only reached by
     # being called, and so are the base class's own (here, never).
-    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "Engine/VerseTestScriptCmd")):
+    vpackage(UserCode, /Verse.org/VerseTests/AssetUsage, ?Scope:=InternalUser, ?Dependencies:=("UserCode/Assets", "VerseTestScript/VerseTestScriptCore")):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
             using { /Verse.org/VerseTests/AssetUsage }

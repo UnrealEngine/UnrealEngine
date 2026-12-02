@@ -11,7 +11,7 @@ auto_qualify_todo{
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
 # Epic caller (path under /Verse.org) -> true.
-vpackage(NativeEpicCaller, /Verse.org/CanCallerTest/NativeEpic, ?Scope:=PublicAPI, ?Dependencies:=("Engine/VerseTestScriptCmd", "Verse/Verse")):
+vpackage(NativeEpicCaller, /Verse.org/CanCallerTest/NativeEpic, ?Scope:=PublicAPI, ?Dependencies:=("VerseTestScript/VerseTestScriptCore", "Verse/Verse")):
     vmodule(NativeEpicMod):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }
@@ -20,7 +20,7 @@ vpackage(NativeEpicCaller, /Verse.org/CanCallerTest/NativeEpic, ?Scope:=PublicAP
 
 # Creator caller (non-Epic path, creator scope) calls the native directly so the inspected
 # depth-1 frame is the creator's own -> false.
-vpackage(NativeUserCaller, /NotVerse.org/CanCallerTest/NativeUser, ?Dependencies:=("Engine/VerseTestScriptCmd", "Verse/Verse")):
+vpackage(NativeUserCaller, /NotVerse.org/CanCallerTest/NativeUser, ?Dependencies:=("VerseTestScript/VerseTestScriptCore", "Verse/Verse")):
     vmodule(NativeUserMod):
         snippet:
             using { /Verse.org/Tests/VerseTestScriptCmd }

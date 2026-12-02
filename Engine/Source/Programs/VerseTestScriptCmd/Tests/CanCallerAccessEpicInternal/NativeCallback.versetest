@@ -18,7 +18,7 @@ vpackage(CallbackEpicLib, /Verse.org/CanCallerTest/CallbackLib, ?Scope:=Internal
         PublicLib<public> := module:
             EpicApi<public>()<transacts>:logic = CanCallerAccessEpicInternal()
 
-vpackage(CallbackUser, /NotVerse.org/CanCallerTest/Callback, ?Dependencies:=(CallbackEpicLib, "Engine/VerseTestScriptCmd", "Verse/Verse")):
+vpackage(CallbackUser, /NotVerse.org/CanCallerTest/Callback, ?Dependencies:=(CallbackEpicLib, "VerseTestScript/VerseTestScriptCore", "Verse/Verse")):
     vmodule(CallbackMod):
         snippet:
             using { /Verse.org/CanCallerTest/CallbackLib/PublicLib }
@@ -31,7 +31,7 @@ vpackage(CallbackUser, /NotVerse.org/CanCallerTest/Callback, ?Dependencies:=(Cal
                 not TestUtils.InvokeTransacts[CallEpic]
 
 # Same, but through a nested transaction (extra native frame) to confirm depth stays anchored.
-vpackage(CallbackNestedUser, /NotVerse.org/CanCallerTest/CallbackNested, ?Dependencies:=(CallbackEpicLib, "Engine/VerseTestScriptCmd", "Verse/Verse")):
+vpackage(CallbackNestedUser, /NotVerse.org/CanCallerTest/CallbackNested, ?Dependencies:=(CallbackEpicLib, "VerseTestScript/VerseTestScriptCore", "Verse/Verse")):
     vmodule(CallbackNestedMod):
         snippet:
             using { /Verse.org/CanCallerTest/CallbackLib/PublicLib }

@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseTestScriptCore.InterfaceWithNamedParams.gen.h"
+#include "VerseTestScriptCore.InterfaceWithNamedParams.gen.ipp"
+#include "VerseTestScriptCmd.InterfaceWithNamedParams.test_interface.gen.h"
+#include "VerseTestScriptCmd.InterfaceWithNamedParams.test_interface.gen.ipp"
+#include "VerseVM/VVMExecutionContext.h"
+
+namespace verse {
+TOptional<EVerseTrue> InterfaceWithNamedParams::CallWithABC(TInterfaceInstance<verse::test_interface> Interface,
+                                                            int64 A,
+                                                            int64 B,
+                                                            TOptional<int64> const& C,
+                                                            TOptional<int64> const& D)
+{
+    // #jira SOL-9701: should `<native`> + `<decides>` methods have an `FDecidesContext` parameter? If so we wouldn't
+    // need this `Transact`.
+    return FDecidesContext::Transact([&](FDecidesContext DecidesContext) {
+        TIfNoRuntimeError<TOptional<EVerseTrue>> Result =
+            Interface->TestFunction(verse::FExecutionContext::GetActiveContext(), DecidesContext, A, B, C, D);
+        return Result ? *Result : TOptional<EVerseTrue>{};
+    });
+}
+}

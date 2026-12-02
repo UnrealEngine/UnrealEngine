@@ -14,7 +14,7 @@ incremental_compilation
                 var PubVar<public>:int = 0
             InternalClass<internal> := class{}
 
-    test_package(Checks, ?Dependencies:=("P0", "Engine/VerseTestScriptCmd")):
+    test_package(Checks, ?Dependencies:=("P0", "VerseTestScript/VerseTestScriptCore")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         # read: granted
         assert:

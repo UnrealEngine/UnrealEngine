@@ -122,11 +122,11 @@ public:
 	void DebugNetModeOverrideClient(int32 NodeID);
 	void DebugReplicateToClients();
 	UObject* DebugFindObjectWithID(FVersePredictsID);
-	UClass* DebugClientTryLoadClass(const FString& ClassPath, int32* OutPendingLoadCount = nullptr);
-	void DebugClientCompleteClassPackageLoad(const FString& ClassPath);
+	UE_API UClass* DebugClientTryLoadClass(const FString& ClassPath, int32* OutPendingLoadCount = nullptr);
+	UE_API void DebugClientCompleteClassPackageLoad(const FString& ClassPath);
 	UE_API UClass* DebugClientTryLoadClassInWorld(const UWorld* ClientWorld, const FString& ClassPath);
 	UE_API void DebugCallAfterNextTick(FVersePredictsNode NodeID, float Delay, TFunction<void()> Func);
-	bool DebugCallPendingNextTickFunctions();
+	UE_API bool DebugCallPendingNextTickFunctions();
 	void DebugClientMarkConnectionStale();
 	void DebugClientAssertNoStagedFields(FVersePredictsNode ClientNode, bool bExpectPendingPayload);
 	TOptional<FVersePredictsFunction> DebugClientFindPredictsFunc(FVersePredictsID FuncID);

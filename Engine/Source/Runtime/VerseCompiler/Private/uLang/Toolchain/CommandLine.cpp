@@ -64,6 +64,12 @@ void CommandLine::Init(const SCommandLine& Rhs)
     CommandLine_Impl::bInited.store(true, std::memory_order_release);
 }
 
+void CommandLine::Reset()
+{
+    CommandLine_Impl::bInited.store(false, std::memory_order_release);
+    CommandLine_Impl::GetCommandLine() = SCommandLine{};
+}
+
 bool CommandLine::IsSet()
 {
     return CommandLine_Impl::bInited.load(std::memory_order_acquire);

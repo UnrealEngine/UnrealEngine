@@ -17,7 +17,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 
 assert_persistence_snapshot
 {
-    vpackage(PEqualGuard, /EqualGuard, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(PEqualGuard, /EqualGuard, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(SnapshotEqualGuard):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }

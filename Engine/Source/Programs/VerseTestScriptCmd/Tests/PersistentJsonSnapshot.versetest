@@ -19,7 +19,7 @@ using { /Verse.org/Tests/VerseTestScriptCmd }
 
 assert_persistence_snapshot
 {
-    vpackage(PSnapshot, /PersistenceSnapshot, ?Dependencies := ("Engine/VerseTestScriptCmd")):
+    vpackage(PSnapshot, /PersistenceSnapshot, ?Dependencies := ("VerseTestScript/VerseTestScriptCore")):
         vmodule(Snapshots):
             snippet:
                 using { /Verse.org/Tests/VerseTestScriptCmd }

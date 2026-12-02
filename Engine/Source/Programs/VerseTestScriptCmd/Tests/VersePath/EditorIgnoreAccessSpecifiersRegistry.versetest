@@ -27,7 +27,7 @@ incremental_compilation
                 Plain<private>:int = 0
             other<public> := class {}
 
-    test_package(Checks, ?Dependencies:=("Dev", "Engine/VerseTestScriptCmd")):
+    test_package(Checks, ?Dependencies:=("Dev", "VerseTestScript/VerseTestScriptCore")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         # Another class cannot read the private field, whether or not the editor waives its specifier...
         assert:
