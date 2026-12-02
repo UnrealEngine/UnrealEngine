@@ -47,7 +47,8 @@ namespace UE::EntityEditor::AccessSpecifier
 
 	private:
 		TOptional<EVerseAccessLevel> GetCommonValue() const;
-		TSharedPtr<EVerseAccessLevel> FindOptionForCurrentValue() const;
+		/** The Options entry for AccessLevel, or null when AccessLevel is unset or not offered. */
+		TSharedPtr<EVerseAccessLevel> FindOptionForAccessLevel(TOptional<EVerseAccessLevel> AccessLevel) const;
 		void RefreshFromStorage();
 
 		TSharedRef<SWidget> OnGenerateOptionWidget(TSharedPtr<EVerseAccessLevel> Value) const;

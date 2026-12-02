@@ -180,6 +180,7 @@ namespace UE::EntityEditor::VerseFields
 	/**
 	 * Sets the field's access level (public, private, ...) for Verb. Returns an error when FieldRow is not a Field row, for Write on a
 	 * let-bound field, or when it doesn't declare its Verse field, such as an inherited field, since only the declaration can set it.
+	 * Doesn't check the level against Verse's rules; UE::Editor::DataStorage::SetFieldAccess does, and is the one callers should use.
 	 */
 	UE_INTERNAL UE_API TValueOrError<void, UE::UnifiedError::FError> SetFieldAccess(
 		UE::Editor::DataStorage::ICoreProvider& Storage,

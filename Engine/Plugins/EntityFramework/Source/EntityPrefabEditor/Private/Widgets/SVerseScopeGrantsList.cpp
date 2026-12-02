@@ -301,9 +301,8 @@ bool SVerseScopeGrantsList::IsRowAcceptableForEntry(RowHandle Row, TWeakPtr<FGra
 		return true;
 	}
 
-	// Only an Epic-internal row can grant access to an epic_internal scope.
-	if (Storage != nullptr && IsEpicInternalAccessAllowed(*Storage, Row).GetValueOr(false)
-		&& !IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
+	if (Storage == nullptr
+		|| CanGrantVersePathAccess(*Storage, VerseRow, UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb), Row).HasError())
 	{
 		return false;
 	}

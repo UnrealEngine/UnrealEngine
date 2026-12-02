@@ -350,18 +350,22 @@ namespace FVerseAccessProviderTests
 			return AddPathRow(EVersePathKind::Module, Path, ParentRow);
 		}
 
+		// Stages access as a compile writes it, so any level Verse allows can be staged, not only the ones editors offer.
+		void StagePathAccess(RowHandle Row, EVersePathAccessSetting Setting, const FVerseAccessSpecifier& Access)
+		{
+			SetCompiledVersePathAccessForTesting(*Storage, Row, Setting, Access);
+			SetVersePathAccessAuthoredForTesting(*Storage, Row, /*bAuthored=*/ true);
+		}
+
 		void SetPathReadAccess(RowHandle Row, EVerseAccessLevel ReadAccess)
 		{
-			// Report a refused write here, at its cause.
-			TestFalse(TEXT("Expected SetPathReadAccess to succeed."),
-				SetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Read, ReadAccess).HasError());
+			StagePathAccess(Row, EVersePathAccessSetting::Read, FVerseAccessSpecifier(ReadAccess));
 		}
 
 		void SetClassAccess(RowHandle Row, EVerseAccessLevel ReadAccess, EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Public)
 		{
 			SetPathReadAccess(Row, ReadAccess);
-			TestFalse(TEXT("Expected SetClassAccess to succeed."),
-				SetVersePathAccess(*Storage, Row, EVersePathAccessSetting::Construct, ConstructorAccess).HasError());
+			StagePathAccess(Row, EVersePathAccessSetting::Construct, FVerseAccessSpecifier(ConstructorAccess));
 		}
 
 		void ReparentPathRow(RowHandle Row, RowHandle ParentRow)
@@ -2957,9 +2961,8 @@ namespace FVerseAccessProviderTests
 			const RowHandle ModuleCRow = AddModuleRow(MakeSyntheticPath(TEXT("module_c")), DomainRow);
 
 			const RowHandle MemberRow = AddPathRow(EVersePathKind::Field, ValueType.Path + TEXT("/ScopedMember"), ValueType.VerseRow);
-			SetPathReadAccess(MemberRow, EVerseAccessLevel::Scoped);
-			TestFalse(TEXT("Expected the read grant to apply."),
-				ReplaceVersePathAccessGrant(*Storage, MemberRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleBRow).HasError());
+			StagePathAccess(MemberRow, EVersePathAccessSetting::Read,
+				FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {GetVersePathStringForRow(*Storage, ModuleBRow).GetValueOr(FString())}));
 
 			ExpectReadNoVisibleType(TEXT("Scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
 			ExpectReadNoVisibleType(TEXT("Scoped member allows child of declaring module"), ModuleAChildRow, MemberRow, EExpectedAccess::Allowed);
@@ -3456,6 +3459,14 @@ namespace FVerseAccessProviderTests
 			TestEqual(TEXT("Expected the access value to be unchanged after the refusal."),
 				GetVersePathAccess(*Storage, ValueType.VerseRow, EVersePathAccessSetting::Read).GetValueOr(EVerseAccessLevel::Public), BeforeAccess);
 
+			UObject* BaseCDO = GetClassDefaultObject(Base);
+			const RowHandle FieldRow = AddFieldWithValue(AddCdoObjectRow(Base), *BaseCDO, ValueType, FName("EpicInternalField"));
+			const TValueOrError<void, UE::UnifiedError::FError> FieldResult =
+				UE::Editor::DataStorage::SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::EpicInternal);
+			TestTrue(TEXT("Expected EpicInternal on a field to be refused with EpicInternalNotAllowed outside an Epic-internal module."),
+				FieldResult.HasError() && FieldResult.GetError() == VersePathRegistry::EpicInternalNotAllowed);
+			TestFalse(TEXT("Expected the refused field to have no authored access."), HasAuthoredFieldReadAccess(FieldRow));
+
 			UEntityPrefab* EpicPrefab = CreateTestPrefab(TEXT("EpicInternalAllowed"));
 			if (!TestNotNull(TEXT("Expected the epic-internal test prefab to be valid."), EpicPrefab))
 			{
@@ -3647,7 +3658,7 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle ClassRow = AddPathRow(EVersePathKind::Class, MakeSyntheticPath(TEXT("module_a/FindClass")), ModuleARow);
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			ClearVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Read);
+			SetCompiledVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Read, FVerseAccessSpecifier());
 			const TValueOrError<TOptional<EVerseAccessLevel>, UE::UnifiedError::FError> FoundRead =
 				FindVersePathAccess(*Storage, ClassRow, EVersePathAccessSetting::Read);
 			TestTrue(TEXT("Expected Find to report no Read level of the row's own."), FoundRead.HasValue() && !FoundRead.GetValue().IsSet());
@@ -3877,7 +3888,7 @@ namespace FVerseAccessProviderTests
 			TestTrue(TEXT("An internal constructor denies inheritance from another module as a SupertypeConstructorAccess denial."),
 				IsDenied(Provider->CanInherit(*Storage, ModuleBRow, ClassRow), EVerseAccessDenial::SupertypeConstructorAccess));
 
-			ClearVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Construct);
+			SetCompiledVersePathAccessForTesting(*Storage, ClassRow, EVersePathAccessSetting::Construct, FVerseAccessSpecifier());
 			TestTrue(TEXT("A class with no constructor access to check is an Unspecified denial."),
 				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::Unspecified));
 			TestTrue(TEXT("A class with no constructor access to check cannot be inherited from either."),
