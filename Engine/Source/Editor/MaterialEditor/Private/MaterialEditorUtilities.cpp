@@ -658,7 +658,7 @@ void FMaterialEditorUtilities::InitExpressions(UMaterial* Material)
 
 	// Propagate RF_Transactional to all referenced material expressions.
 	Material->SetFlags( RF_Transactional );
-	for(UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	for(UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if(MaterialExpression)
 		{

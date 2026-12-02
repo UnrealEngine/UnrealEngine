@@ -37,7 +37,7 @@ static void RenameMaterialParameter(USkeletalMesh* InSkeletalMesh, FName InOldNa
 		}
 
 		// Search all expressions for matching scalar parameters
-		for(UMaterialExpression* Expression : Material->GetExpressions())
+		for(UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionParameter* Parameter = Cast<UMaterialExpressionParameter>(Expression);
 			if(Parameter == nullptr)
@@ -84,7 +84,7 @@ static void RemoveMaterialParameters(USkeletalMesh* InSkeletalMesh, TConstArrayV
 		}
 
 		// Search all expressions for matching scalar parameters
-		for(UMaterialExpression* Expression : Material->GetExpressions())
+		for(UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionParameter* Parameter = Cast<UMaterialExpressionParameter>(Expression);
 			if(Parameter == nullptr)

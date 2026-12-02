@@ -379,12 +379,12 @@ void SGraphNodeMaterialFunctionCall::BuildPreviewGraph()
 	UMaterialFunction* FunctionCopy = CastChecked<UMaterialFunction>(StaticDuplicateObject(BaseFunction, GetTransientPackage(), NAME_None, ~RF_Standalone, UMaterialFunction::StaticClass()));
 
 	PreviewMaterial->GetPartial<FMaterialBuildData>().AssignExpressionCollection(FunctionCopy->GetExpressionCollection());
-	FMaterialEditorUtilities::SetupMFExpressionsForPreview(PreviewMaterial->GetExpressions(), PreviewMaterial);
+	FMaterialEditorUtilities::SetupMFExpressionsForPreview(PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressions(), PreviewMaterial);
 
 	// Expression preview thumbnails are live renders served by an open FMaterialEditor, which this
 	// headless graph doesn't have, so they would all paint as empty squares. Collapse the duplicated
 	// expressions so their nodes render in compact form without the dead preview area.
-	for (UMaterialExpression* Expression : PreviewMaterial->GetExpressions())
+	for (UMaterialExpression* Expression : PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		Expression->bCollapsed = true;
 	}

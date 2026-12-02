@@ -13,6 +13,9 @@ LandscapeRender.cpp: New terrain rendering
 #include "LandscapeNaniteComponent.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionLandscapeLayerCoords.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
@@ -4002,7 +4005,7 @@ void ULandscapeMaterialInstanceConstant::UpdateCachedTextureStreaming()
 	const UMaterial* Material = GetMaterial();
 	if (Material)
 	{
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionTextureSample* TextureSample = Cast<UMaterialExpressionTextureSample>(Expression);
 

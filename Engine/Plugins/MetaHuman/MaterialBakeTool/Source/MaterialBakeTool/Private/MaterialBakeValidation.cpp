@@ -13,6 +13,7 @@
 #include "HAL/FileManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
@@ -223,7 +224,7 @@ namespace
 	void CollectMaterialFunctionsMissingGraph(const UMaterialInterface& Material, TArray<const UMaterialFunctionInterface*>& OutMissing)
 	{
 		TSet<const UMaterialFunctionInterface*> Visited;
-		CollectFunctionsMissingGraph(Material.GetMaterial()->GetExpressions(), Visited, OutMissing);
+		CollectFunctionsMissingGraph(Material.GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions(), Visited, OutMissing);
 
 		FMaterialLayersFunctions Layers;
 		if (Material.GetMaterialLayers(Layers))

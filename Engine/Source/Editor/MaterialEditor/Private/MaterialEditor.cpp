@@ -230,10 +230,10 @@ namespace MaterialEditorLocal
 		}
 		else if (DuplicateMaterial && OriginalMaterial)
 		{
-			const int32 Index = OriginalMaterial->GetExpressions().IndexOfByKey(Expression);
+			const int32 Index = OriginalMaterial->GetPartial<FMaterialBuildData>().GetExpressions().IndexOfByKey(Expression);
 			if (Index != INDEX_NONE)
 			{
-				TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateMaterial->GetExpressions();
+				TConstArrayView<TObjectPtr<UMaterialExpression>> Dups = DuplicateMaterial->GetPartial<FMaterialBuildData>().GetExpressions();
 				if (Dups.IsValidIndex(Index) && Dups[Index])
 					return Dups[Index]->GraphNode;
 			}
@@ -295,7 +295,7 @@ static void CopyMaterialUsageFlags(const UMaterial* From, UMaterial* To)
 // Restore back-pointers that serializers and duplicators null out.
 static void RestoreExpressionBackReferences(UMaterial* Material)
 {
-	for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (!MaterialExpression)
 		{
@@ -313,7 +313,7 @@ static void RestoreExpressionBackReferences(UMaterial* Material)
 // wrapper and Function = nullptr; dispatch code that keys off Expression->Function would otherwise route them through the function path instead of the material path.
 static void RebindExpressionsToMaterial(UMaterial* Material)
 {
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (!Expression)
 		{
@@ -404,7 +404,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression, 
 	FMaterial::AddEditorLoadedMaterialResource(this);
 	FPlatformMisc::CreateGuid(Id);
 
-	check(InExpression->Material && InExpression->Material->GetExpressions().Contains(InExpression));
+	check(InExpression->Material && InExpression->Material->GetPartial<FMaterialBuildData>().GetExpressions().Contains(InExpression));
 	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 
 	UMaterial* BaseMaterial = InExpression->Material;
@@ -749,7 +749,7 @@ void FMaterialEditor::InitEditorForMaterial(UMaterial* InMaterial)
 	Material = DuplicatePreviewMaterial(OriginalMaterial);
 
 	// Ensure there are no null entries
-	check(Material->GetExpressions().Find(nullptr) == INDEX_NONE);
+	check(Material->GetPartial<FMaterialBuildData>().GetExpressions().Find(nullptr) == INDEX_NONE);
 
 	TArray<FString> Groups;
 	UpdateAndGetMaterialExpressionGroups(&Groups);
@@ -919,7 +919,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		MaterialFunction->EditorMaterial = Material;
 
 		Material->GetPartial<FMaterialBuildData>().AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
-		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetExpressions();
+		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 
 		// Ensure there are no null entries
 		check(MaterialExpressions.Find(nullptr) == INDEX_NONE);
@@ -1244,13 +1244,13 @@ void FMaterialEditor::UpdateMaterialExpressionGroups()
 		return;
 	}
 
-	TArray<UMaterialExpression*> ExpressionsToParse = TArray<UMaterialExpression*>(Material->GetExpressions());
+	TArray<UMaterialExpression*> ExpressionsToParse = TArray<UMaterialExpression*>(Material->GetPartial<FMaterialBuildData>().GetExpressions());
 
 	if (CVarMaterialEdGroupSortIncludeFunctions.GetValueOnGameThread())
 	{
 		TSet<UMaterialExpression*> FunctionsExpressions;
 
-		for (const UMaterialExpression* MaterialExpression : Material->GetExpressions())
+		for (const UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression))
 			{
@@ -2721,7 +2721,7 @@ void FMaterialEditor::RecenterEditor()
 
 	if (MaterialFunction)
 	{
-		UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(Material->GetExpressions());
+		UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(Material->GetPartial<FMaterialBuildData>().GetExpressions());
 
 		if (PreviewOutput)
 		{
@@ -3435,7 +3435,7 @@ void FMaterialEditor::UpdateMaterialPlatformStats()
 		CompileErrors = ExpressionPreviewMaterial->GetMaterialResource(GMaxRHIShaderPlatform)->GetCompileErrors();
 
 		bool bFoundFunctionOutput = false;
-		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+		for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (MaterialExpression->IsA(UMaterialExpressionFunctionOutput::StaticClass()))
 			{
@@ -3551,7 +3551,7 @@ void FMaterialEditor::UpdateGraphNodeStates()
 	FStaticParameterSet StaticSwitchSet;
 	if (bPreviewFeaturesChanged && bPreviewStaticSwitches)
 	{
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (UMaterialExpressionStaticSwitchParameter* StaticSwitch = Cast<UMaterialExpressionStaticSwitchParameter>(Expression))
 			{
@@ -4924,7 +4924,7 @@ void FMaterialEditor::SelectNamedRerouteUsages(UMaterialExpressionNamedRerouteDe
 	}
 
 	TArray<UEdGraphNode*> FoundGraphNodes;
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 		if (Usage && Usage->Declaration == Declaration)
@@ -5186,7 +5186,7 @@ void FMaterialEditor::OnConvertNamedRerouteToReroute()
 				}
 				DeclarationGraphNode->DestroyNode();
 
-				for(UMaterialExpression* Expression : Material->GetExpressions())
+				for(UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 				{
 					auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 					if (Usage && Usage->Declaration == Declaration)
@@ -7598,10 +7598,10 @@ void FMaterialEditor::UndoGraphAction()
 {
 	FlushRenderingCommands();
 	
-	int32 NumExpressions = Material->GetExpressions().Num();
+	int32 NumExpressions = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 	GEditor->UndoTransaction(true, TEXT("MaterialEditor"));
 
-	if(NumExpressions != Material->GetExpressions().Num())
+	if(NumExpressions != Material->GetPartial<FMaterialBuildData>().GetExpressions().Num())
 	{
 		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 	}
@@ -7611,7 +7611,7 @@ void FMaterialEditor::RedoGraphAction()
 {
 	FlushRenderingCommands();
 
-	int32 NumExpressions = Material->GetExpressions().Num();
+	int32 NumExpressions = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 	GEditor->RedoTransaction(TEXT("MaterialEditor"));
 
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
@@ -7630,7 +7630,7 @@ void FMaterialEditor::RedoGraphAction()
 		FocusedGraphEdPtr.Pin()->NotifyGraphChanged();
 	}
 
-	if(NumExpressions != Material->GetExpressions().Num())
+	if(NumExpressions != Material->GetPartial<FMaterialBuildData>().GetExpressions().Num())
 	{
 		Material->GetPartial<FMaterialBuildData>().BuildEditorParameterList();
 	}
@@ -8125,7 +8125,7 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 		// Refresh all expression previews.
 		FMaterial::DeferredDeleteArray(ExpressionPreviews);
 
-		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+		for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode);
 			if (GraphNode)
@@ -8137,7 +8137,7 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 	else
 	{
 		// Only refresh expressions that are marked for realtime update.
-		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+		for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			RefreshExpressionPreview(MaterialExpression, false);
 		}
@@ -8147,7 +8147,7 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 	ExpressionPreviewsBeingCompiled.Empty(50);
 
 	// Go through all expression previews and create new ones as needed, and maintain a list of previews that are being compiled
-	for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (!MaterialExpression->IsA(UMaterialExpressionComment::StaticClass()))
 		{
@@ -8292,7 +8292,7 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 			}
 		}
 
-		if (!Preview && MaterialExpression->Material->GetExpressions().Contains(MaterialExpression))
+		if (!Preview && MaterialExpression->Material->GetPartial<FMaterialBuildData>().GetExpressions().Contains(MaterialExpression))
 		{
 			bNewlyCreated = true;
 			Preview = new FMatExpressionPreview(MaterialExpression, DesiredSourceIndex);
@@ -8810,7 +8810,7 @@ void FMaterialEditor::FixupMismatchedSamplerExpressions()
 {
 	// Find all expressions that need to be fixed.
 	TArray<UMaterialExpressionTextureBase*> ExpressionsToFix;
-	for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	for (UMaterialExpression* MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (UMaterialExpressionTextureBase* TextureBase = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
 		{

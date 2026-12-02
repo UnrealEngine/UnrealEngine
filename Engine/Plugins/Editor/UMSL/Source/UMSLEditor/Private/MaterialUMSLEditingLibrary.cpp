@@ -103,7 +103,7 @@ static void DisconnectRemovedOutputs(UMaterialExpressionUMSL* Expression, int32 
 
 	UMaterial* Material = Expression->Material;
 	UMaterialFunction* Function = Expression->Function ? ToRawPtr(Expression->Function) : Expression->GetTypedOuter<UMaterialFunction>();
-	const TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material ? Material->GetExpressions() : Function ? Function->GetExpressions() : TConstArrayView<TObjectPtr<UMaterialExpression>>();
+	const TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material ? Material->GetPartial<FMaterialBuildData>().GetExpressions() : Function ? Function->GetExpressions() : TConstArrayView<TObjectPtr<UMaterialExpression>>();
 	for (UMaterialExpression* Other : Expressions)
 	{
 		for (FExpressionInputIterator It{ Other }; It; ++It)

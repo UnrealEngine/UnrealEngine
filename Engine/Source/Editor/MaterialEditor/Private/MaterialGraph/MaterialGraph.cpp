@@ -167,7 +167,7 @@ void UMaterialGraph::RebuildGraph()
 	// Pre-group expressions & comments per subgraph to avoid unnecessary iteration over all material expressions
 	TMap<UMaterialExpression*, TArray<UMaterialExpression*>> SubgraphExpressionMap;
 	TMap<UMaterialExpression*, TArray<UMaterialExpressionComment*>> SubgraphCommentMap;
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		SubgraphExpressionMap.FindOrAdd(Expression->SubgraphExpression).Add(Expression);
 	}
@@ -575,7 +575,7 @@ void UMaterialGraph::LinkGraphNodesFromMaterial()
 		}
 	}
 
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (!Expression)
 		{
@@ -830,7 +830,7 @@ void UMaterialGraph::GetUnusedMaterialExpressions(UMaterial* Material, TArray<UM
 	}
 
 	// CustomOutput expressions are always considered used regardless of connections
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (Expression && Expression->IsA<UMaterialExpressionCustomOutput>())
 		{
@@ -867,7 +867,7 @@ void UMaterialGraph::GetUnusedMaterialExpressions(UMaterial* Material, TArray<UM
 		}
 	}
 
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (Expression && !Reachable.Contains(Expression))
 		{

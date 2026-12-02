@@ -800,7 +800,7 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialExpressions(con
 {
 	if (Material)
 	{
-		return TArray<UMaterialExpression*>(Material->GetExpressions());
+		return TArray<UMaterialExpression*>(Material->GetPartial<FMaterialBuildData>().GetExpressions());
 	}
 
 	return {};
@@ -811,7 +811,7 @@ int32 UMaterialEditingLibrary::GetNumMaterialExpressions(const UMaterial* Materi
 	int32 Result = 0;
 	if (Material)
 	{
-		Result = Material->GetExpressions().Num();
+		Result = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 	}
 	return Result;
 }
@@ -821,7 +821,7 @@ void UMaterialEditingLibrary::DeleteAllMaterialExpressions(UMaterial* Material)
 	if (Material)
 	{
 		// Iterate a copy: each delete removes the expression from the material's array.
-		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Material->GetExpressions());
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Material->GetPartial<FMaterialBuildData>().GetExpressions());
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			DeleteMaterialExpression(Material, Expression);
@@ -856,7 +856,7 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 		CancelPendingMaterialCachesForEdit(*Material);
 
 		// Break any links to this expression
-		BreakLinksToExpression(Material->GetExpressions(), Expression);
+		BreakLinksToExpression(Material->GetPartial<FMaterialBuildData>().GetExpressions(), Expression);
 
 		// Check material parameter inputs, to make sure expression is not connected to it
 		for (int32 InputIndex = 0; InputIndex < MP_MAX; InputIndex++)
@@ -2543,7 +2543,18 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 	}
 
 	int NumModified = 0;
-	for (UMaterialExpression* Expression : Asset->GetExpressions())
+	auto GetAssetExpressions = [Asset]()
+	{
+		if constexpr (std::is_same_v<AssetType, UMaterial>)
+		{
+			return Asset->template GetPartial<FMaterialBuildData>().GetExpressions();
+		}
+		else
+		{
+			return Asset->GetExpressions();
+		}
+	};
+	for (UMaterialExpression* Expression : GetAssetExpressions())
 	{
 		if (!Expression)
 		{

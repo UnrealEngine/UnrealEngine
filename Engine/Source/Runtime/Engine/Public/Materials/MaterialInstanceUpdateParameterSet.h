@@ -5,6 +5,9 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -81,7 +84,7 @@ namespace MaterialInstance_Private
 	template <typename ParameterType, typename ExpressionType>
 	bool UpdateParameter_FullTraversal(ParameterType& Parameter, UMaterial* ParentMaterial)
 	{
-		for (UMaterialExpression* Expression : ParentMaterial->GetExpressions())
+		for (UMaterialExpression* Expression : ParentMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			// Null entries are expressions whose class is missing.
 			if (!Expression)
@@ -167,7 +170,7 @@ namespace MaterialInstance_Private
 	 */
 	inline bool HasActiveLayersOverride(UMaterial* Material)
 	{
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			const UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
 			if (LayersExpression && !UsesDefaultLayers(LayersExpression))
@@ -220,7 +223,7 @@ namespace MaterialInstance_Private
 		FParameterGuidsByName Guids;
 		bOutStable = IsStableForParameterLookup(ParentMaterial);
 		bOutHasLayersExpression = false;
-		for (UMaterialExpression* Expression : ParentMaterial->GetExpressions())
+		for (UMaterialExpression* Expression : ParentMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			// Skip null entries (missing expression classes), as UpdateParameter_FullTraversal does.
 			if (!Expression)
@@ -386,7 +389,7 @@ namespace MaterialInstance_Private
 			if (Parameter.ExpressionGUID.IsValid())
 			{
 				ExpressionType* Expression = nullptr;
-				FindClosestExpressionByGUIDRecursive<ExpressionType>(Parameter.ParameterInfo.Name, Parameter.ExpressionGUID, ParentMaterial->GetExpressions(), Expression);
+				FindClosestExpressionByGUIDRecursive<ExpressionType>(Parameter.ParameterInfo.Name, Parameter.ExpressionGUID, ParentMaterial->GetPartial<FMaterialBuildData>().GetExpressions(), Expression);
 
 				// Check to see if the parameter name was changed.
 				if (Expression)

@@ -3,6 +3,7 @@
 #include "MaterialExpressionIndexer.h"
 #include "Utility/IndexerUtilities.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "SearchSerializer.h"
@@ -43,7 +44,7 @@ void FMaterialExpressionIndexer::IndexParameters(const UObject* InAssetObject, F
 
 	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
 	Expressions = MaterialFunction ? MaterialFunction->GetExpressions() : Expressions;
-	Expressions = Material ? Material->GetExpressions() : Expressions;
+	Expressions = Material ? Material->GetPartial<FMaterialBuildData>().GetExpressions() : Expressions;
 
 	for (const UMaterialExpression* Expression : Expressions)
 	{

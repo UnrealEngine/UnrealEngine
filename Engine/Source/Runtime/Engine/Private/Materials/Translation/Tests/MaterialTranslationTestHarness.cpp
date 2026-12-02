@@ -13,6 +13,7 @@
 #include "ShaderCore.h"
 #include "MIR/Tests/MIRTestInterpreter.h"
 #include "UObject/Package.h"
+#include "Materials/MaterialBuildData.h"
 
 namespace UE::MaterialTranslationTests
 {
@@ -31,7 +32,7 @@ namespace UE::MaterialTranslationTests
 
 	void SetTestOutput(UMaterial& Material, TFunction<void(FMaterialEmitter&)> BuildFunction)
 	{
-		for (UMaterialExpression* Expression : Material.GetExpressions())
+		for (UMaterialExpression* Expression : Material.GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (UMaterialExpressionTranslationTestOutput* TestOutput = Cast<UMaterialExpressionTranslationTestOutput>(Expression))
 			{

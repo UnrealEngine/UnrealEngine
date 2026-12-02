@@ -300,7 +300,7 @@ void UMaterialEditorPreviewParameters::PostEditChangeProperty(FPropertyChangedEv
 					if (UDEditorMaterialLayersParameterValue* LayersParam = Cast<UDEditorMaterialLayersParameterValue>(Parameter))
 					{
 						UMaterialExpressionMaterialAttributeLayers* LayersNode = nullptr;
-						for(UMaterialExpression* Expression : PreviewMaterial->GetExpressions())
+						for(UMaterialExpression* Expression : PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 						{
 							if(Expression->IsA<UMaterialExpressionMaterialAttributeLayers>())
 							{
@@ -472,7 +472,7 @@ void UMaterialEditorPreviewParameters::CopyToSourceInstance(const bool bForceSta
 					else if (UDEditorMaterialLayersParameterValue* LayersParameter = Cast<UDEditorMaterialLayersParameterValue>(Parameter))
 					{
 						// find material expression material attribute layer and update it's default/param layers
-						for(UMaterialExpression* Expression : PreviewMaterial->GetExpressions())
+						for(UMaterialExpression* Expression : PreviewMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 						{
 							if(Expression->IsA<UMaterialExpressionMaterialAttributeLayers>())
 							{

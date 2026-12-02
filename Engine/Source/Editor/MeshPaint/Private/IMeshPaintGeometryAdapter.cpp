@@ -8,6 +8,7 @@
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "MaterialShared.h"
@@ -50,7 +51,7 @@ void IMeshPaintGeometryAdapter::DefaultQueryPaintableTextures(int32 MaterialInde
 		// Find all the unique textures used in the top material level of the selected actor materials
 
 		// Only grab the textures from the top level of samples
-		for (UMaterialExpression* Expression : Material->GetMaterial()->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionTextureBase* TextureBase = Cast<UMaterialExpressionTextureBase>(Expression);
 			if (TextureBase != NULL &&

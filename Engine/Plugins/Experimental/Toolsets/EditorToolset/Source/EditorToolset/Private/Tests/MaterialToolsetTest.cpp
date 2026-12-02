@@ -27,6 +27,7 @@
 #include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
+#include "Materials/MaterialBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -935,14 +936,14 @@ void FMaterialToolsetSpec::Define()
 		It(TEXT("records adding an expression to a Material"), [this]()
 		{
 			UMaterial* Material = Sandbox->CreateMaterial();
-			const int32 OriginalCount = Material->GetExpressions().Num();
+			const int32 OriginalCount = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 			{
 				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
 				UMaterialToolset::AddExpression(
 					Material, UMaterialExpressionConstant::StaticClass());
 			}
 			GEditor->UndoTransaction(/*bCanRedo=*/false);
-			TestEqual(TEXT("Expression count"), Material->GetExpressions().Num(), OriginalCount);
+			TestEqual(TEXT("Expression count"), Material->GetPartial<FMaterialBuildData>().GetExpressions().Num(), OriginalCount);
 		});
 
 		It(TEXT("records adding an expression to a MaterialFunction"), [this]()
@@ -968,7 +969,7 @@ void FMaterialToolsetSpec::Define()
 				UMaterialToolset::DeleteExpression(Material, Const);
 			}
 			GEditor->UndoTransaction(/*bCanRedo=*/false);
-			TestTrue(TEXT("Expression restored"), Material->GetExpressions().Contains(Const));
+			TestTrue(TEXT("Expression restored"), Material->GetPartial<FMaterialBuildData>().GetExpressions().Contains(Const));
 		});
 
 		It(TEXT("records connecting two expressions"), [this]()

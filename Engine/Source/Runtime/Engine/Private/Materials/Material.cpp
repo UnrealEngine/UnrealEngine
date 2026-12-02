@@ -1782,9 +1782,9 @@ bool UMaterial::IsCompilingOrHadCompileError(EShaderPlatform InShaderPlatform)
 }
 
 #if WITH_EDITORONLY_DATA
-TConstArrayView<TObjectPtr<UMaterialExpression>> UMaterial::GetExpressions() const
+TConstArrayView<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetExpressions() const
 {
-	return GetEditorOnlyData()->ExpressionCollection.Expressions;
+	return GetOwner().GetEditorOnlyData()->ExpressionCollection.Expressions;
 }
 
 TArray<TObjectPtr<UMaterialExpression>> FMaterialBuildData::GetAllExpressions() const
@@ -1831,7 +1831,7 @@ void FMaterialBuildData::AssignExpressionCollection(const FMaterialExpressionCol
 bool FMaterialBuildData::SetParameterValueEditorOnly(const FName& ParameterName, const FMaterialParameterMetadata& Meta)
 {
 	bool bResult = false;
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		if (Expression && Expression->SetParameterValue(ParameterName, Meta, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
 		{
@@ -2285,7 +2285,7 @@ void UMaterial::FixupMaterialUsageAfterLoad()
 #if WITH_EDITORONLY_DATA
 bool UMaterial::IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
 {
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
 		{
@@ -2372,7 +2372,7 @@ void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMate
 
 void FMaterialBuildData::BuildExpressionParametersGuidsMap(TMap<FGuid, TObjectPtr<UMaterialExpression>>& OutExpressionMap)
 {
-	BuildExpressionParametersGuidsMapRecursive(GetOwner().GetExpressions(), OutExpressionMap);
+	BuildExpressionParametersGuidsMapRecursive(GetExpressions(), OutExpressionMap);
 }
 
 #endif // WITH_EDITORONLY_DATA
@@ -2541,7 +2541,7 @@ static bool ForEachExpressionInFunction(UMaterialFunctionInterface* MaterialFunc
 
 bool FMaterialBuildData::ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const
 {
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		if (!Predicate(Expression))
 		{
@@ -2637,12 +2637,12 @@ static UMaterialExpression* FindExpressionByGUIDRecursiveInternal(const FGuid& I
 
 UMaterialExpression* FMaterialBuildData::FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass)
 {
-	return FindExpressionByGUIDRecursiveInternal(InGUID, GetOwner().GetExpressions(), ExpectedClass);
+	return FindExpressionByGUIDRecursiveInternal(InGUID, GetExpressions(), ExpectedClass);
 }
 
 static void UpdateTransientExpressionData(UMaterial& Material)
 {
-	for (UMaterialExpression* Expression : Material.GetExpressions())
+	for (UMaterialExpression* Expression : Material.GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
 		{
@@ -4457,7 +4457,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		const bool bRequireNoSubsurfaceProfile	= !bHasShadingModelMixture && (ShadingModel == MSM_Subsurface || ShadingModel == MSM_PreintegratedSkin); // Insure there is no profile, as this would take priority otherwise
 
 		// Empty material (i.e., material without any expression) can be 'patched' with UE4Legacy's MF in order to have correct visuals by default
-		const bool bUpdateEmptyMaterial = bAllowEmptyMaterialUpdate && !bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && GetExpressions().IsEmpty();
+		const bool bUpdateEmptyMaterial = bAllowEmptyMaterialUpdate && !bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && GetPartial<FMaterialBuildData>().GetExpressions().IsEmpty();
 
 		bool bRelinkCustomOutputNodes = false;
 		UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
@@ -5139,7 +5139,7 @@ void UMaterial::PostLoad()
 #if WITH_EDITORONLY_DATA
 	// Ensure expressions have been postloaded before we use them for compiling
 	// Any UObjects used by material compilation must be postloaded here
-	for (UMaterialExpression* Expression : GetExpressions())
+	for (UMaterialExpression* Expression : GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (Expression)
 		{
@@ -5229,7 +5229,7 @@ void UMaterial::PostLoad()
 	if ( GMaterialsThatNeedSamplerFixup.Get( this ) )
 	{
 		GMaterialsThatNeedSamplerFixup.Clear( this );
-		for (UMaterialExpression* Expression : GetExpressions())
+		for (UMaterialExpression* Expression : GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionTextureBase* TextureExpression = Cast<UMaterialExpressionTextureBase>(Expression);
 			if ( TextureExpression && TextureExpression->Texture )
@@ -5268,7 +5268,7 @@ void UMaterial::PostLoad()
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
 		// Fix up if we are missing expressions
-		if (GetExpressions().Num() == 0)
+		if (GetPartial<FMaterialBuildData>().GetExpressions().Num() == 0)
 		{
 			if (FMaterialEditorBridge::InitExpressions)
 			{
@@ -5309,7 +5309,7 @@ void UMaterial::PostLoad()
 	{
 		if (FortMainVer < FFortniteMainBranchObjectVersion::AddMaterialSubstrateSubsurfaceType)
 		{
-			ConvertSlabExpressionMaterialSubSurfaceType(GetExpressions(), BlendMode, bIsThinSurface);
+			ConvertSlabExpressionMaterialSubSurfaceType(GetPartial<FMaterialBuildData>().GetExpressions(), BlendMode, bIsThinSurface);
 		}
 
 		if (FortMainVer < FFortniteMainBranchObjectVersion::ConvertGlintDensity)
@@ -5379,14 +5379,14 @@ void UMaterial::PostLoad()
 	if (GMaterialsThatNeedExpressionsFlipped.Get(this))
 	{
 		GMaterialsThatNeedExpressionsFlipped.Clear(this);
-		UE::MaterialBuild::FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, true, this);
+		UE::MaterialBuild::FlipExpressionPositions(GetPartial<FMaterialBuildData>().GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, true, this);
 	}
 	else if (GMaterialsThatNeedCoordinateCheck.Get(this))
 	{
 		GMaterialsThatNeedCoordinateCheck.Clear(this);
 		if (GetPartial<FMaterialBuildData>().HasFlippedCoordinates())
 		{
-			UE::MaterialBuild::FlipExpressionPositions(GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, false, this);
+			UE::MaterialBuild::FlipExpressionPositions(GetPartial<FMaterialBuildData>().GetExpressions(), EditorOnly->ExpressionCollection.EditorComments, false, this);
 		}
 		UE::MaterialBuild::FixCommentPositions(EditorOnly->ExpressionCollection.EditorComments);
 	}
@@ -6284,7 +6284,7 @@ bool UE::MaterialBuild::IsDynamicParameter(const UMaterialExpression* Expression
 void FMaterialBuildData::BuildEditorParameterList()
 {
 	EditorParameters.Empty();
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		AddExpressionParameter(Expression);
 	}
@@ -6317,7 +6317,7 @@ bool FMaterialBuildData::HasDuplicateDynamicParameters(const UMaterialExpression
 	const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(InExpression);
 	if (DynParam)
 	{
-		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+		for (UMaterialExpression* Expression : GetExpressions())
 		{
 			UMaterialExpressionDynamicParameter* CheckDynParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckDynParam != InExpression)
@@ -6334,7 +6334,7 @@ void FMaterialBuildData::UpdateExpressionDynamicParameters(const UMaterialExpres
 	const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(InExpression);
 	if (DynParam)
 	{
-		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+		for (UMaterialExpression* Expression : GetExpressions())
 		{
 			UMaterialExpressionDynamicParameter* CheckParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 			if (CheckParam && CheckParam->CopyDynamicParameterProperties(DynParam))
@@ -7449,7 +7449,7 @@ bool FMaterialBuildData::GetExpressionInputDescription(EMaterialProperty InPrope
 #if WITH_EDITORONLY_DATA
 void FMaterialBuildData::GetAllFunctionOutputExpressions(TArray<class UMaterialExpressionFunctionOutput*>& OutFunctionOutputs) const
 {
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
 		if (FunctionOutput)
@@ -7461,7 +7461,7 @@ void FMaterialBuildData::GetAllFunctionOutputExpressions(TArray<class UMaterialE
 
 void FMaterialBuildData::GetAllCustomOutputExpressions(TArray<class UMaterialExpressionCustomOutput*>& OutCustomOutputs) const
 {
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
 		if (CustomOutput)
@@ -7473,7 +7473,7 @@ void FMaterialBuildData::GetAllCustomOutputExpressions(TArray<class UMaterialExp
 
 void FMaterialBuildData::GetAllExpressionsForCustomInterpolators(TArray<class UMaterialExpression*>& OutExpressions) const
 {
-	for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+	for (UMaterialExpression* Expression : GetExpressions())
 	{
 		if (Expression &&
 			(Expression->IsA(UMaterialExpressionVertexInterpolator::StaticClass()) ||
@@ -7492,7 +7492,7 @@ bool FMaterialBuildData::SupportsShadingModelOverride() const
 	bool Out = true;
 	if (Substrate::IsSubstrateEnabled() && !Substrate::IsHiddenMaterialAssetConversionEnabled())
 	{
-		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+		for (UMaterialExpression* Expression : GetExpressions())
 		{		
 			if (UMaterialExpressionSubstrateShadingModels* ShadingModelNode = Cast<UMaterialExpressionSubstrateShadingModels>(Expression))
 			{

@@ -350,7 +350,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 	}
 
 	// Set expressions to be used with preview material
-	TConstArrayView<TObjectPtr<UMaterialExpression>> ProxyExpressions = FunctionMaterialProxy->GetExpressions();
+	TConstArrayView<TObjectPtr<UMaterialExpression>> ProxyExpressions = FunctionMaterialProxy->GetPartial<FMaterialBuildData>().GetExpressions();
 	FMaterialEditorUtilities::SetupMFExpressionsForPreview(ProxyExpressions, FunctionMaterialProxy);
 	UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(ProxyExpressions);
 

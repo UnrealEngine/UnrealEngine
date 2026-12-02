@@ -118,7 +118,7 @@ const FExpressionInput* FGLTFMaterialUtilities::GetInputForProperty(const UMater
 
 UMaterialExpressionCustomOutput* FGLTFMaterialUtilities::GetCustomOutputByName(const UMaterialInterface* Material, const FString& FunctionName)
 {
-	for (const TObjectPtr<UMaterialExpression>& Expression : Material->GetMaterial()->GetExpressions())
+	for (const TObjectPtr<UMaterialExpression>& Expression : Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
 		if (CustomOutput != nullptr && CustomOutput->GetFunctionName() == FunctionName)
@@ -571,7 +571,7 @@ bool FGLTFMaterialUtilities::IsGLTFImportedMaterial(const UMaterialInterface* Ma
 	//Anything else is matched on a call to one of the importer's material body functions
 	static const TMap<FString, EShadingModel> MaterialFunctionPathsToShadingModels = GetMaterialFunctionPathsToShadingModels();
 
-	for (const TObjectPtr<UMaterialExpression>& MaterialExpression : TopMostParentMaterial->GetExpressions())
+	for (const TObjectPtr<UMaterialExpression>& MaterialExpression : TopMostParentMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		const UMaterialExpressionMaterialFunctionCall* FunctionCallExpression = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression);
 		if (FunctionCallExpression != nullptr &&
@@ -729,7 +729,7 @@ FGLTFImportMaterialMatchMakingHelper::FGLTFImportMaterialMatchMakingHelper(FGLTF
 		TMap<FString, EShadingModel> MaterialFunctionPathsToShadingModels = GetMaterialFunctionPathsToShadingModels();
 
 		//Acquire the Material's expressions and check if any matches a MaterialFunctionCall which matches the glTF Importer's list:
-		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = TopMostParentMaterial->GetExpressions();
+		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = TopMostParentMaterial->GetPartial<FMaterialBuildData>().GetExpressions();
 
 		UMaterialExpressionMaterialFunctionCall* GLTFImportedMaterialFunction = nullptr;
 		EShadingModel GLTFImportedShadingModel = EShadingModel::DEFAULT;

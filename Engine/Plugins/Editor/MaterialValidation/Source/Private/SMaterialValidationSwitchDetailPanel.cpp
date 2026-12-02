@@ -182,7 +182,7 @@ void SSwitchDetailPanel::OpenBranchDiffWindow(
 
 			// Build a filtered expression collection with only reachable expressions
 			FMaterialExpressionCollection FilteredCollection;
-			for (UMaterialExpression* Expr : SourceMaterial->GetExpressions())
+			for (UMaterialExpression* Expr : SourceMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				if (ReachableExprs.Contains(Expr))
 				{

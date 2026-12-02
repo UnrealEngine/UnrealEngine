@@ -1381,7 +1381,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	if (UMaterial* UMaterial = Interface->GetMaterial())
 	{
 		TSet<UMaterialExpression*> VisitedExpressions;
-		for (UMaterialExpression* Expression : UMaterial->GetExpressions())
+		for (UMaterialExpression* Expression : UMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 			if (Expression && Expression->ContainsInputLoop(VisitedExpressions))
@@ -1608,7 +1608,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 					const bool bHasSSS = SSSProfile != nullptr;
 					
 					return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
-						FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+						FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
 						*SubstrateTranslatorData.GetWaterScatteringCoefficients(), *SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *SubstrateTranslatorData.GetWaterPhaseG(), *SubstrateTranslatorData.GetColorScaleBehindWater(),
 						bHasSSS, SSSProfile,
 						*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent());

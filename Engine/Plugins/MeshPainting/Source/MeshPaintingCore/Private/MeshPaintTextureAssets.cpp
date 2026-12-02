@@ -10,6 +10,9 @@
 #include "Engine/Texture2D.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -230,7 +233,7 @@ namespace UE::MeshPaintingCore
 		while (Material != nullptr)
 		{
 			// First iterate top level material expressions.
-			for (UMaterialExpression* MaterialExpression : Material->GetMaterial()->GetExpressions())
+			for (UMaterialExpression* MaterialExpression : Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				if (UMaterialExpressionTextureBase* TextureExpression = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
 				{

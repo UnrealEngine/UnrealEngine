@@ -11,6 +11,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -34,7 +35,7 @@ namespace
 		if (UMaterial* Material = Cast<UMaterial>(MaterialOrFunction))
 		{
 			Material->Modify();
-			Expressions = Material->GetExpressions();
+			Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 		}
 		else if (UMaterialFunction* Function = Cast<UMaterialFunction>(MaterialOrFunction))
 		{

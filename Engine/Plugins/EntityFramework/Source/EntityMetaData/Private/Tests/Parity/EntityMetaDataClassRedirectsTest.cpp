@@ -54,6 +54,7 @@
 #include "IAssetTools.h"
 #include "ISolarisModule.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -1929,7 +1930,7 @@ bool FEntityMetaDataClassRenameTest::RunTest(const FString& Parameters)
 		UTEST_NOT_NULL("The material copy is a material", CopyMaterial);
 		int32 NumColorParameters = 0;
 		CopyMaterial->PreEditChange(nullptr);
-		for (UMaterialExpression* Expression : CopyMaterial->GetExpressions())
+		for (UMaterialExpression* Expression : CopyMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (UMaterialExpressionVectorParameter* ColorParameter = Cast<UMaterialExpressionVectorParameter>(Expression))
 			{

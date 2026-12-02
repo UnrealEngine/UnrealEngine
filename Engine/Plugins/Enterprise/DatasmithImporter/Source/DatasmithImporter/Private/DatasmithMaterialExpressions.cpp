@@ -127,7 +127,7 @@ namespace
 	{
 		if (UMaterial* Material = Cast< UMaterial >(MaterialOrFunction))
 		{
-			return Material->GetExpressions().Num();
+			return Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 		}
 		else if (UMaterialFunction* MaterialFunction = Cast< UMaterialFunction >(MaterialOrFunction))
 		{
@@ -312,7 +312,7 @@ void FDatasmithMaterialExpressions::GetTextureSamplersMaterial(UMaterialInterfac
 		ExpressionInputs.Add(&MaterialEditorOnly->MaterialAttributes);
 	}
 
-	GetSamplers(Material->GetExpressions(), ExpressionInputs, TextureSamplers);
+	GetSamplers(Material->GetPartial<FMaterialBuildData>().GetExpressions(), ExpressionInputs, TextureSamplers);
 }
 
 void FDatasmithMaterialExpressions::GetTextureSamplersFunc(UMaterialFunction* MaterialFunc, TArray<UMaterialExpressionTextureSample*>& TextureSamplers)

@@ -248,7 +248,7 @@ TArray<UMaterialExpression*> UMetaHumanDefaultEditorPipelineUEFN::ReconnectPathT
 
 	if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
 	{
-		Expressions = Material->GetExpressions();
+		Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	}
 	else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
 	{

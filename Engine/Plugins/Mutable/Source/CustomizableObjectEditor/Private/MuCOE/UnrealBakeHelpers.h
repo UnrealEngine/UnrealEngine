@@ -138,7 +138,7 @@ public:
 		}
 
 		// Fix potential errors compiling materials due to Sampler Types
-		for (const TObjectPtr<UMaterialExpression>& Expression : DestMaterial.GetMaterial()->GetExpressions())
+		for (const TObjectPtr<UMaterialExpression>& Expression : DestMaterial.GetMaterial()->template GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (UMaterialExpressionTextureBase* MatExpressionTexBase = Cast<UMaterialExpressionTextureBase>(Expression))
 			{

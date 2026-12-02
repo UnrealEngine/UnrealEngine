@@ -8,6 +8,7 @@
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -144,7 +145,7 @@ int32 UMaterialLayerUsageCommandlet::Main(const FString& Params)
 		UMaterial* Material = Cast<UMaterial>(MaterialList[i].GetAsset());
 		check(Material);
 
-		if (VisitExpressions(Material->GetExpressions()))
+		if (VisitExpressions(Material->GetPartial<FMaterialBuildData>().GetExpressions()))
 		{
 			PositiveMaterials.Add(Material);
 		}

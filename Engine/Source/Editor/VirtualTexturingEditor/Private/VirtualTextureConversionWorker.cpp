@@ -5,6 +5,7 @@
 #include "Engine/Texture2D.h"
 #include "Misc/PackageName.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialFunction.h"
@@ -608,7 +609,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 			MaterialTask.EnterProgressFrame();
 
 			bool MatModified = false;
-			for (UMaterialExpression *Expr : Mat->GetExpressions())
+			for (UMaterialExpression *Expr : Mat->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionTextureBase *TexExpr = Cast<UMaterialExpressionTextureBase>(Expr);
 				if (TexExpr)

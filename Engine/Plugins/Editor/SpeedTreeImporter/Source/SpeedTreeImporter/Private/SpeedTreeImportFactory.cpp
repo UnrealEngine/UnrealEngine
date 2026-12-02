@@ -577,7 +577,7 @@ void LayoutMaterial(UMaterialInterface* MaterialInterface, bool bOffsetOddColumn
 	{
 		bContinue = false;
 
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			Expression->MaterialExpressionEditorX = FMath::Min(Expression->MaterialExpressionEditorX, -Width);
 
@@ -601,7 +601,7 @@ void LayoutMaterial(UMaterialInterface* MaterialInterface, bool bOffsetOddColumn
 	while (bContinue)
 	{
 		TArray<UMaterialExpression*> ColumnExpressions;
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			if (Expression->MaterialExpressionEditorX == -Width * Column)
 			{
@@ -621,7 +621,7 @@ void LayoutMaterial(UMaterialInterface* MaterialInterface, bool bOffsetOddColumn
 				}
 				
 				// all the outputs to other expressions
-				for (UMaterialExpression* OtherExpression : Material->GetExpressions())
+				for (UMaterialExpression* OtherExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 				{
 					for (FExpressionInputIterator It{ OtherExpression }; It; ++It)
 					{

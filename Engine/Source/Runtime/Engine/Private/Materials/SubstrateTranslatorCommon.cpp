@@ -1911,7 +1911,7 @@ void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialS
 				{
 					UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTreeCommon(
 						*this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
-						BaseMaterial ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()) : 0,
+						BaseMaterial ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions()) : 0,
 						EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected(),
 						// Connected attributes always carry an emissive color, the default one when no expression sets it.
 						EditorOnlyData->MaterialAttributes.IsConnected());

@@ -49,6 +49,7 @@
 #include "MaterialDomain.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "MetaData/MeshMaterialSlots.h"
@@ -1455,7 +1456,7 @@ bool FEntityMetaDataAssetDefaultsPropagateTest::RunTest(const FString& Parameter
 		UMaterial* Base = Drawn != nullptr ? Drawn->GetMaterial() : nullptr;
 		if (ParameterMaterial == nullptr && Base != nullptr && Base != UMaterial::GetDefaultMaterial(MD_Surface))
 		{
-			for (UMaterialExpression* Expression : Base->GetExpressions())
+			for (UMaterialExpression* Expression : Base->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionVectorParameter* Vector = Cast<UMaterialExpressionVectorParameter>(Expression);
 				UMaterialExpressionScalarParameter* Scalar = Cast<UMaterialExpressionScalarParameter>(Expression);

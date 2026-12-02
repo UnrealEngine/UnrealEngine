@@ -719,7 +719,7 @@ void SFindInMaterial::MatchTokensWithFunctions(const TArray<FString>& Tokens)
 
 	TSet<UMaterialFunctionInterface*> Visited;
 
-	for (UMaterialExpression* Expression : PinnedEditor->Material->GetExpressions())
+	for (UMaterialExpression* Expression : PinnedEditor->Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
 		{
@@ -1087,7 +1087,7 @@ EActiveTimerReturnType SFindInAllMaterials::TickSearch(double, float, int32 Gene
 
 		if (UMaterial* Material = Cast<UMaterial>(LoadedAsset))
 		{
-			for (UMaterialExpression* Expression : Material->GetExpressions())
+			for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				if (!Expression || !MaterialFind::ExpressionMatchesTokens(Expression, Tokens))
 				{

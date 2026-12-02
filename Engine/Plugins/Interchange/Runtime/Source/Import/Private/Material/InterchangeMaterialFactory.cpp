@@ -348,7 +348,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 					{
 						const int32 RightChopIndex = FString(TEXT("MaterialExpression")).Len();
 						FString ExpressionName = ExpressionClassName.RightChop(RightChopIndex);
-						ParameterName = FName(*(ExpressionName + TEXT("_(") + LexToString(Material->GetExpressions().Num()) + TEXT(")")));
+						ParameterName = FName(*(ExpressionName + TEXT("_(") + LexToString(Material->GetPartial<FMaterialBuildData>().GetExpressions().Num()) + TEXT(")")));
 					}
 					else
 					{
@@ -383,7 +383,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 			{
 				// Copy the Material Expressions in a TArray, otherwise working directly on the TArrayView messes up with the expressions
 				// and doesn't make a full clean up, especially when we're not in the Game Thread
-				if (TArray<UMaterialExpression*> MaterialExpressions(Material->GetExpressions()); !MaterialExpressions.IsEmpty())
+				if (TArray<UMaterialExpression*> MaterialExpressions(Material->GetPartial<FMaterialBuildData>().GetExpressions()); !MaterialExpressions.IsEmpty())
 				{
 					Material->Modify();
 					for (UMaterialExpression* MaterialExpression : MaterialExpressions)
@@ -1269,7 +1269,7 @@ void UInterchangeMaterialFactory::SetupObject_GameThread(const FSetupObjectParam
 				}
 			}
 
-			for (UMaterialExpression* Expression : ImportedMaterial->GetExpressions())
+			for (UMaterialExpression* Expression : ImportedMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				if (UMaterialExpressionTextureBase* TextureSample = Cast<UMaterialExpressionTextureBase>(Expression))
 				{

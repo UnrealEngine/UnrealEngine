@@ -404,7 +404,7 @@ void FMaterialDiffPanel::SetViewportToDisplay()
 	// See FMaterialEditor::InitMaterialEditor
 	if (MaterialGraph->MaterialFunction && MaterialGraph->Material)
 	{
-		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialGraph->Material->GetExpressions();
+		TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialGraph->Material->GetPartial<FMaterialBuildData>().GetExpressions();
 		FMaterialEditorUtilities::SetupMFExpressionsForPreview(MaterialExpressions, MaterialGraph->Material);
 		UMaterialExpressionFunctionOutput* PreviewOutput = FMaterialEditorUtilities::GetCurrentMFPreviewOutput(MaterialExpressions);
 

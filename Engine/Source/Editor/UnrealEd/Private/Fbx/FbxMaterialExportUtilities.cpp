@@ -62,7 +62,7 @@ namespace UnFbx
 	{
 		UMaterialExpressionCustomOutput* GetCustomOutputByName(const UMaterialInterface* Material, const FString& FunctionName)
 		{
-			for (const TObjectPtr<UMaterialExpression>& Expression : Material->GetMaterial()->GetExpressions())
+			for (const TObjectPtr<UMaterialExpression>& Expression : Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionCustomOutput* CustomOutput = Cast<UMaterialExpressionCustomOutput>(Expression);
 				if (CustomOutput != nullptr && CustomOutput->GetFunctionName() == FunctionName)
@@ -486,7 +486,7 @@ namespace UnFbx
 				}
 
 				//Acquire the Material's expressions and check if any matches the MF_PhongToMetalRoughness MaterialFunctionCall:
-				TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialInterface->GetMaterial()->GetExpressions();
+				TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialInterface->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions();
 
 				UMaterialExpressionMaterialFunctionCall* ImportedMaterialFunction = nullptr;
 
@@ -905,7 +905,7 @@ namespace UnFbx
 			else
 			{
 				//Acquire the Material's expressions and check if any matches the MF_PhongToMetalRoughness MaterialFunctionCall:
-				TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialInterface->GetMaterial()->GetExpressions();
+				TConstArrayView<TObjectPtr<UMaterialExpression>> MaterialExpressions = MaterialInterface->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions();
 
 				bool MFPhongUsed = false;
 				for (const TObjectPtr<UMaterialExpression>& MaterialExpression : MaterialExpressions)

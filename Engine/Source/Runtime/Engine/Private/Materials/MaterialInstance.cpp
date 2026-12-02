@@ -2,6 +2,9 @@
 
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "FinalPostProcessSettings.h"
@@ -9044,7 +9047,7 @@ bool FMaterialParameterFullTraversalSkipsMissingClassExpressionTest::RunTest(con
 	Expression->ParameterName = FName("AfterMissingClass");
 	Expression->ExpressionGUID = FGuid::NewGuid();
 	Material->GetExpressionCollection().AddExpression(Expression);
-	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material->GetExpressions();
+	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	UTEST_TRUE(TEXT("The missing-class entry precedes the parameter"), Expressions.Num() == 2 && !Expressions[0] && Expressions[1] == Expression);
 
 	FScalarParameterValue Parameter;

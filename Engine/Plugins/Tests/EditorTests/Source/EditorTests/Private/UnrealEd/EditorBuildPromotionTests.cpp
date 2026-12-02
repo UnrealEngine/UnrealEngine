@@ -29,6 +29,7 @@
 #include "Engine/StaticMesh.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Factories/Factory.h"
 #include "AssetRegistry/AssetData.h"
 #include "EdGraph/EdGraph.h"
@@ -1554,7 +1555,7 @@ namespace BuildPromotionTestHelper
 
 				//Get the editor material
 				UMaterial* EditorMaterial = Cast<UMaterial>(MaterialEditor->GetMaterialInterface());
-				for (UMaterialExpression* Expression : EditorMaterial->GetExpressions())
+				for (UMaterialExpression* Expression : EditorMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 				{
 					UMaterialExpressionConstant3Vector* ColorParam = Cast<UMaterialExpressionConstant3Vector>(Expression);
 					if (ColorParam)

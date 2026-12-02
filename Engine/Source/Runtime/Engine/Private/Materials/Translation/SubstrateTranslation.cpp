@@ -12,6 +12,9 @@
 #include "Delegates/IntegerSequence.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -1207,7 +1210,7 @@ MIR::FValueRef UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommo
 		return TransformNormalFromRequestedBasisToWorld(Em, Direction.IsValid() ? Direction : Default);
 	};
 
-	const uint64 ConnectedAttributes = Material ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(Material->GetExpressions()) : 0;
+	const uint64 ConnectedAttributes = Material ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(Material->GetPartial<FMaterialBuildData>().GetExpressions()) : 0;
 	const bool bHasAnisotropy = FMaterialAttributeDefinitionMap::IsAttributeInBitmask(ConnectedAttributes, MP_Anisotropy);
 	const bool bHasShadingModelFromExpression = bShadingModelFromExpression || FMaterialAttributeDefinitionMap::IsAttributeInBitmask(ConnectedAttributes, MP_ShadingModel);
 

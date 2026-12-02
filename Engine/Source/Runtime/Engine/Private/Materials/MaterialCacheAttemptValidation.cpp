@@ -425,7 +425,7 @@ struct FMaterialCacheAttemptValidation::FState
 		const FMaterialCachedExpressionData& CachedData = Material.GetCachedExpressionData();
 		// Only the base graph itself: functions are reached through their call nodes and layers through the layers node, which
 		// resolves an instance's layer override. GetAllExpressions would also add the default layers an instance replaced.
-		AddExpressions(Base->GetExpressions(), true);
+		AddExpressions(Base->GetPartial<FMaterialBuildData>().GetExpressions(), true);
 		for (const FMaterialFunctionInfo& Info : CachedData.FunctionInfos)
 		{
 			AddFunction(Info.Function, false);

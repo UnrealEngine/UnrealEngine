@@ -7,6 +7,7 @@
 #include "MaterialEvaluation.h"
 #include "MaterialShaderQuery.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -343,7 +344,7 @@ UAsyncFunctionResultString* UMaterialEditorSubsystem::EvaluateExpressionAsync(UM
 	}
 
 	UMaterial* BaseMaterial = Material->GetMaterial();
-	if (!Expression || !BaseMaterial->GetExpressions().Contains(Expression))
+	if (!Expression || !BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions().Contains(Expression))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("expression %s is not in the graph of '%s', the base material of '%s'. For a node inside a material function, pass the function call."),
 			Expression ? *Expression->GetPathName() : TEXT("None"), *BaseMaterial->GetPathName(), *Material->GetPathName()));

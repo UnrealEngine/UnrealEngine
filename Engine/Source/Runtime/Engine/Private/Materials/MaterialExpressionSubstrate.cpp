@@ -19,6 +19,9 @@
 #include "SubstrateMaterial.h"
 #include "SubstrateTranslatorCommon.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionSubstrate)
@@ -4381,7 +4384,7 @@ void UMaterialExpressionSubstrateThinFilm::GetExpressionToolTip(TArray<FString>&
 static uint64 GetConnectedMaterialAttributesInputs(const UMaterial* InMaterial)
 {
 	if (!InMaterial) return 0;
-	return FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(InMaterial->GetExpressions());
+	return FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(InMaterial->GetPartial<FMaterialBuildData>().GetExpressions());
 }
 #endif
 

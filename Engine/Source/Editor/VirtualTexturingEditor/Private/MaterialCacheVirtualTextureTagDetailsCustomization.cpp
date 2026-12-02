@@ -13,6 +13,7 @@
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
@@ -92,7 +93,7 @@ namespace MaterialCacheVirtualTextureTagDetails
 				continue;
 			}
 
-			if (RefreshExpressions(WorkingMaterial->GetExpressions(), InTag))
+			if (RefreshExpressions(WorkingMaterial->GetPartial<FMaterialBuildData>().GetExpressions(), InTag))
 			{
 				MaterialEditor->UpdateMaterialAfterGraphChange();
 			}
@@ -207,7 +208,7 @@ FReply FMaterialCacheVirtualTextureTagDetailsCustomization::RecompileDependentMa
 
 		UE_LOGF(LogMaterialCacheTagRecompile, Log, "  Recompile material '%ls' ...", *Material->GetName());
 
-		MaterialCacheVirtualTextureTagDetails::RefreshExpressions(Material->GetExpressions(), TagObject);
+		MaterialCacheVirtualTextureTagDetails::RefreshExpressions(Material->GetPartial<FMaterialBuildData>().GetExpressions(), TagObject);
 		UMaterialEditingLibrary::RecompileMaterial(Material);
 
 		PackagesToSave.Add(Material->GetOutermost());

@@ -158,6 +158,8 @@ struct FMaterialBuildData
 	/** Checks whether a Material is arranged in the old style, with inputs flowing from right to left. */
 	bool HasFlippedCoordinates();
 
+	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
+
 	/** Includes subgraphs expressions. */
 	ENGINE_API TArray<TObjectPtr<UMaterialExpression>> GetAllExpressions() const;
 
@@ -178,7 +180,7 @@ struct FMaterialBuildData
 	template<typename ExpressionType>
 	void GetAllExpressionsOfType(TArray<const ExpressionType*>& OutExpressions) const
 	{
-		for (UMaterialExpression* Expression : GetOwner().GetExpressions())
+		for (UMaterialExpression* Expression : GetExpressions())
 		{
 			ExpressionType* ExpressionPtr = Cast<ExpressionType>(Expression);
 			if (ExpressionPtr)

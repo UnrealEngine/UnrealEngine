@@ -15,6 +15,7 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
@@ -195,7 +196,7 @@ void WriteOutMaterialExpressions(FDiagnosticTableWriterCSV& CsvFile)
 			continue;
 		}
 
-		for (const TObjectPtr<UMaterialExpression>& MaterialExpression : Material->GetExpressions())
+		for (const TObjectPtr<UMaterialExpression>& MaterialExpression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			const UMaterialExpression* DefaultExpression = Cast<UMaterialExpression>(MaterialExpression->GetClass()->GetDefaultObject());
 			if (!DefaultExpression)

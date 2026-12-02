@@ -29,6 +29,9 @@
 #include "Math/UnrealMathUtility.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialBuildData.h"
+#endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
@@ -343,7 +346,7 @@ namespace UE::MaterialTranslationDump::Private
 	/** Appends the expressions of a material and of the functions it uses: what a translation reads. */
 	static void AppendExpressionText(const UMaterial& BaseMaterial, FString& InOutText)
 	{
-		AppendExpressionText(BaseMaterial, BaseMaterial.GetExpressions(), InOutText);
+		AppendExpressionText(BaseMaterial, BaseMaterial.GetPartial<FMaterialBuildData>().GetExpressions(), InOutText);
 
 		TArray<UMaterialFunctionInterface*> Functions;
 		BaseMaterial.GetDependentFunctions(Functions);

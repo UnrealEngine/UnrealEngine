@@ -977,7 +977,7 @@ void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material, const F
 	FMaterialCachedExpressionContext Context;
 	Context.LayerOverrides = LayersOverrides;
 
-	UpdateForExpressions(Context, Material.GetExpressions(), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE);
+	UpdateForExpressions(Context, Material.GetPartial<FMaterialBuildData>().GetExpressions(), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE);
 
 #if WITH_EDITOR
 	DoPostAnalyzeChecks(Material);

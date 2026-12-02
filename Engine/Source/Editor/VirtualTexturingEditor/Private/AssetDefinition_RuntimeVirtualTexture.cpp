@@ -10,6 +10,7 @@
 #include "IContentBrowserSingleton.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialFunction.h"
@@ -80,7 +81,7 @@ namespace MenuExtension::RuntimeVirtualTexture
 				Task.EnterProgressFrame();
 
 				bool bMaterialModified = false;
-				for (UMaterialExpression* Expression : Material->GetExpressions())
+				for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 				{
 					UMaterialExpressionRuntimeVirtualTextureSample* RVTSampleExpression = Cast<UMaterialExpressionRuntimeVirtualTextureSample>(Expression);
 					if (RVTSampleExpression)

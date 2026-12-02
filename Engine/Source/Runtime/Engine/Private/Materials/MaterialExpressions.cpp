@@ -650,7 +650,7 @@ void ValidateParameterNameInternal(class UMaterialExpression* ExpressionToValida
 
 				bFoundValidName = true;
 
-				for (const UMaterialExpression* Expression : OwningMaterial->GetExpressions())
+				for (const UMaterialExpression* Expression : OwningMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 				{
 					if (Expression != nullptr && Expression->HasAParameterName())
 					{
@@ -674,7 +674,7 @@ void ValidateParameterNameInternal(class UMaterialExpression* ExpressionToValida
 		if (bAllowDuplicateName)
 		{
 			// Check for any matching values
-			for (UMaterialExpression* Expression : OwningMaterial->GetExpressions())
+			for (UMaterialExpression* Expression : OwningMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				if (Expression != nullptr && Expression->HasAParameterName())
 				{
@@ -2598,7 +2598,7 @@ void UMaterialExpressionTextureBase::PostEditChangeProperty(FPropertyChangedEven
 		}
 
 		// Check for other defaulted textures in THIS material (does not search sub levels ie functions etc, as these are ignored in the texture painter).
-		for (UMaterialExpression* Expression : this->Material->GetMaterial()->GetExpressions())
+		for (UMaterialExpression* Expression : this->Material->GetMaterial()->GetPartial<FMaterialBuildData>().GetExpressions())
 		{
 			UMaterialExpressionTextureBase* TextureSample = Cast<UMaterialExpressionTextureBase>(Expression);
 			if (TextureSample != nullptr && TextureSample != this)
@@ -6667,7 +6667,7 @@ static void ForEachInputConnectedTo(UMaterialExpression* Expression, TFunctionRe
 	TConstArrayView<TObjectPtr<UMaterialExpression>> OwnerExpressions;
 	if (Expression->Material)
 	{
-		OwnerExpressions = Expression->Material->GetExpressions();
+		OwnerExpressions = Expression->Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	}
 	else if (Expression->Function)
 	{
@@ -7513,7 +7513,7 @@ UMaterialExpressionMaterialAttributeLayers* UMaterialExpressionMaterialAttribute
 		return nullptr;
 	}
 
-	for (UMaterialExpression* Expression : BaseMaterial->GetExpressions())
+	for (UMaterialExpression* Expression : BaseMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
 		{
@@ -8696,7 +8696,7 @@ void UMaterialExpressionVectorParameter::ValidateParameterName(const bool bAllow
 	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
 	if (Material)
 	{
-		Expressions = Material->GetExpressions();
+		Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	}
 	else if (Function)
 	{
@@ -9099,7 +9099,7 @@ void UMaterialExpressionScalarParameter::ValidateParameterName(const bool bAllow
 	TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions;
 	if (Material)
 	{
-		Expressions = Material->GetExpressions();
+		Expressions = Material->GetPartial<FMaterialBuildData>().GetExpressions();
 	}
 	else if (Function)
 	{
@@ -10854,7 +10854,7 @@ void UMaterialExpressionDynamicParameter::PostLoad()
 void UMaterialExpressionDynamicParameter::UpdateDynamicParameterProperties()
 {
 	check(Material);
-	for (UMaterialExpression* Expression : Material->GetExpressions())
+	for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
 		if (CopyDynamicParameterProperties(DynParam))
@@ -15024,7 +15024,7 @@ static bool IsFunctionCallUpToDate(UMaterialExpressionMaterialFunctionCall& Func
 					return false;
 				}
 			}
-			ReferencingExpressions = FunctionCall.Material->GetExpressions();
+			ReferencingExpressions = FunctionCall.Material->GetPartial<FMaterialBuildData>().GetExpressions();
 		}
 		else if (FunctionCall.Function)
 		{
@@ -17241,7 +17241,7 @@ bool UMaterialExpressionMaterialFunctionCall::SetMaterialFunctionEx(
 			}
 
 			// Fixup any references that the material or material inputs had to the function's outputs, maintaining links with the same output name
-			FixupReferencingExpressions(FunctionOutputs, OriginalOutputs, Material->GetExpressions(), MaterialInputs, true);
+			FixupReferencingExpressions(FunctionOutputs, OriginalOutputs, Material->GetPartial<FMaterialBuildData>().GetExpressions(), MaterialInputs, true);
 		}
 		else if (Function)
 		{
@@ -17322,7 +17322,7 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 			}
 			
 			// Fixup any references that the material or material inputs had to the function's outputs
-			FixupReferencingExpressions(FunctionOutputs, OriginalOutputs, Material->GetExpressions(), MaterialInputs, false);
+			FixupReferencingExpressions(FunctionOutputs, OriginalOutputs, Material->GetPartial<FMaterialBuildData>().GetExpressions(), MaterialInputs, false);
 		}
 		else if (Function)
 		{
@@ -17620,7 +17620,7 @@ void UMaterialExpressionFunctionInput::PostEditChangeProperty(FPropertyChangedEv
 	{
 		if (Material)
 		{
-			for (UMaterialExpression* Expression : Material->GetExpressions())
+			for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionFunctionInput* OtherFunctionInput = Cast<UMaterialExpressionFunctionInput>(Expression);
 				if (OtherFunctionInput && OtherFunctionInput != this && OtherFunctionInput->InputName == InputName)
@@ -17955,7 +17955,7 @@ void UMaterialExpressionFunctionInput::ValidateName()
 			}
 
 			bResultNameIndexValid = true;
-			for (UMaterialExpression* Expression : Material->GetExpressions())
+			for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionFunctionInput* OtherFunctionInput = Cast<UMaterialExpressionFunctionInput>(Expression);
 				if (OtherFunctionInput && OtherFunctionInput != this && OtherFunctionInput->InputName == PotentialInputName)
@@ -18159,7 +18159,7 @@ void UMaterialExpressionFunctionOutput::PostEditChangeProperty(FPropertyChangedE
 	{
 		if (Material)
 		{
-			for (UMaterialExpression* Expression : Material->GetExpressions())
+			for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionFunctionOutput* OtherFunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
 				if (OtherFunctionOutput && OtherFunctionOutput != this && OtherFunctionOutput->OutputName == OutputName)
@@ -18288,7 +18288,7 @@ void UMaterialExpressionFunctionOutput::ValidateName()
 			}
 
 			bResultNameIndexValid = true;
-			for (UMaterialExpression* Expression : Material->GetExpressions())
+			for (UMaterialExpression* Expression : Material->GetPartial<FMaterialBuildData>().GetExpressions())
 			{
 				UMaterialExpressionFunctionOutput* OtherFunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression);
 				if (OtherFunctionOutput && OtherFunctionOutput != this && OtherFunctionOutput->OutputName == PotentialOutputName)
@@ -19447,7 +19447,7 @@ UMaterialExpressionNamedRerouteDeclaration* UMaterialExpressionNamedRerouteBase:
 #if WITH_EDITORONLY_DATA
 	if (Material)
 	{
-		Declaration = FindDeclarationInArray(VariableGuid, Material->GetExpressions());
+		Declaration = FindDeclarationInArray(VariableGuid, Material->GetPartial<FMaterialBuildData>().GetExpressions());
 	}
 	else if (Function) // Material should always be valid, but just in case also check Function
 	{
@@ -19561,7 +19561,7 @@ void UMaterialExpressionNamedRerouteDeclaration::SetEditableName(const FString& 
 	// Refresh usage names
 	if (Material || Function)
 	{
-		auto Expressions = Material ? Material->GetExpressions() : Function->GetExpressions();
+		auto Expressions = Material ? Material->GetPartial<FMaterialBuildData>().GetExpressions() : Function->GetExpressions();
 		for (UMaterialExpression* Expression : Expressions)
 		{
 			auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
@@ -19631,7 +19631,7 @@ void UMaterialExpressionNamedRerouteDeclaration::MakeNameUnique()
 #if WITH_EDITORONLY_DATA
 	if (Material || Function)
 	{
-		auto Expressions = Material ? Material->GetExpressions() : Function->GetExpressions();
+		auto Expressions = Material ? Material->GetPartial<FMaterialBuildData>().GetExpressions() : Function->GetExpressions();
 
 		int32 NameIndex = 1;
 		bool bResultNameIndexValid = true;
@@ -23730,7 +23730,7 @@ namespace MaterialExpressionLoop
 	{
 		if (Expression->Material)
 		{
-			return FindLoop(LoopGuid, Expression->Material->GetExpressions(), Excluded);
+			return FindLoop(LoopGuid, Expression->Material->GetPartial<FMaterialBuildData>().GetExpressions(), Excluded);
 		}
 		if (Expression->Function)
 		{
@@ -25655,7 +25655,7 @@ bool UMaterialExpressionOutlineLerp::ValidatePlacement(FString& OutError) const
 		OutError = TEXT("Outline Lerp is only supported in post process materials.");
 		return false;
 	}
-	for (const TObjectPtr<UMaterialExpression>& Expression : OwnerMaterial->GetExpressions())
+	for (const TObjectPtr<UMaterialExpression>& Expression : OwnerMaterial->GetPartial<FMaterialBuildData>().GetExpressions())
 	{
 		if (Expression && Expression != this && Expression->IsA<UMaterialExpressionOutlineLerp>())
 		{

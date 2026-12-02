@@ -1180,10 +1180,6 @@ public:
 	/** Useful to customize rendering if that case (e.g. hide the object) */
 	ENGINE_API bool IsCompilingOrHadCompileError(EShaderPlatform InShaderPlatform);
 
-#if WITH_EDITORONLY_DATA
-	ENGINE_API TConstArrayView<TObjectPtr<UMaterialExpression>> GetExpressions() const;
-#endif // WITH_EDITORONLY_DATA
-
 #if WITH_EDITOR
 	ENGINE_API const FMaterialExpressionCollection& GetExpressionCollection() const;
 	ENGINE_API FMaterialExpressionCollection& GetExpressionCollection();

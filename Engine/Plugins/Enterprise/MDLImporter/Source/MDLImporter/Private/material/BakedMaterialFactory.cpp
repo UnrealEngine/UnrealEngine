@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 
 
 namespace Mat
@@ -61,7 +62,7 @@ namespace Mat
 		// get under clear coat output
 		UMaterialExpressionClearCoatNormalCustomOutput* UnderClearCoat = nullptr;
 		{
-			const TObjectPtr<UMaterialExpression>* Found = Material.GetExpressions().FindByPredicate(
+			const TObjectPtr<UMaterialExpression>* Found = Material.GetPartial<FMaterialBuildData>().GetExpressions().FindByPredicate(
 			    [](const UMaterialExpression* Expr) { return Expr->IsA<UMaterialExpressionClearCoatNormalCustomOutput>(); });
 			if (Found)
 				UnderClearCoat = Cast<UMaterialExpressionClearCoatNormalCustomOutput>(*Found);
@@ -152,7 +153,7 @@ namespace Mat
 	{
 		FString               Name;
 
-		const TObjectPtr<UMaterialExpression>* Found = Material.GetExpressions().FindByPredicate(
+		const TObjectPtr<UMaterialExpression>* Found = Material.GetPartial<FMaterialBuildData>().GetExpressions().FindByPredicate(
 			[&Name](UMaterialExpression* Expression)  //
 		{
 			if (UMaterialExpressionScalarParameter* ScalarParameter = Cast<UMaterialExpressionScalarParameter>(Expression))
@@ -169,7 +170,7 @@ namespace Mat
 			return Name.Find(TEXT("Tiling Factor")) != INDEX_NONE;
 		});
 
-		const TObjectPtr<UMaterialExpression>* FoundU = Material.GetExpressions().FindByPredicate(
+		const TObjectPtr<UMaterialExpression>* FoundU = Material.GetPartial<FMaterialBuildData>().GetExpressions().FindByPredicate(
 		    [&Name](UMaterialExpression* Expression)  //
 		    {
 			    if (UMaterialExpressionScalarParameter* ScalarParameter = Cast<UMaterialExpressionScalarParameter>(Expression))
@@ -186,7 +187,7 @@ namespace Mat
 			    return Name.Find(TEXT("U Tiling")) != INDEX_NONE;
 		    });
 
-		const TObjectPtr<UMaterialExpression>* FoundV = Material.GetExpressions().FindByPredicate(
+		const TObjectPtr<UMaterialExpression>* FoundV = Material.GetPartial<FMaterialBuildData>().GetExpressions().FindByPredicate(
 			[&Name](UMaterialExpression* Expression)  //
 		{
 			if (UMaterialExpressionScalarParameter* ScalarParameter = Cast<UMaterialExpressionScalarParameter>(Expression))

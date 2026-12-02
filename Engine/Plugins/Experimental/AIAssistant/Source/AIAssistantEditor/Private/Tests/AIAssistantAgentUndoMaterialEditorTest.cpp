@@ -109,7 +109,7 @@ namespace UE::AIAssistant
 			}
 			const int32 WorkingExpressionCount = WorkingGraph->MaterialFunction
 				? WorkingGraph->MaterialFunction->GetExpressions().Num()
-				: WorkingMaterial->GetExpressions().Num();
+				: WorkingMaterial->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 			TestEqual(
 				TEXT("WorkingExpressionCount"), WorkingExpressionCount, ExpectedExpressionCount);
 			for (const TObjectPtr<UEdGraphNode>& Node : WorkingGraph->Nodes)
@@ -203,7 +203,7 @@ namespace UE::AIAssistant
 					return;
 				}
 				UMaterial* Material = CastChecked<UMaterial>(EditedAsset.Get());
-				const int32 OriginalExpressionCount = Material->GetExpressions().Num();
+				const int32 OriginalExpressionCount = Material->GetPartial<FMaterialBuildData>().GetExpressions().Num();
 
 				// A material tool records the asset, edits it, and then refreshes its open
 				// editor, which rebuilds the editor's working copy and graph inside the call.
@@ -221,7 +221,7 @@ namespace UE::AIAssistant
 
 				TestEqual(
 					TEXT("AssetExpressionCount"),
-					Material->GetExpressions().Num(), OriginalExpressionCount);
+					Material->GetPartial<FMaterialBuildData>().GetExpressions().Num(), OriginalExpressionCount);
 				ExpectEditorShowsRestoredAsset(*MaterialEditor, OriginalExpressionCount);
 			});
 		});

@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialBuildData.h"
 
 namespace Mat
 {
@@ -74,7 +75,7 @@ namespace Mat
 		// get under clear coat output
 		UMaterialExpressionClearCoatNormalCustomOutput* UnderClearCoat;
 		{
-			auto Found = Material.GetExpressions().FindByPredicate(
+			auto Found = Material.GetPartial<FMaterialBuildData>().GetExpressions().FindByPredicate(
 			    [](const UMaterialExpression* Expr) { return Expr->IsA<UMaterialExpressionClearCoatNormalCustomOutput>(); });
 			check(Found);
 			UnderClearCoat = Cast<UMaterialExpressionClearCoatNormalCustomOutput>(*Found);
