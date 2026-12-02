@@ -209,8 +209,26 @@ namespace
 		TEXT("/Engine/EngineFonts/RobotoDistanceField"),
 	};
 
+	// Creates the material that the engine's default material config keys name (set in
+	// PreInit), so resolving the default materials finds it instead of loading real
+	// ones. It must be the first material created, since creating any material
+	// resolves the default materials, and it must be created after
+	// ProcessNewlyLoadedUObjects links the partials of the material classes, so that
+	// its partials are constructed.
+	void CreateMockDefaultMaterial()
+	{
+		UPackage* const Package = GetTransientPackage();
+		const FName Name(TEXT("MockDefaultMaterial"));
+		if (StaticFindObjectFast(UMaterial::StaticClass(), Package, Name))
+		{
+			return; // Already created on an earlier notification.
+		}
+		NewObject<UMaterial>(Package, UMaterial::StaticClass(), Name, RF_Transient | RF_MarkAsRootSet);
+	}
+
 	void CreateMockAssets()
 	{
+		CreateMockDefaultMaterial();
 		CreateMockAssets(UStaticMesh::StaticClass(), StaticMeshAssets);
 		CreateMockAssets(UTexture2D::StaticClass(), Texture2DAssets);
 		CreateMockAssets(UTextureCube::StaticClass(), TextureCubeAssets);

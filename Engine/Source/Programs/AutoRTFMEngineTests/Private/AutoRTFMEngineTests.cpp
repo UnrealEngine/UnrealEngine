@@ -434,9 +434,9 @@ static void LoadModules()
 	IBulkDataRegistry::Initialize();
 #endif
 
-	// Arrange for the editor-only asset mocks to be created during
-	// ProcessNewlyLoadedUObjects, before the class default objects that load them
-	// are constructed.
+	// Arrange for the mock default material and the editor-only asset mocks to be
+	// created during ProcessNewlyLoadedUObjects, before the class default objects
+	// that load them are constructed.
 	RegisterMockAssets();
 
 	FCoreDelegates::OnInit.Broadcast();
@@ -444,9 +444,6 @@ static void LoadModules()
 
 	FCoreStyle::ResetToDefault();
 	FUMGCoreStyle::ResetToDefault();
-
-	// Create a mock default material to keep the material system happy
-	UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(), TEXT("MockDefaultMaterial"), RF_Transient | RF_MarkAsRootSet);
 
 	// Commit the deferred shader parameter and shader type registrations, and build the uniform
 	// buffer struct layouts. These are required before the RHI initializes the global render
