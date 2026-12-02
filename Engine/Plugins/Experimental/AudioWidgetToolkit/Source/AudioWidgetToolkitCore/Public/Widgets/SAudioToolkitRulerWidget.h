@@ -50,8 +50,19 @@ namespace UE::Audio::WidgetToolkit
 		UE_API void SetOrientation(const TAttribute<TEnumAsByte<EOrientation>>& InOrientation);
 		UE_API void SetUnitsText(const TAttribute<FText>& InUnitsText);
 
+		// Replaces the default label number formatting; an unbound formatter restores it. Hash selection measures the
+		// formatted labels, so wider labels can leave fewer hashes. Labels are cached, so set the formatter again when
+		// state it reads changes.
+		UE_API void SetLabelFormatter(FAudioToolkitRulerLabelFormatter InLabelFormatter);
+
 		// How far a centered end label can paint past each end of the travel axis: half the widest label along it.
 		UE_API float GetLabelOverhang() const;
+
+		// Fills OutFractions with each hash's position as a fraction of InLength, from the travel-start edge (bottom when
+		// vertical, left when horizontal), building the hashes for that length the way a paint would. Lets a grid line up
+		// with the hashes when it shares the ruler's travel length. At the length the ruler last painted at it reads the
+		// ruler's own hash cache; any other length builds the hashes aside on each call, leaving the ruler's cache alone.
+		UE_API void GetHashTravelFractions(float InLength, TArray<float>& OutFractions) const;
 
 		// SWidget interface overrides
 		UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
@@ -63,6 +74,9 @@ namespace UE::Audio::WidgetToolkit
 		// build, and invalidates layout when the rebuilt labels change the largest label size (which a length change can
 		// only grow).
 		void RefreshTickCache(float InWidgetLength, EOrientation InOrientation) const;
+
+		// The hashes and labels for a widget InWidgetLength long, without touching the cache.
+		TArray<FAudioToolkitRulerTick> BuildTicks(float InWidgetLength, EOrientation InOrientation, const FString& InUnitsSuffix) const;
 
 		// Largest label width and height among the last built labels and the range-end labels.
 		FVector2f ComputeLargestLabelSize() const;
@@ -80,6 +94,7 @@ namespace UE::Audio::WidgetToolkit
 
 		TAttribute<TEnumAsByte<EOrientation>> Orientation;
 		TAttribute<FText> UnitsText;
+		FAudioToolkitRulerLabelFormatter LabelFormatter;
 
 		// Tick cache, rebuilt at paint time; bound attributes are resolved and compared on every paint.
 		mutable TArray<FAudioToolkitRulerTick> CachedTicks;

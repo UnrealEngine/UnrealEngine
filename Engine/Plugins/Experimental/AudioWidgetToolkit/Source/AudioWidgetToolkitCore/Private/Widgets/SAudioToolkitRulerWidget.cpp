@@ -72,6 +72,14 @@ namespace UE::Audio::WidgetToolkit
 		MarkTicksDirty(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Volatility);
 	}
 
+	void SAudioToolkitRulerWidget::SetLabelFormatter(FAudioToolkitRulerLabelFormatter InLabelFormatter)
+	{
+		LabelFormatter = MoveTemp(InLabelFormatter);
+
+		// The label text feeds the reserved label size.
+		MarkTicksDirty(EInvalidateWidgetReason::Layout);
+	}
+
 	void SAudioToolkitRulerWidget::MarkTicksDirty(EInvalidateWidgetReason InReason)
 	{
 		bTicksDirty = true;
@@ -104,24 +112,9 @@ namespace UE::Audio::WidgetToolkit
 		CachedUnitsSuffix = UnitsSuffix;
 		CachedCulture = Culture;
 
+		CachedTicks = BuildTicks(InWidgetLength, InOrientation, UnitsSuffix);
+
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const bool bVertical = InOrientation == Orient_Vertical;
-
-		const FAudioToolkitRulerTickParams Params{
-			.WidgetLength     = InWidgetLength,
-			.TravelStartInset = TravelStartInsetFraction * InWidgetLength,
-			.TravelEndInset   = TravelEndInsetFraction * InWidgetLength,
-			.Step             = Settings.Step,
-			.MinSpacing       = Settings.MinSpacing,
-			.bShowLabels      = Settings.bShowLabels,
-			.UnitsSuffix      = UnitsSuffix };
-
-		CachedTicks = BuildRulerTicks(Mapper, Params, [&FontMeasure, this, bVertical](const FString& InLabel)
-		{
-			const FVector2f LabelSize = FontMeasure->Measure(InLabel, Settings.LabelFont);
-
-			return static_cast<float>(bVertical ? LabelSize.Y : LabelSize.X);
-		});
 
 		CachedLabelSizes.Reset();
 
@@ -146,6 +139,29 @@ namespace UE::Audio::WidgetToolkit
 		}
 	}
 
+	TArray<FAudioToolkitRulerTick> SAudioToolkitRulerWidget::BuildTicks(float InWidgetLength, EOrientation InOrientation, const FString& InUnitsSuffix) const
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const bool bVertical = InOrientation == Orient_Vertical;
+
+		const FAudioToolkitRulerTickParams Params{
+			.WidgetLength     = InWidgetLength,
+			.TravelStartInset = TravelStartInsetFraction * InWidgetLength,
+			.TravelEndInset   = TravelEndInsetFraction * InWidgetLength,
+			.Step             = Settings.Step,
+			.MinSpacing       = Settings.MinSpacing,
+			.bShowLabels      = Settings.bShowLabels,
+			.UnitsSuffix      = InUnitsSuffix,
+			.LabelFormatter   = LabelFormatter };
+
+		return BuildRulerTicks(Mapper, Params, [&FontMeasure, this, bVertical](const FString& InLabel)
+		{
+			const FVector2f LabelSize = FontMeasure->Measure(InLabel, Settings.LabelFont);
+
+			return static_cast<float>(bVertical ? LabelSize.Y : LabelSize.X);
+		});
+	}
+
 	FVector2f SAudioToolkitRulerWidget::ComputeLargestLabelSize() const
 	{
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
@@ -158,10 +174,54 @@ namespace UE::Audio::WidgetToolkit
 		// Before the first paint there are no ticks; the range ends approximate the largest labels either way.
 		const FAudioToolkitValueRange Range = Mapper.GetEffectiveRange();
 		const FString UnitsSuffix = ResolveUnitsSuffix();
-		const FVector2f StartLabel = MeasureLabel(FormatRulerLabel(Range.Start, 0, Mapper.GetMapping(), UnitsSuffix));
-		const FVector2f EndLabel = MeasureLabel(FormatRulerLabel(Range.End, 0, Mapper.GetMapping(), UnitsSuffix));
+
+		// Discrete range ends snap to the grid, so a label formatter only sees reachable values, with the grid's decimals.
+		const int32 EndLabelDecimals = GetRulerGridLabelDecimals(Mapper);
+		const auto FormatEndLabel = [this, &UnitsSuffix, EndLabelDecimals](float InValue)
+		{
+			const float Value = Mapper.IsDiscrete() ? Mapper.GetValueForStepIndex(Mapper.GetStepIndex(InValue)) : InValue;
+
+			return FormatRulerLabel(Value, EndLabelDecimals, Mapper.GetMapping(), UnitsSuffix, LabelFormatter);
+		};
+
+		const FVector2f StartLabel = MeasureLabel(FormatEndLabel(Range.Start));
+		const FVector2f EndLabel = MeasureLabel(FormatEndLabel(Range.End));
 
 		return FVector2f::Max(CachedTickLabelSize, FVector2f::Max(StartLabel, EndLabel));
+	}
+
+	void SAudioToolkitRulerWidget::GetHashTravelFractions(float InLength, TArray<float>& OutFractions) const
+	{
+		OutFractions.Reset();
+
+		if (InLength <= 0.0f)
+		{
+			return;
+		}
+
+		const EOrientation CurrentOrientation = Orientation.Get();
+
+		const auto AddFractions = [&OutFractions, InLength](const TArray<FAudioToolkitRulerTick>& InTicks)
+		{
+			OutFractions.Reserve(InTicks.Num());
+
+			for (const FAudioToolkitRulerTick& Tick : InTicks)
+			{
+				OutFractions.Add(Tick.HashTravelPosition / InLength);
+			}
+		};
+
+		// At the painted length this is the paint's own cache; any other length is built aside, so the ruler's cache, size
+		// and layout stay its own.
+		if (InLength != CachedWidgetLength)
+		{
+			AddFractions(BuildTicks(InLength, CurrentOrientation, ResolveUnitsSuffix()));
+
+			return;
+		}
+
+		RefreshTickCache(InLength, CurrentOrientation);
+		AddFractions(CachedTicks);
 	}
 
 	float SAudioToolkitRulerWidget::GetLabelOverhang() const

@@ -59,6 +59,22 @@ namespace UE::Audio::WidgetToolkit
 			return Magnitude * 10.0;
 		}
 
+		// Largest 1/2/5 x 10^n at or below InMaxStep; InMaxStep must be positive and finite.
+		double FloorToDecadeMultiple(double InMaxStep)
+		{
+			const double Magnitude = FMath::Pow(10.0, FMath::FloorToDouble(FMath::Loge(InMaxStep) / FMath::Loge(10.0)));
+
+			for (const double Multiplier : { 5.0, 2.0 })
+			{
+				if (Magnitude * Multiplier <= InMaxStep * (1.0 + UE_DOUBLE_KINDA_SMALL_NUMBER))
+				{
+					return Magnitude * Multiplier;
+				}
+			}
+
+			return Magnitude;
+		}
+
 		// Zero and the range ends first, then every 10th, 5th, and 2nd grid value, then the rest.
 		int32 ComputeGridRank(double InValue, int64 InGridIndex, double InMin, double InMax)
 		{
@@ -100,13 +116,15 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// Values InAnchor + N * step inside [InMin, InMax]; the step grows to a multiple of InStep when it would exceed MaxCandidates.
-		FCandidateSet MakeGridCandidates(double InMin, double InMax, double InAnchor, double InStep, EAudioToolkitValueMapping InMapping)
+		FCandidateSet MakeGridCandidates(double InMin, double InMax, double InAnchor, double InStep, EAudioToolkitValueMapping InMapping, bool bInLabelFormatter)
 		{
 			// Upper bound on candidate values; a finer step is coarsened to a multiple of itself until it fits.
 			constexpr int32 MaxCandidates = 512;
 
-			// Finest step whose labels stay distinct; FormatFixed prints at most 3 decimals, of kHz once Frequency labels reach 1000.
-			const double MinLabelStep = InMapping == EAudioToolkitValueMapping::Frequency && InMax >= 1000.0 ? 1.0 : 0.001;
+			// Finest step whose labels stay distinct: at most 3 decimals, which the default text counts in kHz once Frequency
+			// labels reach 1000; a label formatter is handed decimals of the value itself.
+			const bool bDefaultKiloHertz = !bInLabelFormatter && InMapping == EAudioToolkitValueMapping::Frequency && InMax >= 1000.0;
+			const double MinLabelStep = bDefaultKiloHertz ? 1.0 : 0.001;
 
 			// Coarsened by a whole factor, like the candidate cap below, so every value stays on the caller's grid.
 			double Step = InStep;
@@ -174,18 +192,58 @@ namespace UE::Audio::WidgetToolkit
 			return Result;
 		}
 
+		// Both range ends, as rank-0 candidates; only the bottom one when their labels would read the same, as in a range
+		// narrower than the labels' decimals.
+		FCandidateSet MakeRangeEndCandidates(double InMin, double InMax, EAudioToolkitValueMapping InMapping, const FAudioToolkitRulerTickParams& InParams)
+		{
+			FCandidateSet Result;
+			Result.LabelDecimals = FMath::Max(ValueFormatUtils::CountDecimals(static_cast<float>(InMin)), ValueFormatUtils::CountDecimals(static_cast<float>(InMax)));
+			Result.Candidates.Add(FCandidate{ .Value = InMin, .Rank = 0 });
+
+			const auto FormatEnd = [&Result, InMapping, &InParams](double InValue)
+			{
+				return FormatRulerLabel(static_cast<float>(InValue), Result.LabelDecimals, InMapping, InParams.UnitsSuffix, InParams.LabelFormatter);
+			};
+
+			if (InParams.bShowLabels && FormatEnd(InMin) == FormatEnd(InMax))
+			{
+				return Result;
+			}
+
+			Result.Candidates.Add(FCandidate{ .Value = InMax, .Rank = 0 });
+
+			return Result;
+		}
+
+		// The nearest grid value when discrete, so a range end handed to a label formatter is one the mapper can reach.
+		double SnapToReachableValue(const FAudioToolkitValueMapper& InMapper, double InValue)
+		{
+			if (!InMapper.IsDiscrete())
+			{
+				return InValue;
+			}
+
+			return InMapper.GetValueForStepIndex(InMapper.GetStepIndex(static_cast<float>(InValue)));
+		}
+
 		TArray<FPlacedTick> PlaceCandidates(const FAudioToolkitValueMapper& InMapper, const FCandidateSet& InCandidateSet, const FAudioToolkitRulerTickParams& InParams, float InTravelLength, TFunctionRef<float(const FString&)> InMeasureLabelExtent)
 		{
 			TArray<FPlacedTick> Placed;
 			Placed.Reserve(InCandidateSet.Candidates.Num());
 
+			// Values snapped onto a discrete mapper's grid can need more decimals than the candidates' step, as 0.25 on a grid
+			// from 0.05 by 0.1 does for a step of 0.2.
+			const int32 LabelDecimals = FMath::Max(InCandidateSet.LabelDecimals, GetRulerGridLabelDecimals(InMapper));
+
 			for (const FCandidate& Candidate : InCandidateSet.Candidates)
 			{
-				const float Value = static_cast<float>(Candidate.Value);
+				// A fixed step is anchored at 0, not at a discrete mapper's grid, so its values are snapped to ones the mapper can
+				// reach. The label is made from the value the tick keeps, so a formatter can look it up against the mapper.
+				const float Value = static_cast<float>(SnapToReachableValue(InMapper, Candidate.Value));
 				const float NormalizedPosition = InMapper.ToNormalizedContinuous(Value);
 				const float HashTravelPosition = InParams.TravelStartInset + NormalizedPosition * InTravelLength;
 
-				FString Label = FormatRulerLabel(Candidate.Value, InCandidateSet.LabelDecimals, InMapper.GetMapping(), InParams.UnitsSuffix);
+				FString Label = FormatRulerLabel(Value, LabelDecimals, InMapper.GetMapping(), InParams.UnitsSuffix, InParams.LabelFormatter);
 
 				// Centered on the hash; end labels can overhang the widget by half a label, room the owner reserves
 				// (see SAudioToolkitRulerWidget::GetLabelOverhang).
@@ -289,28 +347,72 @@ namespace UE::Audio::WidgetToolkit
 			// Coarser steps tried before settling for thinning: 2, 5, and 10 times the base.
 			constexpr int32 MaxStepEscalations = 3;
 
+			// Finer steps tried when the base step fits evenly: a half, a fifth and a tenth of it.
+			constexpr int32 MaxStepRefinements = 3;
+
 			// An even scale must keep at least this share of the hashes thinning keeps, or it is too sparse to prefer.
 			constexpr float MinEvenShare = 0.75f;
 
 			// Room one hash needs: the minimum spacing, or an end label plus padding when labels take travel-axis room.
 			const EAudioToolkitValueMapping Mapping = InMapper.GetMapping();
+			const int32 EndLabelDecimals = GetRulerGridLabelDecimals(InMapper);
+			const FString MinLabel = FormatRulerLabel(SnapToReachableValue(InMapper, InRangeMin), EndLabelDecimals, Mapping, InParams.UnitsSuffix, InParams.LabelFormatter);
+			const FString MaxLabel = FormatRulerLabel(SnapToReachableValue(InMapper, InRangeMax), EndLabelDecimals, Mapping, InParams.UnitsSuffix, InParams.LabelFormatter);
 			const float EndLabelRoom = InParams.bShowLabels
-				? FMath::Max(InMeasureLabelExtent(FormatRulerLabel(InRangeMin, 0, Mapping, InParams.UnitsSuffix)), InMeasureLabelExtent(FormatRulerLabel(InRangeMax, 0, Mapping, InParams.UnitsSuffix))) + LabelPadding
+				? FMath::Max(InMeasureLabelExtent(MinLabel), InMeasureLabelExtent(MaxLabel)) + LabelPadding
 				: 0.0f;
+			const double MinSpacingStep = (InRangeMax - InRangeMin) * InMinSpacing / InTravelLength;
 			const double MinStep = (InRangeMax - InRangeMin) * FMath::Max(InMinSpacing, EndLabelRoom) / InTravelLength;
 
 			// Whole multiples of the grid step, anchored where the grid is, so only reachable values get a hash.
 			const bool bDiscrete = InMapper.IsDiscrete();
 			const double GridStep = bDiscrete ? InMapper.GetStepSize() : 1.0;
 			const double Anchor = bDiscrete ? InMapper.GetEffectiveRange().Start : 0.0;
-			const double BaseMultiple = CeilToDecadeMultiple(bDiscrete ? FMath::Max(MinStep / GridStep, 1.0) : MinStep);
+			const bool bLabelFormatter = static_cast<bool>(InParams.LabelFormatter);
+			const auto ToMultiple = [bDiscrete, GridStep](double InStep) { return CeilToDecadeMultiple(bDiscrete ? FMath::Max(InStep / GridStep, 1.0) : InStep); };
+			const double BaseMultiple = ToMultiple(MinStep);
 
-			const FCandidateSet BaseCandidates = MakeGridCandidates(InRangeMin, InRangeMax, Anchor, BaseMultiple * GridStep, Mapping);
+			const FCandidateSet BaseCandidates = MakeGridCandidates(InRangeMin, InRangeMax, Anchor, BaseMultiple * GridStep, Mapping, bLabelFormatter);
+
+			// Labels wide against the travel can round the step past every grid value in a continuous range; the range ends,
+			// always reachable there, stand in. A discrete grid always holds its anchor.
+			if (BaseCandidates.Candidates.IsEmpty())
+			{
+				return SelectSpacedTicks(PlaceCandidates(InMapper, MakeRangeEndCandidates(InRangeMin, InRangeMax, Mapping, InParams), InParams, InTravelLength, InMeasureLabelExtent), InParams, InMinSpacing);
+			}
 			TArray<FAudioToolkitRulerTick> ThinnedTicks = SelectSpacedTicks(PlaceCandidates(InMapper, BaseCandidates, InParams, InTravelLength, InMeasureLabelExtent), InParams, InMinSpacing);
 
-			// Nothing was thinned: the base step is already even.
+			// Nothing was thinned: the base step is already even. It was sized for the wider end label, so finer steps are tried
+			// while every label still fits, for labels between the ends that are narrower.
 			if (ThinnedTicks.Num() == BaseCandidates.Candidates.Num())
 			{
+				const double FinestMultiple = ToMultiple(MinSpacingStep);
+				double FinerMultiple = BaseMultiple;
+
+				for (int32 Refinement = 0; Refinement < MaxStepRefinements; ++Refinement)
+				{
+					FinerMultiple = FloorToDecadeMultiple(FinerMultiple / 1.5);
+
+					if (FinerMultiple < FinestMultiple * (1.0 - UE_DOUBLE_KINDA_SMALL_NUMBER))
+					{
+						break;
+					}
+
+					TOptional<TArray<FAudioToolkitRulerTick>> FinerTicks = TakeTicksIfAllFit(PlaceCandidates(InMapper, MakeGridCandidates(InRangeMin, InRangeMax, Anchor, FinerMultiple * GridStep, Mapping, bLabelFormatter), InParams, InTravelLength, InMeasureLabelExtent), InParams, InMinSpacing);
+
+					if (!FinerTicks.IsSet())
+					{
+						break;
+					}
+
+					// A finer step that is not a divisor of the coarser one can miss the values it kept (step 2 in 4.5..5.5
+					// after 5), so it only replaces them with more hashes.
+					if (FinerTicks.GetValue().Num() > ThinnedTicks.Num())
+					{
+						ThinnedTicks = MoveTemp(FinerTicks.GetValue());
+					}
+				}
+
 				return ThinnedTicks;
 			}
 
@@ -321,7 +423,7 @@ namespace UE::Audio::WidgetToolkit
 				// The next round multiple: 1 -> 2 -> 5 -> 10.
 				Multiple = CeilToDecadeMultiple(Multiple * 1.5);
 
-				TOptional<TArray<FAudioToolkitRulerTick>> EvenTicks = TakeTicksIfAllFit(PlaceCandidates(InMapper, MakeGridCandidates(InRangeMin, InRangeMax, Anchor, Multiple * GridStep, Mapping), InParams, InTravelLength, InMeasureLabelExtent), InParams, InMinSpacing);
+				TOptional<TArray<FAudioToolkitRulerTick>> EvenTicks = TakeTicksIfAllFit(PlaceCandidates(InMapper, MakeGridCandidates(InRangeMin, InRangeMax, Anchor, Multiple * GridStep, Mapping, bLabelFormatter), InParams, InTravelLength, InMeasureLabelExtent), InParams, InMinSpacing);
 
 				if (EvenTicks.IsSet() && EvenTicks.GetValue().Num() >= MinEvenShare * ThinnedTicks.Num())
 				{
@@ -348,6 +450,12 @@ namespace UE::Audio::WidgetToolkit
 
 			return FText::AsNumber(Value, &Options).ToString();
 		}
+
+		// Frequency labels from 1000 show thousands ("2.5k"), so their decimals are counted on the value as shown.
+		double GetFrequencyDisplayValue(double InValue)
+		{
+			return FMath::Abs(InValue) >= 1000.0 ? InValue / 1000.0 : InValue;
+		}
 	}
 
 	TArray<FAudioToolkitRulerTick> BuildRulerTicks(const FAudioToolkitValueMapper& InMapper, const FAudioToolkitRulerTickParams& InParams, TFunctionRef<float(const FString&)> InMeasureLabelExtent)
@@ -370,7 +478,12 @@ namespace UE::Audio::WidgetToolkit
 		if (InParams.Step > 0.0f)
 		{
 			// A fixed step is anchored at 0 so 0 lands on a hash whenever it is in range.
-			const FCandidateSet CandidateSet = MakeGridCandidates(RangeMin, RangeMax, 0.0, InParams.Step, InMapper.GetMapping());
+			const FCandidateSet GridCandidates = MakeGridCandidates(RangeMin, RangeMax, 0.0, InParams.Step, InMapper.GetMapping(), static_cast<bool>(InParams.LabelFormatter));
+
+			// A step that misses every value in the range keeps the range ends, as auto spacing does, so the ruler is never blank.
+			const FCandidateSet CandidateSet = GridCandidates.Candidates.IsEmpty()
+				? MakeRangeEndCandidates(SnapToReachableValue(InMapper, RangeMin), SnapToReachableValue(InMapper, RangeMax), InMapper.GetMapping(), InParams)
+				: GridCandidates;
 
 			return SelectSpacedTicks(PlaceCandidates(InMapper, CandidateSet, InParams, TravelLength, InMeasureLabelExtent), InParams, MinSpacing);
 		}
@@ -390,19 +503,29 @@ namespace UE::Audio::WidgetToolkit
 
 	FString FormatRulerLabel(double InValue, int32 InDecimals, EAudioToolkitValueMapping InMapping, const FString& InUnitsSuffix)
 	{
+		return FormatRulerLabel(InValue, InDecimals, InMapping, InUnitsSuffix, FAudioToolkitRulerLabelFormatter());
+	}
+
+	FString FormatRulerLabel(double InValue, int32 InDecimals, EAudioToolkitValueMapping InMapping, const FString& InUnitsSuffix, const FAudioToolkitRulerLabelFormatter& InLabelFormatter)
+	{
 		using namespace AudioToolkitRulerTicksPrivate;
 
 		FString Label;
 
-		if (InMapping == EAudioToolkitValueMapping::Frequency)
+		if (InLabelFormatter)
+		{
+			// Frequency hashes mix magnitudes, so each value sizes its own decimals, counted on the value the formatter gets.
+			const int32 Decimals = InMapping == EAudioToolkitValueMapping::Frequency ? ValueFormatUtils::CountDecimals(static_cast<float>(InValue)) : FMath::Clamp(InDecimals, 0, 3);
+			Label = InLabelFormatter(InValue, Decimals);
+		}
+		else if (InMapping == EAudioToolkitValueMapping::Frequency)
 		{
 			// Decade steps mix magnitudes (0.2, 50, 2k), so each value sizes its own decimals.
-			const bool bIsThousands = FMath::Abs(InValue) >= 1000.0;
-			const double DisplayValue = bIsThousands ? InValue / 1000.0 : InValue;
+			const double DisplayValue = GetFrequencyDisplayValue(InValue);
 
 			Label = FormatFixed(DisplayValue, ValueFormatUtils::CountDecimals(static_cast<float>(DisplayValue)));
 
-			if (bIsThousands)
+			if (DisplayValue != InValue)
 			{
 				Label += TEXT("k");
 			}
@@ -419,5 +542,17 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		return Label;
+	}
+
+	int32 GetRulerGridLabelDecimals(const FAudioToolkitValueMapper& InMapper)
+	{
+		if (!InMapper.IsDiscrete())
+		{
+			return 0;
+		}
+
+		const int32 Decimals = FMath::Max(ValueFormatUtils::CountDecimals(InMapper.GetStepSize()), ValueFormatUtils::CountDecimals(static_cast<float>(InMapper.GetEffectiveRange().Start)));
+
+		return FMath::Clamp(Decimals, 0, 3);
 	}
 }

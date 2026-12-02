@@ -29,6 +29,17 @@ namespace UE::Audio::WidgetToolkit
 		float LabelTravelExtent = 0.0f;
 	};
 
+	// Turns a value into label text, before the units suffix. InDecimals is the decimal count (0..3) InValue needs: the
+	// step's for most mappings, the value's own for Frequency, whose hashes mix magnitudes. A formatter that abbreviates
+	// (such as "2.5k") counts the decimals of the value it shows itself. InValue is the value the hash keeps, one the mapper
+	// reaches: a discrete mapper's grid values, fixed steps included. Besides the hashes, it is called with the range ends
+	// (snapped to the grid when discrete) to size the labels, so it must handle any reachable value in the range. Grid hashes
+	// are at least 0.001 apart in value, the finest InDecimals can show; the range ends, kept when no grid value is in
+	// range, can be closer.
+	// It is called for every candidate value each time the hashes are rebuilt, many more times than there are hashes
+	// shown, so keep it cheap and free of side effects, returning the same text for the same value.
+	using FAudioToolkitRulerLabelFormatter = TFunction<FString(double /*InValue*/, int32 /*InDecimals*/)>;
+
 	struct FAudioToolkitRulerTickParams
 	{
 		// Widget length along the travel axis, in slate units.
@@ -49,6 +60,10 @@ namespace UE::Audio::WidgetToolkit
 
 		// Appended to every label after a space; empty for none.
 		FString UnitsSuffix;
+
+		// Replaces the default number formatting when bound. Hash selection measures the formatted labels, so wider labels
+		// can leave fewer hashes.
+		FAudioToolkitRulerLabelFormatter LabelFormatter;
 	};
 
 	/**
@@ -65,6 +80,13 @@ namespace UE::Audio::WidgetToolkit
 	// Label text for a hash value. Frequency labels size their decimals per value and abbreviate thousands ("2.5k");
 	// other mappings print InDecimals (0..3) fixed decimals. Values that round to zero print as "0".
 	UE_API FString FormatRulerLabel(double InValue, int32 InDecimals, EAudioToolkitValueMapping InMapping, const FString& InUnitsSuffix);
+
+	// As above, but a bound InLabelFormatter supplies the text in place of the default number formatting.
+	UE_API FString FormatRulerLabel(double InValue, int32 InDecimals, EAudioToolkitValueMapping InMapping, const FString& InUnitsSuffix, const FAudioToolkitRulerLabelFormatter& InLabelFormatter);
+
+	// Decimals (0..3) a discrete mapper's grid values need, from its step and range start; 0 when continuous. Hash labels
+	// use at least these, so label sizing done before any hashes are built can format with them.
+	UE_API int32 GetRulerGridLabelDecimals(const FAudioToolkitValueMapper& InMapper);
 }
 
 #undef UE_API
