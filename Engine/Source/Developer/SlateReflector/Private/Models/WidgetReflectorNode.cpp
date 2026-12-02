@@ -732,7 +732,29 @@ TSharedRef<FSnapshotWidgetReflectorNode> FSnapshotWidgetReflectorNode::FromJson(
 	const FSlateLayoutTransform LayoutTransform = Internal::ParseSlateLayoutTransformJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("AccumulatedLayoutTransform")));
 	const FSlateRenderTransform RenderTransform = Internal::ParseSlateRenderTransformJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("AccumulatedRenderTransform")));
 	const FVector2D LocalSize = Internal::ParseVector2DJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("LocalSize")));
-	RootSnapshotNode->WidgetGeometry = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
+	// FGeometry::MakeRoot(Size, Layout, Render) only uses the render transform to set the HasRenderTransform flag, so restore the geometry
+	// as a child of an identity geometry with a local render transform chosen so that both saved accumulated transforms are reproduced.
+	// A layout scale that cannot be inverted (zero, e.g. a scale box with no space, or one whose inverse overflows) keeps a root geometry.
+	bool bRestoredAsChild = false;
+	if (LayoutTransform.GetScale() != 0.0f)
+	{
+		const FSlateRenderTransform LocalRenderTransform = Concatenate(RenderTransform,
+			TransformCast<FSlateRenderTransform>(Inverse(LayoutTransform)));
+		const FGeometry Child = FGeometry().MakeChild(FVector2f(LocalSize), LayoutTransform, LocalRenderTransform, FVector2f::ZeroVector);
+		float A, B, C, D;
+		Child.GetAccumulatedRenderTransform().GetMatrix().GetMatrix(A, B, C, D);
+		const FVector2D Translation = Child.GetAccumulatedRenderTransform().GetTranslation();
+		if (FMath::IsFinite(A) && FMath::IsFinite(B) && FMath::IsFinite(C) && FMath::IsFinite(D)
+			&& FMath::IsFinite(Translation.X) && FMath::IsFinite(Translation.Y))
+		{
+			RootSnapshotNode->WidgetGeometry = Child;
+			bRestoredAsChild = true;
+		}
+	}
+	if (!bRestoredAsChild)
+	{
+		RootSnapshotNode->WidgetGeometry = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
+	}
 	RootSnapshotNode->HitTestInfo = Internal::ParseWidgetHitTestInfoJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("HitTestInfo")));
 	RootSnapshotNode->Tint = Internal::ParseLinearColorJsonValue(RootJsonObject->GetField<EJson::None>(TEXT("Tint")));
 

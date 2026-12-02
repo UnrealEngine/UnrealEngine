@@ -284,7 +284,29 @@ FNavigationSimulationWidgetNodePtr FNavigationSimulationWidgetNode::FromJson(con
 			FVector2D LocalSize;
 			ParseJsonValue(StructJsonObject->GetField<EJson::None>(TEXT("LocalSize")), LocalSize);
 
-			Out = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
+			// FGeometry::MakeRoot(Size, Layout, Render) only uses the render transform to set the HasRenderTransform flag, so restore the geometry
+			// as a child of an identity geometry with a local render transform chosen so that both saved accumulated transforms are reproduced.
+			// A layout scale that cannot be inverted (zero, e.g. a scale box with no space, or one whose inverse overflows) keeps a root geometry.
+			bool bRestoredAsChild = false;
+			if (LayoutTransform.GetScale() != 0.0f)
+			{
+				const FSlateRenderTransform LocalRenderTransform = Concatenate(RenderTransform,
+					TransformCast<FSlateRenderTransform>(Inverse(LayoutTransform)));
+				const FGeometry Child = FGeometry().MakeChild(FVector2f(LocalSize), LayoutTransform, LocalRenderTransform, FVector2f::ZeroVector);
+				float A, B, C, D;
+				Child.GetAccumulatedRenderTransform().GetMatrix().GetMatrix(A, B, C, D);
+				const FVector2D Translation = Child.GetAccumulatedRenderTransform().GetTranslation();
+				if (FMath::IsFinite(A) && FMath::IsFinite(B) && FMath::IsFinite(C) && FMath::IsFinite(D)
+					&& FMath::IsFinite(Translation.X) && FMath::IsFinite(Translation.Y))
+				{
+					Out = Child;
+					bRestoredAsChild = true;
+				}
+			}
+			if (!bRestoredAsChild)
+			{
+				Out = FGeometry::MakeRoot(FVector2f(LocalSize), LayoutTransform, RenderTransform);
+			}
 		}
 		static void ParseJsonValue(const TSharedPtr<FJsonValue>& InJsonValue, FNavigationSimulationWidgetInfo& Out)
 		{
