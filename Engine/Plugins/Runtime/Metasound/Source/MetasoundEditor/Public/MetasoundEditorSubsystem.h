@@ -299,6 +299,27 @@ public:
 	static UE_API void RemoveGraphInputPageDefault(UObject* MetaSound, FName InputName, FName PageName);
 
 	/**
+	 * Changes graph input InputName to DataTypeName, as the Members panel's type picker does. Stops the editor preview
+	 * and drops the input's page defaults and edges. A constructor input becomes a reference input if DataTypeName can't
+	 * be a constructor. Raises if the input doesn't exist, belongs to an interface, or DataTypeName isn't a graph member
+	 * type.
+	 *
+	 * @param DataTypeName A name GetGraphMemberDataTypes lists, or "<Name>:Array" for one whose bHasArrayType is set.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphInputDataType(UObject* MetaSound, FName InputName, FName DataTypeName);
+
+	/**
+	 * Changes graph output OutputName to DataTypeName, as the Members panel's type picker does. Stops the editor
+	 * preview and drops the output's edge. Raises if the output doesn't exist, belongs to an interface, or DataTypeName
+	 * isn't a graph member type.
+	 *
+	 * @param DataTypeName A name GetGraphMemberDataTypes lists, or "<Name>:Array" for one whose bHasArrayType is set.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetGraphOutputDataType(UObject* MetaSound, FName OutputName, FName DataTypeName);
+
+	/**
 	 * The default each graph input plays when the game targets TargetPage on Platform, resolved as the editor's
 	 * input details do: TargetPage, then each earlier project page, then Default. A page is skipped when the input
 	 * stores no default on it, or Platform can't target it and it's excluded from cook. PageName on each entry is

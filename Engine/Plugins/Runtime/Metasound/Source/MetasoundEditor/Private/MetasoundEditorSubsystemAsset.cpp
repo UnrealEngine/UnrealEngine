@@ -16,6 +16,8 @@
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditor.h"
+#include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphLayout.h"
 #include "MetasoundEditorGraphTypes.h"
 #include "MetasoundEditorLiteralValue.h"
@@ -36,6 +38,8 @@
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorGraphTypes)
 
@@ -51,8 +55,8 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		Write,
 	};
 
-	// Raises and returns null unless MetaSound is a MetaSound asset the current user may access, and for Write, not a preset
-	// and not in restricted mode.
+	// Raises and returns null unless MetaSound is a MetaSound asset the current user may access, and for Write, not a preset,
+	// not locked as externally referenceable, and not in restricted mode.
 	UMetaSoundBuilderBase* FindAssetBuilder(const TCHAR* FunctionName, UObject* MetaSound, EAssetAccess Access)
 	{
 		if (!MetaSound)
@@ -82,6 +86,12 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 			: CheckCanWriteAsset(FunctionName, MetaSound);
 		if (!bCanAccess)
 		{
+			return nullptr;
+		}
+		if (Access == EAssetAccess::Write && Metasound::Editor::IsMetaSoundAssetExternallyReferenceable(MetaSound))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is %s, so its graph is locked. Duplicate it to make an editable copy"),
+				*ToDisplayPath(MetaSound), *AssetAccessSpecifierAsText(MetaSound->GetPackage()->GetAssetAccessSpecifier()).ToString()));
 			return nullptr;
 		}
 		UMetaSoundBuilderBase& Builder = Metasound::Engine::FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*MetaSound);
@@ -210,6 +220,86 @@ namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private
 		{
 			AssetBase->GetModifyContext().AddMemberIDsModified({ Input.NodeID });
 		}
+	}
+
+	bool CanGraphMemberUseDataType(FName DataTypeName)
+	{
+		using namespace Metasound::Editor;
+		using namespace Metasound::Frontend;
+
+		const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+		FDataTypeRegistryInfo Info;
+		if (!Registry.IsRegistered(DataTypeName) || !Registry.GetDataTypeInfo(DataTypeName, Info))
+		{
+			return false;
+		}
+		if (!Info.bIsArrayType)
+		{
+			return FGraphBuilder::IsGraphMemberDataType(Info);
+		}
+		const FName ElementTypeName = Metasound::CreateElementTypeNameFromArrayTypeName(DataTypeName);
+		FDataTypeRegistryInfo ElementInfo;
+		return Registry.IsRegistered(ElementTypeName)
+			&& Registry.GetDataTypeInfo(ElementTypeName, ElementInfo)
+			&& FGraphBuilder::IsGraphMemberDataType(ElementInfo)
+			&& FGraphBuilder::GetGraphMemberArrayTypeName(ElementTypeName) == DataTypeName;
+	}
+
+	TValueOrError<void, FString> SetGraphVertexDataType(UObject& MetaSound, FMetaSoundFrontendDocumentBuilder& DocBuilder, EMetasoundFrontendClassType MemberType, FName MemberName, FName DataTypeName)
+	{
+		const bool bIsInput = MemberType == EMetasoundFrontendClassType::Input;
+		const FMetasoundFrontendClassVertex* Vertex = bIsInput
+			? static_cast<const FMetasoundFrontendClassVertex*>(DocBuilder.FindGraphInput(MemberName))
+			: static_cast<const FMetasoundFrontendClassVertex*>(DocBuilder.FindGraphOutput(MemberName));
+		if (!Vertex)
+		{
+			return MakeError(FString::Printf(TEXT("'%s' has no graph %s '%s'"),
+				*ToDisplayPath(&MetaSound), bIsInput ? TEXT("input") : TEXT("output"), *MemberName.ToString()));
+		}
+		const FName InterfaceName = FindOwningInterface(DocBuilder.GetConstDocumentChecked(), *Vertex, MemberType);
+		if (!InterfaceName.IsNone())
+		{
+			return MakeError(FString::Printf(TEXT("'%s' belongs to interface '%s', which sets its data type"), *MemberName.ToString(), *InterfaceName.ToString()));
+		}
+		if (!CanGraphMemberUseDataType(DataTypeName))
+		{
+			return MakeError(FString::Printf(
+				TEXT("'%s' is not a data type a graph member can use. Call GetGraphMemberDataTypes to list the names, and add ':Array' to one whose bHasArrayType is set"),
+				*DataTypeName.ToString()));
+		}
+		if (Vertex->TypeName == DataTypeName)
+		{
+			return MakeValue();
+		}
+
+		if (GEditor)
+		{
+			GEditor->ResetPreviewAudioComponent();
+		}
+		const FGuid MemberNodeID = Vertex->NodeID;
+		const bool bOwnsTransaction = GEditor && !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(bIsInput
+			? LOCTEXT("SetGraphInputDataType", "Set MetaSound Graph Input DataType")
+			: LOCTEXT("SetGraphOutputDataType", "Set MetaSound Graph Output DataType"));
+		MetaSound.Modify();
+		const bool bRetyped = bIsInput
+			? DocBuilder.SetGraphInputDataType(MemberName, DataTypeName)
+			: DocBuilder.SetGraphOutputDataType(MemberName, DataTypeName);
+		if (!bRetyped)
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return MakeError(FString::Printf(TEXT("The document refused data type '%s' for '%s'. The output log has the reason"),
+				*DataTypeName.ToString(), *MemberName.ToString()));
+		}
+		if (FMetasoundAssetBase* AssetBase = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound))
+		{
+			AssetBase->GetModifyContext().AddMemberIDsModified({ MemberNodeID });
+		}
+		Metasound::Editor::FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
+		return MakeValue();
 	}
 
 	void LayOutPage(const TCHAR* FunctionName, UObject* MetaSound, FName PageName, Metasound::Editor::EGraphLayoutMode Mode, const FText& TransactionName)
@@ -899,6 +989,36 @@ void UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(UObject* MetaSound, 
 	MetaSound->Modify();
 	DocBuilder.RemoveGraphInputDefault(InputName, PageSettings->UniqueId);
 	MarkGraphInputModified(*MetaSound, *Input);
+}
+
+void UMetaSoundEditorSubsystem::SetGraphInputDataType(UObject* MetaSound, FName InputName, FName DataTypeName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphInputDataType");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDataType(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Input, InputName, DataTypeName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
+}
+
+void UMetaSoundEditorSubsystem::SetGraphOutputDataType(UObject* MetaSound, FName OutputName, FName DataTypeName)
+{
+	using namespace UE::Audio::MetaSoundEditorSubsystemAsset::Private;
+
+	const TCHAR* FunctionName = TEXT("SetGraphOutputDataType");
+	if (UMetaSoundBuilderBase* Builder = FindAssetBuilder(FunctionName, MetaSound, EAssetAccess::Write))
+	{
+		const TValueOrError<void, FString> Result = SetGraphVertexDataType(*MetaSound, Builder->GetBuilder(), EMetasoundFrontendClassType::Output, OutputName, DataTypeName);
+		if (Result.HasError())
+		{
+			RaiseError(FunctionName, Result.GetError());
+		}
+	}
 }
 
 TArray<FMetaSoundGraphInputPageDefault> UMetaSoundEditorSubsystem::ResolveGraphInputDefaults(UObject* MetaSound, FName TargetPage, FName Platform)

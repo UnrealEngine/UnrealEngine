@@ -8,12 +8,14 @@
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEditorSubsystem.h"
@@ -258,6 +260,32 @@ BEGIN_DEFINE_SPEC(
 			const FName ElementType = bArray ? Metasound::CreateElementTypeNameFromArrayTypeName(DataType) : DataType;
 			return Registry.GetDataTypeInfo(DataType, Info) && Info.bIsArrayType == bArray
 				&& Registry.GetEnumInterfaceForDataType(ElementType).IsValid();
+		});
+		return Found ? *Found : NAME_None;
+	}
+
+	FName ReadInputDataType(FName Name)
+	{
+		const FMetasoundFrontendClassInput* Input = AssetBuilder().GetConstBuilder().FindGraphInput(Name);
+		return Input ? Input->TypeName : FName();
+	}
+
+	FName ReadOutputDataType(FName Name)
+	{
+		const FMetasoundFrontendClassOutput* Output = AssetBuilder().GetConstBuilder().FindGraphOutput(Name);
+		return Output ? Output->TypeName : FName();
+	}
+
+	static FName FindVariableDataType()
+	{
+		using namespace Metasound::Frontend;
+		const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+		TArray<FName> DataTypes;
+		Registry.GetRegisteredDataTypeNames(DataTypes);
+		const FName* Found = DataTypes.FindByPredicate([&Registry](FName DataType)
+		{
+			FDataTypeRegistryInfo Info;
+			return Registry.GetDataTypeInfo(DataType, Info) && Info.bIsVariable;
 		});
 		return Found ? *Found : NAME_None;
 	}
@@ -807,6 +835,167 @@ void FMetaSoundEditorSubsystemAssetSpec::Define()
 		{
 			ExpectRaise(FString::Printf(TEXT("'Gain' stores no default on page '%s'"), *LowPage.ToString()),
 				[this]() { UMetaSoundEditorSubsystem::RemoveGraphInputPageDefault(MetaSound.Get(), InputName, LowPage); });
+		});
+	});
+
+	Describe(TEXT("Member data types"), [this]()
+	{
+		It(TEXT("SetGraphInputDataType changes the type and drops the input's page defaults"), [this]()
+		{
+			SetDefault(LowPage, 2.0f);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, "Int32"); });
+			TestEqual(TEXT("Type"), ReadInputDataType(InputName), FName("Int32"));
+			const TArray<FMetaSoundGraphInputPageDefault> Defaults = UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName);
+			TestFalse(TEXT("Low page default dropped"), Defaults.ContainsByPredicate([this](const FMetaSoundGraphInputPageDefault& Default) { return Default.PageName == LowPage; }));
+		});
+
+		It(TEXT("SetGraphInputDataType takes an array type"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, "Float:Array"); });
+			TestEqual(TEXT("Type"), ReadInputDataType(InputName), FName("Float:Array"));
+		});
+
+		It(TEXT("SetGraphOutputDataType changes the type"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), "Level", "Int32"); });
+			TestEqual(TEXT("Type"), ReadOutputDataType("Level"), FName("Int32"));
+		});
+
+		It(TEXT("SetGraphInputDataType makes a constructor input a reference input when the type can't be a constructor"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), "Seed", "Trigger"); });
+			const FMetasoundFrontendClassInput* Seed = AssetBuilder().GetConstBuilder().FindGraphInput("Seed");
+			if (TestNotNull(TEXT("Seed"), Seed))
+			{
+				TestEqual(TEXT("Type"), Seed->TypeName, FName("Trigger"));
+				TestEqual(TEXT("Access"), Seed->AccessType, EMetasoundFrontendVertexAccessType::Reference);
+			}
+		});
+
+		It(TEXT("SetGraphInputDataType undoes in one step"), [this]()
+		{
+			SetDefault(LowPage, 2.0f);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, "Int32"); });
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestEqual(TEXT("Type after undo"), ReadInputDataType(InputName), FName("Float"));
+			TestEqual(TEXT("Defaults after undo"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName).Num(), 2);
+		});
+
+		It(TEXT("SetGraphOutputDataType undoes in one step"), [this]()
+		{
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), "Level", "Int32"); });
+			if (TestNotNull(TEXT("Editor"), GEditor))
+			{
+				GEditor->UndoTransaction();
+			}
+			TestEqual(TEXT("Type after undo"), ReadOutputDataType("Level"), FName("Float"));
+		});
+
+		It(TEXT("SetGraphInputDataType to the current type changes nothing"), [this]()
+		{
+			SetDefault(LowPage, 2.0f);
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, "Float"); });
+			TestEqual(TEXT("Defaults kept"), UMetaSoundEditorSubsystem::GetGraphInputPageDefaults(MetaSound.Get(), InputName).Num(), 2);
+		});
+
+		It(TEXT("raise on an unknown member"), [this]()
+		{
+			ExpectRaise(TEXT("has no graph input 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), "Missing", "Int32"); });
+			ExpectRaise(TEXT("has no graph output 'Missing'"), [this]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), "Missing", "Int32"); });
+		});
+
+		It(TEXT("raise on an interface member"), [this]()
+		{
+			ExpectRaise(TEXT("'UE.Source.OnPlay' belongs to interface 'UE.Source', which sets its data type"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), "UE.Source.OnPlay", "Float"); });
+			const TArray<FMetaSoundGraphMember> Outputs = UMetaSoundEditorSubsystem::GetGraphOutputs(MetaSound.Get());
+			const FMetaSoundGraphMember* InterfaceOutput = Outputs.FindByPredicate([](const FMetaSoundGraphMember& Output) { return !Output.InterfaceName.IsNone(); });
+			if (TestNotNull(TEXT("An interface output"), InterfaceOutput))
+			{
+				const FName OutputName = InterfaceOutput->Name;
+				ExpectRaise(FString::Printf(TEXT("'%s' belongs to interface '%s', which sets its data type"), *OutputName.ToString(), *InterfaceOutput->InterfaceName.ToString()),
+					[this, OutputName]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), OutputName, "Float"); });
+			}
+			TestEqual(TEXT("On Play type"), ReadInputDataType("UE.Source.OnPlay"), FName("Trigger"));
+		});
+
+		It(TEXT("raise on a type a graph member can't use"), [this]()
+		{
+			const FName VariableType = FindVariableDataType();
+			TestFalse(TEXT("A variable type is registered"), VariableType.IsNone());
+			for (const FName DataType : { FName("NoSuchType"), FName("Audio:Mono"), VariableType })
+			{
+				ExpectRaise(FString::Printf(TEXT("SetGraphInputDataType: '%s' is not a data type a graph member can use. Call GetGraphMemberDataTypes"), *DataType.ToString()),
+					[this, DataType]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, DataType); });
+			}
+			ExpectRaise(TEXT("SetGraphOutputDataType: 'NoSuchType' is not a data type"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), "Level", "NoSuchType"); });
+			TestEqual(TEXT("Input type"), ReadInputDataType(InputName), FName("Float"));
+			TestEqual(TEXT("Output type"), ReadOutputDataType("Level"), FName("Float"));
+		});
+
+		It(TEXT("raise on an array of a hidden type"), [this]()
+		{
+			using namespace Metasound::Frontend;
+			const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+			TArray<FName> DataTypes;
+			Registry.GetRegisteredDataTypeNames(DataTypes);
+			const FName* HiddenArray = DataTypes.FindByPredicate([&Registry](FName DataType)
+			{
+				FDataTypeRegistryInfo Info;
+				return Registry.GetDataTypeInfo(DataType, Info) && Info.bIsArrayType
+					&& Metasound::Editor::FGraphBuilder::IsHiddenGraphMemberDataType(Metasound::CreateElementTypeNameFromArrayTypeName(DataType));
+			});
+			if (!HiddenArray)
+			{
+				AddInfo(TEXT("No array of a hidden type is registered; nothing to check"));
+				return;
+			}
+			const FName DataType = *HiddenArray;
+			ExpectRaise(FString::Printf(TEXT("SetGraphInputDataType: '%s' is not a data type a graph member can use"), *DataType.ToString()),
+				[this, DataType]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, DataType); });
+			TestEqual(TEXT("Input type"), ReadInputDataType(InputName), FName("Float"));
+		});
+
+		It(TEXT("raise on a preset"), [this]()
+		{
+			CreateSavedPreset();
+			ExpectRaise(TEXT("is a preset; its graph is rebuilt from its parent, so it can't be edited"),
+				[this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(Preset.Get(), InputName, "Int32"); });
+		});
+
+		It(TEXT("raise on a MetaSound locked as externally referenceable"), [this]()
+		{
+			IConsoleVariable* LockCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MetaSound.Editor.EnforceMetaverseCompliancePublicLock"));
+			if (!TestNotNull(TEXT("Lock console variable"), LockCVar))
+			{
+				return;
+			}
+			const bool bWasLockEnforced = LockCVar->GetBool();
+			UPackage* MetaSoundPackage = MetaSound->GetPackage();
+			const EAssetAccessSpecifier PreviousSpecifier = MetaSoundPackage->GetAssetAccessSpecifier();
+			IMetaSoundDocumentInterface* DocInterface = CastChecked<IMetaSoundDocumentInterface>(MetaSound.Get());
+			const bool bWasPublished = DocInterface->HasBeenExplicitlyPublished();
+			LockCVar->Set(true, ECVF_SetByCode);
+			MetaSoundPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
+			DocInterface->SetHasBeenExplicitlyPublished(true);
+			ON_SCOPE_EXIT
+			{
+				DocInterface->SetHasBeenExplicitlyPublished(bWasPublished);
+				MetaSoundPackage->SetAssetAccessSpecifier(PreviousSpecifier);
+				LockCVar->Set(bWasLockEnforced, ECVF_SetByCode);
+			};
+
+			const FString Expected = FString::Printf(TEXT("is %s, so its graph is locked. Duplicate it to make an editable copy"),
+				*AssetAccessSpecifierAsText(EAssetAccessSpecifier::Public).ToString());
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphInputDataType(MetaSound.Get(), InputName, "Int32"); });
+			ExpectRaise(Expected, [this]() { UMetaSoundEditorSubsystem::SetGraphOutputDataType(MetaSound.Get(), "Level", "Int32"); });
+			ExpectNoRaise([this]() { UMetaSoundEditorSubsystem::GetGraphInputs(MetaSound.Get()); });
+			TestEqual(TEXT("Input type"), ReadInputDataType(InputName), FName("Float"));
+			TestEqual(TEXT("Output type"), ReadOutputDataType("Level"), FName("Float"));
 		});
 	});
 
