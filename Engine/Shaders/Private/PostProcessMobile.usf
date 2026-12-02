@@ -375,10 +375,10 @@ void BloomPS_Mobile(
 	
 #if MOBILE_USEBLOOM || MOBILE_USESUN || MOBILE_USEEYEADAPTATION
 	
-	float4 C0 = SampleSceneColor(ClampedUVs[0],GetEyeIndex(StereoInput));
-	float4 C1 = SampleSceneColor(ClampedUVs[1],GetEyeIndex(StereoInput));
-	float4 C2 = SampleSceneColor(ClampedUVs[2],GetEyeIndex(StereoInput));
-	float4 C3 = SampleSceneColor(ClampedUVs[3],GetEyeIndex(StereoInput));
+	float3 C0 = SampleSceneColor(ClampedUVs[0],GetEyeIndex(StereoInput)).rgb;
+	float3 C1 = SampleSceneColor(ClampedUVs[1],GetEyeIndex(StereoInput)).rgb;
+	float3 C2 = SampleSceneColor(ClampedUVs[2],GetEyeIndex(StereoInput)).rgb;
+	float3 C3 = SampleSceneColor(ClampedUVs[3],GetEyeIndex(StereoInput)).rgb;
 
 	C0 *= HdrWeight4(C0);
 	C1 *= HdrWeight4(C1);
@@ -386,7 +386,7 @@ void BloomPS_Mobile(
 	C3 *= HdrWeight4(C3);
 
 	// Output color is average.
-	AverageColor.rgb = (C0.rgb * 0.25) + (C1.rgb * 0.25) + (C2.rgb * 0.25) + (C3.rgb * 0.25);
+	AverageColor.rgb = (C0 * 0.25) + (C1 * 0.25) + (C2 * 0.25) + (C3 * 0.25);
 	AverageColor.rgb *= HdrWeightInv4(AverageColor);
 
 	#if METAL_MSAA_HDR_DECODE
@@ -540,10 +540,10 @@ half4 BloomDownFilter(float2 InUV, float EyeIndex)
 	float W = 1.0 / 15.0;
 	half4 OutColor;
 	OutColor.rgb =
-		(N0 * W) + (N1 * W) + (N2 * W) + (N3 * W) + 
-		(N4 * W) + (N5 * W) + (N6 * W) + (N7 * W) + 
-		(N8 * W) + (N9 * W) + (N10 * W) + (N11 * W) + 
-		(N12 * W) + (N13 * W) + (N14 * W);
+		((N0 * W) + (N1 * W) + (N2 * W) + (N3 * W) +
+		(N4 * W) + (N5 * W) + (N6 * W) + (N7 * W) +
+		(N8 * W) + (N9 * W) + (N10 * W) + (N11 * W) +
+		(N12 * W) + (N13 * W) + (N14 * W)).rgb;
 	OutColor.a = 0;
 	return OutColor;
 }
@@ -1282,7 +1282,7 @@ void SunMergePS_Mobile(
 			SampleBloomSetup(clamp(BloomSetupUV + Offset4, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
 			SampleBloomSetup(clamp(BloomSetupUV + Offset5, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2) * rcp(Scale1 * 1.0 + Scale2 * 6.0);
 
-		OutColor.rgb = SampleBloomUp(clamp(BloomUpUV, BloomUpUVMin, BloomUpUVMax), EyeIndex);
+		OutColor.rgb = SampleBloomUp(clamp(BloomUpUV, BloomUpUVMin, BloomUpUVMax), EyeIndex).rgb;
 
 		const half3 BloomDirtMaskColor = BloomDirtMaskTexture.Sample(BloomDirtMaskSampler, InUV).rgb * BloomDirtMaskTint.rgb; // DirtMask is full-screen, sample with screen UV (not BloomSetupUV)
 
