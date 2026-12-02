@@ -314,11 +314,27 @@ const TCHAR* LexToString(ERDGEarlyAsyncComputeStatus Status)
 		return TEXT("Resource accessed by an earlier graphics pass");
 	case ERDGEarlyAsyncComputeStatus::NotHandedOff:
 		return TEXT("Resource not handed off by the previous graph");
+	case ERDGEarlyAsyncComputeStatus::NewAllocation:
+		return TEXT("Resource allocation new to early async compute");
 	case ERDGEarlyAsyncComputeStatus::AsyncQueueOrder:
 		return TEXT("Follows a waiting async compute pass");
 	default:
 		return TEXT("");
 	}
+}
+
+bool AddAllocationWaitFrame(FRDGAllocationWaitRun& Run, uint32 Frame)
+{
+	if (Run.NumFrames > 0 && Run.LastFrame == Frame)
+	{
+		return false;
+	}
+
+	const bool bContinuesRun = Run.NumFrames > 0 && Run.LastFrame + 1 == Frame;
+	Run.NumFrames = bContinuesRun ? Run.NumFrames + 1 : 1;
+	Run.LastFrame = Frame;
+
+	return Run.NumFrames % GRDGNumAllocationWaitFramesPerReport == 0;
 }
 
 #if RDG_EVENTS

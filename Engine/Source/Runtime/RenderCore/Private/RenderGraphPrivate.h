@@ -97,6 +97,17 @@ extern int32 GRDGCoalesceWholeResourceTransitions;
 /** Render thread frame of the last graph that handed resources off to early async compute work. */
 extern uint32 GRDGEarlyAsyncComputeLastHandoffFrame;
 
+struct FRDGAllocationWaitRun
+{
+	uint32 LastFrame = 0;
+	uint32 NumFrames = 0;
+};
+
+constexpr uint32 GRDGNumAllocationWaitFramesPerReport = 8;
+
+/** Records an allocation wait in Frame. Returns whether the run has reached another GRDGNumAllocationWaitFramesPerReport frames; further waits in the same frame don't count. */
+bool AddAllocationWaitFrame(FRDGAllocationWaitRun& Run, uint32 Frame);
+
 #if WITH_DEV_AUTOMATION_TESTS
 /** Number of early async compute passes decided with each status. */
 extern int32 GRDGEarlyAsyncComputeStatusCounts[(int32)ERDGEarlyAsyncComputeStatus::Num];

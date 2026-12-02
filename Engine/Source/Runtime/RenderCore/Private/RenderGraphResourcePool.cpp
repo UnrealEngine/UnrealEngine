@@ -106,6 +106,7 @@ FRDGPooledBuffer* FRDGBufferPool::TryFindPooledBuffer(const FRDGBufferDesc& Desc
 		}
 
 		check(Found->GetAlignedDesc() == Desc);
+		Found->EarlyAsyncCompute.bAccessedEarly = false;
 		return Found;
 	}
 	return nullptr;

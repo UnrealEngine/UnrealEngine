@@ -202,6 +202,9 @@ enum class ERDGEarlyAsyncComputeStatus : uint8
 	/** An earlier async compute pass waits, and this pass follows it in queue order. */
 	AsyncQueueOrder,
 
+	/** The resource's allocation is new to early async compute work: no early async compute work accessed it, and no graph handed it off. */
+	NewAllocation,
+
 	Num
 };
 

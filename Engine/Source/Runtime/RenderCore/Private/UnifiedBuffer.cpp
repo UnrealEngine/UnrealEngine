@@ -339,9 +339,9 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, const FM
 	MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), Params);
 }
 
-void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuffer* SrcResource, const FMemcpyResourceParams& Params)
+void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuffer* SrcResource, const FMemcpyResourceParams& Params, ERDGPassFlags PassFlags)
 {
-	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource, GetBufferPixelFormat(SrcResource)), Params);
+	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource, GetBufferPixelFormat(SrcResource)), Params, PassFlags);
 }
 
 static EByteBufferStructuredSize GetStructuredBufferElementSize(FRDGBufferUAV * RDGBufferUAV)
@@ -451,7 +451,7 @@ void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, const FMemset
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRDGShaderResourceView* SRV, const FMemcpyResourceParams& Params)
+void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRDGShaderResourceView* SRV, const FMemcpyResourceParams& Params, ERDGPassFlags PassFlags)
 {
 	check(UAV && SRV);
 	FRDGViewableResource* DstResource = UAV->GetParent();
@@ -541,16 +541,17 @@ void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGUnorderedAccessView* UAV, FRD
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Memcpy %s -> %s", DstResource->Name, SrcResource->Name),
+			PassFlags,
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp(Params.Count, Divisor), 64));
 	}
 }
 
-void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, FRDGBufferSRV* SRV, const FMemcpyResourceParams& Params)
+void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBufferUAV* UAV, FRDGBufferSRV* SRV, const FMemcpyResourceParams& Params, ERDGPassFlags PassFlags)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MemcpyResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), static_cast<FRDGShaderResourceView*>(SRV), Params);
+	MemcpyResource(GraphBuilder, static_cast<FRDGUnorderedAccessView*>(UAV), static_cast<FRDGShaderResourceView*>(SRV), Params, PassFlags);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

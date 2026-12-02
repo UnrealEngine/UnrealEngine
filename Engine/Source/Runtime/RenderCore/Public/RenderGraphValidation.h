@@ -126,7 +126,12 @@ public:
 
 	RENDERCORE_API void ValidateExternalAccess(FRDGViewableResource* Resource, ERHIAccess Access, const FRDGPass* Pass);
 
-	/** Reports why an early async compute pass waits, or why a graph hands off at its end instead of its fork point. Each distinct report is logged once. */
+	/**
+	 * Reports why an early async compute pass waits, or why a graph hands off at its end instead of its fork point.
+	 * Every report is logged at Verbose. A distinct report warns once, except waits for new or growing allocations:
+	 * those warn each time a run of consecutive frames that have one reaches a multiple of a fixed length, naming one as the example.
+	 * Passes that only follow a waiting pass in queue order aren't reported.
+	 */
 	void ValidateEarlyAsyncComputeWait(const FRDGEventName& GraphName, const FRDGPass* Pass, ERDGEarlyAsyncComputeStatus Status, const TCHAR* BlockingResourceName, const FRDGPass* BlockingPass);
 	void ValidateEarlyAsyncComputeHandoffAtGraphEnd(const FRDGEventName& GraphName, const FRDGPass* LastResourceAccessPass);
 

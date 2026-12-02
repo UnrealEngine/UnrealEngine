@@ -44,6 +44,32 @@ bool IsFirstRDGWarning(uint32 WarningHash)
 	return !bAlreadyEmitted;
 }
 
+enum class ERDGEarlyAsyncComputeWaitReport : uint8
+{
+	None,
+	PerPass,
+	AllocationStreak
+};
+
+ERDGEarlyAsyncComputeWaitReport GetEarlyAsyncComputeWaitReport(ERDGEarlyAsyncComputeStatus Status)
+{
+	switch (Status)
+	{
+	case ERDGEarlyAsyncComputeStatus::RenderTargetTexture:
+	case ERDGEarlyAsyncComputeStatus::ExternalAccessMode:
+	case ERDGEarlyAsyncComputeStatus::GraphicsAccess:
+	case ERDGEarlyAsyncComputeStatus::NotHandedOff:
+		return ERDGEarlyAsyncComputeWaitReport::PerPass;
+	case ERDGEarlyAsyncComputeStatus::NewAllocation:
+	case ERDGEarlyAsyncComputeStatus::UnsupportedReservedCommit:
+		return ERDGEarlyAsyncComputeWaitReport::AllocationStreak;
+	default:
+		return ERDGEarlyAsyncComputeWaitReport::None;
+	}
+}
+
+FRDGAllocationWaitRun GRDGAllocationWaitRun;
+
 } //! namespace
 
 void FRDGResource::MarkResourceAsUsed()
@@ -607,6 +633,38 @@ void FRDGUserValidation::ValidateExternalAccess(FRDGViewableResource* Resource, 
 void FRDGUserValidation::ValidateEarlyAsyncComputeWait(const FRDGEventName& GraphName, const FRDGPass* Pass, ERDGEarlyAsyncComputeStatus Status, const TCHAR* BlockingResourceName, const FRDGPass* BlockingPass)
 {
 	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	UE_LOGF(LogRDG, Verbose, "Frame %u, RDG graph '%ls': early async compute pass '%ls' waits on this frame: %ls (resource '%ls', pass '%ls').",
+		uint32(GFrameCounterRenderThread),
+		GraphName.GetTCHAR(),
+		Pass->GetName(),
+		LexToString(Status),
+		BlockingResourceName,
+		BlockingPass ? BlockingPass->GetName() : TEXT(""));
+
+	const ERDGEarlyAsyncComputeWaitReport Report = GetEarlyAsyncComputeWaitReport(Status);
+
+	if (Report == ERDGEarlyAsyncComputeWaitReport::AllocationStreak)
+	{
+		if (!AddAllocationWaitFrame(GRDGAllocationWaitRun, uint32(GFrameCounterRenderThread)))
+		{
+			return;
+		}
+
+		UE_LOGF(LogRDG, Warning, "Early async compute waited for new or growing allocations in each of %u consecutive frames. Example from this frame: graph '%ls', pass '%ls', resource '%ls' (%ls); other frames may have other examples.",
+			GRDGAllocationWaitRun.NumFrames,
+			GraphName.GetTCHAR(),
+			Pass->GetName(),
+			BlockingResourceName,
+			LexToString(Status));
+
+		return;
+	}
+
+	if (Report != ERDGEarlyAsyncComputeWaitReport::PerPass)
 	{
 		return;
 	}

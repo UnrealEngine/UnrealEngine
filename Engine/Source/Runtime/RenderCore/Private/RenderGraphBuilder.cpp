@@ -1557,7 +1557,7 @@ void FRDGBuilder::Compile()
 		SetupEarlyAsyncCompute();
 	}
 
-	// Hoisted passes don't merge states with graph-order passes, so a graphics pass accessing their resources ends a transition
+	// Hoisted passes don't merge states with later passes, so a graphics pass accessing their resources ends a transition
 	// begun on async compute. Reads add no dependency of their own, so the graphics pass waits for the hoisted passes before it.
 	FRDGPass* LastHoistedPass = nullptr;
 	const FRDGPass* LastJoinedHoistedPass = nullptr;
@@ -1645,6 +1645,7 @@ void FRDGBuilder::Compile()
 						}
 					}
 				}
+
 				CompilePassOps(Pass);
 
 				if (bJoinHoistedPasses)
@@ -1750,7 +1751,7 @@ void FRDGBuilder::Compile()
 		{
 			FRDGPass* NextPass = Passes[PassHandle];
 
-			// The fork point may begin the handoff transitions, which can't be inside a render pass.
+			// Epilogues of passes before the fork point must run before it signals the handoff fence.
 			if (NextPass == EarlyAsyncCompute.Handoff.ForkPoint)
 			{
 				CommitMerge();
@@ -2980,43 +2981,51 @@ void FRDGBuilder::SetEarlyAsyncComputeForkPoint()
 		return;
 	}
 
+	EarlyAsyncCompute.Handoff.ForkPoint = SetupHandoffSentinel(RDG_EVENT_NAME("EarlyAsyncComputeForkPoint"), EHandoffPoint::ForkPoint);
+}
+
+/** Whether a resource can end the graph in Access and be handed off: one read state for both pipes, readable by early passes without a transition. */
+static bool IsHandoffAccess(ERHIAccess Access)
+{
+	return IsReadOnlyExclusiveAccess(Access) && EnumHasAnyFlags(Access, ERHIAccess::SRVCompute);
+}
+
+FRDGPass* FRDGBuilder::SetupHandoffSentinel(FRDGEventName&& Name, EHandoffPoint HandoffPoint)
+{
 	FlushAccessModeQueue();
 
-	// Accesses in external access mode aren't tracked, so resources of early async compute work leave it here to be handed off: the access
+	// Accesses in external access mode aren't tracked, so resources the handoff keeps leave it here to be handed off: the access
 	// mode pass orders the accesses before the handoff, and later accesses are tracked. Other resources keep external access mode.
+	// This graph's early accesses are only known at execution, so allocations made for early work leave it too.
 	for (FRDGViewableResource* Resource : ExternalAccessResources)
 	{
-		if (IsAccessedByEarlyAsyncCompute(Resource))
+		const bool bHandedOff = EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::HandedOff);
+		const bool bAsyncComputeReadsBuffer = Resource->Type == ERDGViewableResourceType::Buffer && EnumHasAnyFlags(Resource->AccessModeState.Pipelines, ERHIPipeline::AsyncCompute);
+		const bool bKeptByHandoff = (HandoffPoint == EHandoffPoint::GraphEnd ? bHandedOff : bAsyncComputeReadsBuffer) || IsWantedByEarlyAsyncCompute(Resource);
+
+		if (bKeptByHandoff && IsHandoffAccess(Resource->AccessModeState.Access))
 		{
-			const bool bExternalAccessSetEpilogueAccess = Resource->EpilogueAccess == Resource->AccessModeState.Access;
-
 			UseInternalAccessMode(Resource);
-
-			// External access mode set the epilogue access to its read state; the resource ends in the handoff state instead.
-			// A final access set explicitly is kept.
-			if (bExternalAccessSetEpilogueAccess)
-			{
-				Resource->EpilogueAccess = FRDGViewableResource::DefaultEpilogueAccess;
-			}
 		}
 	}
 
 	const FRDGPassHandle LastPassBeforeAccessMode = Passes.Last();
 	FlushAccessModeQueue();
 
-	FRDGPass* ForkPoint = SetupEmptyPass(Passes.Allocate<FRDGSentinelPass>(Allocators.Root, RDG_EVENT_NAME("EarlyAsyncComputeForkPoint")));
-	EarlyAsyncCompute.Handoff.ForkPoint = ForkPoint;
+	FRDGPass* Sentinel = SetupEmptyPass(Passes.Allocate<FRDGSentinelPass>(Allocators.Root, MoveTemp(Name)));
 
-	// Async compute reads during external access end at the fork point, so the resources can be handed off.
-	for (FRDGPassHandle PassHandle = LastPassBeforeAccessMode + 1; PassHandle < ForkPoint->Handle; ++PassHandle)
+	// Async compute reads during external access end at the sentinel, so the resources can be handed off.
+	for (FRDGPassHandle PassHandle = LastPassBeforeAccessMode + 1; PassHandle < Sentinel->Handle; ++PassHandle)
 	{
 		FRDGPass* AccessModePass = Passes[PassHandle];
 
 		if (AccessModePass->IsAsyncCompute())
 		{
-			AddPassDependency(AccessModePass, ForkPoint);
+			AddPassDependency(AccessModePass, Sentinel);
 		}
 	}
+
+	return Sentinel;
 }
 
 FRDGEarlyAsyncComputePoolState* FRDGBuilder::GetEarlyAsyncComputePoolState(const FRDGViewableResource* Resource)
@@ -3047,7 +3056,8 @@ ERDGEarlyAsyncComputeStatus FRDGBuilder::GetEarlyAsyncComputeStatus(const FRDGVi
 
 	if (!EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::HandedOff))
 	{
-		return ERDGEarlyAsyncComputeStatus::NotHandedOff;
+		const bool bAccessedEarlyBefore = EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::AccessedEarly);
+		return bAccessedEarlyBefore ? ERDGEarlyAsyncComputeStatus::NotHandedOff : ERDGEarlyAsyncComputeStatus::NewAllocation;
 	}
 
 	const bool bPendingCommit = Resource->Type == ERDGViewableResourceType::Buffer && static_cast<const FRDGBuffer*>(Resource)->PendingCommitSize != 0;
@@ -3083,8 +3093,16 @@ void FRDGBuilder::CreateEarlyAsyncComputeHandoffPasses()
 		return;
 	}
 
-	// Created before the epilogue so the handoff fence forks after every pass that may access a handed-off buffer.
-	Early.Handoff.End = SetupEmptyPass(Passes.Allocate<FRDGSentinelPass>(Allocators.Root, RDG_EVENT_NAME("EarlyAsyncComputeHandoffEnd")));
+	// Created before the epilogue so the handoff fence forks after every pass that may access a handed-off buffer. Without a fork point,
+	// the graph keeps what earlier graphs handed off, also when it ends in external access mode.
+	if (Early.Handoff.ForkPoint)
+	{
+		Early.Handoff.End = SetupEmptyPass(Passes.Allocate<FRDGSentinelPass>(Allocators.Root, RDG_EVENT_NAME("EarlyAsyncComputeHandoffEnd")));
+	}
+	else
+	{
+		Early.Handoff.End = SetupHandoffSentinel(RDG_EVENT_NAME("EarlyAsyncComputeHandoffEnd"), EHandoffPoint::GraphEnd);
+	}
 
 	// Handed-off buffers get their tracked access on the async pipe once the handoff transitions end there, where early passes of later graphs are ordered.
 	// Setting tracked access serializes translation of this pass's command list.
@@ -3656,6 +3674,7 @@ void FRDGBuilder::CollectEarlyAsyncComputePasses()
 		}
 
 		FEarlyAsyncCompute::FPass EarlyPass{ .Handle = PassHandle };
+		bool bIsBoundaryPass = false;
 
 		if (!bWaiting)
 		{
@@ -3665,6 +3684,7 @@ void FRDGBuilder::CollectEarlyAsyncComputePasses()
 			if (bWaiting)
 			{
 				LastPassHandle = FRDGPassHandle::Max(LastAsyncComputeWithProducersPass, PassHandle);
+				bIsBoundaryPass = IsAfterLastAsyncComputeWithProducersPass(PassHandle);
 			}
 		}
 
@@ -3672,7 +3692,7 @@ void FRDGBuilder::CollectEarlyAsyncComputePasses()
 		{
 			FRDGBuffer* Buffer = PassState.Buffer;
 
-			if (!Buffer->EarlyAsyncCompute.bAccessed)
+			if (!bIsBoundaryPass && !Buffer->EarlyAsyncCompute.bAccessed)
 			{
 				Buffer->EarlyAsyncCompute.bAccessed = true;
 				Early.Buffers.Add(Buffer);
@@ -3688,7 +3708,7 @@ void FRDGBuilder::CollectEarlyAsyncComputePasses()
 		{
 			FRDGTexture* Texture = PassState.Texture;
 
-			if (!Texture->EarlyAsyncCompute.bAccessed)
+			if (!bIsBoundaryPass && !Texture->EarlyAsyncCompute.bAccessed)
 			{
 				Texture->EarlyAsyncCompute.bAccessed = true;
 				Early.Textures.Add(Texture);
@@ -3708,12 +3728,12 @@ void FRDGBuilder::SetupEarlyAsyncCompute()
 		const bool bUpload = Buffer->bQueuedForUpload && !Buffer->bExternal;
 
 		// Handed off even when its passes wait, so the next graph can start them early (or reuse the buffer).
-		Buffer->EarlyAsyncCompute.bHandoff |= (Buffer->bExternal || bUpload) && Buffer->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess;
+		Buffer->EarlyAsyncCompute.bHandoff |= (Buffer->bExternal || bUpload) && IsHandoffAccess(Buffer->EpilogueAccess);
 	}
 
 	for (FRDGTexture* Texture : Early.Textures)
 	{
-		Texture->EarlyAsyncCompute.bHandoff |= Texture->bExternal && !IsEarlyAsyncComputeRenderTarget(Texture) && Texture->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess;
+		Texture->EarlyAsyncCompute.bHandoff |= Texture->bExternal && !IsEarlyAsyncComputeRenderTarget(Texture) && IsHandoffAccess(Texture->EpilogueAccess);
 	}
 
 	FRDGBufferBitArray CommitBlockedBuffers(false, Buffers.Num());
@@ -3761,13 +3781,21 @@ void FRDGBuilder::SetupEarlyAsyncCompute()
 	// The async compute pipe runs passes in order, so every pass after the first waiting one waits too.
 	FRDGPassHandle FirstWaitingPass;
 
-	for (FEarlyAsyncCompute::FPass& EarlyPass : Early.Passes)
+	for (int32 EarlyPassIndex = 0; EarlyPassIndex < Early.Passes.Num(); ++EarlyPassIndex)
 	{
+		FEarlyAsyncCompute::FPass& EarlyPass = Early.Passes[EarlyPassIndex];
 		FRDGPass* Pass = Passes[EarlyPass.Handle];
 
 		if (Pass->bCulled)
 		{
 			continue;
+		}
+
+		// Like collection, a wait ends the candidates after the last pass tagged to run early.
+		if (FirstWaitingPass.IsValid() && IsAfterLastAsyncComputeWithProducersPass(EarlyPass.Handle))
+		{
+			Early.Passes.SetNum(EarlyPassIndex, EAllowShrinking::No);
+			break;
 		}
 
 		// A status set at collection is the reason the pass waits.
@@ -3811,6 +3839,11 @@ void FRDGBuilder::SetupEarlyAsyncCompute()
 		}
 
 	#if RDG_ENABLE_DEBUG
+		if (IsAfterLastAsyncComputeWithProducersPass(FirstWaitingPass))
+		{
+			continue;
+		}
+
 		const TCHAR* BlockingResourceName = TEXT("");
 
 		if (EarlyPass.BlockingBuffer.IsValid())
@@ -5386,13 +5419,22 @@ void FRDGBuilder::CompilePassBarriers()
 
 		const bool bHasHoistedPasses = EarlyAsyncCompute.LastHoistedPass.IsValid();
 
-		// Hoisted passes execute before the rest of the graph, so their states don't merge with passes that run in graph order.
+		// Hoisted passes run before the graph's graphics work, so their states don't merge with later passes. Access mode passes
+		// are the exception: they only read, and their merged state keeps the resource readable on every pipeline the access mode requests. A hoisted
+		// access mode pass starts its own state, so that merged state holds only access mode passes.
 		const auto CutMergeAtHoistBoundary = [&](const auto* Resource, FRDGSubresourceState*& ResourceMergeState)
 		{
-			if (bHasHoistedPasses
-				&& ResourceMergeState
-				&& Resource->EarlyAsyncCompute.bAccessed
-				&& Passes[ResourceMergeState->GetLastPass()]->bEarlyAsyncComputeHoisted != Pass->bEarlyAsyncComputeHoisted)
+			if (!bHasHoistedPasses || !ResourceMergeState || !Resource->EarlyAsyncCompute.bAccessed)
+			{
+				return;
+			}
+
+			const FRDGPass* MergePass = Passes[ResourceMergeState->GetLastPass()];
+			const bool bCrossesHoistBoundary = MergePass->bEarlyAsyncComputeHoisted != Pass->bEarlyAsyncComputeHoisted;
+			const bool bAreAccessModePasses = MergePass->bExternalAccessPass && Pass->bExternalAccessPass;
+			const bool bStartsAccessModeState = Pass->bEarlyAsyncComputeHoisted && Pass->bExternalAccessPass && !MergePass->bExternalAccessPass;
+
+			if ((bCrossesHoistBoundary && !bAreAccessModePasses) || bStartsAccessModeState)
 			{
 				ResourceMergeState = nullptr;
 			}
@@ -5567,8 +5609,7 @@ void FRDGBuilder::FinalizeResources()
 
 		const bool bHandoffCandidate = bHandoffPooledResources || EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::HandedOff) || IsAccessedByEarlyAsyncCompute(Resource);
 
-		const bool bPooledResource = !Resource->bTransient
-			&& Resource->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess;
+		const bool bPooledResource = !Resource->bTransient && IsHandoffAccess(Resource->EpilogueAccess);
 
 		if (!bHandoffCandidate || !bPooledResource)
 		{
@@ -5624,7 +5665,7 @@ void FRDGBuilder::FinalizeResources()
 	{
 		for (;;)
 		{
-			if (Resource->EarlyAsyncCompute.bAllocation || Resource->EarlyAsyncCompute.bPendingHandoff || IsAccessedByEarlyAsyncCompute(Resource))
+			if (IsWantedByEarlyAsyncCompute(Resource))
 			{
 				return true;
 			}
@@ -5647,7 +5688,7 @@ void FRDGBuilder::FinalizeResources()
 			&& !bHandedOff
 			&& !Resource->bSkipLastTransition
 			&& (Resource->FirstPass.IsValid() || Resource->EarlyAsyncCompute.bPendingHandoff)
-			&& Resource->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess
+			&& IsHandoffAccess(Resource->EpilogueAccess)
 			&& IsAllocationWantedEarly(Resource, Registry);
 
 		if (bReleasedAfterHandoff)
@@ -5719,7 +5760,7 @@ void FRDGBuilder::FinalizeResources()
 				// Converted to external but unused: new or handed off by its previous owner, so the handoff transition is its only GPU work here.
 				const bool bHandoffAllocation = Buffer->EarlyAsyncCompute.bAllocation
 					&& bHandoffActive
-					&& Buffer->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess
+					&& IsHandoffAccess(Buffer->EpilogueAccess)
 					&& !Buffer->bSkipLastTransition
 					&& (Buffer->PendingCommitSize == 0 || GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute);
 
@@ -5897,7 +5938,7 @@ bool FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 	}
 	else if (bHandedOff)
 	{
-		SetEarlyAsyncComputeHandoffState(Texture->GetRHI(), SubresourceStateAfter);
+		SetEarlyAsyncComputeHandoffState(Texture->GetRHI(), Texture->EpilogueAccess, SubresourceStateAfter);
 	}
 	else
 	{
@@ -6009,7 +6050,7 @@ bool FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	}
 	else if (bHandedOff)
 	{
-		SetEarlyAsyncComputeHandoffState(Buffer->GetRHI(), *StateAfter);
+		SetEarlyAsyncComputeHandoffState(Buffer->GetRHI(), Buffer->EpilogueAccess, *StateAfter);
 		StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
 	}
 	else
@@ -6025,14 +6066,14 @@ bool FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	return bHandedOff;
 }
 
-void FRDGBuilder::SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, FRDGSubresourceState& State)
+void FRDGBuilder::SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, ERHIAccess EpilogueAccess, FRDGSubresourceState& State)
 {
 	// Readable on all pipes after the handoff, so early passes of later graphs may start once the handoff fence signals.
 	// SetPass resets the other pipe, so the async side is assigned after it.
 	State.SetPass(ERHIPipeline::Graphics, EarlyAsyncCompute.Handoff.Pass);
 	State.FirstPass[ERHIPipeline::AsyncCompute] = EarlyAsyncCompute.Handoff.Fence->Handle;
 	State.LastPass[ERHIPipeline::AsyncCompute] = EarlyAsyncCompute.Handoff.Fence->Handle;
-	State.Access = ERHIAccess::SRVMask;
+	State.Access = EpilogueAccess;
 
 	EarlyAsyncCompute.Handoff.ResourceAccesses.Emplace(ResourceRHI, State.Access, State.GetPipelines());
 }
@@ -6043,7 +6084,7 @@ void FRDGBuilder::AddUnusedBufferHandoffTransition(FRDGBufferRef Buffer)
 	StateBefore->SetPass(ERHIPipeline::Graphics, GetProloguePassHandle());
 
 	FRDGSubresourceState* StateAfter = AllocSubresource();
-	SetEarlyAsyncComputeHandoffState(Buffer->GetRHI(), *StateAfter);
+	SetEarlyAsyncComputeHandoffState(Buffer->GetRHI(), Buffer->EpilogueAccess, *StateAfter);
 	StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
 
 	AddBufferTransition(Buffer, StateBefore, StateAfter);
@@ -6054,7 +6095,7 @@ void FRDGBuilder::AddUnusedTextureHandoffTransition(FRDGTextureRef Texture)
 	FRDGSubresourceState* SubresourceStateBefore = AllocSubresource(FRDGSubresourceState(ERHIPipeline::Graphics, GetProloguePassHandle()));
 
 	FRDGSubresourceState* SubresourceStateAfter = AllocSubresource();
-	SetEarlyAsyncComputeHandoffState(Texture->GetRHI(), *SubresourceStateAfter);
+	SetEarlyAsyncComputeHandoffState(Texture->GetRHI(), Texture->EpilogueAccess, *SubresourceStateAfter);
 
 	FRDGTextureSubresourceState StateBefore;
 	InitTextureSubresources(StateBefore, Texture->Layout, SubresourceStateBefore);
@@ -6360,14 +6401,14 @@ void FRDGBuilder::AddTransition(
 	const ERHIPipeline PipelinesBefore = StateBefore.GetPipelines();
 	const ERHIPipeline PipelinesAfter = StateAfter.GetPipelines();
 
-	// Handoff transitions from one pipe all begin at the same pass, so each pipe signals one sync point instead of one per last access.
+	// A graphics-only handoff transition begins and ends its graphics side at the last graphics access, so it ends before the
+	// handoff pass signals the fence that early passes of later graphs rely on. Async-only handoff transitions begin at the last async access.
 	const FEarlyAsyncCompute::FHandoff& Handoff = EarlyAsyncCompute.Handoff;
 	const bool bHandoffTransition = Handoff.Fence && StateAfter.FirstPass[AsyncCompute] == Handoff.Fence->Handle;
 
 	if (bHandoffTransition && PipelinesBefore == Graphics)
 	{
-		check(StateBefore.LastPass[Graphics] < Handoff.Pass);
-		StateBefore.LastPass[Graphics] = Handoff.Pass;
+		check(GetEpilogueBarrierPassHandle(StateBefore.LastPass[Graphics]) < Handoff.Pass);
 	}
 
 	if (bHandoffTransition && PipelinesBefore == AsyncCompute && Handoff.LastAsyncAccess.IsValid() && StateBefore.LastPass[AsyncCompute] < Handoff.LastAsyncAccess)
@@ -6560,7 +6601,10 @@ FRHITransientAllocationFences FRDGBuilder::GetTransientAllocateFences(FRDGViewab
 		return Fences;
 	}
 
-	if (Resource->EarlyAsyncCompute.bFirstAccessHoisted)
+	// Async compute resources can be acquired behind hoisted passes, before the graph's first wait on graphics.
+	const bool bIsAsyncComputeFirstAccess = Fences.GetPipelines() == ERHIPipeline::AsyncCompute;
+
+	if (Resource->EarlyAsyncCompute.bFirstAccessHoisted || (Early.LastHoistedPass.IsValid() && bIsAsyncComputeFirstAccess))
 	{
 		Fences.SetOverlapsPreviousCycles();
 	}

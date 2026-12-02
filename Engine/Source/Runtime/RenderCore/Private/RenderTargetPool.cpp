@@ -205,6 +205,7 @@ FPooledRenderTarget* FRenderTargetPool::TryFindRenderTarget(const FRHITextureCre
 
 			if (Element->IsFree() && Predicate(Element))
 			{
+				Element->PooledTexture.EarlyAsyncCompute.bAccessedEarly = false;
 				return Element;
 			}
 		}

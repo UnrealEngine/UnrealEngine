@@ -251,9 +251,9 @@ public:
 
 	/**
 	 * Declares that no undeclared access to resources of early async compute work occurs after this point, so early async compute
-	 * work of later graphs may start here. Resources that early async compute work of earlier graphs accessed leave external access mode
-	 * here, so raw RHI access to them after this point is invalid. Declared accesses after the point delay the handoff of the resources
-	 * they access. Optional; a later call moves the point.
+	 * work of later graphs may start here. Resources that early async compute work of earlier graphs accessed, and buffers in a readable
+	 * external access mode that includes async compute, leave external access mode here, so raw RHI access to them after this point is
+	 * invalid. Declared accesses after the point delay the handoff of the resources they access. Optional; a later call moves the point.
 	 *
 	 * Early async compute work is the leading async compute passes of a graph created with ERDGBuilderFlags::EarlyAsyncCompute. They start
 	 * before the graph's graphics work unless they depend on a graphics pass of the graph, access a resource that a graphics pass of the
@@ -1220,6 +1220,11 @@ private:
 	/** The last pass tagged with ERDGPassFlags::AsyncComputeWithProducers. */
 	FRDGPassHandle LastAsyncComputeWithProducersPass;
 
+	bool IsAfterLastAsyncComputeWithProducersPass(FRDGPassHandle PassHandle) const
+	{
+		return !LastAsyncComputeWithProducersPass.IsValid() || PassHandle > LastAsyncComputeWithProducersPass;
+	}
+
 	/** State of dependency setup, which may run on another thread while passes are added. */
 	struct FAsyncComputeWithProducers
 	{
@@ -1334,11 +1339,25 @@ private:
 	} EarlyAsyncCompute;
 
 	void CreateEarlyAsyncComputeHandoffPasses();
+
+	enum class EHandoffPoint : uint8
+	{
+		ForkPoint,
+		GraphEnd
+	};
+
+	/**
+	 * Adds a sentinel pass after which the resources the handoff keeps are out of external access mode: those early passes accessed,
+	 * plus, at the graph end, those earlier graphs handed off, or, at the fork point, buffers async compute reads in external access mode. Only
+	 * resources readable by shaders or as vertex streams leave it. Their accesses in external access mode end before the sentinel.
+	 */
+	FRDGPass* SetupHandoffSentinel(FRDGEventName&& Name, EHandoffPoint HandoffPoint);
+
 	void CollectEarlyAsyncComputePasses();
 	void SetupEarlyAsyncCompute();
 	void AddEarlyAsyncComputeDependencies();
 	void FinishEarlyAsyncCompute();
-	void SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, FRDGSubresourceState& State);
+	void SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, ERHIAccess EpilogueAccess, FRDGSubresourceState& State);
 	void AddUnusedBufferHandoffTransition(FRDGBufferRef Buffer);
 	void AddUnusedTextureHandoffTransition(FRDGTextureRef Texture);
 	void RegisterPendingHandoffs();
@@ -1376,6 +1395,12 @@ private:
 	static bool IsAccessedByEarlyAsyncCompute(const FRDGViewableResource* Resource)
 	{
 		return EnumHasAnyFlags(Resource->EarlyAsyncCompute.PoolFlags, ERDGEarlyAsyncComputePoolFlags::AccessedEarly) || Resource->EarlyAsyncCompute.bAccessed;
+	}
+
+	/** Whether early async compute work wants the allocation: allocated or accessed early, or still waiting for a handoff. */
+	static bool IsWantedByEarlyAsyncCompute(const FRDGViewableResource* Resource)
+	{
+		return Resource->EarlyAsyncCompute.bAllocation || Resource->EarlyAsyncCompute.bPendingHandoff || IsAccessedByEarlyAsyncCompute(Resource);
 	}
 
 	/** Returns Early if early async compute passes may access the resource before the graph's graphics work, otherwise why they wait. */
