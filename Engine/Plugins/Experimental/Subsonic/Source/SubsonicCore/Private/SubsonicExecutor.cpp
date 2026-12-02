@@ -7,6 +7,7 @@
 #include "ISubsonicEventRegistry.h"
 #include "Misc/Optional.h"
 #include "SubsonicCoreLog.h"
+#include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
@@ -46,13 +47,21 @@ namespace UE::Subsonic::Core
 		uint32 ObservedBindingsRevision = 0;
 #endif // WITH_EDITOR
 
-		// Whether Store holds Name as a parameter a cooked build keeps, which is a Public one, since a cook strips the others.
+		// Whether Store holds Name as a Public parameter: one script can write and a binding can observe. An audio handle
+		// never is one, since it names an object rather than holding a value (see SubsonicDataStoreHandle.h). A cooked build
+		// keeps handles but no access levels, so the handle is told apart by its type.
 		bool HoldsPublicParameter(const FSubsonicParameterStore& Store, FName Name)
 		{
+			const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(Name);
+			if (!Desc || DataStoreNames::IsAudioHandleParameter(*Desc))
+			{
+				return false;
+			}
+
 #if WITH_EDITORONLY_DATA
-			return Store.FindPropertyDescByName(Name) && Store.GetMemberAccess(Name) == ESubsonicMemberAccess::Public;
+			return Store.GetMemberAccess(Name) == ESubsonicMemberAccess::Public;
 #else // !WITH_EDITORONLY_DATA
-			return Store.FindPropertyDescByName(Name) != nullptr;
+			return true;
 #endif // !WITH_EDITORONLY_DATA
 		}
 
@@ -416,10 +425,11 @@ namespace UE::Subsonic::Core
 						continue;
 					}
 
-					// If the event holds the name Public, with a type that can drive the property, then each execution passes its
-					// value anew, and the binding reads it before any the executor or the collection holds. One that cannot drive
-					// the property the binding reads past, as FindBindingSource does.
-					const FPropertyBagPropertyDesc* EventDesc = HoldsPublicParameter(Event.Parameters, Binding.Key) ? Event.Parameters.FindPropertyDescByName(Binding.Key) : nullptr;
+					// If the event holds the name, with a type that can drive the property, then the binding reads no
+					// value the executor or the collection holds: each execution passes a Public one's value anew, and
+					// a Private one is the constant seeding copied in. One that cannot drive the property the binding
+					// reads past, as FindBindingSource does.
+					const FPropertyBagPropertyDesc* EventDesc = Event.Parameters.FindPropertyDescByName(Binding.Key);
 					const UScriptStruct* ActionStruct = Actions[Index].GetAction().GetScriptStruct();
 					const FActionHandle ActionHandle{ .Event = FEventHandle{ .Collection = CollectionHandle, .EventName = EventName }, .Index = Index };
 					for (const FName Path : Binding.Value.Properties)
@@ -641,10 +651,18 @@ namespace UE::Subsonic::Core
 #if WITH_EDITORONLY_DATA
 			const bool bIsCollectionStore = CollectionStores.Contains(Store);
 
-			// A cooked build strips it, and reads the value seeding copied into the bound property, or a Public parameter
-			// of the name in a store after this one.
-			if ((Store == EventStore || bIsCollectionStore) && Store->GetMemberAccess(ParamName) != ESubsonicMemberAccess::Public)
+			if ((Store == EventStore || bIsCollectionStore) && !Store->IsKeptByCook(ParamName))
 			{
+				// If the event's own parameter, which a cook strips, can drive the property, then the binding reads nothing, and the
+				// value seeding copied in plays, since a cook moves the binding under the constant key (see FSubsonicEvent::MakeCookedCopy).
+				if (Store == EventStore && CanRead(*Desc->CachedProperty))
+				{
+					return { };
+				}
+
+				// Else a cooked build strips it, so the read goes on to the next store: past an event's Private parameter that
+				// cannot drive the property, as past a Public one, and past a Private parameter of the collection's levels,
+				// to the value seeding copied into the bound property, or a Public parameter of the name in a later store.
 				continue;
 			}
 #endif // WITH_EDITORONLY_DATA

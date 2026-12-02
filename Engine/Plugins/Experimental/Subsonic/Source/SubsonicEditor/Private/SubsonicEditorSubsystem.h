@@ -63,8 +63,10 @@ namespace UE::Subsonic
 		// loaded or unloaded since the last scan.
 		void ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const;
 
-		// Returns true when CandidateClass is, or derives from, an object class that some action declares
-		// as a bindable property.
+		// Returns true when CandidateClass is, or derives from, the class of an object member some action declares that a
+		// binding takes, one NoBinding leaves unmarked: on the action, in a nested UStruct, or in any UStruct an instanced
+		// UStruct member may hold, such as Play Sound's Attenuation modifier. The object classes the parameter types offer
+		// (see USubsonicParameterBagSchema).
 		bool IsActionBindableObjectClass(const UClass* CandidateClass) const;
 
 		// Returns true when CandidateClass is, or derives from, the class of an object member some action declares,

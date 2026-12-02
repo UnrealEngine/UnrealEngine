@@ -23,9 +23,10 @@ namespace UE::Subsonic::Editor
 
 	public:
 		// Accepts an object leaf class declared as a bindable property by any registered Subsonic action
-		// or modifier: directly, as an array or set element, or nested in an embedded struct such as a
-		// modifier shell or the generator-source context. Complements the object/asset classes the
-		// MetaSound registry contributes. Accepts a candidate that is, or derives from, a declared class.
+		// or modifier: directly, as an array or set element, nested in an embedded struct such as a
+		// modifier shell or the generator-source context, or in a struct an instanced struct member may
+		// hold, such as Play Sound's modifiers. Complements the object/asset classes the MetaSound
+		// registry contributes. Accepts a candidate that is, or derives from, a declared class.
 		static bool IsActionBindableObjectClass(const UClass* CandidateClass);
 
 		// Allowlists scalar (element) types offered in the property-bag type selector, and gates subclass types

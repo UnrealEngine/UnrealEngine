@@ -22,15 +22,16 @@ namespace UE::Subsonic::Core
 	 * The whole pass is editor-only. Nothing validates at runtime, so a configuration error that
 	 * raises an editor warning is silent in a packaged build.
 	 *
-	 * Producers are the pass's own empty-event-name check, its check for a Private parameter that a
-	 * Public one of its name replaces (a binding to it plays the Public one, as FindBindingSource names
-	 * it, so its value has no effect), its checks of each action's names (see SubsonicDataStoreHandle.h)
-	 * and of the namespace events share with collection parameters, each action's IsDataValid override,
-	 * and the inheritance-signature checks. The pass hands each override the definition under validation,
-	 * so an action can check what it names elsewhere in the collection, such as the event a Delay
-	 * Event executes. An action override need not know its row context: the pass stamps the owning
-	 * event name and action index onto findings that left them unset, and only where unset, so an
-	 * override may deliberately attribute a finding elsewhere.
+	 * Producers are the pass's own empty-event-name check, its check for a collection's Private
+	 * parameter that an inherited Public one of its name replaces (a binding to it plays the Public one,
+	 * as FindBindingSource names it, so its value has no effect; an event's own parameter is never
+	 * replaced), its checks of each action's names (see SubsonicDataStoreHandle.h) and of the namespace
+	 * events share with collection parameters, each action's IsDataValid override, and the
+	 * inheritance-signature checks. The pass hands each override the definition under validation, so an
+	 * action can check what it names elsewhere in the collection, such as the event a Delay Event
+	 * executes. An action override need not know its row context: the pass stamps the owning event name
+	 * and action index onto findings that left them unset, and only where unset, so an override may
+	 * deliberately attribute a finding elsewhere.
 	 *
 	 * Two filtering rules mean absence of a row diagnostic does not imply validity: Info findings
 	 * are discarded, and a Warning or Error the pass could not attribute to a specific event and
@@ -77,7 +78,7 @@ namespace UE::Subsonic::Core
 		};
 
 		// Appends findings for the given definition: the empty-event-name check, a warning for each
-		// Private parameter, the collection's or a local event's, that a Public one of its name replaces,
+		// Private parameter of the collection that an inherited Public one of its name replaces,
 		// the name checks of each action, each action's IsDataValid override, the namespace checks, and
 		// (when requested) the inheritance-signature checks. Actions of local events only; inherited ones
 		// are validated by the collection that authors them. Does not clear OutValidationContext.

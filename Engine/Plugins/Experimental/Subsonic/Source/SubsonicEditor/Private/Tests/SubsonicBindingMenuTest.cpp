@@ -3,6 +3,8 @@
 #include "CQTest.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/StaticMesh.h"
+#include "Sound/SoundAttenuation.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingMenu.h"
 #include "SubsonicEventCollection.h"
@@ -165,6 +167,19 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::None)));
 			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::Array)));
 			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::Set)));
+		}
+
+		TEST_METHOD(TheParameterTypesOfferAnObjectClassAnInstancedModifierHolds)
+		{
+			// Play Sound holds its attenuation in one of its modifiers, an instanced UStruct, which the object types follow into
+			// as they do an action's own members, so a parameter can drive it. A class no binding takes is not offered.
+			FEdGraphPinType ObjectType;
+			ObjectType.PinCategory = UEdGraphSchema_K2::AllObjectTypes;
+			ObjectType.PinSubCategoryObject = USoundAttenuation::StaticClass();
+			ASSERT_THAT(IsTrue(USubsonicParameterBagSchema::IsPinTypeAccepted(ObjectType, true)));
+
+			ObjectType.PinSubCategoryObject = UStaticMesh::StaticClass();
+			ASSERT_THAT(IsFalse(USubsonicParameterBagSchema::IsPinTypeAccepted(ObjectType, true)));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

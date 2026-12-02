@@ -26,10 +26,12 @@ namespace UE::Subsonic
 
 		// Gives each Inspector row of an action property not marked with the 'NoBinding' metadata a binding button, which opens
 		// the binding menu (see BindingMenu::MakeMenu) with the parameters of the collection and of the event (an Event
-		// parameter supersedes a Collection parameter of its name if it can drive the value). The button has the face of the
-		// action cards' binding buttons (see BindingMenu::MakeButtonFace): a broken chain while the row is unbound, and a linked
-		// chain on the binding blue, followed by the parameter's level and name, while it is bound. A bound row's value is
-		// read-only, as is a row inside a bound property.
+		// parameter supersedes a Collection parameter of its name if it can drive the value). The button shows while the menu
+		// would offer a parameter or the row is bound, asked as the row draws, so a parameter added or removed while the
+		// Inspector shows the action shows or hides it. The button has the face of the action cards' binding buttons (see
+		// BindingMenu::MakeButtonFace): a broken chain while the row is unbound, and a linked chain on the binding blue,
+		// followed by the parameter's level and name, while it is bound. A bound row's value is read-only, as is a row inside a
+		// bound property.
 		class FSubsonicPropertyBindingExtension : public FPropertyBindingExtension
 		{
 		public:

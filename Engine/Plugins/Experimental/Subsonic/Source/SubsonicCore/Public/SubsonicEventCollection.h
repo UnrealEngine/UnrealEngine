@@ -261,8 +261,10 @@ namespace UE::Subsonic::Core
 			return ParameterValue;
 		}
 
-		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied. Ensures, and
-		// returns a default DataType with the sub-bound data applied, when PropertyName names no property of DataType.
+		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied, outermost first,
+		// so the binding nearest a value sets it. A nested binding that reads nothing, a constant, leaves its field the
+		// action's own value, which seeding set. Ensures, and returns a default DataType with the sub-bound data applied,
+		// when PropertyName names no property of DataType.
 		template <typename DataType>
 		DataType ResolveParameter(const FExecutorContext& InContext, FName PropertyName) const
 		{
@@ -333,9 +335,23 @@ namespace UE::Subsonic::Core
 				for (const FNestedBinding& NestedBinding : NestedBindings)
 				{
 					const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), NestedBinding.SubPath);
-					if (SubResolved.Property && SubResolved.ValueAddress)
+					if (!SubResolved.Property || !SubResolved.ValueAddress)
 					{
-						BindingUtils::CopyBoundParameter(InContext, NestedBinding.ParamName, *SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
+						continue;
+					}
+
+					// If the binding reads nothing, then the field takes the action's own value, which seeding set, as an unread
+					// binding on PropertyName leaves it, rather than what a binding on a struct holding it copied. A binding reads
+					// nothing when it is a constant: one on a parameter a cook strips, or one a cook moved under
+					// BindingUtils::GetConstantBindingName.
+					void* SubAddress = const_cast<void*>(SubResolved.ValueAddress);
+					if (!BindingUtils::CopyBoundParameter(InContext, NestedBinding.ParamName, *SubResolved.Property, SubAddress) && Resolved.ValueAddress)
+					{
+						const BindingUtils::FResolvedActionProperty Authored = BindingUtils::ResolvePropertyByPath(Resolved.ValueAddress, DataType::StaticStruct(), NestedBinding.SubPath);
+						if (Authored.Property && Authored.ValueAddress)
+						{
+							BindingUtils::CopyCompatibleValue(Authored.Property, Authored.ValueAddress, SubResolved.Property, SubAddress);
+						}
 					}
 				}
 			}
@@ -400,11 +416,22 @@ namespace UE::Subsonic::Core
 
 		UE_API ESubsonicMemberAccess GetAccess() const;
 
+		// Saves a cooked copy when cooking (see MakeCookedCopy). Other archives use tagged-property serialization.
+		UE_API bool Serialize(FArchive& Ar);
+
 #if WITH_EDITOR
 		UE_API const FText& GetDescription() const;
 		UE_INTERNAL UE_API TArray<FSubsonicEventActionDefinition>& GetMutableActionCollection();
 		UE_INTERNAL UE_API void SetAccess(ESubsonicMemberAccess InAccess);
 		UE_INTERNAL UE_API void SetDescription(const FText& InDescription);
+
+		// A copy of the event as a cook saves it: its parameters as a cook saves them, the ones a cook keeps only (see
+		// FSubsonicParameterStore::MakeCookedCopy), and each binding that one of its own parameters a cook strips drives
+		// (see BindingUtils::FindEventBindingSource) moved under BindingUtils::GetConstantBindingName, so that it reads
+		// nothing and the value seeding copied in plays. If the binding kept its parameter's name, then a collection
+		// parameter of that name would replace the value at runtime, since a cooked build strips the event's own one and
+		// reads a binding by name. The path stays bound, so a binding on what holds it still leaves it alone.
+		UE_INTERNAL UE_API FSubsonicEvent MakeCookedCopy() const;
 #endif // WITH_EDITOR
 
 	private:
@@ -752,11 +779,12 @@ namespace UE::Subsonic::Core
 		UE_INTERNAL UE_API void BindAllParameters();
 
 		// Brings the local handle entries in line with the handles the collection's own actions bind (see
-		// SubsonicDataStoreHandle.h). Declares a Public entry for a bound name that no effective parameter holds, as
-		// after a paste or after an ancestor drops or renames the handle, and removes a local handle entry no local
-		// action binds. It first clears the binding of a handle member its action hides, such as a Control Bus Mix's
-		// handle while the action uses a mix asset. Every edit path reaches it through RemoveStaleBindings or
-		// BindAllParameters. Returns whether it changed the entries or a binding.
+		// SubsonicDataStoreHandle.h). Declares a Private entry, which a cook keeps, for a bound name that no effective
+		// parameter holds, as after a paste or after an ancestor drops or renames the handle, makes a Public handle
+		// entry Private, and removes a local handle entry no local action binds. It first clears the binding of a
+		// handle member its action hides, such as a Control Bus Mix's handle while the action uses a mix asset. Every
+		// edit path reaches it through RemoveStaleBindings or BindAllParameters. Returns whether it changed the entries
+		// or a binding.
 		UE_INTERNAL UE_API bool SyncAudioHandles();
 #endif // WITH_EDITOR
 
@@ -811,5 +839,12 @@ struct TStructOpsTypeTraits<UE::Subsonic::Core::FSubsonicEventCollectionDefiniti
 	: public TStructOpsTypeTraitsBase2<UE::Subsonic::Core::FSubsonicEventCollectionDefinition>
 {
 	enum { WithCopy = false };
+};
+
+template <>
+struct TStructOpsTypeTraits<UE::Subsonic::Core::FSubsonicEvent>
+	: public TStructOpsTypeTraitsBase2<UE::Subsonic::Core::FSubsonicEvent>
+{
+	enum { WithSerializer = true };
 };
 #undef UE_API // SUBSONICCORE_API

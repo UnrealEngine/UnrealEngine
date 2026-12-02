@@ -288,11 +288,12 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Groups[0].AudioObjects[0].Name == "Ambience"));
 		}
 
-		TEST_METHOD(AnEventsFindingAboutItsOwnParameterStaysOffTheVariablesRows)
+		TEST_METHOD(AnEventsOwnPrivateParameterRaisesNoFindingAndANamespaceClashShowsOnTheVariablesRow)
 		{
 			using namespace AudioObjectsViewTestPrivate;
 
-			// The event's Private Gain, which the collection's Public Gain replaces, gets a warning that names the event.
+			// The event's Private Gain, which shadows the collection's Public Gain, raises no finding, on the event or on the
+			// Variables tab's Gain row, since a binding reads the event's own parameter first.
 			USubsonicEventCollection* Collection = MakeCollection();
 			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
 			Definition.AddEvent("Play");
@@ -312,9 +313,9 @@ namespace UE::Subsonic::Editor::Test
 
 			TArray<Core::Validation::FSubsonicDataValidationContext> Findings;
 			Core::Validation::ValidateDefinition(Definition, { }, Findings);
-			ASSERT_THAT(IsTrue(Findings.ContainsByPredicate([](const Core::Validation::FSubsonicDataValidationContext& Finding)
+			ASSERT_THAT(IsFalse(Findings.ContainsByPredicate([](const Core::Validation::FSubsonicDataValidationContext& Finding)
 			{
-				return Finding.EventName == "Play" && Finding.ParameterName == "Gain";
+				return Finding.ParameterName == "Gain";
 			})));
 			ASSERT_THAT(IsFalse(CollectParameterDiagnostics(*Collection).Contains("Gain")));
 

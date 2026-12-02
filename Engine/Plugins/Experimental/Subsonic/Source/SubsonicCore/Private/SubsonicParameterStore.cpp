@@ -3,6 +3,7 @@
 #include "SubsonicParameterStore.h"
 
 #include "Algo/AllOf.h"
+#include "SubsonicDataStoreHandle.h"
 
 
 namespace UE::Subsonic
@@ -188,6 +189,12 @@ namespace UE::Subsonic
 		return FoundAccess != nullptr ? *FoundAccess : ESubsonicMemberAccess::Private;
 	}
 
+	bool FSubsonicParameterStore::IsKeptByCook(FName SanitizedBagName) const
+	{
+		const FPropertyBagPropertyDesc* Desc = Parameters.FindPropertyDescByName(SanitizedBagName);
+		return Desc && (GetMemberAccess(SanitizedBagName) == ESubsonicMemberAccess::Public || Core::DataStoreNames::IsAudioHandleParameter(*Desc));
+	}
+
 	void FSubsonicParameterStore::RememberParameterNames() const
 	{
 		RememberedNames.Reset();
@@ -284,17 +291,17 @@ namespace UE::Subsonic
 
 		if (const UPropertyBag* BagStruct = Cooked.Parameters.GetPropertyBagStruct())
 		{
-			TArray<FName> PrivateNames;
+			TArray<FName> StrippedNames;
 			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 			{
-				if (GetMemberAccess(Desc.Name) != ESubsonicMemberAccess::Public)
+				if (!IsKeptByCook(Desc.Name))
 				{
-					PrivateNames.Add(Desc.Name);
+					StrippedNames.Add(Desc.Name);
 				}
 			}
-			if (!PrivateNames.IsEmpty())
+			if (!StrippedNames.IsEmpty())
 			{
-				Cooked.Parameters.RemovePropertiesByName(PrivateNames);
+				Cooked.Parameters.RemovePropertiesByName(StrippedNames);
 			}
 		}
 

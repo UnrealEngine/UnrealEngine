@@ -191,11 +191,14 @@ namespace UE::Subsonic::Core
 	 * find the action's own property.
 	 *
 	 * A binding reads its parameter through FindBoundParameter, which reads in the editor the
-	 * parameter a cooked build reads. A cooked build strips the Private parameters of the stores a
-	 * collection authors, and folds the collection's ancestors into the collection's own store,
-	 * which keeps the first parameter of each name. So in the editor FindBoundParameter passes over
-	 * those Private parameters, and reads no store past the first parameter of the name it finds in
-	 * the collection's levels.
+	 * parameter a cooked build reads. A cooked build strips the parameters a cook does not keep (see
+	 * FSubsonicParameterStore::IsKeptByCook) from the stores a collection authors, and folds the
+	 * collection's ancestors into the collection's own store, which keeps the first parameter of each
+	 * name. A cook also moves a binding the event's own stripped parameter drives under a key no
+	 * parameter holds (see FSubsonicEvent::MakeCookedCopy). So in the editor FindBoundParameter reads
+	 * nothing for a binding the event's own stripped parameter can drive, which leaves the value
+	 * seeding copied in, passes over the parameters of the collection's levels a cook strips, and reads
+	 * no store past the first parameter of the name it finds in the collection's levels.
 	 */
 	struct FExecutorContext
 	{
@@ -207,7 +210,8 @@ namespace UE::Subsonic::Core
 		};
 
 		// Returns the parameter named ParamName a binding reads: the first of ParameterStores whose property CanRead
-		// accepts. Empty when there is none, or when CanRead refuses the first one the collection's levels hold.
+		// accepts. Empty when there is none, when the event's own Private parameter of the name is one CanRead accepts,
+		// or when CanRead refuses the first one the collection's levels hold.
 		UE_INTERNAL UE_API FBoundParameter FindBoundParameter(FName ParamName, TFunctionRef<bool(const FProperty&)> CanRead) const;
 
 		// Ordered parameter store pointers, most-specific-first. 8 inline slots avoid a per-dispatch

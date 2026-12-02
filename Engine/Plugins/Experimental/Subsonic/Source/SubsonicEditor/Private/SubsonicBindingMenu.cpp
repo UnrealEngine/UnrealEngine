@@ -125,7 +125,34 @@ namespace UE::Subsonic::Editor::BindingMenu
 
 	bool HasCompatibleParameter(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, const FProperty& TargetProperty)
 	{
-		return !BindingMenuPrivate::GatherCandidates(CollectionDef, EventName, TargetProperty).IsEmpty();
+		// Asked as binding buttons draw, so it stops at the first name the menu would offer, and asks FindBindingSource only of
+		// a name that a parameter able to drive TargetProperty holds, as each name the menu offers is (see GatherCandidates).
+		const Core::FSubsonicEvent* Event = CollectionDef.FindEffectiveEvent(EventName);
+		bool bFound = false;
+		const auto Search = [&CollectionDef, Event, &TargetProperty, &bFound](const FSubsonicParameterStore& Store)
+		{
+			Store.ForEachParameter([&CollectionDef, Event, &TargetProperty, &bFound](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
+			{
+				bFound = bFound || (Desc.CachedProperty
+					&& Core::BindingUtils::ArePropertiesBindingCompatible(Desc.CachedProperty, &TargetProperty)
+					&& Core::BindingUtils::FindBindingSource(CollectionDef, Event, Desc.Name, TargetProperty).Desc != nullptr);
+			});
+			return bFound;
+		};
+
+		if ((Event && Search(Event->GetParameters())) || Search(CollectionDef.GetParameters()))
+		{
+			return true;
+		}
+
+		for (const Core::FSubsonicEventCollectionDefinition* Ancestor : CollectionDef.GetEffectiveAncestors())
+		{
+			if (Ancestor && Search(Ancestor->GetParameters()))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	TSharedRef<SWidget> MakeMenu(const FMenuArgs& Args)
@@ -142,13 +169,8 @@ namespace UE::Subsonic::Editor::BindingMenu
 		// Rebuilt from live data each time the menu opens, so renamed or removed parameters never show with stale names.
 		const TMap<FName, Core::BindingUtils::FBindingSource> EntryMap = BindingMenuPrivate::GatherCandidates(*Args.Collection, Args.EventName, *Args.TargetProperty);
 
-		TArray<FName> OrderedNames;
-		EntryMap.GetKeys(OrderedNames);
-		Algo::Sort(OrderedNames, [](const FName& A, const FName& B) { return A.LexicalLess(B); });
-
-		for (const FName& BagPropName : OrderedNames)
+		const auto AddEntry = [&MenuBuilder, &Args](const FName BagPropName, const Core::BindingUtils::FBindingSource& Entry)
 		{
-			const Core::BindingUtils::FBindingSource& Entry = EntryMap[BagPropName];
 			const FText SourceLevel = Entry.bIsEventParameter ? LOCTEXT("BindingContext_EventDescription", "Event") : LOCTEXT("BindingContext_CollectionDescription", "Collection");
 			const FText Tooltip = FText::Format(LOCTEXT("BindingSourceLevel_Tooltip", "Defined in: {0}"), SourceLevel);
 
@@ -215,11 +237,43 @@ namespace UE::Subsonic::Editor::BindingMenu
 				],
 				FText::GetEmpty()
 			);
+		};
+
+		// The names whose binding reads the event's own parameter, then those it reads from the collection's levels, its own
+		// and its ancestors', each under a heading, so the menu says which level a binding reads as a bound row's label does.
+		// A collection parameter whose name the event's own parameter holds, and can drive the value with, shows under Event
+		// alone, since a binding reads a name at the nearest level (see BindingUtils::FindBindingSource).
+		TArray<FName> EventNames;
+		TArray<FName> CollectionNames;
+		for (const TPair<FName, Core::BindingUtils::FBindingSource>& Candidate : EntryMap)
+		{
+			(Candidate.Value.bIsEventParameter ? EventNames : CollectionNames).Add(Candidate.Key);
 		}
+
+		const auto AddSection = [&MenuBuilder, &EntryMap, &AddEntry](const FName SectionName, const FText& Heading, TArray<FName>& Names)
+		{
+			if (Names.IsEmpty())
+			{
+				return;
+			}
+
+			Algo::Sort(Names, [](const FName& A, const FName& B) { return A.LexicalLess(B); });
+			MenuBuilder.BeginSection(SectionName, Heading);
+			for (const FName& Name : Names)
+			{
+				AddEntry(Name, EntryMap[Name]);
+			}
+			MenuBuilder.EndSection();
+		};
+		AddSection("EventParameters", LOCTEXT("BindingMenu_EventParameters", "Event Parameters"), EventNames);
+		AddSection("CollectionParameters", LOCTEXT("BindingMenu_CollectionParameters", "Collection Parameters"), CollectionNames);
 
 		if (!Args.GetCurrentBinding().IsNone())
 		{
-			MenuBuilder.AddMenuSeparator();
+			if (!EntryMap.IsEmpty())
+			{
+				MenuBuilder.AddMenuSeparator();
+			}
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RemoveBinding", "Remove Binding"),
 				FText::GetEmpty(),

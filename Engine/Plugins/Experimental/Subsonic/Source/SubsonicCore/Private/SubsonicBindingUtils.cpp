@@ -406,6 +406,18 @@ namespace UE::Subsonic::Core::BindingUtils
 		return StructProperty && DataStoreNames::IsAudioHandleType(StructProperty->Struct);
 	}
 
+	FName GetConstantBindingName()
+	{
+		static const FName ConstantBindingName(TEXT("<Constant>"));
+		return ConstantBindingName;
+	}
+
+	const FPropertyBagPropertyDesc* FindEventBindingSource(const FSubsonicEvent& Event, FName ParamName, const FProperty& Target)
+	{
+		const FPropertyBagPropertyDesc* Desc = Event.GetParameters().FindPropertyDescByName(ParamName);
+		return Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &Target) ? Desc : nullptr;
+	}
+
 	FBindingSource FindBindingSource(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FName ParamName, const FProperty& Target)
 	{
 		const auto CanDrive = [&Target](const FPropertyBagPropertyDesc* Desc)
@@ -413,26 +425,26 @@ namespace UE::Subsonic::Core::BindingUtils
 			return Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &Target);
 		};
 
-		const FSubsonicParameterStore* EventParameters = Event ? &Event->GetParameters() : nullptr;
-		const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = Definition.GetEffectiveAncestors();
-
-		// The Public parameters first, the only ones a cooked build has: the event's own when it can drive Target, else the
-		// first of the collection levels'. A Public one of those that cannot ends the search, as the cooked collection
-		// keeps only the first Public parameter of a name, and leaves Target to the constant seeding copies in.
-		if (EventParameters)
+		// The event's own parameter first, whatever its access, when it can drive Target. One a cook keeps is read at runtime.
+		// One a cook strips is the constant seeding copies in: a cook re-keys the binding so that it reads nothing (see
+		// FSubsonicEvent::MakeCookedCopy), and the editor's read stops at it, so no collection parameter of the name replaces it.
+		if (Event)
 		{
-			const FPropertyBagPropertyDesc* Desc = EventParameters->FindPropertyDescByName(ParamName);
-			if (CanDrive(Desc) && EventParameters->GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
+			if (const FPropertyBagPropertyDesc* Desc = FindEventBindingSource(*Event, ParamName, Target))
 			{
-				return { .Store = EventParameters, .Desc = Desc, .bIsEventParameter = true };
+				return { .Store = &Event->GetParameters(), .Desc = Desc, .bIsEventParameter = true };
 			}
 		}
 
-		// Set once the search of the collection levels ends: on the parameter that can drive Target, or empty.
+		const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = Definition.GetEffectiveAncestors();
+
+		// Then the entries of the collection's levels a cook keeps, Public parameters and audio handles, the only ones a cooked
+		// build has: the first of the name is the one if it can drive Target. One that cannot ends the search, as the cooked
+		// collection keeps only the first such entry of a name, and leaves Target to the constant seeding copies in.
 		TOptional<FBindingSource> Found;
 		const auto SearchPublicLevel = [&CanDrive, &Found, ParamName](const FSubsonicParameterStore& Store)
 		{
-			if (const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(ParamName); Desc && Store.GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
+			if (const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(ParamName); Desc && Store.IsKeptByCook(ParamName))
 			{
 				Found = CanDrive(Desc) ? FBindingSource{ .Store = &Store, .Desc = Desc } : FBindingSource{ };
 			}
@@ -455,20 +467,12 @@ namespace UE::Subsonic::Core::BindingUtils
 			return Found.GetValue();
 		}
 
-		// No Public parameter of the name that a read at runtime finds and that can drive Target: the nearest Private one
-		// that can, the constant seeding copies in, which no read at runtime replaces.
+		// No kept entry of the name that a read at runtime finds and that can drive Target: the nearest parameter of the
+		// collection's levels that a cook strips and that can, the constant seeding copies in, which no read at runtime replaces.
 		const auto CanDriveAsConstant = [&CanDrive, ParamName](const FSubsonicParameterStore& Store, const FPropertyBagPropertyDesc* Desc)
 		{
-			return CanDrive(Desc) && Store.GetMemberAccess(ParamName) != ESubsonicMemberAccess::Public;
+			return CanDrive(Desc) && !Store.IsKeptByCook(ParamName);
 		};
-
-		if (EventParameters)
-		{
-			if (const FPropertyBagPropertyDesc* Desc = EventParameters->FindPropertyDescByName(ParamName); CanDriveAsConstant(*EventParameters, Desc))
-			{
-				return { .Store = EventParameters, .Desc = Desc, .bIsEventParameter = true };
-			}
-		}
 
 		if (const FPropertyBagPropertyDesc* Desc = Definition.GetParameters().FindPropertyDescByName(ParamName); CanDriveAsConstant(Definition.GetParameters(), Desc))
 		{

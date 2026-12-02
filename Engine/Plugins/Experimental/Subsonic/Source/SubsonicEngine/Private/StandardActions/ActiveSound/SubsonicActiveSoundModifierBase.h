@@ -190,9 +190,17 @@ namespace UE::Subsonic
 				PrefixBuilder.AppendChar(TEXT('.'));
 				const FStringView Prefix(PrefixBuilder);
 
+				// Applied outermost first, as FSubsonicEventActionBase::ResolveParameter applies them, so the binding nearest a value
+				// sets it: in binding-map order a struct's copy could land last and undo a field's own binding.
+				struct FNestedBinding
+				{
+					FName ParamName;
+					FName SubPath;
+					int32 Depth = 0;
+				};
+				TArray<FNestedBinding, TInlineAllocator<8>> NestedBindings;
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : InContext.OwnerAction.GetBindings())
 				{
-					const FName ParamName = BindingPair.Key;
 					for (const FName& BoundPropPath : BindingPair.Value.Properties)
 					{
 						TStringBuilder<256> PathBuilder;
@@ -203,11 +211,29 @@ namespace UE::Subsonic
 							continue; // binding targets a sibling field; not relevant to this DataType
 						}
 
-						const FName SubPath(PathView.RightChop(Prefix.Len()));
-						const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), SubPath);
-						if (SubResolved.Property && SubResolved.ValueAddress)
+						const FStringView SubPathView = PathView.RightChop(Prefix.Len());
+						NestedBindings.Add(FNestedBinding{ BindingPair.Key, FName(SubPathView), BindingUtils::GetPathDepth(SubPathView) });
+					}
+				}
+				NestedBindings.Sort([](const FNestedBinding& A, const FNestedBinding& B) { return A.Depth < B.Depth; });
+
+				for (const FNestedBinding& NestedBinding : NestedBindings)
+				{
+					const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), NestedBinding.SubPath);
+					if (!SubResolved.Property || !SubResolved.ValueAddress)
+					{
+						continue;
+					}
+
+					// If the binding reads nothing, a constant, then the field takes the modifier's own value, which seeding set, as
+					// FSubsonicEventActionBase::ResolveParameter leaves it.
+					void* SubAddress = const_cast<void*>(SubResolved.ValueAddress);
+					if (!BindingUtils::CopyBoundParameter(InContext.ExecutorContext, NestedBinding.ParamName, *SubResolved.Property, SubAddress) && Resolved.ValueAddress)
+					{
+						const BindingUtils::FResolvedActionProperty Authored = BindingUtils::ResolvePropertyByPath(Resolved.ValueAddress, DataType::StaticStruct(), NestedBinding.SubPath);
+						if (Authored.Property && Authored.ValueAddress)
 						{
-							BindingUtils::CopyBoundParameter(InContext.ExecutorContext, ParamName, *SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
+							BindingUtils::CopyCompatibleValue(Authored.Property, Authored.ValueAddress, SubResolved.Property, SubAddress);
 						}
 					}
 				}

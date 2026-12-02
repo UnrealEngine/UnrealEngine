@@ -33,9 +33,12 @@ namespace UE::Subsonic::Core
 	 * struct.
 	 *
 	 * A handle is a collection parameter whose type is the handle type, so events, loose parameters and handles share
-	 * one namespace. Its entry is always Public, so it survives the cook, and it never shows among the Variables tab's
-	 * parameters; the tab lists it under its handle type instead. The parameter's name is the key the data store holds
-	 * the object under, and the entry's value carries the handle's tags and, in the editor, its description.
+	 * one namespace. Its entry is always Private, so no script writes it and no Blueprint node or Verse class offers
+	 * it, and a cook keeps it anyway, with its tags (see FSubsonicParameterStore::IsKeptByCook), so a cooked collection
+	 * still holds its handles and folds in its ancestors' at load, where ForEachAudioHandle finds them. It never shows
+	 * among the Variables tab's parameters; the tab lists it under its handle type instead. The parameter's name is the
+	 * key the data store holds the object under, and the entry's value carries the handle's tags and, in the editor,
+	 * its description.
 	 *
 	 * An action addresses an object with a member of the handle type marked NoBinding. The member binds to the handle's
 	 * entry and the action reads the handle's name with FSubsonicEventActionBase::GetAudioHandleName; the member's own

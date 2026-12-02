@@ -56,12 +56,16 @@ namespace UE::Subsonic::Core
 	 * differing only in integer width never bind, and a fixed-size array property (T Field[N]) takes
 	 * no binding, since a parameter holds one value.
 	 *
-	 * Source. FindBindingSource decides which parameter of a binding's name the binding reads, as a
-	 * cooked build reads them: the event's own, the collection's or an ancestor's, a Public one before
-	 * any Private one, whose value is a constant seeding copies in. Seeding bound values
-	 * (SeedBindings), staleness and the editor's binding menu all go through it, so none of them
-	 * offers, keeps or seeds a binding the runtime would read differently, and the editor's runtime
-	 * read passes over Private parameters as a cooked build strips them.
+	 * Source. FindBindingSource decides which parameter of a binding's name the binding reads: the
+	 * event's own first, whatever its access, then the collection's or an ancestor's as a cooked build
+	 * reads them, an entry a cook keeps (a Public parameter or an audio handle) before any other. A
+	 * parameter a cook strips is a constant seeding copies in. Seeding bound values (SeedBindings),
+	 * staleness and the editor's binding menu all go through it, so none of them offers, keeps or seeds a
+	 * binding the runtime would read differently. The editor's runtime read passes over the parameters
+	 * of the collection's levels a cook strips, and stops at an event's own one, whose bindings a cook
+	 * re-keys so that they read nothing (see GetConstantBindingName). A nested binding that reads nothing
+	 * leaves its field the value seeding copied in, whatever holds it, so a constant inside a bound
+	 * struct survives the struct's copy (see FSubsonicEventActionBase::ResolveParameter).
 	 *
 	 * Staleness. A parameter can be renamed, retyped, or deleted while bindings still reference
 	 * the old name or type, so a binding is a claim to revalidate rather than a settled pairing.
@@ -303,17 +307,34 @@ namespace UE::Subsonic::Core
 		// Fired when a structural parameter change (type or name change) creates stale editor bindings.
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 
-		// The parameter a binding of ParamName on the property Target reads in an action of Event, as a
-		// cooked build reads it, which has only the Public parameters. Of those, the event's own comes
-		// first when it can drive Target; the runtime reads past one that cannot. The collection's levels
-		// follow, its own parameters and then each ancestor's, leftmost first, and the first Public
-		// parameter of the name is the one if it can drive Target. One that cannot ends the search, and
-		// no runtime read drives Target, as a cooked build folds the levels into one bag that keeps only
-		// the first Public parameter of a name. With no Public parameter of the name a runtime read
-		// drives Target with, the nearest Private one that can drive Target, in the same order, is the
-		// source: seeding copies its value into Target, and no runtime read replaces it, as a cooked
-		// build strips it and the editor's read passes over it (see FExecutorContext::FindBoundParameter).
-		// Event may be null. Store and Desc are null when neither can drive Target, which leaves such a
+		// The key a cook moves a binding to when the binding's parameter is a constant the cook strips, an
+		// event's own Private parameter (see FSubsonicEvent::MakeCookedCopy): "<Constant>", which no
+		// parameter can be named, as a property bag refuses '<' and '>'. A binding under it reads nothing at
+		// runtime, so the value seeding copied in plays, a nested one included (see
+		// FSubsonicEventActionBase::ResolveParameter), and its path still counts as bound, so a binding on
+		// what holds it supplies everything but that value.
+		UE_INTERNAL UE_API FName GetConstantBindingName();
+
+		// Event's own parameter of ParamName that a binding on the property Target reads, whatever its access:
+		// the event's parameter of the name if it can drive Target, else null, which leaves the binding to
+		// the collection's levels (see FindBindingSource).
+		UE_INTERNAL UE_API const FPropertyBagPropertyDesc* FindEventBindingSource(const FSubsonicEvent& Event, FName ParamName, const FProperty& Target);
+
+		// The parameter a binding of ParamName on the property Target reads in an action of Event. The
+		// event's own parameter of the name comes first, whatever its access, when it can drive Target (see
+		// FindEventBindingSource); the runtime reads past one that cannot. One a cook keeps (see
+		// FSubsonicParameterStore::IsKeptByCook) the runtime reads with each execution. One a cook strips is
+		// a constant: seeding copies its value into Target, a cook re-keys the binding under
+		// GetConstantBindingName, and the editor's read stops at it (see FExecutorContext::FindBoundParameter),
+		// so no collection parameter of its name replaces it. The collection's levels follow, its own
+		// parameters and then each ancestor's, leftmost first, read as a cooked build reads them, which has
+		// only the entries a cook keeps, Public parameters and audio handles: the first of the name is the one
+		// if it can drive Target. One that cannot ends the search, and no runtime read drives Target, as a
+		// cooked build folds the levels into one bag that keeps only the first such entry of a name. With no
+		// kept entry of the name a runtime read drives Target with, the nearest parameter of the levels that a
+		// cook strips and that can drive Target, in the same order, is the source: seeding copies its value into
+		// Target, and no runtime read replaces it, as a cooked build strips it and the editor's read passes over
+		// it. Event may be null. Store and Desc are null when neither can drive Target, which leaves such a
 		// binding stale.
 		struct FBindingSource
 		{

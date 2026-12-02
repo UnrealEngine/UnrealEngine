@@ -187,11 +187,12 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(HasExactly(ChildNames, { "ParentSource", "ChildSource", "OtherSource" }), NamesToString(ChildNames)));
 			ASSERT_THAT(IsTrue(HasExactly(AudioHandleTypes::CollectNames(Parent->GetDefinition(), GeneratorSourceType()), { "ParentSource" })));
 
-			// Every name is a Public entry of its handle type.
+			// Every name is a Private entry of its handle type, which a cook keeps.
 			const FPropertyBagPropertyDesc* Entry = FindLocalEntry(*Child, "ChildSource");
 			ASSERT_THAT(IsNotNull(Entry));
 			ASSERT_THAT(IsTrue(Core::DataStoreNames::GetAudioHandleType(*Entry) == &GeneratorSourceType()));
-			ASSERT_THAT(IsTrue(Child->GetDefinition().GetParameters().GetMemberAccess("ChildSource") == ESubsonicMemberAccess::Public));
+			ASSERT_THAT(IsTrue(Child->GetDefinition().GetParameters().GetMemberAccess("ChildSource") == ESubsonicMemberAccess::Private));
+			ASSERT_THAT(IsTrue(Child->GetDefinition().GetParameters().IsKeptByCook("ChildSource")));
 			ASSERT_THAT(IsNull(FindLocalEntry(*Child, "ParentSource")));
 		}
 

@@ -54,8 +54,9 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 			return Desc && Desc->CachedProperty && BagMemory ? Desc->CachedProperty->ContainerPtrToValuePtr<Core::FDataStoreHandle>(BagMemory) : nullptr;
 		}
 
-		// Adds the local name entry Name of HandleType, Public as every name is, with the tags and description of CopyFrom
-		// when set. A local entry that holds Name already stays as it is.
+		// Adds the local name entry Name of HandleType, Private as every name is (a cook keeps it anyway, see
+		// FSubsonicParameterStore::IsKeptByCook), with the tags and description of CopyFrom when set. A local entry that holds
+		// Name already stays as it is.
 		void DeclareLocalHandle(Core::FSubsonicEventCollectionDefinition& Definition, FName Name, const UScriptStruct& HandleType, const Core::FDataStoreHandle* CopyFrom)
 		{
 			// Copied first: CopyFrom may point into the bag the entry is added to.
@@ -67,7 +68,6 @@ namespace UE::Subsonic::Editor::AudioHandleTypes
 				return;
 			}
 
-			Parameters.SetMemberAccess(Name, ESubsonicMemberAccess::Public);
 			if (Core::FDataStoreHandle* Value = GetMutableAudioHandle(Parameters, Name))
 			{
 				*Value = CopiedValue;

@@ -71,14 +71,15 @@ namespace UE::Subsonic::Core::Validation
 			}
 		}
 
-		// Calls Func for each parameter of Store that is not Public.
+		// Calls Func for each parameter of Store a cook strips: one that is not Public, nor an audio handle, which a cook keeps
+		// whatever its access (see FSubsonicParameterStore::IsKeptByCook).
 		void ForEachPrivateParameter(const FSubsonicParameterStore& Store, TFunctionRef<void(const FPropertyBagPropertyDesc&)> Func)
 		{
 			if (const UPropertyBag* Bag = Store.GetConstParameters().GetPropertyBagStruct())
 			{
 				for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
 				{
-					if (Desc.CachedProperty && Store.GetMemberAccess(Desc.Name) != ESubsonicMemberAccess::Public)
+					if (Desc.CachedProperty && !Store.IsKeptByCook(Desc.Name))
 					{
 						Func(Desc);
 					}
@@ -86,10 +87,11 @@ namespace UE::Subsonic::Core::Validation
 			}
 		}
 
-		// Warns of each Private parameter of Definition and of its local events that a Public one of its name replaces: the
-		// parameter BindingUtils::FindBindingSource names for a property of the Private one's own type lives elsewhere, so
-		// a binding to it plays that Public one, in the editor as in a cooked build, and its own value has no effect. A
-		// Public one of a type that cannot drive it leaves it the binding's constant, so that one is not reported.
+		// Warns of each Private parameter of Definition that an inherited Public one of its name replaces: the parameter
+		// BindingUtils::FindBindingSource names for a property of the Private one's own type lives in an ancestor, so a
+		// binding to it plays that Public one, in the editor as in a cooked build, and its own value has no effect. A
+		// Public one of a type that cannot drive it leaves it the binding's constant, so that one is not reported. An
+		// event's own Private parameter is never replaced, as a binding reads the event's own parameter first.
 		void AddOverriddenPrivateParameterFindings(const FSubsonicEventCollectionDefinition& Definition, TArray<FSubsonicDataValidationContext>& OutValidationContext)
 		{
 			const FSubsonicParameterStore& CollectionParameters = Definition.GetParameters();
@@ -107,29 +109,6 @@ namespace UE::Subsonic::Core::Validation
 					});
 				}
 			});
-
-			for (const TPair<FName, FSubsonicEvent>& EventPair : Definition.GetEvents())
-			{
-				const FSubsonicParameterStore& EventParameters = EventPair.Value.GetParameters();
-				ForEachPrivateParameter(EventParameters, [&Definition, &EventPair, &EventParameters, &CollectionParameters, &OutValidationContext](const FPropertyBagPropertyDesc& Desc)
-				{
-					const BindingUtils::FBindingSource Source = BindingUtils::FindBindingSource(Definition, &EventPair.Value, Desc.Name, *Desc.CachedProperty);
-					if (Source.Store && Source.Store != &EventParameters)
-					{
-						const FText Owner = Source.Store == &CollectionParameters
-							? LOCTEXT("OverridingCollection", "the collection")
-							: LOCTEXT("OverridingAncestor", "an inherited collection");
-						OutValidationContext.Add(FSubsonicDataValidationContext
-						{
-							.Severity = ESeverity::Warning,
-							.Message = FText::Format(LOCTEXT("PrivateEventParameterOverridden", "Private event parameter '{0}' has no effect: a binding to it plays the Public '{0}' of {1}. Make it Public to keep it for this event, or rename it."), FText::FromName(Desc.Name), Owner),
-							.ProducerId = "PrivateParameterOverridden",
-							.EventName = EventPair.Key,
-							.ParameterName = Desc.Name
-						});
-					}
-				});
-			}
 		}
 	} // namespace ValidationPrivate
 

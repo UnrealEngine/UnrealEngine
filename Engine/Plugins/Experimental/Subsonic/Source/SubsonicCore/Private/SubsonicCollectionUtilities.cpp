@@ -105,10 +105,11 @@ namespace UE::Subsonic::Core::CollectionUtilities
 			return Use;
 		}
 
-		// Errors for each name whose entry, the one a binding of the name reads, has a type that another declaration of the
-		// name can't take, so the actions of the collection declaring it would read a value of the wrong type, or none. A
-		// binding reads the first Public declaration, Definition's own and then each ancestor's in order (see
-		// FExecutorContext::FindBoundParameter); with none Public, the first declaration stands in. FindInvalidParameters
+		// Errors for each name whose entry, the one a binding of the name reads, has a type that another declaration of
+		// the name can't take, so the actions of the collection declaring it would read a value of the wrong type, or
+		// none. A binding reads the first declaration a cook keeps (see FSubsonicParameterStore::IsKeptByCook), a
+		// Public parameter or an audio handle, Definition's own and then each ancestor's in order (see
+		// FExecutorContext::FindBoundParameter); with none kept, the first declaration stands in. FindInvalidParameters
 		// checks Definition's own declaration against the first ancestor's, so that pair is left out here.
 		void RunInheritedParameterClashChecks(const FSubsonicEventCollectionDefinition& Definition, TArray<UE::Subsonic::Core::Validation::FSubsonicDataValidationContext>& OutValidationContext)
 		{
@@ -118,7 +119,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 			{
 				const FSubsonicEventCollectionDefinition* Collection = nullptr;
 				const FPropertyBagPropertyDesc* Desc = nullptr;
-				bool bIsPublic = false;
+				bool bIsKeptByCook = false;
 			};
 
 			// Each name an ancestor declares, with its declarations in a binding's order.
@@ -126,7 +127,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 			TMap<FName, TArray<FDeclaration>> Declarations;
 			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
 			{
-				Ancestor->GetParameters().ForEachParameter([&Definition, &Names, &Declarations, Ancestor](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+				Ancestor->GetParameters().ForEachParameter([&Definition, &Names, &Declarations, Ancestor](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /*Access*/)
 				{
 					TArray<FDeclaration>* NameDeclarations = Declarations.Find(Desc.Name);
 					if (!NameDeclarations)
@@ -136,18 +137,18 @@ namespace UE::Subsonic::Core::CollectionUtilities
 						const FSubsonicParameterStore& LocalParameters = Definition.GetParameters();
 						if (const FPropertyBagPropertyDesc* LocalDesc = LocalParameters.FindPropertyDescByName(Desc.Name))
 						{
-							NameDeclarations->Add(FDeclaration { .Collection = &Definition, .Desc = LocalDesc, .bIsPublic = LocalParameters.GetMemberAccess(Desc.Name) == ESubsonicMemberAccess::Public });
+							NameDeclarations->Add(FDeclaration { .Collection = &Definition, .Desc = LocalDesc, .bIsKeptByCook = LocalParameters.IsKeptByCook(Desc.Name) });
 						}
 					}
-					NameDeclarations->Add(FDeclaration { .Collection = Ancestor, .Desc = &Desc, .bIsPublic = Access == ESubsonicMemberAccess::Public });
+					NameDeclarations->Add(FDeclaration { .Collection = Ancestor, .Desc = &Desc, .bIsKeptByCook = Ancestor->GetParameters().IsKeptByCook(Desc.Name) });
 				});
 			}
 
 			for (const FName Name : Names)
 			{
 				const TArray<FDeclaration>& NameDeclarations = Declarations.FindChecked(Name);
-				const int32 FirstPublicIndex = NameDeclarations.IndexOfByPredicate([](const FDeclaration& Declaration) { return Declaration.bIsPublic; });
-				const int32 ResolvedIndex = FirstPublicIndex != INDEX_NONE ? FirstPublicIndex : 0;
+				const int32 FirstKeptIndex = NameDeclarations.IndexOfByPredicate([](const FDeclaration& Declaration) { return Declaration.bIsKeptByCook; });
+				const int32 ResolvedIndex = FirstKeptIndex != INDEX_NONE ? FirstKeptIndex : 0;
 				const FDeclaration& Resolved = NameDeclarations[ResolvedIndex];
 				const bool bHasLocalDeclaration = NameDeclarations[0].Collection == &Definition;
 				for (int32 Index = 0; Index < NameDeclarations.Num(); ++Index)
@@ -598,7 +599,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		{
 			for (const FPropertyBagPropertyDesc& LocalDesc : LocalBag->GetPropertyDescs())
 			{
-				// A name is always Public; its clash with an inherited entry of another type is reported above.
+				// A handle is always Private, and the check above reports its clash with an inherited entry of another type.
 				if (LocalParameters.GetMemberAccess(LocalDesc.Name) != ESubsonicMemberAccess::Public || DataStoreNames::IsAudioHandleParameter(LocalDesc))
 				{
 					continue;

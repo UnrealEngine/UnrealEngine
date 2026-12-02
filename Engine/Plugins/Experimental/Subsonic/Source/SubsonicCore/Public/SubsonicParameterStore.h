@@ -10,8 +10,8 @@
 
 
 // Shared access level for Subsonic members (event-definition parameters, collection
-// parameters, and events). Private parameters are pruned at cook; a Private event ships
-// but ExecuteEvent refuses to dispatch it.
+// parameters, and events). Private parameters are pruned at cook, audio handles aside; a
+// Private event ships but ExecuteEvent refuses to dispatch it.
 UENUM()
 enum class ESubsonicMemberAccess : uint8
 {
@@ -47,17 +47,21 @@ namespace UE::Subsonic
 	//~
 	//~ Access. A name absent from ParameterAccess reads as Private, and SetMemberAccess removes
 	//~ rather than stores a Private entry, so the map only records non-default access. Serialize
-	//~ prunes every non-Public name on a cooking save by serializing MakeCookedCopy, leaving *this
-	//~ untouched. The runtime contract that follows: a parameter present at runtime is Public, and
-	//~ there is no runtime access check because nothing private survives. An unmarked parameter
-	//~ vanishing from a packaged build is this rule, not a bug. A Private parameter is therefore a
-	//~ constant of authoring: the editor seeds its value into the properties bound to it, and a
-	//~ binding reads a Public parameter of its name in its place wherever one is in reach. In the
-	//~ editor, where Private parameters remain, the runtime read passes over those of the stores a
-	//~ collection authors (see FExecutorContext::FindBoundParameter), so the editor plays what a
-	//~ cooked build plays. Data saved without editor-only data, as a cook saves it, holds no access
-	//~ levels, so an editor build that loads it marks each of its parameters Public, the only ones a
-	//~ cook keeps, rather than reading each as Private.
+	//~ prunes, on a cooking save, every name a cook does not keep (see IsKeptByCook): a Private one,
+	//~ unless it is an audio handle, which a cook keeps whatever its access (see
+	//~ SubsonicDataStoreHandle.h). It serializes MakeCookedCopy, leaving *this untouched. The runtime
+	//~ contract that follows: a parameter present at runtime is Public or a handle, and there is no
+	//~ runtime access check. An unmarked parameter vanishing from a packaged build is this rule, not a
+	//~ bug. A Private parameter is therefore a constant of authoring: the editor seeds its value into
+	//~ the properties bound to it. An event's own Private parameter shadows a collection parameter of
+	//~ its name, and a cook re-keys the bindings it drives so that they read nothing (see
+	//~ FSubsonicEvent::MakeCookedCopy). A binding to a collection's Private parameter reads a Public
+	//~ parameter of its name in its place wherever one is in reach (see BindingUtils::FindBindingSource).
+	//~ In the editor, where Private parameters remain, the runtime read passes over those of the
+	//~ collection's levels and stops at the event's own (see FExecutorContext::FindBoundParameter), so
+	//~ the editor plays what a cooked build plays. Data saved without editor-only data, as a cook saves
+	//~ it, holds no access levels, so an editor build that loads it marks each of its parameters Public
+	//~ rather than reading each as Private.
 	//~
 	//~ SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
 	//~ type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
@@ -94,6 +98,10 @@ namespace UE::Subsonic
 		// name should pass it through FInstancedPropertyBag::SanitizePropertyName first.
 		UE_API ESubsonicMemberAccess GetMemberAccess(FName SanitizedBagName) const;
 
+		// Whether a cook keeps the entry stored under SanitizedBagName: a Public parameter, or an audio handle, which a
+		// cook keeps whatever its access (see SubsonicDataStoreHandle.h). False for a name the store does not hold.
+		UE_API bool IsKeptByCook(FName SanitizedBagName) const;
+
 		// Sets the access level for the entry stored under SanitizedBagName. No-ops
 		// when the bag does not contain a property matching SanitizedBagName.
 		UE_API void SetMemberAccess(FName SanitizedBagName, ESubsonicMemberAccess Access);
@@ -103,7 +111,7 @@ namespace UE::Subsonic
 		// map (parameters without an entry default to `Private`).
 		UE_API void ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess Access)> Func) const;
 
-		// A copy holding only the Public parameters, the store a cooking save serializes.
+		// A copy holding only the entries a cook keeps (see IsKeptByCook), the store a cooking save serializes.
 		UE_INTERNAL UE_API FSubsonicParameterStore MakeCookedCopy() const;
 
 		// Remembers each parameter's name under its ID (FPropertyBagPropertyDesc::ID), which a rename in place keeps, so
@@ -155,10 +163,11 @@ namespace UE::Subsonic
 		FInstancedPropertyBag Parameters;
 
 #if WITH_EDITORONLY_DATA
-		// Each parameter's access level. A parameter not listed is Private, and a cook removes Private parameters.
+		// Each parameter's access level. A parameter not listed is Private, and a cook removes Private parameters other
+		// than audio handles.
 		//~ Keyed by FInstancedPropertyBag's sanitized property name (so an authored "My.Param" lands here as
 		//~ "My_Param", matching FPropertyBagPropertyDesc::Name). Parameters absent from this map default to `Private`
-		//~ (see GetMemberAccess). Serialize strips Private parameters from `Parameters` at cook time.
+		//~ (see GetMemberAccess). Serialize strips the entries a cook does not keep from `Parameters` at cook time.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		TMap<FName, ESubsonicMemberAccess> ParameterAccess;
 

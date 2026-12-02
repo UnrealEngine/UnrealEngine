@@ -66,60 +66,11 @@ namespace UE::Subsonic
 			return Property;
 		}
 
-		// Recurses through the given struct's properties and collects all
-		// bindable class types to be surfaced as user-selectable types.
-		void CollectBindableObjectClasses(const UStruct* Struct, TSet<const UStruct*>& VisitedStructs, TSet<TWeakObjectPtr<const UClass>>& OutClasses)
-		{
-			if (Struct == nullptr)
-			{
-				return;
-			}
-
-			bool bAlreadyVisited = false;
-			VisitedStructs.Add(Struct, &bAlreadyVisited);
-			if (bAlreadyVisited)
-			{
-				return;
-			}
-
-			for (TFieldIterator<FProperty> PropertyIterator(Struct); PropertyIterator; ++PropertyIterator)
-			{
-				const FProperty* Property = *PropertyIterator;
-				if (Property->HasMetaData(TEXT("NoBinding")))
-				{
-					continue;
-				}
-
-				const FProperty* LeafProperty = GetContainerLeafProperty(Property);
-
-				// A class reference constrains which class may be assigned, not which object, so it
-				// names no bindable object type. Tested ahead of FObjectPropertyBase, which both class
-				// property types derive from while reporting PropertyClass as the class-of-class rather
-				// than the constrained class.
-				if (CastField<FClassProperty>(LeafProperty) != nullptr || CastField<FSoftClassProperty>(LeafProperty) != nullptr)
-				{
-					continue;
-				}
-
-				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafProperty))
-				{
-					const UClass* ObjectClass = ObjectProperty->PropertyClass;
-					if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
-					{
-						OutClasses.Add(ObjectClass);
-					}
-				}
-				else if (const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty))
-				{
-					CollectBindableObjectClasses(StructProperty->Struct, VisitedStructs, OutClasses);
-				}
-			}
-		}
-
-		// Collects the class of every object member of Struct, bindable or not, through nested UStructs, containers and
-		// instanced UStructs. An instanced UStruct member may hold any UStruct deriving from its BaseStruct, so each of
-		// NativeStructs that does is walked too.
-		void CollectObjectClasses(const UStruct* Struct, TConstArrayView<const UScriptStruct*> NativeStructs, TSet<const UStruct*>& VisitedStructs, TSet<TWeakObjectPtr<const UClass>>& OutClasses)
+		// Collects the class of every object member of Struct, through nested UStructs, containers and instanced UStructs. An
+		// instanced UStruct member may hold any UStruct deriving from its BaseStruct, as Play Sound's and Modify Sound's
+		// modifiers do, so each of NativeStructs that does is walked too. If bBindableOnly, then a member marked NoBinding is
+		// passed over with everything under it, which leaves the classes a binding takes (see IsActionBindableObjectClass).
+		void CollectObjectClasses(const UStruct* Struct, TConstArrayView<const UScriptStruct*> NativeStructs, const bool bBindableOnly, TSet<const UStruct*>& VisitedStructs, TSet<TWeakObjectPtr<const UClass>>& OutClasses)
 		{
 			if (Struct == nullptr)
 			{
@@ -137,9 +88,16 @@ namespace UE::Subsonic
 			for (TFieldIterator<FProperty> PropertyIterator(Struct); PropertyIterator; ++PropertyIterator)
 			{
 				const FProperty* Property = *PropertyIterator;
+				if (bBindableOnly && Property->HasMetaData(TEXT("NoBinding")))
+				{
+					continue;
+				}
+
 				const FProperty* LeafProperty = GetContainerLeafProperty(Property);
 
-				// A class reference names no object type (see CollectBindableObjectClasses).
+				// A class reference constrains which class may be assigned, not which object, so it names no object type.
+				// Tested ahead of FObjectPropertyBase, which both class property types derive from while reporting
+				// PropertyClass as the class-of-class rather than the constrained class.
 				if (CastField<FClassProperty>(LeafProperty) != nullptr || CastField<FSoftClassProperty>(LeafProperty) != nullptr)
 				{
 					continue;
@@ -157,7 +115,7 @@ namespace UE::Subsonic
 				{
 					if (StructProperty->Struct != TBaseStructure<FInstancedStruct>::Get())
 					{
-						CollectObjectClasses(StructProperty->Struct, NativeStructs, VisitedStructs, OutClasses);
+						CollectObjectClasses(StructProperty->Struct, NativeStructs, bBindableOnly, VisitedStructs, OutClasses);
 						continue;
 					}
 
@@ -174,7 +132,7 @@ namespace UE::Subsonic
 					{
 						if (NativeStruct->IsChildOf(BaseStruct))
 						{
-							CollectObjectClasses(NativeStruct, NativeStructs, VisitedStructs, OutClasses);
+							CollectObjectClasses(NativeStruct, NativeStructs, bBindableOnly, VisitedStructs, OutClasses);
 						}
 					}
 				}
@@ -685,7 +643,6 @@ namespace UE::Subsonic
 			// plain UScriptStruct; the subclasses (property bags, Verse structs, Blueprint structs) carry no
 			// native super struct and so can never derive from the action base. Excluding them at the hash
 			// bucket keeps this proportional to native struct count rather than to loaded content.
-			TSet<const UStruct*> VisitedStructs;
 			TArray<const UScriptStruct*> NativeStructs;
 			for (TObjectIterator<UScriptStruct> StructIterator(EObjectIteratorFlags::ExactClass); StructIterator; ++StructIterator)
 			{
@@ -694,15 +651,17 @@ namespace UE::Subsonic
 				if (CandidateStruct->IsChildOf(ActionBaseStruct))
 				{
 					ActionStructs.Add(CandidateStruct);
-					CollectBindableObjectClasses(CandidateStruct, VisitedStructs, ActionBindableObjectClasses);
 				}
 			}
 
-			// After the scan, since an instanced UStruct member's candidates come from every native UStruct.
-			VisitedStructs.Reset();
+			// After the scan, since an instanced UStruct member's candidates come from every native UStruct: the classes a
+			// binding takes, which the parameter types offer, then those of every member, bindable or not.
+			TSet<const UStruct*> BindableVisitedStructs;
+			TSet<const UStruct*> VisitedStructs;
 			for (const TWeakObjectPtr<const UScriptStruct>& ActionStruct : ActionStructs)
 			{
-				CollectObjectClasses(ActionStruct.Get(), NativeStructs, VisitedStructs, ActionObjectClasses);
+				CollectObjectClasses(ActionStruct.Get(), NativeStructs, true /* bBindableOnly */, BindableVisitedStructs, ActionBindableObjectClasses);
+				CollectObjectClasses(ActionStruct.Get(), NativeStructs, false /* bBindableOnly */, VisitedStructs, ActionObjectClasses);
 			}
 
 			// Present actions alphabetically by display name -- the label shown in the action picker and the

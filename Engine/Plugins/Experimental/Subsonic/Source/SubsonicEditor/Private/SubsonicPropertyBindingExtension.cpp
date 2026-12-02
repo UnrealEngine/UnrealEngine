@@ -151,6 +151,18 @@ namespace UE::Subsonic::Editor
 				: BindingMenu::EParameterLevel::None;
 		}
 
+		// Whether the row at PropertyPath, which TargetProperty holds, offers a binding on the action the Inspector views: while
+		// the row is bound, so the binding can still be removed once no parameter can drive it, or while the binding menu would
+		// offer a parameter (see BindingMenu::HasCompatibleParameter).
+		bool CanOfferBinding(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, const FProperty& TargetProperty, FName PropertyPath)
+		{
+			const USubsonicEventCollection* Collection = WeakCollection.Get();
+			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
+			return Collection && DetailsView
+				&& (!GetBoundParameter(WeakCollection, WeakView, PropertyPath).IsNone()
+					|| BindingMenu::HasCompatibleParameter(Collection->GetDefinition(), DetailsView->Event, TargetProperty));
+		}
+
 		// The path of the sound container an action of the type ActionStruct plays from, or None.
 		FName FindContainerPath(const UScriptStruct* ActionStruct)
 		{
@@ -510,14 +522,12 @@ namespace UE::Subsonic::Editor
 		// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
 		// extending the row if it does not belong to an action property.
 		const UScriptStruct* ActionStruct = nullptr;
-		const FSubsonicEventActionBase* ViewedAction = nullptr;
 		if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View.Event))
 		{
 			const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
 			if (ActionCollection.IsValidIndex(View.ActionIndex))
 			{
 				ActionStruct = ActionCollection[View.ActionIndex].GetAction().GetScriptStruct();
-				ViewedAction = ActionCollection[View.ActionIndex].GetAction().GetPtr();
 			}
 		}
 
@@ -545,29 +555,25 @@ namespace UE::Subsonic::Editor
 		// array are read-only even when their element type is not independently bindable.
 		InitWidgetRow(Collection, View, PropertyPath, AncestorPaths, WidgetRow);
 
-		// Only offer the binding button when the menu would offer a parameter (local, event, or inherited), or the row is
-		// bound already, so a binding no parameter can drive any longer can still be removed.
-		const bool bIsBound = ViewedAction && !ViewedAction->GetBoundParameterForProperty(PropertyPath).IsNone();
-		if (!bIsBound && !BindingMenu::HasCompatibleParameter(CollectionDef, View.Event, *TargetProperty))
-		{
-			return;
-		}
-
-		// Hide this row's binding button while an ancestor is bound so a bound array's entries cannot be
-		// bound individually, a whole sound container's values included, as its binding supplies all of them, and while a
-		// loop leaves the row out, as it does an entry's stop and decay.
+		// The binding button shows while the menu would offer a parameter, the event's own, the collection's or an ancestor's,
+		// or while the row is bound, so a binding no parameter can drive any longer can still be removed. It is asked as the
+		// row draws rather than once as the row is built, since adding or removing a parameter rebuilds no row of the action
+		// the Inspector shows. The button hides too while an ancestor is bound, so a bound array's entries cannot be bound
+		// individually, a whole sound container's values included, as its binding supplies all of them, and while a loop
+		// leaves the row out, as it does an entry's stop and decay.
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
 		const FName ContainerPath = BindingExtensionPrivate::FindContainerPath(ActionStruct);
 		WidgetRow.ExtensionContent()
 		[
 			SNew(SBox)
-			.Visibility_Lambda([WeakCollection, WeakView, AncestorPaths, ContainerPath, PropertyPath]()
+			.Visibility_Lambda([WeakCollection, WeakView, TargetProperty, AncestorPaths, ContainerPath, PropertyPath]()
 			{
-				return BindingExtensionPrivate::IsBindingBlockedByAncestor(WeakCollection, WeakView, AncestorPaths, ContainerPath, PropertyPath)
-						|| BindingExtensionPrivate::IsLeftOutByLoop(WeakCollection, WeakView, ContainerPath, PropertyPath)
-					? EVisibility::Collapsed
-					: EVisibility::Visible;
+				return !BindingExtensionPrivate::IsBindingBlockedByAncestor(WeakCollection, WeakView, AncestorPaths, ContainerPath, PropertyPath)
+						&& !BindingExtensionPrivate::IsLeftOutByLoop(WeakCollection, WeakView, ContainerPath, PropertyPath)
+						&& BindingExtensionPrivate::CanOfferBinding(WeakCollection, WeakView, *TargetProperty, PropertyPath)
+					? EVisibility::Visible
+					: EVisibility::Collapsed;
 			})
 			[
 				MakeBindButton(Collection, View, TargetProperty, PropertyPath, NavigateToPropertyOwner, ConfirmBindingEdit)

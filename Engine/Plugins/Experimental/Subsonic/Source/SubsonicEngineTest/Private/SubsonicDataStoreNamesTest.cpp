@@ -165,26 +165,41 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(Core::CollectionUtilities::FindNameInUse(Collection->GetDefinition(), "player").Kind == Core::CollectionUtilities::FNameInUse::EKind::Event));
 		}
 
-		TEST_METHOD(NamesArePublicSoTheCookKeepsThem)
+		TEST_METHOD(NamesArePrivateAndTheCookKeepsThemWithTheirTags)
 		{
 			using namespace DataStoreNamesTestPrivate;
 
 			USubsonicEventCollection* Collection = MakeCollection();
 			AddAction(*Collection, "Play", MakeNamedAction<FSubsonicEventAction_GeneratorSourcePlay>("Footsteps"));
 			ASSERT_THAT(IsTrue(Collection->GetMutableDefinition().SyncAudioHandles()));
+			SetTags(*Collection, "Footsteps", { "Loud" });
+			AddFloatParameter(*Collection, "Gain");
 
-			// A cook keeps only Public entries (see FSubsonicParameterStore::MakeCookedCopy).
+			// A name is Private, so no script writes it, and a cook keeps it with its tags, where it strips a Private loose
+			// parameter (see FSubsonicParameterStore::IsKeptByCook).
 			const FSubsonicParameterStore& Parameters = Collection->GetDefinition().GetParameters();
 			const FPropertyBagPropertyDesc* Entry = Parameters.FindPropertyDescByName("Footsteps");
 			ASSERT_THAT(IsNotNull(Entry));
+			CA_ASSUME(Entry);
 			ASSERT_THAT(IsTrue(Core::DataStoreNames::IsAudioHandleParameter(*Entry)));
-			ASSERT_THAT(IsTrue(Parameters.GetMemberAccess("Footsteps") == ESubsonicMemberAccess::Public));
-			ASSERT_THAT(IsTrue(Parameters.MakeCookedCopy().HasParameter("Footsteps")));
+			ASSERT_THAT(IsTrue(Parameters.GetMemberAccess("Footsteps") == ESubsonicMemberAccess::Private));
+			ASSERT_THAT(IsTrue(Parameters.IsKeptByCook("Footsteps")));
+			ASSERT_THAT(IsFalse(Parameters.IsKeptByCook("Gain")));
 
-			// A sync puts back Public on an entry that lost it.
-			Collection->GetMutableDefinition().GetMutableParameters().SetMemberAccess("Footsteps", ESubsonicMemberAccess::Private);
+			const FSubsonicParameterStore Cooked = Parameters.MakeCookedCopy();
+			const FPropertyBagPropertyDesc* CookedEntry = Cooked.FindPropertyDescByName("Footsteps");
+			ASSERT_THAT(IsNotNull(CookedEntry));
+			CA_ASSUME(CookedEntry);
+			const Core::FDataStoreHandle* CookedHandle = Core::DataStoreNames::FindAudioHandle(Cooked, *CookedEntry);
+			ASSERT_THAT(IsNotNull(CookedHandle));
+			CA_ASSUME(CookedHandle);
+			ASSERT_THAT(IsTrue(CookedHandle->Tags == TArray<FName> { "Loud" }));
+			ASSERT_THAT(IsFalse(Cooked.HasParameter("Gain")));
+
+			// A sync makes an entry marked Public Private again.
+			Collection->GetMutableDefinition().GetMutableParameters().SetMemberAccess("Footsteps", ESubsonicMemberAccess::Public);
 			ASSERT_THAT(IsTrue(Collection->GetMutableDefinition().SyncAudioHandles()));
-			ASSERT_THAT(IsTrue(Parameters.GetMemberAccess("Footsteps") == ESubsonicMemberAccess::Public));
+			ASSERT_THAT(IsTrue(Parameters.GetMemberAccess("Footsteps") == ESubsonicMemberAccess::Private));
 		}
 
 		TEST_METHOD(TheRuntimeFlattenFoldsInheritedNamesIn)
@@ -198,6 +213,10 @@ namespace UE::Subsonic::Test
 
 			USubsonicEventCollection* Child = MakeChild(*Parent);
 			ASSERT_THAT(IsFalse(Child->GetDefinition().GetParameters().HasParameter("Music")));
+
+			// The parent as a cook saves it, which keeps its Private name and the name's tags.
+			FSubsonicParameterStore& ParentParameters = Parent->GetMutableDefinition().GetMutableParameters();
+			ParentParameters = ParentParameters.MakeCookedCopy();
 
 			Child->GetMutableDefinition().FlattenInheritedContentForRuntime();
 			const FPropertyBagPropertyDesc* Folded = Child->GetDefinition().GetParameters().FindPropertyDescByName("Music");
@@ -229,7 +248,6 @@ namespace UE::Subsonic::Test
 			// declaration (see AnAudioObjectDeclaredTwiceIsAnError), and the child's own entry is the one found.
 			USubsonicEventCollection* Child = MakeChild(*Parent);
 			AddHandleParameter(*Child, "Music", FGeneratorSourceHandle::StaticStruct());
-			Child->GetMutableDefinition().GetMutableParameters().SetMemberAccess("Music", ESubsonicMemberAccess::Public);
 			SetTags(*Child, "Music", { "Child" });
 			AddAction(*Child, "Stop", MakeNamedAction<FSubsonicEventAction_GeneratorSourceStop>("Music"));
 			Child->GetMutableDefinition().SyncAudioHandles();

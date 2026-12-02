@@ -231,7 +231,74 @@ namespace UE::Subsonic::Core
 			}
 		}
 	}
+
+	FSubsonicEvent FSubsonicEvent::MakeCookedCopy() const
+	{
+		FSubsonicEvent Cooked = *this;
+		for (FSubsonicEventActionDefinition& ActionDefinition : Cooked.ActionCollection)
+		{
+			FSubsonicEventActionBase* Action = ActionDefinition.Action.GetMutablePtr();
+			const UScriptStruct* ActionStruct = ActionDefinition.Action.GetScriptStruct();
+			if (!Action || !ActionStruct)
+			{
+				continue;
+			}
+
+			// If the event's own parameter that a cook strips drives a bound path, then the path moves under the constant key,
+			// which no parameter holds, so that it reads nothing and the value seeding copied in plays, since a cooked build
+			// would read a collection parameter of the stripped one's name in its place. The path stays bound, so a binding
+			// on what holds it still leaves it alone.
+			TArray<FName> ConstantPaths;
+			for (auto It = Action->Bindings.CreateIterator(); It; ++It)
+			{
+				const FName ParamName = It.Key();
+				if (ParamName == BindingUtils::GetConstantBindingName() || Parameters.IsKeptByCook(ParamName))
+				{
+					continue;
+				}
+
+				It.Value().Properties.RemoveAll([this, Action, ActionStruct, ParamName, &ConstantPaths](const FName Path)
+				{
+					const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(Action, ActionStruct, Path);
+					if (Resolved.Property && BindingUtils::FindEventBindingSource(*this, ParamName, *Resolved.Property))
+					{
+						ConstantPaths.Add(Path);
+						return true;
+					}
+					return false;
+				});
+				if (It.Value().Properties.IsEmpty())
+				{
+					It.RemoveCurrent();
+				}
+			}
+
+			if (!ConstantPaths.IsEmpty())
+			{
+				Action->Bindings.FindOrAdd(BindingUtils::GetConstantBindingName()).Properties.Append(ConstantPaths);
+			}
+		}
+
+		Cooked.Parameters = Parameters.MakeCookedCopy();
+		return Cooked;
+	}
 #endif // WITH_EDITOR
+
+	bool FSubsonicEvent::Serialize(FArchive& Ar)
+	{
+#if WITH_EDITOR
+		if (Ar.IsSaving() && Ar.IsCooking())
+		{
+			// The copy is saved, so the live event keeps its bindings for the editor.
+			FSubsonicEvent Cooked = MakeCookedCopy();
+			UScriptStruct* Struct = StaticStruct();
+			Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(&Cooked), Struct, nullptr);
+			return true;
+		}
+#endif // WITH_EDITOR
+
+		return false;
+	}
 
 	void FSubsonicEvent::Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const
 	{
@@ -642,9 +709,11 @@ namespace UE::Subsonic::Core
 			}
 		}
 
+		// A handle is Private, so script never writes it, and a cook keeps it whatever its access (see
+		// FSubsonicParameterStore::IsKeptByCook).
 		TArray<FName> UnusedNames;
-		TArray<FName> NonPublicNames;
-		Parameters.ForEachParameter([&BoundNames, &UnusedNames, &NonPublicNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
+		TArray<FName> PublicNames;
+		Parameters.ForEachParameter([&BoundNames, &UnusedNames, &PublicNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access)
 		{
 			if (!GetAudioHandleType(Desc))
 			{
@@ -655,15 +724,15 @@ namespace UE::Subsonic::Core
 			{
 				UnusedNames.Add(Desc.Name);
 			}
-			else if (Access != ESubsonicMemberAccess::Public)
+			else if (Access == ESubsonicMemberAccess::Public)
 			{
-				NonPublicNames.Add(Desc.Name);
+				PublicNames.Add(Desc.Name);
 			}
 		});
 
-		for (const FName Name : NonPublicNames)
+		for (const FName Name : PublicNames)
 		{
-			Parameters.SetMemberAccess(Name, ESubsonicMemberAccess::Public);
+			Parameters.SetMemberAccess(Name, ESubsonicMemberAccess::Private);
 		}
 
 		if (!UnusedNames.IsEmpty())
@@ -687,12 +756,11 @@ namespace UE::Subsonic::Core
 
 			if (Parameters.GetParameters().AddProperty(BoundName.Key, EPropertyBagPropertyType::Struct, BoundName.Value) == EPropertyBagAlterationResult::Success)
 			{
-				Parameters.SetMemberAccess(BoundName.Key, ESubsonicMemberAccess::Public);
 				bDeclaredName = true;
 			}
 		}
 
-		return bClearedBinding || bDeclaredName || !UnusedNames.IsEmpty() || !NonPublicNames.IsEmpty();
+		return bClearedBinding || bDeclaredName || !UnusedNames.IsEmpty() || !PublicNames.IsEmpty();
 	}
 
 	void FSubsonicEventCollectionDefinition::UnbindParameter(FName ParamName)
@@ -1034,9 +1102,9 @@ namespace UE::Subsonic::Core
 				}
 			}
 
-			// Collection parameters: copy any inherited parameter not already present locally. Private
-			// parameters were already stripped from the ancestor's runtime bag at cook serialize time,
-			// so the folded set is naturally Public-only.
+			// Collection parameters: copy any inherited parameter not already present locally. A cook already
+			// stripped from the ancestor's runtime bag the parameters it does not keep, so the folded set holds
+			// the Public parameters and the audio handles (see FSubsonicParameterStore::IsKeptByCook).
 			const FInstancedPropertyBag& AncestorBag = Ancestor->GetParameters().GetConstParameters();
 			if (const UPropertyBag* BagStruct = AncestorBag.GetPropertyBagStruct())
 			{
