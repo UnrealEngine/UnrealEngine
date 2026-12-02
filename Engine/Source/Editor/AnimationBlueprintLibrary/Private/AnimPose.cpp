@@ -45,10 +45,9 @@ void FAnimPose::Init(const FBoneContainer& InBoneContainer)
 	Reset();
 
 	const FReferenceSkeleton& RefSkeleton = InBoneContainer.GetSkeletonAsset()->GetReferenceSkeleton();
-	
-	for (const FBoneIndexType BoneIndex : InBoneContainer.GetBoneIndicesArray())
-	{			
-		const FCompactPoseBoneIndex CompactIndex(BoneIndex);
+
+	for (const FCompactPoseBoneIndex CompactIndex : InBoneContainer.ForEachCompactPoseBoneIndex())
+	{
 		const FCompactPoseBoneIndex CompactParentIndex = InBoneContainer.GetParentBoneIndex(CompactIndex);
 
 		const int32 SkeletonBoneIndex = InBoneContainer.GetSkeletonIndex(CompactIndex);
@@ -61,7 +60,7 @@ void FAnimPose::Init(const FBoneContainer& InBoneContainer)
 
 			BoneNames.Add(RefSkeleton.GetBoneName(SkeletonBoneIndex));
 
-			RefLocalSpacePoses.Add(InBoneContainer.GetRefPoseTransform(FCompactPoseBoneIndex(BoneIndex)));
+			RefLocalSpacePoses.Add(InBoneContainer.GetRefPoseTransform(CompactIndex));
 		}
 	}
 
@@ -113,15 +112,16 @@ void FAnimPose::SetPose(USkeletalMeshComponent* Component)
 		LocalSpacePoses.SetNum(RefLocalSpacePoses.Num());
 
 		TArray<FTransform> BoneSpaceTransforms = Component->GetBoneSpaceTransforms();
-		for (const FBoneIndexType BoneIndex : ContextBoneContainer.GetBoneIndicesArray())
+		for (const FCompactPoseBoneIndex CompactIndex : ContextBoneContainer.ForEachCompactPoseBoneIndex())
 		{
-			const int32 SkeletonBoneIndex = ContextBoneContainer.GetSkeletonIndex(FCompactPoseBoneIndex(BoneIndex));
+			const int32 SkeletonBoneIndex = ContextBoneContainer.GetSkeletonIndex(CompactIndex);
 			if (SkeletonBoneIndex != INDEX_NONE)
 			{
 				const int32 LocalBoneIndex = BoneIndices.IndexOfByKey(SkeletonBoneIndex);
 				if (LocalBoneIndex != INDEX_NONE)
 				{
-					LocalSpacePoses[LocalBoneIndex] = BoneSpaceTransforms[BoneIndex];
+					// The component bone space transforms are indexed by mesh pose index
+					LocalSpacePoses[LocalBoneIndex] = BoneSpaceTransforms[ContextBoneContainer.MakeMeshPoseIndex(CompactIndex).GetInt()];
 				}
 				else
 				{
@@ -130,7 +130,7 @@ void FAnimPose::SetPose(USkeletalMeshComponent* Component)
 			}
 			else
 			{
-				UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find Skeleton index for Compact Pose Bone Index %i", BoneIndex);
+				UE_LOGF(LogAnimationPoseScripting, Warning, "Failed to find Skeleton index for Compact Pose Bone Index %i", CompactIndex.GetInt());
 			}
 		}
 
