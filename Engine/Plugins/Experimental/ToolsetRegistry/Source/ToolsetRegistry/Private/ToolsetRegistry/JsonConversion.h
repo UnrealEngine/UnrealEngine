@@ -17,7 +17,7 @@ namespace UE::ToolsetRegistry::Internal
 
 	// Convert a JSON string to a JSON value or return a null pointer if the string cannot be
 	// parsed.
-	TSharedPtr<FJsonValue> JsonStringToJsonValue(const FString& JsonString);
+	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> JsonStringToJsonValue(const FString& JsonString);
 
 	// Convert a JSON object to a string.
 	TOOLSETREGISTRY_API FString JsonToString(const TSharedRef<FJsonObject> JsonObject);

@@ -173,6 +173,52 @@ public:
 	static UE_API bool ResetObjectProperties(UObject* Object, const TArray<FName>& PropertyNames);
 
 	/*
+	 * Sets elements an array, a fixed-size array or a map property already holds, each as SetObjectProperties sets a key with a
+	 * subscript, such as "Waypoints[0]": one ValueSet with the element index, once the value has converted and differs from the live one.
+	 * Every element is found before the first is set, and the whole call is one undo transaction. A set has no element to name:
+	 * remove the element and add the new one.
+	 * @param Object The object that holds the property.
+	 * @param PropertyPath The name or dotted path of the container, such as "Waypoints", "Config.Items" or "Slots[2].Items".
+	 * @param ValuesJson A JSON object of the values to set, keyed by index for an array, such as {"0": 1, "2": 5}, and for a map
+	 *        by key as GetObjectProperties writes it, such as {"A": 1}. A struct element keeps the fields the value leaves out.
+	 * @param Flags Options of the write, see ESetObjectPropertiesFlags.
+	 * @return True when every element was set. False with nothing set when a key names no element, and with the other elements
+	 *         still set when a value is refused.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool SetObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ValuesJson, ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None);
+
+	/*
+	 * Adds elements to an array, set or map property, each as one ArrayAdd with the element index, carrying its value.
+	 * A value the set already holds is skipped, and the call is refused when the map already holds one of the keys.
+	 * Every element is checked before the first is added, and the whole call is one undo transaction.
+	 * @param Object The object that holds the property.
+	 * @param PropertyPath The name or dotted path of the container, such as "Waypoints", "Config.Items" or "Slots[2].Items".
+	 * @param ValuesJson The elements to add, as a JSON array. For a map, the entries to add as a JSON object, such as {"A": 1}.
+	 * @param Index The index the first element is inserted at in an array, the others following it. -1 adds at the end, and is
+	 *        the only index a set or a map accepts.
+	 * @return The index each element was added at, in order, with -1 for a value the set already held,
+	 *         or an empty array when an error was raised.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API TArray<int32> AddObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ValuesJson, int32 Index = -1);
+
+	/*
+	 * Removes elements from an array, set or map property, each as the details panel's delete button: one ArrayRemove with the element
+	 * index, from the highest index down for an array. Every element is found before the first is removed, and the whole call is one
+	 * undo transaction.
+	 * @param Object The object that holds the property.
+	 * @param PropertyPath The name or dotted path of the container.
+	 * @param ElementsJson A JSON array. For an array, the indices of the elements to remove as they are before the call, such as
+	 *        [0, 2]. For a set, the values of the elements to remove, and for a map their keys as GetObjectProperties writes them,
+	 *        such as ["A", "B"].
+	 * @return True when every element was removed. False when the call was refused and nothing was removed, or when it stopped part way
+	 *         because an owner changed the container when notified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool RemoveObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ElementsJson);
+
+	/*
 	 * Returns the list of subclasses that derive from a class.
 	 * Uses the Asset Registry to find native and BP subclasses.
 	 * @param BaseClass The class to get subclasses from.

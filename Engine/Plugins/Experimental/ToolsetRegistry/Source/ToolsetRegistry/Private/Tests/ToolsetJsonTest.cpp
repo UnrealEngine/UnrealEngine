@@ -85,6 +85,10 @@ void UToolsetInstancedOwnerTestObject::PostEditChangeChainProperty(FPropertyChan
 {
 	Super::PostEditChangeChainProperty(Event);
 	RecordChangeEvent(RecordedNotifications, Event);
+	if (bCreatesSubObjectWhenNotified)
+	{
+		SubObjectCreatedWhenNotified = NewObject<UToolsetInstancedTestObject>(this);
+	}
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

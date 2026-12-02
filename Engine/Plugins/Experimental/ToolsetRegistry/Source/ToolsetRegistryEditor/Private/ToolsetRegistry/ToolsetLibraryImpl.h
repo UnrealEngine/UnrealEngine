@@ -101,6 +101,18 @@ bool ImportPropertyWithNotify(
 TUniquePtr<FPropertyAccessChangeNotify> BuildNotify(const FPropertyImportContext& Context, EPropertyChangeType::Type ChangeType,
 	const TMap<FString, int32>& ElementIndices);
 
+/** True when Json, at any depth, gives fields to a "refPath" naming an existing sub-object of Owner. */
+bool JsonEditsExistingSubObject(const TSharedPtr<FJsonValue>& Json, const UObject* Owner, FString& OutRefPath);
+
+/** True, with the problem in OutProblem, when a leaf of Value has a JSON type the property at that place of Property cannot take. */
+bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem);
+
+/** The key a map entry has in the map's JSON form, as PropertyToJsonData writes it, which can differ from its export text. */
+FString MapKeyToJsonKey(const FMapProperty* MapProp, const void* KeyPtr);
+
+/** The key of the map entry MapKeyToJsonKey gives JsonKey, or null when the map holds no such entry. */
+const void* FindMapKeyByJsonKey(const FMapProperty* MapProp, void* MapMemory, const FString& JsonKey);
+
 /**
  * True when Object is a child actor instance, or a component owned by one, while per-instance
  * child actor editing is disabled. Such a write does not survive the child's next

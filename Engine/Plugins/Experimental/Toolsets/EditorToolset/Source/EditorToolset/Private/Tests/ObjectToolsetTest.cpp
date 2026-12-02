@@ -505,6 +505,569 @@ void FObjectToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("AddElements"), [this]()
+	{
+		It(TEXT("appends with one ArrayAdd per element, its value in place when the owner is notified, and returns the indices"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1, 2 };
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[3, 4]"));
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 2, 3 });
+			TestEqual(TEXT("Array"), Object->IntArray, TArray<int32>{ 1, 2, 3, 4 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 2"), TEXT("ArrayAdd 3") });
+		});
+
+		It(TEXT("inserts at the given index, in the middle, at the start and at the end"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1, 4 };
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[2, 3]"), 1);
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 1, 2 });
+			TestEqual(TEXT("Array"), Object->IntArray, TArray<int32>{ 1, 2, 3, 4 });
+			TestEqual(TEXT("Index at the start"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[0]"), 0), TArray<int32>{ 0 });
+			TestEqual(TEXT("Array after the start"), Object->IntArray, TArray<int32>{ 0, 1, 2, 3, 4 });
+			TestEqual(TEXT("Index at the end"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[5]"), 5), TArray<int32>{ 5 });
+			TestEqual(TEXT("Array after the end"), Object->IntArray, TArray<int32>{ 0, 1, 2, 3, 4, 5 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 1"), TEXT("ArrayAdd 2"), TEXT("ArrayAdd 0"), TEXT("ArrayAdd 5") });
+		});
+
+		It(TEXT("adds to an array inside an element of another array"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->OuterArray.AddDefaulted();
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("OuterArray[0].InnerItems"), TEXT("[7]"));
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 0 });
+			TestEqual(TEXT("Inner array"), Object->OuterArray[0].InnerItems, TArray<int32>{ 7 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 0") });
+		});
+
+		It(TEXT("adds and removes every element of an array inside an element of an array its owner moves when notified"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->OuterArray.AddDefaulted();
+			Object->bMovesOuterArrayWhenNotified = true;
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("OuterArray[0].InnerItems"), TEXT("[7, 8, 9]"));
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 0, 1, 2 });
+			TestTrue(TEXT("Every element added"), Object->OuterArray.Num() == 1 && Object->OuterArray[0].InnerItems == TArray<int32>{ 7, 8, 9 });
+			TestTrue(TEXT("Removed"), UObjectToolset::RemoveElements(Object.Get(), TEXT("OuterArray[0].InnerItems"), TEXT("[0, 2]")));
+			TestTrue(TEXT("Other element kept"), Object->OuterArray.Num() == 1 && Object->OuterArray[0].InnerItems == TArray<int32>{ 8 });
+		});
+
+		It(TEXT("stops and reports an array whose owner removed the element that holds it when notified"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->OuterArray.AddDefaulted();
+			Object->bEmptiesOuterArrayWhenNotified = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("OuterArray[0].InnerItems"), TEXT("[7, 8]")).Num(), 0);
+			});
+			TestTrue(TEXT("Reports the removal"), Error.Contains(TEXT("was removed by its owner")));
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 0") });
+		});
+
+		It(TEXT("refuses a fixed size array, an index past the end and a value of another type, changing nothing"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1 };
+			Object->FixedSizeArray = { 1 };
+			const FString FixedSizeError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for the fixed size array"), UObjectToolset::AddElements(Object.Get(), TEXT("FixedSizeArray"), TEXT("[2]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names EditFixedSize"), FixedSizeError.Contains(TEXT("EditFixedSize")));
+			TestEqual(TEXT("Fixed size array unchanged"), Object->FixedSizeArray, TArray<int32>{ 1 });
+
+			const FString RangeError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index past the end"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[2]"), 5).Num(), 0);
+			});
+			TestTrue(TEXT("Names the range"), RangeError.Contains(TEXT("has 1 elements")));
+
+			const FString TypeError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for a mixed list"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[2, \"three\"]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the values"), TypeError.Contains(TEXT("does not accept the values")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 1 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("refuses a negative index other than -1"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[2]"), -2).Num(), 0);
+			});
+			TestTrue(TEXT("Names the index"), Error.Contains(TEXT("not at -2")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 1 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("adds no more element once its owner changed the array size when notified of an addition"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1, 2 };
+			Object->bEmptiesIntArrayWhenNotified = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[3, 4]")).Num(), 0);
+			});
+			TestTrue(TEXT("Reports where the edit stopped"), Error.Contains(TEXT("was changed in size by its owner while its elements were being edited")));
+			TestEqual(TEXT("Array"), Object->IntArray.Num(), 0);
+			TestEqual(TEXT("No notification for the second element"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 2") });
+		});
+
+		It(TEXT("adds no element once its owner changed the array size when notified before the change"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1, 2 };
+			Object->bEmptiesIntArrayBeforeChange = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[3]")).Num(), 0);
+			});
+			TestTrue(TEXT("Reports where the edit stopped"), Error.Contains(TEXT("was changed in size by its owner while its elements were being edited")));
+			TestEqual(TEXT("Array"), Object->IntArray.Num(), 0);
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 2") });
+		});
+
+		It(TEXT("succeeds when the owner changes the array once notified of the last addition"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1, 2 };
+			Object->bEmptiesIntArrayWhenNotified = true;
+			TestEqual(TEXT("Indices"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[3]")), TArray<int32>{ 2 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 2") });
+		});
+
+		It(TEXT("leaves in place the value an owner gives a new element when notified of its ArrayAdd"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1 };
+			Object->bFillsAddedIntArrayElementWhenNotified = true;
+			TestEqual(TEXT("Indices"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[2, 3]")), TArray<int32>{ 1, 2 });
+			TestEqual(TEXT("Array"), Object->IntArray, TArray<int32>{ 1, 100, 100 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 1"), TEXT("ArrayAdd 2") });
+		});
+
+		It(TEXT("refuses a read only array"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("ReadOnlyArray"), TEXT("[1]")).Num(), 0);
+			});
+			TestFalse(TEXT("Reports why"), Error.IsEmpty());
+			TestEqual(TEXT("Array unchanged"), Object->ReadOnlyArray.Num(), 0);
+		});
+
+		It(TEXT("refuses a null element for an array, adding none of the values"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray"), TEXT("[null, 2]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the null element"), Error.Contains(TEXT("is an array, which takes no null element")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray.Num(), 1);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("adds to a set the values it does not hold yet, one ArrayAdd each, and returns -1 for a value it held"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 1, 2 };
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("IntSet"), TEXT("[3, 1, 4]"));
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 2, -1, 3 });
+			TestEqual(TEXT("Number of elements"), Object->IntSet.Num(), 4);
+			TestTrue(TEXT("Holds the new values"), Object->IntSet.Contains(3) && Object->IntSet.Contains(4));
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 2"), TEXT("ArrayAdd 3") });
+		});
+
+		It(TEXT("adds once a value given twice to a set, and returns -1 for the second"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 1 };
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("IntSet"), TEXT("[5, 5]"));
+			TestEqual(TEXT("Indices"), Indices, TArray<int32>{ 1, -1 });
+			TestEqual(TEXT("Number of elements"), Object->IntSet.Num(), 2);
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 1") });
+		});
+
+		It(TEXT("refuses an index for a set"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntSet"), TEXT("[1]"), 0).Num(), 0);
+			});
+			TestTrue(TEXT("Names the index to use"), Error.Contains(TEXT("is a set, which has no order")));
+			TestEqual(TEXT("Set unchanged"), Object->IntSet.Num(), 0);
+		});
+
+		It(TEXT("refuses a null element for a set, adding none of the values"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 1 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntSet"), TEXT("[null, 2]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the null element"), Error.Contains(TEXT("takes no null element")));
+			TestEqual(TEXT("Set unchanged"), Object->IntSet.Num(), 1);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("refuses a map value that is not a whole number for an integer map, adding none of the entries"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 2, \"C\": 1.5}")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the entry"), Error.Contains(TEXT("values[C]")) && Error.Contains(TEXT("expects an integer")));
+			TestEqual(TEXT("Number of entries"), Object->IntMap.Num(), 1);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("refuses a null value for a map, adding none of the entries"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 2, \"C\": null}")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the key"), Error.Contains(TEXT("takes no null value")) && Error.Contains(TEXT("\"C\"")));
+			TestEqual(TEXT("Number of entries"), Object->IntMap.Num(), 1);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("adds the entries of a JSON object to a map, one ArrayAdd each, and returns the index of every entry"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			const TArray<int32> Indices = UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 2, \"C\": 3}"));
+			TestEqual(TEXT("Number of indices"), Indices.Num(), 2);
+			TestTrue(TEXT("Indices follow the entry held"), Indices.Contains(1) && Indices.Contains(2));
+			TestEqual(TEXT("Number of entries"), Object->IntMap.Num(), 3);
+			TestEqual(TEXT("Entry held kept"), Object->IntMap.FindRef(TEXT("A")), 1);
+			TestEqual(TEXT("First entry added"), Object->IntMap.FindRef(TEXT("B")), 2);
+			TestEqual(TEXT("Second entry added"), Object->IntMap.FindRef(TEXT("C")), 3);
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayAdd 1"), TEXT("ArrayAdd 2") });
+		});
+
+		It(TEXT("refuses a key the map already holds, an index and a JSON array for a map, changing nothing"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			const FString KeyError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for a key held"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 2, \"A\": 5}")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the key and the tool that sets its entry"), KeyError.Contains(TEXT("already holds the key \"A\"")) && KeyError.Contains(TEXT("SetElements")));
+
+			Object->IntMap.Add(TEXT("C"), 3);
+			const FString KeysError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for keys held"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"A\": 5, \"B\": 2, \"C\": 6}")).Num(), 0);
+			});
+			TestTrue(TEXT("Names every key held"), KeysError.Contains(TEXT("already holds the keys \"A\", \"C\"")));
+			Object->IntMap.Remove(TEXT("C"));
+
+			const FString IndexError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for an index"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 2}"), 0).Num(), 0);
+			});
+			TestTrue(TEXT("Names the index to use"), IndexError.Contains(TEXT("is a map, which has no order")));
+
+			const FString ShapeError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for a JSON array"), UObjectToolset::AddElements(Object.Get(), TEXT("IntMap"), TEXT("[2]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the JSON object"), ShapeError.Contains(TEXT("as a JSON object")));
+
+			TestEqual(TEXT("Number of entries"), Object->IntMap.Num(), 1);
+			TestEqual(TEXT("Entry held kept"), Object->IntMap.FindRef(TEXT("A")), 1);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("refuses a property that is not an array, a set or a map"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index"), UObjectToolset::AddElements(Object.Get(), TEXT("ANumber"), TEXT("[1]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names SetProperties"), Error.Contains(TEXT("is not an array, a set or a map, set its value with SetProperties")));
+		});
+
+		It(TEXT("names the array for a path to one of its elements, and the close names for a property the object does not have"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 1 };
+			const FString ElementError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for an element path"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArray[0]"), TEXT("[5]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the array"), ElementError.Contains(TEXT("names one element. Pass 'IntArray' as the property")));
+
+			const FString NameError = CaptureError([this, &Object]()
+			{
+				TestEqual(TEXT("No index for an unknown name"), UObjectToolset::AddElements(Object.Get(), TEXT("IntArrayy"), TEXT("[5]")).Num(), 0);
+			});
+			TestTrue(TEXT("Names the close matches"), NameError.Contains(TEXT("): no property named 'IntArrayy'")) && NameError.Contains(TEXT("closest matches")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 1 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+	});
+
+	Describe(TEXT("RemoveElements"), [this]()
+	{
+		It(TEXT("removes the indices as they are before the call, from the highest down"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11, 12, 13 };
+			TestTrue(TEXT("Removed"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), TEXT("[1, 3]")));
+			TestEqual(TEXT("Array"), Object->IntArray, TArray<int32>{ 10, 12 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 3"), TEXT("ArrayRemove 1") });
+		});
+
+		It(TEXT("removes nothing when one index is out of range"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), TEXT("[0, 5]")));
+			});
+			TestTrue(TEXT("Names the index and that an array is removed from by index"), Error.Contains(TEXT("has 2 elements, so it has no element at index 5")) && Error.Contains(TEXT("never by value")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 10, 11 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("reports an array its owner changed when notified of a removal"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11, 12 };
+			Object->bEmptiesIntArrayWhenNotified = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Reports failure"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), TEXT("[0, 2]")));
+			});
+			TestTrue(TEXT("Reports the elements left in place"), Error.Contains(TEXT("was changed in size by its owner while its elements were being edited")));
+			TestEqual(TEXT("No notification for the element left in place"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 2") });
+		});
+
+		It(TEXT("removes no element once its owner shifted the indices when notified before the change"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11, 12, 13 };
+			Object->bRemovesFirstIntArrayElementBeforeChange = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Reports failure"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), TEXT("[2]")));
+			});
+			TestTrue(TEXT("Reports the change of size"), Error.Contains(TEXT("was changed in size by its owner while its elements were being edited")));
+			TestEqual(TEXT("Only the owner removed an element"), Object->IntArray, TArray<int32>{ 11, 12, 13 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 2") });
+		});
+
+		It(TEXT("succeeds when the owner changes the array once notified of the last removal"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11, 12 };
+			Object->bEmptiesIntArrayWhenNotified = true;
+			TestTrue(TEXT("Removed"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), TEXT("[2]")));
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 2") });
+		});
+
+		It(TEXT("refuses an index given as a boolean or as a string"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11 };
+			for (const TCHAR* Elements : { TEXT("[true]"), TEXT("[\"1\"]") })
+			{
+				const FString Error = CaptureError([this, &Object, Elements]()
+				{
+					TestFalse(TEXT("Refused"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntArray"), Elements));
+				});
+				TestTrue(TEXT("Names the indices"), Error.Contains(TEXT("whole numbers")));
+			}
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 10, 11 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("refuses a fixed size array"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->FixedSizeArray = { 1, 2 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::RemoveElements(Object.Get(), TEXT("FixedSizeArray"), TEXT("[0]")));
+			});
+			TestTrue(TEXT("Names EditFixedSize"), Error.Contains(TEXT("EditFixedSize")));
+			TestEqual(TEXT("Array unchanged"), Object->FixedSizeArray, TArray<int32>{ 1, 2 });
+		});
+
+		It(TEXT("removes from a set by value, one ArrayRemove each with the index the element has then"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 10, 11, 12 };
+			// 12 is last and follows 11, so it is at index 1 by its turn whether the set skips the hole or moves its last element into it.
+			TestTrue(TEXT("Removed"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntSet"), TEXT("[11, 12]")));
+			TestEqual(TEXT("Number of elements"), Object->IntSet.Num(), 1);
+			TestTrue(TEXT("Keeps the other value"), Object->IntSet.Contains(10));
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 1"), TEXT("ArrayRemove 1") });
+		});
+
+		It(TEXT("removes nothing from a set that does not hold one of the values"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 10, 11 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntSet"), TEXT("[10, 98, 99]")));
+			});
+			TestTrue(TEXT("Names every missing value"), Error.Contains(TEXT("holds no element equal to 98, 99")));
+			TestEqual(TEXT("Set unchanged"), Object->IntSet.Num(), 2);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("removes from a map by key, one ArrayRemove each with the index the entry has then"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			Object->IntMap.Add(TEXT("B"), 2);
+			Object->IntMap.Add(TEXT("C"), 3);
+			// C is last and follows B, so it is at index 1 by its turn whether the map skips the hole or moves its last entry into it.
+			TestTrue(TEXT("Removed"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntMap"), TEXT("[\"B\", \"C\"]")));
+			TestEqual(TEXT("Number of entries"), Object->IntMap.Num(), 1);
+			TestEqual(TEXT("Keeps the other entry"), Object->IntMap.FindRef(TEXT("A")), 1);
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ArrayRemove 1"), TEXT("ArrayRemove 1") });
+		});
+
+		It(TEXT("removes nothing from a map that has no entry with one of the keys"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			Object->IntMap.Add(TEXT("B"), 2);
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::RemoveElements(Object.Get(), TEXT("IntMap"), TEXT("[\"A\", \"Y\", \"Z\"]")));
+			});
+			TestTrue(TEXT("Names every missing key and the keys held"), Error.Contains(TEXT("has no entry with the keys 'Y', 'Z'. Its keys are: ")));
+			TestEqual(TEXT("Map unchanged"), Object->IntMap.Num(), 2);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+	});
+
+	Describe(TEXT("SetElements"), [this]()
+	{
+		It(TEXT("sets the elements of an array named by index, one ValueSet each with its index"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11, 12 };
+			TestTrue(TEXT("Set"), UObjectToolset::SetElements(Object.Get(), TEXT("IntArray"), TEXT("{\"0\": 20, \"2\": 22}")));
+			TestEqual(TEXT("Array"), Object->IntArray, TArray<int32>{ 20, 11, 22 });
+			TestEqual(TEXT("Changes"), Object->RecordedChanges, TArray<FString>{ TEXT("ValueSet 0"), TEXT("ValueSet 2") });
+		});
+
+		It(TEXT("sets nothing when one index is out of range"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::SetElements(Object.Get(), TEXT("IntArray"), TEXT("{\"0\": 20, \"5\": 25}")));
+			});
+			TestTrue(TEXT("Names the index and the tool that adds an element"), Error.Contains(TEXT("has 2 elements, so it has no element at index 5. Add one with AddElements")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 10, 11 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("sets nothing when two keys name the same element"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::SetElements(Object.Get(), TEXT("IntArray"), TEXT("{\"0\": 20, \"00\": 21}")));
+			});
+			TestTrue(TEXT("Names the second key"), Error.Contains(TEXT("two values for the same element, the second under the key \"00\"")));
+			TestEqual(TEXT("Array unchanged"), Object->IntArray, TArray<int32>{ 10, 11 });
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("sets an element of a fixed size array"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->FixedSizeArray = { 1, 2 };
+			TestTrue(TEXT("Set"), UObjectToolset::SetElements(Object.Get(), TEXT("FixedSizeArray"), TEXT("{\"1\": 5}")));
+			TestEqual(TEXT("Array"), Object->FixedSizeArray, TArray<int32>{ 1, 5 });
+		});
+
+		It(TEXT("sets a map value by key, and nothing when the map has no entry with one of the keys"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntMap.Add(TEXT("A"), 1);
+			Object->IntMap.Add(TEXT("B"), 2);
+			TestTrue(TEXT("Set"), UObjectToolset::SetElements(Object.Get(), TEXT("IntMap"), TEXT("{\"B\": 5}")));
+			TestEqual(TEXT("Entry written"), Object->IntMap.FindRef(TEXT("B")), 5);
+			TestEqual(TEXT("Other entry kept"), Object->IntMap.FindRef(TEXT("A")), 1);
+
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::SetElements(Object.Get(), TEXT("IntMap"), TEXT("{\"A\": 7, \"Z\": 8}")));
+			});
+			TestTrue(TEXT("Names the missing key and the tool that adds an entry"), Error.Contains(TEXT("has no entry with the key 'Z'")) && Error.Contains(TEXT("Add the entry with AddElements")));
+			TestEqual(TEXT("Held entry not written"), Object->IntMap.FindRef(TEXT("A")), 1);
+		});
+
+		It(TEXT("refuses a set, naming RemoveElements and AddElements"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntSet = { 10, 11 };
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Refused"), UObjectToolset::SetElements(Object.Get(), TEXT("IntSet"), TEXT("{\"0\": 20}")));
+			});
+			TestTrue(TEXT("Names the tools"), Error.Contains(TEXT("RemoveElements")) && Error.Contains(TEXT("AddElements")));
+			TestEqual(TEXT("Set unchanged"), Object->IntSet.Num(), 2);
+			TestEqual(TEXT("No changes"), Object->RecordedChanges.Num(), 0);
+		});
+
+		It(TEXT("reports an element its owner removed when notified of an earlier one"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> Object(NewObject<UObjectToolsetTestElementsObject>());
+			Object->IntArray = { 10, 11 };
+			Object->bEmptiesIntArrayWhenNotified = true;
+			const FString Error = CaptureError([this, &Object]()
+			{
+				TestFalse(TEXT("Reports failure"), UObjectToolset::SetElements(Object.Get(), TEXT("IntArray"), TEXT("{\"0\": 20, \"1\": 21}")));
+			});
+			TestTrue(TEXT("Names the element"), Error.Contains(TEXT("IntArray[1]")));
+			TestEqual(TEXT("One change"), Object->RecordedChanges.Num(), 1);
+		});
+
+		It(TEXT("writes an element as SetProperties writes a key with a subscript"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> ViaElements(NewObject<UObjectToolsetTestElementsObject>());
+			TStrongObjectPtr<UObjectToolsetTestElementsObject> ViaSubscript(NewObject<UObjectToolsetTestElementsObject>());
+			ViaElements->IntArray = { 10, 11 };
+			ViaSubscript->IntArray = { 10, 11 };
+			TestTrue(TEXT("SetElements"), UObjectToolset::SetElements(ViaElements.Get(), TEXT("IntArray"), TEXT("{\"1\": 21}")));
+			TestTrue(TEXT("SetProperties"), UObjectToolset::SetProperties(ViaSubscript.Get(), TEXT("{\"IntArray[1]\": 21}")));
+			TestEqual(TEXT("Same array"), ViaElements->IntArray, ViaSubscript->IntArray);
+			TestEqual(TEXT("Same changes"), ViaElements->RecordedChanges, ViaSubscript->RecordedChanges);
+		});
+	});
+
 	Describe(TEXT("SearchSubclasses"), [this]()
 	{
 		It(TEXT("finds subclasses of a base class"), [this]()

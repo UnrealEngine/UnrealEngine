@@ -91,8 +91,8 @@ public:
 	 * @param Instance The object with the property.
 	 * @param Values A JSON formatted string of the properties to set and their values. Keys may
 	 *        be names or dotted paths, such as {"BodyInstance.MassInKgOverride": 2.0} or
-	 *        {"OverrideMaterials[0]": ...}. A subscript addresses an existing element; set the
-	 *        whole container to add or remove elements. For an instanced sub-object property
+	 *        {"OverrideMaterials[0]": ...}. A subscript addresses an existing element. To add or remove
+	 *        elements, call AddElements or RemoveElements. For an instanced sub-object property
 	 *        that already has a value, its fields can be set directly with no extra wrapping. To
 	 *        point it at a different existing object or a new instance of another class instead,
 	 *        wrap the fields as {"refPath": ..., <fields>} naming that object's path or a class.
@@ -106,6 +106,46 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")
 	static bool SetProperties(UObject* Instance, const FString& Values, bool bOverrideUnchangedValues = false);
+
+	/**
+	 * Sets elements an array or a map property already holds, each as an edit of its row in the editor.
+	 * @param Instance The object with the property.
+	 * @param Property The name or dotted path of the array or map, such as "Waypoints" or "Config.Items".
+	 * @param Values A JSON formatted object of the values to set, keyed by index for an array, such as {"0": {"Name": "C"}}, and for
+	 *        a map by key as GetProperties writes it, such as {"A": 3}. A struct or sub-object element keeps the fields left out.
+	 *        Nothing is set when one names no element.
+	 * @param bOverrideUnchangedValues As for SetProperties.
+	 * @return True if every element was set. False with nothing set when a key names no element,
+	 *         and with the other elements still set when a value is refused.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")
+	static bool SetElements(UObject* Instance, const FString& Property, const FString& Values, bool bOverrideUnchangedValues = false);
+
+	/**
+	 * Adds elements to an array, set or map property. A set skips a value it already holds. A map refuses a key it already holds (use SetElements).
+	 * @param Instance The object with the property.
+	 * @param Property The name or dotted path of the array, set or map, such as "Waypoints" or "Config.Items".
+	 * @param Values A JSON formatted array of the elements to add, such as [{"Name": "C"}]. For a map, a JSON formatted object of
+	 *        the entries to add, such as {"C": 3}. Nothing is added when one is refused.
+	 * @param Index Where to insert the first element in an array, the others following it. -1 appends, and is required for a set
+	 *        or a map.
+	 * @return The index each element was added at, in order, with -1 for a value the set already held. Empty if nothing was added.
+	 *         For a set or a map the index is a position no tool takes: remove such an element by value or by key.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")
+	static TArray<int32> AddElements(UObject* Instance, const FString& Property, const FString& Values, int32 Index = -1);
+
+	/**
+	 * Removes elements from an array, set or map property, each as the editor's delete button removes one.
+	 * @param Instance The object with the property.
+	 * @param Property The name or dotted path of the array, set or map.
+	 * @param Elements A JSON formatted array. For an array, the indices of the elements to remove as they are before the call,
+	 *        never their values, such as [0, 2]. For a set, their values, and for a map their keys as GetProperties writes them,
+	 *        such as ["A", "B"]. Nothing is removed when one names no element.
+	 * @return True if every element was removed. False otherwise.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")
+	static bool RemoveElements(UObject* Instance, const FString& Property, const FString& Elements);
 
 	/**
 	 * Resets properties on an object to the values of its template: the parent Blueprint's defaults for a Blueprint, the

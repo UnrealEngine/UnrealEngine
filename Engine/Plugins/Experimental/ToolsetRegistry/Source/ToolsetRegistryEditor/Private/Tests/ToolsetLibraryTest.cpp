@@ -6193,6 +6193,448 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("SetObjectPropertyElements"), [this]()
+	{
+		It(TEXT("writes one array element without touching its siblings"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(3);
+			Object->OuterArray[0].InnerItems = {1};
+			Object->OuterArray[2].InnerItems = {3};
+
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectPropertyElements(
+				Object, TEXT("OuterArray"), TEXT(R"json({"1": {"InnerItems": [9, 9]}})json")));
+
+			TestEqual(TEXT("target written"), Object->OuterArray[1].InnerItems, TArray<int32>({9, 9}));
+			TestEqual(TEXT("sibling 0 untouched"), Object->OuterArray[0].InnerItems, TArray<int32>({1}));
+			TestEqual(TEXT("sibling 2 untouched"), Object->OuterArray[2].InnerItems, TArray<int32>({3}));
+		});
+
+		It(TEXT("emits a notification carrying the element index"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			Object->ResetNotifications();
+
+			UToolsetLibrary::SetObjectPropertyElements(
+				Object, TEXT("OuterArray"), TEXT(R"json({"1": {"InnerItems": [4]}})json"));
+
+			if (TestTrue(TEXT("notified"), Object->RecordedNotifications.Num() > 0))
+			{
+				const FRecordedChangeEvent& Event = Object->RecordedNotifications.Last();
+				TestEqual(TEXT("member property"), Event.MemberPropertyName, FString(TEXT("OuterArray")));
+				const int32* Index = Event.ElementIndices.Find(TEXT("OuterArray"));
+				if (TestNotNull(TEXT("element index recorded"), Index))
+				{
+					TestEqual(TEXT("element index"), *Index, 1);
+				}
+			}
+		});
+
+		It(TEXT("writes a map value by key"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->StructMap.Add(TEXT("Alpha"), FToolsetLibraryInnerStruct());
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectPropertyElements(
+				Object, TEXT("StructMap"), TEXT(R"json({"Alpha": {"InnerItems": [1, 2]}})json")));
+			TestEqual(TEXT("written"), Object->StructMap.FindRef(TEXT("Alpha")).InnerItems, TArray<int32>({1, 2}));
+		});
+
+		It(TEXT("emits one ArrayAdd with the outer and inner indices when the array of an element grows"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.AddDefaulted();
+			Object->OuterArray[0].InnerItems = {1, 2, 3};
+
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("OuterArray"), TEXT(R"json({"0": {"InnerItems": [1, 2, 3, 4]}})json")));
+
+			TestEqual(TEXT("inner array grown"), Object->OuterArray[0].InnerItems, TArray<int32>({1, 2, 3, 4}));
+			if (TestEqual(TEXT("one notification"), Object->RecordedNotifications.Num(), 1))
+			{
+				const FRecordedChangeEvent& Event = Object->RecordedNotifications[0];
+				TestEqual(TEXT("ArrayAdd"), Event.ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("active property"), Event.ActivePropertyName, FString(TEXT("InnerItems")));
+				TestEqual(TEXT("member property"), Event.MemberPropertyName, FString(TEXT("OuterArray")));
+				const int32* OuterIndex = Event.ElementIndices.Find(TEXT("OuterArray"));
+				TestTrue(TEXT("outer index"), OuterIndex != nullptr && *OuterIndex == 0);
+				TestEqual(TEXT("inner index"), Event.ElementIndices.FindRef(TEXT("InnerItems")), 3);
+			}
+		});
+
+		It(TEXT("reports an unmatched nested field of an element"), [this]()
+		{
+			// The element resolves clean, so the failure only surfaces once the import recurses into
+			// the element struct's own fields.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.AddDefaulted();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectPropertyElements(
+					Object, TEXT("OuterArray"), TEXT(R"json({"0": {"innerItems": [5], "bogus": 9}})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the struct and field, got: %s"), *Exception),
+				Exception.Contains(TEXT("no such field on ToolsetLibraryInnerStruct: 'OuterArray[0].bogus'")));
+		});
+
+		It(TEXT("sets nothing when one index names no element"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->OuterArray.SetNum(2);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("refused"), UToolsetLibrary::SetObjectPropertyElements(
+					Object, TEXT("OuterArray"), TEXT(R"json({"1": {"InnerItems": [4, 5]}, "7": {"InnerItems": [1]}})json")));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("states the number of elements"), Exception.Contains(TEXT("has 2 elements, so it has no element at index 7")));
+			TestEqual(TEXT("array not grown"), Object->OuterArray.Num(), 2);
+			TestTrue(TEXT("element named before it not written"), Object->OuterArray.IsValidIndex(1) && Object->OuterArray[1].InnerItems.IsEmpty());
+			TestEqual(TEXT("no notifications"), Object->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("sets nothing when one key names no entry of a map, and refuses a key that is not an index for an array"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("A"), 1);
+			Object->IntArray = {1, 2};
+			FToolCallExceptionHandler MapExceptionHandler;
+			MapExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("map refused"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("IntMap"), TEXT(R"json({"A": 5, "Z": 6})json")));
+			});
+			TestTrue(TEXT("names the missing key"), MapExceptionHandler.GetException().Contains(TEXT("has no entry with the key 'Z'")));
+			TestEqual(TEXT("held entry not written"), Object->IntMap[TEXT("A")], 1);
+
+			FToolCallExceptionHandler ArrayExceptionHandler;
+			ArrayExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("array refused"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("IntArray"), TEXT(R"json({"first": 5})json")));
+			});
+			TestTrue(TEXT("names the index"), ArrayExceptionHandler.GetException().Contains(TEXT("keyed by the index of its element")));
+			TestEqual(TEXT("array not written"), Object->IntArray, TArray<int32>({1, 2}));
+			TestEqual(TEXT("no notifications"), Object->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("refuses a set, and a property that is not a container"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntSet.Append({1, 2});
+			FToolCallExceptionHandler SetExceptionHandler;
+			SetExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("set refused"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("IntSet"), TEXT(R"json({"0": 5})json")));
+			});
+			TestTrue(TEXT("names the tools that change a set"), SetExceptionHandler.GetException().Contains(TEXT("RemoveElements")) && SetExceptionHandler.GetException().Contains(TEXT("AddElements")));
+			TestTrue(TEXT("set not written"), Object->IntSet.Num() == 2 && Object->IntSet.Contains(1) && Object->IntSet.Contains(2));
+
+			FToolCallExceptionHandler ScalarExceptionHandler;
+			ScalarExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("scalar refused"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("FloatField"), TEXT(R"json({"0": 5})json")));
+			});
+			TestTrue(TEXT("names SetProperties"), ScalarExceptionHandler.GetException().Contains(TEXT("is not an array or a map, set its value with SetProperties")));
+		});
+
+		It(TEXT("sets the other elements when the value of one is refused"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntArray = {1, 2, 3};
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("reports failure"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("IntArray"), TEXT(R"json({"0": {}, "2": 9})json")));
+			});
+			TestTrue(TEXT("names the refused element"), ExceptionHandler.GetException().Contains(TEXT("IntArray[0]")));
+			TestEqual(TEXT("other element written"), Object->IntArray, TArray<int32>({1, 2, 9}));
+		});
+
+		It(TEXT("rejects a JSON array value written to one element of a fixed-size array"), [this]()
+		{
+			// FixedArray is int32[4], so index 3 is the in-bounds neighbor an unguarded write would
+			// reach: LeafAddress is already offset to element 2, and the converter would treat it as
+			// a fresh base and stride from there.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->FixedArray[2] = 20;
+			Object->FixedArray[3] = 30;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectPropertyElements(
+					Object, TEXT("FixedArray"), TEXT(R"json({"2": [7, 8]})json"));
+			});
+			TestTrue(TEXT("names the key"),
+				ExceptionHandler.GetException().Contains(TEXT("FixedArray[2]")));
+			TestEqual(TEXT("target element unchanged"), Object->FixedArray[2], 20);
+			TestEqual(TEXT("neighbour element untouched"), Object->FixedArray[3], 30);
+		});
+
+		It(TEXT("writes one element of a fixed-size array"), [this]()
+		{
+			// The scalar case the guard above declares safe, so it has to land, and land only on the
+			// one index, since LeafAddress is already offset to it.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->FixedArray[2] = 20;
+			Object->FixedArray[3] = 30;
+			TestTrue(TEXT("set"), UToolsetLibrary::SetObjectPropertyElements(
+				Object, TEXT("FixedArray"), TEXT(R"json({"2": 7})json")));
+			TestEqual(TEXT("target element written"), Object->FixedArray[2], 7);
+			TestEqual(TEXT("neighbour element untouched"), Object->FixedArray[3], 30);
+		});
+
+		It(TEXT("gates the top-level segment before resolving the path"), [this]()
+		{
+			// An implementation that resolved first and gated the
+			// result would answer a caller who may not write HiddenProperty at all with the
+			// resolver's diagnosis - naming its C++ type and that it is no container - where
+			// {"hiddenProperty": ...} discloses only the opaque refusal.
+			UToolsetJsonTestObject* Object = NewObject<UToolsetJsonTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object]()
+			{
+				UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("hiddenProperty[0]"), TEXT(R"json({"0": 1})json"));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("refused by the access gate"),
+				Exception.Contains(TEXT("is not marked for Blueprint or editor access")));
+			TestFalse(TEXT("does not leak the property's type"), Exception.Contains(TEXT("bool")));
+			TestFalse(TEXT("does not leak the subscript-support wording"),
+				Exception.Contains(TEXT("does not support")));
+			TestFalse(TEXT("does not leak occupancy"), Exception.Contains(TEXT("out of range")));
+		});
+
+		It(TEXT("refuses an unchanged element of a property its EditCondition disables"), [this]()
+		{
+			UToolsetEditCondTestObject* Object = NewObject<UToolsetEditCondTestObject>();
+			Object->bGateEnabled = false;
+			Object->GatedArray = {1, 2, 3};
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestFalse(TEXT("refused"), UToolsetLibrary::SetObjectPropertyElements(Object, TEXT("GatedArray"), TEXT(R"json({"1": 2})json")));
+			});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("names the EditCondition, got: %s"), *Exception), Exception.Contains(TEXT("EditCondition")));
+			TestEqual(TEXT("array kept"), Object->GatedArray, TArray<int32>({1, 2, 3}));
+		});
+	});
+
+	Describe(TEXT("AddObjectPropertyElements"), [this]()
+	{
+		It(TEXT("adds a struct element with the fields left out at their defaults, as one ArrayAdd"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->NestedStructArray.AddDefaulted();
+			Object->NestedStructArray[0].Name = TEXT("A");
+			Object->NestedStructArray[0].Inner.Items = {1};
+
+			TestEqual(TEXT("index of the added element"), UToolsetLibrary::AddObjectPropertyElements(Object, TEXT("NestedStructArray"), TEXT(R"json([{"Inner": {"Items": [2]}}])json")), TArray<int32>{1});
+			if (TestEqual(TEXT("one element added"), Object->NestedStructArray.Num(), 2))
+			{
+				TestTrue(TEXT("existing element untouched"), Object->NestedStructArray[0].Name == TEXT("A") && Object->NestedStructArray[0].Inner.Items == TArray<int32>({1}));
+				TestEqual(TEXT("given field written"), Object->NestedStructArray[1].Inner.Items, TArray<int32>({2}));
+				TestTrue(TEXT("fields left out at their defaults"), Object->NestedStructArray[1].Name.IsEmpty() && Object->NestedStructArray[1].Inner.Name.IsEmpty());
+			}
+			if (TestEqual(TEXT("one notification"), Object->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayAdd"), Object->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("at the index of the element"), Object->RecordedNotifications[0].ElementIndices.FindRef(TEXT("NestedStructArray")), 1);
+			}
+		});
+	});
+
+	Describe(TEXT("AddObjectPropertyElements and RemoveObjectPropertyElements on instanced sub-objects"), [this]()
+	{
+		auto CountLiveSubObjects = [](const UObject* Owner)
+		{
+			int32 LiveSubObjectCount = 0;
+			ForEachObjectWithOuter(Owner, [&LiveSubObjectCount](UObject* Object)
+			{
+				LiveSubObjectCount += IsValid(Object) && Object->IsA<UToolsetInstancedTestObject>() ? 1 : 0;
+			});
+			return LiveSubObjectCount;
+		};
+
+		It(TEXT("adds a new sub-object to an instanced array as one ArrayAdd, keeping the existing one."), [this, CountLiveSubObjects]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedArray = {First};
+
+			const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s", "value": 7}])json"), *UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			TestEqual(TEXT("index of the added element"), UToolsetLibrary::AddObjectPropertyElements(Owner, TEXT("InstancedArray"), Json), TArray<int32>{1});
+			if (TestEqual(TEXT("one element added"), Owner->InstancedArray.Num(), 2))
+			{
+				TestTrue(TEXT("existing sub-object kept"), Owner->InstancedArray[0] == First);
+				TestTrue(TEXT("new sub-object created under the owner"), Owner->InstancedArray[1] && Owner->InstancedArray[1] != First && Owner->InstancedArray[1]->IsIn(Owner));
+				TestEqual(TEXT("new sub-object's field written"), Owner->InstancedArray[1] ? Owner->InstancedArray[1]->Value : 0, 7);
+			}
+			TestEqual(TEXT("existing sub-object not notified"), First->RecordedNotifications.Num(), 0);
+			if (TestEqual(TEXT("owner notified once"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayAdd"), Owner->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("at the index of the element"), Owner->RecordedNotifications[0].ElementIndices.FindRef(TEXT("InstancedArray")), 1);
+			}
+			TestEqual(TEXT("one live sub-object per element"), CountLiveSubObjects(Owner), 2);
+		});
+
+		It(TEXT("leaves no sub-object behind when an add is refused after its value was converted."), [this, CountLiveSubObjects]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedArray = {First};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s", "value": 7}])json"), *UToolsetInstancedTestObject::StaticClass()->GetPathName());
+				TestEqual(TEXT("no index returned"), UToolsetLibrary::AddObjectPropertyElements(Owner, TEXT("InstancedArray"), Json, 5).Num(), 0);
+			});
+			TestTrue(TEXT("names the range"), ExceptionHandler.GetException().Contains(TEXT("has 1 elements")));
+			TestEqual(TEXT("array unchanged"), Owner->InstancedArray.Num(), 1);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("created sub-object not left alive"), CountLiveSubObjects(Owner), 1);
+		});
+
+		It(TEXT("refuses to add an existing sub-object given with fields, and adds it by reference alone."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Other = NewObject<UToolsetInstancedTestObject>(Owner);
+			Other->Value = 2;
+			Owner->InstancedArray = {First};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner, Other]()
+			{
+				const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s", "value": 9}])json"), *Other->GetPathName());
+				TestEqual(TEXT("no index returned"), UToolsetLibrary::AddObjectPropertyElements(Owner, TEXT("InstancedArray"), Json).Num(), 0);
+			});
+			TestTrue(TEXT("says the sub-object already exists"), ExceptionHandler.GetException().Contains(TEXT("a sub-object that already exists")));
+			TestEqual(TEXT("array unchanged"), Owner->InstancedArray.Num(), 1);
+			TestEqual(TEXT("named sub-object untouched"), Other->Value, 2);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+
+			const FString ReferenceJson = FString::Printf(TEXT(R"json([{"refPath": "%s"}])json"), *Other->GetPathName());
+			TestEqual(TEXT("index of the added element"), UToolsetLibrary::AddObjectPropertyElements(Owner, TEXT("InstancedArray"), ReferenceJson), TArray<int32>{1});
+			TestTrue(TEXT("element added by reference"), Owner->InstancedArray.Num() == 2 && Owner->InstancedArray[1] == Other);
+			TestEqual(TEXT("named sub-object still untouched"), Other->Value, 2);
+		});
+
+		It(TEXT("removes an element of an instanced array as one ArrayRemove, leaving the other sub-object in place."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Second = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedArray = {First, Second};
+
+			TestTrue(TEXT("Remove succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Owner, TEXT("InstancedArray"), TEXT("[0]")));
+			TestTrue(TEXT("other element kept"), Owner->InstancedArray.Num() == 1 && Owner->InstancedArray[0] == Second);
+			TestEqual(TEXT("kept sub-object not notified"), Second->RecordedNotifications.Num(), 0);
+			if (TestEqual(TEXT("owner notified once"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayRemove"), Owner->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayRemove);
+				const int32* RemovedIndex = Owner->RecordedNotifications[0].ElementIndices.Find(TEXT("InstancedArray"));
+				TestTrue(TEXT("at the index of the element"), RemovedIndex && *RemovedIndex == 0);
+			}
+		});
+
+		It(TEXT("adds to and removes from an instanced array with the overridable logic flag, as one ArrayAdd and one ArrayRemove with their index."), [this, CountLiveSubObjects]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->OverridableInstancedArray = {First};
+
+			const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s", "value": 7}])json"), *UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			TestEqual(TEXT("index of the added element"), UToolsetLibrary::AddObjectPropertyElements(Owner, TEXT("OverridableInstancedArray"), Json), TArray<int32>{1});
+			if (TestEqual(TEXT("one element added"), Owner->OverridableInstancedArray.Num(), 2))
+			{
+				TestTrue(TEXT("existing sub-object kept"), Owner->OverridableInstancedArray[0] == First);
+				TestEqual(TEXT("new sub-object's field written"), Owner->OverridableInstancedArray[1] ? Owner->OverridableInstancedArray[1]->Value : 0, 7);
+			}
+			if (TestEqual(TEXT("owner notified once for the add"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayAdd"), Owner->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("at the index of the added element"), Owner->RecordedNotifications[0].ElementIndices.FindRef(TEXT("OverridableInstancedArray")), 1);
+			}
+			TestEqual(TEXT("one live sub-object per element"), CountLiveSubObjects(Owner), 2);
+
+			Owner->RecordedNotifications.Reset();
+			TestTrue(TEXT("Remove succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Owner, TEXT("OverridableInstancedArray"), TEXT("[0]")));
+			TestTrue(TEXT("other element kept"), Owner->OverridableInstancedArray.Num() == 1 && Owner->OverridableInstancedArray[0] != First);
+			if (TestEqual(TEXT("owner notified once for the removal"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayRemove"), Owner->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayRemove);
+				const int32* RemovedIndex = Owner->RecordedNotifications[0].ElementIndices.Find(TEXT("OverridableInstancedArray"));
+				TestTrue(TEXT("at the index of the removed element"), RemovedIndex && *RemovedIndex == 0);
+			}
+		});
+
+		It(TEXT("records on a prefab instance an added sub-object, nothing once it is removed again, and the removal of an inherited one."), [this]()
+		{
+			// The archetype of the instance is cached the way a prefab instance's is, so its sub-object has the template's for archetype.
+			UToolsetInstancedOwnerTestObject* Template = NewObject<UToolsetInstancedOwnerTestObject>(GetTransientPackage(), NAME_None, RF_ArchetypeObject);
+			UToolsetInstancedTestObject* TemplateSubObject = NewObject<UToolsetInstancedTestObject>(Template, TEXT("Sub"), RF_ArchetypeObject);
+			Template->OverridableInstancedArray = {TemplateSubObject};
+			UToolsetInstancedOwnerTestObject* Instance = NewObject<UToolsetInstancedOwnerTestObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template);
+			FEditorCacheArchetypeManager& ArchetypeCache = FEditorCacheArchetypeManager::Get();
+			ArchetypeCache.CacheArchetype(Instance, Template);
+			ON_SCOPE_EXIT
+			{
+				ArchetypeCache.ResetCacheArchetype(Instance);
+			};
+			UToolsetInstancedTestObject* Inherited = Instance->OverridableInstancedArray.Num() == 1 ? Instance->OverridableInstancedArray[0].Get() : nullptr;
+			if (Inherited == nullptr)
+			{
+				AddError(TEXT("The instance did not get one sub-object from its template"));
+				return;
+			}
+			if (!TestTrue(TEXT("inherited sub-object has the template's for archetype"), Inherited != TemplateSubObject && Inherited->GetArchetype() == TemplateSubObject))
+			{
+				return;
+			}
+			FOverridableManager::Get().Enable(Instance);
+
+			const FArrayProperty* ArrayProperty = FindFieldChecked<FArrayProperty>(UToolsetInstancedOwnerTestObject::StaticClass(), FName(TEXT("OverridableInstancedArray")));
+			auto GetElementOperation = [Instance, ArrayProperty](int32 Index)
+			{
+				FPropertyVisitorPath ElementPath;
+				ElementPath.Push(FPropertyVisitorInfo(ArrayProperty, Index, EPropertyVisitorInfoType::ContainerIndex));
+				return FOverridableManager::Get().GetOverriddenPropertyOperation(Instance, ElementPath);
+			};
+			TestTrue(TEXT("no record before the add"), GetOverrideOperation(Instance, {TEXT("OverridableInstancedArray")}) == EOverriddenPropertyOperation::None);
+
+			const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s", "value": 7}])json"), *UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			TestEqual(TEXT("index of the added element"), UToolsetLibrary::AddObjectPropertyElements(Instance, TEXT("OverridableInstancedArray"), Json), TArray<int32>{1});
+			TestTrue(TEXT("added sub-object recorded as an add"), GetElementOperation(1) == EOverriddenPropertyOperation::Add);
+			TestTrue(TEXT("inherited sub-object not recorded as an add"), GetElementOperation(0) != EOverriddenPropertyOperation::Add);
+
+			TestTrue(TEXT("Remove of the added element succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Instance, TEXT("OverridableInstancedArray"), TEXT("[1]")));
+			TestTrue(TEXT("an add then its removal leaves no record"), GetOverrideOperation(Instance, {TEXT("OverridableInstancedArray")}) == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("Remove of the inherited element succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Instance, TEXT("OverridableInstancedArray"), TEXT("[0]")));
+			TestTrue(TEXT("removal of the inherited sub-object recorded"), GetOverrideOperation(Instance, {TEXT("OverridableInstancedArray")}) == EOverriddenPropertyOperation::Modified);
+		});
+
+		It(TEXT("removes an element of an instanced set and leaves alone a sub-object its owner creates when notified."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Second = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedSet.Add(First);
+			Owner->InstancedSet.Add(Second);
+			Owner->bCreatesSubObjectWhenNotified = true;
+
+			const FString Json = FString::Printf(TEXT(R"json([{"refPath": "%s"}])json"), *First->GetPathName());
+			TestTrue(TEXT("Remove succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Owner, TEXT("InstancedSet"), Json));
+			TestTrue(TEXT("other element kept"), Owner->InstancedSet.Num() == 1 && Owner->InstancedSet.Contains(Second));
+			TestTrue(TEXT("sub-object the owner created is live"), IsValid(Owner->SubObjectCreatedWhenNotified));
+		});
+	});
+
 	Describe(TEXT("ResetObjectProperties"), [this]()
 	{
 		It(TEXT("restores the archetype's value and clears the override recorded on it."), [this]()
@@ -7229,6 +7671,41 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 
 			UToolsetLibrary::UndoTransaction();
 			TestEqual(TEXT("Undo restored the applied key"), TestObject->StructProperty.X, 0.0);
+		});
+	});
+
+	Describe("Containers", [this]
+	{
+		It("records one undo step for AddObjectPropertyElements with two elements, which undo reverts", [this]
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+			Obj->IntArray = {1};
+
+			TestEqual(TEXT("Indices"), UToolsetLibrary::AddObjectPropertyElements(Obj, TEXT("IntArray"), TEXT("[2, 3]")), TArray<int32>{1, 2});
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+
+			UToolsetLibrary::UndoTransaction();
+			TestEqual(TEXT("Undo restored the array"), Obj->IntArray, TArray<int32>{1});
+		});
+
+		It("records no undo step for a refused RemoveObjectPropertyElements, and one for a removal, which undo reverts", [this]
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+			Obj->IntArray = {1, 2, 3};
+
+			UE::ToolsetRegistry::FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Index past the end refused"), UToolsetLibrary::RemoveObjectPropertyElements(Obj, TEXT("IntArray"), TEXT("[7]")));
+			});
+			TestEqual(TEXT("No undo step"), UToolsetLibrary::GetActiveUndoCount(), 0);
+
+			TestTrue(TEXT("Remove succeeded"), UToolsetLibrary::RemoveObjectPropertyElements(Obj, TEXT("IntArray"), TEXT("[0, 2]")));
+			TestEqual(TEXT("Array after the removal"), Obj->IntArray, TArray<int32>{2});
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+
+			UToolsetLibrary::UndoTransaction();
+			TestEqual(TEXT("Undo restored the array"), Obj->IntArray, TArray<int32>{1, 2, 3});
 		});
 	});
 

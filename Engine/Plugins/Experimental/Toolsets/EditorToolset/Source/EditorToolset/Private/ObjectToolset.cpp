@@ -106,6 +106,38 @@ bool UObjectToolset::ResetProperties(UObject* Instance, const TArray<FName>& Pro
 	return UToolsetLibrary::ResetObjectProperties(Object, Properties);
 }
 
+bool UObjectToolset::SetElements(UObject* Instance, const FString& Property, const FString& Values, bool bOverrideUnchangedValues)
+{
+	UObject* Object = RequireEditableInstance(Instance);
+	if (!Object)
+	{
+		return false;
+	}
+	const ESetObjectPropertiesFlags Flags =
+		bOverrideUnchangedValues ? ESetObjectPropertiesFlags::OverrideUnchangedValues : ESetObjectPropertiesFlags::None;
+	return UToolsetLibrary::SetObjectPropertyElements(Object, Property, Values, Flags);
+}
+
+TArray<int32> UObjectToolset::AddElements(UObject* Instance, const FString& Property, const FString& Values, int32 Index)
+{
+	UObject* Object = RequireEditableInstance(Instance);
+	if (!Object)
+	{
+		return {};
+	}
+	return UToolsetLibrary::AddObjectPropertyElements(Object, Property, Values, Index);
+}
+
+bool UObjectToolset::RemoveElements(UObject* Instance, const FString& Property, const FString& Elements)
+{
+	UObject* Object = RequireEditableInstance(Instance);
+	if (!Object)
+	{
+		return false;
+	}
+	return UToolsetLibrary::RemoveObjectPropertyElements(Object, Property, Elements);
+}
+
 UObject* UObjectToolset::GetInstanceObject(UObject* Instance)
 {
 	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Instance))

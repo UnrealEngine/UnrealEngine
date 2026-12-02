@@ -2,6 +2,7 @@
 
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
+#include "Algo/AllOf.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetScriptingUtils.h"
@@ -11,6 +12,7 @@
 #include "IAssetTools.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Templates/ValueOrError.h"
@@ -43,6 +45,7 @@
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibraryImpl.h"
+#include "ToolsetRegistry/ToolsetPropertyContainerElements.h"
 #include "ToolsetRegistry/ToolsetPropertyListing.h"
 #include "ToolsetRegistry/ToolsetPropertyPath.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
@@ -52,22 +55,28 @@
 
 namespace UE::ToolsetRegistry::Internal
 {
+	// ToolName followed by Separator, or nothing for an empty ToolName.
+	FString MakeToolNamePrefix(const TCHAR* ToolName, const TCHAR* Separator)
+	{
+		return FCString::Strlen(ToolName) > 0 ? FString(ToolName) + Separator : FString();
+	}
+
 	// Raises the shared script error for an entry point handed an object that has been destroyed.
 	void RaiseDestroyedError(const TCHAR* ToolName, const UObject* Object)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("%s: '%s' has been destroyed; query for a current one instead of reusing this reference."),
-			ToolName, *Object->GetPathName()));
+			TEXT("%s'%s' has been destroyed; query for a current one instead of reusing this reference."),
+			*MakeToolNamePrefix(ToolName, TEXT(": ")), *Object->GetPathName()));
 	}
 
 	// Names the ChildActorTemplate so a refused caller has a supported route to take.
 	void RaiseChildActorError(const TCHAR* ToolName, const UObject* Object)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("%s: '%s' belongs to a child actor; per-instance edits are disabled by ")
+			TEXT("%s'%s' belongs to a child actor; per-instance edits are disabled by ")
 			TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties and would not persist. Set the ")
 			TEXT("property on the owning ChildActorComponent's ChildActorTemplate instead."),
-			ToolName, *Object->GetPathName()));
+			*MakeToolNamePrefix(ToolName, TEXT(": ")), *Object->GetPathName()));
 	}
 
 	// For ArrayDim > 1 PropertyToJsonData always yields an array of exactly that many entries, read
@@ -187,9 +196,9 @@ namespace UE::ToolsetRegistry::Internal
 				if (Matcher.FindNext())
 				{
 					UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-						TEXT("%s on '%s' (%s): class '%s' is on the list ")
+						TEXT("%s'%s' (%s): class '%s' is on the list ")
 						TEXT("UToolsetRegistrySettings::SetObjectPropertiesBlockedClasses"),
-						ToolName, *Object->GetPathName(), *Object->GetClass()->GetName(), *ClassName));
+						*MakeToolNamePrefix(ToolName, TEXT(" on ")), *Object->GetPathName(), *Object->GetClass()->GetName(), *ClassName));
 					return false;
 				}
 			}
@@ -310,6 +319,134 @@ namespace UE::ToolsetRegistry::Internal
 	bool TryNormalizeVirtualPath(const FString& Path, FString& OutNormalizedPath)
 	{
 		return AssetScriptingUtils::TryConvertToInternalPath(Path, OutNormalizedPath);
+	}
+
+	void RaiseElementEditError(const UObject* Object, const FString& Error)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' (%s): %s"), *Object->GetPathName(), *Object->GetClass()->GetName(), *Error));
+	}
+
+	void RaiseElementEditError(const UObject* Object, const FString& Path, const FString& Error)
+	{
+		RaiseElementEditError(Object, FString::Printf(TEXT("'%s' %s"), *Path, *Error));
+	}
+
+	// Resolves Path on Object behind the gates SetObjectProperties applies to an object and to the leading property of a key.
+	// Unset once the refusal is raised.
+	TOptional<PropertyPath::FResolved> ResolveForElementEdit(UObject* Object, const FString& Path)
+	{
+		if (!Object)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Null object provided"));
+			return {};
+		}
+		if (!CheckCanEditObject(TEXT(""), Object))
+		{
+			return {};
+		}
+
+		const FProperty* LeadingProperty = FindLeadingProperty(Object->GetClass(), Path);
+		if (!LeadingProperty)
+		{
+			// The resolver says why the path does not parse, or which names are close to the one given.
+			const TValueOrError<PropertyPath::FResolved, FString> Unresolved = PropertyPath::ResolveOnObject(Object, Path, /*bForWrite=*/true);
+			if (Unresolved.HasError())
+			{
+				RaiseElementEditError(Object, Unresolved.GetError());
+			}
+			else
+			{
+				RaiseElementEditError(Object, Path, FString::Printf(TEXT("names no property of %s"), *Object->GetClass()->GetName()));
+			}
+			return {};
+		}
+		const TArray<FRegexPattern> PropertyBlockPatterns = CompilePatterns(GetDefault<UToolsetRegistrySettings>()->SetObjectPropertiesBlockedProperties);
+		if (const TValueOrError<void, FString> Gate = CheckCanSetPath(Object, LeadingProperty, PropertyBlockPatterns); Gate.HasError())
+		{
+			RaiseElementEditError(Object, Path, Gate.GetError());
+			return {};
+		}
+
+		TValueOrError<PropertyPath::FResolved, FString> Resolved = PropertyPath::ResolveOnObject(Object, Path, /*bForWrite=*/true);
+		if (Resolved.HasError())
+		{
+			RaiseElementEditError(Object, Path, Resolved.GetError());
+			return {};
+		}
+		return Resolved.StealValue();
+	}
+
+	// The value of each element ValuesJson names in the array, fixed-size array or map Container resolves to, keyed by element path,
+	// or why it names none, as a fragment to compose as "'<Path>' <error>". A map key is matched by the text of its JSON form.
+	TValueOrError<TSharedRef<FJsonObject>, FString> ResolveElementValues(UObject* Object, const PropertyPath::FResolved& Container, const FString& ValuesJson)
+	{
+		const FProperty* ContainerProperty = Container.LeafProperty;
+		const FMapProperty* MapProperty = CastField<FMapProperty>(ContainerProperty);
+		if (ContainerProperty->IsA<FSetProperty>())
+		{
+			return MakeError(FString(TEXT("is a set, whose elements have no index or key. Remove the element with RemoveElements and add the new one with AddElements")));
+		}
+		const bool bIsWholeFixedSizeArray = ContainerProperty->ArrayDim > 1 && Container.LeafStaticArrayIndex == INDEX_NONE;
+		if (!MapProperty && !ContainerProperty->IsA<FArrayProperty>() && !bIsWholeFixedSizeArray)
+		{
+			return MakeError(FString(TEXT("is not an array or a map, set its value with SetProperties")));
+		}
+		const TSharedPtr<FJsonObject> Values = JsonStringToJsonObject(ValuesJson);
+		if (!Values.IsValid())
+		{
+			return MakeError(FString(MapProperty ? 
+				TEXT("is a map, so it takes the values to set as a JSON object keyed by the keys GetProperties writes, such as {\"A\": 1}") : 
+				TEXT("is an array, so it takes the values to set as a JSON object keyed by index, such as {\"0\": 1}")));
+		}
+
+		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ContainerProperty);
+		const int32 NumElements = ArrayProperty ? FScriptArrayHelper(ArrayProperty, Container.LeafAddress).Num() : ContainerProperty->ArrayDim;
+		TArray<PropertyPath::FSegment> Segments = PropertyPath::Parse(Container.Path).StealValue();
+		PropertyPath::FSegment& Element = Segments.Last();
+		TSharedRef<FJsonObject> Elements = MakeShared<FJsonObject>();
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Entry : Values->Values)
+		{
+			const FString EntryKey(Entry.Key.ToView());
+			if (MapProperty)
+			{
+				const void* Key = FindMapKeyByJsonKey(MapProperty, Container.LeafAddress, EntryKey);
+				if (!Key)
+				{
+					return MakeError(DescribeMissingMapKeys(MapProperty, Container.LeafAddress, MakeArrayView(&EntryKey, 1)) + TEXT(". Add the entry with AddElements"));
+				}
+				Element.Subscript = PropertyPath::ESubscriptKind::Key;
+				Element.Key.Reset();
+				MapProperty->KeyProp->ExportTextItem_Direct(Element.Key, Key, nullptr, nullptr, PPF_None);
+			}
+			else if (!EntryKey.IsEmpty() && Algo::AllOf(EntryKey, [](TCHAR Character) { return FChar::IsDigit(Character); }))
+			{
+				// A key of more than 18 digits fits no integer, and is past the end of any array.
+				const int64 ElementIndex = EntryKey.Len() > 18 ? MAX_int64 : FCString::Atoi64(*EntryKey);
+				if (ElementIndex >= NumElements)
+				{
+					const bool bCanGrow = ArrayProperty && !ArrayProperty->HasAnyPropertyFlags(CPF_EditFixedSize);
+					return MakeError(FString::Printf(TEXT("has %d elements, so it has no element at index %s%s"), NumElements, *EntryKey, bCanGrow ? TEXT(". Add one with AddElements") : TEXT("")));
+				}
+				Element.Subscript = PropertyPath::ESubscriptKind::Index;
+				Element.Index = static_cast<int32>(ElementIndex);
+			}
+			else
+			{
+				return MakeError(FString::Printf(TEXT("is an array, so each value is keyed by the index of its element, such as {\"0\": 1}, not by \"%s\""), *EntryKey));
+			}
+			const FString ElementPath = PropertyPath::Render(Segments);
+			if (const TValueOrError<PropertyPath::FResolved, FString> Resolved = PropertyPath::ResolveOnObject(Object, ElementPath, /*bForWrite=*/true); Resolved.HasError())
+			{
+				return MakeError(Resolved.GetError());
+			}
+			// Two keys can name one element, as "0" and "00" do, and the second value would replace the first.
+			if (Elements->HasField(ElementPath))
+			{
+				return MakeError(FString::Printf(TEXT("is given two values for the same element, the second under the key \"%s\""), *EntryKey));
+			}
+			Elements->SetField(ElementPath, Entry.Value);
+		}
+		return MakeValue(MoveTemp(Elements));
 	}
 }
 
@@ -1175,6 +1312,66 @@ bool UToolsetLibrary::ResetObjectProperties(UObject* Object, const TArray<FName>
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("ResetObjectProperties on '%s' (%s): the following properties could not be reset:\n  - %s"),
 			*Object->GetPathName(), *Object->GetClass()->GetName(), *FString::Join(ErrorLines, TEXT("\n  - "))));
+		return false;
+	}
+	return true;
+}
+
+bool UToolsetLibrary::SetObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ValuesJson, ESetObjectPropertiesFlags Flags)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	const TOptional<PropertyPath::FResolved> Container = ResolveForElementEdit(Object, PropertyPath);
+	if (!Container.IsSet())
+	{
+		return false;
+	}
+	const TValueOrError<TSharedRef<FJsonObject>, FString> Elements = ResolveElementValues(Object, Container.GetValue(), ValuesJson);
+	if (Elements.HasError())
+	{
+		RaiseElementEditError(Object, PropertyPath, Elements.GetError());
+		return false;
+	}
+
+	// Each element is written as SetObjectProperties writes a key with a subscript.
+	return SetObjectProperties(Object, JsonToString(Elements.GetValue()), Flags);
+}
+
+TArray<int32> UToolsetLibrary::AddObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ValuesJson, int32 Index)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	const TOptional<PropertyPath::FResolved> Resolved = ResolveForElementEdit(Object, PropertyPath);
+	if (!Resolved.IsSet())
+	{
+		return {};
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("ToolsetLibrary", "AddObjectPropertyElements", "Add Elements"));
+	TValueOrError<TArray<int32>, FString> Added = AddElementsFromJson(Object, Resolved.GetValue(), JsonStringToJsonValue(ValuesJson), Index);
+	if (Added.HasError())
+	{
+		RaiseElementEditError(Object, PropertyPath, Added.GetError());
+		return {};
+	}
+	return Added.StealValue();
+}
+
+bool UToolsetLibrary::RemoveObjectPropertyElements(UObject* Object, const FString& PropertyPath, const FString& ElementsJson)
+{
+	using namespace UE::ToolsetRegistry::Internal;
+
+	const TOptional<PropertyPath::FResolved> Resolved = ResolveForElementEdit(Object, PropertyPath);
+	if (!Resolved.IsSet())
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("ToolsetLibrary", "RemoveObjectPropertyElements", "Remove Elements"));
+	const TValueOrError<void, FString> Removed = RemoveElementsFromJson(Object, Resolved.GetValue(), JsonStringToJsonValue(ElementsJson));
+	if (Removed.HasError())
+	{
+		RaiseElementEditError(Object, PropertyPath, Removed.GetError());
 		return false;
 	}
 	return true;

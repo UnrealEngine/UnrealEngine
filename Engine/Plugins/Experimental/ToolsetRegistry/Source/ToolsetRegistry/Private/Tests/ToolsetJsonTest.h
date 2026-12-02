@@ -473,6 +473,9 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
 	TArray<TObjectPtr<UToolsetInstancedTestObject>> InstancedArray;
 
+	UPROPERTY(EditAnywhere, Instanced, ExperimentalOverridableLogic, Category="ToolsetTest")
+	TArray<TObjectPtr<UToolsetInstancedTestObject>> OverridableInstancedArray;
+
 	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
 	TMap<FString, TObjectPtr<UToolsetInstancedTestObject>> InstancedMap;
 
@@ -481,6 +484,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	TArray<FToolsetInstancedHolderTestStruct> HolderArray;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TSet<TObjectPtr<UToolsetInstancedTestObject>> InstancedSet;
 
 	UPROPERTY(EditAnywhere, Category="ToolsetTest")
 	bool bGatedHolderEnabled = false;
@@ -498,6 +504,12 @@ public:
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */
 	TArray<FString> RecordedPreChanges;
+
+	/** Creates a sub-object, kept in SubObjectCreatedWhenNotified, each time the object is notified of a change. */
+	bool bCreatesSubObjectWhenNotified = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UToolsetInstancedTestObject> SubObjectCreatedWhenNotified;
 
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;

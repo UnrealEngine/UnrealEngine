@@ -22,6 +22,7 @@
 #include "UObject/UnrealType.h"
 
 #include "Kismet/KismetSystemLibrary.h"
+#include "ToolsetRegistry/CreatedSubObjectsScope.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetPropertyListing.h"
@@ -342,6 +343,12 @@ int32 FindMapLogicalIndexByKeyString(
 		}
 	}
 	return INDEX_NONE;
+}
+
+const void* FindMapKeyByJsonKey(const FMapProperty* MapProp, void* MapMemory, const FString& JsonKey)
+{
+	const int32 LogicalIndex = FindMapLogicalIndexByKeyString(MapProp, MapMemory, JsonKey);
+	return LogicalIndex != INDEX_NONE ? FScriptMapHelper(MapProp, MapMemory).FindNthKeyPtr(LogicalIndex) : nullptr;
 }
 
 // Returns false for struct types that use a custom JSON format not mapping field-name → FProperty.
@@ -718,12 +725,7 @@ EJsonConversion ConvertJsonAside(
 	}
 
 	// The converter outers every sub-object it creates to Ctx.Object, so the ones new since this snapshot are its.
-	const bool bMayCreateSubObjects = Property->ContainsInstancedObjectProperty() && Ctx.Object;
-	TSet<UObject*> SubObjectsBefore;
-	if (bMayCreateSubObjects)
-	{
-		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject) { SubObjectsBefore.Add(SubObject); }, EGetObjectsFlags::None);
-	}
+	FCreatedSubObjectsScope CreatedSubObjects(Property->ContainsInstancedObjectProperty() ? Ctx.Object : nullptr);
 
 	TArray<FJsonImportDiagnostic> Diagnostics;
 	bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds);
@@ -748,15 +750,9 @@ EJsonConversion ConvertJsonAside(
 	}
 
 	const EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed : Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
-	if (bMayCreateSubObjects && Result != EJsonConversion::Changed)
+	if (Result == EJsonConversion::Changed)
 	{
-		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject)
-		{
-			if (!SubObjectsBefore.Contains(SubObject))
-			{
-				SubObject->MarkAsGarbage();
-			}
-		}, EGetObjectsFlags::None);
+		CreatedSubObjects.Keep();
 	}
 	return Result;
 }
