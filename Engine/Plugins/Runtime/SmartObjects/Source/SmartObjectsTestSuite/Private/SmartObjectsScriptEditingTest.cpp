@@ -235,18 +235,22 @@ bool FSmartObjectsScriptEditingEntryPointsTest::RunTest(const FString& Parameter
 		return false;
 	}
 
-	if (GEditor->PlayWorld != nullptr)
-	{
-		AddWarning(TEXT("A play session is running; the World Partition build refusals are not checked."));
-		return true;
-	}
-
 	TestEqual(TEXT("Building None raises"), CaptureScriptErrors([Subsystem]() { Subsystem->BuildWorldPartitionCollections(nullptr); }),
 		FString(TEXT("Pass the World Partition world to build; got None.")));
 
+	// Map tests that run earlier can leave their play session running, and the build refuses a play session before it checks for World Partition.
 	UWorld* EditorWorld = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld*/false, TEXT("SmartObjectsScriptEditingWorld"));
-	TestEqual(TEXT("Building a world without World Partition raises"), CaptureScriptErrors([Subsystem, EditorWorld]() { Subsystem->BuildWorldPartitionCollections(EditorWorld); }),
-		FString::Printf(TEXT("World '%s' is not a World Partition world; rebuild its collection with ASmartObjectPersistentCollection.RebuildCollection."), *EditorWorld->GetName()));
+	const FString EditorWorldError = CaptureScriptErrors([Subsystem, EditorWorld]() { Subsystem->BuildWorldPartitionCollections(EditorWorld); });
+	if (GEditor->PlayWorld != nullptr)
+	{
+		TestEqual(TEXT("Building during a play session raises"), EditorWorldError,
+			FString(TEXT("Stop the play session first; the Smart Object collection build reloads the map.")));
+	}
+	else
+	{
+		TestEqual(TEXT("Building a world without World Partition raises"), EditorWorldError,
+			FString::Printf(TEXT("World '%s' is not a World Partition world; rebuild its collection with ASmartObjectPersistentCollection.RebuildCollection."), *EditorWorld->GetName()));
+	}
 	EditorWorld->DestroyWorld(/*bInformEngineOfWorld*/false);
 
 	UWorld* GameWorld = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld*/false, TEXT("SmartObjectsScriptEditingGameWorld"));
