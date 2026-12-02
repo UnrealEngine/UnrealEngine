@@ -2995,8 +2995,9 @@ public:
 		{
 			if (bRequestOutstanding)
 			{
-				CancelRawRequests();
-				if (!MyCanceledBlocks.Num())
+				// CancelRawRequests returns true only if, under Owner->CriticalSection, none of our canceled blocks were left in flight.
+				// In that case no CancelBlockComplete can follow, and this is the only place that completes the request.
+				if (CancelRawRequests())
 				{
 					bRequestOutstanding = false;
 					SetComplete();
@@ -3054,7 +3055,8 @@ public:
 	void GatherResults();
 	void DoneWithRawRequests();
 	bool CheckCompletion(const FPakEntry& FileEntry, int32 BlockIndex, TArray<FCachedAsyncBlock*>& Blocks);
-	void CancelRawRequests();
+	/** Returns true if the caller must complete the request (no canceled block is left for CancelBlockComplete). */
+	bool CancelRawRequests();
 };
 
 FAutoConsoleTaskPriority CPrio_AsyncIOCPUWorkTaskPriority(
@@ -3733,7 +3735,8 @@ public:
 		}
 	}
 
-	void HandleCanceledRequest(TSet<FCachedAsyncBlock*>& MyCanceledBlocks, FPakProcessedReadRequest* Req, int64 Offset, int64 BytesToRead, bool& bHasCancelledRef)
+	/** Returns true if no canceled block of Req is still in flight (evaluated under CriticalSection): the caller must then complete Req. */
+	bool HandleCanceledRequest(TSet<FCachedAsyncBlock*>& MyCanceledBlocks, FPakProcessedReadRequest* Req, int64 Offset, int64 BytesToRead, bool& bHasCancelledRef)
 	{
 		FScopeLock ScopedLock(&CriticalSection);
 		check(!bHasCancelledRef);
@@ -3766,10 +3769,12 @@ public:
 			}
 		}
 
-		if (!MyCanceledBlocks.Num())
+		const bool bNoCanceledBlocksInFlight = (MyCanceledBlocks.Num() == 0);
+		if (bNoCanceledBlocksInFlight)
 		{
 			LiveRequests.Remove(Req);
 		}
+		return bNoCanceledBlocksInFlight;
 	}
 
 
@@ -3812,9 +3817,9 @@ public:
 	}
 };
 
-void FPakProcessedReadRequest::CancelRawRequests()
+bool FPakProcessedReadRequest::CancelRawRequests()
 {
-	Owner->HandleCanceledRequest(MyCanceledBlocks, this, Offset, BytesToRead, bHasCancelled);
+	return Owner->HandleCanceledRequest(MyCanceledBlocks, this, Offset, BytesToRead, bHasCancelled);
 }
 
 void FPakProcessedReadRequest::GatherResults()
