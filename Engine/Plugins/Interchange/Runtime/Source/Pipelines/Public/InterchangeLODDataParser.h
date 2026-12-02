@@ -3,11 +3,13 @@
 #pragma once
 
 #include "InterchangeMeshDefinitions.h"
+#include "Templates/Function.h"
 
 class FString;
 class UInterchangeBaseNode;
 class UInterchangeBaseNodeContainer;
 class UInterchangeGenericMeshPipeline;
+class UInterchangeMeshLODContainerNode;
 class UInterchangePipelineMeshesUtilities;
 class UInterchangeTransformNode;
 class UInterchangeSceneNode;
@@ -15,6 +17,7 @@ class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
 class UInterchangeSkeletalMeshLodDataNode;
 enum class EInterchangeForceMeshType : uint8;
+struct FInterchangeLODMeshData;
 
 namespace UE::Interchange::CollisionHelper
 {
@@ -127,9 +130,17 @@ private:
 	};
 	void ProcessNode(const UInterchangeBaseNode* BaseNode, FMeshTransformTracker MeshTransformTracker, const UInterchangeSceneNode* CurrentSceneNode, const int32 LODIndex, const bool bProcessAsSubMesh, const bool bProcessAsCollision);
 
+	/*
+	* Visits the entries of Container this parser processes, each with the LOD index it resolves to when Container is
+	* reached with LODIndex (INDEX_NONE: nothing placed it). The one place a container's entries get their LOD index:
+	* ProcessNode and FindAllAvailableLODIndices both go through it.
+	*/
+	void ForEachContainerEntry(const UInterchangeMeshLODContainerNode& Container, const int32 LODIndex, TFunctionRef<void(const FInterchangeLODMeshData& Entry, const int32 EntryLODIndex)> Visit) const;
+
 	//Parses All nodes to identify used LODIndices, sets up OriginalToCompactLODIndexMap, and creates all MeshLodDataNodes.
 	void PreProcess(const TArray<FString>& NodeUids);
-	void FindAllAvailableLODIndices(const UInterchangeBaseNode* BaseNode, TSet<int32>& AvailableLODIndices);
+	//Records the LOD index each mesh resolves to, following the same paths as ProcessNode, so that only LODs receiving a mesh are created.
+	void FindAllAvailableLODIndices(const UInterchangeBaseNode* BaseNode, const int32 LODIndex, TSet<int32>& AvailableLODIndices);
 
 	/*
 	* Determines whether a single FInterchangeLODMeshData entry from a skeletal LODContainerNode

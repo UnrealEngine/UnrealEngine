@@ -469,7 +469,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			{
 				if (LODIndex == INDEX_NONE)
 				{
-					//LODIndex==INDEX_NONE means that the MeshUid is not coming from a LODContainer,
+					//LODIndex==INDEX_NONE means that nothing placed the MeshUid at a LOD index,
 					// in that case We need to add the MeshNodeUidTransformsPair to all LODs.
 
 					for (const TPair<int32, TLODDataNodeType*>& LODIndexDataNodePair: LODIndexToLodDataNodeMap)
@@ -556,9 +556,6 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 	}
 	else if (const UInterchangeMeshLODContainerNode* MeshLODContainerNode = Cast<UInterchangeMeshLODContainerNode>(BaseNode))
 	{
-		//Note: In theory it is possible to nest MeshLODContainerNodes, 
-		//			however the system will parse the nested MeshLODContainerNodes into the LOD Indices marked in its entries.
-		//			(In other words: the supersceding MeshLODContainerNode won't dictate the LODIndex for the nested MeshLODContainer)
 		TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
 		MeshLODContainerNode->GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
 		MeshLODContainerNode->ValidateMorphTargets(&BaseNodeContainer, LODMeshesPerLODIndices);
@@ -571,29 +568,9 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			}
 		}
 
-		// When this is a skeletal LODContainerNode (produced by FBX ProcessSkeletons), its entries
-		// can be a mix of skinned and rigid (non-skinned) meshes. Filter entries by asset type:
-		//   - Skeletal parser: include skinned entries always; include rigid entries only when
-		//     bConvertStaticsInBoneHierarchyToSkeletals is true (rigid sections in the skeletal mesh).
-		//   - Static parser:   include only rigid entries (skinned entries belong to the skeletal mesh).
-		// For non-skeletal LODContainerNodes (standard LOD groups), include all entries unchanged.
-		bool bSkinnedMixedLODContainer = MeshLODContainerNode->GetMeshSkinComposition(&BaseNodeContainer) == EInterchangeMeshSkinCompositionType::SkinnedMixed;
-
 		//Process sub LODs:
-		for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODMeshesPerLODIndex : LODMeshesPerLODIndices)
-		{
-			for (const FInterchangeLODMeshData& NodeUidTransformsPair : LODMeshesPerLODIndex.Value)
+		ForEachContainerEntry(*MeshLODContainerNode, LODIndex, [&](const FInterchangeLODMeshData& NodeUidTransformsPair, const int32 EntryLODIndex)
 			{
-				if (bSkinnedMixedLODContainer)
-				{
-					const UInterchangeMeshBaseNode* EntryMeshNode = Cast<UInterchangeMeshBaseNode>(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid));
-					const bool bEntryIsSkinned = EntryMeshNode && EntryMeshNode->IsSkinned();
-
-					if (!ShouldIncludeLODContainerEntry(bEntryIsSkinned))
-					{
-						continue;
-					}
-				}
 				FMeshTransformTracker CurrentMeshTransformTracker(NodeUidTransformsPair.Transform, NodeUidTransformsPair.SceneNodeName, NodeUidTransformsPair.GeometricTransform, NodeUidTransformsPair.PivotTransform);
 
 				//To support nested LODContainers with non identity Mesh Transforms:
@@ -604,9 +581,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 				
 				ProcessNode(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid),
 					CurrentMeshTransformTracker,
-					CurrentSceneNode, LODMeshesPerLODIndex.Key, true, bProcessAsCollision);
-			}
-		}
+					CurrentSceneNode, EntryLODIndex, true, bProcessAsCollision);
+			});
 
 		GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshLODContainerNode->GetUniqueID(), MeshFactoryNode);
 		MeshLODContainerNode->AddTargetNodeUid(MeshFactoryNodeUid);
@@ -662,7 +638,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::PreProcess(const TArray<FS
 	TSet<int32> AvailableLODIndices;
 	for (const FString& NodeUid : NodeUids)
 	{
-		FindAllAvailableLODIndices(BaseNodeContainer.GetNode(NodeUid), AvailableLODIndices);
+		FindAllAvailableLODIndices(BaseNodeContainer.GetNode(NodeUid), INDEX_NONE, AvailableLODIndices);
 	}
 
 	TArray<int32> AvailableLODIndicesArray = AvailableLODIndices.Array();
@@ -682,14 +658,14 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::PreProcess(const TArray<FS
 	if (OriginalToCompactLODIndexMap.Num() == 0)
 	{
 		const int32 LODIndexZero = 0;
-		//add LOD Index 0 in case no LOD Indices were identified (aka no MeshLODContainerNode is present)
+		//add LOD Index 0 in case no mesh resolved to a LOD index (e.g. no LOD set, or only entries without a LOD index)
 		OriginalToCompactLODIndexMap.Add(LODIndexZero, LODIndexZero);
 		CreateMeshLodDataNode(LODIndexZero);
 	}
 }
 
 template <class TMeshFactoryType>
-void FInterchangeMeshLODDataParser<TMeshFactoryType>::FindAllAvailableLODIndices(const UInterchangeBaseNode* BaseNode, TSet<int32>& AvailableLODIndices)
+void FInterchangeMeshLODDataParser<TMeshFactoryType>::FindAllAvailableLODIndices(const UInterchangeBaseNode* BaseNode, const int32 LODIndex, TSet<int32>& AvailableLODIndices)
 {
 	if (!BaseNode)
 	{
@@ -699,29 +675,27 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::FindAllAvailableLODIndices
 	if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode))
 	{
 		//No further recursion. End of the road.
+		//INDEX_NONE: nothing placed this mesh at a LOD index, so it goes to every LOD (see GetDestinationLODIndices).
+		if (LODIndex != INDEX_NONE)
+		{
+			AvailableLODIndices.Add(LODIndex);
+		}
 	}
 	else if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
 	{
 		FString AssetInstanceUid;
 		if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
 		{
-			FindAllAvailableLODIndices(BaseNodeContainer.GetNode(AssetInstanceUid), AvailableLODIndices);
+			FindAllAvailableLODIndices(BaseNodeContainer.GetNode(AssetInstanceUid), LODIndex, AvailableLODIndices);
 		}
 	}
 	else if (const UInterchangeMeshLODContainerNode* MeshLODContainerNode = Cast<UInterchangeMeshLODContainerNode>(BaseNode))
 	{
-		TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
-		MeshLODContainerNode->GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
-
 		//Process sub LODs:
-		for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODMeshesPerLODIndex : LODMeshesPerLODIndices)
-		{
-			AvailableLODIndices.Add(LODMeshesPerLODIndex.Key);
-			for (const FInterchangeLODMeshData& NodeUidTransformsPair : LODMeshesPerLODIndex.Value)
+		ForEachContainerEntry(*MeshLODContainerNode, LODIndex, [&](const FInterchangeLODMeshData& NodeUidTransformsPair, const int32 EntryLODIndex)
 			{
-				FindAllAvailableLODIndices(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid), AvailableLODIndices);
-			}
-		}
+				FindAllAvailableLODIndices(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid), EntryLODIndex, AvailableLODIndices);
+			});
 	}
 	else if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(BaseNode))
 	{
@@ -732,7 +706,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::FindAllAvailableLODIndices
 			FString AssetInstanceUid;
 			if (ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid))
 			{
-				FindAllAvailableLODIndices(BaseNodeContainer.GetNode(AssetInstanceUid), AvailableLODIndices);
+				FindAllAvailableLODIndices(BaseNodeContainer.GetNode(AssetInstanceUid), LODIndex, AvailableLODIndices);
 			}
 		}
 	}
@@ -800,6 +774,85 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 	}
 
 	UE::Interchange::MeshesUtilities::ReorderSlotMaterialDependencies(*MeshFactoryNode, BaseNodeContainer);
+}
+
+template <class TMeshFactoryType>
+void FInterchangeMeshLODDataParser<TMeshFactoryType>::ForEachContainerEntry(const UInterchangeMeshLODContainerNode& Container, const int32 LODIndex, TFunctionRef<void(const FInterchangeLODMeshData& Entry, const int32 EntryLODIndex)> Visit) const
+{
+	TMap<int32, TArray<FInterchangeLODMeshData>> EntriesPerLODIndex;
+	Container.GetLODMeshDataPerLODIndices(EntriesPerLODIndex);
+
+	// When this is a skeletal LODContainerNode (produced by FBX ProcessSkeletons), its entries
+	// can be a mix of skinned and rigid (non-skinned) meshes. Filter entries by asset type:
+	//   - Skeletal parser: include skinned entries always; include rigid entries only when
+	//     bConvertStaticsInBoneHierarchyToSkeletals is true (rigid sections in the skeletal mesh).
+	//   - Static parser:   include only rigid entries (skinned entries belong to the skeletal mesh).
+	// For non-skeletal LODContainerNodes (standard LOD groups), include all entries unchanged.
+	if (Container.GetMeshSkinComposition(&BaseNodeContainer) == EInterchangeMeshSkinCompositionType::SkinnedMixed)
+	{
+		for (TPair<int32, TArray<FInterchangeLODMeshData>>& LODEntries : EntriesPerLODIndex)
+		{
+			LODEntries.Value.RemoveAll([this](const FInterchangeLODMeshData& Entry)
+				{
+					const UInterchangeMeshBaseNode* EntryMeshNode = Cast<UInterchangeMeshBaseNode>(BaseNodeContainer.GetNode(Entry.MeshUid));
+					const bool bEntryIsSkinned = EntryMeshNode && EntryMeshNode->IsSkinned();
+					return !ShouldIncludeLODContainerEntry(bEntryIsSkinned);
+				});
+		}
+	}
+
+	auto VisitEntries = [&Visit](const TArray<FInterchangeLODMeshData>& Entries, const int32 EntryLODIndex)
+		{
+			for (const FInterchangeLODMeshData& Entry : Entries)
+			{
+				Visit(Entry, EntryLODIndex);
+			}
+		};
+
+	//Entries without a LOD index go wherever the container is placed (every LOD when LODIndex is INDEX_NONE).
+	TArray<FInterchangeLODMeshData> EntriesWithoutLODIndex;
+	if (EntriesPerLODIndex.RemoveAndCopyValue(INDEX_NONE, EntriesWithoutLODIndex))
+	{
+		VisitEntries(EntriesWithoutLODIndex, LODIndex);
+	}
+
+	//LOD indices left with nothing for this parser are dropped on purpose: for its asset they are missing indices, so the closest index below (the higher-detail
+	//level) applies, as a mesh asset cannot hold an empty LOD. An index holding only an empty LOD container is an authoring issue: it is kept and contributes nothing.
+	for (TMap<int32, TArray<FInterchangeLODMeshData>>::TIterator It = EntriesPerLODIndex.CreateIterator(); It; ++It)
+	{
+		if (It->Value.IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (EntriesPerLODIndex.IsEmpty())
+	{
+		return;
+	}
+
+	//Nothing placed this LOD set: its own LOD indices are the LODs.
+	if (LODIndex == INDEX_NONE)
+	{
+		for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODEntries : EntriesPerLODIndex)
+		{
+			VisitEntries(LODEntries.Value, LODEntries.Key);
+		}
+		return;
+	}
+
+	//A LOD set placed at LODIndex by another LOD set contributes only one of its LOD indices there (see UInterchangeMeshLODContainerNode's LODMeshDataPerLODIndices).
+	int32 MatchedLODIndex = INDEX_NONE;
+	int32 LowestLODIndex = MAX_int32;
+	for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODEntries : EntriesPerLODIndex)
+	{
+		if (LODEntries.Key <= LODIndex)
+		{
+			MatchedLODIndex = FMath::Max(MatchedLODIndex, LODEntries.Key);
+		}
+		LowestLODIndex = FMath::Min(LowestLODIndex, LODEntries.Key);
+	}
+	VisitEntries(EntriesPerLODIndex.FindChecked(MatchedLODIndex != INDEX_NONE ? MatchedLODIndex : LowestLODIndex), LODIndex);
 }
 
 template <class TMeshFactoryType>

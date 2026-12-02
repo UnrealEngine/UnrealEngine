@@ -77,7 +77,7 @@ namespace UE::Interchange
 
 				FInterchangeLODMeshData SkeletonRelativeEntry = LODMeshDataExtended;
 				SkeletonRelativeEntry.Transform = LODMeshDataExtended.Transform * Helper.InverseGlobalTransform;
-				LODContainerNode->AddLODMeshDataForLODIndex(0, SkeletonRelativeEntry);
+				LODContainerNode->AddLODMeshDataForLODIndex(INDEX_NONE, SkeletonRelativeEntry);
 
 				//Create SceneNode:
 				FString MeshInstancingNodeUid = TEXT("\\SKMInstance\\") + LODContainerUID;

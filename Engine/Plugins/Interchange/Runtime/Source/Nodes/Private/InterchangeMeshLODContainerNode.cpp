@@ -13,6 +13,20 @@ DEFINE_LOG_CATEGORY(LogInterchangeMeshLODContainerNode);
 
 const FString MeshLODContainerPrefix = TEXT("\\LODContainer\\");
 
+namespace UE::Interchange::Private::MeshLODContainer
+{
+	bool IsValidLODIndex(const int32 LODIndex, const UInterchangeMeshLODContainerNode& MeshLODContainerNode)
+	{
+		if (LODIndex >= 0 || LODIndex == INDEX_NONE)
+		{
+			return true;
+		}
+
+		UE_LOGF(LogInterchangeMeshLODContainerNode, Warning, "Invalid LOD index [%i] for MeshLODContainerNode [%ls]: LOD indices start at 0; use INDEX_NONE for an entry without a LOD index.", LODIndex, *MeshLODContainerNode.GetDisplayLabel());
+		return false;
+	}
+}
+
 UInterchangeMeshLODContainerNode::UInterchangeMeshLODContainerNode()
 {
 	LODMeshDataPerLODIndices.Initialize(Attributes.ToSharedRef(), TEXT("__LODMeshDataPerLODIndices_Key"));
@@ -32,7 +46,7 @@ FName UInterchangeMeshLODContainerNode::GetIconName() const
 
 bool UInterchangeMeshLODContainerNode::AddMeshLODNodeUid(const FString& MeshLODNodeUid)
 {
-	return AddMeshForLODIndex(0, MeshLODNodeUid, FTransform::Identity);
+	return AddMeshForLODIndex(INDEX_NONE, MeshLODNodeUid, FTransform::Identity);
 }
 
 void UInterchangeMeshLODContainerNode::GetMeshLODNodeUids(TArray<FString>& OutMeshLODNodeUids) const
@@ -93,6 +107,11 @@ void UInterchangeMeshLODContainerNode::GetAllReferencedMeshUids(TSet<FString>& O
 
 bool UInterchangeMeshLODContainerNode::AddMeshForLODIndex(const int32 LODIndex, const FString& MeshUid, const FTransform& Transform)
 {
+	if (!UE::Interchange::Private::MeshLODContainer::IsValidLODIndex(LODIndex, *this))
+	{
+		return false;
+	}
+
 	TArray<FInterchangeLODMeshData> LODMeshArray;
 	LODMeshDataPerLODIndices.GetValue(LODIndex, LODMeshArray);
 
@@ -103,6 +122,11 @@ bool UInterchangeMeshLODContainerNode::AddMeshForLODIndex(const int32 LODIndex, 
 
 bool UInterchangeMeshLODContainerNode::AddMeshesWithTransformsForLODIndex(const int32 LODIndex, const TMap<FString, TArray<FTransform>>& InMeshesWithTransforms)
 {
+	if (!UE::Interchange::Private::MeshLODContainer::IsValidLODIndex(LODIndex, *this))
+	{
+		return false;
+	}
+
 	TArray<FInterchangeLODMeshData> LODMeshArray;
 	LODMeshDataPerLODIndices.GetValue(LODIndex, LODMeshArray);
 
@@ -119,6 +143,11 @@ bool UInterchangeMeshLODContainerNode::AddMeshesWithTransformsForLODIndex(const 
 
 bool UInterchangeMeshLODContainerNode::AddLODMeshDataForLODIndex(const int32 LODIndex, const FInterchangeLODMeshData& LodMeshData)
 {
+	if (!UE::Interchange::Private::MeshLODContainer::IsValidLODIndex(LODIndex, *this))
+	{
+		return false;
+	}
+
 	TArray<FInterchangeLODMeshData> LODMeshArray;
 	LODMeshDataPerLODIndices.GetValue(LODIndex, LODMeshArray);
 
@@ -141,15 +170,17 @@ void UInterchangeMeshLODContainerNode::ValidateMorphTargets(UInterchangeBaseNode
 
 	FString DisplayLabel = GetDisplayLabel();
 
+	//Entries without a LOD index (INDEX_NONE) go to every LOD, so their morph targets count at every LOD index: they are gathered first.
+	TSet<FString> MorphTargetNamesWithoutLODIndex;
 	TSet<FString> AllowedLODMorphTargetNames;
-	for (int32 LODIndex = 0; LODIndex <= MaxLODIndex; LODIndex++)
+	for (int32 LODIndex = INDEX_NONE; LODIndex <= MaxLODIndex; LODIndex++)
 	{
 		if (!LODMeshesPerLODIndices.Contains(LODIndex))
 		{
 			continue;
 		}
 
-		TSet<FString> LODMorphTargetNames;
+		TSet<FString> LODMorphTargetNames = MorphTargetNamesWithoutLODIndex;
 		for (const FInterchangeLODMeshData& LODMeshTransformPair : LODMeshesPerLODIndices[LODIndex])
 		{
 			const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(LODMeshTransformPair.MeshUid));
@@ -170,6 +201,13 @@ void UInterchangeMeshLODContainerNode::ValidateMorphTargets(UInterchangeBaseNode
 					LODMorphTargetNames.Add(MorphTargetNode->GetDisplayLabel());
 				}
 			}
+		}
+
+		if (LODIndex == INDEX_NONE)
+		{
+			MorphTargetNamesWithoutLODIndex = LODMorphTargetNames;
+			AllowedLODMorphTargetNames = MoveTemp(LODMorphTargetNames);
+			continue;
 		}
 
 		if ((LODIndex != 0) && LODMorphTargetNames.Num() && !AllowedLODMorphTargetNames.Includes(LODMorphTargetNames))
@@ -205,7 +243,11 @@ bool UInterchangeMeshLODContainerNode::CheckForLODPattern(const FString& Candida
 			if (LODIndexString.IsNumeric())
 			{
 				LODIndex = FPlatformString::Atoi(*LODIndexString);
-				return true;
+				if (LODIndex >= 0) //A signed suffix such as LOD-2_Name is a pattern mismatch, not a LOD.
+				{
+					return true;
+				}
+				LODIndex = 0;
 			}
 		}
 	}

@@ -6,12 +6,12 @@
 
 bool UInterchangeMeshBundleNode::AddMeshNodeTransform(const FString& MeshUid, const FTransform& Transform)
 {
-	return AddMeshForLODIndex(0, MeshUid, Transform);
+	return AddMeshForLODIndex(INDEX_NONE, MeshUid, Transform);
 }
 
 bool UInterchangeMeshBundleNode::AddMeshNodeTransforms(const FString& MeshUid, const TArray<FTransform>& Transforms)
 {
-	const int32 LODIndex = 0;
+	const int32 LODIndex = INDEX_NONE;
 
 	return AddMeshesWithTransformsForLODIndex(LODIndex, {{MeshUid, Transforms}});
 }
@@ -27,7 +27,7 @@ bool UInterchangeMeshBundleNode::GetMeshNodeUids(TArray<FString>& OutMeshNodeUid
 
 bool UInterchangeMeshBundleNode::GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const
 {
-	const int32 LODIndex = 0;
+	const int32 LODIndex = INDEX_NONE;
 
 	TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
 	GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
@@ -73,9 +73,9 @@ void UInterchangeMeshBundleNode::GetAllMeshNodesAndTransforms(TMap<FString, TArr
 {
 	TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
 	GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
-	if (LODMeshesPerLODIndices.Contains(0))
+	if (LODMeshesPerLODIndices.Contains(INDEX_NONE))
 	{
-		for (const FInterchangeLODMeshData& LODMeshData : LODMeshesPerLODIndices[0])
+		for (const FInterchangeLODMeshData& LODMeshData : LODMeshesPerLODIndices[INDEX_NONE])
 		{
 			OutMeshNodeToTransforms.FindOrAdd(LODMeshData.MeshUid).Add(LODMeshData.Transform);
 		}
@@ -84,6 +84,6 @@ void UInterchangeMeshBundleNode::GetAllMeshNodesAndTransforms(TMap<FString, TArr
 
 void UInterchangeMeshBundleNode::SetAllMeshNodesAndTransforms(const TMap<FString, TArray<FTransform>>& InMeshNodeToTransforms)
 {
-	const int32 LODIndex = 0;
+	const int32 LODIndex = INDEX_NONE;
 	AddMeshesWithTransformsForLODIndex(LODIndex, InMeshNodeToTransforms);
 }
