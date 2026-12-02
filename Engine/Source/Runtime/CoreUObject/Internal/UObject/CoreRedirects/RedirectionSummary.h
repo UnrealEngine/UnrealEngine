@@ -22,7 +22,19 @@ class FRedirectionSummary
 {
 public:
 	FRedirectionSummary() = default;
+	/**
+	 * Copying or moving transfers the redirects and their calculated hashes; a moved-from summary is empty. Both
+	 * summaries can be in use by other threads: an assignment holds the locks of both, so the redirects are
+	 * never seen in neither or half transferred. Listeners of OnGlobalCoreRedirectAdded stay with the summary
+	 * they were added to and are not notified of the redirects an assignment brings.
+	 *
+	 * The summary of a FCoreRedirectsContext mirrors the redirect maps of that context, which these operations
+	 * do not transfer. A caller that fills the summary of one context from another holds the locks of both
+	 * contexts, taken in a fixed order.
+	 */
+	FRedirectionSummary(const FRedirectionSummary& Other);
 	FRedirectionSummary(FRedirectionSummary&& Other);
+	FRedirectionSummary& operator=(const FRedirectionSummary& Other);
 	FRedirectionSummary& operator=(FRedirectionSummary&& Other);
 
 	void Add(const FCoreRedirect& CoreRedirect);
@@ -66,6 +78,9 @@ private:
 private:
 	static TArray<FName, TInlineAllocator<2>> GetAffectedPackages(const FCoreRedirect& Redirect);
 
+	/** Folds the prefixed redirects matching each package into its hash. The caller must hold Lock, shared or exclusive. */
+	void AppendPrefixedHashesInLock(TConstArrayView<FName> PackageNames, TArray<FBlake3Hash>& Hashes) const;
+
 private:
 	/** Core Redirects specific to a package.*/
 	TMap<FName, FRedirectContainer> RedirectsForPackage;
@@ -80,12 +95,11 @@ private:
 	TMap<FName, FRedirectContainer> ObjectRedirectsForPackage;
 
 	/**
-	 * CoreRedirects are written when the engine is single threaded, but we do not write the hashes for the
-	 * global and per-package containers until they are requested on demand. The requests on demand can
-	 * occur on multiple threads, so we need a lock to ensure that the first thread that requests them and finds
-	 * them dirty does not cause a data race with the second thread requests them.
+	 * Guards the four containers. Redirects can be added and hashes requested from several threads, and a
+	 * container's hash is calculated on the first request that finds it dirty. OnGlobalCoreRedirectAdded is
+	 * broadcast outside this lock.
 	 */
-	FTransactionallySafeRWLock Lock;
+	mutable FTransactionallySafeRWLock Lock;
 
 	FCoreRedirects::FGlobalCoreRedirectAddedEvent OnGlobalCoreRedirectAdded;
 };

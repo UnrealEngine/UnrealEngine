@@ -4,11 +4,57 @@
 
 #if WITH_EDITOR
 
+#include "Misc/Optional.h"
 #include "Misc/ScopeRWLock.h"
+
+FRedirectionSummary::FRedirectionSummary(const FRedirectionSummary& Other)
+{
+	*this = Other;
+}
 
 FRedirectionSummary::FRedirectionSummary(FRedirectionSummary&& Other)
 {
 	*this = MoveTemp(Other);
+}
+
+FRedirectionSummary& FRedirectionSummary::operator=(const FRedirectionSummary& Other)
+{
+	if (&Other == this)
+	{
+		return *this;
+	}
+
+	// Declared before the locks, so that the replaced redirects are freed after the locks are released.
+	TMap<FName, FRedirectContainer> NewRedirectsForPackage;
+	FRedirectContainer NewGlobalRedirects;
+	TSortedMap<FCoreRedirect, bool, FDefaultAllocator, FCompareRedirect> NewPrefixedRedirects;
+	TMap<FName, FRedirectContainer> NewObjectRedirectsForPackage;
+
+	// Both locks are held, so no thread sees this summary changed and Other not yet read. They are taken in
+	// address order, which is the same order for every pair of summaries whichever is assigned to the other.
+	TOptional<UE::TReadScopeLock<FTransactionallySafeRWLock>> OtherLock;
+	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> ThisLock;
+	if (&Other < this)
+	{
+		OtherLock.Emplace(Other.Lock);
+		ThisLock.Emplace(Lock);
+	}
+	else
+	{
+		ThisLock.Emplace(Lock);
+		OtherLock.Emplace(Other.Lock);
+	}
+
+	NewRedirectsForPackage = Other.RedirectsForPackage;
+	NewGlobalRedirects = Other.GlobalRedirects;
+	NewPrefixedRedirects = Other.PrefixedRedirects;
+	NewObjectRedirectsForPackage = Other.ObjectRedirectsForPackage;
+
+	Swap(RedirectsForPackage, NewRedirectsForPackage);
+	Swap(GlobalRedirects, NewGlobalRedirects);
+	Swap(PrefixedRedirects, NewPrefixedRedirects);
+	Swap(ObjectRedirectsForPackage, NewObjectRedirectsForPackage);
+	return *this;
 }
 
 FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
@@ -18,57 +64,90 @@ FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
 		return *this;
 	}
 
-	// Technical correctness for holding multiple critical sections: enter the locks in the same order
-	// from all possible callsites, in this case, from two calls to operator=.
-	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> ScopeA;
-	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> ScopeB;
+	// Declared before the locks, so that the replaced redirects are freed after the locks are released.
+	TMap<FName, FRedirectContainer> OldRedirectsForPackage;
+	FRedirectContainer OldGlobalRedirects;
+	TSortedMap<FCoreRedirect, bool, FDefaultAllocator, FCompareRedirect> OldPrefixedRedirects;
+	TMap<FName, FRedirectContainer> OldObjectRedirectsForPackage;
+
+	// Both locks are held, so no thread sees the redirects in neither summary. They are taken in address order,
+	// which is the same order for every pair of summaries whichever is assigned to the other.
+	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> FirstLock;
+	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> SecondLock;
 	if (&Other < this)
 	{
-		ScopeA.Emplace(Other.Lock);
-		ScopeB.Emplace(Lock);
+		FirstLock.Emplace(Other.Lock);
+		SecondLock.Emplace(Lock);
 	}
 	else
 	{
-		ScopeA.Emplace(Lock);
-		ScopeB.Emplace(Other.Lock);
+		FirstLock.Emplace(Lock);
+		SecondLock.Emplace(Other.Lock);
 	}
+
+	OldRedirectsForPackage = MoveTemp(RedirectsForPackage);
+	OldGlobalRedirects = MoveTemp(GlobalRedirects);
+	OldPrefixedRedirects = MoveTemp(PrefixedRedirects);
+	OldObjectRedirectsForPackage = MoveTemp(ObjectRedirectsForPackage);
 
 	RedirectsForPackage = MoveTemp(Other.RedirectsForPackage);
 	GlobalRedirects = MoveTemp(Other.GlobalRedirects);
 	PrefixedRedirects = MoveTemp(Other.PrefixedRedirects);
+	ObjectRedirectsForPackage = MoveTemp(Other.ObjectRedirectsForPackage);
 
 	Other.RedirectsForPackage.Empty();
 	Other.GlobalRedirects.Empty();
 	Other.PrefixedRedirects.Empty();
-
+	Other.ObjectRedirectsForPackage.Empty();
 	return *this;
 }
 
 void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 {
-	UE::TWriteScopeLock ScopeLock(Lock);
-
-	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
+	// A redirect created for a missing load records which loads this process attempted, so a hash that
+	// included it would depend on whether it is calculated before or after such a load.
+	if (EnumHasAnyFlags(CoreRedirect.RedirectFlags, ECoreRedirectFlags::Option_MissingLoad))
 	{
-		PrefixedRedirects.Add(FCoreRedirect(CoreRedirect));
+		return;
 	}
-	else if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
-	{
-		GlobalRedirects.Add(FCoreRedirect(CoreRedirect));
 
-		OnGlobalCoreRedirectAdded.Broadcast(CoreRedirect);
-	}
-	else
+	bool bGlobalAdded = false;
 	{
-		for (FName PackageName : GetAffectedPackages(CoreRedirect))
+		UE::TWriteScopeLock ScopeLock(Lock);
+
+		if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
 		{
-			RedirectsForPackage.FindOrAdd(PackageName).Add(FCoreRedirect(CoreRedirect));
+			PrefixedRedirects.Add(FCoreRedirect(CoreRedirect));
 		}
+		else if (CoreRedirect.IsWildcardMatch() || CoreRedirect.OldName.PackageName.IsNone())
+		{
+			GlobalRedirects.Add(FCoreRedirect(CoreRedirect));
+			bGlobalAdded = true;
+		}
+		else
+		{
+			for (FName PackageName : GetAffectedPackages(CoreRedirect))
+			{
+				RedirectsForPackage.FindOrAdd(PackageName).Add(FCoreRedirect(CoreRedirect));
+			}
+		}
+	}
+
+	// Broadcast outside Lock, which is not recursive, so that a listener can read the hashes.
+	if (bGlobalAdded)
+	{
+		OnGlobalCoreRedirectAdded.Broadcast(CoreRedirect);
 	}
 }
 
 void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 {
+	// Never added, see Add.
+	if (EnumHasAnyFlags(CoreRedirect.RedirectFlags, ECoreRedirectFlags::Option_MissingLoad))
+	{
+		return;
+	}
+
 	UE::TWriteScopeLock ScopeLock(Lock);
 
 	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
@@ -180,52 +259,59 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 				bNeedWriteLock = true;
 			}
 		}
-	}
 
-	if (bNeedWriteLock)
-	{
-
-		UE::TWriteScopeLock WriteLock(Lock);
-		while (Index < PackageNamesNum)
+		if (!bNeedWriteLock)
 		{
-			FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
-			if (Container)
-			{
-				FBlake3 Hasher;
-				Container->AppendHashInWriteLock(Hasher);
-				Hashes[Index] = Hasher.Finalize();
-			}
-			++Index;
+			AppendPrefixedHashesInLock(PackageNames, Hashes);
+			return;
 		}
 	}
 
-	// Now add prefixed redirects.
-	if (!PrefixedRedirects.IsEmpty())
+	UE::TWriteScopeLock WriteLock(Lock);
+	while (Index < PackageNamesNum)
 	{
-		for (int32 PackageIndex = 0; PackageIndex < PackageNamesNum; ++PackageIndex)
+		FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
+		if (Container)
 		{
-			const FName& PackageName = PackageNamesData[PackageIndex];
-
-			bool bPrefixedRedirectFound = false;
 			FBlake3 Hasher;
-			// Parsed once per package rather than once per prefixed redirect; the parse depends only on PackageName.
-			FCoreRedirectObjectName ObjectName(NAME_None, NAME_None, PackageName);
-			for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
-			{
-				const FCoreRedirect& Redirect = Pair.Key;
-				bool bMatch = Redirect.Matches(ObjectName);
-				if (bMatch)
-				{
-					Redirect.AppendHash(Hasher);
-					bPrefixedRedirectFound = true;
-				}
-			}
+			Container->AppendHashInWriteLock(Hasher);
+			Hashes[Index] = Hasher.Finalize();
+		}
+		++Index;
+	}
+	AppendPrefixedHashesInLock(PackageNames, Hashes);
+}
 
-			if (bPrefixedRedirectFound)
+void FRedirectionSummary::AppendPrefixedHashesInLock(TConstArrayView<FName> PackageNames, TArray<FBlake3Hash>& Hashes) const
+{
+	if (PrefixedRedirects.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); ++PackageIndex)
+	{
+		const FName& PackageName = PackageNames[PackageIndex];
+
+		bool bPrefixedRedirectFound = false;
+		FBlake3 Hasher;
+		// Parsed once per package rather than once per prefixed redirect; the parse depends only on PackageName.
+		FCoreRedirectObjectName ObjectName(NAME_None, NAME_None, PackageName);
+		for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
+		{
+			const FCoreRedirect& Redirect = Pair.Key;
+			bool bMatch = Redirect.Matches(ObjectName);
+			if (bMatch)
 			{
-				Hasher.Update(&Hashes[PackageIndex], sizeof(FBlake3Hash));
-				Hashes[PackageIndex] = Hasher.Finalize();
+				Redirect.AppendHash(Hasher);
+				bPrefixedRedirectFound = true;
 			}
+		}
+
+		if (bPrefixedRedirectFound)
+		{
+			Hasher.Update(&Hashes[PackageIndex], sizeof(FBlake3Hash));
+			Hashes[PackageIndex] = Hasher.Finalize();
 		}
 	}
 }
@@ -250,6 +336,7 @@ FCoreRedirects::FGlobalCoreRedirectAddedEvent& FRedirectionSummary::GetOnGlobalC
 
 void FRedirectionSummary::DebugPrintGlobalCoreRedirects() const
 {
+	UE::TReadScopeLock ScopeLock(Lock);
 	GlobalRedirects.DebugPrint();
 }
 

@@ -2907,6 +2907,131 @@ bool FCoreRedirectFindPreviousNamesTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCoreRedirectRedirectionSummaryTest, "System.Core.Misc.CoreRedirects.RedirectionSummary", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCoreRedirectRedirectionSummaryTest::RunTest(const FString& Parameters)
+{
+	FScopeCoreRedirectsContext ScopeContext;
+
+	auto GetHashes = [](TConstArrayView<FName> PackageNames)
+	{
+		TArray<FBlake3Hash> Hashes;
+		Hashes.SetNum(PackageNames.Num());
+		FCoreRedirects::GetHashOfRedirectsAffectingPackages(PackageNames, Hashes);
+		return Hashes;
+	};
+
+	const FName MissingPackage("/Game/RedirectionSummaryMissing");
+	const FCoreRedirectObjectName MissingName(NAME_None, NAME_None, MissingPackage);
+	const TArray<FBlake3Hash> InitialMissingHashes = GetHashes(MakeArrayView(&MissingPackage, 1));
+
+	FCoreRedirects::AddKnownMissing(ECoreRedirectFlags::Type_Package, MissingName);
+	TestTrue(TEXT("A known missing package detected by a load does not change the hash"), GetHashes(MakeArrayView(&MissingPackage, 1)) == InitialMissingHashes);
+	FCoreRedirects::RemoveKnownMissing(ECoreRedirectFlags::Type_Package, MissingName);
+	TestTrue(TEXT("Removing a known missing package detected by a load does not change the hash"), GetHashes(MakeArrayView(&MissingPackage, 1)) == InitialMissingHashes);
+
+	FCoreRedirects::AddKnownMissing(ECoreRedirectFlags::Type_Package, MissingName, ECoreRedirectFlags::None);
+	TestTrue(TEXT("A declared known missing package changes the hash"), GetHashes(MakeArrayView(&MissingPackage, 1)) != InitialMissingHashes);
+	FCoreRedirects::RemoveKnownMissing(ECoreRedirectFlags::Type_Package, MissingName, ECoreRedirectFlags::None);
+	TestTrue(TEXT("Removing a declared known missing package restores the hash"), GetHashes(MakeArrayView(&MissingPackage, 1)) == InitialMissingHashes);
+
+	const FName PrefixedPackage("/RedirectionSummaryOld/Package");
+	const FName UnmatchedPackage("/RedirectionSummaryOther/Package");
+	const FBlake3Hash InitialPrefixedHash = GetHashes(MakeArrayView(&PrefixedPackage, 1))[0];
+	const TArray<FBlake3Hash> InitialUnmatchedHashes = GetHashes(MakeArrayView(&UnmatchedPackage, 1));
+
+	const FCoreRedirect PrefixRedirect(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Option_MatchPrefix, TEXT("/RedirectionSummaryOld/"), TEXT("/RedirectionSummaryNew/"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&PrefixRedirect, 1), TEXT("RedirectionSummaryTest"));
+
+	FBlake3 ExpectedPrefixedHasher;
+	PrefixRedirect.AppendHash(ExpectedPrefixedHasher);
+	ExpectedPrefixedHasher.Update(&InitialPrefixedHash, sizeof(FBlake3Hash));
+	const FBlake3Hash ExpectedPrefixedHash = ExpectedPrefixedHasher.Finalize();
+	TestTrue(TEXT("A prefixed redirect is hashed for a package it matches"), GetHashes(MakeArrayView(&PrefixedPackage, 1))[0] == ExpectedPrefixedHash);
+	TestTrue(TEXT("A prefixed redirect is not hashed for a package it does not match"), GetHashes(MakeArrayView(&UnmatchedPackage, 1)) == InitialUnmatchedHashes);
+
+	// The first call finds the container of DirtyPackage without a hash and calculates it in the write lock; the second
+	// call reads it in the read lock.
+	const FName DirtyPackage("/Game/RedirectionSummaryDirtyOld");
+	const FCoreRedirect PackageRedirect(ECoreRedirectFlags::Type_Package, TEXT("/Game/RedirectionSummaryDirtyOld"), TEXT("/Game/RedirectionSummaryDirtyNew"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&PackageRedirect, 1), TEXT("RedirectionSummaryTest"));
+	const FName MixedPackages[] = { DirtyPackage, PrefixedPackage };
+	const TArray<FBlake3Hash> WriteLockHashes = GetHashes(MixedPackages);
+	const TArray<FBlake3Hash> ReadLockHashes = GetHashes(MixedPackages);
+	TestTrue(TEXT("The hashes are the same whether calculated in the write lock or read in the read lock"), WriteLockHashes == ReadLockHashes);
+	TestTrue(TEXT("A package redirect changes the hash of its package"), WriteLockHashes[0] != FBlake3Hash::Zero);
+	TestTrue(TEXT("A prefixed redirect is hashed after a package that needed the write lock"), WriteLockHashes[1] == ExpectedPrefixedHash);
+
+	FCoreRedirects::FGlobalCoreRedirectAddedEvent* GlobalCoreRedirectAdded = FCoreRedirects::GetOnGlobalCoreRedirectAdded();
+	if (TestNotNull(TEXT("The scoped context has a redirection summary"), GlobalCoreRedirectAdded))
+	{
+		bool bListenerReadHash = false;
+		const FDelegateHandle ListenerHandle = GlobalCoreRedirectAdded->AddLambda([&bListenerReadHash](const FCoreRedirect&)
+			{
+				FBlake3 GlobalHasher;
+				FCoreRedirects::AppendHashOfGlobalRedirects(GlobalHasher);
+				bListenerReadHash = true;
+			});
+		const FCoreRedirect GlobalRedirect(ECoreRedirectFlags::Type_Class, TEXT("RedirectionSummaryOldClass"), TEXT("RedirectionSummaryNewClass"));
+		FCoreRedirects::AddRedirectList(MakeArrayView(&GlobalRedirect, 1), TEXT("RedirectionSummaryTest"));
+		GlobalCoreRedirectAdded->Remove(ListenerHandle);
+		TestTrue(TEXT("A listener for an added global redirect can read the global hash"), bListenerReadHash);
+	}
+
+	{
+		const FName SummaryPackage("/Game/RedirectionSummaryCopyOld");
+		const FCoreRedirect SummaryRedirect(ECoreRedirectFlags::Type_Package, TEXT("/Game/RedirectionSummaryCopyOld"), TEXT("/Game/RedirectionSummaryCopyNew"));
+		auto GetSummaryHash = [&SummaryPackage](FRedirectionSummary& Summary)
+		{
+			TArray<FBlake3Hash> Hashes;
+			Hashes.SetNum(1);
+			Summary.GetHashAffectingPackages(MakeArrayView(&SummaryPackage, 1), Hashes);
+			return Hashes[0];
+		};
+
+		FRedirectionSummary Source;
+		const FBlake3Hash EmptyHash = GetSummaryHash(Source);
+		Source.Add(SummaryRedirect);
+		const FBlake3Hash SourceHash = GetSummaryHash(Source);
+		TestTrue(TEXT("A redirect added to a summary changes the hash of its package"), SourceHash != EmptyHash);
+
+		FRedirectionSummary Copy(Source);
+		TestTrue(TEXT("A copied summary has the redirects of its source"), GetSummaryHash(Copy) == SourceHash);
+		Copy.Remove(SummaryRedirect);
+		TestTrue(TEXT("Removing a redirect from a copy empties the copy"), GetSummaryHash(Copy) == EmptyHash);
+		TestTrue(TEXT("Removing a redirect from a copy leaves the source"), GetSummaryHash(Source) == SourceHash);
+
+		FRedirectionSummary Moved;
+		Moved = MoveTemp(Source);
+		TestTrue(TEXT("A moved-to summary has the redirects of its source"), GetSummaryHash(Moved) == SourceHash);
+		TestTrue(TEXT("A moved-from summary is empty"), GetSummaryHash(Source) == EmptyHash);
+
+		// Two summaries assigned to each other in both directions while they are written and read.
+		FRedirectionSummary First(Moved);
+		FRedirectionSummary Second;
+		ParallelFor(256, [&First, &Second, &SummaryRedirect, &GetSummaryHash](int32 Index)
+			{
+				FRedirectionSummary& Target = (Index & 1) ? First : Second;
+				FRedirectionSummary& Other = (Index & 1) ? Second : First;
+				switch (Index % 5)
+				{
+				case 0: Target = Other; break;
+				case 1: Target = MoveTemp(Other); break;
+				case 2: Target.Add(SummaryRedirect); break;
+				case 3: Target.Remove(SummaryRedirect); break;
+				default: GetSummaryHash(Target); break;
+				}
+			});
+		First = Moved;
+		Second = First;
+		TestTrue(TEXT("Summaries assigned from several threads can still be assigned and read"),
+			GetSummaryHash(First) == SourceHash && GetSummaryHash(Second) == SourceHash);
+	}
+
+	return true;
+}
+#endif // WITH_EDITOR
 #endif
 
 

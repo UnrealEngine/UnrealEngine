@@ -56,7 +56,8 @@ struct FCoreRedirectsContext
 
 	/**
 	* Creates a  context with a debug context name, and inherits the state from OtherContext.
-	* The state from OtherContext is copied into the new context
+	* The state from OtherContext is copied into the new context, except its RedirectionSummary: the summary
+	* of the new context starts empty and holds only the redirects added to the new context.
 	*/
 	UE_API FCoreRedirectsContext(const FCoreRedirectsContext& OtherContext);
 
@@ -85,6 +86,7 @@ struct FCoreRedirectsContext
 	FRedirectionSummary& GetRedirectionSummary();
 #endif
 
+	/** Copies the state of Other except its RedirectionSummary; the summary of this context is left as it is. */
 	UE_API FCoreRedirectsContext& operator=(const FCoreRedirectsContext& Other);
 
 private:
