@@ -2,7 +2,7 @@
 name: 'RenderScene'
 purpose: 'The render side''s types for scene content: what the game side fills in and the renderer draws.'
 status: 'experimental'
-status_remark: 'new: holds the view uniform buffers, grows as scene types move down from Engine and RenderCore'
+status_remark: 'new: holds the view uniform buffers and show flags, grows as scene types move down from Engine and RenderCore'
 ---
 
 ## Purpose
@@ -10,7 +10,8 @@ status_remark: 'new: holds the view uniform buffers, grows as scene types move d
 RenderScene is what a scene is to the renderer. The game side creates and updates these types, the renderer reads
 them, and shaders are written against them. It is types and the code that implements them; nothing here draws.
 
-Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be compiled without Engine.
+Today it holds the `View` and `InstancedView` uniform buffers, so shaders can be compiled without Engine, and
+`FEngineShowFlags`. The view modes that set show flags stay in Engine's `ShowFlags.h`.
 
 ## Where we are going
 

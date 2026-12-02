@@ -52,31 +52,16 @@ public:
 #endif
 	//~ End Exec Interface
 
-	/** Mask where 1 bits mean we want to force the engine show flag to be off */
-	const FEngineShowFlags& GetForce0Mask() const { return Force0Mask; }
-	/** Mask where 1 bits mean we want to force the engine show flag to be on */
-	const FEngineShowFlags& GetForce1Mask() const { return Force1Mask; }
-
 private:
 	/** Since System Settings is called into before GIsEditor is set, we must cache this value. */
 	bool bIsEditor;
-
-	/** Mask where 1 bits mean we want to force the engine show flag to be off */
-	FEngineShowFlags Force0Mask;
-	/** Mask where 1 bits mean we want to force the engine show flag to be on */
-	FEngineShowFlags Force1Mask;
 
 	/**
 	 * Loads settings from the ini. (purposely override the inherited name so people can't accidentally call it.)
 	 */
 	void LoadFromIni();
 
-	/** 
-	 * Makes System Settings take effect on the rendering thread 
-	 */
-	void RegisterShowFlagConsoleVariables();
-
-	/** 
+	/**
 	 * Console variable sink - called when cvars have changed
 	 */
 	void CVarSink();

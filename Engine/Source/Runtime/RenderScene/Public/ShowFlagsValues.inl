@@ -11,12 +11,12 @@
 
 #ifndef SHOWFLAG_ALWAYS_ACCESSIBLE
 #error SHOWFLAG_ALWAYS_ACCESSIBLE macro is undefined.
-#endif
+#endif // SHOWFLAG_ALWAYS_ACCESSIBLE
 
 // the default case for SHOWFLAG_FIXED_IN_SHIPPING is to give flag name.
 #ifndef SHOWFLAG_FIXED_IN_SHIPPING
 #define SHOWFLAG_FIXED_IN_SHIPPING(v,a,...) SHOWFLAG_ALWAYS_ACCESSIBLE(a,__VA_ARGS__)
-#endif
+#endif // SHOWFLAG_FIXED_IN_SHIPPING
 
 /** Affects all postprocessing features, depending on viewmode this is on or off, for now SHOWFLAG_ALWAYS_ACCESSIBLE because it's used by ReflectionEnvironmentCapture */
 SHOWFLAG_ALWAYS_ACCESSIBLE(PostProcessing, SFG_Hidden, NSLOCTEXT("UnrealEd", "PostProcessingSF", "Post-processing"))

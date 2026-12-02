@@ -14,13 +14,13 @@
 #ifndef UE_ENABLE_DEBUG_DRAWING
 	// we can debug render data in Debug/Development builds, or the Editor in Shipping or Test builds (not a common situation, but it is possible), but never on dedicated servers
 	#define UE_ENABLE_DEBUG_DRAWING (WITH_EDITOR || (!UE_SERVER && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
-#endif
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 #ifndef ENABLE_VISUAL_LOG
 	// Deliberately not derived from UE_ENABLE_DEBUG_DRAWING: visual-log recording stays available on dedicated servers.
 	// Only the rendering path (UE_DEBUG_RENDERING_ENABLED) is gone there.
 	#define ENABLE_VISUAL_LOG (PLATFORM_DESKTOP && !NO_LOGGING && (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
-#endif
+#endif // ENABLE_VISUAL_LOG
 
 // Whether lightmass generates FSHVector2 or FSHVector3. Linked with VER_UE4_INDIRECT_LIGHTING_SH3
 #define NUM_INDIRECT_LIGHTING_SH_COEFFICIENTS 9
@@ -38,14 +38,14 @@
 
 #ifndef UE_USE_UE4_WORLD_MAX
 #define UE_USE_UE4_WORLD_MAX		0						// Force UE4 WORLD_MAX for converted UE4 titles that explicitly rely on it.
-#endif
+#endif // UE_USE_UE4_WORLD_MAX
 
 // Note: Modifying WORLD_MAX affects UE_LWC_RENDER_TILE_SIZE in Engine\Source\Runtime\Core\Private\Misc\LargeWorldRenderPosition.cpp and may introduce precision issues in shaders using world coordinates.
 #if UE_USE_UE4_WORLD_MAX
 #define WORLD_MAX					(UE_OLD_WORLD_MAX)
-#else
+#else // UE_USE_UE4_WORLD_MAX
 #define WORLD_MAX					(UE_LARGE_WORLD_MAX)
-#endif
+#endif // UE_USE_UE4_WORLD_MAX
 
 #define HALF_WORLD_MAX				(WORLD_MAX * 0.5)		/* Half the maximum size of the world */
 #define HALF_WORLD_MAX1				(HALF_WORLD_MAX - 1.0)	/* Half the maximum size of the world minus one */

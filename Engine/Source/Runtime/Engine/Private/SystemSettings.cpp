@@ -95,59 +95,12 @@ void FSystemSettingsData::LoadFromIni( const TCHAR* IniSection, const FString& I
  * Constructor, initializing all member variables.
  */
 FSystemSettings::FSystemSettings() :
-	bIsEditor( false ),
-	Force0Mask(ESFIM_All0),
-	Force1Mask(ESFIM_All0)
+	bIsEditor( false )
 {
 	// there should only ever be one of these
 	static int32 InstanceCount = 0;
 	++InstanceCount;
 	check(InstanceCount == 1);
-}
-
-void FSystemSettings::RegisterShowFlagConsoleVariables()
-{
-	struct FIterSink
-	{
-		FIterSink(FSystemSettings& InThis) : This(InThis)
-		{
-		}
-
-		bool OnEngineShowFlag(uint32 InIndex, const FString& InName)
-		{
-			uint32 ShowFlagIndex = FEngineShowFlags::FindIndexByName(*InName);
-
-			// internal error
-			check(ShowFlagIndex != -1);
-
-			// Note: showflags cvars should not be used as options because they are considered as cheat cvars which cannot be altered by the user
-			IConsoleManager::Get().RegisterConsoleVariableBitRef(*(FString("ShowFlag.") + InName), 
-				*InName,
-				ShowFlagIndex,
-				(uint8*)&This.Force0Mask,
-				(uint8*)&This.Force1Mask,
-				TEXT("Allows to override a specific showflag (works in editor and game, \"show\" only works in game and UI only in editor)\n")
-				TEXT("Useful to run a build many time with the same showflags (when put in consolevariables.ini like \"showflag.abc=0\")\n")
-				TEXT(" 0: force the showflag to be OFF\n")
-				TEXT(" 1: force the showflag to be ON\n")
-				TEXT(" 2: do not override this showflag (default)"),
-				ECVF_Cheat);
-
-			return true;
-		}
-
-		bool OnCustomShowFlag(uint32 InIndex, const FString& InName)
-		{
-			// FEngineShowFlags registers its own integer console variables for custom show flags as they are registered by modules loading
-			return false;
-		}
-
-		FSystemSettings& This;
-	};
-		
-	FIterSink Sink(*this);
-
-	FEngineShowFlags::IterateAllFlags(Sink);
 }
 
 /**
@@ -202,7 +155,7 @@ void FSystemSettings::Initialize( bool bSetupForEditor )
 {
 	TestBitFieldFunctions();
 
-	RegisterShowFlagConsoleVariables();
+	FEngineShowFlags::RegisterForceFlagConsoleVariables();
 
 	// Load the settings that will be the default for every other compat level, and the editor, and the other split screen levels.
 	FSystemSettingsData DefaultSettings;
