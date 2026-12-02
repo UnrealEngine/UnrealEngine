@@ -1,20 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GameplayCueToolset.h"
+#include "GameplayCueToolsetTest.h"
 
 #include "AbilitySystemGlobals.h"
 #include "Algo/IsSorted.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameplayAbilitiesEditorModule.h"
 #include "GameplayCueManager.h"
 #include "GameplayCueNotify_Actor.h"
 #include "GameplayCueNotify_Static.h"
 #include "GameplayCueSet.h"
+#include "GameplayCueToolset.h"
 #include "GameplayTagsManager.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Selection.h"
+#include "UObject/Package.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -35,6 +43,48 @@ BEGIN_DEFINE_SPEC(FGameplayCueToolsetSpec,
 	UWorld* TestWorld = nullptr;
 	AActor* TestActor = nullptr;
 	TArray<TWeakObjectPtr<AActor>> SavedSelection;
+	FGetGameplayCueInterfaceClasses SavedCueInterfaceClassesDelegate;
+	bool bSavedCueInterfaceClassesDelegate = false;
+
+	// Registers AGASToolsetsTestCueHandlerActor as the project's only class that handles gameplay cue events.
+	void RegisterTestCueHandlerClass()
+	{
+		IGameplayAbilitiesEditorModule::Get().GetGameplayCueInterfaceClassesDelegate().BindLambda([](TArray<UClass*>& OutClasses)
+		{
+			OutClasses.Add(AGASToolsetsTestCueHandlerActor::StaticClass());
+		});
+	}
+
+	// Creates an unsaved, compiled Blueprint in the sandbox with a gameplay cue event function for Tag, unless Tag is
+	// empty. ParentClass defaults to AGASToolsetsTestCueHandlerActor. Returns null, having failed the test, on failure.
+	UBlueprint* CreateCueEventHandler(const FString& Tag, UClass* ParentClass = nullptr)
+	{
+		const FString Name = FTestAssetSandbox::UniqueName(TEXT("BP_CueHandler"));
+		UPackage* Package = CreatePackage(*(Sandbox->Folder() / Name));
+		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+			ParentClass ? ParentClass : AGASToolsetsTestCueHandlerActor::StaticClass(), Package, FName(*Name), BPTYPE_Normal);
+		TestNotNull(TEXT("Cue handler Blueprint"), Blueprint);
+		if (!Blueprint)
+		{
+			return nullptr;
+		}
+
+		if (!Tag.IsEmpty())
+		{
+			// Object names can't contain '.', so a Blueprint's event function uses the tag's '_' form
+			const FName FunctionName(*Tag.Replace(TEXT("."), TEXT("_")));
+			UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, Graph, /*bIsUserCreated=*/ true, nullptr);
+		}
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		FAssetRegistryModule::AssetCreated(Blueprint);
+		return Blueprint;
+	}
+
+	FString GetBlueprintPath(const UBlueprint* Blueprint)
+	{
+		return Blueprint ? Blueprint->GetPathName() : FString();
+	}
 
 	// Captures the error raised by a tool call, or empty if none was raised.
 	FString CaptureError(TFunction<void()> Body)
@@ -150,6 +200,12 @@ void FGameplayCueToolsetSpec::Define()
 		// The sandbox must be a gameplay cue notify path, or the cue manager rejects notifies created in it.
 		UAbilitySystemGlobals::Get().AddGameplayCueNotifyPath(SandboxCuePath);
 
+		// Tests start with no classes registered as handling gameplay cue events, whatever the project registers
+		FGetGameplayCueInterfaceClasses& CueInterfaceClassesDelegate = IGameplayAbilitiesEditorModule::Get().GetGameplayCueInterfaceClassesDelegate();
+		SavedCueInterfaceClassesDelegate = CueInterfaceClassesDelegate;
+		bSavedCueInterfaceClassesDelegate = true;
+		CueInterfaceClassesDelegate.Unbind();
+
 		// The tests change the editor's actor selection, so put it back afterward
 		SavedSelection.Reset();
 		for (FSelectionIterator It(*GEditor->GetSelectedActors()); It; ++It)
@@ -181,6 +237,14 @@ void FGameplayCueToolsetSpec::Define()
 
 		UAbilitySystemGlobals::Get().RemoveGameplayCueNotifyPath(SandboxCuePath);
 		ClearTestCues();
+
+		// Only put back what this test's setup saved, in case its setup didn't run
+		if (bSavedCueInterfaceClassesDelegate)
+		{
+			IGameplayAbilitiesEditorModule::Get().GetGameplayCueInterfaceClassesDelegate() = SavedCueInterfaceClassesDelegate;
+			SavedCueInterfaceClassesDelegate.Unbind();
+			bSavedCueInterfaceClassesDelegate = false;
+		}
 	});
 
 	Describe(TEXT("ListCues"), [this]()
@@ -413,6 +477,155 @@ void FGameplayCueToolsetSpec::Define()
 			const TArray<FString> Tags = UGameplayCueToolset::FindCueTagsWithoutNotifies();
 			TestFalse(TEXT("Beta dropped"), Tags.Contains(BetaTag));
 			TestTrue(TEXT("Beta.Child listed"), Tags.Contains(BetaChildTag));
+		});
+	});
+
+	// The tests search the sandbox through the toolset's path-taking versions, since the public functions
+	// search /Game/, where the tests do not create assets.
+	Describe(TEXT("GetCueEventHandlers"), [this]()
+	{
+		It(TEXT("returns the Blueprints with a gameplay cue event for the tag"), [this]()
+		{
+			RegisterTestCueHandlerClass();
+			const FString HandlerPath = GetBlueprintPath(CreateCueEventHandler(AlphaTag));
+			const FString OtherHandlerPath = GetBlueprintPath(CreateCueEventHandler(AlphaTag));
+
+			// Other tests leave their handlers in the shared sandbox, so check for these two rather than an exact list
+			const TArray<FString> Handlers = UGameplayCueToolset::GetCueEventHandlersInPath(AlphaTag, Sandbox->Folder());
+			TestTrue(TEXT("First handler listed"), Handlers.Contains(HandlerPath));
+			TestTrue(TEXT("Second handler listed"), Handlers.Contains(OtherHandlerPath));
+			TestTrue(TEXT("Sorted"), Algo::IsSorted(Handlers));
+			TestTrue(TEXT("Beta.Child has none"), UGameplayCueToolset::GetCueEventHandlersInPath(BetaChildTag, Sandbox->Folder()).IsEmpty());
+		});
+
+		It(TEXT("finds the event for a tag with an underscore in it"), [this]()
+		{
+			const FString UnderscoreTag = TEXT("GameplayCue.GASToolsetsEventTest.With_Underscore");
+			UGameplayTagsManager::Get().AddNativeGameplayTag(FName(*UnderscoreTag), TEXT("GASToolsets test"));
+			RegisterTestCueHandlerClass();
+			const FString HandlerPath = GetBlueprintPath(CreateCueEventHandler(UnderscoreTag));
+
+			TestTrue(TEXT("Handler listed"), UGameplayCueToolset::GetCueEventHandlersInPath(UnderscoreTag, Sandbox->Folder()).Contains(HandlerPath));
+		});
+
+		It(TEXT("finds the event for the GameplayCue root tag"), [this]()
+		{
+			RegisterTestCueHandlerClass();
+			const FString HandlerPath = GetBlueprintPath(CreateCueEventHandler(TEXT("GameplayCue")));
+
+			TestTrue(TEXT("Handler listed"), UGameplayCueToolset::GetCueEventHandlersInPath(TEXT("GameplayCue"), Sandbox->Folder()).Contains(HandlerPath));
+		});
+
+		It(TEXT("lists an inherited event once, by the Blueprint that declares it"), [this]()
+		{
+			// A tag of its own, so the handlers this leaves in the shared sandbox don't affect other tests
+			const FString InheritedTag = TEXT("GameplayCue.GASToolsetsEventTest.Inherited");
+			UGameplayTagsManager::Get().AddNativeGameplayTag(FName(*InheritedTag), TEXT("GASToolsets test"));
+			RegisterTestCueHandlerClass();
+			UBlueprint* ParentHandler = CreateCueEventHandler(InheritedTag);
+			if (!ParentHandler)
+			{
+				return;
+			}
+			const FString ChildPath = GetBlueprintPath(CreateCueEventHandler(FString(), ParentHandler->GeneratedClass));
+
+			const TArray<FString> Handlers = UGameplayCueToolset::GetCueEventHandlersInPath(InheritedTag, Sandbox->Folder());
+			TestEqual(TEXT("Only the parent listed"), Handlers, TArray<FString>{ ParentHandler->GetPathName() });
+			TestFalse(TEXT("Child not listed"), Handlers.Contains(ChildPath));
+		});
+
+		It(TEXT("credits every tag whose '_' form names the event"), [this]()
+		{
+			const FString DottedTag = TEXT("GameplayCue.GASToolsetsEventTest.Shared.Name");
+			const FString UnderscoreTag = TEXT("GameplayCue.GASToolsetsEventTest.Shared_Name");
+			UGameplayTagsManager::Get().AddNativeGameplayTag(FName(*DottedTag), TEXT("GASToolsets test"));
+			UGameplayTagsManager::Get().AddNativeGameplayTag(FName(*UnderscoreTag), TEXT("GASToolsets test"));
+			RegisterTestCueHandlerClass();
+			const FString HandlerPath = GetBlueprintPath(CreateCueEventHandler(DottedTag));
+
+			TestTrue(TEXT("Handler listed for the dotted tag"), UGameplayCueToolset::GetCueEventHandlersInPath(DottedTag, Sandbox->Folder()).Contains(HandlerPath));
+			TestTrue(TEXT("Handler listed for the underscore tag"), UGameplayCueToolset::GetCueEventHandlersInPath(UnderscoreTag, Sandbox->Folder()).Contains(HandlerPath));
+			const TArray<FString> Unhandled = UGameplayCueToolset::FindUnhandledCueTagsInPath(Sandbox->Folder());
+			TestFalse(TEXT("Dotted tag handled"), Unhandled.Contains(DottedTag));
+			TestFalse(TEXT("Underscore tag handled"), Unhandled.Contains(UnderscoreTag));
+		});
+
+		It(TEXT("lists a native class that declares the event, with no Blueprint deriving from it"), [this]()
+		{
+			const FString NativeTag = TEXT("GameplayCue.GASToolsetsEventTest.Native");
+			UGameplayTagsManager::Get().AddNativeGameplayTag(FName(*NativeTag), TEXT("GASToolsets test"));
+			RegisterTestCueHandlerClass();
+
+			const FString NativePath = AGASToolsetsTestNativeCueHandlerActor::StaticClass()->GetPathName();
+			TestEqual(TEXT("Native class listed"), UGameplayCueToolset::GetCueEventHandlersInPath(NativeTag, Sandbox->Folder()), TArray<FString>{ NativePath });
+			TestFalse(TEXT("Native tag handled"), UGameplayCueToolset::FindUnhandledCueTagsInPath(Sandbox->Folder()).Contains(NativeTag));
+		});
+
+		It(TEXT("returns nothing when no class is registered as handling gameplay cue events"), [this]()
+		{
+			CreateCueEventHandler(AlphaTag);
+			TestTrue(TEXT("No handlers in the sandbox"), UGameplayCueToolset::GetCueEventHandlersInPath(AlphaTag, Sandbox->Folder()).IsEmpty());
+			TestTrue(TEXT("No handlers in /Game/"), UGameplayCueToolset::GetCueEventHandlers(AlphaTag).IsEmpty());
+		});
+
+		It(TEXT("raises when the cue tag does not exist"), [this]()
+		{
+			const FString Error = CaptureError([&]() { UGameplayCueToolset::GetCueEventHandlers(MissingTag); });
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("does not exist")));
+
+		});
+	});
+
+	// Making an FName from NAME_SIZE characters or more asserts, so every tool taking a tag must refuse such a string first
+	Describe(TEXT("a tag too long to be a name"), [this]()
+	{
+		It(TEXT("raises instead of asserting in every tool that takes a tag"), [this]()
+		{
+			const FString TooLongTag = TEXT("GameplayCue.") + FString::ChrN(NAME_SIZE, TEXT('a'));
+			auto TestRaises = [this](const TCHAR* ToolName, const TCHAR* ExpectedText, TFunction<void()> Call)
+			{
+				TestTrue(FString::Printf(TEXT("%s raises"), ToolName), CaptureError(MoveTemp(Call)).Contains(ExpectedText));
+			};
+
+			TestRaises(TEXT("ListCues"), TEXT("does not exist"), [&TooLongTag]() { UGameplayCueToolset::ListCues(TooLongTag); });
+			TestRaises(TEXT("GetCueInfo"), TEXT("does not exist"), [&TooLongTag]() { UGameplayCueToolset::GetCueInfo(TooLongTag); });
+			TestRaises(TEXT("GetCueEventHandlers"), TEXT("does not exist"), [&TooLongTag]() { UGameplayCueToolset::GetCueEventHandlers(TooLongTag); });
+			TestRaises(TEXT("RemoveCueTag"), TEXT("does not exist"), [&TooLongTag]() { UGameplayCueToolset::RemoveCueTag(TooLongTag); });
+			TestRaises(TEXT("AddCueTag"), TEXT("too long"), [&TooLongTag]() { UGameplayCueToolset::AddCueTag(TooLongTag, FString()); });
+			TestRaises(TEXT("CreateCueNotifyAsset"), TEXT("does not exist"), [this, &TooLongTag]()
+			{
+				CreateNotify(TooLongTag, FTestAssetSandbox::UniqueName(TEXT("GCN_TooLong")), /*bIsActor=*/ false);
+			});
+			if (SelectNewTestActor())
+			{
+				TestRaises(TEXT("ExecuteCueOnSelectedActor"), TEXT("does not exist"), [&TooLongTag]()
+				{
+					UGameplayCueToolset::ExecuteCueOnSelectedActor(TooLongTag, 1.f, FVector::ZeroVector, FVector::UpVector);
+				});
+			}
+		});
+	});
+
+	Describe(TEXT("FindUnhandledCueTags"), [this]()
+	{
+		It(TEXT("leaves out tags with a notify or a gameplay cue event, sorted"), [this]()
+		{
+			RegisterTestCueHandlerClass();
+			CreateCueEventHandler(AlphaTag);
+			AddCue(BetaTag, TEXT("/Game/GASToolsetsTest/GCN_Parent.GCN_Parent_C"));
+
+			const TArray<FString> Tags = UGameplayCueToolset::FindUnhandledCueTagsInPath(Sandbox->Folder());
+			TestFalse(TEXT("Alpha left out"), Tags.Contains(AlphaTag));
+			TestFalse(TEXT("Beta left out"), Tags.Contains(BetaTag));
+			TestTrue(TEXT("Beta.Child listed"), Tags.Contains(BetaChildTag));
+			TestTrue(TEXT("Sorted"), Algo::IsSorted(Tags));
+			TestTrue(TEXT("FindCueTagsWithoutNotifies still lists Alpha"), UGameplayCueToolset::FindCueTagsWithoutNotifies().Contains(AlphaTag));
+		});
+
+		It(TEXT("matches FindCueTagsWithoutNotifies when no class is registered as handling gameplay cue events"), [this]()
+		{
+			CreateCueEventHandler(AlphaTag);
+			TestEqual(TEXT("Same tags"), UGameplayCueToolset::FindUnhandledCueTags(), UGameplayCueToolset::FindCueTagsWithoutNotifies());
 		});
 	});
 

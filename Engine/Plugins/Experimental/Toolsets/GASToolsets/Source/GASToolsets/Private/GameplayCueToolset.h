@@ -105,10 +105,37 @@ public:
 
 	/**
 	 * Returns gameplay cue tags that have no GameplayCueNotify of their own.
+	 * A tag can also be handled by a gameplay cue event; FindUnhandledCueTags leaves those tags out.
 	 * @return A sorted list of gameplay cue tag names.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayCues")
 	static TArray<FString> FindCueTagsWithoutNotifies();
+
+	/**
+	 * Returns the classes that handle a gameplay cue through a gameplay cue event: a compiled function named
+	 * after the tag or after the tag with "." replaced by "_" (e.g. "GameplayCue_Character_Death"), which
+	 * objects of the class that declares it and of every class deriving from it run. Each such class is
+	 * listed once, by the class that declares the function: a Blueprint deriving from a class the project
+	 * registers as handling gameplay cue events (IGameplayAbilitiesEditorModule's
+	 * GetGameplayCueInterfaceClassesDelegate), or the Blueprint or native class it inherits the function
+	 * from, or a native class deriving from a registered class. Only events for this exact tag count, not
+	 * events for a parent tag. Searches /Game/ for Blueprints as the Gameplay Cue Editor does, and loads the
+	 * Blueprints it finds, so it can be slow in a large project; it shows its progress and can be cancelled.
+	 * Returns nothing if the project registers no such classes.
+	 * @param CueTag The fully-qualified gameplay cue tag, e.g. "GameplayCue.Character.Death".
+	 * @return A sorted list of Blueprint object paths (e.g. "/Game/Characters/BP_Hero.BP_Hero") and native
+	 *   class paths (e.g. "/Script/MyGame.MyCharacter").
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayCues")
+	static TArray<FString> GetCueEventHandlers(const FString& CueTag);
+
+	/**
+	 * Returns gameplay cue tags that have neither a GameplayCueNotify nor a gameplay cue event
+	 * of their own (see GetCueEventHandlers, including its cost). A tag whose parent tag is handled is listed.
+	 * @return A sorted list of gameplay cue tag names.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayCues")
+	static TArray<FString> FindUnhandledCueTags();
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
@@ -116,4 +143,8 @@ public:
 
 private:
 	friend class FGameplayCueToolsetSpec;
+
+	// GetCueEventHandlers and FindUnhandledCueTags search SearchPath, so tests can use a folder of their own.
+	static TArray<FString> GetCueEventHandlersInPath(const FString& CueTag, const FString& SearchPath);
+	static TArray<FString> FindUnhandledCueTagsInPath(const FString& SearchPath);
 };
