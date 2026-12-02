@@ -42,6 +42,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ChaosVDToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "CheatsToolset",
 			"Enabled": true
 		},
