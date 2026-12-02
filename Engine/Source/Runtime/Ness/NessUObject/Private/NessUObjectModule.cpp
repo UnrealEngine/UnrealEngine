@@ -101,6 +101,7 @@ public:
 							~FNessBindingCapture();
 
 	void					SchemaBindPendingDataDefinedTypes();
+	bool					HasPendingDataDefinedTypes() const;
 	void					DispatchDefaultBinds();
 	bool					HasPendingDefaultBinds() const { return NumPendingDefaultBinds.load(std::memory_order_acquire) > 0; }
 	void					OnTypeRegistered(const UField* Field);
@@ -115,8 +116,11 @@ private:
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
 	void					QueueDefaultBind(FIndexedStruct Bound);
 	static void				DropField(const UField* Field);
+	void					UpdateNumPending();
+
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
+	std::atomic<int32>		NumPending{0};
 	TSet<FBindId>			PendingDefaultBinds;
 	int32					NumBuildingDefaults = 0;
 	std::atomic<int32>		NumPendingDefaultBinds{0};
@@ -153,6 +157,11 @@ FNessBindingCapture::~FNessBindingCapture()
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(PostCDODelegateHandle);
 }
 
+void FNessBindingCapture::UpdateNumPending()
+{
+	NumPending.store(PendingDataDefinedTypes.Num(), std::memory_order_release);
+}
+
 void FNessBindingCapture::OnTypeRegistered(const UField* Field)
 {
 	// todo: thread-safety
@@ -163,6 +172,7 @@ void FNessBindingCapture::OnTypeRegistered(const UField* Field)
 	if (!Field->IsNative())
 	{
 		PendingDataDefinedTypes.Add(Field);
+		UpdateNumPending();
 	}
 }
 
@@ -173,6 +183,7 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 
 	// The layout is going away, so anything queued for it is stale.
 	PendingDataDefinedTypes.Remove(Field);
+	UpdateNumPending();
 
 	// Compiled-in types stay bound for the whole process
 	if (Field->IsNative())
@@ -206,6 +217,7 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 		return;
 	}
 	TSet<TWeakObjectPtr<const UField>> Pendings = MoveTemp(PendingDataDefinedTypes);
+	UpdateNumPending();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SchemaBindPendingDataDefinedTypes);
 
@@ -237,6 +249,11 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 
 	OnNewEnums(NewEnums);
 	OnNewStructs(NewStructs);
+}
+
+bool FNessBindingCapture::HasPendingDataDefinedTypes() const
+{
+	return NumPending.load(std::memory_order_acquire) > 0;
 }
 
 void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
@@ -628,6 +645,11 @@ void SchemaBindPendingDataDefinedTypes()
 	{
 		BindingScopePtr->SchemaBindPendingDataDefinedTypes();
 	}
+}
+
+bool HasPendingDataDefinedTypes()
+{
+	return BindingScopePtr && BindingScopePtr->HasPendingDataDefinedTypes();
 }
 
 bool HasPendingDefaultBinds()
