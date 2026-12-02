@@ -62,7 +62,7 @@ namespace UE::MetaHuman::Private
 		SaveArgs.TopLevelFlags = RF_Standalone;
 
 		// Mark package as private to minimize the public API of UEFN projects
-		Package->SetPackageFlags(PKG_NotExternallyReferenceable);
+		Package->SetAssetAccessSpecifier(EAssetAccessSpecifier::Private);
 
 		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
 	}
