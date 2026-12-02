@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseStickyEvent.h"
+#include "VerseTask.h"
+#include "VerseVM/VVMCoroutine.h"
 
 #include "AutoRTFM.h"
 #include "VerseEvent.h"
-#include "Restricted.sticky_event.gen.ipp"
 
 //=================================================================================================
 // sticky_event methods

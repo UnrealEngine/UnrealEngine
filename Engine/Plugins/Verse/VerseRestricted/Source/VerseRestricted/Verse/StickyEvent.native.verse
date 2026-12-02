@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 using { /Verse.org/Concurrency }
+using { /Verse.org/Native }
 
 #----------------------------------------------------------------------------------------
 # A *persistent* event state allowing a simple mechanism to coordinate between concurrent
@@ -9,6 +10,7 @@ using { /Verse.org/Concurrency }
 #   - another task sets the event signal state and resumes any waiting tasks
 # See `event` for a version of an event that is designed to be successively signaled
 # and stateless.
+@cpp_name("verse::sticky_event")
 @predicts_compatible
 sticky_event<native><public>(t:type) := class(event(t)):
 

@@ -3,22 +3,26 @@
 #pragma once
 
 #include "VerseEvent.h"
-
-#include "Restricted.sticky_event.gen.h"
+#include "VerseStickyEvent.generated.h"
 
 #define UE_API VERSERESTRICTED_API
 
 namespace verse {
 //-------------------------------------------------------------------------------------------------
+UCLASS(MinimalAPI, Verse)
 class sticky_event : public event
 {
-	STICKY_EVENT_BODY();
+	GENERATED_BODY()
 
 public:
 	// Verse API
-	UE_API virtual void Signal(FVerseValue const&) override;
+	UFUNCTION(Verse = (verse_callable, override, no_rollback))
+	UE_API virtual void Signal(FVerseValue const& Val) override;
 
+	UFUNCTION(Verse = (verse_callable, decides, read_only))
 	UE_API TOptional<EVerseTrue> IsSignaled();
+
+	UFUNCTION(Verse = (verse_callable))
 	UE_API void ClearSignal();
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -26,6 +30,7 @@ public:
 	// UObject interface
 	UE_API virtual void FinishDestroy() override;
 
+	UFUNCTION(Verse = (verse_callable, override, no_rollback, name = "Await"))
 	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call) override;
 
 private:

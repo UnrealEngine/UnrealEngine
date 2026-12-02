@@ -6,7 +6,7 @@ public class VerseRestricted : ModuleRules
 {
 	public VerseRestricted(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/Verse.org", VerseScope.InternalAPI);
+		SetupVerse("/Verse.org", VerseScope.InternalAPI, VerseVNI.Disabled);
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 	
