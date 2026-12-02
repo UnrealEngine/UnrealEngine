@@ -15,4 +15,7 @@ class UUAFStateTreeEditorSchema : public UStateTreeEditorSchema
 	{
 		return EStateTreeTransitionEditingRules::AllowReactivation;
 	}
+
+	/** Adds the execution runtime data that a node declares but its editor node lacks, such as a task that gained it after the asset was saved. */
+	virtual void PreValidate(TNotNull<UStateTree*> StateTree) override;
 };

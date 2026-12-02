@@ -18,6 +18,8 @@
 #include "Editor.h"
 #include "ObjectTools.h"
 #include "StateTree.h"
+#include "StateTreeCompilerLog.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeState.h"
 #include "Tasks/UAFAnimationTask.h"
@@ -407,6 +409,42 @@ TEST_CLASS(FUAFStateTreeTimeInStateTests, "Animation.UAF.Coverage.StateTree.Time
 		// Keeping A's time across visits would enter Out at ~frame 26.
 		const int32 OutFrame = RunUntilStateId(Tree, SV, Mesh, 3.0f, 60);
 		ASSERT_THAT(AreEqual(int32(INDEX_NONE), OutFrame, *FString::Printf(TEXT("Out entered at frame %d"), OutFrame)));
+	}
+
+	// A UAF Animation task saved before the task had execution runtime data still compiles and counts the time.
+	// Async loading compiles the state tree before its editor data's PostLoad adds the missing data.
+	TEST_METHOD(TaskSavedWithoutRuntimeDataCompiles)
+	{
+		using namespace UE::UAF::Coverage::TimeInState;
+
+		USkeletalMesh* Mesh = LoadCube();
+		ASSERT_THAT(IsNotNull(Mesh));
+		UAnimSequence* Seq = MakeMarkerSequence(Mesh->GetSkeleton(), 1.0f, 1.0f, true);
+
+		UUAFSharedVariables* SV = MakeStateIdSV(TEXT("SV_CovST_TISOldAsset"));
+		FTimeInStateTree Tree = CreateStateTree(SV);
+		Track(Tree.Asset);
+		ASSERT_THAT(IsTrue(Tree.IsValid()));
+
+		UStateTreeState& Idle = Tree.Root->AddChildState(TEXT("Idle"));
+		UStateTreeState& Out = Tree.Root->AddChildState(TEXT("Out"));
+		AddAnimNodeTask(Idle, MakeSequencePlayerDesc(Seq, UE::UAF::EAnimAssetLoopMode::ForceLoop));
+		AddSetStateId(Idle, SV, 1.0f);
+		AddSetStateId(Out, SV, 2.0f);
+		AddTimeInStateTransition(Idle, Out, 0.51);
+
+		// Match an asset saved before the task had execution runtime data, as the compile in the state tree's PostLoad sees it during async loading.
+		for (FStateTreeEditorNode& Node : Idle.Tasks)
+		{
+			Node.ExecutionRuntimeData.Reset();
+		}
+
+		FStateTreeCompilerLog CompilerLog;
+		ASSERT_THAT(IsTrue(UStateTreeEditingSubsystem::CompileStateTree(Tree.Asset->StateTree, CompilerLog), TEXT("The state tree compiles")));
+
+		const int32 OutFrame = RunUntilStateId(Tree, SV, Mesh, 2.0f, 30);
+		// 0.51 s at 30 Hz is ~16 frames.
+		ASSERT_THAT(IsTrue(OutFrame >= 14 && OutFrame <= 18, *FString::Printf(TEXT("Out entered at frame %d"), OutFrame)));
 	}
 
 	// Without an enabled UAF Animation task on the active path, the time stays zero.
