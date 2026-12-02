@@ -196,24 +196,23 @@ bool GetReplicatedObjectNetInfo(
 		const FReplicationFiltering& Filtering = Internal->GetFiltering();
 		const FReplicationPrioritization& Prioritization = Internal->GetPrioritization();
 
-		// Filters are set on root objects, subobjects follow their root.
-		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager.GetReplicatedObjectDataNoCheck(ObjectIndex);
-		const FInternalNetRefIndex FilteredObjectIndex = ObjectData.IsSubObject() ? ObjectData.SubObjectRootIndex : ObjectIndex;
+		// Filters and priorities are set on root objects, subobjects are filtered and scheduled with their root.
+		const FInternalNetRefIndex RootObjectIndex = NetRefHandleManager.GetRootObjectInternalIndexOfAnyObject(ObjectIndex);
 
 		// A replication writer with an object limit only has state for the objects below it.
 		const uint32 MaxWriterObjectCount = Internal->GetInitParams().MaxReplicationWriterObjectCount;
 		const bool bHasWriterInfo = MaxWriterObjectCount == 0U || ObjectIndex < MaxWriterObjectCount;
 
-		Connections.GetValidConnections().ForAllSetBits([&OutInfo, &Connections, &Filtering, &Prioritization, &NetRefHandleManager, ObjectIndex, FilteredObjectIndex, bHasWriterInfo](uint32 ConnectionId)
+		Connections.GetValidConnections().ForAllSetBits([&OutInfo, &Connections, &Filtering, &Prioritization, &NetRefHandleManager, ObjectIndex, RootObjectIndex, bHasWriterInfo](uint32 ConnectionId)
 		{
 			FReplicatedObjectConnectionDebugInfo& ConnectionInfo = OutInfo.Connections.AddDefaulted_GetRef();
 			ConnectionInfo.ConnectionId = ConnectionId;
-			ConnectionInfo.Priority = Prioritization.GetObjectPriorityForConnection(ConnectionId, ObjectIndex);
+			ConnectionInfo.Priority = Prioritization.GetObjectPriorityForConnection(ConnectionId, RootObjectIndex);
 			if (DebugSnapshot::HasFilteredConnection(Filtering, NetRefHandleManager, ConnectionId))
 			{
 				// An object removed from scope stays in the connection's list until the next filtering update.
 				ConnectionInfo.bIsRelevant = NetRefHandleManager.IsScopableIndex(ObjectIndex) && Filtering.GetRelevantObjectsInScope(ConnectionId).IsBitSet(ObjectIndex);
-				ConnectionInfo.FilterInfo = Filtering.PrintFilterObjectInfo(FilteredObjectIndex, ConnectionId);
+				ConnectionInfo.FilterInfo = Filtering.PrintFilterObjectInfo(RootObjectIndex, ConnectionId);
 			}
 			else
 			{

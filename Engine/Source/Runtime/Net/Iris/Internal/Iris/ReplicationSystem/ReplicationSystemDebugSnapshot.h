@@ -51,6 +51,7 @@ struct FReplicatedObjectConnectionDebugInfo
 	/** Whether the object is in scope for the connection after filtering. */
 	bool bIsRelevant = false;
 
+	/** Same value as the Priority of the Prioritizer line of Net.Iris.PrintNetInfoOfObject. For a subobject it's the priority of its root object. */
 	float Priority = 0.0f;
 
 	/** Same text as the ReplicationWriter line of Net.Iris.PrintNetInfoOfObject. */

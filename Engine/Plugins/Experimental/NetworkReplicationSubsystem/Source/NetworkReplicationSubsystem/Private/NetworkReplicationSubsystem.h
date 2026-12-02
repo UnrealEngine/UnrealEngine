@@ -266,6 +266,7 @@ struct FReplicatedObjectConnectionInfo
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsRelevant = false;
 
+	/** Same value as the Priority of the Prioritizer line of Net.Iris.PrintNetInfoOfObject. For a subobject it's the priority of its root object. */
 	UPROPERTY(meta = (PythonReadOnly))
 	float Priority = 0.0f;
 
