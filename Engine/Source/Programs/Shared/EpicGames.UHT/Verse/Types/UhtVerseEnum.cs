@@ -56,7 +56,7 @@ public sealed class UhtVerseEnum(UhtVerseType outer, string name, int lineNumber
 	/// <returns>A full path for the source name</returns>
 	public override UhtVerseBinding GetDefaultUEBinding()
 	{
-		return UhtVerseBinding.MakeVerse($"::E{Name}");
+		return UhtVerseBinding.MakeVerse($"E{Name}");
 	}
 
 	/// <summary>

@@ -8,6 +8,7 @@ using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -417,7 +418,7 @@ public record struct UhtVerseBinding
 	/// Return no binding
 	/// </summary>
 	/// <returns></returns>
-	public static UhtVerseBinding MakeNone() => new(UhtVerseBindingType.None, "", "");
+	public static UhtVerseBinding MakeNone() => new(UhtVerseBindingType.None, "", "__Unbound__");
 
 	/// <summary>
 	/// Return a verse binding
@@ -631,19 +632,34 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	public string UEFieldNamespace => UEFieldType != null ? UEFieldType.Namespace.FullSourceName : "";
 
 	/// <summary>
-	/// Return the fully qualified source name of the UE type bound to this type
+	/// Return the fully qualified source name of the UE type bound to this type.  Until the type is bound (for example, when the
+	/// expected code of a missing type is reported), this is the C++ name the binding expects.
 	/// </summary>
-	public UhtFullyQualifiedSourceName UEFieldFullyQualifiedSourceName => UEFieldType != null ? UEFieldType.FullyQualifiedSourceName : new();
+	public string UEFieldFullyQualifiedSourceName => UEFieldType != null ? UEFieldType.FullyQualifiedSourceName.ToString() : GetUEBindingOrDefault().SourceName;
 
 	/// <summary>
-	/// Return the fully qualified verse proxy name of the UE type bound to this type
+	/// Return the fully qualified verse proxy name of the UE type bound to this type.  Until the type is bound, this is the
+	/// C++ name the binding expects, without the U prefix for interfaces (verse::Uname has the proxy verse::name).
 	/// </summary>
-	public string UEFieldFullyQualifiedVerseProxyName => UEFieldType switch
+	public string UEFieldFullyQualifiedVerseProxyName
 	{
-		null => "__Unbound__",
-		UhtClass classObj when classObj.ClassType == UhtClassType.Interface => $"{classObj.Namespace.FullSourceName}{classObj.VerseProxyName}",
-		_ => UEFieldType.FullyQualifiedSourceName.ToString(),
-	};
+		get
+		{
+			if (UEFieldType == null)
+			{
+				string sourceName = GetUEBindingOrDefault().SourceName;
+				return TypeKind == UhtVerseTypeKind.Interface ? sourceName.RemovePrefixedQualifiedCppName() : sourceName;
+			}
+			else if (UEFieldType is UhtClass classObj && classObj.ClassType == UhtClassType.Interface)
+			{
+				return $"{classObj.Namespace.FullSourceName}{classObj.VerseProxyName}";
+			}
+			else
+			{
+				return UEFieldType.FullyQualifiedSourceName.ToString();
+			}
+		}
+	}
 
 	/// <summary>
 	/// Type reference used to add a type to the symbol table
