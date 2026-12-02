@@ -5321,7 +5321,7 @@ private:
         const CAstPackage* Package = _Context._Package;
         // Compat-constraint packages are compile-only shadows of previously published packages: same
         // Verse paths, no UE types, and their (older) attributes must not override the live classification.
-        if (!Package || Package->_Role == ConstraintPackageRole)
+        if (!Package || Package->_Role == ConstraintPackageRole || !IsAPIScope(Package->_VerseScope))
         {
             return;
         }

@@ -8,10 +8,39 @@
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/DeprecatedAttributeUtils.h"
 #include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
+#include "uLang/SourceProject/VerseScope.h"
 
 namespace uLang
 {
+
+namespace
+{
+
+/// The package that declares Definition. A module is reached through its own package reference, which is
+/// the first part's package and which the built-in modules lack, so those fall back to their parts.
+const CAstPackage* GetDefiningPackage(const CDefinition& Definition)
+{
+	if (const CModule* Module = Definition.AsNullable<CModule>())
+	{
+		if (const CAstPackage* Package = Module->GetIrPackage())
+		{
+			return Package;
+		}
+		for (const CModulePart* Part : Module->GetParts())
+		{
+			if (const CAstPackage* Package = Part->GetIrPackage())
+			{
+				return Package;
+			}
+		}
+		return nullptr;
+	}
+	return Definition._EnclosingScope.GetPackage();
+}
+
+} // namespace
 
 void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	const CSemanticProgram& Program,
@@ -20,17 +49,26 @@ void CDeprecatedUsageTelemetryInjection::RecordIfRelevant(
 	const CDefinition& Definition,
 	CDiagnostics& Diagnostics) const
 {
+	// The accessibility root is the definition a reference ultimately names: the prototype of a
+	// parametric instantiation, the base of an override.
+	const CDefinition& Root = Definition.GetDefinitionAccessibilityRoot();
+	const CAstPackage* DefiningPackage = GetDefiningPackage(Root);
+	if (!DefiningPackage || !IsAPIScope(DefiningPackage->_VerseScope))
+	{
+		return;
+	}
+
 	// Shared resolution and identity, so this path, the serialized-asset detection and the compile
 	// diagnostic agree on the marker and the key. Split against the current release, which is the
 	// release the telemetry measures against.
 	const EDeprecatedUsageStatus Status = ClassifyDeprecatedUsage(
-		ResolveDeprecatedUsage(Definition, Program), BuildParams._CurrentFNVersion);
+		ResolveDeprecatedUsage(Root, Program), BuildParams._CurrentFNVersion);
 	if (Status == EDeprecatedUsageStatus::None)
 	{
 		return;
 	}
 
-	CUTF8String QualifiedName = MakeQualifiedNameForUsageTelemetry(Definition);
+	CUTF8String QualifiedName = MakeQualifiedNameForUsageTelemetry(Root);
 	if (Status == EDeprecatedUsageStatus::Discontinued)
 	{
 		Diagnostics.AppendUseOfDiscontinuedDefinition(Move(QualifiedName), Package._Name);
