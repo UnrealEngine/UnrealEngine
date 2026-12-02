@@ -18,6 +18,7 @@ using EpicGames.MsBuild;
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.FileSystemGlobbing.Abstractions;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase.DirectoryScanning;
 
 namespace UnrealBuildBase
 {
@@ -320,7 +321,8 @@ namespace UnrealBuildBase
 
 		/// <summary>
 		/// Deletes the build output and intermediate files of the script modules that <see cref="InitializeScriptModules"/>
-		/// would build, and of every project they reference.
+		/// would build, and of every project they reference. Also deletes the saved directory scans, so that the script
+		/// modules are found by a full search.
 		/// </summary>
 		/// <param name="rulesFileType">Type of script modules to clean</param>
 		/// <param name="scriptsForProjectFileName"></param>
@@ -343,6 +345,21 @@ namespace UnrealBuildBase
 				return false;
 			}
 
+			// Saved scans left behind may still be used, so the search below may miss script modules, and the clean fails
+			bool deletedSavedScans = true;
+			try
+			{
+				DirectoryScanner.DeleteSavedScans();
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				logger.LogError("Unable to delete the saved directory scans in {Directory}: {Message}", DirectoryScanner.DefaultCacheDirectory, ex.Message);
+				deletedSavedScans = false;
+			}
+
+			// A plugin search earlier in this process may have used a saved scan
+			PluginsBase.InvalidateCache_SLOW();
+
 			if (!TryFindScriptModuleProjects(
 				rulesFileType,
 				scriptsForProjectFileName,
@@ -359,7 +376,7 @@ namespace UnrealBuildBase
 			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
 			// the next build deletes it.
 			logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", foundProjects.Count);
-			return Clean(foundProjects, new Hook(logger, rulesFileType), protectedDirectories, logger);
+			return Clean(foundProjects, new Hook(logger, rulesFileType), protectedDirectories, logger) && deletedSavedScans;
 		}
 
 		/// <summary>
