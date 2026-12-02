@@ -2128,6 +2128,7 @@ public:
 	class FVertexProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_VERTEX_PROGRAMMABLE");
 	class FPixelProgrammableDim : SHADER_PERMUTATION_BOOL("NANITE_PIXEL_PROGRAMMABLE");
 	class FAllowSvBarycentricsDim : SHADER_PERMUTATION_BOOL("NANITE_ALLOW_SV_BARYCENTRICS");
+	class FSplineDeformDim : SHADER_PERMUTATION_BOOL("USE_SPLINEDEFORM");
 
 	using FPermutationDomain = TShaderPermutationDomain
 	<
@@ -2139,7 +2140,8 @@ public:
 		FMaterialCacheDim,
 		FVertexProgrammableDim,
 		FPixelProgrammableDim,
-		FAllowSvBarycentricsDim
+		FAllowSvBarycentricsDim,
+		FSplineDeformDim
 	>;
 
 	using FParameters = FRasterizePassParameters;
@@ -2152,6 +2154,16 @@ public:
 		if (!FDataDrivenShaderPlatformInfo::GetSupportsUInt64ImageAtomics(Parameters.Platform))
 		{
 			return false;
+		}
+
+		if (PermutationVector.Get<FSplineDeformDim>())
+		{
+			// Only needed when the pixel shader re-fetches the (deformed) vertices to evaluate the material.
+			if (!PermutationVector.Get<FPixelProgrammableDim>() || !NaniteSplineMeshesSupported() ||
+				(!Parameters.MaterialParameters.bIsDefaultMaterial && !Parameters.MaterialParameters.bIsUsedWithSplineMeshes))
+			{
+				return false;
+			}
 		}
 
 		if (PermutationVector.Get<FVisualizeDim>() &&
@@ -2766,6 +2778,7 @@ static void GetMaterialShaderTypes(
 	PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(bPixelProgrammable);
 	PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 	PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
+	PermutationVectorPS.Set<FHWRasterizePS::FSplineDeformDim>(bSplineMesh && bPixelProgrammable);
 	if (bPixelProgrammable)
 	{
 		ProgrammableShaderTypes.AddShaderType<FHWRasterizePS>(PermutationVectorPS.ToDimensionValueId());
@@ -5361,6 +5374,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 			PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 			PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
+			PermutationVectorPS.Set<FHWRasterizePS::FSplineDeformDim>(RasterizerPass.bSplineMesh && RasterizerPass.bPixelProgrammable);
 
 			RasterizerPass.RasterPixelShader = FixedMaterialShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
 			check(!RasterizerPass.RasterPixelShader.IsNull());
@@ -5838,6 +5852,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 					PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
+					PermutationVectorPS.Set<FHWRasterizePS::FSplineDeformDim>(RasterizerPass.bSplineMesh && RasterizerPass.bPixelProgrammable);
 
 					RasterizerPass.RasterPixelShader = PixelShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
 					check(!RasterizerPass.RasterPixelShader.IsNull());
