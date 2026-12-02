@@ -5,6 +5,7 @@
 #include "FXCommon.h"
 #include "Animation/Skeleton.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
@@ -983,11 +984,11 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 			// If the texture type cannot be determined, treat it as a base texture and don't look for any matching textures
 			if (const FName* UnknownParam = ViewportSettings->MaterialParamsForDroppedTextures.Find(EMaterialKind::Unknown))
 			{
-				CreatedMIC->SetTextureParameterValueEditorOnly(*UnknownParam, UnrealTexture);
+				CreatedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(*UnknownParam, UnrealTexture);
 			}
 			else if (const FName* BaseParam = ViewportSettings->MaterialParamsForDroppedTextures.Find(EMaterialKind::Base))
 			{
-				CreatedMIC->SetTextureParameterValueEditorOnly(*BaseParam, UnrealTexture);
+				CreatedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(*BaseParam, UnrealTexture);
 			}
 			else
 			{
@@ -1002,7 +1003,7 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 				{
 					if (UTexture* Texture = GetTextureWithNameVariations(BaseTexturePackage, Suffixes))
 					{
-						CreatedMIC->SetTextureParameterValueEditorOnly(*Param, Texture);
+						CreatedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(*Param, Texture);
 						return true;
 					}
 				}

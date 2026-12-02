@@ -16,6 +16,7 @@
 
 //Material and texture includes
 #include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialShared.h"
@@ -302,7 +303,7 @@ bool UBlueprintMaterialTextureNodesBPLibrary::SetMICScalarParam_EditorOnly(UMate
 
 	if (Material != nullptr)
 	{
-		Material->SetScalarParameterValueEditorOnly(Name, Value);
+		Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Name, Value);
 		UpdateMIC(Material);
 
 		return 1;
@@ -321,7 +322,7 @@ bool UBlueprintMaterialTextureNodesBPLibrary::SetMICVectorParam_EditorOnly(UMate
 
 	if (Material != nullptr)
 	{
-		Material->SetVectorParameterValueEditorOnly(Name, Value);
+		Material->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Name, Value);
 		UpdateMIC(Material);
 
 		return 1;
@@ -340,7 +341,7 @@ bool UBlueprintMaterialTextureNodesBPLibrary::SetMICTextureParam_EditorOnly(UMat
 
 	if (Material != nullptr)
 	{
-		Material->SetTextureParameterValueEditorOnly(Name, Texture);
+		Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Name, Texture);
 		UpdateMIC(Material);
 
 		return 1;

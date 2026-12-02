@@ -16,6 +16,7 @@
 #include "Editor/UnrealEdTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "StaticMeshResources.h"
 #include "Rendering/NaniteResources.h"
 #include "EngineLogs.h"
@@ -869,8 +870,8 @@ void SDataprepEditorViewport::InitializeDefaultMaterials()
 		TransparentMaterial->BasePropertyOverrides.bOverride_BlendMode = true;
 		TransparentMaterial->BasePropertyOverrides.BlendMode = BLEND_Translucent;
 
-		TransparentMaterial->SetScalarParameterValueEditorOnly( TEXT("Transparency"), 0.75f );
-		TransparentMaterial->SetVectorParameterValueEditorOnly( TEXT( "DiffuseColor" ), FLinearColor::Gray );
+		TransparentMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly( TEXT("Transparency"), 0.75f );
+		TransparentMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly( TEXT( "DiffuseColor" ), FLinearColor::Gray );
 
 		DataprepCorePrivateUtils::CompileMaterial(TransparentMaterial.Get());
 	}
@@ -918,7 +919,7 @@ void SDataprepEditorViewport::InitializeDefaultMaterials()
 
 			check( PerMeshMaterialInstance.IsValid() );
 
-			PerMeshMaterialInstance->SetVectorParameterValueEditorOnly( TEXT( "Color" ), FLinearColor( PerMeshColor[Index] ) );
+			PerMeshMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly( TEXT( "Color" ), FLinearColor( PerMeshColor[Index] ) );
 
 			DataprepCorePrivateUtils::CompileMaterial(PerMeshMaterialInstance.Get());
 		}

@@ -140,6 +140,7 @@
 #include "Math/RandomStream.h"
 #include "TextureCompiler.h"
 #if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "StaticMeshCompiler.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
@@ -3594,8 +3595,8 @@ namespace SSAMTests
 		if (GIsEditor)
 		{
 			ConstantInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-			ConstantInstance->SetParentEditorOnly(Parent, /*RecacheShader*/ false);
-			ConstantInstance->SetTextureParameterValueEditorOnly(TextureParameterInfos[0], CompilingTexture);
+			ConstantInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent, /*RecacheShader*/ false);
+			ConstantInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(TextureParameterInfos[0], CompilingTexture);
 			DerivedInstance = UMaterialInstanceDynamic::Create(ConstantInstance, nullptr);
 			if (!TestNotNull(TEXT("Dynamic instance of the constant instance"), DerivedInstance)
 				|| !TestTrue(TEXT("Dynamic instance accepted the constant instance as parent"), DerivedInstance->Parent == ConstantInstance)

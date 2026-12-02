@@ -7,6 +7,7 @@
 #include "DNA.h"
 #include "DNAUtils.h"
 #include "IContentBrowserSingleton.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "SkelMeshDNAUtils.h"
 #include "SkinnedAssetCompiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -590,7 +591,7 @@ static UMaterialInstanceConstant* CreateMaterialInPackage(const UMaterialInstanc
 
 	UPackage* NewPackage = CreatePackage(*InPackagePath);
 	UMaterialInstanceConstant* NewMaterial = NewObject<UMaterialInstanceConstant>(NewPackage, FName(*InAssetName));
-	NewMaterial->SetParentEditorOnly(InSourceMaterial->Parent);
+	NewMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InSourceMaterial->Parent);
 
 	UE::MetaHuman::PaletteUnpackHelpers::CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, InSourceMaterial, NewMaterial);
 	UE::MetaHuman::PaletteUnpackHelpers::CopyMaterialParametersIfNeeded(EMaterialParameterType::Vector, InSourceMaterial, NewMaterial);

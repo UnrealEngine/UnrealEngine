@@ -39,6 +39,7 @@
 #include "Widgets/SDataprepStats.h"
 
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 
 #define LOCTEXT_NAMESPACE "DataprepEditor"
 
@@ -801,7 +802,7 @@ void FDataprepEditor::CleanPreviewWorld()
 
 			if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(ObjectToDelete))
 			{
-				MaterialInstanceConstant->SetParentEditorOnly(nullptr);
+				MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(nullptr);
 				MaterialInstanceConstant->PostEditChange();
 			}
 

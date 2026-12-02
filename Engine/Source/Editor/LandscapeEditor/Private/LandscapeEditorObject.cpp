@@ -4,6 +4,7 @@
 #include "LandscapeDataAccess.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "LandscapeEditorModule.h"
@@ -926,7 +927,7 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget, bo
 			{
 				if ((NewImportLayer.ThumbnailMIC != nullptr) && (NewImportLayer.ThumbnailMIC->Parent != Material))
 				{
-					NewImportLayer.ThumbnailMIC->SetParentEditorOnly(Material);
+					NewImportLayer.ThumbnailMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 					MaterialUpdateContext.AddMaterialInterface(NewImportLayer.ThumbnailMIC);
 				}
 			}

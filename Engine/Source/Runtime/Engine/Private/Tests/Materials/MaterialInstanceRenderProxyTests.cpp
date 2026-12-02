@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -130,7 +131,7 @@ bool FMaterialInstanceRenderProxyReleasedParentTest::RunTest(const FString& Para
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	};
 
-	Parent->SetParentEditorOnly(TestMaterial.Material.Get(), false);
+	Parent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(TestMaterial.Material.Get(), false);
 	{
 		FMaterialParameterMetadata SwitchValue;
 		SwitchValue.Value = true;
@@ -139,7 +140,7 @@ bool FMaterialInstanceRenderProxyReleasedParentTest::RunTest(const FString& Para
 		FMaterialInstanceParameterUpdateContext UpdateContext(Parent);
 		UpdateContext.SetParameterValueEditorOnly(FMaterialParameterInfo(TestSwitchName), SwitchValue);
 	}
-	Child->SetParentEditorOnly(Parent, false);
+	Child->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent, false);
 
 	UTEST_TRUE(TEXT("The parent has its own static permutation"), Parent->bHasStaticPermutationResource);
 	UTEST_FALSE(TEXT("The child has no static permutation of its own"), Child->bHasStaticPermutationResource);

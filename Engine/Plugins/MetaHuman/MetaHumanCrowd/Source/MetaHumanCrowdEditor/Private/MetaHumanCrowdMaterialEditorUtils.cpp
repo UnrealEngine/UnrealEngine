@@ -9,6 +9,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameters.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
@@ -142,7 +143,7 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 			const FString DesiredName = FString::Format(TEXT("MI_{0}_{1}_{2}_{3}"),
 				{ InMICNamePrefix, InAssetName, SlotEntry.MaterialSlotName.ToString(), VariantSuffix });
 			UMaterialInstanceConstant* NewMIC = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName), RF_Public);
-			NewMIC->SetParentEditorOnly(*FoundOverride);
+			NewMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(*FoundOverride);
 
 			using namespace UE::MetaHuman::PaletteUnpackHelpers;
 			CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, SourceMaterial, NewMIC);

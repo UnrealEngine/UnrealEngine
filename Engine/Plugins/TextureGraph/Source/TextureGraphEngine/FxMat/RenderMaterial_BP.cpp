@@ -19,6 +19,10 @@
 #include "FxMaterial_DrawMaterial.h"
 #include "Job/Job.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 FMaterialInstanceStaticSwitchPermutationMap FMaterialInstanceStaticSwitchPermutationMap::Create(UMaterialInterface* InMaterial)
 {
 	FMaterialInstanceStaticSwitchPermutationMap MISSPMap;
@@ -31,8 +35,8 @@ FMaterialInstanceStaticSwitchPermutationMap FMaterialInstanceStaticSwitchPermuta
 			InMaterial->GetStaticParameterValues(MISSPMap.DefaultStaticParameterSet);
 			MISSPMap.DefaultKey = MISSPMap.KeyFromStaticSwitchParameters(MISSPMap.DefaultStaticParameterSet.StaticSwitchParameters);
 
-			MIC->SetParentEditorOnly(InMaterial);
-			MIC->ClearParameterValuesEditorOnly();
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InMaterial);
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 			MIC->SetFlags(RF_Transient);
 			MIC->PreEditChange(NULL);
 			MIC->PostEditChange();
@@ -81,8 +85,8 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 #if WITH_EDITOR
 		if (GIsEditor || IsRunningCommandlet())
 		{
-			MIC->SetParentEditorOnly(GetRootMaterial());
-			MIC->ClearParameterValuesEditorOnly();
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(GetRootMaterial());
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 			MIC->SetFlags(RF_Transient);
 
 			FStaticParameterSet InstanceStaticParameterSet = DefaultStaticParameterSet;
@@ -130,8 +134,8 @@ RenderMaterial_BP::RenderMaterial_BP(FString Name, UMaterialInterface* InMateria
 
 		MaterialInstance = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>());
 #if WITH_EDITOR
-		MaterialInstance->SetParentEditorOnly(Material);
-		MaterialInstance->ClearParameterValuesEditorOnly();
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 		MaterialInstance->SetFlags(RF_Transient);
 		MaterialInstance->PreEditChange(NULL);
 		MaterialInstance->PostEditChange();
@@ -166,7 +170,7 @@ void RenderMaterial_BP::SetTexture(FName InName, const UTexture* Texture) const
 {
 	check(Material && MaterialInstance);
 #if WITH_EDITOR
-	MaterialInstance->SetTextureParameterValueEditorOnly(InName, const_cast<UTexture*>(Texture));
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(InName, const_cast<UTexture*>(Texture));
 #endif
 }
 
@@ -185,7 +189,7 @@ void RenderMaterial_BP::SetFloat(FName InName, float Value) const
 {
 	check(Material && MaterialInstance);
 #if WITH_EDITOR
-	MaterialInstance->SetScalarParameterValueEditorOnly(InName, Value);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(InName, Value);
 #endif
 }
 
@@ -193,7 +197,7 @@ void RenderMaterial_BP::SetColor(FName InName, const FLinearColor& Value) const
 {
 	check(Material && MaterialInstance);
 #if WITH_EDITOR
-	MaterialInstance->SetVectorParameterValueEditorOnly(InName, Value);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(InName, Value);
 #endif
 }
 
@@ -201,7 +205,7 @@ void RenderMaterial_BP::SetIntVector4(FName InName, const FIntVector4& Value) co
 {
 	check(Material && MaterialInstance);
 #if WITH_EDITOR
-	MaterialInstance->SetVectorParameterValueEditorOnly(InName, FLinearColor(Value.X, Value.Y, Value.Z, Value.W));
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(InName, FLinearColor(Value.X, Value.Y, Value.Z, Value.W));
 #endif
 }
 

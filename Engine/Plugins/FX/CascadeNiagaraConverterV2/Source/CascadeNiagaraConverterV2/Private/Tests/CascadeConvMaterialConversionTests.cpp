@@ -10,6 +10,7 @@
 
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "ObjectTools.h"
@@ -35,7 +36,7 @@ namespace
 		UMaterialInstanceConstant* MakeInstance(UMaterialInterface* Parent)
 		{
 			UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Leaf"))), TEXT("Leaf"), RF_Public | RF_Standalone);
-			Instance->SetParentEditorOnly(Parent);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent);
 			return Instance;
 		}
 
@@ -283,7 +284,7 @@ bool FCascadeConvMaterialCleanupOwnershipTest::RunTest(const FString& Parameters
 	UMaterial* Outside = NewObject<UMaterial>(CreatePackage(*(OtherFolder / TEXT("Outside"))), TEXT("Outside"), RF_Public | RF_Standalone);
 	const FString OutsidePath = Outside->GetPathName();
 	UMaterialInstanceConstant* Orphan = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Orphan"))), TEXT("Orphan"), RF_Public | RF_Standalone);
-	Orphan->SetParentEditorOnly(Outside);
+	Orphan->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Outside);
 	const FString OrphanPath = Orphan->GetPathName();
 	const FString Directory = FPackageName::LongPackageNameToFilename(Folder);
 	IFileManager::Get().MakeDirectory(*Directory, true);

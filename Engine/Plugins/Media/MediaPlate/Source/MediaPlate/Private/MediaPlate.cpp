@@ -19,6 +19,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MediaPlateAssetUserData.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/ObjectSaveContext.h"
@@ -318,8 +319,8 @@ UMaterialInterface* AMediaPlate::CreateMaterialInstanceConstant(UMaterialInterfa
 	// Create instance.
 	UMaterialInstanceConstant* MaterialInstance =
 		NewObject<UMaterialInstanceConstant>(StaticMeshComponent, MaterialUniqueName, RF_Transactional);
-	MaterialInstance->SetParentEditorOnly(InMaterial);
-	MaterialInstance->CopyMaterialUniformParametersEditorOnly(InMaterial);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InMaterial);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().CopyMaterialUniformParametersEditorOnly(InMaterial);
 
 	using namespace UE::MediaPlate::Private;
 	const FString MediaTextureNameString = MediaTextureName.Resolve().ToString();
@@ -332,19 +333,19 @@ UMaterialInterface* AMediaPlate::CreateMaterialInstanceConstant(UMaterialInterfa
 	
 	MediaPlateComponent->SetNumberOfTextures(FMath::Max(NumTextures, 1));
 
-	MaterialInstance->SetTextureParameterValueEditorOnly(
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(
 		FMaterialParameterInfo(MediaTextureName),
 		MediaPlateComponent->GetMediaTexture());
 
 	for (int32 TextureIndex = 1; TextureIndex < NumTextures; ++TextureIndex)
 	{
-		MaterialInstance->SetTextureParameterValueEditorOnly(
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(
 			FMaterialParameterInfo(GetTextureParameterName(MediaTextureNameString, TextureIndex)),
 			MediaPlateComponent->GetMediaTexture(TextureIndex));
 	}
 
 	// Cross fade material: make sure the blend0 weight is set.
-	MaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Blend0")), 1.0f);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Blend0")), 1.0f);
 
 	MaterialInstance->PostEditChange();
 

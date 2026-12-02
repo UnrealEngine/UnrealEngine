@@ -62,6 +62,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "Materials/MaterialInstanceConstant.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "ShaderCompiler.h"
 #include "Algo/Accumulate.h"
 #include "Algo/Count.h"
@@ -6563,7 +6564,7 @@ void ALandscape::UpdateLayersMaterialInstances(const TArray<ULandscapeComponent*
 					Component->MaterialInstances[MaterialIndex] = MaterialInstance;
 				}
 
-				MaterialInstance->SetParentEditorOnly(CombinationMaterialInstance);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(CombinationMaterialInstance);
 
 				MaterialUpdateContext.GetValue().AddMaterialInstance(MaterialInstance); // must be done after SetParent				
 
@@ -6573,13 +6574,13 @@ void ALandscape::UpdateLayersMaterialInstances(const TArray<ULandscapeComponent*
 				for (int32 AllocIdx = 0; AllocIdx < WeightmapBaseLayerAllocation.Num(); AllocIdx++)
 				{
 					const FWeightmapLayerAllocationInfo& Allocation = WeightmapBaseLayerAllocation[AllocIdx];
-					MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
+					MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
 				}
 
 				// Set the weightmaps
 				for (int32 i = 0; i < ComponentWeightmapTextures.Num(); i++)
 				{
-					MaterialInstance->SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), i)), ComponentWeightmapTextures[i]);
+					MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), i)), ComponentWeightmapTextures[i]);
 				}
 
 				if (NeedToCreateMIC)

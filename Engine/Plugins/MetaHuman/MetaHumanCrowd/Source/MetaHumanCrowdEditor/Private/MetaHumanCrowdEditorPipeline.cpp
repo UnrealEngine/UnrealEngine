@@ -39,6 +39,7 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "ScopedTransaction.h"
@@ -1620,12 +1621,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 				UMaterialInstanceConstant* NewMIC = NewObject<UMaterialInstanceConstant>(
 					Params.OuterForGeneratedAssets, FName(*DesiredName), RF_Public);
-				NewMIC->SetParentEditorOnly(InSourceMIC);
+				NewMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InSourceMIC);
 
 				for (const TTuple<FName, UTexture*>& Pair : ContentKey.SlotTextures)
 				{
 					const FName AttributeMapParam(*FString::Printf(TEXT("%sAttributeMap"), *Pair.Key.ToString()));
-					NewMIC->SetTextureParameterValueEditorOnly(AttributeMapParam, Pair.Value);
+					NewMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(AttributeMapParam, Pair.Value);
 				}
 
 				MICCache.Add(MoveTemp(ContentKey), NewMIC);

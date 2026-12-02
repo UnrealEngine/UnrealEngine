@@ -29,6 +29,10 @@
 #include "Misc/PackageName.h"
 #include "UObject/ObjectRedirector.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogInterchangeMaterialPipeline);
 
 namespace UE::Interchange::MaterialUtils
@@ -305,7 +309,7 @@ void UInterchangeDatasmithMaterialPipeline::PostImportMaterialInstanceFactoryNod
 #if WITH_EDITOR
 							if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(CreatedMaterial))
 							{
-								MaterialInstanceConstant->SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
+								MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
 							}
 							else
 #endif // WITH_EDITOR

@@ -43,6 +43,10 @@
 #include "StaticMeshAttributes.h"
 #include "RenderCooker/TextureBuildData.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateStaticMeshLODProcess)
 
 #define LOCTEXT_NAMESPACE "UGenerateStaticMeshLODProcess"
@@ -1565,7 +1569,7 @@ void UGenerateStaticMeshLODProcess::WriteDerivedMaterials(bool bCreatingNewStati
 			if (CurrentSettings_Texture.bCombineTextures && DerivedMultiTextureBakeResult && MultiTextureParameterName.Contains(mi))
 			{
 				FMaterialParameterInfo ParamInfo(MultiTextureParameterName[mi]);
-				GeneratedMIC->SetTextureParameterValueEditorOnly(ParamInfo, DerivedMultiTextureBakeResult);
+				GeneratedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParamInfo, DerivedMultiTextureBakeResult);
 			}
 		}
 
@@ -1587,14 +1591,14 @@ void UGenerateStaticMeshLODProcess::UpdateMaterialTextureParameters(UMaterialIns
 		{
 			UTexture2D* SourceTexture = SourceMaterials[DerivedMaterialInfo.SourceMaterialIndex].SourceTextures[ti].Texture;
 			FMaterialParameterInfo ParamInfo(DerivedTex.ParameterName);
-			Material->SetTextureParameterValueEditorOnly(ParamInfo, SourceTexture);
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParamInfo, SourceTexture);
 		}
 		else if (DerivedTex.bIsNormalMap)
 		{
 			if (ensure(DerivedNormalMapTex))
 			{
 				FMaterialParameterInfo ParamInfo(DerivedTex.ParameterName);
-				Material->SetTextureParameterValueEditorOnly(ParamInfo, DerivedNormalMapTex);
+				Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParamInfo, DerivedNormalMapTex);
 			}
 		}
 		else if (DerivedTex.bShouldBakeTexture)
@@ -1603,7 +1607,7 @@ void UGenerateStaticMeshLODProcess::UpdateMaterialTextureParameters(UMaterialIns
 			if (ensure(NewTexture))
 			{
 				FMaterialParameterInfo ParamInfo(DerivedTex.ParameterName);
-				Material->SetTextureParameterValueEditorOnly(ParamInfo, NewTexture);
+				Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParamInfo, NewTexture);
 			}
 		}
 	}

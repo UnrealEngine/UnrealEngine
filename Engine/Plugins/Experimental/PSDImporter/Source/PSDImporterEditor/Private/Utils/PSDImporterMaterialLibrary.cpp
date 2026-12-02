@@ -4,6 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "PSDFile.h"
 #include "PSDQuadMeshActor.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -45,36 +46,36 @@ void FPSDImporterMaterialLibrary::ResetTexture(APSDQuadMeshActor& InQuadMeshActo
 
 	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
 	{
-		MIC->SetTextureParameterValueEditorOnly(UE::PSDImporter::LayerTextureParameterName, Layer->Texture.LoadSynchronous());
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(UE::PSDImporter::LayerTextureParameterName, Layer->Texture.LoadSynchronous());
 
-		MIC->SetVectorParameterValueEditorOnly(UE::PSDImporter::LayerBoundsParameterName, FLinearColor(
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(UE::PSDImporter::LayerBoundsParameterName, FLinearColor(
 			Layer->Bounds.Min.X, Layer->Bounds.Min.Y, Layer->Bounds.Max.X, Layer->Bounds.Max.Y));
 
 		if (UTexture* MaskTexture = Layer->Mask.LoadSynchronous())
 		{
-			MIC->SetTextureParameterValueEditorOnly(UE::PSDImporter::MaskTextureParameterName, MaskTexture);
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(UE::PSDImporter::MaskTextureParameterName, MaskTexture);
 
-			MIC->SetVectorParameterValueEditorOnly(UE::PSDImporter::MaskBoundsParameterName, FLinearColor(
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(UE::PSDImporter::MaskBoundsParameterName, FLinearColor(
 				Layer->MaskBounds.Min.X, Layer->MaskBounds.Min.Y, Layer->MaskBounds.Max.X, Layer->MaskBounds.Max.Y));
 
-			MIC->SetScalarParameterValueEditorOnly(UE::PSDImporter::MaskDefaultValueParameterName, Layer->MaskDefaultValue);
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(UE::PSDImporter::MaskDefaultValueParameterName, Layer->MaskDefaultValue);
 		}
 
 		if (const FPSDFileLayer* ClippingLayer = InQuadMeshActor.GetClippingLayer())
 		{
-			MIC->SetTextureParameterValueEditorOnly(UE::PSDImporter::ClippingLayerTextureParameterName, ClippingLayer->Texture.LoadSynchronous());
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(UE::PSDImporter::ClippingLayerTextureParameterName, ClippingLayer->Texture.LoadSynchronous());
 
-			MIC->SetVectorParameterValueEditorOnly(UE::PSDImporter::ClippingLayerBoundsParameterName, FLinearColor(
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(UE::PSDImporter::ClippingLayerBoundsParameterName, FLinearColor(
 				ClippingLayer->Bounds.Min.X, ClippingLayer->Bounds.Min.Y, ClippingLayer->Bounds.Max.X, ClippingLayer->Bounds.Max.Y));
 
 			if (UTexture* ClipMaskTexture = ClippingLayer->Mask.LoadSynchronous())
 			{
-				MIC->SetTextureParameterValueEditorOnly(UE::PSDImporter::ClippingMaskTextureParameterName, ClipMaskTexture);
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(UE::PSDImporter::ClippingMaskTextureParameterName, ClipMaskTexture);
 
-				MIC->SetVectorParameterValueEditorOnly(UE::PSDImporter::ClippingMaskBoundsParameterName, FLinearColor(
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(UE::PSDImporter::ClippingMaskBoundsParameterName, FLinearColor(
 					ClippingLayer->MaskBounds.Min.X, ClippingLayer->MaskBounds.Min.Y, ClippingLayer->MaskBounds.Max.X, ClippingLayer->MaskBounds.Max.Y));
 
-				MIC->SetScalarParameterValueEditorOnly(UE::PSDImporter::ClippingMaskDefaultValueParameterName, ClippingLayer->MaskDefaultValue);
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(UE::PSDImporter::ClippingMaskDefaultValueParameterName, ClippingLayer->MaskDefaultValue);
 			}
 		}
 	}

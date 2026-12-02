@@ -68,6 +68,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 #if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #endif
@@ -121,7 +122,7 @@ namespace FPackedMeshPartReplacementTests
 			UPackage* Package = CreatePackage(*MaterialPackageName);
 			Package->MarkAsFullyLoaded();
 			UMaterialInstanceConstant* Material = NewObject<UMaterialInstanceConstant>(Package, TEXT("Material"), RF_Public | RF_Standalone);
-			Material->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 			Material->bOverridePhysMaterial = true;
 			Material->PhysMaterial = PhysicalMaterial;
 			return Material;

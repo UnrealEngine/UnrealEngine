@@ -30,6 +30,7 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	friend class UMaterialInstanceConstantFactoryNew;
 	/** For editing MICs. */
 	friend class UMaterialEditorInstanceConstant;
+	friend struct FMaterialInstanceConstantBuildData;
 
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual ENGINE_API void UpdateCachedData() override final;
@@ -65,47 +66,6 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	/** Set an override material which will be used when rendering with nanite. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	void SetNaniteOverrideMaterial(bool bInEnableOverride, UMaterialInterface* InOverrideMaterial);
-
-	/**
-	 * Set the parent of this material instance. This function may only be called in the Editor!
-	 *   WARNING: You MUST call PostEditChange afterwards to propagate changes to other materials in the chain!
-	 * @param NewParent - The new parent for this material instance.
- 	 * @param RecacheShader - Will recache required shaders.
-	 */
-	ENGINE_API void SetParentEditorOnly(class UMaterialInterface* NewParent, bool RecacheShader = true);
-
-	/**
-	* Copies the uniform parameters (scalar, vector and texture) from a material or instance hierarchy.
-	* This will typically be faster than parsing all expressions but still slow as it must walk the full
-	* material hierarchy as each parameter may be overridden at any level in the chain.
-	* Note: This will not copy font parameters
-	*/
-	ENGINE_API void CopyMaterialUniformParametersEditorOnly(UMaterialInterface* Source, bool bIncludeStaticParams = true);
-
-	/**
-	 * Set the value parameters. These functions may be called only in the Editor!
-	 *   WARNING: You MUST call PostEditChange afterwards to propagate changes to other materials in the chain!
-	 * @param ParameterName - The parameter's name.
-	 * @param Value - The value to set.
-	 */
-	ENGINE_API void SetVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FLinearColor Value);
-	ENGINE_API void SetDoubleVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FVector4d Value);
-	ENGINE_API void SetScalarParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, float Value);
-	ENGINE_API void SetScalarParameterAtlasEditorOnly(const FMaterialParameterInfo& ParameterInfo, FScalarParameterAtlasInstanceData AtlasData);
-	ENGINE_API void SetTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UTexture* Value);
-	ENGINE_API void SetTextureCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UTextureCollection* Value);
-	ENGINE_API void SetParameterCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection* Value);
-	ENGINE_API void SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
-	ENGINE_API void SetMaterialCacheFieldParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value);
-	ENGINE_API void SetSparseVolumeTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
-	ENGINE_API void SetToonProfileParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UToonProfile* Value);
-	ENGINE_API void SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
-
-	/**
-	 * Clear all parameter overrides on this material instance. This function
-	 * may be called only in the Editor!
-	 */
-	ENGINE_API void ClearParameterValuesEditorOnly();
 
 	ENGINE_API virtual uint32 ComputeAllStateCRC() const override;
 #endif // #if WITH_EDITOR

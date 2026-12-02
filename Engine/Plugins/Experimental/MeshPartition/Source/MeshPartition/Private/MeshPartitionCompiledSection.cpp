@@ -30,6 +30,10 @@
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 namespace UE::MeshPartition
 {
 // Actor Desc Properties for Compiled Sections
@@ -479,7 +483,7 @@ void ACompiledSection::SetChannelTexture(UTexture* InChannelTexture)
 	if (MaterialInstance)
 	{
 #if WITH_EDITOR
-		MaterialInstance->SetTextureParameterValueEditorOnly(UE::MeshPartition::ChannelTextureParameterName, InChannelTexture);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(UE::MeshPartition::ChannelTextureParameterName, InChannelTexture);
 #endif
 	}
 }

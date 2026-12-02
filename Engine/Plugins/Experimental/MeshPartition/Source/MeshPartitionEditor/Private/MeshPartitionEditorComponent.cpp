@@ -43,6 +43,7 @@
 
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionEditorLLM.h"
@@ -540,7 +541,7 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 	// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
 	// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
 	UCompiledSectionMaterialInstance* MIC = NewObject<UCompiledSectionMaterialInstance>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UCompiledSectionMaterialInstance::StaticClass(), TEXT("CompiledSectionMIC")));
-		MIC->SetParentEditorOnly(BaseMaterial);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseMaterial);
 		Section->SetMaterialInstance(MIC);
 
 		return Section;

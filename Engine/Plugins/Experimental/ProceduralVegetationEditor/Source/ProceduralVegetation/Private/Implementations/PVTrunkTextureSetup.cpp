@@ -16,6 +16,10 @@
 #include "UObject/SavePackage.h"
 #include "Params//PVTrunkTextureSetupParams.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "PVTrunkTextureSetup"
 
 IMPLEMENT_GLOBAL_SHADER(FPVTrunkTextureSetupDilationCS, "/Plugins/Experimental/ProceduralVegetationEditor/PVTrunkTextureSetupCS.usf", "DilationCS", SF_Compute);
@@ -293,7 +297,7 @@ void FPVTrunkTextureSetupImplementation::SetupMaterial(TObjectPtr<UMaterialInter
 			UTexture* Texture = GetChannelTextureForMaterialParam(TrunkTextureSetupInfo, Info.Name.ToString());
 			if (Texture)
 			{
-				MaterialInstance->SetTextureParameterValueEditorOnly(Info, Texture);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Info, Texture);
 			}
 		}
 

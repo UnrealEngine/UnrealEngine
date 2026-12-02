@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Math/Color.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -48,14 +49,14 @@ namespace UE::CharacterMaterialTextureSelectionTests::Private
 	{
 		TStrongObjectPtr<UMaterialInstanceConstant> Material(NewObject<UMaterialInstanceConstant>(GetTransientPackage()));
 		Material->SetFlags(RF_Transient);
-		Material->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface), false);
+		Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface), false);
 		Material->PostEditChange();
 		return Material;
 	}
 
 	static void SetParentTexture(UMaterialInstanceConstant* InMaterial, FName InParameterName, UTexture* InTexture)
 	{
-		InMaterial->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(InParameterName), InTexture);
+		InMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(InParameterName), InTexture);
 	}
 
 	static TStrongObjectPtr<UMaterialInstanceDynamic> MakeTestMaterial(UMaterialInterface* InParent = nullptr)

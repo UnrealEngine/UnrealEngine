@@ -22,6 +22,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -1368,8 +1369,8 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 	auto MaterialFactory = NewObject<UMaterialInstanceConstantFactoryNew>();
 	UMaterialInstanceConstant* UnrealMaterialInstance = (UMaterialInstanceConstant*)MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, *FixedMaterialName, RF_Standalone | RF_Public, NULL, GWarn);
 	FAssetRegistryModule::AssetCreated(UnrealMaterialInstance);
-	UnrealMaterialInstance->SetParentEditorOnly(TemplateMaterial);
-	UnrealMaterialInstance->ClearParameterValuesEditorOnly();
+	UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(TemplateMaterial);
+	UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 	Package->SetDirtyFlag(true);
 	UnrealMaterialInstance->PreEditChange(NULL);
 	UnrealMaterialInstance->PostEditChange();
@@ -1440,9 +1441,9 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 
 	// set wind values
 	int32 WindCurveIndex = FMath::Clamp<int32>(static_cast<int32>(Wind.Shared().Bend().Count() * Wind.Common().CurrentStrength()), 0, static_cast<int32>(Wind.Shared().Bend().Count()) - 1);
-	#define SET_ST_PARAM(a) UnrealMaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a), Wind.a());
-	#define SET_ST_SUB_PARAM(a, b) UnrealMaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a#b), Wind.a().b());
-	#define SET_ST_INDEXED_PARAM(a, b) UnrealMaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a#b), Wind.a().b()[WindCurveIndex]);
+	#define SET_ST_PARAM(a) UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a), Wind.a());
+	#define SET_ST_SUB_PARAM(a, b) UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a#b), Wind.a().b());
+	#define SET_ST_INDEXED_PARAM(a, b) UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(#a#b), Wind.a().b()[WindCurveIndex]);
 
 	SET_ST_INDEXED_PARAM(Shared, Bend);
 	SET_ST_INDEXED_PARAM(Shared, Oscillation);
@@ -1451,7 +1452,7 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 	SET_ST_INDEXED_PARAM(Shared, Flexibility);
 	//SET_ST_SUB_PARAM(Shared, Independence);
 	SET_ST_PARAM(SharedStartHeight);
-	UnrealMaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo("SharedIndependence"), 0.01f);
+	UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo("SharedIndependence"), 0.01f);
 
 	SET_ST_INDEXED_PARAM(Branch1, Bend);
 	SET_ST_INDEXED_PARAM(Branch1, Oscillation);
@@ -1476,7 +1477,7 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 	SET_ST_SUB_PARAM(Ripple, Shimmer);
 	SET_ST_SUB_PARAM(Ripple, Independence);
 
-	UnrealMaterialInstance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo("BillboardCount"), BillboardCount);
+	UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo("BillboardCount"), BillboardCount);
 
 	// set textures
 	if (SpeedTreeMaterial.Maps().Count() > 0 && SpeedTreeMaterial.Maps()[0].Used() && !SpeedTreeMaterial.Maps()[0].Path().IsEmpty())
@@ -1492,7 +1493,7 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 				Texture->PostEditChange();
 			}
 
-			UnrealMaterialInstance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo("ColorOpacity"), Texture);
+			UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo("ColorOpacity"), Texture);
 		}
 	}
 
@@ -1508,7 +1509,7 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 				Texture->PostEditChange();
 			}
 
-			UnrealMaterialInstance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo("NormalRoughness"), Texture);
+			UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo("NormalRoughness"), Texture);
 		}
 	}
 
@@ -1517,7 +1518,7 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 		UTexture* Texture = CreateSpeedTreeMaterialTexture(Parent, ANSI_TO_TCHAR(SpeedTreeMaterial.Maps()[2].Path().Data()), false, false, LoadedPackages, ImportContext);
 		if (Texture)
 		{
-			UnrealMaterialInstance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo("Subsurface"), Texture);
+			UnrealMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo("Subsurface"), Texture);
 		}
 	}
 

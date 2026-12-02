@@ -2,6 +2,7 @@
 
 #include "MaterialInstanceEditor.h"
 
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Widgets/Text/STextBlock.h"
 #include "EngineGlobals.h"
 #include "Engine/Texture.h"
@@ -377,7 +378,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 		// * UMaterialInstance - we're creating this here, holds all parameter values overriden by our parent UMaterialFunctionInstance(s)
 		// * UMaterialInstance - will be created below, this is the object/proxy we'll be editing and potentially setting parameters on
 		UMaterialInstanceConstant* FunctionMaterialInstanceProxy = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
-		FunctionMaterialInstanceProxy->SetParentEditorOnly(FunctionMaterialProxy);
+		FunctionMaterialInstanceProxy->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(FunctionMaterialProxy);
 		{
 			FMaterialInstanceParameterUpdateContext UpdateContext(FunctionMaterialInstanceProxy);
 			TArray<FMaterialParameterInfo> ParameterInfos;
@@ -401,7 +402,7 @@ void FMaterialInstanceEditor::InitEditorForMaterialFunction(UMaterialFunctionIns
 
 	// Preview instance for function expressions
 	FunctionInstanceProxy = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
-	FunctionInstanceProxy->SetParentEditorOnly(FunctionInstanceParent);
+	FunctionInstanceProxy->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(FunctionInstanceParent);
 
 	MaterialFunctionInstance->OverrideMaterialInstanceParameterValues(FunctionInstanceProxy);
 	FunctionInstanceProxy->PreEditChange(NULL);
@@ -1237,7 +1238,7 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 
 			if(MaterialEditorInstance->SourceInstance)
 			{
-				MaterialEditorInstance->SourceInstance->SetParentEditorOnly(NULL);
+				MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NULL);
 				MaterialEditorInstance->SourceInstance->PostEditChange();
 			}
 			UpdateContext.AddMaterialInstance(MaterialEditorInstance->SourceInstance);

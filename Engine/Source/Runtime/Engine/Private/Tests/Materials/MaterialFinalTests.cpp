@@ -6,6 +6,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Editor/IEditorEngineProvider.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/App.h"
 #include "Misc/ScopeLock.h"
 #include "Materials/Material.h"
@@ -377,12 +378,12 @@ bool FMaterialFinalLayerStackStashedTest::RunTest(const FString& Parameters)
 
 	const FMaterialParameterInfo ValueOnMovedLayer(TEXT("LayerScalar"), EMaterialParameterAssociation::LayerParameter, 2);
 	const FMaterialParameterInfo ValueOnOwnLayer(TEXT("LayerScalar"), EMaterialParameterAssociation::LayerParameter, 3);
-	Child->SetScalarParameterValueEditorOnly(ValueOnMovedLayer, 0.7f);
-	Child->SetScalarParameterValueEditorOnly(ValueOnOwnLayer, 0.3f);
+	Child->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ValueOnMovedLayer, 0.7f);
+	Child->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ValueOnOwnLayer, 0.3f);
 
 	// A grandchild that only inherits the child's stack, with a value on the same layer
 	TStrongObjectPtr<UMaterialInstanceConstant> Grandchild = CreateInstance(Child.Get(), false);
-	Grandchild->SetScalarParameterValueEditorOnly(ValueOnMovedLayer, 0.5f);
+	Grandchild->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ValueOnMovedLayer, 0.5f);
 
 	Parent->bFinal = true;
 	TestTrue(TEXT("Enforcing the final rule changes a child with its own layer stack"), Child->EnforceFinal());

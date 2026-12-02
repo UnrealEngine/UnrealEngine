@@ -564,7 +564,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 				}
 
 				MIC = NewObject<UMaterialInstanceConstant>(this, FName(NameBuilder));
-				MIC->SetParentEditorOnly(Material);
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 			}
 
 			MIC->UpdateStaticPermutation(MaterialParameterSet, OptionalMaterialUpdateContext ? OptionalMaterialUpdateContext : &DefaultMaterialUpdateContext);

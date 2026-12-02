@@ -15,6 +15,10 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionMaterialInterfaceNodes)
 
 namespace UE::Dataflow
@@ -382,7 +386,7 @@ void FMaterialInterfaceTextureOverrideDataflowNode::Evaluate(UE::Dataflow::FCont
 						{
 							if (Param.ParameterValue == TargetTexture)
 							{
-								DuplicateMaterial->SetTextureParameterValueEditorOnly(Param.ParameterInfo, InOverrideTexture);
+								DuplicateMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Param.ParameterInfo, InOverrideTexture);
 							}
 						}
 
@@ -585,21 +589,21 @@ void FMaterialInterfaceTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> A
 	}
 
 	// Setup the new material instance
-	MaterialInstance->SetParentEditorOnly(ParentMaterial);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial);
 
 	for (const FDataflowMaterialFloatParameter& FloatParameter : InMaterialParameters.FloatParameters)
 	{
-		MaterialInstance->SetScalarParameterValueEditorOnly(*FloatParameter.Name.ToString(), FloatParameter.Value);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(*FloatParameter.Name.ToString(), FloatParameter.Value);
 	}
 
 	for (const FDataflowMaterialVectorParameter& VectorParameter : InMaterialParameters.VectorParameters)
 	{
-		MaterialInstance->SetVectorParameterValueEditorOnly(*VectorParameter.Name.ToString(), FLinearColor(VectorParameter.Value));
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(*VectorParameter.Name.ToString(), FLinearColor(VectorParameter.Value));
 	}
 
 	for (const FDataflowMaterialTextureParameter& TextureParameter : InMaterialParameters.TextureParameters)
 	{
-		MaterialInstance->SetTextureParameterValueEditorOnly(*TextureParameter.Name.ToString(), TextureParameter.Value.Get());
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(*TextureParameter.Name.ToString(), TextureParameter.Value.Get());
 	}
 
 	// make sure the asset is set properly

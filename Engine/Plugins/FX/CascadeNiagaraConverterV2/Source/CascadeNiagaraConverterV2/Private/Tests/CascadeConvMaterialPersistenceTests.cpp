@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Tools/CascadeConvBatchConvertCommandlet.h"
 #include "Tools/CascadeConvConversionReport.h"
 #include "Tests/CascadeConvMaterialTestUtils.h"
@@ -53,14 +54,14 @@ bool FCascadeConvMaterialBatchPersistenceTest::RunTest(const FString& Parameters
 		return false;
 	}
 	UMaterialInstanceConstant* Parent = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Parent"))), TEXT("Parent"), RF_Public | RF_Standalone);
-	Parent->SetParentEditorOnly(Base);
+	Parent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base);
 	if (!SaveFixture(Parent))
 	{
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 		return false;
 	}
 	UMaterialInstanceConstant* Leaf = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Leaf"))), TEXT("Leaf"), RF_Public | RF_Standalone);
-	Leaf->SetParentEditorOnly(Parent);
+	Leaf->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent);
 	if (!SaveFixture(Leaf))
 	{
 		CascadeConvMaterialTests::CleanupAssets(Folder);

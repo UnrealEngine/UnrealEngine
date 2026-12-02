@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ThumbnailRendering/MaterialInstanceThumbnailRenderer.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -100,7 +101,7 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				{
 					OverrideInstance = NewObject<UMaterialInstanceConstant>();
 					OverrideInstance->bIsStaticMeshUsagePreview = true;
-					OverrideInstance->SetParentEditorOnly(MaterialInterface);
+					OverrideInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(MaterialInterface);
 					OverrideInstance->BasePropertyOverrides.bOverride_UsageFlags = (1 << MATUSAGE_StaticMesh);
 					OverrideInstance->BasePropertyOverrides.UsageFlags = (1 << MATUSAGE_StaticMesh);
 					OverrideInstance->UpdateStaticPermutation();

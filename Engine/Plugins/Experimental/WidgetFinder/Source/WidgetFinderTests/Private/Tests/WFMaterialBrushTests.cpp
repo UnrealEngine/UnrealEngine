@@ -12,6 +12,7 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameters.h"
 #include "Shared/WFTestScope.h"
@@ -125,7 +126,7 @@ namespace UE::WidgetFinderTests::MaterialBrush
 
 			Instance.Reset(NewObject<UMaterialInstanceConstant>(CreatePackage(*FString::Printf(TEXT("/Temp/WidgetFinderTests/%s"), *InstanceName)),
 				FName(*InstanceName), RF_Public));
-			Instance->SetParentEditorOnly(Material.Get());
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material.Get());
 			Instance->PostEditChange();
 
 			const FString OddName = FString::Printf(TEXT("M_WFTestOdd_%d"), AssetIndex);

@@ -7,6 +7,10 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithMaterialInstanceTemplate)
 
 namespace DatasmithMaterialInstanceTemplateImpl
@@ -24,7 +28,7 @@ namespace DatasmithMaterialInstanceTemplateImpl
 
 		if ( !FMath::IsNearlyEqual( Value, InstanceValue ) )
 		{
-			MaterialInstance->SetScalarParameterValueEditorOnly( ParameterName, Value );
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly( ParameterName, Value );
 		}
 	}
 
@@ -40,7 +44,7 @@ namespace DatasmithMaterialInstanceTemplateImpl
 
 		if ( !Value.Equals( InstanceValue ) )
 		{
-			MaterialInstance->SetVectorParameterValueEditorOnly( ParameterName, Value );
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly( ParameterName, Value );
 		}
 	}
 
@@ -56,7 +60,7 @@ namespace DatasmithMaterialInstanceTemplateImpl
 
 		if ( Value != InstanceValue )
 		{
-			MaterialInstance->SetTextureParameterValueEditorOnly( ParameterName, Value.Get() );
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly( ParameterName, Value.Get() );
 		}
 	}
 #endif // #if WITH_EDITORONLY_DATA
@@ -199,12 +203,12 @@ UObject* UDatasmithMaterialInstanceTemplate::UpdateObject( UObject* Destination,
 
 	if (ParentMaterial.IsLoaded() && MaterialInstance->Parent != ParentMaterial.Get())
 	{
-		MaterialInstance->SetParentEditorOnly(ParentMaterial.Get(), false);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial.Get(), false);
 	}
 
 	if ( !PreviousTemplate )
 	{
-		MaterialInstance->ClearParameterValuesEditorOnly(); // If we're not applying a delta (changes vs previous template), we start with a clean slate
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly(); // If we're not applying a delta (changes vs previous template), we start with a clean slate
 	}
 
 	for ( TMap< FName, float >::TConstIterator It = ScalarParameterValues.CreateConstIterator(); It; ++It )

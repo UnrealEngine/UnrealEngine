@@ -5,6 +5,7 @@
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #include "PropertyHandle.h"
 #include "Modules/ModuleManager.h"
@@ -1288,7 +1289,7 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 							UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 							if (MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1] && MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->Parent != EditedMaterial)
 							{
-								MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->SetParentEditorOnly(EditedMaterial);
+								MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 							}
 						}
 					}
@@ -1320,7 +1321,7 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 									UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 									if (MaterialEditorInstance->StoredBlendPreviews[Counter] && MaterialEditorInstance->StoredBlendPreviews[Counter]->Parent != EditedMaterial)
 									{
-										MaterialEditorInstance->StoredBlendPreviews[Counter]->SetParentEditorOnly(EditedMaterial);
+										MaterialEditorInstance->StoredBlendPreviews[Counter]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 									}
 								}
 							}
@@ -1353,7 +1354,7 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 									UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 									if (MaterialEditorInstance->StoredLayerPreviews[Counter] && MaterialEditorInstance->StoredLayerPreviews[Counter]->Parent != EditedMaterial)
 									{
-										MaterialEditorInstance->StoredLayerPreviews[Counter]->SetParentEditorOnly(EditedMaterial);
+										MaterialEditorInstance->StoredLayerPreviews[Counter]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 									}
 								}
 							}
@@ -2410,7 +2411,7 @@ void SMaterialLayersFunctionsMaterialTree::CreateGroupsWidget()
 							UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 							if (MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1] && MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->Parent != EditedMaterial)
 							{
-								MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->SetParentEditorOnly(EditedMaterial);
+								MaterialEditorInstance->StoredLayerPreviews[LayerChildren - 1]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 							}
 						}
 					}
@@ -2442,7 +2443,7 @@ void SMaterialLayersFunctionsMaterialTree::CreateGroupsWidget()
 									UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 									if (MaterialEditorInstance->StoredBlendPreviews[Counter] && MaterialEditorInstance->StoredBlendPreviews[Counter]->Parent != EditedMaterial)
 									{
-										MaterialEditorInstance->StoredBlendPreviews[Counter]->SetParentEditorOnly(EditedMaterial);
+										MaterialEditorInstance->StoredBlendPreviews[Counter]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 									}
 								}
 							}
@@ -2475,7 +2476,7 @@ void SMaterialLayersFunctionsMaterialTree::CreateGroupsWidget()
 									UMaterialInterface* EditedMaterial = Cast<UMaterialFunctionInterface>(AssetObject)->GetPreviewMaterial();
 									if (MaterialEditorInstance->StoredLayerPreviews[Counter] && MaterialEditorInstance->StoredLayerPreviews[Counter]->Parent != EditedMaterial)
 									{
-										MaterialEditorInstance->StoredLayerPreviews[Counter]->SetParentEditorOnly(EditedMaterial);
+										MaterialEditorInstance->StoredLayerPreviews[Counter]->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 									}
 								}
 							}

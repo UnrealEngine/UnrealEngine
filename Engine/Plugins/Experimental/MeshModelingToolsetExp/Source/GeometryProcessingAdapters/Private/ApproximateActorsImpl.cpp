@@ -38,7 +38,9 @@
 #include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialUtilities.h"
 #include "Materials/MaterialTexelDensity.h"
 #include "ShaderCore.h"
@@ -1334,7 +1336,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 				ResultsOut.NewTextures.Add(Texture);
 				if (NewMaterial != nullptr)
 				{
-					NewMaterial->SetTextureParameterValueEditorOnly(MaterialParamName, Texture);
+					NewMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(MaterialParamName, Texture);
 				}
 			}
 		}
@@ -1346,7 +1348,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 			if (NewMaterial->GetStaticSwitchParameterValue(SwitchName, bUnusedValue, SwitchGuid))
 			{
 				const bool bUseSwitchValue = true;
-				NewMaterial->SetStaticSwitchParameterValueEditorOnly(SwitchName, bUseSwitchValue);
+				NewMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(SwitchName, bUseSwitchValue);
 			}
 		}
 	};

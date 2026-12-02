@@ -94,6 +94,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 
 #if WITH_EDITOR
@@ -3481,25 +3482,27 @@ UMaterialInterface* UMaterialInstance::GetNaniteOverride(TMicRecursionGuard Recu
 
 #if WITH_EDITORONLY_DATA
 
-void UMaterialInstance::SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value)
+void FMaterialInstanceBuildData::SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
 
+	UMaterialInstance& Owner = GetOwner();
+
 	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
-	if (!bIsStaticMeshUsagePreview && FindFinalAncestor())
+	if (!Owner.bIsStaticMeshUsagePreview && Owner.FindFinalAncestor())
 	{
 		return;
 	}
 
 #if WITH_EDITOR
 	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
-	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(Owner);
 #endif
 
-	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	UMaterialInstanceEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
 	check(EditorOnly);
 
-	for (FStaticSwitchParameter& StaticSwitches : StaticParametersRuntime.StaticSwitchParameters)
+	for (FStaticSwitchParameter& StaticSwitches : Owner.StaticParametersRuntime.StaticSwitchParameters)
 	{
 		if (StaticSwitches.ParameterInfo == ParameterInfo)
 		{
@@ -3509,25 +3512,27 @@ void UMaterialInstance::SetStaticSwitchParameterValueEditorOnly(const FMaterialP
 		}
 	}
 
-	new(StaticParametersRuntime.StaticSwitchParameters) FStaticSwitchParameter(ParameterInfo, Value, true, FGuid());
+	new(Owner.StaticParametersRuntime.StaticSwitchParameters) FStaticSwitchParameter(ParameterInfo, Value, true, FGuid());
 }
 
-void UMaterialInstance::SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value)
+void FMaterialInstanceBuildData::SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
 
+	UMaterialInstance& Owner = GetOwner();
+
 	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
-	if (!bIsStaticMeshUsagePreview && FindFinalAncestor())
+	if (!Owner.bIsStaticMeshUsagePreview && Owner.FindFinalAncestor())
 	{
 		return;
 	}
 
 #if WITH_EDITOR
 	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
-	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(Owner);
 #endif
 
-	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	UMaterialInstanceEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
 	check(EditorOnly);
 
 	for (FStaticComponentMaskParameter& Parameter : EditorOnly->StaticParameters.StaticComponentMaskParameters)
@@ -6540,39 +6545,6 @@ void UMaterialInstance::SetScalarParameterValueInternal(const FMaterialParameter
 	}
 }
 
-#if WITH_EDITOR
-void UMaterialInstance::SetScalarParameterAtlasInternal(const FMaterialParameterInfo& ParameterInfo, FScalarParameterAtlasInstanceData AtlasData)
-{
-	FScalarParameterValue* ParameterValue = GameThread_FindParameterByName(ScalarParameterValues, ParameterInfo);
-
-	if (ParameterValue)
-	{
-		ParameterValue->AtlasData = AtlasData;
-		UCurveLinearColorAtlas* Atlas = Cast<UCurveLinearColorAtlas>(AtlasData.Atlas.Get());
-		UCurveLinearColor* Curve = Cast<UCurveLinearColor>(AtlasData.Curve.Get());
-		if (!Atlas || !Curve)
-		{
-			return;
-		}
-		int32 Index = Atlas->GradientCurves.Find(Curve);
-		if (Index == INDEX_NONE)
-		{
-			return;
-		}
-
-		float NewValue = (float)Index;
-		
-		// Don't enqueue an update if it isn't needed
-		if (ParameterValue->ParameterValue != NewValue)
-		{
-			ParameterValue->ParameterValue = NewValue;
-			// Update the material instance data in the rendering thread.
-			GameThread_UpdateMIParameter(this, *ParameterValue);
-		}
-	}
-}
-#endif
-
 void UMaterialInstance::SetTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
@@ -7345,7 +7317,7 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			FMaterialUpdateContext UpdateContext;
 			if (UMaterialInstanceConstant* InstanceConstant = Cast<UMaterialInstanceConstant>(this))
 			{
-				InstanceConstant->SetParentEditorOnly(RequestedParent);
+				InstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(RequestedParent);
 			}
 			else
 			{

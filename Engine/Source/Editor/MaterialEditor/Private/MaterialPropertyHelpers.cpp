@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialPropertyHelpers.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Guid.h"
 #include "UObject/UnrealType.h"
@@ -404,7 +405,7 @@ void FMaterialPropertyHelpers::CopyMaterialToInstance(UMaterialInstanceConstant*
 		if (ChildInstance->IsTemplate(RF_ClassDefaultObject) == false)
 		{
 			ChildInstance->MarkPackageDirty();
-			ChildInstance->ClearParameterValuesEditorOnly();
+			ChildInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 
 			FMaterialInstanceParameterUpdateContext UpdateContext(ChildInstance);
 
@@ -439,7 +440,7 @@ void FMaterialPropertyHelpers::TransitionAndCopyParameters(UMaterialInstanceCons
 		if (ChildInstance->IsTemplate(RF_ClassDefaultObject) == false)
 		{
 			ChildInstance->MarkPackageDirty();
-			ChildInstance->ClearParameterValuesEditorOnly();
+			ChildInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 			//propagate changes to the base material so the instance will be updated if it has a static permutation resource
 			//FStaticParameterSet NewStaticParameters;
 			FMaterialInstanceParameterUpdateContext UpdateContext(ChildInstance);
@@ -494,7 +495,7 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewFunctionInstance(class UMateria
 		{
 
 			UMaterialInstanceConstant* ProxyMaterial = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
-			ProxyMaterial->SetParentEditorOnly(EditedMaterial);
+			ProxyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 			ProxyMaterial->PreEditChange(NULL);
 			ProxyMaterial->PostEditChange();
 			CopyMaterialToInstance(ProxyMaterial, ParameterGroups);
@@ -590,7 +591,7 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewLayerInstance(class UMaterialFu
 		if (EditedMaterial)
 		{
 			UMaterialInstanceConstant* ProxyMaterial = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transactional);
-			ProxyMaterial->SetParentEditorOnly(EditedMaterial);
+			ProxyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(EditedMaterial);
 			ProxyMaterial->PreEditChange(NULL);
 			ProxyMaterial->PostEditChange();
 			TransitionAndCopyParameters(ProxyMaterial, ParameterGroups);
@@ -1931,7 +1932,7 @@ void FMaterialPropertyHelpers::ResetCurveToDefault(UDEditorParameterValue* Param
 			ScalarParam->ParameterValue = OutValue;
 			
 			// Purge cached values, which will cause non-default values for the atlas data to be returned by IsScalarParameterUsedAsAtlasPosition
-			MaterialEditorInstance->SourceInstance->ClearParameterValuesEditorOnly();
+			MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 
 			// Update the atlas data from default values
 			bool TempBool;

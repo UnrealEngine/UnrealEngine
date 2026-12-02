@@ -6,6 +6,7 @@
 #include "IMeshMergeExtension.h"
 #include "IMeshMergeUtilities.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MeshMergeDataTracker.h"
 #include "MeshMergeModule.h"
 #include "Modules/ModuleManager.h"
@@ -127,7 +128,7 @@ public:
 		bool bFoundParam = Instance->GetStaticSwitchParameterValue(EnableInstanceDestroyingParamName, bEnableInstanceDestroying, ParamGUID);
 		if (bFoundParam && bEnableInstanceDestroying)
 		{
-			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo("NumInstances"), static_cast<float>(FMath::RoundUpToPowerOfTwo(DestructibleActorsSet.Num())));
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo("NumInstances"), static_cast<float>(FMath::RoundUpToPowerOfTwo(DestructibleActorsSet.Num())));
 			Instance->BasePropertyOverrides.TwoSided = false;
 			Instance->BasePropertyOverrides.bOverride_TwoSided = true;
 

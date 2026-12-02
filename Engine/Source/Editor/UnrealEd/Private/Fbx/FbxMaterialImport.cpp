@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -519,7 +520,7 @@ bool UnFbx::FFbxImporter::LinkMaterialProperty(
 
 					if (UnrealTexture)
 					{
-						UnrealMaterial->SetTextureParameterValueEditorOnly(ParameterValue, UnrealTexture);
+						UnrealMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterValue, UnrealTexture);
 						bCreated = true;
 					}
 				}
@@ -741,7 +742,7 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 						LinearColor.A = CurrentLinearColor.A;
 						if (!CurrentLinearColor.Equals(LinearColor))
 						{
-							UnrealMaterialConstant->SetVectorParameterValueEditorOnly(FName(*FbxImportOptions->BaseColorName), LinearColor);
+							UnrealMaterialConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FbxImportOptions->BaseColorName), LinearColor);
 						}
 					}
 				}
@@ -771,7 +772,7 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 						LinearColor.A = CurrentLinearColor.A;
 						if (!CurrentLinearColor.Equals(LinearColor))
 						{
-							UnrealMaterialConstant->SetVectorParameterValueEditorOnly(FName(*FbxImportOptions->BaseEmissiveColorName), LinearColor);
+							UnrealMaterialConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FbxImportOptions->BaseEmissiveColorName), LinearColor);
 						}
 					}
 				}

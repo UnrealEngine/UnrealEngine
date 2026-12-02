@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MaterialUtilities.h"
 #include "EngineDefines.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "ShowFlags.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -154,7 +155,7 @@ UMaterialInterface* FMaterialUtilities::CreateProxyMaterialAndTextures(UPackage*
 			UTexture* Texture = FMaterialUtilities::CreateTexture(OuterPackage, TEXT("T_") + AssetName + TEXT("_") + TrimmedPropertyName, DataSize, ColorData, CreateParams, RF_Public | RF_Standalone);
 
 			// Set texture parameter value on instance material
-			Material->SetTextureParameterValueEditorOnly(ParameterInfo, Texture);
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterInfo, Texture);
 
 			FStaticSwitchParameter SwitchParameter;
 			SwitchParameter.ParameterInfo.Name = *(TEXT("Use") + TrimmedPropertyName);
@@ -171,22 +172,22 @@ UMaterialInterface* FMaterialUtilities::CreateProxyMaterialAndTextures(UPackage*
 			{
 				if(BakeOutput.PropertyIsLinearColor.Contains(Property) && BakeOutput.PropertyIsLinearColor.FindChecked(Property))
 				{
-					Material->SetVectorParameterValueEditorOnly(ParameterInfo, FLinearColor(float(ColorData[0].R) / 255.0f, float(ColorData[0].G) / 255.0f, float(ColorData[0].B) / 255.0f, float(ColorData[0].A) / 255.0f));
+					Material->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterInfo, FLinearColor(float(ColorData[0].R) / 255.0f, float(ColorData[0].G) / 255.0f, float(ColorData[0].B) / 255.0f, float(ColorData[0].A) / 255.0f));
 				}
 				else
 				{
-					Material->SetVectorParameterValueEditorOnly(ParameterInfo, FLinearColor::FromSRGBColor(ColorData[0]));
+					Material->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterInfo, FLinearColor::FromSRGBColor(ColorData[0]));
 				}
 			}
 			else
 			{
 				if (BakeOutput.PropertyIsLinearColor.Contains(Property) && BakeOutput.PropertyIsLinearColor.FindChecked(Property))
 				{
-					Material->SetScalarParameterValueEditorOnly(ParameterInfo, float(ColorData[0].R) / 255.0f);
+					Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterInfo, float(ColorData[0].R) / 255.0f);
 				}
 				else
 				{
-					Material->SetScalarParameterValueEditorOnly(ParameterInfo, FLinearColor::FromSRGBColor(ColorData[0]).R);
+					Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterInfo, FLinearColor::FromSRGBColor(ColorData[0]).R);
 				}
 			}
 		}
@@ -198,7 +199,7 @@ UMaterialInterface* FMaterialUtilities::CreateProxyMaterialAndTextures(UPackage*
 		if (BakeOutput.EmissiveScale != 1.0f)
 		{
 			FMaterialParameterInfo ParameterInfo(TEXT("EmissiveScale"));
-			Material->SetScalarParameterValueEditorOnly(ParameterInfo, BakeOutput.EmissiveScale);
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterInfo, BakeOutput.EmissiveScale);
 		}
 	}
 

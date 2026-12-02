@@ -14,6 +14,7 @@
 #include "MaterialDomain.h"
 #include "MaterialExport.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -708,8 +709,8 @@ namespace MaterialExportTranslatorTests
 
 		// The instance keeps its parent alive.
 		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-		Instance->SetParentEditorOnly(Material.Get());
-		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TestScalarParameterName), 0.7f);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material.Get());
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TestScalarParameterName), 0.7f);
 		Instance->PostEditChange();
 		return TStrongObjectPtr<UMaterialInterface>(Instance);
 	}

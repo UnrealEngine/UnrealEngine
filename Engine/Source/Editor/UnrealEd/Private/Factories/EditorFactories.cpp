@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/CoreMisc.h"
@@ -503,7 +504,7 @@ UObject* UMaterialInstanceConstantFactoryNew::FactoryCreateNew(UClass* Class,UOb
 
 		if ( InitialParent )
 		{
-			MIC->SetParentEditorOnly(InitialParent);
+			MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InitialParent);
 		}
 	}
 

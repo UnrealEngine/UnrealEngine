@@ -11,6 +11,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "StructUtils/PropertyBag.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultGroomPipeline)
 
 namespace UE::MetaHuman::DefaultGroomPipeline::Private
@@ -189,7 +193,7 @@ static void SetScalarParameterValue(TNotNull<UMaterialInstance*> Material, FName
 {
 	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
 	{
-		MIC->SetScalarParameterValueEditorOnly(ParameterName, Value);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterName, Value);
 	}
 	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
 	{
@@ -201,7 +205,7 @@ static void SetVectorParameterValue(TNotNull<UMaterialInstance*> Material, FName
 {
 	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
 	{
-		MIC->SetVectorParameterValueEditorOnly(ParameterName, Value);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterName, Value);
 	}
 	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
 	{
@@ -213,7 +217,7 @@ static void SetTextureParameterValue(TNotNull<UMaterialInstance*> Material, FNam
 {
 	if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(Material))
 	{
-		MIC->SetTextureParameterValueEditorOnly(ParameterName, Texture);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterName, Texture);
 	}
 	else if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
 	{

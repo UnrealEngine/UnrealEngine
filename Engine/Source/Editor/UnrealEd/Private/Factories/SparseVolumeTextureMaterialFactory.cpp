@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "MaterialDomain.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SparseVolumeTextureMaterialFactory)
 
@@ -85,7 +86,7 @@ UObject* USparseVolumeTextureMaterialInstanceFactoryNew::FactoryCreateNew(UClass
 	UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(UMaterialInstanceConstantFactoryNew::FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn));
 	if (MIC && InitialTexture)
 	{
-		MIC->SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo("SparseVolumeTexture"), InitialTexture);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo("SparseVolumeTexture"), InitialTexture);
 	}
 
 	return MIC;

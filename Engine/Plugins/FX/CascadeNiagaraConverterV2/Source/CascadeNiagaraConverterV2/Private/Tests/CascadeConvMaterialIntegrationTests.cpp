@@ -9,6 +9,7 @@
 
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraMessages.h"
 #include "NiagaraEmitter.h"
@@ -142,7 +143,7 @@ bool FCascadeConvMaterialInstanceUpdateTest::RunTest(const FString& Parameters)
 	UMaterial* Parent = NewObject<UMaterial>(CreatePackage(*(Folder / TEXT("Parent"))), TEXT("Parent"), RF_Public | RF_Standalone);
 	Parent->bAutomaticallySetUsageInEditor = false;
 	UMaterialInstanceConstant* Leaf = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Leaf"))), TEXT("Leaf"), RF_Public | RF_Standalone);
-	Leaf->SetParentEditorOnly(Parent);
+	Leaf->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent);
 	UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>();
 	Sprite->Material = Leaf;
 	TArray<CascadeConvMaterials::FRendererInput> Inputs = {
@@ -487,7 +488,7 @@ bool FCascadeConvMaterialUndoTest::RunTest(const FString& Parameters)
 		if (bUseInstance)
 		{
 			UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(CreatePackage(*(Folder / TEXT("Instance"))), TEXT("Instance"), RF_Public | RF_Standalone | RF_Transactional);
-			Instance->SetParentEditorOnly(Base);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base);
 			Material = Instance;
 		}
 		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);

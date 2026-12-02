@@ -26,6 +26,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "Materials/Material.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
@@ -633,7 +634,7 @@ UMaterialInstanceConstant* ULandscapeComponent::GetCombinationMaterial(FMaterial
 			CombinationMaterialInstance = LandscapeCombinationMaterialInstance;
 			UE_LOGF(LogLandscape, Verbose, "Looking for key %ls, making new combination %ls", *LayerKey, *CombinationMaterialInstance->GetName());
 			Proxy->MaterialInstanceConstantMap.Add(*LayerKey, CombinationMaterialInstance);
-			CombinationMaterialInstance->SetParentEditorOnly(MaterialToUse, false);
+			CombinationMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(MaterialToUse, false);
 
 			CombinationMaterialInstance->BasePropertyOverrides.bOverride_BlendMode = bOverrideBlendMode;
 			if (bOverrideBlendMode)
@@ -729,8 +730,8 @@ void ULandscapeComponent::UpdateMaterialInstances_Internal(FMaterialUpdateContex
 			//MaterialInstance->SetFlags(RF_Transactional);
 			//MaterialInstance->Modify();
 
-			MaterialInstance->SetParentEditorOnly(CombinationMaterialInstance);
-			MaterialInstance->ClearParameterValuesEditorOnly();
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(CombinationMaterialInstance);
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 			Context.AddMaterialInstance(MaterialInstance); // must be done after SetParent
 
 			FLinearColor Masks[4] = { FLinearColor(1.0f, 0.0f, 0.0f, 0.0f), FLinearColor(0.0f, 1.0f, 0.0f, 0.0f), FLinearColor(0.0f, 0.0f, 1.0f, 0.0f), FLinearColor(0.0f, 0.0f, 0.0f, 1.0f) };
@@ -740,19 +741,19 @@ void ULandscapeComponent::UpdateMaterialInstances_Internal(FMaterialUpdateContex
 			{
 				const FWeightmapLayerAllocationInfo& Allocation = WeightmapBaseLayerAllocation[AllocIdx];
 
-				MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
 			}
 
 			// Set the weightmaps
 			for (int32 i = 0; i < WeightmapBaseTexture.Num(); i++)
 			{
-				MaterialInstance->SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), i)), WeightmapBaseTexture[i]);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), i)), WeightmapBaseTexture[i]);
 			}
 
 			// Set the heightmap, if needed.
 			if (BaseHeightmap)
 			{
-				MaterialInstance->SetTextureParameterValueEditorOnly(FName("Heightmap"), BaseHeightmap);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("Heightmap"), BaseHeightmap);
 			}
 			MaterialInstance->PostEditChange();
 		}
@@ -6251,7 +6252,7 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			{
 				UMaterialInstanceConstant* MaterialInstance = MICPair.Value;
 				MaterialInstance->BasePropertyOverrides.bOverride_BlendMode = false;
-				MaterialInstance->SetParentEditorOnly(nullptr);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(nullptr);
 				MaterialUpdateContext.AddMaterialInstance(MaterialInstance);
 			}
 
@@ -7988,26 +7989,26 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 
 			UMaterialInstanceConstant* NewMobileMaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(this);
 
-			NewMobileMaterialInstance->SetParentEditorOnly(MobileCombinationMaterialInstances[MaterialIndex]);
+			NewMobileMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(MobileCombinationMaterialInstances[MaterialIndex]);
 
 			// Set the layer mask
 			for (const FWeightmapLayerAllocationInfo& Allocation : MobileWeightmapLayerAllocations)
 			{
 				if (Allocation.LayerInfo)
 				{
-					NewMobileMaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
+					NewMobileMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *Allocation.GetLayerName().ToString())), Masks[Allocation.WeightmapTextureChannel]);
 				}
 			}
 
 			if (MobileWeightmapTextureArray)
 			{
-				NewMobileMaterialInstance->SetTextureParameterValueEditorOnly(TEXT("WeightmapArray"), MobileWeightmapTextureArray);
+				NewMobileMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(TEXT("WeightmapArray"), MobileWeightmapTextureArray);
 			}
 			else
 			{
 				for (int TextureIdx = 0; TextureIdx < MobileWeightmapTextures.Num(); TextureIdx++)
 				{
-					NewMobileMaterialInstance->SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), TextureIdx)), MobileWeightmapTextures[TextureIdx]);
+					NewMobileMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName(*FString::Printf(TEXT("Weightmap%d"), TextureIdx)), MobileWeightmapTextures[TextureIdx]);
 				}
 			}
 			

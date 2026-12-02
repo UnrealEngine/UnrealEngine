@@ -119,6 +119,10 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
 namespace FPackedMeshStalenessTests
@@ -170,7 +174,7 @@ namespace FPackedMeshStalenessTests
 		UMaterialInterface* MakeMaterial(const TCHAR* Name)
 		{
 			UMaterialInstanceConstant* Material = NewObject<UMaterialInstanceConstant>(World, Name, RF_Transient);
-			Material->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 			return Material;
 		}
 
@@ -178,7 +182,7 @@ namespace FPackedMeshStalenessTests
 		UMaterialInterface* MakeMaterialUnder(UObject* Outer, const TCHAR* Name)
 		{
 			UMaterialInstanceConstant* Material = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Transient);
-			Material->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 			return Material;
 		}
 

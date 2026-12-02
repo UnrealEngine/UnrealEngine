@@ -10,7 +10,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/Package.h"
 #include "Logging/StructuredLog.h"
@@ -1220,7 +1222,7 @@ void FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(TNotNull<UMater
 	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParentStaticSwitches;
 	InMaterial->GetAllParametersOfType(EMaterialParameterType::StaticSwitch, ParentStaticSwitches);
 
-	InMaterial->SetParentEditorOnly(InNewParent);
+	InMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InNewParent);
 
 	// Reapply all static switches
 	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& StaticSwitchPair : StaticSwitches)
@@ -1234,7 +1236,7 @@ void FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(TNotNull<UMater
 
 		if (bIsEnabled != bIsParentEnabled)
 		{
-			InMaterial->SetStaticSwitchParameterValueEditorOnly(Info, bIsEnabled);
+			InMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(Info, bIsEnabled);
 		}
 	}
 

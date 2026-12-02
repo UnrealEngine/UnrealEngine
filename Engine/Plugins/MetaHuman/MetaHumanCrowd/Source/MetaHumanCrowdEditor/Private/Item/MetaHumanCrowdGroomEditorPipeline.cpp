@@ -20,6 +20,7 @@
 #include "AssetCompilingManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "ReferenceSkeleton.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "StaticParameterSet.h"
@@ -1298,9 +1299,9 @@ namespace UE::MetaHuman::Private
 			UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName), RF_Public);
 			if (MaterialInstance)
 			{
-				MaterialInstance->SetParentEditorOnly(ParentMaterial);
-				MaterialInstance->SetTextureParameterValueEditorOnly(FName("Tangent-CoordU"), TangentCoordUTexture);
-				MaterialInstance->SetTextureParameterValueEditorOnly(FName("Coverage-Depth-Seed"), SecondaryTexture);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("Tangent-CoordU"), TangentCoordUTexture);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("Coverage-Depth-Seed"), SecondaryTexture);
 			}
 
 			Material.MaterialInterface = MaterialInstance;

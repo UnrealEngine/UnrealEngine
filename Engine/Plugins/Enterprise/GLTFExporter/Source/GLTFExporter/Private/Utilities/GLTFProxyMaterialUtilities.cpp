@@ -6,6 +6,10 @@
 #include "UserData/GLTFMaterialUserData.h"
 #include "Materials/MaterialInstanceConstant.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #define PROXY_MATERIAL_NAME_PREFIX TEXT("M_GLTF_")
 #define PROXY_MATERIAL_ROOT_PATH   TEXT("/GLTFExporter/Materials/Proxy/")
 
@@ -149,7 +153,7 @@ void FGLTFProxyMaterialUtilities::SetParameterValue(UMaterialInstanceConstant* M
 		}
 	}
 
-	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
+	Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
 }
 
 void FGLTFProxyMaterialUtilities::SetParameterValue(UMaterialInstanceConstant* Material, const FHashedMaterialParameterInfo& ParameterInfo, const FLinearColor& Value, bool NonDefaultOnly)
@@ -163,7 +167,7 @@ void FGLTFProxyMaterialUtilities::SetParameterValue(UMaterialInstanceConstant* M
 		}
 	}
 
-	Material->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
+	Material->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
 }
 
 void FGLTFProxyMaterialUtilities::SetParameterValue(UMaterialInstanceConstant* Material, const FHashedMaterialParameterInfo& ParameterInfo, UTexture* Value, bool NonDefaultOnly)
@@ -177,7 +181,7 @@ void FGLTFProxyMaterialUtilities::SetParameterValue(UMaterialInstanceConstant* M
 		}
 	}
 
-	Material->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
+	Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterInfo), Value);
 }
 
 #endif

@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "MaterialValidationConfig.h"
 #include "MaterialValidationGroup.h"
@@ -1033,7 +1034,7 @@ static UMaterialInstanceConstant* CreateMaterialInstance(UMaterial& InBaseMateri
 {
 	// Create a temporary UMaterialInstanceConstant parented to our base material.
 	UMaterialInstanceConstant* MaterialInstance = NewObject<UMaterialInstanceConstant>();
-	MaterialInstance->SetParentEditorOnly(&InBaseMaterial);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&InBaseMaterial);
 
 	// Apply all of the static properties.
 	FMaterialInstanceBasePropertyOverrides BaseProperties = GetStaticPropertiesAsBasePropertyOverrides(InAssetData.StaticProperties);

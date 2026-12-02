@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/AutomationTest.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UniquePtr.h"
@@ -300,7 +301,7 @@ namespace UE::AIAssistant
 					Package.Get(), TEXT("MI_AgentUndoMaterialEditorSpec"),
 					RF_Public | RF_Standalone | RF_Transactional);
 				EditedAsset.Reset(Instance);
-				Instance->SetParentEditorOnly(ParentMaterial.Get());
+				Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial.Get());
 				Instance->PostEditChange();
 				OpenEditor();
 			});

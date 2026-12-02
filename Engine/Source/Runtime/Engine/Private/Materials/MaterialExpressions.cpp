@@ -36,6 +36,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -16103,7 +16104,7 @@ UMaterialInterface* UMaterialFunctionInstance::GetPreviewMaterial()
 	// Update parameters in case they've changed so we get a live preview.
 	// Once the preview material is created for a material function instance we never re-create it again
 	// so it is important to take parameter updates so thumbnail and preview renders are correct.
-	PreviewMaterial->SetParentEditorOnly(Parent ? Parent->GetPreviewMaterial() : nullptr);
+	PreviewMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Parent ? Parent->GetPreviewMaterial() : nullptr);
 	OverrideMaterialInstanceParameterValues(PreviewMaterial);
 	PreviewMaterial->PreEditChange(nullptr);
 	PreviewMaterial->PostEditChange();

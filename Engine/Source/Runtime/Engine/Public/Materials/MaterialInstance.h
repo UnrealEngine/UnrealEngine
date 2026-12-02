@@ -1384,12 +1384,6 @@ public:
 	 */
 	void GetAllShaderMaps(TArray<FMaterialShaderMap*>& OutShaderMaps);
 
-#if WITH_EDITORONLY_DATA
-
-	ENGINE_API void SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value);
-	ENGINE_API void SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value);
-#endif // WITH_EDITORONLY_DATA
-
 	ENGINE_API virtual void GetAllParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const override;
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const override;
@@ -1539,9 +1533,6 @@ protected:
 	bool SetVectorParameterByIndexInternal(int32 ParameterIndex, FLinearColor Value);
 	bool SetScalarParameterByIndexInternal(int32 ParameterIndex, float Value);
 	void SetScalarParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, float Value, bool bUseAtlas = false, FScalarParameterAtlasInstanceData AtlasData = FScalarParameterAtlasInstanceData());
-#if WITH_EDITOR
-	void SetScalarParameterAtlasInternal(const FMaterialParameterInfo& ParameterInfo, FScalarParameterAtlasInstanceData AtlasData);
-#endif
 	void SetTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UTexture* Value);
 	void SetTextureCollectionParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UTextureCollection* Value);
 	void SetParameterCollectionParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection* Value);
@@ -1598,6 +1589,8 @@ protected:
 	/** Class that knows how to update MI's */
 	friend class FMaterialUpdateContext;
 	friend class FMaterialInstanceParameterUpdateContext;
+	friend struct FMaterialInstanceBuildData;
+	friend struct FMaterialInstanceConstantBuildData;
 #if WITH_EDITOR
 	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
 #endif

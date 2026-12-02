@@ -6,6 +6,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 
 #include "Containers/Ticker.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "FileHelpers.h"
@@ -914,7 +915,7 @@ bool BakeCustomizableObjectInstance(
 											}
 											else if (InstConstant)
 											{
-												InstConstant->SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, PrevTexture);
+												InstConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, PrevTexture);
 											}
 											
 											continue;
@@ -949,7 +950,7 @@ bool BakeCustomizableObjectInstance(
 										}
 										else if(InstConstant)
 										{
-											InstConstant->SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, DuplicatedTexture);
+											InstConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, DuplicatedTexture);
 										}
 									}
 									else
@@ -967,7 +968,7 @@ bool BakeCustomizableObjectInstance(
 									}
 									else if (InstConstant)
 									{
-										InstConstant->SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, MaterialInstance->TextureParameterValues[TextureIndex].ParameterValue);
+										InstConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(MaterialInstance->TextureParameterValues[TextureIndex].ParameterInfo.Name, MaterialInstance->TextureParameterValues[TextureIndex].ParameterValue);
 									}
 								}
 							}

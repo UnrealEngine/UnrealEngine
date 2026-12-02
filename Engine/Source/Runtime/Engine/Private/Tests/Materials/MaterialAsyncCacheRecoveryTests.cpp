@@ -16,6 +16,7 @@
 #include "MaterialCacheAttemptValidation.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -1249,8 +1250,8 @@ bool FMaterialAsyncCacheStaticPermutationLightmassGuidsTest::RunTest(const FStri
 	const int32 NumOutstandingBefore = Tracker.GetNumPending();
 
 	// As a loaded instance overriding the switch to false: the permutation samples TextureFalse, and is cached pending as PostLoad does.
-	Instance->SetParentEditorOnly(Base.Material.Get(), false);
-	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), false);
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base.Material.Get(), false);
+	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), false);
 	{
 		FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
 		Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
@@ -1337,8 +1338,8 @@ bool FMaterialAsyncCacheReparentAfterCancelTest::RunTest(const FString& Paramete
 
 	const int32 NumOutstandingBefore = Tracker.GetNumPending();
 
-	Instance->SetParentEditorOnly(BaseA.Material.Get(), false);
-	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), true);
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseA.Material.Get(), false);
+	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), true);
 	{
 		FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
 		Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
@@ -1357,17 +1358,17 @@ bool FMaterialAsyncCacheReparentAfterCancelTest::RunTest(const FString& Paramete
 
 	{
 		FMaterialUpdateContext UpdateContext;
-		Instance->SetParentEditorOnly(BaseB.Material.Get());
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseB.Material.Get());
 	}
 	// Nothing reads BaseB pending anymore: this edit must not leave a cancellation that never recaches.
 	CancelPendingMaterialCachesForEdit(*BaseB.Material);
 	{
 		FMaterialUpdateContext UpdateContext;
-		Instance->SetParentEditorOnly(BaseA.Material.Get());
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseA.Material.Get());
 	}
 	{
 		FMaterialUpdateContext UpdateContext;
-		Instance->SetParentEditorOnly(BaseB.Material.Get());
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseB.Material.Get());
 	}
 
 	UMaterialInterface* Interfaces[] = { Instance.Get(), BaseA.Material.Get(), BaseB.Material.Get() };
@@ -1429,8 +1430,8 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
 
 	// The completed instance, cached without a FAllowPendingScope.
-	Instance->SetParentEditorOnly(Base.Material.Get(), false);
-	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(GraphSwitchName), true);
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base.Material.Get(), false);
+	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(GraphSwitchName), true);
 	Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 	UTEST_TRUE(TEXT("The instance has a static permutation"), Instance->bHasStaticPermutationResource != 0);
 	FMaterialResource* InstanceResource = Instance->GetMaterialResource(ShaderPlatform);
@@ -1545,10 +1546,10 @@ namespace MaterialAsyncCacheRecoveryTests
 	 */
 	static void SetUpInheritingChain(UMaterial& Base, UMaterialInstanceConstant& Parent, UMaterialInstanceConstant& Child)
 	{
-		Parent.SetParentEditorOnly(&Base, false);
-		Parent.SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
-		Child.SetParentEditorOnly(&Parent, false);
-		Child.SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+		Parent.GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&Base, false);
+		Parent.GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		Child.GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&Parent, false);
+		Child.GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
 	}
 }
 
@@ -1946,11 +1947,11 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
 
 		// The completed parents, cached without a FAllowPendingScope: the old one resolves the inherited switch to false, the new one to true.
-		OldParent->SetParentEditorOnly(OldBase.Material.Get(), false);
-		OldParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		OldParent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(OldBase.Material.Get(), false);
+		OldParent->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
 		OldParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
-		NewParent->SetParentEditorOnly(NewBase, false);
-		NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		NewParent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NewBase, false);
+		NewParent->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
 		NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 		for (UMaterialInstanceConstant* CompletedParent : { OldParent.Get(), NewParent.Get() })
 		{
@@ -1969,12 +1970,12 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		if (bReparentAncestor)
 		{
 			Middle.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
-			Middle->SetParentEditorOnly(OldParent.Get(), false);
+			Middle->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(OldParent.Get(), false);
 			ChildParent = Middle.Get();
 		}
 		UMaterialInstanceConstant* const Reparented = bReparentAncestor ? Middle.Get() : Child.Get();
-		Child->SetParentEditorOnly(ChildParent, false);
-		Child->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+		Child->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ChildParent, false);
+		Child->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
 
 		bool bOldInheritedValue = true;
 		UTEST_TRUE(TEXT("The child resolves the inherited switch through its old chain"), GetResolvedInheritedSwitch(*Child, bOldInheritedValue));
@@ -2061,11 +2062,11 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		{
 			// As MaterialEditingLibrary's SetMaterialInstanceParent: an update context nothing is added to.
 			FMaterialUpdateContext UpdateContext;
-			Middle->SetParentEditorOnly(NewParent.Get(), true);
+			Middle->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NewParent.Get(), true);
 		}
 		else
 		{
-			Child->SetParentEditorOnly(NewParent.Get(), false);
+			Child->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NewParent.Get(), false);
 		}
 
 		UTEST_TRUE(TEXT("The reparented instance has the new parent"), Reparented->Parent == NewParent.Get());
@@ -2597,24 +2598,24 @@ bool FMaterialCacheAttemptReparentTest::RunTest(const FString& Parameters)
 		};
 
 		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
-		OldParent->SetParentEditorOnly(OldBase.Material.Get(), false);
-		OldParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		OldParent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(OldBase.Material.Get(), false);
+		OldParent->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
 		OldParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
-		NewParent->SetParentEditorOnly(NewBase, false);
-		NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		NewParent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NewBase, false);
+		NewParent->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
 		NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 
 		UMaterialInstanceConstant* ChildParent = OldParent.Get();
 		if (bReparentAncestor)
 		{
 			Middle.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
-			Middle->SetParentEditorOnly(OldParent.Get(), false);
+			Middle->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(OldParent.Get(), false);
 			ChildParent = Middle.Get();
 		}
 		UMaterialInstanceConstant* const Reparented = bReparentAncestor ? Middle.Get() : Child.Get();
 		UMaterialInterface* const ReparentedOldParent = bReparentAncestor ? OldParent.Get() : ChildParent;
-		Child->SetParentEditorOnly(ChildParent, false);
-		Child->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+		Child->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ChildParent, false);
+		Child->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
 		if (bPending)
 		{
 			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
@@ -3036,8 +3037,8 @@ namespace MaterialAsyncCacheRecoveryTests
 		Fixture.NewParent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
 		Fixture.Child.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
 		SetUpInheritingChain(*Fixture.Base.Material, *Fixture.Parent, *Fixture.Child);
-		Fixture.NewParent->SetParentEditorOnly(Fixture.Base.Material.Get(), false);
-		Fixture.NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		Fixture.NewParent->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Fixture.Base.Material.Get(), false);
+		Fixture.NewParent->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
 		Fixture.Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 		Fixture.NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 		// Match InitStaticPermutation's inherited base properties before any key is predicted.

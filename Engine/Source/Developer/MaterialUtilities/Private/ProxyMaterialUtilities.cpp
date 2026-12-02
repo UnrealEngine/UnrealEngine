@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/MaterialMerging.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "StaticParameterSet.h"
 #include "Materials/Material.h"
 #include "Engine/Engine.h"
@@ -353,7 +354,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateFlattenMaterialInstance(UPa
 			SwitchParameter.bOverride = true;
 			NewStaticParameterSet.StaticSwitchParameters.Add(SwitchParameter);
 
-			OutMaterial->SetTextureParameterValueEditorOnly(TextureName, Texture);
+			OutMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(TextureName, Texture);
 			
 			OutAssetsToSync.Add(Texture);
 		}
@@ -370,7 +371,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateFlattenMaterialInstance(UPa
 			FString PropertyName = GetMatchingParamName(FlattenProperty, OutMaterial);
 
 			const FName ConstName(PropertyName + TEXT("Const"));
-			OutMaterial->SetVectorParameterValueEditorOnly(ConstName, FlattenMaterial.GetPropertySamples(FlattenProperty)[0]);
+			OutMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ConstName, FlattenMaterial.GetPropertySamples(FlattenProperty)[0]);
 		} 
 	};
 
@@ -386,7 +387,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateFlattenMaterialInstance(UPa
 
 			const FName ConstName(PropertyName + TEXT("Const"));
 			FLinearColor Colour = FlattenMaterial.IsPropertyConstant(FlattenProperty) ? FLinearColor::FromSRGBColor(FlattenMaterial.GetPropertySamples(FlattenProperty)[0]) : FLinearColor(ConstantValue, 0, 0, 0);
-			OutMaterial->SetScalarParameterValueEditorOnly(ConstName, Colour.R);
+			OutMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ConstName, Colour.R);
 		}
 	};
 
@@ -490,7 +491,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateFlattenMaterialInstance(UPa
 		PackProperty(TEXT("Roughness"), bPackRoughness);
 
 		// Set up switch and texture values
-		OutMaterial->SetTextureParameterValueEditorOnly(PackedTextureName, PackedTexture);
+		OutMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(PackedTextureName, PackedTexture);
 	}
 
 	// Emissive is a special case due to the scaling variable
@@ -502,7 +503,7 @@ UMaterialInstanceConstant* FMaterialUtilities::CreateFlattenMaterialInstance(UPa
 		if (FlattenMaterial.EmissiveScale != 1.0f)
 		{
 			FMaterialParameterInfo ParameterInfo(TEXT("EmissiveScale"));
-			OutMaterial->SetScalarParameterValueEditorOnly(ParameterInfo, FlattenMaterial.EmissiveScale);
+			OutMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterInfo, FlattenMaterial.EmissiveScale);
 		}
 	}
 

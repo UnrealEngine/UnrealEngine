@@ -984,7 +984,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 
 		// Copy Refraction bias setting
 		FMaterialParameterInfo RefractionInfo(TEXT("RefractionDepthBias"));
-		SourceInstance->SetScalarParameterValueEditorOnly(RefractionInfo, RefractionDepthBias);
+		SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(RefractionInfo, RefractionDepthBias);
 
 		// Copy UserSceneTextureOverrides
 		SourceInstance->UserSceneTextureOverrides.Empty();
@@ -1103,7 +1103,7 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 	PreviewInstance = NewObject<UMaterialInstanceConstant>();
 	// Keeps its static mesh usage override below a final ancestor
 	PreviewInstance->bIsStaticMeshUsagePreview = true;
-	PreviewInstance->SetParentEditorOnly(MaterialInterface);
+	PreviewInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(MaterialInterface);
 	PreviewInstance->BasePropertyOverrides.bOverride_UsageFlags = (1u << MATUSAGE_StaticMesh);
 	PreviewInstance->BasePropertyOverrides.UsageFlags = (1u << MATUSAGE_StaticMesh);
 
@@ -1178,7 +1178,7 @@ void UMaterialEditorInstanceConstant::UpdateSourceInstanceParent()
 		Parent = NULL;
 	}
 
-	SourceInstance->SetParentEditorOnly( Parent );
+	SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly( Parent );
 	SourceInstance->PostEditChange();
 }
 

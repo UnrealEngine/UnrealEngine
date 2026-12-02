@@ -14,6 +14,8 @@
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -210,14 +212,14 @@ namespace UE::MeshPaintingGpu::Tests
 	UMaterialInstanceConstant* MakeTestMaterialInstance(UMaterialInterface* InParent, const FName InParameterName, UTexture* InTexture, const bool bInOwnStaticPermutation)
 	{
 		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-		Instance->SetParentEditorOnly(InParent);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InParent);
 		if (!InParameterName.IsNone())
 		{
-			Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(InParameterName), InTexture);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(InParameterName), InTexture);
 		}
 		if (bInOwnStaticPermutation)
 		{
-			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(GTestStaticSwitchName), true);
+			Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(GTestStaticSwitchName), true);
 			Instance->UpdateStaticPermutation();
 		}
 		Instance->PostEditChange();

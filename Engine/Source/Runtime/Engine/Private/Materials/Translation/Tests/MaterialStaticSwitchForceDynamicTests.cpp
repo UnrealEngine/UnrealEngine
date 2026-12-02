@@ -8,6 +8,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "Materials/Translation/MaterialTranslator.h"
@@ -317,7 +318,7 @@ namespace MaterialStaticSwitchForceDynamicTests
 	static TStrongObjectPtr<UMaterialInstanceConstant> CreateInstanceWithTestSwitch(const FTestMaterial& TestMaterial, bool bValue)
 	{
 		TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
-		Instance->SetParentEditorOnly(TestMaterial.Material.Get(), false);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(TestMaterial.Material.Get(), false);
 
 		FMaterialInstanceParameterUpdateContext UpdateContext(Instance.Get());
 		UpdateContext.SetParameterValueEditorOnly(FMaterialParameterInfo(TestSwitchName), MakeSwitchValue(*TestMaterial.Switch, bValue));

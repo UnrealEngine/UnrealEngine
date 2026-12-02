@@ -25,6 +25,7 @@
 #include "Dom/JsonValue.h"
 
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Mesh/InterchangeMeshHelper.h"
 
 #include "Nodes/InterchangeInstancedFoliageTypeFactoryNode.h"
@@ -361,7 +362,7 @@ bool UInterchangeMegascansPipeline::UpdateParentMaterial(UInterchangeMaterialIns
 					UObject* ImportedObject = MaterialInstancePath.TryLoad();
 					if (UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(ImportedObject))
 					{
-						Material->SetParentEditorOnly(ParentMaterial.LoadSynchronous());
+						Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial.LoadSynchronous());
 					}
 				}
 			}

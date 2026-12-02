@@ -31,6 +31,7 @@
 
 #if WITH_EDITOR
 #include "AssetImportTask.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "OpenVDBImportOptions.h"
 #include "SparseVolumeTextureFactory.h"
 #endif	  // WITH_EDITOR
@@ -551,7 +552,7 @@ namespace UE::UsdVolVolumeTranslator::Private
 			{
 				FMaterialParameterInfo Info;
 				Info.Name = *Pair.Key;
-				Constant->SetSparseVolumeTextureParameterValueEditorOnly(Info, Pair.Value->SparseVolumeTexture);
+				Constant->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(Info, Pair.Value->SparseVolumeTexture);
 			}
 			else if (UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(MaterialInstance))
 			{
@@ -867,7 +868,7 @@ void FUsdVolVolumeTranslator::CreateAssets()
 		}
 		FMaterialUpdateContext UpdateContext(Options, GMaxRHIShaderPlatform);
 		UpdateContext.AddMaterialInstance(MIC);
-		MIC->SetParentEditorOnly(ReferenceMaterial);
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ReferenceMaterial);
 		MIC->PreEditChange(nullptr);
 		MIC->PostEditChange();
 

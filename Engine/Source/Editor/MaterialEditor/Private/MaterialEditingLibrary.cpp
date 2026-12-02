@@ -6,6 +6,7 @@
 #include "MaterialEditor.h"
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -1886,7 +1887,7 @@ void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstan
 	if (Instance)
 	{
 		FMaterialUpdateContext UpdateContext;
-		Instance->SetParentEditorOnly(NewParent);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(NewParent);
 	}
 }
 
@@ -1894,7 +1895,7 @@ void UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(UMaterialInstan
 {
 	if (Instance)
 	{
-		Instance->ClearParameterValuesEditorOnly();
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 	}
 }
 
@@ -2009,7 +2010,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(UMaterialI
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2032,7 +2033,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(UMaterial
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2055,7 +2056,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceRuntimeVirtualTextureParameterV
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetRuntimeVirtualTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2078,7 +2079,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceSparseVolumeTextureParameterVal
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2101,7 +2102,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceToonProfileParameterValue(UMate
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetToonProfileParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetToonProfileParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2124,7 +2125,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(UMaterialI
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		bResult = true;
 	}
@@ -2148,7 +2149,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 	bool bResult = false;
 	if (Instance)
 	{
-		Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 
 		// The material instance editor window puts MaterialLayersParameters into our StaticParameters, if we don't do this, our settings could get wiped out on first launch of the material editor.
 		// If there's ever a cleaner and more isolated way of populating MaterialLayersParameters, we should do that instead.
@@ -2225,18 +2226,18 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 		// Enabling override: set the parameter on this instance using the inherited value from parent.
 		switch (FoundType)
 		{
-		case EMaterialParameterType::Scalar:				Instance->SetScalarParameterValueEditorOnly(ParamInfo, Meta.Value.AsScalar()); break;
-		case EMaterialParameterType::Vector:				Instance->SetVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsLinearColor()); break;
-		case EMaterialParameterType::DoubleVector:			Instance->SetDoubleVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsVector4d()); break;
-		case EMaterialParameterType::Texture:				Instance->SetTextureParameterValueEditorOnly(ParamInfo, Meta.Value.Texture); break;
-		case EMaterialParameterType::TextureCollection:		Instance->SetTextureCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.TextureCollection); break;
-		case EMaterialParameterType::Font:					Instance->SetFontParameterValueEditorOnly(ParamInfo, Meta.Value.Font.Value, Meta.Value.Font.Page); break;
-		case EMaterialParameterType::RuntimeVirtualTexture: Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(ParamInfo, Meta.Value.RuntimeVirtualTexture); break;
-		case EMaterialParameterType::SparseVolumeTexture:	Instance->SetSparseVolumeTextureParameterValueEditorOnly(ParamInfo, Meta.Value.SparseVolumeTexture); break;
-		case EMaterialParameterType::ToonProfile:			Instance->SetToonProfileParameterValueEditorOnly(ParamInfo, Meta.Value.ToonProfile); break;
-		case EMaterialParameterType::StaticSwitch:			Instance->SetStaticSwitchParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticSwitch()); break;
-		case EMaterialParameterType::ParameterCollection:	Instance->SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
-		case EMaterialParameterType::StaticComponentMask:	Instance->SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
+		case EMaterialParameterType::Scalar:				Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParamInfo, Meta.Value.AsScalar()); break;
+		case EMaterialParameterType::Vector:				Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsLinearColor()); break;
+		case EMaterialParameterType::DoubleVector:			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetDoubleVectorParameterValueEditorOnly(ParamInfo, Meta.Value.AsVector4d()); break;
+		case EMaterialParameterType::Texture:				Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParamInfo, Meta.Value.Texture); break;
+		case EMaterialParameterType::TextureCollection:		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.TextureCollection); break;
+		case EMaterialParameterType::Font:					Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetFontParameterValueEditorOnly(ParamInfo, Meta.Value.Font.Value, Meta.Value.Font.Page); break;
+		case EMaterialParameterType::RuntimeVirtualTexture: Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetRuntimeVirtualTextureParameterValueEditorOnly(ParamInfo, Meta.Value.RuntimeVirtualTexture); break;
+		case EMaterialParameterType::SparseVolumeTexture:	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(ParamInfo, Meta.Value.SparseVolumeTexture); break;
+		case EMaterialParameterType::ToonProfile:			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetToonProfileParameterValueEditorOnly(ParamInfo, Meta.Value.ToonProfile); break;
+		case EMaterialParameterType::StaticSwitch:			Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticSwitch()); break;
+		case EMaterialParameterType::ParameterCollection:	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
+		case EMaterialParameterType::StaticComponentMask:	Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
 		default:
 			UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Unsupported parameter type for '%ls'.", *ParameterName.ToString());
 			return false;

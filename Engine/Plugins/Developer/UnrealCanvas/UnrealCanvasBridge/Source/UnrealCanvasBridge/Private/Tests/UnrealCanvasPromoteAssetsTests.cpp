@@ -11,6 +11,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialParameters.h"
 #include "UnrealCanvasPromoteAssets.h"
 #include "UnrealCanvasExternalNames.h"
@@ -108,8 +109,8 @@ bool FUnrealCanvasPromoteAssetsPlan::RunTest(const FString& Parameters)
 	UTexture2D* Texture = NewObject<UTexture2D>(TexturePackage, TEXT("T_Crate"), RF_Public | RF_Standalone);
 	UPackage* InstancePackage = CreatePackage(*(Base + TEXT("/MI_Crate")));
 	UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(InstancePackage, TEXT("MI_Crate"), RF_Public | RF_Standalone);
-	Instance->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
-	Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Base")), Texture);
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Base")), Texture);
 
 	FRequest Request;
 	Request.Packages = { InstancePackage->GetName() };

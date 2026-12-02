@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialParameters.h"
 #include "HAL/Platform.h"
 #include "Containers/Map.h"
@@ -57,7 +59,7 @@ public:
 					}
 					else
 					{
-						DestMaterial.SetScalarParameterValueEditorOnly(Param.Name, Value);
+						DestMaterial.template GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Param.Name, Value);
 					}
 				}
 			}
@@ -80,7 +82,7 @@ public:
 					}
 					else
 					{
-						DestMaterial.SetVectorParameterValueEditorOnly(Param.Name, Value);
+						DestMaterial.template GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Param.Name, Value);
 					}
 				}
 			}
@@ -104,7 +106,7 @@ public:
 					}
 					else if constexpr (std::is_same_v<MaterialType, UMaterialInstanceConstant>)
 					{
-						DestMaterial.SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value);
+						DestMaterial.template GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[ParametersArrayIndex].Name, Value);
 					}
 					else
 					{
@@ -131,7 +133,7 @@ public:
 					}
 					else
 					{
-						DestMaterial.SetTextureParameterValueEditorOnly(OutParameterInfo[It.Key].Name, It.Value);
+						DestMaterial.template GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(OutParameterInfo[It.Key].Name, It.Value);
 					}
 				}
 			}			

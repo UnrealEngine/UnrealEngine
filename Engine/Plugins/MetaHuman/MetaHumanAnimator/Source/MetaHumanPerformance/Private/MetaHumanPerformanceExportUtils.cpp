@@ -19,6 +19,7 @@
 #include "Misc/Optional.h"
 #include "MetaHumanComponentBase.h"
 
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -1803,7 +1804,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					MaterialFactory->InitialParent = DefaultMediaMaterial;
 
 					UMaterialInstanceConstant* MediaMaterialInstance = Cast<UMaterialInstanceConstant>(AssetTools.CreateAsset(NewAssetName, NewLevelSequencerAssetsPackagePath, UMaterialInstanceConstant::StaticClass(), MaterialFactory));
-					MediaMaterialInstance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo{ TEXT("MediaTexture") }, NewVideoSection->MediaTexture);
+					MediaMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo{ TEXT("MediaTexture") }, NewVideoSection->MediaTexture);
 					MediaMaterialInstance->PostEditChange();
 
 					FootagePlaneActor->GetStaticMeshComponent()->SetMaterial(0, MediaMaterialInstance);

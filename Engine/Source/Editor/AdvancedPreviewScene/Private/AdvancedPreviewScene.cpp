@@ -9,6 +9,7 @@
 #include "Engine/TextureCube.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "UObject/Package.h"
 
 #include "Editor/EditorPerProjectUserSettings.h"
@@ -78,9 +79,9 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 
 	UTextureCube* DefaultTexture = LoadObject<UTextureCube>(NULL, TEXT("/Engine/MapTemplates/Sky/SunsetAmbientCubemap.SunsetAmbientCubemap"));
     
-	InstancedSkyMaterial->SetTextureParameterValueEditorOnly(FName("SkyBox"), ( Profile.EnvironmentCubeMap.Get() != nullptr ) ? Profile.EnvironmentCubeMap.Get() : DefaultTexture );
-	InstancedSkyMaterial->SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
-	InstancedSkyMaterial->SetScalarParameterValueEditorOnly(FName("Intensity"), Profile.SkyLightIntensity);
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("SkyBox"), ( Profile.EnvironmentCubeMap.Get() != nullptr ) ? Profile.EnvironmentCubeMap.Get() : DefaultTexture );
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FName("Intensity"), Profile.SkyLightIntensity);
 	InstancedSkyMaterial->PostLoad();
 	SkyComponent->SetMaterial(0, InstancedSkyMaterial);
 	AddComponent(SkyComponent, SphereTransform);
@@ -144,7 +145,7 @@ void FAdvancedPreviewScene::UpdateScene(FPreviewSceneProfile& Profile, bool bUpd
 			static const FName IntensityName("Intensity");
 			SetSkyBrightness(Profile.SkyLightIntensity);
 			
-			InstancedSkyMaterial->SetScalarParameterValueEditorOnly(IntensityName, Profile.SkyLightIntensity);
+			InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(IntensityName, Profile.SkyLightIntensity);
 			bSkyChanged = true;
 		}
 	}
@@ -162,7 +163,7 @@ void FAdvancedPreviewScene::UpdateScene(FPreviewSceneProfile& Profile, bool bUpd
 
 			if (Texture != EnvironmentTexture)
 			{
-				InstancedSkyMaterial->SetTextureParameterValueEditorOnly(SkyBoxName, EnvironmentTexture);
+				InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(SkyBoxName, EnvironmentTexture);
 				SetSkyCubemap(EnvironmentTexture);
 				bSkyChanged = true;
 			}
@@ -178,7 +179,7 @@ void FAdvancedPreviewScene::UpdateScene(FPreviewSceneProfile& Profile, bool bUpd
 
 			if (bLightRighRotationChanged || bLightDirChanged)
 			{			
-				InstancedSkyMaterial->SetScalarParameterValueEditorOnly(CubeMapRotationName, Profile.LightingRigRotation * OneOver360);
+				InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(CubeMapRotationName, Profile.LightingRigRotation * OneOver360);
 
 				// NOTE: this code is only executed when the UI rig rotation angle is interacted with.
 				// the l+mouse shortcut and the rig smooth rotation are handled at other places for the directional light
@@ -300,7 +301,7 @@ void FAdvancedPreviewScene::Tick(float DeltaTime)
 		SkyLight->MarkRenderStateDirty();
 		SkyLight->UpdateSkyCaptureContents(PreviewWorld);
 
-		InstancedSkyMaterial->SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
+		InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
 		InstancedSkyMaterial->PostEditChange();
 
 		const bool bInsideTick = true;

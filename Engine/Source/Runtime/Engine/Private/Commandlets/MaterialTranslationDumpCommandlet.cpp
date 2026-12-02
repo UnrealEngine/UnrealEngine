@@ -31,6 +31,7 @@
 #include "Materials/MaterialEditorOnlyData.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -584,7 +585,7 @@ namespace UE::MaterialTranslationDump::Private
 	static UMaterialInstanceConstant* MakeLandscapeVariantInstance(UMaterialInterface& Parent, const FLandscapeVariant& Variant)
 	{
 		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
-		Instance->SetParentEditorOnly(&Parent, /*RecacheShader*/ false);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&Parent, /*RecacheShader*/ false);
 		Instance->GetEditorOnlyData()->StaticParameters.TerrainLayerWeightParameters = Variant.Layers;
 		if (Variant.bMasked)
 		{

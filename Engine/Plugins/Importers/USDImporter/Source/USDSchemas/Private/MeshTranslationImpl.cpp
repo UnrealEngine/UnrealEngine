@@ -40,6 +40,10 @@
 #include "pxr/usd/usdGeom/mesh.h"
 #include "USDIncludesEnd.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "MeshTranslationImpl"
 
 static_assert(
@@ -95,8 +99,8 @@ namespace UE::MeshTranslationImplInternal::Private
 
 			if (bCreatedAsset && TwoSidedMIC)
 			{
-				TwoSidedMIC->SetParentEditorOnly(ReferenceMaterialTwoSided);
-				TwoSidedMIC->CopyMaterialUniformParametersEditorOnly(OneSidedMat);
+				TwoSidedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ReferenceMaterialTwoSided);
+				TwoSidedMIC->GetPartial<FMaterialInstanceConstantBuildData>().CopyMaterialUniformParametersEditorOnly(OneSidedMat);
 			}
 
 			TwoSidedMat = TwoSidedMIC;
@@ -116,7 +120,7 @@ namespace UE::MeshTranslationImplInternal::Private
 
 			if (bCreatedAsset && TwoSidedMIC)
 			{
-				TwoSidedMIC->SetParentEditorOnly(OneSidedMat);
+				TwoSidedMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(OneSidedMat);
 				TwoSidedMIC->BasePropertyOverrides.bOverride_TwoSided = true;
 				TwoSidedMIC->BasePropertyOverrides.TwoSided = true;
 
@@ -324,7 +328,7 @@ namespace UE::MeshTranslationImplInternal::Private
 
 			if (bCreatedNew)
 			{
-				CompatibleMIC->SetParentEditorOnly(&Material);
+				CompatibleMIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&Material);
 			}
 
 			CompatibleMaterial = CompatibleMIC;
@@ -507,7 +511,7 @@ TMap<const UsdUtils::FUsdPrimMaterialSlot*, UMaterialInterface*> MeshTranslation
 
 						if (bCreatedNew)
 						{
-							MaterialInstance->SetParentEditorOnly(ParentMaterial);
+							MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial);
 						}
 
 						Material = MaterialInstance;

@@ -69,6 +69,10 @@
 #include "Editor/EditorEngine.h"
 #include "ScopedTransaction.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 namespace FPackedMeshMaterialTests
 {
 	using namespace UE::PackedMeshTests;
@@ -179,7 +183,7 @@ namespace FPackedMeshMaterialTests
 	static UMaterialInterface* MakeNamedMaterial(UObject& Outer, const TCHAR* Name)
 	{
 		UMaterialInstanceConstant* Material = NewObject<UMaterialInstanceConstant>(&Outer, Name, RF_Transient);
-		Material->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+		Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 		return Material;
 	}
 
@@ -354,7 +358,7 @@ namespace FPackedMeshMaterialTests
 				// A third material, distinct from both the cube default and batch 0's override, so batch 0 still
 				// rendering the override cannot be mistaken for it having picked up the new default-slot material.
 				UMaterialInstanceConstant* ReplacementMaterialInstance = NewObject<UMaterialInstanceConstant>(World, TEXT("MI_Replacement"), RF_Transient);
-				ReplacementMaterialInstance->SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
+				ReplacementMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(UMaterial::GetDefaultMaterial(MD_Surface));
 				UMaterialInterface* ReplacementMaterial = ReplacementMaterialInstance;
 				ENTITY_TEST_TRUE(TEXT("Fixture materials are distinct"), ReplacementMaterial != OverrideMaterial && ReplacementMaterial != CubeDefault);
 

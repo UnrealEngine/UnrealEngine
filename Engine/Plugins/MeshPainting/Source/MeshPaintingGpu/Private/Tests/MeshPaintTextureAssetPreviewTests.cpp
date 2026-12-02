@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "ImageCore.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -264,7 +265,7 @@ bool FMeshPaintTextureAssetPreviewOverrideHelperTest::RunTest(const FString& Par
 		return true;
 	}
 	UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-	Instance->SetParentEditorOnly(Material);
+	Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 	Instance->PostEditChange();
 	const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
 

@@ -2,7 +2,9 @@
 
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::MetaHuman::PaletteUnpackHelpers
@@ -32,19 +34,19 @@ void CopyMaterialParametersIfNeeded(EMaterialParameterType InParamType, TNotNull
 				switch (InParamType)
 				{
 					case EMaterialParameterType::Scalar:
-						InTargetMaterial->SetScalarParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsScalar());
+						InTargetMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsScalar());
 						break;
 
 					case EMaterialParameterType::Vector:
-						InTargetMaterial->SetVectorParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsLinearColor());
+						InTargetMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsLinearColor());
 						break;
 
 					case EMaterialParameterType::Texture:
-						InTargetMaterial->SetTextureParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.Texture);
+						InTargetMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.Texture);
 						break;
 
 					case EMaterialParameterType::StaticSwitch:
-						InTargetMaterial->SetStaticSwitchParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsStaticSwitch());
+						InTargetMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(SourceParamInfo, SourceParam.Value.AsStaticSwitch());
 						break;
 
 					default:
@@ -80,7 +82,7 @@ UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<const UMaterialIn
 	}
 
 	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(InOuter, MaterialConstantName);
-	MaterialInstanceConstant->SetParentEditorOnly(InMaterialInstance->Parent);
+	MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InMaterialInstance->Parent);
 
 	CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, InMaterialInstance, MaterialInstanceConstant);
 	CopyMaterialParametersIfNeeded(EMaterialParameterType::Vector, InMaterialInstance, MaterialInstanceConstant);

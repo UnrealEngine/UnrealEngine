@@ -130,6 +130,9 @@ struct FMaterialInstanceBuildData
 	{
 	}
 
+	ENGINE_API void SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value);
+	ENGINE_API void SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value);
+
 	UPROPERTY()
 	bool bOverrideBaseProperties_DEPRECATED;
 

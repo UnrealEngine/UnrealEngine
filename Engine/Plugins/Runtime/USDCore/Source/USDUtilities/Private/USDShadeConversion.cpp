@@ -6,6 +6,7 @@
 
 #include "UnrealUSDWrapper.h"
 #if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "TextureImportData.h"
 #endif
 #include "USDAssetCache2.h"
@@ -3036,7 +3037,7 @@ void UsdUtils::SetScalarParameterValue(UMaterialInstance& Material, const TCHAR*
 #if WITH_EDITOR
 	else if (UMaterialInstanceConstant* Constant = Cast<UMaterialInstanceConstant>(&Material))
 	{
-		Constant->SetScalarParameterValueEditorOnly(Info, ParameterValue);
+		Constant->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Info, ParameterValue);
 	}
 #endif	  // WITH_EDITOR
 }
@@ -3053,7 +3054,7 @@ void UsdUtils::SetVectorParameterValue(UMaterialInstance& Material, const TCHAR*
 #if WITH_EDITOR
 	else if (UMaterialInstanceConstant* Constant = Cast<UMaterialInstanceConstant>(&Material))
 	{
-		Constant->SetVectorParameterValueEditorOnly(Info, ParameterValue);
+		Constant->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Info, ParameterValue);
 	}
 #endif	  // WITH_EDITOR
 }
@@ -3070,7 +3071,7 @@ void UsdUtils::SetTextureParameterValue(UMaterialInstance& Material, const TCHAR
 #if WITH_EDITOR
 	else if (UMaterialInstanceConstant* Constant = Cast<UMaterialInstanceConstant>(&Material))
 	{
-		Constant->SetTextureParameterValueEditorOnly(Info, ParameterValue);
+		Constant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Info, ParameterValue);
 	}
 #endif	  // WITH_EDITOR
 }

@@ -20,6 +20,10 @@
 
 #include "Validation/MVVMMaterialParameterValidator.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #if WITH_AUTOMATION_WORKER
 
 #define LOCTEXT_NAMESPACE "MVVMMaterialParameterPickerPickerTests"
@@ -56,7 +60,7 @@ namespace MaterialParameterPickerTests
 			AddParameter<UMaterialExpressionVectorParameter>(*Material.Get(), VectorParameterName);
 			AddParameter<UMaterialExpressionTextureSampleParameter2D>(*Material.Get(), TextureParameterName);
 			Material->UpdateCachedExpressionData();
-			Instance->SetParentEditorOnly(Material.Get(), /*RecacheShader*/ false);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material.Get(), /*RecacheShader*/ false);
 		}
 	};
 

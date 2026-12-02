@@ -22,6 +22,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
@@ -208,7 +209,7 @@ namespace UE::MaterialBakeTool::Tests
 	static UMaterialInstanceConstant* NewTestInstance(UMaterialInterface& Parent)
 	{
 		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceConstant::StaticClass(), TEXT("MI_BakeTest")), RF_Transient);
-		Instance->SetParentEditorOnly(&Parent);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(&Parent);
 		Instance->PostEditChange();
 		FAssetCompilingManager::Get().FinishAllCompilation();
 		return Instance;
@@ -2082,7 +2083,7 @@ bool FMaterialBakeToolFinalAncestorTest::RunTest(const FString& Parameters)
 
 	// A final instance doesn't let its descendants change static switches, so the override can't take effect.
 	UMaterialInstanceConstant* FinalInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-	FinalInstance->SetParentEditorOnly(Material);
+	FinalInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 	FinalInstance->bFinal = true;
 
 	TStrongObjectPtr<UMaterialBakeAsset> Asset(NewRoughnessBakeAsset(FinalInstance, TEXT("T_BelowFinal")));

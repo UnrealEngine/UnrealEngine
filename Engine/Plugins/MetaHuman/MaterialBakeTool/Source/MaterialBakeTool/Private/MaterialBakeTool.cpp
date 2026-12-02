@@ -11,6 +11,8 @@
 #include "MaterialBakingStructures.h"
 #include "Modules/ModuleManager.h"
 
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -189,56 +191,56 @@ namespace UE::MaterialBakeTool::Private
 		const UMaterialInstanceDynamic* SourceInstance = Cast<UMaterialInstanceDynamic>(Material);
 		if (SourceInstance == nullptr)
 		{
-			Instance->SetParentEditorOnly(Material);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 			return;
 		}
 
-		Instance->SetParentEditorOnly(SourceInstance->Parent);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(SourceInstance->Parent);
 
 		// Using manual loop as CopyMaterialUniformParametersEditorOnly only matches by name
 		for (const FScalarParameterValue& Value : SourceInstance->ScalarParameterValues)
 		{
-			Instance->SetScalarParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FVectorParameterValue& Value : SourceInstance->VectorParameterValues)
 		{
-			Instance->SetVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FDoubleVectorParameterValue& Value : SourceInstance->DoubleVectorParameterValues)
 		{
-			Instance->SetDoubleVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetDoubleVectorParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FTextureParameterValue& Value : SourceInstance->TextureParameterValues)
 		{
-			Instance->SetTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FFontParameterValue& Value : SourceInstance->FontParameterValues)
 		{
-			Instance->SetFontParameterValueEditorOnly(Value.ParameterInfo, Value.FontValue, Value.FontPage);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetFontParameterValueEditorOnly(Value.ParameterInfo, Value.FontValue, Value.FontPage);
 		}
 		for (const FTextureCollectionParameterValue& Value : SourceInstance->TextureCollectionParameterValues)
 		{
-			Instance->SetTextureCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FRuntimeVirtualTextureParameterValue& Value : SourceInstance->RuntimeVirtualTextureParameterValues)
 		{
-			Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetRuntimeVirtualTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FSparseVolumeTextureParameterValue& Value : SourceInstance->SparseVolumeTextureParameterValues)
 		{
-			Instance->SetSparseVolumeTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FMaterialCacheFieldParameterValue& Value : SourceInstance->MaterialCacheFieldParameterValues)
 		{
-			Instance->SetMaterialCacheFieldParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetMaterialCacheFieldParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FToonProfileParameterValue& Value : SourceInstance->ToonProfileParameterValues)
 		{
-			Instance->SetToonProfileParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetToonProfileParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 		for (const FParameterCollectionParameterValue& Value : SourceInstance->ParameterCollectionParameterValues)
 		{
-			Instance->SetParameterCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
+			Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParameterCollectionParameterValueEditorOnly(Value.ParameterInfo, Value.ParameterValue);
 		}
 	}
 
@@ -289,10 +291,10 @@ namespace UE::MaterialBakeTool::Private
 				switch (Override.Type)
 				{
 					case EMaterialBakeParameterType::Scalar:
-						Instance->SetScalarParameterValueEditorOnly(Override.Parameter, Override.ScalarValue);
+						Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Override.Parameter, Override.ScalarValue);
 						break;
 					case EMaterialBakeParameterType::Vector:
-						Instance->SetVectorParameterValueEditorOnly(Override.Parameter, Override.VectorValue);
+						Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Override.Parameter, Override.VectorValue);
 						break;
 					case EMaterialBakeParameterType::Texture:
 					{
@@ -301,11 +303,11 @@ namespace UE::MaterialBakeTool::Private
 						{
 							return nullptr;
 						}
-						Instance->SetTextureParameterValueEditorOnly(Override.Parameter, Texture);
+						Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Override.Parameter, Texture);
 						break;
 					}
 					case EMaterialBakeParameterType::StaticSwitch:
-						Instance->SetStaticSwitchParameterValueEditorOnly(Override.Parameter, Override.bStaticSwitchValue);
+						Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(Override.Parameter, Override.bStaticSwitchValue);
 						break;
 				}
 			}
@@ -698,22 +700,22 @@ namespace UE::MaterialBakeTool::Private
 		switch (Value.Type)
 		{
 			case EMaterialParameterType::Scalar:
-				Instance.SetScalarParameterValueEditorOnly(Parameter, Value.AsScalar());
+				Instance.GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Parameter, Value.AsScalar());
 				break;
 			case EMaterialParameterType::Vector:
-				Instance.SetVectorParameterValueEditorOnly(Parameter, Value.AsLinearColor());
+				Instance.GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Parameter, Value.AsLinearColor());
 				break;
 			case EMaterialParameterType::DoubleVector:
-				Instance.SetDoubleVectorParameterValueEditorOnly(Parameter, Value.AsVector4d());
+				Instance.GetPartial<FMaterialInstanceConstantBuildData>().SetDoubleVectorParameterValueEditorOnly(Parameter, Value.AsVector4d());
 				break;
 			case EMaterialParameterType::Texture:
-				Instance.SetTextureParameterValueEditorOnly(Parameter, Cast<UTexture>(Value.AsTextureObject()));
+				Instance.GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Parameter, Cast<UTexture>(Value.AsTextureObject()));
 				break;
 			case EMaterialParameterType::StaticSwitch:
-				Instance.SetStaticSwitchParameterValueEditorOnly(Parameter, Value.AsStaticSwitch());
+				Instance.GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(Parameter, Value.AsStaticSwitch());
 				break;
 			case EMaterialParameterType::StaticComponentMask:
-				Instance.SetStaticComponentMaskParameterValueEditorOnly(Parameter, Value.AsStaticComponentMask());
+				Instance.GetPartial<FMaterialInstanceBuildData>().SetStaticComponentMaskParameterValueEditorOnly(Parameter, Value.AsStaticComponentMask());
 				break;
 			default:
 				checkNoEntry();
@@ -835,7 +837,7 @@ namespace UE::MaterialBakeTool::Private
 				Instance->PreEditChange(nullptr);
 
 				// Start from the parent again, so values from an earlier bake that are no longer set don't linger.
-				Instance->ClearParameterValuesEditorOnly();
+				Instance->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 
 				// That keeps static values, so drop them and their permutation too. This happens before the parent is
 				// set, since a parent change compiles the instance's current permutation against the new parent.
@@ -849,7 +851,7 @@ namespace UE::MaterialBakeTool::Private
 			}
 		}
 
-		Instance->SetParentEditorOnly(Target.Parent);
+		Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Target.Parent);
 
 		bool bHasStaticValues = false;
 		if (Entry.Material != nullptr)
@@ -863,16 +865,16 @@ namespace UE::MaterialBakeTool::Private
 			switch (Value.Type)
 			{
 				case EMaterialBakeParameterType::Scalar:
-					Instance->SetScalarParameterValueEditorOnly(Value.Parameter, Value.ScalarValue);
+					Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(Value.Parameter, Value.ScalarValue);
 					break;
 				case EMaterialBakeParameterType::Vector:
-					Instance->SetVectorParameterValueEditorOnly(Value.Parameter, Value.VectorValue);
+					Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(Value.Parameter, Value.VectorValue);
 					break;
 				case EMaterialBakeParameterType::Texture:
-					Instance->SetTextureParameterValueEditorOnly(Value.Parameter, Textures[ValueIndex]);
+					Instance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(Value.Parameter, Textures[ValueIndex]);
 					break;
 				case EMaterialBakeParameterType::StaticSwitch:
-					Instance->SetStaticSwitchParameterValueEditorOnly(Value.Parameter, Value.bStaticSwitchValue);
+					Instance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(Value.Parameter, Value.bStaticSwitchValue);
 					bHasStaticValues = true;
 					break;
 			}

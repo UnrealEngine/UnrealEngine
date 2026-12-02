@@ -17,6 +17,7 @@
 #include "Editor/UnrealEdEngine.h"
 
 // FPreviewScene derived helpers for rendering
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "RendererInterface.h"
 #include "EngineModule.h"
 
@@ -153,13 +154,13 @@ void UVolumeTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, ui
 			if (BaseMaterial)
 			{
 				MaterialInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
-				MaterialInstance->SetParentEditorOnly(BaseMaterial);
+				MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseMaterial);
 			}
 		}
 
 		if (MaterialInstance)
 		{
-			MaterialInstance->SetTextureParameterValueEditorOnly(FName("PreviewVolume"), VolumeTexture);
+			MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("PreviewVolume"), VolumeTexture);
 			MaterialInstance->PostEditChange();
 
 			ThumbnailScene->SetMaterialInterface(MaterialInstance);

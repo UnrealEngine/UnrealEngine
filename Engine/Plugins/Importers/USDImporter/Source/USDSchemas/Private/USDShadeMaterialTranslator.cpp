@@ -32,6 +32,10 @@
 #include "pxr/usd/usdShade/tokens.h"
 #include "USDIncludesEnd.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "USDShadeMaterialTranslator"
 
 namespace UE::UsdShadeTranslator::Private
@@ -129,7 +133,7 @@ namespace UE::UsdShadeTranslator::Private
 							FMaterialUpdateContext UpdateContext(Options, GMaxRHIShaderPlatform);
 							UpdateContext.AddMaterialInstance(MIC);
 							MIC->PreEditChange(nullptr);
-							MIC->SetParentEditorOnly(ReferenceMaterialVT);
+							MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ReferenceMaterialVT);
 							MIC->PostEditChange();
 						}
 						else
@@ -405,7 +409,7 @@ void FUsdShadeMaterialTranslator::CreateAssets()
 
 			if (ensure(ReferenceMaterial))
 			{
-				MIC->SetParentEditorOnly(ReferenceMaterial);
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ReferenceMaterial);
 
 				// We can't blindly recreate all component render states when a level is being added, because we may end up first creating
 				// render states for some components, and UWorld::AddToWorld calls FScene::AddPrimitive which expects the component to not have

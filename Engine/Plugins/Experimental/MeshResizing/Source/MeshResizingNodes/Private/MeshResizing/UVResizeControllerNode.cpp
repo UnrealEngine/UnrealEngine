@@ -8,6 +8,10 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 
+#if WITH_EDITOR
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UVResizeControllerNode)
 
 namespace UE::Chaos::OutfitAsset::Private
@@ -207,12 +211,12 @@ void FUVResizeControllerNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 								if (ensure(MaterialInstance))
 								{
 									// Setup the new material instance
-									MaterialInstance->SetParentEditorOnly(Material);
+									MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Material);
 
 									for (int32 ParameterIndex = 0; ParameterIndex < UVChannelParameterNames.Num(); ++ParameterIndex)
 									{
 										const FString& UVChannelParameterName = UVChannelParameterNames[ParameterIndex];
-										MaterialInstance->SetScalarParameterValueEditorOnly(*UVChannelParameterName, UVChannelParameterIndices[ParameterIndex]);
+										MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(*UVChannelParameterName, UVChannelParameterIndices[ParameterIndex]);
 									}
 
 									// Finalize the new material asset creation

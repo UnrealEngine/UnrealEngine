@@ -2,6 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineBase.h"
 #include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 
 #include "Item/MetaHumanDefaultGroomPipeline.h"
 #include "Item/MetaHumanGroomEditorPipeline.h"
@@ -654,12 +655,12 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 								{
 									if (HairProperties.UseFollicleMapMaterialParameterName != NAME_None)
 									{
-										MIC->SetStaticSwitchParameterValueEditorOnly(HairProperties.UseFollicleMapMaterialParameterName, bShouldSetFollicleMap);
+										MIC->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(HairProperties.UseFollicleMapMaterialParameterName, bShouldSetFollicleMap);
 									}
 
 									if (bShouldSetFollicleMap)
 									{
-										MIC->SetTextureParameterValueEditorOnly(HairProperties.FollicleMapMaterialParameterName, PipelineData.FollicleMap);
+										MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(HairProperties.FollicleMapMaterialParameterName, PipelineData.FollicleMap);
 									}
 								}
 								else
@@ -744,8 +745,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 								}
 							}
 							UMaterialInstance* FaceSkinMaterial = CastChecked<UMaterialInstance>(FaceMats.Skin[HighestLODSlot]);
-							FaceSkinMaterial->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Scalable Normals"), true);
-							FaceSkinMaterial->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Micro Skin Details"), false);
+							FaceSkinMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(TEXT("Use Scalable Normals"), true);
+							FaceSkinMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(TEXT("Use Micro Skin Details"), false);
 
 							// Copy all parameters from the Scalable Normals group
 							// Uses GetAllParametersOfType to get ALL parameters including inherited ones
@@ -1086,7 +1087,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 						const bool bUseVTParameterName = AnimatedMap->IsCurrentlyVirtualTextured();
 						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType, bUseVTParameterName);
-						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, AnimatedMap);
+						BakedSkinMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FaceTextureParameterName, AnimatedMap);
 					}
 				}
 
@@ -1108,7 +1109,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 				if (IsValid(BakedLODNormal))
 				{
 					// TODO: Get this parameter name from FMetaHumanCharacterSkinMaterials
-					BakedSkinMaterial->SetTextureParameterValueEditorOnly(TEXT("Normal LOD Baked"), BakedLODNormal);
+					BakedSkinMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(TEXT("Normal LOD Baked"), BakedLODNormal);
 				}
 			}
 		);
@@ -1206,7 +1207,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			for (const EMetaHumanCharacterSkinMaterialSlot Slot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
 			{
 				UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>();
-				MIC->SetParentEditorOnly(HairProperties.PreBakedGroomGeneratorMaterial);
+				MIC->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(HairProperties.PreBakedGroomGeneratorMaterial);
 
 				PinnedBakedGroomMaterials.Add(Slot, TStrongObjectPtr(MIC));
 
@@ -1772,7 +1773,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				const FString SkinMaterialSlotNameString = StaticEnum<EMetaHumanCharacterSkinMaterialSlot>()->GetAuthoredNameStringByValue(static_cast<int64>(SkinMaterialPair.Key));
 				const FName SkinMaterialSlotName = *SkinMaterialSlotNameString;
 
-				SkinMaterial->SetStaticSwitchParameterValueEditorOnly(FName("Use Pre-Baked Groom Texture Set"), true);
+				SkinMaterial->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(FName("Use Pre-Baked Groom Texture Set"), true);
 
 				{
 					FMetaHumanBakedMaterialProperties& BakedMaterial = BakingSettings->BakedMaterials.AddDefaulted_GetRef();
@@ -2499,15 +2500,15 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 					UTexture* TextureParam;
 					if (FoundMaterial->MaterialInterface->GetScalarParameterValue(ParameterToCopy, ScalarParam))
 					{
-						NewEntry.MaterialInstance->SetScalarParameterValueEditorOnly(ParameterToCopy, ScalarParam);
+						NewEntry.MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterToCopy, ScalarParam);
 					}
 					else if (FoundMaterial->MaterialInterface->GetVectorParameterValue(ParameterToCopy, VectorParam))
 					{
-						NewEntry.MaterialInstance->SetVectorParameterValueEditorOnly(ParameterToCopy, VectorParam);
+						NewEntry.MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterToCopy, VectorParam);
 					}
 					else if (FoundMaterial->MaterialInterface->GetTextureParameterValue(ParameterToCopy, TextureParam))
 					{
-						NewEntry.MaterialInstance->SetTextureParameterValueEditorOnly(ParameterToCopy, TextureParam);
+						NewEntry.MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterToCopy, TextureParam);
 					}
 				}
 			}
@@ -2875,7 +2876,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 					->AddToken(FUObjectToken::Create(GeneratedTexture.MaterialInstance));
 			}
 
-			GeneratedTexture.MaterialInstance->SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
+			GeneratedTexture.MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
 		}
 		else
 		{

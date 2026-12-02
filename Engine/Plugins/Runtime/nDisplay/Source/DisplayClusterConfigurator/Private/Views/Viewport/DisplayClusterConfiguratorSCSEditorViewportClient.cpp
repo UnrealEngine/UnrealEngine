@@ -24,6 +24,7 @@
 #include "EditorModeManager.h"
 #include "EngineUtils.h"
 #include "ISCSEditorCustomization.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "SSubobjectEditor.h"
 #include "UnrealEdGlobals.h"
 #include "UnrealWidget.h"
@@ -112,9 +113,9 @@ FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorS
 	
 	UTextureCube* DefaultTexture = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/MapTemplates/Sky/SunsetAmbientCubemap.SunsetAmbientCubemap"));
 
-	InstancedSkyMaterial->SetTextureParameterValueEditorOnly(FName("SkyBox"), (Profile.EnvironmentCubeMap.Get() != nullptr) ? Profile.EnvironmentCubeMap.Get() : DefaultTexture);
-	InstancedSkyMaterial->SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
-	InstancedSkyMaterial->SetScalarParameterValueEditorOnly(FName("Intensity"), Profile.SkyLightIntensity);
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("SkyBox"), (Profile.EnvironmentCubeMap.Get() != nullptr) ? Profile.EnvironmentCubeMap.Get() : DefaultTexture);
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FName("CubemapRotation"), Profile.LightingRigRotation / 360.0f);
+	InstancedSkyMaterial->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FName("Intensity"), Profile.SkyLightIntensity);
 	InstancedSkyMaterial->PostLoad();
 	SkyComponent->SetMaterial(0, InstancedSkyMaterial);
 	PreviewScene->AddComponent(SkyComponent, SphereTransform);

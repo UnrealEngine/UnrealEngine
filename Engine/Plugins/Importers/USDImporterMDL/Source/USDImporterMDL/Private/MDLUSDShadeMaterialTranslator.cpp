@@ -26,6 +26,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "MaterialShared.h"
 #include "MDLImporterOptions.h"
 #include "MDLMaterialImporter.h"
@@ -233,7 +234,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 		);
 		if (bCreatedInstance && MdlMaterialInstance)
 		{
-			MdlMaterialInstance->SetParentEditorOnly(MdlMaterial);
+			MdlMaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(MdlMaterial);
 
 			UsdToUnreal::ConvertShadeInputsToParameters(
 				ShadeMaterial,

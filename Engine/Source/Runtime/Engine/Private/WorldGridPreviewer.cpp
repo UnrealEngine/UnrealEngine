@@ -6,7 +6,9 @@
 #include "Materials/Material.h"
 #include "Engine/World.h"
 #include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 
 FWorldGridPreviewer::FWorldGridPreviewer()
 	: CellSize(0)
@@ -45,7 +47,7 @@ FWorldGridPreviewer::FWorldGridPreviewer(UWorld* InWorld, bool bInIs2D)
 		{
 			if (StaticParams.StaticSwitchParameters[ParamIdx].ParameterInfo.Name == NAME_IsGrid2D)
 			{
-				MaterialInstance->SetStaticSwitchParameterValueEditorOnly(StaticParams.StaticSwitchParameters[ParamIdx].ParameterInfo, bInIs2D);
+				MaterialInstance->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(StaticParams.StaticSwitchParameters[ParamIdx].ParameterInfo, bInIs2D);
 				break;
 			}
 		}
@@ -76,11 +78,11 @@ void FWorldGridPreviewer::Update()
 {
 	if (MaterialInstance)
 	{
-		MaterialInstance->SetScalarParameterValueEditorOnly(TEXT("Grid_CellSize"), (float)CellSize);
-		MaterialInstance->SetScalarParameterValueEditorOnly(TEXT("Grid_LoadingRange"), (float)LoadingRange);
-		MaterialInstance->SetVectorParameterValueEditorOnly(TEXT("Grid_Color"), GridColor);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(TEXT("Grid_CellSize"), (float)CellSize);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(TEXT("Grid_LoadingRange"), (float)LoadingRange);
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(TEXT("Grid_Color"), GridColor);
 		// Grid material has cell's origin at center, and our grid are using top-left
-		MaterialInstance->SetVectorParameterValueEditorOnly(TEXT("Grid_Offset"), FLinearColor(GridOffset + CellSize * 0.5f));
+		MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(TEXT("Grid_Offset"), FLinearColor(GridOffset + CellSize * 0.5f));
 	}
 }
 #endif

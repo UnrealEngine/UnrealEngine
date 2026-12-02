@@ -46,6 +46,8 @@
 
 #if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterfaceBuildData.h"
 #endif //WITH_EDITORONLY_DATA
 
@@ -465,7 +467,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 				{
 					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 					{
-						MaterialInstanceConstant->SetStaticSwitchParameterValueEditorOnly(ParameterName, bInputValue);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(ParameterName, bInputValue);
 					}
 				}
 			}
@@ -489,7 +491,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 					{
-						MaterialInstanceConstant->SetScalarParameterValueEditorOnly(ParameterName, InputValue);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterName, InputValue);
 					}
 					else
 #endif // #if WITH_EDITOR
@@ -518,7 +520,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 					{
-						MaterialInstanceConstant->SetVectorParameterValueEditorOnly(ParameterName, InputValue);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterName, InputValue);
 					}
 					else
 #endif // #if WITH_EDITOR
@@ -555,7 +557,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 							if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 							{
-								MaterialInstanceConstant->SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
+								MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
 							}
 							else
 #endif	  // #if WITH_EDITOR
@@ -586,7 +588,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 							if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 							{
-								MaterialInstanceConstant->SetSparseVolumeTextureParameterValueEditorOnly(ParameterName, InputTexture);
+								MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetSparseVolumeTextureParameterValueEditorOnly(ParameterName, InputTexture);
 							}
 							else
 #endif	  // #if WITH_EDITOR
@@ -609,7 +611,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 			if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 			{
-				MaterialInstanceConstant->SetStaticSwitchParameterValueEditorOnly(ParameterName, AttributeValue);
+				MaterialInstanceConstant->GetPartial<FMaterialInstanceBuildData>().SetStaticSwitchParameterValueEditorOnly(ParameterName, AttributeValue);
 			}
 			else
 #endif // #if WITH_EDITOR
@@ -629,7 +631,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 			if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 			{
-				MaterialInstanceConstant->SetScalarParameterValueEditorOnly(ParameterName, AttributeValue);
+				MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(ParameterName, AttributeValue);
 			}
 			else
 #endif // #if WITH_EDITOR
@@ -648,7 +650,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 			if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 			{
-				MaterialInstanceConstant->SetVectorParameterValueEditorOnly(ParameterName, AttributeValue);
+				MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(ParameterName, AttributeValue);
 			}
 			else
 #endif // #if WITH_EDITOR
@@ -674,7 +676,7 @@ namespace UE::Interchange::MaterialFactory::Internal
 #if WITH_EDITOR
 					if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 					{
-						MaterialInstanceConstant->SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(ParameterName, InputTexture);
 					}
 					else
 #endif // #if WITH_EDITOR
@@ -1095,7 +1097,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 				{
 					if (UMaterialInterface* ParentMaterialAsset = GetParentMaterial(MaterialInstanceFactoryNode))
 					{
-						MaterialInstanceConstant->SetParentEditorOnly(ParentMaterialAsset);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterialAsset);
 						MaterialInstanceConstant->PostEditChange();
 					}
 					else
@@ -1119,14 +1121,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 			if (UMaterial* ParentMaterial = Cast<UMaterial>(DecalMaterialParent.TryLoad()))
 			{
 				using namespace UE::Interchange::MaterialFactory::Internal;
-				MaterialInstanceConstant->SetParentEditorOnly(ParentMaterial);
+				MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(ParentMaterial);
 
 				FString DiffuseTexturePath;
 				if (DecalMaterialFactoryNode->GetCustomDiffuseTexturePath(DiffuseTexturePath))
 				{
 					if (UTexture* InputTexture = TryLoadAsset<UTexture, UInterchangeTextureFactoryNode>(*Arguments.NodeContainer, DiffuseTexturePath))
 					{
-						MaterialInstanceConstant->SetTextureParameterValueEditorOnly(DiffuseTextureParameterName, InputTexture);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(DiffuseTextureParameterName, InputTexture);
 					}
 				}
 
@@ -1135,7 +1137,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 				{
 					if (UTexture* InputTexture = TryLoadAsset<UTexture, UInterchangeTextureFactoryNode>(*Arguments.NodeContainer, NormalTexturePath))
 					{
-						MaterialInstanceConstant->SetTextureParameterValueEditorOnly(NormalTextureParameterName, InputTexture);
+						MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(NormalTextureParameterName, InputTexture);
 					}
 				}
 			}
@@ -2026,7 +2028,7 @@ void UInterchangeMaterialFactory::SetupMaterialInstance(UMaterialInstance& Mater
 #if WITH_EDITOR
 		if (UMaterialInstanceConstant* MaterialInstanceConstant = Cast<UMaterialInstanceConstant>(&MaterialInstance))
 		{
-			MaterialInstanceConstant->ClearParameterValuesEditorOnly();
+			MaterialInstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().ClearParameterValuesEditorOnly();
 		}
 		else
 #endif

@@ -19,6 +19,7 @@
 #include "ShaderCompilerCore.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "RenderCooker/TextureBuildData.h"
 #endif
 
@@ -555,7 +556,7 @@ UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterfac
 	FString MICName(FString::Format(TEXT("LandscapeMaterialInstanceConstant_{0}"), { *BaseMaterial->GetName() }));
 	ULandscapeMaterialInstanceConstant* MaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(Outer, MakeUniqueObjectName(Outer, ULandscapeMaterialInstanceConstant::StaticClass(), FName(MICName)));
 	MaterialInstance->bEditorToolUsage = true;
-	MaterialInstance->SetParentEditorOnly(BaseMaterial);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(BaseMaterial);
 	MaterialInstance->PostEditChange();
 	return MaterialInstance;
 }
@@ -577,7 +578,7 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 	ULandscapeMaterialInstanceConstant* MaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(GetTransientPackage());
 	MaterialInstance->bIsLayerThumbnail = true;
 	MaterialInstance->bMobile = false;
-	MaterialInstance->SetParentEditorOnly(LandscapeMaterial, false);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(LandscapeMaterial, false);
 
 	FStaticParameterSet StaticParameters;
 	MaterialInstance->GetStaticParameterValues(StaticParameters);
@@ -591,9 +592,9 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 	static UTexture2D* ThumbnailHeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailHeightmap.LandscapeThumbnailHeightmap"), nullptr, LOAD_None, nullptr);
 
 	FLinearColor Mask(1.0f, 0.0f, 0.0f, 0.0f);
-	MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *LayerName.ToString())), Mask);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Weightmap0"), ThumbnailWeightmap);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Heightmap"), ThumbnailHeightmap);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *LayerName.ToString())), Mask);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("Weightmap0"), ThumbnailWeightmap);
+	MaterialInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FName("Heightmap"), ThumbnailHeightmap);
 
 	MaterialInstance->PostEditChange();
 

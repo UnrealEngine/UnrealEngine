@@ -29,6 +29,7 @@
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
@@ -388,7 +389,7 @@ namespace UE::MaterialEditor::Evaluation
 		{
 			UsageInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
 			UsageInstance->bIsStaticMeshUsagePreview = true;
-			UsageInstance->SetParentEditorOnly(InMaterial);
+			UsageInstance->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(InMaterial);
 			UsageInstance->BasePropertyOverrides.bOverride_UsageFlags = 1 << MATUSAGE_StaticMesh;
 			UsageInstance->BasePropertyOverrides.UsageFlags = 1 << MATUSAGE_StaticMesh;
 			UsageInstance->UpdateStaticPermutation();

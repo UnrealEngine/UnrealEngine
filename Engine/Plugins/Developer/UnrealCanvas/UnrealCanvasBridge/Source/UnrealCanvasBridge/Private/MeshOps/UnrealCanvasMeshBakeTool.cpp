@@ -16,6 +16,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "UnrealCanvasBridgeJsonHelpers.h"
 #include "UnrealCanvasGltfExport.h"
 #include "MeshOps/UnrealCanvasMeshIO.h"
@@ -425,15 +426,15 @@ namespace
 				? SourceMaterials[0].Get()
 				: UMaterial::GetDefaultMaterial(MD_Surface);
 			Material = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
-			Material->SetParentEditorOnly(Base, /*RecacheShader*/ false);
+			Material->GetPartial<FMaterialInstanceConstantBuildData>().SetParentEditorOnly(Base, /*RecacheShader*/ false);
 			for (int32 I = 0; I < Baked.Num(); ++I)
 			{
 				if (Params[I].IsEmpty())
 				{
 					continue;
 				}
-				Material->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(Params[I])), Baked[I]);
-				Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(Params[I] + TEXT("_TexCoord"))), float(UVChannel));
+				Material->GetPartial<FMaterialInstanceConstantBuildData>().SetTextureParameterValueEditorOnly(FMaterialParameterInfo(FName(Params[I])), Baked[I]);
+				Material->GetPartial<FMaterialInstanceConstantBuildData>().SetScalarParameterValueEditorOnly(FMaterialParameterInfo(FName(Params[I] + TEXT("_TexCoord"))), float(UVChannel));
 			}
 
 			// One texture set now covers the whole mesh: one material slot.
