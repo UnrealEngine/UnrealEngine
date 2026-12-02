@@ -11,7 +11,7 @@
  * Default blending method for any type of frames.
  * It will interpolate numerical properties that are mark with "Interp".
  */
-UCLASS(MinimalAPI, meta = (DisplayName = "Base Interpolation"))
+UCLASS(MinimalAPI, meta = (DisplayName = "Base Interpolation", PythonType))
 class ULiveLinkBasicFrameInterpolationProcessor : public ULiveLinkFrameInterpolationProcessor
 {
 	GENERATED_BODY()

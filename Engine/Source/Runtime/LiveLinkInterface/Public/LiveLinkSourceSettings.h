@@ -20,14 +20,14 @@
 /**
  * Utility class that allows specifying default values for Source settings.
  */
-UCLASS(config=Engine, defaultconfig)
+UCLASS(config=Engine, defaultconfig, meta=(PythonType))
 class ULiveLinkDefaultSourceSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Default number of frames that should be buffered by a LiveLink source. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	int32 DefaultSourceFrameBufferSize = 64;
 };
 
@@ -185,7 +185,7 @@ public:
 	FString ConnectionString;
 
 	/** Factory used to create the source. */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	TSubclassOf<ULiveLinkSourceFactory> Factory;
 
 	/** 

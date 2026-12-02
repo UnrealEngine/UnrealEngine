@@ -11,7 +11,7 @@
 /**
  * Basic object to translate data from one role to another
  */
-UCLASS(MinimalAPI, meta=(DisplayName="Animation To Transform"))
+UCLASS(MinimalAPI, meta=(DisplayName="Animation To Transform", PythonType))
 class ULiveLinkAnimationRoleToTransform : public ULiveLinkFrameTranslator
 {
 	GENERATED_BODY()

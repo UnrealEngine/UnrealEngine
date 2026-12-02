@@ -11,7 +11,7 @@
 /**
  * LiveLink Translator used to convert Transform frame data to Animation (Skeletal) frame data.
  */
-UCLASS(MinimalAPI, meta=(DisplayName="Transform to Animation"))
+UCLASS(MinimalAPI, meta=(DisplayName="Transform to Animation", PythonType))
 class ULiveLinkTransformRoleToAnimation : public ULiveLinkFrameTranslator
 {
 	GENERATED_BODY()

@@ -26,14 +26,14 @@ class ULiveLinkRole;
 /**
  * Utility class that allows specifying default values for Subject settings.
  */
-UCLASS(config=Engine, defaultconfig)
+UCLASS(config=Engine, defaultconfig, meta=(PythonType))
 class ULiveLinkDefaultSubjectSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Whether subjects should be rebroadcasted by default. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	bool bRebroadcastSubjectsByDefault = false;
 
 private:

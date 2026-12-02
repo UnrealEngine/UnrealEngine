@@ -9,7 +9,7 @@
 /**
  * Editor preferences settings for LiveLink.
  */
-UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (PythonType))
 class ULiveLinkEditorSettings : public UObject
 {
 	GENERATED_BODY()

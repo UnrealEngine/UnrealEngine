@@ -23,7 +23,7 @@ class ULiveLinkPreset;
 /**
  * Settings for LiveLinkRole.
  */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FLiveLinkRoleProjectSetting
 {
 	GENERATED_BODY()
@@ -50,7 +50,7 @@ public:
 	TArray<TSubclassOf<ULiveLinkFramePreProcessor>> FramePreProcessors;
 };
 
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(PythonType))
 class ULiveLinkUserSettings : public UObject
 {
 	GENERATED_BODY()
@@ -67,7 +67,7 @@ public:
 /**
  * Settings for LiveLink.
  */
-UCLASS(MinimalAPI, config=Game, defaultconfig)
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(PythonType))
 class ULiveLinkSettings : public UObject
 {
 	GENERATED_BODY()
@@ -84,11 +84,11 @@ public:
 	TArray<FLiveLinkRoleProjectSetting> DefaultRoleSettings;
 
 	/** When a settings class is not speficied for a role, this settings class will be used. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	FSoftClassPath DefaultSettingsClass;
 
 	/** The interpolation class to use for new Subjects if no specific settings we set for the Subject's role. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	TSubclassOf<ULiveLinkFrameInterpolationProcessor> FrameInterpolationProcessor;
 
 	/** The default preset that should be applied */
@@ -96,7 +96,7 @@ public:
 	TSoftObjectPtr<ULiveLinkPreset> DefaultLiveLinkPreset;
 
 	/** The default preset that should be applied */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	TSubclassOf<ULiveLinkVirtualSubject> DefaultVirtualSubjectClass;
 
 #if WITH_EDITORONLY_DATA
@@ -134,11 +134,11 @@ public:
 	bool bReEnableSubjectOnRemoval = false;
 
 	/** Whether to Preprocess frames before rebroadcasting them. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	bool bPreProcessRebroadcastFrames = false;
 
 	/** Whether to translate frames before rebroadcasting them. */
-	UPROPERTY(config)
+	UPROPERTY(config, meta=(PythonReadWrite))
 	bool bTranslateRebroadcastFrames = false;
 
 	/**

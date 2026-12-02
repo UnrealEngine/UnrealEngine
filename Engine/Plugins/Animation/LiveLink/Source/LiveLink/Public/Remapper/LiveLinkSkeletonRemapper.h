@@ -62,7 +62,7 @@ public:
 	TMap<FName, FName> BoneNameMap;
 };
 
-UCLASS(MinimalAPI, EditInlineNew)
+UCLASS(MinimalAPI, EditInlineNew, meta=(PythonType))
 class ULiveLinkSkeletonRemapper : public ULiveLinkSubjectRemapper
 {
 public:

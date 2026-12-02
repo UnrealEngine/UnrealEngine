@@ -14,7 +14,7 @@ class ULiveLinkRole;
 /**
  * Settings for LiveLink.
  */
-UCLASS(MinimalAPI, config=Game, defaultconfig)
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(PythonType))
 class ULiveLinkComponentSettings : public UObject
 {
 	GENERATED_BODY()

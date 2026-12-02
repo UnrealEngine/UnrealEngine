@@ -11,7 +11,7 @@
 /**
  * Default blending method for animation frames
  */
-UCLASS(MinimalAPI, meta=(DisplayName="Animation Interpolation"))
+UCLASS(MinimalAPI, meta=(DisplayName="Animation Interpolation", PythonType))
 class ULiveLinkAnimationFrameInterpolationProcessor : public ULiveLinkBasicFrameInterpolationProcessor
 {
 	GENERATED_BODY()

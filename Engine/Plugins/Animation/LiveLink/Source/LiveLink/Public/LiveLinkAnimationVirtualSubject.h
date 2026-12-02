@@ -26,7 +26,7 @@ enum class EBoneTransformResolution
 };
 
 /** A Skeleton virtual subject is an assembly of different subjects supporting the animation or basic role */
-UCLASS(MinimalAPI, meta=(DisplayName="Animation Virtual Subject"))
+UCLASS(MinimalAPI, meta=(DisplayName="Animation Virtual Subject", PythonType))
 class ULiveLinkAnimationVirtualSubject : public ULiveLinkVirtualSubject
 {
 	GENERATED_BODY()

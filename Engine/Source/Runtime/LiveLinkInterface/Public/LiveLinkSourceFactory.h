@@ -23,7 +23,7 @@ class SWidget;
 /**
  * Base class of factory that creates Source. A source can be created in the editor via the Live Link panel or at runtime via a connection string.
  */
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta=(PythonType))
 class ULiveLinkSourceFactory : public UObject
 {
 	GENERATED_BODY()

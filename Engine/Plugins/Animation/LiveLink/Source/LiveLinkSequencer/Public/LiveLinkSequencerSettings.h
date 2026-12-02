@@ -17,7 +17,7 @@ class UMovieSceneLiveLinkControllerTrackRecorder;
 /**
  * Settings for LiveLink Sequence Editor
  */
-UCLASS(MinimalAPI, config=Game)
+UCLASS(MinimalAPI, config=Game, meta=(PythonType))
 class ULiveLinkSequencerSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
