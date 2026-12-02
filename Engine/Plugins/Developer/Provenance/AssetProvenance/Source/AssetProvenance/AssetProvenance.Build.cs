@@ -35,6 +35,8 @@ public class AssetProvenance : ModuleRules
 				"PlatformCryptoTypes",
 				// USourceControlHelpers, to open an asset's package for edit before a signature is signed into it.
 				"SourceControl",
+				// FUncontrolledChangelistsModule, to add a new package the way an editor save does when source control is offline.
+				"UncontrolledChangelists",
 				// This module is editor only, so signing can go through GEditor's save path rather than writing packages itself.
 				"UnrealEd",
 			}

@@ -8,6 +8,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/UnrealMemory.h"
 #include "IO/IoHash.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "LogAssetProvenance.h"
 #include "Math/NumericLimits.h"
@@ -21,9 +23,11 @@
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
+#include "UncontrolledChangelistsModule.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -51,10 +55,24 @@ static FString GetPackageFilePath(const UObject& InAsset)
  * Done before anything is signed rather than at the point of the write, because a signature spent on a package nobody
  * can write is a signature wasted.
  *
+ * A file that is neither on disk nor in source control needs nothing here. It is marked for add after the signed package is committed.
+ *
  * @return Which error to report, or unset once the file can be written. The reason for a failure is already logged.
  */
 static TOptional<ESignAndEmbedErrorCode> MakePackageWritable(const FString& InPackagePath)
 {
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	// Source control refuses to add a file that does not exist. A tracked file deleted locally still needs its checkout.
+	if (!PlatformFile.FileExists(*InPackagePath))
+	{
+		const FSourceControlState State = USourceControlHelpers::QueryFileState(InPackagePath, /*bSilent*/ true);
+		if (!State.bIsSourceControlled)
+		{
+			return {};
+		}
+	}
+
 	if (USourceControlHelpers::IsEnabled() && !USourceControlHelpers::CheckOutOrAddFile(InPackagePath))
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "Source control would not open '%ls' for edit, so provenance cannot be signed into it: %ls",
@@ -64,8 +82,7 @@ static TOptional<ESignAndEmbedErrorCode> MakePackageWritable(const FString& InPa
 	}
 
 	// Checked afterwards rather than instead: source control may be switched off, or may leave the flag set.
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	const bool bIsReadOnly = PlatformFile.FileExists(*InPackagePath) && PlatformFile.IsReadOnly(*InPackagePath);
+	const bool bIsReadOnly = PlatformFile.IsReadOnly(*InPackagePath);
 	if (bIsReadOnly && !PlatformFile.SetReadOnly(*InPackagePath, false))
 	{
 		UE_LOGF(LogAssetProvenance, Warning, "'%ls' is read-only and the flag could not be cleared.", *InPackagePath);
@@ -226,6 +243,50 @@ static void ReleasePackageFile(UPackage& InPackage, const FString& InPackagePath
 		);
 	ResetLoadersForSave(&InPackage, *InPackagePath);
 }
+
+/** Marks InPackagePath for add as an editor save does. While source control is offline, the add waits for the login dialog to close. */
+static void MarkNewPackageFileForAdd(UEditorEngine& InEditor, const FString& InPackagePath)
+{
+	InEditor.AddDeferredMarkForAddFiles(MakeArrayView(&InPackagePath, 1));
+
+	ISourceControlModule& SourceControl = ISourceControlModule::Get();
+	const bool bWaitForLogin = !SourceControl.GetProvider().IsAvailable() && !FUncontrolledChangelistsModule::Get().IsEnabled();
+	if (bWaitForLogin)
+	{
+		const FSourceControlLoginClosed OnLoginClosed = FSourceControlLoginClosed::CreateUObject(
+			&InEditor, &UEditorEngine::RunDeferredMarkForAddFiles
+			);
+		SourceControl.ShowLoginDialog(OnLoginClosed, ELoginWindowMode::Modeless);
+		return;
+	}
+
+	InEditor.RunDeferredMarkForAddFiles();
+}
+
+/**
+ * Tells save listeners that InPackage now lives in InPackagePath, as an editor save does once it writes a package.
+ * The staged save reported only its staging file, flagged as an autosave, so listeners such as Multi-User and the undo dirty fence skipped it.
+ */
+static void BroadcastPackageCommitted(UPackage& InPackage, const FString& InPackagePath)
+{
+	FObjectSaveContextData SaveContext(&InPackage, nullptr, *InPackagePath, SAVE_None);
+	SaveContext.bUpdatingLoadedPath = true;
+	UPackage::PackageSavedWithContextEvent.Broadcast(InPackagePath, &InPackage, FObjectPostSaveContext(SaveContext));
+}
+
+/**
+ * Adds InPackagePath to the uncontrolled changelist when an editor save of a writable file would.
+ * Only the offline case applies: with source control enabled, MakePackageWritable checked the file out before signing.
+ */
+static void ReportWritableSave(const FString& InPackagePath)
+{
+	FUncontrolledChangelistsModule& Uncontrolled = FUncontrolledChangelistsModule::Get();
+	const bool bIsOffline = !ISourceControlModule::Get().IsEnabled();
+	if (bIsOffline && Uncontrolled.IsEnabled() && !IFileManager::Get().IsReadOnly(*InPackagePath))
+	{
+		Uncontrolled.OnSaveWritable({ InPackagePath });
+	}
+}
 }
 
 namespace UE::AssetProvenance
@@ -266,6 +327,9 @@ TValueOrError<FHostFileInfo, FSignAndEmbedError> FUnrealAssetProvenanceEmbedder:
 	// already open for edit.
 	if (!PreviousPayload.IsSet())
 	{
+		// Asked before the commit writes the file, since only a package that has no file yet is valid for auto-adding.
+		bAddPackageFileAfterCommit = GEditor != nullptr && GEditor->IsPackageValidForAutoAdding(ResolvedAsset->GetPackage(), PackagePath);
+
 		const TOptional<ESignAndEmbedErrorCode> WritableError = UassetEmbedderDetail::MakePackageWritable(PackagePath);
 		if (WritableError.IsSet())
 		{
@@ -532,6 +596,12 @@ bool FUnrealAssetProvenanceEmbedder::CommitStagedPackage(TConstArrayView<uint8> 
 	}
 	StagingPath.Reset();
 
+	// A failed add reports itself and does not undo the commit.
+	if (bAddPackageFileAfterCommit && GEditor != nullptr)
+	{
+		UassetEmbedderDetail::MarkNewPackageFileForAdd(*GEditor, PackagePath);
+	}
+
 	// Modify() keeps undo tracking correct without dirtying the package: a save from here would rewrite the reserved bytes
 	// and leave whatever was bound to them describing a package that no longer exists. The region's tail is kept as
 	// padding so that a reload agrees with the file byte for byte; nothing reads it back.
@@ -543,10 +613,13 @@ bool FUnrealAssetProvenanceEmbedder::CommitStagedPackage(TConstArrayView<uint8> 
 
 	// Staging kept the package dirty because its file had not been written. It has been now, and what is in memory
 	// matches it, so a package left dirty here would invite the save that overwrites the binding.
+	// Listeners are told only once the package is clean, as they are after an editor save.
 	if (Package)
 	{
 		Package->SetDirtyFlag(false);
+		UassetEmbedderDetail::BroadcastPackageCommitted(*Package, PackagePath);
 	}
+	UassetEmbedderDetail::ReportWritableSave(PackagePath);
 
 	Regions = FPackageRegions();
 	PreviousPayload.Reset();

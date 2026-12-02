@@ -95,6 +95,9 @@ private:
 	/** Whether the package already had unsaved changes before the first reservation. Only meaningful while PreviousPayload is set. */
 	bool bWasPackageDirty = false;
 
+	/** Set by the first reservation when PackagePath is a new file the editor auto-adds to source control. The commit adds it. */
+	bool bAddPackageFileAfterCommit = false;
+
 	/** Written into the front of the reservation so it can be found again in the saved package. */
 	TArray<uint8> Marker;
 
