@@ -62,6 +62,17 @@ static const TAutoConsoleVariable<bool> CVarShouldConsumeKeyReleaseBasedOnPress(
 	TEXT("When true (default), HandleKeyUpEvent will consume an event if the associated key was consumed on KeyDown.")
 	TEXT("This prevents situations where a key down is consumed, but not a key up, which can cause UI to get stuck."));
 
+static const TAutoConsoleVariable<bool> CVarShouldAnalogScrollUseUpdatePeriod(
+	TEXT("CommonUI.ShouldAnalogScrollUseUpdatePeriod"),
+	false,
+	TEXT("When false (default, legacy behavior), right stick analog scrolling of the scroll recipients registered with the action router ")
+	TEXT("generates a mouse wheel event every tick ")
+	TEXT("once the stick is past the built-in 0.2 dead zone, so the scroll speed depends on the frame rate.\n")
+	TEXT("When true, scroll events are generated at most once per FCommonAnalogCursorSettings::ScrollUpdatePeriod, ")
+	TEXT("and the configurable FCommonAnalogCursorSettings::ScrollDeadZone gates scrolling, ")
+	TEXT("which makes the scroll speed frame-rate independent (ScrollMultiplier usually needs retuning).\n")
+	TEXT("Widgets that scroll on raw analog input themselves (e.g. SScrollBox with an AnalogMouseWheelKey) are not affected."));
+
 #if !UE_BUILD_SHIPPING
 static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourShoulderButtonPress(
 	TEXT("CommonUI.ToggleAnalogMovementEnabledOnFourShoulderButtonPress"),
@@ -335,14 +346,28 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 
 		if (bShouldHandleRightAnalog)
 		{
-			TimeUntilScrollUpdate -= DeltaTime;
-			if (TimeUntilScrollUpdate <= 0.0f && GetAnalogValues(EAnalogStick::Right).SizeSquared() > FMath::Square(ScrollDeadZone))
+			const FCommonAnalogCursorSettings& CursorSettings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
+
+			// CVar on: at most one scroll per ScrollUpdatePeriod, gated by the configured ScrollDeadZone; the timer only runs while it is on
+			const bool bUseScrollUpdatePeriod = CVarShouldAnalogScrollUseUpdatePeriod.GetValueOnGameThread();
+			const float ScrollGateDeadZone = bUseScrollUpdatePeriod ? CursorSettings.ScrollDeadZone : ScrollDeadZone;
+			if (bUseScrollUpdatePeriod)
 			{
+				TimeUntilScrollUpdate -= DeltaTime;
+			}
+
+			if ((!bUseScrollUpdatePeriod || TimeUntilScrollUpdate <= 0.0f)
+				&& GetAnalogValues(EAnalogStick::Right).SizeSquared() > FMath::Square(ScrollGateDeadZone))
+			{
+				if (bUseScrollUpdatePeriod)
+				{
+					TimeUntilScrollUpdate = FMath::Max(CursorSettings.ScrollUpdatePeriod, 0.f);
+				}
+
 				// Generate mouse wheel events over all widgets currently registered as scroll recipients
 				const TArray<const UWidget*>& AnalogScrollRecipients = ActionRouter.GatherActiveAnalogScrollRecipients();
 				if (AnalogScrollRecipients.Num() > 0)
 				{
-					const FCommonAnalogCursorSettings& CursorSettings = UCommonUIInputSettings::Get().GetAnalogCursorSettings();
 					const auto GetScrollAmountFunc = [&CursorSettings](float AnalogValue)
 					{
 						const float AmountBeyondDeadZone = FMath::Abs(AnalogValue) - CursorSettings.ScrollDeadZone;
@@ -1236,8 +1261,8 @@ TObjectPtr<UUserWidget> FCommonAnalogCursor::GetOrLoadDefaultVirtualPointer()
 		return nullptr;
 	}
 
-	// Kick off the one and only async load. CreateSP with SharedThis keeps the cursor alive until the
-	// callback fires (cancelled in Deinitialize if the cursor is torn down before completion).
+	// Kick off the one and only async load. CreateSP binds weakly, so it does not keep the cursor alive:
+	// the callback is skipped if the cursor is destroyed first (and the load is cancelled in Deinitialize).
 	DefaultVirtualPointerLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		VirtualPointerClass.ToSoftObjectPath(),
 		FStreamableDelegate::CreateSP(SharedThis(this), &FCommonAnalogCursor::OnDefaultVirtualPointerClassLoaded));
