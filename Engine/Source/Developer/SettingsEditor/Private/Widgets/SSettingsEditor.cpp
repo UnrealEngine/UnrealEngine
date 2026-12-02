@@ -313,7 +313,9 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 		  [
 			  SAssignNew(CategoryTree, SSettingsEditorCategoryTree, SettingsContainer)
 			  .InitialSelection(Model->GetSelectedSection())
+			  .InitialSelectedCategory(Model->GetSelectedCategory())
 			  .OnSelectionChanged(this, &SSettingsEditor::OnSectionSelectionChanged)
+			  .OnCategorySelectionChanged(this, &SSettingsEditor::OnCategorySelectionChanged)
 		  ];
 
 		FSidebarDrawerConfig SidebarDrawerConfig;
@@ -563,7 +565,14 @@ void SSettingsEditor::HandleModelSelectionChanged()
 		CustomWidgetSlot->AttachWidget( SNullWidget::NullWidget );
 
 		// Sync tree view with selection
-		CategoryTree->SetSelection(/** Section */nullptr);
+		if (const ISettingsCategoryPtr SelectedCategory = Model->GetSelectedCategory())
+		{
+			CategoryTree->SetSelectedCategory(SelectedCategory);
+		}
+		else
+		{
+			CategoryTree->SetSelection(/** Section */nullptr);
+		}
 	}
 
 	// clear the global search terms when selecting a specific category
@@ -767,6 +776,10 @@ FText SSettingsEditor::GetSearchHintText() const
 	if (const TSharedPtr<ISettingsSection> SelectedSection = Model->GetSelectedSection())
 	{
 		SectionText = SelectedSection->GetDisplayName();
+	}
+	else if (const ISettingsCategoryPtr SelectedCategory = Model->GetSelectedCategory())
+	{
+		SectionText = SelectedCategory->GetDisplayName();
 	}
 	else
 	{
@@ -1096,6 +1109,17 @@ FText SSettingsEditor::GetSearchFilterTooltip(const ISettingsEditorModule* InSet
 void SSettingsEditor::OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InSection)
 {
 	Model->SelectSection(InSection);
+}
+
+void SSettingsEditor::OnCategorySelectionChanged(TSharedPtr<ISettingsCategory> InCategory)
+{
+	Model->SelectCategory(InCategory);
+
+	// A model that keeps the default SelectCategory ignores the call, fall back to "All Settings"
+	if (Model->GetSelectedCategory() != InCategory)
+	{
+		CategoryTree->SetSelection(/** Section */nullptr);
+	}
 }
 
 bool SSettingsEditor::OnSearchKeyDownHandler(const FKeyEvent& InEvent)

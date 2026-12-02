@@ -128,6 +128,8 @@ private:
 private:
 	ISettingsEditorModelPtr Model;
 	TWeakObjectPtr<UObject> SelectedSectionObject;
+	/** Settings objects of every section in the selected category, when a whole category is displayed */
+	TSet<TWeakObjectPtr<const UObject>> SelectedCategoryObjects;
 	TWeakPtr<IDetailsView> DetailsView;
 
 };

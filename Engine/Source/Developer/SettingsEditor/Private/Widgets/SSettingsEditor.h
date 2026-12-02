@@ -130,6 +130,7 @@ private:
 	FText GetSearchFilterTooltip(const ISettingsEditorModule* InSettingsEditorModule, FString InKey) const;
 
 	void OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InSection);
+	void OnCategorySelectionChanged(TSharedPtr<ISettingsCategory> InCategory);
 	bool OnSearchKeyDownHandler(const FKeyEvent& InEvent);
 	void OnSearchTermsChanged(FName InContainerName, const FString& InKey);
 
@@ -153,7 +154,7 @@ private:
 	/** Delegate called when this settings editor requests that the user be notified that the application needs to be restarted for some setting changes to take effect */
 	FSimpleDelegate OnApplicationRestartRequiredDelegate;
 	
-	/** Are we showing all settings at once */
+	/** Are we showing several sections at once, either all settings or every section of the selected category */
 	bool bShowingAllSettings = false;
 
 	/** Actual search box with suggestions */

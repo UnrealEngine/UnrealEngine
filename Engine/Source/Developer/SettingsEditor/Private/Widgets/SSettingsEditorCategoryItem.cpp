@@ -80,8 +80,7 @@ void SSettingsEditorCategoryItem::Construct(const FArguments& InArgs, const TSha
 
 	STableRow<TSharedPtr<FTreeItem>>::ConstructInternal(
 		STableRow::FArguments()
-			.Style(&FAppStyle::Get(), "SimpleTableView.Row")
-			.ShowSelection(!bIsCategory),
+			.Style(&FAppStyle::Get(), "SimpleTableView.Row"),
 		InOwner
 	);
 }

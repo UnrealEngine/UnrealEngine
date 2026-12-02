@@ -603,6 +603,11 @@ TSharedPtr<SWidget> FSettingsDetailRootObjectCustomization::CustomizeObjectHeade
 
 bool FSettingsDetailRootObjectCustomization::AreObjectsVisible(const FDetailsObjectSet& InRootObjectSet) const
 {
+	if (Model->GetSelectedCategory().IsValid())
+	{
+		return !InRootObjectSet.RootObjects.IsEmpty() && SelectedCategoryObjects.Contains(InRootObjectSet.RootObjects[0]);
+	}
+
 	return !SelectedSectionObject.IsValid() || (!InRootObjectSet.RootObjects.IsEmpty() && SelectedSectionObject == InRootObjectSet.RootObjects[0]);
 }
 
@@ -613,6 +618,8 @@ bool FSettingsDetailRootObjectCustomization::ShouldDisplayHeader(const FDetailsO
 
 void FSettingsDetailRootObjectCustomization::OnSelectedSectionChanged()
 {
+	SelectedCategoryObjects.Reset();
+
 	ISettingsSectionPtr SelectedSection = Model->GetSelectedSection();
 	if(SelectedSection.IsValid())
 	{
@@ -622,6 +629,16 @@ void FSettingsDetailRootObjectCustomization::OnSelectedSectionChanged()
 	else
 	{
 		SelectedSectionObject = nullptr;
+
+		if (const ISettingsCategoryPtr SelectedCategory = Model->GetSelectedCategory())
+		{
+			TArray<ISettingsSectionPtr> CategorySections;
+			SelectedCategory->GetSections(CategorySections);
+			for (const ISettingsSectionPtr& CategorySection : CategorySections)
+			{
+				SelectedCategoryObjects.Add(CategorySection->GetSettingsObject());
+			}
+		}
 	}
 
 	DetailsView.Pin()->RefreshRootObjectVisibility();

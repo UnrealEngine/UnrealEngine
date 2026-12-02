@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+class ISettingsCategory;
 class ISettingsContainer;
 class ISettingsSection;
 
@@ -41,6 +42,26 @@ public:
 	 * @see SelectPreviousSection
 	 */
 	virtual void SelectSection( const TSharedPtr<ISettingsSection>& Section ) = 0;
+
+	/**
+	 * Gets the selected settings category, set when a whole category is displayed instead of a single section.
+	 *
+	 * @return The selected category, or nullptr if a single section or all settings are displayed.
+	 */
+	virtual TSharedPtr<ISettingsCategory> GetSelectedCategory() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * Selects the specified settings category so that all of its sections are displayed in the editor.
+	 * Clears the selected section; selecting a section clears the selected category.
+	 *
+	 * @param Category The category to select, or nullptr to display all settings.
+	 */
+	virtual void SelectCategory( const TSharedPtr<ISettingsCategory>& Category )
+	{
+	}
 
 	/**
 	 * Gets the section interface for a specified section object

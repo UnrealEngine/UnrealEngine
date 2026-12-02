@@ -55,12 +55,30 @@ public:
 
 	virtual void SelectSection( const ISettingsSectionPtr& Section ) override
 	{
-		if (Section == SelectedSection)
+		if (Section == SelectedSection && !SelectedCategory.IsValid())
 		{
 			return;
 		}
 
 		SelectedSection = Section;
+		SelectedCategory.Reset();
+		OnSelectionChangedDelegate.Broadcast();
+	}
+
+	virtual ISettingsCategoryPtr GetSelectedCategory() const override
+	{
+		return SelectedCategory;
+	}
+
+	virtual void SelectCategory( const ISettingsCategoryPtr& Category ) override
+	{
+		if (Category == SelectedCategory && !SelectedSection.IsValid())
+		{
+			return;
+		}
+
+		SelectedCategory = Category;
+		SelectedSection.Reset();
 		OnSelectionChangedDelegate.Broadcast();
 	}
 
@@ -101,6 +119,9 @@ private:
 
 	/** Holds the currently selected settings section. */
 	ISettingsSectionPtr SelectedSection;
+
+	/** Holds the category whose sections are all displayed. Only set while no section is selected. */
+	ISettingsCategoryPtr SelectedCategory;
 
 	/** Holds a reference to the settings container. */
 	ISettingsContainerRef SettingsContainer;

@@ -17,6 +17,7 @@ void SSettingsEditorCategoryTree::Construct(const FArguments& InArgs, const TSha
 	checkf(InSettingsContainer.IsValid(), TEXT("Settings container must be valid"));
 	SettingsContainer = InSettingsContainer;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	OnCategorySelectionChanged = InArgs._OnCategorySelectionChanged;
 
 	ChildSlot
 	.VAlign(VAlign_Fill)
@@ -26,7 +27,6 @@ void SSettingsEditorCategoryTree::Construct(const FArguments& InArgs, const TSha
 		.SelectionMode(ESelectionMode::Single)
 		.ClearSelectionOnClick(false)
 		.TreeItemsSource(&TreeItemsSource)
-		.OnIsSelectableOrNavigable(this, &SSettingsEditorCategoryTree::OnIsSelectable)
 		.OnGenerateRow(this, &SSettingsEditorCategoryTree::OnTreeGenerateRow) 
 		.OnGetChildren(this, &SSettingsEditorCategoryTree::OnTreeGetChildren)
 		.OnSelectionChanged(this, &SSettingsEditorCategoryTree::OnTreeSelectionChanged)
@@ -37,6 +37,10 @@ void SSettingsEditorCategoryTree::Construct(const FArguments& InArgs, const TSha
 	if (InArgs._InitialSelection.IsValid())
 	{
 		SetSelectionInternal(InArgs._InitialSelection);
+	}
+	else if (InArgs._InitialSelectedCategory.IsValid())
+	{
+		SetSelectedCategory(InArgs._InitialSelectedCategory);
 	}
 	else
 	{
@@ -58,7 +62,8 @@ SSettingsEditorCategoryTree::~SSettingsEditorCategoryTree()
 
 void SSettingsEditorCategoryTree::SetSelection(TSharedPtr<ISettingsSection> InSection)
 {
-	if (TreeView->GetNumItemsSelected() == 1 && GetSelectedSection() == InSection)
+	// A selected category header also reports a null section, so it must not be mistaken for "All Settings"
+	if (TreeView->GetNumItemsSelected() == 1 && !GetSelectedCategory().IsValid() && GetSelectedSection() == InSection)
 	{
 		return;
 	}
@@ -70,6 +75,34 @@ TSharedPtr<ISettingsSection> SSettingsEditorCategoryTree::GetSelectedSection() c
 {
 	TArray<TSharedPtr<FTreeItem>> SelectedItems = TreeView->GetSelectedItems();
 	return SelectedItems.IsValidIndex(0) && SelectedItems[0].IsValid() ? SelectedItems[0]->Section : nullptr;
+}
+
+void SSettingsEditorCategoryTree::SetSelectedCategory(TSharedPtr<ISettingsCategory> InCategory)
+{
+	const TSharedPtr<FTreeItem>* CategoryItem = TreeItemsSource.FindByPredicate([&InCategory](const TSharedPtr<FTreeItem>& TreeItem)
+		{
+			return TreeItem.IsValid() && TreeItem->Category == InCategory && !TreeItem->Section.IsValid();
+		});
+
+	if (CategoryItem)
+	{
+		TreeView->SetSelection(*CategoryItem, ESelectInfo::Direct);
+	}
+	else
+	{
+		// The category is gone or has no sections left, fall back to "All Settings"
+		SetSelectionInternal(/** Section */nullptr);
+	}
+}
+
+TSharedPtr<ISettingsCategory> SSettingsEditorCategoryTree::GetSelectedCategory() const
+{
+	TArray<TSharedPtr<FTreeItem>> SelectedItems = TreeView->GetSelectedItems();
+	if (SelectedItems.IsValidIndex(0) && SelectedItems[0].IsValid() && !SelectedItems[0]->Section.IsValid())
+	{
+		return SelectedItems[0]->Category;
+	}
+	return nullptr;
 }
 
 void SSettingsEditorCategoryTree::ForEachSection(TFunctionRef<bool(const TSharedPtr<ISettingsSection>&)> InFunctor)
@@ -170,20 +203,14 @@ void SSettingsEditorCategoryTree::OnTreeSelectionChanged(TSharedPtr<FTreeItem> I
 		return;
 	}
 
-	OnSelectionChanged.ExecuteIfBound(InItem->Section);
-}
-
-bool SSettingsEditorCategoryTree::OnIsSelectable(TSharedPtr<UE::SettingsEditor::Private::FTreeItem> InItem)
-{
-	if (!InItem.IsValid())
+	// A category header has no section of its own, forwarding its null section would show "All Settings"
+	if (InItem->Category.IsValid() && !InItem->Section.IsValid())
 	{
-		return false;
+		OnCategorySelectionChanged.ExecuteIfBound(InItem->Category);
+		return;
 	}
 
-	// "All settings" option will not have any valid section or category, the rest should have both
-	const bool bValidSection = InItem->Category.IsValid() && InItem->Section.IsValid();
-	const bool bAllSections = !InItem->Category.IsValid() && !InItem->Section.IsValid();
-	return bValidSection || bAllSections;
+	OnSelectionChanged.ExecuteIfBound(InItem->Section);
 }
 
 void SSettingsEditorCategoryTree::UpdateTreeItemsSource()
@@ -262,9 +289,18 @@ void SSettingsEditorCategoryTree::OnCategoryModified(const FName& InCategory)
 
 void SSettingsEditorCategoryTree::RefreshTreeItems()
 {
+	const TSharedPtr<ISettingsCategory> SelectedCategory = GetSelectedCategory();
 	const TSharedPtr<ISettingsSection> SelectedSection = GetSelectedSection();
 	UpdateTreeItemsSource();
-	SetSelectionInternal(SelectedSection);
+
+	if (SelectedCategory.IsValid())
+	{
+		SetSelectedCategory(SelectedCategory);
+	}
+	else
+	{
+		SetSelectionInternal(SelectedSection);
+	}
 }
 
 void SSettingsEditorCategoryTree::SetSelectionInternal(TSharedPtr<ISettingsSection> InSection)

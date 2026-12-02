@@ -21,13 +21,18 @@ class SSettingsEditorCategoryTree : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, TSharedPtr<ISettingsSection> /** Section */)
+	DECLARE_DELEGATE_OneParam(FOnCategorySelectionChanged, TSharedPtr<ISettingsCategory> /** Category */)
 
 	SLATE_BEGIN_ARGS(SSettingsEditorCategoryTree)
 	{}
-		/** Delegate for when selection has changed */
+		/** Delegate for when a section or "All Settings" is selected */
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+		/** Delegate for when a category header is selected */
+		SLATE_EVENT(FOnCategorySelectionChanged, OnCategorySelectionChanged)
 		/** Initial selection */
 		SLATE_ARGUMENT(TSharedPtr<ISettingsSection>, InitialSelection)
+		/** Category whose header row is initially selected, used when InitialSelection is null */
+		SLATE_ARGUMENT(TSharedPtr<ISettingsCategory>, InitialSelectedCategory)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<ISettingsContainer>& InSettingsContainer);
@@ -36,13 +41,17 @@ public:
 	void SetSelection(TSharedPtr<ISettingsSection> InSection);
 	TSharedPtr<ISettingsSection> GetSelectedSection() const;
 
+	/** Selects the header row of InCategory, or "All Settings" if the tree has no such row */
+	void SetSelectedCategory(TSharedPtr<ISettingsCategory> InCategory);
+	/** Returns the category whose header row is selected, or nullptr when a section or "All Settings" is selected */
+	TSharedPtr<ISettingsCategory> GetSelectedCategory() const;
+
 	void ForEachSection(TFunctionRef<bool(const TSharedPtr<ISettingsSection>&)> InFunctor);
 
 private:
 	TSharedRef<ITableRow> OnTreeGenerateRow(TSharedPtr<UE::SettingsEditor::Private::FTreeItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	void OnTreeGetChildren(TSharedPtr<UE::SettingsEditor::Private::FTreeItem> InItem, TArray<TSharedPtr<UE::SettingsEditor::Private::FTreeItem>>& OutChildren);
 	void OnTreeSelectionChanged(TSharedPtr<UE::SettingsEditor::Private::FTreeItem> InItem, ESelectInfo::Type InSelectInfo);
-	bool OnIsSelectable(TSharedPtr<UE::SettingsEditor::Private::FTreeItem> InItem);
 	void UpdateTreeItemsSource();
 
 	/** Callback for when the user's culture has changed. */
@@ -59,6 +68,7 @@ private:
 	TArray<TSharedPtr<UE::SettingsEditor::Private::FTreeItem>> TreeItemsSource;
 	TSharedPtr<ISettingsContainer> SettingsContainer;
 	FOnSelectionChanged OnSelectionChanged;
+	FOnCategorySelectionChanged OnCategorySelectionChanged;
 	FTSTicker::FDelegateHandle CategoryUpdateDelegate;
 };
 
