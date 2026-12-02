@@ -196,12 +196,6 @@ void SVersePathBuilderWidget::OnShowingSuggestions(const FString& CurrentText, T
 
 		for (const RowHandle ChildRow : ChildRows.GetValue())
 		{
-			// Only what Validate accepts: classes and their members can't be granted access.
-			const EVersePathKind ChildKind = GetVersePathKind(*Storage, ChildRow).GetValueOr(EVersePathKind::Undetermined);
-			if (ChildKind != EVersePathKind::Module && ChildKind != EVersePathKind::Domain)
-			{
-				continue;
-			}
 			const TValueOrError<FName, UE::UnifiedError::FError> ChildName = GetVersePathName(*Storage, ChildRow);
 			if (ChildName.HasError())
 			{

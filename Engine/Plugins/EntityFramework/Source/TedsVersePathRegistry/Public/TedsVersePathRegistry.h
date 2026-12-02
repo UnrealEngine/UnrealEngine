@@ -26,7 +26,7 @@ UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 2, NoAccess
 	"'{Path}' is not a Verse definition, so it has no access level.", (FString, Path));
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 3, NotConstructible, "'{Path}' has no constructor access.", (FString, Path));
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 4, EpicInternalNotAllowed,
-	"'{Path}' isn't under an Epic-internal module, so neither it nor its fields can have epic_internal access.", (FString, Path));
+	"'{Path}' is not under an Epic-internal module, so EpicInternal is not a legal access level for it.", (FString, Path));
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 5, RegistryNotReady, "The Verse path registry is not ready.");
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 6, InvalidVersePath, "'{Path}' is not a valid Verse path.", (FString, Path));
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 7, EpicInternalScopeGrantNotAllowed,
@@ -36,14 +36,6 @@ UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 8, VersePat
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 9, NotAClassRow, "'{Path}' is not a class row.", (FString, Path));
 UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 10, NotAGrantableScope,
 	"'{Path}' is not a module or domain, so it can't be granted access.", (FString, Path));
-UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 11, AccessLevelNotAllowed,
-	"'{Path}' can't have {Level} access.", (FString, Path), (FString, Level));
-UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 12, ScopesNeedScopedAccess,
-	"'{Path}' can't take scopes with {Level} access, only with scoped access.", (FString, Path), (FString, Level));
-UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 13, ScopedAccessNeedsScopes,
-	"'{Path}' has scoped access but no scopes.", (FString, Path));
-UE_DECLARE_ERROR(UE_API, UE::Editor::DataStorage::VersePathRegistry, 14, FieldAccessLevelNotAllowed,
-	"The field can't have {Level} access. Allowed: {AllowedLevels}.", (FString, Level), (FString, AllowedLevels));
 
 namespace UE::Editor::DataStorage
 {

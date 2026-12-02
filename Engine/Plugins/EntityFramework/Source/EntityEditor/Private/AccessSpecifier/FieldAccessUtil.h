@@ -5,9 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "DataStorage/Handles.h"
-#include "Experimental/UnifiedError/UnifiedError.h"
 #include "Misc/Optional.h"
-#include "Templates/ValueOrError.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -16,7 +14,6 @@ class UObject;
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
-	enum class EVerseAccessVerb : uint8;
 }
 
 namespace UE::EntityEditor::AccessSpecifier
@@ -34,12 +31,6 @@ namespace UE::EntityEditor::AccessSpecifier
 		TWeakObjectPtr<UObject> ValueObject;
 		UE::Editor::DataStorage::RowHandle FieldRow = UE::Editor::DataStorage::InvalidRowHandle;
 	};
-
-	/**
-	 * Whether Object's field access can be edited: never a class default object, which a prefab's root is, or an instance placed in a
-	 * level. A prefab's own entities and components can, including while the in-place editor mode edits them in the level editor world.
-	 */
-	bool CanEditFieldAccessOn(const UObject& Object);
 
 	/**
 	 * Walks each object -> value row (compatibility) -> Field row (VerseFieldValueOf).
@@ -80,28 +71,24 @@ namespace UE::EntityEditor::AccessSpecifier
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		TConstArrayView<FFieldAccessTarget> Targets);
 
-	/** The access levels GetAllowedFieldAccessLevels offers on every target for the verb, in display order. Empty when Targets is empty. */
-	TArray<EVerseAccessLevel> GetCommonAllowedAccessLevels(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		TConstArrayView<FFieldAccessTarget> Targets,
-		EFieldAccessVerb Verb);
-
 	/**
-	 * Sets one field's Verb access to NewValue. CanSetFieldAccess is checked first, so a refusal changes nothing. Then calls Modify() on
-	 * ValueObject so the edit (and its FactoryTransactionAnnotation snapshot) rides the caller's transaction, writes the Field row, and for
-	 * Read also mirrors the value into UBaseVerseSubobject::VerseAccessibility (the serialization workaround); the Field row remains the
-	 * conceptual source of truth. Caller is responsible for the FScopedTransaction.
+	 * True when every target's declaring-class verse-path row (ResolveFieldDeclaringClassVersePathRow),
+	 * or one of its VersePathChildOf ancestors, has FVersePathEpicInternalTag. Any unresolvable step,
+	 * including a field whose owner has no declaring class, yields false.
 	 */
-	TValueOrError<void, UE::UnifiedError::FError> ApplyFieldAccess(
+	bool AllScopesAllowEpicInternal(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UObject& ValueObject,
-		UE::Editor::DataStorage::RowHandle FieldRow,
-		UE::Editor::DataStorage::EVerseAccessVerb Verb,
-		EVerseAccessLevel NewValue);
+		TConstArrayView<FFieldAccessTarget> Targets);
 
 	/**
-	 * ApplyFieldAccess on every target. Targets it refuses are skipped with a warning, such as an inherited field, whose column would
-	 * shadow the archetype it should resolve through. Caller is responsible for the FScopedTransaction.
+	 * Writes NewValue to the Field-row column for the verb on every target that declares its own field,
+	 * calling Modify() on each value object first so the edit (and its FactoryTransactionAnnotation
+	 * snapshot) rides the caller's transaction. For the Read verb, also mirrors the value into
+	 * UBaseVerseSubobject::VerseAccessibility (the serialization workaround); the Field row remains the
+	 * conceptual source of truth. Caller is responsible for the FScopedTransaction.
+	 *
+	 * Targets failing IsFieldDeclaredHere are skipped with a warning: a column on an inherited row would
+	 * shadow the archetype it should resolve through.
 	 */
 	void ApplyAccess(
 		UE::Editor::DataStorage::ICoreProvider& Storage,

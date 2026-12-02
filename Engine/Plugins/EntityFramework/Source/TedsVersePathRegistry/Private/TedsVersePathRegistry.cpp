@@ -24,10 +24,6 @@ UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, EpicInternalScopeGra
 UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, VersePathOccupied);
 UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, NotAClassRow);
 UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, NotAGrantableScope);
-UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, AccessLevelNotAllowed);
-UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, ScopesNeedScopedAccess);
-UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, ScopedAccessNeedsScopes);
-UE_DEFINE_ERROR(UE::Editor::DataStorage::VersePathRegistry, FieldAccessLevelNotAllowed);
 
 namespace UE::Editor::DataStorage::VersePathRows::Private
 {

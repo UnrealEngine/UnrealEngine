@@ -106,8 +106,10 @@ private:
 	TOptional<EVerseAccessLevel> GetCurrentValue() const;
 	void SetCurrentValue(EVerseAccessLevel NewValue);
 
-	/** The Options entry for AccessLevel, or null when AccessLevel is unset or not offered. */
-	TSharedPtr<EVerseAccessLevel> FindOptionForAccessLevel(TOptional<EVerseAccessLevel> AccessLevel) const;
+	/** Returns the Options entry whose value equals the row's current column value, or null
+	 *  when the current value does not appear in Options (e.g. Unspecified). Shared between
+	 *  Construct (initial selection seed) and Tick (reconcile against TEDS). */
+	TSharedPtr<EVerseAccessLevel> FindOptionForCurrentValue() const;
 
 	/** Points SComboBox's cached selected item at the row's current TEDS value. SComboBox drops
 	 *  OnSelectionChanged for a pick equal to that cache, so letting it drift leaves one dropdown

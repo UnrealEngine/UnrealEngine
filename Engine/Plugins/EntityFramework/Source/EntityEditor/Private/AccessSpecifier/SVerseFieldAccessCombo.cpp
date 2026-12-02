@@ -33,12 +33,13 @@ namespace UE::EntityEditor::AccessSpecifier
 		Targets = InArgs._Targets;
 		Verb = InArgs._Verb;
 		
-		if (Storage != nullptr)
+		// Protected and Scoped field authoring is disabled pending complete field access support.
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Public));
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Private));
+		if (Storage && AllScopesAllowEpicInternal(*Storage, Targets))
 		{
-			for (const EVerseAccessLevel Level : GetCommonAllowedAccessLevels(*Storage, Targets, Verb))
-			{
-				Options.Add(MakeShared<EVerseAccessLevel>(Level));
-			}
+			Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
 		}
 
 		ChildSlot
@@ -63,7 +64,7 @@ namespace UE::EntityEditor::AccessSpecifier
 			[
 				SAssignNew(ComboBox, SComboBox<TSharedPtr<EVerseAccessLevel>>)
 				.OptionsSource(&Options)
-				.InitiallySelectedItem(FindOptionForAccessLevel(GetCommonValue()))
+				.InitiallySelectedItem(FindOptionForCurrentValue())
 				.OnGenerateWidget(this, &SVerseFieldAccessCombo::OnGenerateOptionWidget)
 				.OnSelectionChanged(this, &SVerseFieldAccessCombo::OnComboSelectionChanged)
 				[
@@ -91,7 +92,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		// an explicit event after the transaction annotation restores the Field rows.
 		if (ComboBox.IsValid())
 		{
-			ComboBox->SetSelectedItem(FindOptionForAccessLevel(GetCommonValue()));
+			ComboBox->SetSelectedItem(FindOptionForCurrentValue());
 		}
 	}
 
@@ -102,15 +103,16 @@ namespace UE::EntityEditor::AccessSpecifier
 			: TOptional<EVerseAccessLevel>{};
 	}
 
-	TSharedPtr<EVerseAccessLevel> SVerseFieldAccessCombo::FindOptionForAccessLevel(TOptional<EVerseAccessLevel> AccessLevel) const
+	TSharedPtr<EVerseAccessLevel> SVerseFieldAccessCombo::FindOptionForCurrentValue() const
 	{
-		if (!AccessLevel.IsSet())
+		const TOptional<EVerseAccessLevel> Current = GetCommonValue();
+		if (!Current.IsSet())
 		{
 			return TSharedPtr<EVerseAccessLevel>();
 		}
 		for (const TSharedPtr<EVerseAccessLevel>& Option : Options)
 		{
-			if (Option.IsValid() && *Option == AccessLevel.GetValue())
+			if (Option.IsValid() && *Option == Current.GetValue())
 			{
 				return Option;
 			}
@@ -157,7 +159,11 @@ namespace UE::EntityEditor::AccessSpecifier
 	EVisibility SVerseFieldAccessCombo::GetOutOfSetWarningVisibility() const
 	{
 		const TOptional<EVerseAccessLevel> Value = GetCommonValue();
-		const bool bOutOfSet = Value.IsSet() && !FindOptionForAccessLevel(Value).IsValid();
+		const bool bOutOfSet = Value.IsSet() && !Options.ContainsByPredicate(
+			[&Value](const TSharedPtr<EVerseAccessLevel>& Option)
+			{
+				return Option.IsValid() && *Option == Value.GetValue();
+			});
 		return bOutOfSet ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 }

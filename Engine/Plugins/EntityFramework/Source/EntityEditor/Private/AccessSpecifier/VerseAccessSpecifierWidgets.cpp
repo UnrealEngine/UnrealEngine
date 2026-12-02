@@ -14,6 +14,7 @@
 #include "DetailWidgetRow.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/World.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
 #include "SubobjectData.h"
@@ -37,9 +38,29 @@ namespace UE::EntityEditor::AccessSpecifier
 		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 		{
 			const UObject* Object = WeakObject.Get();
-			if (Object != nullptr && !CanEditFieldAccessOn(*Object))
+			if (!Object)
+			{
+				continue;
+			}
+			// Never on CDOs (the prefab root object).
+			if (Object->HasAnyFlags(RF_ClassDefaultObject))
 			{
 				return true;
+			}
+			// Archetype objects are the prefab's authored child entities/components. The in-place
+			// editor mode edits them while they live in the level editor world, so allow them there.
+			if (Object->HasAnyFlags(RF_ArchetypeObject))
+			{
+				continue;
+			}
+			// Non-archetype object in the level editor: a real placed instance, out of scope.
+			// Possibly superfluous (a plain instance won't resolve to a Field row) but kept as a guard.
+			if (const UWorld* World = Object->GetWorld())
+			{
+				if (World->WorldType == EWorldType::Editor)
+				{
+					return true;
+				}
 			}
 		}
 		return false;

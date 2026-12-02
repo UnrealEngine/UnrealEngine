@@ -46,21 +46,23 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	Verb = InArgs._Verb;
 	WeakPrefab = InArgs._Prefab;
 
-	// Resolved once: the allowed levels follow the row's kind and ancestors, which don't change while VerseRow doesn't.
-	if (Storage != nullptr)
+	// Resolve options once: EpicInternal availability is a property of the row's ancestor
+	// chain, which is fixed for the widget's lifetime since VerseRow does not change.
+	// Private and Protected are intentionally omitted: Verse only permits them on inner
+	// classes or interfaces, and prefab-asset classes are never inner nor interfaces, so
+	// offering them would only produce compilation errors when the user picks them.
+	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Public));
+	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
+	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
+
+	if (Storage != nullptr && IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
 	{
-		const EVersePathAccessSetting AccessSetting = UE::EntityPrefabEditor::ToVersePathAccessSetting(Verb);
-		const TArray<EVerseAccessLevel> AllowedAccessLevels =
-			GetAllowedVersePathAccessLevels(*Storage, VerseRow, AccessSetting).GetValueOr(TArray<EVerseAccessLevel>());
-		for (const EVerseAccessLevel Level : AllowedAccessLevels)
-		{
-			Options.Add(MakeShared<EVerseAccessLevel>(Level));
-		}
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
 	}
 
 	// Select the option matching the row's current value so the dropdown highlights it
 	// when opened. If no option matches (e.g. Unspecified), leave the selection unset.
-	TSharedPtr<EVerseAccessLevel> InitialSelection = FindOptionForAccessLevel(GetCurrentValue());
+	TSharedPtr<EVerseAccessLevel> InitialSelection = FindOptionForCurrentValue();
 	LastObservedValue = GetCurrentValue();
 
 	ChildSlot
@@ -129,18 +131,19 @@ void SVerseAccessSpecifierCombo::RefreshSelectedItem()
 	{
 		return;
 	}
-	ComboBox->SetSelectedItem(FindOptionForAccessLevel(GetCurrentValue()));
+	ComboBox->SetSelectedItem(FindOptionForCurrentValue());
 }
 
-TSharedPtr<EVerseAccessLevel> SVerseAccessSpecifierCombo::FindOptionForAccessLevel(TOptional<EVerseAccessLevel> AccessLevel) const
+TSharedPtr<EVerseAccessLevel> SVerseAccessSpecifierCombo::FindOptionForCurrentValue() const
 {
-	if (!AccessLevel.IsSet())
+	const TOptional<EVerseAccessLevel> CurrentValue = GetCurrentValue();
+	if (!CurrentValue.IsSet())
 	{
 		return TSharedPtr<EVerseAccessLevel>();
 	}
 	for (const TSharedPtr<EVerseAccessLevel>& Option : Options)
 	{
-		if (Option.IsValid() && *Option == AccessLevel.GetValue())
+		if (Option.IsValid() && *Option == CurrentValue.GetValue())
 		{
 			return Option;
 		}
@@ -176,9 +179,8 @@ void SVerseAccessSpecifierCombo::SetCurrentValue(EVerseAccessLevel NewValue)
 		return;
 	}
 
-	// Filter levels the dropdown offers, which keeps epic_internal off rows outside an Epic-internal path. Checked before Modify() so a
-	// refused pick doesn't dirty the package.
-	if (!FindOptionForAccessLevel(NewValue).IsValid())
+	// Checked before Modify() so a refused pick doesn't dirty the package.
+	if (NewValue == EVerseAccessLevel::EpicInternal && !IsEpicInternalAccessAllowed(*Storage, VerseRow).GetValueOr(false))
 	{
 		return;
 	}
