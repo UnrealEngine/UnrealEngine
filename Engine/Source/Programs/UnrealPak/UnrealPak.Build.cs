@@ -25,9 +25,10 @@ public class UnrealPak : ModuleRules
 
 		if (Target.bBuildWithEditorOnlyData)
 		{
-			DynamicallyLoadedModuleNames.AddRange(new string[] {
-				"PerforceSourceControl"
-			});
+			DynamicallyLoadedModuleNames.AddRange([
+				"PerforceSourceControl",
+				"Virtualization",
+			]);
 		}
 	}
 }

@@ -19,10 +19,9 @@ public class PakFileUtilities : ModuleRules
 
 		if (Target.bBuildWithEditorOnlyData)
 		{
-			DynamicallyLoadedModuleNames.AddRange(new string[] {
+			DynamicallyLoadedModuleNames.AddRange([
 				"NetworkCacheStores",
-				"Virtualization",
-			});
+			]);
 		}
 	}
 }
