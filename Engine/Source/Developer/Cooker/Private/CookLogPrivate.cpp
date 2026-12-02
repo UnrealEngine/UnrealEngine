@@ -99,6 +99,14 @@ bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData)
 	return bOk;
 }
 
+/**
+ * Index of the time in the field array that FLogHandler::Marshal writes for a structured record. UnMarshal reads the
+ * fields in the order Marshal writes them, and ClearTimeForStorage replaces the field at this index.
+ */
+constexpr int32 StructuredLogTimeFieldIndex = 2;
+/** Ticks that ClearTimeForStorage writes as the time of a stored record; UnMarshal logs such a record as of now. */
+constexpr int64 StructuredLogNoTimeTicks = 0;
+
 class FLogHandler : public FOutputDevice, public ILogHandler
 {
 public:
@@ -119,6 +127,8 @@ public:
 	virtual bool CanBeUsedOnAnyThread() const override;
 	virtual bool CanBeUsedOnMultipleThreads() const override;
 
+	static void Marshal(FReplicatedLogData& OutData, const FLogRecord& LogRecord);
+
 private:
 	struct FQueuedLog
 	{
@@ -126,9 +136,8 @@ private:
 		FReplicatedLogData LogData;
 	};
 
-	void Marshal(FReplicatedLogData& OutData, FStringView Message, ELogVerbosity::Type Verbosity,
+	static void Marshal(FReplicatedLogData& OutData, FStringView Message, ELogVerbosity::Type Verbosity,
 		const FName& Category);
-	void Marshal(FReplicatedLogData& OutData, const FLogRecord& LogRecord);
 	void UnMarshalAndLog(const FReplicatedLogData& LogData,
 		TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
 		TFunctionRef<bool(const FString&, FString&)> TryTransformMessage);
@@ -407,7 +416,9 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 	}
 	if (FDateTime Time; LoadFromCompactBinary(*It++, Time))
 	{
-		OutLogRecord.SetTime(FLogTime::FromUtcTime(Time));
+		// A record stored for incremental replay has no time; it is logged as of now, like an unstructured replay.
+		OutLogRecord.SetTime(Time.GetTicks() != StructuredLogNoTimeTicks
+			? FLogTime::FromUtcTime(Time) : FLogTime::Now());
 	}
 	else
 	{
@@ -538,6 +549,38 @@ static FName GetPackageForIncrementalCookLog()
 	}
 	return AccumulatedData->PackageName;
 }
+
+/**
+ * Clears the time of a structured record that is stored on a package, so that a package that logs the same messages
+ * in two cooks stores the same bytes. The field layout written by FLogHandler::Marshal is kept.
+ */
+static void ClearTimeForStorage(FReplicatedLogData& LogData)
+{
+	FCbObject* StructuredLog = LogData.LogDataVariant.TryGet<FCbObject>();
+	if (!StructuredLog)
+	{
+		return;
+	}
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer << "S";
+	Writer.BeginArray();
+	int32 FieldIndex = 0;
+	for (FCbFieldView Field : (*StructuredLog)["S"])
+	{
+		if (FieldIndex++ == StructuredLogTimeFieldIndex)
+		{
+			Writer << FDateTime(StructuredLogNoTimeTicks);
+		}
+		else
+		{
+			Writer.AddField(Field);
+		}
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	*StructuredLog = Writer.Save().AsObject();
+}
 #endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 
 void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& LogData,
@@ -555,7 +598,6 @@ void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& Log
 	{
 		return;
 	}
-
 	if (!IsInGameThread())
 	{
 		// The rest of the function requires access to schedulerthread-only data, so queue it.
@@ -591,6 +633,7 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 		return;
 	}
 
+	ClearTimeForStorage(LogData);
 	PackageData->AddLogMessage(MoveTemp(LogData));
 }
 
@@ -621,6 +664,7 @@ ILogHandler* CreateLogHandler(UCookOnTheFlyServer& COTFS)
 
 #if WITH_DEV_AUTOMATION_TESTS && UE_WITH_PACKAGE_ACCESS_TRACKING
 
+#include "IO/IoHash.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageAccessTrackingOps.h"
 
@@ -656,11 +700,96 @@ bool FCookLogDisabledTrackingScopeTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("A nested package scope stores its messages on its own package"),
 				UE::Cook::GetPackageForIncrementalCookLog() == NestedPackageName);
 		}
+		{
+			// The shape of UE_COOK_STORE_LOGS_ON_PACKAGE_SCOPED.
+			FPackageAccessRefScope LogScope(NestedPackageName, PackageAccessTrackingOps::NAME_ResetContext);
+			TestTrue(TEXT("A nested log scope stores its messages on its package"),
+				UE::Cook::GetPackageForIncrementalCookLog() == NestedPackageName);
+			const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+			TestTrue(TEXT("A nested log scope has no build op"),
+				AccumulatedData && AccumulatedData->BuildOpName.IsNone());
+		}
 		TestTrue(TEXT("Leaving the nested package scope restores the disabled scope"),
 			UE::Cook::GetPackageForIncrementalCookLog().IsNone());
 	}
 	TestTrue(TEXT("Leaving the disabled scope stores messages on the package again"),
 		UE::Cook::GetPackageForIncrementalCookLog() == PackageName);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookLogStoredRecordHasNoTimeTest,
+	"System.Core.Cooker.CookLog.StoredRecordHasNoTime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookLogStoredRecordHasNoTimeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+
+	// Marshalled by the cooker's own writer, so the test fails if the time moves away from StructuredLogTimeFieldIndex.
+	auto MakeStructuredLog = [](FDateTime Time)
+		{
+			FCbWriter FieldsWriter;
+			FieldsWriter.BeginObject();
+			FieldsWriter << "Value" << 1;
+			FieldsWriter.EndObject();
+			UE::FLogRecord LogRecord;
+			LogRecord.SetCategoryName(FName("LogCook"));
+			LogRecord.SetVerbosity(ELogVerbosity::Warning);
+			LogRecord.SetTime(UE::FLogTime::FromUtcTime(Time));
+			LogRecord.SetFormat(UTF8TEXT("Message {Value}"));
+			LogRecord.SetFields(FieldsWriter.Save().AsObject());
+			LogRecord.SetFile("CookLogPrivate.cpp");
+			LogRecord.SetLine(1);
+			LogRecord.SetTextNamespace(TEXT(""));
+			LogRecord.SetTextKey(TEXT(""));
+			FReplicatedLogData LogData;
+			FLogHandler::Marshal(LogData, LogRecord);
+			return LogData;
+		};
+	auto HashSerialized = [](const FReplicatedLogData& LogData)
+		{
+			FCbWriter Writer;
+			Writer << LogData;
+			return Writer.Save().GetRangeHash();
+		};
+
+	auto CountFields = [](const FReplicatedLogData& LogData)
+		{
+			return LogData.LogDataVariant.Get<FCbObject>()["S"].AsArrayView().Num();
+		};
+
+	FReplicatedLogData First = MakeStructuredLog(FDateTime(2001, 2, 3));
+	FReplicatedLogData Second = MakeStructuredLog(FDateTime(2004, 5, 6));
+	const uint64 NumFieldsAsLogged = CountFields(First);
+	TestFalse(TEXT("Records logged at different times differ"), HashSerialized(First) == HashSerialized(Second));
+	ClearTimeForStorage(First);
+	ClearTimeForStorage(Second);
+	TestTrue(TEXT("Stored records logged at different times are identical"),
+		HashSerialized(First) == HashSerialized(Second));
+
+	int32 FieldIndex = 0;
+	bool bHasNoTime = false;
+	for (FCbFieldView Field : First.LogDataVariant.Get<FCbObject>()["S"])
+	{
+		if (FieldIndex++ == StructuredLogTimeFieldIndex)
+		{
+			bHasNoTime = Field.IsDateTime() && Field.AsDateTimeTicks() == StructuredLogNoTimeTicks;
+		}
+	}
+	TestTrue(TEXT("A stored record keeps every field"), CountFields(First) == NumFieldsAsLogged);
+	TestTrue(TEXT("The time of a stored record is a date with no ticks"), bHasNoTime);
+
+	FReplicatedLogData Unstructured;
+	Unstructured.LogDataVariant.Emplace<FReplicatedLogData::FUnstructuredLogData>();
+	FReplicatedLogData::FUnstructuredLogData& UnstructuredLogData
+		= Unstructured.LogDataVariant.Get<FReplicatedLogData::FUnstructuredLogData>();
+	UnstructuredLogData.Message = TEXT("Message");
+	UnstructuredLogData.Category = FName("LogCook");
+	UnstructuredLogData.Verbosity = ELogVerbosity::Warning;
+	const FIoHash UnstructuredBefore = HashSerialized(Unstructured);
+	ClearTimeForStorage(Unstructured);
+	TestTrue(TEXT("An unstructured record is stored as it was logged"),
+		UnstructuredBefore == HashSerialized(Unstructured));
 	return true;
 }
 
