@@ -11,11 +11,24 @@
 #include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrivateBase.h"
 #include "PrimitiveSceneProxy.h"
+#include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingShaderBindingTable.h"
 #include "RayTracingGeometryManagerTypes.h"
+#include "RayTracingMeshDrawCommands.h"
+#include "RenderGraphFwd.h"
 #include "Templates/PimplPtr.h"
 
 class FRayTracingDynamicGeometryUpdateManager;
+class FRHIRayTracingShader;
+class FSceneRenderer;
+struct FLumenSceneFrameTemporaries;
+enum class ERHIPipeline : uint8;
+
+namespace RayTracing
+{
+	struct FGatherInstancesTaskData;
+}
 
 class FRayTracingSceneExtension : public ISceneExtension
 {
@@ -44,6 +57,27 @@ public:
 		TArray<SceneData::FPrimitiveId> Primitives;
 	};
 
+	struct FRayTracingPersistentSBTState
+	{
+		struct FTrackedSBT
+		{
+			FRayTracingPipelineState* LastValidPipelineState = nullptr;
+			FRayTracingPersistentShaderBindingTableID ID = INDEX_NONE;
+			bool bUsedThisFrame = false;
+
+			void Reset()
+			{
+				LastValidPipelineState = nullptr;
+				ID = INDEX_NONE;
+				bUsedThisFrame = false;
+			}
+		};
+
+		FTrackedSBT MaterialSBT;
+		FTrackedSBT PathTracingSBT;
+		FTrackedSBT InlineSBT;
+	};
+
 	explicit FRayTracingSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& Scene);
@@ -68,6 +102,20 @@ public:
 
 	void ApplyWorldOffset(const FVector& InOffset);
 
+	void EndFrame();
+
+	void DispatchWorldUpdates(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		FRDGBufferRef& OutDynamicGeometryScratchBuffer,
+		ERHIPipeline ResourceAccessPipelines);
+
+	void SetupRenderingData(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		RayTracing::FGatherInstancesTaskData& RayTracingGatherInstancesTaskData);
+
 	FScenePrimitiveData::FDataArrayDirty CachedRayTracingData;
 
 	FScenePrimitiveData::TDataArrayDirect<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
@@ -82,12 +130,35 @@ public:
 	// so no live primitive can hold a recycled id.
 	FScenePrimitiveData::TDataArrayDirect<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 
+	FRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
+	FRayTracingPipelineStateSignature LastRayTracingMaterialPipelineSignature;
+	FRayTracingShaderBindingTable RayTracingSBT;
+	FRayTracingPersistentSBTState RayTracingPersistentSBTState;
+	ERayTracingType CachedRayTracingMeshCommandsType = ERayTracingType::RayTracing;
+	bool bCachedRayTracingExcludeDecals = false;
+	bool bLastFrameUsedFallback = false;
+
 #if DO_CHECK
 	void CheckPrimitiveRayTracingData(SceneData::FPrimitiveId ScenePrimitiveId) const;
 #endif
 
 private:
 	friend class FRayTracingSceneExtensionUpdater;
+
+	void ReleaseUnusedPersistentSBTs();
+
+	void GatherRayGenShaders(
+		const FSceneRenderer& SceneRenderer,
+		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		bool bIsPathTracing,
+		TArray<FRHIRayTracingShader*>& OutRayGenShaders) const;
+
+	void SetupPipelineStatesAndSBT(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		bool bAnyInlineHardwareRayTracingPassEnabled,
+		bool& bOutIsUsingFallbackRTPSO);
 
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
 

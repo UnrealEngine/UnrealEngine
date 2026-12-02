@@ -100,6 +100,7 @@
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "Nanite/NaniteRayTracingSceneExtension.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "Nanite/NaniteRecomputeTangents.h"
 #include "Nanite/NaniteShading.h"
 #include "Nanite/Voxel.h"
@@ -350,32 +351,6 @@ static TAutoConsoleVariable<int32> CVarRayTracingAllowPipeline(
 	TEXT("Allow use of Ray Tracing pipelines if supported (default=1)."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarRayTracingAsyncBuild(
-	TEXT("r.RayTracing.AsyncBuild"),
-	0,
-	TEXT("Whether to build ray tracing acceleration structures on async compute queue.\n"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GRayTracingSBTImmediateRelease = 1;
-static FAutoConsoleVariableRef CVarRayTracingSBTImmediateRelease(
-	TEXT("r.RayTracing.SBT.ImmediateRelease"),
-	GRayTracingSBTImmediateRelease,
-	TEXT("When enabled, SBTs are released immediately when not needed by the current ViewFamily\n")
-	TEXT(" 0: SBTs are kept alive for re-use during the same frame and can improve performance of multi-viewfamily scenarios\n")
-	TEXT(" 1: SBTs are released immediately when not needed by current ViewFamily"),
-	ECVF_RenderThreadSafe
-);
-
-static int32 GRayTracingMultiGpuTLASMask = 0;
-static FAutoConsoleVariableRef CVarRayTracingMultiGpuTLASMask(
-	TEXT("r.RayTracing.MultiGpuMaskTLAS"),
-	GRayTracingMultiGpuTLASMask,
-	TEXT("For Multi-GPU, controls which GPUs TLAS and material pipeline updates run on.  (default = 0)\n")
-	TEXT(" 0: Run TLAS and material pipeline updates on all GPUs.  Original behavior -- the optimized version is disabled for now due to a bug.\n")
-	TEXT(" 1: Run TLAS and material pipeline updates masked to the active view's GPUs to improve performance.  BLAS updates still run on all GPUs.")
-);
-
 static TAutoConsoleVariable<int32> CVarSceneDepthHZBAsyncCompute(
 	TEXT("r.SceneDepthHZBAsyncCompute"), 0,
 	TEXT("Selects whether HZB for scene depth buffer should be built with async compute.\n")
@@ -461,7 +436,6 @@ DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer RenderLocalFogVolume"), ST
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer RenderLightShaftBloom"), STAT_FDeferredShadingSceneRenderer_RenderLightShaftBloom, STATGROUP_SceneRendering);
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer RenderFinish"), STAT_FDeferredShadingSceneRenderer_RenderFinish, STATGROUP_SceneRendering);
 
-DECLARE_GPU_STAT(RayTracingScene);
 DECLARE_GPU_STAT(RayTracingGeometry);
 
 DEFINE_GPU_STAT(Postprocessing);
@@ -573,10 +547,6 @@ FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FViewFamilyRe
 /** 
 * Renders the view family. 
 */
-DECLARE_CYCLE_STAT(TEXT("Wait RayTracing Dynamic Bindings"), STAT_WaitRayTracingDynamicBindings, STATGROUP_SceneRendering);
-DECLARE_CYCLE_STAT(TEXT("Wait Ray Tracing Scene Initialization"), STAT_WaitRayTracingSceneInitTask, STATGROUP_SceneRendering);
-DECLARE_CYCLE_STAT(TEXT("Wait Ray Tracing Visible Shader Bindings Finalize"), STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask, STATGROUP_SceneRendering);
-
 DECLARE_CYCLE_STAT(TEXT("Wait Gather And Sort Lights"), STAT_WaitGatherAndSortLightsTask, STATGROUP_SceneRendering);
 
 /**
@@ -732,520 +702,6 @@ static void RenderOpaqueFX(
 		GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 	}
 }
-
-#if RHI_RAYTRACING
-
-static void DeduplicateRayGenerationShaders(TArray< FRHIRayTracingShader*>& RayGenShaders)
-{
-	TSet<FRHIRayTracingShader*> UniqueRayGenShaders;
-	for (FRHIRayTracingShader* Shader : RayGenShaders)
-	{
-		UniqueRayGenShaders.Add(Shader);
-	}
-	RayGenShaders = UniqueRayGenShaders.Array();
-}
-
-BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsPassParams, )
-	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsInlinePassParams, )
-	RDG_BUFFER_ACCESS(InlineRayTracingBindingDataBuffer, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuilder& GraphBuilder, bool bAnyInlineHardwareRayTracingPassEnabled, bool& bOutIsUsingFallbackRTPSO)
-{
-	if (!IsRayTracingEnabled() || Views.Num() == 0)
-	{
-		return false;
-	}
-
-	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
-	{
-		return false;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT);
-
-	if (!GRHISupportsRayTracingShaders && !GRHISupportsInlineRayTracing)
-	{
-		return false;
-	}
-
-	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
-
-	// Get the max required local binding data size - SBTs are versioned together so using single initializer for now
-	uint32 MaxLocalBindingDataSize = 0;
-	ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
-
-	bool bMaterialRayTracingSBTRequired = false;
-
-	// Existing Scene SBTs (Material, Inline) are populated even if this particular ViewFamily doesn't use them all,
-	// to keep records consistent across multiple ViewFamilies rendering the same Scene.
-
-	if (GRHISupportsRayTracingShaders)
-	{
-		// #dxr_todo: UE-72565: Should register each effect at startup and just loop over them automatically to gather all required shaders.
-
-		TArray<FRHIRayTracingShader*> RayGenShaders;
-
-		// We typically see ~120 raygen shaders, but allow some headroom to avoid reallocation if our estimate is wrong.
-		RayGenShaders.Reserve(256);
-
-		if (bIsPathTracing)
-		{
-			// This view only needs the path tracing raygen shaders as all other
-			// passes should be disabled.
-			for (const FViewInfo& View : Views)
-			{
-				PathTracing::PrepareRayTracing(View, *Scene, RayGenShaders);
-			}
-		}
-		else
-		{
-			// Path tracing is disabled, get all other possible raygen shaders
-			RayTracingDebug::PrepareRayTracing(ViewFamily, RayGenShaders);
-
-			// These other cases do potentially depend on the camera position since they are
-			// driven by FinalPostProcessSettings, which is why we need to merge them across views
-			if (!IsForwardShadingEnabled(ShaderPlatform))
-			{
-				for (const FViewInfo& View : Views)
-				{
-					RayTracingShadows::PrepareRayTracing(View, RayGenShaders);
-					RayTracing::PrepareGlobalIlluminationPlugin(View, RayGenShaders);
-					RayTracing::PrepareVolumetricFogShadows(View, *Scene, RayGenShaders);
-
-					if (DoesPlatformSupportLumenGI(ShaderPlatform) 
-						&& Lumen::UseHardwareRayTracing(ViewFamily))
-					{
-						if (IsLumenEnabled(View))
-						{
-							const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
-							LumenScreenProbeGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-							LumenShortRangeAO::PrepareHardwareRayTracing(View, RayGenShaders);
-							LumenRadianceCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-							LumenReflections::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-							LumenReSTIRGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-							LumenVisualize::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-							LumenWorldCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
-						}
-
-						RayTracedTranslucency::PrepareHardwareRayTracing(View, Views, RayGenShaders);
-					}
-
-					MegaLights::PrepareHardwareRayTracing(View, *Scene, RayGenShaders);
-					MegaLights::PrepareHardwareRayTracingVisualize(View, RayGenShaders);
-
-					LumenPT::PrepareHardwareRayTracing(View, RayGenShaders);
-					LumenPTWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
-					LumenPTVisualize::PrepareHardwareRayTracing(View, RayGenShaders);
-				}
-			}
-		}
-
-		if (Views.Num() > 1)
-		{
-			// If we have more than one View, chances are we got many duplicates, so compact the list here
-			DeduplicateRayGenerationShaders(RayGenShaders);
-		}
-
-		if (RayGenShaders.Num())
-		{
-			// Create RTPSO and kick off high-level material parameter binding tasks which will be consumed during RDG execution in BindRayTracingMaterialPipeline()
-			CreateMaterialRayTracingMaterialPipeline(GraphBuilder, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
-
-			// Need RTPSO
-			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
-
-			bMaterialRayTracingSBTRequired = true;
-
-			auto* SBT = bIsPathTracing ? &(Scene->RayTracingPersistentSBTState.PathTracingSBT) : &(Scene->RayTracingPersistentSBTState.MaterialSBT);
-
-			// Allocate persistent SBT RHI if necessary
-			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
-			if (RayTracing::GetShaderBindingLayout(ShaderPlatform) && SBT->ID == INDEX_NONE)
-			{
-				SBT->ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
-			}
-
-			// Material SBT release handled by ReleaseUnusedRayTracingSBTs if GRayTracingSBTImmediateRelease is 0.
-			SBT->bUsedThisFrame = true;
-		}
-		else if (GRayTracingSBTImmediateRelease)
-		{
-			FScene::FRayTracingPersistentSBTState::FTrackedSBT& SBT = 
-				bIsPathTracing ? 
-				(Scene->RayTracingPersistentSBTState.PathTracingSBT) 
-				: (Scene->RayTracingPersistentSBTState.MaterialSBT);
-
-			if (SBT.ID != INDEX_NONE)
-			{
-				Scene->RayTracingSBT.ReleasePersistentSBT(SBT.ID);
-				SBT.Reset();
-			}
-		}
-	}
-
-	// Check if inline SBT is needed or not
-	if (bAnyInlineHardwareRayTracingPassEnabled && GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
-	{
-		if (Scene->RayTracingPersistentSBTState.InlineSBT.ID == INDEX_NONE)
-		{
-			Scene->RayTracingPersistentSBTState.InlineSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::Inline);
-		}
-
-		// Inline SBT release handled by ReleaseUnusedRayTracingSBTs if GRayTracingSBTImmediateRelease is 0.
-		Scene->RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = true;
-
-		EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline);
-	}
-	else if (GRayTracingSBTImmediateRelease && Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
-	{
-		Scene->RayTracingSBT.ReleasePersistentSBT(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
-		Scene->RayTracingPersistentSBTState.InlineSBT.Reset();
-	}
-
-	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
-	{
-		Scene->RayTracingSBT.CheckPersistentRHI(GraphBuilder.RHICmdList, MaxLocalBindingDataSize);
-
-		if (RayTracing::GetShaderBindingLayout(ShaderPlatform))
-		{
-			// share persistent SBT across all views
-
-			bool bFirstViewWithRayTracingPass = true;
-
-			for (FViewInfo& View : Views)
-			{
-				if (View.bHasAnyRayTracingPass)
-				{
-					auto* SBT = bIsPathTracing ? &(Scene->RayTracingPersistentSBTState.PathTracingSBT) : &(Scene->RayTracingPersistentSBTState.MaterialSBT);
-					if (SBT->ID != INDEX_NONE)
-					{
-						View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(SBT->ID);
-
-						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
-						if (!GRayTracingSBTImmediateRelease)
-						{
-							if (View.MaterialRayTracingData.PipelineState)
-							{
-								SBT->LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
-							}
-							else if (SBT->LastValidPipelineState)
-							{
-								View.MaterialRayTracingData.PipelineState = SBT->LastValidPipelineState;
-							}
-						}
-					}
-					else
-					{
-						View.MaterialRayTracingData.ShaderBindingTable = nullptr;
-					}
-
-					View.bOwnsShaderBindingTables = bFirstViewWithRayTracingPass;
-
-					bFirstViewWithRayTracingPass = false;
-				}
-			}
-		}
-		else
-		{
-			// need transient SBTs per View
-
-			for (FViewInfo& View : Views)
-			{
-				if (!View.bHasAnyRayTracingPass)
-				{
-					continue;
-				}
-
-				View.bTransientShaderBindingTables = true;
-
-				if (bMaterialRayTracingSBTRequired)
-				{
-					View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, MaxLocalBindingDataSize);
-				}
-			}
-		}
-
-		if (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
-		{
-			// set the same InlineBindingDataBuffer on all views
-			FRDGBufferRef InlineBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->RayTracingPersistentSBTState.InlineSBT.ID);
-
-			for (FViewInfo& View : Views)
-			{
-				if (View.bHasAnyRayTracingPass)
-				{
-					View.InlineRayTracingBindingDataBuffer = InlineBindingDataBuffer;
-				}
-			}
-		}
-	}
-
-	return true;
-}
-
-bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& GraphBuilder, FRDGBufferRef& OutDynamicGeometryScratchBuffer, ERHIPipeline ResourceAccessPipelines)
-{
-	OutDynamicGeometryScratchBuffer = nullptr;
-
-	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
-	{
-		return false;
-	}
-
-	check(IsRayTracingEnabled() && !Views.IsEmpty());
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates);
-
-	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-
-	{
-		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingSceneInitTask);
-		RayTracingScene.InitTask.Wait();
-		RayTracingScene.InitTask = {};
-	}
-
-	const bool bRayTracingAsyncBuild = CVarRayTracingAsyncBuild.GetValueOnRenderThread() != 0 && GRHISupportsRayTracingAsyncBuildAccelerationStructure;
-	const ERDGPassFlags ComputePassFlags = bRayTracingAsyncBuild ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
-
-	Nanite::GRayTracingManager.PreRender(GraphBuilder, GetSceneUniforms(), Scene->GPUScene, GetActiveSceneTexturesConfig().Extent);
-
-	// Keep mask the same as what's already set (which will be the view mask) if TLAS updates should be masked to the view
-	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
-
-	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = Scene->GetRayTracingDynamicGeometryUpdateManager();
-	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, GetSceneUniformBufferRef(GraphBuilder), ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
-
-	if (FRayTracingScene::IsTracingFeedbackFrozen())
-	{
-		// Shown in every view mode, since a frozen set silently keeps skipping the same dynamic updates.
-		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
-			{
-				static const FText Message = NSLOCTEXT("Renderer", "RayTracingFeedbackFrozen",
-					"Ray tracing feedback is frozen.");
-				ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
-			});
-	}
-
-	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
-
-		RayTracingScene.Update(GraphBuilder, GetSceneUniforms(), &Scene->GPUScene, ComputePassFlags);
-		RayTracingScene.Build(GraphBuilder, ComputePassFlags | ERDGPassFlags::NeverCull, OutDynamicGeometryScratchBuffer);
-	}
-
-	GraphBuilder.AddDispatchHint();
-
-	return true;
-}
-
-void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& GraphBuilder, RayTracing::FGatherInstancesTaskData& RayTracingGatherInstancesTaskData)
-{
-	check(FamilyPipelineState[&FFamilyPipelineState::bRayTracing]);
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupRayTracingRenderingData);
-
-	// Keep mask the same as what's already set (which will be the view mask) if TLAS updates should be masked to the view
-	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
-
-	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
-
-	bool bAnyInlineHardwareRayTracingPassEnabled = false;
-
-	for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
-	{
-		if (EnumHasAnyFlags(ViewFamily.ViewExtensions[ViewExt]->GetFlags(), ESceneViewExtensionFlags::RequiresHardwareInlineRayTracing))
-		{
-			bAnyInlineHardwareRayTracingPassEnabled = true;
-		}
-	}
-
-	for (FViewInfo& View : Views)
-	{
-		if (View.bHasAnyRayTracingPass)
-		{
-			LumenHardwareRayTracing::SetupUniformBuffer(View);
-		}
-		
-		if (Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
-			|| MegaLights::UseHardwareRayTracing(ViewFamily)
-			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily)
-			|| LumenPT::IsEnabled(ViewFamily)
-			|| LumenWorldCache::IsEnabled(ViewFamily))
-		{
-			bAnyInlineHardwareRayTracingPassEnabled = true;
-		}
-	}
-
-	const bool bShouldRenderNanite = ShouldRenderNanite();
-
-	GetSceneExtensionRenderer<FNaniteRayTracingSceneExtensionRenderer>().UpdateUniformBuffer(GraphBuilder, bShouldRenderNanite);
-
-	{
-		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
-
-		// Need to wait for dynamic mesh batches tasks to finish before executing SetupRayTracingPipelineStatesAndSBT(...)
-		// since they can request new materials that need to be included in RTPSO.
-		// Also waits for dynamic range allocations in SBT to be complete
-		// since CheckPersistentRHI (inside SetupRayTracingPipelineStatesAndSBT) reads MaxNumDynamicGeometrySegments.
-		RayTracing::WaitForDynamicBindings(RayTracingGatherInstancesTaskData);
-	}
-
-	bool bIsUsingFallbackRTPSO = false;
-	SetupRayTracingPipelineStatesAndSBT(GraphBuilder, bAnyInlineHardwareRayTracingPassEnabled, bIsUsingFallbackRTPSO);
-
-	{
-		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask);
-		RayTracing::FinishGatherVisibleShaderBindings(RayTracingGatherInstancesTaskData);
-	}
-
-	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings = RayTracing::GetVisibleShaderBindings(RayTracingGatherInstancesTaskData);
-
-	FRayTracingShaderBindingDataOneFrameArray& DirtyPersistentRayTracingShaderBindings = GraphBuilder.AllocArray<FRayTracingShaderBindingData>();
-
-	bool bRequireBindingsUpdate = false;
-
-	for (const FViewInfo& View : Views)
-	{
-		// Check if any SBT exists in the Scene (not just this ViewFamily)
-		bRequireBindingsUpdate |= View.MaterialRayTracingData.ShaderBindingTable || (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE);
-	}
-
-	if (bRequireBindingsUpdate)
-	{
-		// If fallback RTPSO then mark all bindings as dirty because they need to bound again when final RTPSO is ready (Shader identifier could have changed)
-		const bool bForceAllDirty = bIsUsingFallbackRTPSO;
-
-		// Build the dirty persistent shader bindings from the visible shader bindings (SBT version is updated after the PSO and SBTs have been created)
-		DirtyPersistentRayTracingShaderBindings = Scene->RayTracingSBT.GetDirtyBindings(VisibleRayTracingShaderBindings, bForceAllDirty);
-	}
-
-	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
-	if (bAnyInlineHardwareRayTracingPassEnabled)
-	{
-		// TODO: Could have a persistent HardwareRayTracingHitDataBuffer and update using DirtyPersistentRayTracingShaderBindings
-		// instead of always recreating the buffer using VisibleRayTracingShaderBindings
-		LumenHardwareRayTracingHitDataBuffer = GetSceneExtensionRenderer<FLumenSceneRenderer>().SetupHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
-	}
-
-	// Persistent SBTs are shared: the owning view (first view with a ray tracing pass) commits them, and later views reuse its bindings pass as their dependency.
-	FRDGPassRef SharedRayTracingBindingsPass = nullptr;
-
-	for (FViewInfo& View : Views)
-	{
-		View.LumenHardwareRayTracingHitDataBuffer = LumenHardwareRayTracingHitDataBuffer;
-
-		if (!View.bOwnsShaderBindingTables)
-		{
-			View.RayTracingBindingsPass = SharedRayTracingBindingsPass;
-			continue;
-		}
-
-		// Prepare the local ray tracing shader binding data to update on RHI timeline for Material
-		if (View.MaterialRayTracingData.ShaderBindingTable)
-		{
-			SetupMaterialRayTracingHitGroupBindings(GraphBuilder, View, View.bTransientShaderBindingTables ? VisibleRayTracingShaderBindings : DirtyPersistentRayTracingShaderBindings);
-		}
-
-		FSetRayTracingBindingsPassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
-		PassParams->Scene = GetSceneUniformBufferRef(GraphBuilder);
-		PassParams->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
-
-		const FPathTracingLightFunctionMap* PathTracingLightFunctionMap = bIsPathTracing ? GetPathTracingLightFunctionMap(GraphBuilder) : nullptr;
-		View.RayTracingBindingsPass = GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindings"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[this, PassParams, bIsPathTracing, &View, PathTracingLightFunctionMap](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindings);
-
-				check(View.MaterialRayTracingData.PipelineState || View.MaterialRayTracingData.MaterialBindings.Num() == 0);
-
-				if (View.MaterialRayTracingData.PipelineState && (View.MaterialRayTracingData.MaterialBindings.Num() || View.MaterialRayTracingData.CallableBindings.Num()))
-				{
-					SetRayTracingShaderBindings(RHICmdList, Allocator, View.MaterialRayTracingData);
-
-					if (bIsPathTracing)
-					{
-						PathTracing::SetupDefaultMissShader(RHICmdList, View);
-						BindLightFunctionShadersPathTracing(RHICmdList, Scene, PathTracingLightFunctionMap, View, PassParams->Scene->GetRHI());
-					}
-					else
-					{
-						RayTracing::SetupDefaultMissShader(RHICmdList, View);
-					}
-
-					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
-				}
-				else if (View.MaterialRayTracingData.ShaderBindingTable && !View.bTransientShaderBindingTables)
-				{
-					// Persistent records go stale when a geometry they bind takes over other resources (compaction, streaming) without any binding of this frame changing. 
-					// The commit rebinds them, and is a no-op when nothing is stale.
-					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
-				}
-			});
-
-		if (!View.bTransientShaderBindingTables && View.MaterialRayTracingData.ShaderBindingTable)
-		{
-			SharedRayTracingBindingsPass = View.RayTracingBindingsPass;
-		}
-	}
-
-	if (!bIsPathTracing && (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE))
-	{
-		FViewInfo::FRayTracingData InlineRayTracingData;
-		InlineRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
-
-		// Prepare the local ray tracing shader binding data to update on RHI timeline for Inline SBT
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupInlineHardwareRaytracingHitGroupBindings);
-
-			const uint32 ShaderSlotsPerSegment = Scene->RayTracingSBT.GetNumShaderSlotsPerSegment();
-			AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, DirtyPersistentRayTracingShaderBindings, InlineRayTracingData.MaterialBindings,
-				[ShaderSlotsPerSegment, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
-				{
-					const FRayTracingMeshCommand& MeshCommand = RTShaderBindingData.GetRayTracingMeshCommand(RayTracingMeshCommands);
-
-					for (uint32 SlotIndex = 0; SlotIndex < ShaderSlotsPerSegment; ++SlotIndex)
-					{
-						FRayTracingLocalShaderBindings& Binding = BindingWriter->AddWithExternalParameters();
-						Binding.RecordIndex = RTShaderBindingData.SBTRecordIndex + SlotIndex;
-						Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
-						Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
-						Binding.BindingType = RTShaderBindingData.BindingType;
-						Binding.UserData = 0;
-					}
-				});
-		}
-
-		{
-			FSetRayTracingBindingsInlinePassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsInlinePassParams>();
-			PassParams->InlineRayTracingBindingDataBuffer = Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, Scene->RayTracingPersistentSBTState.InlineSBT.ID);
-
-			GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindingsInline"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-				[PassParams, &Allocator = Allocator, InlineRayTracingData = MoveTemp(InlineRayTracingData)](FRDGAsyncTask, FRHICommandList& RHICmdList) mutable
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindingsInline);
-
-					SetRayTracingShaderBindings(RHICmdList, Allocator, InlineRayTracingData);
-
-					RHICmdList.CommitShaderBindingTable(InlineRayTracingData.ShaderBindingTable, PassParams->InlineRayTracingBindingDataBuffer->GetRHI());
-				});
-		}
-	}
-
-	GraphBuilder.AddPass(RDG_EVENT_NAME("UnlockStaticSBTAllocations"), ERDGPassFlags::NeverCull,
-		[Scene = Scene](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			Scene->RayTracingSBT.ResetStaticAllocationLock();
-		}
-	);
-}
-
-#endif // RHI_RAYTRACING
 
 bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& View) const
 {
@@ -1811,6 +1267,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	FMegaLightsSceneRenderer& MegaLightsRenderer = GetSceneExtensionRenderer<FMegaLightsSceneRenderer>();
 	FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
 	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
+#if RHI_RAYTRACING
+	FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>();
+#endif
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -1831,9 +1290,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		GRayTracingGeometryManager->ProcessBuildRequests(GraphBuilder.RHICmdList);
 	}
 
-	FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
 	FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-	RayTracingSBT.ResetMissAndCallableShaders();
+	if (RayTracingSceneExtension)
+	{
+		RayTracingSceneExtension->RayTracingSBT.ResetMissAndCallableShaders();
+	}
 
 	for (FViewInfo& View : Views)
 	{
@@ -2231,11 +1692,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
+			check(RayTracingSceneExtension);
 			RayTracing::FinishGatherInstances(
 				GraphBuilder,
 				*InitViewTaskDatas.RayTracingGatherInstances,
 				RayTracingScene,
-				RayTracingSBT);
+				RayTracingSceneExtension->RayTracingSBT);
 		}
 #endif // RHI_RAYTRACING
 
@@ -2951,15 +2413,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		FRDGBufferRef DynamicGeometryScratchBuffer = nullptr;
 #if RHI_RAYTRACING
-		
-		ERHIPipeline DynamicRTResourceAccessPipelines = Lumen::UseAsyncCompute(ViewFamily) ? ERHIPipeline::All : ERHIPipeline::Graphics;
-
-		// Async AS builds can potentially overlap with BasePass.
-		bool bNeedToSetupRayTracingRenderingData = DispatchRayTracingWorldUpdates(GraphBuilder, DynamicGeometryScratchBuffer, DynamicRTResourceAccessPipelines);
-
-		if (bNeedToSetupRayTracingRenderingData)
+		bool bNeedToSetupRayTracingRenderingData = false;
+		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
+			check(RayTracingSceneExtension);
+			const ERHIPipeline DynamicRTResourceAccessPipelines = Lumen::UseAsyncCompute(ViewFamily) ? ERHIPipeline::All : ERHIPipeline::Graphics;
+
+			// Async AS builds can potentially overlap with BasePass.
+			RayTracingSceneExtension->DispatchWorldUpdates(GraphBuilder, *this, DynamicGeometryScratchBuffer, DynamicRTResourceAccessPipelines);
 			Scene->RayTracingScene.SubmitStats(RayTracing::GetGatherStats(*InitViewTaskDatas.RayTracingGatherInstances));
+			bNeedToSetupRayTracingRenderingData = true;
 		}
 
 		// Must be prepared before the SBT is built
@@ -3009,7 +2472,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
 			if (bNeedToSetupRayTracingRenderingData && (Lumen::UseHardwareRayTracing(ViewFamily) || bMegaLightsNeedsRTData))
 			{
-				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
+				RayTracingSceneExtension->SetupRenderingData(GraphBuilder, *this, LumenFrameTemporaries, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif
@@ -3242,7 +2705,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// When Lumen HWRT is running async we need to wait for ray tracing scene before dispatching the work
 			if (bNeedToSetupRayTracingRenderingData && (LumenWorldCache::IsEnabled(ViewFamily) || Lumen::UseAsyncCompute(ViewFamily)))
 			{
-				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
+				RayTracingSceneExtension->SetupRenderingData(GraphBuilder, *this, LumenFrameTemporaries, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 
@@ -3303,7 +2766,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
 			if (bNeedToSetupRayTracingRenderingData && Lumen::UseHardwareRayTracing(ViewFamily))
 			{
-				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
+				RayTracingSceneExtension->SetupRenderingData(GraphBuilder, *this, LumenFrameTemporaries, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif // RHI_RAYTRACING
@@ -3322,7 +2785,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				{
 					if (bNeedToSetupRayTracingRenderingData)
 					{
-						SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
+						RayTracingSceneExtension->SetupRenderingData(GraphBuilder, *this, LumenFrameTemporaries, *InitViewTaskDatas.RayTracingGatherInstances);
 						bNeedToSetupRayTracingRenderingData = false;
 					}
 
@@ -3412,7 +2875,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// If Lumen did not force an earlier ray tracing scene sync, we must wait for it here.
 		if (bNeedToSetupRayTracingRenderingData)
 		{
-			SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
+			RayTracingSceneExtension->SetupRenderingData(GraphBuilder, *this, LumenFrameTemporaries, *InitViewTaskDatas.RayTracingGatherInstances);
 			bNeedToSetupRayTracingRenderingData = false;
 		}
 #endif // RHI_RAYTRACING

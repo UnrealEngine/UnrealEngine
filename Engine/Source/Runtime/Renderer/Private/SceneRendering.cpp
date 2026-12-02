@@ -3172,7 +3172,6 @@ FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFam
 }
 
 TGlobalResource<FGlobalDynamicReadBuffer> FSceneRenderer::DynamicReadBufferForInitViews;
-TGlobalResource<FGlobalDynamicReadBuffer> FSceneRenderer::DynamicReadBufferForRayTracing;
 TGlobalResource<FGlobalDynamicReadBuffer> FSceneRenderer::DynamicReadBufferForShadows;
 
 /*-----------------------------------------------------------------------------

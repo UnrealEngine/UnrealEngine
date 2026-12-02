@@ -658,10 +658,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	PrimitiveData(SceneDataImpl->PrimitiveData)
 ,	LightSceneData(SceneDataImpl->LifetimeDomain)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
-#if RHI_RAYTRACING
-,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
-,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
-#endif
 ,	GPUScene(*this)
 ,	PrecomputedVisibilityHandler(NULL)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
@@ -2087,44 +2083,6 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 	}
 }
 
-extern int32 GRayTracingSBTImmediateRelease;
-
-void FScene::ReleaseUnusedPersistentSBTs()
-{
-	// When immediate release is enabled, it is no longer the responsibility of this function to release SBTs.
-	if (GRayTracingSBTImmediateRelease)
-	{
-		RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
-		RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
-		RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
-
-		return;
-	}
-
-	// This function is called at the end of frame, after all viewfamilies being rendered
-	// had a chance to mark used SBTs as such.
-
-	// Helper to release if unused this frame
-	auto ReleaseSBTIfUnused = [&](FRayTracingPersistentSBTState::FTrackedSBT& TrackedSBT)
-	{
-		if (TrackedSBT.ID != INDEX_NONE && !TrackedSBT.bUsedThisFrame)
-		{
-			RayTracingSBT.ReleasePersistentSBT(TrackedSBT.ID);
-			TrackedSBT.Reset();
-		}
-	};
-
-	// Check and release each SBT type
-	ReleaseSBTIfUnused(RayTracingPersistentSBTState.MaterialSBT);
-	ReleaseSBTIfUnused(RayTracingPersistentSBTState.PathTracingSBT);
-	ReleaseSBTIfUnused(RayTracingPersistentSBTState.InlineSBT);
-
-	// Reset our frame usage flags since this function is meant to be called once per scene at the end of the frame.
-	RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
-	RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
-	RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
-}
-
 #endif // RHI_RAYTRACING
 
 void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
@@ -2136,10 +2094,12 @@ void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
 	}
 
 #if RHI_RAYTRACING
-	ReleaseUnusedPersistentSBTs();
-
 	RayTracingScene.EndFrame();
-	RayTracingSBT.EndFrame();
+
+	if (FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>())
+	{
+		RayTracingSceneExtension->EndFrame();
+	}
 #endif
 }
 
@@ -3144,7 +3104,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 #if RHI_RAYTRACING
-	RayTracingSBT.FlushAllocationsToClear(GraphBuilder.RHICmdList);
+	if (RayTracingSceneExtension)
+	{
+		RayTracingSceneExtension->RayTracingSBT.FlushAllocationsToClear(GraphBuilder.RHICmdList);
+	}
 #endif // RHI_RAYTRACING
 
 	{

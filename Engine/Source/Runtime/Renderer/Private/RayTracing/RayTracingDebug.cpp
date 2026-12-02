@@ -19,6 +19,7 @@
 #include "RayTracingDebugTypes.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingTraversalStatistics.h"
 #include "RHIResourceUtils.h"
 #include "Nanite/NaniteRayTracing.h"
@@ -1074,13 +1075,15 @@ static FRDGBufferRef RayTracingPerformPicking(
 
 		FRayTracingPipelineState* PickingPipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
 
-		FShaderBindingTableRHIRef PickingSBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
+		const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+		const FShaderBindingTableRHIRef* PickingSBTRef = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSceneExtension.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize()));
+		FRHIShaderBindingTable* PickingSBT = PickingSBTRef->GetReference();
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("RayTracingPicking"),
 			RayGenParameters,
 			ERDGPassFlags::Compute,
-			[RayGenParameters, RayGenShader, &View, PickingSBT, PickingPipeline, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[RayGenParameters, RayGenShader, &View, PickingSBT, PickingPipeline, &RayTracingMeshCommands = RayTracingSceneExtension.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
@@ -1320,7 +1323,9 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 
 	FRayTracingPipelineState* HitStatsPerPrimitivePipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
 
-	FShaderBindingTableRHIRef HitStatsSBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
+	const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+	const FShaderBindingTableRHIRef* HitStatsSBTRef = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSceneExtension.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize()));
+	FRHIShaderBindingTable* HitStatsSBT = HitStatsSBTRef->GetReference();
 
 	const uint32 NumTLASInstances = FMath::Max(RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()), (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
 	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), FMath::Max(NumTLASInstances, 1u));
@@ -1346,7 +1351,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 		RDG_EVENT_NAME("RayTracingHitStats"),
 		RayGenParameters,
 		ERDGPassFlags::Compute,
-		[RayGenParameters, RayGenShader, &View, HitStatsSBT, HitStatsPerPrimitivePipeline, ViewRect, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[RayGenParameters, RayGenShader, &View, HitStatsSBT, HitStatsPerPrimitivePipeline, ViewRect, &RayTracingMeshCommands = RayTracingSceneExtension.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 			SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
@@ -1835,8 +1840,9 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 		auto RayGenShader = View.ShaderMap->GetShader<FRayTracingDebugRGS>(PermutationVector);
 
+		const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
 		FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
-		FShaderBindingTableRHIRef SBT = View.MaterialRayTracingData.ShaderBindingTable;
+		FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable.GetReference();
 		bool bRequiresBindings = false;
 
 		if (bRequiresDebugCHS)
@@ -1873,7 +1879,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 			Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
 
-			SBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
+			const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSceneExtension.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize()));
+			SBT = TransientSBT->GetReference();
 
 			bRequiresBindings = true;
 		}
@@ -1882,7 +1889,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 			RDG_EVENT_NAME("RayTracingDebug"),
 			RayGenParameters,
 			ERDGPassFlags::Compute,
-			[RayGenParameters, RayGenShader, &View, Pipeline, SBT, ViewRect, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings, bRequiresBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[RayGenParameters, RayGenShader, &View, Pipeline, SBT, ViewRect, &RayTracingMeshCommands = RayTracingSceneExtension.CachedRayTracingMeshCommands, VisibleRayTracingShaderBindings, bRequiresBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);

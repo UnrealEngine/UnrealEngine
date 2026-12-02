@@ -327,9 +327,6 @@ public:
 #if RHI_RAYTRACING
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshCachedRayTracingData();
-
-	/** Release unused persistent ray tracing SBTs at end of frame */
-	void ReleaseUnusedPersistentSBTs();
 #endif
 
 	// Scene-owned SceneData state (the scene's synchronization domain + primitive data manager) - pimpl to keep the internals out of the header.
@@ -446,59 +443,13 @@ public:
 	/** True if a change to SkyLight / Lighting has occurred that requires static draw lists to be updated. */
 	bool bScenesPrimitivesNeedStaticMeshElementUpdate;
 
-#if RHI_RAYTRACING
-	/** What mode was the cached RT commands prepared for last? */
-	ERayTracingType CachedRayTracingMeshCommandsType;
-
-	/** Value of r.RayTracing.ExcludeDecals the cached SBT allocations were built with (decides whether they have a Decals layer). */
-	bool bCachedRayTracingExcludeDecals;
-#endif
-
 	TArray<FLightSceneInfo*, TInlineAllocator<4>> DirectionalLights;
 
-
-	
 	FGPUScene GPUScene;
 
 #if RHI_RAYTRACING
 	/** Persistently-allocated ray tracing scene data. */
 	FRayTracingScene RayTracingScene;
-
-	FRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
-	
-	// Last valid RTPSO is saved, so it could be used as fallback in future frames if background PSO compilation is enabled.
-	// This RTPSO can be used only if the only difference from previous PSO is the material hit shaders.
-	FRayTracingPipelineStateSignature LastRayTracingMaterialPipelineSignature;
-
-    bool bLastFrameUsedFallback = false;
-	
-	/** SBT object to be used with hardware ray tracing */
-	FRayTracingShaderBindingTable RayTracingSBT;
-
-	/** State tracking for persistent ray tracing SBTs to support multi-viewfamily scenarios */
-	struct FRayTracingPersistentSBTState
-	{
-		struct FTrackedSBT
-		{
-			FRayTracingPersistentShaderBindingTableID ID = INDEX_NONE;
-			bool bUsedThisFrame = false;
-			FRayTracingPipelineState* LastValidPipelineState = nullptr;  // Cached fallback pipeline state from last ViewFamily that created it
-
-			/** Resets the state, call after associated SBT is released. */
-			void Reset()
-			{
-				ID = INDEX_NONE;
-				bUsedThisFrame = false;
-				LastValidPipelineState = nullptr;
-			}
-		};
-
-		FTrackedSBT MaterialSBT;
-		FTrackedSBT PathTracingSBT;
-		FTrackedSBT InlineSBT;
-	};
-
-	FRayTracingPersistentSBTState RayTracingPersistentSBTState;
 #endif // RHI_RAYTRACING
 
 	/** The attachment groups in the scene.  The map key is the attachment group's root primitive. */

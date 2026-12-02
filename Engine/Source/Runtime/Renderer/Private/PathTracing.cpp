@@ -77,6 +77,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingShaderBindingTable.h"
 #include "RayTracingMeshDrawCommands.h"
 #include "RayTracingPayloadType.h"
@@ -1114,7 +1115,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	
 	// NOTE: the callable shader is populated only when clouds are active, so no need to check PPV/cvar again
 	const FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
-	const bool bVolumeCloudsVisible = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->RayTracingSBT.NumCallableShaderSlots;
+	const bool bVolumeCloudsVisible = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT.NumCallableShaderSlots;
 
 	const FExponentialHeightFogSceneInfo* PrimaryFog = Scene->GetExtension<FHeightFogSceneExtension>().GetPrimary();
 
@@ -1827,14 +1828,15 @@ static void PreparePathTracingDecalActors(FRDGBuilder& GraphBuilder, FScene* Sce
 	const int32 NumSceneDecals = Scene->GetExtension<FDecalSceneExtension>().GetNumDecals();
 	if (bSupportsCallableShaders && PathTracing::UsesDecals(ViewFamily) && NumSceneDecals > 0)
 	{
+		FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
 		uint32 NumDecalCallableSlotsTotal = 0;
 		uint32 NumListedDecals = 0;
 		for (FViewInfo& View : Views)
 		{
 			uint32 NumDecalCallableSlots = 0;
-			View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, Scene->RayTracingSBT.NumCallableShaderSlots, NumDecalCallableSlots);
+			View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingSBT.NumCallableShaderSlots, NumDecalCallableSlots);
 			View.bHasRayTracingDecals = true;
-			Scene->RayTracingSBT.NumCallableShaderSlots += NumDecalCallableSlots;
+			RayTracingSBT.NumCallableShaderSlots += NumDecalCallableSlots;
 			NumDecalCallableSlotsTotal += NumDecalCallableSlots;
 			NumListedDecals += View.RayTracingDecalUniformBuffer->GetContents()->Count;
 		}
@@ -2277,6 +2279,7 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 	}
 
 	const FHeightFogSceneExtension& HeightFogExtension = Scene->GetExtension<FHeightFogSceneExtension>();
+	FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
 	for (FViewInfo& View : Views)
 	{
 		if (!PathTracing::UsesReferenceAtmosphere(View) || !ShouldRenderVolumetricCloud(Scene, View.Family->EngineShowFlags))
@@ -2285,8 +2288,8 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 			continue;
 		}
 
-		uint32 BaseCallableSlotIndex = Scene->RayTracingSBT.NumCallableShaderSlots;
-		FRayTracingShaderCommand& Command = Scene->RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
+		uint32 BaseCallableSlotIndex = RayTracingSBT.NumCallableShaderSlots;
+		FRayTracingShaderCommand& Command = RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
 
 		if (bCloudAccelerationMapVisualize)
 		{
@@ -2339,7 +2342,7 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 		Params.CloudShaderMultipleScatterApproxEnabled = CVarPathTracingCloudMultipleScatterMode.GetValueOnRenderThread() == 1;
 
 		TUniformBufferRef<FPathTracingCloudParameterGlobals> CloudParametersUB = CreateUniformBufferImmediate(Params, EUniformBufferUsage::UniformBuffer_SingleFrame);
-		Scene->RayTracingSBT.TransientUniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingSBT since FMeshDrawSingleShaderBindings doesn't
+		RayTracingSBT.TransientUniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingSBT since FMeshDrawSingleShaderBindings doesn't
 
 		FMeshDrawSingleShaderBindings SingleShaderBindings = Command.ShaderBindings.GetSingleShaderBindings(SF_RayCallable);
 		
@@ -2352,7 +2355,7 @@ static void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* S
 			CallableShader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), *CloudVolumeMaterialProxy, *MaterialResource, View, CloudParametersUB, SingleShaderBindings);
 		}
 		
-		Scene->RayTracingSBT.NumCallableShaderSlots++;
+		RayTracingSBT.NumCallableShaderSlots++;
 	}
 }
 
@@ -2374,9 +2377,10 @@ void BindCallableShader(
 		return;
 	}
 
-	CallableShaderIndex = Scene->RayTracingSBT.NumCallableShaderSlots++;
+	FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
+	CallableShaderIndex = RayTracingSBT.NumCallableShaderSlots++;
 
-	FRayTracingShaderCommand& Command = Scene->RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
+	FRayTracingShaderCommand& Command = RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
 	Command.SetShader(CallableShader);
 	Command.SlotInScene = CallableShaderIndex;
 
@@ -2431,7 +2435,7 @@ void PreparePathTracingHeterogeneousVolumeMaterial(
 
 	// Add preshading uniform buffer resource to SBT
 	TUniformBufferRef<FPreshadingUniformBufferParameters> PreshadingUniformBuffer = CreateUniformBufferImmediate(PreshadingUniformBufferParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
-	Scene->RayTracingSBT.TransientUniformBuffers.Add(PreshadingUniformBuffer);
+	Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT.TransientUniformBuffers.Add(PreshadingUniformBuffer);
 
 	const FMaterialShaderMap* MaterialShaderMap = MaterialResource->GetRenderingThreadShaderMap();
 	BindCallableShader<FPathTracingHeterogeneousVolumesIntersectCS>(
@@ -2943,6 +2947,7 @@ const FPathTracingLightFunctionMap* GetPathTracingLightFunctionMap(FRDGBuilder& 
 static void GatherLightFunctionLightsPathTracing(FRDGBuilder& GraphBuilder, FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	checkf(EngineShowFlags.LightFunctions, TEXT("This function should not be called if light functions are disabled"));
+	FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
 	FPathTracingLightFunctionMap PathTracingLightFunctionMap;
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 	for (const FLightSceneInfoCompact& Light : LightSceneInfosCompact)
@@ -2959,8 +2964,8 @@ static void GatherLightFunctionLightsPathTracing(FRDGBuilder& GraphBuilder, FSce
 				// Getting the shader here has the side-effect of populating the raytracing miss shader library which is used when building the raytracing pipeline
 				MaterialShaderMap->GetShader<FPathTracingLightingMS>().GetRayTracingShader();
 
-				int32 Index = Scene->RayTracingSBT.NumMissShaderSlots;
-				Scene->RayTracingSBT.NumMissShaderSlots++;
+				int32 Index = RayTracingSBT.NumMissShaderSlots;
+				RayTracingSBT.NumMissShaderSlots++;
 				PathTracingLightFunctionMap.Map.Add(LightSceneInfo, Index);
 			}
 		}
@@ -3901,7 +3906,7 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FVie
 	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 	const bool bUseAdaptiveSampling = bUseExperimental && CVarPathTracingAdaptiveSampling.GetValueOnRenderThread() != 0;
 	// NOTE: the decision about when to enable clouds involves checking lots of things, so rely on the presence of a valid index to signify that clouds are ready
-	const bool bUseCloudShader = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene.RayTracingSBT.NumCallableShaderSlots;
+	const bool bUseCloudShader = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene.GetExtension<FRayTracingSceneExtension>().RayTracingSBT.NumCallableShaderSlots;
 	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && UsesSubstrateTileType(View.GetSceneTextures().SubstrateSceneData->UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
 	const bool bUseSER = GRHIGlobals.SupportsAcceleratedShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
 

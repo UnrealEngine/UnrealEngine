@@ -9,6 +9,7 @@
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RayTracing.h"
 #include "RenderGraphUtils.h"
@@ -62,7 +63,8 @@ FRDGBufferRef FLumenSceneRenderer::SetupHardwareRayTracingHitGroupBuffer(FRDGBui
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLumenSceneRenderer::BuildLumenHardwareRayTracingHitGroupData);
 
-	const uint32 NumTotalSegments = FMath::Max(Scene.RayTracingSBT.GetNumGeometrySegments(), 1u);
+	const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+	const uint32 NumTotalSegments = FMath::Max(RayTracingSceneExtension.RayTracingSBT.GetNumGeometrySegments(), 1u);
 
 	FRDGUploadData<Lumen::FHitGroupRootConstants> HitGroupData(GraphBuilder, NumTotalSegments);
 
@@ -81,7 +83,7 @@ FRDGBufferRef FLumenSceneRenderer::SetupHardwareRayTracingHitGroupBuffer(FRDGBui
 			const FRayTracingShaderBindingData* RTShaderBindings = VisibleRayTracingShaderBindings.GetData() + TaskRanges.GetFirstItem(TaskIndex);
 			const uint32 NumBindings = TaskRanges.GetNumItems(TaskIndex);
 
-			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands]()
+			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = RayTracingSceneExtension.CachedRayTracingMeshCommands]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenHardwareRayTracingHitGroupDataTask);
 
@@ -102,4 +104,4 @@ FRDGBufferRef FLumenSceneRenderer::SetupHardwareRayTracingHitGroupBuffer(FRDGBui
 	return CreateStructuredBuffer(GraphBuilder, TEXT("LumenHardwareRayTracingHitDataBuffer"), HitGroupData);
 }
 
-#endif // RHI_RAYTRACING
+#endif // RHI_RAYTRACING

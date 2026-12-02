@@ -6,13 +6,91 @@
 
 #include "ScenePrimitiveUpdates.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneViewExtension.h"
+#include "Lumen/Lumen.h"
+#include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "Lumen/LumenRadianceCache.h"
+#include "Lumen/LumenReSTIRGather.h"
+#include "Lumen/LumenReflections.h"
+#include "Lumen/LumenSceneData.h"
+#include "Lumen/LumenSceneRenderer.h"
+#include "Lumen/LumenScreenProbeGather.h"
+#include "Lumen/LumenShortRangeAO.h"
+#include "Lumen/LumenVisualize.h"
+#include "Lumen/LumenWorldCache.h"
+#include "Lumen/RayTracedTranslucency.h"
+#include "LumenPT/LumenPT.h"
+#include "LumenPT/LumenPTVisualize.h"
+#include "LumenPT/LumenPTWorldCache.h"
+#include "MegaLights/MegaLights.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "Nanite/NaniteRayTracingSceneExtension.h"
 #include "NaniteSceneProxy.h"
+#include "PathTracing.h"
+#include "RayTracing/RayTracing.h"
+#include "RayTracing/RayTracingDebug.h"
+#include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "RayTracing/RayTracingShadows.h"
+#include "RayTracing/RaytracingOptions.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "RenderUtils.h"
 
 IMPLEMENT_SCENE_EXTENSION(FRayTracingSceneExtension);
+
+static TAutoConsoleVariable<int32> CVarRayTracingAsyncBuild(
+	TEXT("r.RayTracing.AsyncBuild"),
+	0,
+	TEXT("Whether to build ray tracing acceleration structures on async compute queue.\n"),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GRayTracingSBTImmediateRelease = 1;
+static FAutoConsoleVariableRef CVarRayTracingSBTImmediateRelease(
+	TEXT("r.RayTracing.SBT.ImmediateRelease"),
+	GRayTracingSBTImmediateRelease,
+	TEXT("When enabled, SBTs are released immediately when not needed by the current ViewFamily\n")
+	TEXT(" 0: SBTs are kept alive for re-use during the same frame and can improve performance of multi-viewfamily scenarios\n")
+	TEXT(" 1: SBTs are released immediately when not needed by current ViewFamily"),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GRayTracingMultiGpuTLASMask = 0;
+static FAutoConsoleVariableRef CVarRayTracingMultiGpuTLASMask(
+	TEXT("r.RayTracing.MultiGpuMaskTLAS"),
+	GRayTracingMultiGpuTLASMask,
+	TEXT("For Multi-GPU, controls which GPUs TLAS and material pipeline updates run on.  (default = 0)\n")
+	TEXT(" 0: Run TLAS and material pipeline updates on all GPUs.  Original behavior -- the optimized version is disabled for now due to a bug.\n")
+	TEXT(" 1: Run TLAS and material pipeline updates masked to the active view's GPUs to improve performance.  BLAS updates still run on all GPUs.")
+);
+
+DECLARE_CYCLE_STAT(TEXT("Wait RayTracing Dynamic Bindings"), STAT_WaitRayTracingDynamicBindings, STATGROUP_SceneRendering);
+DECLARE_CYCLE_STAT(TEXT("Wait Ray Tracing Scene Initialization"), STAT_WaitRayTracingSceneInitTask, STATGROUP_SceneRendering);
+DECLARE_CYCLE_STAT(TEXT("Wait Ray Tracing Visible Shader Bindings Finalize"), STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask, STATGROUP_SceneRendering);
+
+DECLARE_GPU_STAT(RayTracingScene);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsPassParams, )
+	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsInlinePassParams, )
+	RDG_BUFFER_ACCESS(InlineRayTracingBindingDataBuffer, ERHIAccess::CopyDest)
+END_SHADER_PARAMETER_STRUCT()
+
+static void DeduplicateRayGenerationShaders(TArray<FRHIRayTracingShader*>& RayGenShaders)
+{
+	TSet<FRHIRayTracingShader*> UniqueRayGenShaders;
+	for (FRHIRayTracingShader* Shader : RayGenShaders)
+	{
+		UniqueRayGenShaders.Add(Shader);
+	}
+
+	RayGenShaders = UniqueRayGenShaders.Array();
+}
 
 static void FillPrimitiveRayTracingData(FRayTracingSceneExtension::FPrimitiveRayTracingData& OutPrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
 {
@@ -357,6 +435,7 @@ FRayTracingSceneExtension::FRayTracingSceneExtension(FScene& InScene)
 	, PrimitiveRayTracingDatas(InScene.PrimitiveData)
 	, RelevantToPathTracing(InScene.PrimitiveData)
 	, PrimitiveRayTracingGroupIds(InScene.PrimitiveData)
+	, bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
 {
 	DynamicGeometryUpdateManager = MakePimpl<FRayTracingDynamicGeometryUpdateManager>();
 }
@@ -383,6 +462,504 @@ bool FRayTracingSceneExtension::ShouldCreateExtension(FScene& Scene)
 ISceneExtensionUpdater* FRayTracingSceneExtension::CreateUpdater()
 {
 	return new FRayTracingSceneExtensionUpdater(*this);
+}
+
+void FRayTracingSceneExtension::ReleaseUnusedPersistentSBTs()
+{
+	if (GRayTracingSBTImmediateRelease)
+	{
+		RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
+		RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
+		RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
+		return;
+	}
+
+	auto ReleaseSBTIfUnused = [&](FRayTracingPersistentSBTState::FTrackedSBT& TrackedSBT)
+	{
+		if (TrackedSBT.ID != INDEX_NONE && !TrackedSBT.bUsedThisFrame)
+		{
+			RayTracingSBT.ReleasePersistentSBT(TrackedSBT.ID);
+			TrackedSBT.Reset();
+		}
+	};
+
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.MaterialSBT);
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.PathTracingSBT);
+	ReleaseSBTIfUnused(RayTracingPersistentSBTState.InlineSBT);
+
+	RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
+	RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
+	RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
+}
+
+void FRayTracingSceneExtension::EndFrame()
+{
+	ReleaseUnusedPersistentSBTs();
+	RayTracingSBT.EndFrame();
+}
+
+void FRayTracingSceneExtension::GatherRayGenShaders(
+	const FSceneRenderer& SceneRenderer,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	bool bIsPathTracing,
+	TArray<FRHIRayTracingShader*>& OutRayGenShaders) const
+{
+	const TArray<FViewInfo>& Views = SceneRenderer.Views;
+	const FViewFamilyInfo& ViewFamily = SceneRenderer.ViewFamily;
+	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
+
+	if (bIsPathTracing)
+	{
+		for (const FViewInfo& View : Views)
+		{
+			PathTracing::PrepareRayTracing(View, Scene, OutRayGenShaders);
+		}
+	}
+	else
+	{
+		RayTracingDebug::PrepareRayTracing(ViewFamily, OutRayGenShaders);
+
+		if (!IsForwardShadingEnabled(ShaderPlatform))
+		{
+			for (const FViewInfo& View : Views)
+			{
+				RayTracingShadows::PrepareRayTracing(View, OutRayGenShaders);
+				RayTracing::PrepareGlobalIlluminationPlugin(View, OutRayGenShaders);
+				RayTracing::PrepareVolumetricFogShadows(View, Scene, OutRayGenShaders);
+
+				if (DoesPlatformSupportLumenGI(ShaderPlatform) && Lumen::UseHardwareRayTracing(ViewFamily))
+				{
+					if (SceneRenderer.IsLumenEnabled(View))
+					{
+						const EDiffuseIndirectMethod DiffuseIndirectMethod = LumenFrameTemporaries.GetViewMethods(View).DiffuseIndirectMethod;
+						LumenScreenProbeGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+						LumenShortRangeAO::PrepareHardwareRayTracing(View, OutRayGenShaders);
+						LumenRadianceCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+						LumenReflections::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+						LumenReSTIRGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+						LumenVisualize::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+						LumenWorldCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, OutRayGenShaders);
+					}
+
+					RayTracedTranslucency::PrepareHardwareRayTracing(View, Views, OutRayGenShaders);
+				}
+
+				MegaLights::PrepareHardwareRayTracing(View, Scene, OutRayGenShaders);
+				MegaLights::PrepareHardwareRayTracingVisualize(View, OutRayGenShaders);
+
+				LumenPT::PrepareHardwareRayTracing(View, OutRayGenShaders);
+				LumenPTWorldCache::PrepareHardwareRayTracing(View, OutRayGenShaders);
+				LumenPTVisualize::PrepareHardwareRayTracing(View, OutRayGenShaders);
+			}
+		}
+	}
+}
+
+void FRayTracingSceneExtension::SetupPipelineStatesAndSBT(
+	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	bool bAnyInlineHardwareRayTracingPassEnabled,
+	bool& bOutIsUsingFallbackRTPSO)
+{
+	TArray<FViewInfo>& Views = SceneRenderer.Views;
+	if (!IsRayTracingEnabled() || Views.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtension::SetupPipelineStatesAndSBT);
+
+	if (!GRHISupportsRayTracingShaders && !GRHISupportsInlineRayTracing)
+	{
+		return;
+	}
+
+	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
+	const bool bIsPathTracing = SceneRenderer.ViewFamily.EngineShowFlags.PathTracing;
+	const bool bHasShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform) != nullptr;
+
+	uint32 MaxLocalBindingDataSize = 0;
+	ERayTracingShaderBindingMode ShaderBindingMode = ERayTracingShaderBindingMode::Disabled;
+	bool bMaterialRayTracingSBTRequired = false;
+
+	FRayTracingPersistentSBTState::FTrackedSBT& MaterialOrPathTracingSBT = bIsPathTracing
+		? RayTracingPersistentSBTState.PathTracingSBT
+		: RayTracingPersistentSBTState.MaterialSBT;
+
+	if (GRHISupportsRayTracingShaders)
+	{
+		TArray<FRHIRayTracingShader*> RayGenShaders;
+		RayGenShaders.Reserve(256);
+
+		GatherRayGenShaders(SceneRenderer, LumenFrameTemporaries, bIsPathTracing, RayGenShaders);
+
+		if (Views.Num() > 1)
+		{
+			DeduplicateRayGenerationShaders(RayGenShaders);
+		}
+
+		if (RayGenShaders.Num())
+		{
+			RayTracing::CreateMaterialPipeline(GraphBuilder, SceneRenderer, *this, RayGenShaders, MaxLocalBindingDataSize, bOutIsUsingFallbackRTPSO);
+
+			EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO);
+			bMaterialRayTracingSBTRequired = true;
+
+			if (bHasShaderBindingLayout && MaterialOrPathTracingSBT.ID == INDEX_NONE)
+			{
+				MaterialOrPathTracingSBT.ID = RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
+			}
+
+			MaterialOrPathTracingSBT.bUsedThisFrame = true;
+		}
+		else if (GRayTracingSBTImmediateRelease && MaterialOrPathTracingSBT.ID != INDEX_NONE)
+		{
+			RayTracingSBT.ReleasePersistentSBT(MaterialOrPathTracingSBT.ID);
+			MaterialOrPathTracingSBT.Reset();
+		}
+	}
+
+	if (bAnyInlineHardwareRayTracingPassEnabled && GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+	{
+		if (RayTracingPersistentSBTState.InlineSBT.ID == INDEX_NONE)
+		{
+			RayTracingPersistentSBTState.InlineSBT.ID = RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::Inline);
+		}
+
+		RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = true;
+		EnumAddFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline);
+	}
+	else if (GRayTracingSBTImmediateRelease && RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
+	{
+		RayTracingSBT.ReleasePersistentSBT(RayTracingPersistentSBTState.InlineSBT.ID);
+		RayTracingPersistentSBTState.InlineSBT.Reset();
+	}
+
+	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
+	{
+		RayTracingSBT.CheckPersistentRHI(GraphBuilder.RHICmdList, MaxLocalBindingDataSize);
+
+		if (bHasShaderBindingLayout)
+		{
+			bool bFirstViewWithRayTracingPass = true;
+
+			for (FViewInfo& View : Views)
+			{
+				if (View.bHasAnyRayTracingPass)
+				{
+					if (MaterialOrPathTracingSBT.ID != INDEX_NONE)
+					{
+						View.MaterialRayTracingData.ShaderBindingTable = RayTracingSBT.GetPersistentSBT(MaterialOrPathTracingSBT.ID);
+
+						if (!GRayTracingSBTImmediateRelease)
+						{
+							if (View.MaterialRayTracingData.PipelineState)
+							{
+								MaterialOrPathTracingSBT.LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
+							}
+							else if (MaterialOrPathTracingSBT.LastValidPipelineState)
+							{
+								View.MaterialRayTracingData.PipelineState = MaterialOrPathTracingSBT.LastValidPipelineState;
+							}
+						}
+					}
+					else
+					{
+						View.MaterialRayTracingData.ShaderBindingTable = nullptr;
+					}
+
+					View.bOwnsShaderBindingTables = bFirstViewWithRayTracingPass;
+					bFirstViewWithRayTracingPass = false;
+				}
+			}
+		}
+		else
+		{
+			for (FViewInfo& View : Views)
+			{
+				if (!View.bHasAnyRayTracingPass)
+				{
+					continue;
+				}
+
+				View.bTransientShaderBindingTables = true;
+
+				if (bMaterialRayTracingSBTRequired)
+				{
+					View.MaterialRayTracingData.ShaderBindingTable = RayTracingSBT.AllocateTransientRHI(
+						GraphBuilder.RHICmdList,
+						ERayTracingShaderBindingMode::RTPSO,
+						ERayTracingHitGroupIndexingMode::Allow,
+						MaxLocalBindingDataSize);
+				}
+			}
+		}
+
+		if (RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE)
+		{
+			FRDGBufferRef InlineBindingDataBuffer = RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, RayTracingPersistentSBTState.InlineSBT.ID);
+
+			for (FViewInfo& View : Views)
+			{
+				if (View.bHasAnyRayTracingPass)
+				{
+					View.InlineRayTracingBindingDataBuffer = InlineBindingDataBuffer;
+				}
+			}
+		}
+	}
+}
+
+void FRayTracingSceneExtension::DispatchWorldUpdates(
+	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
+	FRDGBufferRef& OutDynamicGeometryScratchBuffer,
+	ERHIPipeline ResourceAccessPipelines)
+{
+	OutDynamicGeometryScratchBuffer = nullptr;
+
+	check(IsRayTracingEnabled() && !SceneRenderer.Views.IsEmpty());
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtension::DispatchWorldUpdates);
+
+	FRayTracingScene& RayTracingScene = Scene.RayTracingScene;
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingSceneInitTask);
+		RayTracingScene.InitTask.Wait();
+		RayTracingScene.InitTask = {};
+	}
+
+	const bool bRayTracingAsyncBuild = CVarRayTracingAsyncBuild.GetValueOnRenderThread() != 0 && GRHISupportsRayTracingAsyncBuildAccelerationStructure;
+	const ERDGPassFlags ComputePassFlags = bRayTracingAsyncBuild ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+	FSceneUniformBuffer& SceneUniforms = SceneRenderer.GetSceneUniforms();
+
+	Nanite::GRayTracingManager.PreRender(GraphBuilder, SceneUniforms, Scene.GPUScene, SceneRenderer.GetActiveSceneTexturesConfig().Extent);
+
+	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
+
+	DynamicGeometryUpdateManager->AddDynamicGeometryUpdatePass(
+		GraphBuilder,
+		ComputePassFlags,
+		SceneRenderer.GetSceneUniformBufferRef(GraphBuilder),
+		ResourceAccessPipelines,
+		OutDynamicGeometryScratchBuffer);
+
+	if (FRayTracingScene::IsTracingFeedbackFrozen())
+	{
+		// Shown in every view mode, since a frozen set silently keeps skipping the same dynamic updates.
+		SceneRenderer.OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter) -> void
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "RayTracingFeedbackFrozen",
+					"Ray tracing feedback is frozen.");
+				ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
+			});
+	}
+
+	{
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
+
+		RayTracingScene.Update(GraphBuilder, SceneUniforms, &Scene.GPUScene, ComputePassFlags);
+		RayTracingScene.Build(GraphBuilder, ComputePassFlags | ERDGPassFlags::NeverCull, OutDynamicGeometryScratchBuffer);
+	}
+
+	GraphBuilder.AddDispatchHint();
+}
+
+void FRayTracingSceneExtension::SetupRenderingData(
+	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	RayTracing::FGatherInstancesTaskData& RayTracingGatherInstancesTaskData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtension::SetupRenderingData);
+
+	RDG_GPU_MASK_SCOPE(GraphBuilder, GRayTracingMultiGpuTLASMask ? GraphBuilder.RHICmdList.GetGPUMask() : FRHIGPUMask::All());
+
+	TArray<FViewInfo>& Views = SceneRenderer.Views;
+	const FViewFamilyInfo& ViewFamily = SceneRenderer.ViewFamily;
+	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
+
+	bool bAnyInlineHardwareRayTracingPassEnabled = false;
+
+	for (const TSharedRef<ISceneViewExtension, ESPMode::ThreadSafe>& ViewExtension : ViewFamily.ViewExtensions)
+	{
+		if (EnumHasAnyFlags(ViewExtension->GetFlags(), ESceneViewExtensionFlags::RequiresHardwareInlineRayTracing))
+		{
+			bAnyInlineHardwareRayTracingPassEnabled = true;
+		}
+	}
+
+	for (FViewInfo& View : Views)
+	{
+		if (View.bHasAnyRayTracingPass)
+		{
+			LumenHardwareRayTracing::SetupUniformBuffer(View);
+		}
+
+		if (Lumen::AnyLumenHardwareRayTracingPassEnabled(&Scene, View)
+			|| MegaLights::UseHardwareRayTracing(ViewFamily)
+			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily)
+			|| LumenPT::IsEnabled(ViewFamily)
+			|| LumenWorldCache::IsEnabled(ViewFamily))
+		{
+			bAnyInlineHardwareRayTracingPassEnabled = true;
+		}
+	}
+
+	const bool bShouldRenderNanite = SceneRenderer.ShouldRenderNanite();
+
+	SceneRenderer.GetSceneExtensionRenderer<FNaniteRayTracingSceneExtensionRenderer>().UpdateUniformBuffer(GraphBuilder, bShouldRenderNanite);
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingDynamicBindings);
+		RayTracing::WaitForDynamicBindings(RayTracingGatherInstancesTaskData);
+	}
+
+	bool bIsUsingFallbackRTPSO = false;
+	SetupPipelineStatesAndSBT(GraphBuilder, SceneRenderer, LumenFrameTemporaries, bAnyInlineHardwareRayTracingPassEnabled, bIsUsingFallbackRTPSO);
+
+	{
+		SCOPE_CYCLE_COUNTER(STAT_WaitRayTracingVisibleShaderBindingsFinalizeTask);
+		RayTracing::FinishGatherVisibleShaderBindings(RayTracingGatherInstancesTaskData);
+	}
+
+	TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings = RayTracing::GetVisibleShaderBindings(RayTracingGatherInstancesTaskData);
+	FRayTracingShaderBindingDataOneFrameArray& DirtyPersistentRayTracingShaderBindings = GraphBuilder.AllocArray<FRayTracingShaderBindingData>();
+
+	bool bRequireBindingsUpdate = false;
+
+	for (const FViewInfo& View : Views)
+	{
+		bRequireBindingsUpdate |= View.MaterialRayTracingData.ShaderBindingTable || (RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE);
+	}
+
+	if (bRequireBindingsUpdate)
+	{
+		const bool bForceAllDirty = bIsUsingFallbackRTPSO;
+		DirtyPersistentRayTracingShaderBindings = RayTracingSBT.GetDirtyBindings(VisibleRayTracingShaderBindings, bForceAllDirty);
+	}
+
+	FRDGBufferRef LumenHardwareRayTracingHitDataBuffer = nullptr;
+	if (bAnyInlineHardwareRayTracingPassEnabled)
+	{
+		LumenHardwareRayTracingHitDataBuffer = SceneRenderer.GetSceneExtensionRenderer<FLumenSceneRenderer>().SetupHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
+	}
+
+	FRDGPassRef SharedRayTracingBindingsPass = nullptr;
+	FSceneRenderingBulkObjectAllocator& Allocator = SceneRenderer.Allocator;
+
+	for (FViewInfo& View : Views)
+	{
+		View.LumenHardwareRayTracingHitDataBuffer = LumenHardwareRayTracingHitDataBuffer;
+
+		if (!View.bOwnsShaderBindingTables)
+		{
+			View.RayTracingBindingsPass = SharedRayTracingBindingsPass;
+			continue;
+		}
+
+		if (View.MaterialRayTracingData.ShaderBindingTable)
+		{
+			RayTracing::SetupMaterialHitGroupBindings(
+				GraphBuilder,
+				SceneRenderer,
+				*this,
+				View,
+				View.bTransientShaderBindingTables ? VisibleRayTracingShaderBindings : DirtyPersistentRayTracingShaderBindings);
+		}
+
+		FSetRayTracingBindingsPassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
+		PassParams->Scene = SceneRenderer.GetSceneUniformBufferRef(GraphBuilder);
+		PassParams->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
+
+		const FPathTracingLightFunctionMap* PathTracingLightFunctionMap = bIsPathTracing ? GetPathTracingLightFunctionMap(GraphBuilder) : nullptr;
+		View.RayTracingBindingsPass = GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindings"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			[RenderScene = &Scene, &Allocator, PassParams, bIsPathTracing, &View, PathTracingLightFunctionMap](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindings);
+
+				check(View.MaterialRayTracingData.PipelineState || View.MaterialRayTracingData.MaterialBindings.Num() == 0);
+
+				if (View.MaterialRayTracingData.PipelineState && (View.MaterialRayTracingData.MaterialBindings.Num() || View.MaterialRayTracingData.CallableBindings.Num()))
+				{
+					SetRayTracingShaderBindings(RHICmdList, Allocator, View.MaterialRayTracingData);
+
+					if (bIsPathTracing)
+					{
+						PathTracing::SetupDefaultMissShader(RHICmdList, View);
+						BindLightFunctionShadersPathTracing(RHICmdList, RenderScene, PathTracingLightFunctionMap, View, PassParams->Scene->GetRHI());
+					}
+					else
+					{
+						RayTracing::SetupDefaultMissShader(RHICmdList, View);
+					}
+
+					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
+				}
+				else if (View.MaterialRayTracingData.ShaderBindingTable && !View.bTransientShaderBindingTables)
+				{
+					// Persistent records go stale when a geometry they bind takes over other resources (compaction, streaming) without any binding of this frame changing.
+					// The commit rebinds them, and is a no-op when nothing is stale.
+					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
+				}
+			});
+
+		if (!View.bTransientShaderBindingTables && View.MaterialRayTracingData.ShaderBindingTable)
+		{
+			SharedRayTracingBindingsPass = View.RayTracingBindingsPass;
+		}
+	}
+
+	if (!bIsPathTracing && (RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE))
+	{
+		FViewInfo::FRayTracingData* InlineRayTracingData = GraphBuilder.AllocObject<FViewInfo::FRayTracingData>();
+		InlineRayTracingData->ShaderBindingTable = RayTracingSBT.GetPersistentSBT(RayTracingPersistentSBTState.InlineSBT.ID);
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtension::SetupInlineHardwareRaytracingHitGroupBindings);
+
+			const uint32 ShaderSlotsPerSegment = RayTracingSBT.GetNumShaderSlotsPerSegment();
+			AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, DirtyPersistentRayTracingShaderBindings, InlineRayTracingData->MaterialBindings,
+				[ShaderSlotsPerSegment, &RayTracingMeshCommands = CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
+				{
+					const FRayTracingMeshCommand& MeshCommand = RTShaderBindingData.GetRayTracingMeshCommand(RayTracingMeshCommands);
+
+					for (uint32 SlotIndex = 0; SlotIndex < ShaderSlotsPerSegment; ++SlotIndex)
+					{
+						FRayTracingLocalShaderBindings& Binding = BindingWriter->AddWithExternalParameters();
+						Binding.RecordIndex = RTShaderBindingData.SBTRecordIndex + SlotIndex;
+						Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
+						Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
+						Binding.BindingType = RTShaderBindingData.BindingType;
+						Binding.UserData = 0;
+					}
+				});
+		}
+
+		{
+			FSetRayTracingBindingsInlinePassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsInlinePassParams>();
+			PassParams->InlineRayTracingBindingDataBuffer = RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, RayTracingPersistentSBTState.InlineSBT.ID);
+
+			GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindingsInline"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+				[PassParams, &Allocator, InlineRayTracingData](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindingsInline);
+
+					SetRayTracingShaderBindings(RHICmdList, Allocator, *InlineRayTracingData);
+
+					RHICmdList.CommitShaderBindingTable(InlineRayTracingData->ShaderBindingTable, PassParams->InlineRayTracingBindingDataBuffer->GetRHI());
+				});
+		}
+	}
+
+	GraphBuilder.AddPass(RDG_EVENT_NAME("UnlockStaticSBTAllocations"), ERDGPassFlags::NeverCull,
+		[&SBT = RayTracingSBT](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			SBT.ResetStaticAllocationLock();
+		}
+	);
 }
 
 #endif // RHI_RAYTRACING

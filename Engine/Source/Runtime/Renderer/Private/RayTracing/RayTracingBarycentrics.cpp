@@ -15,6 +15,7 @@
 #include "ScenePrivate.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracing.h"
 #include "Nanite/NaniteRayTracing.h"
 
@@ -194,7 +195,9 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 
 	FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
 
-	FShaderBindingTableRHIRef SBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize());
+	const FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
+	const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSceneExtension.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize()));
+	FRHIShaderBindingTable* SBT = TransientSBT->GetReference();
 	   
 	FRayTracingBarycentricsRGS::FParameters* RayGenParameters = GraphBuilder.AllocParameters<FRayTracingBarycentricsRGS::FParameters>();
 

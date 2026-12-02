@@ -8,6 +8,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "RayTracingDefinitions.h"
 #include "RayTracingMaterialHitShaders.h"
+#include "RayTracingSceneExtension.h"
 #include "RayTracingShaderBindingLayout.h"
 #include "RayTracingTypes.h"
 #include "RHIDefinitions.h"
@@ -653,12 +654,13 @@ TRDGUniformBufferRef<FRayTracingDecals> CreateRayTracingDecalData(FRDGBuilder& G
 	DecalRecordsParameters->Records = OutParameters->Records;
 	FRHIUniformBuffer* DecalRecordsUniformBuffer = GraphBuilder.ConvertToExternalUniformBuffer(GraphBuilder.CreateUniformBuffer(DecalRecordsParameters));
 
+	FRayTracingSceneExtension& RayTracingSceneExtension = Scene.GetExtension<FRayTracingSceneExtension>();
 	for (int32 Slot = 0; Slot < DecalList.Materials.Num(); ++Slot)
 	{
 		FRayTracingDecalList::FMaterialSlot const& MaterialSlot = DecalList.Materials[Slot];
 		TShaderRef<FRayTracingDecalMaterialShader> CallableShader = MaterialSlot.Material->GetRenderingThreadShaderMap()->GetShader<FRayTracingDecalMaterialShader>();
 
-		FRayTracingShaderCommand& Command = Scene.RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
+		FRayTracingShaderCommand& Command = RayTracingSceneExtension.RayTracingSBT.CallableCommands.AddDefaulted_GetRef();
 		Command.SetShader(CallableShader);
 		Command.SlotInScene = BaseCallableSlotIndex + Slot;
 

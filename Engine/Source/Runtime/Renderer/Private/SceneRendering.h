@@ -2523,7 +2523,6 @@ public:
 	}
 
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForInitViews;
-	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForRayTracing;
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForShadows;
 
 	bool IsRenderingStereo() const

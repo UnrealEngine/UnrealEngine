@@ -17,6 +17,7 @@
 
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "Nanite/NaniteRayTracing.h"
 
 #endif // RHI_RAYTRACING
@@ -171,7 +172,7 @@ void RenderHardwareRayTracingShortRangeAO(
 	const int32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 	const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenShortRangeAOHairStrandsVoxelTrace > 0;
 	const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-	const FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
+	const FRayTracingShaderBindingTable& RayTracingSBT = Scene->GetExtension<FRayTracingSceneExtension>().RayTracingSBT;
 	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 	const uint32 MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, ShaderPlatform);

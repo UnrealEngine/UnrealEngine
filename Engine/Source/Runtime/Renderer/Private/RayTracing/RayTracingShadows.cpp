@@ -21,6 +21,7 @@
 #include "RaytracingOptions.h"
 #include "BuiltInRayTracingShaders.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "SceneTextureParameters.h"
 #include "RayTracingDefinitions.h"
@@ -581,7 +582,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 				Initializer.SetMissShaderTable(MissGroupTable);
 
 				Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
-				const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(Scene->RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize()));
+				FRayTracingSceneExtension& RayTracingSceneExtension = Scene->GetExtension<FRayTracingSceneExtension>();
+				const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSceneExtension.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize()));
 				SBT = TransientSBT->GetReference();
 			}
 

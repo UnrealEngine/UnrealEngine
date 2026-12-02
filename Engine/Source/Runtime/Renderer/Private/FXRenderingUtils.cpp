@@ -17,6 +17,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "PrimitiveSceneProxy.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "RayTracing/RayTracingSceneExtension.h"
 #include "RenderGraphBuilder.h"
 #include "RendererUtils.h"
 #include "RenderResource.h"
@@ -349,10 +350,13 @@ bool UE::FXRenderingUtils::RayTracing::SetupSceneParameters(FRDGBuilder& GraphBu
 	OutParameters.NaniteRayTracing = Nanite::GetPublicRayTracingUniformBuffer(GraphBuilder);
 	OutParameters.TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 
-	const FRayTracingPersistentShaderBindingTableID InlineSBTID = Scene->RayTracingPersistentSBTState.InlineSBT.ID;
-	if (InlineSBTID != INDEX_NONE)
+	if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
 	{
-		OutParameters.RayTracingSceneMetadata = GraphBuilder.CreateSRV(Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+		const FRayTracingPersistentShaderBindingTableID InlineSBTID = RayTracingSceneExtension->RayTracingPersistentSBTState.InlineSBT.ID;
+		if (InlineSBTID != INDEX_NONE)
+		{
+			OutParameters.RayTracingSceneMetadata = GraphBuilder.CreateSRV(RayTracingSceneExtension->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+		}
 	}
 
 	return true;
@@ -378,7 +382,10 @@ bool UE::FXRenderingUtils::RayTracing::HasInlineRayTracingBindingDataBuffer(cons
 #if RHI_RAYTRACING
 	if (const FScene* Scene = InScene.GetRenderScene())
 	{
-		return Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE;
+		if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
+		{
+			return RayTracingSceneExtension->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE;
+		}
 	}
 #endif // RHI_RAYTRACING
 
@@ -401,25 +408,31 @@ FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const 
 
 FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(const FSceneInterface& InScene)
 {
-	FRHIShaderResourceView *InlineRayTracingBindingDataBufferSRV = nullptr;
 	if (const FScene* Scene = InScene.GetRenderScene())
 	{
-		InlineRayTracingBindingDataBufferSRV = Scene->RayTracingSBT.GetPersistentInlineBindingDataBufferSRV(Scene->RayTracingPersistentSBTState.InlineSBT.ID);
-
+		if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
+		{
+			return RayTracingSceneExtension->RayTracingSBT.GetPersistentInlineBindingDataBufferSRV(RayTracingSceneExtension->RayTracingPersistentSBTState.InlineSBT.ID);
+		}
 	}
-	return InlineRayTracingBindingDataBufferSRV;
+
+	return nullptr;
 }
 
 FRDGBufferSRVRef UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& InScene)
 {
 	if (const FScene* Scene = InScene.GetRenderScene())
 	{
-		const FRayTracingPersistentShaderBindingTableID InlineSBTID = Scene->RayTracingPersistentSBTState.InlineSBT.ID;
-		if (InlineSBTID != INDEX_NONE)
+		if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
 		{
-			return GraphBuilder.CreateSRV(Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+			const FRayTracingPersistentShaderBindingTableID InlineSBTID = RayTracingSceneExtension->RayTracingPersistentSBTState.InlineSBT.ID;
+			if (InlineSBTID != INDEX_NONE)
+			{
+				return GraphBuilder.CreateSRV(RayTracingSceneExtension->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+			}
 		}
 	}
+
 	return nullptr;
 }
 
@@ -450,7 +463,10 @@ FShaderBindingTableRHIRef UE::FXRenderingUtils::RayTracing::CreateShaderBindingT
 {
 	if (const FScene* Scene = InScene->GetRenderScene())
 	{
-		return Scene->RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, LocalBindingDataSize);
+		if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
+		{
+			return RayTracingSceneExtension->RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, LocalBindingDataSize);
+		}
 	}
 
 	return nullptr;
@@ -465,7 +481,10 @@ const FRayTracingMeshCommandStorage* UE::FXRenderingUtils::RayTracing::GetRayTra
 {
 	if (const FScene* Scene = InScene->GetRenderScene())
 	{
-		return &Scene->CachedRayTracingMeshCommands;
+		if (const FRayTracingSceneExtension* RayTracingSceneExtension = Scene->GetExtensionPtr<FRayTracingSceneExtension>())
+		{
+			return &RayTracingSceneExtension->CachedRayTracingMeshCommands;
+		}
 	}
 
 	return nullptr;

@@ -330,4 +330,24 @@ void AddRayTracingLocalShaderBindingWriterTasks(
 
 void SetRayTracingShaderBindings(FRHICommandList& RHICmdList, FSceneRenderingBulkObjectAllocator& Allocator, FViewInfo::FRayTracingData& RayTracingData);
 
+class FRayTracingSceneExtension;
+
+namespace RayTracing
+{
+	void CreateMaterialPipeline(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		FRayTracingSceneExtension& RayTracingSceneExtension,
+		const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable,
+		uint32& OutMaxLocalBindingDataSize,
+		bool& bOutIsUsingFallbackRTPSO);
+
+	void SetupMaterialHitGroupBindings(
+		FRDGBuilder& GraphBuilder,
+		FSceneRenderer& SceneRenderer,
+		FRayTracingSceneExtension& RayTracingSceneExtension,
+		FViewInfo& View,
+		TConstArrayView<FRayTracingShaderBindingData> RayTracingShaderBindings);
+}
+
 #endif // RHI_RAYTRACING
