@@ -731,27 +731,62 @@ bool ParseIntLiteral(const CUTF8String& String,
     return true;
 }
 
-AUTORTFM_DISABLE bool
-ParseExpectedErrorIntLiterals(const Verse::Vst::Macro& MacroNode,
-                              const CUTF8String& MacroName,
-                              const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ErrorNodes,
-                              TArray<uint16_t>& OutExpectedErrorCodes,
-                              const SBuildContext& BuildContext)
+// The parenthesized clause of an error assert: the codes of the glitches the snippet must get, in order, or `_` for
+// any glitches.
+struct SExpectedErrorCodes
 {
-    // Require that there's at least one literal integer error code.
+    // Set by `(_)`: the snippet must get at least one glitch, whatever the codes. An absent list is a harness error
+    // rather than this, and so is an empty one, because an empty list means "no glitches" on assert_link_valid.
+    bool bAnyGlitches{false};
+    TArray<uint16_t> Codes;
+};
+
+AUTORTFM_DISABLE bool IsCodesWildcard(const Verse::Vst::TNodeRef<Verse::Vst::Node>& ErrorNode)
+{
+    if (!ErrorNode->IsA<Verse::Vst::Identifier>())
+    {
+        return false;
+    }
+    const Verse::Vst::Identifier& Identifier = ErrorNode->As<Verse::Vst::Identifier>();
+    return !Identifier.IsQualified() && Identifier.GetSourceText() == "_";
+}
+
+AUTORTFM_DISABLE bool ParseExpectedErrorCodes(const Verse::Vst::Macro& MacroNode,
+                                              const CUTF8String& MacroName,
+                                              const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ErrorNodes,
+                                              SExpectedErrorCodes& OutExpectedErrorCodes,
+                                              const SBuildContext& BuildContext)
+{
+    // Require that there's at least one literal integer error code, or `_`.
     if (ErrorNodes.IsEmpty())
     {
         BuildContext._Diagnostics->AppendGlitch(
-            SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                          CUTF8String("%s's parentheses must contain at least 1 error code.", MacroName.AsCString())),
+            SGlitchResult(
+                EDiagnostic::ErrSemantic_Internal,
+                CUTF8String("%s's parentheses must contain at least 1 error code, or `_`.", MacroName.AsCString())),
             SGlitchLocus(&MacroNode));
         return false;
+    }
+
+    if (ErrorNodes.Num() == 1 && IsCodesWildcard(ErrorNodes[0]))
+    {
+        OutExpectedErrorCodes.bAnyGlitches = true;
+        return true;
     }
 
     bool bResult = true;
     for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& ErrorNode : ErrorNodes)
     {
-        if (!ErrorNode->IsA<Verse::Vst::IntLiteral>())
+        if (IsCodesWildcard(ErrorNode))
+        {
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                              CUTF8String("%s's `_` stands for the whole code list and cannot appear beside codes.",
+                                          MacroName.AsCString())),
+                SGlitchLocus(&*ErrorNode));
+            bResult = false;
+        }
+        else if (!ErrorNode->IsA<Verse::Vst::IntLiteral>())
         {
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrSemantic_Internal, "expected integer literal"),
@@ -775,7 +810,7 @@ ParseExpectedErrorIntLiterals(const Verse::Vst::Macro& MacroNode,
                     SGlitchLocus(&MacroNode));
                 bResult = false;
             }
-            OutExpectedErrorCodes.Add(ExpectedErrorCode);
+            OutExpectedErrorCodes.Codes.Add(ExpectedErrorCode);
         }
     }
 
@@ -2661,105 +2696,87 @@ AUTORTFM_DISABLE void ProcessAssertValidSyntax(const Verse::Vst::Macro& MacroNod
         MacroNode.Whence(), "assert_valid_syntax", bSucceeded, BuildContext._Diagnostics->GetGlitches());
 }
 
+AUTORTFM_DISABLE CUTF8String CodesToString(const TArray<uint16_t>& Codes)
+{
+    CUTF8StringBuilder Builder;
+    for (int32_t Index = 0; Index < Codes.Num(); ++Index)
+    {
+        if (Index != 0)
+        {
+            Builder.Append(", ");
+        }
+        Builder.AppendFormat("%u", Codes[Index]);
+    }
+    return Builder.MoveToString();
+}
+
+// Checks the glitches of an error assert against its code list: the same codes in the same order, or for `_`, at least
+// one glitch.
 AUTORTFM_DISABLE void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
                                               const char* MacroName,
-                                              const TArray<uint16_t>& ExpectedErrorCodes,
-                                              bool bSucceeded,
+                                              const SExpectedErrorCodes& Expected,
                                               const TSRefArray<SGlitch>& Glitches)
 {
-    // Check that the build failed.
-    if (bSucceeded && Glitches.Num() == 0 && ExpectedErrorCodes.Num() != 0)
+    TArray<uint16_t> ActualCodes;
+    for (const TSRef<SGlitch>& Glitch : Glitches)
     {
-        ReportError(AssertLocus,
-                    CUTF8String("%s expected compile glitch%s, but no glitches were found.",
-                                MacroName,
-                                Glitches.Num() > 1 ? "es" : "")
-                        .AsCString());
-        ++GState.NumErrors;
+        ActualCodes.Add(Glitch->_Result.GetInfo().ReferenceCode);
+    }
+
+    if (Expected.bAnyGlitches ? !Glitches.IsEmpty() : ActualCodes == Expected.Codes)
+    {
+        return;
+    }
+
+    // A failure reads "<macro> expected <Expectation>, but <Outcome>", followed by the glitches it got.
+    CUTF8String Expectation;
+    if (Expected.bAnyGlitches)
+    {
+        Expectation = CUTF8String("at least one glitch");
+    }
+    else if (Expected.Codes.IsEmpty())
+    {
+        Expectation = CUTF8String("no glitches");
     }
     else
     {
-        // Check that the build failed with the expected error codes.
-        bool bHasExpectedErrorCodes = true;
-        bool bDivider = false;
-
-        if (ExpectedErrorCodes.Num() != Glitches.Num())
-        {
-            bHasExpectedErrorCodes = false;
-        }
-        else
-        {
-            for (int32_t GlitchIndex = 0; GlitchIndex < Glitches.Num(); ++GlitchIndex)
-            {
-                if (Glitches[GlitchIndex]->_Result.GetInfo().ReferenceCode != ExpectedErrorCodes[GlitchIndex])
-                {
-                    bHasExpectedErrorCodes = false;
-                }
-            }
-        }
-
-        if (!bHasExpectedErrorCodes)
-        {
-            CUTF8StringBuilder ActualErrorCodeStringBuilder;
-            for (int32_t ActualErrorIndex = 0; ActualErrorIndex < Glitches.Num(); ++ActualErrorIndex)
-            {
-                if (ActualErrorIndex != 0)
-                {
-                    ActualErrorCodeStringBuilder.Append(", ");
-                }
-                ActualErrorCodeStringBuilder.AppendFormat("%u",
-                                                          Glitches[ActualErrorIndex]->_Result.GetInfo().ReferenceCode);
-            }
-            if (ExpectedErrorCodes.IsEmpty())
-            {
-                ReportError(AssertLocus,
-                            CUTF8String("%s expected no glitches, but got %i glitch%s (%s):",
-                                        MacroName,
-                                        Glitches.Num(),
-                                        Glitches.Num() == 1 ? "" : "es",
-                                        ActualErrorCodeStringBuilder.AsCString())
-                                .AsCString());
-            }
-            else
-            {
-                CUTF8StringBuilder ExpectedErrorCodeStringBuilder;
-                for (int32_t ExpectedErrorIndex = 0; ExpectedErrorIndex < ExpectedErrorCodes.Num();
-                     ++ExpectedErrorIndex)
-                {
-                    if (ExpectedErrorIndex != 0)
-                    {
-                        ExpectedErrorCodeStringBuilder.Append(", ");
-                    }
-                    ExpectedErrorCodeStringBuilder.AppendFormat("%u", ExpectedErrorCodes[ExpectedErrorIndex]);
-                }
-                ReportError(AssertLocus,
-                            CUTF8String("%s expected glitch%s (%s) but got %i different glitch%s (%s):",
-                                        MacroName,
-                                        ExpectedErrorCodes.Num() == 1 ? "" : "es",
-                                        ExpectedErrorCodeStringBuilder.AsCString(),
-                                        Glitches.Num(),
-                                        Glitches.Num() == 1 ? "" : "es",
-                                        ActualErrorCodeStringBuilder.AsCString())
-                                .AsCString());
-            }
-            for (const TSRef<SGlitch>& Glitch : Glitches)
-            {
-                ReportGlitch(Glitch);
-            }
-            bDivider = true;
-            ++GState.NumErrors;
-        }
-
-        // Add a divider
-        if (bDivider)
-        {
-            AlwaysLog("  ----------");
-        }
+        Expectation = CUTF8String(
+            "glitch%s (%s)", Expected.Codes.Num() == 1 ? "" : "es", CodesToString(Expected.Codes).AsCString());
     }
+
+    CUTF8String Outcome;
+    if (Glitches.IsEmpty())
+    {
+        Outcome = CUTF8String("no glitches were found.");
+    }
+    else
+    {
+        Outcome = CUTF8String("got %i glitch%s (%s):",
+                              Glitches.Num(),
+                              Glitches.Num() == 1 ? "" : "es",
+                              CodesToString(ActualCodes).AsCString());
+    }
+
+    ReportError(AssertLocus,
+                CUTF8String("%s%s expected %s, but %s",
+                            MacroName,
+                            Expected.bAnyGlitches ? "(_)" : "",
+                            Expectation.AsCString(),
+                            Outcome.AsCString())
+                    .AsCString());
+    for (const TSRef<SGlitch>& Glitch : Glitches)
+    {
+        ReportGlitch(Glitch);
+    }
+    if (!Glitches.IsEmpty())
+    {
+        AlwaysLog("  ----------");
+    }
+    ++GState.NumErrors;
 }
 
 AUTORTFM_DISABLE void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNode,
-                                               const TArray<uint16_t>& ExpectedErrorCodes,
+                                               const SExpectedErrorCodes& ExpectedErrorCodes,
                                                const CUTF8String& MalformedSource)
 {
     SBuildManagerParams BuildManagerParams;
@@ -2771,56 +2788,54 @@ AUTORTFM_DISABLE void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNod
 
     // Run the parser on the invalid source code.
     SBuildContext BuildContext;
-    const ECompilerResult CompilerResult = PBM->ParseSnippet(Snippet, MalformedSource, BuildContext);
-    const bool bSucceeded = IsCompilerResultSuccess(CompilerResult);
+    PBM->ParseSnippet(Snippet, MalformedSource, BuildContext);
 
     // Process the parser results.
-    ProcessAssertBuildError(MacroNode.Whence(),
-                            "assert_syntax_error",
-                            ExpectedErrorCodes,
-                            bSucceeded,
-                            BuildContext._Diagnostics->GetGlitches());
+    ProcessAssertBuildError(
+        MacroNode.Whence(), "assert_syntax_error", ExpectedErrorCodes, BuildContext._Diagnostics->GetGlitches());
 }
 
 AUTORTFM_DISABLE void ProcessAssertSemanticError(const Verse::SLocus& AssertLocus,
-                                                 const TArray<uint16_t>& ExpectedErrorCodes,
+                                                 const SExpectedErrorCodes& ExpectedErrorCodes,
                                                  const SAssertValidOrInvalidAttributes& Attributes,
                                                  const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
     BuildContext._Params._Dialect = GState.Dialect;
-    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+    AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::SemanticAnalysis);
 
     ProcessAssertBuildError(
-        AssertLocus, "assert_semantic_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+        AssertLocus, "assert_semantic_error", ExpectedErrorCodes, BuildContext._Diagnostics->GetGlitches());
 }
 
 AUTORTFM_DISABLE void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
-                                           const TArray<uint16_t>& ExpectedErrorCodes,
+                                           const SExpectedErrorCodes& ExpectedErrorCodes,
                                            const SAssertValidOrInvalidAttributes& Attributes,
                                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     BuildContext._Params._Dialect = GState.Dialect;
-    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+    AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::Ir);
 
     ProcessAssertBuildError(
-        AssertLocus, "assert_ir_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+        AssertLocus, "assert_ir_error", ExpectedErrorCodes, BuildContext._Diagnostics->GetGlitches());
 }
 
 AUTORTFM_DISABLE void ProcessAssertLink(const Verse::SLocus& AssertLocus,
                                         const char* MacroName,
-                                        const TArray<uint16_t>& ExpectedErrorCodes,
+                                        const SExpectedErrorCodes& ExpectedErrorCodes,
                                         const SAssertValidOrInvalidAttributes& Attributes,
                                         const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     BuildContext._Params._Dialect = GState.Dialect;
+    // `_` admits a runtime error while evaluating a global, as a list naming ErrAssembler_RuntimeError does.
     const bool bExpectRuntimeError =
-        ExpectedErrorCodes.Contains(GetDiagnosticInfo(EDiagnostic::ErrAssembler_RuntimeError).ReferenceCode);
+        ExpectedErrorCodes.bAnyGlitches ||
+        ExpectedErrorCodes.Codes.Contains(GetDiagnosticInfo(EDiagnostic::ErrAssembler_RuntimeError).ReferenceCode);
     TGuardValue<bool> ExpectRuntimeErrorScope(GState.bExpectRuntimeError, bExpectRuntimeError);
 
 #if !NO_LOGGING
@@ -2830,11 +2845,10 @@ AUTORTFM_DISABLE void ProcessAssertLink(const Verse::SLocus& AssertLocus,
     }
 #endif
 
-    const bool bSucceeded = AnalyzeAssertValidOrInvalid(
+    AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::Link);
 
-    ProcessAssertBuildError(
-        AssertLocus, MacroName, ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
+    ProcessAssertBuildError(AssertLocus, MacroName, ExpectedErrorCodes, BuildContext._Diagnostics->GetGlitches());
 
 #if !NO_LOGGING
     if (bExpectRuntimeError)
@@ -5804,13 +5818,13 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     else
                     {
                         // For other error type, the 'of' clause must contain a list of integers representing
-                        // Verse error codes.
-                        TArray<uint16_t> ExpectedErrorCodes;
-                        if (ParseExpectedErrorIntLiterals(MacroNode,
-                                                          MacroName,
-                                                          MacroNode.GetClause(0)->GetChildren(),
-                                                          ExpectedErrorCodes,
-                                                          BuildContext))
+                        // Verse error codes, or `_` alone.
+                        SExpectedErrorCodes ExpectedErrorCodes;
+                        if (ParseExpectedErrorCodes(MacroNode,
+                                                    MacroName,
+                                                    MacroNode.GetClause(0)->GetChildren(),
+                                                    ExpectedErrorCodes,
+                                                    BuildContext))
                         {
                             if (MacroName == "assert_semantic_error")
                             {
