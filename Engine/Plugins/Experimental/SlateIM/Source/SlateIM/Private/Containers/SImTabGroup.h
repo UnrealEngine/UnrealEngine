@@ -51,8 +51,43 @@ public:
 	UE_API TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
 	UE_API TSharedPtr<SDockTab> ReuseTab(const FTabId& TabId) const;
 
-	/** Tab of this group with this id, wherever it is in the group's children */
-	UE_API TSharedPtr<SImTab> FindTab(const FName& TabId) const;
+	/** @return The tab widget drawn with this id in this group, or null if the group has no tab with this id. */
+	UE_API TSharedPtr<SImTab> FindTab(FName TabId) const;
+
+	/**
+	 * Marks the tab as drawn this frame. Tabs not drawn in a frame are removed in FinalizeTabGroup.
+	 * @return false if the tab was already drawn this frame (duplicate tab id), true otherwise.
+	 */
+	UE_API bool BeginTabDraw(FName TabId);
+
+	/** @return true if the user closed this tab and it was not reopened since. */
+	UE_API bool IsTabClosedByUser(FName TabId) const;
+
+	/**
+	 * Puts back a tab the user closed: next to a live tab of its declared stack (or of the group) as the foreground tab, else by a restore of the declared layout.
+	 * @return true if the tab was closed by the user and is now reopened.
+	 */
+	UE_API bool ReopenTab(FName TabId);
+
+	/** Called when the user closes a closable tab of this group. Programmatic closes of removed tabs are ignored. */
+	UE_API void HandleTabClosed(TSharedRef<SDockTab> ClosedTab);
+
+	/** @return A hidden tab, not in the layout, that receives the content of a tab drawn twice in one frame. */
+	UE_API TSharedRef<SImTab> GetDuplicateTabSink();
+
+	/** Has the duplicate tab id error been reported for this group. Used to report it once. */
+	bool HasReportedDuplicateTabId() const
+	{
+		return bReportedDuplicateTabId;
+	}
+
+	void SetReportedDuplicateTabId()
+	{
+		bReportedDuplicateTabId = true;
+	}
+
+	/** @return The tab manager of this group. Used by tests. */
+	UE_API TSharedPtr<FTabManager> GetTabManager() const;
 
 private:
 	/** Closes the tab, removes it from the declared layout and releases it */
@@ -61,12 +96,25 @@ private:
 	/** Inserts the tab in the live layout next to a live tab of its declared stack, or of the group. Returns false if there is no live tab. */
 	bool InsertTabInLiveLayout(const FName& TabId);
 
+	/** @return true if the tab is in the live layout: it has a parent and the user did not close it */
 	bool IsTabLive(const FName& TabId) const;
 
 	struct FImTab
 	{
-		FName TabId = NAME_None;
+		/** The tab widget for this id. BeginTab and the tab spawner reuse it. */
 		TSharedPtr<SImTab> TabWidget;
+
+		/** The layout stack that holds this tab */
+		TWeakPtr<FTabManager::FStack> Stack;
+
+		/** Set when the tab is drawn this frame. A tab not drawn in a frame is removed in FinalizeTabGroup. */
+		bool bDrawnThisFrame = false;
+
+		/** Set when the tab id is drawn and was not in the group: FinalizeTabGroup inserts it in the live layout */
+		bool bAddedThisFrame = false;
+
+		/** Set when the user closed the tab. The tab stays closed while it is drawn every frame. */
+		bool bClosedByUser = false;
 	};
 	struct FImTabLayoutNode
 	{
@@ -76,13 +124,14 @@ private:
 	TSharedPtr<FTabManager> TabManager;
 	TSharedPtr<FTabManager::FLayout> TabLayout;
 	TArray<FImTabLayoutNode> WorkingLayoutNodeStack;
-	TArray<FImTab> Tabs;
 
-	/** Tabs of the group by id, to reuse a tab when its position changes */
-	TMap<FName, TSharedPtr<SImTab>> TabsById;
+	/** Tabs of the group by id: the only tab state. A tab keeps its widget and its place in the user's layout when its position changes */
+	TMap<FName, FImTab> TabsById;
 
-	/** Tab ids of the last update, to find the tabs added and removed */
-	TArray<FName> PreviousTabIds;
+	/** Tabs in draw order. Only a slot view for GetChild and GetNumChildren; TabsById owns the tab state. */
+	TArray<TSharedPtr<SImTab>> Tabs;
+
+	TSharedPtr<SImTab> DuplicateTabSink;
 
 	FName TabGroupId = NAME_None;
 	float CurrentSizeCoefficient = 1.f;
@@ -92,6 +141,8 @@ private:
 
 	/** Whether the declared layout was restored once: tabs are then added to and removed from the live layout, which the user may have changed */
 	bool bHasRestoredLayout = false;
+
+	bool bReportedDuplicateTabId = false;
 };
 
 #undef UE_API

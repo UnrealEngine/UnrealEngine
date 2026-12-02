@@ -5,6 +5,7 @@
 #include "Containers/SImContextMenuAnchor.h"
 #include "Containers/SImStackBox.h"
 #include "Containers/SImTab.h"
+#include "Containers/SImTabGroup.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/App.h"
 #include "Roots/ISlateIMRoot.h"
@@ -76,6 +77,12 @@ namespace SlateIM
 				{
 					if (TSharedPtr<SImTab> Tab = WeakTabPtr->Pin())
 					{
+						// A tab the user closed has no parent to activate in: its group puts it back in the layout instead
+						if (TSharedPtr<SImTabGroup> Group = Tab->OwnerTabGroup.Pin(); Group && Group->ReopenTab(TabId))
+						{
+							continue;
+						}
+
 						Tab->ActivateInParent(ETabActivationCause::SetDirectly);
 					}
 				}

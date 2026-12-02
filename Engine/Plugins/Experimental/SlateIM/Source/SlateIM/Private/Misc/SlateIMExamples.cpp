@@ -1658,7 +1658,7 @@ void FSlateIMTestWidget::DrawTabs()
 	SlateIM::Spacer(FVector2D(1.f, 20.f));
 	{
 		SlateIM::Text(TEXT("Dynamic Tabs"));
-		SlateIM::Text(TEXT("Dock a tab elsewhere or pull it out of the window, then show or hide another tab: it stays where you put it."));
+		SlateIM::Text(TEXT("Dock a tab elsewhere or pull it out of the window, then show or hide another tab: it stays where you put it. Closing a tab unchecks its box."));
 		SlateIM::BeginHorizontalStack();
 		for (int32 i = 0; i < UE_ARRAY_COUNT(bDynamicTabsShown); i++)
 		{
@@ -1683,11 +1683,18 @@ void FSlateIMTestWidget::DrawTabs()
 						continue;
 					}
 
-					if (SlateIM::BeginTab(*FString::Printf(TEXT("DynamicTab%d"), i), {.TabTitle = FText::Format(INVTEXT("Tab {0}"), FText::AsNumber(i + 1))}))
+					bool bOpen = true;
+					if (SlateIM::BeginTab(*FString::Printf(TEXT("DynamicTab%d"), i), {.TabTitle = FText::Format(INVTEXT("Tab {0}"), FText::AsNumber(i + 1)), .bCanClose = true}, &bOpen))
 					{
 						SlateIM::Text(FString::Printf(TEXT("Tab %d Content"), i + 1));
 					}
 					SlateIM::EndTab();
+
+					// Not drawing a closed tab next frame removes it from the group
+					if (!bOpen)
+					{
+						bDynamicTabsShown[i] = false;
+					}
 				}
 			}
 			SlateIM::EndTabStack();

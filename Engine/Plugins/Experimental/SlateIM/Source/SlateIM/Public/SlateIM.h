@@ -1388,6 +1388,22 @@ namespace SlateIM
 	SLATEIM_API bool BeginTab(const FName& TabId, const FTabParams& Params = FTabParams());
 
 	/**
+	 * Begins a Tab to contain any other content, and reports whether the user closed it.
+	 *
+	 * A closed tab stays closed: bOutOpen is false on every frame the caller keeps drawing this id.
+	 * The tab reopens after one frame with no BeginTab for this id, or after ActivateTab(TabId).
+	 * A tab that is not drawn in a frame is removed at the end of that frame.
+	 *
+	 * @param TabId Provide a tab id that is unique within the Tab Group
+	 * @param Params Additional parameters used to create the tab. Set bCanClose to show a close button.
+	 * @param bOutOpen (optional, may be null) Set to false when the user closed the tab, true otherwise.
+	 *
+	 * @return Returns true if the tab is active, false otherwise. Logic to draw the contents of the tab can be skipped when this is false.
+	 *         EndTab must still be called.
+	 */
+	SLATEIM_API bool BeginTab(const FName& TabId, const FTabParams& Params, bool* bOutOpen);
+
+	/**
 	 * Ends the current Tab. This must be called even when BeginTab returns false.
 	 */
 	SLATEIM_API void EndTab();
@@ -1397,6 +1413,7 @@ namespace SlateIM
 	 * 
 	 * To use this effectively, all tab ids should be unique. Only the first tab registered with the given id will be activated.
 	 * Can be called multiple times to activate multiple tabs in the same update.
+	 * Also reopens a tab the user closed.
 	 * @see ActivateInParent(ETabActivationCause).
 	 * 
 	 * @param TabId The tab id to activate.

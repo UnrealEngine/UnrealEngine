@@ -248,6 +248,9 @@ namespace SlateIM
 
 		/** The title to display for the tab if it should differ from the TabId. This cannot be updated after the initial creation of the tab. */
 		const FText TabTitle;
+
+		/** Shows a close button. Read only when the tab is created. */
+		const bool bCanClose = false;
 	};
 
 	// Sync with FSlateIMModalDialogParams
@@ -799,11 +802,19 @@ struct FSlateIMTabParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
 	FText TabTitle;
 
+	/**
+	 * Shows a close button. Read only when the tab is created.
+	 * Blueprint BeginTab does not report closes: a closed tab stays closed while it is drawn, and comes back after one frame in which it is not drawn.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bCanClose = false;
+
 	operator SlateIM::FTabParams() const
 	{
 		return {
 			FSlateIcon(TabIcon.StyleSetName, TabIcon.StyleName, TabIcon.SmallStyleName, TabIcon.StatusOverlayStyleName),
-			TabTitle
+			TabTitle,
+			bCanClose
 		};
 	}
 };

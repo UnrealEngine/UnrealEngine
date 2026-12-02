@@ -8,6 +8,7 @@
 #define UE_API SLATEIM_API
 
 class SImStackBox;
+class SImTabGroup;
 
 class SImTab : public SDockTab, public ISlateIMContainer
 {
@@ -45,6 +46,9 @@ public:
 	FName TabId = NAME_None;
 	FSlateIcon TabIcon;
 	FText TabTitle = FText::GetEmpty();
+
+	/** The tab group that owns this tab's state. Used by ActivateTab to reopen a tab the user closed. */
+	TWeakPtr<SImTabGroup> OwnerTabGroup;
 
 private:
 	TSharedPtr<SImStackBox> Container;
