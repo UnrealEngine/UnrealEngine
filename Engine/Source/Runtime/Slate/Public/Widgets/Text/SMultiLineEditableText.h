@@ -84,7 +84,7 @@ public:
 		, _Font()
 		, _Margin( FMargin() )
 		, _LineHeightPercentage( 1.0f )
-		, _ApplyLineHeightToBottomLine( true )
+		, _ApplyLineHeightToBottomLine( false )
 		, _Justification( ETextJustify::Left )
 		, _OnTextChanged()
 		, _OnTextCommitted()
@@ -135,7 +135,7 @@ public:
 		/** Pointer to a style of the text block, which dictates the font, color, and shadow options. */
 		SLATE_STYLE_ARGUMENT(FTextBlockStyle, TextStyle)
 
-		/** Font color and opacity (overrides Style) */
+		/** Font to use for the text (overrides Style) */
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
 
 		/** The amount of blank space left around the edges of text area. */
@@ -144,7 +144,7 @@ public:
 		/** The amount to scale each lines height by. */
 		SLATE_ATTRIBUTE(float, LineHeightPercentage)
 
-		/** The amount to scale each lines height by. */
+		/** Whether to leave extra space below the last line due to line height. Defaults to false. */
 		SLATE_ATTRIBUTE(bool, ApplyLineHeightToBottomLine)
 
 		/** How the text should be aligned with the margin. */
@@ -194,7 +194,7 @@ public:
 		/** Whether to clear keyboard focus when pressing enter to commit changes */
 		SLATE_ATTRIBUTE(bool, ClearKeyboardFocusOnCommit)
 
-		/** Whether to prevent the context menu from being displayed  */
+		/** Whether to allow the context menu to be displayed */
 		SLATE_ATTRIBUTE(bool, AllowContextMenu)
 
 		/** Delegate to call before a context menu is opened. User returns the menu content or null to the disable context menu */

@@ -229,7 +229,9 @@ TArray<FLayoutGeometry> SSplitter::ArrangeChildrenForLayout(const FGeometry& All
 		}
 		else
 		{
-			ChildSpace = ResizableSpace * CurSlot.GetSizeValue() / CoefficientTotal  - ExtraRequiredSpace;
+			// Guard against all resizable slots having a size value of 0, which would divide by zero and push NaN into the layout.
+			const float SlotSpace = CoefficientTotal > 0.f ? ResizableSpace * CurSlot.GetSizeValue() / CoefficientTotal : 0.f;
+			ChildSpace = SlotSpace - ExtraRequiredSpace;
 			ExtraRequiredSpace = 0;
 		}
 
@@ -319,6 +321,12 @@ int32 SSplitter::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeome
 		if (HandleIndex == INDEX_NONE || ArrangedChildren.Num() == Children.Num())
 		{
 			return HandleIndex;
+		}
+
+		// The highlighted index comes from a user attribute and the hovered index can be stale after children were removed.
+		if (!Children.IsValidIndex(HandleIndex))
+		{
+			return static_cast<int32>(INDEX_NONE);
 		}
 
 		const TSharedRef<SWidget>& HoveredChildToFind = Children[HandleIndex].GetWidget();
@@ -528,7 +536,8 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 
 FReply SSplitter::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (OnGetMaxSlotSize.IsBound())
+	// HoveredHandleIndex is INDEX_NONE when the double click is not on a handle.
+	if (OnGetMaxSlotSize.IsBound() && Children.IsValidIndex(HoveredHandleIndex))
 	{
 		FVector2D MaxSlotSize = OnGetMaxSlotSize.Execute(HoveredHandleIndex);
 
@@ -739,7 +748,7 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 	SlotsAfterDragHandleIndices.Reserve(NumChildren);
 	if (InResizeMode == ESplitterResizeMode::FixedPosition)
 	{
-		int32 SlotAfterDragHandle = FindResizeableSlotAfterHandle(DraggedHandle, Children);
+		int32 SlotAfterDragHandle = FindResizeableSlotAfterHandle(DraggedHandle, InChildren);
 
 		if (InChildren.IsValidIndex(SlotAfterDragHandle))
 		{
@@ -759,6 +768,21 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 			FSlot* Slot;
 			const FLayoutGeometry* Geometry;
 			float NewSize;
+			float StartSize;
+		};
+
+		// Only a user resize honors MinSplitterChildLength (MinimumSlotHeight): a stretch slot cannot be dragged below it.
+		// A slot that is already below it (the splitter is too small, or a min size is smaller) is not grown by the floor,
+		// and slots that are not FractionOfParent (e.g. SizeToContent) only keep their own MinSize. The layout pass (ArrangeChildrenForLayout)
+		// still uses ClampChild alone, so slots that are not being dragged keep their current size.
+		auto ClampChildForUserResize = [this](const FSlot& ChildSlot, float StartSize, float ProposedSize)
+		{
+			float ClampedSize = ClampChild(ChildSlot, ProposedSize);
+			if (ChildSlot.GetSizingRule() == ESizeRule::FractionOfParent)
+			{
+				ClampedSize = FMath::Max(ClampedSize, FMath::Min(MinSplitterChildLength, StartSize));
+			}
+			return ClampedSize;
 		};
 
 		TArray<FSlotInfo, FConcurrentLinearArrayAllocator> SlotsAfterDragHandle;
@@ -769,7 +793,8 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 
 			SlotInfo.Slot = &InChildren[ SlotsAfterDragHandleIndices[ SlotIndex ] ];
 			SlotInfo.Geometry = &ChildGeometries[ SlotsAfterDragHandleIndices[ SlotIndex ] ];
-			SlotInfo.NewSize = ClampChild(*SlotInfo.Slot, SlotInfo.Geometry->GetSizeInParentSpace().Component( AxisIndex ));
+			SlotInfo.StartSize = SlotInfo.Geometry->GetSizeInParentSpace().Component( AxisIndex );
+			SlotInfo.NewSize = ClampChild(*SlotInfo.Slot, SlotInfo.StartSize);
 
 			SlotsAfterDragHandle.Add( SlotInfo );
 		}
@@ -782,7 +807,7 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 
 		// Compute the new sizes of the children
 		const float PrevChildLength = PrevChildGeom.GetSizeInParentSpace().Component(AxisIndex);
-		float NewPrevChildLength = ClampChild(PrevChild, PrevChildLength + Delta);
+		float NewPrevChildLength = ClampChildForUserResize(PrevChild, PrevChildLength, PrevChildLength + Delta);
 		Delta = NewPrevChildLength - PrevChildLength;
 
 		// Distribute the Delta across the affected slots after the drag handle
@@ -806,7 +831,7 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 			{
 				FSlotInfo& SlotInfo = SlotsAfterDragHandle[SlotIndex];
 				float CurrentSize = SlotInfo.NewSize;
-				SlotInfo.NewSize = ClampChild(*SlotInfo.Slot, CurrentSize - DividedDelta);
+				SlotInfo.NewSize = ClampChildForUserResize(*SlotInfo.Slot, SlotInfo.StartSize, CurrentSize - DividedDelta);
 
 				// If one of the slots couldn't be fully adjusted by the delta due to min/max constraints then
 				// the leftover delta needs to be evenly distributed to all of the other slots
@@ -817,7 +842,7 @@ void SSplitter::HandleResizingDelta(EOrientation SplitterOrientation, const floa
 		Delta = Delta - UnusedDelta;
 
 		// PrevChildLength needs to be updated: it's value has to take into account the next child's min/max restrictions
-		NewPrevChildLength = ClampChild(PrevChild, PrevChildLength + Delta);
+		NewPrevChildLength = ClampChildForUserResize(PrevChild, PrevChildLength, PrevChildLength + Delta);
 
 		// Cells being resized are both stretch values -> redistribute the stretch coefficients proportionately
 		// to match the new child sizes on the screen.
@@ -900,9 +925,9 @@ void SSplitter::HandleResizingByMousePosition(EOrientation SplitterOrientation, 
 */
 float SSplitter::ClampChild(const FSlot& ChildSlot, float ProposedSize) const
 {
-	float ClampedSize = FMath::Max(MinSplitterChildLength, ProposedSize);
-	ClampedSize = FMath::Max(ChildSlot.GetMinSize(), ProposedSize);
-	return ClampedSize;
+	// Only the slot's own MinSize. MinSplitterChildLength is applied by HandleResizingDelta (user resize) only, so that the
+	// layout pass does not grow slots (e.g. SizeToContent ones) that are smaller than MinimumSlotHeight.
+	return FMath::Max(ChildSlot.GetMinSize(), ProposedSize);
 }
 
 
@@ -1030,8 +1055,15 @@ void SSplitter2x2::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrang
 
 int32 SSplitter2x2::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
+	// The handles are placed from the layout of all four slots: ArrangedChildren skips hidden or collapsed children.
+	const TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(AllottedGeometry);
+
+	// Same arrangement as OnArrangeChildren, built from LayoutChildren to compute the layout once per paint.
 	FArrangedChildren ArrangedChildren(EVisibility::Visible);
-	ArrangeChildren(AllottedGeometry, ArrangedChildren);
+	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ++ChildIndex)
+	{
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[ChildIndex].GetWidget(), LayoutChildren[ChildIndex]));
+	}
 
 	int32 MaxLayerId = PaintArrangedChildren(Args, ArrangedChildren, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
@@ -1041,8 +1073,9 @@ int32 SSplitter2x2::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 
 	// First two children are top left and bottom left. Use that to calculate horizontal separator
 
-	const FVector2f HorizontalSplitterPos(0, ArrangedChildren[0].Geometry.GetLocalSize().Y);
-	const FVector2f HorizontalSplitterSize(AllottedGeometry.GetLocalSize().X, ArrangedChildren[1].Geometry.Position.Y - ArrangedChildren[0].Geometry.GetLocalSize().Y);
+	const FVector2f HorizontalSplitterPos(0, LayoutChildren[0].GetSizeInParentSpace().Y);
+	const FVector2f HorizontalSplitterSize(AllottedGeometry.GetLocalSize().X,
+		LayoutChildren[1].GetOffsetInParentSpace().Y - LayoutChildren[0].GetSizeInParentSpace().Y);
 
 	const FSlateBrush* HorizontalBrush = EnumHasAnyFlags(HoveredAxis, EResizingAxis::UpDownMask) || EnumHasAnyFlags(ResizingAxisMask, EResizingAxis::UpDownMask) ? &Style->HandleHighlightBrush : &Style->HandleNormalBrush;
 
@@ -1054,8 +1087,9 @@ int32 SSplitter2x2::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		ShouldBeEnabled(bParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 		InWidgetStyle.GetColorAndOpacityTint() * HorizontalBrush->TintColor.GetSpecifiedColor());
 
-	const FVector2f VerticalSplitterPos(ArrangedChildren[0].Geometry.GetLocalSize().X,0);
-	const FVector2f VerticalSplitterSize(ArrangedChildren[2].Geometry.Position.X - ArrangedChildren[0].Geometry.GetLocalSize().X, AllottedGeometry.GetLocalSize().Y);
+	const FVector2f VerticalSplitterPos(LayoutChildren[0].GetSizeInParentSpace().X,0);
+	const FVector2f VerticalSplitterSize(LayoutChildren[2].GetOffsetInParentSpace().X - LayoutChildren[0].GetSizeInParentSpace().X,
+		AllottedGeometry.GetLocalSize().Y);
 
 	const FSlateBrush* VerticalBrush = EnumHasAnyFlags(HoveredAxis, EResizingAxis::LeftRightMask) || EnumHasAnyFlags(ResizingAxisMask, EResizingAxis::LeftRightMask) ? &Style->HandleHighlightBrush : &Style->HandleNormalBrush;
 

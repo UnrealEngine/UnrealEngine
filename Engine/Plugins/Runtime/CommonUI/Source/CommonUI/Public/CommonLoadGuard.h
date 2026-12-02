@@ -29,6 +29,7 @@ class SLoadGuard : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLoadGuard)
 		: _ThrobberHAlign(HAlign_Center)
+		, _ThrobberPadding(0.f)
 		, _Throbber(nullptr)
 		, _GuardTextStyle(nullptr)
 		, _GuardBackgroundBrush(nullptr)
@@ -36,6 +37,8 @@ class SLoadGuard : public SCompoundWidget
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	
 		SLATE_ARGUMENT(EHorizontalAlignment, ThrobberHAlign)
+		/** Padding around the loading throbber & message. */
+		SLATE_ARGUMENT(FMargin, ThrobberPadding)
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, Throbber)
 		SLATE_ARGUMENT(FText, GuardText)
 		SLATE_ARGUMENT(TSubclassOf<UCommonTextStyle>, GuardTextStyle)
@@ -54,6 +57,7 @@ public:
 	
 	UE_API void SetContent(const TSharedRef<SWidget>& InContent);
 	UE_API void SetThrobberHAlign(EHorizontalAlignment InHAlign);
+	UE_API void SetThrobberPadding(const FMargin& InPadding);
 	UE_API void SetThrobber(const TSharedPtr<SWidget>& InThrobber);
 	UE_API void SetGuardText(const FText& InText);
 	UE_API void SetGuardTextStyle(const FTextBlockStyle& InGuardTextStyle);
@@ -257,6 +261,13 @@ private:
 	TSharedPtr<SLoadGuard> MyLoadGuard;
 
 	FOnLoadGuardStateChangedEvent OnLoadingStateChangedEvent;
+
+	/** Counts the loading state changes, so that HandleLoadingStateChanged can tell that a listener changed the state again */
+	uint32 LoadingStateChangeCount = 0;
+
+	/** Set while BP_OnLoadingStateChanged is broadcast: a change by a Blueprint listener is broadcast after it, from PendingBlueprintLoadingState */
+	bool bIsBroadcastingLoadingStateToBlueprint = false;
+	TOptional<bool> PendingBlueprintLoadingState;
 };
 
 #undef UE_API

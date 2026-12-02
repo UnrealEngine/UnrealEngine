@@ -910,7 +910,7 @@ TSharedRef<ISlateStyle> FCoreStyle::Create( const FName& InStyleSetName )
 			.SetUncheckedImage( IMAGE_BRUSH( "Common/SmallCheckBox", CoreStyleConstants::Icon14x14 ) )
 			.SetCheckedImage( IMAGE_BRUSH( "Common/SmallCheckBox_Checked",  CoreStyleConstants::Icon14x14 ) )
 			.SetUncheckedHoveredImage( IMAGE_BRUSH( "Common/SmallCheckBox_Hovered", CoreStyleConstants::Icon14x14 ) )
-			.SetCheckedImage( IMAGE_BRUSH( "Common/SmallCheckBox_Checked_Hovered", CoreStyleConstants::Icon14x14 ) )
+			.SetCheckedHoveredImage( IMAGE_BRUSH( "Common/SmallCheckBox_Checked_Hovered", CoreStyleConstants::Icon14x14 ) )
 			.SetUncheckedPressedImage(IMAGE_BRUSH( "Common/SmallCheckBox_Hovered", CoreStyleConstants::Icon14x14, FLinearColor( 0.5f, 0.5f, 0.5f ) ) )
 			.SetCheckedPressedImage( IMAGE_BRUSH( "Common/SmallCheckBox_Checked_Hovered", CoreStyleConstants::Icon14x14, FLinearColor( 0.5f, 0.5f, 0.5f ) ) )
 			.SetUndeterminedImage( IMAGE_BRUSH( "Common/CheckBox_Undetermined", CoreStyleConstants::Icon14x14 ) )
@@ -1393,7 +1393,7 @@ const TSharedPtr<FSlateDynamicImageBrush> FCoreStyle::GetDynamicImageBrush( FNam
 	return Instance->GetDynamicImageBrush(BrushTemplate, TextureResource, TextureName);
 }
 
-/* FSlateThrottleManager implementation
+/* FCoreStyle singleton management
  *****************************************************************************/
 
 void FCoreStyle::SetStyle( const TSharedRef< ISlateStyle >& NewStyle )

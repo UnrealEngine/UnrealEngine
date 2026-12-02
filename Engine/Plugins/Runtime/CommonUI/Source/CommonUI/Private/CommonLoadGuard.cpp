@@ -68,7 +68,7 @@ void SLoadGuard::Construct(const FArguments& InArgs)
 			.HAlign(InArgs._ThrobberHAlign)
 			.VAlign(VAlign_Center)
 			.BorderImage(InArgs._GuardBackgroundBrush)
-			.Padding(0.f)
+			.Padding(InArgs._ThrobberPadding)
 			[
 				SNew(SScaleBox)
 				.Stretch(EStretch::ScaleToFit)
@@ -130,6 +130,11 @@ void SLoadGuard::SetThrobberHAlign(EHorizontalAlignment InHAlign)
 	GuardBorder->SetHAlign(InHAlign);
 }
 
+void SLoadGuard::SetThrobberPadding(const FMargin& InPadding)
+{
+	GuardBorder->SetPadding(InPadding);
+}
+
 void SLoadGuard::SetThrobber(const TSharedPtr<SWidget>& InThrobber)
 {
 	if (ThrobberSlot)
@@ -155,23 +160,28 @@ void SLoadGuard::SetGuardBackgroundBrush(const FSlateBrush* InGuardBackground)
 
 void SLoadGuard::UpdateLoadingAppearance()
 {
+	// Broadcast last: a listener can change the loading state again, and the visibility must match that nested update.
+	// The broadcast runs on a copy and touches nothing after it: a listener can release this widget (e.g. by removing the guard from its parent),
+	// and keeping it alive past that would let a re-attached UCommonLoadGuard reuse it without its MyLoadGuard pointer.
 	if (bIsShowingSpinner && !StreamingHandle.IsValid() && !bForceShowSpinner)
 	{
 		// Showing the spinner, but we aren't loading anything and it's not forced, so display the content
 		bIsShowingSpinner = false;
-		OnLoadingStateChanged.ExecuteIfBound(false);
 		ContentBorder->SetVisibility(EVisibility::SelfHitTestInvisible);
 		GuardBorder->SetVisibility(EVisibility::Collapsed);
 		Invalidate(EInvalidateWidgetReason::Layout);
+		const FOnLoadGuardStateChanged LoadingStateChanged = OnLoadingStateChanged;
+		LoadingStateChanged.ExecuteIfBound(false);
 	}
 	else if (!bIsShowingSpinner && (StreamingHandle.IsValid() || bForceShowSpinner))
 	{
 		// We're loading something or the spinner is forced, so show it
 		bIsShowingSpinner = true;
-		OnLoadingStateChanged.ExecuteIfBound(true);
 		ContentBorder->SetVisibility(EVisibility::Collapsed);
 		GuardBorder->SetVisibility(EVisibility::SelfHitTestInvisible);
 		Invalidate(EInvalidateWidgetReason::Layout);
+		const FOnLoadGuardStateChanged LoadingStateChanged = OnLoadingStateChanged;
+		LoadingStateChanged.ExecuteIfBound(true);
 	}
 }
 
@@ -201,14 +211,32 @@ void SLoadGuard::GuardAndLoadAsset(const TSoftObjectPtr<UObject>& InLazyAsset, F
 	{
 		TWeakPtr<SLoadGuard> LocalWeakThis = SharedThis(this);
 		StreamingHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(InLazyAsset.ToSoftObjectPath(),
-			[this, LocalWeakThis, OnAssetLoaded]()
+			[LocalWeakThis, OnAssetLoaded]()
 		{
-			if (LocalWeakThis.IsValid() && LazyAsset.IsLoaded())
+			// Not pinned while the loading state listeners run: they can release this widget, which must then go (see UpdateLoadingAppearance)
+			SLoadGuard* Guard = nullptr;
+			TSoftObjectPtr<UObject> LoadedAsset;
 			{
-				StreamingHandle.Reset();
-				UpdateLoadingAppearance();
+				const TSharedPtr<SLoadGuard> PinnedThis = LocalWeakThis.Pin();
+				if (!PinnedThis.IsValid() || !PinnedThis->LazyAsset.IsLoaded())
+				{
+					return;
+				}
+				Guard = PinnedThis.Get();
+				LoadedAsset = PinnedThis->LazyAsset;
+				PinnedThis->StreamingHandle.Reset();
+			}
+			if (!LocalWeakThis.IsValid())
+			{
+				return;
+			}
+			Guard->UpdateLoadingAppearance();
 
-				OnAssetLoaded.ExecuteIfBound(LazyAsset.Get());
+			// A loading state listener can release the guard, or guard another asset: that supersedes this request (changing the asset cancels it)
+			const TSharedPtr<SLoadGuard> PinnedThis = LocalWeakThis.Pin();
+			if (PinnedThis.IsValid() && PinnedThis->LazyAsset == LoadedAsset)
+			{
+				OnAssetLoaded.ExecuteIfBound(LoadedAsset.Get());
 			}
 		}, FStreamableManager::AsyncLoadHighPriority);
 	}
@@ -349,7 +377,11 @@ void UCommonLoadGuard::PostLoad()
 		{
 			ULoadGuardSlot* LoadGuardSlot = NewObject<ULoadGuardSlot>(this);
 			LoadGuardSlot->Content = PanelSlot->Content;
-			LoadGuardSlot->Content->Slot = LoadGuardSlot;
+			// The content can be missing on legacy data (e.g. its class failed to load)
+			if (LoadGuardSlot->Content)
+			{
+				LoadGuardSlot->Content->Slot = LoadGuardSlot;
+			}
 			LoadGuardSlot->Parent = this;
 
 			// Copy properties from the old SizeBoxSlot
@@ -384,6 +416,7 @@ TSharedRef<SWidget> UCommonLoadGuard::RebuildWidget()
 		.GuardBackgroundBrush(&LoadingBackgroundBrush)
 		.Throbber(LoadingThrobberBrush.DrawAs != ESlateBrushDrawType::NoDrawType ? SNew(SImage).Image(&LoadingThrobberBrush) : TSharedPtr<SWidget>(nullptr))
 		.ThrobberHAlign(ThrobberAlignment)
+		.ThrobberPadding(ThrobberPadding)
 		.OnLoadingStateChanged_UObject(this, &UCommonLoadGuard::HandleLoadingStateChanged);
 
 	if (GetChildrenCount() > 0)
@@ -410,6 +443,7 @@ void UCommonLoadGuard::SynchronizeProperties()
 		MyLoadGuard->SetGuardText(LoadingText);
 		MyLoadGuard->SetThrobber(LoadingThrobberBrush.DrawAs != ESlateBrushDrawType::NoDrawType ? SNew(SImage).Image(&LoadingThrobberBrush) : TSharedPtr<SWidget>(nullptr));
 		MyLoadGuard->SetThrobberHAlign(ThrobberAlignment);
+		MyLoadGuard->SetThrobberPadding(ThrobberPadding);
 		MyLoadGuard->SetGuardBackgroundBrush(&LoadingBackgroundBrush);
 
 #if WITH_EDITORONLY_DATA
@@ -453,6 +487,35 @@ const FText UCommonLoadGuard::GetPaletteCategory()
 
 void UCommonLoadGuard::HandleLoadingStateChanged(bool bIsLoading)
 {
+	const uint32 ChangeIndex = ++LoadingStateChangeCount;
+	const TWeakPtr<SLoadGuard> NotifyingLoadGuard = MyLoadGuard;
 	OnLoadingStateChanged().Broadcast(bIsLoading);
+
+	// A native listener changed the loading state again (the nested calls notified Blueprint), or released or rebuilt the Slate widget
+	if (ChangeIndex != LoadingStateChangeCount || !MyLoadGuard.IsValid() || NotifyingLoadGuard.Pin() != MyLoadGuard)
+	{
+		return;
+	}
+
+	// A Blueprint listener that changes the loading state is answered once the current broadcast ends, so that every listener ends on the newer state
+	if (bIsBroadcastingLoadingStateToBlueprint)
+	{
+		PendingBlueprintLoadingState = bIsLoading;
+		return;
+	}
+	TGuardValue<bool> BroadcastingGuard(bIsBroadcastingLoadingStateToBlueprint, true);
+	bool bStateToBroadcast = bIsLoading;
+	// Bounded, so that a listener that always flips the state cannot hang the caller
+	for (int32 BroadcastIndex = 0; BroadcastIndex < 16; ++BroadcastIndex)
+	{
+		PendingBlueprintLoadingState.Reset();
+		BP_OnLoadingStateChanged.Broadcast(bStateToBroadcast);
+		if (!PendingBlueprintLoadingState.IsSet() || PendingBlueprintLoadingState.GetValue() == bStateToBroadcast || !MyLoadGuard.IsValid())
+		{
+			break;
+		}
+		bStateToBroadcast = PendingBlueprintLoadingState.GetValue();
+	}
+	PendingBlueprintLoadingState.Reset();
 }
 

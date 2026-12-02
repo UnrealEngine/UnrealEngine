@@ -46,6 +46,7 @@ SMultiLineEditableText::SMultiLineEditableText()
 void SMultiLineEditableText::Construct( const FArguments& InArgs )
 {
 	OnIsTypedCharValid = InArgs._OnIsTypedCharValid;
+	OnBeginTextEditCallback = InArgs._OnBeginTextEdit;
 	OnTextChangedCallback = InArgs._OnTextChanged;
 	OnTextCommittedCallback = InArgs._OnTextCommitted;
 	OnCursorMovedCallback = InArgs._OnCursorMoved;
@@ -94,6 +95,7 @@ void SMultiLineEditableText::Construct( const FArguments& InArgs )
 	SlateEditableTextLayout.SetMargin(InArgs._Margin);
 	SlateEditableTextLayout.SetJustification(InArgs._Justification);
 	SlateEditableTextLayout.SetLineHeightPercentage(InArgs._LineHeightPercentage);
+	SlateEditableTextLayout.SetApplyLineHeightToBottomLine(InArgs._ApplyLineHeightToBottomLine);
 	SlateEditableTextLayout.SetDebugSourceInfo(TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]{ return FReflectionMetaData::GetWidgetDebugInfo(this); })));
 	SlateEditableTextLayout.SetOverflowPolicy(InArgs._OverflowPolicy);
 	SlateEditableTextLayout.SetFontFacesLoadingPaintPolicy(InArgs._FontFacesLoadingPaintPolicy);
