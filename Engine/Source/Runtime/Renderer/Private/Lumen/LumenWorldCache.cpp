@@ -199,7 +199,8 @@ namespace LumenWorldCache
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
-		return CVarLumenWorldCacheSupported.GetValueOnAnyThread()
+		static FShaderPlatformCachedIniValue<bool> CVarPlatformSupported(TEXT("r.Lumen.WorldCache.Supported"));
+		return CVarPlatformSupported.Get(ShaderPlatform)
 			&& DoesPlatformSupportLumenGI(ShaderPlatform)
 			&& RHISupportsWaveOperations(ShaderPlatform)
 			&& ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true)
