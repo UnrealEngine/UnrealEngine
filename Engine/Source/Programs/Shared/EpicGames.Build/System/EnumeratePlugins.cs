@@ -7,7 +7,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using UnrealBuildBase.DirectoryScanning;
 
 namespace UnrealBuildBase
 {
@@ -26,11 +25,6 @@ namespace UnrealBuildBase
 		/// might need to be rebuilt.
 		/// </summary>
 		static readonly Dictionary<FileReference, FileReference> s_ubtPluginFileCache = [];
-
-		/// <summary>
-		/// Runs the plugin search, saving its results between processes
-		/// </summary>
-		private static readonly Lazy<IDirectoryScanner> s_pluginScanner = new(() => DirectoryScanner.CreateDefault(Log.Logger));
 
 		/// <summary>
 		/// Invalidate cached plugin data so that we can pickup new things
@@ -60,28 +54,26 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
-		/// Find paths to all the plugins under a given parent directory (recursively). The result is saved under the engine's
-		/// Intermediate directory, and later processes reuse it until a directory the search listed changes.
+		/// Find paths to all the plugins under a given parent directory (recursively)
 		/// </summary>
 		/// <param name="parentDirectory">Parent directory to look in. Plugins will be found in any *subfolders* of this directory.</param>
 		public static List<FileReference> EnumeratePlugins(DirectoryReference parentDirectory)
 		{
 			return s_pluginFileCache.GetOrAdd(parentDirectory, new Lazy<List<FileReference>>(() =>
 			{
+				List<FileReference> fileNames = [];
+
 				DirectoryItem parentDirectoryItem = DirectoryItem.GetItemByDirectoryReference(parentDirectory);
-				if (!parentDirectoryItem.Exists)
+				if (parentDirectoryItem.Exists)
 				{
-					return [];
+					ParallelQueue queue = new();
+					EnumeratePluginsInternal(parentDirectoryItem, fileNames, queue);
+					queue.Drain();
 				}
 
-				// The scanner sorts the plugins, so that their order is deterministic; otherwise response files would change with each build
-				return [.. s_pluginScanner.Value.Scan("Plugins", parentDirectory, scan =>
-				{
-					scan.AddListedDirectory(parentDirectory);
-					ParallelQueue queue = new();
-					EnumeratePluginsInternal(parentDirectoryItem, queue, scan);
-					queue.Drain();
-				}).GetSortedFiles()];
+				// Sort the filenames to ensure that the plugin order is deterministic; otherwise response files will change with each build.
+				fileNames.Sort();
+				return fileNames;
 			})).Value;
 		}
 
@@ -89,19 +81,21 @@ namespace UnrealBuildBase
 		/// Find paths to all the plugins under a given parent directory (recursively)
 		/// </summary>
 		/// <param name="parentDirectory">Parent directory to look in. Plugins will be found in any *subfolders* of this directory.</param>
+		/// <param name="fileNames">List of filenames. Will have all the discovered .uplugin files appended to it.</param>
 		/// <param name="queue">Queue for tasks to be executed</param>
-		/// <param name="scan">Records the directories whose listings were read, and the .uplugin files found</param>
-		static void EnumeratePluginsInternal(DirectoryItem parentDirectory, ParallelQueue queue, DirectoryScan scan)
+		static void EnumeratePluginsInternal(DirectoryItem parentDirectory, List<FileReference> fileNames, ParallelQueue queue)
 		{
 			foreach (DirectoryItem childDirectory in parentDirectory.EnumerateDirectories())
 			{
 				bool searchSubDirectories = true;
-				scan.AddListedDirectory(childDirectory.Location);
 				foreach (FileItem pluginFile in childDirectory.EnumerateFiles())
 				{
 					if (pluginFile.HasExtension(".uplugin"))
 					{
-						scan.AddFile(pluginFile.Location);
+						lock (fileNames)
+						{
+							fileNames.Add(pluginFile.Location);
+						}
 						searchSubDirectories = false;
 					}
 					else if (pluginFile.Name == ".ubtignore")
@@ -112,7 +106,7 @@ namespace UnrealBuildBase
 
 				if (searchSubDirectories)
 				{
-					queue.Enqueue(() => EnumeratePluginsInternal(childDirectory, queue, scan));
+					queue.Enqueue(() => EnumeratePluginsInternal(childDirectory, fileNames, queue));
 				}
 			}
 		}
