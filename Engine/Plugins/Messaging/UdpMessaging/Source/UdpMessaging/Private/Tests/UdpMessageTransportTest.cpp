@@ -159,8 +159,29 @@ bool FUdpMessageTransportTestLocalAddress::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * The address the test transports bind to. Desktop binds to loopback so the multicast socket joins the group on loopback only and
+ * stray peers on LAN interfaces are not discovered. Other platforms keep the any address the tests used before that change.
+ */
+static FIPv4Address GetTestUnicastAddress()
+{
+#if PLATFORM_DESKTOP
+	return FIPv4Address::InternalLoopback;
+#else
+	return FIPv4Address::Any;
+#endif
+}
+
+/**
+ * Returns a UDP port no other socket is bound to, so concurrent test runs on one desktop machine do not share a multicast port.
+ * Other platforms return FallbackPort: the OS hands out ports from the ephemeral range, and some platforms refuse to let an app bind a
+ * port from that range explicitly (SE_EACCES), so the multicast socket would fail to bind and the transport would not start.
+ */
 static uint16 AllocateUnusedUdpPort(uint16 FallbackPort)
 {
+#if !PLATFORM_DESKTOP
+	return FallbackPort;
+#else
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (SocketSubsystem == nullptr)
 	{
@@ -168,7 +189,7 @@ static uint16 AllocateUnusedUdpPort(uint16 FallbackPort)
 	}
 
 	FSocket* ProbeSocket = FUdpSocketBuilder(TEXT("UdpMessageTestPortProbe"))
-		.BoundToEndpoint(FIPv4Endpoint(FIPv4Address::InternalLoopback, 0));
+		.BoundToEndpoint(FIPv4Endpoint(GetTestUnicastAddress(), 0));
 	if (ProbeSocket == nullptr)
 	{
 		return FallbackPort;
@@ -177,6 +198,7 @@ static uint16 AllocateUnusedUdpPort(uint16 FallbackPort)
 	const int32 BoundPort = ProbeSocket->GetPortNo();
 	SocketSubsystem->DestroySocket(ProbeSocket);
 	return (BoundPort > 0 && BoundPort <= UINT16_MAX) ? static_cast<uint16>(BoundPort) : FallbackPort;
+#endif
 }
 
 static FString FormatDiscoveredNodes(const TArray<FGuid>& Nodes)
@@ -241,7 +263,7 @@ bool FUdpMessageDiscoveryTest::RunTest(const FString& Parameters)
 {
 	const uint16 MulticastPort = AllocateUnusedUdpPort(7777);
 	const FIPv4Endpoint MulticastEndpoint(FIPv4Address(231, 0, 0, 1), MulticastPort);
-	const FIPv4Endpoint UnicastEndpoint(FIPv4Address::InternalLoopback, 0);
+	const FIPv4Endpoint UnicastEndpoint(GetTestUnicastAddress(), 0);
 	const uint8 MulticastTimeToLive = 0;
 
 	FUdpMessageTransportTestState Transport1(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
@@ -261,7 +283,7 @@ bool FUdpMessageTransportTest::RunTest(const FString& Parameters)
 
 	const FIPv4Endpoint MulticastEndpoint1(FIPv4Address(231, 0, 0, 1), Port1);
 	const FIPv4Endpoint MulticastEndpoint2(FIPv4Address(231, 0, 0, 1), Port2);
-	const FIPv4Endpoint UnicastEndpoint(FIPv4Address::InternalLoopback, 0);
+	const FIPv4Endpoint UnicastEndpoint(GetTestUnicastAddress(), 0);
 	const uint8 MulticastTimeToLive = 0;
 	const int32 NumTestMessages = 10000;
 	const int32 MessageSize = 1280;
