@@ -26,16 +26,22 @@ public:
 		UE::Online::TOnlineAsyncOpHandle<UE::Online::FTitleFileReadFile> Op = TitleFile->ReadFile(MoveTemp(Params));
 		Op.OnComplete([this, Promise](const ResultType Result) mutable
 		{
-			REQUIRE(Result.IsOk() == ExpectedResult.IsOk());
-			if (Result.IsOk())
+			// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+			// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+			CAPTURE(Result);
+			bool bResultAsExpected = Result.IsOk() == ExpectedResult.IsOk();
+			CHECK(bResultAsExpected);
+			if (bResultAsExpected && Result.IsOk())
 			{
-				REQUIRE(*Result.GetOkValue().FileContents == *ExpectedResult.GetOkValue().FileContents);
+				bResultAsExpected = *Result.GetOkValue().FileContents == *ExpectedResult.GetOkValue().FileContents;
+				CHECK(bResultAsExpected);
 			}
-			else
+			else if (bResultAsExpected)
 			{
-				REQUIRE(Result.GetErrorValue() == ExpectedResult.GetErrorValue());
+				bResultAsExpected = Result.GetErrorValue() == ExpectedResult.GetErrorValue();
+				CHECK(bResultAsExpected);
 			}
-			Promise->SetValue(true);
+			Promise->SetValue(bResultAsExpected);
 		});
 	}
 

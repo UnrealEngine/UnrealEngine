@@ -8,9 +8,10 @@ const UE::Online::FLeaderboardEntry* LeaderboardEntryOf(const TArray<UE::Online:
 	return LeaderboardEntries.FindByPredicate([&AccountId](const UE::Online::FLeaderboardEntry& LeaderboardEntry) { return LeaderboardEntry.AccountId == AccountId; });
 }
 
-FTestPipeline&& LeaderboardsFixture_NUsers(FTestPipeline&& Pipeline, TArray<FAccountId*>& AccountIds, const uint32& NumUsersToLogin)
+FTestPipeline&& LeaderboardsFixture_NUsers(FTestPipeline&& Pipeline, TArray<FAccountId*>& AccountIds, uint32 NumUsersToLogin)
 {
-	return Pipeline.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
+	// NumUsersToLogin by value: callers pass literals, and the step runs after this function returns.
+	return Pipeline.EmplaceAsyncLambda([&AccountIds, NumUsersToLogin](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 		TArray<FUserStats> UpdateUsersStats;
 		UpdateUsersStats.Reserve(NumUsersToLogin);
 		uint32 Counter = 0;

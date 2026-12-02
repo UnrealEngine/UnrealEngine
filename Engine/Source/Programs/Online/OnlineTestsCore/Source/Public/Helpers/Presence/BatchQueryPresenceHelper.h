@@ -25,9 +25,14 @@ public:
 		Presence->BatchQueryPresence({ LocalAccountId, TargetAccountIds, bListenForChanges })
 		.OnComplete([this, Promise](const TOnlineResult<FBatchQueryPresence> Result) mutable
 		{
-			REQUIRE_OP(Result);
-			OutPresences = Result.GetOkValue().Presences;
-			Promise->SetValue(true);
+			// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+			// throw through them and abort the process. A false result ends the test in the async step instead.
+			CHECK_OP(Result);
+			if (Result.IsOk())
+			{
+				OutPresences = Result.GetOkValue().Presences;
+			}
+			Promise->SetValue(Result.IsOk());
 		});
 	}
 

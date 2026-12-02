@@ -23,7 +23,8 @@ public:
 		.OnComplete([this, Promise](const TOnlineResult<FUpdatePresence> Result) mutable
 		{
 			CHECK_OP(Result);
-			Promise->SetValue(true);
+			// Report the outcome so a failed update ends the test here instead of later steps reading presence that was never set.
+			Promise->SetValue(Result.IsOk());
 		});
 	}
 

@@ -33,14 +33,18 @@ public:
 		UE::Online::TOnlineAsyncOpHandle<UE::Online::FTitleFileEnumerateFiles> Op = TitleFile->EnumerateFiles(MoveTemp(Params));
 		Op.OnComplete([this, Promise](const ResultType Result) mutable
 		{
+			// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+			// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
 			CAPTURE(Result);
-			REQUIRE(Result.IsOk() == ExpectedResult.IsOk());
-			if (Result.IsError())
+			bool bResultAsExpected = Result.IsOk() == ExpectedResult.IsOk();
+			CHECK(bResultAsExpected);
+			if (bResultAsExpected && Result.IsError())
 			{
-				REQUIRE(Result.GetErrorValue() == ExpectedResult.GetErrorValue());
+				bResultAsExpected = Result.GetErrorValue() == ExpectedResult.GetErrorValue();
+				CHECK(bResultAsExpected);
 			}
 
-			Promise->SetValue(true);
+			Promise->SetValue(bResultAsExpected);
 		});
 	}
 

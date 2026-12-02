@@ -38,12 +38,19 @@ struct FAuthQueryExternalAuthTokenStep : public FAsyncTestStep
 		OnlineAuthPtr->QueryExternalAuthToken(MoveTemp(QueryParams))
 			.OnComplete([this, Promise = MoveTemp(Promise)](const TOnlineResult<FAuthQueryExternalAuthToken>& Op) mutable
 				{
-					REQUIRE_OP(Op);
-					const UE::Online::FExternalAuthToken ExternalAuthToken = Op.GetOkValue().ExternalAuthToken;
-					REQUIRE(ExternalAuthToken.Type.IsValid());
-					REQUIRE(!ExternalAuthToken.Data.IsEmpty());
+					// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+					// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+					CHECK_OP(Op);
+					bool bResultAsExpected = false;
+					if (Op.IsOk())
+					{
+						const UE::Online::FExternalAuthToken ExternalAuthToken = Op.GetOkValue().ExternalAuthToken;
+						CHECK(ExternalAuthToken.Type.IsValid());
+						CHECK(!ExternalAuthToken.Data.IsEmpty());
+						bResultAsExpected = ExternalAuthToken.Type.IsValid() && !ExternalAuthToken.Data.IsEmpty();
+					}
 
-					Promise->SetValue(true);
+					Promise->SetValue(bResultAsExpected);
 				});
 	}
 

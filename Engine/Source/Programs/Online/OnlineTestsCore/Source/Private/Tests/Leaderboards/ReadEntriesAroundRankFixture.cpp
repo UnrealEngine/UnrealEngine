@@ -6,9 +6,13 @@ void ReadEntriesAroundRank_2UsersFixture(FAsyncLambdaResult Promise, const IOnli
 {
 	Services->GetLeaderboardsInterface()->ReadEntriesAroundRank({ AccountIdA, Rank, Limit, BoardName }).OnComplete([Promise, &OutLeaderboardEntries](const TOnlineResult<UE::Online::FReadEntriesAroundRank>& Result) mutable
 		{
+			// GetOkValue() on an error is a fatal assert: read only on success, then report the outcome.
 			CHECK_OP(Result);
-			Promise->SetValue(true);
-			OutLeaderboardEntries = Result.GetOkValue().Entries;
+			if (Result.IsOk())
+			{
+				OutLeaderboardEntries = Result.GetOkValue().Entries;
+			}
+			Promise->SetValue(Result.IsOk());
 		});
 }
 

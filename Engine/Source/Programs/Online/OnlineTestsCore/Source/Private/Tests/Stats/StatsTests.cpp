@@ -46,6 +46,8 @@ STATS_TEST_CASE("UpdateStats modify method work as expected", "[tmpExcludedStats
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, InitialStats); 
 		})
 		.EmplaceAsyncLambda([&AccountId, &InitialStats, &Expected_Stat_Use_Set](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(InitialStats.Contains("Stat_Use_Largest"));
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Use_Largest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() - 1)},
 				{"Stat_Use_Smallest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() + 1)},
@@ -95,6 +97,8 @@ STATS_TEST_CASE("UpdateStats modify different types work as expected", "[tmpExcl
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Type_Bool", "Stat_Type_Double" }, InitialStats); 
 		})
 		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead.
+			REQUIRE(InitialStats.Contains("Stat_Type_Double"));
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Type_Bool", FStatValue(false)},
 				{"Stat_Type_Double", FStatValue(InitialStats["Stat_Type_Double"].GetDouble() - 0.001)},
@@ -105,6 +109,9 @@ STATS_TEST_CASE("UpdateStats modify different types work as expected", "[tmpExcl
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Type_Bool", "Stat_Type_Double" }, UpdatedStats);
 		})
 		.EmplaceLambda([&InitialStats, &UpdatedStats](const IOnlineServicesPtr& Services) {
+			// TMap operator[] on a missing key is a fatal assert: fail the test instead (TC-14: a service dropped the Bool stat).
+			REQUIRE(UpdatedStats.Contains("Stat_Type_Bool"));
+			REQUIRE(UpdatedStats.Contains("Stat_Type_Double"));
 			CHECK_EQUAL(UpdatedStats["Stat_Type_Bool"].GetBoolean(), false);
 			CHECK(FMath::IsNearlyEqual(UpdatedStats["Stat_Type_Double"].GetDouble(), InitialStats["Stat_Type_Double"].GetDouble() - 0.001, UE_DOUBLE_SMALL_NUMBER));
 		});
@@ -158,6 +165,13 @@ STATS_TEST_CASE("ResetStats works or not implemented", "[tmpExcludedStats]")
 
 			TSharedPtr<FStatsCommon> StatsCommon = StaticCastSharedPtr<FStatsCommon>(Services->GetStatsInterface());
 
+			// Unchecked Find() dereference crashes on a missing stat: fail the test instead.
+			for (const TCHAR* StatName : { TEXT("Stat_Use_Largest"), TEXT("Stat_Use_Smallest"), TEXT("Stat_Use_Sum"), TEXT("Stat_Use_Set") })
+			{
+				CAPTURE(StatName);
+				REQUIRE(UserStats.Find(StatName) != nullptr);
+				REQUIRE(StatsCommon->GetStatDefinition(StatName) != nullptr);
+			}
 			CHECK(*UserStats.Find("Stat_Use_Largest") == StatsCommon->GetStatDefinition("Stat_Use_Largest")->DefaultValue);
 			CHECK(*UserStats.Find("Stat_Use_Smallest") == StatsCommon->GetStatDefinition("Stat_Use_Smallest")->DefaultValue);
 			CHECK(*UserStats.Find("Stat_Use_Sum") == StatsCommon->GetStatDefinition("Stat_Use_Sum")->DefaultValue);
@@ -172,9 +186,13 @@ void BatchQueryStats_Fixture(FAsyncLambdaResult Promise, const IOnlineServicesPt
 	TArray<FString> StatNames = { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" };
 	Services->GetStatsInterface()->BatchQueryStats({ LocalAccountId, AccountIds, StatNames }).OnComplete([Promise=MoveTemp(Promise), &OutUsersStats](const TOnlineResult<UE::Online::FBatchQueryStats>& Result) mutable
 	{
+		// GetOkValue() on an error is a fatal assert: read only on success, then report the outcome.
 		CHECK_OP(Result);
-		Promise->SetValue(true);
-		OutUsersStats = Result.GetOkValue().UsersStats;
+		if (Result.IsOk())
+		{
+			OutUsersStats = Result.GetOkValue().UsersStats;
+		}
+		Promise->SetValue(Result.IsOk());
 	});
 }
 

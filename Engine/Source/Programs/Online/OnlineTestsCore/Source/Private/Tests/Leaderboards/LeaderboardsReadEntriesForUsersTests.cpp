@@ -102,14 +102,21 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesForUsers returns an Entries array with
 			Services->GetLeaderboardsInterface()->ReadEntriesForUsers({ LocalUser, {LocalUser}, "Stat_Use_Set" })
 			.OnComplete([Promise, LeaderboardEntries, LocalUser](const TOnlineResult<UE::Online::FReadEntriesForUsers>& Result) mutable 
 			{
+				// The read must succeed: without this check an error result passed the test.
+				CHECK_OP(Result);
 				const bool bIsOk = Result.IsOk();
 				if (bIsOk)
 				{
 					CHECK_EQUAL(Result.GetOkValue().Entries.Num(), 1);
-					CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Rank, 1);
-					CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Score, 3);
+					const UE::Online::FLeaderboardEntry* Entry = LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser);
+					CHECK(Entry != nullptr);
+					if (Entry != nullptr)
+					{
+						CHECK_EQUAL(Entry->Rank, 1);
+						CHECK_EQUAL(Entry->Score, 3);
+					}
 				}
-				Promise->SetValue(true);
+				Promise->SetValue(bIsOk);
 			});
 		});
 	RunToCompletion();

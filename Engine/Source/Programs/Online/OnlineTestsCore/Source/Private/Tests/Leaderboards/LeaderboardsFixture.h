@@ -11,7 +11,7 @@
 
 const UE::Online::FLeaderboardEntry* LeaderboardEntryOf(const TArray<UE::Online::FLeaderboardEntry>& LeaderboardEntries, const FAccountId& AccountId);
 
-FTestPipeline&& LeaderboardsFixture_NUsers(FTestPipeline&& Pipeline, TArray<FAccountId*>& AccountIds, const uint32& NumUsersToLogin);
+FTestPipeline&& LeaderboardsFixture_NUsers(FTestPipeline&& Pipeline, TArray<FAccountId*>& AccountIds, uint32 NumUsersToLogin);
 
 void CheckEntries_2Users_Stat_Use_Set(const TArray<UE::Online::FLeaderboardEntry>& LeaderboardEntries, FAccountId& AccountIdA, FAccountId& AccountIdB);
 void CheckEntries_2UsersRanks_Stat_Use_Set(const TArray<FLeaderboardEntry>& LeaderboardEntries, FAccountId& AccountIdA, FAccountId& AccountIdB);

@@ -6,9 +6,13 @@ void ReadEntriesAroundUser_2UsersFixture(FAsyncLambdaResult Promise, const IOnli
 {
 	Services->GetLeaderboardsInterface()->ReadEntriesAroundUser({ AccountIdA, AccountIdB, Offset, Limit, BoardName }).OnComplete([Promise, &OutLeaderboardEntries](const TOnlineResult<UE::Online::FReadEntriesAroundUser>& Result) mutable
 		{
+			// GetOkValue() on an error is a fatal assert: read only on success, then report the outcome.
 			CHECK_OP(Result);
-			Promise->SetValue(true);
-			OutLeaderboardEntries = Result.GetOkValue().Entries;
+			if (Result.IsOk())
+			{
+				OutLeaderboardEntries = Result.GetOkValue().Entries;
+			}
+			Promise->SetValue(Result.IsOk());
 		});
 }
 
@@ -16,9 +20,13 @@ void ReadEntriesAroundUser_5UsersFixture(FAsyncLambdaResult Promise, const IOnli
 {
 	Services->GetLeaderboardsInterface()->ReadEntriesAroundUser({ AccountIds[0], AccountIds[2], Offset, Limit, BoardName }).OnComplete([Promise, &OutLeaderboardEntries](const TOnlineResult<UE::Online::FReadEntriesAroundUser>& Result) mutable
 		{
-			CHECK(Result.IsOk());
-			Promise->SetValue(true);
-			OutLeaderboardEntries = Result.GetOkValue().Entries;
+			// GetOkValue() on an error is a fatal assert: read only on success, then report the outcome.
+			CHECK_OP(Result);
+			if (Result.IsOk())
+			{
+				OutLeaderboardEntries = Result.GetOkValue().Entries;
+			}
+			Promise->SetValue(Result.IsOk());
 		});
 }
 

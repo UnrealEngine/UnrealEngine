@@ -36,20 +36,25 @@ public:
 
 		Op.OnComplete([this, Promise](const OnlineResultType Result) mutable
 		{
+			// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+			// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+			bool bResultAsExpected = false;
 			if(ExpectedResult.IsOk())
 			{
 				CHECK_OP(Result);
+				bResultAsExpected = Result.IsOk();
 			}
 			else
 			{
-				REQUIRE(!Result.IsOk());
+				CHECK(!Result.IsOk());
 				if (Result.IsError())
 				{
-					REQUIRE(Result.GetErrorValue() == ExpectedResult.GetErrorValue());
+					bResultAsExpected = Result.GetErrorValue() == ExpectedResult.GetErrorValue();
+					CHECK(bResultAsExpected);
 				}
 			}
 
-			Promise->SetValue(true);
+			Promise->SetValue(bResultAsExpected);
 		});
 	}
 

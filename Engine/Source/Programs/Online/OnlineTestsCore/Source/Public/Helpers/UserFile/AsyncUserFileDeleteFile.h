@@ -66,7 +66,8 @@ public:
 				}
 			}
 
-			Promise->SetValue(true);
+			// Report the outcome so a mismatch ends the test here (the CHECKs above already failed it).
+			Promise->SetValue(bPass);
 		});
 	}
 
