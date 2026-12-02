@@ -106,7 +106,7 @@ UE::StateStream::VolumetricCloud::FParametersComponent UVolumetricCloudComponent
 
 void UVolumetricCloudComponent::SendRenderParameters()
 {
-	if (bHasEntity)
+	if (StateStreamHandle.IsHandleValid())
 	{
 		StateStreamHandle.SetComponentData(GetStateStreamParameters());
 	}
@@ -114,7 +114,7 @@ void UVolumetricCloudComponent::SendRenderParameters()
 
 void UVolumetricCloudComponent::SendRenderMaterial()
 {
-	if (!bHasEntity)
+	if (!StateStreamHandle.IsHandleValid())
 	{
 		return;
 	}
@@ -158,7 +158,6 @@ void UVolumetricCloudComponent::CreateRenderState_Concurrent(FRegisterComponentC
 			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::VolumetricCloud::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
 				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 		}
-		bHasEntity = StateStreamHandle.IsHandleValid();
 		SendRenderParameters();
 		SendRenderMaterial();
 	}
@@ -168,10 +167,9 @@ void UVolumetricCloudComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (bHasEntity)
+	if (StateStreamHandle.IsHandleValid())
 	{
 		StateStreamHandle.ReleaseEntityData();
-		bHasEntity = false;
 	}
 
 	SceneProxyMaterial = nullptr;

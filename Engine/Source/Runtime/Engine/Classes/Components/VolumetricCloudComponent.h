@@ -244,9 +244,6 @@ public:
 
 private:
 
-	/** An entity exists on StateStreamHandle. */
-	bool bHasEntity = false;
-
 	// The material is assigned to a regular pointer so that the garbage collector to not get ride of it. Used for loading and dealing with default material.
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> MaterialLifetimePtr;

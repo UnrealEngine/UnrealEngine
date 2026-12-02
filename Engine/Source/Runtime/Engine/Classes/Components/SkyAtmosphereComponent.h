@@ -283,8 +283,6 @@ public:
 
 private:
 
-	/** An entity exists on StateStreamHandle. */
-	bool bHasEntity = false;
 	/** Evaluated with the render state, as the lights it depends on change only through a render state update; setters resend it. */
 	bool bStaticLightingBuiltAtCreate = false;
 

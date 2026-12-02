@@ -211,7 +211,7 @@ UE::StateStream::SkyAtmosphere::FParametersComponent USkyAtmosphereComponent::Ge
 
 void USkyAtmosphereComponent::SendRenderParameters()
 {
-	if (bHasEntity)
+	if (StateStreamHandle.IsHandleValid())
 	{
 		UE::StateStream::SkyAtmosphere::FParametersComponent Parameters = GetStateStreamParameters();
 		Parameters.bStaticLightingBuilt = bStaticLightingBuiltAtCreate;
@@ -221,7 +221,7 @@ void USkyAtmosphereComponent::SendRenderParameters()
 
 void USkyAtmosphereComponent::SendRenderTransformCommand()
 {
-	if (bHasEntity)
+	if (StateStreamHandle.IsHandleValid())
 	{
 		StateStreamHandle.SetComponentData(UE::StateStream::SkyAtmosphere::FTransformComponent{ GetComponentTransform(), uint8(TransformMode) });
 	}
@@ -257,7 +257,6 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
 				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
 		}
-		bHasEntity = StateStreamHandle.IsHandleValid();
 		SendRenderParameters();
 		SendRenderTransformCommand();
 	}
@@ -273,10 +272,9 @@ void USkyAtmosphereComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (bHasEntity)
+	if (StateStreamHandle.IsHandleValid())
 	{
 		StateStreamHandle.ReleaseEntityData();
-		bHasEntity = false;
 	}
 }
 
@@ -391,7 +389,7 @@ void USkyAtmosphereComponent::Serialize(FArchive& Ar)
 void USkyAtmosphereComponent::OverrideAtmosphereLightDirection(int32 AtmosphereLightIndex, const FVector& LightDirection)
 {
 	check(AtmosphereLightIndex >= 0 && AtmosphereLightIndex < NUM_ATMOSPHERE_LIGHTS);
-	// Not bHasEntity: without a renderer scene (purged editor scene in PIE, -nullrhi) the override is kept for the next render state.
+	// Not StateStreamHandle.IsHandleValid(): without a renderer scene (purged editor scene in PIE, -nullrhi) the override is kept for the next render state.
 	if (AreDynamicDataChangesAllowed() && IsRenderStateCreated() && ShouldAddToScene() &&
 		(!OverrideAtmosphericLight[AtmosphereLightIndex] || OverrideAtmosphericLightDirection[AtmosphereLightIndex]!=LightDirection))
 	{
