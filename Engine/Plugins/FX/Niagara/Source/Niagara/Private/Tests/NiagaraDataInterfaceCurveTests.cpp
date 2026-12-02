@@ -6,6 +6,7 @@
 
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformProperties.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -44,6 +45,34 @@ namespace NiagaraDataInterfaceCurveTestsLocal
 		Writer.SetFilterEditorOnly(true);
 		Object.Serialize(Writer);
 		return Bytes;
+	}
+
+	/** A registered target that cooks without editor data, the host's game target when it has one; null if none is registered. */
+	const ITargetPlatform* FindCookedGamePlatform()
+	{
+		ITargetPlatformManagerModule* PlatformManager = GetTargetPlatformManager();
+		if (PlatformManager == nullptr)
+		{
+			return nullptr;
+		}
+
+		auto IsCookedGamePlatform = [](const ITargetPlatform* TargetPlatform)
+		{
+			return TargetPlatform != nullptr && TargetPlatform->RequiresCookedData() && !TargetPlatform->HasEditorOnlyData();
+		};
+
+		if (const ITargetPlatform* HostPlatform = PlatformManager->FindTargetPlatform(FName(FPlatformProperties::IniPlatformName())); IsCookedGamePlatform(HostPlatform))
+		{
+			return HostPlatform;
+		}
+		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetTargetPlatforms())
+		{
+			if (IsCookedGamePlatform(TargetPlatform))
+			{
+				return TargetPlatform;
+			}
+		}
+		return nullptr;
 	}
 
 	/** A linear curve from 1 at time 0 to 3 at time 1, so it reads 2 at time 0.5. */
@@ -129,9 +158,8 @@ void FNiagaraDataInterfaceCurveSpec::Define()
 	// SavePackage serializes every object twice (name harvesting, then the real save), so any divergence fails the save with "Name is not mapped".
 	It(TEXT("Cook saves the same bytes while its archetype is cook saved on another thread"), [this]()
 	{
-		ITargetPlatformManagerModule* PlatformManager = GetTargetPlatformManager();
-		const ITargetPlatform* TargetPlatform = PlatformManager ? PlatformManager->FindTargetPlatform(TEXT("Windows")) : nullptr;
-		if (!TestNotNull(TEXT("Fixture: the Windows target platform is available"), TargetPlatform) || !TestTrue(TEXT("Fixture: the target platform requires cooked data"), TargetPlatform->RequiresCookedData()))
+		const ITargetPlatform* TargetPlatform = FindCookedGamePlatform();
+		if (!TestNotNull(TEXT("Fixture: a target platform that cooks without editor data is available"), TargetPlatform))
 		{
 			return;
 		}
