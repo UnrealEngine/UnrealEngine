@@ -1689,7 +1689,12 @@ public:
 			FD3D12Buffer* D3D12InlineBindingDataBuffer = FD3D12DynamicRHI::ResourceCast(InInlineBindingDataBuffer, Device->GetGPUIndex());
 
 			uint32 MaxUsedInlineRecordIndex = WorkerData[0].MaxUsedHitRecordIndex / NumShaderSlotsPerGeometrySegment;
-			uint32 MaxUsedInlineGeometryParamaterDataSize = (MaxUsedInlineRecordIndex + 1) * sizeof(FD3D12HitGroupSystemParameters);
+			
+			// Upload everything to not leave any uninitialized entries
+			uint32 MaxUsedInlineGeometryParamaterDataSize = bInlineGeometryParameterDataUploaded
+				? (MaxUsedInlineRecordIndex + 1) * sizeof(FD3D12HitGroupSystemParameters)
+				: InlineGeometryParameterData.Num();
+			bInlineGeometryParameterDataUploaded = true;
 
 			FD3D12ResourceLocation UploadResourceLocation(Device);
 			void* MappedUploadMemory = Adapter->GetUploadHeapAllocator(Device->GetGPUIndex()).AllocUploadResource(MaxUsedInlineGeometryParamaterDataSize, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, UploadResourceLocation);
@@ -1951,6 +1956,7 @@ public:
 	TResourceArray<uint8, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT> InlineGeometryParameterData;
 	
 	bool bIsDirty = true;
+	bool bInlineGeometryParameterDataUploaded = false;
 	TRefCountPtr<FD3D12Buffer> Buffer;
 
 	static constexpr uint32 DataChunkSize = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT; // 64 per DXR spec
@@ -2446,6 +2452,20 @@ public:
 
 		// Reset record to default state
 		RecordData.Reset();
+
+		// Reset the GPU record too because the renderer reuses freed records for sections that may never bind them
+		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
+		{
+			SetHitGroupIdentifier(RecordIndex, FD3D12ShaderIdentifier::Null);
+		}
+
+		const uint32 InlineRecordIndex = GetInlineRecordIndex(RecordIndex);
+		if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::Inline) && InlineRecordIndex != INDEX_NONE)
+		{
+			FD3D12HitGroupSystemParameters NullSystemParameters;
+			FMemory::Memzero(NullSystemParameters);
+			SetInlineGeometryParameters(InlineRecordIndex, NullSystemParameters);
+		}
 	}
 
 	struct FShaderRecordCacheKey

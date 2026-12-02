@@ -66,6 +66,9 @@ FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGrou
 
 	FRDGUploadData<Lumen::FHitGroupRootConstants> HitGroupData(GraphBuilder, NumTotalSegments);
 
+	// Clear everything because the loop below may skip some of the entries
+	FMemory::Memzero(HitGroupData.GetData(), HitGroupData.GetTotalSize());
+
 	// if buffer is persistent then dirty bindings could be used to perform partial update
 	const uint32 NumTotalShaderBindings = VisibleRayTracingShaderBindings.Num();
 

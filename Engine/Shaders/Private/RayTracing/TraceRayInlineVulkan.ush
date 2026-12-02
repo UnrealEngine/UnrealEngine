@@ -153,6 +153,14 @@ FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 
 	FTriangleBaseAttributes Result = (FTriangleBaseAttributes)0;
 
+	// Mesh sections without a hit shader have no vertex buffer.
+	if (all(Params.VertexBuffer == 0))
+	{
+		Result.LocalPositions[1] = float3(1, 0, 0);
+		Result.LocalPositions[2] = float3(0, 1, 0);
+		return Result;
+	}
+
 	// Fetch vertex indices and positions, then compute local space normal and transform it to world space
 
 	const uint IndexBufferOffsetInBytes = Params.IndexBufferOffsetInBytes;
