@@ -257,6 +257,55 @@ namespace MaterialAsyncCacheRecoveryTests
 		return true;
 	}
 
+	template <typename ElementType>
+	static bool HaveSameElements(TConstArrayView<ElementType> A, TConstArrayView<ElementType> B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index] != B[Index])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Whether two translations have the same uniforms. A MIR translation holds them in its uniform table and leaves its uniform
+	 * expression set empty, so comparing the sets alone finds any two MIR translations equal.
+	 */
+	static bool HaveSameUniforms(const FMaterialCompilationOutput& A, const FMaterialCompilationOutput& B)
+	{
+		if (A.bUsesUniformTable != B.bUsesUniformTable || !(A.UniformExpressionSet == B.UniformExpressionSet))
+		{
+			return false;
+		}
+
+		const FMaterialUniformView UniformsA(A);
+		const FMaterialUniformView UniformsB(B);
+		for (uint32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+		{
+			const EMaterialTextureParameterType Type = (EMaterialTextureParameterType)TypeIndex;
+			if (!HaveSameElements(UniformsA.GetTextureParameters(Type), UniformsB.GetTextureParameters(Type)))
+			{
+				return false;
+			}
+		}
+		return HaveSameElements(UniformsA.GetNumericParameters(), UniformsB.GetNumericParameters())
+			&& HaveSameElements(UniformsA.GetTextureCollectionParameters(), UniformsB.GetTextureCollectionParameters())
+			&& HaveSameElements(UniformsA.GetExternalTextureParameters(), UniformsB.GetExternalTextureParameters())
+			&& HaveSameElements(UniformsA.GetVTStacks(), UniformsB.GetVTStacks())
+			&& HaveSameElements(UniformsA.GetMaterialCacheTagStacks(), UniformsB.GetMaterialCacheTagStacks())
+			&& HaveSameElements(UniformsA.GetMaterialCacheFieldStacks(), UniformsB.GetMaterialCacheFieldStacks())
+			&& HaveSameElements(UniformsA.GetParameterCollections(), UniformsB.GetParameterCollections())
+			&& UniformsA.GetNumPreshaders() == UniformsB.GetNumPreshaders()
+			&& !(A.UniformTable.PreshaderData != B.UniformTable.PreshaderData);
+	}
+
 	/** A MIR translation as stored in the translation DDC. */
 	struct FStoredTranslation
 	{
@@ -341,7 +390,7 @@ namespace MaterialAsyncCacheRecoveryTests
 	{
 		const FTranslationCode StoredCode = GetStoredCode(Stored, Platform);
 		const FTranslationCode ReferenceCode = GetReferenceCode(ReferenceEnvironment);
-		bool bMatches = Test.TestTrue(What + TEXT(": uniform expressions"), Stored.CompilationOutput.UniformExpressionSet == ReferenceOutput.UniformExpressionSet);
+		bool bMatches = Test.TestTrue(What + TEXT(": uniform expressions"), HaveSameUniforms(Stored.CompilationOutput, ReferenceOutput));
 		bMatches &= Test.TestFalse(What + TEXT(": the reference has generated code"), ReferenceCode.MaterialCode.IsEmpty());
 		bMatches &= Test.TestTrue(What + TEXT(": generated Material.ush"), StoredCode.MaterialCode == ReferenceCode.MaterialCode);
 		bMatches &= Test.TestTrue(What + TEXT(": compiler environment"), StoredCode.EnvironmentBytes == ReferenceCode.EnvironmentBytes);
@@ -1114,7 +1163,7 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		}
 		if (bSeedOldKey)
 		{
-			UTEST_TRUE(TEXT("The seeded translation is graph A's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceA.UniformExpressionSet);
+			UTEST_TRUE(TEXT("The seeded translation is graph A's"), HaveSameUniforms(SeededTranslation.CompilationOutput, ReferenceA));
 		}
 
 		UTEST_TRUE(TEXT("Reference translation and key inspection left the real resource pending before the edit"), Tracker.IsPending(*Resource));
@@ -1133,7 +1182,7 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions"), ReferenceA.UniformExpressionSet == ReferenceB.UniformExpressionSet);
+		UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions"), HaveSameUniforms(ReferenceA, ReferenceB));
 
 		switch (Route)
 		{
@@ -1163,16 +1212,16 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		const FMaterialShaderMapId StoredShaderMapId = ShaderMap->GetShaderMapId();
 		UTEST_TRUE(TEXT("The stored shader map uses the renewed graph identity"), StoredShaderMapId.BaseMaterialId == Material.StateId);
 		UTEST_TRUE(TEXT("The stored shader map holds the edited graph's uniform expressions"),
-			ShaderMap->GetUniformExpressionSet() == ReferenceB.UniformExpressionSet);
+			HaveSameUniforms(ShaderMap->GetCompilationOutput(), ReferenceB));
 		UTEST_FALSE(TEXT("The stored shader map does not hold the original graph's uniform expressions"),
-			ShaderMap->GetUniformExpressionSet() == ReferenceA.UniformExpressionSet);
+			HaveSameUniforms(ShaderMap->GetCompilationOutput(), ReferenceA));
 
 		const FIoHash RenewedKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, StoredShaderMapId);
 		UTEST_TRUE(TEXT("The renewed key differs from the cancelled one"), RenewedKey != PendingKey);
 		FStoredTranslation RenewedTranslation;
 		UTEST_TRUE(TEXT("The recovery stored its translation under the renewed key"), WaitForTranslationInDDC(RenewedKey, *Resource, RenewedTranslation));
 		UTEST_TRUE(TEXT("The renewed key holds the edited graph's translation"),
-			RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceB.UniformExpressionSet);
+			HaveSameUniforms(RenewedTranslation.CompilationOutput, ReferenceB));
 		TestStoredTranslationMatches(*this, TEXT("The renewed key's translation is the edited graph's"), RenewedTranslation, ShaderPlatform, ReferenceB, *ReferenceBEnvironment);
 
 		// Drain all writes before checking absence: observing the new key alone does not rule out a delayed old-key Put.
@@ -1183,7 +1232,7 @@ bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
 		{
 			UTEST_TRUE(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
 			UTEST_TRUE(TEXT("The cancelled key still holds the original graph's translation"),
-				OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceA.UniformExpressionSet);
+				HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceA));
 		}
 		else
 		{
@@ -1447,7 +1496,7 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 	{
 		return false;
 	}
-	UTEST_TRUE(TEXT("The completed instance holds the original graph's uniform expressions"), InstanceShaderMap->GetUniformExpressionSet() == ReferenceA.UniformExpressionSet);
+	UTEST_TRUE(TEXT("The completed instance holds the original graph's uniform expressions"), HaveSameUniforms(InstanceShaderMap->GetCompilationOutput(), ReferenceA));
 
 	// The base is pending after load, then edited and recovered at the end of a native edit.
 	BeginPendingCache(*Base.Material);
@@ -1483,8 +1532,8 @@ bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& P
 	{
 		return false;
 	}
-	UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions for the instance"), ReferenceA.UniformExpressionSet == ReferenceB.UniformExpressionSet);
-	UTEST_TRUE(TEXT("The recompiled instance holds the edited graph's uniform expressions"), InstanceShaderMap->GetUniformExpressionSet() == ReferenceB.UniformExpressionSet);
+	UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions for the instance"), HaveSameUniforms(ReferenceA, ReferenceB));
+	UTEST_TRUE(TEXT("The recompiled instance holds the edited graph's uniform expressions"), HaveSameUniforms(InstanceShaderMap->GetCompilationOutput(), ReferenceB));
 
 	UMaterialInterface* Interfaces[] = { Instance.Get(), Base.Material.Get() };
 	UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
@@ -1702,7 +1751,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 		}
 		if (bSeedOldKey)
 		{
-			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), HaveSameUniforms(SeededTranslation.CompilationOutput, ReferenceOld));
 		}
 
 		FStaticParameterSet NewParameters = Parent->GetStaticParameters();
@@ -1749,7 +1798,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 				return false;
 			}
 			UTEST_FALSE(TEXT("The inherited switch change translates to different uniform expressions"),
-				ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+				HaveSameUniforms(ReferenceOld, ReferenceNew));
 
 			// As a getter reading the child before the context ends and recompiles the inheriting instances.
 			TArray<UTexture*> UsedTextures;
@@ -1770,9 +1819,9 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 					TestTrue(TEXT("The child's getter-time shader map uses its renewed shader map id"), FinishedShaderMapId == NewShaderMapId);
 					TestFalse(TEXT("The child's getter-time shader map does not use the cancelled shader map id"), FinishedShaderMapId == OldShaderMapId);
 					TestTrue(TEXT("The child's getter-time shader map holds the new permutation's uniform expressions"),
-						FinishedShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+						HaveSameUniforms(FinishedShaderMap->GetCompilationOutput(), ReferenceNew));
 					TestFalse(TEXT("The child's getter-time shader map does not hold the old permutation's uniform expressions"),
-						FinishedShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+						HaveSameUniforms(FinishedShaderMap->GetCompilationOutput(), ReferenceOld));
 				}
 			}
 		}
@@ -1791,7 +1840,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 		{
 			TestTrue(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
 			TestTrue(TEXT("The cancelled key still holds the old permutation's translation"),
-				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+				bOldKeyHit && HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceOld));
 		}
 		else
 		{
@@ -1799,7 +1848,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 			if (bOldKeyHit)
 			{
 				TestFalse(TEXT("The cancelled key does not hold the new permutation's translation"),
-					OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+					HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceNew));
 			}
 		}
 
@@ -1807,7 +1856,7 @@ bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& P
 		const bool bRenewedKeyHit = WaitForTranslationInDDC(NewKey, *FinalResource, RenewedTranslation);
 		TestTrue(TEXT("The new permutation's translation is stored under the renewed key"), bRenewedKeyHit);
 		TestTrue(TEXT("The renewed key holds the new permutation's translation"),
-			bRenewedKeyHit && RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			bRenewedKeyHit && HaveSameUniforms(RenewedTranslation.CompilationOutput, ReferenceNew));
 		if (bRenewedKeyHit)
 		{
 			TestStoredTranslationMatches(*this, TEXT("The renewed key's translation is the new permutation's"), RenewedTranslation, ShaderPlatform, ReferenceNew, *ReferenceNewEnvironment);
@@ -2053,7 +2102,7 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		}
 		if (bSeedOldKey)
 		{
-			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), HaveSameUniforms(SeededTranslation.CompilationOutput, ReferenceOld));
 		}
 
 		// Mandatory: nothing (key inspection, reference translation) finished the child's cache before the reparent.
@@ -2093,14 +2142,14 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		UTEST_FALSE(TEXT("The inherited switch change translates to different uniform expressions"),
-			ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			HaveSameUniforms(ReferenceOld, ReferenceNew));
 
 		// A cancelled lookup finished during the reparent (e.g. by its uniform expression caching) would have left the old shader map.
 		if (const FMaterialShaderMap* ReparentShaderMap = LiveResource->GetGameThreadShaderMap())
 		{
 			TestFalse(TEXT("No shader map under the cancelled shader map id was set during the reparent"), ReparentShaderMap->GetShaderMapId() == OldShaderMapId);
 			TestFalse(TEXT("No shader map holding the old permutation's uniform expressions was set during the reparent"),
-				ReparentShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+				HaveSameUniforms(ReparentShaderMap->GetCompilationOutput(), ReferenceOld));
 		}
 
 		if (bTickRecovery)
@@ -2128,9 +2177,9 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("The child's recovered shader map does not use the cancelled shader map id"), RecoveredShaderMapId == OldShaderMapId);
 			TestTrue(TEXT("The child's recovered shader map uses the new base's current identity"), RecoveredShaderMapId.BaseMaterialId == NewBase->StateId);
 			TestTrue(TEXT("The child's recovered shader map holds the new permutation's uniform expressions"),
-				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+				HaveSameUniforms(RecoveredShaderMap->GetCompilationOutput(), ReferenceNew));
 			TestFalse(TEXT("The child's recovered shader map does not hold the old permutation's uniform expressions"),
-				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+				HaveSameUniforms(RecoveredShaderMap->GetCompilationOutput(), ReferenceOld));
 		}
 
 		// Drain all writes before checking the old key: observing the new key alone does not rule out a delayed old-key Put.
@@ -2141,7 +2190,7 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
 			TestTrue(TEXT("The cancelled key still holds the old permutation's translation"),
-				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+				bOldKeyHit && HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceOld));
 		}
 		else
 		{
@@ -2149,7 +2198,7 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 			if (bOldKeyHit)
 			{
 				TestFalse(TEXT("The cancelled key does not hold the new permutation's translation"),
-					OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+					HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceNew));
 			}
 		}
 
@@ -2157,7 +2206,7 @@ bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
 		const bool bNewKeyHit = WaitForTranslationInDDC(NewKey, *RecoveredResource, RenewedTranslation);
 		TestTrue(TEXT("The new permutation's translation is stored under the new key"), bNewKeyHit);
 		TestTrue(TEXT("The new key holds the new permutation's translation"),
-			bNewKeyHit && RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			bNewKeyHit && HaveSameUniforms(RenewedTranslation.CompilationOutput, ReferenceNew));
 		if (bNewKeyHit)
 		{
 			TestStoredTranslationMatches(*this, TEXT("The new key's translation is the new permutation's"), RenewedTranslation, ShaderPlatform, ReferenceNew, *ReferenceNewEnvironment);
@@ -2866,6 +2915,12 @@ bool FMaterialCacheAttemptCustomKeyResourceTest::RunTest(const FString& Paramete
 		return false;
 	}
 	UMaterial& Material = *Fixture.Material;
+	// A material has no resources in a process that cannot render.
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: this process cannot render."));
+		return true;
+	}
 	Material.ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
 	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
 	FMaterialResource* OwnerResource = Material.GetMaterialResource(ShaderPlatform);
@@ -3296,7 +3351,7 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 		}
 		if (bSeedOldKey)
 		{
-			UTEST_TRUE(TEXT("The seeded translation is the old inputs'"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+			UTEST_TRUE(TEXT("The seeded translation is the old inputs'"), HaveSameUniforms(SeededTranslation.CompilationOutput, ReferenceOld));
 		}
 
 		UTEST_TRUE(TEXT("Nothing finished the owner's cache before the raw change"), Tracker.IsPending(*Resource));
@@ -3352,12 +3407,12 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 			return false;
 		}
 		TestTrue(TEXT("The recovered shader map holds the current inputs' uniform expressions"),
-			RecoveredShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+			HaveSameUniforms(RecoveredShaderMap->GetCompilationOutput(), ReferenceNew));
 		if (Change != ERawChange::DerivedCollection)
 		{
-			UTEST_FALSE(TEXT("The instance change translates to different uniform expressions"), ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			UTEST_FALSE(TEXT("The instance change translates to different uniform expressions"), HaveSameUniforms(ReferenceOld, ReferenceNew));
 			TestFalse(TEXT("The recovered shader map does not hold the old inputs' uniform expressions"),
-				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+				HaveSameUniforms(RecoveredShaderMap->GetCompilationOutput(), ReferenceOld));
 		}
 
 		// Drain all writes before checking the old key: observing the new key alone does not rule out a delayed old-key Put.
@@ -3368,7 +3423,7 @@ bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Paramete
 		{
 			TestTrue(TEXT("The seeded translation is still under the rejected key"), bOldKeyHit);
 			TestTrue(TEXT("The rejected key still holds the old inputs' translation"),
-				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+				bOldKeyHit && HaveSameUniforms(OldTranslation.CompilationOutput, ReferenceOld));
 		}
 		else
 		{
