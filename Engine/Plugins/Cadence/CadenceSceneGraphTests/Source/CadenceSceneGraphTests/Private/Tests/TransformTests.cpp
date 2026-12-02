@@ -3235,7 +3235,7 @@ void FPredictedTransformAccessTests::Define()
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			ClientProbe->OnRunBegin = [this, Runs = 0](uint64, bool) mutable
 			{
-				if (++Runs > 1)
+				if (++Runs > 1) //-V547
 				{
 					ClientProbe->bNoTransformTargetExposed = false;
 				}
@@ -3809,7 +3809,7 @@ void FPredictedTransformAccessTests::Define()
 			const int32 ClientRunsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			ClientProbe->OnRunBegin = [this, Runs = 0](uint64, bool) mutable
 			{
-				if (++Runs > 1)
+				if (++Runs > 1) //-V547
 				{
 					ClientProbe->OriginWriteEntity.Reset();
 				}
