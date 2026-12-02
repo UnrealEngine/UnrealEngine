@@ -14,6 +14,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "NavAreas/NavArea.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavigationBakingVolume.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
@@ -137,6 +138,59 @@ namespace UE::NavigationEditor::Private
 		constexpr FVector::FReal MaxCoordinate = static_cast<FVector::FReal>(MAX_int32 - 1);
 		return MinX >= MinCoordinate && MaxX <= MaxCoordinate && MinY >= MinCoordinate && MaxY <= MaxCoordinate;
 	}
+
+	/**
+	 * Appends a record for each link of the tile TileRef names, as the viewport draws it, with its ends and direction from the tile's
+	 * Detour connection; appends nothing for a tile the draw skips. False after raising a script error when the tile's drawn links
+	 * and its connections are out of step, so the drawn data cannot be paired with the authored data.
+	 */
+	static bool AppendTileLinks(const ARecastNavMesh& NavMesh, const dtNavMesh& DetourMesh, const FNavTileRef TileRef
+		, TArray<FNavMeshLinkInfo>& OutLinks)
+	{
+		FRecastDebugGeometry Geometry;
+		// with forbidden polys unmarked every link goes to OffMeshLinks, one per connection in index order, which the pairing relies on
+		Geometry.bMarkForbiddenPolys = false;
+		// the return value is the all-tiles form's done flag, false for a single tile
+		NavMesh.GetDebugGeometryForTile(Geometry, TileRef);
+		if (Geometry.OffMeshLinks.IsEmpty())
+		{
+			return true;
+		}
+
+		const dtMeshTile* Tile = DetourMesh.getTileByRef(static_cast<dtTileRef>(TileRef));
+		const int32 NumConnections = Tile != nullptr && Tile->header != nullptr ? Tile->header->offMeshConCount : 0;
+		if (Geometry.OffMeshLinks.Num() != NumConnections)
+		{
+			int32 TileX = INDEX_NONE;
+			int32 TileY = INDEX_NONE;
+			int32 TileLayer = INDEX_NONE;
+			NavMesh.GetNavMeshTileXY(TileRef, TileX, TileY, TileLayer);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Navmesh tile (%d, %d) reported %d drawn links for %d link connections")
+				, TileX, TileY, Geometry.OffMeshLinks.Num(), NumConnections));
+			return false;
+		}
+
+		for (int32 Index = 0; Index < NumConnections; ++Index)
+		{
+			const FRecastDebugGeometry::FOffMeshLink& Drawn = Geometry.OffMeshLinks[Index];
+			const dtOffMeshConnection& Connection = Tile->offMeshCons[Index];
+			FNavMeshLinkInfo& Link = OutLinks.AddDefaulted_GetRef();
+			Link.Start = Drawn.Left;
+			Link.End = Drawn.Right;
+			Link.Left = Recast2UnrealPoint(&Connection.pos[0]);
+			Link.Right = Recast2UnrealPoint(&Connection.pos[3]);
+			// the navmesh generator stores BothWays as the bidirectional flag and RightToLeft as the reversed flag, never both
+			Link.Direction = Connection.getBiDirectional()
+				? ENavMeshLinkDirection::BothWays
+				: (Connection.getIsReversed() ? ENavMeshLinkDirection::RightToLeft : ENavMeshLinkDirection::LeftToRight);
+			// const_cast: the class is only stored for the caller to read
+			Link.AreaClass = const_cast<UClass*>(NavMesh.GetAreaClass(Drawn.AreaID));
+			Link.bGenerated = Drawn.bIsGenerated;
+			Link.bDisabledByGenerator = Drawn.bIsDisabledByGenerator;
+			Link.bBothEndsConnected = Drawn.ValidEnds == FRecastDebugGeometry::OMLE_Both;
+		}
+		return true;
+	}
 #endif // WITH_RECAST
 } // namespace UE::NavigationEditor::Private
 
@@ -156,8 +210,54 @@ UNavigationSystemV1* UNavigationEditorSubsystem::GetNavigationSystemOrRaise(UWor
 	return NavSys;
 }
 
-ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForReadinessQueryOrRaise(UWorld* World, const FBox& QueryBox, const double Radius
-	, const FName AgentName)
+ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForAgentOrRaise(UNavigationSystemV1& NavSys, const FName AgentName, const TCHAR* Purpose)
+{
+	ANavigationData* NavData = nullptr;
+	if (AgentName.IsNone())
+	{
+		// the data default pathfinding uses, unless unregistering left it stale; then the default agent's registered data
+		ANavigationData* MainNavData = NavSys.GetDefaultNavDataInstance();
+		NavData = IsValid(MainNavData) && MainNavData->IsRegistered()
+			? MainNavData
+			: NavSys.GetNavDataForAgentName(NavSys.GetDefaultSupportedAgentConfig().Name);
+	}
+	else
+	{
+		const bool bSupported = NavSys.GetSupportedAgents().ContainsByPredicate(
+			[AgentName](const FNavDataConfig& Agent) { return Agent.Name == AgentName; });
+		if (!bSupported)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Agent '%s' is not supported: %s")
+				, *AgentName.ToString(), *UE::NavigationEditor::Private::JoinAgentNames(NavSys.GetSupportedAgents())));
+			return nullptr;
+		}
+		NavData = NavSys.GetNavDataForAgentName(AgentName);
+	}
+
+	if (!IsValid(NavData))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No navigation data is registered for agent '%s'; build navigation to create it")
+			, AgentName.IsNone() ? TEXT("(default)") : *AgentName.ToString()));
+		return nullptr;
+	}
+
+#if WITH_RECAST
+	ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavData);
+	if (NavMesh == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Only navmesh navigation data %s; %s is a %s")
+			, Purpose, *NavData->GetName(), *NavData->GetClass()->GetName()));
+		return nullptr;
+	}
+	return NavMesh;
+#else
+	UKismetSystemLibrary::RaiseScriptError(TEXT("Navmesh support is compiled out"));
+	return nullptr;
+#endif
+}
+
+ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForTileQueryOrRaise(UWorld* World, const FBox& QueryBox, const double Radius
+	, const FName AgentName, const TCHAR* Purpose, const TCHAR* QueryKind)
 {
 	UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(World);
 	if (NavSys == nullptr)
@@ -176,44 +276,13 @@ ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForReadinessQueryOrRaise(U
 		return nullptr;
 	}
 
-	ANavigationData* NavData = nullptr;
-	if (AgentName.IsNone())
+	ARecastNavMesh* NavMesh = GetNavMeshForAgentOrRaise(*NavSys, AgentName, Purpose);
+	if (NavMesh == nullptr)
 	{
-		// the data default pathfinding uses, unless unregistering left it stale; then the default agent's registered data
-		ANavigationData* MainNavData = NavSys->GetDefaultNavDataInstance();
-		NavData = IsValid(MainNavData) && MainNavData->IsRegistered()
-			? MainNavData
-			: NavSys->GetNavDataForAgentName(NavSys->GetDefaultSupportedAgentConfig().Name);
-	}
-	else
-	{
-		const bool bSupported = NavSys->GetSupportedAgents().ContainsByPredicate(
-			[AgentName](const FNavDataConfig& Agent) { return Agent.Name == AgentName; });
-		if (!bSupported)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Agent '%s' is not supported: %s")
-				, *AgentName.ToString(), *UE::NavigationEditor::Private::JoinAgentNames(NavSys->GetSupportedAgents())));
-			return nullptr;
-		}
-		NavData = NavSys->GetNavDataForAgentName(AgentName);
-	}
-
-	if (!IsValid(NavData))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No navigation data is registered for agent '%s'; build navigation to create it")
-			, AgentName.IsNone() ? TEXT("(default)") : *AgentName.ToString()));
 		return nullptr;
 	}
 
 #if WITH_RECAST
-	ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavData);
-	if (NavMesh == nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Only navmesh navigation data tracks tile readiness; %s is a %s")
-			, *NavData->GetName(), *NavData->GetClass()->GetName()));
-		return nullptr;
-	}
-
 	const double TileSize = NavMesh->GetTileSizeUU();
 	if (!(TileSize > 0.0))
 	{
@@ -226,16 +295,13 @@ ARecastNavMesh* UNavigationEditorSubsystem::GetNavMeshForReadinessQueryOrRaise(U
 	const double NumTiles = FMath::CeilToDouble(BoxSize.X / TileSize + 2.0) * FMath::CeilToDouble(BoxSize.Y / TileSize + 2.0);
 	if (NumTiles > static_cast<double>(FNavMeshTileGridExtent::MaxAllowedNum))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Query covers %.0f navmesh tiles; a readiness query visits at most %d")
-			, NumTiles, FNavMeshTileGridExtent::MaxAllowedNum));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Query covers %.0f navmesh tiles; a %s query visits at most %d")
+			, NumTiles, QueryKind, FNavMeshTileGridExtent::MaxAllowedNum));
 		return nullptr;
 	}
+#endif
 
 	return NavMesh;
-#else
-	UKismetSystemLibrary::RaiseScriptError(TEXT("Navmesh support is compiled out"));
-	return nullptr;
-#endif
 }
 
 bool UNavigationEditorSubsystem::IsNavigationDataReadyInRadius(UWorld* World, const FVector& Location, const double Radius, const FName AgentName)
@@ -247,12 +313,13 @@ bool UNavigationEditorSubsystem::IsNavigationDataReadyInRadius(UWorld* World, co
 	}
 	const FBox QueryBox = FBox::BuildAABB(Location, FVector(Radius, Radius, 0.0));
 #if WITH_RECAST
-	if (const ARecastNavMesh* NavMesh = GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName))
+	if (const ARecastNavMesh* NavMesh = GetNavMeshForTileQueryOrRaise(World, QueryBox, Radius, AgentName, TEXT("tracks tile readiness")
+		, TEXT("readiness")))
 	{
 		return UE::NavigationEditor::Private::IsQueryInsideTileGrid(*NavMesh, QueryBox) && NavMesh->HasCompleteDataInRadius(Location, Radius);
 	}
 #else
-	GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName);
+	GetNavMeshForTileQueryOrRaise(World, QueryBox, Radius, AgentName, TEXT("tracks tile readiness"), TEXT("readiness"));
 #endif
 	return false;
 }
@@ -270,12 +337,13 @@ bool UNavigationEditorSubsystem::IsNavigationDataReadyAlongSegment(UWorld* World
 	QueryBox += End;
 	QueryBox = QueryBox.ExpandBy(FVector(Radius, Radius, 0.0));
 #if WITH_RECAST
-	if (const ARecastNavMesh* NavMesh = GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName))
+	if (const ARecastNavMesh* NavMesh = GetNavMeshForTileQueryOrRaise(World, QueryBox, Radius, AgentName, TEXT("tracks tile readiness")
+		, TEXT("readiness")))
 	{
 		return UE::NavigationEditor::Private::IsQueryInsideTileGrid(*NavMesh, QueryBox) && NavMesh->HasCompleteDataAroundSegment(Start, End, Radius);
 	}
 #else
-	GetNavMeshForReadinessQueryOrRaise(World, QueryBox, Radius, AgentName);
+	GetNavMeshForTileQueryOrRaise(World, QueryBox, Radius, AgentName, TEXT("tracks tile readiness"), TEXT("readiness"));
 #endif
 	return false;
 }
@@ -660,6 +728,106 @@ bool UNavigationEditorSubsystem::IsCrowdVisualLoggingEnabled()
 {
 	const IConsoleVariable* CVar = UE::NavigationEditor::Private::FindCrowdVisualLoggingVariableOrRaise();
 	return CVar && CVar->GetInt() != 0;
+}
+
+TArray<FNavMeshLinkInfo> UNavigationEditorSubsystem::GetNavMeshLinks(UWorld* World, const FName AgentName)
+{
+	UNavigationSystemV1* NavSys = GetNavigationSystemOrRaise(World);
+	if (NavSys == nullptr)
+	{
+		return {};
+	}
+	const ARecastNavMesh* NavMesh = GetNavMeshForAgentOrRaise(*NavSys, AgentName, TEXT("holds nav links"));
+	if (NavMesh == nullptr)
+	{
+		return {};
+	}
+
+	TArray<FNavMeshLinkInfo> Links;
+#if WITH_RECAST
+	const dtNavMesh* DetourMesh = NavMesh->GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		return Links;
+	}
+	TArray<FNavTileRef> TileRefs;
+	NavMesh->GetAllNavMeshTiles(TileRefs);
+	for (const FNavTileRef TileRef : TileRefs)
+	{
+		if (!UE::NavigationEditor::Private::AppendTileLinks(*NavMesh, *DetourMesh, TileRef, Links))
+		{
+			return {};
+		}
+	}
+#endif
+	return Links;
+}
+
+TArray<FNavMeshLinkInfo> UNavigationEditorSubsystem::GetNavMeshLinksInRadius(UWorld* World, const FVector& Location, const double Radius
+	, const FName AgentName)
+{
+	if (Location.ContainsNaN())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Location must be finite"));
+		return {};
+	}
+	const FBox QueryBox = FBox::BuildAABB(Location, FVector(Radius, Radius, 0.0));
+	const ARecastNavMesh* NavMesh = GetNavMeshForTileQueryOrRaise(World, QueryBox, Radius, AgentName, TEXT("holds nav links"), TEXT("nav link"));
+	if (NavMesh == nullptr)
+	{
+		return {};
+	}
+
+	TArray<FNavMeshLinkInfo> Links;
+#if WITH_RECAST
+	const dtNavMesh* DetourMesh = NavMesh->GetRecastMesh();
+	if (DetourMesh == nullptr || !UE::NavigationEditor::Private::IsQueryInsideTileGrid(*NavMesh, QueryBox))
+	{
+		return Links;
+	}
+
+	// the tile grid IsQueryInsideTileGrid checked, so every coordinate fits an int32 and the tile count cap bounds the loop
+	const dtNavMeshParams* Params = DetourMesh->getParams();
+	const FVector::FReal TileSize = NavMesh->GetTileSizeUU();
+	const FBox RcBounds = Unreal2RecastBox(QueryBox);
+	const int32 MinTileX = static_cast<int32>(FMath::FloorToDouble((RcBounds.Min.X - Params->orig[0]) / TileSize));
+	const int32 MaxTileX = static_cast<int32>(FMath::FloorToDouble((RcBounds.Max.X - Params->orig[0]) / TileSize));
+	const int32 MinTileY = static_cast<int32>(FMath::FloorToDouble((RcBounds.Min.Z - Params->orig[2]) / TileSize));
+	const int32 MaxTileY = static_cast<int32>(FMath::FloorToDouble((RcBounds.Max.Z - Params->orig[2]) / TileSize));
+
+	const double RadiusSquared = Radius * Radius;
+	const auto IsInsideDisc = [&Location, RadiusSquared](const FVector& Point)
+	{
+		return FVector::DistSquared2D(Point, Location) <= RadiusSquared;
+	};
+
+	TArray<FNavTileRef> TileRefs;
+	TArray<FNavMeshLinkInfo> TileLinks;
+	for (int32 TileY = MinTileY; TileY <= MaxTileY; ++TileY)
+	{
+		for (int32 TileX = MinTileX; TileX <= MaxTileX; ++TileX)
+		{
+			TileRefs.Reset();
+			NavMesh->GetNavMeshTilesAt(TileX, TileY, TileRefs);
+			for (const FNavTileRef TileRef : TileRefs)
+			{
+				TileLinks.Reset();
+				if (!UE::NavigationEditor::Private::AppendTileLinks(*NavMesh, *DetourMesh, TileRef, TileLinks))
+				{
+					return {};
+				}
+				for (FNavMeshLinkInfo& Link : TileLinks)
+				{
+					if (IsInsideDisc(Link.Start) || IsInsideDisc(Link.End) || IsInsideDisc(Link.Left) || IsInsideDisc(Link.Right))
+					{
+						Links.Add(MoveTemp(Link));
+					}
+				}
+			}
+		}
+	}
+#endif
+	return Links;
 }
 
 void UNavigationEditorSubsystem::BuildWorldPartitionNavigation(UWorld* World)

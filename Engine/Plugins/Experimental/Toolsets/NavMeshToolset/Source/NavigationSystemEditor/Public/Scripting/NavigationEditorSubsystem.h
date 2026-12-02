@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "EditorSubsystem.h"
+#include "Scripting/NavMeshLinkInfo.h"
 #include "ToolsetCore/ToolsetProvider.h"
 
 #include "NavigationEditorSubsystem.generated.h"
@@ -31,7 +32,7 @@ NAVIGATIONSYSTEMEDITOR_API FString MakeWorldPartitionNavigationBuilderArgs(const
 
 /**
  * Script access to navigation builds: readiness queries over a world's navmesh tiles, the build steps the editor's Build Paths menu runs,
- * and the World Partition navigation build the editor runs as a child process over the saved map.
+ * and the World Partition navigation build the editor runs as a child process over the saved map; and the links baked into a navmesh.
  * Every function names the world it works on, through the world itself or the actor it acts on; a Play In Editor world is accepted
  * where the function's doc does not restrict it to the editor world.
  * Where a function here differs from its Build menu action on purpose, the function's doc says so.
@@ -252,6 +253,45 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Debug")
 	static NAVIGATIONSYSTEMEDITOR_API bool IsCrowdVisualLoggingEnabled();
 
+	/**
+	 * The links baked into World's navmesh, authored point links and generated jump links alike, as the viewport draws them with
+	 * Show > Navigation: one record per link of every navmesh tile the draw covers (active tiles only when generation is
+	 * restricted to them). A jump config with both a down and an up area yields two records between the same two points,
+	 * and a link whose Left end is in reach of more than one layer of a layered tile is stored, drawn and listed once per layer.
+	 * Segment links are not listed.
+	 * Each record also holds the link's ends and direction as baked, which the viewport does not show.
+	 * The RecastNavMesh display toggles (Draw Nav Links, Draw Failed and Valid NavLinks, Draw Disabled Generated NavLinks)
+	 * filter the drawing, not this list, so it also holds links the viewport hides by default; filter on the record's flags.
+	 * Visits every tile of the navmesh and gathers each tile's whole debug geometry to read its links: slow on a large navmesh;
+	 * GetNavMeshLinksInRadius reads a part of it.
+	 * The order follows the navmesh's tiles and is not stable across rebuilds. A navmesh that is not built returns an empty list.
+	 * Raises a script error when World is null or destroyed or has no navigation system, for an unsupported AgentName,
+	 * an agent without registered navigation data, navigation data that is not a Recast navmesh, or navmesh support compiled out.
+	 * @param World the world whose navmesh is read; an editor or a Play In Editor world
+	 * @param AgentName a supported agent's name, or None for the default agent
+	 * @return the links; empty after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Links")
+	static NAVIGATIONSYSTEMEDITOR_API TArray<FNavMeshLinkInfo> GetNavMeshLinks(UWorld* World, FName AgentName = NAME_None);
+
+	/**
+	 * The records GetNavMeshLinks returns for the links that have an end (Start, End, Left or Right) inside the disc of Radius
+	 * around Location. Height is ignored. Reads only the navmesh tiles whose 2D footprint the disc's bounding square touches.
+	 * A link is stored in the tile of its Left end, so this may miss a link that crosses a tile border: one whose Left end lies
+	 * in a tile the square does not touch is not returned, although its other end is inside the disc. GetNavMeshLinks misses none.
+	 * A disc that lies outside the navmesh, or a navmesh that is not built, returns an empty list.
+	 * Raises a script error for the conditions GetNavMeshLinks raises for, a non-finite Location, a Radius that is not finite and
+	 * positive, a disc covering more tiles than the navmesh allows in one rectangle, or a navmesh without a valid tile size.
+	 * @param World the world whose navmesh is read; an editor or a Play In Editor world
+	 * @param Location world-space center of the disc; finite
+	 * @param Radius disc radius in world units; finite and greater than zero
+	 * @param AgentName a supported agent's name, or None for the default agent
+	 * @return the links; empty after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Links")
+	static NAVIGATIONSYSTEMEDITOR_API TArray<FNavMeshLinkInfo> GetNavMeshLinksInRadius(UWorld* World, const FVector& Location, double Radius
+		, FName AgentName = NAME_None);
+
 	/** Hides the tools that write or delete files outside the open world from a restricted provider: export and the World Partition builder runs. */
 	NAVIGATIONSYSTEMEDITOR_API virtual TArray<FName> GetToolsToHide_Implementation(
 		const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
@@ -278,10 +318,19 @@ private:
 	static UNavigationSystemV1* GetNavigationSystemOrRaise(UWorld* World);
 
 	/**
-	 * The navmesh a readiness query over QueryBox runs against.
-	 * Null after raising a script error when the world is null or destroyed or has no navigation system, for a non-finite or non-positive radius,
-	 * a non-finite or oversized box, an unknown agent, no registered data or data that is not a navmesh,
-	 * a navmesh without a tile size, or navmesh support compiled out.
+	 * The navmesh of AgentName, or of the default agent for None.
+	 * Null after raising a script error for an unknown agent, no registered data, data that is not a navmesh, or navmesh support compiled out.
+	 * @param Purpose completes "Only navmesh navigation data <Purpose>" in the raise for data that is not a navmesh
 	 */
-	static ARecastNavMesh* GetNavMeshForReadinessQueryOrRaise(UWorld* World, const FBox& QueryBox, double Radius, FName AgentName);
+	static ARecastNavMesh* GetNavMeshForAgentOrRaise(UNavigationSystemV1& NavSys, FName AgentName, const TCHAR* Purpose);
+
+	/**
+	 * The navmesh a query over the tiles QueryBox touches runs against.
+	 * Null after raising a script error when the world is null or destroyed or has no navigation system, for a non-finite or non-positive radius,
+	 * a non-finite or oversized box, the conditions GetNavMeshForAgentOrRaise raises for, or a navmesh without a tile size.
+	 * @param Purpose passed to GetNavMeshForAgentOrRaise
+	 * @param QueryKind completes "a <QueryKind> query visits at most" in the raise for an oversized box
+	 */
+	static ARecastNavMesh* GetNavMeshForTileQueryOrRaise(UWorld* World, const FBox& QueryBox, double Radius, FName AgentName, const TCHAR* Purpose
+		, const TCHAR* QueryKind);
 };

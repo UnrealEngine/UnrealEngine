@@ -11,6 +11,7 @@ public class NavigationSystemEditorTests : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AIModule",
 				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
