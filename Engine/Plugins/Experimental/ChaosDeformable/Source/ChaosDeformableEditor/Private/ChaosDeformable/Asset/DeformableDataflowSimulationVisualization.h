@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ChaosDeformable/Asset/DeformableEditorSimulationVisualization.h"
+#include "Dataflow/DataflowSimulationVisualization.h"
+#include "ChaosDeformable/DeformableComponent.h"
+
+namespace UE::Chaos::Deformable
+{
+	class FDeformableDataflowSimulationVisualization : public Dataflow::IDataflowSimulationVisualization
+	{
+	public:
+		static const FName Name;
+		virtual ~FDeformableDataflowSimulationVisualization() = default;
+
+	private:
+
+		// IDataflowSimulationVisualization
+		virtual FName GetName() const override;
+		virtual void ExtendSimulationVisualizationMenu(const TSharedPtr<FDataflowSimulationViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) override;
+		virtual void Draw(const FDataflowSimulationScene* SimulationScene, FPrimitiveDrawInterface* PDI) override;
+		virtual void DrawCanvas(const FDataflowSimulationScene* SimulationScene, FCanvas* Canvas, const FSceneView* SceneView) override;
+		virtual FText GetDisplayString(const FDataflowSimulationScene* SimulationScene) const override;
+
+		const UDeformableComponent* GetDeformableComponent(const FDataflowSimulationScene* SimulationScene) const;
+
+		FDeformableEditorSimulationVisualization DeformableEditorSimulationVisualization;
+	};
+
+}  // End namespace UE::Chaos::Deformable
