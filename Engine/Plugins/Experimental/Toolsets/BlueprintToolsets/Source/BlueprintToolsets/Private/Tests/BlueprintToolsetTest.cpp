@@ -4,13 +4,18 @@
 
 #include "AssetToolsModule.h"
 #include "Audio/ActorSoundParameterInterface.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
 #include "BlueprintEditorLibrary/BlueprintGraphEditor.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Components/ActorComponent.h"
+#include "Components/CanvasPanel.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/Image.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/TextBlock.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
@@ -69,6 +74,8 @@
 #include "UObject/Interface.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -181,6 +188,34 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 		UPackage* Package = CreatePackage(*(Sandbox->Folder() / Name));
 		return FKismetEditorUtilities::CreateBlueprint(ParentClass, Package, FName(*Name), Type,
 			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+	}
+
+	// A widget that CreateTestWidgetBlueprint adds under the canvas root.
+	struct FFixtureWidget
+	{
+		TSubclassOf<UWidget> Class;
+		const TCHAR* Name;
+		bool bIsVariable;
+	};
+
+	// A compiled Widget Blueprint of ParentClass whose canvas root holds Widgets.
+	UWidgetBlueprint* CreateTestWidgetBlueprint(TSubclassOf<UUserWidget> ParentClass, TConstArrayView<FFixtureWidget> Widgets)
+	{
+		const FString Name = FTestAssetSandbox::UniqueName(TEXT("WBP_BlueprintToolsetTest"));
+		UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(CreatePackage(*(Sandbox->Folder() / Name)),
+			FName(*Name), BPTYPE_Normal, ParentClass, UCanvasPanel::StaticClass());
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		// AddWidget compiles, which removes widgets not yet in the tree, so each is added before the next is made.
+		for (const FFixtureWidget& Widget : Widgets)
+		{
+			UWidget* NewWidget = Blueprint->WidgetTree->ConstructWidget<UWidget>(Widget.Class, FName(Widget.Name));
+			NewWidget->bIsVariable = Widget.bIsVariable;
+			FText Error;
+			TestTrue(FString::Printf(TEXT("Fixture adds %s"), Widget.Name),
+				UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, NewWidget, Root, INDEX_NONE, Error));
+		}
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		return Blueprint;
 	}
 
 	// Adds a member variable spelled TypeName and returns the type it was created with, or unset if none was.
@@ -3588,6 +3623,179 @@ void FBlueprintToolsetSpec::Define()
 			TestFalse(TEXT("Set tooltip on missing raises"), Error.IsEmpty());
 			Error = CaptureError([&]() { UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("DoesNotExist"), nullptr); });
 			TestFalse(TEXT("Get category on missing raises"), Error.IsEmpty());
+		});
+
+		It(TEXT("category round-trips for a widget marked Is Variable and for a member variable of a Widget Blueprint"), [this]()
+		{
+			UWidgetBlueprint* Blueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(),
+				{ { UImage::StaticClass(), TEXT("Img"), true }, { UTextBlock::StaticClass(), TEXT("Label"), false } });
+			TestEqual(TEXT("A widget variable with no category reports the Blueprint's name"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Img"), nullptr), Blueprint->GetName());
+
+			FString Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("Img"), TEXT("Stats"), nullptr); });
+			TestEqual(TEXT("Setting a widget variable's category raises nothing"), Error, FString());
+			TestEqual(TEXT("The tool reads the category back"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Img"), nullptr), FString(TEXT("Stats")));
+			TestEqual(TEXT("The Blueprint editor library reads the same category"),
+				UBlueprintEditorLibrary::GetBlueprintVariableCategory(Blueprint, FName("Img")).ToString(), FString(TEXT("Stats")));
+			const UWidget* Image = Blueprint->WidgetTree->FindWidget(FName("Img"));
+			TestEqual(TEXT("The widget holds the category, as after an edit in the Details panel"),
+				Image ? Image->GetCategoryName() : FString(), FString(TEXT("Stats")));
+
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Score"), TEXT("int"), {});
+			Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("Score"), TEXT("Counters"), nullptr); });
+			TestEqual(TEXT("Setting a member variable's category raises nothing"), Error, FString());
+			TestEqual(TEXT("The member variable's category reads back"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Score"), nullptr), FString(TEXT("Counters")));
+
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("Label"), TEXT("int"), {});
+			Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("Label"), TEXT("Shadowed"), nullptr); });
+			TestEqual(TEXT("A member variable named like a widget that is not a variable is accepted"), Error, FString());
+			TestEqual(TEXT("That member variable's category reads back"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Label"), nullptr), FString(TEXT("Shadowed")));
+		});
+
+		It(TEXT("variable tools report a compiled widget variable and leave out a widget that is not a variable"), [this]()
+		{
+			UWidgetBlueprint* Blueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(),
+				{ { UImage::StaticClass(), TEXT("Img"), true }, { UTextBlock::StaticClass(), TEXT("Label"), false } });
+			const TArray<FBlueprintVariableInfo> Variables = UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false);
+			const FBlueprintVariableInfo* Image = Variables.FindByPredicate([](const FBlueprintVariableInfo& Info) { return Info.Name == TEXT("Img"); });
+			if (TestNotNull(TEXT("ListVariables reports the widget variable"), Image))
+			{
+				TestFalse(TEXT("A graph cannot write the widget variable"), Image->bWritable);
+			}
+			TestFalse(TEXT("ListVariables leaves out the widget that is not a variable"),
+				Variables.ContainsByPredicate([](const FBlueprintVariableInfo& Info) { return Info.Name == TEXT("Label"); }));
+
+			FString Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("Label"), TEXT("Stats"), nullptr); });
+			TestTrue(TEXT("Set reports a widget that is not a variable as not found"), Error.Contains(TEXT("Variable \"Label\" not found")));
+			TestTrue(TEXT("The not-found error lists the widget variable"), Error.Contains(TEXT("Img")));
+
+			// A script that sets the flag itself leaves the variable uncompiled.
+			UWidget* Label = Blueprint->WidgetTree->FindWidget(FName("Label"));
+			if (!TestNotNull(TEXT("Fixture has the text"), Label))
+			{
+				return;
+			}
+			Label->bIsVariable = true;
+			Error = CaptureError([Blueprint]() { UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Label"), nullptr); });
+			TestTrue(TEXT("An uncompiled widget variable is not found"), Error.Contains(TEXT("Variable \"Label\" not found")));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("Label"), TEXT("Labels"), nullptr); });
+			TestEqual(TEXT("After the compile the widget variable is accepted"), Error, FString());
+			TestEqual(TEXT("The compiled widget variable's category reads back"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("Label"), nullptr), FString(TEXT("Labels")));
+		});
+
+		It(TEXT("category tools report a variable a Widget Blueprint inherits as not found"), [this]()
+		{
+			// UMGEditor's test parent declares BindWidget properties named RequiredText and RequiredImage.
+			UClass* BindWidgetParent = FindObject<UClass>(nullptr, TEXT("/Script/UMGEditor.UMGEditorTestWidgetWithBindings"));
+			if (!TestNotNull(TEXT("UMGEditor declares the BindWidget test parent"), BindWidgetParent))
+			{
+				return;
+			}
+			// The fixture compiles after each widget it adds, before the second required binding exists.
+			AddExpectedMessagePlain(TEXT("A required widget binding"), EAutomationExpectedMessageFlags::Contains, -1);
+			UWidgetBlueprint* BoundBlueprint = CreateTestWidgetBlueprint(BindWidgetParent,
+				{ { UTextBlock::StaticClass(), TEXT("RequiredText"), true }, { UImage::StaticClass(), TEXT("RequiredImage"), true } });
+			FString Error = CaptureError([BoundBlueprint]()
+				{ UBlueprintToolset::SetVariableCategory(BoundBlueprint, TEXT("RequiredImage"), TEXT("Stats"), nullptr); });
+			TestTrue(TEXT("Set refuses a widget bound to a native property"), Error.Contains(TEXT("Variable \"RequiredImage\" not found")));
+
+			UWidgetBlueprint* ParentBlueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(),
+				{ { UImage::StaticClass(), TEXT("Img"), true } });
+			const FString ChildName = FTestAssetSandbox::UniqueName(TEXT("WBP_BlueprintToolsetTest_Child"));
+			UWidgetBlueprint* ChildBlueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(CreatePackage(*(Sandbox->Folder() / ChildName)),
+				FName(*ChildName), BPTYPE_Normal, ParentBlueprint->GeneratedClass.Get());
+			Error = CaptureError([ChildBlueprint]() { UBlueprintToolset::GetVariableCategory(ChildBlueprint, TEXT("Img"), nullptr); });
+			TestTrue(TEXT("Get refuses a widget variable a child Widget Blueprint inherits"), Error.Contains(TEXT("Variable \"Img\" not found")));
+		});
+
+		It(TEXT("SetVariableCategory refuses a widget animation, whose category the compiler sets"), [this]()
+		{
+			UWidgetBlueprint* Blueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(), {});
+			UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint,
+				UWidgetBlueprintEditorSubsystem::ConstructWidgetAnimation(Blueprint, FName("FadeIn"), 1.0f));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			TestEqual(TEXT("The animation reports the category the compiler gives it"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("FadeIn"), nullptr), FString(TEXT("Animations")));
+			const FString Error = CaptureError([Blueprint]() { UBlueprintToolset::SetVariableCategory(Blueprint, TEXT("FadeIn"), TEXT("Stats"), nullptr); });
+			TestTrue(FString::Printf(TEXT("Set raises that the category did not change (got: %s)"), *Error),
+				Error.Contains(TEXT("kept the category \"Animations\"")));
+			TestEqual(TEXT("The animation keeps its category"),
+				UBlueprintToolset::GetVariableCategory(Blueprint, TEXT("FadeIn"), nullptr), FString(TEXT("Animations")));
+		});
+
+		It(TEXT("variable getters read the settings the compiler gives a widget variable and a widget animation"), [this]()
+		{
+			UWidgetBlueprint* Blueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(), { { UImage::StaticClass(), TEXT("Img"), true } });
+			UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint,
+				UWidgetBlueprintEditorSubsystem::ConstructWidgetAnimation(Blueprint, FName("FadeIn"), 1.0f));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			struct FGenerated
+			{
+				const TCHAR* Name;
+				bool bTransient;
+			};
+			for (const FGenerated& Generated : { FGenerated{ TEXT("Img"), false }, FGenerated{ TEXT("FadeIn"), true } })
+			{
+				const TCHAR* Name = Generated.Name;
+				bool bReadOnly = false;
+				EBlueprintVariableReplication Replication = EBlueprintVariableReplication::Replicated;
+				FString Tooltip = TEXT("unread");
+				FBlueprintVariableFlags Flags;
+				const FString Error = CaptureError([Blueprint, Name, &bReadOnly, &Replication, &Tooltip, &Flags]()
+					{
+						bReadOnly = UBlueprintToolset::GetVariableReadOnly(Blueprint, Name);
+						Replication = UBlueprintToolset::GetVariableReplication(Blueprint, Name);
+						Tooltip = UBlueprintToolset::GetVariableTooltip(Blueprint, Name);
+						Flags = UBlueprintToolset::GetVariableFlags(Blueprint, Name);
+					});
+				TestEqual(FString::Printf(TEXT("The getters raise nothing for %s"), Name), Error, FString());
+				TestTrue(FString::Printf(TEXT("%s is read-only, as the compiler makes it"), Name), bReadOnly);
+				TestEqual(FString::Printf(TEXT("%s is not replicated"), Name), Replication, EBlueprintVariableReplication::None);
+				TestEqual(FString::Printf(TEXT("%s has no tooltip"), Name), Tooltip, FString());
+				TestEqual(FString::Printf(TEXT("%s reports the compiler's transient flag"), Name),
+					Flags.bTransient.Get(!Generated.bTransient), Generated.bTransient);
+			}
+		});
+
+		It(TEXT("variable tools that edit only declared variables refuse a widget variable"), [this]()
+		{
+			UWidgetBlueprint* Blueprint = CreateTestWidgetBlueprint(UUserWidget::StaticClass(), { { UImage::StaticClass(), TEXT("Img"), true } });
+			struct FToolCall
+			{
+				const TCHAR* Name;
+				TFunction<void()> Call;
+			};
+			const FToolCall Tools[] = {
+				{ TEXT("RenameVariable"), [Blueprint]() { UBlueprintToolset::RenameVariable(Blueprint, TEXT("Img"), TEXT("Picture")); } },
+				{ TEXT("RemoveVariable"), [Blueprint]() { UBlueprintToolset::RemoveVariable(Blueprint, TEXT("Img")); } },
+				{ TEXT("ChangeVariableType"), [Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("Img"), TEXT("Integer")); } },
+				{ TEXT("MoveVariable"), [Blueprint]() { UBlueprintToolset::MoveVariable(Blueprint, TEXT("Img"), 0); } },
+				{ TEXT("MoveVariableToParent"), [Blueprint]() { UBlueprintToolset::MoveVariableToParent(Blueprint, TEXT("Img")); } },
+				{ TEXT("SetVariableReadOnly"), [Blueprint]() { UBlueprintToolset::SetVariableReadOnly(Blueprint, TEXT("Img"), false); } },
+				{ TEXT("SetVariableInstanceEditable"), [Blueprint]() { UBlueprintToolset::SetVariableInstanceEditable(Blueprint, TEXT("Img"), true); } },
+				{ TEXT("SetVariableReplication"), [Blueprint]()
+					{ UBlueprintToolset::SetVariableReplication(Blueprint, TEXT("Img"), EBlueprintVariableReplication::Replicated); } },
+				{ TEXT("SetVariableTooltip"), [Blueprint]() { UBlueprintToolset::SetVariableTooltip(Blueprint, TEXT("Img"), TEXT("Tip")); } },
+				{ TEXT("SetVariableFlags"), [Blueprint]() { UBlueprintToolset::SetVariableFlags(Blueprint, TEXT("Img"), FBlueprintVariableFlags()); } },
+			};
+			for (const FToolCall& Tool : Tools)
+			{
+				const FString Error = CaptureError(Tool.Call);
+				TestTrue(FString::Printf(TEXT("%s refuses the widget variable (got: %s)"), Tool.Name, *Error),
+					Error.Contains(TEXT("is generated by the Blueprint compiler")) && Error.Contains(Tool.Name));
+			}
+			TestNotNull(TEXT("The widget keeps its name"), Blueprint->WidgetTree->FindWidget(FName("Img")));
+			TestTrue(TEXT("The widget is still a variable"), UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false).ContainsByPredicate(
+				[](const FBlueprintVariableInfo& Info) { return Info.Name == TEXT("Img"); }));
+
+			const FString Error = CaptureError([Blueprint]() { UBlueprintToolset::AddVariable(Blueprint, TEXT("Img"), TEXT("int"), {}); });
+			TestTrue(FString::Printf(TEXT("AddVariable names the widget variable's type (got: %s)"), *Error),
+				Error.Contains(TEXT("already exists as")) && !Error.Contains(TEXT("unknown")));
 		});
 
 		It(TEXT("an invalid (non-function) graph on a variable-scoped tool raises only the real error, not a second misleading one"), [this]()

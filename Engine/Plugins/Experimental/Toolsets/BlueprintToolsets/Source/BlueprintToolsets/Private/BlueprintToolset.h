@@ -1744,6 +1744,12 @@ private:
 	/** Raises if VariableName is not a member/local variable of Blueprint (or Graph, when set). */
 	static bool AssertVariableExists(UBlueprint* Blueprint, const FString& VariableName, UEdGraph* Graph = nullptr);
 
+	/** AssertVariableExists that also raises on a member the Blueprint compiler generates, which ToolName cannot edit. */
+	static bool AssertDeclaredVariable(UBlueprint* Blueprint, const FString& VariableName, const TCHAR* ToolName, UEdGraph* Graph = nullptr);
+
+	/** Member VariableName as Blueprint declares it or the Blueprint compiler generates it; null if neither has it. */
+	static const FBPVariableDescription* FindMemberVariable(const UBlueprint* Blueprint, const FString& VariableName);
+
 	// The root categories of Blueprint's own variables, event dispatchers, functions and macros, in member order.
 	static TArray<FString> MemberCategoryRoots(UBlueprint* Blueprint);
 
