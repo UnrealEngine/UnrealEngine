@@ -31,28 +31,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerStaticMeshActorSpec)
 
-/*
- * QMetry UE-TC-12654 steps -> Its (paths below the Describe "UE-TC-12654 Sequencer - Static Mesh - Basics"):
- *   Step 1 (preconditions: create and open a Level Sequence, SM_Cube in the level) -> outer BeforeEach; that the new
- *          sequence takes the project's default display rate, tick resolution and playback range is asserted in
- *          "binds a Static Mesh Actor with a Transform track when it is added to a new sequence". QMetry's "frame 149" is the
- *          last frame of that default range (5 s at 30 fps in a stock project); the Its derive it from the project settings.
- *   Step 2 (Add Actor > SM_Cube adds a binding with a Transform track) -> "binds a Static Mesh Actor with a Transform
- *          track when it is added to a new sequence".
- *   Step 3 (key, To End, gizmo move/rotate/scale, 's', play) -> "with SM_Cube bound.animates the cube's location,
- *          rotation and scale from the first to the last frame".
- *   Step 4 (Actor Hidden In Game track keyed at 60 and 90, play) -> "with SM_Cube bound.hides the cube from frame 90 when
- *          Actor Hidden In Game is keyed visible at frame 60 and hidden at frame 90".
- *   Step 5 (+Track > StaticMeshComponent0) -> "with SM_Cube bound.adds StaticMeshComponent0 as a binding under the cube".
- *   Step 6 (Static Mesh track keyed Cube at 0 and Cone at 60, play) -> "with SM_Cube bound.with StaticMeshComponent0
- *          bound.switches the cube's mesh to Cone at frame 60 when Static Mesh is keyed Cube at the first frame and Cone at
- *          frame 60".
- *   Step 7 (postcondition: delete the Level Sequence) -> "with SM_Cube bound.deletes the level sequence asset and closes
- *          Sequencer on it": Content Browser > Delete with Sequencer still open; the delete itself must close Sequencer.
- *          Every other It deletes the sequence in the outer AfterEach.
- *   Steps 3, 4 and 6 scrub with ISequencer::SetLocalTime; the playhead frame is not read back (the test set it), the
- *   frames of the keys the key commands create are asserted instead.
- */
+//UE-TC-12654: Sequencer - Static Mesh - Basics
 
 namespace UE::SequencerTests::StaticMeshActor
 {
@@ -103,7 +82,7 @@ TSubclassOf<UModularTestSuite> USequencerStaticMeshActorSpec::GetTestSuite_Imple
 
 FString USequencerStaticMeshActorSpec::GetTags_Implementation() const
 {
-	return TEXT("[Sequencer][StaticMesh][UE-TC-12654]");
+	return TEXT("[Sequencer][StaticMesh]");
 }
 
 float USequencerStaticMeshActorSpec::GetPhaseTimeout_Implementation() const
@@ -136,7 +115,7 @@ void USequencerStaticMeshActorSpec::Define()
 {
 	using namespace UE::SequencerTests::StaticMeshActor;
 
-	Describe(TEXT("UE-TC-12654 Sequencer - Static Mesh - Basics"), [this]()
+	Describe(TEXT("Sequencer - Static Mesh - Basics"), [this]()
 	{
 		BeforeEach([this]()
 		{
@@ -156,97 +135,86 @@ void USequencerStaticMeshActorSpec::Define()
 			}
 		});
 
-		It(TEXT("binds a Static Mesh Actor with a Transform track when it is added to a new sequence"), [this]()
+		It(TEXT("binds SM_Cube, animates its transform, visibility and Static Mesh, and deletes the sequence"), [this]()
 		{
+			// Step 1: the BeforeEach created and opened the Level Sequence and spawned SM_Cube.
 			USequencerEditorTestSuite* Suite = RequireSuite();
 			if (!Suite)
 			{
 				return;
 			}
-			UMovieScene* MovieScene = Suite->GetMovieScene();
 
-			// The Level Sequence factory and ULevelSequence::Initialize apply the project's defaults; the other Its key at
-			// the first and last frames of that range.
-			const FNewLevelSequenceDefaults& Defaults = Suite->GetNewLevelSequenceDefaults();
-			AddMessage(FString::Printf(TEXT("Project defaults for a new Level Sequence: %s, tick resolution %s, display frames %d..%d"),
-				*Defaults.DisplayRate.ToPrettyText().ToString(), *Defaults.TickResolution.ToPrettyText().ToString(), Defaults.FirstFrame, Defaults.LastFrame));
-			AssertTrue(FString::Printf(TEXT("A new Level Sequence uses the project's default display rate %s (got %s)"), *Defaults.DisplayRate.ToPrettyText().ToString(), *MovieScene->GetDisplayRate().ToPrettyText().ToString()),
-				MovieScene->GetDisplayRate() == Defaults.DisplayRate);
-			AssertTrue(FString::Printf(TEXT("A new Level Sequence uses the project's default tick resolution %s (got %s)"), *Defaults.TickResolution.ToPrettyText().ToString(), *MovieScene->GetTickResolution().ToPrettyText().ToString()),
-				MovieScene->GetTickResolution() == Defaults.TickResolution);
-			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
-			AssertEqual_Int(TEXT("A new Level Sequence's playback starts at the project's default start time (ticks)"),
-				UE::MovieScene::DiscreteInclusiveLower(PlaybackRange).Value, UE::MovieScene::DiscreteInclusiveLower(Defaults.PlaybackRange).Value);
-			AssertEqual_Int(TEXT("A new Level Sequence's playback ends after the project's default duration (ticks)"),
-				UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange).Value, UE::MovieScene::DiscreteExclusiveUpper(Defaults.PlaybackRange).Value);
-			AssertEqual_Int(TEXT("A new Level Sequence has no bindings"), CountBindings(MovieScene), 0);
+			// Step 2: a new sequence takes the project's defaults; Add Actor > SM_Cube binds it with a Transform track.
+			{
+				UMovieScene* MovieScene = Suite->GetMovieScene();
 
-			// +Add > Actor To Sequencer > SM_Cube.
-			const FGuid Binding = Suite->AddCubeToSequencer(*this);
-			if (!Binding.IsValid())
-			{
-				return;
-			}
-			AssertEqual_Int(TEXT("Adding SM_Cube gives the sequence one binding"), CountBindings(MovieScene), 1);
+				// The Level Sequence factory and ULevelSequence::Initialize apply the project's defaults; the later steps key at
+				// the first and last frames of that range.
+				const FNewLevelSequenceDefaults& Defaults = Suite->GetNewLevelSequenceDefaults();
+				AddMessage(FString::Printf(TEXT("Project defaults for a new Level Sequence: %s, tick resolution %s, display frames %d..%d"),
+					*Defaults.DisplayRate.ToPrettyText().ToString(), *Defaults.TickResolution.ToPrettyText().ToString(), Defaults.FirstFrame, Defaults.LastFrame));
+				AssertTrue(FString::Printf(TEXT("A new Level Sequence uses the project's default display rate %s (got %s)"), *Defaults.DisplayRate.ToPrettyText().ToString(), *MovieScene->GetDisplayRate().ToPrettyText().ToString()),
+					MovieScene->GetDisplayRate() == Defaults.DisplayRate);
+				AssertTrue(FString::Printf(TEXT("A new Level Sequence uses the project's default tick resolution %s (got %s)"), *Defaults.TickResolution.ToPrettyText().ToString(), *MovieScene->GetTickResolution().ToPrettyText().ToString()),
+					MovieScene->GetTickResolution() == Defaults.TickResolution);
+				const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+				AssertEqual_Int(TEXT("A new Level Sequence's playback starts at the project's default start time (ticks)"),
+					UE::MovieScene::DiscreteInclusiveLower(PlaybackRange).Value, UE::MovieScene::DiscreteInclusiveLower(Defaults.PlaybackRange).Value);
+				AssertEqual_Int(TEXT("A new Level Sequence's playback ends after the project's default duration (ticks)"),
+					UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange).Value, UE::MovieScene::DiscreteExclusiveUpper(Defaults.PlaybackRange).Value);
+				AssertEqual_Int(TEXT("A new Level Sequence has no bindings"), CountBindings(MovieScene), 0);
 
-			const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding);
-			RequireTrue(TEXT("The SM_Cube binding is a possessable"), Possessable != nullptr);
-			if (!Possessable)
-			{
-				return;
-			}
-			AssertEqual_String(TEXT("The binding is named SM_Cube"), Possessable->GetName(), CubeActorLabel);
-			AssertTrue(TEXT("The binding is for a StaticMeshActor"), Possessable->GetPossessedObjectClass() == AStaticMeshActor::StaticClass());
-
-			ISequencer* Sequencer = Suite->RequireSequencer(*this);
-			if (!Sequencer)
-			{
-				return;
-			}
-			const TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(Binding);
-			AssertEqual_Int(TEXT("The SM_Cube binding resolves to one object"), BoundObjects.Num(), 1);
-			AssertTrue(TEXT("The SM_Cube binding resolves to SM_Cube"), BoundObjects.Num() == 1 && BoundObjects[0].Get() == Suite->GetCube());
-
-			const FMovieSceneBinding* SceneBinding = MovieScene->FindBinding(Binding);
-			RequireTrue(TEXT("The movie scene has the SM_Cube binding"), SceneBinding != nullptr);
-			if (!SceneBinding)
-			{
-				return;
-			}
-			int32 NumTransformTracks = 0;
-			for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
-			{
-				NumTransformTracks += Track && Track->IsA<UMovieScene3DTransformTrack>() ? 1 : 0;
-			}
-			AssertEqual_Int(TEXT("Adding the Static Mesh Actor creates one Transform track"), NumTransformTracks, 1);
-			AddMessage(FString::Printf(TEXT("SM_Cube binding %s has %d track(s)"), *Binding.ToString(), SceneBinding->GetTracks().Num()));
-		});
-
-		Describe(TEXT("with SM_Cube bound"), [this]()
-		{
-			BeforeEach([this]()
-			{
-				USequencerEditorTestSuite* Suite = RequireSuite();
-				if (!Suite)
+				// +Add > Actor To Sequencer > SM_Cube.
+				const FGuid Binding = Suite->AddCubeToSequencer(*this);
+				if (!Binding.IsValid())
 				{
 					return;
 				}
+				AssertEqual_Int(TEXT("Adding SM_Cube gives the sequence one binding"), CountBindings(MovieScene), 1);
+
+				const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding);
+				RequireTrue(TEXT("The SM_Cube binding is a possessable"), Possessable != nullptr);
+				if (!Possessable)
+				{
+					return;
+				}
+				AssertEqual_String(TEXT("The binding is named SM_Cube"), Possessable->GetName(), CubeActorLabel);
+				AssertTrue(TEXT("The binding is for a StaticMeshActor"), Possessable->GetPossessedObjectClass() == AStaticMeshActor::StaticClass());
+
+				ISequencer* Sequencer = Suite->RequireSequencer(*this);
+				if (!Sequencer)
+				{
+					return;
+				}
+				const TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(Binding);
+				AssertEqual_Int(TEXT("The SM_Cube binding resolves to one object"), BoundObjects.Num(), 1);
+				AssertTrue(TEXT("The SM_Cube binding resolves to SM_Cube"), BoundObjects.Num() == 1 && BoundObjects[0].Get() == Suite->GetCube());
+
+				const FMovieSceneBinding* SceneBinding = MovieScene->FindBinding(Binding);
+				RequireTrue(TEXT("The movie scene has the SM_Cube binding"), SceneBinding != nullptr);
+				if (!SceneBinding)
+				{
+					return;
+				}
+				int32 NumTransformTracks = 0;
+				for (const UMovieSceneTrack* Track : SceneBinding->GetTracks())
+				{
+					NumTransformTracks += Track && Track->IsA<UMovieScene3DTransformTrack>() ? 1 : 0;
+				}
+				AssertEqual_Int(TEXT("Adding the Static Mesh Actor creates one Transform track"), NumTransformTracks, 1);
+				AddMessage(FString::Printf(TEXT("SM_Cube binding %s has %d track(s)"), *Binding.ToString(), SceneBinding->GetTracks().Num()));
+			}
+
+			// Step 3: key at the first frame, To End, move, rotate and scale with the gizmo, 's', then play.
+			{
 				const FNewLevelSequenceDefaults& Defaults = Suite->GetNewLevelSequenceDefaults();
 				RequireTrue(FString::Printf(TEXT("The project's default playback range (frames %d..%d) contains the frames QMetry keys at (%d..%d)"), Defaults.FirstFrame, Defaults.LastFrame, VisibleKeyFrame, HiddenKeyFrame),
 					Defaults.FirstFrame < FMath::Min(VisibleKeyFrame, ConeKeyFrame) - 1 && Defaults.LastFrame > HiddenKeyFrame);
-				if (!HasFatalFailure())
-				{
-					Suite->AddCubeToSequencer(*this);
-				}
-			});
-
-			It(TEXT("animates the cube's location, rotation and scale from the first to the last frame"), [this]()
-			{
-				USequencerEditorTestSuite* Suite = RequireSuite();
-				if (!Suite)
+				if (HasFatalFailure())
 				{
 					return;
 				}
+
 				AStaticMeshActor* Cube = Suite->GetCube();
 				const UMovieScene& MovieScene = *Suite->GetMovieScene();
 				const FSequencerCommands& Commands = FSequencerCommands::Get();
@@ -329,15 +297,10 @@ void USequencerStaticMeshActorSpec::Define()
 					LastFrameTransform.Rotator().Equals(EndTransform.Rotator(), AngleTolerance));
 				AssertTrue(FString::Printf(TEXT("SM_Cube at the last frame scale: expected %s, got %s"), *DescribeVector(EndTransform.GetScale3D()), *DescribeVector(LastFrameTransform.GetScale3D())),
 					LastFrameTransform.GetScale3D().Equals(EndTransform.GetScale3D(), ScaleTolerance));
-			});
+			}
 
-			It(TEXT("hides the cube from frame 90 when Actor Hidden In Game is keyed visible at frame 60 and hidden at frame 90"), [this]()
+			// Step 4: Actor Hidden In Game keyed visible at frame 60 and hidden at frame 90, then play.
 			{
-				USequencerEditorTestSuite* Suite = RequireSuite();
-				if (!Suite)
-				{
-					return;
-				}
 				AStaticMeshActor* Cube = Suite->GetCube();
 
 				// Scrub to frame 60, +Track > Actor Hidden In Game.
@@ -391,15 +354,10 @@ void USequencerStaticMeshActorSpec::Define()
 					Suite->ScrubToFrame(*this, Expected.Frame);
 					AssertEqual_Int(FString::Printf(TEXT("SM_Cube hidden-in-game state at frame %d (1 = hidden)"), Expected.Frame), Cube->IsHidden() ? 1 : 0, Expected.bHidden ? 1 : 0);
 				}
-			});
+			}
 
-			It(TEXT("adds StaticMeshComponent0 as a binding under the cube"), [this]()
+			// Step 5: +Track > StaticMeshComponent0 adds a binding under the cube.
 			{
-				USequencerEditorTestSuite* Suite = RequireSuite();
-				if (!Suite)
-				{
-					return;
-				}
 				UStaticMeshComponent* Component = Suite->GetCube()->GetStaticMeshComponent();
 				UMovieScene* MovieScene = Suite->GetMovieScene();
 				RequireEqual_Name(TEXT("SM_Cube's mesh component is StaticMeshComponent0"), Component->GetFName(), CubeComponentName);
@@ -430,94 +388,71 @@ void USequencerStaticMeshActorSpec::Define()
 				// Choosing the component again from the menu must not add a second binding.
 				AssertTrue(TEXT("Adding StaticMeshComponent0 again returns the same binding"), Suite->AddComponentBinding(*this, Component) == ComponentBinding);
 				AssertEqual_Int(TEXT("Adding StaticMeshComponent0 again adds no binding"), CountBindings(MovieScene), NumBindingsBefore + 1);
-			});
+			}
 
-			Describe(TEXT("with StaticMeshComponent0 bound"), [this]()
+			// Step 6: Static Mesh keyed Cube at the first frame and Cone at frame 60, then play.
 			{
-				BeforeEach([this]()
-				{
-					USequencerEditorTestSuite* Suite = RequireSuite();
-					if (!Suite)
-					{
-						return;
-					}
-					RequireTrue(TEXT("StaticMeshComponent0 has a binding under SM_Cube"), Suite->AddComponentBinding(*this, Suite->GetCube()->GetStaticMeshComponent()).IsValid());
-				});
-
-				It(TEXT("switches the cube's mesh to Cone at frame 60 when Static Mesh is keyed Cube at the first frame and Cone at frame 60"), [this]()
-				{
-					USequencerEditorTestSuite* Suite = RequireSuite();
-					if (!Suite)
-					{
-						return;
-					}
-					UStaticMeshComponent* Component = Suite->GetCube()->GetStaticMeshComponent();
-					const FGuid ComponentBinding = Suite->FindBinding(*this, Component);
-					UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
-					UStaticMesh* ConeMesh = LoadObject<UStaticMesh>(nullptr, ConeMeshPath);
-					RequireIsValid(TEXT("/Engine/BasicShapes/Cone loads"), ConeMesh);
-					if (!ConeMesh)
-					{
-						return;
-					}
-
-					// +Track > Static Mesh next to StaticMeshComponent0.
-					RequireTrue(TEXT("+Track offers Static Mesh on StaticMeshComponent0 (StaticMesh is keyable)"), Suite->CanKeyProperty(*this, Component, StaticMeshPropertyName));
-					Suite->AddPropertyTrack(*this, Component, StaticMeshPropertyName);
-					UMovieSceneObjectPropertyTrack* MeshTrack = Suite->GetMovieScene()->FindTrack<UMovieSceneObjectPropertyTrack>(ComponentBinding);
-					RequireIsValid(TEXT("+Track > Static Mesh adds an object property track to StaticMeshComponent0"), MeshTrack);
-					if (!MeshTrack)
-					{
-						return;
-					}
-					AssertEqual_Name(TEXT("The track animates StaticMesh"), MeshTrack->GetPropertyName(), StaticMeshPropertyName);
-
-					// To Front, Add a new key at the current time (Cube at the first frame).
-					RequireTrue(TEXT("To Front runs"), Suite->ExecuteSequencerCommand(*this, FSequencerCommands::Get().JumpToStart));
-					const int32 FirstFrame = Suite->GetNewLevelSequenceDefaults().FirstFrame;
-					RequireEqual_Int(FString::Printf(TEXT("To Front puts the playhead on the first frame (%d)"), FirstFrame), Suite->GetCurrentDisplayFrame(*this), FirstFrame);
-					Suite->KeyPropertyAtCurrentTime(*this, Component, StaticMeshPropertyName);
-
-					// Scrub to frame 60, set Static Mesh to Cone in the Details panel and key it there.
-					Suite->ScrubToFrame(*this, ConeKeyFrame);
-					Component->Modify();
-					Component->SetStaticMesh(ConeMesh);
-					Suite->KeyPropertyAtCurrentTime(*this, Component, StaticMeshPropertyName);
-
-					UMovieSceneObjectPropertySection* Section = GetFirstSection<UMovieSceneObjectPropertySection>(*MeshTrack);
-					RequireIsValid(TEXT("The Static Mesh track has a section"), Section);
-					if (!Section)
-					{
-						return;
-					}
-					const FMovieSceneObjectPathChannel& Channel = Section->ObjectChannel;
-					const TArrayView<const FFrameNumber> KeyTicks = Channel.GetData().GetTimes();
-					const TArrayView<const FMovieSceneObjectPathChannelKeyValue> KeyValues = Channel.GetData().GetValues();
-					RequireEqual_Int(FString::Printf(TEXT("The Static Mesh channel has two keys (at frames %s)"), *DescribeKeyFrames(*Suite->GetMovieScene(), Channel)), KeyTicks.Num(), 2);
-					AssertEqual_Int(TEXT("The first Static Mesh key is at the first frame"), TickToDisplayFrame(*Suite->GetMovieScene(), KeyTicks[0]), FirstFrame);
-					AssertTrue(TEXT("The first-frame key is Cube"), KeyValues[0].Get() == CubeMesh);
-					AssertEqual_Int(TEXT("The second Static Mesh key is at frame 60"), TickToDisplayFrame(*Suite->GetMovieScene(), KeyTicks[1]), ConeKeyFrame);
-					AssertTrue(TEXT("The frame-60 key is Cone"), KeyValues[1].Get() == ConeMesh);
-
-					// Play from the beginning: the mesh changes to Cone at frame 60.
-					struct FMeshAtFrame { int32 Frame; UStaticMesh* Mesh; };
-					const FMeshAtFrame ExpectedMeshes[] = { { FirstFrame, CubeMesh }, { ConeKeyFrame - 1, CubeMesh }, { ConeKeyFrame, ConeMesh }, { Suite->GetNewLevelSequenceDefaults().LastFrame, ConeMesh } };
-					for (const FMeshAtFrame& Expected : ExpectedMeshes)
-					{
-						Suite->ScrubToFrame(*this, Expected.Frame);
-						const UStaticMesh* ActualMesh = Component->GetStaticMesh();
-						AssertEqual_String(FString::Printf(TEXT("StaticMeshComponent0 mesh at frame %d"), Expected.Frame), ActualMesh ? ActualMesh->GetPathName() : TEXT("None"), Expected.Mesh->GetPathName());
-					}
-				});
-			});
-
-			It(TEXT("deletes the level sequence asset and closes Sequencer on it"), [this]()
-			{
-				USequencerEditorTestSuite* Suite = RequireSuite();
-				if (!Suite)
+				UStaticMeshComponent* Component = Suite->GetCube()->GetStaticMeshComponent();
+				const FGuid ComponentBinding = Suite->FindBinding(*this, Component);
+				UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, CubeMeshPath);
+				UStaticMesh* ConeMesh = LoadObject<UStaticMesh>(nullptr, ConeMeshPath);
+				RequireIsValid(TEXT("/Engine/BasicShapes/Cone loads"), ConeMesh);
+				if (!ConeMesh)
 				{
 					return;
 				}
+
+				// +Track > Static Mesh next to StaticMeshComponent0.
+				RequireTrue(TEXT("+Track offers Static Mesh on StaticMeshComponent0 (StaticMesh is keyable)"), Suite->CanKeyProperty(*this, Component, StaticMeshPropertyName));
+				Suite->AddPropertyTrack(*this, Component, StaticMeshPropertyName);
+				UMovieSceneObjectPropertyTrack* MeshTrack = Suite->GetMovieScene()->FindTrack<UMovieSceneObjectPropertyTrack>(ComponentBinding);
+				RequireIsValid(TEXT("+Track > Static Mesh adds an object property track to StaticMeshComponent0"), MeshTrack);
+				if (!MeshTrack)
+				{
+					return;
+				}
+				AssertEqual_Name(TEXT("The track animates StaticMesh"), MeshTrack->GetPropertyName(), StaticMeshPropertyName);
+
+				// To Front, Add a new key at the current time (Cube at the first frame).
+				RequireTrue(TEXT("To Front runs"), Suite->ExecuteSequencerCommand(*this, FSequencerCommands::Get().JumpToStart));
+				const int32 FirstFrame = Suite->GetNewLevelSequenceDefaults().FirstFrame;
+				RequireEqual_Int(FString::Printf(TEXT("To Front puts the playhead on the first frame (%d)"), FirstFrame), Suite->GetCurrentDisplayFrame(*this), FirstFrame);
+				Suite->KeyPropertyAtCurrentTime(*this, Component, StaticMeshPropertyName);
+
+				// Scrub to frame 60, set Static Mesh to Cone in the Details panel and key it there.
+				Suite->ScrubToFrame(*this, ConeKeyFrame);
+				Component->Modify();
+				Component->SetStaticMesh(ConeMesh);
+				Suite->KeyPropertyAtCurrentTime(*this, Component, StaticMeshPropertyName);
+
+				UMovieSceneObjectPropertySection* Section = GetFirstSection<UMovieSceneObjectPropertySection>(*MeshTrack);
+				RequireIsValid(TEXT("The Static Mesh track has a section"), Section);
+				if (!Section)
+				{
+					return;
+				}
+				const FMovieSceneObjectPathChannel& Channel = Section->ObjectChannel;
+				const TArrayView<const FFrameNumber> KeyTicks = Channel.GetData().GetTimes();
+				const TArrayView<const FMovieSceneObjectPathChannelKeyValue> KeyValues = Channel.GetData().GetValues();
+				RequireEqual_Int(FString::Printf(TEXT("The Static Mesh channel has two keys (at frames %s)"), *DescribeKeyFrames(*Suite->GetMovieScene(), Channel)), KeyTicks.Num(), 2);
+				AssertEqual_Int(TEXT("The first Static Mesh key is at the first frame"), TickToDisplayFrame(*Suite->GetMovieScene(), KeyTicks[0]), FirstFrame);
+				AssertTrue(TEXT("The first-frame key is Cube"), KeyValues[0].Get() == CubeMesh);
+				AssertEqual_Int(TEXT("The second Static Mesh key is at frame 60"), TickToDisplayFrame(*Suite->GetMovieScene(), KeyTicks[1]), ConeKeyFrame);
+				AssertTrue(TEXT("The frame-60 key is Cone"), KeyValues[1].Get() == ConeMesh);
+
+				// Play from the beginning: the mesh changes to Cone at frame 60.
+				struct FMeshAtFrame { int32 Frame; UStaticMesh* Mesh; };
+				const FMeshAtFrame ExpectedMeshes[] = { { FirstFrame, CubeMesh }, { ConeKeyFrame - 1, CubeMesh }, { ConeKeyFrame, ConeMesh }, { Suite->GetNewLevelSequenceDefaults().LastFrame, ConeMesh } };
+				for (const FMeshAtFrame& Expected : ExpectedMeshes)
+				{
+					Suite->ScrubToFrame(*this, Expected.Frame);
+					const UStaticMesh* ActualMesh = Component->GetStaticMesh();
+					AssertEqual_String(FString::Printf(TEXT("StaticMeshComponent0 mesh at frame %d"), Expected.Frame), ActualMesh ? ActualMesh->GetPathName() : TEXT("None"), Expected.Mesh->GetPathName());
+				}
+			}
+
+			// Step 7: Content Browser > Delete on the Level Sequence while Sequencer is open on it.
+			{
 				const FSoftObjectPath SequencePath = Suite->GetLevelSequencePath();
 				const FName SequenceFolder(FPackageName::GetLongPackagePath(SequencePath.GetLongPackageName()));
 				IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -542,7 +477,7 @@ void USequencerStaticMeshActorSpec::Define()
 				AssertEqual_Int(TEXT("Deleting the Level Sequence deletes one asset"), NumDeleted, 1);
 				AssertTrue(TEXT("The deleted Level Sequence is no longer an asset (garbage collected, or Public/Standalone cleared)"), !WeakSequence.IsValid() || !WeakSequence->IsAsset());
 				AssertFalse(FString::Printf(TEXT("The deleted Level Sequence is no longer listed under %s"), *SequenceFolder.ToString()), IsListedInFolder());
-			});
+			}
 		});
 	});
 }

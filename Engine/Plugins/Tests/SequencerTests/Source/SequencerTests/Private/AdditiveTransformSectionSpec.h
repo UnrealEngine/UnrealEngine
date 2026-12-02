@@ -29,13 +29,13 @@ private:
 	bool AddAnimatedAdditiveSection(USequencerTransientWorldTestSuite& Suite) const;
 
 	/**
-	 * The suite of the It being dispatched. Records a fatal failure (the It stops, the editor keeps running) and returns
+	 * The suite of the test being dispatched. Records a fatal failure (the test stops, the editor keeps running) and returns
 	 * null if the spec has no suite.
 	 */
 	USequencerTransientWorldTestSuite* RequireSuite();
 
 	/**
-	 * The suite of the It being dispatched. UModularSpec keeps its bound suite private, so the spec records the one it
+	 * The suite of the test being dispatched. UModularSpec keeps its bound suite private, so the spec records the one it
 	 * is given in Setup; all test content lives on that suite.
 	 */
 	TWeakObjectPtr<USequencerTransientWorldTestSuite> ActiveSuite;
