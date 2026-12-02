@@ -172,7 +172,7 @@ public:
 	UE_API bool SetCustomDoNotInstantiateInLevel(bool bInDoNotInstantiateInLevel);
 
 	/** Copies sceneNode properties from Source to Destination:
-	 *  ActorVisibility, ComponentVisibility, ComponentUids, Tags, LayerNames,
+	 *  Enabled, ActorVisibility, ComponentVisibility, ComponentUids, Tags, LayerNames,
 	 *  MorphTargetCurveWeights, SlotMaterialDependencies, UserDefinedAttributes,
 	 *  and AnimationAssetUidToPlay. When OverrideAnimationAssetUidToPlay is non-empty
 	 *  it wins; otherwise Source's own AnimationAssetUidToPlay is used as a fallback. */

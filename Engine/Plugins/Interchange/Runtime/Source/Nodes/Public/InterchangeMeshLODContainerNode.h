@@ -38,6 +38,8 @@ public:
 	}
 
 	/*Deprecated functions*/
+	//Takes no LOD index, so the mesh is added without one (INDEX_NONE): like any such entry it goes wherever the container is placed, or to every
+	//LOD (see LODMeshDataPerLODIndices). AddMeshForLODIndex places a mesh at a specific LOD index.
 	UE_DEPRECATED(5.8, "Deprecated. Use AddMeshForLODIndex instead.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
 	UE_API bool AddMeshLODNodeUid(const FString& MeshLODNodeUid);
@@ -53,18 +55,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
 	UE_API bool ResetMeshLODNodeUids();
 
+	/** LODIndex: 0 and up for a LOD, INDEX_NONE (-1) for an entry without a LOD index (see LODMeshDataPerLODIndices). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
 	UE_API bool AddMeshForLODIndex(const int32 LODIndex, const FString& MeshUid, const FTransform& Transform);
 
+	/** LODIndex: 0 and up for a LOD, INDEX_NONE for entries without a LOD index (see LODMeshDataPerLODIndices). */
 	// C++ only functions as the signature is not valid for a UFUNCTION
 	UE_API bool AddMeshesWithTransformsForLODIndex(const int32 LODIndex, const TMap<FString, TArray<FTransform>>& InMeshesWithTransforms);
 
+	/** LODIndex: 0 and up for a LOD, INDEX_NONE (-1) for an entry without a LOD index (see LODMeshDataPerLODIndices). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
 	UE_API bool AddLODMeshDataForLODIndex(const int32 LODIndex, const FInterchangeLODMeshData& LodMeshData);
 
 	/**
 	* Gets all LOD Meshes (MeshUID+Transform) per LOD Indices.
 	*	We only use the MeshUid and Transform attributes from FInterchangeLODMeshData.
+	*	Includes INDEX_NONE for the entries without a LOD index.
 	*/
 	UE_API void GetLODMeshDataPerLODIndices(TMap<int32, TArray<FInterchangeLODMeshData>>& OutLODMeshesPerLODIndices) const;
 
@@ -117,7 +123,11 @@ public:
 
 protected:
 	/*
-	* Attribute to store FInterchangeLODMeshData per LODIndex.
+	* FInterchangeLODMeshData per LOD index; indices 0 and up are LODs.
+	* INDEX_NONE means no LOD index: the entry goes wherever its container is placed (every LOD when nothing places it,
+	* otherwise the LOD index a LOD set places it at). A LOD set placed by another contributes only one of its LOD indices
+	* there: the placed index, else its closest index below it, else its lowest index. A LOD set among those entries is
+	* placed at that same index.
 	*/
 	UE::Interchange::TMapAttributeHelper<int32, TArray<FInterchangeLODMeshData>> LODMeshDataPerLODIndices;
 };

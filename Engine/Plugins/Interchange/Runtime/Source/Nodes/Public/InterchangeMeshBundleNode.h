@@ -19,7 +19,7 @@
  * a single skeletal mesh asset.
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UE_DEPRECATED(5.9, "UInterchangeMeshBundleNode is deprecated; use UInterchangeLODContainerNode directly instead.") UInterchangeMeshBundleNode : public UInterchangeMeshLODContainerNode
+class UE_DEPRECATED(5.9, "UInterchangeMeshBundleNode is deprecated; use UInterchangeMeshLODContainerNode's ForLODIndex functions with INDEX_NONE instead.") UInterchangeMeshBundleNode : public UInterchangeMeshLODContainerNode
 {
 	GENERATED_BODY()
 
@@ -35,7 +35,7 @@ public:
 	UE_API bool GetMeshNodeUids(TArray<FString>& OutMeshNodeUids) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | MeshBundle")
-	UE_API bool GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const; //Only returns LOD Index 0 entries.
+	UE_API bool GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const; //Only returns the entries without a LOD index.
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | MeshBundle")
 	UE_API bool RemoveMeshNodeUid(const FString& MeshLODNodeUid);
@@ -56,7 +56,7 @@ public:
 
 public:
 	// Separate C++ only functions as the signature is not valid for a UFUNCTION
-	UE_API void GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const; //Only returns LOD Index 0 entries.
+	UE_API void GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const; //Only returns the entries without a LOD index.
 	UE_API void SetAllMeshNodesAndTransforms(const TMap<FString, TArray<FTransform>>& InMeshNodeToTransforms);
 };
 
