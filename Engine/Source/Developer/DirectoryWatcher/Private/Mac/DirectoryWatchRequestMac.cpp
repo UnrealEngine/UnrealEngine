@@ -122,13 +122,17 @@ void FDirectoryWatchRequestMac::EndWatchRequest()
 
 void FDirectoryWatchRequestMac::ProcessPendingNotifications()
 {
-	bool bNeedsEmpty = false;
+	// Take the changes and drop the lock before dispatching. ProcessChanges needs the write lock on the main thread, so
+	// holding it across a delegate that waits on the main thread (e.g. a Slate/render flush) deadlocks the editor.
+	TArray<TPair<FFileChangeData, bool>> PendingFileChanges;
+	{
+		FWriteScopeLock Lock(FileChangesLock);
+		PendingFileChanges = MoveTemp(FileChanges);
+	}
 
 	{
-		FReadScopeLock Lock(FileChangesLock);
-
 		// Trigger all listening delegates with the files that have changed
-		if ( FileChanges.Num() > 0 )
+		if ( PendingFileChanges.Num() > 0 )
 		{
 			TMap<uint32, TArray<FFileChangeData>> FileChangeCache;
 
@@ -154,7 +158,7 @@ void FDirectoryWatchRequestMac::ProcessPendingNotifications()
 				{
 					const bool bIncludeDirs = (Delegate.Value & IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges) != 0;
 					TArray<FFileChangeData>& Changes = FileChangeCache.Add(Delegate.Value);
-					for (const TPair<FFileChangeData, bool>& FileChangeData : FileChanges)
+					for (const TPair<FFileChangeData, bool>& FileChangeData : PendingFileChanges)
 					{
 						// @todo support IgnoreChangesInSubtree
 						if (!FileChangeData.Value || bIncludeDirs)
@@ -165,14 +169,7 @@ void FDirectoryWatchRequestMac::ProcessPendingNotifications()
 					Delegate.Key.Execute(Changes);
 				}
 			}
-			
-			bNeedsEmpty = true;
 		}
-	}
-	if (bNeedsEmpty)
-	{
-		FWriteScopeLock Lock(FileChangesLock);
-		FileChanges.Empty();
 	}
 }
 
