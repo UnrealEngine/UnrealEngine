@@ -1980,6 +1980,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalMeshDescription(
 	ConversionSettings.BoneTransforms = Params.BakePoseBoneTransforms;
 	ConversionSettings.ExcludedPolygonGroups = Params.PolygonGroupsToExclude;
 	ConversionSettings.OverlappingThresholds = Params.OverlappingThresholds;
+	ConversionSettings.bRepairInvalidNormalsAndTangents = Params.bRepairInvalidNormalsAndTangents;
 
 	SkeletalSimplifier::FSimplifiedMeshDescription SimplifiedMesh;
 	if (!SimplifyMeshDescription(InMesh, ReductionSettings, ConversionSettings, PrioritizedFeatures, Params.MeshName, SimplifiedMesh))

@@ -78,6 +78,13 @@ struct FSkeletalMeshDescriptionReductionParams
 	FOverlappingThresholds OverlappingThresholds;
 
 	/**
+	* When set, a mesh that has vertex instances with invalid normals or tangents is reduced with normals and tangents computed
+	* for it, as far as they are invalid. Clear it for a mesh whose normals and tangents are already the ones it is built with,
+	* which can leave the corners of degenerate triangles without any, so that the reduction goes by those instead.
+	*/
+	bool bRepairInvalidNormalsAndTangents = true;
+
+	/**
 	* When set, a mesh that the reduction settings ask for no fewer vertices or triangles of than it has is left alone:
 	* nothing else is done to it either, and the result says that its geometry was not reduced. Otherwise such a mesh
 	* still has its bones removed, its pose baked and its polygon groups left out.

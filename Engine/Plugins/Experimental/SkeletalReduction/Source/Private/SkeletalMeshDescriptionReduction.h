@@ -35,6 +35,12 @@ namespace SkeletalSimplifier
 		* With the thresholds of the mesh build, the simplifier has the vertices that the built mesh has.
 		*/
 		FOverlappingThresholds OverlappingThresholds;
+
+		/**
+		* Whether a mesh description that has vertex instances with invalid normals or tangents gets them computed first.
+		* Otherwise the simplifier is given the normals and tangents as they are, with a zero one left as zero.
+		*/
+		bool bRepairInvalidNormalsAndTangents = true;
 	};
 
 	/**
@@ -98,7 +104,8 @@ namespace SkeletalSimplifier
 	/**
 	* Generate the posed, per-vertex attributed mesh the simplifier works on from a skeletal mesh description.
 	*
-	* Vertex instances that have invalid normals or tangents get them computed first, without changing the given mesh description.
+	* Vertex instances that have invalid normals or tangents get them computed first, without changing the given mesh description,
+	* unless the settings say not to.
 	*
 	* @param MeshDescription - the source mesh. Must have the default skin weights attribute.
 	* @param Settings        - the pose to simplify in and the parts of the mesh to leave out.

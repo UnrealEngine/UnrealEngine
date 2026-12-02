@@ -418,7 +418,15 @@ namespace SkeletalSimplifier
 		bool bHasInvalidTangents = true;
 		if (Source.HasTangentSpace())
 		{
-			FStaticMeshOperations::HasInvalidVertexInstanceNormalsOrTangents(MeshDescription, bHasInvalidNormals, bHasInvalidTangents);
+			if (Settings.bRepairInvalidNormalsAndTangents)
+			{
+				FStaticMeshOperations::HasInvalidVertexInstanceNormalsOrTangents(MeshDescription, bHasInvalidNormals, bHasInvalidTangents);
+			}
+			else
+			{
+				bHasInvalidNormals = false;
+				bHasInvalidTangents = false;
+			}
 		}
 
 		if (!bHasInvalidNormals && !bHasInvalidTangents)
