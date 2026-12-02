@@ -654,6 +654,513 @@ static void test_defined_operator(void)
 	CHECK(!contains(r, "int wrong"));
 }
 
+// C23 #elifdef NAME and #elifndef NAME are shorthand for #elif defined(NAME) and #elif !defined(NAME)
+static void test_elifdef_elifndef(void)
+{
+	pp_result* r;
+
+	// each directive, taken and not taken, after a skipped #if
+	r = run(
+		"#define DEF 1\n"
+		"#if 0\n"
+		"#elifdef DEF\n"
+		"int a_kept;\n"
+		"#endif\n"
+		"#if 0\n"
+		"#elifdef UNDEF\n"
+		"int b_dropped;\n"
+		"#else\n"
+		"int b_kept;\n"
+		"#endif\n"
+		"#if 0\n"
+		"#elifndef UNDEF\n"
+		"int c_kept;\n"
+		"#endif\n"
+		"#if 0\n"
+		"#elifndef DEF\n"
+		"int d_dropped;\n"
+		"#else\n"
+		"int d_kept;\n"
+		"#endif\n"
+		"int l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "a_kept"));
+	CHECK(contains(r, "b_kept"));
+	CHECK(contains(r, "c_kept"));
+	CHECK(contains(r, "d_kept"));
+	CHECK(!contains(r, "dropped"));
+	CHECK(contains(r, "int l = 22;"));
+
+	// only the first true group is kept, and later groups aren't evaluated, so a malformed one isn't diagnosed
+	r = run(
+		"#define DEF 1\n"
+		"#ifdef DEF\n"
+		"int first_kept;\n"
+		"#elifdef DEF\n"
+		"int second_dropped;\n"
+		"#elifndef 3 junk\n"
+		"int third_dropped;\n"
+		"#else\n"
+		"int else_dropped;\n"
+		"#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "first_kept"));
+	CHECK(!contains(r, "dropped"));
+
+	// a chain mixing all three forms of #elif, ending at the first true group
+	r = run(
+		"#define DEF 1\n"
+		"#ifndef DEF\n"
+		"int a_dropped;\n"
+		"#elif 0\n"
+		"int b_dropped;\n"
+		"#elifdef UNDEF\n"
+		"int c_dropped;\n"
+		"#elifndef DEF\n"
+		"int d_dropped;\n"
+		"#elifndef UNDEF\n"
+		"int e_kept;\n"
+		"#elif 1\n"
+		"int f_dropped;\n"
+		"#elifdef DEF\n"
+		"int g_dropped;\n"
+		"#endif\n"
+		"int l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "e_kept"));
+	CHECK(!contains(r, "dropped"));
+	CHECK(contains(r, "int l = 17;"));
+
+	// whether a name is defined, not its value, is what counts; function-like and empty macros are defined too
+	r = run(
+		"#define ZERO 0\n"
+		"#define EMPTY\n"
+		"#define FUNC(x) x\n"
+		"#if 0\n#elifdef ZERO\nint zero_kept;\n#endif\n"
+		"#if 0\n#elifdef EMPTY\nint empty_kept;\n#endif\n"
+		"#if 0\n#elifdef FUNC\nint func_kept;\n#endif\n"
+		"#undef FUNC\n"
+		"#if 0\n#elifdef FUNC\nint undefined_dropped;\n#endif\n"
+		"#if 0\n#elifndef FUNC\nint undefined_kept;\n#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "zero_kept"));
+	CHECK(contains(r, "empty_kept"));
+	CHECK(contains(r, "func_kept"));
+	CHECK(contains(r, "undefined_kept"));
+	CHECK(!contains(r, "dropped"));
+
+	// inside a skipped block, nested #elifdef/#elifndef belong to the nested conditional and don't end the outer group
+	r = run(
+		"#define DEF 1\n"
+		"#if 0\n"
+		"#ifdef UNDEF\n"
+		"#elifdef DEF\n"
+		"int nested_a_dropped;\n"
+		"#elifndef UNDEF\n"
+		"int nested_b_dropped;\n"
+		"#endif\n"
+		"int outer_dropped;\n"
+		"#elifdef DEF\n"
+		"int outer_kept;\n"
+		"#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "outer_kept"));
+	CHECK(!contains(r, "dropped"));
+
+	// nested inside an active group
+	r = run(
+		"#define DEF 1\n"
+		"#ifdef DEF\n"
+		"#if 0\n"
+		"#elifndef DEF\n"
+		"int inner_dropped;\n"
+		"#elifdef DEF\n"
+		"int inner_kept;\n"
+		"#endif\n"
+		"#elifdef DEF\n"
+		"int outer_dropped;\n"
+		"#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "inner_kept"));
+	CHECK(!contains(r, "dropped"));
+
+	// whitespace and comments between the '#' and the name, and around the identifier
+	r = run("#define DEF\n#if 0\n  #  elifdef /* c */ DEF // c\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+}
+
+static void test_elifdef_elifndef_errors(void)
+{
+	pp_result* r;
+
+	r = run("#elifdef DEF\n");
+	CHECK(r->num_pd == 1);
+	CHECK(has_diag(r, "Found '#elifdef' without a prior '#if'"));
+
+	r = run("#elifndef DEF\n");
+	CHECK(r->num_pd == 1);
+	CHECK(has_diag(r, "Found '#elifndef' without a prior '#if'"));
+
+	r = run("#if 0\n#else\n#elifdef DEF\n#endif\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Found '#elifdef' after previous '#else'"));
+
+	r = run("#if 0\n#else\n#elifndef DEF\n#endif\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Found '#elifndef' after previous '#else'"));
+
+	// the name is required
+	r = run("#if 0\n#elifdef\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(diag_line(r, 0) == 2);
+	CHECK(has_diag(r, "after '#elifdef'"));
+
+	r = run("#if 0\n#elifndef 3\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(diag_line(r, 0) == 2);
+	CHECK(has_diag(r, "Invalid character '3' after '#elifndef'"));
+
+	// only one name is allowed
+	r = run("#define DEF 1\n#if 0\n#elifdef DEF junk\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(diag_line(r, 0) == 3);
+	CHECK(has_diag(r, "Expected end of line in #elifdef, but found character 'j'"));
+
+	r = run("#if 0\n#elifndef DEF )\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(diag_line(r, 0) == 2);
+	CHECK(has_diag(r, "Expected end of line in #elifndef, but found character ')'"));
+
+	// #ifdef and #ifndef share that diagnostic, and name their own directive
+	r = run("#ifdef DEF junk\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(has_diag(r, "Expected end of line in #ifdef, but found character 'j'"));
+
+	r = run("#ifndef DEF junk\n#endif\n");
+	CHECK(r->num_pd == 1);
+	CHECK(has_diag(r, "Expected end of line in #ifndef, but found character 'j'"));
+
+	// a missing #endif names the last #elifdef/#elifndef of the conditional, from both an active group...
+	r = run("#if 0\n#elifndef UNDEF\nint a;\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "No #endif found for previous #elifndef"));
+	CHECK(has_diag(r, "Location of #elifndef"));
+	CHECK(diag_line(r, 1) == 2);
+	// "elifndef" fills its whole slot in the directive name table, so this checks the name doesn't run on into the next
+	CHECK(!has_diag(r, "elifndefi"));
+
+	// ...and a skipped one
+	r = run("#if 0\n#elifdef UNDEF\nint a;\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "No #endif found for previous #elifdef"));
+	CHECK(has_diag(r, "Location of #elifdef"));
+	CHECK(diag_line(r, 1) == 2);
+
+	r = run("#if 0\n#elifndef DEF\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "No #endif found for previous #elifndef"));
+	CHECK(!has_diag(r, "elifndefi"));
+}
+
+// Directives are looked up with a perfect hash, so check every name is still found, and that names one character
+// longer or shorter than a directive (which may land on its slot) aren't mistaken for it
+static void test_directive_name_lookup(void)
+{
+	static const char* const directives[] = {
+		"define", "undef", "include", "line", "pragma", "error", "warning",
+		"if", "ifdef", "ifndef", "elif", "elifdef", "elifndef", "else", "endif",
+	};
+	char source[64];
+	char expected[64];
+	pp_result* r;
+	int i;
+
+	// every directive runs as itself; each is placed where it does something visible, or at least no diagnostic
+	r = run(
+		"#define A 1\n"
+		"#undef A\n"
+		"#pragma once\n"
+		"#line 100\n"
+		"#if 0\n"
+		"#elif 0\n"
+		"#elifdef A\n"
+		"#elifndef A\n"
+		"int elifndef_kept;\n"
+		"#else\n"
+		"#endif\n"
+		"#ifdef A\n"
+		"#endif\n"
+		"#ifndef A\n"
+		"int ifndef_kept;\n"
+		"#endif\n"
+		"int l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "elifndef_kept"));
+	CHECK(contains(r, "ifndef_kept"));
+	CHECK(contains(r, "int l = 112;"));
+
+	for (i = 0; i < (int)(sizeof(directives) / sizeof(directives[0])); ++i)
+	{
+		size_t len = strlen(directives[i]);
+		int j;
+
+		snprintf(source, sizeof(source), "#%sz\n", directives[i]);
+		snprintf(expected, sizeof(expected), "Unrecognized preprocessor directive '#%sz'", directives[i]);
+		r = run(source);
+		CHECK(r->num_pd == 1);
+		CHECK(has_diag(r, expected));
+
+		// every proper prefix of at least two characters, except those that are themselves directives
+		for (j = 2; j < (int)len; ++j)
+		{
+			int k, is_directive = 0;
+			for (k = 0; k < (int)(sizeof(directives) / sizeof(directives[0])); ++k)
+				if (strlen(directives[k]) == (size_t)j && strncmp(directives[k], directives[i], j) == 0)
+					is_directive = 1;
+			if (is_directive)
+				continue;
+			snprintf(source, sizeof(source), "#%.*s\n", j, directives[i]);
+			snprintf(expected, sizeof(expected), "Unrecognized preprocessor directive '#%.*s'", j, directives[i]);
+			r = run(source);
+			CHECK(r->num_pd == 1);
+			CHECK(has_diag(r, expected));
+		}
+	}
+
+	// a typo of the new directives is suggested as them
+	r = run("#elifdeff DEF\n");
+	CHECK(has_diag(r, "Unrecognized preprocessor directive '#elifdeff', did you mean 'elifdef'?"));
+
+	r = run("#elifnndef DEF\n");
+	CHECK(has_diag(r, "Unrecognized preprocessor directive '#elifnndef', did you mean 'elifndef'?"));
+}
+
+// A '/*' comment left open at the end of the file inside a directive is reported as such, rather than the directive
+// being parsed from whatever the line buffer held before
+static void test_unterminated_comment_in_directive(void)
+{
+	// directives the skipped-block scanner hands on to be processed, and the text after the name
+	static const char* const names[] = { "elif", "elifdef", "elifndef", "else", "endif" };
+	static const char* const operands[] = { " 1", " X", " X", "", "" };
+	char source[128];
+	char expected[128];
+	pp_result* r;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); ++i)
+	{
+		snprintf(expected, sizeof(expected), "Unclosed '/*' comment contained in #%s", names[i]);
+
+		snprintf(source, sizeof(source), "#if 0\n#%s%s/*", names[i], operands[i]);
+		r = run(source);
+		CHECK(has_errors(r));
+		CHECK(has_diag(r, expected));
+		CHECK(!has_diag(r, "Expected end of line"));
+		CHECK(!has_diag(r, "Syntax error"));
+
+		// the comment runs over more lines before the end of the file
+		snprintf(source, sizeof(source), "#if 0\n#%s%s /* one\ntwo\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(has_errors(r));
+		CHECK(has_diag(r, expected));
+
+		// a closed comment, even over several lines, is fine
+		snprintf(source, sizeof(source), "#if 0\n#%s%s /* one\ntwo */\n%sint l = __LINE__;\n", names[i], operands[i],
+			strcmp(names[i], "endif") == 0 ? "" : "#endif\n");
+		r = run(source);
+		CHECK(r->num_pd == 0);
+		CHECK(contains(r, strcmp(names[i], "endif") == 0 ? "int l = 4;" : "int l = 5;"));
+	}
+
+	// directives in active code
+	r = run("#define A 1/*");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Unclosed '/*' comment contained in directive"));
+
+	r = run("#if 1\n#elifdef X /* one\ntwo\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Unclosed '/*' comment contained in directive"));
+
+	// a directive too long for the line buffer is copied separately
+	{
+		const size_t value_length = 4096;
+		char* long_source = (char*)malloc(value_length + 32);
+		CHECK(long_source);
+		if (long_source)
+		{
+			memcpy(long_source, "#define A ", 10);
+			memset(long_source + 10, 'x', value_length);
+			memcpy(long_source + 10 + value_length, " /* open", 9);
+			r = run(long_source);
+			CHECK(has_errors(r));
+			CHECK(has_diag(r, "Unclosed '/*' comment contained in directive"));
+
+			memcpy(long_source + 10 + value_length, " /* c */\n", 10);
+			r = run(long_source);
+			CHECK(r->num_pd == 0);
+			free(long_source);
+		}
+	}
+}
+
+// No group may follow the #else of a conditional; this is diagnosed even while the conditional is being skipped
+static void test_group_after_else_in_skipped_block(void)
+{
+	static const char* const names[] = { "elif", "elifdef", "elifndef" };
+	static const char* const operands[] = { " 1", " X", " X" };
+	char source[128];
+	char expected[128];
+	pp_result* r;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(names) / sizeof(names[0])); ++i)
+	{
+		snprintf(expected, sizeof(expected), "Found '#%s' after previous '#else'", names[i]);
+
+		// skipped because the #if group was taken
+		snprintf(source, sizeof(source), "#if 1\n#else\n#%s%s\n#endif\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(has_errors(r));
+		CHECK(has_diag(r, expected));
+		CHECK(diag_line(r, 0) == 3);
+		CHECK(has_diag(r, "Location of previous '#else'"));
+		CHECK(diag_line(r, 1) == 2);
+
+		// a conditional nested in a skipped block
+		snprintf(source, sizeof(source), "#if 0\n#if 1\n#else\n#%s%s\n#endif\n#endif\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(has_errors(r));
+		CHECK(has_diag(r, expected));
+		CHECK(diag_line(r, 0) == 4);
+
+		// before the #else is fine, whether the group is taken, skipped, or nested in a skipped block
+		snprintf(source, sizeof(source), "#if 1\n#%s%s\n#else\n#endif\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(r->num_pd == 0);
+
+		snprintf(source, sizeof(source), "#if 0\n#%s%s\n#else\n#endif\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(r->num_pd == 0);
+
+		snprintf(source, sizeof(source), "#if 0\n#if 1\n#%s%s\n#else\n#endif\n#endif\n", names[i], operands[i]);
+		r = run(source);
+		CHECK(r->num_pd == 0);
+	}
+
+	// the misplaced group must not hide a second #else that follows it
+	r = run("#if 1\n#else\n#elifdef X\n#else\n#endif\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Found '#elifdef' after previous '#else'"));
+
+	// a second #else is diagnosed in a nested skipped conditional too
+	r = run("#if 0\n#if 1\n#else\n#else\n#endif\n#endif\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "Multiple #else blocks before #endif."));
+	CHECK(diag_line(r, 0) == 4);
+
+	r = run("#if 0\n#if 1\n#else\n#endif\n#else\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+}
+
+// A header whose #ifndef guard has another group (#else, #elif, #elifdef or #elifndef) isn't include-guarded: the other
+// group can be taken on a later include, so the header must not be cached as included once
+static void test_include_guard_with_other_groups(void)
+{
+	static const char* const groups[] = { "#else", "#elif 1", "#elif defined(OTHER)", "#elifdef OTHER", "#elifndef UNDEFINED_NAME" };
+	char header[256];
+	test_context* ctx;
+	pp_result* r;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(groups) / sizeof(groups[0])); ++i)
+	{
+		ctx = new_context();
+		snprintf(header, sizeof(header), "#ifndef GUARD\n#define GUARD\nint first_body;\n%s\nint other_body;\n#endif\n", groups[i]);
+		add_file(ctx, "guarded.h", header);
+		add_file(ctx, MAIN_FILE, "#include \"guarded.h\"\n#define OTHER\n#include \"guarded.h\"\n");
+		r = run_context(NULL, 0, NULL, 0);
+		CHECK(r->num_pd == 0);
+		CHECK(contains(r, "first_body"));
+		CHECK(contains(r, "other_body"));
+		// main, and guarded.h twice
+		CHECK(r->ctx.loads == 3);
+	}
+
+	// groups of a conditional nested inside the guard don't affect it
+	ctx = new_context();
+	add_file(ctx, "guarded.h",
+		"#ifndef GUARD\n#define GUARD\n#ifdef A\nint a;\n#elifdef B\nint b;\n#elif 1\nint c;\n#else\nint d;\n#endif\n#endif\n");
+	add_file(ctx, MAIN_FILE, "#include \"guarded.h\"\n#include \"guarded.h\"\n");
+	r = run_context(NULL, 0, NULL, 0);
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int c;"));
+	CHECK(r->ctx.loads == 2);
+
+	// a plain guard is still cached
+	ctx = new_context();
+	add_file(ctx, "guarded.h", "#ifndef GUARD\n#define GUARD\nint body;\n#endif\n");
+	add_file(ctx, MAIN_FILE, "#include \"guarded.h\"\n#include \"guarded.h\"\n");
+	r = run_context(NULL, 0, NULL, 0);
+	CHECK(r->num_pd == 0);
+	CHECK(r->ctx.loads == 2);
+}
+
+// A comment that starts on a directive line in a skipped block can run over the following lines, and directives inside
+// it must not be seen
+static void test_comment_on_skipped_directive_line(void)
+{
+	pp_result* r;
+
+	// the '#else' on line 3 is in the comment, so the nested conditional has a single #else
+	r = run("#if 0\n#if 0 /*\n#else\n*/\n#else\n#endif\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int l = 8;"));
+
+	// the same, with the outer #else taken
+	r = run("#if 0\n#if 0 /*\n#else\n*/\n#else\n#endif\n#else\nint kept;\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+	CHECK(contains(r, "int l = 10;"));
+
+	// a commented-out #else doesn't make a following #elifdef misplaced
+	r = run("#if 0\n#if 0 /*\n#else\n*/\n#elifdef X\n#endif\n#endif\n");
+	CHECK(r->num_pd == 0);
+
+	// a commented-out #endif doesn't close the nested conditional early
+	r = run("#if 0\n#if 1 /*\n#endif\n*/\n#endif\n#else\nint kept;\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+	CHECK(contains(r, "int l = 9;"));
+
+	// a commented-out #if doesn't open another conditional
+	r = run("#if 0\n#ifdef A /*\n#if 1\n*/\n#endif\n#else\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+
+	// the comment can start after an #else or #endif line too, and end with more text after it
+	r = run("#if 0\n#if 1\n#else /*\n#endif\n*/ junk\n#endif /*\n#else\n */\n#else\nint kept;\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+	CHECK(contains(r, "int l = 12;"));
+
+	// comments that close on the same line, '//' comments, and a lone '/' don't hide the next line
+	r = run("#if 0\n#if 0 /* c */\n#else\n#endif\n#if A/2 // c\n#else\n#endif\n#else\nint kept;\n#endif\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int kept;"));
+
+	// a '//' comment continued with a backslash still covers the next line
+	r = run("#if 0\n#if 0 // c \\\n#else\n#else\n#endif\n#endif\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int l = 7;"));
+
+	// the end of the file in such a comment reports the open conditionals
+	r = run("#if 0\n#if 0 /*\n#else\n");
+	CHECK(has_errors(r));
+	CHECK(has_diag(r, "No #endif found for previous #if"));
+}
+
 // comments in skipped blocks are skipped, so quotes, apostrophes and directives in them have no effect
 static void test_comments_in_skipped_block(void)
 {
@@ -2088,6 +2595,13 @@ static const pp_test_entry pp_tests_list[] = {
 	PP_TEST(test_conditional_expression_errors),
 	PP_TEST(test_conditional_directives),
 	PP_TEST(test_defined_operator),
+	PP_TEST(test_elifdef_elifndef),
+	PP_TEST(test_elifdef_elifndef_errors),
+	PP_TEST(test_directive_name_lookup),
+	PP_TEST(test_unterminated_comment_in_directive),
+	PP_TEST(test_group_after_else_in_skipped_block),
+	PP_TEST(test_include_guard_with_other_groups),
+	PP_TEST(test_comment_on_skipped_directive_line),
 	PP_TEST(test_comments_in_skipped_block),
 	PP_TEST(test_unterminated_conditional),
 	PP_TEST(test_undef),

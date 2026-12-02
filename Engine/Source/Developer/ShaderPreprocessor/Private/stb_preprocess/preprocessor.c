@@ -141,14 +141,6 @@ typedef struct
 	struct macro_definition* value;
 } macro_hash_entry;
 
-// perfect hash table for directives
-#define DIRECTIVE_HASH_SIZE 32
-struct
-{
-	char name[8];
-	size_t name_len;
-} directive_hash[DIRECTIVE_HASH_SIZE];
-
 typedef struct
 {
 	uint32 line;
@@ -344,13 +336,13 @@ static int compute_edit_distance(const char* s1, const char* s2, int max_dist)
 	return (column[s1len]);
 }
 
-static void find_closest_match_init(int* dist, char** best, int max_dist)
+static void find_closest_match_init(int* dist, const char** best, int max_dist)
 {
 	*dist = max_dist + 1;
 	*best = 0;
 }
 
-static void find_closest_match_step(char* reference, char* varying, int* a, char** best)
+static void find_closest_match_step(char* reference, const char* varying, int* a, const char** best)
 {
 	int dist = compute_edit_distance(reference, varying, *a);
 	if (dist < *a)
@@ -360,10 +352,10 @@ static void find_closest_match_step(char* reference, char* varying, int* a, char
 	}
 }
 
-static char* find_closest_matching_string(char* reference, char* choices[], int num_choices, int max_dist)
+static const char* find_closest_matching_string(char* reference, const char* choices[], int num_choices, int max_dist)
 {
 	int i, dist;
-	char* best;
+	const char* best;
 
 	find_closest_match_init(&dist, &best, max_dist);
 
@@ -1986,7 +1978,12 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 					if (char_is_end_of_line(*p))
 					{
 						if (*p == 0)
+						{
+							// unterminated comment: report it through a NULL end pointer, the buffer contents are not usable
+							buffer[0] = 0;
+							*endp = NULL;
 							return buffer;
+						}
 						p += newline_char_count(p[0], p[1]);
 						++*line_count;
 					}
@@ -2066,7 +2063,13 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 						if (char_is_end_of_line(*p))
 						{
 							if (*p == 0)
-								return buffer;	// @TODO: unterminated multline comment needs to report error
+							{
+								// unterminated comment: report it through a NULL end pointer, as above
+								arrfree(out);
+								buffer[0] = 0;
+								*endp = NULL;
+								return buffer;
+							}
 							p += newline_char_count(p[0], p[1]);
 							++*line_count;
 						}
@@ -2121,54 +2124,93 @@ typedef struct
 static void process_directive(parse_state* cs, conditional_state* cons);
 static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending, int in_macro_expansion, const char* in_macro, struct macro_definition** md);
 
+// Perfect hash for directives:
+// The enum below is the hash result for the various valid preprocessor directives. This lets us identify these keywords with a single comparison.
+// The actual hash function is inside parse_directive_after_hash and looks at the string length and two characters only. To avoid false-positives,
+// we compare the string via fast_preprocess_string_equals_short (optimized compare for strings <= 8 characters long, like all these keywords).
 enum
 {
-	// perfect hash function: sum of ASCII values mod 32
-	HASH_elif = 0,
-	HASH_include = 4,
-	HASH_endif = 6,
-	HASH_line = 8,
-	HASH_else = 9,
-	HASH_error = 10,
-	HASH_define = 11,
-	HASH_if = 15,
-	HASH_ifndef = 12,
-	HASH_undef = 18,
-	HASH_pragma = 24,
-	HASH_ifdef = 30,
-	HASH_warning = 22,
-
-	HASH_none = 31,
+	HASH_none     = 0,
+	HASH_include  = 24,
+	HASH_define   = 2,
+	HASH_undef    = 29,
+	HASH_if       = 23,
+	HASH_ifdef    = 17,
+	HASH_ifndef   = 15,
+	HASH_elif     = 30,
+	HASH_elifdef  = 26,
+	HASH_elifndef = 14,
+	HASH_else     = 8,
+	HASH_endif    = 13,
+	HASH_line     = 10,
+	HASH_pragma   = 9,
+	HASH_error    = 27,
+	HASH_warning  = 21,
 };
+// All the directives, indexed by hash. The array is padded with extra characters so we can use fast_preprocess_string_equals_short safely
+static const char directive_names[32][16] = {
+	"",
+	"",
+	"define",
+	"",
+	"",
+	"",
+	"",
+	"",
+	"else",
+	"pragma",
+	"line",
+	"",
+	"",
+	"endif",
+	"elifndef",
+	"ifndef",
+	"",
+	"ifdef",
+	"",
+	"",
+	"",
+	"warning",
+	"",
+	"if",
+	"include",
+	"",
+	"elifdef",
+	"error",
+	"",
+	"undef",
+	"elif",
+	"",
+};
+static const uint8 directive_length[32] = { 0, 0, 6, 0, 0, 0, 0, 0, 4, 6, 4, 0, 0, 5, 8, 6, 0, 5, 0, 0, 0, 7, 0, 2, 7, 0, 7, 5, 0, 5, 4, 0,};
 
 // normally this comes from a safe buffer, but during disabled-by-#if scanning it's an uncopied directive
 static int parse_directive_after_hash(const char** ptr_p, int* newlines)
 {
-	int sum = 0;
 	const char* p = *ptr_p;
 	const char* start;
 	p = preprocessor_skip_whitespace_in_directive(p, newlines);
 	start = p;
 	// digits are part of the identifier here, so that e.g. "#define2" doesn't scan as "define" with a
-	// stray "2" left over.  None of the directive names contain digits, so this doesn't move any hash.
+	// stray "2" left over.
 	while (char_is_pp_identifier(*p))
-		sum += (uint8)*p++;
-	sum &= (DIRECTIVE_HASH_SIZE - 1);
+		p++;
 
-	// The length test is what keeps a longer identifier that merely starts with a directive name, and
-	// whose characters happen to sum to the same slot, from being accepted as that directive -- e.g.
-	// "#elsea_" sums into the "#else" slot and would otherwise silently invert a conditional block.
-	if ((size_t)(p - start) == directive_hash[sum].name_len &&
-		fast_preprocess_string_equals_short(start, directive_hash[sum].name, directive_hash[sum].name_len))
+	int len = (int) (p - start);
+	if (len >= 2 && len <= 8)
 	{
-		*ptr_p = p;
-		return sum;
+		// perfect hash means that we only need to check a single directive for a match
+		int hash = (20 * len + start[0] + start[2 - (len == 2)]) & 31;
+		// The length test is what keeps a longer identifier that merely starts with a directive name, and
+		// whose characters happen to hash to the same slot, from being accepted as that directive.
+		if (len == directive_length[hash] && fast_preprocess_string_equals_short(start, directive_names[hash], len))
+		{
+			*ptr_p = p;
+			return hash;
+		}
 	}
-	else
-	{
-		*ptr_p = start;
-		return HASH_none;
-	}
+	*ptr_p = start;
+	return HASH_none;
 }
 
 static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, const char* in_macro, struct macro_definition** final_function_macro);
@@ -2357,7 +2399,7 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 					// scan and hash the directive name (p initialized to the character after the #)
 					const char* p = cs->src + 1;
 					hash = parse_directive_after_hash(&p, &lines);
-					if ((hash & (DIRECTIVE_HASH_SIZE - 1)) == HASH_pragma)
+					if (hash == HASH_pragma)
 					{
 						// allow (and process) #pragmas in #defines
 						process_directive(cs, &cons);
@@ -2379,9 +2421,10 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 					int i, stop = 0;
 					for (i = (int)arrlen(c->ifdef_stack) - 1; i >= 0; --i)
 					{
-						if (do_error(cs, "No #endif found for previous #%s", &directive_hash[c->ifdef_stack[i].type].name[0]))
+						const char* previous_directive = directive_names[c->ifdef_stack[i].type];
+						if (do_error(cs, "No #endif found for previous #%s", previous_directive))
 							stop = 1;
-						error_supplement(cs, PP_RESULT_ERROR, c->ifdef_stack[i].line, "Location of #%s", &directive_hash[c->ifdef_stack[i].type].name[0]);
+						error_supplement(cs, PP_RESULT_ERROR, c->ifdef_stack[i].line, "Location of #%s", previous_directive);
 					}
 					if (stop)
 						return;
@@ -3947,7 +3990,7 @@ static int evaluate_if(parse_state* cs, const char* p, const char* directive, in
 	return result;
 }
 
-static const char* parse_pp_identifier_in_directive(parse_state* ps, const char* text, char* identifier, size_t identifier_buffer_length, const char* directive, size_t* idlen)
+static const char* parse_pp_identifier_in_directive(parse_state* ps, const char* text, char* identifier, size_t identifier_buffer_length, int directive_hash, size_t* idlen)
 {
 	size_t i;
 	const char* p = preprocessor_skip_whitespace_simple(text);
@@ -3955,7 +3998,7 @@ static const char* parse_pp_identifier_in_directive(parse_state* ps, const char*
 	identifier[0] = 0;
 	if (!char_is_pp_identifier_first(*p))
 	{
-		do_error_char_code(ps, PP_RESULT_invalid_char, "Invalid character %s after '#%s'", *p, directive);
+		do_error_char_code(ps, PP_RESULT_invalid_char, "Invalid character %s after '#%s'", *p, directive_names[directive_hash]);
 		return p;
 	}
 	identifier[0] = *p++;
@@ -3969,7 +4012,7 @@ static const char* parse_pp_identifier_in_directive(parse_state* ps, const char*
 	identifier[i] = 0;
 	if (char_is_pp_identifier(*p))
 	{
-		do_error_code(ps, PP_RESULT_identifier_too_long, "'#%s' identifier too long", directive);
+		do_error_code(ps, PP_RESULT_identifier_too_long, "'#%s' identifier too long", directive_names[directive_hash]);
 	}
 	return p;
 }
@@ -4118,7 +4161,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 {
 	int n;
 	pp_context* c = cs->context;
-	const char *p, *endptr;
+	const char *p, *endptr = NULL;
 	const char* alloc = NULL;	 // all exit paths SHOULD do 'if (alloc) arrfree(alloc)', but we allow it to leak on error-handling returns
 	char buffer[2048 + SSE_READ_PADDING];
 	int dummy = 0;
@@ -4150,23 +4193,21 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		// random hash values which mostly don't match but could on garbage;
 		// included here so every value is specified to encourage a full jump table
 		case 1:
-		case 2:
 		case 3:
+		case 4:
 		case 5:
+		case 6:
 		case 7:
-		case 13:
-		case 14:
+		case 11:
+		case 12:
 		case 16:
-		case 17:
+		case 18:
 		case 19:
 		case 20:
-		case 21:
-		case 23:
+		case 22:
 		case 25:
-		case 26:
-		case 27:
 		case 28:
-		case 29:
+		case 31:
 		{
 			// p points to first newline or non-whitespace character after '#'
 			switch (*p)
@@ -4188,10 +4229,8 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 						// if no warning, skip parsing
 						if (pp_result_mode[PP_RESULT_unrecognized_directive] != PP_RESULT_MODE_no_warning)
 						{
-							static char* directives[] = {
-								"define", "else", "elif", "endif", "error", "if", "ifdef", "ifndef", "include", "line", "pragma", "undef", "warning",
-							};
-							char identifier[64] = { 0 }, *match = 0;
+							char identifier[64] = { 0 };
+							const char* match = 0;
 							int i;
 							// stop one short of the end of the buffer, so the identifier is always NUL-terminated
 							for (i = 0; i < (int)sizeof(identifier) - 1; ++i)
@@ -4203,8 +4242,13 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 							// only suggest an alternative if the whole directive name fit in the buffer
 							if (!char_is_pp_identifier(p[i]) && pp_result_mode[PP_RESULT_unrecognized_directive] <= did_you_mean_threshold)
 							{
+								const char* directives[32];
+								int ndirectives = 0;
+								for (int idx = 0; idx < 32; idx++)
+									if (directive_length[idx])
+										directives[ndirectives++] = directive_names[idx];
 								match = find_closest_matching_string(
-									identifier, directives, sizeof(directives) / sizeof(directives[0]),
+									identifier, directives, ndirectives,
 									i > 7 ? 2 + i - 7 : 2);	 // if the string is long, allow more errors, e.g. they put junk on the end
 							}
 							if (match)
@@ -4295,7 +4339,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			size_t idlen;
 
 			p = preprocessor_skip_whitespace_simple(p);
-			(void)parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), "pragma", &idlen);
+			(void)parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), HASH_pragma, &idlen);
 			// check for preprocessor tokens we recognize
 			if (idlen >= 3) // don't bother comparing if the identifier is < 3 chars long (to satisfy some CA failure conditions)
 			{
@@ -4426,7 +4470,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			// process #undef
 
-			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), "undef", &idlen);
+			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), HASH_undef, &idlen);
 			if (identifier[0] == 0)
 			{
 				// the name failed to parse and has already been reported; carrying on would look the empty
@@ -4472,7 +4516,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					}
 					else if (pp_result_mode[PP_RESULT_undef_of_undefined_macro] <= did_you_mean_threshold)
 					{
-						char* best = 0;
+						const char* best = 0;
 						int dist = 9999, i;
 						int min_dist;
 						n = (int)idlen;
@@ -4536,35 +4580,6 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			//
 
 		case HASH_ifdef:
-		{
-			ifdef_info ifinfo;
-			struct macro_definition* m;
-			char identifier[1025];
-			size_t idlen;
-
-			ifinfo.line = cs->src_line_number;
-			ifinfo.type = HASH_ifdef;
-			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), "ifdef", &idlen);
-			if (c->stop)
-				return;
-
-			arrpush(c->ifdef_stack, ifinfo);
-			++cons->conditional_compilation_nesting_level;
-
-			m = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, idlen);
-			if (m == NULL || identifier[0] == 0)
-				cons->conditionally_disable = CONDITIONAL_skip_current_block;
-			else
-				cons->conditionally_disable = CONDITIONAL_none;
-
-			p = preprocessor_skip_whitespace_simple(p);
-			if (*p != 0)
-			{
-				do_error_char_code(cs, PP_RESULT_unexpected_character_after_end_of_directive, "Expected end of line in #ifdef, but found character %s", *p);
-			}
-			break;
-		}
-
 		case HASH_ifndef:
 		{
 			ifdef_info ifinfo;
@@ -4573,19 +4588,19 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			size_t idlen;
 
 			ifinfo.line = cs->src_line_number;
-			ifinfo.type = HASH_ifndef;
-			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), "ifndef", &idlen);
+			ifinfo.type = n;
+			p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), n, &idlen);
 			if (c->stop)
 				return;
 
-			if (c->include_guard_detect)
+			if (n == HASH_ifndef && c->include_guard_detect)
 				c->last_ifndef = stb_arena_alloc_string(&c->macro_arena, identifier);
 
 			arrpush(c->ifdef_stack, ifinfo);
 			++cons->conditional_compilation_nesting_level;
 
 			m = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, idlen);
-			if (m != NULL)
+			if (n == HASH_ifdef ? (m == NULL || identifier[0] == 0) : (m != NULL))
 				cons->conditionally_disable = CONDITIONAL_skip_current_block;
 			else
 				cons->conditionally_disable = CONDITIONAL_none;
@@ -4593,7 +4608,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			p = preprocessor_skip_whitespace_simple(p);
 			if (*p != 0)
 			{
-				do_error_char_code(cs, PP_RESULT_unexpected_character_after_end_of_directive, "Expected end of line in #ifdef, but found character %s.", *p);
+				do_error_code(cs, PP_RESULT_unexpected_character_after_end_of_directive, "Expected end of line in #%s, but found character %s", directive_names[n], error_char(*p).buf);
 			}
 			break;
 		}
@@ -4622,26 +4637,35 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		}
 
 		case HASH_elif:
+		case HASH_elifdef:
+		case HASH_elifndef:
 		handle_elif_after_disabled_block:
 		{
 			ifdef_info ifinfo;
 			int result, stop_directive;
+			char identifier[1025];
+			size_t idlen;
+			struct macro_definition* m;
 
 			ifinfo.line = cs->src_line_number;
-			ifinfo.type = HASH_elif;
+			ifinfo.type = n;
 
 			if (cons->conditional_compilation_nesting_level == 0)
 			{
-				do_error(cs, "Found '#elif' without a prior '#if', '#ifdef', or '#ifndef' in the same file.");
+				do_error(cs, "Found '#%s' without a prior '#if', '#ifdef', or '#ifndef' in the same file.", directive_names[n]);
 				return;
 			}
 
 			if (arrlast(c->ifdef_stack).type == HASH_else)
 			{
-				do_error(cs, "Found '#elif' after previous '#else'");
+				do_error(cs, "Found '#%s' after previous '#else'", directive_names[n]);
 				error_supplement(cs, PP_RESULT_ERROR, arrlast(c->ifdef_stack).line, "Location of previous '#else'");
 				return;
 			}
+
+			// a guard with another group isn't an include guard: that group could be taken on a later include
+			if (cs->include_guard_candidate_macro_name != 0 && cons->conditional_compilation_nesting_level == cs->include_guard_endif_level + 1)
+				cs->include_guard_candidate_macro_name = 0;
 
 			if (cons->conditionally_disable == CONDITIONAL_none)
 			{
@@ -4650,17 +4674,37 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				break;
 			}
 
-			p = preprocessor_skip_whitespace_simple(p);
-			result = evaluate_if(cs, p, "#elif", &stop_directive);
-			if (stop_directive)
-				return;
-
 			arrlast(c->ifdef_stack) = ifinfo;
 
-			if (result)
-				cons->conditionally_disable = CONDITIONAL_none;
+			if (n == HASH_elif)
+			{
+				p = preprocessor_skip_whitespace_simple(p);
+				result = evaluate_if(cs, p, "#elif", &stop_directive);
+				if (stop_directive)
+					return;
+				if (result)
+					cons->conditionally_disable = CONDITIONAL_none;
+				else
+					cons->conditionally_disable = CONDITIONAL_skip_current_block;
+			}
 			else
-				cons->conditionally_disable = CONDITIONAL_skip_current_block;
+			{
+				p = parse_pp_identifier_in_directive(cs, p, identifier, sizeof(identifier), n, &idlen);
+				if (c->stop)
+					return;
+				m = (struct macro_definition*)stringhash_get(&c->macro_map, identifier, idlen);
+				if (n == HASH_elifdef ? (m == NULL || identifier[0] == 0) : (m != NULL))
+					cons->conditionally_disable = CONDITIONAL_skip_current_block;
+				else
+					cons->conditionally_disable = CONDITIONAL_none;
+
+				p = preprocessor_skip_whitespace_simple(p);
+				if (*p != 0)
+				{
+					do_error_code(cs, PP_RESULT_unexpected_character_after_end_of_directive, "Expected end of line in #%s, but found character %s", directive_names[n], error_char(*p).buf);
+				}
+			}
+
 			break;
 		}
 
@@ -4694,6 +4738,10 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				error_supplement(cs, PP_RESULT_ERROR, arrlast(c->ifdef_stack).line, "Location of previous '#else'");
 				return;
 			}
+
+			// a guard with another group isn't an include guard: that group could be taken on a later include
+			if (cs->include_guard_candidate_macro_name != 0 && cons->conditional_compilation_nesting_level == cs->include_guard_endif_level + 1)
+				cs->include_guard_candidate_macro_name = 0;
 
 			if (cons->conditionally_disable == CONDITIONAL_none)
 			{
@@ -4803,8 +4851,9 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					int i;
 					for (i = (int)arrlen(c->ifdef_stack) - 1; i >= cs->conditional_nesting_depth_at_start; --i)
 					{
-						do_error(cs, "No #endif found for previous #%s", &directive_hash[c->ifdef_stack[i].type].name[0]);
-						error_supplement(cs, PP_RESULT_ERROR, c->ifdef_stack[i].line, "Location of #%s", &directive_hash[c->ifdef_stack[i].type].name[0]);
+						const char* previous_directive = directive_names[c->ifdef_stack[i].type];
+						do_error(cs, "No #endif found for previous #%s", previous_directive);
+						error_supplement(cs, PP_RESULT_ERROR, c->ifdef_stack[i].line, "Location of #%s", previous_directive);
 					}
 				}
 				return;
@@ -4833,27 +4882,26 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					break;
 				}
 				case HASH_else:
-					if (disable_nesting_level == 0)
+					// checked at every nesting level, not just the one being skipped, so that conditionals nested in a
+					// skipped block are diagnosed too (a skipped #else can't follow another, so this can't preempt the goto)
+					if (arrlast(c->ifdef_stack).type == HASH_else)
 					{
-						if (cons->conditionally_disable == CONDITIONAL_skip_current_block)
+						// we were in an else block, and now there's another else block, so produce an error
+						do_error(cs, "Multiple #else blocks before #endif.");
+						return;
+					}
+					if (disable_nesting_level == 0 && cons->conditionally_disable == CONDITIONAL_skip_current_block)
+					{
+						p = copy_line_without_comments(buffer, sizeof(buffer) - SSE_READ_PADDING, p, &cs->src_line_number, &endptr);
+						if (p != buffer)
+							alloc = p;
+						if (endptr == NULL)
 						{
-							p = copy_line_without_comments(buffer, sizeof(buffer) - SSE_READ_PADDING, p, &cs->src_line_number, &endptr);
-							if (p != buffer)
-								alloc = p;
-							if (endptr == NULL)
-							{
-								do_error(cs, "Unclosed '/*' comment contained in #else");
-								return;
-							}
-							cs->src_offset = endptr - cs->src;
-							goto handle_else_after_disabled_block;
-						}
-						if (arrlast(c->ifdef_stack).type == HASH_else)
-						{
-							// we were in an else block, and now there's another else block, so produce an error
-							do_error(cs, "Multiple #else blocks before #endif.");
+							do_error(cs, "Unclosed '/*' comment contained in #else");
 							return;
 						}
+						cs->src_offset = endptr - cs->src;
+						goto handle_else_after_disabled_block;
 					}
 					arrlast(c->ifdef_stack).type = n;
 					arrlast(c->ifdef_stack).line = cs->src_line_number;
@@ -4878,6 +4926,16 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					break;
 
 				case HASH_elif:
+				case HASH_elifdef:
+				case HASH_elifndef:
+					// no group may follow the #else, even in a skipped conditional; this must be checked before the entry's
+					// type is overwritten below, which would also hide a following second #else
+					if (arrlast(c->ifdef_stack).type == HASH_else)
+					{
+						do_error(cs, "Found '#%s' after previous '#else'", directive_names[n]);
+						error_supplement(cs, PP_RESULT_ERROR, arrlast(c->ifdef_stack).line, "Location of previous '#else'");
+						return;
+					}
 					if (disable_nesting_level == 0)
 					{
 						if (cons->conditionally_disable == CONDITIONAL_skip_current_block)
@@ -4887,14 +4945,14 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 								alloc = p;
 							if (endptr == NULL)
 							{
-								do_error(cs, "Unclosed '/*' comment contained in #elif");
+								do_error(cs, "Unclosed '/*' comment contained in #%s", directive_names[n]);
 								return;
 							}
 							cs->src_offset = endptr - cs->src;
 							goto handle_elif_after_disabled_block;
 						}
 					}
-					arrlast(c->ifdef_stack).type = HASH_elif;
+					arrlast(c->ifdef_stack).type = n;
 					arrlast(c->ifdef_stack).line = cs->src_line_number;
 					break;
 
@@ -4902,16 +4960,48 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 					break;
 			}
 
-			for (;;)
+			// skip the rest of the directive line, following backslash continuations and comments like
+			// copy_line_without_comments does: a /* comment can run over several lines, and a directive inside it
+			// (e.g. a commented-out #else) must not be seen
 			{
-				while (!char_is_end_of_line(*p))
-					++p;
-				if (*p == 0)  // if end of file, stop
-					break;
-				if (p[-1] != '\\')	// if not preceded by backslash, stop
-					break;
-				++newlines;
-				p += newline_char_count(p[0], p[1]);
+				int in_line_comment = 0;
+				for (;;)
+				{
+					// skip until next newline or slash
+					while (!char_is_copy_line_exception(*p))
+						p++;
+					char ch = *p;
+					if (char_is_end_of_line(ch))
+					{
+						if (ch == 0 || p[-1] != '\\')  // stop at the end of the file, or a newline not preceded by a backslash
+							break;
+						++newlines;
+						p += newline_char_count(p[0], p[1]);
+					}
+					else if (ch == '/' && p[1] == '/' && !in_line_comment)
+					{
+						in_line_comment = 1;  // ends at the end of the line, which may be continued
+						p += 2;
+					}
+					else if (ch == '/' && p[1] == '*' && !in_line_comment)
+					{
+						for (p += 2; *p != 0 && !(p[0] == '*' && p[1] == '/');)
+						{
+							if (char_is_end_of_line(*p))
+							{
+								++newlines;
+								p += newline_char_count(p[0], p[1]);
+							}
+							else
+								++p;
+						}
+						if (*p == 0)  // unterminated comment; the scanner reports the open conditionals at the end of the file
+							break;
+						p += 2;
+					}
+					else
+						++p;
+				}
 			}
 		}
 		/* NOTREACHED */  // end of infinite loop
@@ -5728,27 +5818,6 @@ void preprocessor_file_free(char* text, pp_diagnostic* pd)
 	arrfree(pd);
 }
 
-static void init_directive(char* s, int hash)
-{
-	int sum = 0;
-	int i;
-	for (i = 0; s[i] != 0; ++i)
-		sum += (uint8)s[i];
-	sum &= (DIRECTIVE_HASH_SIZE - 1);
-	// These are invariants of the compile-time directive table, so they can only break if that table is
-	// edited incorrectly. Assert rather than terminating the host process, and leave the slot unwritten;
-	// parse_directive_after_hash compares the scanned length against the slot's, and an unwritten slot has
-	// a length of zero, so it can never match a real directive.
-	STB_COMMON_ASSERTF(sum == hash, "Preprocessor directive '%s' hashes to %d, but is registered as %d", s, sum, hash);
-	STB_COMMON_ASSERTF(directive_hash[hash].name[0] == 0, "Preprocessor directive hash collision between '%s' and '%s'", s, directive_hash[hash].name);
-	if (sum != hash || directive_hash[hash].name[0] != 0)
-		return;
-
-	// name member is sized to fit the largest directive (7 characters plus null) -- use strncpy to avoid warnings
-	strncpy(directive_hash[hash].name, s, sizeof(directive_hash[hash].name));
-	directive_hash[hash].name_len = strlen(s);
-}
-
 static void init_char_type(void)
 {
 	int i;
@@ -5800,20 +5869,6 @@ void init_preprocessor(
 
 	init_preprocessor_scanner();
 	init_char_type();
-
-	init_directive("define", HASH_define);
-	init_directive("else", HASH_else);
-	init_directive("elif", HASH_elif);
-	init_directive("endif", HASH_endif);
-	init_directive("error", HASH_error);
-	init_directive("if", HASH_if);
-	init_directive("ifdef", HASH_ifdef);
-	init_directive("ifndef", HASH_ifndef);
-	init_directive("include", HASH_include);
-	init_directive("line", HASH_line);
-	init_directive("pragma", HASH_pragma);
-	init_directive("undef", HASH_undef);
-	init_directive("warning", HASH_warning);
 
 	loadfile_callback = load_callback;
 	freefile_callback = free_callback;
