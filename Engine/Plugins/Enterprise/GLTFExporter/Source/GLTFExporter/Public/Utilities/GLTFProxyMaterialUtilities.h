@@ -14,6 +14,7 @@ class UMaterial;
 class UMaterialInterface;
 class UMaterialInstanceConstant;
 class UTexture;
+enum EBlendMode : int;
 
 class FGLTFProxyMaterialUtilities
 {
