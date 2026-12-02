@@ -14,6 +14,7 @@
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "TedsVersePathAccess.h"
@@ -22,6 +23,7 @@
 #include "Templates/UniquePtr.h"
 #include "Tests/FakeVersePathRegistry.h"
 #include "Verse/VersePathRegistry.h"
+#include "VerseFields/VerseFieldsAPI.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
@@ -34,11 +36,12 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 	using FWriterImpl = UTedsVersePathRegistryFactory::FWriterImpl;
 	using FError = UE::UnifiedError::FError;
 	using ESetting = EVersePathAccessSetting;
+	namespace VerseFields = UE::EntityEditor::VerseFields;
 
 	/**
 	 * Checks the public Verse path row and access functions against rows a Verse compile produces. A fake registry feeds the real
 	 * sync writer, so rows carry the kinds, flags, access levels and grants of compiled code, and every check goes through the API that
-	 * callers use. Every path lives under a per-test domain that AfterEach removes.
+	 * callers use. Every path lives under a per-test domain that AfterEach removes. The field access specs use bare entity field rows.
 	 */
 	BEGIN_DEFINE_SPEC(FVersePathRegistryApiSpec, "Editor.DataStorage.VersePathRegistry.Api",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -170,6 +173,27 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 			}
 		}
 
+		/** Field rows a test added, which AfterEach removes. */
+		TArray<RowHandle> FieldRows;
+
+		/** An entity field row with no owner or value, so no class declares it. */
+		RowHandle AddFieldRow(bool bIsVar)
+		{
+			const RowHandle FieldRow = VerseFields::AddEntityFieldRowForTesting(*Storage, InvalidRowHandle, InvalidRowHandle, TEXT("Count"));
+			if (!TestTrue(TEXT("The field row was added"), FieldRow != InvalidRowHandle))
+			{
+				return InvalidRowHandle;
+			}
+			FieldRows.Add(FieldRow);
+			TestFalse(TEXT("The field's var binding was set"), VerseFields::SetFieldVar(*Storage, FieldRow, bIsVar).HasError());
+			return FieldRow;
+		}
+
+		TArray<EVerseAccessLevel> FieldAccessLevelsFor(RowHandle FieldRow, EVerseAccessVerb Verb) const
+		{
+			return GetAllowedFieldAccessLevels(*Storage, FieldRow, Verb).GetValueOr(TArray<EVerseAccessLevel>());
+		}
+
 	END_DEFINE_SPEC(FVersePathRegistryApiSpec)
 
 	void FVersePathRegistryApiSpec::Define()
@@ -220,6 +244,16 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 				FTSTicker::RemoveTicker(WaitTickerHandle);
 			}
 			WaitTickerHandles.Reset();
+
+			for (const RowHandle FieldRow : FieldRows)
+			{
+				if (Storage != nullptr && Storage->IsRowAvailable(FieldRow))
+				{
+					Storage->RemoveRow(FieldRow);
+				}
+			}
+			FieldRows.Reset();
+
 			if (Storage && Registry)
 			{
 				RemoveEverythingUnderDomain();
@@ -761,6 +795,243 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 				TestTrue(TEXT("Granting by path drops nothing"), Dropped.HasValue() && Dropped.GetValue().IsEmpty());
 				const TArray<RowHandle> Grantees = GranteesOf(ModRow, ESetting::Read);
 				TestTrue(TEXT("Only the other module is granted"), Grantees.Num() == 1 && Grantees.Contains(FriendRow));
+			});
+		});
+
+		Describe("Setting access", [this]()
+		{
+			It("OffersTheAccessLevelsEditorsSetForEachKindOfRow", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder/Count")), .Kind = EPathKind::Data});
+				Registry->Add({.Path = Path(TEXT("/Epic")), .Kind = EPathKind::Module, .Flags = EFlags::EpicInternalScope});
+				Registry->Add({.Path = Path(TEXT("/Epic/Device")), .Kind = EPathKind::Class});
+				Compile();
+
+				const TArray<EVerseAccessLevel> NoAccessLevels;
+				TestTrue(TEXT("A class offers public, internal and scoped"),
+					GetAllowedVersePathAccessLevels(*Storage, RowAt(Path(TEXT("/Mod/Holder"))), ESetting::Read).GetValueOr(NoAccessLevels)
+						== TArray<EVerseAccessLevel>{EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Scoped});
+				TestTrue(TEXT("A field offers nothing"),
+					GetAllowedVersePathAccessLevels(*Storage, RowAt(Path(TEXT("/Mod/Holder/Count"))), ESetting::Read)
+						.GetValueOr(NoAccessLevels).IsEmpty());
+				TestTrue(TEXT("A module offers nothing"),
+					GetAllowedVersePathAccessLevels(*Storage, RowAt(Path(TEXT("/Mod"))), ESetting::Read).GetValueOr(NoAccessLevels).IsEmpty());
+				TestTrue(TEXT("An Epic-internal class also offers epic_internal"),
+					GetAllowedVersePathAccessLevels(*Storage, RowAt(Path(TEXT("/Epic/Device"))), ESetting::Construct)
+						.GetValueOr(NoAccessLevels).Contains(EVerseAccessLevel::EpicInternal));
+			});
+
+			It("RefusesConstructAccessOnAnInterface", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Compile();
+
+				const RowHandle ShapeRow = RowAt(Path(TEXT("/Mod/Shape")));
+				TestFailsWith(TEXT("An interface offers no construct levels"),
+					GetAllowedVersePathAccessLevels(*Storage, ShapeRow, ESetting::Construct), VersePathRegistry::NotConstructible);
+				TestFailsWith(TEXT("Setting an interface's access is refused"),
+					SetVersePathClassAccess(*Storage, ShapeRow, FVerseAccessSpecifier(EVerseAccessLevel::Public),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::NotConstructible);
+				TestFalse(TEXT("Nothing was authored"), IsVersePathAccessAuthored(*Storage, ShapeRow).GetValueOr(true));
+			});
+
+			It("SetsReadAndConstructWithTheirGrants", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Friend")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class, .ReadAccess = EVerseAccessLevel::Public});
+				Compile();
+
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				TestFalse(TEXT("Setting both succeeds"), SetVersePathClassAccess(*Storage, HolderRow,
+					FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {Path(TEXT("/Friend"))}),
+					FVerseAccessSpecifier(EVerseAccessLevel::Internal)).HasError());
+				TestTrue(TEXT("The row is authored"), IsVersePathAccessAuthored(*Storage, HolderRow).GetValueOr(false));
+
+				const FVerseAccessSpecifier Read =
+					GetVersePathAccessSpecifier(*Storage, HolderRow, ESetting::Read).GetValueOr(FVerseAccessSpecifier());
+				TestTrue(TEXT("Read is scoped to the friend module"), Read.GetAccess() == EVerseAccessLevel::Scoped
+					&& Read.GetAccessScopes().Num() == 1 && Read.GetAccessScopes()[0] == Path(TEXT("/Friend")));
+				const FVerseAccessSpecifier Construct =
+					GetVersePathAccessSpecifier(*Storage, HolderRow, ESetting::Construct).GetValueOr(FVerseAccessSpecifier());
+				TestTrue(TEXT("Construct is internal with no scopes"),
+					Construct.GetAccess() == EVerseAccessLevel::Internal && Construct.GetAccessScopes().IsEmpty());
+
+				TestFalse(TEXT("Going back to public succeeds"), SetVersePathClassAccess(*Storage, HolderRow,
+					FVerseAccessSpecifier(EVerseAccessLevel::Public), FVerseAccessSpecifier(EVerseAccessLevel::Public)).HasError());
+				TestTrue(TEXT("Leaving scoped drops the grant"), GranteesOf(HolderRow, ESetting::Read).IsEmpty());
+			});
+
+			It("ChangesNothingWhenEitherSettingIsRefused", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Friend")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class, .ReadAccess = EVerseAccessLevel::Public});
+				Registry->Add({.Path = Path(TEXT("/Mod/Other")), .Kind = EPathKind::Class});
+				Compile();
+
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				const FVerseAccessSpecifier ScopedToFriend(EVerseAccessLevel::Scoped, {Path(TEXT("/Friend"))});
+				TestFailsWith(TEXT("Protected construction is refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, ScopedToFriend, FVerseAccessSpecifier(EVerseAccessLevel::Protected)),
+					VersePathRegistry::AccessLevelNotAllowed);
+				TestFailsWith(TEXT("Scopes on a public level are refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, ScopedToFriend,
+						FVerseAccessSpecifier(EVerseAccessLevel::Public, {Path(TEXT("/Friend"))})),
+					VersePathRegistry::ScopesNeedScopedAccess);
+				TestFailsWith(TEXT("Scoped with no scopes is refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::ScopedAccessNeedsScopes);
+				TestFailsWith(TEXT("A grant to a class is refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {Path(TEXT("/Mod/Other"))}),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::NotAGrantableScope);
+
+				TestFalse(TEXT("Nothing was authored"), IsVersePathAccessAuthored(*Storage, HolderRow).GetValueOr(true));
+				TestAccessLevel(TEXT("Read is still the compiled level"),
+					GetVersePathAccess(*Storage, HolderRow, ESetting::Read), EVerseAccessLevel::Public);
+				TestTrue(TEXT("Nothing was granted"), GranteesOf(HolderRow, ESetting::Read).IsEmpty());
+			});
+
+			It("KeepsEpicInternalToEpicInternalClasses", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Epic")), .Kind = EPathKind::Module, .Flags = EFlags::EpicInternalScope});
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				TestFailsWith(TEXT("An ordinary class can't be epic_internal"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::EpicInternal),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::EpicInternalNotAllowed);
+				TestFailsWith(TEXT("An ordinary class can't grant an epic_internal scope"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {Path(TEXT("/Epic"))}),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::EpicInternalScopeGrantNotAllowed);
+			});
+
+			It("RefusesAnAccessLevelEditorsDontOfferWhenSettingOne", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class, .ReadAccess = EVerseAccessLevel::Public});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Compile();
+
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				TestFailsWith(TEXT("A class can't be protected"),
+					SetVersePathAccess(*Storage, HolderRow, ESetting::Read, EVerseAccessLevel::Protected), VersePathRegistry::AccessLevelNotAllowed);
+				TestFailsWith(TEXT("Editors don't set a module's access"),
+					SetVersePathAccess(*Storage, RowAt(Path(TEXT("/Mod"))), ESetting::Read, EVerseAccessLevel::Public),
+					VersePathRegistry::AccessLevelNotAllowed);
+				TestFailsWith(TEXT("An interface has no construct access"),
+					SetVersePathAccess(*Storage, RowAt(Path(TEXT("/Mod/Shape"))), ESetting::Construct, EVerseAccessLevel::Public),
+					VersePathRegistry::NotConstructible);
+				TestFalse(TEXT("Nothing was authored"), IsVersePathAccessAuthored(*Storage, HolderRow).GetValueOr(true));
+			});
+
+			It("GrantsOnlyWhereScopedAccessIsAllowed", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Friend")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Interface});
+				Compile();
+
+				const RowHandle ModRow = RowAt(Path(TEXT("/Mod")));
+				const RowHandle FriendRow = RowAt(Path(TEXT("/Friend")));
+				TestFailsWith(TEXT("Editors don't grant a module's access"),
+					CanGrantVersePathAccess(*Storage, ModRow, ESetting::Read, FriendRow), VersePathRegistry::AccessLevelNotAllowed);
+				TestFailsWith(TEXT("Nor set its grant list"),
+					SetVersePathAccessGrants(*Storage, ModRow, ESetting::Read, {Path(TEXT("/Friend"))}), VersePathRegistry::AccessLevelNotAllowed);
+				TestFailsWith(TEXT("An interface's construct access grants nothing"),
+					ReplaceVersePathAccessGrant(*Storage, RowAt(Path(TEXT("/Mod/Shape"))), ESetting::Construct, InvalidRowHandle, FriendRow),
+					VersePathRegistry::NotConstructible);
+				TestTrue(TEXT("Nothing was granted"), GranteesOf(ModRow, ESetting::Read).IsEmpty());
+			});
+
+			It("GrantsAPathTheRegistryHasNotSeenAndRefusesOnesItCanNot", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				TestFailsWith(TEXT("A grant without a leading '/' is refused"),
+					SetVersePathClassAccess(*Storage, HolderRow, FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {TEXT("Mod")}),
+						FVerseAccessSpecifier(EVerseAccessLevel::Public)),
+					VersePathRegistry::InvalidVersePath);
+				TestFailsWith(TEXT("The class itself can't be granted by row"),
+					CanGrantVersePathAccess(*Storage, HolderRow, ESetting::Read, HolderRow),
+					VersePathRegistry::NotAGrantableScope);
+
+				TestFalse(TEXT("A module no compile has seen yet can be granted"), SetVersePathClassAccess(*Storage, HolderRow,
+					FVerseAccessSpecifier(EVerseAccessLevel::Scoped, {Path(TEXT("/NotYetCompiled"))}),
+					FVerseAccessSpecifier(EVerseAccessLevel::Public)).HasError());
+				TestTrue(TEXT("It is granted through a placeholder row"),
+					GranteesOf(HolderRow, ESetting::Read).Contains(RowAt(Path(TEXT("/NotYetCompiled")))));
+			});
+		});
+
+		Describe("Field access", [this]()
+		{
+			It("OffersPublicInternalAndPrivateToReadAndWrite", [this]()
+			{
+				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
+				const TArray<EVerseAccessLevel> FieldAccessLevels =
+					{ EVerseAccessLevel::Public, EVerseAccessLevel::Internal, EVerseAccessLevel::Private };
+				TestTrue(TEXT("Read offers public, internal and private"),
+					FieldAccessLevelsFor(FieldRow, EVerseAccessVerb::Read) == FieldAccessLevels);
+				TestTrue(TEXT("Write on a var field offers the same"), FieldAccessLevelsFor(FieldRow, EVerseAccessVerb::Write) == FieldAccessLevels);
+
+				const TValueOrError<TArray<EVerseAccessLevel>, FError> Construct =
+					GetAllowedFieldAccessLevels(*Storage, FieldRow, EVerseAccessVerb::Construct);
+				TestTrue(TEXT("Construct offers nothing"), Construct.HasValue() && Construct.GetValue().IsEmpty());
+			});
+
+			It("RefusesWriteAccessOnALetField", [this]()
+			{
+				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ false);
+				TestFailsWith(TEXT("A let field has no write access"),
+					GetAllowedFieldAccessLevels(*Storage, FieldRow, EVerseAccessVerb::Write), VerseFields::FieldNotVar);
+				TestFalse(TEXT("It still has read access"), FieldAccessLevelsFor(FieldRow, EVerseAccessVerb::Read).IsEmpty());
+			});
+
+			It("RefusesAnAccessLevelTheFieldCantHaveAndAFieldDeclaredElsewhere", [this]()
+			{
+				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
+				TestFailsWith(TEXT("A level editors don't offer is refused"),
+					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Protected),
+					VersePathRegistry::FieldAccessLevelNotAllowed);
+				TestFailsWith(TEXT("epic_internal is refused the same way when no class declares the field"),
+					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::EpicInternal),
+					VersePathRegistry::FieldAccessLevelNotAllowed);
+				// The row has no value object, so nothing says the field was declared on it.
+				TestFailsWith(TEXT("An offered level is still refused where the field isn't declared"),
+					CanSetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Public),
+					VerseFields::FieldNotDeclaredHere);
+			});
+
+			It("SetsFieldAccessOnlyAfterCheckingIt", [this]()
+			{
+				const RowHandle FieldRow = AddFieldRow(/*bIsVar=*/ true);
+				TestFailsWith(TEXT("A level editors don't offer isn't written"),
+					SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Protected),
+					VersePathRegistry::FieldAccessLevelNotAllowed);
+				TestFailsWith(TEXT("Nor is one on a field declared elsewhere"),
+					SetFieldAccess(*Storage, FieldRow, EVerseAccessVerb::Read, EVerseAccessLevel::Public), VerseFields::FieldNotDeclaredHere);
+				TestFalse(TEXT("The row has no authored access"),
+					VerseFields::FindAuthoredFieldAccessForTesting(*Storage, FieldRow, VerseFields::EVerseFieldAccessVerb::Read).IsSet());
+			});
+
+			It("RefusesARowThatIsNotAField", [this]()
+			{
+				TestFailsWith(TEXT("A missing row is refused"),
+					GetAllowedFieldAccessLevels(*Storage, InvalidRowHandle, EVerseAccessVerb::Read), VerseFields::NotAFieldRow);
 			});
 		});
 	}

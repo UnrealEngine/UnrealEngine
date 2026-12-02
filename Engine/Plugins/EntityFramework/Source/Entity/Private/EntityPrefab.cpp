@@ -61,28 +61,6 @@ bool FEntityPrefabMetaData::TryReadFromAssetData(const FAssetData& AssetData, FE
 
 namespace EntityPrefabInternal
 {
-	// Builds an FVerseAccessSpecifier from EditorDataStorage representation.
-	// For non-Scoped values the scope array is empty. VersePath strings are produced
-	// sorted lexicographically so the resulting FVerseAccessSpecifier serializes deterministically
-	// the asset registry tag we emit on save must round-trip stably
-	static FVerseAccessSpecifier BuildAccessSpecifier(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle PrefabRow,
-		EVerseAccessLevel Access,
-		UE::Editor::DataStorage::EVersePathAccessSetting Setting)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		if (Access != EVerseAccessLevel::Scoped)
-		{
-			return FVerseAccessSpecifier(Access);
-		}
-
-		TArray<FString> ScopePaths = GetVersePathAccessGrants(Storage, PrefabRow, Setting).GetValueOr(TArray<FString>());
-		ScopePaths.Sort();
-		return FVerseAccessSpecifier(Access, MoveTemp(ScopePaths));
-	}
-
 	// Pulls the prefab's current TEDS access specifiers and scoped grant set into the
 	// prefab's ReadAccess / ConstructAccess UPROPERTYs so the values persist into the
 	// saved asset (and feed downstream digest reflection).
@@ -125,10 +103,10 @@ namespace EntityPrefabInternal
 			return;
 		}
 
-		Prefab->SetReadAccess(BuildAccessSpecifier(
-			*Storage, PrefabRow, ReadAccess.GetValue(), EVersePathAccessSetting::Read));
-		Prefab->SetConstructAccess(BuildAccessSpecifier(
-			*Storage, PrefabRow, ConstructAccess.GetValue(), EVersePathAccessSetting::Construct));
+		Prefab->SetReadAccess(
+			GetVersePathAccessSpecifier(*Storage, PrefabRow, EVersePathAccessSetting::Read).GetValueOr(FVerseAccessSpecifier()));
+		Prefab->SetConstructAccess(
+			GetVersePathAccessSpecifier(*Storage, PrefabRow, EVersePathAccessSetting::Construct).GetValueOr(FVerseAccessSpecifier()));
 	}
 
 	bool IsObjectConcrete(UObject& RootObject, TSet<UObject*>& VisitedObjects)
