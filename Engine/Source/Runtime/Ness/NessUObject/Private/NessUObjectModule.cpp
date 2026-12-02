@@ -216,12 +216,27 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 	{
 		return;
 	}
-	TSet<TWeakObjectPtr<const UField>> Pendings = MoveTemp(PendingDataDefinedTypes);
-	UpdateNumPending();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(SchemaBindPendingDataDefinedTypes);
 
+	// Takes the types this thread can bind. One excluded here while another thread still loads it (e.g. a game thread
+	// save flushes a type the loading thread just linked) stays pending for a flush on a thread that sees it. The thread
+	// loading a type never excludes it, only a thread outside the loader does
 	const EInternalObjectFlags InternalExclusionFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
+	TArray<TWeakObjectPtr<const UField>> Pendings;
+	for (auto It = PendingDataDefinedTypes.CreateIterator(); It; ++It)
+	{
+		const UStruct* Struct = Cast<UStruct>(It->Get());
+		if (Struct && Struct->HasAnyInternalFlags(InternalExclusionFlags))
+		{
+			UE_LOGFMT(LogNessUObject, Verbose, "Deferring schema bind of {Struct}, still loading (internal flags {Flags})",
+				*Struct->GetPathName(), static_cast<int32>(Struct->GetInternalFlags() & InternalExclusionFlags));
+			continue;
+		}
+		Pendings.Add(*It);
+		It.RemoveCurrent();
+	}
+	UpdateNumPending();
 
 	TArray<const UEnum*> NewEnums;
 	TArray<const UStruct*> NewStructs;
@@ -240,11 +255,7 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 			continue;
 		}
 
-		const UStruct* Struct = CastChecked<UStruct>(Field);
-		// Queued once the type is ready, so it should never be in a state the object iterators exclude.
-		checkf(!Struct->HasAnyInternalFlags(InternalExclusionFlags), TEXT("%s's layout was reported ready but it is excluded"), *Struct->GetPathName());
-		
-		NewStructs.Add(Struct);
+		NewStructs.Add(CastChecked<UStruct>(Field));
 	}
 
 	OnNewEnums(NewEnums);

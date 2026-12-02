@@ -460,6 +460,11 @@ void FLinkerBatchLoader::RefreshLatePlans()
 		return;
 	}
 
+	if (HasPendingDataDefinedTypes())
+	{
+		SchemaBindPendingDataDefinedTypes();
+	}
+
 	const uint32 Generation = GetSchemaBindGeneration();
 	if (Generation == PlansGeneration)
 	{
