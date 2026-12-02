@@ -1043,7 +1043,7 @@ bool SEditorViewport::IsRealtime() const
 
 bool SEditorViewport::IsVisible() const
 {
-	const float VisibilityTimeThreshold = .25f;
+	const double VisibilityTimeThreshold = FScreenshotRequest::IsScreenshotRequested() ? FMath::Max(.25, 2.0 * FApp::GetDeltaTime()) : .25;
 	// The viewport is visible if we don't have a parent layout (likely a floating window) or this viewport is visible in the parent layout.
 	// Also, always render the viewport if DumpGPU is active, regardless of tick time threshold -- otherwise these don't show up due to lag
 	// caused by the GPU dump being triggered.
