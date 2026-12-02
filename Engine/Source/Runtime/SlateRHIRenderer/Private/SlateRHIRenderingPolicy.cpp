@@ -1418,7 +1418,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 				SceneItem->MaterialViews[SceneFeatureLevel] = Inputs.SceneViewAllocator->CreateSceneItemViewUniformBuffer(SceneFeatureLevel, SceneItem->MaterialViewRect, SceneItem->Projection);
 			}
 		}
-		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = bUseItemView
+		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = SceneItem && bUseItemView
 			? SceneItem->MaterialViews[SceneFeatureLevel]
 			: Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
 
