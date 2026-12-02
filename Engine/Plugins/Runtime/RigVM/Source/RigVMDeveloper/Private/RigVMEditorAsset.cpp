@@ -228,6 +228,24 @@ IRigVMEditorAssetInterface::IRigVMEditorAssetInterface(const FObjectInitializer&
 
 }
 
+// Control Rig Python Log pages are keyed by title, so every line for an asset has to build it the way
+// URigVMSchema::GetGraphOuterName does, or the asset's lines end up on two pages.
+static FString MakePythonLogPageTitle(const IRigVMEditorAssetInterface& InAsset)
+{
+	FString PageTitle = InAsset.GetAssetObjectName();
+	URigVMSchema::SanitizeName(PageTitle, true, false);
+	return PageTitle;
+}
+
+FString IRigVMEditorAssetInterface::GetAssetObjectName() const
+{
+	if (const UObject* AssetObject = const_cast<IRigVMEditorAssetInterface*>(this)->GetAssetObjectForEditor())
+	{
+		return AssetObject->GetName();
+	}
+	return GetObject()->GetName();
+}
+
 bool IRigVMEditorAssetInterface::IsBlueprintAsset() const
 {
 	return GetObject()->IsA<UBlueprint>();
@@ -703,7 +721,7 @@ void IRigVMEditorAssetInterface::HandleRigVMGraphAdded(const FRigVMClient* InCli
 #if WITH_EDITOR
 		if(!bSuspendPythonMessagesForRigVMClient)
 		{
-			const FString BlueprintName = InClient->GetDefaultSchema()->GetSanitizedName(GetObject()->GetName(), true, false);
+			const FString BlueprintName = MakePythonLogPageTitle(*this);
 			RigVMPythonUtils::Print(BlueprintName, 
 				FString::Printf(TEXT("%s.%s('%s')"),
 					RigVMPythonUtils::ScriptVariableNames::Asset,
@@ -724,7 +742,7 @@ void IRigVMEditorAssetInterface::HandleRigVMGraphRemoved(const FRigVMClient* InC
 #if WITH_EDITOR
 		if(!bSuspendPythonMessagesForRigVMClient)
 		{
-			const FString BlueprintName = InClient->GetDefaultSchema()->GetSanitizedName(GetObject()->GetName(), true, false);
+			const FString BlueprintName = MakePythonLogPageTitle(*this);
 			RigVMPythonUtils::Print(BlueprintName, 
 				FString::Printf(TEXT("%s.%s('%s')"),
 					RigVMPythonUtils::ScriptVariableNames::Asset,
@@ -1925,7 +1943,7 @@ void IRigVMEditorAssetInterface::RecompileVM()
 			if(Settings.SurpressErrors)
 			{
 				Settings.Reportf(EMessageSeverity::Info, GetObject(),
-					TEXT("Compilation Errors may be suppressed for ControlRigBlueprint: %s. See VM Compile Setting in Class Settings for more Details"), *GetObject()->GetName());
+					TEXT("Compilation Errors may be suppressed for ControlRigBlueprint: %s. See VM Compile Setting in Class Settings for more Details"), *GetAssetObjectName());
 			}
 			bVMRecompilationRequired = false;
 			if(VM)
@@ -4604,7 +4622,7 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 	// register the type in the registry
 	FRigVMRegistry::Get().FindOrAddType(FRigVMTemplateArgumentType(*CPPType, CPPTypeObject));
 	
-    RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
+    RigVMPythonUtils::Print(MakePythonLogPageTitle(*this),
 		FString::Printf(TEXT("%s.%s('%s', '%s', %s, %s, %s)"),
 			RigVMPythonUtils::ScriptVariableNames::Asset,
 			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, AddMemberVariable),
@@ -4635,7 +4653,7 @@ void IRigVMEditorAssetInterface::OnVariableRemoved(const FGuid& InVarGuid)
 	
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
-	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
+	RigVMPythonUtils::Print(MakePythonLogPageTitle(*this),
 		FString::Printf(TEXT("%s.%s('%s')"),
 			RigVMPythonUtils::ScriptVariableNames::Asset,
 			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, RemoveMemberVariable),
@@ -4661,7 +4679,7 @@ void IRigVMEditorAssetInterface::OnVariableRenamed(const FGuid& InVarGuid, const
 	}
 
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
-	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
+	RigVMPythonUtils::Print(MakePythonLogPageTitle(*this),
 		FString::Printf(TEXT("%s.%s('%s', '%s')"),
 			RigVMPythonUtils::ScriptVariableNames::Asset,
 			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, RenameMemberVariable),
@@ -4725,7 +4743,7 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FGuid& InVarGuid, F
 	
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
-	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
+	RigVMPythonUtils::Print(MakePythonLogPageTitle(*this),
 		FString::Printf(TEXT("%s.%s('%s', '%s')"),
 		RigVMPythonUtils::ScriptVariableNames::Asset,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, ChangeMemberVariableType),

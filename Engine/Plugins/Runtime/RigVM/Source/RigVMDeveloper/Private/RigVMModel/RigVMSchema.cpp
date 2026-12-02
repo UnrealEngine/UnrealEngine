@@ -932,7 +932,10 @@ FString URigVMSchema::GetSanitizedPinPath(const FString& InName) const
 FString URigVMSchema::GetGraphOuterName(const URigVMGraph* InGraph) const
 {
 	check(InGraph);
-	return GetSanitizedName(InGraph->GetRootGraph()->GetOuter()->GetFName().ToString(), true, false);
+	const UObject* Outer = InGraph->GetRootGraph()->GetOuter();
+	// A Blueprint Independent asset's graphs live in its editor-only sub-object, and the page should carry the asset's name
+	const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(Outer);
+	return GetSanitizedName(ClientHost ? ClientHost->GetAssetName() : Outer->GetName(), true, false);
 }
 
 FString URigVMSchema::GetValidNodeName(const URigVMGraph* InGraph, const FString& InPrefix) const

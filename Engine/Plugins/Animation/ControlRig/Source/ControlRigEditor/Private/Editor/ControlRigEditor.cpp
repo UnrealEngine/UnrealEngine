@@ -703,7 +703,7 @@ bool FControlRigBaseEditor::RecordReplay(double InRecordingDuration)
 
 	// create a new test asset
 	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
-	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetControlRigAssetInterface().GetObject()->GetName());
+	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetRigVMAssetInterface()->GetAssetObjectName());
 
 	if(UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigAssetInterface().GetObject()->GetPathName(), UControlRigReplay::StaticClass()))
 	{
@@ -3474,7 +3474,7 @@ void FControlRigBaseEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaP
 	if (FWorldContext* WorldContext = GEngine->GetWorldContextFromWorld(InPersonaPreviewScene->GetWorld()))
 	{
 		static constexpr TCHAR Format[] = TEXT("ControlRigEditor (%s)");
-		WorldContext->CustomDescription = FString::Printf(Format, *GetRigVMAssetInterface()->GetObject()->GetName());
+		WorldContext->CustomDescription = FString::Printf(Format, *GetRigVMAssetInterface()->GetAssetObjectName());
 	}
 
 	AAnimationEditorPreviewActor* Actor = InPersonaPreviewScene->GetWorld()->SpawnActor<AAnimationEditorPreviewActor>(AAnimationEditorPreviewActor::StaticClass(), FTransform::Identity);

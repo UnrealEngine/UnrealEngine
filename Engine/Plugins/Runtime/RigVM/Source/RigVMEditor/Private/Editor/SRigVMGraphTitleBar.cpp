@@ -229,7 +229,7 @@ void SRigVMGraphTitleBar::Construct( const FArguments& InArgs )
 	FRigVMEditorAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj);
 	if (BlueprintObj)
 	{
-		BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
+		BlueprintTitle = FText::FromString(BlueprintObj->GetAssetObjectName());
 
 		// Register for notifications to refresh UI
 		if( TSharedPtr<FRigVMNewEditor> Editor = EditorWeak.Pin() )
@@ -298,7 +298,7 @@ void SRigVMGraphTitleBar::Refresh()
 	{
 		if (FRigVMEditorAssetInterfacePtr BlueprintObj = FRigVMBlueprintUtils::FindAssetForGraph(this->EdGraphObj))
 		{
-			BlueprintTitle = FText::FromString(BlueprintObj->GetObject()->GetName());
+			BlueprintTitle = FText::FromString(BlueprintObj->GetAssetObjectName());
 			RebuildBreadcrumbTrail();
 		}
 	}

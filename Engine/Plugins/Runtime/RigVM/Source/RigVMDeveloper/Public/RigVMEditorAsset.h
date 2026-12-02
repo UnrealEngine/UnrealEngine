@@ -183,6 +183,15 @@ public:
 	
 	virtual UObject* GetObject() = 0;
 	const UObject* GetObject() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetObject(); }
+
+	/**
+	 * Returns the name of the asset as the user sees it in the Content Browser. For a Blueprint Independent asset this is the
+	 * runtime asset's name, not the name of the editor-only sub-object that GetObject() returns.
+	 * IRigVMClientHost::GetAssetName() on the same object has to return the same name: Control Rig Python Log pages are titled
+	 * from both, and they would split if the two differed.
+	 */
+	UE_API FString GetAssetObjectName() const;
+
 	UE_API bool IsBlueprintAsset() const;
 	UE_API virtual void BeginDestroy();
 
@@ -1018,7 +1027,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	virtual void SerializeSuper(FArchive& Ar) override { UObject::Serialize(Ar); }
 	UE_API virtual void PostSerialize(FArchive& Ar) override;
 	virtual TObjectPtr<URigVMHost>& GetEditorHost() override { return EditorHost; }
-	virtual FString GetAssetName() const override { return GetName(); }
+	virtual FString GetAssetName() const override { return GetAssetObjectName(); }
 	virtual UClass* GetRigVMSchemaClass() const override  { return URigVMSchema::StaticClass(); }
 	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override { return FRigVMExecuteContext::StaticStruct(); }
 	UE_API virtual UClass* GetRigVMEdGraphClass() const override;

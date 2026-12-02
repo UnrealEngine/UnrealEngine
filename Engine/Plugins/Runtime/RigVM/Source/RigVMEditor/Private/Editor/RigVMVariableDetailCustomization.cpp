@@ -30,6 +30,11 @@
 
 #define LOCTEXT_NAMESPACE "RigVMVariableDetailCustomization"
 
+static FText GetAssetNameForCategory(const FRigVMEditorAssetInterfacePtr& InAsset)
+{
+	return InAsset ? FText::FromString(InAsset->GetAssetObjectName()) : FText();
+}
+
 TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
 	if (InEditor.IsValid())
@@ -316,7 +321,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 								OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
 								return false;
 							}
-							if (InNewText.EqualTo(FText::FromString(BlueprintPtr->GetObject()->GetName())))
+							if (InNewText.EqualTo(GetAssetNameForCategory(BlueprintPtr.ToScriptInterface())))
 							{
 								OutErrorMessage = LOCTEXT("CategoryEqualsBlueprintName", "Cannot add a category with the same name as the blueprint.");
 								return false;
@@ -584,11 +589,12 @@ void FRigVMVariableDetailCustomization::PopulateCategories()
 
 
 	TArray<FRigVMGraphVariableDescription> Variables = Interface->GetAssetVariables();
+	const FText AssetName = GetAssetNameForCategory(Interface);
 	
 	for (const FRigVMGraphVariableDescription& Variable : Variables)
 	{
 		FText Category = Variable.Category;
-		if (!Category.IsEmpty() && !Category.EqualTo(FText::FromString(Interface->GetObject()->GetName())))
+		if (!Category.IsEmpty() && !Category.EqualTo(AssetName))
 		{
 			if (IsNewCategorySource(Category))
 			{
@@ -916,7 +922,7 @@ FText FRigVMVariableDetailCustomization::OnGetCategoryText() const
 		}
 
 		// Older blueprints will have their name as the default category and whenever it is the same as the default category, display localized text
-		if ( Category.EqualTo(FText::FromString(Blueprint->GetName())) || Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) )
+		if ( Category.EqualTo(GetAssetNameForCategory(Interface)) || Category.EqualTo(UEdGraphSchema_K2::VR_DefaultCategory) )
 		{
 			return UEdGraphSchema_K2::VR_DefaultCategory;
 		}

@@ -48,6 +48,7 @@ TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace(TEXT("ControlRig.Hie
 #include "RigVMPythonUtilsInternal.h"
 #include "RigVMRuntimeAsset.h"
 #include "RigVMStringUtils.h"
+#include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMSchema.h"
 #include "ScopedTransaction.h"
 #include "HAL/PlatformStackWalk.h"
@@ -12118,7 +12119,10 @@ TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConne
 
 namespace UE::ControlRig::Private
 {
-	/** Returns the FName of InEditorAsset sanitized as a RigVM name, or an empty string for a null asset. */
+	/**
+	 * Returns the name of InEditorAsset's asset sanitized as a RigVM name, or an empty string for a null asset. It has to match
+	 * URigVMSchema::GetGraphOuterName, which titles the pages the RigVM controller prints to.
+	 */
 	static FString MakePythonLogPageTitle(const UObject* InEditorAsset)
 	{
 		if (!InEditorAsset)
@@ -12126,7 +12130,8 @@ namespace UE::ControlRig::Private
 			return FString();
 		}
 
-		FString PageTitle = InEditorAsset->GetFName().ToString();
+		const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(InEditorAsset);
+		FString PageTitle = ClientHost ? ClientHost->GetAssetName() : InEditorAsset->GetName();
 		RigVMStringUtils::SanitizeName(PageTitle, true, false, URigVMSchema::GetMaxNameLength());
 		return PageTitle;
 	}

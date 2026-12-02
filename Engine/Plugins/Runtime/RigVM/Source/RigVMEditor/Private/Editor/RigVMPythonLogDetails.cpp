@@ -8,6 +8,7 @@
 #include "IPythonScriptPlugin.h"
 #include "RigVMEditorBlueprintLibrary.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "Components/VerticalBox.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
@@ -79,9 +80,11 @@ FReply SRigVMPythonLogDetails::OnRunPythonContextClicked() const
 		}
 		
 		TArray<FString> PyCommands = BlueprintBeingCustomized->GeneratePythonContextCommands(BlueprintName, false);
+		FString PageTitle = BlueprintBeingCustomized->GetAssetObjectName();
+		URigVMSchema::SanitizeName(PageTitle, true, false);
 		for (FString& Command : PyCommands)
 		{
-			RigVMPythonUtils::Print(BlueprintBeingCustomized.GetObject()->GetFName().ToString(), Command);
+			RigVMPythonUtils::Print(PageTitle, Command);
 		
 			// Run the Python commands
 			IPythonScriptPlugin::Get()->ExecPythonCommand(*Command);

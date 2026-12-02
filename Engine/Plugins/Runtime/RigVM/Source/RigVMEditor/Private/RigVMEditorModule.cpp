@@ -681,7 +681,8 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 		return;
 	}
 
-	const FText AssetName = FText::FromString(RigVMBlueprint->GetObject()->GetName());
+	// A category equal to the asset's name means the default category
+	const FText AssetName = FText::FromString(RigVMBlueprint->GetAssetObjectName());
 
 	TArray<FRigVMGraphVariableDescription> Variables = RigVMBlueprint->GetAssetVariables();
 	for (const FRigVMGraphVariableDescription& Variable : Variables)

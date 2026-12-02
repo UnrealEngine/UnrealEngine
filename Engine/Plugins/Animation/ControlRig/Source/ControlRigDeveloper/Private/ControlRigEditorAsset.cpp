@@ -341,7 +341,7 @@ bool IControlRigEditorAssetInterface::TurnIntoControlRigModule(bool InAutoConver
 
 	GetRigVMAssetInterface()->GetObject()->Modify();
 	GetRigModuleSettings().Identifier = FRigModuleIdentifier();
-	GetRigModuleSettings().Identifier.Name = GetRigVMAssetInterface()->GetObject()->GetName();
+	GetRigModuleSettings().Identifier.Name = GetRigVMAssetInterface()->GetAssetObjectName();
 
 	if(GetHierarchy())
 	{
@@ -2231,7 +2231,7 @@ void IControlRigEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	if(IsControlRigModule())
 	{
 		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name;
-		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
+		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetRigVMAssetInterface()->GetAssetObjectName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
 
@@ -2245,12 +2245,7 @@ void IControlRigEditorAssetInterface::PostRename(UObject* OldOuter, const FName 
 	if(IsControlRigModule())
 	{
 		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name;
-		// Use the RuntimeAsset's name (the user-facing top-level asset),
-		// not the EditorAsset's name (sub-object with _EditorOnly suffix)
-		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
-		{
-			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
-		}
+		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetRigVMAssetInterface()->GetAssetObjectName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
 }

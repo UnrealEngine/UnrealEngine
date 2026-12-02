@@ -4745,12 +4745,12 @@ FString FRigVMEditorBase::GetCustomDebugObjectLabel(UObject* ObjectBeingDebugged
 				static const FString PIEPrefix = TEXT("PIE");
 				WorldLabel = PIEPrefix;
 			}
-			return FString::Printf(TEXT("%s: %s in %s"), *WorldLabel, *GetRigVMAssetInterface()->GetObject()->GetName(), *ParentActor->GetActorLabel());
+			return FString::Printf(TEXT("%s: %s in %s"), *WorldLabel, *GetRigVMAssetInterface()->GetAssetObjectName(), *ParentActor->GetActorLabel());
 		}
 	}
 	
 
-	return GetRigVMAssetInterface()->GetObject()->GetName();
+	return GetRigVMAssetInterface()->GetAssetObjectName();
 }
 
 void FRigVMEditorBase::OnPIEStopped(bool bSimulation)
