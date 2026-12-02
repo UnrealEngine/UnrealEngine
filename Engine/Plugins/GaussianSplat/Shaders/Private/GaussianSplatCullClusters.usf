@@ -8,7 +8,7 @@
 
 // Transform
 float4x4 LocalToWorld;
-float4x4 TileWorldToClip;
+float4x4 ViewToLocal;
 float4x4 TileViewToClip;
 
 // Clusters
@@ -37,6 +37,132 @@ RWBuffer<uint> RWRenderOverflow;
 #ifndef GAUSSIAN_SPLAT_USE_WAVE_OPS
 #define GAUSSIAN_SPLAT_USE_WAVE_OPS 0
 #endif
+
+float4x4 IdentityMatrix()
+{
+	return float4x4(
+		1, 0, 0, 0,
+		0, 1, 0, 0,
+		0, 0, 1, 0,
+		0, 0, 0, 1);
+}
+
+bool IntersectsFrustum(
+	float3 BoundsCenter,
+	float3 BoundsExtent,
+	float3 ExpandedBoundsExtent,
+	float4x4 BoundsToView,
+	float4x4 ViewToClip
+)
+{
+	const float3 ViewCenter = mul(float4(BoundsCenter, 1.0f), BoundsToView).xyz;
+	const float4x4 TransposedViewToClip = transpose(ViewToClip);
+	const float4 FrustumPlanes[6] =
+	{
+		TransposedViewToClip[3] + TransposedViewToClip[0],
+		TransposedViewToClip[3] - TransposedViewToClip[0],
+		TransposedViewToClip[3] + TransposedViewToClip[1],
+		TransposedViewToClip[3] - TransposedViewToClip[1],
+		TransposedViewToClip[2],
+		TransposedViewToClip[3] - TransposedViewToClip[2]
+	};
+
+	[unroll]
+	for (uint PlaneIndex = 0u; PlaneIndex < 6u; ++PlaneIndex)
+	{
+		const float4 Plane = FrustumPlanes[PlaneIndex];
+		const float3 BoundsNormal = mul((float3x3)BoundsToView, Plane.xyz);
+		// Footprint expansion applies only to the side planes.
+		const float3 PlaneExtent = PlaneIndex < 4u ? ExpandedBoundsExtent : BoundsExtent;
+		const float MaxPlaneDistance = dot(Plane, float4(ViewCenter, 1.0f)) + dot(abs(BoundsNormal), PlaneExtent);
+		if (MaxPlaneDistance < 0.0f)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool IntersectsTileWithFrustumPlanes(FGaussianSplatCluster Cluster, float4x4 LocalToTranslatedWorld)
+{
+	const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
+	const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, TileScaleBound);
+	const float3 PositionPadding = 1.0e-5f * (abs(BoundsCenter) + BoundsExtent + 1.0f);
+
+	const float4x4 LocalToView = mul(LocalToTranslatedWorld, PrimaryView.TranslatedWorldToView);
+	const float3 ViewCenter = mul(float4(BoundsCenter, 1.0f), LocalToView).xyz;
+	const float3 ViewExtent = mul(BoundsExtent + PositionPadding, abs((float3x3)LocalToView));
+
+	const float2 TanHalfFOV = PrimaryView.TanAndInvTanHalfFOV.xy;
+	const float ViewportAspect = PrimaryView.ViewSizeAndInvSize.x / PrimaryView.ViewSizeAndInvSize.y;
+	const float ProjectionAspect = TanHalfFOV.x / TanHalfFOV.y;
+	const float YScale = abs(ViewportAspect / ProjectionAspect);
+
+	// Determine conservative bound for projected splat footprint
+	float2 Limit = 1.3f * TanHalfFOV;
+	const float MinViewZ = ViewCenter.z - ViewExtent.z;
+	if (MinViewZ > 0.0f)
+	{
+		Limit = min(Limit, (abs(ViewCenter.xy) + ViewExtent.xy) / MinViewZ);
+	}
+
+	float3 ExpandedViewExtent = ViewExtent;
+	ExpandedViewExtent.xy += Limit * ViewExtent.z;
+	ExpandedViewExtent.y *= max(1.0f, YScale);
+
+	return IntersectsFrustum(ViewCenter, ExpandedViewExtent, ExpandedViewExtent, IdentityMatrix(), TileViewToClip);
+}
+
+bool IntersectsTile(FGaussianSplatCluster Cluster, float4x4 LocalToTranslatedWorld)
+{
+	const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
+	float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, TileScaleBound);
+	const float3 PositionPadding = 1.0e-5f * (abs(BoundsCenter) + BoundsExtent + 1.0f);
+	BoundsExtent += PositionPadding;
+
+	const float4x4 LocalToView = mul(LocalToTranslatedWorld, PrimaryView.TranslatedWorldToView);
+	const float3 ViewCenter = mul(float4(BoundsCenter, 1.0f), LocalToView).xyz;
+	const float3 ViewExtent = mul(BoundsExtent, abs((float3x3)LocalToView));
+	if (IsOrthoProjection(PrimaryView.ViewToClip) || determinant((float3x3)LocalToView) == 0.0f)
+	{
+		return IntersectsTileWithFrustumPlanes(Cluster, LocalToTranslatedWorld);
+	}
+
+	const float2 TanHalfFOV = PrimaryView.TanAndInvTanHalfFOV.xy;
+	const float ViewportAspect = PrimaryView.ViewSizeAndInvSize.x / PrimaryView.ViewSizeAndInvSize.y;
+	const float ProjectionAspect = TanHalfFOV.x / TanHalfFOV.y;
+	const float YScale = abs(ViewportAspect / ProjectionAspect);
+
+	// Project radial extent of the cluster
+	const float2 Limit = 1.3f * TanHalfFOV;
+	float2 MinSlope = -Limit;
+	float2 MaxSlope = Limit;
+	const float MinViewZ = ViewCenter.z - ViewExtent.z;
+	if (MinViewZ > 0.0f)
+	{
+		const float MaxViewZ = ViewCenter.z + ViewExtent.z;
+		const float2 MinPosition = ViewCenter.xy - ViewExtent.xy;
+		const float2 MaxPosition = ViewCenter.xy + ViewExtent.xy;
+		MinSlope = clamp(min(MinPosition / MinViewZ, MinPosition / MaxViewZ), -Limit, Limit);
+		MaxSlope = clamp(max(MaxPosition / MinViewZ, MaxPosition / MaxViewZ), -Limit, Limit);
+	}
+
+	const float3 LocalViewX = float3(LocalToView[0][0], LocalToView[1][0], LocalToView[2][0]);
+	const float3 LocalViewY = float3(LocalToView[0][1], LocalToView[1][1], LocalToView[2][1]);
+	const float3 LocalViewZ = float3(LocalToView[0][2], LocalToView[1][2], LocalToView[2][2]);
+	const float2 ProjectedRadius = float2(
+		max(length(LocalViewX - MinSlope.x * LocalViewZ), length(LocalViewX - MaxSlope.x * LocalViewZ)),
+		max(length(LocalViewY - MinSlope.y * LocalViewZ), length(LocalViewY - MaxSlope.y * LocalViewZ)) * YScale
+	);
+
+	// Expand local-space bounds by projected footprint and clip against the frustum planes
+	const float3 LocalProjectedRadius = mul(float3(ProjectedRadius, 0.0f), abs((float3x3)ViewToLocal));
+	const float MaxSplatRadius = min3(BoundsExtent.x, BoundsExtent.y, BoundsExtent.z);
+	const float3 ExpandedLocalExtent = BoundsExtent + MaxSplatRadius * max(LocalProjectedRadius - 1.0f, 0.0f);
+
+	return IntersectsFrustum(BoundsCenter, BoundsExtent, ExpandedLocalExtent, LocalToView, TileViewToClip);
+}
 
 float ComputeErrorInPixels(uint ClusterIndex, float4x4 LocalToTranslatedWorld)
 {
@@ -87,28 +213,14 @@ void MainCS(
 	bool bVisible = Cluster.SplatOffset >= SplatIndexOffset && Cluster.SplatOffset - SplatIndexOffset < NumSplats;
 	if (bVisible && EnableTile != 0u)
 	{
-		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
-		const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, TileScaleBound);
-		const float3 PositionPadding = 1.0e-5f * (abs(BoundsCenter) + BoundsExtent + 1.0f);
-		const FFrustumCullData Cull = BoxCullFrustum(
-			BoundsCenter, BoundsExtent + PositionPadding, LocalToTranslatedWorld,
-			TileWorldToClip, TileViewToClip, IsOrthoProjection(PrimaryView.ViewToClip), true, false);
-		bVisible = Cull.bIsVisible;
+		bVisible = IntersectsTile(Cluster, LocalToTranslatedWorld);
 	}
 	else if (bVisible && EnableFrustumCulling != 0u)
 	{
 		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
 		const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, PointScaleFactor);
-		const FFrustumCullData Cull = BoxCullFrustum(
-			BoundsCenter,
-			BoundsExtent,
-			LocalToTranslatedWorld,
-			PrimaryView.TranslatedWorldToClip,
-			PrimaryView.ViewToClip,
-			IsOrthoProjection(PrimaryView.ViewToClip),
-			true,
-			false);
-		bVisible = Cull.bIsVisible;
+		const float4x4 LocalToView = mul(LocalToTranslatedWorld, PrimaryView.TranslatedWorldToView);
+		bVisible = IntersectsFrustum(BoundsCenter, BoundsExtent, BoundsExtent, LocalToView, PrimaryView.ViewToClip);
 	}
 	if (bVisible)
 	{

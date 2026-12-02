@@ -601,7 +601,7 @@ class FCullClustersCS : public FGlobalShader
 
 		// Transform data
 		SHADER_PARAMETER(FMatrix44f, LocalToWorld)
-		SHADER_PARAMETER(FMatrix44f, TileWorldToClip)
+		SHADER_PARAMETER(FMatrix44f, ViewToLocal)
 		SHADER_PARAMETER(FMatrix44f, TileViewToClip)
 
 		// Cluster data
@@ -2073,7 +2073,6 @@ struct FTileRenderState
 	GaussianSplat::FStatsSubmission StatsSubmission;
 	bool bFirstProxy;
 	bool bLastProxy;
-	FMatrix44f TileWorldToClip;
 	FMatrix44f TileViewToClip;
 };
 
@@ -2253,9 +2252,9 @@ static void RenderProxyInternal(
 				// Scene
 				PassParameters->View = ViewUniformBuffer;
 				PassParameters->LocalToWorld = RenderProxy.LocalToWorld;
+				PassParameters->ViewToLocal = (FMatrix44f(View.ViewMatrices.GetInvTranslatedViewMatrix()) * RenderProxy.WorldToLocal).RemoveTranslation();
 				if (bTiledRendering)
 				{
-					PassParameters->TileWorldToClip = TileState->TileWorldToClip;
 					PassParameters->TileViewToClip = TileState->TileViewToClip;
 				}
 
@@ -2585,7 +2584,6 @@ void GaussianSplat::Render(
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "SharedTile(%d/%d)", TileIndex + 1, Tiles.Num());
 			const FMatrix44f TileViewToClip = BuildTileViewToClip(View, RasterTarget.ViewRect, Tiles[TileIndex]);
-			const FMatrix44f TileWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewMatrix()) * TileViewToClip;
 			for (int32 ProxyIndex = 0; ProxyIndex < TileRenderItems.Num(); ++ProxyIndex)
 			{
 				const FGaussianSplatRenderItem& Item = *TileRenderItems[ProxyIndex];
@@ -2597,7 +2595,6 @@ void GaussianSplat::Render(
 					TileIndex == 0 ? FirstTileStats : GaussianSplat::FStatsSubmission(),
 					ProxyIndex == 0,
 					ProxyIndex + 1 == TileRenderItems.Num(),
-					TileWorldToClip,
 					TileViewToClip };
 				RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI,
 					RenderStats, Output, DepthTexture, VelocityTexture, &TileState);
