@@ -2,6 +2,8 @@
 
 #include "SymbolHelper.h"
 
+#include "HAL/UnrealMemory.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ConfigContext.h"
 
 namespace TraceServices
@@ -15,6 +17,31 @@ void FSymbolHelper::GetSymbolSearchPaths(const FLogCategoryAlias& LogCategory, T
 {
 	GetPathsFromEnvVars(LogCategory, OutSearchPaths);
 	GetPathsFromSettings(LogCategory, OutSearchPaths);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FSymbolHelper::MatchBuildId(TConstArrayView<uint8> ImageId, TConstArrayView<uint8> BuildId)
+{
+	if (BuildId.IsEmpty() || !ImageId.ContainsByPredicate([](uint8 Byte) { return Byte != 0; }))
+	{
+		return true;
+	}
+
+	const int32 CompareSize = FMath::Min(ImageId.Num(), BuildId.Num());
+	if (FMemory::Memcmp(ImageId.GetData(), BuildId.GetData(), CompareSize) != 0)
+	{
+		return false;
+	}
+
+	for (uint8 Byte : ImageId.RightChop(CompareSize))
+	{
+		if (Byte != 0)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

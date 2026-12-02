@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Logging/LogCategory.h"
 
@@ -26,6 +27,14 @@ public:
 	* @param OutSearchPaths An array where the found paths area added.
 	*/
 	static void GetSymbolSearchPaths(const FLogCategoryAlias& LogCategory, TArray<FString>& OutSearchPaths);
+
+	/**
+	* Checks whether the build id found in an ELF symbol file matches the image id recorded in the trace.
+	* @param ImageId The image id recorded in the trace for the module.
+	* @param BuildId The build id read from the symbol file, or empty if it has none.
+	* @return False only when both ids are known and differ.
+	*/
+	static bool MatchBuildId(TConstArrayView<uint8> ImageId, TConstArrayView<uint8> BuildId);
 
 private:
 	/**

@@ -2,6 +2,7 @@
 
 #include "CoreTypes.h"
 #include "Common/PagedArray.h"
+#include "Common/SymbolHelper.h"
 #include "Common/TimelineStatistics.h"
 #include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
@@ -878,6 +879,49 @@ bool FFrameStatsAggregationBoundaryTest::RunTest(const FString& Parameters)
 			RunHalfOpenCountCheck(*this, *FString::Printf(TEXT("BoundaryFuzzSeed%d"), Seed), Timelines, Frames);
 		}
 	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSymbolBuildIdMatchTest, GetTraceServicesUnitTestBaseName() + TEXT("SymbolBuildIdMatch"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FSymbolBuildIdMatchTest::RunTest(const FString& Parameters)
+{
+	using namespace TraceServices;
+
+	TArray<uint8> BuildId20;
+	TArray<uint8> OtherBuildId20;
+	TArray<uint8> BuildId32;
+	for (uint8 Index = 0; Index < 32; ++Index)
+	{
+		BuildId32.Add(static_cast<uint8>(Index + 1));
+	}
+	BuildId20.Append(BuildId32.GetData(), 20);
+	OtherBuildId20 = BuildId20;
+	OtherBuildId20[19] ^= 0xFF;
+
+	TArray<uint8> BuildId16(BuildId20.GetData(), 16);
+	TArray<uint8> OtherBuildId16(OtherBuildId20.GetData(), 16);
+	OtherBuildId16[0] ^= 0xFF;
+
+	TArray<uint8> PaddedImageId16 = BuildId16;
+	PaddedImageId16.AddZeroed(4);
+	TArray<uint8> NotPaddedImageId16 = BuildId16;
+	NotPaddedImageId16.Append({ 1, 0, 0, 0 });
+
+	TestTrue(TEXT("Same 20 byte build id matches"), FSymbolHelper::MatchBuildId(BuildId20, BuildId20));
+	TestFalse(TEXT("Different 20 byte build id does not match"), FSymbolHelper::MatchBuildId(BuildId20, OtherBuildId20));
+	TestTrue(TEXT("Same 16 byte build id matches"), FSymbolHelper::MatchBuildId(BuildId16, BuildId16));
+	TestFalse(TEXT("Different 16 byte build id does not match"), FSymbolHelper::MatchBuildId(BuildId16, OtherBuildId16));
+	TestTrue(TEXT("16 byte build id matches a zero padded 20 byte image id"), FSymbolHelper::MatchBuildId(PaddedImageId16, BuildId16));
+	TestFalse(TEXT("Different 16 byte build id does not match a zero padded 20 byte image id"), FSymbolHelper::MatchBuildId(PaddedImageId16, OtherBuildId16));
+	TestFalse(TEXT("16 byte build id does not match a 20 byte image id with a non zero tail"), FSymbolHelper::MatchBuildId(NotPaddedImageId16, BuildId16));
+	TestTrue(TEXT("32 byte build id matches the 20 byte image id it was truncated to"), FSymbolHelper::MatchBuildId(BuildId20, BuildId32));
+	TestFalse(TEXT("32 byte build id does not match a different 20 byte image id"), FSymbolHelper::MatchBuildId(OtherBuildId20, BuildId32));
+	TestTrue(TEXT("Missing build id is accepted"), FSymbolHelper::MatchBuildId(BuildId20, TConstArrayView<uint8>()));
+
+	TArray<uint8> ZeroImageId20;
+	ZeroImageId20.AddZeroed(20);
+	TestTrue(TEXT("Unknown all zero image id is accepted"), FSymbolHelper::MatchBuildId(ZeroImageId20, BuildId20));
 
 	return !HasAnyErrors();
 }

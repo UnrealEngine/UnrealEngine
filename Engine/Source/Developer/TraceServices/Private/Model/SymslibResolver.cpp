@@ -450,9 +450,10 @@ namespace
 							if (NameSize <= SectionSize && syms_string_match(NameStr, syms_str8((SYMS_U8*)"GNU", 4), 0))
 							{
 								SYMS_U64 DescOffset = NameOffset + SYMS_AlignPow2(NameSize, 4);
-								if (DescOffset + 16 <= SectionSize)
+								const SYMS_U64 IdSize = FMath::Min<SYMS_U64>(DescSize, ImageId.Num());
+								if (DescOffset + DescSize <= SectionSize && SectionOffset + DescOffset + IdSize <= Bin.size)
 								{
-									FoundId = syms_str8(&Bin.str[SectionOffset + DescOffset], 16);
+									FoundId = syms_str8(&Bin.str[SectionOffset + DescOffset], IdSize);
 								}
 							}
 						}
@@ -469,13 +470,10 @@ namespace
 				}
 			}
 
-			if (FoundId.size == 16 && FoundId.size == ImageId.Num())
+			if (!FSymbolHelper::MatchBuildId(ImageId, MakeArrayView(FoundId.str, static_cast<int32>(FoundId.size))))
 			{
-				if (FMemory::Memcmp(ImageId.GetData(), FoundId.str, FoundId.size) != 0)
-				{
-					// mismatch
-					return false;
-				}
+				// mismatch
+				return false;
 			}
 		}
 
