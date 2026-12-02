@@ -114,6 +114,13 @@ public:
 	/** Get the number of binding objects used by the graph. */
 	int32 GetNumBindingObjects() const { return Bindings.Num(); }
 
+	/**
+	 * Returns true if InBindingObject can be bound at InBindingIndex (a valid index). The default requires the object to be of the binding class.
+	 * Derived graphs override this so that hosts which are not of that class
+	 * (for example objects described by component interfaces) can still supply the binding.
+	 */
+	COMPUTEFRAMEWORK_API virtual bool IsBindingObjectCompatible(int32 InBindingIndex, const UObject& InBindingObject) const;
+
 	/** 
 	 * Create UComputeDataProvider objects to match the current UComputeDataInterface objects and initialize them. 
 	 * We attempt to setup bindings from the InBindingObjects.

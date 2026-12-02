@@ -555,6 +555,11 @@ namespace ComputeFramework::Private
 	}
 }
 
+bool UComputeGraph::IsBindingObjectCompatible(int32 InBindingIndex, const UObject& InBindingObject) const
+{
+	return InBindingObject.IsA(Bindings[InBindingIndex]);
+}
+
 void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::CreateDataProviders);
@@ -562,7 +567,7 @@ void UComputeGraph::CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject
 	InOutDataProviders.SetNumZeroed(DataInterfaces.Num());
 
 	const bool bValidIndex = ensure(Bindings.IsValidIndex(InBindingIndex));
-	const bool bValidBinding = bValidIndex && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex]));
+	const bool bValidBinding = bValidIndex && (!InBindingObject || IsBindingObjectCompatible(InBindingIndex, *InBindingObject));
 
 	if (bValidIndex && !bValidBinding)
 	{
@@ -622,7 +627,7 @@ void UComputeGraph::InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UOb
 	TRACE_CPUPROFILER_EVENT_SCOPE(UComputeGraph::InitializeDataProviders);
 
 	const bool bValidIndex = ensure(Bindings.IsValidIndex(InBindingIndex));
-	const bool bValidBinding = bValidIndex && (!InBindingObject || InBindingObject.IsA(Bindings[InBindingIndex]));
+	const bool bValidBinding = bValidIndex && (!InBindingObject || IsBindingObjectCompatible(InBindingIndex, *InBindingObject));
 
 	if (bValidIndex && !bValidBinding)
 	{
