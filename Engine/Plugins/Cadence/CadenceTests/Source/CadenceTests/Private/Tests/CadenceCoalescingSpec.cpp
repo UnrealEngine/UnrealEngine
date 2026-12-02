@@ -86,6 +86,7 @@ namespace UE::Cadence::Tests::Private::CoalescingSpec
 				Spent += ChargePerStepSeconds;
 			}
 			Out.BudgetSeconds = BudgetSeconds;
+			Out.SpentSeconds = Spent;
 			Out.RemainingSeconds = FMath::Max(BudgetSeconds - Spent, 0.0);
 			Out.Level = Level;
 			Out.Capacity = Capacity;

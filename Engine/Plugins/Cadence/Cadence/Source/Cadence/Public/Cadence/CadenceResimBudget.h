@@ -11,6 +11,7 @@ namespace UE::Cadence
 	struct FCadencePredictsBudgetState
 	{
 		double BudgetSeconds = 0.0;
+		double SpentSeconds = 0.0;
 		double RemainingSeconds = 0.0;
 		double Level = 0.0;
 		double Capacity = 0.0;

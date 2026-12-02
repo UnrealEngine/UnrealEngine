@@ -4227,6 +4227,7 @@ static bool ReadPredictsBreaker(const UWorld* World, UE::Cadence::FCadencePredic
 		return false;
 	}
 	Out.BudgetSeconds = State.BudgetSeconds;
+	Out.SpentSeconds = State.SpentSeconds;
 	Out.RemainingSeconds = State.RemainingSeconds;
 	Out.Level = State.Level;
 	Out.Capacity = State.Capacity;
@@ -4549,7 +4550,7 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			{
 				/** What the step charged the predicts budget, the sample the next group is sized from; a step that crossed the budget recorded a drop, and the rest waits for the next tick. */
 				UE::Cadence::FCadencePredictsBudgetState BreakerAfter;
-				const double Charged = ReadPredictsBudget(ReplayContext.World, BreakerAfter) ? FMath::Max(BreakerBefore.RemainingSeconds - BreakerAfter.RemainingSeconds, 0.0) : 0.0;
+				const double Charged = ReadPredictsBudget(ReplayContext.World, BreakerAfter) ? FMath::Max(BreakerAfter.SpentSeconds - BreakerBefore.SpentSeconds, 0.0) : 0.0;
 				LastChargedStep = Charged;
 				Average(DriverStats.AvgResimChargedStepSeconds, Charged);
 				PredictsLeft -= Charged;
