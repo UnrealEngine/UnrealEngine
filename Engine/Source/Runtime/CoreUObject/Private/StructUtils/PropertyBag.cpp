@@ -13,11 +13,13 @@
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "StructUtils/PropertyBagMapRef.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UObjectBase.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_EDITOR
 #include "StructUtils/StructReinstancer.h"
@@ -4110,6 +4112,58 @@ namespace UE::StructUtils::Private
 	// Lock to prevent concurrent access to lazily-constructed UPropertyBag objects in UPropertyBag::GetOrCreateFromDescs
 	static FTransactionallySafeCriticalSection GPropertyBagLock;
 
+	// Every bag UPropertyBag::GetOrCreateFromDescs can return, by name. The object hash cannot serve as this index: off
+	// the loading threads it does not return a bag that a package load on another thread still owns.
+	// Requires GPropertyBagLock.
+	static TMap<FName, TWeakObjectPtr<UPropertyBag>> GBagsByName;
+
+	static constexpr int32 MinNumBagsToPruneAt = 256;
+
+	// Size of GBagsByName at which AddBagByName next removes the entries of garbage collected bags.
+	// Requires GPropertyBagLock.
+	static int32 GNumBagsToPruneAt = MinNumBagsToPruneAt;
+
+	/** Requires GPropertyBagLock. */
+	static UPropertyBag* FindBagByName(const FName BagName)
+	{
+		const TWeakObjectPtr<UPropertyBag>* BagByName = GBagsByName.Find(BagName);
+		if (BagByName == nullptr)
+		{
+			return nullptr;
+		}
+		UPropertyBag* Bag = BagByName->Get();
+		if (Bag == nullptr)
+		{
+			// Outside the editor an unused bag is garbage collected, which leaves its entry behind.
+			GBagsByName.Remove(BagName);
+			return nullptr;
+		}
+		// The object hash lookup applies the same barrier to what it finds.
+		if (UE::GC::GIsIncrementalReachabilityPending)
+		{
+			UE::GC::MarkAsReachable(Bag);
+		}
+		return Bag;
+	}
+
+	/** Requires GPropertyBagLock. */
+	static void AddBagByName(UPropertyBag* Bag)
+	{
+		// Entries of garbage collected bags that are never looked up again are removed here, each time the map has doubled.
+		if (GBagsByName.Num() >= GNumBagsToPruneAt)
+		{
+			for (TMap<FName, TWeakObjectPtr<UPropertyBag>>::TIterator It = GBagsByName.CreateIterator(); It; ++It)
+			{
+				if (!It.Value().IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+			GNumBagsToPruneAt = FMath::Max(MinNumBagsToPruneAt, GBagsByName.Num() * 2);
+		}
+		GBagsByName.Add(Bag->GetFName(), Bag);
+	}
+
 	/**
 	 * Bags are found by a name hashed from the path names of their desc type objects, and RF_Standalone keeps an
 	 * unused bag alive in the editor. Once a desc type object is unmounted or replaced, the bag must not be found by
@@ -4122,6 +4176,8 @@ namespace UE::StructUtils::Private
 	{
 		// Retired names share one base name and differ only in the FName number, so retiring adds no FName entries.
 		static const FName RetiredBagBaseName("RETIRED_PropertyBag");
+		GBagsByName.Remove(Bag->GetFName());
+
 		const FName RetiredName = MakeUniqueObjectName(GetTransientPackage(), UPropertyBag::StaticClass(), RetiredBagBaseName);
 		Bag->Rename(*RetiredName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 		Bag->ClearFlags(RF_Standalone);
@@ -4317,31 +4373,27 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	// partially-constructed objects 
 	UE::TScopeLock ScopeLock(UE::StructUtils::Private::GPropertyBagLock);
 
-	// we need to use StaticFindObjectFastInternal with ExclusiveInternalFlags = EInternalObjectFlags::None
-	// here because objects with RF_NeedPostLoad cannot be found by regular FindObject calls as they will have
-	// ExclusiveInternalFlags = EInternalObjectFlags::AsyncLoading when called from game thread.
-	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None))
+	const FName BagName(*ScriptStructName);
+	if (UPropertyBag* ExistingBag = UE::StructUtils::Private::FindBagByName(BagName))
 	{
-		if (UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
+		// The name only identifies the desc type objects by path name. A type object reloaded or recreated at the
+		// same path produces the same name, so the existing bag is only reused if it was built from the same objects.
+		bool bHasSameTypeObjects = ExistingBag->PropertyDescs.Num() == PropertyDescs.Num();
+		for (int32 DescIndex = 0; bHasSameTypeObjects && DescIndex < PropertyDescs.Num(); ++DescIndex)
 		{
-			// The name only identifies the desc type objects by path name. A type object reloaded or recreated at the
-			// same path produces the same name, so the existing bag is only reused if it was built from the same objects.
-			bool bHasSameTypeObjects = ExistingBag->PropertyDescs.Num() == PropertyDescs.Num();
-			for (int32 DescIndex = 0; bHasSameTypeObjects && DescIndex < PropertyDescs.Num(); ++DescIndex)
-			{
-				const FPropertyBagPropertyDesc& ExistingDesc = ExistingBag->PropertyDescs[DescIndex];
-				bHasSameTypeObjects = ExistingDesc.ValueTypeObject == PropertyDescs[DescIndex].ValueTypeObject
-					&& ExistingDesc.KeyTypeObject == PropertyDescs[DescIndex].KeyTypeObject;
-			}
-			if (bHasSameTypeObjects)
-			{
-				return ExistingBag;
-			}
-			UE::StructUtils::Private::RetireBag(ExistingBag);
+			const FPropertyBagPropertyDesc& ExistingDesc = ExistingBag->PropertyDescs[DescIndex];
+			bHasSameTypeObjects = ExistingDesc.ValueTypeObject == PropertyDescs[DescIndex].ValueTypeObject
+				&& ExistingDesc.KeyTypeObject == PropertyDescs[DescIndex].KeyTypeObject;
 		}
+		if (bHasSameTypeObjects)
+		{
+			return ExistingBag;
+		}
+		UE::StructUtils::Private::RetireBag(ExistingBag);
 	}
 
-	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), *ScriptStructName, RF_Standalone | RF_Transient);
+	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), BagName, RF_Standalone | RF_Transient);
+	UE::StructUtils::Private::AddBagByName(NewBag);
 
 	NewBag->PropertyDescs = MoveTemp(PropertyDescs);
 
