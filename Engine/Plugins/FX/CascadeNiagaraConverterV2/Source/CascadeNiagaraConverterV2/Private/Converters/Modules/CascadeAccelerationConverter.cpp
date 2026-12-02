@@ -10,6 +10,7 @@
 
 #include "Particles/Acceleration/ParticleModuleAcceleration.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 class FCascadeAccelerationConverter : public IFXModuleConverter
 {
@@ -29,12 +30,17 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AccelerationForce)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		if (Module->bApplyOwnerScale)
-		{
-			AccelScript->Log(TEXT("Skipped converting b_apply_owner_scale of cascade acceleration module; niagara equivalent module does not support this mode!"), ENiagaraMessageSeverity::Warning);
-		}
-
 		UCascadeConvScriptInput* AccelInput = CreateScriptInputForDistribution(Module->Acceleration.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+		// Cascade scales the spawn-time acceleration by the component scale before the emitter frame; GPU emitters use the
+		// unscaled compiled constant (CompileModule).
+		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		if (Module->bApplyOwnerScale && !bGpuEmitter)
+		{
+			UCascadeConvScriptContext* MulScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+			MulScript->SetParameter(TEXT("A"), AccelInput);
+			MulScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Scale"), ECascadeConvScriptInputType::Vec3));
+			AccelInput = CreateScriptInputDynamic(MulScript, ECascadeConvScriptInputType::Vec3);
+		}
 		// Cascade only applies the emitter frame to acceleration on local-space emitters.
 		if (Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace && !Module->bAlwaysInWorldSpace)
 		{

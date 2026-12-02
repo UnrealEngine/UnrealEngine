@@ -43,6 +43,15 @@ public:
 			{
 				VelocityInput = Utils::RotateByEmitterRotation(VelocityInput, Args.RequiredModule);
 			}
+			// Cascade scales the simulation-space velocity per axis; Add Velocity applies the owner rotation after this, so a
+			// rotated owner with a non-uniform scale is approximate on world-space emitters.
+			if (Module->bApplyOwnerScale)
+			{
+				UCascadeConvScriptContext* MulScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+				MulScript->SetParameter(TEXT("A"), VelocityInput);
+				MulScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Scale"), ECascadeConvScriptInputType::Vec3));
+				VelocityInput = CreateScriptInputDynamic(MulScript, ECascadeConvScriptInputType::Vec3);
+			}
 			AddVelocityScript->SetParameter(TEXT("Velocity"), VelocityInput);
 		}
 
@@ -52,7 +61,19 @@ public:
 			// Radial velocity = velocity away from a point; use AddVelocityFromPoint (which has "Velocity Strength").
 			UCascadeConvScriptContext* PointForceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocityFromPoint)));
 			Emitter->AddModuleScript(TEXT("PointForce"), PointForceScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-			PointForceScript->SetParameter(TEXT("Velocity Strength"), CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+			UCascadeConvScriptInput* StrengthInput = CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+			// The strength is a scalar, so the owner scale's X stands in for Cascade's per-axis scale.
+			if (Module->bApplyOwnerScale)
+			{
+				UCascadeConvScriptContext* ChannelScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+				ChannelScript->SetParameter(TEXT("Vector"), CreateScriptInputLinkedParameter(TEXT("Engine.Owner.Scale"), ECascadeConvScriptInputType::Vec3));
+				ChannelScript->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vector3Channels, TEXT("X")));
+				UCascadeConvScriptContext* MulScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+				MulScript->SetParameter(TEXT("A"), StrengthInput);
+				MulScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(ChannelScript, ECascadeConvScriptInputType::Float));
+				StrengthInput = CreateScriptInputDynamic(MulScript, ECascadeConvScriptInputType::Float);
+			}
+			PointForceScript->SetParameter(TEXT("Velocity Strength"), StrengthInput);
 
 			// Cascade radiates from the emitter origin (EmitterToSimulation.GetOrigin()), not the component origin.
 			const FVector EmitterOrigin = Args.RequiredModule != nullptr ? Args.RequiredModule->EmitterOrigin : FVector::ZeroVector;
