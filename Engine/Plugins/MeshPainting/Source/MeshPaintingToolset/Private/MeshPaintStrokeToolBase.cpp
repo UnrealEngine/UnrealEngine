@@ -180,13 +180,13 @@ bool UMeshPaintStrokeToolBase::OnUpdateHover(const FInputDeviceRay& DevicePos)
 
 void UMeshPaintStrokeToolBase::IncreaseBrushRadiusAction()
 {
-	BrushProperties->Radius = UE::MeshPaintingToolset::StepBrushRadius(BrushProperties->Radius, 1);
+	BrushProperties->Radius = UE::MeshPaintingToolset::StepBrushRadius(BrushProperties->Radius, 1, GetMaxBrushRadius(), FMath::Max(UE::MeshPaintingToolset::GBrushRadiusStepMin, GetMinBrushRadius()));
 	NotifyOfPropertyChangeByTool(BrushProperties);
 }
 
 void UMeshPaintStrokeToolBase::DecreaseBrushRadiusAction()
 {
-	BrushProperties->Radius = UE::MeshPaintingToolset::StepBrushRadius(BrushProperties->Radius, -1);
+	BrushProperties->Radius = UE::MeshPaintingToolset::StepBrushRadius(BrushProperties->Radius, -1, GetMaxBrushRadius(), FMath::Max(UE::MeshPaintingToolset::GBrushRadiusStepMin, GetMinBrushRadius()));
 	NotifyOfPropertyChangeByTool(BrushProperties);
 }
 
@@ -289,7 +289,7 @@ void UMeshPaintStrokeToolBase::SetupBrushEditBehavior()
 	};
 	EditBehavior->HorizontalProperty.SetValueFunc = [this](float InNewValue)
 	{
-		BrushProperties->Radius = FMath::Clamp(InNewValue, 0.1f, UE::MeshPaintingToolset::GBrushRadiusStepMax);
+		BrushProperties->Radius = FMath::Clamp(InNewValue, GetMinBrushRadius(), GetMaxBrushRadius());
 		NotifyBrushPropertyChanged(GET_MEMBER_NAME_CHECKED(UMeshPaintStrokeBrushProperties, Radius));
 	};
 	EditBehavior->HorizontalProperty.MutateDeltaFunc = [this](float InDelta)
@@ -322,6 +322,16 @@ void UMeshPaintStrokeToolBase::SetupBrushEditBehavior()
 	EditBehavior->Initialize();
 	AddInputBehavior(EditBehavior);
 	BrushEditBehavior = EditBehavior;
+}
+
+float UMeshPaintStrokeToolBase::GetMaxBrushRadius() const
+{
+	return UE::MeshPaintingToolset::GBrushRadiusStepMax;
+}
+
+float UMeshPaintStrokeToolBase::GetMinBrushRadius() const
+{
+	return 0.1f;
 }
 
 void UMeshPaintStrokeToolBase::NotifyBrushPropertyChanged(const FName InPropertyName)

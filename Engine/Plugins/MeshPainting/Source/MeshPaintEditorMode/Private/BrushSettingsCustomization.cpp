@@ -24,6 +24,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "MeshVertexPaintingTool.h"
 #include "MeshVertexStrokeTool.h"
+#include "MeshWorldChannelStrokeTool.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/NumericTypeInterface.h"
 #include "ContentBrowserDelegates.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 
@@ -53,6 +56,47 @@ TSharedRef<IDetailCustomization> FMeshPaintModeSettingsCustomization::MakeInstan
 
 void FMeshPaintModeSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
+	// A world channel view shows the channel being painted, the channel choices of the other tools don't apply to it.
+	TSharedRef<IPropertyHandle> ColorViewMode = DetailLayout.GetProperty(TEXT("ColorViewMode"));
+	const TFunction<bool()> IsWorldChannelTool = []()
+	{
+		UMeshPaintMode* Mode = UMeshPaintMode::GetMeshPaintMode();
+		return Mode != nullptr && Cast<UMeshWorldChannelStrokeTool>(Mode->GetToolManager()->GetActiveTool(EToolSide::Left)) != nullptr;
+	};
+	if (IDetailPropertyRow* ColorViewModeRow = DetailLayout.EditDefaultProperty(ColorViewMode))
+	{
+		ColorViewModeRow->Visibility(TAttribute<EVisibility>::CreateLambda([IsWorldChannelTool]()
+		{
+			return IsWorldChannelTool() ? EVisibility::Collapsed : EVisibility::Visible;
+		}));
+	}
+	DetailLayout.EditCategory(TEXT("Visualization")).AddCustomRow(LOCTEXT("ShowWorldChannelRow", "Show Channel"))
+		.Visibility(TAttribute<EVisibility>::CreateLambda([IsWorldChannelTool]()
+		{
+			return IsWorldChannelTool() ? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("ShowWorldChannel", "Show Channel"))
+				.ToolTipText(LOCTEXT("ShowWorldChannelTooltip", "Shows the channel being painted on every surface."))
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+				.IsChecked_Lambda([ColorViewMode]()
+				{
+					uint8 Value = 0;
+					ColorViewMode->GetValue(Value);
+					return Value != (uint8)EMeshPaintDataColorViewMode::Normal ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([ColorViewMode](const ECheckBoxState InState)
+				{
+					ColorViewMode->SetValue((uint8)(InState == ECheckBoxState::Checked ? EMeshPaintDataColorViewMode::RGB : EMeshPaintDataColorViewMode::Normal));
+				})
+		];
+
 	IDetailCategoryBuilder& ResourceCategory = DetailLayout.EditCategory(TEXT("ResourceUsage"));
 	ResourceCategory.SetSortOrder(0);
 
@@ -592,6 +636,119 @@ void FVertexWeightStrokePaintingSettingsCustomization::CustomizeDetails(IDetailL
 	BrushCategory.SetSortOrder(2);
 	IDetailCategoryBuilder& VertexCategory = DetailLayout.EditCategory(TEXT("VertexPainting"));
 	VertexCategory.SetSortOrder(3);
+
+	OverrideRadiusReset(DetailLayout);
+}
+
+/** Shows and takes a radius for a value that is a logarithmic slider position. */
+class FWorldChannelRadiusTypeInterface : public TDefaultNumericTypeInterface<float>
+{
+public:
+	FWorldChannelRadiusTypeInterface(TFunction<float(float)> InRadiusToSlider, TFunction<float(float)> InSliderToRadius)
+		: RadiusToSlider(MoveTemp(InRadiusToSlider))
+		, SliderToRadius(MoveTemp(InSliderToRadius))
+	{
+	}
+
+	virtual FString ToString(const float& InSlider) const override
+	{
+		return TDefaultNumericTypeInterface<float>::ToString(SliderToRadius(InSlider));
+	}
+
+	virtual TOptional<float> FromString(const FString& InString, const float& InExistingSlider) override
+	{
+		const TOptional<float> Typed = TDefaultNumericTypeInterface<float>::FromString(InString, SliderToRadius(InExistingSlider));
+		return Typed.IsSet() ? TOptional<float>(RadiusToSlider(Typed.GetValue())) : Typed;
+	}
+
+private:
+	TFunction<float(float)> RadiusToSlider;
+	TFunction<float(float)> SliderToRadius;
+};
+
+TSharedRef<IDetailCustomization> FWorldChannelStrokePaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FWorldChannelStrokePaintingSettingsCustomization);
+}
+
+void FWorldChannelStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	IDetailCategoryBuilder& ChannelCategory = DetailLayout.EditCategory(TEXT("Channel"));
+	ChannelCategory.SetSortOrder(1);
+	IDetailCategoryBuilder& BrushCategory = DetailLayout.EditCategory(TEXT("Brush"));
+	BrushCategory.SetSortOrder(2);
+
+	// The radius can go from small to very large on a large map. 
+	//The number box works on a logarithmic slider position and shows and takes the radius.
+	TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+	DetailLayout.GetObjectsBeingCustomized(CustomizedObjects);
+	UMeshWorldChannelStrokeToolProperties const* Properties = (CustomizedObjects.Num() == 1) ? Cast<UMeshWorldChannelStrokeToolProperties>(CustomizedObjects[0].Get()) : nullptr;
+	TSharedRef<IPropertyHandle> Radius = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshPaintStrokeBrushProperties, Radius), UMeshPaintStrokeBrushProperties::StaticClass());
+	IDetailPropertyRow* RadiusRow = DetailLayout.EditDefaultProperty(Radius);
+	if (Properties != nullptr && RadiusRow != nullptr)
+	{
+		const float MaxRadius = Properties->MaxRadius;
+		const float MinSliderRadius = FMath::Clamp(Properties->MinRadius, 0.1f, MaxRadius);
+		// SetValue clamps to these, the class ones are the range of the mesh tools.
+		Radius->SetInstanceMetaData(TEXT("ClampMin"), FString::SanitizeFloat(MinSliderRadius));
+		Radius->SetInstanceMetaData(TEXT("ClampMax"), FString::SanitizeFloat(MaxRadius));
+
+		const double LogRange = FMath::Loge((double)MaxRadius / (double)MinSliderRadius);
+		const TFunction<float(float)> RadiusToSlider = [MinSliderRadius, LogRange](const float InRadius)
+		{
+			return LogRange > 0.0 ? (float)FMath::Clamp(FMath::Loge(FMath::Max((double)InRadius, (double)MinSliderRadius) / MinSliderRadius) / LogRange, 0.0, 1.0) : 1.0f;
+		};
+		const TFunction<float(float)> SliderToRadius = [MinSliderRadius, LogRange](const float InSlider)
+		{
+			return (float)(MinSliderRadius * FMath::Exp(LogRange * FMath::Clamp((double)InSlider, 0.0, 1.0)));
+		};
+
+		RadiusRow->CustomWidget()
+			.NameContent()
+			[
+				Radius->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				SNew(SNumericEntryBox<float>)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.AllowSpin(true)
+					.MinValue(0.0f)
+					.MaxValue(1.0f)
+					.MinSliderValue(0.0f)
+					.MaxSliderValue(1.0f)
+					.TypeInterface(MakeShared<FWorldChannelRadiusTypeInterface>(RadiusToSlider, SliderToRadius))
+					.Value_Lambda([Radius, RadiusToSlider]()
+					{
+						float Value = 0.0f;
+						return Radius->GetValue(Value) == FPropertyAccess::Success ? TOptional<float>(RadiusToSlider(Value)) : TOptional<float>();
+					})
+					.OnValueChanged_Lambda([Radius, SliderToRadius](const float InSlider)
+					{
+						Radius->SetValue(SliderToRadius(InSlider), EPropertyValueSetFlags::InteractiveChange);
+					})
+					.OnEndSliderMovement_Lambda([Radius, SliderToRadius](const float InSlider)
+					{
+						Radius->SetValue(SliderToRadius(InSlider));
+					})
+					.OnValueCommitted_Lambda([Radius, SliderToRadius](const float InSlider, ETextCommit::Type)
+					{
+						Radius->SetValue(SliderToRadius(InSlider));
+					})
+			];
+	}
+
+	// Erase always goes to 0 and Smooth blurs, only Paint uses the target.
+	TSharedRef<IPropertyHandle> Operation = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshWorldChannelStrokeToolProperties, Operation));
+	TSharedRef<IPropertyHandle> TargetValue = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshWorldChannelStrokeToolProperties, TargetValue));
+	if (IDetailPropertyRow* TargetValueRow = DetailLayout.EditDefaultProperty(TargetValue))
+	{
+		TargetValueRow->IsEnabled(TAttribute<bool>::CreateLambda([Operation]()
+		{
+			uint8 Value = 0;
+			return Operation->GetValue(Value) == FPropertyAccess::Success && Value == (uint8)EMeshWorldChannelBrushOp::Paint;
+		}));
+	}
 
 	OverrideRadiusReset(DetailLayout);
 }

@@ -50,6 +50,8 @@ int4					VisualizeScales;
 uint					RegularMaterialRasterBinCount;
 int2					PickingPixelPos;
 uint					MeshPaintTextureCoordinate;
+float4					MeshPaintWorldScaleBias;
+float4					MeshPaintWorldClamp;
 
 uint					NumShadingGroups;
 
@@ -106,6 +108,11 @@ uint GetMeshPaintingTextureMode()
 		(VisualizeConfig.y >> 4) & 0x1,
 		NANITE_MESH_PAINTING_TEXTURE_DEFAULT
 	);
+}
+
+bool GetMeshPaintingWorldChannel()
+{
+	return GetVisualizeMode() == NANITE_VISUALIZE_MESH_PAINT_TEXTURE && ((VisualizeConfig.y >> 5) & 0x1) != 0;
 }
 
 float3 ApplyMeshPaintingChannelMode(uint Mode, float4 Color)
@@ -828,7 +835,27 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			
 			if (Opacity > 0)
 			{
-				if (GetMeshPaintingTextureMode() == NANITE_MESH_PAINTING_TEXTURE_DEFAULT)
+				if (GetMeshPaintingWorldChannel())
+				{
+					// Same math as FMeshPaintWorldChannelMapping::WorldToUV and the MeshPaintWorldChannelMaterial, outside the clamp rect shows black.
+					const float3 PixelTranslatedWorld =
+						PointTranslatedWorld0 * Barycentrics.Value.x +
+						PointTranslatedWorld1 * Barycentrics.Value.y +
+						PointTranslatedWorld2 * Barycentrics.Value.z;
+					const float2 WorldXY = DFFastSubtractDemote(PixelTranslatedWorld, NaniteView.PreViewTranslation).xy;
+					const float2 UV = WorldXY * MeshPaintWorldScaleBias.xy + MeshPaintWorldScaleBias.zw;
+					const bool bInside = all(UV >= MeshPaintWorldClamp.xy) && all(UV <= MeshPaintWorldClamp.zw);
+					const float4 Color = bInside ? MeshPaintTexture.SampleLevel(View.SharedBilinearClampedSampler, UV, 0) : float4(0, 0, 0, 0);
+					// One channel shows as grey, as it does in the MeshPaintWorldChannelMaterial on primitives drawn with materials.
+					const uint ChannelMode = GetMeshPaintingChannelMode();
+					const float3 Shown =
+						ChannelMode == NANITE_MESH_PAINTING_CHANNELS_R ? Color.rrr :
+						ChannelMode == NANITE_MESH_PAINTING_CHANNELS_G ? Color.ggg :
+						ChannelMode == NANITE_MESH_PAINTING_CHANNELS_B ? Color.bbb :
+						ApplyMeshPaintingChannelMode(ChannelMode, Color);
+					Result = LinearToPostTonemapSpace(Shown);
+				}
+				else if (GetMeshPaintingTextureMode() == NANITE_MESH_PAINTING_TEXTURE_DEFAULT)
 				{
 					// Sample the shared mesh paint virtual texture atlas.
 					TDual<float2> UV = TexCoords[GetMeshPaintTextureCoordinateIndex(PrimitiveData)];

@@ -55,5 +55,5 @@ public:
 	TArray<FMeshPaintChannelDesc> Channels;
 
 	/** Return a channel with the matching ChannelName. If none is found return nullptr. */
-	FMeshPaintChannelDesc const* GetChannelDesc(FName InChannelName) const;
+	MESHPAINTINGTOOLSET_API FMeshPaintChannelDesc const* GetChannelDesc(FName InChannelName) const;
 };

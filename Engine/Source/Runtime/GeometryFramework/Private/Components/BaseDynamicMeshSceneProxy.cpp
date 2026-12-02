@@ -182,7 +182,7 @@ FMaterialRenderProxy* FBaseDynamicMeshSceneProxy::GetEngineVertexColorMaterialPr
 {
 	FMaterialRenderProxy* ForceOverrideMaterialProxy = nullptr;
 #if UE_ENABLE_DEBUG_DRAWING
-	if (bProxyIsSelected && EngineShowFlags.VertexColors && AllowDebugViewmodes())
+	if ((bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors && AllowDebugViewmodes())
 	{
 		// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
 		if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bProxyIsSelected, bIsHovered))
@@ -668,7 +668,7 @@ bool FBaseDynamicMeshSceneProxy::AllowStaticDrawPath(const FSceneView* View) con
 		return false;
 	}
 	bool bIsSelected = IsSelected();
-	bool bColorOverrides = (bIsSelected && EngineShowFlags.VertexColors) || (ComponentRenderState.ColorMode != EDynamicMeshComponentColorOverrideMode::None);
+	bool bColorOverrides = ((bIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors) || (ComponentRenderState.ColorMode != EDynamicMeshComponentColorOverrideMode::None);
 	return !bColorOverrides;
 }
 

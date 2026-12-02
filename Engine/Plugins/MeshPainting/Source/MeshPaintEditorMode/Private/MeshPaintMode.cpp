@@ -27,6 +27,7 @@
 #include "MeshPaintStrokeToolBase.h"
 #include "MeshPaintTargetBackend.h"
 #include "MeshTextureAssetStrokeTool.h"
+#include "MeshWorldChannelStrokeTool.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshTextureStrokeTool.h"
 #include "MeshVertexPaintingTool.h"
@@ -53,6 +54,7 @@ FName UMeshPaintMode::MeshPaintMode_TextureColor = FName(TEXT("TextureColor"));
 FName UMeshPaintMode::MeshPaintMode_TextureColorV2 = FName(TEXT("TextureColorV2"));
 FName UMeshPaintMode::MeshPaintMode_TextureAsset = FName(TEXT("Texture"));
 FName UMeshPaintMode::MeshPaintMode_TextureAssetV2 = FName(TEXT("TextureV2"));
+FName UMeshPaintMode::MeshPaintMode_WorldChannelV2 = FName(TEXT("WorldChannelV2"));
 
 FString UMeshPaintMode::VertexColorPaintToolName = TEXT("VertexColorBrushTool");
 FString UMeshPaintMode::VertexColorV2PaintToolName = TEXT("VertexColorStrokeTool");
@@ -62,6 +64,7 @@ FString UMeshPaintMode::TextureColorPaintToolName = TEXT("TextureColorBrushTool"
 FString UMeshPaintMode::TextureColorV2PaintToolName = TEXT("TextureColorStrokeTool");
 FString UMeshPaintMode::TextureAssetPaintToolName = TEXT("TextureBrushTool");
 FString UMeshPaintMode::TextureAssetV2PaintToolName = TEXT("TextureAssetStrokeTool");
+FString UMeshPaintMode::WorldChannelV2PaintToolName = TEXT("WorldChannelStrokeTool");
 
 /** The vertex palettes of both generations work on the vertex colors of the components, so the vertex actions treat them alike. */
 static bool IsVertexPalette(const FName InPaletteName)
@@ -86,6 +89,10 @@ static void GetModifiedTexturesToSave(UInteractiveTool const* InTool, TArray<UOb
 	else if (UMeshTextureStrokeToolBase const* TextureStrokeTool = Cast<UMeshTextureStrokeToolBase>(InTool))
 	{
 		TextureStrokeTool->GetModifiedTexturesToSave(OutTexturesToSave);
+	}
+	else if (UMeshWorldChannelStrokeTool const* WorldChannelTool = Cast<UMeshWorldChannelStrokeTool>(InTool))
+	{
+		WorldChannelTool->GetModifiedTexturesToSave(OutTexturesToSave);
 	}
 }
 
@@ -142,8 +149,7 @@ void UMeshPaintMode::ApplyToolVersion()
 	{
 		GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept);
 	}
-	Toolkit->RebuildModeToolPalette();
-	// The rebuilt tabs show the first one, and the toolkit has no way to show another, so that is the palette to be on.
+	StaticCastSharedPtr<FMeshPaintModeToolkit>(Toolkit)->RebuildToolPalettes();
 	Toolkit->SetCurrentPalette(GetPaletteOfGeneration(MeshPaintMode_VertexColor, UsesV2Tools()));
 }
 
@@ -158,7 +164,8 @@ FName UMeshPaintMode::GetValidPaletteName(const FName InName)
 		InName == UMeshPaintMode::MeshPaintMode_TextureColor ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureColorV2 ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureAsset ||
-		InName == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
+		InName == UMeshPaintMode::MeshPaintMode_TextureAssetV2 ||
+		InName == UMeshPaintMode::MeshPaintMode_WorldChannelV2)
 	{
 		return InName;
 	}
@@ -288,6 +295,8 @@ void UMeshPaintMode::Enter()
 
 	UMeshTextureAssetStrokeToolBuilder* TextureAssetStrokeToolBuilder = NewObject<UMeshTextureAssetStrokeToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintTextureAssetV2, TextureAssetV2PaintToolName, TextureAssetStrokeToolBuilder);
+	UMeshWorldChannelStrokeToolBuilder* WorldChannelStrokeToolBuilder = NewObject<UMeshWorldChannelStrokeToolBuilder>(this);
+	RegisterTool(ToolManagerCommands.PaintWorldChannelV2, WorldChannelV2PaintToolName, WorldChannelStrokeToolBuilder);
 
 	UpdateSelectedMeshes();
 
@@ -420,6 +429,10 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		TargetTab = MeshPaintMode_TextureAssetV2;
 	}
+	else if (ActiveToolName == WorldChannelV2PaintToolName)
+	{
+		TargetTab = MeshPaintMode_WorldChannelV2;
+	}
 
 	EMeshPaintActiveMode CurrentActiveMode = EMeshPaintActiveMode::VertexColor;
 
@@ -435,7 +448,7 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::TextureColor;
 	}
-	else if (TargetTab == MeshPaintMode_TextureAsset || TargetTab == MeshPaintMode_TextureAssetV2)
+	else if (TargetTab == MeshPaintMode_TextureAsset || TargetTab == MeshPaintMode_TextureAssetV2 || TargetTab == MeshPaintMode_WorldChannelV2)
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::Texture;
 	}
@@ -1233,12 +1246,18 @@ void UMeshPaintMode::CycleTextures(int32 Direction)
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_CycleTexture", "Changed Current Texture"));
 		TextureAssetStrokeTool->CycleTextures(Direction);
 	}
+	else if (UMeshWorldChannelStrokeTool* WorldChannelTool = Cast<UMeshWorldChannelStrokeTool>(ActiveTool))
+	{
+		WorldChannelTool->CycleChannels(Direction);
+	}
 }
 
 bool UMeshPaintMode::CanCycleTextures() const
 {
 	UInteractiveTool const* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
-	return Cast<UMeshTextureAssetPaintingTool>(ActiveTool) != nullptr || Cast<UMeshTextureAssetStrokeTool>(ActiveTool) != nullptr;
+	return Cast<UMeshTextureAssetPaintingTool>(ActiveTool) != nullptr 
+		|| Cast<UMeshTextureAssetStrokeTool>(ActiveTool) != nullptr
+		|| Cast<UMeshWorldChannelStrokeTool>(ActiveTool) != nullptr;
 }
 
 void UMeshPaintMode::ChangeBrushRadius(int32 Direction)
@@ -1369,6 +1388,10 @@ FString UMeshPaintMode::GetPaintToolNameForPalette(const FName InPaletteName)
 	{
 		return TextureAssetV2PaintToolName;
 	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_WorldChannelV2)
+	{
+		return WorldChannelV2PaintToolName;
+	}
 	return FString();
 }
 
@@ -1411,6 +1434,12 @@ void UMeshPaintMode::UpdateOnPaletteChange(FName NewPaletteName)
 
 void UMeshPaintMode::FillTexture()
 {
+	if (UMeshWorldChannelStrokeTool* WorldChannelTool = Cast<UMeshWorldChannelStrokeTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		WorldChannelTool->FillChannel();
+		return;
+	}
+
 	if (UMeshTextureStrokeToolBase* TextureStrokeTool = Cast<UMeshTextureStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
 	{
 		TextureStrokeTool->FillSelection();
@@ -1441,7 +1470,7 @@ void UMeshPaintMode::OnResetViewMode()
 bool UMeshPaintMode::IsInPaintTool() const
 {
 	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexColorV2PaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == VertexWeightV2PaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureColorV2PaintToolName || ActiveTool == TextureAssetPaintToolName || ActiveTool == TextureAssetV2PaintToolName;
+	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexColorV2PaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == VertexWeightV2PaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureColorV2PaintToolName || ActiveTool == TextureAssetPaintToolName || ActiveTool == TextureAssetV2PaintToolName || ActiveTool == WorldChannelV2PaintToolName;
 }
 
 void UMeshPaintMode::SwapColors()
@@ -1809,6 +1838,12 @@ bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
 			OutMessage = LOCTEXT("LevelMeshPainter_AddMeshPaintTextureWarning", "Part of the selection has no Mesh Paint Texture and cannot be painted. Use the Add button to fix.");
 			return true;
 		}
+	}
+
+	// Only the V1 texture asset tool paints a landscape, a world channel through its Nanite mesh. V2 paints world channels without components.
+	if (PaletteName != MeshPaintMode_TextureAsset)
+	{
+		return false;
 	}
 
 	for (AActor* SelectedActor : SelectionState.SelectedActors)

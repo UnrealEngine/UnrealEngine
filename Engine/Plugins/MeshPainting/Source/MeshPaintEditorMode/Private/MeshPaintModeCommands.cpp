@@ -80,6 +80,16 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintTextureAsset"),
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+	// Made by hand like PaintTextureColorV2, it shares the Textures icon.
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		PaintWorldChannelV2,
+		TEXT("PaintWorldChannelV2"),
+		LOCTEXT("PaintWorldChannelV2", "Paint"),
+		LOCTEXT("PaintWorldChannelV2_ToolTip", "Paint the world channels of a channel set on every surface under the brush, no selection needed"),
+		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintTextureAsset"),
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 	UI_COMMAND(UseV2Tools, "V2", "Shows the V2 paint tools in place of the original ones", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SwapColor, "Swap", "Switches the foreground and background colors used for painting", EUserInterfaceActionType::Button, FInputChord(EKeys::X));
 	UI_COMMAND(FillVertex, "Fill", "Fills the selected meshes with the paint color", EUserInterfaceActionType::Button, FInputChord());
@@ -149,6 +159,11 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		PaintTextureAssetV2, SwapColor, FillTexture, SaveTexture
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2, TextureAssetV2Commands);
+
+	TArray<TSharedPtr<FUICommandInfo>> WorldChannelV2Commands = {
+		PaintWorldChannelV2, FillTexture, SaveTexture
+	};
+	Commands.Add(UMeshPaintMode::MeshPaintMode_WorldChannelV2, WorldChannelV2Commands);
 
 	// The switch between the two generations of tools is the first button of every tab.
 	for (TPair<FName, TArray<TSharedPtr<FUICommandInfo>>>& PaletteCommands : Commands)

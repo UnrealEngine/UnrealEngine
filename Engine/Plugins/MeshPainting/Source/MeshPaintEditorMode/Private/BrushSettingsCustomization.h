@@ -129,6 +129,16 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 
+/** Details of the world channel paint tool. */
+class FWorldChannelStrokePaintingSettingsCustomization : public FStrokePaintingSettingsCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+};
+
 class FTextureAssetPaintingSettingsCustomization : public FTexturePaintingSettingsCustomization
 {
 public:

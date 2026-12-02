@@ -13,6 +13,7 @@ class FReferenceCollector;
 class UMeshComponent;
 class UTexture;
 class UMaterialInterface;
+class UWorld;
 
 namespace UE
 {
@@ -160,6 +161,7 @@ namespace UE::MeshPaintingToolset
 
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const;
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const;
+		UE_API void ApplyOrRemoveTextureOverride(UWorld const& InWorld, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const;
 		UE_DEPRECATED(5.7, "Use the version that takes a FMaterialUpdateContext.")
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture) const;
 

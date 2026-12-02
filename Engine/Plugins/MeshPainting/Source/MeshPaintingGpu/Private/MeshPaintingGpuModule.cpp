@@ -4,6 +4,7 @@
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintTargetBackend.h"
 #include "MeshPaintTextureGpuBackend.h"
+#include "MeshPaintWorldChannelPreview.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -31,12 +32,14 @@ public:
 		};
 		UE::MeshPaintingCore::RegisterBackendFactory(EMeshPaintStrokeTarget::MeshPaintTexture, Factory, IsAvailable);
 		UE::MeshPaintingCore::RegisterBackendFactory(EMeshPaintStrokeTarget::TextureAsset, Factory, IsAvailable);
+		UE::MeshPaintingGpu::RegisterWorldChannelPreview();
 	}
 
 	virtual void ShutdownModule() override
 	{
 		UE::MeshPaintingCore::UnregisterBackendFactory(EMeshPaintStrokeTarget::MeshPaintTexture);
 		UE::MeshPaintingCore::UnregisterBackendFactory(EMeshPaintStrokeTarget::TextureAsset);
+		UE::MeshPaintingGpu::UnregisterWorldChannelPreview();
 	}
 };
 

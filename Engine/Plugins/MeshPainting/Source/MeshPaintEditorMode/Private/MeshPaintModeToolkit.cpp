@@ -6,6 +6,8 @@
 #include "MeshPaintMode.h"
 #include "MeshPaintModeCommands.h"
 #include "MeshPaintTargetBackend.h"
+#include "IDetailsView.h"
+#include "InteractiveTool.h"
 #include "InteractiveToolManager.h"
 
 #define LOCTEXT_NAMESPACE "MeshPaintModeToolkit"
@@ -42,6 +44,7 @@ void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) con
 		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeightsV2);
 		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
 		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2);
+		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_WorldChannelV2);
 		return;
 	}
 
@@ -49,6 +52,8 @@ void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) con
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeights);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAsset);
+	// World channels have no V1 tab of their own, so the V2 one shows with both.
+	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_WorldChannelV2);
 }
 
 
@@ -70,6 +75,10 @@ FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset || Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
 	{
 		return LOCTEXT("MeshPaintMode_TextureAsset", "Textures");
+	}
+	if (Palette == UMeshPaintMode::MeshPaintMode_WorldChannelV2)
+	{
+		return LOCTEXT("MeshPaintMode_WorldChannel", "World\nChannels");
 	}
 	return FText();
 }
@@ -138,6 +147,37 @@ FText FMeshPaintModeToolkit::GetActiveToolMessage() const
 void FMeshPaintModeToolkit::SetActiveToolMessage(const FText& Message)
 {
 	ActiveToolMessageCache = Message;	
+}
+
+void FMeshPaintModeToolkit::RebuildToolPalettes()
+{
+	UpdatePrimaryModePanel();
+}
+
+void FMeshPaintModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
+{
+	FModeToolkit::OnToolStarted(Manager, Tool);
+	if (Tool != nullptr)
+	{
+		Tool->OnPropertySetsModified.AddSP(this, &FMeshPaintModeToolkit::OnToolPropertySetsModified);
+	}
+}
+
+void FMeshPaintModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
+{
+	if (Tool != nullptr)
+	{
+		Tool->OnPropertySetsModified.RemoveAll(this);
+	}
+	FModeToolkit::OnToolEnded(Manager, Tool);
+}
+
+void FMeshPaintModeToolkit::OnToolPropertySetsModified()
+{
+	if (DetailsView.IsValid())
+	{
+		DetailsView->ForceRefresh();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

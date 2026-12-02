@@ -8,6 +8,7 @@
 #include "Containers/Set.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MaterialShared.h"
@@ -90,9 +91,11 @@ namespace UE::MeshPaintingGpu
 		{
 		public:
 			/** @param InSession  The session of the preview, which outlives it. Its first live component gives the feature level at each Apply. */
-			FMeshPaintMaterialBinding(UTexture* InPaintTexture, UE::MeshPaintingCore::FMeshPaintSession const& InSession)
+			/** @param bInUseEditorWorld  The texture is painted without components, the editor world gives the feature level. */
+			FMeshPaintMaterialBinding(UTexture* InPaintTexture, UE::MeshPaintingCore::FMeshPaintSession const& InSession, const bool bInUseEditorWorld)
 				: PaintTexture(InPaintTexture)
 				, Session(InSession)
+				, bUseEditorWorld(bInUseEditorWorld)
 			{
 				Override.Emplace();
 			}
@@ -114,22 +117,25 @@ namespace UE::MeshPaintingGpu
 					return;
 				}
 				UTexture* Texture = PaintTexture.Get();
-				UMeshComponent* FeatureLevelSource = FindFeatureLevelSource();
-				if (Texture == nullptr || FeatureLevelSource == nullptr)
+				UWorld* World = FindWorld();
+				if (Texture == nullptr || World == nullptr)
 				{
 					return;
 				}
 				{
-					FMaterialUpdateContext MaterialUpdateContext;
-					Override->ApplyOrRemoveTextureOverride(FeatureLevelSource, Texture, InPreviewTexture, MaterialUpdateContext,
-						UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter::SkipInstancesHoldingSourceTexture);
+					// The override swaps a texture, the static permutations stay as they are. Recaching them recompiles the shader
+					// maps of every instance that samples the texture, seconds on a world channel mask that hundreds of them sample.
+					FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default | FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations);
+					// A texture asset is never the mesh paint texture of a component, so the materials are all there is to override.
+					constexpr UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter Filter = UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter::SkipInstancesHoldingSourceTexture;
+					Override->ApplyOrRemoveTextureOverride(*World, Texture, InPreviewTexture, MaterialUpdateContext, Filter);
 				}
 				AppliedTexture = InPreviewTexture;
 
 				if (!bCheckedShown)
 				{
 					bCheckedShown = true;
-					if (!IsShownOnAnyMaterial(Texture, InPreviewTexture, FeatureLevelSource->GetWorld()->GetFeatureLevel()))
+					if (!IsShownOnAnyMaterial(Texture, InPreviewTexture, World->GetFeatureLevel()))
 					{
 						UE_LOGF(LogMeshPaintGpu, Warning, "The stroke on %ls shows when it is committed: its materials take the texture from a material instance parameter, which the live preview can't replace yet.", *GetPathNameSafe(Texture));
 					}
@@ -161,16 +167,17 @@ namespace UE::MeshPaintingGpu
 			}
 
 		private:
-			UMeshComponent* FindFeatureLevelSource() const
+			/** The world of the first session component in one, else the editor world when painting without components. */
+			UWorld* FindWorld() const
 			{
 				for (UMeshComponent* Component : Session.GetComponents())
 				{
-					if (Component->GetWorld() != nullptr)
+					if (UWorld* World = Component->GetWorld())
 					{
-						return Component;
+						return World;
 					}
 				}
-				return nullptr;
+				return (bUseEditorWorld && GEditor != nullptr) ? GEditor->GetEditorWorldContext().World() : nullptr;
 			}
 
 			/**
@@ -210,6 +217,7 @@ namespace UE::MeshPaintingGpu
 
 			TWeakObjectPtr<UTexture> PaintTexture;
 			UE::MeshPaintingCore::FMeshPaintSession const& Session;
+			bool bUseEditorWorld = false;
 			TWeakObjectPtr<UTexture> AppliedTexture;
 			/** The check that the preview shows anywhere runs once, at the first Apply that registers. */
 			bool bCheckedShown = false;
@@ -313,11 +321,11 @@ namespace UE::MeshPaintingGpu
 		// The override of a texture asset is global, so one binding shows it on every material, in the session or not.
 		if (InOutPreview.bTextureAsset)
 		{
-			if (!InOutPreview.Bindings.IsEmpty() || PaintTexture == nullptr || Session.GetComponents().IsEmpty())
+			if (!InOutPreview.Bindings.IsEmpty() || PaintTexture == nullptr || (Session.GetComponents().IsEmpty() && !InOutPreview.bWithoutComponents))
 			{
 				return;
 			}
-			TUniquePtr<IMeshPaintPreviewBinding>& Binding = InOutPreview.Bindings.Emplace_GetRef(MakeUnique<Private::FMeshPaintMaterialBinding>(PaintTexture, Session));
+			TUniquePtr<IMeshPaintPreviewBinding>& Binding = InOutPreview.Bindings.Emplace_GetRef(MakeUnique<Private::FMeshPaintMaterialBinding>(PaintTexture, Session, InOutPreview.bWithoutComponents));
 			Binding->Apply(PreviewTexture);
 			return;
 		}
@@ -454,6 +462,11 @@ namespace UE::MeshPaintingGpu
 
 	void FMeshPaintPreviewState::Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages)
 	{
+		ShowPreview(InOutWorkingTexture, InPages, false);
+	}
+
+	void FMeshPaintPreviewState::ShowPreview(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages, const bool bInWithoutComponents)
+	{
 		UTexture* PaintTexture = InOutWorkingTexture.Texture.Get();
 		if (PaintTexture == nullptr)
 		{
@@ -467,11 +480,14 @@ namespace UE::MeshPaintingGpu
 			Preview->PaintTexture = PaintTexture;
 			Preview->WorkingTexture = &InOutWorkingTexture;
 			Preview->bTextureAsset = InOutWorkingTexture.bTextureAsset;
+			Preview->bWithoutComponents = bInWithoutComponents;
 			++InOutWorkingTexture.HoldCount;
 			UpdatePlaceholderTexture();
 			CreatePreviewTexture(*Preview);
 			Preview->ShownSourceId = InOutWorkingTexture.SourceId;
 		}
+
+		Preview->bWithoutComponents |= bInWithoutComponents;
 
 		// Materials may have changed since the last stroke, as V1 finds at the start of each stroke.
 		if (!Preview->bShownInStroke)
@@ -483,6 +499,11 @@ namespace UE::MeshPaintingGpu
 		UpdateBindings(*Preview);
 		FlushPages(*Preview, InPages);
 		InvalidateRuntimeVirtualTextures(*Preview);
+	}
+
+	void FMeshPaintPreviewState::ShowWithoutComponents(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages)
+	{
+		ShowPreview(InOutWorkingTexture, InPages, true);
 	}
 
 	void FMeshPaintPreviewState::Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InPages)
@@ -629,6 +650,11 @@ namespace UE::MeshPaintingGpu
 		for (UMeshComponent const* Component : Session.GetComponents())
 		{
 			Worlds.Add(Component->GetWorld());
+		}
+		// A texture painted without components, such as a world channel, shows in the editor world.
+		if (InPreview.bWithoutComponents && GEditor != nullptr)
+		{
+			Worlds.Add(GEditor->GetEditorWorldContext().World());
 		}
 
 		const FBoxSphereBounds WorldBounds(Bounds);

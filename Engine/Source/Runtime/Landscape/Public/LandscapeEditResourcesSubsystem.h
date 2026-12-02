@@ -272,6 +272,7 @@ public:
 	UTexture2D* GetLandscapeBlackTexture() const { return LandscapeBlackTexture; }
 	UMaterialInterface* GetLandscapeLayerUsageMaterial() const { return LandscapeLayerUsageMaterial; }
 	UMaterialInterface* GetLandscapeDirtyMaterial() const { return LandscapeDirtyMaterial; }
+	UMaterialInterface* GetMeshPaintWorldChannelMaterial() const { return MeshPaintWorldChannelMaterial; }
 #endif // WITH_EDITOR
 
 private:
@@ -302,6 +303,9 @@ private:
 
 	UPROPERTY(Transient, NonTransactional) 
 	TObjectPtr<UMaterialInterface> LandscapeDirtyMaterial;
+
+	UPROPERTY(Transient, NonTransactional)
+	TObjectPtr<UMaterialInterface> MeshPaintWorldChannelMaterial;
 #endif // WITH_EDITORONLY_DATA
 	 
 };

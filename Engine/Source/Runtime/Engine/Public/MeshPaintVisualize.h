@@ -7,6 +7,7 @@
 
 class FMaterialRenderProxy;
 class FRHITexture;
+class UMaterialInterface;
 class UTexture;
 
 /** Mesh painting visualization channels. (Used for all mesh painting modes not just vertex color.) */
@@ -37,6 +38,7 @@ namespace EMeshPaintVisualizePaintMode
 		VertexColor,
 		TextureColor,
 		TextureAsset,
+		WorldChannel,
 	};
 }
 
@@ -56,6 +58,10 @@ namespace EMeshPaintVisualizeShowMode
 namespace MeshPaintVisualize
 {
 	ENGINE_API void SetPaintMode(EMeshPaintVisualizePaintMode::Type PaintMode);
+	ENGINE_API EMeshPaintVisualizePaintMode::Type GetPaintMode();
+
+	/** True when the visualization applies to primitives that are not selected, so they have to draw dynamically. */
+	ENGINE_API bool ShouldVisualizeUnselected();
 	
 	ENGINE_API void SetShowMode(EMeshPaintVisualizeShowMode::Type ShowMode);
 	ENGINE_API EMeshPaintVisualizeShowMode::Type GetShowMode();
@@ -68,7 +74,18 @@ namespace MeshPaintVisualize
 	
 	ENGINE_API void SetTextureCoordinateIndex(int32 Index);
 	ENGINE_API int32 GetTextureCoordinateIndex();
+
+	/** The projection settings for the WorldChannel paint mode. The math is also in FMeshPaintWorldChannelMapping and NaniteVisualize.usf. */
+	ENGINE_API void SetWorldChannelProjection(FVector4f const& InScaleBias, FVector4f const& InClamp);
+	ENGINE_API void GetWorldChannelProjection(FVector4f& OutScaleBias, FVector4f& OutClamp);
+	ENGINE_API void GetWorldChannelProjection_RenderThread(FVector4f& OutScaleBias, FVector4f& OutClamp);
 	
+	/**
+	 * The proxy of the WorldChannel paint mode over InMaterial, null in another paint mode or without a texture.
+	 * Landscape passes a landscape instance so the material needs no landscape shaders.
+	 */
+	ENGINE_API FMaterialRenderProxy* GetWorldChannelMaterialRenderProxy(UMaterialInterface const* InMaterial);
+
 	/** Get the mesh paint visualization material proxy based on the current global settings. */
 	ENGINE_API FMaterialRenderProxy* GetMaterialRenderProxy(bool bIsSelected, bool bIsHovered);
 }

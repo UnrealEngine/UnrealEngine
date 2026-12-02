@@ -69,6 +69,9 @@ namespace UE::MeshPaintingGpu
 		/** Shows the working texture in place of its paint texture, creating the preview the first time, and redraws the pages. */
 		void Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages);
 
+		/** Show for a texture asset painted without components, such as a world channel. Its materials take the feature level of the editor world. */
+		void ShowWithoutComponents(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages);
+
 		/** Redraws pages of a working texture, if it is previewed. */
 		void Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InPages);
 
@@ -101,12 +104,15 @@ namespace UE::MeshPaintingGpu
 			FGuid ShownSourceId;
 			/** A texture asset preview, bound on the materials, not per component. Copied from the working texture when the preview is made. */
 			bool bTextureAsset = false;
+			/** Painted without components: bound on the materials even though the session has none. */
+			bool bWithoutComponents = false;
 			/** A material that samples the texture asset writes to a runtime virtual texture, which a preview change has to invalidate. Found again at the first Show of each stroke. */
 			bool bWritesToRuntimeVirtualTexture = false;
 			/** Set by the first Show of a stroke, cleared once no stroke uses the working texture. */
 			bool bShownInStroke = false;
 		};
 
+		void ShowPreview(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages, const bool bInWithoutComponents);
 		FPreview* FindPreview(UTexture const* InPaintTexture);
 		UTexture* GetPreviewTexture(FPreview const& InPreview) const;
 		void CreatePreviewTexture(FPreview& InOutPreview);

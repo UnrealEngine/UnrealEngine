@@ -1040,7 +1040,7 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 		// (compare to variable of same name in StaticMeshSceneProxy.cpp)
 		bool bDebugMaterialRenderProxySet = false;
 
-		if (!bDebugMaterialRenderProxySet && bProxyIsSelected && EngineShowFlags.VertexColors && AllowDebugViewmodes())
+		if (!bDebugMaterialRenderProxySet && (bProxyIsSelected || MeshPaintVisualize::ShouldVisualizeUnselected()) && EngineShowFlags.VertexColors && AllowDebugViewmodes())
 		{
 			// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
 			if (FMaterialRenderProxy* VertexColorVisualizationMaterialInstance = MeshPaintVisualize::GetMaterialRenderProxy(bProxyIsSelected, IsHovered()))
@@ -1173,6 +1173,8 @@ FPrimitiveViewRelevance FGeometryCollectionSceneProxy::GetViewRelevance(const FS
 #endif
 		|| bWireframe
 		|| bProxyIsSelected
+		// The mesh paint view of a world channel swaps the material on unselected primitives too, in GetDynamicMeshElements.
+		|| (EngineShowFlags.VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
 		|| bDrawOnlyCollisionMeshes
 		|| bDrawWireframeCollision
 		|| View->Family->EngineShowFlags.Bounds;

@@ -100,7 +100,9 @@ static uint32 GetMeshPaintVisualizationModeArg()
 	// Assumes EVertexColorViewMode enums matches NANITE_MESH_PAINTING_CHANNELS_*
 	const uint32 ChannelMode = MeshPaintVisualize::GetChannelMode();
 	const uint32 TextureMode = MeshPaintVisualize::GetTextureAsset_RenderThread() == nullptr ? NANITE_MESH_PAINTING_TEXTURE_DEFAULT : NANITE_MESH_PAINTING_TEXTURE_ASSET;
-	return (ShowMode & 0x1) | ((ChannelMode & 0x7) << 1) | ((TextureMode & 0x1) << 4);
+	// The texture asset is projected from world XY instead of read through the mesh UVs. See GetMeshPaintingWorldChannel().
+	const uint32 WorldChannel = (TextureMode == NANITE_MESH_PAINTING_TEXTURE_ASSET && MeshPaintVisualize::GetPaintMode() == EMeshPaintVisualizePaintMode::WorldChannel) ? 1u : 0u;
+	return (ShowMode & 0x1) | ((ChannelMode & 0x7) << 1) | ((TextureMode & 0x1) << 4) | (WorldChannel << 5);
 }
 
 static FIntVector4 GetVisualizeConfig(int32 ModeID, bool bCompositeScene)
@@ -192,6 +194,8 @@ class FNaniteVisualizeCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(FIntPoint, PickingPixelPos)
 		SHADER_PARAMETER(uint32, NumEditorSelectedHitProxyIds)
 		SHADER_PARAMETER(uint32, MeshPaintTextureCoordinate)
+		SHADER_PARAMETER(FVector4f, MeshPaintWorldScaleBias)
+		SHADER_PARAMETER(FVector4f, MeshPaintWorldClamp)
 		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -892,6 +896,7 @@ void AddVisualizationPasses(
 						PassParameters->EditorSelectedHitProxyIds = Nanite::GetEditorSelectedHitProxyIdsSRV(GraphBuilder, *Scene);
 						PassParameters->MeshPaintTexture = GetMeshPaintTexture();
 						PassParameters->MeshPaintTextureCoordinate = MeshPaintVisualize::GetTextureCoordinateIndex();
+						MeshPaintVisualize::GetWorldChannelProjection_RenderThread(PassParameters->MeshPaintWorldScaleBias, PassParameters->MeshPaintWorldClamp);
 
 						auto ComputeShader = View.ShaderMap->GetShader<FNaniteVisualizeCS>();
 						FComputeShaderUtils::AddPass(

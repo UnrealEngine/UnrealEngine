@@ -42,6 +42,7 @@ public:
 	TSharedPtr<FUICommandInfo> PaintTextureColorV2;
 	TSharedPtr<FUICommandInfo> PaintTextureAsset;
 	TSharedPtr<FUICommandInfo> PaintTextureAssetV2;
+	TSharedPtr<FUICommandInfo> PaintWorldChannelV2;
 
 	/** Switches the tabs between the original paint tools and the V2 ones. */
 	TSharedPtr<FUICommandInfo> UseV2Tools;

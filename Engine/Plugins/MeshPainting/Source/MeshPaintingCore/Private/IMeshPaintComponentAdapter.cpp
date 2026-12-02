@@ -345,9 +345,21 @@ namespace UE::MeshPaintingToolset
 
 	void FDefaultTextureOverride::ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const
 	{
+		ApplyOrRemoveTextureOverride(*InMeshComponent->GetWorld(), SourceTexture, OverrideTexture, MaterialUpdateContext, InMaterialFilter);
+
+		// Check to see if the source texture is the special mesh paint texture on the component.
+		// But always apply setting override to nullptr which can happen after the SourceTexture is cleared from the component.
+		if (InMeshComponent->GetMeshPaintTexture() == SourceTexture || !OverrideTexture)
+		{
+			InMeshComponent->SetMeshPaintTextureOverride(OverrideTexture);
+		}
+	}
+
+	void FDefaultTextureOverride::ApplyOrRemoveTextureOverride(UWorld const& InWorld, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const
+	{
 		check(IsInGameThread());
 
-		const ERHIFeatureLevel::Type FeatureLevel = InMeshComponent->GetWorld()->GetFeatureLevel();
+		const ERHIFeatureLevel::Type FeatureLevel = InWorld.GetFeatureLevel();
 
 		TSet<UMaterialInterface*> MaterialsToOverride;
 
@@ -403,13 +415,6 @@ namespace UE::MeshPaintingToolset
 			{
 				MaterialUpdateContext.AddMaterialInterface(Material);
 			}
-		}
-
-		// Check to see if the source texture is the special mesh paint texture on the component.
-		// But always apply setting override to nullptr which can happen after the SourceTexture is cleared from the component.
-		if (InMeshComponent->GetMeshPaintTexture() == SourceTexture || !OverrideTexture)
-		{
-			InMeshComponent->SetMeshPaintTextureOverride(OverrideTexture);
 		}
 	}
 

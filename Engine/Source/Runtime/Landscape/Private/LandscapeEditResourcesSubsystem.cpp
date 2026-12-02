@@ -417,6 +417,11 @@ void ULandscapeEditResourcesSubsystem::Initialize(FSubsystemCollectionBase& Coll
 	LandscapeDirtyMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeDirtyMaterial.LandscapeDirtyMaterial")));
 	LandscapeLayerUsageMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeLayerUsageMaterial.LandscapeLayerUsageMaterial")));
 	LandscapeBlackTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+	// Engine subsystems initialize before GEngine loads its materials, so this loads from the path.
+	if (UMaterialInterface* MeshPaintWorldChannelBaseMaterial = Cast<UMaterialInterface>(GEngine->MeshPaintWorldChannelMaterialName.TryLoad()))
+	{
+		MeshPaintWorldChannelMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant(MeshPaintWorldChannelBaseMaterial);
+	}
 #endif // WITH_EDITOR
 }
 

@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"Chaos",
 					"ImageCore",
 					"InputCore",
+					"Landscape",
 					"Slate",
 					"SlateCore"
 				}

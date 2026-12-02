@@ -43,6 +43,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "SceneView.h"
 #include "SceneViewRenderStateAccess.h"
 #include "LandscapeProxy.h"
+#include "MeshPaintVisualize.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "MeshMaterialShader.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -582,6 +583,10 @@ void ULandscapeComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMater
 		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetColorMaskRegionMaterial());
 		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetLandscapeLayerUsageMaterial());
 		OutMaterials.Add(LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial());
+		if (UMaterialInterface* MeshPaintWorldChannelMaterial = LandscapeEditResourcesSubsystem->GetMeshPaintWorldChannelMaterial())
+		{
+			OutMaterials.Add(MeshPaintWorldChannelMaterial);
+		}
 	}
 #endif
 }
@@ -2910,6 +2915,9 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 			default:
 				UMaterialInterface* LandscapeDirtyMaterial = LandscapeEditResourcesSubsystem->GetLandscapeDirtyMaterial();
+				// The mesh paint world channel view shows on every component, through a landscape instance of the view material.
+				const bool bMeshPaintWorldChannelView = AllowDebugViewmodes() && View->Family->EngineShowFlags.VertexColors && MeshPaintVisualize::GetPaintMode() == EMeshPaintVisualizePaintMode::WorldChannel;
+				FMaterialRenderProxy* MeshPaintWorldChannelProxy = nullptr;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2940,6 +2948,19 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					}
 				}
 #if WITH_EDITOR
+				else if (bMeshPaintWorldChannelView && (MeshPaintWorldChannelProxy = MeshPaintVisualize::GetWorldChannelMaterialRenderProxy(LandscapeEditResourcesSubsystem->GetMeshPaintWorldChannelMaterial())) != nullptr)
+				{
+					Collector.RegisterOneFrameMaterialProxy(MeshPaintWorldChannelProxy);
+					Mesh.MaterialRenderProxy = MeshPaintWorldChannelProxy;
+					Mesh.bCanApplyViewModeOverrides = true;
+					Mesh.bUseWireframeSelectionColoring = IsSelected();
+
+					Collector.AddMesh(ViewIndex, Mesh);
+
+					NumPasses++;
+					NumTriangles += Mesh.GetNumPrimitives();
+					NumDrawCalls += Mesh.Elements.Num();
+				}
 				else if (CVarLandscapeShowDirty.GetValueOnRenderThread() && LandscapeDirtyMaterial)
 				{
 					Mesh.bCanApplyViewModeOverrides = false;

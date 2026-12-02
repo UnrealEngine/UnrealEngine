@@ -28,10 +28,18 @@ public:
 
 	virtual FText GetActiveToolDisplayName() const override;
 	virtual FText GetActiveToolMessage() const override;
+	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 
 	void SetActiveToolMessage(const FText&);
 
+	/** Builds the tabs again, after the generation of tools changed. RebuildModeToolPalette does nothing for tabs in the mode panel. */
+	void RebuildToolPalettes();
+
 private:
+	/** A tool broadcasts it when its details need building again. */
+	void OnToolPropertySetsModified();
+
 	FText ActiveToolMessageCache;
 
 };

@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "CoreTypes.h"
+#include "Engine/HitResult.h"
+#include "Math/Ray.h"
+#include "MeshPaintWorldChannel.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#include "MeshPaintWorldChannelTrace.generated.h"
+
+class UMaterialInterface;
+class UPrimitiveComponent;
+class UTexture;
+class UWorld;
+struct FMeshPaintChannelDesc;
+
+/** What the world channel brush can land on. Paint goes to every surface under it either way. */
+UENUM()
+enum class EMeshPaintWorldChannelTraceFilter : uint8
+{
+	/** Surfaces whose material samples the channel's texture. Misses materials that get it at runtime, through a parameter collection or a runtime virtual texture. */
+	UsesChannelTexture,
+	/** Landscape and mesh terrain. */
+	TerrainOnly,
+	/** Selected actors and components. */
+	SelectedOnly,
+	Everything,
+};
+
+namespace UE::MeshPaintingToolset
+{
+	MESHPAINTINGTOOLSET_API UE::MeshPaintingCore::FMeshPaintWorldChannelMapping MakeWorldChannelMapping(FMeshPaintChannelDesc const& InDesc);
+
+	/** Landscape (render, Nanite and collision components) or mesh terrain (MeshPartition static mesh components, found by class path). */
+	MESHPAINTINGTOOLSET_API bool IsTerrainComponent(UPrimitiveComponent const* InComponent);
+
+	/** Decides which hits the world channel brush accepts. Results are cached per material for the life of the filter. */
+	class FMeshPaintWorldChannelHitFilter
+	{
+	public:
+		MESHPAINTINGTOOLSET_API FMeshPaintWorldChannelHitFilter(UTexture const* InTexture, const EMeshPaintWorldChannelTraceFilter InFilter);
+
+		MESHPAINTINGTOOLSET_API bool Accepts(UPrimitiveComponent const* InComponent) const;
+
+		/** First hit along the ray that Accepts. Rejected components are ignored and the ray traced again, up to 16 times. */
+		MESHPAINTINGTOOLSET_API bool FindHit(UWorld* InWorld, FRay const& InRay, FHitResult& OutHit) const;
+
+	private:
+		bool DoesMaterialSampleTexture(UMaterialInterface const* InMaterial) const;
+
+		TWeakObjectPtr<UTexture> Texture;
+		EMeshPaintWorldChannelTraceFilter Filter = EMeshPaintWorldChannelTraceFilter::UsesChannelTexture;
+		mutable bool bGatheredMaterials = false;
+		/** Materials that sample the texture, as the object cache knows them. */
+		mutable TSet<TObjectKey<UMaterialInterface>> SamplingMaterials;
+		mutable TMap<TObjectKey<UMaterialInterface>, bool> MaterialResults;
+	};
+}

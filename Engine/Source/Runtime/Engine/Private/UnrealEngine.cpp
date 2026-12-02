@@ -4026,6 +4026,7 @@ void UEngine::InitializeObjectReferences()
 		LoadSpecialMaterial(TEXT("DebugEditorMaterialName"), DebugEditorMaterialName.ToString(), DebugEditorMaterial, false);
 		LoadSpecialMaterial(TEXT("PhysicalMaterialMaskMaterialName"), PhysicalMaterialMaskMaterialName.ToString(), PhysicalMaterialMaskMaterial, false);
 		LoadSpecialMaterial(TEXT("TexturePaintingMaskMaterialName"), TexturePaintingMaskMaterialName.ToString(), TexturePaintingMaskMaterial, false);
+		LoadSpecialMaterial(TEXT("MeshPaintWorldChannelMaterialName"), MeshPaintWorldChannelMaterialName.ToString(), MeshPaintWorldChannelMaterial, false);
 
 		ClayMaterial = LoadSpecialMaterialInterface(TEXT("ClayMaterialName"), ClayMaterialName.ToString());
 		LoadSpecialMaterial(TEXT("ZebraMaterialName"), ZebraMaterialName.ToString(), ZebraMaterial, false);

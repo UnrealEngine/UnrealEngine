@@ -94,6 +94,12 @@ protected:
 	/** Largest dimension of the paint targets, gives the first radius. */
 	UE_API virtual double EstimateMaximumTargetDimension();
 
+	/** Largest radius the radius hotkeys and the radius drag set. */
+	UE_API virtual float GetMaxBrushRadius() const;
+
+	/** Smallest radius the radius drag sets. The hotkeys never go below 1 either. */
+	UE_API virtual float GetMinBrushRadius() const;
+
 	/** Records where a hit of the brush landed, for the indicator and the radius drag. */
 	UE_API void UpdateBrushStamp(FVector const& InWorldPosition, FVector const& InWorldNormal, const double InHitDistance);
 

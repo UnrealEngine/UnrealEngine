@@ -1183,13 +1183,20 @@ public:
 	TObjectPtr<class UMaterial> DefaultHLODFlattenMaterial;
 	UPROPERTY()
 	TObjectPtr<class UMaterial> DefaultLandscapeFlattenMaterial;
+
 	/** A material used to render the debug texture painting mask on mesh. */
 	UPROPERTY()
 	TObjectPtr<class UMaterial> TexturePaintingMaskMaterial;
-
 	/** A material used to render the debug texture painting mask on mesh. */
 	UPROPERTY(globalconfig)
 	FSoftObjectPath TexturePaintingMaskMaterialName;
+
+	/** A material used to render a mesh paint world channel on every surface. */
+	UPROPERTY()
+	TObjectPtr<class UMaterial> MeshPaintWorldChannelMaterial;
+	/** A material used to render a mesh paint world channel on every surface. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath MeshPaintWorldChannelMaterialName;
 
 	UPROPERTY()
 	TObjectPtr<class UMaterialInterface> ClayMaterial;

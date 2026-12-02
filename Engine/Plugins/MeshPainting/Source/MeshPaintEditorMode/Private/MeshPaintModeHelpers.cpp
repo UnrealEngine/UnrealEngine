@@ -46,6 +46,7 @@
 #include "MeshPaintMode.h"
 #include "MeshPaintVisualize.h"
 #include "MeshTextureAssetStrokeTool.h"
+#include "MeshWorldChannelStrokeTool.h"
 #include "MeshVertexStrokeTool.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshVertexPaintingTool.h"
@@ -117,6 +118,33 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 				case EMeshPaintDataColorViewMode::Blue:
 					MeshPaintVisualize::SetChannelMode(EVertexColorViewMode::Blue);
 					break;
+				}
+
+				// A world channel shows on every surface, projected from world XY, in the channels it writes.
+				if (UMeshWorldChannelStrokeTool const* WorldChannelTool = Cast<UMeshWorldChannelStrokeTool>(ActiveTool))
+				{
+					UTexture* ChannelTexture = nullptr;
+					UE::MeshPaintingCore::FMeshPaintWorldChannelMapping Mapping;
+					const bool bShown = WorldChannelTool->GetDisplayedChannel(ChannelTexture, Mapping);
+
+					const int32 NumChannels = (Mapping.bWriteRed ? 1 : 0) + (Mapping.bWriteGreen ? 1 : 0) + (Mapping.bWriteBlue ? 1 : 0) + (Mapping.bWriteAlpha ? 1 : 0);
+					EVertexColorViewMode::Type ChannelMode = EVertexColorViewMode::Color;
+					if (NumChannels == 1)
+					{
+						ChannelMode = Mapping.bWriteRed ? EVertexColorViewMode::Red : Mapping.bWriteGreen ? EVertexColorViewMode::Green : Mapping.bWriteBlue ? EVertexColorViewMode::Blue : EVertexColorViewMode::Alpha;
+					}
+
+					MeshPaintVisualize::SetShowMode(EMeshPaintVisualizeShowMode::ShowAll);
+					MeshPaintVisualize::SetChannelMode(ChannelMode);
+					MeshPaintVisualize::SetPaintMode(EMeshPaintVisualizePaintMode::WorldChannel);
+					MeshPaintVisualize::SetWorldChannelProjection(
+						FVector4f(1.0f / (float)Mapping.UVToWorldScale.X, 1.0f / (float)Mapping.UVToWorldScale.Y, (float)Mapping.WorldToUVBias.X, (float)Mapping.WorldToUVBias.Y),
+						FVector4f((float)Mapping.ClampUVMin.X, (float)Mapping.ClampUVMin.Y, (float)Mapping.ClampUVMax.X, (float)Mapping.ClampUVMax.Y));
+					MeshPaintVisualize::SetTextureAsset(bShown ? ChannelTexture : nullptr);
+					MeshPaintVisualize::SetTextureCoordinateIndex(0);
+					ViewportClient->EngineShowFlags.SetVisualizeNanite(bShown);
+					ViewportClient->CurrentNaniteVisualizationMode = bShown ? FName(TEXT("MeshPaintTexture")) : NAME_None;
+					return;
 				}
 
 				UTexture* SelectedTexture = nullptr;

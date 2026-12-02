@@ -5,6 +5,7 @@
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "MeshPaintVisualize.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -1601,6 +1602,12 @@ bool IsRichView(const FSceneViewFamily& ViewFamily)
 		ViewFamily.EngineShowFlags.LODColoration ||
 		ViewFamily.EngineShowFlags.HLODColoration ||
 		ViewFamily.EngineShowFlags.MassProperties )
+	{
+		return true;
+	}
+
+	// A mesh paint view that shows primitives that are not selected needs their dynamic path, where the visualization material is applied.
+	if (ViewFamily.EngineShowFlags.VertexColors && MeshPaintVisualize::ShouldVisualizeUnselected())
 	{
 		return true;
 	}
