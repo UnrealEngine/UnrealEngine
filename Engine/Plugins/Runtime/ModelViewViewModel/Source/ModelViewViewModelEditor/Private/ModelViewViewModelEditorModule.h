@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IModelViewViewModelEditorModule.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 #include "UObject/Object.h"
 
 namespace UE::MVVM
@@ -58,6 +59,8 @@ private:
 	void HandleWidgetPreviewUpdated(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor);
 	void HandleWidgetPreviewReady(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor);
 	FDelegateHandle ObjectsReplacedDelegateHandle;
+
+	UE::WidgetAnalysis::FAnalysisExtensionHandle WidgetAnalysisExtensionHandle;
 
 private:
 	TSharedPtr<UE::MVVM::FMVVMPropertyBindingExtension> PropertyBindingExtension;

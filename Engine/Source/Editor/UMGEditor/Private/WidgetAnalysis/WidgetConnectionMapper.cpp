@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WidgetConnectionMapper.h"
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 #include "WidgetPropertyTracer.h"
-#include "WidgetStaticAnalysisTypes.h"
+#include "WidgetBlueprintAnalysisTypes.h"
 #include "WidgetBlueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"

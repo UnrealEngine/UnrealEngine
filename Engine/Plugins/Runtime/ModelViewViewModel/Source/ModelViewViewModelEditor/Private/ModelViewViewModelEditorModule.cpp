@@ -32,6 +32,7 @@
 #include "ToolMenus.h"
 #include "UMGEditorModule.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "WidgetAnalysis/WidgetMVVMAnalysisExtension.h"
 #include "WidgetBlueprintEditor.h"
 #include "WidgetDrawerConfig.h"
 #include "Widgets/SMVVMPopoutEditor.h"
@@ -98,6 +99,8 @@ void FModelViewViewModelEditorModule::StartupModule()
 	UE::MVVM::FMVVMWidgetBlueprintDiff::RegisterCustomDiff(MakeShared<FMVVMWidgetBlueprintDiffProvider>());
 
 	ObjectsReplacedDelegateHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FModelViewViewModelEditorModule::HandleObjectsReplaced);
+
+	WidgetAnalysisExtensionHandle = UE::WidgetAnalysis::MVVM::RegisterExtension();
 }
 
 void FModelViewViewModelEditorModule::HandleObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
@@ -111,6 +114,9 @@ void FModelViewViewModelEditorModule::HandleObjectsReplaced(const TMap<UObject*,
 
 void FModelViewViewModelEditorModule::ShutdownModule()
 {
+	UE::WidgetAnalysis::UnregisterAnalysisExtension(WidgetAnalysisExtensionHandle);
+	WidgetAnalysisExtensionHandle = {};
+
 	if (ObjectsReplacedDelegateHandle.IsValid())
 	{
 		FCoreUObjectDelegates::OnObjectsReplaced.Remove(ObjectsReplacedDelegateHandle);

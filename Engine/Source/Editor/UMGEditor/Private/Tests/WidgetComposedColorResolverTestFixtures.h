@@ -6,7 +6,7 @@
 #include "WidgetComposedColorResolverTestFixtures.generated.h"
 
 /** Test-only native UTextBlock subclass, standing in for style-driven subclasses such as CommonUI's text block. */
-UCLASS()
+UCLASS(Hidden, hidedropdown)
 class UWidgetComposedColorResolverTestTextBlock : public UTextBlock
 {
 	GENERATED_BODY()

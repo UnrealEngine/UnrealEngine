@@ -2,9 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetPropertyReflectionUtils.h"
+#include "WidgetAnalysis/WidgetPropertyReflectionUtils.h"
 #include "WidgetPropertyReflectionUtilsTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -12,8 +13,8 @@
 
 BEGIN_DEFINE_SPEC(
 	FWidgetPropertyReflectionUtilsTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.PropertyReflectionUtils",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	"Editor.UMG.WidgetBlueprint.Analysis.PropertyReflectionUtils",
+	UE::UMGEditor::Tests::Flags)
 
 UWidgetPropertyReflectionUtilsTestObject* TestObject = nullptr;
 

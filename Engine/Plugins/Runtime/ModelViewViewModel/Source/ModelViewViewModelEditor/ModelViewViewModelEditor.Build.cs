@@ -28,6 +28,7 @@ public class ModelViewViewModelEditor : ModuleRules
 			{
 				"AdvancedWidgets",
 				"ApplicationCore",
+				"AssetRegistry",
 				"AssetTools",
 				"DeveloperSettings",
 				"EditorFramework",

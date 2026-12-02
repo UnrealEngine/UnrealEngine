@@ -2,11 +2,11 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetPropertyTracer.h"
-#include "WidgetStaticAnalysisToolset.h"
-#include "WidgetConnectionMapperTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
+#include "WidgetAnalysis/WidgetPropertyTracer.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+#include "WidgetAnalysisTestFixtures.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/UserWidgetVariantResolver.h"
@@ -29,21 +29,13 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet/KismetTextLibrary.h"
 #include "Misc/AutomationTest.h"
-#include "MVVMBlueprintFunctionReference.h"
-#include "MVVMBlueprintPin.h"
-#include "MVVMBlueprintView.h"
-#include "MVVMBlueprintViewBinding.h"
-#include "MVVMEditorSubsystem.h"
-#include "MVVMPropertyPath.h"
-#include "MVVMViewModelBase.h"
-#include "Types/MVVMFieldVariant.h"
 #include "UObject/SoftObjectPath.h"
 #include "WidgetBlueprint.h"
 
 BEGIN_DEFINE_SPEC(
 	FWidgetPropertyTracerTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.PropertyTracer",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	"Editor.UMG.WidgetBlueprint.Analysis.PropertyTracer",
+	UE::UMGEditor::Tests::Flags)
 
 UWidgetBlueprint* TestBP = nullptr;
 int32 TestCounter = 0;
@@ -170,7 +162,7 @@ bool FWidgetPropertyTracerTest::AddBoolMemberVariable(FName VariableName)
 
 void FWidgetPropertyTracerTest::BuildTwoWidgetsWithVisibilityWrites()
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+	TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 	UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 	UTextBlock* WidgetA = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetA"));
 	UTextBlock* WidgetB = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("WidgetB"));
@@ -208,17 +200,17 @@ void FWidgetPropertyTracerTest::Define()
 	{
 		BeforeEach([this]()
 		{
-			WidgetStaticAnalysisSchemaTest::RegisterTestMountPoint();
+			UE::UMGEditor::Tests::RegisterTestMountPoint();
 		});
 		AfterEach([this]()
 		{
 			TestBP = nullptr;
-			WidgetStaticAnalysisSchemaTest::UnregisterTestMountPoint();
+			UE::UMGEditor::Tests::UnregisterTestMountPoint();
 		});
 
 		It("returns no writes for a widget blueprint with no graphs referencing any widget variable", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 
@@ -228,7 +220,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("does not misattribute a write when the widget only feeds the assigned value, not the write's target", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			UTextBlock* Other = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Other"));
@@ -264,7 +256,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("does not report writes reached through a self-context variable that is not a widget", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -298,7 +290,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("does not report writes through a widget that is in the tree but not marked as a variable", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = false;
@@ -327,7 +319,7 @@ void FWidgetPropertyTracerTest::Define()
 		It("detects a VariableSet write on a property with no BlueprintSetter metadata at all", [this]()
 		{
 			// No setter metadata, so VariableSet detection can't rely on the setter index.
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -363,7 +355,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("resolves a setter-function-call write against the BlueprintSetter reverse index (SetVisibility)", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -402,7 +394,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("leaves PropertyName unresolved for a function call with no matching BlueprintSetter metadata (ForceVolatile)", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -439,7 +431,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("produces no write at all for a SlotAsCanvasSlot-style call, since its widget argument is an ordinary input pin, not a self pin", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -476,7 +468,7 @@ void FWidgetPropertyTracerTest::Define()
 		It("records a CallFunction self-pin write even when the traced widget also feeds an ordinary argument pin of the same call, regardless of which pin the BFS reaches first", [this]()
 		{
 			// Same widget on self and argument pins; two nodes cover both arrival orders.
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerEngine_"), TestCounter);
 			UWidgetStaticAnalysisTestNativeUserWidget* Solo = TestBP->WidgetTree->ConstructWidget<UWidgetStaticAnalysisTestNativeUserWidget>(UWidgetStaticAnalysisTestNativeUserWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Solo;
 			Solo->bIsVariable = true;
@@ -538,17 +530,17 @@ void FWidgetPropertyTracerTest::Define()
 	{
 		BeforeEach([this]()
 		{
-			WidgetStaticAnalysisSchemaTest::RegisterTestMountPoint();
+			UE::UMGEditor::Tests::RegisterTestMountPoint();
 		});
 		AfterEach([this]()
 		{
 			TestBP = nullptr;
-			WidgetStaticAnalysisSchemaTest::UnregisterTestMountPoint();
+			UE::UMGEditor::Tests::UnregisterTestMountPoint();
 		});
 
 		It("a PreConstruct-reachable write reports Source=PreConstructSetter and ApplicationStatus=Applied", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -569,7 +561,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* PreConstructEvent = AddOverrideEventNode(EventGraph, TEXT("PreConstruct"), UUserWidget::StaticClass());
 			PreConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -586,7 +578,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("a Construct-reachable write reports Source=ConstructSetter, distinct from a PreConstruct-reachable write's PreConstructSetter above", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -606,7 +598,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* ConstructEvent = AddOverrideEventNode(EventGraph, TEXT("Construct"), UUserWidget::StaticClass());
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -616,7 +608,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("a write outside any lifecycle chain, reached unconditionally from a runtime event, reports Source=RuntimeHandler and ApplicationStatus=Applied", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -636,7 +628,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* MouseEvent = AddOverrideEventNode(EventGraph, TEXT("OnMouseButtonDown"), UUserWidget::StaticClass());
 			MouseEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -647,7 +639,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("a write gated behind an unevaluated branch condition reports ApplicationStatus=DeclaredButUnconfirmed", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -673,7 +665,7 @@ void FWidgetPropertyTracerTest::Define()
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Branch->FindPin(UEdGraphSchema_K2::PN_Execute));
 			Branch->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -688,7 +680,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("a write gated behind an unconnected, literal-false branch condition on its Then edge reports ApplicationStatus=DeclaredButUnconfirmed", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -712,7 +704,7 @@ void FWidgetPropertyTracerTest::Define()
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Branch->FindPin(UEdGraphSchema_K2::PN_Execute));
 			Branch->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -727,7 +719,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("picks the highest-Order Applied write as the certain Winner, flags the earlier write Redundant and the later branch-gated write Conflict", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -768,7 +760,7 @@ void FWidgetPropertyTracerTest::Define()
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode1->FindPin(UEdGraphSchema_K2::PN_Execute));
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Branch->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("three Chains rows"), Result.Chains.Num(), 3);
 			if (Result.Chains.Num() != 3)
 			{
@@ -820,7 +812,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports an uncertain best-guess Winner and flags every other entry Conflict when no write is unconditionally Applied", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Uncertain"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -852,7 +844,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* ConstructEvent = AddOverrideEventNode(EventGraph, TEXT("Construct"), UUserWidget::StaticClass());
 			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(Branch->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("two Chains rows, both DeclaredButUnconfirmed"), Result.Chains.Num(), 2);
 			for (const FWidgetPropertyOverrideEntry& Entry : Result.Chains)
 			{
@@ -879,7 +871,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("a property with exactly one Chains entry gets a Winner but no Flags", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solitary"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -898,7 +890,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* MouseEvent = AddOverrideEventNode(EventGraph, TEXT("OnMouseButtonDown"), UUserWidget::StaticClass());
 			MouseEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			TestEqual(TEXT("one Winner"), Result.Winners.Num(), 1);
 			if (Result.Winners.Num() == 1)
@@ -913,7 +905,7 @@ void FWidgetPropertyTracerTest::Define()
 			BuildTwoWidgetsWithVisibilityWrites();
 
 			// The panel root holding both widgets contributes its own NativeClassDefault group.
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("three independent Winners groups, one per widget (Root, WidgetA, WidgetB)"), Result.Winners.Num(), 3);
 			TestEqual(TEXT("three (widget, property) pairs traced"), Result.AvailablePropertyCount, 3);
 			TestEqual(TEXT("three Chains rows, one per widget, each its own single-entry chain"), Result.Chains.Num(), 3);
@@ -942,7 +934,7 @@ void FWidgetPropertyTracerTest::Define()
 		{
 			BuildTwoWidgetsWithVisibilityWrites();
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"), TEXT("WidgetB"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"), TEXT("WidgetB"));
 			TestEqual(TEXT("one (widget, property) pair traced"), Result.AvailablePropertyCount, 1);
 			TestEqual(TEXT("one Winner"), Result.Winners.Num(), 1);
 			TestTrue(TEXT("every Chains row is WidgetB's"), Result.Chains.Num() > 0 && !Result.Chains.ContainsByPredicate(
@@ -957,7 +949,7 @@ void FWidgetPropertyTracerTest::Define()
 		{
 			BuildTwoWidgetsWithVisibilityWrites();
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"), TEXT("NoSuchWidget"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"), TEXT("NoSuchWidget"));
 			TestEqual(TEXT("nothing traced"), Result.AvailablePropertyCount, 0);
 			TestEqual(TEXT("no Winners"), Result.Winners.Num(), 0);
 			TestEqual(TEXT("no Chains"), Result.Chains.Num(), 0);
@@ -965,11 +957,11 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports NativeClassDefault alone for an explicitly-filtered property that is never touched anywhere else (closes the former 8-bucket blind spot)", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -988,12 +980,12 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports NativeClassDefault and WidgetTreeArchetype (default sweep, no explicit filter) for a property overridden directly on the archetype with no Blueprint graph at all", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->SetVisibility(ESlateVisibility::Collapsed);
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP);
 			const FWidgetPropertyWinner* VisibilityWinner = Result.Winners.FindByPredicate(
 				[](const FWidgetPropertyWinner& Winner) { return Winner.PropertyName == TEXT("Visibility"); });
 			TestNotNull(TEXT("Visibility traced (default sweep, no filter needed)"), VisibilityWinner);
@@ -1018,7 +1010,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports NamedSlotArchetype (not WidgetTreeArchetype) for a property overridden on a widget placed directly into a named slot", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Root = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Root"));
 			TestBP->WidgetTree->RootWidget = Root;
 			UTextBlock* SlotContent = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SlotContent"));
@@ -1026,7 +1018,7 @@ void FWidgetPropertyTracerTest::Define()
 			TestBP->WidgetTree->SetContentForSlot(TEXT("MySlot"), SlotContent);
 
 			// Whole-tree filter also yields a Root NativeClassDefault row.
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			const FWidgetPropertyOverrideEntry* NamedSlotEntry = Result.Chains.FindByPredicate([](const FWidgetPropertyOverrideEntry& Entry)
 			{
 				return Entry.Source == EWidgetPropertyAssignmentSource::NamedSlotArchetype;
@@ -1046,8 +1038,8 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports NativeClassDefault and GeneratedClassDefault for a widget whose own class is Blueprint-generated with an overridden class default", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetBlueprint* NestedBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4Nested_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			UWidgetBlueprint* NestedBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4Nested_"), TestCounter);
 			FKismetEditorUtilities::CompileBlueprint(NestedBP);
 			TestNotNull(TEXT("NestedBP has a GeneratedClass"), NestedBP->GeneratedClass.Get());
 			if (!NestedBP->GeneratedClass)
@@ -1063,7 +1055,7 @@ void FWidgetPropertyTracerTest::Define()
 			// Sync the instance, else a spurious WidgetTreeArchetype row appears.
 			Nested->SetVisibility(ESlateVisibility::Collapsed);
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 
 			const FWidgetPropertyOverrideEntry* NativeEntry = Result.Chains.FindByPredicate([](const FWidgetPropertyOverrideEntry& Entry)
 			{
@@ -1094,8 +1086,8 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("does not crash and reports GeneratedClassDefault (no NativeClassDefault) for a Blueprint-only member variable on a composed child with no native storage for it", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetBlueprint* NestedBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4NestedVar_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			UWidgetBlueprint* NestedBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4NestedVar_"), TestCounter);
 
 			FEdGraphPinType TextPinType;
 			TextPinType.PinCategory = UEdGraphSchema_K2::PC_Text;
@@ -1112,7 +1104,7 @@ void FWidgetPropertyTracerTest::Define()
 			UWidget* Nested = TestBP->WidgetTree->ConstructWidget<UUserWidget>(TSubclassOf<UUserWidget>(NestedBP->GeneratedClass), TEXT("Nested"));
 			TestBP->WidgetTree->RootWidget = Nested;
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("BlueprintOnlyCaption"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("BlueprintOnlyCaption"));
 
 			const bool bAnyNativeClassDefaultRow = Result.Chains.ContainsByPredicate([](const FWidgetPropertyOverrideEntry& Entry)
 			{
@@ -1129,7 +1121,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports a VariantResolver candidate (DeclaredButUnconfirmed) for a widget class implementing IUserWidgetVariantResolver, flagged Conflict against the certain NativeClassDefault winner", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UWidgetPropertyTracerTestVariantBaseWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetPropertyTracerTestVariantBaseWidget>(UWidgetPropertyTracerTestVariantBaseWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -1137,7 +1129,7 @@ void FWidgetPropertyTracerTest::Define()
 			UWidgetPropertyTracerTestVariantBaseWidget::StaticClass()->SetMetaData(
 				UMG_VARIANT_CLASSES_META, *FSoftClassPath(UWidgetPropertyTracerTestVariantAltWidget::StaticClass()).ToString());
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Caption"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Caption"));
 			TestEqual(TEXT("two Chains rows"), Result.Chains.Num(), 2);
 			if (Result.Chains.Num() == 2)
 			{
@@ -1163,7 +1155,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("reports LegacyBinding for a property with a legacy Blueprint property binding and no Blueprint-graph write", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 
@@ -1174,7 +1166,7 @@ void FWidgetPropertyTracerTest::Define()
 			LegacyBinding.Kind = EBindingKind::Function;
 			TestBP->Bindings.Add(LegacyBinding);
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Text"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Text"));
 			const FWidgetPropertyOverrideEntry* LegacyEntry = Result.Chains.FindByPredicate([](const FWidgetPropertyOverrideEntry& Entry)
 			{
 				return Entry.Source == EWidgetPropertyAssignmentSource::LegacyBinding;
@@ -1188,237 +1180,13 @@ void FWidgetPropertyTracerTest::Define()
 			}
 		});
 
-		It("reports MVVMBinding with ApplicationStatus=DeclaredButUnconfirmed for an enabled MVVM field binding and no Blueprint-graph write", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
-			TestBP->WidgetTree->RootWidget = Widget;
 
-			UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
-			if (!Subsystem)
-			{
-				return;
-			}
-			Subsystem->RequestView(TestBP);
-			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
 
-			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
-			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
-			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
-			TestNotNull(TEXT("IntDestination property exists"), IntDestinationProperty);
-			if (!TestFieldProperty || !IntDestinationProperty)
-			{
-				return;
-			}
 
-			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
-			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
-			Binding.SourcePath.SetViewModelId(ViewModelId);
-			Binding.SourcePath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
-			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
-			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
-
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("IntDestination"));
-			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
-			if (Result.Chains.Num() == 1)
-			{
-				TestEqual(TEXT("Source=MVVMBinding"), Result.Chains[0].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
-				TestEqual(TEXT("ApplicationStatus=DeclaredButUnconfirmed"), Result.Chains[0].ApplicationStatus, EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed);
-				TestTrue(TEXT("names the source ViewModel field"), Result.Chains[0].SourceDetail.Contains(TEXT("TestField")));
-			}
-		});
-
-		It("names the ViewModel field an MVVM binding reads through a conversion function", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
-			TestBP->WidgetTree->RootWidget = Widget;
-
-			UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
-			if (!Subsystem)
-			{
-				return;
-			}
-			Subsystem->RequestView(TestBP);
-			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
-
-			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
-			FProperty* TextDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("TextDestination"));
-			const UFunction* ConversionFunction = UKismetTextLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_IntToText));
-			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
-			TestNotNull(TEXT("TextDestination property exists"), TextDestinationProperty);
-			TestNotNull(TEXT("Conv_IntToText exists"), ConversionFunction);
-			if (!TestFieldProperty || !TextDestinationProperty || !ConversionFunction)
-			{
-				return;
-			}
-
-			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
-			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
-			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
-			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TextDestinationProperty));
-			Subsystem->SetSourceToDestinationConversionFunction(TestBP, Binding, FMVVMBlueprintFunctionReference(TestBP, ConversionFunction));
-			FMVVMBlueprintPropertyPath TestFieldPath;
-			TestFieldPath.SetViewModelId(ViewModelId);
-			TestFieldPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
-			const FName ValuePinName(TEXT("Value"));
-			Subsystem->SetPathForConversionFunctionArgument(TestBP, Binding, FMVVMBlueprintPinId(MakeArrayView(&ValuePinName, 1)), TestFieldPath, /*bSourceToDestination=*/true);
-
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("TextDestination"));
-			TestEqual(TEXT("one Chains row"), Result.Chains.Num(), 1);
-			if (Result.Chains.Num() == 1)
-			{
-				TestEqual(TEXT("Source=MVVMBinding"), Result.Chains[0].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
-				TestTrue(TEXT("names the source ViewModel field"), Result.Chains[0].SourceDetail.Contains(TEXT("TestField")));
-			}
-		});
-
-		It("still reports an enabled MVVMBinding row alongside a coexisting ConstructSetter write, ordered and flagged Conflict rather than Redundant", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
-			TestBP->WidgetTree->RootWidget = Widget;
-			Widget->bIsVariable = true;
-			FKismetEditorUtilities::CompileBlueprint(TestBP);
-
-			UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
-			if (!Subsystem)
-			{
-				return;
-			}
-			Subsystem->RequestView(TestBP);
-			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
-
-			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
-			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
-			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
-			TestNotNull(TEXT("IntDestination property exists"), IntDestinationProperty);
-			if (!TestFieldProperty || !IntDestinationProperty)
-			{
-				return;
-			}
-
-			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
-			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
-			Binding.SourcePath.SetViewModelId(ViewModelId);
-			Binding.SourcePath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
-			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
-			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
-
-			UEdGraph* EventGraph = TestBP->UbergraphPages.Num() > 0 ? ToRawPtr(TestBP->UbergraphPages[0]) : nullptr;
-			TestNotNull(TEXT("EventGraph"), EventGraph);
-			if (!EventGraph)
-			{
-				return;
-			}
-
-			UK2Node_VariableGet* WidgetGet = AddSelfVariableGetNode(EventGraph, TEXT("Solo"));
-			UK2Node_VariableSet* VarSet = AddVariableSetNode(EventGraph, IntDestinationProperty);
-			VarSet->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(WidgetGet->GetValuePin());
-			UK2Node_Event* ConstructEvent = AddOverrideEventNode(EventGraph, TEXT("Construct"), UUserWidget::StaticClass());
-			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(VarSet->FindPin(UEdGraphSchema_K2::PN_Execute));
-
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("IntDestination"));
-			TestEqual(TEXT("two Chains rows: the graph write and the MVVM binding, neither dropping the other"), Result.Chains.Num(), 2);
-			if (Result.Chains.Num() == 2)
-			{
-				TestEqual(TEXT("Order 0 is the ConstructSetter write"), Result.Chains[0].Source, EWidgetPropertyAssignmentSource::ConstructSetter);
-				TestEqual(TEXT("Order 0 Applied"), Result.Chains[0].ApplicationStatus, EWidgetPropertyApplicationStatus::Applied);
-				TestEqual(TEXT("Order 1 is the MVVM binding"), Result.Chains[1].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
-				TestEqual(TEXT("Order 1 DeclaredButUnconfirmed"), Result.Chains[1].ApplicationStatus, EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed);
-			}
-
-			TestEqual(TEXT("one Winner"), Result.Winners.Num(), 1);
-			if (Result.Winners.Num() == 1)
-			{
-				TestTrue(TEXT("bCertain, since the ConstructSetter write is the certain Winner"), Result.Winners[0].bCertain);
-				TestEqual(TEXT("winning source is the ConstructSetter write"), Result.Winners[0].WinningSource, EWidgetPropertyAssignmentSource::ConstructSetter);
-			}
-
-			TestEqual(TEXT("one Flags row: the MVVM binding, since it comes after the winner"), Result.Flags.Num(), 1);
-			if (Result.Flags.Num() == 1)
-			{
-				TestEqual(TEXT("Conflict, not Redundant, since the MVVM binding could still silently override the winner"), Result.Flags[0].Kind, EWidgetPropertyOverrideFlagKind::Conflict);
-			}
-		});
-
-		It("flags a disabled MVVM binding's Conflict row as statically inert rather than claiming genuine runtime uncertainty", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
-			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
-			TestBP->WidgetTree->RootWidget = Widget;
-			Widget->bIsVariable = true;
-			FKismetEditorUtilities::CompileBlueprint(TestBP);
-
-			UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
-			if (!Subsystem)
-			{
-				return;
-			}
-			Subsystem->RequestView(TestBP);
-			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
-
-			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
-			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
-			TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
-			TestNotNull(TEXT("IntDestination property exists"), IntDestinationProperty);
-			if (!TestFieldProperty || !IntDestinationProperty)
-			{
-				return;
-			}
-
-			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
-			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
-			Binding.SourcePath.SetViewModelId(ViewModelId);
-			Binding.SourcePath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
-			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
-			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
-			Binding.bEnabled = false;
-
-			UEdGraph* EventGraph = TestBP->UbergraphPages.Num() > 0 ? ToRawPtr(TestBP->UbergraphPages[0]) : nullptr;
-			TestNotNull(TEXT("EventGraph"), EventGraph);
-			if (!EventGraph)
-			{
-				return;
-			}
-
-			UK2Node_VariableGet* WidgetGet = AddSelfVariableGetNode(EventGraph, TEXT("Solo"));
-			UK2Node_VariableSet* VarSet = AddVariableSetNode(EventGraph, IntDestinationProperty);
-			VarSet->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(WidgetGet->GetValuePin());
-			UK2Node_Event* ConstructEvent = AddOverrideEventNode(EventGraph, TEXT("Construct"), UUserWidget::StaticClass());
-			ConstructEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(VarSet->FindPin(UEdGraphSchema_K2::PN_Execute));
-
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("IntDestination"));
-			TestEqual(TEXT("two Chains rows"), Result.Chains.Num(), 2);
-			if (Result.Chains.Num() == 2)
-			{
-				TestEqual(TEXT("Order 1 is the disabled MVVM binding"), Result.Chains[1].Source, EWidgetPropertyAssignmentSource::MVVMBinding);
-				TestEqual(TEXT("Order 1 KnownNotApplied"), Result.Chains[1].ApplicationStatus, EWidgetPropertyApplicationStatus::KnownNotApplied);
-			}
-
-			TestEqual(TEXT("one Winner, certain"), Result.Winners.Num(), 1);
-			if (Result.Winners.Num() == 1)
-			{
-				TestTrue(TEXT("bCertain, since the ConstructSetter write is the certain Winner"), Result.Winners[0].bCertain);
-			}
-
-			TestEqual(TEXT("one Flags row for the disabled binding"), Result.Flags.Num(), 1);
-			if (Result.Flags.Num() == 1)
-			{
-				TestTrue(TEXT("recommendation says no action needed, not that it might silently override the winner"),
-					Result.Flags[0].Recommendation.Contains(TEXT("No action needed")));
-				TestFalse(TEXT("recommendation does not ask the caller to confirm a runtime push that can't happen"),
-					Result.Flags[0].Recommendation.Contains(TEXT("actually populated and pushes a value at runtime")));
-			}
-		});
 
 		It("does not add a static-origin row for a (Widget, Property) pair already covered by a Blueprint-graph write (disclosed narrowing)", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -1439,7 +1207,7 @@ void FWidgetPropertyTracerTest::Define()
 			UK2Node_Event* MouseEvent = AddOverrideEventNode(EventGraph, TEXT("OnMouseButtonDown"), UUserWidget::StaticClass());
 			MouseEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(CallNode->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("exactly one Chains row: the Blueprint-graph write only"), Result.Chains.Num(), 1);
 			if (Result.Chains.Num() == 1)
 			{
@@ -1449,7 +1217,7 @@ void FWidgetPropertyTracerTest::Define()
 
 		It("PropertyNameFilter, when non-empty, traces exactly the named property", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_TracerFR4_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 			Text->bIsVariable = true;
@@ -1473,7 +1241,7 @@ void FWidgetPropertyTracerTest::Define()
 			VolatileSet->FindPin(UEdGraphSchema_K2::PN_Self)->MakeLinkTo(VolatileGet->GetValuePin());
 			MouseEvent->FindPin(UEdGraphSchema_K2::PN_Then)->MakeLinkTo(VolatileSet->FindPin(UEdGraphSchema_K2::PN_Execute));
 
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Visibility"));
 			TestEqual(TEXT("one Winner"), Result.Winners.Num(), 1);
 			if (Result.Winners.Num() == 1)
 			{

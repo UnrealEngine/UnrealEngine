@@ -13,7 +13,7 @@
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/UnrealType.h"
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 #include "WidgetBlueprint.h"
 
 namespace

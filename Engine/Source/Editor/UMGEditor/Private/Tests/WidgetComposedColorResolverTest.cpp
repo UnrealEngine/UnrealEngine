@@ -2,9 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetComposedColorResolver.h"
+#include "WidgetAnalysis/WidgetComposedColorResolver.h"
 #include "WidgetComposedColorResolverTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
 
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -23,8 +24,8 @@
 
 BEGIN_DEFINE_SPEC(
 	FWidgetComposedColorResolverTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.ComposedColorResolver",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	"Editor.UMG.WidgetBlueprint.Analysis.ComposedColorResolver",
+	UE::UMGEditor::Tests::Flags)
 
 /** The brush FButtonStyle stores for State itself, before SButton's NoDrawType Disabled fallback. */
 static const FSlateBrush* StateOwnBrush(const FButtonStyle& Style, EWidgetComposedColorState State);

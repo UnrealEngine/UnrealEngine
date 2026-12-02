@@ -2,11 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetConnectionMapper.h"
-#include "WidgetConnectionMapperTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
-#include "WidgetStaticAnalysisToolset.h"
+#include "WidgetAnalysis/WidgetMVVMAnalysisExtension.h"
+#include "WidgetAnalysisMVVMTestFixtures.h"
+#include "WidgetAnalysisMVVMTestFlags.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -14,7 +13,6 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
-#include "DataValidationSettings.h"
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
@@ -44,9 +42,9 @@
 #include "WidgetBlueprint.h"
 
 BEGIN_DEFINE_SPEC(
-	FWidgetConnectionMapperTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.ConnectionMap",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	FWidgetConnectionMapperMVVMTest,
+	"System.Plugins.MVVM.WidgetAnalysis.ConnectionMap",
+	WidgetAnalysisMVVMTest::Flags)
 
 UWidgetBlueprint* TestBP = nullptr;
 int32 TestCounter = 0;
@@ -60,32 +58,27 @@ UMVVMEditorSubsystem* GetMVVMSubsystem();
  *  failure. */
 UBlueprint* MakeViewModelBlueprint(const TCHAR* NamePrefix);
 
-/** Saves Asset's package to a real file under WidgetStaticAnalysisSchemaTest::TestMountPoint and
+/** Saves Asset's package to a real file under WidgetAnalysisMVVMTest::TestMountPoint and
  *  appends the saved path to OutSavedFilePaths, so a later IAssetRegistry::ScanFilesSynchronous
  *  call can pick up its dependency edges. An in-memory-only package has none. */
 void SaveTestPackage(UObject* Asset, TArray<FString>& OutSavedFilePaths);
-
-/** Builds a fresh TestBP with one Connected LegacyPropertyBinding row and one child Button
- *  contributing several Unconnected Delegate rows. Shared setup for tests that just need at least
- *  one Connected and one Unconnected row present. */
-void BuildMixedConnectionsWidget();
 
 /** Binds ViewModelId's TestField to TestBP's "Solo" TextDestination through Conv_IntToText, the way
  *  the MVVM editor does: the conversion owns the input and SourcePath stays empty. Returns false,
  *  having reported why, if the binding couldn't be set up. */
 bool AddConvertedTestFieldBinding(UMVVMEditorSubsystem* Subsystem, FGuid ViewModelId);
 
-END_DEFINE_SPEC(FWidgetConnectionMapperTest)
+END_DEFINE_SPEC(FWidgetConnectionMapperMVVMTest)
 
-UMVVMEditorSubsystem* FWidgetConnectionMapperTest::GetMVVMSubsystem()
+UMVVMEditorSubsystem* FWidgetConnectionMapperMVVMTest::GetMVVMSubsystem()
 {
 	return GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
 }
 
-UBlueprint* FWidgetConnectionMapperTest::MakeViewModelBlueprint(const TCHAR* NamePrefix)
+UBlueprint* FWidgetConnectionMapperMVVMTest::MakeViewModelBlueprint(const TCHAR* NamePrefix)
 {
 	const FString Name = FString::Printf(TEXT("%s%d"), NamePrefix, TestCounter++);
-	const FString PackagePath = WidgetStaticAnalysisSchemaTest::TestMountPoint / Name;
+	const FString PackagePath = WidgetAnalysisMVVMTest::TestMountPoint / Name;
 	UPackage* Package = CreatePackage(*PackagePath);
 
 	UBlueprint* ViewModelBP = FKismetEditorUtilities::CreateBlueprint(
@@ -99,7 +92,7 @@ UBlueprint* FWidgetConnectionMapperTest::MakeViewModelBlueprint(const TCHAR* Nam
 	return ViewModelBP;
 }
 
-void FWidgetConnectionMapperTest::SaveTestPackage(UObject* Asset, TArray<FString>& OutSavedFilePaths)
+void FWidgetConnectionMapperMVVMTest::SaveTestPackage(UObject* Asset, TArray<FString>& OutSavedFilePaths)
 {
 	if (!Asset)
 	{
@@ -107,7 +100,13 @@ void FWidgetConnectionMapperTest::SaveTestPackage(UObject* Asset, TArray<FString
 	}
 
 	// Avoids a spurious ValidateOnSave ensure on transient test assets.
-	GetMutableDefault<UDataValidationSettings>()->bValidateOnSave = false;
+	if (const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/DataValidation.DataValidationSettings")))
+	{
+		if (const FBoolProperty* ValidateOnSave = FindFProperty<FBoolProperty>(SettingsClass, TEXT("bValidateOnSave")))
+		{
+			ValidateOnSave->SetPropertyValue_InContainer(SettingsClass->GetDefaultObject(), false);
+		}
+	}
 
 	Asset->SetFlags(RF_Public | RF_Standalone);
 	UPackage* Package = Asset->GetOutermost();
@@ -122,28 +121,7 @@ void FWidgetConnectionMapperTest::SaveTestPackage(UObject* Asset, TArray<FString
 	}
 }
 
-void FWidgetConnectionMapperTest::BuildMixedConnectionsWidget()
-{
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
-
-	UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
-	TestBP->WidgetTree->RootWidget = Stack;
-
-	UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
-	Stack->AddChildToVerticalBox(Text);
-
-	UButton* Button = TestBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
-	Stack->AddChildToVerticalBox(Button);
-
-	FDelegateEditorBinding LegacyBinding;
-	LegacyBinding.ObjectName = TEXT("Solo");
-	LegacyBinding.PropertyName = TEXT("Text");
-	LegacyBinding.FunctionName = TEXT("GetSoloText");
-	LegacyBinding.Kind = EBindingKind::Function;
-	TestBP->Bindings.Add(LegacyBinding);
-}
-
-bool FWidgetConnectionMapperTest::AddConvertedTestFieldBinding(UMVVMEditorSubsystem* Subsystem, FGuid ViewModelId)
+bool FWidgetConnectionMapperMVVMTest::AddConvertedTestFieldBinding(UMVVMEditorSubsystem* Subsystem, FGuid ViewModelId)
 {
 	FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
 	FProperty* TextDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("TextDestination"));
@@ -172,23 +150,23 @@ bool FWidgetConnectionMapperTest::AddConvertedTestFieldBinding(UMVVMEditorSubsys
 	return TestTrue(TEXT("precondition: SourcePath is empty once a conversion is assigned"), Binding.SourcePath.GetFieldPaths().IsEmpty());
 }
 
-void FWidgetConnectionMapperTest::Define()
+void FWidgetConnectionMapperMVVMTest::Define()
 {
 	BeforeEach([this]()
 	{
-		WidgetStaticAnalysisSchemaTest::RegisterTestMountPoint();
+		WidgetAnalysisMVVMTest::RegisterTestMountPoint();
 	});
 	AfterEach([this]()
 	{
 		TestBP = nullptr;
-		WidgetStaticAnalysisSchemaTest::UnregisterTestMountPoint();
+		WidgetAnalysisMVVMTest::UnregisterTestMountPoint();
 	});
 
 	Describe("GetWidgetConnectionMap VMFieldBinding rows", [this]()
 	{
 		It("an enabled, type-compatible VM field binding reports Connected", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -217,7 +195,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -242,7 +220,7 @@ void FWidgetConnectionMapperTest::Define()
 			}
 
 			// The parent declares the ViewModel and has no widget tree; the child doesn't redeclare it.
-			UWidgetBlueprint* ParentBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
+			UWidgetBlueprint* ParentBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
 			Subsystem->RequestView(ParentBP);
 			const FGuid ViewModelId = Subsystem->AddViewModel(ParentBP, UWidgetConnectionMapperTestViewModel::StaticClass());
 			FKismetEditorUtilities::CompileBlueprint(ParentBP, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
@@ -253,7 +231,7 @@ void FWidgetConnectionMapperTest::Define()
 			}
 
 			const FString ChildName = FString::Printf(TEXT("WBP_ConnMapperTestChild_%d"), TestCounter++);
-			UPackage* ChildPackage = CreatePackage(*(WidgetStaticAnalysisSchemaTest::TestMountPoint / ChildName));
+			UPackage* ChildPackage = CreatePackage(*(WidgetAnalysisMVVMTest::TestMountPoint / ChildName));
 			TestBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 				ChildPackage, FName(*ChildName), BPTYPE_Normal,
 				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
@@ -289,7 +267,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			TArray<const FWidgetConnectionEntry*> TestFieldRows;
 			for (const FWidgetConnectionEntry& Entry : Result.Connections)
@@ -318,7 +296,7 @@ void FWidgetConnectionMapperTest::Define()
 				return;
 			}
 
-			UWidgetBlueprint* ParentBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
+			UWidgetBlueprint* ParentBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTestParent_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* ParentWidget = ParentBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			ParentBP->WidgetTree->RootWidget = ParentWidget;
 			Subsystem->RequestView(ParentBP);
@@ -349,7 +327,7 @@ void FWidgetConnectionMapperTest::Define()
 			}
 
 			const FString ChildName = FString::Printf(TEXT("WBP_ConnMapperTestChild_%d"), TestCounter++);
-			UPackage* ChildPackage = CreatePackage(*(WidgetStaticAnalysisSchemaTest::TestMountPoint / ChildName));
+			UPackage* ChildPackage = CreatePackage(*(WidgetAnalysisMVVMTest::TestMountPoint / ChildName));
 			TestBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 				ChildPackage, FName(*ChildName), BPTYPE_Normal,
 				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
@@ -360,7 +338,7 @@ void FWidgetConnectionMapperTest::Define()
 			}
 			TestNotNull(TEXT("child view"), Subsystem->RequestView(TestBP));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -376,7 +354,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a VM field binding whose destination is a SelfContext class member variable reports the handler name in TargetVariable, not a blank Widget", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 
 			FEdGraphPinType IntPinType;
 			IntPinType.PinCategory = UEdGraphSchema_K2::PC_Int;
@@ -414,7 +392,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetSelfContext();
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(HandlerProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -431,7 +409,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a disabled VM field binding reports Unconnected", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -459,7 +437,51 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
 			Binding.bEnabled = false;
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
+
+			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
+			{
+				return Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField");
+			});
+			TestNotNull(TEXT("TestField row found"), Row);
+			if (!Row)
+			{
+				return;
+			}
+			TestTrue(TEXT("status is Unconnected"), Row->Status == EWidgetConnectionStatus::Unconnected);
+		});
+
+		It("an enabled but uncompiled VM field binding reports Unconnected", [this]()
+		{
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			TestBP->WidgetTree->RootWidget = Widget;
+
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+			Subsystem->RequestView(TestBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
+
+			FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
+			FProperty* IntDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("IntDestination"));
+			if (!TestFieldProperty || !IntDestinationProperty)
+			{
+				return;
+			}
+
+			FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
+			Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
+			Binding.SourcePath.SetViewModelId(ViewModelId);
+			Binding.SourcePath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
+			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
+			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(IntDestinationProperty));
+			Binding.bCompile = false;
+
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -476,7 +498,7 @@ void FWidgetConnectionMapperTest::Define()
 		It("a VM field binding whose ViewModel context has a missing/unresolved class reports Misconfigured/Unknown, not Connected", [this]()
 		{
 			// Null ViewModel class only exists live on a dirty Blueprint; set via raw field write to avoid a recompile.
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -519,7 +541,7 @@ void FWidgetConnectionMapperTest::Define()
 			MutableContext->NotifyFieldValueClass = nullptr;
 			TestNull(TEXT("precondition: context's ViewModel class is now unresolved"), MutableContext->GetViewModelClass());
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -537,7 +559,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("an unbound VM field reports Unconnected via the reverse fallback pass", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Text;
 
@@ -550,7 +572,7 @@ void FWidgetConnectionMapperTest::Define()
 			Subsystem->RequestView(TestBP);
 			Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -568,7 +590,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a mismatched-type VM field binding with an available conversion function reports Misconfigured/Fixable", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -595,7 +617,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TextDestinationProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -613,7 +635,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a VM field bound through a conversion function reports one Connected row naming its ViewModel and source field", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -632,7 +654,7 @@ void FWidgetConnectionMapperTest::Define()
 				return;
 			}
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			TArray<const FWidgetConnectionEntry*> TestFieldRows;
 			for (const FWidgetConnectionEntry& Entry : Result.Connections)
@@ -656,7 +678,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a mismatched-type VM field binding with no available conversion function reports Misconfigured/Unbridgeable", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -683,7 +705,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(ExoticDestinationProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -701,7 +723,7 @@ void FWidgetConnectionMapperTest::Define()
 
 		It("a type-compatible VM field binding IsBindingValid still rejects for a non-type reason reports Misconfigured/Unknown", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -731,7 +753,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(ReadOnlyIntDestinationProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -750,7 +772,7 @@ void FWidgetConnectionMapperTest::Define()
 		It("a VM field binding whose destination field path names a property the widget class doesn't actually have reports Misconfigured/Unbridgeable", [this]()
 		{
 			// AppendPropertyPath doesn't check the owning class, so a wrong-class leaf still resolves.
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Widget;
 
@@ -779,7 +801,7 @@ void FWidgetConnectionMapperTest::Define()
 			Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
 			Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -801,7 +823,7 @@ void FWidgetConnectionMapperTest::Define()
 	{
 		It("an enabled MVVM event binding reports Connected with KindDetail=mvvm", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UButton* Button = TestBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
 			TestBP->WidgetTree->RootWidget = Button;
 
@@ -836,7 +858,7 @@ void FWidgetConnectionMapperTest::Define()
 			EventPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(OnClickedProperty));
 			Event->SetEventPath(EventPath);
 
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 
 			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
 			{
@@ -852,195 +874,16 @@ void FWidgetConnectionMapperTest::Define()
 			TestEqual(TEXT("widget"), Row->Widget, FString(TEXT("Btn")));
 		});
 
-		It("a classic Bind-Event-to-X node reports Connected with KindDetail=blueprint_bind", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
-			UButton* Button = TestBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
-			TestBP->WidgetTree->RootWidget = Button;
-			Button->bIsVariable = true;
-			FKismetEditorUtilities::CompileBlueprint(TestBP);
-
-			UEdGraph* EventGraph = TestBP->UbergraphPages.Num() > 0 ? ToRawPtr(TestBP->UbergraphPages[0]) : nullptr;
-			TestNotNull(TEXT("EventGraph"), EventGraph);
-			if (!EventGraph)
-			{
-				return;
-			}
-
-			FObjectProperty* ButtonProperty = CastField<FObjectProperty>(TestBP->GeneratedClass->FindPropertyByName(TEXT("Btn")));
-			FMulticastDelegateProperty* OnClickedProperty = CastField<FMulticastDelegateProperty>(UButton::StaticClass()->FindPropertyByName(TEXT("OnClicked")));
-			TestNotNull(TEXT("Btn variable property"), ButtonProperty);
-			TestNotNull(TEXT("UButton::OnClicked exists"), OnClickedProperty);
-			if (!ButtonProperty || !OnClickedProperty)
-			{
-				return;
-			}
-
-			UK2Node_ComponentBoundEvent* BoundEvent = NewObject<UK2Node_ComponentBoundEvent>(EventGraph);
-			BoundEvent->InitializeComponentBoundEventParams(ButtonProperty, OnClickedProperty);
-			BoundEvent->CreateNewGuid();
-			EventGraph->AddNode(BoundEvent, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-			BoundEvent->AllocateDefaultPins();
-
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
-
-			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
-			{
-				return Entry.Kind == EWidgetConnectionKind::EventBinding && Entry.KindDetail == TEXT("blueprint_bind");
-			});
-			TestNotNull(TEXT("blueprint_bind event-binding row found"), Row);
-			if (!Row)
-			{
-				return;
-			}
-			TestTrue(TEXT("status is Connected"), Row->Status == EWidgetConnectionStatus::Connected);
-			TestEqual(TEXT("widget"), Row->Widget, FString(TEXT("Btn")));
-		});
 	});
 
-	Describe("GetWidgetConnectionMap Delegate rows", [this]()
-	{
-		It("a wired AddDelegate registration reports Connected", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
-			UButton* Button = TestBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
-			TestBP->WidgetTree->RootWidget = Button;
-			Button->bIsVariable = true;
-			FKismetEditorUtilities::CompileBlueprint(TestBP);
 
-			UEdGraph* EventGraph = TestBP->UbergraphPages.Num() > 0 ? ToRawPtr(TestBP->UbergraphPages[0]) : nullptr;
-			TestNotNull(TEXT("EventGraph"), EventGraph);
-			if (!EventGraph)
-			{
-				return;
-			}
 
-			UK2Node_VariableGet* ButtonGet = NewObject<UK2Node_VariableGet>(EventGraph);
-			ButtonGet->VariableReference.SetSelfMember(TEXT("Btn"));
-			ButtonGet->CreateNewGuid();
-			EventGraph->AddNode(ButtonGet, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-			ButtonGet->AllocateDefaultPins();
-
-			FMulticastDelegateProperty* OnClickedProperty = CastField<FMulticastDelegateProperty>(UButton::StaticClass()->FindPropertyByName(TEXT("OnClicked")));
-			TestNotNull(TEXT("UButton::OnClicked exists"), OnClickedProperty);
-			if (!OnClickedProperty)
-			{
-				return;
-			}
-			UK2Node_AddDelegate* AddDelegateNode = NewObject<UK2Node_AddDelegate>(EventGraph);
-			AddDelegateNode->SetFromProperty(OnClickedProperty, /*bSelfContext=*/false, UButton::StaticClass());
-			AddDelegateNode->CreateNewGuid();
-			EventGraph->AddNode(AddDelegateNode, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-			AddDelegateNode->AllocateDefaultPins();
-
-			UEdGraphPin* SelfPin = AddDelegateNode->FindPin(UEdGraphSchema_K2::PN_Self);
-			TestNotNull(TEXT("AddDelegate has a self pin"), SelfPin);
-			if (SelfPin)
-			{
-				SelfPin->MakeLinkTo(ButtonGet->GetValuePin());
-			}
-
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
-
-			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
-			{
-				return Entry.Kind == EWidgetConnectionKind::Delegate && Entry.Widget == TEXT("Btn") && Entry.ConnectionName == TEXT("OnClicked");
-			});
-			TestNotNull(TEXT("OnClicked delegate row found"), Row);
-			if (!Row)
-			{
-				return;
-			}
-			TestTrue(TEXT("status is Connected"), Row->Status == EWidgetConnectionStatus::Connected);
-		});
-
-		It("a widget delegate with no listener reports Unconnected as its own disclosed, not-broken, outward dispatcher", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
-			UButton* Button = TestBP->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
-			TestBP->WidgetTree->RootWidget = Button;
-
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
-
-			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
-			{
-				return Entry.Kind == EWidgetConnectionKind::Delegate && Entry.Widget == TEXT("Btn") && Entry.ConnectionName == TEXT("OnClicked");
-			});
-			TestNotNull(TEXT("OnClicked delegate row found"), Row);
-			if (!Row)
-			{
-				return;
-			}
-			TestTrue(TEXT("status is Unconnected"), Row->Status == EWidgetConnectionStatus::Unconnected);
-			TestEqual(TEXT("declared-in names the searched scope"), Row->DeclaredIn, FString(TEXT("Widget's own graphs")));
-		});
-	});
-
-	Describe("GetWidgetConnectionMap LegacyPropertyBinding rows", [this]()
-	{
-		It("a legacy property binding reports Connected", [this]()
-		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
-			UTextBlock* Text = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Solo"));
-			TestBP->WidgetTree->RootWidget = Text;
-
-			FDelegateEditorBinding LegacyBinding;
-			LegacyBinding.ObjectName = TEXT("Solo");
-			LegacyBinding.PropertyName = TEXT("Text");
-			LegacyBinding.FunctionName = TEXT("GetSoloText");
-			LegacyBinding.Kind = EBindingKind::Function;
-			TestBP->Bindings.Add(LegacyBinding);
-
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
-
-			const FWidgetConnectionEntry* Row = Result.Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
-			{
-				return Entry.Kind == EWidgetConnectionKind::LegacyPropertyBinding;
-			});
-			TestNotNull(TEXT("legacy property binding row found"), Row);
-			if (!Row)
-			{
-				return;
-			}
-			TestEqual(TEXT("widget"), Row->Widget, FString(TEXT("Solo")));
-			TestEqual(TEXT("connection name"), Row->ConnectionName, FString(TEXT("Text")));
-			TestTrue(TEXT("status is Connected"), Row->Status == EWidgetConnectionStatus::Connected);
-		});
-	});
-
-	Describe("GetWidgetConnectionMap cross-Kind invariants", [this]()
-	{
-		It("pre-sorts Unconnected/Misconfigured rows before Connected rows", [this]()
-		{
-			BuildMixedConnectionsWidget();
-
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
-			TestTrue(TEXT("has at least one Connected row"), Result.ConnectedCount > 0);
-			TestTrue(TEXT("has at least one Unconnected row"), Result.UnconnectedCount > 0);
-
-			bool bSeenConnected = false;
-			bool bOrderOk = true;
-			for (const FWidgetConnectionEntry& Entry : Result.Connections)
-			{
-				if (Entry.Status == EWidgetConnectionStatus::Connected)
-				{
-					bSeenConnected = true;
-				}
-				else if (bSeenConnected)
-				{
-					bOrderOk = false;
-					break;
-				}
-			}
-			TestTrue(TEXT("all Unconnected/Misconfigured rows precede all Connected rows"), bOrderOk);
-		});
-	});
 
 	Describe("GetViewModelConnectionMap", [this]()
 	{
 		It("a ViewModel class with no discoverable referencing Widget Blueprints returns a valid, non-error empty result", [this]()
 		{
-			const FViewModelConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(UWidgetConnectionMapperTestViewModel::StaticClass());
+			const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(UWidgetConnectionMapperTestViewModel::StaticClass());
 			TestTrue(TEXT("Widgets empty"), Result.Widgets.IsEmpty());
 			TestEqual(TEXT("AvailableWidgetCount zero"), Result.AvailableWidgetCount, 0);
 			TestEqual(TEXT("AvailableConnectionCount zero"), Result.AvailableConnectionCount, 0);
@@ -1058,7 +901,7 @@ void FWidgetConnectionMapperTest::Define()
 				return;
 			}
 
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Solo = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Solo;
 
@@ -1110,7 +953,7 @@ void FWidgetConnectionMapperTest::Define()
 			IAssetRegistry& AssetRegistry = *IAssetRegistry::Get();
 			AssetRegistry.ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
 
-			const FViewModelConnectionMapResult ResultA = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPA->GeneratedClass));
+			const FViewModelConnectionMapResult ResultA = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPA->GeneratedClass));
 			TestEqual(TEXT("one referencing widget found for VM_A"), ResultA.AvailableWidgetCount, 1);
 			if (ResultA.Widgets.Num() == 1)
 			{
@@ -1129,7 +972,7 @@ void FWidgetConnectionMapperTest::Define()
 				}
 			}
 
-			const FViewModelConnectionMapResult ResultB = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPB->GeneratedClass));
+			const FViewModelConnectionMapResult ResultB = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBPB->GeneratedClass));
 			TestEqual(TEXT("one referencing widget found for VM_B"), ResultB.AvailableWidgetCount, 1);
 			if (ResultB.Widgets.Num() == 1)
 			{
@@ -1160,7 +1003,7 @@ void FWidgetConnectionMapperTest::Define()
 				return;
 			}
 
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			TestBP = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
 			UWidgetConnectionMapperTestWidget* Solo = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
 			TestBP->WidgetTree->RootWidget = Solo;
 
@@ -1190,7 +1033,7 @@ void FWidgetConnectionMapperTest::Define()
 			}
 			IAssetRegistry::Get()->ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
 
-			const FViewModelConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
+			const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
 			TestEqual(TEXT("one referencing widget found"), Result.AvailableWidgetCount, 1);
 			if (Result.Widgets.Num() != 1)
 			{
@@ -1230,7 +1073,7 @@ void FWidgetConnectionMapperTest::Define()
 			constexpr int32 NumReferencingWidgets = 100;
 			for (int32 Index = 0; Index < NumReferencingWidgets; ++Index)
 			{
-				UWidgetBlueprint* ReferencingWidget = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_StressReferencer_"), TestCounter);
+				UWidgetBlueprint* ReferencingWidget = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_StressReferencer_"), TestCounter);
 				if (!ReferencingWidget)
 				{
 					continue;
@@ -1251,7 +1094,7 @@ void FWidgetConnectionMapperTest::Define()
 			AssetRegistry.ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
 
 			const double StartSeconds = FPlatformTime::Seconds();
-			const FViewModelConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
+			const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
 			const double ElapsedSeconds = FPlatformTime::Seconds() - StartSeconds;
 
 			FString Exported;
@@ -1263,7 +1106,7 @@ void FWidgetConnectionMapperTest::Define()
 			TestEqual(TEXT("Widgets.Num()"), Result.Widgets.Num(), NumReferencingWidgets);
 		});
 
-		It("FWidgetConnectionMapper::MapSourceClassConnections loads and maps every referencer it finds", [this]()
+		It("GetViewModelConnectionMap loads and maps every referencer it finds", [this]()
 		{
 			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
 			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
@@ -1285,7 +1128,7 @@ void FWidgetConnectionMapperTest::Define()
 			constexpr int32 NumReferencingWidgets = 5;
 			for (int32 Index = 0; Index < NumReferencingWidgets; ++Index)
 			{
-				UWidgetBlueprint* ReferencingWidget = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_CapReferencer_"), TestCounter);
+				UWidgetBlueprint* ReferencingWidget = WidgetAnalysisMVVMTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_CapReferencer_"), TestCounter);
 				TestNotNull(TEXT("ReferencingWidget created"), ReferencingWidget);
 				if (!ReferencingWidget)
 				{
@@ -1307,13 +1150,11 @@ void FWidgetConnectionMapperTest::Define()
 			IAssetRegistry& AssetRegistry = *IAssetRegistry::Get();
 			AssetRegistry.ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
 
-			TArray<FViewModelWidgetConnections> Mapped;
-			TestTrue(TEXT("an analysis extension reads the ViewModel class"),
-				FWidgetConnectionMapper::MapSourceClassConnections(*ViewModelBP->GeneratedClass.Get(), Mapped));
+			const FViewModelConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetViewModelConnectionMap(ViewModelBP->GeneratedClass.Get());
 
-			TestEqual(TEXT("every referencer was loaded and mapped"), Mapped.Num(), NumReferencingWidgets);
+			TestEqual(TEXT("every referencer was loaded and mapped"), Result.Widgets.Num(), NumReferencingWidgets);
 
-			for (const FViewModelWidgetConnections& WidgetConnections : Mapped)
+			for (const FViewModelWidgetConnections& WidgetConnections : Result.Widgets)
 			{
 				TestFalse(TEXT("each loaded widget has a real WidgetPath"), WidgetConnections.WidgetPath.IsEmpty());
 			}

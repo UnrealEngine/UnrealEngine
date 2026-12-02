@@ -183,10 +183,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "WidgetStaticAnalysisToolset",
-			"Enabled": true
-		},
-		{
 			"Name": "WorldConditionsToolset",
 			"Enabled": true
 		}

@@ -13,7 +13,7 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 
-namespace WidgetStaticAnalysisSchemaTest
+namespace WidgetAnalysisMVVMTest
 {
 	constexpr EAutomationTestFlags Flags =
 		EAutomationTestFlags::EditorContext |
@@ -21,7 +21,7 @@ namespace WidgetStaticAnalysisSchemaTest
 		EAutomationTestFlags::CriticalPriority;
 
 	/** Name of the folder that specs using FTestAssetSandbox create, and of the TestMountPoint root. */
-	constexpr const TCHAR* SandboxName = TEXT("WidgetStaticAnalysisSchemaTest");
+	constexpr const TCHAR* SandboxName = TEXT("WidgetAnalysisMVVMTest");
 
 	/** Shared mount point for transient test assets. Must be a single-segment root: a nested path
 	 *  like "/Automation/Foo/" makes AssetRegistry's mount-liveness check treat discovered assets

@@ -2,11 +2,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetStaticAnalysisToolset.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "DescribeWidgetTestFixtures.h"
-#include "WidgetDescriptionRenderer.h"
-#include "WidgetPropertyReflectionUtils.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
+#include "WidgetAnalysis/WidgetDescriptionRenderer.h"
+#include "WidgetAnalysis/WidgetPropertyReflectionUtils.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -22,19 +23,18 @@
 #include "Misc/AutomationTest.h"
 #include "Styling/SlateColor.h"
 #include "Templates/UniquePtr.h"
-#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 
 BEGIN_DEFINE_SPEC(
 	FDescribeWidgetTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.Description",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	"Editor.UMG.WidgetBlueprint.Analysis.Description",
+	UE::UMGEditor::Tests::Flags)
 
 UWidgetBlueprint* TestBP = nullptr;
 int32 TestCounter = 0;
-TUniquePtr<FTestAssetSandbox> Sandbox;
+TUniquePtr<UE::UMGEditor::Tests::FTestAssetSandbox> Sandbox;
 
 /** Root(Border) -> Stack(VerticalBox) -> [First(TextBlock), Second(TextBlock)]. */
 void BuildFixture();
@@ -50,7 +50,7 @@ END_DEFINE_SPEC(FDescribeWidgetTest)
 
 void FDescribeWidgetTest::BuildFixture()
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_DescribeWidget_"), TestCounter, Sandbox->Folder());
+	TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_DescribeWidget_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 
 	UBorder* Root = TestBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Root"));
 	UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
@@ -66,7 +66,7 @@ void FDescribeWidgetTest::BuildFixture()
 
 void FDescribeWidgetTest::BuildNamedSlotFixture()
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_NamedSlot_"), TestCounter, Sandbox->Folder());
+	TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_NamedSlot_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 
 	UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 	UDescribeWidgetTestSlotHostWidget* Host = TestBP->WidgetTree->ConstructWidget<UDescribeWidgetTestSlotHostWidget>(
@@ -84,7 +84,7 @@ void FDescribeWidgetTest::BuildNamedSlotFixture()
 UWidgetBlueprint* FDescribeWidgetTest::MakeWidgetBlueprintWithTestParentClass(const TCHAR* NamePrefix, int32& InOutCounter)
 {
 	const FString Name = FString::Printf(TEXT("%s%d"), NamePrefix, InOutCounter++);
-	const FString PackagePath = Sandbox->Folder() / Name;
+	const FString PackagePath = UE::UMGEditor::Tests::TestMountPoint / Name;
 	UPackage* Package = CreatePackage(*PackagePath);
 
 	return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
@@ -97,7 +97,7 @@ void FDescribeWidgetTest::Define()
 	// One sandbox for the whole spec; every blueprint gets a unique name from TestCounter.
 	BeforeAll([this]()
 	{
-		Sandbox = MakeUnique<FTestAssetSandbox>(WidgetStaticAnalysisSchemaTest::SandboxName);
+		Sandbox = MakeUnique<UE::UMGEditor::Tests::FTestAssetSandbox>(UE::UMGEditor::Tests::SandboxName);
 	});
 
 	AfterAll([this]()
@@ -114,7 +114,7 @@ void FDescribeWidgetTest::Define()
 
 		It("returns every widget in a large tree and reports the whole-result count", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LargeTree_"), TestCounter, Sandbox->Folder());
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LargeTree_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 
 			UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
 			TestBP->WidgetTree->RootWidget = Stack;
@@ -131,7 +131,7 @@ void FDescribeWidgetTest::Define()
 				Stack->AddChildToVerticalBox(Child);
 			}
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP);
 
 			TestEqual(TEXT("every widget is returned"), Result.Widgets.Num(), 506);
 			TestEqual(TEXT("AvailableWidgetCount reports the whole result"), Result.AvailableWidgetCount, 506);
@@ -170,7 +170,7 @@ void FDescribeWidgetTest::Define()
 			TestNotNull(TEXT("VBox slot"), Slot);
 			if (Slot) Slot->SetPadding(FMargin(4, 0, 0, 0));
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, First, /*MaxDepth=*/0, /*PropertyNameFilter=*/TEXT("ColorAndOpacity"),
 				/*bSkipDefaultValues=*/true, /*bIncludeFullDescription=*/false);
 
@@ -203,7 +203,7 @@ void FDescribeWidgetTest::Define()
 
 			// No filter: ColorAndOpacity is looked up by name below, so the other properties emitted
 			// alongside it do not matter.
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, First, /*MaxDepth=*/0, /*PropertyNameFilter=*/TEXT(""),
 				/*bSkipDefaultValues=*/false, /*bIncludeFullDescription=*/false);
 
@@ -228,7 +228,7 @@ void FDescribeWidgetTest::Define()
 			if (!First) return;
 
 			// Default params: PropertyNameFilter=TEXT(""), bSkipDefaultValues=true.
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP, First);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP, First);
 
 			TestTrue(TEXT("First is in scope"), Result.Widgets.Num() > 0);
 			for (const FWidgetDescriptionEntry& Entry : Result.Widgets)
@@ -253,7 +253,7 @@ void FDescribeWidgetTest::Define()
 
 		It("false leaves Description empty while Widgets stays fully populated", [this]()
 		{
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/false);
 
 			TestTrue(TEXT("Description empty"), Result.Description.IsEmpty());
@@ -262,7 +262,7 @@ void FDescribeWidgetTest::Define()
 
 		It("true populates Description with Widgets[N] <-> line[N] correlation", [this]()
 		{
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TestFalse(TEXT("Description non-empty"), Result.Description.IsEmpty());
@@ -297,7 +297,7 @@ void FDescribeWidgetTest::Define()
 			if (!SelectedOptionProperty) return;
 			SelectedOptionProperty->SetPropertyValue_InContainer(Combo, TEXT("FirstLine\nSecondLine\\nThird"));
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TArray<FString> Lines;
@@ -328,7 +328,7 @@ void FDescribeWidgetTest::Define()
 
 		It("reports Depth, Parent and NamedSlotHost for each entry of a whole-tree walk", [this]()
 		{
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP);
 			TestEqual(TEXT("widget count"), Result.Widgets.Num(), 4);
 			if (Result.Widgets.Num() != 4) return;
 
@@ -356,7 +356,7 @@ void FDescribeWidgetTest::Define()
 			UWidget* Slotted = TestBP->WidgetTree->FindWidget(TEXT("Slotted"));
 			UWidget* Host = TestBP->WidgetTree->FindWidget(TEXT("Host"));
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP, Slotted);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP, Slotted);
 			TestEqual(TEXT("subtree widget count"), Result.Widgets.Num(), 2);
 			if (Result.Widgets.IsEmpty()) return;
 
@@ -364,7 +364,7 @@ void FDescribeWidgetTest::Define()
 			TestEqual(TEXT("StartWidget depth resets to 0"), Result.Widgets[0].Depth, 0);
 			TestEqual(TEXT("StartWidget host is found"), Result.Widgets[0].NamedSlotHost.Get(), Host);
 
-			const FWidgetDescriptionResult FullResult = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult FullResult = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, Slotted, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 			TArray<FString> Lines;
 			FullResult.Description.ParseIntoArrayLines(Lines, /*bCullEmpty=*/true);
@@ -377,7 +377,7 @@ void FDescribeWidgetTest::Define()
 		{
 			UWidget* Host = TestBP->WidgetTree->FindWidget(TEXT("Host"));
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP, Host, /*MaxDepth=*/0);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP, Host, /*MaxDepth=*/0);
 			TestEqual(TEXT("MaxDepth 0 returns only StartWidget"), Result.Widgets.Num(), 1);
 			if (Result.Widgets.IsEmpty()) return;
 
@@ -387,7 +387,7 @@ void FDescribeWidgetTest::Define()
 
 		It("tags named-slot content in the Description text", [this]()
 		{
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TArray<FString> Lines;
@@ -420,7 +420,7 @@ void FDescribeWidgetTest::Define()
 			Stack->AddChildToVerticalBox(Fresh);
 			TestBP->WidgetTree->RootWidget = Stack;
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP);
 
 			const FWidgetDescriptionEntry* InheritedEntry = Result.Widgets.FindByPredicate(
 				[](const FWidgetDescriptionEntry& Entry) { return Entry.WidgetName == FName(TEXT("InheritedText")); });
@@ -443,7 +443,7 @@ void FDescribeWidgetTest::Define()
 			UTextBlock* Padding = TestBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Padding"));
 			TestBP->WidgetTree->RootWidget = Padding;
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP);
 
 			TestEqual(TEXT("one widget"), Result.Widgets.Num(), 1);
 			if (Result.Widgets.Num() == 1) TestFalse(TEXT("Padding is bInherited=false"), Result.Widgets[0].bInherited);
@@ -460,7 +460,7 @@ void FDescribeWidgetTest::Define()
 			}
 
 			const FString ChildName = FString::Printf(TEXT("WBP_InheritedChild_%d"), TestCounter++);
-			UPackage* ChildPackage = CreatePackage(*(Sandbox->Folder() / ChildName));
+			UPackage* ChildPackage = CreatePackage(*(UE::UMGEditor::Tests::TestMountPoint / ChildName));
 			UWidgetBlueprint* ChildBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 				ChildPackage, FName(*ChildName), BPTYPE_Normal,
 				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
@@ -469,26 +469,26 @@ void FDescribeWidgetTest::Define()
 				return;
 			}
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(ChildBP);
 			TestEqual(TEXT("the parent's four widgets"), Result.Widgets.Num(), 4);
 			TestFalse(TEXT("every widget is bInherited"), Result.Widgets.ContainsByPredicate(
 				[](const FWidgetDescriptionEntry& Entry) { return !Entry.bInherited; }));
 
 			const UWidget* Second = ParentBP->WidgetTree->FindWidget(TEXT("Second"));
-			const FWidgetDescriptionResult FromSecond = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP, Second);
+			const FWidgetDescriptionResult FromSecond = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(ChildBP, Second);
 			TestEqual(TEXT("a StartWidget from the parent's tree is accepted"), FromSecond.Widgets.Num(), 1);
-			TestEqual(TEXT("depth of the inherited layout"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(ChildBP), 2);
+			TestEqual(TEXT("depth of the inherited layout"), UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(ChildBP), 2);
 		});
 
 		It("reports the parent's UNamedSlot as NamedSlotHost of content a child puts in it", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_SlotParent_"), TestCounter, Sandbox->Folder());
+			TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_SlotParent_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 			UNamedSlot* ContentSlot = TestBP->WidgetTree->ConstructWidget<UNamedSlot>(UNamedSlot::StaticClass(), TEXT("Content"));
 			TestBP->WidgetTree->RootWidget = ContentSlot;
 			FKismetEditorUtilities::CompileBlueprint(TestBP);
 
 			const FString ChildName = FString::Printf(TEXT("WBP_SlotChild_%d"), TestCounter++);
-			UPackage* ChildPackage = CreatePackage(*(Sandbox->Folder() / ChildName));
+			UPackage* ChildPackage = CreatePackage(*(UE::UMGEditor::Tests::TestMountPoint / ChildName));
 			UWidgetBlueprint* ChildBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 				ChildPackage, FName(*ChildName), BPTYPE_Normal,
 				TSubclassOf<UUserWidget>(TestBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
@@ -506,14 +506,14 @@ void FDescribeWidgetTest::Define()
 				return;
 			}
 
-			const FWidgetDescriptionResult Whole = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP);
+			const FWidgetDescriptionResult Whole = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(ChildBP);
 			TestEqual(TEXT("slot and its content"), Whole.Widgets.Num(), 2);
 			if (Whole.Widgets.Num() == 2)
 			{
 				TestEqual(TEXT("whole walk: host is the parent's slot"), Whole.Widgets[1].NamedSlotHost.Get(), static_cast<UWidget*>(ContentSlot));
 			}
 
-			const FWidgetDescriptionResult FromFilled = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP, Filled);
+			const FWidgetDescriptionResult FromFilled = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(ChildBP, Filled);
 			TestEqual(TEXT("one widget"), FromFilled.Widgets.Num(), 1);
 			if (FromFilled.Widgets.Num() == 1)
 			{
@@ -538,7 +538,7 @@ void FDescribeWidgetTest::Define()
 			// RaiseScriptError fires through the Blueprint VM (visible to AI); a direct C++ call like
 			// this one never reaches that machinery, so no AddExpectedError is needed here -- matches
 			// the established idiom in UMGToolSetTest.cpp's own FUMGToolSetTest_Errors spec.
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(nullptr);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(nullptr);
 
 			TestTrue(TEXT("Description empty"), Result.Description.IsEmpty());
 			TestEqual(TEXT("no widgets"), Result.Widgets.Num(), 0);
@@ -547,11 +547,11 @@ void FDescribeWidgetTest::Define()
 
 		It("StartWidget not in the given WidgetBlueprint's tree raises a script error and returns a default-constructed result", [this]()
 		{
-			UWidgetBlueprint* OtherBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_Foreign_"), TestCounter, Sandbox->Folder());
+			UWidgetBlueprint* OtherBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_Foreign_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 			UTextBlock* Foreign = OtherBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Foreign"));
 			OtherBP->WidgetTree->RootWidget = Foreign;
 
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP, Foreign);
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(TestBP, Foreign);
 
 			TestTrue(TEXT("Description empty"), Result.Description.IsEmpty());
 			TestEqual(TEXT("no widgets"), Result.Widgets.Num(), 0);
@@ -562,7 +562,7 @@ void FDescribeWidgetTest::Define()
 			// A Warning-level UE_LOG (not RaiseScriptError) -- automation tests only fail on
 			// Error/Fatal-severity log lines by default, so no AddExpectedError is needed; the
 			// functional assertion below is that the call still succeeds as if MaxDepth=-1.
-			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+			const FWidgetDescriptionResult Result = UWidgetBlueprintEditorSubsystem::Get()->DescribeWidget(
 				TestBP, nullptr, /*MaxDepth=*/-5);
 
 			TestEqual(TEXT("clamped to -1 (no limit): full tree still walked"), Result.Widgets.Num(), 4);
@@ -582,28 +582,28 @@ void FDescribeWidgetTest::Define()
 
 		It("returns 2 for the standard fixture (Border > VBox > TextBlock)", [this]()
 		{
-			TestEqual(TEXT("depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(TestBP), 2);
+			TestEqual(TEXT("depth"), UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(TestBP), 2);
 		});
 
 		It("returns -1 on null WidgetBlueprint", [this]()
 		{
-			TestEqual(TEXT("depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(nullptr), -1);
+			TestEqual(TEXT("depth"), UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(nullptr), -1);
 		});
 
 		It("returns 0 for a lone root and -1 for a tree with no root", [this]()
 		{
-			UWidgetBlueprint* LoneRootBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LoneRoot_"), TestCounter, Sandbox->Folder());
+			UWidgetBlueprint* LoneRootBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LoneRoot_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
 			LoneRootBP->WidgetTree->RootWidget = LoneRootBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Only"));
-			TestEqual(TEXT("lone root depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(LoneRootBP), 0);
+			TestEqual(TEXT("lone root depth"), UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(LoneRootBP), 0);
 
-			UWidgetBlueprint* EmptyBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_EmptyTree_"), TestCounter, Sandbox->Folder());
-			TestEqual(TEXT("empty tree depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(EmptyBP), -1);
+			UWidgetBlueprint* EmptyBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_EmptyTree_"), TestCounter, UE::UMGEditor::Tests::TestMountPoint);
+			TestEqual(TEXT("empty tree depth"), UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(EmptyBP), -1);
 		});
 
 		It("measures from StartWidget", [this]()
 		{
 			TestEqual(TEXT("depth below Stack"),
-				UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(TestBP, TestBP->WidgetTree->FindWidget(TEXT("Stack"))), 1);
+				UWidgetBlueprintEditorSubsystem::Get()->GetWidgetTreeDepth(TestBP, TestBP->WidgetTree->FindWidget(TEXT("Stack"))), 1);
 		});
 	});
 }

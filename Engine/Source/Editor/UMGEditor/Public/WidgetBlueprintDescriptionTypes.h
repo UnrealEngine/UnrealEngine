@@ -12,10 +12,10 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
-#include "WidgetDescriptionTypes.generated.h"
+#include "WidgetBlueprintDescriptionTypes.generated.h"
 
 /** Info for a single UI component attached to a widget instance. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetUIComponentInfo
 {
 	GENERATED_BODY()
@@ -30,7 +30,7 @@ struct FWidgetUIComponentInfo
 };
 
 /** One {name, exported value} property pair, shared shape for Properties/SlotProperties. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetPropertyEntry
 {
 	GENERATED_BODY()
@@ -87,7 +87,7 @@ enum class EColorResolutionGapKind : uint8
 };
 
 /** One unresolved factor in an FWidgetComposedColorEntry's composition chain. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetColorResolutionGap
 {
 	GENERATED_BODY()
@@ -100,7 +100,7 @@ struct FWidgetColorResolutionGap
 };
 
 /** One interactable-state row of a widget's composed rendered colour (FWidgetComposedColorResolver). */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetComposedColorEntry
 {
 	GENERATED_BODY()
@@ -135,7 +135,7 @@ struct FWidgetComposedColorEntry
  *   - Both null          -> root widget, or content in a slot inherited from a parent class
  *   - bInherited true    -> defined in the C++ (or Blueprint) parent class, not user-created
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetDescriptionEntry
 {
 	GENERATED_BODY()
@@ -193,7 +193,7 @@ struct FWidgetDescriptionEntry
 };
 
 /** Return value of DescribeWidget. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetDescriptionResult
 {
 	GENERATED_BODY()

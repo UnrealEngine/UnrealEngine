@@ -3276,12 +3276,18 @@ TArray<FName> UWidgetBlueprintEditorSubsystem::GetToolsToHide_Implementation(con
 		return {};
 	}
 
-	// Both are Blueprint-graph authoring affordances - variable exposure and delegate event nodes -
-	// that a restricted host shouldn't offer. BindToEventProperty has a deprecated overload, so
-	// its name cannot be checked at compile time.
+	// The first two are Blueprint-graph authoring affordances - variable exposure and delegate event
+	// nodes - that a restricted host shouldn't offer. BindToEventProperty has a deprecated overload, so
+	// its name cannot be checked at compile time. The analysis tools read assets without folder
+	// permission checks (GetViewModelConnectionMap searches every Widget Blueprint), so they stay hidden.
 	return {
 		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, ToggleWidgetAsVariable),
-		FName(TEXT("BindToEventProperty"))
+		FName(TEXT("BindToEventProperty")),
+		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, DescribeWidget),
+		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, GetWidgetTreeDepth),
+		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, TraceWidgetPropertyOverrides),
+		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, GetWidgetConnectionMap),
+		GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintEditorSubsystem, GetViewModelConnectionMap)
 	};
 }
 

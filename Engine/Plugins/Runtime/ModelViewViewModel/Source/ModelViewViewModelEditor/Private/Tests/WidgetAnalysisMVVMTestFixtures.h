@@ -3,7 +3,35 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
-#include "WidgetConnectionMapperTestFixtures.generated.h"
+#include "MVVMViewModelBase.h"
+#include "WidgetAnalysisMVVMTestFixtures.generated.h"
+
+/** Test-only ViewModel used as the second hop of a multi-hop source path ("Inventory.Count"), so
+ *  unconnected-detection tests can assert on how the *root* of such a path is classified. */
+UCLASS(Hidden, hidedropdown)
+class UWidgetConnectionMapperTestNestedViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	int32 Count = 0;
+};
+
+/** Test-only ViewModel with a known FieldNotify property and an Inventory field that roots a
+ *  multi-hop source path. */
+UCLASS(Hidden, hidedropdown)
+class UWidgetConnectionMapperTestViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	int32 TestField = 0;
+
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TObjectPtr<UWidgetConnectionMapperTestNestedViewModel> Inventory;
+};
 
 /** Struct with no conversion function to bridge to it, so bindings targeting it are Unbridgeable.
  *  A struct rather than a UObject because object pin compatibility is too permissive. */
@@ -21,7 +49,7 @@ struct FWidgetConnectionMapperTestExoticStruct
  *  mismatched but has a real conversion function (Fixable); ExoticDestination is mismatched with
  *  no conversion function anywhere (Unbridgeable); ReadOnlyIntDestination is type-compatible but
  *  BlueprintReadOnly, which IsBindingValid rejects outright regardless of type (Unknown). */
-UCLASS()
+UCLASS(Hidden, hidedropdown)
 class UWidgetConnectionMapperTestWidget : public UUserWidget
 {
 	GENERATED_BODY()

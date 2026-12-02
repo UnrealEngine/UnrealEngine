@@ -9,7 +9,7 @@
 #include "Math/Color.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
-#include "WidgetDescriptionTypes.h"
+#include "WidgetBlueprintDescriptionTypes.h"
 
 class UWidget;
 class UWidgetBlueprint;

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 
 #include "WidgetConnectionMapper.h"
-#include "WidgetStaticAnalysisTypes.h"
+#include "WidgetBlueprintAnalysisTypes.h"
 
 namespace UE::WidgetAnalysis
 {

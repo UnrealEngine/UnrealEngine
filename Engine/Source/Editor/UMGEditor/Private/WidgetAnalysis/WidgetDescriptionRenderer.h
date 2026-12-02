@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "WidgetDescriptionTypes.h"
+#include "WidgetBlueprintDescriptionTypes.h"
 
 class UWidget;
 class UWidgetBlueprint;

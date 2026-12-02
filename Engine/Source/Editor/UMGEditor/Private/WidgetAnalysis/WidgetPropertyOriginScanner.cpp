@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WidgetPropertyOriginScanner.h"
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 #include "WidgetPropertyReflectionUtils.h"
-#include "WidgetStaticAnalysisTypes.h"
+#include "WidgetBlueprintAnalysisTypes.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"

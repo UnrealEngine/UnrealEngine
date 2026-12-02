@@ -2,9 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetStaticAnalysisToolset.h"
-#include "WidgetStaticAnalysisSchemaTestFixtures.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+#include "WidgetAnalysisTestFixtures.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -12,16 +13,15 @@
 #include "Components/VerticalBox.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
-#include "MVVMViewModelBase.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 
 // Shell-level caps, ScopeFilter, and null-argument errors.
 
 BEGIN_DEFINE_SPEC(
-	FWidgetStaticAnalysisToolsetTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.Shell",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	FWidgetAnalysisToolsTest,
+	"Editor.UMG.WidgetBlueprint.Analysis.Tools",
+	UE::UMGEditor::Tests::Flags)
 
 UWidgetBlueprint* TestBP = nullptr;
 int32 TestCounter = 0;
@@ -35,11 +35,11 @@ void BuildTextBlockTree(int32 NumChildren);
  *  tests without needing a Blueprint compile or disk save. */
 void BuildDelegateFixtureTree(int32 NumChildren);
 
-END_DEFINE_SPEC(FWidgetStaticAnalysisToolsetTest)
+END_DEFINE_SPEC(FWidgetAnalysisToolsTest)
 
-void FWidgetStaticAnalysisToolsetTest::BuildTextBlockTree(int32 NumChildren)
+void FWidgetAnalysisToolsTest::BuildTextBlockTree(int32 NumChildren)
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ShellCap_"), TestCounter);
+	TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ShellCap_"), TestCounter);
 
 	UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
 	TestBP->WidgetTree->RootWidget = Stack;
@@ -52,9 +52,9 @@ void FWidgetStaticAnalysisToolsetTest::BuildTextBlockTree(int32 NumChildren)
 	}
 }
 
-void FWidgetStaticAnalysisToolsetTest::BuildDelegateFixtureTree(int32 NumChildren)
+void FWidgetAnalysisToolsTest::BuildDelegateFixtureTree(int32 NumChildren)
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ShellCap_"), TestCounter);
+	TestBP = UE::UMGEditor::Tests::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ShellCap_"), TestCounter);
 
 	UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
 	TestBP->WidgetTree->RootWidget = Stack;
@@ -67,16 +67,16 @@ void FWidgetStaticAnalysisToolsetTest::BuildDelegateFixtureTree(int32 NumChildre
 	}
 }
 
-void FWidgetStaticAnalysisToolsetTest::Define()
+void FWidgetAnalysisToolsTest::Define()
 {
 	BeforeEach([this]()
 	{
-		WidgetStaticAnalysisSchemaTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 	AfterEach([this]()
 	{
 		TestBP = nullptr;
-		WidgetStaticAnalysisSchemaTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	Describe("TraceWidgetPropertyOverrides: large trees are returned whole; also proves PropertyNameFilter reaches FWidgetPropertyOriginScanner", [this]()
@@ -84,7 +84,7 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 		It("501 traced rows: every Chains row is returned and AvailablePropertyCount matches", [this]()
 		{
 			BuildTextBlockTree(501);
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(TestBP, TEXT("Text"));
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(TestBP, TEXT("Text"));
 			TestEqual(TEXT("Chains.Num()"), Result.Chains.Num(), 501);
 			TestEqual(TEXT("AvailablePropertyCount"), Result.AvailablePropertyCount, 501);
 		});
@@ -95,7 +95,7 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 		It("501 connections: every row is returned and AvailableConnectionCount matches", [this]()
 		{
 			BuildDelegateFixtureTree(501);
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 			TestEqual(TEXT("Connections.Num()"), Result.Connections.Num(), 501);
 			TestEqual(TEXT("AvailableConnectionCount"), Result.AvailableConnectionCount, 501);
 		});
@@ -106,7 +106,7 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 			BuildDelegateFixtureTree(NumConnections);
 
 			const double StartSeconds = FPlatformTime::Seconds();
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP);
 			const double ElapsedSeconds = FPlatformTime::Seconds() - StartSeconds;
 
 			FString Exported;
@@ -122,9 +122,9 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 		{
 			BuildDelegateFixtureTree(3);
 			TestEqual(TEXT("\"Delegate\" keeps all three rows"),
-				UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP, TEXT("Delegate")).Connections.Num(), 3);
+				UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP, TEXT("Delegate")).Connections.Num(), 3);
 			TestEqual(TEXT("\"VM\" matches no rows"),
-				UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP, TEXT("VM")).Connections.Num(), 0);
+				UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(TestBP, TEXT("VM")).Connections.Num(), 0);
 		});
 	});
 
@@ -135,7 +135,7 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 			for (const TCHAR* Name : { TEXT("DescribeWidget"), TEXT("GetWidgetTreeDepth"), TEXT("TraceWidgetPropertyOverrides"),
 				TEXT("GetWidgetConnectionMap"), TEXT("GetViewModelConnectionMap") })
 			{
-				const UFunction* Function = UWidgetStaticAnalysisToolset::StaticClass()->FindFunctionByName(Name);
+				const UFunction* Function = UWidgetBlueprintEditorSubsystem::StaticClass()->FindFunctionByName(Name);
 				TestTrue(FString::Printf(TEXT("%s is PythonCallable"), Name), Function && Function->HasMetaData(TEXT("PythonCallable")));
 			}
 		});
@@ -146,22 +146,17 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 		It("TraceWidgetPropertyOverrides(nullptr) returns a default-constructed result", [this]()
 		{
 			// No AddExpectedError needed; RaiseScriptError needs a Blueprint VM frame.
-			const FWidgetPropertyOverrideResult Result = UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(nullptr);
+			const FWidgetPropertyOverrideResult Result = UWidgetBlueprintEditorSubsystem::Get()->TraceWidgetPropertyOverrides(nullptr);
 			TestEqual(TEXT("no Chains"), Result.Chains.Num(), 0);
 			TestEqual(TEXT("no Winners"), Result.Winners.Num(), 0);
 		});
 
 		It("GetWidgetConnectionMap(nullptr) returns a default-constructed result", [this]()
 		{
-			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(nullptr);
+			const FWidgetConnectionMapResult Result = UWidgetBlueprintEditorSubsystem::Get()->GetWidgetConnectionMap(nullptr);
 			TestEqual(TEXT("no Connections"), Result.Connections.Num(), 0);
 		});
 
-		It("GetViewModelConnectionMap(nullptr) returns a default-constructed result", [this]()
-		{
-			const FViewModelConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(nullptr));
-			TestEqual(TEXT("no Widgets"), Result.Widgets.Num(), 0);
-		});
 	});
 }
 

@@ -23,10 +23,10 @@
 #include "Types/MVVMFieldVariant.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 #include "WidgetBlueprint.h"
 #include "WidgetMVVMBindingUtils.h"
-#include "WidgetStaticAnalysisTypes.h"
+#include "WidgetBlueprintAnalysisTypes.h"
 
 namespace UE::WidgetAnalysis::MVVM
 {
@@ -226,9 +226,9 @@ namespace
 				Entry.TargetVariable = Resolved.bIsWidget ? FString() : Resolved.HandlerName.ToString();
 				Entry.DeclaredIn = TEXT("MVVM View");
 
-				if (!Binding.bEnabled)
+				if (!Binding.bEnabled || !Binding.bCompile)
 				{
-					// Disabled takes priority over misconfiguration.
+					// A binding that never runs takes priority over misconfiguration.
 					Entry.Status = EWidgetConnectionStatus::Unconnected;
 				}
 				else
@@ -427,8 +427,8 @@ namespace
 			Origin.WidgetName = Resolved.WidgetName;
 			Origin.PropertyName = PropertyName;
 			Origin.Source = EWidgetPropertyAssignmentSource::MVVMBinding;
-			// Disabled never pushes a value; enabled can't be confirmed statically.
-			Origin.ApplicationStatus = Binding.bEnabled ? EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed : EWidgetPropertyApplicationStatus::KnownNotApplied;
+			// A disabled or uncompiled binding never pushes a value; any other can't be confirmed statically.
+			Origin.ApplicationStatus = Binding.bEnabled && Binding.bCompile ? EWidgetPropertyApplicationStatus::DeclaredButUnconfirmed : EWidgetPropertyApplicationStatus::KnownNotApplied;
 			Origin.SourceDetail = FString::Printf(TEXT("Widget=%s; MVVM binding from ViewModel=%s"),
 				*Resolved.WidgetName.ToString(), *FString::Join(SourceNames, TEXT(", ")));
 		}
@@ -444,8 +444,8 @@ namespace
 
 		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
 		{
-			// A disabled binding never pushes a value.
-			if (!Binding.bEnabled)
+			// A disabled or uncompiled binding never pushes a value.
+			if (!Binding.bEnabled || !Binding.bCompile)
 			{
 				continue;
 			}

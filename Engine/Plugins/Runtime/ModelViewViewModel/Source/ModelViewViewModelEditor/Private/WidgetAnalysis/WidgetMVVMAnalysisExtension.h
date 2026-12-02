@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "WidgetAnalysisExtensions.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
 
 namespace UE::WidgetAnalysis::MVVM
 {

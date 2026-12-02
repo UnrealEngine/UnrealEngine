@@ -1,20 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WidgetStaticAnalysisToolset.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Blueprint.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "MVVMViewModelBase.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetComposedColorResolver.h"
 #include "WidgetConnectionMapper.h"
 #include "WidgetDescriptionRenderer.h"
 #include "WidgetPropertyOriginScanner.h"
 #include "WidgetPropertyTracer.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogWidgetStaticAnalysisToolset, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogWidgetBlueprintAnalysis, Log, All);
 
 namespace
 {
@@ -39,7 +37,7 @@ namespace
 	}
 }
 
-FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWidgetBlueprint* WidgetBlueprint,
+FWidgetDescriptionResult UWidgetBlueprintEditorSubsystem::DescribeWidget(const UWidgetBlueprint* WidgetBlueprint,
 	const UWidget* StartWidget, int32 MaxDepth, const FString& PropertyNameFilter, bool bSkipDefaultValues,
 	bool bIncludeFullDescription, bool bIncludeComposedColors)
 {
@@ -63,7 +61,7 @@ FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWid
 
 	if (MaxDepth < -1)
 	{
-		UE_LOGF(LogWidgetStaticAnalysisToolset, Warning, "DescribeWidget: MaxDepth %d clamped to -1 (no limit).", MaxDepth);
+		UE_LOGF(LogWidgetBlueprintAnalysis, Warning, "DescribeWidget: MaxDepth %d clamped to -1 (no limit).", MaxDepth);
 		MaxDepth = -1;
 	}
 
@@ -82,7 +80,7 @@ FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWid
 	return Result;
 }
 
-int32 UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget)
+int32 UWidgetBlueprintEditorSubsystem::GetWidgetTreeDepth(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget)
 {
 	if (!WidgetBlueprint)
 	{
@@ -281,7 +279,7 @@ namespace
 	}
 }
 
-FWidgetPropertyOverrideResult UWidgetStaticAnalysisToolset::TraceWidgetPropertyOverrides(
+FWidgetPropertyOverrideResult UWidgetBlueprintEditorSubsystem::TraceWidgetPropertyOverrides(
 	const UWidgetBlueprint* WidgetBlueprint, const FString& PropertyNameFilter, const FString& WidgetNameFilter)
 {
 	if (!WidgetBlueprint)
@@ -508,7 +506,7 @@ namespace
 	}
 }
 
-FWidgetConnectionMapResult UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(const UWidgetBlueprint* WidgetBlueprint, const FString& ScopeFilter)
+FWidgetConnectionMapResult UWidgetBlueprintEditorSubsystem::GetWidgetConnectionMap(const UWidgetBlueprint* WidgetBlueprint, const FString& ScopeFilter)
 {
 	if (!WidgetBlueprint)
 	{
@@ -523,7 +521,7 @@ FWidgetConnectionMapResult UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(
 	return Result;
 }
 
-FViewModelConnectionMapResult UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase> ViewModelClass, const FString& ScopeFilter)
+FViewModelConnectionMapResult UWidgetBlueprintEditorSubsystem::GetViewModelConnectionMap(TSubclassOf<UObject> ViewModelClass, const FString& ScopeFilter)
 {
 	if (!ViewModelClass)
 	{

@@ -2,18 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "WidgetAnalysisExtensions.h"
-#include "WidgetConnectionMapper.h"
-#include "WidgetStaticAnalysisSchemaTestFlags.h"
-#include "WidgetStaticAnalysisTypes.h"
+#include "WidgetBlueprintAnalysisExtensions.h"
+#include "WidgetAnalysis/WidgetConnectionMapper.h"
+#include "UMGEditorTestFlags.h"
+#include "WidgetAnalysisTestUtils.h"
+#include "WidgetBlueprintAnalysisTypes.h"
 
 #include "Misc/AutomationTest.h"
 #include "UObject/Object.h"
 
 BEGIN_DEFINE_SPEC(
 	FWidgetAnalysisExtensionsTest,
-	"AIAssistant.Toolsets.WidgetStaticAnalysisToolset.AnalysisExtensions",
-	WidgetStaticAnalysisSchemaTest::Flags)
+	"Editor.UMG.WidgetBlueprint.Analysis.AnalysisExtensions",
+	UE::UMGEditor::Tests::Flags)
 
 TArray<UE::WidgetAnalysis::FAnalysisExtensionHandle> Handles;
 

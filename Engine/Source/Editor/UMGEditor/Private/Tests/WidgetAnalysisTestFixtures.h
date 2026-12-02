@@ -4,12 +4,11 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/UserWidgetVariantResolver.h"
-#include "MVVMViewModelBase.h"
-#include "WidgetStaticAnalysisSchemaTestFixtures.generated.h"
+#include "WidgetAnalysisTestFixtures.generated.h"
 
 /** Test-only concrete UUserWidget subclass (UUserWidget itself is abstract). Used to exercise the
  *  no-Blueprint-origin case, since it has a null ClassGeneratedBy. */
-UCLASS()
+UCLASS(Hidden, hidedropdown)
 class UWidgetStaticAnalysisTestNativeUserWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -22,36 +21,9 @@ public:
 	void RegisterSelfReference(UWidgetStaticAnalysisTestNativeUserWidget* SelfReference) {}
 };
 
-/** Test-only ViewModel used as the second hop of a multi-hop source path ("Inventory.Count"), so
- *  unconnected-detection tests can assert on how the *root* of such a path is classified. */
-UCLASS()
-class UWidgetConnectionMapperTestNestedViewModel : public UMVVMViewModelBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
-	int32 Count = 0;
-};
-
-/** Test-only ViewModel with a known FieldNotify property and an Inventory field that roots a
- *  multi-hop source path. */
-UCLASS()
-class UWidgetConnectionMapperTestViewModel : public UMVVMViewModelBase
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
-	int32 TestField = 0;
-
-	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
-	TObjectPtr<UWidgetConnectionMapperTestNestedViewModel> Inventory;
-};
-
 /** Test-only IUserWidgetVariantResolver widget, used as the base class for variant-resolver
  *  detection tests. */
-UCLASS()
+UCLASS(Hidden, hidedropdown)
 class UWidgetPropertyTracerTestVariantBaseWidget : public UUserWidget, public IUserWidgetVariantResolver
 {
 	GENERATED_BODY()
@@ -62,7 +34,7 @@ public:
 };
 
 /** A variant substitute for UWidgetPropertyTracerTestVariantBaseWidget with a differing Caption class default. */
-UCLASS()
+UCLASS(Hidden, hidedropdown)
 class UWidgetPropertyTracerTestVariantAltWidget : public UWidgetPropertyTracerTestVariantBaseWidget
 {
 	GENERATED_BODY()

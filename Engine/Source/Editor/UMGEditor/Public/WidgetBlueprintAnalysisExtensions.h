@@ -63,13 +63,13 @@ namespace UE::WidgetAnalysis
 		}
 	};
 
-	FAnalysisExtensionHandle RegisterAnalysisExtension(FAnalysisExtension Extension);
+	UE_INTERNAL UMGEDITOR_API FAnalysisExtensionHandle RegisterAnalysisExtension(FAnalysisExtension Extension);
 
 	/** No-op for an unset or already-removed handle. */
-	void UnregisterAnalysisExtension(FAnalysisExtensionHandle Handle);
+	UE_INTERNAL UMGEDITOR_API void UnregisterAnalysisExtension(FAnalysisExtensionHandle Handle);
 
 	/** Every connection on WidgetBlueprint, the extensions' included, as GetWidgetConnectionMap lists them before filtering and sorting. */
-	[[nodiscard]] TArray<FWidgetConnectionEntry> MapConnections(const UWidgetBlueprint& WidgetBlueprint);
+	[[nodiscard]] UE_INTERNAL UMGEDITOR_API TArray<FWidgetConnectionEntry> MapConnections(const UWidgetBlueprint& WidgetBlueprint);
 
 	namespace Private
 	{

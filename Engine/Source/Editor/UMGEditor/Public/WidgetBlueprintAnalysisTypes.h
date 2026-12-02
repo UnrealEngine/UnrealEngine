@@ -7,7 +7,7 @@
 #include "CoreTypes.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
-#include "WidgetStaticAnalysisTypes.generated.h"
+#include "WidgetBlueprintAnalysisTypes.generated.h"
 
 // TraceWidgetPropertyOverrides types
 
@@ -48,7 +48,7 @@ enum class EWidgetPropertyOverrideFlagKind : uint8
 };
 
 /** One write location for one traced property; one Chains row. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetPropertyOverrideEntry
 {
 	GENERATED_BODY()
@@ -78,7 +78,7 @@ struct FWidgetPropertyOverrideEntry
 };
 
 /** The write TraceWidgetPropertyOverrides believes wins, one row per traced (widget, property) pair. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetPropertyWinner
 {
 	GENERATED_BODY()
@@ -107,7 +107,7 @@ struct FWidgetPropertyWinner
 };
 
 /** One Redundant or Conflict observation about a traced property's write chain. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetPropertyOverrideFlag
 {
 	GENERATED_BODY()
@@ -133,7 +133,7 @@ struct FWidgetPropertyOverrideFlag
 };
 
 /** Return value of TraceWidgetPropertyOverrides. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetPropertyOverrideResult
 {
 	GENERATED_BODY()
@@ -185,7 +185,7 @@ enum class EWidgetConnectionFixability : uint8
 };
 
 /** One row of a widget's or ViewModel's connection map: a binding, event, or delegate. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetConnectionEntry
 {
 	GENERATED_BODY()
@@ -231,7 +231,7 @@ struct FWidgetConnectionEntry
 };
 
 /** Return value of GetWidgetConnectionMap. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetConnectionMapResult
 {
 	GENERATED_BODY()
@@ -257,7 +257,7 @@ struct FWidgetConnectionMapResult
 
 /** One Widget Blueprint's own connections to the queried ViewModel, narrowed to just its
  *  VMFieldBinding rows for that ViewModel. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FViewModelWidgetConnections
 {
 	GENERATED_BODY()
@@ -281,7 +281,7 @@ struct FViewModelWidgetConnections
 };
 
 /** Return value of GetViewModelConnectionMap. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FViewModelConnectionMapResult
 {
 	GENERATED_BODY()
