@@ -107,7 +107,7 @@ enum class EGuidFormats
 };
 
 /**
- * Implements a globally unique identifier.
+ * Implements a globally unique identifier, also known as a universally unique identifier (UUID, RFC 9562).
  */
 struct FGuid
 {
@@ -396,11 +396,28 @@ public:
 public:
 
 	/**
-	 * Returns a new GUID.
+	 * Returns a new universally unique identifier. Thread-safe. Its UUID version may vary; use NewGuidFromRandom() or
+	 * NewGuidFromTimeAndRandom() when the version matters. For random data, use FPlatformMisc::GetFastRandomBytes() or
+	 * FPlatformMisc::GetSecureRandomBytes().
 	 *
-	 * @return A new GUID.
+	 * @return A new GUID, never an invalid one.
 	 */
 	static CORE_API FGuid NewGuid();
+
+	/**
+	 * Returns a new GUID made from random data (UUID version 4, RFC 9562 § 5.4). Thread-safe.
+	 * For random data, use FPlatformMisc::GetFastRandomBytes() or FPlatformMisc::GetSecureRandomBytes() directly.
+	 */
+	[[nodiscard]] AUTORTFM_OPEN static CORE_API FGuid NewGuidFromRandom();
+
+	/**
+	 * Returns a new GUID made from the current time and random data (UUID version 7, RFC 9562 § 5.7). Thread-safe.
+	 * operator< and the hex formats of ToString() order GUIDs from one process by creation. GUIDs from different processes sort
+	 * approximately by creation time.
+	 * Returns an invalid GUID if the clock cannot be read or is set before 1970.
+	 */
+	[[nodiscard]] AUTORTFM_OPEN static CORE_API FGuid NewGuidFromTimeAndRandom();
+
 	/**
 	 * Create a guid by hashing the given path; this guid will be deterministic when called in multiple cook processes
 	 * and will thus avoid cook indeterminism caused by FGuid::NewGuid. ObjectPath and Seed must be deterministic.

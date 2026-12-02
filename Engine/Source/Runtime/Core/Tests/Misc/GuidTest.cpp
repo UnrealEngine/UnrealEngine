@@ -3,9 +3,13 @@
 #if WITH_LOW_LEVEL_TESTS
 
 #include "CoreTypes.h"
+#include "Async/ParallelFor.h"
+#include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CString.h"
 #include "Misc/Guid.h"
 #include "Misc/SecureHash.h"
 #include "Hash/Blake3.h"
@@ -543,4 +547,88 @@ TEST_CASE("System::Core::Misc::Guid::Conversions", "[Core][Guid][ApplicationCont
 	CHECK(FGuid::NewGuidFromHash(FBlake3::HashBuffer(HashedText, sizeof(HashedText) - 1)) == FromHash);
 	CHECK(FGuid::NewGuidFromHash(FBlake3::HashBuffer(HashedText, sizeof(HashedText) - 2)) != FromHash);
 }
+
+TEST_CASE("System::Core::Misc::GuidGeneration::NewGuidFromRandom", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
+{
+	const FGuid First = FGuid::NewGuidFromRandom();
+	const FGuid Second = FGuid::NewGuidFromRandom();
+	CHECK(First != Second);
+	for (const FGuid& Guid : { First, Second })
+	{
+		const FString Text = Guid.ToString(EGuidFormats::DigitsWithHyphensLower);
+		CHECK(Text[14] == TEXT('4'));
+		CHECK(FCString::Strchr(TEXT("89ab"), Text[19]) != nullptr);
+	}
+}
+
+TEST_CASE("System::Core::Misc::GuidGeneration::NewGuidFromTimeAndRandom", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
+{
+	// The timestamp counts 1/4096ths of a millisecond. A and the high half of B hold the milliseconds, and the low 12 bits of B the fraction.
+	auto GetTimestamp = [](const FGuid& Guid)
+	{
+		return (static_cast<int64>(Guid.A) << 28) | (static_cast<int64>(Guid.B >> 16) << 12) | (Guid.B & 0xfff);
+	};
+	auto ReadClock = []
+	{
+		constexpr int64 NanosecondsPerMillisecond = 1'000'000;
+		const int64 Nanoseconds = FPlatformTime::UnixTimeNanoseconds();
+		return ((Nanoseconds / NanosecondsPerMillisecond) << 12) | ((Nanoseconds % NanosecondsPerMillisecond) * 4096 / NanosecondsPerMillisecond);
+	};
+
+	// The timestamp is at least the clock reading before the call, and at most the later of the clock reading after it and one step past
+	// the previous GUID's timestamp.
+	const int64 Previous = GetTimestamp(FGuid::NewGuidFromTimeAndRandom());
+	const int64 Before = ReadClock();
+	const FGuid Guid = FGuid::NewGuidFromTimeAndRandom();
+	const int64 After = ReadClock();
+
+	CHECK(Guid.IsValid());
+	CHECK(((Guid.B >> 12) & 0xf) == 7);
+	CHECK((Guid.C >> 30) == 0b10);
+
+	const int64 Timestamp = GetTimestamp(Guid);
+	// A clock that steps back between the two readings, such as an estimated UTC clock rebasing, gives no lower bound.
+	if (After >= Before)
+	{
+		CHECK(Timestamp >= Before);
+	}
+	CHECK(Timestamp <= FMath::Max(After, Previous + 1));
+
+	const FString Text = Guid.ToString(EGuidFormats::DigitsWithHyphensLower);
+	CHECK(Text[14] == TEXT('7'));
+	CHECK(FCString::Strchr(TEXT("89ab"), Text[19]) != nullptr);
+}
+
+TEST_CASE("System::Core::Misc::GuidGeneration::NewGuidFromTimeAndRandomOrder", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
+{
+	// Each worker makes enough GUIDs that many share a clock reading.
+	constexpr int32 NumWorkers = 4;
+	constexpr int32 NumPerWorker = 10'000;
+	TArray<FGuid> Guids[NumWorkers];
+	ParallelFor(NumWorkers, [&Guids](int32 Worker)
+	{
+		Guids[Worker].Reserve(NumPerWorker);
+		for (int32 Index = 0; Index < NumPerWorker; ++Index)
+		{
+			Guids[Worker].Add(FGuid::NewGuidFromTimeAndRandom());
+		}
+	});
+
+	TSet<FGuid> Unique;
+	for (const TArray<FGuid>& WorkerGuids : Guids)
+	{
+		bool bOrdered = true;
+		bool bValid = WorkerGuids.Num() == 0 || WorkerGuids[0].IsValid();
+		for (int32 Index = 1; Index < WorkerGuids.Num(); ++Index)
+		{
+			bOrdered &= WorkerGuids[Index - 1] < WorkerGuids[Index];
+			bValid &= WorkerGuids[Index].IsValid();
+		}
+		CHECK(bOrdered);
+		CHECK(bValid);
+		Unique.Append(WorkerGuids);
+	}
+	CHECK(Unique.Num() == NumWorkers * NumPerWorker);
+}
+
 #endif // WITH_LOW_LEVEL_TESTS
