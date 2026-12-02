@@ -13,10 +13,14 @@
 #include "LoreSourceControlTasks.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Compression/CompressedBuffer.h"
+#include "Compression/OodleDataCompression.h"
 #include "Containers/StringView.h"
 #include "Delegates/Delegate.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
+#include "Memory/CompositeBuffer.h"
+#include "Memory/SharedBuffer.h"
 #include "ISourceControlModule.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -168,6 +172,8 @@ static TMap<FString, TSet<FString>> SubmittableChanges;									// The set of su
 static TMap<FString, TSet<FString>> DirectoryChanges;									// The set of directory changes.
 static TMap<FString, TMap<FString, FLoreSourceControlBranchRef>> Branches;				// The branches.
 static TMap<FString, TMap<FString, FLoreSourceControlSnapshotRef>> Revisions;			// The revisions.
+
+static TMap<FString, FCompressedBuffer> InvokeEvents;									// The forwarded events of invoked methods whose output never changes, null terminated and compressed as one block, keyed on repository root, method and arguments.
 
 } // namespace LoreSourceControlCached
 
@@ -8150,16 +8156,16 @@ bool RunInvoke(
 		return GetNumber(InField) != 0.0;
 	};
 
-	// Runs one library call, forwarding its events to the handler.
+	// Runs one library call, forwarding its events to the given handler.
 	// The cached events are applied whether the call succeeded or not.
-	const auto InvokeResult = [&](const FLoreGlobalArgs& InGlobals, const auto& InCallArgs, auto InFunction)
+	const auto InvokeResult = [&](const FOnEvent& InEventHandler, const FLoreGlobalArgs& InGlobals, const auto& InCallArgs, auto InFunction)
 	{
 		FIncidentalCaches Caches;
 
 		const FString& CorrelationId = FScopedCall::CorrelationId();
 		const auto Handler = [&](FLoreEventView Event, uint64 UserContext)
 		{
-			ForwardInvokeEvent(Event, InHandler, CorrelationId, Caches);
+			ForwardInvokeEvent(Event, InEventHandler, CorrelationId, Caches);
 		};
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
@@ -8174,13 +8180,83 @@ bool RunInvoke(
 	// Runs one library call and folds its result into the outputs.
 	const auto Invoke = [&](const FLoreGlobalArgs& InGlobals, const auto& InCallArgs, auto InFunction)
 	{
-		FLoreResult Result = InvokeResult(InGlobals, InCallArgs, InFunction);
+		FLoreResult Result = InvokeResult(InHandler, InGlobals, InCallArgs, InFunction);
 
 		OutMessages.Append(MoveTemp(Result.Messages));
 		OutWarnings.Append(MoveTemp(Result.Warnings));
 		OutErrors.Append(MoveTemp(Result.Errors));
 
 		return Result.IsSuccess();
+	};
+
+	// Runs one library call whose output never changes, replaying its events once cached.
+	// Only clean results are cached, as a warning can stand for a degraded one (e.g. unreadable revision metadata).
+	const auto InvokeCached = [&InHandler, &InvokeResult, &OutMessages, &OutWarnings, &OutErrors](const FString& InCacheKey, const FLoreGlobalArgs& InGlobals, const auto& InCallArgs, auto InFunction)
+	{
+		FCompressedBuffer CachedEvents;
+
+		// Check if there are cached events for this call.
+		LoreSourceControlCached::Lock.Lock();
+		{
+			if (const FCompressedBuffer* Events = LoreSourceControlCached::InvokeEvents.Find(InCacheKey))
+			{
+				CachedEvents = *Events;
+			}
+		}
+		LoreSourceControlCached::Lock.Unlock();
+
+		if (CachedEvents)
+		{
+			// If decompression fails, the call is repeated below.
+			const FSharedBuffer Events = CachedEvents.Decompress();
+			if (ensure(Events))
+			{
+				const TCHAR* const End = StaticCast<const TCHAR*>(Events.GetData()) + Events.GetSize() / sizeof(TCHAR);
+				for (const TCHAR* Event = StaticCast<const TCHAR*>(Events.GetData()); Event < End; Event += FCString::Strlen(Event) + 1)
+				{
+					InHandler.ExecuteIfBound(FScopedCall::CorrelationId(), TEXT("lore:event"), FString(Event));
+				}
+				return true;
+			}
+		}
+
+		{
+			// Route the request to the Lore library.
+			TArray<TCHAR> RecordedEvents;
+
+			const FOnEvent RecordingHandler = FOnEvent::CreateLambda(
+				[&InHandler, &RecordedEvents](const FString& InEventCorrelationId, const FString& InEventType, const FString& InEventData)
+				{
+					RecordedEvents.Append(*InEventData, InEventData.Len() + 1);
+
+					InHandler.ExecuteIfBound(InEventCorrelationId, InEventType, InEventData);
+				}
+			);
+
+			FLoreResult Result = InvokeResult(RecordingHandler, InGlobals, InCallArgs, InFunction);
+
+			if (Result.IsSuccess() && Result.Messages.IsEmpty() && Result.Warnings.IsEmpty() && Result.Errors.IsEmpty())
+			{
+				const FCompressedBuffer Compressed = FCompressedBuffer::Compress(MakeSharedBufferFromArray(MoveTemp(RecordedEvents)), ECompressedBufferCompressor::Kraken, ECompressedBufferCompressionLevel::Fast);
+				if (Compressed)
+				{
+					// Compress returns a view into a worst case sized allocation, which the cache would otherwise keep alive.
+					FCompressedBuffer Fitted = FCompressedBuffer::FromCompressed(FSharedBuffer::Clone(Compressed.GetCompressed().ToShared()));
+
+					LoreSourceControlCached::Lock.Lock();
+					{
+						LoreSourceControlCached::InvokeEvents.Add(InCacheKey, MoveTemp(Fitted));
+					}
+					LoreSourceControlCached::Lock.Unlock();
+				}
+			}
+
+			OutMessages.Append(MoveTemp(Result.Messages));
+			OutWarnings.Append(MoveTemp(Result.Warnings));
+			OutErrors.Append(MoveTemp(Result.Errors));
+
+			return Result.IsSuccess();
+		}
 	};
 
 #if 1
@@ -8248,10 +8324,25 @@ bool RunInvoke(
 
 		const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
 
-		FLoreRevisionInfoArgs Args{};
-		Args.SetRevision(GetString(TEXT("revision")));
+		const FString Revision = GetString(TEXT("revision"));
 
-		return Invoke(Globals, Args, &LoreCore::LoreRevisionInfo);
+		FLoreRevisionInfoArgs Args{};
+		Args.SetRevision(Revision);
+
+		if (Revision.Len() == 0)
+		{
+			// Cannot be cached.
+			return Invoke(Globals, Args, &LoreCore::LoreRevisionInfo);		
+		}
+		else
+		{
+			ensureMsgf(Revision.Len() == 64, TEXT("Revision '%s' is not a hash signature."), *Revision);
+			ensureMsgf(Revision.Find(TEXT("@")) == INDEX_NONE, TEXT("Revision '%s' is not a hash signature."), *Revision);
+		
+			const FString CacheKey = FString::Printf(TEXT("%s|lore_revision_info|%s"), *InRepositoryRoot, *Revision);
+
+			return InvokeCached(CacheKey, Globals, Args, &LoreCore::LoreRevisionInfo);
+		}
 	}
 	if (InMethod == TEXT("lore_revision_history"))
 	{
@@ -8262,15 +8353,34 @@ bool RunInvoke(
 			.SetLocal(GetFlag(TEXT("local")))
 			.SetRemote(GetFlag(TEXT("remote")));
 
+		const FString Revision = GetString(TEXT("revision"));
+		const FString Branch = GetString(TEXT("branch"));
+		const uint64 Date = GetUnsigned(TEXT("date"));
+		const uint32 Length = StaticCast<uint32>(FMath::Min<uint64>(GetUnsigned(TEXT("length")), MAX_uint32));
+		const bool bOnlyBranch = GetFlag(TEXT("only_branch"));
+
 		FLoreRevisionHistoryArgs Args{};
 		Args
-			.SetRevision(GetString(TEXT("revision")))
-			.SetBranch(GetString(TEXT("branch")))
-			.SetDate(GetUnsigned(TEXT("date")))
-			.SetLength(StaticCast<uint32>(FMath::Min<uint64>(GetUnsigned(TEXT("length")), MAX_uint32)))
-			.SetOnlyBranch(GetFlag(TEXT("only_branch")));
+			.SetRevision(Revision)
+			.SetBranch(Branch)
+			.SetDate(Date)
+			.SetLength(Length)
+			.SetOnlyBranch(bOnlyBranch);
 
-		return Invoke(Globals, Args, &LoreCore::LoreRevisionHistory);
+		if (Revision.Len() == 0 || Branch.Len() > 0)
+		{
+			// Cannot be cached.
+			return Invoke(Globals, Args, &LoreCore::LoreRevisionHistory);
+		}
+		else
+		{
+			ensureMsgf(Revision.Len() == 64, TEXT("Revision '%s' is not a hash signature."), *Revision);
+			ensureMsgf(Revision.Find(TEXT("@")) == INDEX_NONE, TEXT("Revision '%s' is not a hash signature."), *Revision);		
+		
+			const FString CacheKey = FString::Printf(TEXT("%s|lore_revision_history|%s|%llu|%u|%d"), *InRepositoryRoot, *Revision, Date, Length, bOnlyBranch ? 1 : 0);
+
+			return InvokeCached(CacheKey, Globals, Args, &LoreCore::LoreRevisionHistory);		
+		}
 	}
 	if (InMethod == TEXT("lore_auth_user_info") || InMethod == TEXT("lore_auth_local_user_info"))
 	{
@@ -8301,7 +8411,7 @@ bool RunInvoke(
 		// Same fallback as RunAuthUserInfo and RunAuthLoginInteractive when the server has no authentication configured.
 		const auto InvokeAuth = [&](const auto& InCallArgs, auto InFunction)
 		{
-			FLoreResult Result = InvokeResult(Globals, InCallArgs, InFunction);
+			FLoreResult Result = InvokeResult(InHandler, Globals, InCallArgs, InFunction);
 
 			OutMessages.Append(MoveTemp(Result.Messages));
 			OutWarnings.Append(MoveTemp(Result.Warnings));
@@ -8544,6 +8654,7 @@ void Reset()
 	DirectoryChanges.Empty();
 	Branches.Empty();
 	Revisions.Empty();
+	InvokeEvents.Empty();
 }
 
 void SetLocalRewound(const FString& InRepositoryRoot, bool bRewound)
