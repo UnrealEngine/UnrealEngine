@@ -4,6 +4,7 @@
 #include "Misc/VersePathBlob.h"
 
 #include "Algo/Transform.h"
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/PagedArray.h"
@@ -14,7 +15,6 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TVariant.h"
 #include "Modules/VisualizerDebuggingState.h"
 #include "Serialization/Archive.h"
@@ -1957,6 +1957,46 @@ static UE::Core::Private::FVersePathTable& GetGlobalVersePathTable()
 	return PathTable;
 }
 
+// The path table is shared by every thread, so a transaction can't roll back its reference counts. As TSharedPtr does, a
+// reference taken in the closed is taken in the open and given back if the transaction aborts.
+template<typename AcquireType>
+static UE::Core::FWeakVersePath AcquireTransactionally(const AcquireType& Acquire)
+{
+	UE::Core::FWeakVersePath Handle = UE::Core::InvalidVersePathHandle;
+	UE_AUTORTFM_OPEN
+	{
+		Handle = Acquire();
+	};
+	if (Handle && AutoRTFM::IsClosed())
+	{
+		UE_AUTORTFM_ONABORT(Handle)
+		{
+			GetGlobalVersePathTable().Release(Handle);
+		};
+	}
+	return Handle;
+}
+
+// An abort brings back the strong handle that owned the reference, so a release in the closed waits for the commit.
+static void ReleaseTransactionally(UE::Core::FWeakVersePath Handle)
+{
+	if (!Handle)
+	{
+		return;
+	}
+	if (AutoRTFM::IsClosed())
+	{
+		UE_AUTORTFM_ONCOMMIT(Handle)
+		{
+			GetGlobalVersePathTable().Release(Handle);
+		};
+	}
+	else
+	{
+		GetGlobalVersePathTable().Release(Handle);
+	}
+}
+
 template<typename CharT>
 static TUtf8StringBuilder<256> ConvertToUTF8(TStringView<CharT> View)
 {
@@ -2030,38 +2070,61 @@ static void DumpVersePathTableStats()
 
 namespace UE::Core
 {
+// The path table guards itself with a plain lock, which the closed can't take, so queries read it in the open. Transactions
+// never write the table, so these reads see only committed state and have nothing to roll back.
 FUtf8String FWeakVersePath::ToString() const
 {
-	return GetGlobalVersePathTable().ToString(*this);
+	// Open() copy-constructs the string in the closed, so an abort frees it.
+	return AutoRTFM::Open([Path = *this] { return GetGlobalVersePathTable().ToString(Path); });
 }
 
 FUtf8StringBuilderBase& FWeakVersePath::ToString(FUtf8StringBuilderBase& Builder) const
 {
+	if (AutoRTFM::IsClosed())
+	{
+		// Filling the builder from an open block would hide those writes from the transaction, so an abort couldn't undo them.
+		return Builder.Append(ToString());
+	}
 	return GetGlobalVersePathTable().ToString(*this, Builder);
 }
 
 FWeakVersePath FWeakVersePath::GetParent() const
 {
-	return GetGlobalVersePathTable().GetParent(*this);
+	FWeakVersePath Parent = InvalidVersePathHandle;
+	UE_AUTORTFM_OPEN
+	{
+		Parent = GetGlobalVersePathTable().GetParent(*this);
+	};
+	return Parent;
 }
 
 FWeakVersePath FWeakVersePath::GetNested() const
 {
-	return GetGlobalVersePathTable().GetNested(*this);
+	FWeakVersePath Nested = InvalidVersePathHandle;
+	UE_AUTORTFM_OPEN
+	{
+		Nested = GetGlobalVersePathTable().GetNested(*this);
+	};
+	return Nested;
 }
 
 FUtf8StringView FWeakVersePath::GetElementID() const
 {
-	return GetGlobalVersePathTable().GetElementID(*this);
+	FUtf8StringView ElementID;
+	UE_AUTORTFM_OPEN
+	{
+		ElementID = GetGlobalVersePathTable().GetElementID(*this);
+	};
+	return ElementID;
 }
 
 FStrongVersePath::FStrongVersePath(FWeakVersePath Weak)
-	: Handle(GetGlobalVersePathTable().AddRef(Weak))
+	: Handle(AcquireTransactionally([Weak] { return GetGlobalVersePathTable().AddRef(Weak); }))
 {
 }
 
 FStrongVersePath::FStrongVersePath(FUtf8StringView Path, FVersePathGrammar Grammar)
-	: Handle(GetGlobalVersePathTable().AddRef(Path, Grammar))
+	: Handle(AcquireTransactionally([Path, Grammar] { return GetGlobalVersePathTable().AddRef(Path, Grammar); }))
 {
 }
 
@@ -2071,7 +2134,7 @@ FStrongVersePath::FStrongVersePath(FWideStringView Path, FVersePathGrammar Gramm
 }
 
 FStrongVersePath::FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement, FVersePathGrammar Grammar)
-	: Handle(GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement, Grammar))
+	: Handle(AcquireTransactionally([Parent, Nested, TerminalElement, Grammar] { return GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement, Grammar); }))
 {
 }
 
@@ -2089,7 +2152,7 @@ FStrongVersePath& FStrongVersePath::operator =(const FStrongVersePath& Other)
 {
 	if (Handle != Other.Handle)
 	{
-		Reset(GetGlobalVersePathTable().AddRef(Other.Handle));
+		Reset(AcquireTransactionally([OtherHandle = Other.Handle] { return GetGlobalVersePathTable().AddRef(OtherHandle); }));
 	}
 	return *this;
 }
@@ -2097,7 +2160,7 @@ FStrongVersePath& FStrongVersePath::operator =(const FStrongVersePath& Other)
 void FStrongVersePath::Reset(FWeakVersePath H)
 {
 	Swap(Handle, H);
-	GetGlobalVersePathTable().Release(H);
+	ReleaseTransactionally(H);
 }
 
 FVersePathBlob::FVersePathBlob(FData Data)
