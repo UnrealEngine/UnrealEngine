@@ -92,6 +92,7 @@ namespace Cmds
 	{
 		if (!ensureMsgf(World->IsGameWorld(), TEXT("IA.AuditPersistence called for non-game world")))
 		{
+			UE_VLOG(World, LogInstancedActors, Error, TEXT("IA.AuditPersistence called for non-game world"));
 			return;
 		}
 
@@ -99,6 +100,7 @@ namespace Cmds
 		TUniquePtr<FArchive> IAMPersistenceAuditFileAr(IFileManager::Get().CreateFileWriter(*IAMPersistenceAuditFilename));
 		if (!ensureMsgf(IAMPersistenceAuditFileAr.IsValid(), TEXT("Couldn't create IAM Persistence Audit File at %s"), *IAMPersistenceAuditFilename))
 		{
+			UE_VLOG(World, LogInstancedActors, Error, TEXT("Couldn't create IAM Persistence Audit File at %s"), *IAMPersistenceAuditFilename);
 			return;
 		}
 		IAMPersistenceAuditFileAr->ArIsSaveGame = true;

@@ -569,6 +569,7 @@ void UInstancedActorsSubsystem::RemoveModifierVolume(const FInstancedActorsModif
 			FBox OldModifierVolumeBounds;
 			DebugModifierVolumeBounds.RemoveAndCopyValue(ModifierVolume, OldModifierVolumeBounds);
 			ensureMsgf(ModifierVolumeBounds.Equals(OldModifierVolumeBounds), TEXT("Instanced Actor Modifier Volume (%s) has unexpectedly changed bounds (now: %s) since initial registration (was: %s). Movable modifier volumes are not supported"), *ModifierVolume->GetReadableName(), *ModifierVolumeBounds.ToString(), *OldModifierVolumeBounds.ToString());
+			UE_CVLOG(!ModifierVolumeBounds.Equals(OldModifierVolumeBounds), this, LogInstancedActors, Error, TEXT("Instanced Actor Modifier Volume (%s) has unexpectedly changed bounds (now: %s) since initial registration (was: %s). Movable modifier volumes are not supported"), *ModifierVolume->GetReadableName(), *ModifierVolumeBounds.ToString(), *OldModifierVolumeBounds.ToString());
 #endif
 		}
 	}
@@ -1290,10 +1291,11 @@ FSharedStruct UInstancedActorsSubsystem::CompileSettingsForActorClass(TSubclassO
 		if (InstancedActorsCVars::RuntimeEnforceActorClassSettingsPresence >= 2)
 		{
 			ensureMsgf(bFoundClassSettings, TEXT("No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %s or it's super classes"), *ActorClass->GetPathName());
+			UE_VLOG(this, LogInstancedActors, Error, TEXT("No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %s or it's super classes"), *ActorClass->GetPathName());
 		}
 		else
 		{
-			UE_LOGF(LogInstancedActors, Error, "No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %ls or it's super classes", *ActorClass->GetPathName());
+			UE_VLOG_UELOGF(this, LogInstancedActors, Error, "No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %ls or it's super classes", *ActorClass->GetPathName());
 		}
 	}
 
