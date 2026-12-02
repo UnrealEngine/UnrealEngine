@@ -3593,6 +3593,10 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 		return true;
 	}
 
+	// everything below rewrites compiled data that running instances read, and Add is what waits out their concurrent tick
+	FNiagaraSystemUpdateContext UpdateCtx;
+	UpdateCtx.Add(this, true);
+
 	CurrentCompilation->Apply(Options);
 
 	// Once compile results have been set, check dependencies found during compile and evaluate whether dependency compile events should be added.
@@ -3637,6 +3641,8 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 	UpdateDITickFlags();
 	ResolveScalabilitySettings();
 	ResolveRequiresScripts();
+
+	UpdateCtx.CommitUpdate();
 
 	CurrentCompilation->ReportResults(Options);
 
