@@ -13,7 +13,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Jupiter.Common;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -143,7 +142,11 @@ namespace Jupiter.FunctionalTests.Builds
 						.UseStartup<JupiterStartup>()
 						.ConfigureTestServices(services =>
 						{
-							services.PostConfigure<AuthSettings>(auth => { auth.Policies = policies; auth.UseLegacyConfiguration = false; });
+							services.PostConfigure<AuthSettings>(auth =>
+							{
+								auth.Policies = policies;
+								auth.UseLegacyConfiguration = false;
+							});
 							// each issuer's discovery document and keys, served in process
 							services.Configure<JwtBearerOptions>("Person", o => o.BackchannelHttpHandler = new Discovery(PersonIssuer, _personKey));
 							services.Configure<JwtBearerOptions>("Workload", o => o.BackchannelHttpHandler = new Discovery(WorkloadIssuer, _workloadKey));

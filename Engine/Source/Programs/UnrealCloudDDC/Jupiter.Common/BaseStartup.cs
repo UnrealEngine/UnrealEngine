@@ -232,7 +232,17 @@ namespace Jupiter
 							return Auth.DefaultScheme;
 						}
 
-						JwtSecurityToken jwtToken = jwtHandler.ReadJwtToken(token);
+						JwtSecurityToken jwtToken;
+						try
+						{
+							jwtToken = jwtHandler.ReadJwtToken(token);
+						}
+						catch (ArgumentException)
+						{
+							// CanReadToken checks the compact format, but decoding can still fail.
+							// Let the default authenticator handle malformed credentials.
+							return Auth.DefaultScheme;
+						}
 
 						foreach (KeyValuePair<string, AuthSchemeEntry> entry in Auth.Schemes)
 						{
