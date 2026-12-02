@@ -100,9 +100,11 @@ namespace UE::Dataflow::StrokeField
 		* InPrimitives is an FDoodleFreeLines or FDoodleLassos, both of which expose TStrokesProvider.
 		*/
 		template<typename PrimitiveType>
-		void AppendStrokes(const PrimitiveType& InPrimitives, bool bClosed, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView)
+		void AppendStrokes(const PrimitiveType& InPrimitives, bool bClosed, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView,
+			TArray<FGuid>* OutPrimitiveIds)
 		{
 			const TConstArrayView<float> BrushSizes = InPrimitives.GetBrushSizes();
+			const TConstArrayView<FGuid> PrimitiveIds = InPrimitives.GetDescs().GetPrimitiveIds();
 			const TConstArrayView<FLinearColor> BrushColors = InPrimitives.GetBrushColors();
 
 			const int32 NumStrokes = InPrimitives.Num();
@@ -116,6 +118,11 @@ namespace UE::Dataflow::StrokeField
 
 				FDataflowStroke& Stroke = OutView.Strokes.AddDefaulted_GetRef();
 				Stroke.bClosed = bClosed;
+
+				if (OutPrimitiveIds)
+				{
+					OutPrimitiveIds->Add(PrimitiveIds.IsValidIndex(StrokeIndex) ? PrimitiveIds[StrokeIndex] : FGuid());
+				}
 
 				// Brush size is a length in the same space as the points, and a fraction of the view
 				// height, so it takes the vertical scale.
@@ -140,11 +147,16 @@ namespace UE::Dataflow::StrokeField
 		}
 	}
 
-	void ConvertSceneToView(const UE::Doodle::FDoodleScene& InScene, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView)
+	void ConvertSceneToView(const UE::Doodle::FDoodleScene& InScene, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView,
+		TArray<FGuid>* OutPrimitiveIds)
 	{
 		OutView.Strokes.Reset();
+		if (OutPrimitiveIds)
+		{
+			OutPrimitiveIds->Reset();
+		}
 
-		Private::AppendStrokes(InScene.FreeLines, false, InCanvasToField, OutView);
-		Private::AppendStrokes(InScene.Lassos, true, InCanvasToField, OutView);
+		Private::AppendStrokes(InScene.FreeLines, false, InCanvasToField, OutView, OutPrimitiveIds);
+		Private::AppendStrokes(InScene.Lassos, true, InCanvasToField, OutView, OutPrimitiveIds);
 	}
 }

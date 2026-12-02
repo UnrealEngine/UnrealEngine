@@ -74,6 +74,46 @@ struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCurvePoint is experimental.") FDataf
 	bool bOnSurface = true;
 };
 
+/** How a stroke is cast onto the surface when it is committed. */
+USTRUCT()
+struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCastSettings is experimental.") FDataflowStrokeCastSettings
+{
+	GENERATED_BODY()
+
+	/**
+	* How far a point may stand off the line through its neighbours before it is dropped, in centimetres.
+	* Thins the point count a freehand stroke arrives with. Zero keeps every point.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Stroke Casting", meta = (ClampMin = "0.0", UIMax = "2.0", Units = "cm"))
+	float SimplifyTolerance = 0.1f;
+
+	/**
+	* How much further from the camera a point may land than the one before it, in centimetres.
+	*
+	* A stroke across the top of a head drifts past the silhouette and lands on the shoulders well
+	* behind it, which reads as a jump in depth rather than anything the artist drew. Past this the
+	* cast is refused and the point is held at the previous one's depth, so the stroke keeps going
+	* where it was aimed. Zero takes whatever the cast returns.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Stroke Casting", meta = (ClampMin = "0.0", UIMax = "50.0", Units = "cm"))
+	float MaxDepthStep = 10.0f;
+
+	/**
+	* How far the surface under a point may turn away from the camera before the cast is refused, in degrees.
+	*
+	* Measured between the view ray and the surface normal at the hit. Near the silhouette the scalp is
+	* seen edge on, so a stroke drawn out from the outline lands on it point after point and is laid flat
+	* along the surface instead of leaving it. Past this angle the cast is refused and the point is held at
+	* the previous landed point's depth, as for a point past the silhouette, so the stroke keeps the line
+	* it was drawn with. The first point of a stroke always lands, so the root stays on the surface.
+	*
+	* 90 casts every point. Lower values keep more of a stroke off the surface;
+	* 0 lands only the root and holds the rest of the stroke in the plane it was drawn in.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Stroke Casting", meta = (ClampMin = "0.0", ClampMax = "90.0", UIMin = "0.0", UIMax = "90.0", Units = "deg"))
+	float MaxSurfaceAngle = 90.0f;
+};
+
 /** One curve, that is a run of points drawn without lifting the pen. */
 USTRUCT()
 struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCurve is experimental.") FDataflowStrokeCurve
@@ -110,6 +150,10 @@ struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCurve is experimental.") FDataflowSt
 	*/
 	UPROPERTY(EditAnywhere, Category = "Curve")
 	int32 CameraIndex = INDEX_NONE;
+
+	/** Settings the curve was cast with, so that reopening its angle casts it again the same way */
+	UPROPERTY(EditAnywhere, Category = "Curve")
+	FDataflowStrokeCastSettings CastSettings;
 
 	/** A curve needs two points before it carries a direction. */
 	bool IsValid() const
@@ -170,32 +214,6 @@ USTRUCT()
 struct UE_EXPERIMENTAL(6.0, "Dataflow StrokeCurves Settings is experimental.") FDataflowStrokeCurvesSettings
 {
 	GENERATED_BODY()
-
-	/**
-	* How far above the surface curves are drawn and displayed, in centimetres.
-	* Keeps a curve clear of the geometry it sits on without moving the stored point, so it can be
-	* changed after the fact.
-	*/
-	UPROPERTY(EditAnywhere, Category = "Stroke Curves", meta = (ClampMin = "0.0", UIMax = "5.0", Units = "cm"))
-	float ShellOffset = 0.25f;
-
-	/**
-	* How far a point may stand off the line through its neighbours before it is dropped, in centimetres.
-	* Thins the point count a freehand stroke arrives with. Zero keeps every point.
-	*/
-	UPROPERTY(EditAnywhere, Category = "Stroke Curves", meta = (ClampMin = "0.0", UIMax = "2.0", Units = "cm"))
-	float SimplifyTolerance = 0.1f;
-
-	/**
-	* How much further from the camera a point may land than the one before it, in centimetres.
-	*
-	* A stroke across the top of a head drifts past the silhouette and lands on the shoulders well
-	* behind it, which reads as a jump in depth rather than anything the artist drew. Past this the
-	* cast is refused and the point is held at the previous one's depth, so the stroke keeps going
-	* where it was aimed. Zero takes whatever the cast returns.
-	*/
-	UPROPERTY(EditAnywhere, Category = "Stroke Curves", meta = (ClampMin = "0.0", UIMax = "50.0", Units = "cm"))
-	float MaxDepthStep = 10.0f;
 
 	/**
 	* How far a point may be from the surface before it is dropped, in centimetres.

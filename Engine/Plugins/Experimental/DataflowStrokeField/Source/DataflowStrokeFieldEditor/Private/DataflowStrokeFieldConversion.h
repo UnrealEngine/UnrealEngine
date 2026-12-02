@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Math/Matrix.h"
 #include "Math/Vector2D.h"
+#include "Misc/Guid.h"
 
 struct FDataflowStrokeView;
 
@@ -62,6 +64,8 @@ namespace UE::Dataflow::StrokeField
 	* Stroke scales are multiples of the brush size, which is the closest thing Doodle records to pen pressure, so they become the point weights.
 	* Free lines become open strokes and lassos become closed ones.
 	* Applying the transform here keeps the view box size, the overlay inset and the viewport's current shape out of the persisted data.
+	* OutPrimitiveIds, when given, receives the Doodle primitive id of each stroke, in the same order as OutView.Strokes.
 	*/
-	void ConvertSceneToView(const UE::Doodle::FDoodleScene& InScene, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView);
+	void ConvertSceneToView(const UE::Doodle::FDoodleScene& InScene, const FCanvasToFieldTransform& InCanvasToField, FDataflowStrokeView& OutView,
+		TArray<FGuid>* OutPrimitiveIds = nullptr);
 }

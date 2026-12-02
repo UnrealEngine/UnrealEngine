@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
+#include "Containers/Map.h"
 #include "Dataflow/StrokeField/DataflowStrokeCurves.h"
 #include "DataflowStrokeFieldConversion.h"
 #include "DataflowEditorTools/DataflowEditorToolBuilder.h"
@@ -98,6 +99,32 @@ public:
 	TWeakObjectPtr<UDataflowStrokeCurveTool> ToolWeak;
 };
 
+/**
+* How new strokes are cast onto the surface, and how the curves are shown while drawing
+* Kept on the tool rather than the node because nothing reads them once a stroke has landed,
+* so they are saved between tool sessions instead of per asset
+*/
+UCLASS()
+class UDataflowStrokeCurveCastProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	* Applied to each stroke as it is drawn, so changing them only affects the strokes that come after.
+	* Every curve keeps the values it was drawn with, including when its angle is reopened.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Stroke Casting", meta = (ShowOnlyInnerProperties))
+	FDataflowStrokeCastSettings CastSettings;
+
+	/**
+	* How far above the surface curves are displayed in the viewport, in centimetres.
+	* Only keeps a curve clear of the geometry it sits on, the stored points stay on the surface.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Display", meta = (ClampMin = "0.0", UIMax = "5.0", Units = "cm"))
+	float ShellOffset = 0.25f;
+};
+
 UCLASS()
 class UDataflowStrokeCurveToolBuilder : public UInteractiveToolBuilder, public IDataflowEditorToolBuilder
 {
@@ -157,6 +184,7 @@ private:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	virtual void OnTick(float DeltaTime) override;
 	virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	virtual bool HasCancel() const override { return true; }
@@ -179,6 +207,9 @@ private:
 
 	/** Empty the canvas. The overlay outlives the mode, so its scene is not cleared for us. */
 	void ClearScratchScene();
+
+	/** Give every stroke drawn since the last call the cast settings currently in the panel */
+	void AssignCastSettingsToNewStrokes();
 
 	/** The Frame/Draw switch itself. */
 	TSharedRef<SWidget> MakeModeSwitch();
@@ -264,6 +295,15 @@ private:
 	/** Change id of the scratch scene as the artist found it. */
 	FGuid BaselineChangeId;
 
+	/**
+	* Cast settings of each stroke on the canvas, by Doodle primitive id
+	* Filled as the strokes are drawn or reopened, so the panel can change between two strokes of the same angle
+	*/
+	TMap<FGuid, FDataflowStrokeCastSettings> CanvasCastSettings;
+
+	/** Change id of the scratch scene when its strokes were last given their cast settings */
+	FGuid CastSettingsChangeId;
+
 	/** Everything drawn so far, across every angle. Written back to the node on accept. */
 	FDataflowStrokeCurves Curves;
 
@@ -304,6 +344,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UDataflowStrokeCurveToolProperties> Properties;
+
+	/** Separate from Properties so that only these are saved and restored, not the mode or the open angle */
+	UPROPERTY()
+	TObjectPtr<UDataflowStrokeCurveCastProperties> CastProperties;
 
 	TSharedPtr<UE::Doodle::SEditorOverlay> Overlay;
 

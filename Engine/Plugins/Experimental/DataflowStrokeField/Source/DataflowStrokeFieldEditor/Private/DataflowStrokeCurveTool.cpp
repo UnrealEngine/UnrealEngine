@@ -331,6 +331,10 @@ void UDataflowStrokeCurveTool::Setup()
 	Properties->ToolWeak = this;
 	AddToolPropertySource(Properties);
 
+	CastProperties = NewObject<UDataflowStrokeCurveCastProperties>(this);
+	CastProperties->RestoreProperties(this);
+	AddToolPropertySource(CastProperties);
+
 	// Lets the artist reopen an angle by clicking one of its curves, rather than having to recognise
 	// it in the list. Claims a click only when one is actually under the cursor, so framing keeps its
 	// camera controls.
@@ -470,7 +474,11 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 	// with fewer than two points on the surface is dropped as it is flushed, so there is nothing to
 	// sanitize here.
 	FDataflowStrokeView FlatView;
-	UE::Dataflow::StrokeField::ConvertSceneToView(*Scene, GetCanvasToField(), FlatView);
+	TArray<FGuid> StrokePrimitiveIds;
+	UE::Dataflow::StrokeField::ConvertSceneToView(*Scene, GetCanvasToField(), FlatView, &StrokePrimitiveIds);
+
+	// make sure a stroke drawn since the last tick still gets the settings it was drawn with
+	AssignCastSettingsToNewStrokes();
 
 	if (FlatView.Strokes.IsEmpty())
 	{
@@ -489,18 +497,25 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 	const FMatrix InverseViewProjection = Camera.ViewProjection.Inverse();
 	const FVector ViewDirection = Camera.Direction.GetSafeNormal();
 
-	const FDataflowStrokeCurvesNode* const Node = GetNode();
-	const FDataflowStrokeCurvesSettings Settings = Node ? Node->GetSettings() : FDataflowStrokeCurvesSettings();
+	const FDataflowStrokeCastSettings DefaultCastSettings = CastProperties ? CastProperties->CastSettings : FDataflowStrokeCastSettings();
 
 	int32 NumCommitted = 0;
 
-	for (const FDataflowStroke& Stroke : FlatView.Strokes)
+	for (int32 StrokeIndex = 0; StrokeIndex < FlatView.Strokes.Num(); ++StrokeIndex)
 	{
+		const FDataflowStroke& Stroke = FlatView.Strokes[StrokeIndex];
+
+		const FDataflowStrokeCastSettings* const FoundCastSettings = StrokePrimitiveIds.IsValidIndex(StrokeIndex)
+			? CanvasCastSettings.Find(StrokePrimitiveIds[StrokeIndex])
+			: nullptr;
+		const FDataflowStrokeCastSettings& Settings = FoundCastSettings ? *FoundCastSettings : DefaultCastSettings;
+
 		// A stroke that runs off the silhouette becomes several curves rather than one that jumps the
 		// gap, so the run is closed off whenever a point has no surface under it.
 		FDataflowStrokeCurve Curve;
 		Curve.Color = Stroke.Color;
 		Curve.CameraIndex = ActiveCameraIndex;
+		Curve.CastSettings = Settings;
 
 		auto FlushCurve = [this, &Curve, &Stroke, &Settings, &NumCommitted]()
 			{
@@ -518,6 +533,7 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 				Curve = FDataflowStrokeCurve();
 				Curve.Color = Stroke.Color;
 				Curve.CameraIndex = ActiveCameraIndex;
+				Curve.CastSettings = Settings;
 			};
 
 		// Depth of the last point that genuinely landed on the surface, measured along the view
@@ -541,6 +557,15 @@ bool UDataflowStrokeCurveTool::CommitCanvasToCurves()
 				// moving quickly across the model is not mistaken for one that fell off it.
 				const double DepthStep = FVector::DotProduct(FVector(Hit.Position) - AnchorPosition, ViewDirection);
 				bOnSurface = FMath::Abs(DepthStep) <= double(Settings.MaxDepthStep);
+			}
+
+			if (bOnSurface && bHasAnchor && Settings.MaxSurfaceAngle < 90.0f)
+			{
+				// Refuse a surface seen too close to edge on. Near the silhouette every ray still finds the
+				// scalp, each a little deeper than the last, so the depth step never trips and the stroke is
+				// laid along the surface. Held at the anchor depth instead, it keeps the line it was drawn with.
+				const double Facing = FMath::Abs(FVector::DotProduct(FVector(Hit.Normal).GetSafeNormal(), RayDirection.GetSafeNormal()));
+				bOnSurface = Facing >= FMath::Cos(FMath::DegreesToRadians(double(Settings.MaxSurfaceAngle)));
 			}
 
 			if (!bOnSurface)
@@ -735,8 +760,7 @@ bool UDataflowStrokeCurveTool::FindCameraUnderRay(const FRay& InRay, int32& OutC
 		return false;
 	}
 
-	const FDataflowStrokeCurvesNode* const Node = GetNode();
-	const float ShellOffset = Node ? Node->GetSettings().ShellOffset : 0.0f;
+	const float ShellOffset = CastProperties ? CastProperties->ShellOffset : 0.0f;
 
 	// Measured against the camera on screen now, not the one any curve was drawn from, since the
 	// question is what the artist is pointing at.
@@ -896,9 +920,20 @@ bool UDataflowStrokeCurveTool::RestoreCameraCurvesToScene()
 
 	int32 NumPlaced = 0;
 
+	// so that the curves are cast again with the settings they were drawn with, not the panel ones
+	TMap<FGuid, FDataflowStrokeCastSettings>& CastSettingsByPrimitiveId = CanvasCastSettings;
+	auto AddPrimitiveCastSettings = [&CastSettingsByPrimitiveId](const UE::Doodle::FDoodlePrimitiveDescs& InDescs, int32 InIndex, const FDataflowStrokeCastSettings& InCastSettings)
+		{
+			const TConstArrayView<FGuid> PrimitiveIds = InDescs.GetPrimitiveIds();
+			if (PrimitiveIds.IsValidIndex(InIndex))
+			{
+				CastSettingsByPrimitiveId.Add(PrimitiveIds[InIndex], InCastSettings);
+			}
+		};
+
 	DefaultMode->ModifyScratchScene(
 		LOCTEXT("StrokeCurveRestore", "Reopen Stroke Angle"),
-		[&Reopened, &CanvasToField, &Camera, &InverseViewProjection, &ViewDirection, &NumPlaced](UE::Doodle::FDoodleScene& Scene) -> bool
+		[&Reopened, &CanvasToField, &Camera, &InverseViewProjection, &ViewDirection, &NumPlaced, &AddPrimitiveCastSettings](UE::Doodle::FDoodleScene& Scene) -> bool
 		{
 			for (const FDataflowStrokeCurve& Curve : Reopened)
 			{
@@ -940,14 +975,16 @@ bool UDataflowStrokeCurveTool::RestoreCameraCurvesToScene()
 					UE::Doodle::FLasso Lasso;
 					Lasso.Stroke = MoveTemp(Stroke);
 					Lasso.BrushStyle = BrushStyle;
-					Scene.Lassos.AddLasso(MoveTemp(Lasso));
+					const int32 LassoIndex = Scene.Lassos.AddLasso(MoveTemp(Lasso));
+					AddPrimitiveCastSettings(Scene.Lassos.GetDescs(), LassoIndex, Curve.CastSettings);
 				}
 				else
 				{
 					UE::Doodle::FFreeLine FreeLine;
 					FreeLine.Stroke = MoveTemp(Stroke);
 					FreeLine.BrushStyle = BrushStyle;
-					Scene.FreeLines.AddFreeLine(MoveTemp(FreeLine));
+					const int32 FreeLineIndex = Scene.FreeLines.AddFreeLine(MoveTemp(FreeLine));
+					AddPrimitiveCastSettings(Scene.FreeLines.GetDescs(), FreeLineIndex, Curve.CastSettings);
 				}
 			}
 
@@ -1146,6 +1183,32 @@ void UDataflowStrokeCurveTool::ClearScratchScene()
 
 	// Whatever had been reopened onto the canvas has gone with it.
 	ReopenedCurveCount = 0;
+	CanvasCastSettings.Reset();
+}
+
+void UDataflowStrokeCurveTool::AssignCastSettingsToNewStrokes()
+{
+	const UE::Doodle::FDoodleScene* const Scene = GetScratchScene();
+	if (!Scene || !CastProperties || Scene->GetChangeId() == CastSettingsChangeId)
+	{
+		return;
+	}
+
+	CastSettingsChangeId = Scene->GetChangeId();
+
+	auto AssignToNewPrimitives = [this](const UE::Doodle::FDoodlePrimitiveDescs& InDescs)
+		{
+			for (const FGuid& PrimitiveId : InDescs.GetPrimitiveIds())
+			{
+				if (!CanvasCastSettings.Contains(PrimitiveId))
+				{
+					CanvasCastSettings.Add(PrimitiveId, CastProperties->CastSettings);
+				}
+			}
+		};
+
+	AssignToNewPrimitives(Scene->FreeLines.GetDescs());
+	AssignToNewPrimitives(Scene->Lassos.GetDescs());
 }
 
 bool UDataflowStrokeCurveTool::OpenOverlay()
@@ -1214,8 +1277,7 @@ void UDataflowStrokeCurveTool::RenderCurves(IToolsContextRenderAPI* RenderAPI) c
 		return;
 	}
 
-	const FDataflowStrokeCurvesNode* const Node = GetNode();
-	const float ShellOffset = Node ? Node->GetSettings().ShellOffset : 0.0f;
+	const float ShellOffset = CastProperties ? CastProperties->ShellOffset : 0.0f;
 
 	for (const FDataflowStrokeCurve& Curve : Curves.Curves)
 	{
@@ -1268,6 +1330,12 @@ void UDataflowStrokeCurveTool::RenderCurves(IToolsContextRenderAPI* RenderAPI) c
 				SegmentThickness(Start.Weight, End.Weight));
 		}
 	}
+}
+
+void UDataflowStrokeCurveTool::OnTick(float DeltaTime)
+{
+	// done on tick rather than at commit so that a stroke keeps the settings the panel had when it was drawn
+	AssignCastSettingsToNewStrokes();
 }
 
 void UDataflowStrokeCurveTool::Render(IToolsContextRenderAPI* RenderAPI)
@@ -1399,6 +1467,11 @@ void UDataflowStrokeCurveTool::Shutdown(EToolShutdownType ShutdownType)
 			const FScopedTransaction Transaction(LOCTEXT("StrokeCurveAccept", "Draw Stroke Curves"));
 			Node->SaveCurves(*DataflowContext, Curves);
 		}
+	}
+
+	if (CastProperties)
+	{
+		CastProperties->SaveProperties(this);
 	}
 
 	CloseOverlay();
