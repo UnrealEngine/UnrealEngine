@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Compiler/ULangNessBindings.h"
 #include "NessCtti.h"
 #include "QueryEngine/NessCoreBindings.h"
 #include "QueryEngine/QueryHandle.h"

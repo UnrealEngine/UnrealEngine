@@ -3,6 +3,8 @@
 // VerseTestIncremental: a persistent console host for the Verse compiler front end.
 
 #include "Compiler/BuildQueries.h"
+#include "Compiler/DesugarQueries.h"
+#include "Compiler/FilterQueries.h"
 #include "Compiler/GlitchRecord.h"
 #include "NessCtti.h"
 #include "QueryEngine/FileQueries.h"
@@ -37,7 +39,11 @@
 #include "Compiler/Legacy/HostServices/FileSystem.h"
 #include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
 #include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
 #include "Compiler/Legacy/Toolchain/CommandLine.h"
 #include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
@@ -157,6 +163,10 @@ public:
 				Build();
 			}
 		}
+		else if (Command == TEXT("desugar"))
+		{
+			Desugar();
+		}
 		else if (Command == TEXT("read"))
 		{
 			Read(Arguments.TrimQuotes());
@@ -268,8 +278,12 @@ public:
 
 	bool HasProject() const { return ProjectFilePath.IsFilled(); }
 
-	bool HasFailedBuild() const
+	bool HasFailure() const
 	{
+		if (bDesugarFailed)
+		{
+			return true;
+		}
 		for (const FBuildCommand& Build : Builds)
 		{
 			if (!Build.Record.bSucceeded)
@@ -334,6 +348,98 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
 		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
 	}
+
+	void Desugar()
+	{
+		if (ProjectFilePath.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Use `open <project>` first.");
+			return;
+		}
+
+		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
+		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		QuerySession.BeginSession();
+		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&FSession::DesugarProjectQuery, ProjectFilePath, FBuildSettings());
+		QuerySession.Execute(Handle);
+
+		const FBuildRecord& Record = *Handle.Get();
+		bDesugarFailed |= !Record.bSucceeded;
+
+		PrintBuild(Record);
+		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
+		PrintQueryCounters(QuerySession.GetQueryCounters() - QueriesBefore);
+		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
+		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
+	}
+
+	// Desugars every snippet of the open project through DesugarSnippetQuery, and reports the glitches.
+	// For the `desugar` command, until the build uses DesugarSnippetQuery.
+	static void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
+	{
+		check(GCurrentBuildHost != nullptr);
+
+		FBuildRecord Record;
+		const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
+
+		const uLang::TSPtr<VerseLegacy::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *Diagnostics);
+		if (Project && !Diagnostics->HasErrors())
+		{
+			Record.NumPackages = Project->_Packages.Num();
+			Record.NumSnippets = Project->GetNumSnippets();
+
+			const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
+
+			// The same snippets, parsed and filtered the same way, as SemanticBuildQuery gives the toolchain
+			for (const VerseLegacy::CSourceProject::SPackage& Package : Project->_Packages)
+			{
+				const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
+				if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && Package._Package->_Digest.IsSet())
+				{
+					continue;
+				}
+
+				const FParseSettings ParseSettings{
+					PackageSettings._VerseVersion.Get(VerseLegacy::Verse::Version::Default),
+					PackageSettings.GetUploadedAtFNVersion(Settings.UploadedAtFNVersion)};
+				const bool bFilter = PackageSettings._VerseScope != VerseLegacy::EVerseScope::PublicUser;
+
+				Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const VerseLegacy::CSourceModule& Module)
+				{
+					for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
+					{
+						TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
+						if (bFilter)
+						{
+							Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
+						}
+
+						if (const FDesugaredSnippet* Desugared = Context.Execute(DesugarSnippetQuery, Parsed, ParseSettings).Get())
+						{
+							for (const FGlitchRecord& Glitch : Desugared->Glitches)
+							{
+								Diagnostics->AppendGlitch(MakeGlitch(Glitch));
+							}
+						}
+					}
+					return true;
+				});
+			}
+		}
+
+		Record.NumErrors = Diagnostics->GetErrorNum();
+		Record.NumWarnings = Diagnostics->GetWarningNum();
+		Record.bSucceeded = Project && Record.NumErrors == 0;
+		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
+		{
+			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
+		}
+
+		OutHandle.Finalize(MoveTemp(Record));
+	}
+
+	// 1 - initial version
+	static inline const FQueryRegistration DesugarProjectQueryRegistration{&FSession::DesugarProjectQuery, "DesugarProjectQuery", 1};
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
 	{
@@ -532,6 +638,7 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  open <project> Select the project to compile: a .vproject path, or the name of a test project.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
+		UE_LOGF(LogVerseTestIncremental, Display, "  desugar        Parse and desugar every source file through the queries, without compiling.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
@@ -557,6 +664,7 @@ private:
 	// Absolute path of the open project file.
 	uLang::CUTF8String ProjectFilePath;
 	TArray<FBuildCommand> Builds;
+	bool bDesugarFailed = false;
 };
 
 static void PrintUsage()
@@ -624,7 +732,7 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
 	if (bHasRunSwitch)
 	{
-		// The exit code says whether every build succeeded.
+		// The exit code says whether every build and desugar succeeded.
 		TArray<FString> Commands;
 		Script.ParseIntoArray(Commands, TEXT(";"), /*InCullEmpty =*/true);
 		for (const FString& Command : Commands)
@@ -640,7 +748,7 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 				break;
 			}
 		}
-		return Session.HasFailedBuild() ? 1 : 0;
+		return Session.HasFailure() ? 1 : 0;
 	}
 
 	UE_LOGF(LogVerseTestIncremental, Display, "VerseTestIncremental. Type `help` for the list of commands.");
