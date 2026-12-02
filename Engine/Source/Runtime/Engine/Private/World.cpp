@@ -10303,8 +10303,16 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 			}
 			else
 			{
+#if WITH_EDITOR
+				// Components that only need new render state stay registered and keep their physics.
+				FullReregister.Emplace(FGlobalComponentReregisterContext::ESceneRecreate::Tag);
+#else
 				FullReregister.Emplace();
+#endif
 			}
+#elif WITH_EDITOR
+			// Components that only need new render state stay registered and keep their physics.
+			FGlobalComponentReregisterContext RecreateComponents(FGlobalComponentReregisterContext::ESceneRecreate::Tag);
 #else
 			FGlobalComponentReregisterContext RecreateComponents;
 #endif
