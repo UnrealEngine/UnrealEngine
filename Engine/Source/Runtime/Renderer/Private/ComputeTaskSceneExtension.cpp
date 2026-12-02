@@ -38,6 +38,8 @@ bool FComputeTaskSceneExtension::HasComputeWork(FName ExecutionGroupName) const
 
 void FComputeTaskSceneExtension::SubmitComputeWork(FRDGBuilder& GraphBuilder, FName ExecutionGroupName) const
 {
+	const bool bIsEarlyAsyncComputeAllowed = ExecutionGroupName == ComputeTaskExecutionGroup::EndOfFrameUpdate && GraphBuilder.IsEarlyAsyncComputeEnabled();
+
 	for (IComputeTaskWorker* ComputeTaskWorker : ComputeTaskWorkers)
 	{
 		if (!ComputeTaskWorker->HasWork(ExecutionGroupName))
@@ -51,6 +53,7 @@ void FComputeTaskSceneExtension::SubmitComputeWork(FRDGBuilder& GraphBuilder, FN
 			.ExecutionGroupName = ExecutionGroupName,
 			.FeatureLevel = Scene.GetFeatureLevel(),
 			.Scene = &Scene,
+			.bIsEarlyAsyncComputeAllowed = bIsEarlyAsyncComputeAllowed,
 		};
 
 		ComputeTaskWorker->SubmitWork(Context);

@@ -54,4 +54,7 @@ public:
 	TArray<FComputeKernelPermutationVector> ShaderPermutationVectors;
 	/** Container for allocations from the building of all of the kernel FShaderParametersMetadata objects. */
 	TUniquePtr<FShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations;
+
+	/** Whether the graph's kernels may run on async compute ahead of the render graph's graphics work. */
+	bool bIsEarlyAsyncComputeSafe = false;
 };

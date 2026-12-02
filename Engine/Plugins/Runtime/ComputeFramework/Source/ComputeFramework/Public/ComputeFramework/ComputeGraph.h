@@ -105,6 +105,13 @@ public:
 	/** Called each time that a single kernel shader compilation is completed. */
 	virtual void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) {}
 
+	/**
+	 * Whether the graph's kernels may run on async compute ahead of the render graph's graphics work.
+	 * True only when every resource its data providers bind is immutable or declared to the render graph,
+	 * and none bind graphics-only state such as scene or view uniform buffers. Defaults to false.
+	 */
+	virtual bool IsEarlyAsyncComputeSafe() const { return false; }
+
 	/** 
 	 * Returns true if graph is valid. 
 	 * A valid graph should be guaranteed to compile, assuming the underlying shader code is well formed. 

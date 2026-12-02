@@ -887,6 +887,7 @@ FComputeGraphRenderProxy* UComputeGraph::CreateRenderProxy() const
 
 	FComputeGraphRenderProxy* Proxy = new FComputeGraphRenderProxy;
 	Proxy->GraphName = GetFName();
+	Proxy->bIsEarlyAsyncComputeSafe = IsEarlyAsyncComputeSafe();
 	Proxy->ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();
 
 	BuildShaderPermutationVectors(Proxy->ShaderPermutationVectors);

@@ -196,6 +196,8 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 		SupersededInvocations[GraphIndex] = bIsSuperseded;
 	}
 
+	bool bAllowEarlyAsyncCompute = Context.bIsEarlyAsyncComputeAllowed;
+
 	for (int32 GraphIndex = 0; GraphIndex < GraphInvocations.Num(); ++GraphIndex)
 	{
 		FGraphInvocation const& GraphInvocation = GraphInvocations[GraphIndex];
@@ -312,6 +314,8 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 		}
 #endif
 
+		bAllowEarlyAsyncCompute &= GraphRenderProxy->bIsEarlyAsyncComputeSafe;
+
 		// Allocate RDG resources for all the data providers in the graph.
 		FComputeDataProviderRenderProxy::FAllocationData AllocationData { NumKernels, ExternalAccessQueue };
 		for (int32 DataProviderIndex = 0; DataProviderIndex < GraphInvocation.DataProviderRenderProxies.Num(); ++DataProviderIndex)
@@ -329,6 +333,10 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 		// Sort for optimal dispatch.
 		Algo::Sort(SubmitDescs, [](const FSubmitDescription& LHS, const FSubmitDescription& RHS) { return LHS.PackedSortKey < RHS.PackedSortKey; });
 	}
+
+	const ERDGPassFlags KernelPassFlags = bAllowEarlyAsyncCompute
+		? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers | ERDGPassFlags::NeverCull
+		: ERDGPassFlags::Compute | ERDGPassFlags::NeverCull;
 
 	for (FSubmitDescription const& SubmitDesc : SubmitDescs)
 	{
@@ -428,7 +436,7 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				{},
-				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+				KernelPassFlags,
 				Shader,
 				KernelInvocation.ShaderParameterMetadata,
 				&ParameterArray[SubInvocationIndex],

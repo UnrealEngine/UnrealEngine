@@ -18,6 +18,9 @@ struct FComputeContext
 	const FSceneView* View = nullptr; // Null if executed outside of view rendering.
 
 	int32 GraphKernelIndex = INDEX_NONE;
+
+	/** Kernels may run as early async compute; the graph still orders each one after the producers of the resources it declares. */
+	bool bIsEarlyAsyncComputeAllowed = false;
 };
 
 /** 
