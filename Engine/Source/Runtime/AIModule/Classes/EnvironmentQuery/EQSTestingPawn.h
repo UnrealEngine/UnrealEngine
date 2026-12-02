@@ -117,6 +117,9 @@ public:
 
 	AIMODULE_API void RunEQSQuery();
 
+	/** Copies of the query instance taken after each step of the last run, oldest first. */
+	const TArray<FEnvQueryInstance>& GetStepResults() const { return StepResults; }
+
 protected:	
 	AIMODULE_API void Reset() override;
 	AIMODULE_API void MakeOneStep();
