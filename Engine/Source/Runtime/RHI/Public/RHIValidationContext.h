@@ -429,33 +429,7 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
-		FValidationRHI::ValidateBuildAccelerationStructures(Params);
-
-		// #hwrt_todo: explicit transitions and state validation for BLAS
-		for (const FRayTracingGeometryBuildParams& P : Params)
-		{
-			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
-
-			if (Initializer.IndexBuffer)
-			{
-				Tracker->Assert(Initializer.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-			}
-
-			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
-			{
-				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-			}
-
-			for (const FRHIRayTracingGeometryOpacityMicromapLink& Link : Initializer.SegmentsOpacityMicromaps)
-			{
-				if (Link.IndexBuffer)
-				{
-					Tracker->Assert(Link.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-				}
-				// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
-			}
-		}
-
+		FValidationRHI::ValidateBuildAccelerationStructures(Tracker, Params);
 		FValidationRHI::ValidateRayTracingGeometryBuilds(Tracker, Params);
 
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
@@ -1299,33 +1273,7 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
-		FValidationRHI::ValidateBuildAccelerationStructures(Params);
-
-		// #hwrt_todo: explicit transitions and state validation for BLAS
-		for (const FRayTracingGeometryBuildParams& P : Params)
-		{
-			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
-
-			if (Initializer.IndexBuffer)
-			{
-				Tracker->Assert(Initializer.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-			}
-
-			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
-			{
-				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-			}
-
-			for (const FRHIRayTracingGeometryOpacityMicromapLink& Link : Initializer.SegmentsOpacityMicromaps)
-			{
-				if (Link.IndexBuffer)
-				{
-					Tracker->Assert(Link.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-				}
-				// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
-			}
-		}
-
+		FValidationRHI::ValidateBuildAccelerationStructures(Tracker, Params);
 		FValidationRHI::ValidateRayTracingGeometryBuilds(Tracker, Params);
 
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);

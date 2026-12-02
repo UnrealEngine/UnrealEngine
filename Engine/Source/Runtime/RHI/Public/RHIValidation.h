@@ -88,7 +88,7 @@ public:
 	// Shared by FValidationComputeContext and FValidationContext.
 	static RHI_API void ValidateRayTracingGeometryBuilds(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params);
 	static RHI_API void ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params);
-	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
+	static RHI_API void ValidateBuildAccelerationStructures(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params);
 	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params);
 
 	virtual void Init() override final

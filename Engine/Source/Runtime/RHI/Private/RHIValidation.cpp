@@ -751,7 +751,7 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 	}
 }
 
-void FValidationRHI::ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params)
+void FValidationRHI::ValidateBuildAccelerationStructures(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params)
 {
 	for (const FRayTracingGeometryBuildParams& P : Params)
 	{
@@ -767,14 +767,39 @@ void FValidationRHI::ValidateBuildAccelerationStructures(TConstArrayView<FRayTra
 			Segments = P.Segments;
 		}
 
-		bool bReferencesNullBuffers = Initializer.IndexBuffer && Initializer.IndexBuffer->GetDesc().IsNull();
-		for (const FRayTracingGeometrySegment& Segment : Segments)
+		// #hwrt_todo: explicit transitions and state validation for BLAS
+		if (Initializer.IndexBuffer)
 		{
-			bReferencesNullBuffers |= Segment.VertexBuffer && Segment.VertexBuffer->GetDesc().IsNull();
+			Tracker->Assert(Initializer.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
 		}
 
+		bool bReferencesNullBuffers = Initializer.IndexBuffer && Initializer.IndexBuffer->GetDesc().IsNull();
+		bool bHasSegmentWithoutVertexBuffer = false;
+		for (const FRayTracingGeometrySegment& Segment : Segments)
+		{
+			if (!Segment.VertexBuffer)
+			{
+				bHasSegmentWithoutVertexBuffer = true;
+				continue;
+			}
+
+			bReferencesNullBuffers |= Segment.VertexBuffer->GetDesc().IsNull();
+			Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+		}
+
+		RHI_VALIDATION_CHECK(!bHasSegmentWithoutVertexBuffer,
+			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is built with a segment that has no vertex buffer."), *Initializer.DebugName.ToString()));
 		RHI_VALIDATION_CHECK(!bReferencesNullBuffers,
 			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' references null placeholder buffers, which must be replaced before building."), *Initializer.DebugName.ToString()));
+
+		for (const FRHIRayTracingGeometryOpacityMicromapLink& Link : Initializer.SegmentsOpacityMicromaps)
+		{
+			if (Link.IndexBuffer)
+			{
+				Tracker->Assert(Link.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+			// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
+		}
 	}
 }
 
