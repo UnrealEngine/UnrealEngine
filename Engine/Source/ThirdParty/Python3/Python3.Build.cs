@@ -156,10 +156,9 @@ public class Python3 : ModuleRules
 			if (Target.Architecture == UnrealArch.X64)
 			{
 		
-				// A merged-modules binary keeps a static CPython private, so C extensions would bind to the libpython that PythonScriptPluginPreload loads, i.e. a second runtime
-				string PythonLib = Target.bMergeModules
-					? Python.LinuxSharedLib
-					: Python.LinuxStaticLib;
+				// In Python >= 3.13, the cpython builds include mimalloc, which the engine already links.
+				// Always use the shared library, so we match behaviors on various build types (monolithic, merged module) and avoid the above issue
+				string PythonLib = Python.LinuxSharedLib;
 
 				PotentialSDKs.AddRange(
 					new PythonSDKPaths[] {
