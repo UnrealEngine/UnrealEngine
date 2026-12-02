@@ -107,11 +107,12 @@ double IPCGBaseSubsystem::Tick()
 void IPCGBaseSubsystem::CancelGeneration(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources)
 {
 	check(GraphExecutor && IsInGameThread());
-	if (!Source || !Source->GetExecutionState().IsGenerating())
+	if (!Source)
 	{
 		return;
 	}
 
+	// Pending refresh and cleanup tasks also need cancellation when no graph is generating.
 	CancelGenerationInternal(Source, bCleanupUnusedResources);
 
 	TArray<IPCGGraphExecutionSource*> CancelledExecutionSources = GraphExecutor->Cancel(Source);
