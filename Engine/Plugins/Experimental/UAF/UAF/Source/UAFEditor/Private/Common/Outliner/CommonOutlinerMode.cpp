@@ -622,7 +622,7 @@ FReply FCommonOutlinerMode::OnDragOverItem(const FDragDropEvent& Event, const IS
 	TSharedPtr<FDragDropOperation> DragDropOp = Event.GetOperation();
 	if (DragDropOp.IsValid())
 	{
-		FSceneOutlinerDragDropPayload Payload;
+		FSceneOutlinerDragDropPayload Payload(*DragDropOp.Get());
 		ParseDragDrop(Payload, *DragDropOp.Get());
 
 		if (Payload.DraggedItems.Num() == 1 && Payload.DraggedItems[0].Pin() != Item.AsShared())

@@ -45,6 +45,10 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "SSceneOutliner.h"
+#include "ISceneOutlinerMode.h"
+#include "SceneOutlinerDragDrop.h"
+#include "Input/DragAndDrop.h"
+#include "Input/Events.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UncookedOnlyUtils.h"
@@ -1465,6 +1469,111 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 		ASSERT_THAT(IsTrue(NodesAfter == NodesBefore, FString::Printf(TEXT("A rejected paste must leave the target graph unchanged (nodes %d -> %d)"), NodesBefore, NodesAfter)));
 	}
 #endif
+
+	// Dragging a variable onto a category row of another asset in the Variables outliner validates and moves the variable;
+	// dragging onto a category whose owning asset is gone is rejected without a crash
+	TEST_METHOD(VariablesOutliner_DragVariableOntoCategory)
+	{
+		TSharedRef<TWeakObjectPtr<UUAFSystem>> System = MakeShared<TWeakObjectPtr<UUAFSystem>>();
+		TSharedRef<TWeakObjectPtr<UUAFSharedVariables>> Shared = MakeShared<TWeakObjectPtr<UUAFSharedVariables>>();
+		static const TCHAR* CategoryName = TEXT("CovDragCat");
+
+		// Runs the outliner mode's drag-drop path for InVariable over the category row: hover (OnDragOverItem, which unlike
+		// ValidateDrop does not skip rows whose owner is gone; its reply is always Handled, so only the absence of a crash
+		// is checked), validate, then drop when bInDrop
+		auto DragOntoCategory = [](UE::Workspace::IWorkspaceEditor* InEditor, const TCHAR* InVariable, FSceneOutlinerDragValidationInfo& OutInfo, TFunctionRef<void()> InBeforeValidate, bool bInDrop) -> FString
+		{
+			TSharedPtr<SSceneOutliner> Outliner = FindVariablesOutliner(InEditor);
+			if (!Outliner.IsValid() || !Outliner->GetMode())
+			{
+				return TEXT("no Variables outliner");
+			}
+			const ISceneOutlinerMode* Mode = Outliner->GetMode();
+			const TArray<FSceneOutlinerTreeItemPtr> Items = GetOutlinerItems(Outliner);
+			FSceneOutlinerTreeItemPtr VariableItem = FindOutlinerItem(Items, InVariable);
+			FSceneOutlinerTreeItemPtr CategoryItem = FindOutlinerItem(Items, CategoryName);
+			if (!VariableItem.IsValid() || !CategoryItem.IsValid())
+			{
+				return FString::Printf(TEXT("missing %s or %s (items: %s)"), InVariable, CategoryName, *DescribeItems(Items));
+			}
+			TSharedPtr<FDragDropOperation> Operation = Mode->CreateDragDropOperation(FPointerEvent(), { VariableItem });
+			if (!Operation.IsValid())
+			{
+				return FString::Printf(TEXT("no drag operation for %s"), InVariable);
+			}
+			FSceneOutlinerDragDropPayload Payload(*Operation);
+			if (!Mode->ParseDragDrop(Payload, *Operation) || Payload.DraggedItems.Num() != 1)
+			{
+				return FString::Printf(TEXT("drag operation for %s did not parse"), InVariable);
+			}
+			InBeforeValidate();
+			Mode->OnDragOverItem(FDragDropEvent(FPointerEvent(), Operation), *CategoryItem);
+			OutInfo = Mode->ValidateDrop(*CategoryItem, Payload);
+			if (bInDrop)
+			{
+				Mode->OnDrop(*CategoryItem, Payload, OutInfo);
+			}
+			return FString();
+		};
+
+		TestCommandBuilder
+			.Do(TEXT("System with two variables importing an SV whose variable has a category"), [this, System, Shared]()
+			{
+				*Shared = CreateSharedVariables(TEXT("SV_CovDragCat"));
+				*System = CreateSystem(TEXT("SYS_CovDragCat"));
+				UAnimNextVariableEntry* CategorizedVariable = UAFTestsUtilities::AddVariable(Shared->Get(), FAnimNextParamType::GetType<float>(), TEXT("CovCategorized"), TEXT("1.0"));
+				ASSERT_THAT(IsNotNull(CategorizedVariable));
+				ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::AddCategory(Shared->Get(), CategoryName, false, false)));
+				CastChecked<IUAFRigVMVariableInterface>(CategorizedVariable)->SetVariableCategory(CategoryName, false);
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System->Get(), FAnimNextParamType::GetType<float>(), TEXT("CovDragMoved"), TEXT("2.0"))));
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System->Get(), FAnimNextParamType::GetType<float>(), TEXT("CovDragStale"), TEXT("3.0"))));
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System->Get(), Shared->Get())));
+				ASSERT_THAT(IsTrue(Open(System->Get())));
+			})
+			.Until(TEXT("Variables outliner lists the variables and the category"), [this, System]()
+			{
+				UE::Workspace::IWorkspaceEditor* Editor = FindWorkspaceEditor(System->Get());
+				const TArray<FSceneOutlinerTreeItemPtr> Items = GetOutlinerItems(FindVariablesOutliner(Editor));
+				return FindOutlinerItem(Items, TEXT("CovDragMoved")) && FindOutlinerItem(Items, TEXT("CovDragStale")) && FindOutlinerItem(Items, CategoryName);
+			}, FTimespan::FromSeconds(10))
+			.Then(TEXT("Drag onto the category of the other asset validates and moves the variable into it"), [this, System, Shared, DragOntoCategory]()
+			{
+				FSceneOutlinerDragValidationInfo Info = FSceneOutlinerDragValidationInfo::Invalid();
+				const FString Error = DragOntoCategory(FindWorkspaceEditor(System->Get()), TEXT("CovDragMoved"), Info, [](){}, true);
+				ASSERT_THAT(IsTrue(Error.IsEmpty(), Error));
+				ASSERT_THAT(IsTrue(Info.IsValid(), FString::Printf(TEXT("Drop onto the category was rejected: %s"), *Info.ValidationText.ToString())));
+
+				const IUAFRigVMVariableInterface* Moved = Cast<IUAFRigVMVariableInterface>(UUAFRigVMAssetLibrary::FindEntry(Shared->Get(), TEXT("CovDragMoved")));
+				ASSERT_THAT(IsNotNull(Moved, TEXT("Dropped variable was not moved into the category's asset")));
+				const FString MovedCategory(Moved->GetVariableCategory());
+				ASSERT_THAT(IsTrue(MovedCategory == CategoryName, FString::Printf(TEXT("Moved variable category is '%s'"), *MovedCategory)));
+				ASSERT_THAT(IsNull(UUAFRigVMAssetLibrary::FindEntry(System->Get(), TEXT("CovDragMoved")), TEXT("Moved variable is still in the System")));
+			})
+			.Until(TEXT("Outliner shows the category again after the move"), [this, System]()
+			{
+				const TArray<FSceneOutlinerTreeItemPtr> Items = GetOutlinerItems(FindVariablesOutliner(FindWorkspaceEditor(System->Get())));
+				return FindOutlinerItem(Items, TEXT("CovDragStale")) && FindOutlinerItem(Items, CategoryName);
+			}, FTimespan::FromSeconds(10))
+			.Then(TEXT("Drag onto a category whose owning asset was deleted is rejected without a crash"), [this, System, Shared, DragOntoCategory]()
+			{
+				// Deleting the SV leaves the System with a dangling import, which its compile reports if it recompiles
+				TestRunner->AddExpectedError(TEXT("Invalid shared variables entry found"), EAutomationExpectedErrorFlags::Contains, -1);
+				FSceneOutlinerDragValidationInfo Info = FSceneOutlinerDragValidationInfo::Invalid();
+				bool bDeleted = false;
+				const FString Error = DragOntoCategory(FindWorkspaceEditor(System->Get()), TEXT("CovDragStale"), Info, [Shared, &bDeleted]()
+				{
+					// The outliner items still hold the category; only its owner goes away (as when the asset is deleted mid-drag)
+					TArray<UObject*> ToDelete = { Shared->Get() };
+					bDeleted = ObjectTools::ForceDeleteObjects(ToDelete, false) == 1;
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				}, true);
+				ASSERT_THAT(IsTrue(Error.IsEmpty(), Error));
+				ASSERT_THAT(IsTrue(bDeleted, TEXT("Force delete of the SV failed")));
+				ASSERT_THAT(IsFalse(Shared->IsValid(true), TEXT("Deleted SV is still alive, so the category owner was not stale")));
+				ASSERT_THAT(IsFalse(Info.IsValid(), FString::Printf(TEXT("Drop onto a category of a deleted asset was accepted: %s"), *Info.ValidationText.ToString())));
+				ASSERT_THAT(IsNotNull(UUAFRigVMAssetLibrary::FindEntry(System->Get(), TEXT("CovDragStale")), TEXT("Rejected drop must leave the variable in the System")));
+			});
+	}
 
 	// CovID: G1-184 - A System whose imported Shared Variables asset was deleted still opens in the workspace editor, focuses
 	// its document and lists the root in the outliner (no crash)

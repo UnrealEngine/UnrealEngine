@@ -249,26 +249,28 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 	{
 		TSharedRef<FVariableDragDropOp> VariableDropOp = StaticCastSharedRef<FVariableDragDropOp>(DragDropOperation);			
 		const FOutlinerCategoryItem* DragOverItem = DragOverTreeItem.CastTo<FOutlinerCategoryItem>();
-		
-		if (VariableDropOp->WeakItem.IsValid())
+
+		if (DragOverItem && VariableDropOp->WeakItem.IsValid())
 		{
 			TSharedPtr<FVariablesOutlinerEntryItem> DropVariableItem = VariableDropOp->WeakItem.Pin();
-			
+
 			if (DropVariableItem->HasStructOwner())
 			{
-				const FText FormattedMessage = LOCTEXT("StructItemFeedback", "Cannot make changes to Struct Entries");						
+				const FText FormattedMessage = LOCTEXT("StructItemFeedback", "Cannot make changes to Struct Entries");
 				OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, FormattedMessage);
-				
+
 				return FReply::Handled();
 			}
-			
-			if (UAnimNextVariableEntry* VariableEntry = DropVariableItem->WeakEntry.Get())
+
+			UAnimNextVariableEntry* VariableEntry = DropVariableItem->WeakEntry.Get();
+			UUAFRigVMAsset* CategoryOwner = DragOverItem->WeakOwner.Get();
+			if (VariableEntry && CategoryOwner)
 			{
 				const FText OtherVariableNameText = FText::FromName(VariableEntry->GetVariableName());
 				const FText ThisVariableCategoryText = FText::FromString(DragOverItem->GetDisplayString());
 
 				const UUAFRigVMAssetEditorData* VariableEditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
-				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(CategoryOwner);
 
 				if (VariableEditorData == CategoryEditorData)
 				{
@@ -291,12 +293,11 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 				}
 				else
 				{
-					const UUAFRigVMAsset* TargetAsset = DragOverItem->WeakOwner.Get();
 					const EUAFVariableScope Scope = CastChecked<IUAFRigVMVariableInterface>(VariableEntry)->GetVariableScope();
 					const EUAFVariableScope MovedScope = CategoryEditorData->GetClosestDeclarableVariableScope(Scope);
 					if (MovedScope != Scope)
 					{
-						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, MakeScopeDowngradeWarning(VariableEntry, TargetAsset, MovedScope));
+						OutValidationInfo = FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::CompatibleGeneric, MakeScopeDowngradeWarning(VariableEntry, CategoryOwner, MovedScope));
 					}
 					else
 					{
@@ -318,8 +319,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 		TSharedRef<const FVariableDragDropOp> VariableDropOp = StaticCastSharedRef<const FVariableDragDropOp>(DragDropOperation);
 		const FOutlinerCategoryItem* DroppedOnCategory = DroppedOnTreeItem.CastTo<FOutlinerCategoryItem>();			
 		TSharedPtr<FVariablesOutlinerEntryItem> DropVariableItem = VariableDropOp->WeakItem.Pin();
-		
-		if (DropVariableItem.IsValid())
+
+		if (DroppedOnCategory && DropVariableItem.IsValid())
 		{
 			if (UAnimNextVariableEntry* VariableEntry = DropVariableItem->WeakEntry.Get())
 			{
