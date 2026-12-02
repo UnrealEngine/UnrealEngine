@@ -3417,16 +3417,34 @@ UAnimSequence* UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(const
 	{
 		return nullptr;
 	}
-	FScopedTransaction Transaction(LOCTEXT("CreateLinkedAnimSequence_Transaction", "Create Linked Anim Sequence"), !GIsTransacting);
-	UAnimSequence* AnimSequence = LinkedAnimScripting::CreateNewLinkedAnimSequence(New, FunctionName);
-	if (AnimSequence && !ExportAnimSequenceFromSequencer(AnimSequence, nullptr, Binding, true))
+	// Each fresh export options object reads the export CVars, which the class default object read only once.
+	const TStrongObjectPtr<UAnimSeqExportOption> ExportOptions(NewObject<UAnimSeqExportOption>(GetTransientPackage()));
+	UAnimSequence* AnimSequence = nullptr;
 	{
-		LinkedAnimScripting::DiscardLinkedAnimSequence(Binding, AnimSequence);
-		AnimSequence = nullptr;
+		// Creating the asset can't be undone, so it is baked outside any transaction, including one the caller already has open, and the
+		// transaction only holds the link, as in the editor's Create Linked Animation Sequence. A transacted bake would be recorded against
+		// the new asset's empty data model, which Undo restores.
+		TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+		AnimSequence = LinkedAnimScripting::CreateNewLinkedAnimSequence(New, FunctionName);
+		if (!AnimSequence)
+		{
+			return nullptr;
+		}
+		// The bake skips the link check without bCreateLink, and an AnimSequence that can't be linked must not be baked before it fails.
+		if (!LinkedAnimScripting::CheckCanLinkAnimSequence(LevelSequence, AnimSequence, ExportOptions.Get(), Binding, FunctionName)
+			|| !ExportAnimSequenceFromSequencer(AnimSequence, ExportOptions.Get(), Binding, false))
+		{
+			LinkedAnimScripting::DiscardLinkedAnimSequence(Binding, AnimSequence);
+			return nullptr;
+		}
 	}
-	if (!AnimSequence)
+	FScopedTransaction Transaction(LOCTEXT("CreateLinkedAnimSequence_Transaction", "Create Linked Anim Sequence"), !GIsTransacting);
+	if (!USequencerToolsFunctionLibrary::LinkAnimSequence(LevelSequence, AnimSequence, ExportOptions.Get(), Binding))
 	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The animation was baked but linking it to the level sequence failed"), FunctionName));
+		LinkedAnimScripting::DiscardLinkedAnimSequence(Binding, AnimSequence);
 		Transaction.Cancel();
+		return nullptr;
 	}
 	return AnimSequence;
 }

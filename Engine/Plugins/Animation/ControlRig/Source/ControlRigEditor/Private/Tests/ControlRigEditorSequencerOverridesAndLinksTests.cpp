@@ -667,6 +667,154 @@ bool FControlRigEditorSequencerLinkedAnimTracksTest::RunTest(const FString& Para
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerCreateLinkedAnimSequenceUndoTest,
+	"AI.ControlRigEditorSequencer.CreateLinkedAnimSequenceUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerCreateLinkedAnimSequenceUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	FBoundSkeletalCube Other(Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
+	if (!TestTrue(TEXT("A second skeletal mesh actor is bound"), Other.IsValid()))
+	{
+		return false;
+	}
+	// A private undo history, so the undo entry count and Undo see only this test's transactions, not redo entries or a full buffer left by earlier ones.
+	FScopedTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("No transaction is open"), TransactionBuffer.IsActive()))
+	{
+		return false;
+	}
+	const FString Folder = FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString());
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UAnimSequence* OtherCreated = nullptr;
+	UAnimSequence* Created = nullptr;
+	ON_SCOPE_EXIT
+	{
+		for (const TPair<const FMovieSceneBindingProxy*, UAnimSequence*>& Pair : { TPair<const FMovieSceneBindingProxy*, UAnimSequence*>(&Binding, Created),
+			TPair<const FMovieSceneBindingProxy*, UAnimSequence*>(&Other.Binding, OtherCreated) })
+		{
+			if (Pair.Value)
+			{
+				UControlRigSequencerEditorLibrary::UnlinkAnimSequence(*Pair.Key, Pair.Value);
+				ReleaseAnimSequence(Pair.Value);
+			}
+		}
+	};
+
+	// Another binding is linked first, so the level sequence already holds its links object.
+	TArray<FString> Errors = CaptureScriptErrors([&OtherCreated, &Other, &Folder]()
+	{
+		OtherCreated = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Other.Binding, Folder, TEXT("UndoOtherLinked"));
+	});
+	if (!TestTrue(TEXT("Linking the other binding succeeds"), OtherCreated && Errors.IsEmpty()))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+
+	const int32 QueueLengthBefore = GEditor->Trans->GetQueueLength();
+	Errors = CaptureScriptErrors([&Created, &Binding, &Folder]()
+	{
+		Created = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("UndoLinked"));
+	});
+	// An explicit null check rather than TestTrue, so static analysis sees that Created is valid below.
+	if (!Created || !Errors.IsEmpty())
+	{
+		AddError(FString::Printf(TEXT("Creating the linked anim sequence failed: %s"), *FString::Join(Errors, TEXT(" | "))));
+		return false;
+	}
+	TestEqual(TEXT("Creating the linked anim sequence adds one transaction"), GEditor->Trans->GetQueueLength(), QueueLengthBefore + 1);
+	const double PlayLength = Created->GetDataModel()->GetPlayLength();
+	const int32 NumFrames = Created->GetDataModel()->GetNumberOfFrames();
+	const int32 NumBoneTracks = Created->GetDataModel()->GetNumBoneTracks();
+	TestTrue(TEXT("The created anim sequence is baked"), PlayLength > 0.0 && NumFrames > 0 && NumBoneTracks > 0);
+
+	// Undo removes the link and keeps the baked data of the asset, which is not deleted.
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("Undo removes the binding's link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding).IsEmpty());
+	TestNull(TEXT("Undo removes the anim sequence's link back to the level sequence"), Created->GetAssetUserData<UAnimSequenceLevelSequenceLink>());
+	TestEqual(TEXT("Undo keeps the other binding's link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Other.Binding).Num(), 1);
+	TestEqual(TEXT("Undo keeps the anim sequence's play length"), Created->GetDataModel()->GetPlayLength(), PlayLength);
+	TestEqual(TEXT("Undo keeps the anim sequence's frames"), Created->GetDataModel()->GetNumberOfFrames(), NumFrames);
+	TestEqual(TEXT("Undo keeps the anim sequence's bone tracks"), Created->GetDataModel()->GetNumBoneTracks(), NumBoneTracks);
+
+	// Redo links it again.
+	GEditor->RedoTransaction();
+	const TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	TestTrue(TEXT("Redo links the anim sequence to the binding"), Links.Num() == 1 && Links[0].PathToAnimSequence == FSoftObjectPath(Created));
+	TestNotNull(TEXT("Redo links the anim sequence back to the level sequence"), Created->GetAssetUserData<UAnimSequenceLevelSequenceLink>());
+	TestEqual(TEXT("Redo keeps the other binding's link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Other.Binding).Num(), 1);
+	TestEqual(TEXT("Redo keeps the anim sequence's play length"), Created->GetDataModel()->GetPlayLength(), PlayLength);
+	TestEqual(TEXT("Redo keeps the anim sequence's frames"), Created->GetDataModel()->GetNumberOfFrames(), NumFrames);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerCreateLinkedAnimSequenceOuterTransactionUndoTest,
+	"AI.ControlRigEditorSequencer.CreateLinkedAnimSequenceOuterTransactionUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerCreateLinkedAnimSequenceOuterTransactionUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	// A private undo history, so Undo sees only this test's transactions.
+	FScopedTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("No transaction is open"), TransactionBuffer.IsActive()))
+	{
+		return false;
+	}
+	const FString Folder = FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString());
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UAnimSequence* Created = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (Created)
+		{
+			UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, Created);
+			ReleaseAnimSequence(Created);
+		}
+	};
+
+	// A script that wraps the call in its own transaction, as Python's ScopedEditorTransaction does.
+	const TArray<FString> Errors = CaptureScriptErrors([&Created, &Binding, &Folder]()
+	{
+		const FScopedTransaction OuterTransaction(INVTEXT("Outer Script Transaction"));
+		Created = UControlRigSequencerEditorLibrary::CreateLinkedAnimSequence(Binding, Folder, TEXT("OuterUndoLinked"));
+	});
+	// An explicit null check rather than TestTrue, so static analysis sees that Created is valid below.
+	if (!Created || !Errors.IsEmpty())
+	{
+		AddError(FString::Printf(TEXT("Creating the linked anim sequence failed: %s"), *FString::Join(Errors, TEXT(" | "))));
+		return false;
+	}
+	TestEqual(TEXT("The call adds only the outer transaction"), GEditor->Trans->GetQueueLength(), 1);
+	const TArray<FTransform> BakedSamples = SampleBoneTracks(Created);
+	const int32 NumFrames = Created->GetDataModel()->GetNumberOfFrames();
+	const int32 NumBoneTracks = Created->GetDataModel()->GetNumBoneTracks();
+	TestTrue(TEXT("The created anim sequence is baked"), NumFrames > 0 && NumBoneTracks > 0 && !BakedSamples.IsEmpty());
+
+	// Undo of the outer transaction removes the link, and the bake, which it did not record, stays.
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("Undo of the outer transaction removes the binding's link"), UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding).IsEmpty());
+	TestNull(TEXT("Undo of the outer transaction removes the anim sequence's link back to the level sequence"), Created->GetAssetUserData<UAnimSequenceLevelSequenceLink>());
+	TestEqual(TEXT("Undo of the outer transaction keeps the anim sequence's frames"), Created->GetDataModel()->GetNumberOfFrames(), NumFrames);
+	TestEqual(TEXT("Undo of the outer transaction keeps the anim sequence's bone tracks"), Created->GetDataModel()->GetNumBoneTracks(), NumBoneTracks);
+	TestFalse(TEXT("Undo of the outer transaction keeps the anim sequence's baked keys"), AreSamplesDifferent(SampleBoneTracks(Created), BakedSamples));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerGetOrCreateLinkedAnimTrackUndoTest,
 	"AI.ControlRigEditorSequencer.GetOrCreateLinkedAnimTrackUndo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)

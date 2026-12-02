@@ -2062,6 +2062,10 @@ bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSeq
 						AnimLevelLink = NewObject<UAnimSequenceLevelSequenceLink>(AnimSequence, NAME_None, RF_Public | RF_Transactional);
 						AnimAssetUserData->AddAssetUserData(AnimLevelLink);
 					}
+					else
+					{
+						AnimLevelLink->Modify();
+					}
 					
 					AnimLevelLink->SetLevelSequence(LevelSequence);
 					AnimLevelLink->SkelTrackGuid = Binding;
@@ -2072,6 +2076,7 @@ bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSeq
 					ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
 					if (LevelAnimLink)
 					{
+						LevelAnimLink->Modify();
 						for (FLevelSequenceAnimSequenceLinkItem& LevelAnimLinkItem : LevelAnimLink->AnimSequenceLinks)
 						{
 							if (LevelAnimLinkItem.IsEqual(Binding, AnimSeqExportOption->bUseCustomTimeRange,

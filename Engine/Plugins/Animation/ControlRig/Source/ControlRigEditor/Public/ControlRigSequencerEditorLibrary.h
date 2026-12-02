@@ -863,6 +863,7 @@ public:
 	 * Raises a script error, creating nothing, if the binding is not in the focused level sequence, has no skeleton or already has a linked anim
 	 * sequence, the path or name is invalid, an asset already exists at the path, the folder is not visible or writable or the path is not
 	 * allowed (as in UEFN), or the export or link fails.
+	 * Undo removes the link and keeps the baked AnimSequence, as creating an asset can't be undone and the UI keeps it too.
 	 * @param Binding Skeletal mesh binding in the level sequence focused in Sequencer
 	 * @param PackagePath Folder for the new asset, e.g. /Game/Animations, or empty for the UI's default
 	 * @param AssetName Name of the new asset, or empty for the UI's default

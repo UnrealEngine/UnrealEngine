@@ -951,6 +951,10 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				AnimLevelLink = NewObject<UAnimSequenceLevelSequenceLink>(AnimSequence, NAME_None, RF_Public | RF_Transactional);
 				AnimAssetUserData->AddAssetUserData(AnimLevelLink);
 			}
+			else
+			{
+				AnimLevelLink->Modify();
+			}
 			
 			AnimLevelLink->SetLevelSequence(Sequence);
 			AnimLevelLink->SkelTrackGuid = Binding.BindingID;
@@ -961,6 +965,7 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 			ULevelSequenceAnimSequenceLink* LevelAnimLink = AssetUserDataInterface->GetAssetUserData< ULevelSequenceAnimSequenceLink >();
 			if (LevelAnimLink)
 			{
+				LevelAnimLink->Modify();
 				for (FLevelSequenceAnimSequenceLinkItem& LevelAnimLinkItem : LevelAnimLink->AnimSequenceLinks)
 				{
 					if (LevelAnimLinkItem.IsEqual(Binding.BindingID, ResolvedExportOptions->bUseCustomTimeRange,
