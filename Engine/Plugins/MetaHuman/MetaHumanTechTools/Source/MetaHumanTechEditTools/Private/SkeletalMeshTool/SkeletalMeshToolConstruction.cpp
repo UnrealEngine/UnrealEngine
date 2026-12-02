@@ -108,6 +108,11 @@ namespace UE::MetaHuman::Construction
 	// ------------------------------------------------------------------------
 	// Working-mesh construction.
 	// ------------------------------------------------------------------------
+	FName MakeGeneratedDNAName(const FString& InPrefix, const TCHAR* InPart)
+	{
+		return InPrefix.IsEmpty() ? FName(NAME_None) : FName(FString::Printf(TEXT("DNA_%s_%s"), *InPrefix, InPart));
+	}
+
 	USkeletalMesh* GenerateFaceSKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams)
 	{
 		const FName FaceMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
@@ -152,6 +157,11 @@ namespace UE::MetaHuman::Construction
 			else
 			{
 				FaceMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.FaceArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, FaceMeshName);
+			}
+
+			if (FaceMesh)
+			{
+				FMetaHumanSkeletalMeshUtils::DuplicateDNAIntoMesh(FaceMesh, MakeGeneratedDNAName(InParams.GeneratedAssetNamePrefix, TEXT("Face")));
 			}
 		}
 
@@ -205,6 +215,11 @@ namespace UE::MetaHuman::Construction
 			else
 			{
 				BodyMesh = DuplicateObject(Cast<USkeletalMesh>(InParams.BodyArchetypeMeshAsset.TryLoad()), InParams.OuterForGeneratedAssets, BodyMeshName);
+			}
+
+			if (BodyMesh)
+			{
+				FMetaHumanSkeletalMeshUtils::DuplicateDNAIntoMesh(BodyMesh, MakeGeneratedDNAName(InParams.GeneratedAssetNamePrefix, TEXT("Body")));
 			}
 		}
 

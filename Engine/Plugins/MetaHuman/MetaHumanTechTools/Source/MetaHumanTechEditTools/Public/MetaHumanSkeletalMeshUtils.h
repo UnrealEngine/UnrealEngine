@@ -63,6 +63,15 @@ struct FMetaHumanSkeletalMeshUtils
 		TNotNull<USkeletalMesh*> OutSkeletalMesh);
 
 	/**
+	 * Gives a duplicated mesh its own DNA. DuplicateObject copies the DNA user data but keeps its reference to the
+	 * source's UDNA (a separate object outside the mesh's subobject graph), so later DNA writes on the copy would
+	 * mutate the source and every other copy made from it. The new DNA is outered to the mesh.
+	 * @param InDNAName Name for the new DNA, made unique within the mesh; NAME_None keeps the source DNA's name.
+	 * @return false if the mesh carries DNA that could not be duplicated; the mesh then still references the source DNA.
+	 */
+	UE_API static bool DuplicateDNAIntoMesh(TNotNull<USkeletalMesh*> InOutSkeletalMesh, FName InDNAName = NAME_None);
+
+	/**
 	 * Updates and commits the Mesh Description of the input Skeletal Mesh for Import Model LODs of the mesh 
 	 */
 	UE_API static void UpdateMeshDescriptionFromLODModel(TNotNull<USkeletalMesh*> InSkeletalMesh);

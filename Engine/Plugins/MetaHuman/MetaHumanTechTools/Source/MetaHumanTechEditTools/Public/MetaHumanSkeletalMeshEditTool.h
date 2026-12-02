@@ -257,6 +257,9 @@ public:
 		/** Outer package for generated skeletal-mesh assets. */
 		TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
 
+		/** Names the DNA copied into generated meshes (DNA_<Prefix>_Face/Body). Empty keeps the archetype DNA's name. */
+		FString GeneratedAssetNamePrefix;
+
 		/** Interchange import from DNA vs. content-mesh duplication. */
 		bool bCreateMeshFromDNA = false;
 
@@ -354,6 +357,12 @@ public:
 
 		/** Outer package for the generated skeletal-mesh assets. */
 		TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
+
+		/**
+		 * Names the DNA copied into generated meshes (DNA_<Prefix>_Face/Body), typically the character name, so it is not
+		 * mistaken for the archetype's. Empty keeps the archetype DNA's name.
+		 */
+		FString GeneratedAssetNamePrefix;
 
 		// Host-owned targets are attached after Initialize through RebuildTargetsAndAttach.
 
@@ -1162,6 +1171,10 @@ private:
 	// Outer for the meshes this tool generates, from Initialize.
 	UPROPERTY()
 	TObjectPtr<UObject> OuterForGeneratedAssets;
+
+	// Prefix for the names of the DNA copied into generated meshes, from Initialize.
+	UPROPERTY()
+	FString GeneratedAssetNamePrefix;
 
 	// Last committed state
 	UPROPERTY()

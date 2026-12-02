@@ -90,13 +90,18 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	static USkeletalMesh* DuplicatePrebuiltBodyMesh(TNotNull<USkeletalMesh*> InPrebuiltBodyMesh, TNotNull<UObject*> InOuter)
+	static USkeletalMesh* DuplicatePrebuiltBodyMesh(TNotNull<USkeletalMesh*> InPrebuiltBodyMesh, TNotNull<UObject*> InOuter, FName InDNAName)
 	{
 		// DuplicateObject is templated on the source-object type; template argument deduction does not
 		// consider TNotNull's implicit conversion, so convert to plain pointers first.
 		USkeletalMesh* PrebuiltMesh = InPrebuiltBodyMesh;
 		UObject* Outer = InOuter;
-		return DuplicateObject(PrebuiltMesh, Outer);
+		USkeletalMesh* BodyMesh = DuplicateObject(PrebuiltMesh, Outer);
+		if (BodyMesh)
+		{
+			FMetaHumanSkeletalMeshUtils::DuplicateDNAIntoMesh(BodyMesh, InDNAName);
+		}
+		return BodyMesh;
 	}
 }
 
@@ -119,6 +124,7 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 	ToolName = InParams.ToolName;
 	SetTransactionLabel(InParams.TransactionSessionName);
 	OuterForGeneratedAssets = InParams.OuterForGeneratedAssets;
+	GeneratedAssetNamePrefix = InParams.GeneratedAssetNamePrefix;
 	Extensions = InParams.Extensions;
 
 	// Everything derived from the config and edit state except the identity states and DNA.
@@ -570,7 +576,8 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 		USkeletalMesh* CatalogBodyMesh = BodyDefinition ? BodyDefinition->Mesh.LoadSynchronous() : nullptr;
 		if (CatalogBodyMesh && OuterForGeneratedAssets)
 		{
-			BodyMesh = UE::MetaHuman::DuplicatePrebuiltBodyMesh(CatalogBodyMesh, OuterForGeneratedAssets);
+			BodyMesh = UE::MetaHuman::DuplicatePrebuiltBodyMesh(CatalogBodyMesh, OuterForGeneratedAssets,
+				UE::MetaHuman::Construction::MakeGeneratedDNAName(GeneratedAssetNamePrefix, TEXT("Body")));
 		}
 
 		if (!BodyMesh)
@@ -588,6 +595,7 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 	{
 		FCreationParams CreationParams;
 		CreationParams.OuterForGeneratedAssets = OuterForGeneratedAssets;
+		CreationParams.GeneratedAssetNamePrefix = GeneratedAssetNamePrefix;
 		CreationParams.FaceArchetypeMeshAsset = Config ? Config->FaceArchetypeMesh.ToSoftObjectPath() : FSoftObjectPath();
 		CreationParams.BodyArchetypeMeshAsset = Config ? Config->BodyArchetypeMesh.ToSoftObjectPath() : FSoftObjectPath();
 		// Only DNA builds need the archetype skeleton; otherwise Interchange creates an unshared skeleton.
@@ -736,6 +744,13 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
 				"GenerateFaceTarget: archetype face construction failed for tool '%ls'", *ToolName.ToString());
+			return Result;
+		}
+
+		// The DNA update below writes through the mesh's DNA, which must not be the archetype's.
+		if (!FMetaHumanSkeletalMeshUtils::DuplicateDNAIntoMesh(FaceMesh,
+			UE::MetaHuman::Construction::MakeGeneratedDNAName(GeneratedAssetNamePrefix, TEXT("Face"))))
+		{
 			return Result;
 		}
 	}

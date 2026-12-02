@@ -309,6 +309,9 @@ namespace UE::MetaHuman
 		using FEditState = UMetaHumanSkeletalMeshEditTool::FEditState;
 		using FCreationParams = UMetaHumanSkeletalMeshEditTool::FCreationParams;
 
+		/** Name for the DNA copied into a generated mesh: DNA_<Prefix>_<Part>, or NAME_None (keep the source name) if InPrefix is empty. */
+		FName MakeGeneratedDNAName(const FString& InPrefix, const TCHAR* InPart);
+
 		/** Loads the face mesh from face DNA or the configured archetype. Returns nullptr on failure after logging an error. */
 		USkeletalMesh* GenerateFaceSKMFromStateDNAOrArchetype(const FEditState& InState, const FCreationParams& InParams);
 

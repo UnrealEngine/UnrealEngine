@@ -8,6 +8,7 @@
 #include "SkelMeshDNAUtils.h"
 #include "DNA.h"
 #include "DNAAsset.h"
+#include "DNAAssetUserData.h"
 #include "DNAUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -793,6 +794,56 @@ void FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(
 		UE_LOGF(LogMetaHumanTechEditTools, Warning, 
 			"UpdateSkelMeshFromDNA: '%ls' has no DNA user data to rebuild the skel-mesh map from; the caller's map is left unchanged.", *GetNameSafe(OutSkeletalMesh));
 	}
+}
+
+bool FMetaHumanSkeletalMeshUtils::DuplicateDNAIntoMesh(TNotNull<USkeletalMesh*> InOutSkeletalMesh, FName InDNAName)
+{
+	USkeletalMesh* Mesh = InOutSkeletalMesh;
+	UDNAAssetUserData* DNAUserData = Mesh->GetAssetUserData<UDNAAssetUserData>();
+	if (!DNAUserData || !IsValid(DNAUserData->DNAAsset) || DNAUserData->DNAAsset->IsIn(Mesh))
+	{
+		// No DNA, or the mesh already owns it. Legacy UDNAAsset user data is itself a mesh subobject, so it is duplicated with the mesh.
+		return true;
+	}
+
+	// Duplicate into a local first so a failure leaves the mesh referencing its source DNA rather than none.
+	const FName OwnedDNAName = InDNAName.IsNone() ? NAME_None : MakeUniqueObjectName(Mesh, UDNA::StaticClass(), InDNAName);
+	UDNA* OwnedDNA = DuplicateObject(DNAUserData->DNAAsset.Get(), Mesh, OwnedDNAName);
+	if (!IsValid(OwnedDNA))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error,
+			"DuplicateDNAIntoMesh: could not duplicate DNA '%ls' for '%ls'; the mesh keeps referencing the shared source DNA.",
+			*GetNameSafe(DNAUserData->DNAAsset), *Mesh->GetName());
+		return false;
+	}
+
+	if (!DNAUserData->IsIn(Mesh))
+	{
+		// The user data itself may still be owned by the source mesh; assigning into it would retarget the source too.
+		UDNAAssetUserData* OwnedUserData = DuplicateObject(DNAUserData, Mesh, MakeUniqueObjectName(Mesh, DNAUserData->GetClass(), DNAUserData->GetFName()));
+		if (!IsValid(OwnedUserData))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"DuplicateDNAIntoMesh: could not duplicate DNA user data for '%ls'; the mesh keeps referencing the shared source DNA.", *Mesh->GetName());
+			return false;
+		}
+		Mesh->AddAssetUserData(OwnedUserData);
+		DNAUserData = OwnedUserData;
+	}
+
+	DNAUserData->DNAAsset = OwnedDNA;
+
+	// Match UDNA::PostLoad: only DNA authored in the legacy UEMHC configuration needs its legacy reader restored.
+	const FDNAConfig LegacyConfig = FDNAConfig::Legacy();
+	if (OwnedDNA->DNAConfig.CoordinateSystem == LegacyConfig.CoordinateSystem
+		&& OwnedDNA->DNAConfig.RotationSign == LegacyConfig.RotationSign
+		&& OwnedDNA->DNAConfig.RotationSequence == LegacyConfig.RotationSequence
+		&& OwnedDNA->DNAConfig.FaceWindingOrder == LegacyConfig.FaceWindingOrder)
+	{
+		OwnedDNA->RestoreLegacyUEMHCCompatibility();
+	}
+
+	return true;
 }
 
 void FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(TNotNull<USkeletalMesh*> InSkeletalMesh)
