@@ -4,6 +4,7 @@
 
 #include "Delegates/DelegateInstancesImplFwd.h"
 #include "Templates/SharedPointer.h"
+#include "Containers/SharedString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "Misc/UEOps.h"

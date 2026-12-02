@@ -6,6 +6,7 @@
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Engine/Experimental/StreamableManagerError.h"
 #include "Experimental/IO/IoStatusError.h"
+#include "IO/IoStoreOnDemand.h"
 #include "IO/PackageId.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/ObjectRedirector.h"

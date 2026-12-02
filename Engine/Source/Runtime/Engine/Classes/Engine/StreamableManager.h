@@ -4,7 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
-#include "IO/IoStoreOnDemand.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
+#include "IO/OnDemandContentHandle.h"
 #include "Math/NumericLimits.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/SourceLocation.h"
@@ -240,7 +241,7 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 		return bUseJustInTimeAsyncLoader;
 	}
 
-	/** True if an error occured */
+	/** True if an error occurred */
 	bool HasError() const
 	{
 		return Error.IsSet();
@@ -586,7 +587,7 @@ private:
 	/** Unbind all of our delegates, called after a cancel/load */
 	void UnbindDelegates();
 
-	/** Record any errors that occured with this handle */
+	/** Record any errors that occurred with this handle */
 	void SetError(const UE::UnifiedError::FError& Error);
 	void SetErrorOnParents(const UE::UnifiedError::FError& Error);
 
@@ -858,7 +859,7 @@ struct FStreamableManager : public FGCObject
 
 	/**
 	 * Creates a canceled handle with an error set. Does not do any loading. Does not manage the handle.
-	 * Useful in situations where a handle needs to be returned with an error without starting an actual load occuring.
+	 * Useful in situations where a handle needs to be returned with an error without starting an actual load occurring.
 	 *
 	 * @param Error					The error to set on the handle
 	 * @param Params				Load Parameters
