@@ -691,6 +691,7 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		[DoNotParallelize] // Spool quotas are process-wide.
 		[DataRow(false)]
 		[DataRow(true)]
 		public async Task SpoolMetadataOverwritePreservesExtentAndAppendPositionAsync(bool flushed)
@@ -718,6 +719,7 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		[DoNotParallelize] // Spool quotas are process-wide.
 		[DataRow(false, false)]
 		[DataRow(false, true)]
 		[DataRow(true, false)]
