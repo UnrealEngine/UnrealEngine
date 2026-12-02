@@ -7,8 +7,27 @@
 #include "Toolkits/IToolkit.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetReferencingDomains.h"
+#include "AssetReferencingPolicySettings.h"
 
 #define LOCTEXT_NAMESPACE "AssetReferencingPolicy"
+
+namespace DomainAssetReferenceFilter::Private
+{
+	/**
+	 * True for an editor-only reference that the policy ignores, as UAssetReferencingPolicySubsystem::ValidateAssetReferences
+	 * does: it doesn't reach the cooked game, so the domains don't restrict it. Editor-only hard references from the classes
+	 * the policy still validates are not ignored.
+	 */
+	bool IsIgnoredEditorOnlyReference(const FAssetReferenceFilterReferencerInfo& InReferencer, const UAssetReferencingPolicySettings& InSettings)
+	{
+		if (!InSettings.bIgnoreEditorOnlyReferences || !EnumHasAnyFlags(InReferencer.Properties, EAssetReferenceFilterProperties::EditorOnly))
+		{
+			return false;
+		}
+		return EnumHasAnyFlags(InReferencer.Properties, EAssetReferenceFilterProperties::Soft)
+			|| !InSettings.ShouldValidateEditorOnlyHardReferences(InReferencer.Data);
+	}
+}
 
 TArray<FDomainAssetReferenceFilter*> FDomainAssetReferenceFilter::FilterInstances;
 
@@ -42,9 +61,14 @@ void FDomainAssetReferenceFilter::DetermineReferencingDomain()
 	TArray<FAssetData> PendingAssets;
 	TSet<FAssetData> AssetsConsidered;
 
+	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
 	for (const FAssetReferenceFilterReferencerInfo& AssetReferencer : OriginalReferencingAssets)
 	{
-		PendingAssets.Add(AssetReferencer.Data);
+		// A referencer whose references the policy ignores restricts nothing
+		if (!DomainAssetReferenceFilter::Private::IsIgnoredEditorOnlyReference(AssetReferencer, *Settings))
+		{
+			PendingAssets.Add(AssetReferencer.Data);
+		}
 	}
 
 	while (!PendingAssets.IsEmpty())
