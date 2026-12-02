@@ -141,6 +141,13 @@ namespace UE
 		public virtual int LogIdleTimeout { get; set; } = 30 * 60;
 
 		/// <summary>
+		/// Seconds the automation controller waits for a worker ping reply before failing the running test and
+		/// retiring its device. Empty keeps the engine default; the test node's own idle timeout still applies.
+		/// </summary>
+		[AutoParam]
+		public string GameInstanceLostTimerSeconds = "";
+
+		/// <summary>
 		/// Enable stereo variants for image based tests
 		/// </summary>
 		[AutoParam]
@@ -210,6 +217,11 @@ namespace UE
 					ReportArgs += string.Format(" -ReportURL=\"{0}\"", ReportURL);
 				}
 				AppConfig.CommandLine += ReportArgs;
+
+				if (!string.IsNullOrEmpty(GameInstanceLostTimerSeconds))
+				{
+					AppConfig.CommandLineParams.Add("ini:Engine:[/Script/AutomationController.AutomationControllerSettings]:GameInstanceLostTimerSeconds", GameInstanceLostTimerSeconds);
+				}
 			}
 
 			// Setup commandline for telemetry outputs

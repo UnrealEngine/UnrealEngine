@@ -110,12 +110,6 @@ namespace UEPerf
 		public bool SuppressLogErrors { get; set; } = false;
 
 		/// <summary>
-		/// Modify the game instance lost timeout interval
-		/// </summary>
-		[AutoParam]
-		public string GameInstanceLostTimerSeconds { get; set; } = string.Empty;
-
-		/// <summary>
 		/// Disable loading a level at startup (for profiling the map load)
 		/// </summary>
 		[AutoParam]
@@ -165,12 +159,6 @@ namespace UEPerf
 			{
 				AppConfig.CommandLineParams.Add("ini:Engine:[/Script/AutomationController.AutomationControllerSettings]:bSuppressLogErrors=true");
 			}
-
-			if (GameInstanceLostTimerSeconds != string.Empty)
-			{
-				AppConfig.CommandLineParams.Add($"ini:Engine:[/Script/AutomationController.AutomationControllerSettings]:GameInstanceLostTimerSeconds={GameInstanceLostTimerSeconds}");
-			}
-
 		}
 	}
 
