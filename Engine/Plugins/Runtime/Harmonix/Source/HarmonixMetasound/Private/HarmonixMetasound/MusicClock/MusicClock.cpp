@@ -7,8 +7,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMusicClock, Log, All)
 
-// au.MusicClockComponent.UseAnchoredAudioTime lives with the clock driver, so every history consumer switches together.
-namespace MetasoundMusicClockDriver
+namespace MetasoundMusicSourceSmoothing
 {
 	extern bool bUseAnchoredAudioTime;
 }
@@ -263,7 +262,7 @@ void UMusicClock::UpdateForGameFrame()
 	// TODO FORT-1201491 - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
 	// wherever its ITimeSource can relate its own time to platform time.
 	const UMetasoundMusicSource* AnchoredSource =
-		MetasoundMusicClockDriver::bUseAnchoredAudioTime ? Cast<const UMetasoundMusicSource>(SourcePtr) : nullptr;
+		MetasoundMusicSourceSmoothing::bUseAnchoredAudioTime ? Cast<const UMetasoundMusicSource>(SourcePtr) : nullptr;
 	const bool bAnchoredOffset = RealTimeOffsetMs != 0.f && AnchoredSource
 		&& (SourceState == Harmonix::ESourceState::Running || SourceState == Harmonix::ESourceState::Stopped);
 	const double NowSeconds = FPlatformTime::Seconds();

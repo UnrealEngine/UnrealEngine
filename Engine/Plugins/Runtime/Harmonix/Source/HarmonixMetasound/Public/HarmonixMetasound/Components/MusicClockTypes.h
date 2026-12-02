@@ -9,7 +9,6 @@
 
 class UAudioComponent;
 class UMidiFile;
-class FMusicClockDriverBase;
 class IMusicSource;
 
 USTRUCT(MinimalAPI)
@@ -32,14 +31,8 @@ struct FMusicClockSettingsBase
 	UPROPERTY()
 	ECalibratedMusicTimebase SourceStreamTimebase = ECalibratedMusicTimebase::AudioRenderTime;
 
-	virtual TSharedPtr<FMusicClockDriverBase> MakeInstance(UObject* WorldContextObj) const
-	{
-		unimplemented();
-		return nullptr;
-	}
-
 	/**
-	 * Create the IMusicSource equivalent of these settings, for the music source backend.
+	 * Create the IMusicSource these settings describe.
 	 */
 	virtual TScriptInterface<IMusicSource> CreateSource(UObject* WorldContextObj) const
 	{
@@ -67,7 +60,6 @@ struct FWallClockMusicClockSettings final : public FMusicClockSettingsBase
 	UPROPERTY(EditAnywhere, Category = "MusicClock")
 	float StartPositionSecs = 0.0f;
 
-	virtual TSharedPtr<FMusicClockDriverBase> MakeInstance(UObject* WorldContextObj) const override;
 	virtual TScriptInterface<IMusicSource> CreateSource(UObject* WorldContextObj) const override;
 };
 
@@ -82,6 +74,5 @@ struct FMetasoundMusicClockSettings final : public FMusicClockSettingsBase
 	UPROPERTY(VisibleAnywhere, Category = "MusicClock")
 	TObjectPtr<UAudioComponent> AudioComponent;
 
-	virtual TSharedPtr<FMusicClockDriverBase> MakeInstance(UObject* WorldContextObj) const override;
 	virtual TScriptInterface<IMusicSource> CreateSource(UObject* WorldContextObj) const override;
 };

@@ -22,7 +22,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMusicClock, Log, All)
 namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
-class FMusicClockDriverBase;
 class FMusicTimer;
 class UMusicClock;
 
@@ -260,7 +259,7 @@ public:
 	// A short string description of the clock, for debugging, like song name or animation name or whatever is driving it.
 	UE_API FString GetDisplayName() const;
 
-	// Sets the DisplayName. Will be used by GetDisplayName if set, otherwise falls back to drivers. 
+	// Sets the DisplayName. Will be used by GetDisplayName if set, otherwise falls back to the music source.
 	UE_API void SetDisplayName(FString Name);
 #endif
 
@@ -383,41 +382,23 @@ public:
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 	
-	bool HasValidClockDriver() const { return bUsingMusicSourceBackend ? (MusicSource.GetObject() != nullptr) : ClockDriver.IsValid(); }
+	bool HasMusicSource() const { return MusicSource.GetObject() != nullptr; }
 
 private:
 	friend class  UMidiClockUpdateSubsystem;
 
-	TSharedPtr<FMusicClockDriverBase> ClockDriver;
-
-	/**
-	 * Which backend this component is running. Latched from hmx.MusicClock.UseNewMusicClock
-	 * when the backend is created, never re-read, so a mid-session flip cannot leave the component
-	 * reading a backend that was not updated this frame.
-	 */
-	bool bUsingMusicSourceBackend = false;
-
-	/** The music source driving this component. Only set on the music source backend. */
 	UPROPERTY(Transient)
 	TScriptInterface<IMusicSource> MusicSource;
 
 	/**
 	 * One read-only clock per calibrated timebase, each observing MusicSource with the calibration
-	 * offset for its timebase. Only populated on the music source backend.
+	 * offset for its timebase.
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMusicClock>> Clocks;
 
 	FSongMaps DefaultMaps;
-	
-	// The bar and beat last broadcast. Unset until the first broadcast, and after a reset.
-	struct FBroadcastBarBeat
-	{
-		int32 Bar = 0;
-		int32 Beat = 0;
-	};
-	TOptional<FBroadcastBarBeat> LastBroadcastBarBeat;
-	FSongSection LastBroadcastSongSection;
+
 #if !UE_BUILD_SHIPPING
 	// Holds a name for display, ideally shows the original source for the clock.
 	FString DisplayName;
@@ -429,14 +410,7 @@ private:
 	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	
 	UE_API void CreateBackend();
-	UE_API void BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase);
-	UE_API void BroadcastSeekLoopDetections(ECalibratedMusicTimebase Timebase) const;
-	UE_API const FMusicClockTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const;
 	UE_API void MakeDefaultSongMap();
-	UE_API bool ConnectToMetasound();
-	UE_API void ConnectToWallClock();
-	UE_API void ConnectToCustomClock();
-	UE_API void DisconnectFromClockDriver();
 
 	/**
 	 * The settings describing how this component is configured, whether they came from
@@ -445,24 +419,22 @@ private:
 	 */
 	UE_API TInstancedStruct<FMusicClockSettingsBase> MakeEffectiveClockSettings() const;
 
-	/**
-	 * Build MusicSource plus one clock per calibrated timebase from the settings the component is
-	 * configured with. Replaces the clock driver when running the music source backend.
-	 */
-	UE_API bool ConnectToMusicSource();
+	UE_API TInstancedStruct<FMusicClockSettingsBase> MakeWallClockSettings() const;
+
+	/** Build MusicSource plus one clock per calibrated timebase from ClockSettings. */
+	UE_API bool ConnectToMusicSource(const TInstancedStruct<FMusicClockSettingsBase>& ClockSettings);
 
 	/** Tear down MusicSource and its clocks. Safe to call when nothing is connected. */
 	UE_API void DisconnectFromMusicSource();
 
 	/**
-	 * The clock observing the requested timebase, or null when not running the music source backend.
+	 * The clock observing the requested timebase, or null when no music source is connected.
 	 * RawAudioRenderTime resolves to the AudioRenderTime clock, since the raw stream is read straight
 	 * off the source rather than through a clock.
-	 * Private while the legacy backend exists, since it has no answer to give on that path.
 	 */
 	UE_API UMusicClock* GetMusicClock(ECalibratedMusicTimebase Timebase) const;
 
-	// ---- Music source backend event forwarding ----
+	// ---- Music source event forwarding ----
 	// The clocks' delegates are dynamic, so forwarding needs UFUNCTION handlers. Bar/beat/section
 	// come from one clock (TimebaseForBarAndBeatEvents); discontinuities need one handler per
 	// timebase, because the delegate signature carries no clock identity.

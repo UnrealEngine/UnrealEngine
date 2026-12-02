@@ -8,7 +8,9 @@
 
 #if WITH_MUSIC_CLOCK_HISTORY_DEBUG
 
-#include "HarmonixMetasound/Components/MusicClockDriverBase.h"
+#include "Containers/StaticArray.h"
+#include "Harmonix/MusicalTimebase.h"
+#include "HarmonixMidi/MidiSongPos.h"
 
 // Debug capture of the clock history, dumped to CSV when au.MusicClockComponent.LogHistory is set.
 struct FMusicClockHistoryDebugLog
@@ -60,7 +62,7 @@ struct FMusicClockHistoryDebugLog
 	uint32 LastHarvestedSerial = 0;
 	bool bHasHarvested = false;
 
-	// Two drivers can report the same display name, so the filenames need something that actually differs.
+	// Two sources can report the same display name, so the filenames need something that actually differs.
 	// Game thread only, so a plain counter is enough.
 	static inline int32 NextInstanceId = 0;
 	int32 InstanceId = NextInstanceId++;
@@ -85,7 +87,7 @@ struct FMusicClockHistoryDebugLog
 	Metasound::FSampleCount PrevEndBlockSampleCount = 0;
 	double PrevEndBlockPlatformTime = 0.0;
 
-	// Several MB of reserve, so it waits for the capture to be armed rather than for every driver.
+	// Several MB of reserve, so it waits for the capture to be armed rather than for every source.
 
 	// Writes both CSVs. bCompleted only changes the wording of the log line.
 	void WriteTraces(const FString& DisplayName, bool bCompleted);

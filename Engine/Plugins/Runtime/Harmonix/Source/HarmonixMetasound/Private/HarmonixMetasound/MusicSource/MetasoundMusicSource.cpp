@@ -2,6 +2,7 @@
 
 #include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "Components/AudioComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Harmonix.h"
 #include "HarmonixMetasound/Analysis/MidiSongPosVertexAnalyzer.h"
 #include "HarmonixMetasound/Components/MusicClockHistoryDebugLog.h"
@@ -21,12 +22,16 @@ namespace MetasoundMusicSourceSmoothing
 	float MaxErrorSecondsBeforeJump = 0.060f;
 	double MinSyncSpeed = 0.98;
 	double MaxSyncSpeed = 1.02;
-}
 
-// au.MusicClockComponent.UseAnchoredAudioTime lives with the clock driver, so both history consumers switch together.
-namespace MetasoundMusicClockDriver
-{
-	extern bool bUseAnchoredAudioTime;
+	bool bUseAnchoredAudioTime = true;
+
+	// ECVF_Default rather than ECVF_Cheat: a cheat variable cannot be set by hotfix in a shipping build,
+	// and this one has to be switchable off in the field.
+	FAutoConsoleVariableRef CVarUseAnchoredAudioTime(
+		TEXT("au.MusicClockComponent.UseAnchoredAudioTime"),
+		bUseAnchoredAudioTime,
+		TEXT("Drive audio render time, in UMetasoundMusicSource and UMusicClock alike, by asking the clock history's anchors where the song was at the current platform time, instead of the sample count smoothing loop. 0 restores the old smoothing; fixes to the shared clock history remain."),
+		ECVF_Default);
 }
 
 void UMetasoundMusicSource::BeginDestroy()
@@ -322,7 +327,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	check(IsInGameThread());
 
 	// The anchored path reads the history directly and never consumes the old path's cursor, so it must not gate it.
-	const bool bHaveHistory = MetasoundMusicClockDriver::bUseAnchoredAudioTime
+	const bool bHaveHistory = MetasoundMusicSourceSmoothing::bUseAnchoredAudioTime
 		? ClockHistory->Positions.NumWrittenSlots() > 0
 		: SmoothedClockHistoryCursor.DataAvailable();
 	if (!bHaveHistory)
@@ -356,7 +361,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	RawPos->SetByTick(LastTickSeen, *CurrentMapChain->SongMaps, SpeedAtRawRenderTime);
 
 	// The anchors already relate platform time to song position, so this path needs none of the sync loop below.
-	if (MetasoundMusicClockDriver::bUseAnchoredAudioTime && !bClockIsStopped)
+	if (MetasoundMusicSourceSmoothing::bUseAnchoredAudioTime && !bClockIsStopped)
 	{
 		// FPlatformTime::Seconds() is what the anchors are stamped with. Before the first one there is no answer,
 		// so the position is unset, including one left from a history this source was attached to before.
