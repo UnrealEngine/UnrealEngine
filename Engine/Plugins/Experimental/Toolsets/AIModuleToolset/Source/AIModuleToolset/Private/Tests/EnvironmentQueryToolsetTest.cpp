@@ -12,8 +12,14 @@
 #include "EnvironmentQuery/Tests/EnvQueryTest_Distance.h"
 #include "EnvironmentQuery/Tests/EnvQueryTest_Random.h"
 
+#include "EdGraph/EdGraphPin.h"
+#include "EnvironmentQueryFactory.h"
+#include "EnvironmentQueryGraph.h"
 #include "EnvironmentQueryGraphNode.h"
 #include "EnvironmentQueryToolset.h"
+#include "Misc/FeedbackContext.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -35,6 +41,21 @@ namespace EnvironmentQueryToolsetTest
 			return UEnvironmentQueryToolset::CreateEnvironmentQuery(Dir, UniqueName(TEXT("EQS")));
 		}
 	};
+
+	// A query as UEnvironmentQueryFactory makes it, with no editor graph until it is opened in the EQS editor.
+	UEnvQuery* CreateGraphlessQuery()
+	{
+		UEnvironmentQueryFactory* Factory = NewObject<UEnvironmentQueryFactory>();
+		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UEnvQuery::StaticClass(), TEXT("EQSGraphless"));
+		return Cast<UEnvQuery>(Factory->FactoryCreateNew(UEnvQuery::StaticClass(), GetTransientPackage(), Name, RF_Transient | RF_Transactional, nullptr, GWarn));
+	}
+
+	FString CaptureRaise(TFunction<void()> Call)
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler ExceptionHandler;
+		ExceptionHandler.CaptureErrorsIn(MoveTemp(Call));
+		return ExceptionHandler.GetException();
+	}
 }
 
 BEGIN_DEFINE_SPEC(FEnvironmentQueryToolsetSpec, "AIAssistant.Toolsets.AIModuleToolset.EnvironmentQueryToolset",
@@ -205,6 +226,94 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 			UEnvironmentQueryToolset::RemoveOption(Option);
 			TestEqual(TEXT("No options after removal"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query).Num(), 0);
+		});
+	});
+
+	Describe(TEXT("Query without an editor graph"), [this]()
+	{
+		It(TEXT("Raises on reads and creates no graph"), [this]()
+		{
+			TStrongObjectPtr<UEnvQuery> Query(CreateGraphlessQuery());
+			if (!TestTrue(TEXT("The factory makes a query without an editor graph"), Query.IsValid() && Query->EdGraph == nullptr))
+			{
+				return;
+			}
+			UEnvQuery* RawQuery = Query.Get();
+			TestTrue(TEXT("GetRootGraphNode raises 'no editor graph'"),
+				CaptureRaise([RawQuery]() { UEnvironmentQueryToolset::GetRootGraphNode(RawQuery); }).Contains(TEXT("has no editor graph yet")));
+			TestTrue(TEXT("GetOptionGraphNodes raises 'no editor graph'"),
+				CaptureRaise([RawQuery]() { UEnvironmentQueryToolset::GetOptionGraphNodes(RawQuery); }).Contains(TEXT("has no editor graph yet")));
+			TestNull(TEXT("The reads create no graph"), Query->EdGraph.Get());
+			TestTrue(TEXT("GetRootGraphNode raises on a null query"),
+				CaptureRaise([]() { UEnvironmentQueryToolset::GetRootGraphNode(nullptr); }).Contains(TEXT("Query is null")));
+			TestTrue(TEXT("GetOptionGraphNodes raises on a null query"),
+				CaptureRaise([]() { UEnvironmentQueryToolset::GetOptionGraphNodes(nullptr); }).Contains(TEXT("Query is null")));
+		});
+
+		It(TEXT("Raises on reads of a graph without a root node"), [this]()
+		{
+			UEnvQuery* Query = Sandbox->CreateQuery();
+			UEnvironmentQueryGraphNode* Root = UEnvironmentQueryToolset::GetRootGraphNode(Query);
+			UEnvironmentQueryGraph* Graph = Query ? Cast<UEnvironmentQueryGraph>(Query->EdGraph) : nullptr;
+			if (!TestTrue(TEXT("A created query has a graph with a root node"), Graph && Root))
+			{
+				return;
+			}
+			Graph->RemoveNode(Root);
+			TestTrue(TEXT("GetRootGraphNode raises 'no root node'"),
+				CaptureRaise([Query]() { UEnvironmentQueryToolset::GetRootGraphNode(Query); }).Contains(TEXT("has no root node")));
+			TestTrue(TEXT("GetOptionGraphNodes raises 'no root node'"),
+				CaptureRaise([Query]() { UEnvironmentQueryToolset::GetOptionGraphNodes(Query); }).Contains(TEXT("has no root node")));
+			TestTrue(TEXT("AddOption raises 'no root node'"),
+				CaptureRaise([Query]() { UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass()); }).Contains(TEXT("has no root node")));
+		});
+
+		It(TEXT("Raises on AddOption to a root node without an output pin"), [this]()
+		{
+			UEnvQuery* Query = Sandbox->CreateQuery();
+			UEnvironmentQueryGraphNode* Root = UEnvironmentQueryToolset::GetRootGraphNode(Query);
+			if (!TestNotNull(TEXT("A created query has a root node"), Root))
+			{
+				return;
+			}
+			for (UEdGraphPin* Pin : TArray<UEdGraphPin*>(Root->Pins))
+			{
+				if (Pin->Direction == EGPD_Output)
+				{
+					Root->RemovePin(Pin);
+				}
+			}
+			TestTrue(TEXT("AddOption raises 'no output pin'"),
+				CaptureRaise([Query]() { UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass()); }).Contains(TEXT("has no output pin")));
+		});
+
+		It(TEXT("Builds the graph on AddOption"), [this]()
+		{
+			TStrongObjectPtr<UEnvQuery> Query(CreateGraphlessQuery());
+			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query.Get(), UEnvQueryGenerator_SimpleGrid::StaticClass());
+			TestNotNull(TEXT("AddOption returns the option"), Option);
+			TestNotNull(TEXT("AddOption built the editor graph"), Query->EdGraph.Get());
+			TestNotNull(TEXT("with a root node"), UEnvironmentQueryToolset::GetRootGraphNode(Query.Get()));
+			TestEqual(TEXT("The graph lists the option"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query.Get()).Num(), 1);
+			TestEqual(TEXT("The query has one option"), Query->GetOptions().Num(), 1);
+		});
+
+		It(TEXT("Raises on MoveOption with a null, missing or foreign option"), [this]()
+		{
+			UEnvQuery* Query = Sandbox->CreateQuery();
+			UEnvQuery* OtherQuery = Sandbox->CreateQuery();
+			UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
+			UEnvironmentQueryGraphNode* Foreign = UEnvironmentQueryToolset::AddOption(OtherQuery, UEnvQueryGenerator_SimpleGrid::StaticClass());
+			TestTrue(TEXT("MoveOption raises on a null option"),
+				CaptureRaise([Query]() { UEnvironmentQueryToolset::MoveOption(Query, nullptr, 0); }).Contains(TEXT("Option is null")));
+			TestTrue(TEXT("MoveOption raises on a null query"),
+				CaptureRaise([Foreign]() { UEnvironmentQueryToolset::MoveOption(nullptr, Foreign, 0); }).Contains(TEXT("Query is null")));
+			TestTrue(TEXT("MoveOption raises on another query's option"),
+				CaptureRaise([Query, Foreign]() { UEnvironmentQueryToolset::MoveOption(Query, Foreign, 0); }).Contains(TEXT("is not an option of")));
+			TStrongObjectPtr<UEnvQuery> Graphless(CreateGraphlessQuery());
+			UEnvQuery* RawGraphless = Graphless.Get();
+			TestTrue(TEXT("MoveOption raises on a query without an editor graph"),
+				CaptureRaise([RawGraphless, Foreign]() { UEnvironmentQueryToolset::MoveOption(RawGraphless, Foreign, 0); }).Contains(TEXT("has no editor graph yet")));
 		});
 	});
 }

@@ -55,6 +55,48 @@ namespace
 		return nullptr;
 	}
 
+	/** Returns the query's editor graph, first building it as FEnvironmentQueryEditor::SpawnTab_UpdateGraph does when a query without one is opened. */
+	UEnvironmentQueryGraph* GetOrCreateEQSGraph(UEnvQuery* Query)
+	{
+		if (UEnvironmentQueryGraph* Graph = GetEQSGraph(Query))
+		{
+			return Graph;
+		}
+		UEnvironmentQueryGraph* MyGraph = NewObject<UEnvironmentQueryGraph>(Query, NAME_None, RF_Transactional);
+		Query->EdGraph = MyGraph;
+
+		const UEdGraphSchema* Schema = MyGraph->GetSchema();
+		Schema->CreateDefaultNodesForGraph(*MyGraph);
+		MyGraph->OnCreated();
+		MyGraph->Initialize();
+		return MyGraph;
+	}
+
+	/** Returns the query's root node; raises and returns null for a null query, a query without an editor graph, or a graph without a root node. */
+	UEnvironmentQueryGraphNode_Root* GetRootOrRaise(UEnvQuery* Query, const TCHAR* FunctionName)
+	{
+		if (!Query)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Query is null."), FunctionName));
+			return nullptr;
+		}
+		if (!GetEQSGraph(Query))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: %s has no editor graph yet (created by EnvironmentQueryFactory and never opened in the EQS editor); AddOption or opening it in the EQS editor creates one."),
+				FunctionName, *Query->GetName()));
+			return nullptr;
+		}
+		UEnvironmentQueryGraphNode_Root* Root = GetRoot(Query);
+		if (!Root)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: %s's editor graph has no root node; open it in the EQS editor to repair it."), FunctionName, *Query->GetName()));
+			return nullptr;
+		}
+		return Root;
+	}
+
 	/** Returns the root's option nodes, ordered as they appear on its output pin. */
 	TArray<UEnvironmentQueryGraphNode*> GetOrderedOptions(UEnvironmentQueryGraphNode_Root* Root)
 	{
@@ -149,13 +191,7 @@ UEnvQuery* UEnvironmentQueryToolset::CreateEnvironmentQuery(const FDirectoryPath
 
 	// Mirror FEnvironmentQueryEditor::SpawnTab_UpdateGraph's fresh-graph setup so the asset is
 	// editable immediately without needing the EQS editor window to be opened.
-	UEnvironmentQueryGraph* MyGraph = NewObject<UEnvironmentQueryGraph>(Query, NAME_None, RF_Transactional);
-	Query->EdGraph = MyGraph;
-
-	const UEdGraphSchema* Schema = MyGraph->GetSchema();
-	Schema->CreateDefaultNodesForGraph(*MyGraph);
-	MyGraph->OnCreated();
-	MyGraph->Initialize();
+	GetOrCreateEQSGraph(Query);
 
 	Query->MarkPackageDirty();
 	return Query;
@@ -163,7 +199,7 @@ UEnvQuery* UEnvironmentQueryToolset::CreateEnvironmentQuery(const FDirectoryPath
 
 UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::GetRootGraphNode(UEnvQuery* Query)
 {
-	return GetRoot(Query);
+	return GetRootOrRaise(Query, TEXT("GetRootGraphNode"));
 }
 
 // ------------------------------------------------------------------ //
@@ -184,15 +220,18 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::AddOption(UEnvQuery* Query
 			*GetNameSafe(*GeneratorClass)));
 		return nullptr;
 	}
-	UEnvironmentQueryGraph* Graph = GetEQSGraph(Query);
-	UEnvironmentQueryGraphNode_Root* Root = GetRoot(Query);
-	if (!Graph || !Root)
+	// a write builds the editor graph a query made by EnvironmentQueryFactory lacks, as opening it in the EQS editor does
+	UEnvironmentQueryGraph* Graph = GetOrCreateEQSGraph(Query);
+	UEnvironmentQueryGraphNode_Root* Root = GetRootOrRaise(Query, TEXT("AddOption"));
+	if (!Root)
 	{
 		return nullptr;
 	}
 	UEdGraphPin* RootOut = FindPin(Root, EGPD_Output);
 	if (!RootOut)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddOption: %s's root node has no output pin; open it in the EQS editor to repair it."), *Query->GetName()));
 		return nullptr;
 	}
 
@@ -221,13 +260,14 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryToolset::AddOption(UEnvQuery* Query
 
 void UEnvironmentQueryToolset::MoveOption(UEnvQuery* Query, UEnvironmentQueryGraphNode* Option, int32 NewIndex)
 {
-	if (!Query || !Option)
+	if (Query && !Option)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MoveOption: Option is null."));
 		return;
 	}
 	UEnvironmentQueryGraph* Graph = GetEQSGraph(Query);
-	UEnvironmentQueryGraphNode_Root* Root = GetRoot(Query);
-	if (!Graph || !Root)
+	UEnvironmentQueryGraphNode_Root* Root = GetRootOrRaise(Query, TEXT("MoveOption"));
+	if (!Root)
 	{
 		return;
 	}
@@ -235,6 +275,7 @@ void UEnvironmentQueryToolset::MoveOption(UEnvQuery* Query, UEnvironmentQueryGra
 	const int32 CurrentIndex = Siblings.IndexOfByKey(Option);
 	if (CurrentIndex == INDEX_NONE)
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveOption: %s is not an option of %s."), *GetNameSafe(Option), *GetNameSafe(Query)));
 		return;
 	}
 	// Compute the X position without the option being considered.
@@ -295,7 +336,7 @@ void UEnvironmentQueryToolset::RemoveOption(UEnvironmentQueryGraphNode* Option)
 
 TArray<UEnvironmentQueryGraphNode*> UEnvironmentQueryToolset::GetOptionGraphNodes(UEnvQuery* Query)
 {
-	UEnvironmentQueryGraphNode_Root* Root = GetRoot(Query);
+	UEnvironmentQueryGraphNode_Root* Root = GetRootOrRaise(Query, TEXT("GetOptionGraphNodes"));
 	return Root ? GetOrderedOptions(Root) : TArray<UEnvironmentQueryGraphNode*>();
 }
 

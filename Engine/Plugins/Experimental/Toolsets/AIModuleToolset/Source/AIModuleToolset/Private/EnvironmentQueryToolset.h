@@ -42,6 +42,8 @@ public:
 
 	/**
 	 * Returns the query's root graph node. Options connect to it.
+	 * Raises when the query has no editor graph (made by EnvironmentQueryFactory and never opened in the EQS editor;
+	 * AddOption or opening it creates one) or its graph has no root node. Creates nothing.
 	 * @param Query The query to inspect.
 	 * @return The root graph node.
 	 */
@@ -54,6 +56,7 @@ public:
 
 	/**
 	 * Adds an option to the query. An option wraps one generator that produces the items to score.
+	 * Builds the query's editor graph first when it has none, as opening it in the EQS editor does.
 	 * @param Query The query to modify.
 	 * @param GeneratorClass A concrete, placeable generator class.
 	 * @param Index Option position; -1 appends.
@@ -64,6 +67,7 @@ public:
 
 	/**
 	 * Reorders an option among its siblings. Option order is the tie-break order the query runs them in.
+	 * Raises when the query has no editor graph or the option is not one of its options.
 	 * @param Query The query that owns the option.
 	 * @param Option The option graph node to move.
 	 * @param NewIndex Target option position.
@@ -80,6 +84,8 @@ public:
 
 	/**
 	 * Returns the query's option graph nodes, in order.
+	 * Raises when the query has no editor graph (made by EnvironmentQueryFactory and never opened in the EQS editor;
+	 * AddOption or opening it creates one) or its graph has no root node. Creates nothing.
 	 * @param Query The query to query.
 	 * @return The option graph nodes.
 	 */
