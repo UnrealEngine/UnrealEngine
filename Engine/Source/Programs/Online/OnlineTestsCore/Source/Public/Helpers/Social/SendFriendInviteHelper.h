@@ -34,15 +34,21 @@ struct FSendFriendInviteHelper : public FAsyncTestStep
 		SocialInterface->SendFriendInvite(MoveTemp(*HelperParams.OpParams))
 			.OnComplete([this, Promise = MoveTemp(Promise)](const ResultType& Result)
 				{
+					// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+					// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+					bool bResultAsExpected = false;
 					if (!HelperParams.ExpectedError.IsSet())
 					{
-						REQUIRE_OP(Result);
+						CHECK_OP(Result);
+						bResultAsExpected = Result.IsOk();
 					}
 					else
 					{
-						REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
+						// Strict: a success where an error is expected fails the test.
+						CHECK_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
+						bResultAsExpected = !Result.IsOk() && Result.GetErrorValue() == HelperParams.ExpectedError->GetErrorValue();
 					}
-					Promise->SetValue(true);
+					Promise->SetValue(bResultAsExpected);
 				});
 	}
 

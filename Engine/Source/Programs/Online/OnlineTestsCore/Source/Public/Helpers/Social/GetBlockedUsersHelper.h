@@ -36,15 +36,21 @@ struct FGetBlockedUsersHelper : public FAsyncTestStep
 
 		if (HelperParams.ExpectedError.IsSet())
 		{
-			REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
-		}
-		else if (ExpectedBlockedUsersNum.IsSet())
-		{
-			CHECK(Result.GetOkValue().BlockedUsers.Num() == ExpectedBlockedUsersNum.GetValue());
+			// Strict: a success where an error is expected fails the test.
+			REQUIRE_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
 		}
 		else
 		{
-			CHECK(Result.GetOkValue().BlockedUsers.IsEmpty());
+			// Check the result before reading it: GetOkValue() on an error is a fatal assert.
+			REQUIRE_OP(Result);
+			if (ExpectedBlockedUsersNum.IsSet())
+			{
+				CHECK(Result.GetOkValue().BlockedUsers.Num() == ExpectedBlockedUsersNum.GetValue());
+			}
+			else
+			{
+				CHECK(Result.GetOkValue().BlockedUsers.IsEmpty());
+			}
 		}
 		Promise->SetValue(true);
 	}

@@ -34,15 +34,26 @@ struct FCheckoutHelper : public FAsyncTestStep
 		UE::Online::TOnlineAsyncOpHandle<UE::Online::FCommerceCheckout> CheckoutResult = CommerceInterface->Checkout(MoveTemp(*HelperParams.OpParams))
 			.OnComplete([this, Promise = MoveTemp(Promise)](const ResultType& Result)
 				{
+					// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+					// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+					bool bResultAsExpected = false;
 					if (HelperParams.ExpectedError.IsSet())
 					{
-						REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
+						// Strict: a success where an error is expected fails the test.
+						CHECK_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
+						bResultAsExpected = !Result.IsOk() && Result.GetErrorValue() == HelperParams.ExpectedError->GetErrorValue();
 					}
 					else
 					{
-						CHECK(Result.GetOkValue().TransactionId.IsSet());
+						// Check the result before reading it: GetOkValue() on an error is a fatal assert.
+						CHECK_OP(Result);
+						if (Result.IsOk())
+						{
+							CHECK(Result.GetOkValue().TransactionId.IsSet());
+							bResultAsExpected = Result.GetOkValue().TransactionId.IsSet();
+						}
 					}
-					Promise->SetValue(true);
+					Promise->SetValue(bResultAsExpected);
 				});
 	}
 

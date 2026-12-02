@@ -36,15 +36,21 @@ struct FGetEntitlementsHelper : public FAsyncTestStep
 
 		if (HelperParams.ExpectedError.IsSet())
 		{
-			REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
-		}
-		else if (ExpectedEntitlementsNum.IsSet())
-		{
-			CHECK(Result.GetOkValue().Entitlements.Num() == ExpectedEntitlementsNum.GetValue());
+			// Strict: a success where an error is expected fails the test.
+			REQUIRE_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
 		}
 		else
 		{
-			CHECK(Result.GetOkValue().Entitlements.IsEmpty());
+			// Check the result before reading it: GetOkValue() on an error is a fatal assert.
+			REQUIRE_OP(Result);
+			if (ExpectedEntitlementsNum.IsSet())
+			{
+				CHECK(Result.GetOkValue().Entitlements.Num() == ExpectedEntitlementsNum.GetValue());
+			}
+			else
+			{
+				CHECK(Result.GetOkValue().Entitlements.IsEmpty());
+			}
 		}
 		Promise->SetValue(true);
 	}

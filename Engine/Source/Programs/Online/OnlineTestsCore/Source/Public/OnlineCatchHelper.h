@@ -203,6 +203,10 @@ void UE_JOIN(OnlineTest_,RegName)::invoke() const\
 	CAPTURE(Op);\
 	CHECK((Op.IsOk() || Op.GetErrorValue() == Arg));
 
+// Strict negative check: passes only if the op failed with exactly this error. Use in tests that expect an error.
+#define CHECK_OP_ERROR(Op, Arg)\
+	CAPTURE(Op);\
+	CHECK((!Op.IsOk() && Op.GetErrorValue() == Arg));
 
 #define CHECK_STR(Str)\
 	CAPTURE(Str);\
@@ -221,6 +225,11 @@ void UE_JOIN(OnlineTest_,RegName)::invoke() const\
 #define REQUIRE_OP_EQ(Op, Arg)\
 	CAPTURE(Op);\
 	REQUIRE((Op.IsOk() || Op.GetErrorValue() == Arg));
+
+// Strict negative check: passes only if the op failed with exactly this error. Use in tests that expect an error.
+#define REQUIRE_OP_ERROR(Op, Arg)\
+	CAPTURE(Op);\
+	REQUIRE((!Op.IsOk() && Op.GetErrorValue() == Arg));
 
 
 #define REQUIRE_STR(Str)\

@@ -40,8 +40,10 @@ struct FRedeemEntitlementsHelper : public FAsyncTestStep
 			CommerceInterface->RedeemEntitlement(MoveTemp(*HelperParams.OpParams))
 				.OnComplete([this, Promise = MoveTemp(Promise)](const ResultType& Result)
 					{
-						REQUIRE(Result.IsOk());
-						Promise->SetValue(true);
+						// CHECK, not REQUIRE: this runs inside the implementation's TFuture continuations, and a failed REQUIRE would
+						// throw through them and abort the process. A false result ends the test in FAsyncTestStep::Tick instead.
+						CHECK_OP(Result);
+						Promise->SetValue(Result.IsOk());
 					});
 		}
 		else
@@ -51,9 +53,10 @@ struct FRedeemEntitlementsHelper : public FAsyncTestStep
 			CommerceInterface->RedeemEntitlement(MoveTemp(*HelperParams.OpParams))
 				.OnComplete([this, OldVerbosity, Promise = MoveTemp(Promise)](const ResultType& Result)
 					{
-						REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
 						LogOnlineServices.SetVerbosity(OldVerbosity);
-						Promise->SetValue(true);
+						// CHECK, not REQUIRE (see above). Strict: a success where an error is expected fails the test.
+						CHECK_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
+						Promise->SetValue(!Result.IsOk() && Result.GetErrorValue() == HelperParams.ExpectedError->GetErrorValue());
 					});
 		}
 

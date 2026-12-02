@@ -36,15 +36,21 @@ struct FGetFriendsHelper : public FAsyncTestStep
 		
 		if (HelperParams.ExpectedError.IsSet())
 		{
-			REQUIRE_OP_EQ(Result, HelperParams.ExpectedError->GetErrorValue());
-		}
-		else if(ExpectedFriendsNum.IsSet())
-		{
-			CHECK(Result.GetOkValue().Friends.Num() == ExpectedFriendsNum.GetValue());
+			// Strict: a success where an error is expected fails the test.
+			REQUIRE_OP_ERROR(Result, HelperParams.ExpectedError->GetErrorValue());
 		}
 		else
 		{
-			CHECK(Result.GetOkValue().Friends.IsEmpty());
+			// Check the result before reading it: GetOkValue() on an error is a fatal assert.
+			REQUIRE_OP(Result);
+			if (ExpectedFriendsNum.IsSet())
+			{
+				CHECK(Result.GetOkValue().Friends.Num() == ExpectedFriendsNum.GetValue());
+			}
+			else
+			{
+				CHECK(Result.GetOkValue().Friends.IsEmpty());
+			}
 		}
 		Promise->SetValue(true);
 	}
