@@ -993,6 +993,22 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 	}
 	InInstancedActorSubsystem.RequestDeferredInjectedInstanceWork(*this);
 
+#if WITH_INSTANCEDACTORS_DEBUG
+	// the hash grid and InstanceBounds keep the transform of the registration: a registered manager that moves is not supported
+	if (USceneComponent* Root = GetRootComponent())
+	{
+		Root->TransformUpdated.RemoveAll(this);
+		Root->TransformUpdated.AddWeakLambda(this, [this, RegisteredTransform = GetActorTransform()](USceneComponent*, EUpdateTransformFlags, ETeleportType)
+		{
+			// TransformUpdated is also broadcast for a teleport to an unchanged transform
+			if (ManagerHandle.IsValid() && !GetActorTransform().Equals(RegisteredTransform))
+			{
+				UE_VLOG_UELOGF(this, LogInstancedActors, Error, "Instanced Actor Manager (%ls) has moved since initial registration (registered bounds: %ls). Movable managers are not supported", *GetPathName(), *InstanceBounds.ToString());
+			}
+		});
+	}
+#endif // WITH_INSTANCEDACTORS_DEBUG
+
 	// Find overlapping modifiers that have already been registered with InstancedActorSubsystem. Modifier volumes that register after this
 	// will latently add their modifiers to overlapping managers in their UInstancedActorsModifierVolumeComponent::OnAddedToSubsystem
 	InstancedActorSubsystem->ForEachModifierVolume(InstanceBounds, [this](UInstancedActorsModifierVolumeComponent& ModifierVolume)
