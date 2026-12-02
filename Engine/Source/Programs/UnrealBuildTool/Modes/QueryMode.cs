@@ -119,6 +119,8 @@ namespace UnrealBuildTool
 
 		private readonly BuildConfiguration _buildConfiguration = new();
 
+		private ProjectGenerationContext? _generationContext;
+
 		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
@@ -126,7 +128,9 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(_buildConfiguration);
 			arguments.ApplyTo(_buildConfiguration);
 
-			ProjectFileGenerator.GenerateProjectFiles = UsesProjectFileGeneration(Query);
+			bool generateProjectFiles = UsesProjectFileGeneration(Query);
+			ProjectFileGenerator.GenerateProjectFiles = generateProjectFiles;
+			_generationContext = new(generateProjectFiles, !generateProjectFiles);
 
 			if (Query == null)
 			{
@@ -233,6 +237,7 @@ namespace UnrealBuildTool
 				logger.LogError("EnabledPlugins requires exactly one target");
 				return 1;
 			}
+			targetDescriptors[0].GenerationContext = _generationContext;
 
 			try
 			{
@@ -321,6 +326,7 @@ namespace UnrealBuildTool
 
 							// Ensure the intermediate environment does not conflict with normal builds
 							targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+							targetDescriptors[0].GenerationContext = _generationContext;
 
 							UEBuildTarget currentTarget;
 							using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
@@ -424,6 +430,7 @@ namespace UnrealBuildTool
 
 			// Ensure the intermediate environment does not conflict with normal builds
 			descriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			descriptor.GenerationContext = _generationContext;
 
 			try
 			{
@@ -514,6 +521,7 @@ namespace UnrealBuildTool
 
 			// Ensure the intermediate environment does not conflict with normal builds
 			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			targetDescriptors[0].GenerationContext = _generationContext;
 
 			try
 			{
@@ -696,6 +704,7 @@ namespace UnrealBuildTool
 
 			// Ensure the intermediate environment does not conflict with normal builds
 			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
+			targetDescriptors[0].GenerationContext = _generationContext;
 
 			try
 			{

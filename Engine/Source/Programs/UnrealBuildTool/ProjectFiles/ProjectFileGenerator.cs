@@ -662,6 +662,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Context of the targets and target rules this generator creates
+		/// </summary>
+		internal ProjectGenerationContext GenerationContext => new(true, ShouldTargetRulesTogglePlugins());
+
+		/// <summary>
 		/// Whether this generator can run at the same time as the other requested generators, because it neither writes nor deletes the files they write
 		/// </summary>
 		public virtual bool CanRunConcurrently => false;
@@ -2919,6 +2924,7 @@ namespace UnrealBuildTool
 								// Create the target descriptor
 								TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, intellisensePlatform, UnrealTargetConfiguration.Development, defaultArchitecture, new CommandLineArguments([.. newArguments]));
 								targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+								targetDesc.GenerationContext = GenerationContext;
 
 								// Create the target
 								UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
@@ -3744,7 +3750,7 @@ namespace UnrealBuildTool
 
 					// Create target rules for all of the platforms and configuration combinations that we want to enable support for.
 					// Just use the current platform as we only need to recover the target type and both should be supported for all targets...
-					targetRulesObject = rulesAssembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.GenerateProjectFiles);
+					targetRulesObject = rulesAssembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.GenerateProjectFiles, GenerationContext);
 
 					if (targetRulesObject.Type == TargetType.Program || targetRulesObject.bGenerateProgramProject)
 					{
@@ -3985,8 +3991,8 @@ namespace UnrealBuildTool
 												x => UEBuildPlatform.TryGetBuildPlatform(x, out UEBuildPlatform? _) &&
 												(targetRulesObject.LinkType != TargetLinkType.Modular || !UEBuildPlatform.PlatformRequiresMonolithicBuilds(x))
 												)],
-						createRulesDelegate: (platform, configuration) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles),
-						createRulesDelegateWithArch: (platform, configuration, arch) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles)
+						createRulesDelegate: (platform, configuration) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles, targetRulesObject.GenerationContext),
+						createRulesDelegateWithArch: (platform, configuration, arch) => rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile, new CommandLineArguments(GetTargetArguments(arguments)), logger, false, TargetRulesValidationOptions.ValidateNothing, UnrealIntermediateEnvironment.GenerateProjectFiles, targetRulesObject.GenerationContext)
 					);
 
 				projectFile.ProjectTargets.Add(projectTarget);

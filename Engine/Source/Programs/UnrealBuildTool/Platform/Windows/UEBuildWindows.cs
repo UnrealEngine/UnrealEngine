@@ -1529,7 +1529,7 @@ namespace UnrealBuildTool
 		{
 			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
 			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
-			if (Unreal.IsEngineInstalled() && !ProjectFileGenerator.GenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			if (Unreal.IsEngineInstalled() && !target.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
 				FileReference engineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(target), target.Platform, target.Configuration, target.Architectures);
 

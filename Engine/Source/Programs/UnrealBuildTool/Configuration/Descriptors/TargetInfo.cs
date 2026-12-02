@@ -52,6 +52,11 @@ namespace UnrealBuildTool
 		public CommandLineArguments? Arguments { get; set; }
 
 		/// <summary>
+		/// Project generation context for the target rules, or null for the values that the project generation statics give when the rules are created
+		/// </summary>
+		internal ProjectGenerationContext? GenerationContext { get; init; }
+
+		/// <summary>
 		/// Constructs a TargetInfo for passing to the TargetRules constructor.
 		/// </summary>
 		/// <param name="name">Name of the target being built</param>

@@ -1398,9 +1398,9 @@ namespace UnrealBuildTool
 			TargetRules rulesObject;
 			using (UbtTracer.StartActiveSpan("RulesAssembly.CreateTargetRules()"))
 			{
-				rulesObject = rulesAssembly.CreateTargetRules(descriptor.Name, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, descriptor.ProjectFile, descriptor.AdditionalArguments, logger, descriptor.IsTestsTarget, intermediateEnvironment: intermediateEnvironment);
+				rulesObject = rulesAssembly.CreateTargetRules(descriptor.Name, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, descriptor.ProjectFile, descriptor.AdditionalArguments, logger, descriptor.IsTestsTarget, TargetRulesValidationOptions.ValidateTargetAndSDK, intermediateEnvironment, descriptor.GenerationContext);
 			}
-			if ((ProjectFileGenerator.GenerateProjectFiles == false) && !TestModuleRules.InTestMode && !rulesObject.GetSupportedPlatforms().Contains(descriptor.Platform))
+			if ((rulesObject.bGenerateProjectFiles == false) && !TestModuleRules.InTestMode && !rulesObject.GetSupportedPlatforms().Contains(descriptor.Platform))
 			{
 				throw new BuildException("{0} does not support the {1} platform.", descriptor.Name, descriptor.Platform.ToString());
 			}

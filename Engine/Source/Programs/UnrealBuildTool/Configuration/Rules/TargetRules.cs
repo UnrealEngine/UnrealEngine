@@ -3442,7 +3442,7 @@ namespace UnrealBuildTool
 
 			// Create the target rules for it
 			// we need to validate the target, but we don't care about SDK versions at all
-			TargetRules baseRules = rulesAssembly.CreateTargetRules(baseTargetName, thisRules.Platform, thisRules.Configuration, thisRules.Architectures, null, arguments, Logger, intermediateEnvironment: thisRules.IntermediateEnvironment, validationOptions: TargetRulesValidationOptions.ValidateTargetOnly);
+			TargetRules baseRules = rulesAssembly.CreateTargetRules(baseTargetName, thisRules.Platform, thisRules.Configuration, thisRules.Architectures, null, arguments, Logger, false, TargetRulesValidationOptions.ValidateTargetOnly, thisRules.IntermediateEnvironment, thisRules.GenerationContext);
 
 			// Get all the configurable objects
 			object[] baseObjects = [.. baseRules.GetConfigurableObjects()];
@@ -3673,6 +3673,7 @@ namespace UnrealBuildTool
 			IntermediateEnvironment = target.IntermediateEnvironment;
 			ProjectFile = target.ProjectFile;
 			Version = target.Version;
+			GenerationContext = target.GenerationContext ?? ProjectGenerationContext.FromStatics();
 			WindowsPlatform = new WindowsTargetRules(this);
 			CppCompileWarningSettings = new CppCompileWarnings(this, Logger);
 
@@ -4009,19 +4010,19 @@ namespace UnrealBuildTool
 #pragma warning restore CA1822
 
 		/// <summary>
+		/// Project generation context of the target, fixed when the rules are created
+		/// </summary>
+		internal ProjectGenerationContext GenerationContext { get; }
+
+		/// <summary>
 		/// Expose the bGenerateProjectFiles flag to targets, so we can modify behavior as appropriate for better intellisense
 		/// </summary>
-#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
-		public bool bGenerateProjectFiles => ProjectFileGenerator.GenerateProjectFiles;
-#pragma warning restore CA1822
+		public bool bGenerateProjectFiles => GenerationContext.GenerateProjectFiles;
 
 		/// <summary>
 		/// Indicates whether target rules should be used to explicitly enable or disable plugins. Usually not needed for project generation unless project files indicate whether referenced plugins should be built or not.
 		/// </summary>
-#pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
-		public bool bShouldTargetRulesTogglePlugins => ((ProjectFileGenerator.Current != null) && ProjectFileGenerator.Current.ShouldTargetRulesTogglePlugins())
-					|| ((ProjectFileGenerator.Current == null) && !ProjectFileGenerator.GenerateProjectFiles);
-#pragma warning restore CA1822
+		public bool bShouldTargetRulesTogglePlugins => GenerationContext.ShouldTargetRulesTogglePlugins;
 
 		/// <summary>
 		/// Expose a setting for whether or not the engine is installed

@@ -972,13 +972,35 @@ namespace UnrealBuildTool
 		/// <returns>The build target rules for the specified target</returns>
 		public TargetRules CreateTargetRules(string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures? architectures, FileReference? projectFile, CommandLineArguments? arguments, ILogger inLogger, bool isTestTarget = false, TargetRulesValidationOptions validationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment intermediateEnvironment = UnrealIntermediateEnvironment.Default)
 		{
+			return CreateTargetRules(targetName, platform, configuration, architectures, projectFile, arguments, inLogger, isTestTarget, validationOptions, intermediateEnvironment, null);
+		}
+
+		/// <summary>
+		/// Creates a target rules object for the specified target name, with the given project generation context.
+		/// </summary>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="platform">Platform being compiled</param>
+		/// <param name="configuration">Configuration being compiled</param>
+		/// <param name="architectures">Architectures being built</param>
+		/// <param name="projectFile">Path to the project file for this target</param>
+		/// <param name="arguments">Command line arguments for this target</param>
+		/// <param name="inLogger">Logger for output, unused when generating project files</param>
+		/// <param name="isTestTarget">If building a low level test target</param>
+		/// <param name="validationOptions">Controls validation of target and SDK</param>
+		/// <param name="intermediateEnvironment">Intermediate environment to use</param>
+		/// <param name="generationContext">Project generation context of the target, or null for the values that the project generation statics give now</param>
+		/// <returns>The build target rules for the specified target</returns>
+		internal TargetRules CreateTargetRules(string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures? architectures, FileReference? projectFile, CommandLineArguments? arguments, ILogger inLogger, bool isTestTarget, TargetRulesValidationOptions validationOptions, UnrealIntermediateEnvironment intermediateEnvironment, ProjectGenerationContext? generationContext)
+		{
 			if (isTestTarget)
 			{
 				targetName = TargetDescriptor.GetTestedName(targetName);
 			}
 
+			generationContext ??= ProjectGenerationContext.FromStatics();
+
 			// Suppress TargetRules logging during project gen
-			ILogger logger = ProjectFileGenerator.GenerateProjectFiles ? NullLogger.Instance : inLogger;
+			ILogger logger = generationContext.GenerateProjectFiles ? NullLogger.Instance : inLogger;
 
 			architectures ??= UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, targetName);
 
@@ -1005,7 +1027,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					return Parent.CreateTargetRules(targetName, platform, configuration, architectures, projectFile, arguments, logger, isTestTarget, validationOptions, intermediateEnvironment);
+					return Parent.CreateTargetRules(targetName, platform, configuration, architectures, projectFile, arguments, logger, isTestTarget, validationOptions, intermediateEnvironment, generationContext);
 				}
 			}
 
@@ -1013,7 +1035,7 @@ namespace UnrealBuildTool
 			string targetTypeName = targetName + "Target";
 
 			// The build module must define a type named '<TargetName>Target' that derives from our 'TargetRules' type.  
-			TargetRules? targetRules = CreateTargetRulesInstance(targetTypeName, new TargetInfo(targetName, platform, configuration, architectures, projectFile, arguments, intermediateEnvironment), logger, isTestTarget, validationOptions);
+			TargetRules? targetRules = CreateTargetRulesInstance(targetTypeName, new TargetInfo(targetName, platform, configuration, architectures, projectFile, arguments, intermediateEnvironment) { GenerationContext = generationContext }, logger, isTestTarget, validationOptions);
 
 			if (targetRules == null)
 			{

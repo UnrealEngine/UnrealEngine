@@ -2495,7 +2495,7 @@ namespace UnrealBuildTool
 					compileDepsAction.AdditionalProducedItems.Add(ifcDepsFile);
 					graph.AddAction(compileDepsAction);
 
-					if (!ProjectFileGenerator.GenerateProjectFiles)
+					if (!Target.bGenerateProjectFiles)
 					{
 						compileDepsAction.WriteResponseFile(graph);
 					}
@@ -2541,7 +2541,7 @@ namespace UnrealBuildTool
 				// Allow derived toolchains to make further changes
 				ModifyFinalCompileAction(compileAction, compileEnvironment, sourceFile, outputDir, moduleName);
 
-				if (!ProjectFileGenerator.GenerateProjectFiles)
+				if (!Target.bGenerateProjectFiles)
 				{
 					compileAction.WriteResponseFile(graph);
 				}
@@ -3655,7 +3655,7 @@ namespace UnrealBuildTool
 
 			// Create a response file for the linker, unless we're generating IntelliSense data
 			FileReference responseFileName = GetResponseFileName(linkEnvironment, outputFile);
-			if (!ProjectFileGenerator.GenerateProjectFiles)
+			if (!Target.bGenerateProjectFiles)
 			{
 				linkAction.ResponseFileContents = [.. arguments];
 				FileItem responseFile = graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);

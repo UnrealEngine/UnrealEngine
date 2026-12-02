@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 			{
 				// This directory may not exist for this module (or ever exist, if it doesn't contain any generated headers), but we want the project files
 				// to search it so we can pick up generated code definitions after UHT is run for the first time.
-				bool forceAddIncludePath = ForceAddGeneratedCodeIncludePath || ProjectFileGenerator.GenerateProjectFiles;
+				bool forceAddIncludePath = ForceAddGeneratedCodeIncludePath || Rules.Target.bGenerateProjectFiles;
 
 				if (HasUObjects || forceAddIncludePath)
 				{

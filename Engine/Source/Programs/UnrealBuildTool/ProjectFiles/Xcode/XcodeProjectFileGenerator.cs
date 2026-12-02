@@ -621,6 +621,7 @@ namespace UnrealBuildTool
 					TargetDescriptor targetDesc = new(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration,
 						new UnrealArchitectures(arch), null);
 					targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+					targetDesc.GenerationContext = GenerationContext;
 					DateTime start = DateTime.UtcNow;
 
 					try

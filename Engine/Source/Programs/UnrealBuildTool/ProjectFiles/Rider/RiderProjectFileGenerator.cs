@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
 			RiderProjectFile projectFile = new(initFilePath, baseDir, rootPath: initFilePath.Directory,
-				arguments: _arguments, targetTypes: _targetTypes);
+				arguments: _arguments, targetTypes: _targetTypes, generationContext: GenerationContext);
 			return projectFile;
 		}
 
@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 					// Just use the current platform as we only need to recover the target type and both should be supported for all targets...
 					TargetRules targetRulesObject = rulesAssembly.CreateTargetRules(targetName,
 						BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, null, checkProjectFile,
-						null, logger);
+						null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, GenerationContext);
 
 					bool isProgramTarget = false;
 
@@ -431,10 +431,10 @@ namespace UnrealBuildTool
 							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _))],
 						createRulesDelegate: (platform, configuration) =>
 							rulesAssembly.CreateTargetRules(targetName, platform, configuration, null, checkProjectFile,
-								null, logger),
+								null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, targetRulesObject.GenerationContext),
 						createRulesDelegateWithArch: (platform, configuration, arch) =>
 							rulesAssembly.CreateTargetRules(targetName, platform, configuration, new(arch), checkProjectFile,
-								null, logger)
+								null, logger, false, TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment.Default, targetRulesObject.GenerationContext)
 					);
 
 					projectFile.ProjectTargets.Add(projectTarget);

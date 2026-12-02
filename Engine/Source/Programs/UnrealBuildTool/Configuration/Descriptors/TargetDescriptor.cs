@@ -182,6 +182,11 @@ namespace UnrealBuildTool
 		}
 		private UnrealIntermediateEnvironment? _intermediateEnvironmentOverride;
 
+		/// <summary>
+		/// Project generation context of the target, or null for the values that the project generation statics give when the target is created
+		/// </summary>
+		public ProjectGenerationContext? GenerationContext { get; set; }
+
 		public OriginalTargetDescriptor Original { get; private set; }
 
 		/// <summary>

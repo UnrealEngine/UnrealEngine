@@ -1110,7 +1110,7 @@ namespace UnrealBuildTool
 			base.SetUpEnvironment(target, compileEnvironment, linkEnvironment);
 
 			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(target.Platform)).ReadProjectSettings(target.ProjectFile);
-			if (!ProjectFileGenerator.GenerateProjectFiles)
+			if (!target.bGenerateProjectFiles)
 			{
 				Logger.LogInformation("Compiling against OS Version {RuntimeVersion} [minimum allowed at runtime]", projectSettings.RuntimeVersion);
 			}

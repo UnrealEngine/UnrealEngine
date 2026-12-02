@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 			LinkEnvironment binaryLinkEnvironment = SetupBinaryLinkEnvironment(target, toolChain, linkEnvironment, compileEnvironment, workingSet, exeDir, graph, logger);
 
 			// If we're generating projects, we only need include paths and definitions, there is no need to run the linking logic.
-			if (ProjectFileGenerator.GenerateProjectFiles)
+			if (target.bGenerateProjectFiles)
 			{
 				return binaryLinkEnvironment.InputFiles;
 			}

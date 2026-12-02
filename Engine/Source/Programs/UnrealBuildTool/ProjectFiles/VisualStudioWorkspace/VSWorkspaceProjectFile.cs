@@ -13,6 +13,7 @@ namespace UnrealBuildTool
 	{
 		private readonly HashSet<TargetType> _targetTypes;
 		private readonly CommandLineArguments _arguments;
+		private readonly ProjectGenerationContext _generationContext;
 
 		private static readonly JsonSerializerOptions s_readableJsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 		private static readonly JsonSerializerOptions s_compactJsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -25,12 +26,13 @@ namespace UnrealBuildTool
 		public DirectoryReference RootPath { get; }
 
 		public VSWorkspaceProjectFile(FileReference inProjectFilePath, DirectoryReference baseDir,
-			DirectoryReference rootPath, HashSet<TargetType> targetTypes, CommandLineArguments arguments)
+			DirectoryReference rootPath, HashSet<TargetType> targetTypes, CommandLineArguments arguments, ProjectGenerationContext generationContext)
 			: base(inProjectFilePath, baseDir)
 		{
 			RootPath = rootPath;
 			_targetTypes = targetTypes;
 			_arguments = arguments;
+			_generationContext = generationContext;
 		}
 
 		/// <summary>
@@ -110,6 +112,7 @@ namespace UnrealBuildTool
 					TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
 						platform, configuration, projectArchitectures, _arguments);
 					targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
+					targetDesc.GenerationContext = _generationContext;
 
 					try
 					{

@@ -26,17 +26,19 @@ namespace UnrealBuildTool
 		private readonly DirectoryReference _rootPath;
 		private readonly HashSet<TargetType> _targetTypes;
 		private readonly CommandLineArguments _arguments;
+		private readonly ProjectGenerationContext _generationContext;
 
 		private ToolchainInfo _rootToolchainInfo = new();
 		private UEBuildTarget? _currentTarget;
 
 		public RiderProjectFile(FileReference inProjectFilePath, DirectoryReference baseDir,
-			DirectoryReference rootPath, HashSet<TargetType> targetTypes, CommandLineArguments arguments)
+			DirectoryReference rootPath, HashSet<TargetType> targetTypes, CommandLineArguments arguments, ProjectGenerationContext generationContext)
 			: base(inProjectFilePath, baseDir)
 		{
 			_rootPath = rootPath;
 			_targetTypes = targetTypes;
 			_arguments = arguments;
+			_generationContext = generationContext;
 		}
 
 		/// <summary>
@@ -108,6 +110,7 @@ namespace UnrealBuildTool
 							.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
 						TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
 							platform, configuration, projectArchitectures, _arguments);
+						targetDesc.GenerationContext = _generationContext;
 						try
 						{
 							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);

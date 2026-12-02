@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
 			VSWorkspaceProjectFile projectFile = new(initFilePath, baseDir, rootPath: initFilePath.Directory,
-				arguments: _arguments, targetTypes: _targetTypes);
+				arguments: _arguments, targetTypes: _targetTypes, generationContext: GenerationContext);
 			return projectFile;
 		}
 
