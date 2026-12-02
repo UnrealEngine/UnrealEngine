@@ -63,7 +63,7 @@ protected:
 	SLATE_API virtual void HandleAllFontFacesFinishLoading() override;
 
 	/** Calls the given Function for each SWidget child of every run in LineModel. */
-	void ForEachLineModelWidget(const FLineModel& LineModel, TFunction<void(const TSharedRef<SWidget>&)> Function);
+	SLATE_API void ForEachLineModelWidget(const FLineModel& LineModel, TFunction<void(const TSharedRef<SWidget>&)> Function);
 
 protected:
 	/** Default style used by the TextLayout */
