@@ -9,11 +9,16 @@
 #include "Kismet/GameplayStatics.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/ICookInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandmassActor)
 
 ALandmassActor::ALandmassActor()
 {
+	// The CDO is constructed when this editor module loads, and the assets loaded here are used only by this
+	// editor-only actor.
+	FCookLoadScope EditorOnlyScope(ECookLoadType::EditorOnly);
+
 	USceneComponent* SceneComp = CreateDefaultSubobject<USceneComponent>(TEXT("RootComponent"));
 	RootComponent = SceneComp;
 	SceneComp->Mobility = EComponentMobility::Static;
