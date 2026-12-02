@@ -423,9 +423,9 @@ bool ILibavDecoderAAC::IsAvailable()
 	return ILibavDecoder::IsLibAvAvailable() && avcodec_find_decoder(AV_CODEC_ID_AAC) != nullptr;
 }
 
-TSharedPtr<ILibavDecoderAAC, ESPMode::ThreadSafe> ILibavDecoderAAC::Create(const TArray<uint8>& InCodecSpecificData)
+TSharedPtr<ILibavDecoderAAC> ILibavDecoderAAC::Create(const TArray<uint8>& InCodecSpecificData)
 {
-	TSharedPtr<FLibavDecoderAAC, ESPMode::ThreadSafe> New = MakeShared<FLibavDecoderAAC, ESPMode::ThreadSafe>();
+	TSharedPtr<FLibavDecoderAAC> New = MakeShared<FLibavDecoderAAC>();
 	if (New.IsValid())
 	{
 		ILibavDecoder::EDecoderError Err = New->Create(InCodecSpecificData);
@@ -446,7 +446,7 @@ bool ILibavDecoderAAC::IsAvailable()
 	return false;
 }
 
-TSharedPtr<ILibavDecoderAAC, ESPMode::ThreadSafe> ILibavDecoderAAC::Create(const TArray<uint8>& InCodecSpecificData)
+TSharedPtr<ILibavDecoderAAC> ILibavDecoderAAC::Create(const TArray<uint8>& InCodecSpecificData)
 {
 	return nullptr;
 }

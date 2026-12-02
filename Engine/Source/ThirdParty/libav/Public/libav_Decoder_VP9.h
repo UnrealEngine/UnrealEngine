@@ -13,5 +13,5 @@ public:
 	static LIBAV_API bool IsAvailable();
 
 	// Create an instance of the decoder. If not available nullptr is returned.
-	static LIBAV_API TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions);
+	static LIBAV_API TSharedPtr<ILibavDecoderVideoCommon> Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions);
 };

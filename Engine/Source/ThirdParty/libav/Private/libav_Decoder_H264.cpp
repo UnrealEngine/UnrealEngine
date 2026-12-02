@@ -15,7 +15,7 @@ bool ILibavDecoderH264::IsAvailable()
     return ILibavDecoderVideoCommon::IsAvailable(AV_CODEC_ID_H264);
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderH264::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderH264::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
     return ILibavDecoderVideoCommon::Create(AV_CODEC_ID_H264, InVideoResourceAllocator, InOptions);
 }
@@ -29,7 +29,7 @@ bool ILibavDecoderH264::IsAvailable()
     return false;
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderH264::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderH264::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
     return nullptr;
 }

@@ -72,7 +72,7 @@ public:
 						 If an environment variable "UE_LIBAV_FORCE_SW" exists and is set to a value of "1" or "true" it overrides this option.
 	*/
 
-	static LIBAV_API TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions);
+	static LIBAV_API TSharedPtr<ILibavDecoderVideoCommon> Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions);
 
 	virtual ~ILibavDecoderVideoCommon() = default;
 
@@ -80,10 +80,10 @@ public:
 	virtual EDecoderError SendEndOfData() = 0;
 	virtual void Reset() = 0;
 	virtual EOutputStatus HaveOutput(FOutputInfo& OutInfo) = 0;
-	virtual TSharedPtr<ILibavDecoderDecodedImage, ESPMode::ThreadSafe> GetOutput() = 0;
+	virtual TSharedPtr<ILibavDecoderDecodedImage> GetOutput() = 0;
 };
 
-class ILibavDecoderDecodedImage : public TSharedFromThis<ILibavDecoderDecodedImage, ESPMode::ThreadSafe>
+class ILibavDecoderDecodedImage : public TSharedFromThis<ILibavDecoderDecodedImage>
 {
 public:
 	virtual ~ILibavDecoderDecodedImage() = default;

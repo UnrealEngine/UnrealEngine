@@ -13,7 +13,7 @@ public:
 	static LIBAV_API bool IsAvailable();
 
 	// Create an instance of the decoder. If not available nullptr is returned.
-	static LIBAV_API TSharedPtr<ILibavDecoderAAC, ESPMode::ThreadSafe> Create(const TArray<uint8>& InCodecSpecificData);
+	static LIBAV_API TSharedPtr<ILibavDecoderAAC> Create(const TArray<uint8>& InCodecSpecificData);
 
 	virtual ~ILibavDecoderAAC() = default;
 

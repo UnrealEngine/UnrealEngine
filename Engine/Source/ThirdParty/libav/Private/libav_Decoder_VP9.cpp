@@ -15,7 +15,7 @@ bool ILibavDecoderVP9::IsAvailable()
     return ILibavDecoderVideoCommon::IsAvailable(AV_CODEC_ID_VP9);
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderVP9::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderVP9::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
     return ILibavDecoderVideoCommon::Create(AV_CODEC_ID_VP9, InVideoResourceAllocator, InOptions);
 }
@@ -29,7 +29,7 @@ bool ILibavDecoderVP9::IsAvailable()
     return false;
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderVP9::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderVP9::Create(ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
     return nullptr;
 }

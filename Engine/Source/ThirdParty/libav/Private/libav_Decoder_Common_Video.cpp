@@ -28,12 +28,12 @@ class FLibavDecoderDecodedImage;
 class FLibavDecodedImageDeleter
 {
 public:
-	FLibavDecodedImageDeleter(const TSharedPtr<FLibavDecoderVideoCommon, ESPMode::ThreadSafe>& InOwningDecoder)
+	FLibavDecodedImageDeleter(const TSharedPtr<FLibavDecoderVideoCommon>& InOwningDecoder)
 		: OwningDecoder(InOwningDecoder)
 	{ }
 	void operator()(FLibavDecoderDecodedImage* ImageToDelete);
 private:
-	TWeakPtr<FLibavDecoderVideoCommon, ESPMode::ThreadSafe> OwningDecoder;
+	TWeakPtr<FLibavDecoderVideoCommon> OwningDecoder;
 };
 
 
@@ -74,7 +74,7 @@ bool FLibavDecoderDecodedImage::Setup(const AVFrame* InFrame, const ILibavDecode
 
 /***************************************************************************************************************************************************/
 
-class FLibavDecoderVideoCommon : public ILibavDecoderVideoCommon, public TSharedFromThis<FLibavDecoderVideoCommon, ESPMode::ThreadSafe>
+class FLibavDecoderVideoCommon : public ILibavDecoderVideoCommon, public TSharedFromThis<FLibavDecoderVideoCommon>
 {
 public:
 	FLibavDecoderVideoCommon() = default;
@@ -87,7 +87,7 @@ public:
 	EDecoderError SendEndOfData() override;
 	void Reset() override;
 	ILibavDecoder::EOutputStatus HaveOutput(FOutputInfo& OutInfo) override;
-	TSharedPtr<ILibavDecoderDecodedImage, ESPMode::ThreadSafe> GetOutput() override;
+	TSharedPtr<ILibavDecoderDecodedImage> GetOutput() override;
 
 	EDecoderError Initialize(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions);
 	bool ReturnDecodedFrame(FLibavDecoderDecodedImage* ImageToDelete);
@@ -652,7 +652,7 @@ ILibavDecoder::EOutputStatus FLibavDecoderVideoCommon::HaveOutput(ILibavDecoderV
 	return bHasPendingOutput ? ILibavDecoder::EOutputStatus::Available : ILibavDecoder::EOutputStatus::NeedInput;
 }
 
-TSharedPtr<ILibavDecoderDecodedImage, ESPMode::ThreadSafe> FLibavDecoderVideoCommon::GetOutput()
+TSharedPtr<ILibavDecoderDecodedImage> FLibavDecoderVideoCommon::GetOutput()
 {
 	if (!bHasPendingOutput)
 	{
@@ -669,7 +669,7 @@ TSharedPtr<ILibavDecoderDecodedImage, ESPMode::ThreadSafe> FLibavDecoderVideoCom
 		FLibavDecoderDecodedImage* NewImage = new FLibavDecoderDecodedImage;
 		if (NewImage->Setup(Frame, OutInfo))
 		{
-			TSharedPtr<FLibavDecoderDecodedImage, ESPMode::ThreadSafe> Pict = MakeShareable(NewImage, FLibavDecodedImageDeleter(AsShared()));
+			TSharedPtr<FLibavDecoderDecodedImage> Pict = MakeShareable(NewImage, FLibavDecodedImageDeleter(AsShared()));
 			return Pict;
 		}
 		delete NewImage;
@@ -685,7 +685,7 @@ bool FLibavDecoderVideoCommon::ReturnDecodedFrame(FLibavDecoderDecodedImage* Ima
 
 void FLibavDecodedImageDeleter::operator()(FLibavDecoderDecodedImage* ImageToDelete)
 {
-	TSharedPtr<FLibavDecoderVideoCommon, ESPMode::ThreadSafe> Decoder = OwningDecoder.Pin();
+	TSharedPtr<FLibavDecoderVideoCommon> Decoder = OwningDecoder.Pin();
 	bool bDelete = Decoder.IsValid() ? Decoder->ReturnDecodedFrame(ImageToDelete) : true;
 	if (bDelete)
 	{
@@ -701,9 +701,9 @@ bool ILibavDecoderVideoCommon::IsAvailable(int64 CodecID)
 	return ILibavDecoder::IsLibAvAvailable() && avcodec_find_decoder((enum AVCodecID)CodecID) != nullptr;
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderVideoCommon::Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderVideoCommon::Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
-	TSharedPtr<FLibavDecoderVideoCommon, ESPMode::ThreadSafe> New = MakeShared<FLibavDecoderVideoCommon, ESPMode::ThreadSafe>();
+	TSharedPtr<FLibavDecoderVideoCommon> New = MakeShared<FLibavDecoderVideoCommon>();
 	if (New.IsValid())
 	{
 		ILibavDecoder::EDecoderError Err = New->Initialize(CodecID, InVideoResourceAllocator, InOptions);
@@ -723,7 +723,7 @@ bool ILibavDecoderVideoCommon::IsAvailable(int64 CodecID)
 	return false;
 }
 
-TSharedPtr<ILibavDecoderVideoCommon, ESPMode::ThreadSafe> ILibavDecoderVideoCommon::Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<ILibavDecoderVideoCommon> ILibavDecoderVideoCommon::Create(int64 CodecID, ILibavDecoderVideoResourceAllocator* InVideoResourceAllocator, const TMap<FString, FVariant>& InOptions)
 {
 	return nullptr;
 }
