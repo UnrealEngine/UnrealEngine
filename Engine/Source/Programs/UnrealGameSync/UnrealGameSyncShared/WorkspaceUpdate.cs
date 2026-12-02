@@ -3995,15 +3995,26 @@ namespace UnrealGameSync
 						return (WorkspaceUpdateResult.FilesToClobber, $"Cancelled sync after checking files to clobber ({numNewFilesToClobber} new files).", null);
 					}
 				}
+				string? revisionSuffix = GetCommonRevisionSuffix(syncCommands);
 				foreach (string tamperedFile in tamperedFiles)
 				{
 					bool shouldClobber = (context.Options & WorkspaceUpdateOptions.Clobber) != 0 || context.ClobberFiles[tamperedFile];
 					if (shouldClobber)
 					{
-						List<PerforceResponse<SyncRecord>> response = await perforce.TrySyncAsync(SyncOptions.Force, -1, 0, -1, -1, -1, -1, tamperedFile, cancellationToken).ToListAsync(cancellationToken);
+						string clobberSpec = GetClobberSyncSpec(tamperedFile, revisionSuffix);
+						List<PerforceResponse<SyncRecord>> response = await perforce.TrySyncAsync(SyncOptions.Force, -1, 0, -1, -1, -1, -1, clobberSpec, cancellationToken).ToListAsync(cancellationToken);
 						if (!response.Succeeded())
 						{
 							return (WorkspaceUpdateResult.FailedToSync, $"Couldn't sync {tamperedFile}.", response.ToString());
+						}
+
+						// Report the clobbered file like any other synced file, so it counts towards progress, the summary and SyncedFiles
+						foreach (PerforceResponse<SyncRecord> record in response)
+						{
+							if (record.Info == null && record.Succeeded)
+							{
+								syncOutput(record.Data);
+							}
 						}
 					}
 				}
@@ -4011,6 +4022,45 @@ namespace UnrealGameSync
 
 			// All succeeded
 			return (WorkspaceUpdateResult.Success, "Succeeded.", null);
+		}
+
+		/// <summary>
+		/// Builds the file spec for force-syncing a file that the server refused to clobber.
+		/// The path comes from the text of the server's "Can't clobber writable file" error, which is a raw local path. It has to be
+		/// escaped before it goes back to the server, or a name such as "icon_128x128@2x.png" gets parsed as a revision specifier.
+		/// The file is synced at the revision the batch was syncing to (see <see cref="GetCommonRevisionSuffix"/>), not at head.
+		/// </summary>
+		internal static string GetClobberSyncSpec(string tamperedFile, string? revisionSuffix)
+		{
+			return PerforceUtils.EscapePath(tamperedFile) + (revisionSuffix ?? String.Empty);
+		}
+
+		/// <summary>
+		/// Returns the revision suffix ("@123", "#0") shared by every command in a batch, or null if there isn't a single one.
+		/// Commands hold escaped paths, so the last '@' or '#' in each one starts its revision specifier.
+		/// </summary>
+		internal static string? GetCommonRevisionSuffix(IReadOnlyList<string> syncCommands)
+		{
+			string? suffix = null;
+			foreach (string syncCommand in syncCommands)
+			{
+				int idx = syncCommand.LastIndexOfAny(new[] { '@', '#' });
+				if (idx < 0)
+				{
+					return null;
+				}
+
+				string commandSuffix = syncCommand.Substring(idx);
+				if (suffix == null)
+				{
+					suffix = commandSuffix;
+				}
+				else if (!String.Equals(suffix, commandSuffix, StringComparison.Ordinal))
+				{
+					return null;
+				}
+			}
+			return suffix;
 		}
 
 		public static async Task<ConfigFile> ReadProjectConfigFile(IPerforceConnection perforce, ProjectInfo projectInfo, ILogger logger)
