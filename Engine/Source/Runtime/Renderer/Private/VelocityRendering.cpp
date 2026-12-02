@@ -442,7 +442,8 @@ TRDGUniformBufferRef<FVelocityClippedDepthUniformParameters> BindTranslucentVelo
 	}
 	else
 	{
-		const EPixelFormat DummpyPixelFormat = GPixelFormats[PF_R64_UINT].Supported ? PF_R64_UINT : PF_R32G32_UINT;
+		const bool bSupportsR64UAV = GPixelFormats[PF_R64_UINT].Supported && UE::PixelFormat::HasCapabilities(PF_R64_UINT, EPixelFormatCapabilities::UAV);
+		const EPixelFormat DummpyPixelFormat = bSupportsR64UAV ? PF_R64_UINT : PF_R32G32_UINT;
 		VelocityClippedDepthUniformParameters.RWVelocity = CreateDummyVelocityUAV(GraphBuilder, DummpyPixelFormat);
 	}
 
