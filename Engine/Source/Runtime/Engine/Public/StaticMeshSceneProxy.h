@@ -96,7 +96,16 @@ public:
 
 	virtual FDesiredLODLevel GetDesiredLODLevel_RenderThread(const FSceneView* View) const final override
 	{
-		return FDesiredLODLevel::CreateFirst(GetCurrentFirstLODIdx_Internal());
+		const uint8 FirstLODIdx = GetCurrentFirstLODIdx_Internal();
+
+		// The first LOD clamp does not reach the virtual LOD index of the LOD material copy, so while the LOD it copies is
+		// not streamed in, its batches would bind that LOD's null buffers. Pin to the first resident LOD instead.
+		if (MaterialLODSplitLODIndex != INDEX_NONE && MaterialLODSplitLODIndex < FirstLODIdx)
+		{
+			return FDesiredLODLevel::CreateFixed(FirstLODIdx);
+		}
+
+		return FDesiredLODLevel::CreateFirst(FirstLODIdx);
 	}
 
 	ENGINE_API virtual int32 GetLightMapCoordinateIndex() const override;
@@ -383,6 +392,12 @@ private:
 
 	/** The radius the static batches split material LODs at, or 0 when this proxy has none. */
 	float MaterialLODRadius = 0.0f;
+
+	/**
+	 * The source LOD index whose batches are also submitted as LOD material copies, under the virtual LOD index
+	 * NumLODs + MaterialLODSplitLODIndex, or INDEX_NONE.
+	 */
+	int8 MaterialLODSplitLODIndex = INDEX_NONE;
 
 	/**
 	 * The radius LOD selection computes this proxy's screen size from: for GPU per-instance LOD selection the unscaled

@@ -1466,6 +1466,7 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 			// override that factor.
 			float MaterialLODScreenSize = 0.0f;
 			MaterialLODRadius = 0.0f;
+			MaterialLODSplitLODIndex = INDEX_NONE;
 			if (IsMaterialLODBelowScreenSize() && LODs.ContainsByPredicate(HasLODMaterial))
 			{
 				MaterialLODRadius = CalculateMaterialLODRadius();
@@ -1495,6 +1496,10 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 						else
 						{
 							MaterialLODSplitScreenSize = MaterialLODScreenSize;
+							if (MaterialLODSplitLODIndex == INDEX_NONE)
+							{
+								MaterialLODSplitLODIndex = IntCastChecked<int8>(LODIndex);
+							}
 						}
 					}
 				}

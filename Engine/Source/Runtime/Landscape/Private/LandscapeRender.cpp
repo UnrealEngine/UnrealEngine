@@ -88,6 +88,25 @@ static void InvalidateRenderStateForLandscapeNaniteComponents(IConsoleVariable* 
 	}
 }
 
+static bool GLandscapePerLODOverrideMaterialsEnable = true;
+static FAutoConsoleVariableRef CVarLandscapePerLODOverrideMaterialsEnable(
+	TEXT("landscape.PerLODOverrideMaterials.Enable"),
+	GLandscapePerLODOverrideMaterialsEnable,
+	TEXT("When off, every landscape LOD draws with the LOD 0 material, whatever the per-LOD override materials."),
+	FConsoleVariableDelegate::CreateStatic(&OnCVarNeedingRenderStateInvalidationChanged),
+	ECVF_Scalability
+);
+
+static int32 GLandscapePerLODOverrideMaterialsLODBias = 0;
+static FAutoConsoleVariableRef CVarLandscapePerLODOverrideMaterialsLODBias(
+	TEXT("landscape.PerLODOverrideMaterials.LODBias"),
+	GLandscapePerLODOverrideMaterialsLODBias,
+	TEXT("Moves the per-LOD override materials along the landscape LOD chain: LOD N draws with the material of LOD N - LODBias.\n")
+	TEXT("Positive values move them further away, negative values closer."),
+	FConsoleVariableDelegate::CreateStatic(&OnCVarNeedingRenderStateInvalidationChanged),
+	ECVF_Scalability
+);
+
 #if !UE_BUILD_SHIPPING
 float GLandscapeLOD0ScreenSizeOverride = -1.f;
 FAutoConsoleVariableRef CVarLandscapeLOD0ScreenSizeOverride(
@@ -1796,6 +1815,17 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	{
 		AvailableMaterialInterfaces.Add(UMaterial::GetDefaultMaterial(MD_Surface));
 		AvailableMaterials.Add(AvailableMaterialInterfaces.Last()->GetRenderProxy());
+	}
+
+	if (!GLandscapePerLODOverrideMaterialsEnable || GLandscapePerLODOverrideMaterialsLODBias != 0)
+	{
+		const TArray<int8> AuthoredLODIndexToMaterialIndex = LODIndexToMaterialIndex;
+		const int32 LastLODIndex = AuthoredLODIndexToMaterialIndex.Num() - 1;
+		for (int32 LODIndex = 0; LODIndex <= LastLODIndex; ++LODIndex)
+		{
+			const int32 MaterialLODIndex = GLandscapePerLODOverrideMaterialsEnable ? FMath::Clamp(LODIndex - GLandscapePerLODOverrideMaterialsLODBias, 0, LastLODIndex) : 0;
+			LODIndexToMaterialIndex[LODIndex] = AuthoredLODIndexToMaterialIndex[MaterialLODIndex];
+		}
 	}
 
 	EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
