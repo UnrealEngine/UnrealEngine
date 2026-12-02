@@ -28,8 +28,6 @@ typedef void (*gksighandler_t)(int);
 /* These are the holders of the old singal handlers for the trapped signals */
 static __thread gksighandler_t old_SIGMEM_handler;  /* Custom signal */
 static __thread gksighandler_t old_SIGERR_handler;  /* Custom signal */
-static __thread gksighandler_t old_SIGMEM_handlers[MAX_JBUFS];  /* Custom signal */
-static __thread gksighandler_t old_SIGERR_handlers[MAX_JBUFS];  /* Custom signal */
 
 /* The following is used to control if the gk_errexit() will actually abort or not.
    There is always a single copy of this variable */
@@ -85,8 +83,12 @@ void gk_errexit(int signum, char *f_str,...)
   fprintf(stderr,"\n");
   fflush(stderr);
 
-  if (gk_exit_on_error)
+  if (gk_exit_on_error) {
+    /* UE: jump straight to the active trap instead of raising a signal */
+    if (gk_cur_jbufs >= 0)
+      longjmp(gk_jbufs[gk_cur_jbufs], signum);
     raise(signum);
+  }
 }
 
 
@@ -100,10 +102,8 @@ int gk_sigtrap()
   if (gk_cur_jbufs+1 >= MAX_JBUFS)
     return 0;
 
+  /* UE: no signal() here; process-wide handlers raced across threads */
   gk_cur_jbufs++;
-
-  old_SIGMEM_handlers[gk_cur_jbufs]  = signal(SIGMEM,  gk_sigthrow);
-  old_SIGERR_handlers[gk_cur_jbufs]  = signal(SIGERR,  gk_sigthrow);
 
   return 1;
 }
@@ -118,9 +118,6 @@ int gk_siguntrap()
   if (gk_cur_jbufs == -1)
     return 0;
 
-  signal(SIGMEM,  old_SIGMEM_handlers[gk_cur_jbufs]);
-  signal(SIGERR,  old_SIGERR_handlers[gk_cur_jbufs]);
-
   gk_cur_jbufs--;
 
   return 1;
@@ -134,6 +131,12 @@ int gk_siguntrap()
 /*************************************************************************/
 void gk_sigthrow(int signum)
 {
+  /* UE: never index gk_jbufs[-1] */
+  if (gk_cur_jbufs < 0) {
+    signal(signum, SIG_DFL);
+    raise(signum);
+    return;
+  }
   longjmp(gk_jbufs[gk_cur_jbufs], signum);
 }
   
