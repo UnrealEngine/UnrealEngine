@@ -542,7 +542,7 @@ public:
 		if (Initializer.NumGeometrySegments > 0)
 		{
 			const uint32 RecordBufferSize = FMath::Max(1u, Initializer.NumGeometrySegments) * sizeof(FMetalHitGroupSystemParameters);
-			InlineGeometryParameterData.SetNumUninitialized(RecordBufferSize);
+			InlineGeometryParameterData.SetNumZeroed(RecordBufferSize);
 		}
 		
 		Lifetime = Initializer.Lifetime;

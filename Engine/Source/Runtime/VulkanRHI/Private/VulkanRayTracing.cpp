@@ -885,7 +885,7 @@ FVulkanRayTracingShaderTable::FVulkanRayTracingShaderTable(FRHICommandListBase& 
 		check(HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Allow);
 
 		const uint32 ParameterBufferSize = Initializer.NumGeometrySegments * sizeof(FVulkanRayTracingGeometryParameters);
-		InlineGeometryParameterData.SetNumUninitialized(ParameterBufferSize);
+		InlineGeometryParameterData.SetNumZeroed(ParameterBufferSize);
 	}
 }
 
