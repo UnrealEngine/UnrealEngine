@@ -46,6 +46,25 @@ namespace UE::Groom::Test
 			}
 		}
 
+		// Dropped curves still count as source vertices: {4, 1 (dropped), 4} maps the last curve to source vertices 5..8
+		TEST_METHOD(DegenerateCurvesPointMapping)
+		{
+			if (!GetHairStrandsUsesTriangleStrips())
+			{
+				TestRunner->AddWarning(TEXT("Skipped: 1-vertex curves are only dropped with r.HairStrands.Strands.UseTriangleStrips=1"));
+				return;
+			}
+
+			FHairDescriptionGroups Groups;
+			ASSERT_THAT(IsTrue(FGroomBuilder::BuildHairDescriptionGroups(MakeHairDescription({ 4, 1, 4 }), Groups) && Groups.HairGroups.Num() == 1));
+			const TArray<uint32>& Mapping = Groups.HairGroups[0].Strands.StrandsPoints.PointsMapping;
+			ASSERT_THAT(AreEqual(Mapping.Num(), 10, TEXT("2 curves of 4 vertices + ending control point")));
+			for (uint32 VertexIndex = 0; VertexIndex < 4; ++VertexIndex)
+			{
+				ASSERT_THAT(AreEqual(Mapping[5 + VertexIndex], 5u + VertexIndex, TEXT("Last curve maps to its own source vertices")));
+			}
+		}
+
 		// Zero bounds extent on Y only gives Resolution.Y = 0: Voxels is sized 1 but X coords index past it in VoxelizeCurves
 		TEST_METHOD(PlanarCurvesImport)
 		{
