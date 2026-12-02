@@ -482,6 +482,8 @@ void FLwsWebSocketsManager::Tick()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FLwsWebSocketsManager_Tick);
 	LLM_SCOPE_BYTAG(WebSockets);
 
+	// Holding websockets back relies on being ticked again, which a blocking service call does not do
+	if (!SocketsToStart.IsEmpty() && (CanStartWebSockets() || !ensure(bPollService)))
 	{
 		FLwsWebSocket* SocketToStart;
 		while (SocketsToStart.Dequeue(SocketToStart))

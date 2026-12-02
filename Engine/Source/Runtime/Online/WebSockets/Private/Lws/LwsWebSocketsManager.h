@@ -11,16 +11,16 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Containers/Ticker.h"
 
-#if PLATFORM_WINDOWS
-#	include "Windows/AllowWindowsPlatformTypes.h"
+#if PLATFORM_MICROSOFT
+#	include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #endif
 
 THIRD_PARTY_INCLUDES_START
 #include "libwebsockets.h"
 THIRD_PARTY_INCLUDES_END
 
-#if PLATFORM_WINDOWS
-#	include "Windows/HideWindowsPlatformTypes.h"
+#if PLATFORM_MICROSOFT
+#	include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
 
 class FRunnableThread;
@@ -54,6 +54,14 @@ public:
 	virtual void ShutdownWebSockets() override;
 	virtual TSharedRef<IWebSocket> CreateWebSocket(const FString& Url, const TArray<FString>& Protocols, const TMap<FString, FString>& UpgradeHeaders) override;
 	virtual void UpdateConfigs() override;
+
+protected:
+	/**
+	 * Whether the websockets waiting to connect can be started. Called on the websockets thread, on each tick that has
+	 * any waiting, so that a platform can hold connections back while its network is not usable yet.
+	 * Only for platforms that poll the service: a blocking service call does not come back to ask again.
+	 */
+	virtual bool CanStartWebSockets() { return true; }
 
 private:
 

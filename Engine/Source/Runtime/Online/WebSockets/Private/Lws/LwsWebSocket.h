@@ -11,16 +11,16 @@
 
 #include "IWebSocket.h"
 
-#if PLATFORM_WINDOWS
-#	include "Windows/AllowWindowsPlatformTypes.h"
+#if PLATFORM_MICROSOFT
+#	include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #endif
 
 THIRD_PARTY_INCLUDES_START
 #include "libwebsockets.h"
 THIRD_PARTY_INCLUDES_END
 
-#if PLATFORM_WINDOWS
-#	include "Windows/HideWindowsPlatformTypes.h"
+#if PLATFORM_MICROSOFT
+#	include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
 
 /** Buffer for one outgoing packet */

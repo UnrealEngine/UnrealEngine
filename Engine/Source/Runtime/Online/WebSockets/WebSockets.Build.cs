@@ -31,6 +31,15 @@ public class WebSockets : ModuleRules
 		}
 	}
 
+	/// <summary>
+	/// Whether the WinHttp implementation is built as well on a platform that uses libwebsockets, so
+	/// that the platform's websockets manager can choose between the two when it starts up.
+	/// </summary>
+	protected virtual bool bPlatformBuildsWinHttpWebSocketsWithLibWebsockets
+	{
+		get => false;
+	}
+
 	protected virtual bool bPlatformSupportsWinRTWebsockets
 	{
 		get => false;
@@ -119,7 +128,8 @@ public class WebSockets : ModuleRules
 					PrivateDependencyModuleNames.Add("SSL");
 				}
 			}
-			else if (bPlatformSupportsWinHttpWebSockets)
+
+			if (bPlatformSupportsWinHttpWebSockets && (!PlatformSupportsLibWebsockets || bPlatformBuildsWinHttpWebSocketsWithLibWebsockets))
 			{
 				// Enable WinHttp Support
 				bWithWinHttpWebSockets = true;
