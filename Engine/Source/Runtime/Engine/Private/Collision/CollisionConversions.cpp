@@ -277,10 +277,23 @@ const FPhysicsShape* GetGTShape<false>(const FPhysicsShape* PTShape, const FPhys
 	return nullptr;
 }
 
+namespace UE::Physics::Private::CollisionConversions
+{
+	bool bSkipDeletedProxiesInPhysicsThreadQueries = true;
+	FAutoConsoleVariableRef CVarSkipDeletedProxiesInPhysicsThreadQueries(
+		TEXT("p.SkipDeletedProxiesInPhysicsThreadQueries"),
+		bSkipDeletedProxiesInPhysicsThreadQueries,
+		TEXT("When true, a physics thread query hit on a proxy the game thread has unregistered resolves no game thread data, instead of reading the body instance its user data points at, which may already be freed."));
+}
+
 const FPhysicsActor* GetGTActor(const Chaos::FGeometryParticleHandle* PTActor)
 {
 	const IPhysicsProxyBase* Proxy = PTActor->PhysicsProxy();
-	if (Proxy)
+	// A proxy the game thread has unregistered can still be in the physics thread query structure, until the removal is
+	// processed or for as long as a resim enables it again. The owner of its game thread data (the body instance its user
+	// data points at) may already have freed it. This narrows the window rather than closing it: the deleted flag is written
+	// by the game thread without synchronization, so a query running while the body is released can still read freed data.
+	if (Proxy && !(UE::Physics::Private::CollisionConversions::bSkipDeletedProxiesInPhysicsThreadQueries && Proxy->GetMarkedDeleted()))
 	{
 		const EPhysicsProxyType ProxyType = Proxy->GetType();
 		switch (ProxyType)
