@@ -1670,7 +1670,10 @@ void UGroomAsset::PostLoad()
 	}
 #endif
 
-	check(GetNumHairGroups() > 0);
+	// An asset can end up with no groups (a legacy format dropped above, or a groom authored empty),
+	// and it still has to load so the groom editor can open it and the user can fix it
+	const bool bHasHairGroups = GetNumHairGroups() > 0;
+	ensureMsgf(bHasHairGroups, TEXT("[Groom] The groom asset %s has no hair groups and will not render."), *GetName());
 
 	// Convert legacy version
 	{
@@ -1708,7 +1711,8 @@ void UGroomAsset::PostLoad()
 	}
 #endif
 
-	check(AreGroupsValid());
+	// AreGroupsValid also requires at least one group, and the empty case has already been reported above
+	check(!bHasHairGroups || AreGroupsValid());
 
 	UpdateHairGroupsInfo();
 #if WITH_EDITORONLY_DATA
