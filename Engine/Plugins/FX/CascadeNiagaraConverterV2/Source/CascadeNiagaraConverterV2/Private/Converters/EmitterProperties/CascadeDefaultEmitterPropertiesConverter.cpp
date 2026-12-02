@@ -73,9 +73,17 @@ namespace CascadeDefaultEmitterPropertiesConverterPrivate
 		return HasEnabledModule(Lod, UParticleModuleEventReceiverSpawn::StaticClass()) && !SpawnsOnItsOwn(Lod);
 	}
 
+	// Cascade only loops a positive duration (Tick_EmitterTimeSetup; legacy emitter time ignores tiny ones), so a zero
+	// duration runs one endless loop. A ranged duration picks within [Low, Max], so a zero Max never loops either.
+	bool NeverLoops(const UParticleModuleRequired* Required)
+	{
+		const float NeverLoopsDuration = Required->bUseLegacyEmitterTime ? UE_KINDA_SMALL_NUMBER : 0.0f;
+		return Required->EmitterDuration <= NeverLoopsDuration;
+	}
+
 	float GetLoopsEndTime(const UParticleModuleRequired* Required)
 	{
-		if (Required == nullptr || Required->EmitterLoops <= 0)
+		if (Required == nullptr || Required->EmitterLoops <= 0 || NeverLoops(Required))
 		{
 			return UnboundedTime;
 		}
@@ -251,7 +259,14 @@ public:
 			}
 		}
 
-		if (NumEmitterLoops == 0)
+		// A zero Niagara loop duration would restart, re-firing bursts, every frame.
+		const bool bNeverLoops = EventLoopDuration < 0.0f && NeverLoops(Required);
+		if (bNeverLoops)
+		{
+			EmitterStateScript->SetParameter(TEXT("Loop Behavior"), CreateScriptInputEnum(CascadeConvPaths::Enum_EmitterStateOptions, TEXT("Once")));
+			EmitterStateScript->SetParameter(TEXT("Loop Duration Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_InfiniteLoopDuration, TEXT("Infinite")));
+		}
+		else if (NumEmitterLoops == 0)
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Behavior"), CreateScriptInputEnum(CascadeConvPaths::Enum_EmitterStateOptions, TEXT("Infinite")));
 		}
@@ -269,11 +284,11 @@ public:
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Duration"), CreateScriptInputFloat(EventLoopDuration));
 		}
-		else if (Required->bEmitterDurationUseRange)
+		else if (!bNeverLoops && Required->bEmitterDurationUseRange)
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Duration"), CreateScriptInputRandomRangeFloat(Required->EmitterDurationLow, Required->EmitterDuration));
 		}
-		else
+		else if (!bNeverLoops)
 		{
 			EmitterStateScript->SetParameter(TEXT("Loop Duration"), CreateScriptInputFloat(Required->EmitterDuration));
 		}

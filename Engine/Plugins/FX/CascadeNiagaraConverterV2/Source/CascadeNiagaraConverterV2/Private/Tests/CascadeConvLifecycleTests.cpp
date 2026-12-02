@@ -125,4 +125,100 @@ bool FCascadeConvImmortalParticlesOutliveLoopsTest::RunTest(const FString& Param
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvZeroDurationNeverLoopsTest, "CascadeConvV2.Lifecycle.ZeroDurationNeverLoops",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvZeroDurationNeverLoopsTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvLifecycleTestsPrivate;
+
+	// Cascade only loops a positive emitter duration, so a zero duration is one endless loop: a burst fires once, whatever
+	// the loop count, and a spawn rate keeps spawning.
+	struct FZeroDurationCase
+	{
+		const TCHAR* Label;
+		int32 Loops;
+		float Rate;
+		int32 BurstCount;
+		bool bRanged;
+	};
+	const FZeroDurationCase Cases[] = {
+		{ TEXT("infinite loops, one burst"), 0, 0.0f, 1, false },
+		{ TEXT("one loop, spawn rate"), 1, 30.0f, 0, false },
+		{ TEXT("ranged zero duration, one burst"), 0, 0.0f, 1, true },
+	};
+	for (const FZeroDurationCase& Case : Cases)
+	{
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+		UParticleSpriteEmitter* Glow = NewObject<UParticleSpriteEmitter>(Source);
+		Glow->SetEmitterName(TEXT("Glow"));
+		Glow->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Glow->GetLODLevel(0);
+		UDistributionFloatConstant* Rate = NewObject<UDistributionFloatConstant>(Lod->SpawnModule);
+		Rate->Constant = Case.Rate;
+		Lod->SpawnModule->Rate.Distribution = Rate;
+		if (Case.BurstCount > 0)
+		{
+			FParticleBurst& Burst = Lod->SpawnModule->BurstList.AddDefaulted_GetRef();
+			Burst.Count = Case.BurstCount;
+			Burst.CountLow = -1;
+			Burst.Time = 0.0f;
+		}
+		Lod->RequiredModule->EmitterLoops = Case.Loops;
+		Lod->RequiredModule->EmitterDuration = 0.0f;
+		Lod->RequiredModule->EmitterDurationLow = 0.0f;
+		Lod->RequiredModule->bEmitterDurationUseRange = Case.bRanged;
+		UParticleModuleLifetime* LifetimeModule = NewObject<UParticleModuleLifetime>(Source);
+		UDistributionFloatConstant* Lifetime = NewObject<UDistributionFloatConstant>(LifetimeModule);
+		Lifetime->Constant = 10.0f;
+		LifetimeModule->Lifetime.Distribution = Lifetime;
+		Lod->Modules.Add(LifetimeModule);
+		Source->Emitters.Add(Glow);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_ZeroDuration"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), Case.Label), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+		Component->SetAllowScalability(false);
+		Component->SetAsset(Converted);
+		Component->SetForceSolo(true);
+		PreviewScene.AddComponent(Component, FTransform::Identity);
+		Component->Activate(true);
+		Component->SetComponentTickEnabled(false);
+
+		// Two seconds at 30 fps; particles live ten, so a spawning emitter grows through both.
+		int32 CountAtOneSecond = 0;
+		int32 Count = 0;
+		for (int32 Frame = 0; Frame < 60; ++Frame)
+		{
+			Count = TickAndCount(Component);
+			if (Frame == 29)
+			{
+				CountAtOneSecond = Count;
+			}
+		}
+		if (Case.BurstCount > 0)
+		{
+			TestEqual(FString::Printf(TEXT("%s: the burst fires once"), Case.Label), Count, Case.BurstCount);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: the emitter keeps spawning (%d after one second, %d after two)"), Case.Label, CountAtOneSecond, Count), CountAtOneSecond >= 25 && Count - CountAtOneSecond >= 25);
+		}
+
+		PreviewScene.RemoveComponent(Component);
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
