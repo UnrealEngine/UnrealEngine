@@ -30,4 +30,17 @@ public:
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		) PURE_VIRTUAL(, return nullptr;);
+
+	/**
+	 * Create persistent settings for the mesh deformer instance on any host object, such as a mesh component or a Scene Graph mesh.
+	 * The default forwards to CreateSettingsInstance when InHost is a UMeshComponent and returns nullptr otherwise,
+	 * so subclasses that only override the component entry point keep working on actor hosts.
+	 */
+	ENGINE_API virtual UMeshDeformerInstanceSettings* CreateSettingsInstanceOnObject(UObject* InHost);
+
+	/**
+	 * Create an instance of the mesh deformer on any host object.
+	 * The default forwards to CreateInstance when InHost is a UMeshComponent and returns nullptr otherwise.
+	 */
+	ENGINE_API virtual UMeshDeformerInstance* CreateInstanceOnObject(UObject* InHost, UMeshDeformerInstanceSettings* InSettings);
 };
