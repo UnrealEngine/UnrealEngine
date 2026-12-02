@@ -137,12 +137,19 @@ struct FWindowsPlatformMisc
 	static CORE_API EProcessDiagnosticFlags GetProcessDiagnostics();
 #endif
 
-	inline static void MemoryBarrier() 
+	inline static void MemoryBarrier()
 	{
 #if PLATFORM_CPU_X86_FAMILY
-		_mm_sfence();
+		// Unlike SFENCE, a locked instruction also orders earlier stores before later loads.
+#if defined(__clang__) && !defined(__AUTORTFM__)
+		// Clang before 21 compiles __faststorefence() to the slower MFENCE. AutoRTFM fails transactions at inline assembly.
+		asm volatile("lock orl $0, (%%rsp)" ::: "memory");
+#else
+		__faststorefence();
+#endif
 #elif PLATFORM_CPU_ARM_FAMILY
-		__dmb(_ARM64_BARRIER_SY);
+		// Inner-shareable ordering is sufficient for synchronization between CPU threads.
+		__dmb(_ARM64_BARRIER_ISH);
 #endif
 	}
 

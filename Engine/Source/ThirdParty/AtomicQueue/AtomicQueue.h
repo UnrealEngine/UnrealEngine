@@ -38,7 +38,7 @@ namespace atomic_queue {
 		_mm_pause();
 #elif PLATFORM_CPU_ARM_FAMILY
 #	if _MSC_VER
-		__isb(0);
+		__isb(_ARM64_BARRIER_SY);
 #	else
 		__asm__ __volatile__("isb");
 #	endif
