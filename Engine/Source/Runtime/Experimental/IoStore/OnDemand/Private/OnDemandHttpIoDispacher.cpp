@@ -437,13 +437,6 @@ static FAutoConsoleVariableRef CVar_ApplyHttpRateLimitDuringNonGameplay(
 	TEXT("When using the Bandwidth Allocator to provide bandwidth values, the bandwidth will also be used during NonGameplay periods such as the FrontEnd")
 );
 
-bool GLegacyBatchSorting = false;
-static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
-	TEXT("iax.LegacyBatchSorting"),
-	GLegacyBatchSorting,
-	TEXT("Toggle between legacy or new batch sorting.")
-);
-
 ////////////////////////////////////////////////////////////////////////////////
 
 // 1 Kilobit is equal to (1000 / 8 / 1024) kibibytes
@@ -950,143 +943,115 @@ FHttpRequestList FHttpFlowController::CreateBatch(
 		}
 	}
 
-	if (GLegacyBatchSorting)
+	auto AddRange = [](const FIoHttpRange& Lhs, const FIoHttpRange& Rhs, uint32& OutGap) -> FIoHttpRange
 	{
-		// The request is expected to be in the list
-		const bool bRemoved = List.Remove(&Request);
-		check(bRemoved);
+		const FIoHttpRange Sum	= Lhs + Rhs;
+		const uint32 Growth		= Sum.GetSize() - Lhs.GetSize();
+		const uint32 Useful		= Rhs.GetSize();
+		OutGap					= Growth > Useful ? Growth - Useful : 0;
 
-		FIoHttpRange		Range = Request.Options.GetRange();
-		FHttpRequestList	Batch(&Request);
+		return Sum;
+	};
 
-		while (FHttpRequest* NextRequest = List.PopHead())
-		{
-			FIoHttpRange NextRange = Range + NextRequest->Options.GetRange();
-			if (NextRange.GetSize() > MaxRangeSize)
-			{
-				OutRemaining.AddTail(NextRequest);
-			}
-			else
-			{
-				Range = NextRange;
-				Batch.AddTail(NextRequest);
-			}
-		}
+	OutRemaining = MoveTemp(List);
 
-		return Batch;
+	TArray<FHttpRequest*, TInlineAllocator<32>> SortedRequests;
+	for (FHttpRequest& R : OutRemaining)
+	{
+		SortedRequests.Add(&R);
 	}
-	else
+	SortedRequests.Sort([](const FHttpRequest& Lhs, const FHttpRequest& Rhs)
 	{
-		auto AddRange = [](const FIoHttpRange& Lhs, const FIoHttpRange& Rhs, uint32& OutGap) -> FIoHttpRange
+		return Lhs.Options.GetRange().GetMin() < Rhs.Options.GetRange().GetMin();
+	});
+
+	const bool bRemoved = OutRemaining.Remove(&Request);
+	check(bRemoved);
+
+	FHttpRequestList	Batch(&Request);
+	FIoHttpRange		Range = Request.Options.GetRange();
+
+	const int32 Count	= SortedRequests.Num();
+	const int32 Index	= SortedRequests.Find(&Request);
+	int32 LhsIdx		= Index - 1;
+	int32 RhsIdx		= Index + 1;
+
+	for (;;)
+	{
+		FHttpRequest* Lhs		= LhsIdx > INDEX_NONE ? SortedRequests[LhsIdx] : nullptr;
+		FHttpRequest* Rhs		= RhsIdx < Count ? SortedRequests[RhsIdx] : nullptr;
+		FHttpRequest* Candidate	= nullptr;
+
+		if (Lhs == nullptr)
 		{
-			const FIoHttpRange Sum	= Lhs + Rhs;
-			const uint32 Growth		= Sum.GetSize() - Lhs.GetSize();
-			const uint32 Useful		= Rhs.GetSize();
-			OutGap					= Growth > Useful ? Growth - Useful : 0;
-
-			return Sum;
-		};
-
-		OutRemaining = MoveTemp(List);
-
-		TArray<FHttpRequest*, TInlineAllocator<32>> SortedRequests;
-		for (FHttpRequest& R : OutRemaining)
-		{
-			SortedRequests.Add(&R);
+			Candidate = Rhs;
 		}
-		SortedRequests.Sort([](const FHttpRequest& Lhs, const FHttpRequest& Rhs)
+		else if (Rhs == nullptr)
 		{
-			return Lhs.Options.GetRange().GetMin() < Rhs.Options.GetRange().GetMin();
-		});
-
-		const bool bRemoved = OutRemaining.Remove(&Request);
-		check(bRemoved);
-
-		FHttpRequestList	Batch(&Request);
-		FIoHttpRange		Range = Request.Options.GetRange();
-
-		const int32 Count	= SortedRequests.Num();
-		const int32 Index	= SortedRequests.Find(&Request);
-		int32 LhsIdx		= Index - 1;
-		int32 RhsIdx		= Index + 1;
-
-		for (;;)
+			Candidate = Lhs;
+		}
+		else
 		{
-			FHttpRequest* Lhs		= LhsIdx > INDEX_NONE ? SortedRequests[LhsIdx] : nullptr;
-			FHttpRequest* Rhs		= RhsIdx < Count ? SortedRequests[RhsIdx] : nullptr;
-			FHttpRequest* Candidate	= nullptr;
+			uint32 LhsGap = 0;
+			uint32 RhsGap = 0;
+			const FIoHttpRange LhsRange = AddRange(Range, Lhs->Options.GetRange(), LhsGap);
+			const FIoHttpRange RhsRange = AddRange(Range, Rhs->Options.GetRange(), RhsGap);
 
-			if (Lhs == nullptr)
+			const bool bLhsValid = LhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || LhsGap <= MaxGapSize);
+			const bool bRhsValid = RhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || RhsGap <= MaxGapSize);
+
+			if (!bLhsValid && !bRhsValid)
+			{
+				Candidate = nullptr;
+			}
+			else if (!bLhsValid)
 			{
 				Candidate = Rhs;
 			}
-			else if (Rhs == nullptr)
+			else if (!bRhsValid)
 			{
 				Candidate = Lhs;
 			}
 			else
 			{
-				uint32 LhsGap = 0;
-				uint32 RhsGap = 0;
-				const FIoHttpRange LhsRange = AddRange(Range, Lhs->Options.GetRange(), LhsGap);
-				const FIoHttpRange RhsRange = AddRange(Range, Rhs->Options.GetRange(), RhsGap);
-
-				const bool bLhsValid = LhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || LhsGap <= MaxGapSize);
-				const bool bRhsValid = RhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || RhsGap <= MaxGapSize);
-
-				if (!bLhsValid && !bRhsValid)
+				if (LhsGap != RhsGap)
 				{
-					Candidate = nullptr;
-				}
-				else if (!bLhsValid)
-				{
-					Candidate = Rhs;
-				}
-				else if (!bRhsValid)
-				{
-					Candidate = Lhs;
+					Candidate = LhsGap < RhsGap ? Lhs : Rhs;
 				}
 				else
 				{
-					if (LhsGap != RhsGap)
-					{
-						Candidate = LhsGap < RhsGap ? Lhs : Rhs;
-					}
-					else
-					{
-						Candidate = LhsRange.GetSize() < RhsRange.GetSize() ? Lhs : Rhs;
-					}
+					Candidate = LhsRange.GetSize() < RhsRange.GetSize() ? Lhs : Rhs;
 				}
-			}
-
-			if (Candidate == nullptr)
-			{
-				break;
-			}
-
-			uint32 Gap = 0;
-			const FIoHttpRange NextRange = AddRange(Range, Candidate->Options.GetRange(), Gap);
-			if ((NextRange.GetSize() > MaxRangeSize) || (MaxGapSize < MAX_uint32 && Gap > MaxGapSize))
-			{
-				break;
-			}
-
-			Range = NextRange;
-			OutRemaining.Remove(Candidate);
-			Batch.AddTail(Candidate);
-
-			if (Candidate == Lhs)
-			{
-				LhsIdx--;
-			}
-			else
-			{
-				RhsIdx++;
 			}
 		}
 
-		return Batch;
+		if (Candidate == nullptr)
+		{
+			break;
+		}
+
+		uint32 Gap = 0;
+		const FIoHttpRange NextRange = AddRange(Range, Candidate->Options.GetRange(), Gap);
+		if ((NextRange.GetSize() > MaxRangeSize) || (MaxGapSize < MAX_uint32 && Gap > MaxGapSize))
+		{
+			break;
+		}
+
+		Range = NextRange;
+		OutRemaining.Remove(Candidate);
+		Batch.AddTail(Candidate);
+
+		if (Candidate == Lhs)
+		{
+			LhsIdx--;
+		}
+		else
+		{
+			RhsIdx++;
+		}
 	}
+
+	return Batch;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
