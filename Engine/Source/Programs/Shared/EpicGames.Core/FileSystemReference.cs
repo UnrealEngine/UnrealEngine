@@ -86,32 +86,14 @@ namespace EpicGames.Core
 				// Check if this fragment is an absolute path
 				if ((fragment.Length >= 2 && fragment[1] == ':') || (fragment.Length >= 1 && (fragment[0] == '\\' || fragment[0] == '/')))
 				{
-					// It is. Reset the new name to the full version of this path.
+					// It is. Reset the new name to the full version of this path, without a trailing separator unless it's a root.
 					sb.Resize(0);
-					ReadOnlySpan<char> abs = Path.GetFullPath(fragment).AsSpan();
-					if (abs.Length == 3 && abs[2] == ':')
-					{
-						sb.Append(abs.Slice(0, 2));
-					}
-					else
-					{
-						sb.Append(abs);
-					}
+					sb.Append(Path.TrimEndingDirectorySeparator(Path.GetFullPath(fragment).AsSpan()));
 					continue;
 				}
 				else if (sb.Length == 0)
 				{
-					ReadOnlySpan<char> baseSpan = baseDirectory.FullName.AsSpan();
-
-					// If only drive, remove separator (otherwise there should never be a separator)
-					if (baseSpan.Length == 3 && baseSpan[2] == ':')
-					{
-						sb.Append(baseSpan.Slice(0, 2));
-					}
-					else
-					{
-						sb.Append(baseSpan);
-					}
+					sb.Append(baseDirectory.FullName);
 				}
 
 				// Relative fragment: allow separators (including repeated); skip empty segments
@@ -133,14 +115,17 @@ namespace EpicGames.Core
 					}
 					else if (segLen == 2 && span[idx] == '.' && span[idx + 1] == '.')
 					{
-						// Pop last segment; if none, leave as-is
-						for (int i = sb.Length - 1; i >= 0; i--)
+						// Pop the last segment, but never the root (such as "/", "C:\" or "\\server\share"), as Path.GetFullPath does.
+						// An empty path would also make the next fragment start again from the base directory.
+						int rootLength = GetRootLength(sb.AsSpan());
+						if (sb.Length > rootLength)
 						{
-							if (sb[i] == sep)
+							int i = sb.Length - 1;
+							while (i > rootLength && sb[i] != sep)
 							{
-								sb.Resize(i);
-								break;
+								i--;
 							}
+							sb.Resize(i);
 						}
 					}
 					else
@@ -167,6 +152,21 @@ namespace EpicGames.Core
 				}
 			}
 			return sb.ToString();
+		}
+
+		/// <summary>
+		/// Gets the length of the root of a full path, such as "/", "C:\" or "\\server\share", as Path.GetPathRoot does.
+		/// A drive root is checked first, since Path.GetPathRoot costs as much as the rest of a short combine on Windows.
+		/// </summary>
+		/// <param name="path">The full path</param>
+		/// <returns>The length of the path's root, or 0 if it has none</returns>
+		private static int GetRootLength(ReadOnlySpan<char> path)
+		{
+			if (OperatingSystem.IsWindows() && path.Length >= 3 && Char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\')
+			{
+				return 3;
+			}
+			return Path.GetPathRoot(path).Length;
 		}
 
 		/// <summary>

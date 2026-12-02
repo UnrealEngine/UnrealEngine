@@ -26,6 +26,49 @@ public class DirectoryReferenceTests
 	}
 
 	[TestMethod]
+	[OSCondition(OperatingSystems.Windows)]
+	[DataRow(@"C:\a\b", new[] { "../c" }, @"C:\a\c")]
+	[DataRow(@"C:\a", new[] { "../../x" }, @"C:\x")]
+	[DataRow(@"C:\a", new[] { ".." }, @"C:\")]
+	[DataRow(@"C:\a\b", new[] { "../.." }, @"C:\")]
+	[DataRow(@"C:\", new[] { ".." }, @"C:\")]
+	[DataRow(@"C:\a", new[] { "..", "..", "x" }, @"C:\x")]
+	[DataRow(@"\\server\share\a", new[] { "../../x" }, @"\\server\share\x")]
+	[DataRow(@"\\server\share\a", new[] { "..", ".." }, @"\\server\share")]
+	[DataRow(@"C:\x", new[] { @"D:\a", "..", ".." }, @"D:\")]
+	public void Combine_ParentOfWindowsRoot_StopsAtRoot(string baseDirectory, string[] fragments, string expected)
+		=> Assert.AreEqual(expected, DirectoryReference.Combine(new DirectoryReference(baseDirectory), fragments).FullName);
+
+	[TestMethod]
+	[OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+	[DataRow("/tmp/a/b", new[] { "../c" }, "/tmp/a/c")]
+	[DataRow("/tmp/a", new[] { "../../../x" }, "/x")]
+	[DataRow("/tmp", new[] { ".." }, "/")]
+	[DataRow("/tmp/a", new[] { "../.." }, "/")]
+	[DataRow("/", new[] { ".." }, "/")]
+	[DataRow("/", new[] { "../x" }, "/x")]
+	[DataRow("/tmp", new[] { "..", "x" }, "/x")]
+	[DataRow("/x", new[] { "/tmp", "..", ".." }, "/")]
+	public void Combine_ParentOfUnixRoot_StopsAtRoot(string baseDirectory, string[] fragments, string expected)
+		=> Assert.AreEqual(expected, DirectoryReference.Combine(new DirectoryReference(baseDirectory), fragments).FullName);
+
+	[TestMethod]
+	[OSCondition(OperatingSystems.Windows)]
+	[DataRow(@"D:\a\", @"D:\a")]
+	[DataRow(@"D:\", @"D:\")]
+	[DataRow(@"\\server\share\a\", @"\\server\share\a")]
+	public void Combine_WindowsAbsoluteFragmentWithTrailingSeparator_RemovesSeparatorUnlessRoot(string fragment, string expected)
+		=> Assert.AreEqual(expected, DirectoryReference.Combine(new DirectoryReference(@"C:\x"), fragment).FullName);
+
+	[TestMethod]
+	[OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+	[DataRow("/tmp/", "/tmp")]
+	[DataRow("/tmp//", "/tmp")]
+	[DataRow("/", "/")]
+	public void Combine_UnixAbsoluteFragmentWithTrailingSeparator_RemovesSeparatorUnlessRoot(string fragment, string expected)
+		=> Assert.AreEqual(expected, DirectoryReference.Combine(new DirectoryReference("/x"), fragment).FullName);
+
+	[TestMethod]
 	public void Copy_NestedTree_CopiesEveryFile()
 	{
 		DirectoryReference source = DirectoryReference.Combine(_tempDir, "Source");

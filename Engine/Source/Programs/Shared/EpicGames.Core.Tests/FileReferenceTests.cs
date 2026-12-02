@@ -172,6 +172,21 @@ public class FileReferenceTests
 		Assert.AreEqual(0, skipBytes);
 	}
 
+	[TestMethod]
+	public void Combine_ParentOfRoot_StopsAtRoot()
+	{
+		DirectoryReference root = _tempDir;
+		while (root.ParentDirectory is DirectoryReference parent)
+		{
+			root = parent;
+		}
+		string pastRoot = String.Join('/', Enumerable.Repeat("..", _tempDir.FullName.Count(x => x == Path.DirectorySeparatorChar) + 1));
+
+		FileReference file = FileReference.Combine(_tempDir, pastRoot, "file.txt");
+
+		Assert.AreEqual(Path.Join(root.FullName, "file.txt"), file.FullName);
+	}
+
 	private const int SharingViolationHResult = unchecked((int)0x80070020);
 
 	private static readonly byte[] s_bytes = Encoding.UTF8.GetBytes("y\n");
