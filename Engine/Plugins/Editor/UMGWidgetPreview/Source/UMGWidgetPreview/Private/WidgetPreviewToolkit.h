@@ -182,9 +182,6 @@ namespace UE::UMGWidgetPreview::Private
 		/** Resolve and set the current state based on various conditions. */
 		void ResolveState();
 
-		/** Resets to the default state. */
-		void ResetPreview();
-
 		virtual TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args) override;
 		virtual TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args) override;
 		TSharedRef<SDockTab> SpawnTab_PreviewSceneSettings(const FSpawnTabArgs& Args);

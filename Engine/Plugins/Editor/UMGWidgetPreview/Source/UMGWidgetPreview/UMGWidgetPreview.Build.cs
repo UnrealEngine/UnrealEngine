@@ -8,17 +8,24 @@ public class UMGWidgetPreview : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"EditorSubsystem",
+				"ToolsetCore",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"AdvancedPreviewScene",
 				"AssetDefinition",
+				"AssetTools",
 				"BlueprintGraph",
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",
                 "DataValidation",
-				"EditorSubsystem",
 				"EditorViewport",
 				"Engine",
 				"FieldNotification",

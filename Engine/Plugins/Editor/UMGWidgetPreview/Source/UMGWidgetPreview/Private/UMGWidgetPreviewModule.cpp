@@ -12,6 +12,7 @@
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenuMisc.h"
 #include "ToolMenus.h"
@@ -22,6 +23,7 @@
 #include "WidgetPreview.h"
 #include "WidgetPreviewCommands.h"
 #include "WidgetPreviewEditor.h"
+#include "WidgetPreviewEditorSubsystem.h"
 #include "WidgetPreviewLog.h"
 #include "WidgetPreviewStyle.h"
 
@@ -60,10 +62,14 @@ namespace UE::UMGWidgetPreview::Private
 				WidgetPreviewName,
 				FOnGetDetailCustomizationInstance::CreateStatic(&FWidgetPreviewCustomization::MakeInstance));
 		}
+
+		ToolsetRegistration.Emplace(UWidgetPreviewEditorSubsystem::StaticClass());
 	}
 
 	void FUMGWidgetPreviewModule::ShutdownModule()
 	{
+		ToolsetRegistration.Reset();
+
 		UToolMenus::UnRegisterStartupCallback(this);
 
 		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
@@ -124,7 +130,7 @@ namespace UE::UMGWidgetPreview::Private
 											{
 												for (const TObjectPtr<UObject>& ObjectToEdit : ObjectsToEdit)
 												{
-													if (const UWidgetBlueprint* AsWidgetBlueprint = Cast<UWidgetBlueprint>(ObjectToEdit))
+													if (UWidgetBlueprint* AsWidgetBlueprint = Cast<UWidgetBlueprint>(ObjectToEdit))
 													{
 														// GeneratedClass is null when the blueprint failed to load, e.g. because its parent class was deleted.
 														const UUserWidget* WidgetCDO = AsWidgetBlueprint->GeneratedClass
@@ -136,9 +142,11 @@ namespace UE::UMGWidgetPreview::Private
 															continue;
 														}
 
-														UWidgetPreview* PreviewForWidget = UWidgetPreviewEditor::CreatePreviewForWidget(WidgetCDO);
-
-														GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(PreviewForWidget);
+														if (UWidgetPreview* PreviewForWidget =
+															GEditor->GetEditorSubsystem<UWidgetPreviewEditorSubsystem>()->CreateWidgetPreview(AsWidgetBlueprint))
+														{
+															GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(PreviewForWidget);
+														}
 													}
 												}
 											}

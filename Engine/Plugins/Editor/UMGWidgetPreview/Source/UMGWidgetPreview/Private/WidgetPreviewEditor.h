@@ -8,7 +8,6 @@
 
 class FBaseAssetToolkit;
 class UObject;
-class UUserWidget;
 class UWidget;
 class UWidgetPreview;
 
@@ -40,9 +39,6 @@ public:
 	 * avoid triggering a load when right clicking an asset in the content browser).
 	 */
 	static bool AreAssetsValidTargets(const TArray<FAssetData>& InAssets);
-
-	/** Creates a new, unsaved Widget Preview asset for the given UUserWidget. */
-	static UWidgetPreview* CreatePreviewForWidget(const UUserWidget* InUserWidget);
 
 private:
 	TObjectPtr<UWidgetPreview> WidgetPreview = nullptr;

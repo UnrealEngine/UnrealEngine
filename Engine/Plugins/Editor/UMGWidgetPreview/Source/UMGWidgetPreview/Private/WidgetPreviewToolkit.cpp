@@ -3,6 +3,7 @@
 #include "WidgetPreviewToolkit.h"
 
 #include "DataValidationFixers.h"
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -20,6 +21,7 @@
 #include "WidgetPreview.h"
 #include "WidgetPreviewCommands.h"
 #include "WidgetPreviewEditor.h"
+#include "WidgetPreviewEditorSubsystem.h"
 #include "WidgetPreviewLog.h"
 #include "WidgetPreviewStyle.h"
 #include "WidgetPreviewTypesPrivate.h"
@@ -411,7 +413,10 @@ namespace UE::UMGWidgetPreview::Private
 
 			ToolkitCommands->MapAction(
 				Commands.ResetPreview,
-				FExecuteAction::CreateSP(this, &FWidgetPreviewToolkit::ResetPreview));
+				FExecuteAction::CreateSPLambda(this, [this]()
+				{
+					GEditor->GetEditorSubsystem<UWidgetPreviewEditorSubsystem>()->ResetWidgetPreview(Preview);
+				}));
 		}
 
 		ResolveState();
@@ -796,15 +801,6 @@ namespace UE::UMGWidgetPreview::Private
 		if (!bStateChanged && bForceMessageUpdate)
 		{
 			OnMessageChanged().Broadcast();
-		}
-	}
-
-	void FWidgetPreviewToolkit::ResetPreview()
-	{
-		if (Preview)
-		{
-			// Don't need the returned instance, just need to have it rebuild
-			Preview->GetOrCreateWidgetInstance(GetPreviewWorld(), true);
 		}
 	}
 

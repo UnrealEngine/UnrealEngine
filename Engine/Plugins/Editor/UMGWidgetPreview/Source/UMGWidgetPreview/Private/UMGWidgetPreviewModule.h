@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "UMGWidgetPreview/Public/IUMGWidgetPreviewModule.h"
 
 namespace UE::UMGWidgetPreview::Private
@@ -24,5 +26,6 @@ namespace UE::UMGWidgetPreview::Private
 
 	private:
 		FOnRegisterTabs RegisterTabsForEditorDelegate;
+		TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 	};
 }
