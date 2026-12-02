@@ -29,6 +29,7 @@
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "SourceControlOperations.h"
 
 #include <atomic>
@@ -64,6 +65,20 @@ bool CanRunWithoutEditor(const TArray<FString>& RequestedStepNames)
 
 namespace Private
 {
+	/** Runs the function on the game thread, through the host when this run is elsewhere. Revision control is driven from
+	 * there only. */
+	static void RunOnGameThread(const FRunRequest& Request, TFunctionRef<void()> Function)
+	{
+		if (Request.HostContext.IsValid())
+		{
+			Request.HostContext->RunOnGameThread(Function);
+		}
+		else
+		{
+			Function();
+		}
+	}
+
 	/** Every target in the plan, flattened, since the vendor works per target rather than per batch. */
 	struct FPlannedVendorTarget
 	{
@@ -122,6 +137,25 @@ namespace Private
 	 * cost a hundred logins and seventy-five identical file-list downloads. */
 	static TUniquePtr<ILocalizationVendor> CreateVendor(const FRunRequest& Request)
 	{
+		// A vendor talks HTTP, and the HTTP module can only be loaded on the game thread. Off it, the load is handed over
+		// there, as revision control is; a run that cannot reach the game thread stops here rather than assert later.
+		if (!FModuleManager::Get().IsModuleLoaded(TEXT("HTTP")))
+		{
+			if (!IsInGameThread() && !(Request.HostContext.IsValid() && Request.HostContext->RunOnGameThreadCallback))
+			{
+				UE_LOGFMT(LogLocalizationRun, Error,
+					"The HTTP module has to be loaded on the game thread before this run can reach the vendor from another thread. Load it first, "
+					"or give the run a host context that reaches the game thread.",
+					("id", LocalizationRunPrivate::LocalizationLogIdentifier)
+				);
+				return nullptr;
+			}
+			RunOnGameThread(Request, []()
+			{
+				FModuleManager::Get().LoadModuleChecked(TEXT("HTTP"));
+			});
+		}
+
 		FVendorContext VendorContext;
 		VendorContext.LocalizationBranchName = Request.LocalizationBranchName;
 		VendorContext.bIsRunningDryRun = Request.bIsRunningDryRun;
@@ -445,10 +479,15 @@ FRunResult RunLocalization(const FRunRequest& Request)
 
 	// Everything a request can get wrong is refused here, before any work, rather than part way through the run. None of
 	// these would succeed under UAT either, so this changes when a bad request fails, not whether it does.
+	// Off the game thread, only through a host that can hand work over to it, and with a connection the host made: a
+	// connection is made and released on the game thread too.
 	const bool bUsesSourceControl = Request.SourceControlInfo.IsValid() || Request.bEnableSourceControl;
-	if (bUsesSourceControl && !IsInGameThread())
+	const bool bHostReachesGameThread = Request.HostContext.IsValid() && Request.HostContext->RunOnGameThreadCallback;
+	if (bUsesSourceControl && !IsInGameThread() && (!bHostReachesGameThread || !Request.SourceControlInfo.IsValid()))
 	{
-		UE_LOGFMT(LogLocalizationRun, Error, "Revision control was requested off the game thread, where it cannot be driven. Run it on the game thread, or without revision control.",
+		UE_LOGFMT(LogLocalizationRun, Error,
+			"Revision control was requested off the game thread, where it cannot be driven. Run it on the game thread, or give the run a connection "
+			"made there and a host context that reaches the game thread.",
 			("id", LocalizationRunPrivate::LocalizationLogIdentifier)
 		);
 		return Result;
@@ -522,6 +561,30 @@ FRunResult RunLocalization(const FRunRequest& Request)
 	// Connected even in a dry run. A dry run opens nothing and changes nothing, but it can still read -
 	// and reading is what tells it whether a real run would have been able to check its work in.
 	TSharedPtr<FLocalizationSCC> SourceControlConnection = Request.SourceControlInfo;
+
+	// From another thread, everything the connection does on the provider goes to the game thread, for this run only.
+	if (SourceControlConnection.IsValid() && !IsInGameThread())
+	{
+		const TSharedPtr<const FJobHostContext> HostContext = Request.HostContext;
+		Private::RunOnGameThread(Request, [&SourceControlConnection, HostContext]()
+		{
+			SourceControlConnection->SetGameThreadDispatcher([HostContext](TFunctionRef<void()> Function)
+			{
+				HostContext->RunOnGameThread(Function);
+			});
+		});
+	}
+	ON_SCOPE_EXIT
+	{
+		if (SourceControlConnection.IsValid() && !IsInGameThread())
+		{
+			Private::RunOnGameThread(Request, [&SourceControlConnection]()
+			{
+				SourceControlConnection->SetGameThreadDispatcher(nullptr);
+			});
+		}
+	};
+
 	if (SourceControlConnection.IsValid())
 	{
 		// One the caller made is asked too: not connected, the probe would see nothing and the run fail only at the end
@@ -576,7 +639,13 @@ FRunResult RunLocalization(const FRunRequest& Request)
 		}
 
 		const FStageTimer Timer(TEXT("Sync localization folders"));
-		if (ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FSync>(), DirectoriesToSync) != ECommandResult::Succeeded)
+		bool bSynced = false;
+		Private::RunOnGameThread(Request, [&DirectoriesToSync, &bSynced]()
+		{
+			bSynced = ISourceControlModule::Get().GetProvider().Execute(ISourceControlOperation::Create<FSync>(),
+				DirectoriesToSync) == ECommandResult::Succeeded;
+		});
+		if (!bSynced)
 		{
 			UE_LOGF(LogLocalizationRun, Warning, "Could not sync every localization folder to head, so some files may be out of date.");
 		}
@@ -667,7 +736,11 @@ FRunResult RunLocalization(const FRunRequest& Request)
 	// batch's Content/Localization. Outputs a config writes elsewhere are opened as they are written (FORT-1204381).
 	if (SourceControlConnection.IsValid() && !Request.bScheduleOnly)
 	{
-		const FSourceControlProbeResult ProbeResult = ProbeOutputFiles(Batches, Request.BatchRequest.ProjectRoot);
+		FSourceControlProbeResult ProbeResult;
+		Private::RunOnGameThread(Request, [&ProbeResult, &Batches, &Request]()
+		{
+			ProbeResult = ProbeOutputFiles(Batches, Request.BatchRequest.ProjectRoot);
+		});
 
 		// A file already open is someone's own change. Intentional, same result as UAT: its commandlets write such a file
 		// too, as it is writable, and its own changelist never takes it in, so the edit is neither submitted nor
@@ -700,6 +773,16 @@ FRunResult RunLocalization(const FRunRequest& Request)
 				);
 				return Result;
 			}
+		}
+
+		// Not as UAT, which has no probe: this run opens files in the default changelist and reverts the unchanged ones
+		// itself, so without knowing which files were already open it could revert someone's own edits.
+		if (ProbeResult.bStatusUnknown && !Request.bIsRunningDryRun)
+		{
+			UE_LOGFMT(LogLocalizationRun, Error, "Stopping before any work is done: the revision control state of the localization files could not be read, so this run cannot tell which ones are already open in this workspace.",
+				("id", LocalizationRunPrivate::LocalizationLogIdentifier)
+			);
+			return Result;
 		}
 	}
 
@@ -917,8 +1000,11 @@ FRunResult RunLocalization(const FRunRequest& Request)
 	{
 		// Hashes every .po a second time, to compare against the set taken before the job.
 		FStageTimer FinalizeTimer(TEXT("Finalize revision control"));
-		const FSourceControlFinalizeResult FinalizeResult = FinalizeSourceControlState(
-			Batches, Request.BatchRequest.ProjectRoot, InitialHashes, SourceControlInfo);
+		FSourceControlFinalizeResult FinalizeResult;
+		Private::RunOnGameThread(Request, [&FinalizeResult, &Batches, &Request, &InitialHashes, &SourceControlInfo]()
+		{
+			FinalizeResult = FinalizeSourceControlState(Batches, Request.BatchRequest.ProjectRoot, InitialHashes, SourceControlInfo);
+		});
 		FinalizeTimer.Report();
 
 		Result.NumPortableObjectFilesChanged = FinalizeResult.FilesAdded.Num()
@@ -970,6 +1056,17 @@ FRunResult RunLocalization(const FRunRequest& Request)
 			else
 			{
 				UE_LOGF(LogLocalizationRun, Display, "Nothing changed, so there is nothing to check in.");
+			}
+		}
+		else
+		{
+			// As UAT, whose finalize reverts unchanged files whether it submits or not: what a step rewrote identically
+			// would otherwise stay open. Only the files this run opened, never those already open before it.
+			FText SourceControlError;
+			if (!SourceControlInfo->RevertUnchangedFiles(SourceControlError))
+			{
+				UE_LOGF(LogLocalizationRun, Warning, "Could not revert the unchanged localization files, so they stay open: %ls",
+					*SourceControlError.ToString());
 			}
 		}
 	}

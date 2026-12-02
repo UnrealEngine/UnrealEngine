@@ -45,6 +45,17 @@ FLocalizationSCC::~FLocalizationSCC()
 	}
 }
 
+void FLocalizationSCC::SetGameThreadDispatcher(TFunction<void(TFunctionRef<void()>)> InDispatcher)
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::SetGameThreadDispatcher must be called on the game-thread"));
+	GameThreadDispatcher = MoveTemp(InDispatcher);
+}
+
+bool FLocalizationSCC::ShouldDispatchToGameThread() const
+{
+	return GameThreadDispatcher && !IsInGameThread();
+}
+
 TSharedPtr<FLocalizationSCC> FLocalizationSCC::CreateIfSCCEnabled(const EInitSCC InitSCC)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CreateIfSCCEnabled must be called on the game-thread"));
@@ -69,6 +80,15 @@ bool FLocalizationSCC::EndParallelTasks(FText& OutError)
 	if (PrevParallelTasksCount > 1)
 	{
 		return true;
+	}
+
+	// Closing the final block is what reaches the provider. Reopened so the game thread closes it, once, in this same call.
+	if (ShouldDispatchToGameThread())
+	{
+		++ParallelTasksCount;
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &OutError]() { bResult = EndParallelTasks(OutError); });
+		return bResult;
 	}
 
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::EndParallelTasks must be called on the game-thread when closing the final block"));
@@ -198,6 +218,13 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 		return true;
 	}
 
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &AbsoluteFilename, &OutError]() { bResult = CheckOutFile(AbsoluteFilename, OutError); });
+		return bResult;
+	}
+
 	if (!IsReady(OutError))
 	{
 		return false;
@@ -280,6 +307,14 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 {
 	OutNumCheckedIn = 0;
 
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &InChangeDescription, &OutError, &OutNumCheckedIn]() { bResult = CheckinFiles(InChangeDescription,
+			OutError, OutNumCheckedIn); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CheckinFiles must be called on the game-thread"));
 	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::CheckinFiles was called while parallel tasks are running"));
 
@@ -295,30 +330,7 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
-	// Revert any unchanged files
-	{
-		TArray<FString> CheckedOutFilesArray = CheckedOutFiles.Array();
-		USourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, CheckedOutFilesArray);
-
-		// Update CheckedOutFiles with the files that are still actually checked-out or added
-		if (TArray<FSourceControlStateRef> SourceControlStates;
-			SourceControlProvider.GetState(CheckedOutFilesArray, SourceControlStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
-		{
-			check(CheckedOutFilesArray.Num() == SourceControlStates.Num());
-			
-			CheckedOutFiles.Reset();
-			for (int32 Index = 0; Index < CheckedOutFilesArray.Num(); ++Index)
-			{
-				FString& CheckedOutFile = CheckedOutFilesArray[Index];
-				const FSourceControlStateRef& SourceControlState = SourceControlStates[Index];
-
-				if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
-				{
-					CheckedOutFiles.Add(MoveTemp(CheckedOutFile));
-				}
-			}
-		}
-	}
+	RevertUnchangedTrackedFiles();
 
 	if (CheckedOutFiles.Num() > 0)
 	{
@@ -339,8 +351,68 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 	return true;
 }
 
+bool FLocalizationSCC::RevertUnchangedFiles(FText& OutError)
+{
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &OutError]() { bResult = RevertUnchangedFiles(OutError); });
+		return bResult;
+	}
+
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertUnchangedFiles must be called on the game-thread"));
+	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::RevertUnchangedFiles was called while parallel tasks are running"));
+
+	if (CheckedOutFiles.IsEmpty())
+	{
+		return true;
+	}
+
+	if (!IsReady(OutError))
+	{
+		return false;
+	}
+
+	RevertUnchangedTrackedFiles();
+	return true;
+}
+
+void FLocalizationSCC::RevertUnchangedTrackedFiles()
+{
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	TArray<FString> CheckedOutFilesArray = CheckedOutFiles.Array();
+	USourceControlHelpers::RevertUnchangedFiles(SourceControlProvider, CheckedOutFilesArray);
+
+	// Update CheckedOutFiles with the files that are still actually checked-out or added
+	if (TArray<FSourceControlStateRef> SourceControlStates;
+		SourceControlProvider.GetState(CheckedOutFilesArray, SourceControlStates, EStateCacheUsage::ForceUpdate) == ECommandResult::Succeeded)
+	{
+		check(CheckedOutFilesArray.Num() == SourceControlStates.Num());
+
+		CheckedOutFiles.Reset();
+		for (int32 Index = 0; Index < CheckedOutFilesArray.Num(); ++Index)
+		{
+			FString& CheckedOutFile = CheckedOutFilesArray[Index];
+			const FSourceControlStateRef& SourceControlState = SourceControlStates[Index];
+
+			if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
+			{
+				CheckedOutFiles.Add(MoveTemp(CheckedOutFile));
+			}
+		}
+	}
+}
+
 bool FLocalizationSCC::CleanUp(FText& OutError)
 {
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &OutError]() { bResult = CleanUp(OutError); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CleanUp must be called on the game-thread"));
 	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::CleanUp was called while parallel tasks are running"));
 
@@ -393,6 +465,13 @@ bool FLocalizationSCC::CleanUp(FText& OutError)
 
 bool FLocalizationSCC::IsReady(FText& OutError) const
 {
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &OutError]() { bResult = IsReady(OutError); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::IsReady must be called on the game-thread"));
 	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::IsReady was called while parallel tasks are running"));
 
@@ -413,6 +492,14 @@ bool FLocalizationSCC::IsReady(FText& OutError) const
 
 bool FLocalizationSCC::IsRevisionNewer(const FString& InRevision, const FString& InOtherRevision, bool& bOutIsNewer, FText& OutError) const
 {
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &InRevision, &InOtherRevision, &bOutIsNewer, &OutError]() { bResult = IsRevisionNewer(InRevision,
+			InOtherRevision, bOutIsNewer, OutError); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::IsRevisionNewer must be called on the game-thread"));
 
 	bOutIsNewer = false;
@@ -441,6 +528,14 @@ bool FLocalizationSCC::IsRevisionNewer(const FString& InRevision, const FString&
 
 bool FLocalizationSCC::GetChangedFiles(const FString& InBaseRevision, const FString& InTargetRevision, const TArray<FString>& InFiles, TArray<FGetChangedFiles::FChangedFile>& OutChangedFiles, FText& OutError) const
 {
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &InBaseRevision, &InTargetRevision, &InFiles, &OutChangedFiles,
+			&OutError]() { bResult = GetChangedFiles(InBaseRevision, InTargetRevision, InFiles, OutChangedFiles, OutError); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::GetChangedFiles must be called on the game-thread"));
 
 	OutChangedFiles.Reset();
@@ -469,6 +564,13 @@ bool FLocalizationSCC::GetChangedFiles(const FString& InBaseRevision, const FStr
 
 bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 {
+	if (ShouldDispatchToGameThread())
+	{
+		bool bResult = false;
+		GameThreadDispatcher([this, &bResult, &InFile, &OutError]() { bResult = RevertFile(InFile, OutError); });
+		return bResult;
+	}
+
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertFile must be called on the game-thread"));
 	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::RevertFile was called while parallel tasks are running"));
 

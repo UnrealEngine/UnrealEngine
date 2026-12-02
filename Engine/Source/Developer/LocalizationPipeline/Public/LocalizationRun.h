@@ -127,7 +127,8 @@ struct FRunResult
  * the dashboard and the command line cannot drift into running different sequences. It mimics UAT's Localize command
  * for now, its shortcomings included, rather than doing better: the two are to behave alike until this one replaces it. May run off the game thread as
  * long as the game thread keeps ticking, as an editor's does, since that is where HTTP completions are delivered.
- * Revision control has to be driven from the game thread, so a run that opens or submits files must run there. */
+ * Revision control has to be driven from the game thread, so a run that opens or submits files must run there, or be given
+ * a connection made there (SourceControlInfo) and a host context whose RunOnGameThreadCallback hands work over to it. */
 UE_API FRunResult RunLocalization(const FRunRequest& Request);
 
 /** Whether the requested steps can run without an editor. Only Gather cannot, since it loads assets. */

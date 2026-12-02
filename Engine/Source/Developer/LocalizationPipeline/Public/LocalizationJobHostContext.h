@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreGlobals.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
@@ -42,6 +43,27 @@ struct FJobHostContext
 	bool ShouldAbort() const
 	{
 		return WasAbortRequestedCallback && WasAbortRequestedCallback();
+	}
+
+	/**
+	 * For a host that runs the job on another thread while its game thread keeps ticking: runs the function on the game
+	 * thread and returns once it has. Revision control can only be driven from there, so with this a run off the game
+	 * thread hands each revision control operation over to it, instead of refusing to use revision control at all.
+	 * Must not be set by a host whose game thread waits on the job, which would never get to run the function.
+	 */
+	TFunction<void(TFunctionRef<void()>)> RunOnGameThreadCallback;
+
+	/** Runs the function here when this is the game thread or the host supplied no way to reach it, else on the game thread. */
+	void RunOnGameThread(TFunctionRef<void()> Function) const
+	{
+		if (IsInGameThread() || !RunOnGameThreadCallback)
+		{
+			Function();
+		}
+		else
+		{
+			RunOnGameThreadCallback(Function);
+		}
 	}
 };
 

@@ -60,6 +60,9 @@ public:
 	/** As above, and gives in OutNumCheckedIn how many files were submitted: unchanged files are reverted first, so this
 	 * is 0 when everything tracked turned out unchanged, which succeeds without submitting anything. */
 	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError, int32& OutNumCheckedIn);
+	/** Reverts the tracked files that turned out unchanged and stops tracking them, leaving the rest open: what CheckinFiles
+	 * does first, for a caller that does not submit. This cannot be called during a parallel tasks block. */
+	UE_API bool RevertUnchangedFiles(FText& OutError);
 	/** Attempt to revert every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CleanUp(FText& OutError);
 	/** Attempt to revert the given file; this cannot be called during a parallel tasks block */
@@ -81,7 +84,22 @@ public:
 	 */
 	UE_API bool GetChangedFiles(const FString& InBaseRevision, const FString& InTargetRevision, const TArray<FString>& InFiles, TArray<FGetChangedFiles::FChangedFile>& OutChangedFiles, FText& OutError) const;
 
+	/**
+	 * Lets this be used from another thread while the game thread keeps ticking: whatever has to be done on the game
+	 * thread is passed to the dispatcher, which runs it there and returns once it has. Without one, as by default, those
+	 * calls must be made on the game thread. Set and cleared on the game thread, while nothing else is using this.
+	 */
+	UE_API void SetGameThreadDispatcher(TFunction<void(TFunctionRef<void()>)> InDispatcher);
+
 private:
+	/** Whether this call has to go through the dispatcher: off the game thread with one set. */
+	bool ShouldDispatchToGameThread() const;
+
+	/** Reverts the unchanged tracked files and keeps tracking only those still open. Game thread, provider ready. */
+	void RevertUnchangedTrackedFiles();
+
+	TFunction<void(TFunctionRef<void()>)> GameThreadDispatcher;
+
 	/** Set of files that were checked-out from SCC via CheckOutFile */
 	TSet<FString> CheckedOutFiles;
 	TSet<FString> FilesNotToTrack;

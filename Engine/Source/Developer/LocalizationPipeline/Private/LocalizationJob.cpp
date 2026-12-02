@@ -514,13 +514,35 @@ void FLocalizationJob::CleanupStalePlatformData()
 {
 	IFileManager& FileManager = IFileManager::Get();
 
-	auto RemoveDirectory = [&FileManager](const TCHAR* InDirectory)
+	// Revision control only for a run that uses it: a provider the host happens to have connected is not this run's to use,
+	// as a commandlet without -EnableSCC never initializes one. It is asked on the game thread, through the host when the job
+	// is elsewhere; with no way to reach it, the file is deleted locally only.
+	const bool bCanReachGameThread = IsInGameThread() || (Request.HostContext.IsValid() && Request.HostContext->RunOnGameThreadCallback);
+	const bool bCanUseSourceControl = Request.SourceControlInfo.IsValid() && bCanReachGameThread;
+	auto RemoveDirectory = [this, &FileManager, bCanUseSourceControl](const TCHAR* InDirectory)
 	{
-		FileManager.IterateDirectoryRecursively(InDirectory, [&FileManager](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
+		FileManager.IterateDirectoryRecursively(InDirectory,
+			[this, &FileManager, bCanUseSourceControl](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool
 		{
 			if (!bIsDirectory)
 			{
-				if (!USourceControlHelpers::IsAvailable() || !USourceControlHelpers::MarkFileForDelete(FilenameOrDirectory))
+				bool bMarkedForDelete = false;
+				if (bCanUseSourceControl)
+				{
+					auto MarkForDelete = [FilenameOrDirectory, &bMarkedForDelete]()
+					{
+						bMarkedForDelete = USourceControlHelpers::IsAvailable() && USourceControlHelpers::MarkFileForDelete(FilenameOrDirectory);
+					};
+					if (Request.HostContext.IsValid())
+					{
+						Request.HostContext->RunOnGameThread(MarkForDelete);
+					}
+					else
+					{
+						MarkForDelete();
+					}
+				}
+				if (!bMarkedForDelete)
 				{
 					FileManager.Delete(FilenameOrDirectory, false, true);
 				}
