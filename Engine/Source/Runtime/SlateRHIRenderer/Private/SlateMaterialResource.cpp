@@ -179,6 +179,10 @@ void FSlateMaterialResource::UpdateMaterial(const UMaterialInterface& InMaterial
 		TArray<UTexture*> OutUsedTextures;
 		MaterialObject->GetUsedTextures(OutUsedTextures);
 
+		// A resource from the free list still carries the previous material's answer.
+		// Assigned once, so the render thread never reads a cleared value mid-scan.
+		bool bUsesVirtualTextures = false;
+
 		CachedSlatePostBuffers = ESlatePostRT::None;
 		if (const USlateRHIRendererSettings* RendererSettings = USlateRHIRendererSettings::Get())
 		{
@@ -194,8 +198,12 @@ void FSlateMaterialResource::UpdateMaterial(const UMaterialInterface& InMaterial
 						CachedSlatePostBuffers |= SlatePostBitflag;
 					}
 				}
+
+				bUsesVirtualTextures |= (OutUsedTexture && OutUsedTexture->IsCurrentlyVirtualTextured());
 			}
 		}
+
+		CachedUsesVirtualTextures = bUsesVirtualTextures;
 	}
 
 	if (MaterialProxy && (MaterialProxy->IsDeleted() || MaterialProxy->IsMarkedForGarbageCollection()))
@@ -228,6 +236,7 @@ void FSlateMaterialResource::ResetMaterial()
 #endif
 
 	CachedSlatePostBuffers = ESlatePostRT::None;
+	CachedUsesVirtualTextures = false;
 
 	TextureMaskResource = nullptr;
 	if (SlateProxy)

@@ -2226,6 +2226,7 @@ void FSlateRHIRenderer::EndFrame() const
 
 void FSlateRHIRenderer::ReloadTextureResources()
 {
+	PreReloadTextureResources.Broadcast();
 	ResourceManager->ReloadTextures();
 }
 

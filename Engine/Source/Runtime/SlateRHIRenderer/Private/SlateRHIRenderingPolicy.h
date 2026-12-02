@@ -18,6 +18,7 @@
 #include "Shader.h"
 #include "GlobalShader.h"
 #include "Engine/TextureLODSettings.h"
+#include "SlateRHISceneDraw.h"
 
 class FSlateFontServices;
 class FSlateRHIResourceManager;
@@ -84,6 +85,8 @@ struct FSlateDrawElementsPassInputs
 	bool bAllowColorDeficiencyCorrection = true;
 	/** Skip material batches whose shaders are still loading (see r.PSOPrecache.SkipSlateMaterialDrawOnPSOStillCompiling). Off for render targets that may be kept across frames, where a skipped batch could stay missing. */
 	bool bAllowSkipDrawWhileShadersLoad = true;
+	/** Scene draws: consecutive batch ranges, each projected with its own matrix instead of ElementsMatrix and limited to its own rect. */
+	TConstArrayView<UE::SlateRHI::FSceneDrawItem> SceneItems;
 };
 
 void AddSlateDrawElementsPass(

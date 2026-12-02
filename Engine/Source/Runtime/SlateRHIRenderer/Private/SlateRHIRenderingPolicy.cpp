@@ -23,6 +23,7 @@
 #include "SlateMaterialResource.h"
 #include "SlateUpdatableBuffer.h"
 #include "SlatePostProcessor.h"
+#include "SlateRHISceneDraw.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Modules/ModuleManager.h"
 #include "PipelineStateCache.h"
@@ -35,6 +36,7 @@
 #include "RenderGraphUtils.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneInterface.h"
+#include "Containers/StaticArray.h"
 #include "Containers/StaticBitArray.h"
 #include "MeshPassProcessor.h"
 #include "PSOPrecacheValidation.h"
@@ -683,6 +685,18 @@ public:
 		return UniformBuffers[(int32)View->FeatureLevel];
 	}
 
+	/** A view over ViewRect of the elements texture, or all of it when ViewRect is empty, projected with ViewProjectionMatrix, for one scene item's materials. */
+	TUniformBufferRef<FViewUniformShaderParameters> CreateSceneItemViewUniformBuffer(ERHIFeatureLevel::Type FeatureLevel, const FIntRect& ViewRect, const FMatrix44f& ViewProjectionMatrix) const
+	{
+		FSlateSceneViewAllocateInputs ItemInputs = AllocateInputs;
+		if (!ViewRect.IsEmpty())
+		{
+			ItemInputs.ViewRect = ViewRect;
+		}
+		ItemInputs.ViewProjectionMatrix = ViewProjectionMatrix;
+		return CreateUniformBuffer(FeatureLevel, ItemInputs);
+	}
+
 	ERHIFeatureLevel::Type GetFeatureLevel(int32 SceneViewIndex) const
 	{
 		return SceneViews[SceneViews.IsValidIndex(SceneViewIndex) ? SceneViewIndex : SceneViewWithNullSceneIndex].FeatureLevel;
@@ -822,6 +836,17 @@ bool GetSlateClippingPipelineState(const FSlateClippingOp* ClippingStateOp, FRHI
 	}
 }
 
+/** One item of a scene draw (UE::SlateRHI::FSceneDrawItem), as the batch and clipping ops see it. */
+struct FSlateSceneItemOp
+{
+	FMatrix44f Projection;
+	FIntRect ScissorRect;
+	FIntRect MaterialViewRect;
+	TUniformBufferRef<FSlateViewUniformParameters> SlateView;
+	/** The view the item's material batches see, created for the first of them whose shaders read the view, at each feature level. Batch ops point at these until the pass executes. */
+	TStaticArray<TUniformBufferRef<FViewUniformShaderParameters>, ERHIFeatureLevel::Num> MaterialViews;
+};
+
 void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* ClippingStateOp, FIntRect ViewportRect)
 {
 	check(RHICmdList.IsInsideRenderPass());
@@ -856,8 +881,18 @@ void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* Clipp
 			// stencil, we can cut out a lot of work that can't possibly be useful. We also round it, because if we
 			// don't it can over-eagerly slice off pixels it shouldn't.
 
-			const FSlateRect ScissorRect = ClampRectToViewport(Zones.Last().GetBoundingBox().Round());
-			RHICmdList.SetScissorRect(true, ScissorRect.Left, ScissorRect.Top, ScissorRect.Right, ScissorRect.Bottom);
+			const FSlateSceneItemOp* SceneItem = ClippingStateOp->SceneItem;
+			if (SceneItem)
+			{
+				// Zones are in the item's element space, not on screen: only the item's own rect bounds them
+				const FIntRect& ItemRect = SceneItem->ScissorRect;
+				RHICmdList.SetScissorRect(true, ItemRect.Min.X, ItemRect.Min.Y, ItemRect.Max.X, ItemRect.Max.Y);
+			}
+			else
+			{
+				const FSlateRect ScissorRect = ClampRectToViewport(Zones.Last().GetBoundingBox().Round());
+				RHICmdList.SetScissorRect(true, ScissorRect.Left, ScissorRect.Top, ScissorRect.Right, ScissorRect.Bottom);
+			}
 
 			const uint8 MaskingId = ClippingStateOp->MaskingId;
 
@@ -908,26 +943,74 @@ void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* Clipp
 				(ViewportRect.Min.Y + ViewportRect.Max.Y) /  ViewportRect.Height()
 			);
 
-			const auto TransformVertex = [A, B, ElementOffset](FVector2f P)
+			// The quads, as strips (TopLeft, TopRight, BottomLeft, BottomRight) in NDC, that together cover a zone once
+			struct FMaskQuad
 			{
-				return FVector2f((P.X + ElementOffset.X) * A.X + B.X, (P.Y + ElementOffset.Y) * A.Y + B.Y);
+				FVector4f Packed[2];
+			};
+			const auto GetMaskQuads = [A, B, ElementOffset, SceneItem](const FSlateClippingZone& Zone)
+			{
+				TArray<FMaskQuad, TInlineAllocator<2>> Quads;
+				if (!SceneItem)
+				{
+					const auto ToNDC = [A, B, ElementOffset](FVector2f P) { return FVector2f((P.X + ElementOffset.X) * A.X + B.X, (P.Y + ElementOffset.Y) * A.Y + B.Y); };
+					Quads.Add({ { FVector4f(ToNDC(Zone.TopLeft), ToNDC(Zone.TopRight)), FVector4f(ToNDC(Zone.BottomLeft), ToNDC(Zone.BottomRight)) } });
+					return Quads;
+				}
+
+				// A zone lies in the elements' plane. Its part in front of the eye is convex on screen once cut at a plane just in front of the eye,
+				// which leaves up to five corners; nothing the zone clips is drawn behind that plane.
+				constexpr float NearW = 1.0e-2f;
+				const FVector2f Corners[] = { Zone.TopLeft, Zone.TopRight, Zone.BottomRight, Zone.BottomLeft };
+				FVector4f Clip[4];
+				for (int32 Index = 0; Index < 4; ++Index)
+				{
+					Clip[Index] = SceneItem->Projection.TransformFVector4(FVector4f(Corners[Index].X + ElementOffset.X, Corners[Index].Y + ElementOffset.Y, 0.0f, 1.0f));
+				}
+				TArray<FVector2f, TInlineAllocator<5>> Polygon;
+				for (int32 Index = 0; Index < 4; ++Index)
+				{
+					const FVector4f& Current = Clip[Index];
+					const FVector4f& Next = Clip[(Index + 1) % 4];
+					if (Current.W >= NearW)
+					{
+						Polygon.Add(FVector2f(Current.X / Current.W, Current.Y / Current.W));
+					}
+					if ((Current.W >= NearW) != (Next.W >= NearW))
+					{
+						const FVector4f Cut = Current + (Next - Current) * ((NearW - Current.W) / (Next.W - Current.W));
+						Polygon.Add(FVector2f(Cut.X / NearW, Cut.Y / NearW));
+					}
+				}
+				if (Polygon.Num() >= 3)
+				{
+					// A strip draws (TopLeft, TopRight, BottomLeft) and (TopRight, BottomLeft, BottomRight)
+					const int32 Last = FMath::Min(Polygon.Num(), 4) - 1;
+					Quads.Add({ { FVector4f(Polygon[0], Polygon[1]), FVector4f(Polygon[Last], Polygon[2]) } });
+					if (Polygon.Num() == 5)
+					{
+						Quads.Add({ { FVector4f(Polygon[0], Polygon[3]), FVector4f(Polygon[4], Polygon[4]) } });
+					}
+				}
+				return Quads;
 			};
 
-			const auto SetMaskingParameters = [VertexShader, TransformVertex] (FRHIBatchedShaderParameters& BatchedParameters, const FSlateClippingZone& Zone)
+			const auto DrawZone = [&RHICmdList, VertexShader, GetMaskQuads](const FSlateClippingZone& Zone)
 			{
-				FSlateMaskingVS::FParameters Parameters;
-				Parameters.MaskRectPacked[0] = FVector4f(TransformVertex(Zone.TopLeft), TransformVertex(Zone.TopRight));
-				Parameters.MaskRectPacked[1] = FVector4f(TransformVertex(Zone.BottomLeft), TransformVertex(Zone.BottomRight));
-				SetShaderParameters(BatchedParameters, VertexShader, Parameters);
+				for (const FMaskQuad& Quad : GetMaskQuads(Zone))
+				{
+					FSlateMaskingVS::FParameters Parameters;
+					Parameters.MaskRectPacked[0] = Quad.Packed[0];
+					Parameters.MaskRectPacked[1] = Quad.Packed[1];
+					FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+					SetShaderParameters(BatchedParameters, VertexShader, Parameters);
+					RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+					RHICmdList.SetStreamSource(0, GSlateStencilClipVertexBuffer.VertexBufferRHI, 0);
+					RHICmdList.DrawPrimitive(0, 2, 1);
+				}
 			};
 
-			{
-				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
-				SetMaskingParameters(BatchedParameters, Zones[0]);
-				RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
-				RHICmdList.SetStreamSource(0, GSlateStencilClipVertexBuffer.VertexBufferRHI, 0);
-				RHICmdList.DrawPrimitive(0, 2, 1);
-			}
+			DrawZone(Zones[0]);
 
 			// Now setup the pipeline to use SO_SaturatedIncrement, since we've established the initial
 			// stencil with SO_Replace, we can safely use SO_SaturatedIncrement, to build up the stencil
@@ -955,11 +1038,7 @@ void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* Clipp
 			// Next write the number of quads representing the number of clipping zones have on top of each other.
 			for (int32 MaskIndex = 1; MaskIndex < Zones.Num(); MaskIndex++)
 			{
-				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
-				SetMaskingParameters(BatchedParameters, Zones[MaskIndex]);
-				RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
-				RHICmdList.SetStreamSource(0, GSlateStencilClipVertexBuffer.VertexBufferRHI, 0);
-				RHICmdList.DrawPrimitive(0, 2, 1);
+				DrawZone(Zones[MaskIndex]);
 			}
 		}
 	}
@@ -984,13 +1063,14 @@ struct FSlateClippingCreateContext
 	ESlateClippingStencilAction StencilAction = ESlateClippingStencilAction::None;
 };
 
-const FSlateClippingOp* CreateSlateClipping(FRDGBuilder& GraphBuilder, const FVector2f ElementsOffset, const FSlateClippingState* ClippingState, FSlateClippingCreateContext& Context)
+const FSlateClippingOp* CreateSlateClipping(FRDGBuilder& GraphBuilder, const FVector2f ElementsOffset, const FSlateClippingState* ClippingState, FSlateClippingCreateContext& Context, const FSlateSceneItemOp* SceneItem)
 {
 	Context.StencilAction = ESlateClippingStencilAction::None;
 
 	if (ClippingState)
 	{
-		if (ClippingState->GetClippingMethod() == EClippingMethod::Scissor)
+		// A scissor rect projected into a 3D view isn't axis aligned, so it is drawn as a stencil quad
+		if (ClippingState->GetClippingMethod() == EClippingMethod::Scissor && !SceneItem)
 		{
 			Context.NumScissors++;
 
@@ -1002,7 +1082,9 @@ const FSlateClippingOp* CreateSlateClipping(FRDGBuilder& GraphBuilder, const FVe
 		{
 			Context.NumStencils++;
 
-			TConstArrayView<FSlateClippingZone> StencilQuads = ClippingState->StencilQuads;
+			TConstArrayView<FSlateClippingZone> StencilQuads = ClippingState->GetClippingMethod() == EClippingMethod::Scissor
+				? MakeArrayView(&ClippingState->ScissorRect.GetValue(), 1)
+				: TConstArrayView<FSlateClippingZone>(ClippingState->StencilQuads);
 			check(StencilQuads.Num() > 0);
 
 			// Add a reference here to the clip state so that the rendering thread doesn't signal 
@@ -1023,10 +1105,21 @@ const FSlateClippingOp* CreateSlateClipping(FRDGBuilder& GraphBuilder, const FVe
 			// Mark stencil for clear when the masking id is 0.
 			Context.StencilAction = Context.MaskingId == 0 ? ESlateClippingStencilAction::Clear : ESlateClippingStencilAction::Write;
 
-			const FSlateClippingOp* Op = FSlateClippingOp::Stencil(GraphBuilder, ElementsOffset, StencilQuads, Context.MaskingId);
+			FSlateClippingOp* Op = FSlateClippingOp::Stencil(GraphBuilder, ElementsOffset, StencilQuads, Context.MaskingId);
+			Op->SceneItem = SceneItem;
 			Context.MaskingId += StencilQuads.Num();
 			return Op;
 		}
+	}
+	else if (SceneItem)
+	{
+		// Each item draws only inside its own rect, so its unclipped batches are scissored to it
+		Context.NumScissors++;
+
+		const FIntRect& ItemRect = SceneItem->ScissorRect;
+		FSlateClippingOp* Op = FSlateClippingOp::Scissor(GraphBuilder, FVector2f::ZeroVector, FSlateRect(ItemRect.Min.X, ItemRect.Min.Y, ItemRect.Max.X, ItemRect.Max.Y));
+		Op->SceneItem = SceneItem;
+		return Op;
 	}
 	return nullptr;
 }
@@ -1226,6 +1319,7 @@ struct FSlateRenderBatchCreateInputs
 struct FSlateRenderBatchDrawState
 {
 	const FSlateClippingOp* LastClippingOp = nullptr;
+	const FSlateSceneItemOp* LastSceneItem = nullptr;
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	uint8 StencilRef = 0;
 };
@@ -1234,7 +1328,8 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 	FRDGBuilder& GraphBuilder,
 	const FSlateRenderBatchCreateInputs& Inputs,
 	const FSlateRenderBatch* RenderBatch,
-	const FSlateClippingOp* ClippingStateOp)
+	const FSlateClippingOp* ClippingStateOp,
+	FSlateSceneItemOp* SceneItem)
 {
 	const FSlateShaderResource* ShaderResource   = RenderBatch->ShaderResource;
 	const ESlateBatchDrawFlag DrawFlags          = RenderBatch->DrawFlags;
@@ -1280,7 +1375,6 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		const ERHIFeatureLevel::Type SceneFeatureLevel = SceneView->FeatureLevel;
 		const EShaderPlatform SceneShaderPlatform = GetFeatureLevelShaderPlatform(SceneFeatureLevel);
 		const FSceneInterface* Scene = SceneView->Scene;
-		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
 
 		TShaderRef<FSlateMaterialShaderVS> VertexShader;
 		TShaderRef<FSlateMaterialShaderPS> PixelShader;
@@ -1312,6 +1406,21 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		{
 			return nullptr;
 		}
+
+		// An item's own view is only seen by shaders that read the view (screen-space nodes, time); setting one up costs more than the batch's other bindings
+		bool bUseItemView = false;
+		if (SceneItem)
+		{
+			bUseItemView = VertexShader->GetUniformBufferParameter<FViewUniformShaderParameters>().IsBound()
+				|| PixelShader->GetUniformBufferParameter<FViewUniformShaderParameters>().IsBound();
+			if (bUseItemView && !SceneItem->MaterialViews[SceneFeatureLevel])
+			{
+				SceneItem->MaterialViews[SceneFeatureLevel] = Inputs.SceneViewAllocator->CreateSceneItemViewUniformBuffer(SceneFeatureLevel, SceneItem->MaterialViewRect, SceneItem->Projection);
+			}
+		}
+		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = bUseItemView
+			? SceneItem->MaterialViews[SceneFeatureLevel]
+			: Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
 
 #if WITH_SLATE_DRAW_EVENTS
 		MaterialName = &MaterialRenderProxy->GetMaterialName();
@@ -1535,6 +1644,14 @@ void DrawSlateRenderBatch(
 	const FSlateClippingOp* ClippingStateOp = RenderBatchOp.ClippingStateOp;
 	const FSlateRenderBatch& RenderBatch    = *RenderBatchOp.RenderBatch;
 
+	const FSlateSceneItemOp* SceneItem = ClippingStateOp ? ClippingStateOp->SceneItem : nullptr;
+	if (SceneItem && SceneItem != State.LastSceneItem)
+	{
+		// The pipeline state set below rebinds static uniform buffers
+		RHICmdList.SetStaticUniformBuffer(FSlateViewUniformParameters::FTypeInfo::GetStructMetadata()->GetLayout().StaticSlot, SceneItem->SlateView);
+	}
+	State.LastSceneItem = SceneItem;
+
 	if (State.LastClippingOp != ClippingStateOp)
 	{
 		GetSlateClippingPipelineState(ClippingStateOp, State.GraphicsPSOInit.DepthStencilState, State.StencilRef);
@@ -1726,6 +1843,21 @@ void AddSlateDrawElementsPass(
 
 	FSlateSceneViewAllocator* SceneViewAllocator = FSlateSceneViewAllocator::Create(GraphBuilder, ResourceManager, SceneViewAllocateInputs);
 
+	TArray<FSlateSceneItemOp*, FRDGArrayAllocator> SceneItemOps;
+	SceneItemOps.Reserve(Inputs.SceneItems.Num());
+	for (const UE::SlateRHI::FSceneDrawItem& Item : Inputs.SceneItems)
+	{
+		FSlateSceneItemOp* Op = GraphBuilder.AllocObject<FSlateSceneItemOp>();
+		Op->Projection = Item.ElementsMatrix;
+		Op->ScissorRect = Item.ScissorRect;
+		Op->MaterialViewRect = Item.MaterialViewRect;
+		FSlateViewUniformParameters UniformParameters;
+		UniformParameters.ViewProjection = Item.ElementsMatrix;
+		Op->SlateView = TUniformBufferRef<FSlateViewUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_SingleFrame);
+		SceneItemOps.Add(Op);
+	}
+	int32 SceneItemIndex = 0;
+
 #if WITH_SLATE_VISUALIZERS
 	FRandomStream BatchColors(1337);
 #endif
@@ -1805,6 +1937,7 @@ void AddSlateDrawElementsPass(
 	FSlateRenderBatchParameters* LastPassParameters  = NoneStencilActionPassParameters;
 	const FSlateClippingState*   LastClippingState   = nullptr;
 	const FSlateClippingOp*      LastClippingOp      = nullptr;
+	const FSlateSceneItemOp*     LastClippingSceneItem = nullptr;
 
 	FSlateClippingCreateContext ClippingCreateContext;
 
@@ -1891,7 +2024,7 @@ void AddSlateDrawElementsPass(
 		return true;
 	};
 
-	const auto FlushSceneTintRun = [&GraphBuilder, &Inputs, &ElementsTexture, &FlushDrawElementsPass, &ConsumeLoadAction, &ElementsLoadAction, &RenderBatchHeadOp, &LastPassParameters, &PendingSceneTints, &PendingSceneTintMode, &bPendingSceneTintIsCoverage, &PendingSceneTintUnionRect, &PendingSceneTintStencilBinding, &RenderBatchCreateInputs, RenderBatchDrawInputs, NoneStencilActionPassParameters, &LastClippingState, &LastClippingOp]
+	const auto FlushSceneTintRun = [&GraphBuilder, &Inputs, &ElementsTexture, &FlushDrawElementsPass, &ConsumeLoadAction, &ElementsLoadAction, &RenderBatchHeadOp, &LastPassParameters, &PendingSceneTints, &PendingSceneTintMode, &bPendingSceneTintIsCoverage, &PendingSceneTintUnionRect, &PendingSceneTintStencilBinding, &RenderBatchCreateInputs, RenderBatchDrawInputs, NoneStencilActionPassParameters, &LastClippingState, &LastClippingOp, &LastClippingSceneItem]
 	{
 		if (PendingSceneTints.IsEmpty())
 		{
@@ -1924,7 +2057,7 @@ void AddSlateDrawElementsPass(
 			const FIntRect& Rect = Pending.Region.Rect;
 			const FSlateRect RegionRect((float)Rect.Min.X, (float)Rect.Min.Y, (float)Rect.Max.X, (float)Rect.Max.Y);
 			const FSlateClippingOp* TintClippingOp = FSlateClippingOp::Scissor(GraphBuilder, UnionOffset, RegionRect);
-			if (FSlateRenderBatchOp* TintOp = CreateSlateRenderBatchOp(GraphBuilder, TintCreateInputs, Pending.RenderBatch, TintClippingOp))
+			if (FSlateRenderBatchOp* TintOp = CreateSlateRenderBatchOp(GraphBuilder, TintCreateInputs, Pending.RenderBatch, TintClippingOp, /*SceneItem*/ nullptr))
 			{
 				// The material that was resolved for the draw keeps its own holdout blend, which captures 1 - alpha.
 				if (TintOp->BlendState != TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI())
@@ -2046,17 +2179,32 @@ void AddSlateDrawElementsPass(
 		// Inserted passes invalidate the cached clipping state.
 		LastClippingState = nullptr;
 		LastClippingOp = nullptr;
+		LastClippingSceneItem = nullptr;
 	};
 
 	int32 NextRenderBatchIndex = FirstBatchIndex;
 
 	while (NextRenderBatchIndex != INDEX_NONE)
 	{
+		const int32 RenderBatchIndex = NextRenderBatchIndex;
 		const FSlateRenderBatch& NextRenderBatch = RenderBatches[NextRenderBatchIndex];
 		int32 NextRenderBatchLayer = NextRenderBatch.GetLayer();
-		
+
+		while (SceneItemIndex + 1 < SceneItemOps.Num() && RenderBatchIndex >= Inputs.SceneItems[SceneItemIndex].BatchEnd)
+		{
+			++SceneItemIndex;
+		}
+		FSlateSceneItemOp* SceneItem = SceneItemOps.IsEmpty() ? nullptr : SceneItemOps[SceneItemIndex];
+
 		NextRenderBatchIndex = NextRenderBatch.NextBatchIndex;
-		
+
+		// An item clipped out of its target draws nothing, and a texture can turn virtual after its widget was routed to a scene draw.
+		// What a batch's resources report can change on the game thread meanwhile, so each batch is judged once, here.
+		if (SceneItem && (SceneItem->ScissorRect.Width() <= 0 || SceneItem->ScissorRect.Height() <= 0 || !UE::SlateRHI::CanSceneDrawBatch(NextRenderBatch)))
+		{
+			continue;
+		}
+
 		if(NextRenderBatchLayer < LayerRange.Min || (NextRenderBatchLayer >= LayerRange.Max && LayerRange.Max != std::numeric_limits<int32_t>::max()))
 		{
 			continue;
@@ -2076,9 +2224,11 @@ void AddSlateDrawElementsPass(
 		const FSlateClippingState*   NextClippingState   = NextRenderBatch.ClippingState;
 		const FSlateClippingOp*      NextClippingOp      = LastClippingOp;
 
-		if (NextClippingState != LastClippingState)
+		// Each item projects its clip zones with its own matrix
+		if (NextClippingState != LastClippingState || SceneItem != LastClippingSceneItem)
 		{
-			NextClippingOp = CreateSlateClipping(GraphBuilder, Inputs.ElementsOffset, NextClippingState, ClippingCreateContext);
+			NextClippingOp = CreateSlateClipping(GraphBuilder, Inputs.ElementsOffset, NextClippingState, ClippingCreateContext, SceneItem);
+			LastClippingSceneItem = SceneItem;
 
 			switch (ClippingCreateContext.StencilAction)
 			{
@@ -2173,6 +2323,7 @@ void AddSlateDrawElementsPass(
 			// Reset cached clipping state since custom draws mutate render state.
 			LastClippingState = nullptr;
 			LastClippingOp = nullptr;
+			LastClippingSceneItem = nullptr;
 			break;
 		}
 		case ESlateRenderBatchType::PostProcess:
@@ -2265,7 +2416,7 @@ void AddSlateDrawElementsPass(
 		}
 		case ESlateRenderBatchType::SceneViewport:
 		{
-			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp))
+			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp, /*SceneItem*/ nullptr))
 			{
 				FSlateRenderBatchParameters* ScenePassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NextPassParameters);
 				ScenePassParameters->RenderTargets[0] = FRenderTargetBinding(Inputs.SceneViewportTexture, ERenderTargetLoadAction::ELoad);
@@ -2300,7 +2451,7 @@ void AddSlateDrawElementsPass(
 				}
 			}
 
-			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp))
+			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp, SceneItem))
 			{
 				if (!RenderBatchTailOp)
 				{

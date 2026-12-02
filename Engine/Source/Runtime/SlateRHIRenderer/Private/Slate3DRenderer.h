@@ -28,6 +28,8 @@ public:
 	virtual void DrawWindow_GameThread(FSlateDrawBuffer& DrawBuffer) override;
 	virtual void DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder, const struct FRenderThreadUpdateContext& Context) override;
 
+	const FSlateRHIRenderingPolicy& GetRenderingPolicy() const { return *RenderTargetPolicy; }
+
 private:
 
 	/** Double buffered draw buffers so that the rendering thread can be rendering windows while the game thread is setting up for next frame */

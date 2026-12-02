@@ -7,6 +7,8 @@
 #include "Layout/Clipping.h"
 #include "ScreenPass.h"
 
+struct FSlateSceneItemOp;
+
 struct FSlateClippingOp
 {
 	union
@@ -23,6 +25,11 @@ struct FSlateClippingOp
 	};
 
 	FVector2f Offset;
+	/**
+	 * Set when the elements are drawn into a 3D view (UE::SlateRHI::AddSceneDrawPass): the item the op's batches draw with.
+	 * Every item has an op, a scissor at the item's rect when unclipped; its clip zones are always stencil quads, projected by the item and bounded by its rect.
+	 */
+	const FSlateSceneItemOp* SceneItem;
 	EClippingMethod Method;
 	uint8 MaskingId;
 
@@ -31,6 +38,7 @@ struct FSlateClippingOp
 		FSlateClippingOp* Op = GraphBuilder.AllocPOD<FSlateClippingOp>();
 		Op->Data_Scissor.Rect = Rect;
 		Op->Offset = Offset;
+		Op->SceneItem = nullptr;
 		Op->Method = EClippingMethod::Scissor;
 		Op->MaskingId = 0;
 		return Op;
@@ -41,6 +49,7 @@ struct FSlateClippingOp
 		FSlateClippingOp* Op = GraphBuilder.AllocPOD<FSlateClippingOp>();
 		Op->Data_Stencil.Zones = Zones;
 		Op->Offset = Offset;
+		Op->SceneItem = nullptr;
 		Op->Method = EClippingMethod::Stencil;
 		Op->MaskingId = MaskingId;
 		return Op;

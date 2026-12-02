@@ -245,6 +245,7 @@ void UBorder::SetBrush(const FSlateBrush& Brush)
 	if ( MyBorder.IsValid() )
 	{
 		MyBorder->SetBorderImage(&Background);
+		MyBorder->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -255,6 +256,7 @@ void UBorder::SetBrushFromAsset(USlateBrushAsset* Asset)
 	if ( MyBorder.IsValid() )
 	{
 		MyBorder->SetBorderImage(&Background);
+		MyBorder->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -265,6 +267,7 @@ void UBorder::SetBrushFromTexture(UTexture2D* Texture)
 	if ( MyBorder.IsValid() )
 	{
 		MyBorder->SetBorderImage(&Background);
+		MyBorder->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -282,6 +285,7 @@ void UBorder::SetBrushFromMaterial(UMaterialInterface* Material)
 	if ( MyBorder.IsValid() )
 	{
 		MyBorder->SetBorderImage(&Background);
+		MyBorder->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -321,6 +325,7 @@ UMaterialInstanceDynamic* UBorder::GetDynamicMaterial()
 			if ( MyBorder.IsValid() )
 			{
 				MyBorder->SetBorderImage(&Background);
+				MyBorder->Invalidate(EInvalidateWidgetReason::Paint);
 			}
 		}
 

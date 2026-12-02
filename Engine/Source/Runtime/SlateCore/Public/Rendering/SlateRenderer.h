@@ -394,6 +394,10 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnBackBufferReadyToPresent, SWindow&, class ISlateViewportProvider& );
 	FOnBackBufferReadyToPresent& OnBackBufferReadyToPresent() { return OnBackBufferReadyToPresentDelegate; }
 
+	/** Broadcast right before ReloadTextureResources frees every texture resource, on the thread that reloads them. */
+	DECLARE_MULTICAST_DELEGATE(FOnPreReloadTextureResources);
+	FOnPreReloadTextureResources& OnPreReloadTextureResources() { return PreReloadTextureResources; }
+
 	struct FUICompositeTextures
 	{
 		/** The window's output, with the UI composited over the scene. */
@@ -689,6 +693,8 @@ protected:
 	FOnWindowHDRChanged WindowHDRChanged;
 
 	FOnBackBufferReadyToPresent OnBackBufferReadyToPresentDelegate;
+
+	FOnPreReloadTextureResources PreReloadTextureResources;
 
 	FOnUICompositedWithScene OnUICompositedWithSceneDelegate;
 
