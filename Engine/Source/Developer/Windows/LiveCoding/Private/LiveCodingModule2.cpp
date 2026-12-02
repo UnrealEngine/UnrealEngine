@@ -257,7 +257,10 @@ static bool CompleteReloadOnGameThread(ReloadType& Reload, ILiveCodingModule::FO
 	TArray<TStrongObjectPtr<UObject>> NewObjects;
 	if (Reload.GetEnableReinstancing(false))
 	{
-		for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags); It; ++It)
+		// Exclude objects already marked as garbage (for example temporary FVTableHelper objects created by
+		// UClass::HotReloadPrivateStaticClass) so TStrongObjectPtr::AddRef() does not promote them into GRoots
+		// and cause CollectGarbage() to run AddReferencedObjects on partially constructed objects.
+		for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (Algo::BinarySearch(StartingObjects, *It) == INDEX_NONE && !It->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 			{

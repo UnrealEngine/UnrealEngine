@@ -861,8 +861,10 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 			{
 
 				// Loop through the objects again looking for anything new that isn't associated with a
-				// reinstanced class.
-				for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags); It; ++It)
+				// reinstanced class. Exclude objects already marked as garbage (such as temporary
+				// FVTableHelper objects created by UClass::HotReloadPrivateStaticClass) so pinning them
+				// via TStrongObjectPtr does not promote them into GRoots during CollectGarbage.
+				for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags, EInternalObjectFlags::Garbage); It; ++It)
 				{
 					if (Algo::BinarySearch(StartingObjects, *It) == INDEX_NONE)
 					{
