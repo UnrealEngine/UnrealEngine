@@ -71,13 +71,13 @@
 
 #define TEXTURE_POOL_SIZE (8 * 1024 * 1024)
 
-#if DEBUG_RESOURCE_STATES
+#define DEBUG_FRAME_TIMING 0
+
+#if DEBUG_RESOURCE_STATES || DEBUG_FRAME_TIMING
 	#define LOG_EXECUTE_COMMAND_LISTS 1
 #else
 	#define LOG_EXECUTE_COMMAND_LISTS 0
 #endif
-
-#define DEBUG_FRAME_TIMING 0
 
 #ifndef D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	#define D3D12_SUPPORTS_PARTIAL_PROGRAMS 0
@@ -89,13 +89,6 @@
 
 // Explicit PSDBs need the Agility SDK API and the ASD integration that downloads the PSDB.
 #define D3D12RHI_USE_EXPLICIT_PSDBS (D3D12_SUPPORTS_EXPLICIT_PSDBS && D3D12RHI_USE_ASD)
-
-#if DEBUG_FRAME_TIMING
-	#define LOG_VIEWPORT_EVENTS 1
-	#define LOG_EXECUTE_COMMAND_LISTS 1
-#else
-	#define LOG_VIEWPORT_EVENTS 0
-#endif
 
 #if EXECUTE_DEBUG_COMMAND_LISTS
 	#define DEBUG_EXECUTE_COMMAND_LIST(scope) if ((scope)->ActiveQueries == 0) { (scope)->FlushCommands(ED3D12FlushFlags::WaitForCompletion); }

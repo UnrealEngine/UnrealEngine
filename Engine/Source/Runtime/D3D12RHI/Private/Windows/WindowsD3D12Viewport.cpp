@@ -595,14 +595,6 @@ void FWindowsD3D12Viewport::Configure(const FRHIViewportDesc& TargetDesc)
 
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Resize Viewport, %ls", *ThreadName, *GetStateString());
-	}
-#endif
-
 	TargetHDR = TargetDesc.HDR;
 
 	// The desc as last applied. Not updated until the end of this function.
@@ -977,14 +969,6 @@ bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, 
 			}
 
 			check(BackBuffers.IsValidIndex(CurrentBackBufferIndex_RHIThread));
-
-		#if !UE_BUILD_SHIPPING
-			if (RHIConsoleVariables::LogViewportEvents)
-			{
-				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", *ThreadName, this, CurrentBackBufferIndex_RHIThread, GetBackBuffer_RHIThread());
-			}
-		#endif
 		}
 	}
 

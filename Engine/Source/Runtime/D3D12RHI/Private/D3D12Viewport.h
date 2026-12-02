@@ -24,14 +24,6 @@ using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
 
 namespace D3D12RHI
 {
-#if !UE_BUILD_SHIPPING
-	namespace RHIConsoleVariables
-	{
-		// D3D12.LogViewportEvents
-		extern int32 LogViewportEvents;
-	}
-#endif
-
 	extern int32 GD3D12NumViewportBuffers;
 }
 

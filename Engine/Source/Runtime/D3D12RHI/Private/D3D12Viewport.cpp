@@ -16,26 +16,6 @@
 
 namespace D3D12RHI
 {
-	/**
-	 * RHI console variables used by viewports.
-	 */
-	namespace RHIConsoleVariables
-	{
-#if !UE_BUILD_SHIPPING
-#if LOG_VIEWPORT_EVENTS
-		int32 LogViewportEvents = 1;
-#else
-		int32 LogViewportEvents = 0;
-#endif
-		static FAutoConsoleVariableRef CVarLogViewportEvents(
-			TEXT("D3D12.LogViewportEvents"),
-			LogViewportEvents,
-			TEXT("Log all the viewport events."),
-			ECVF_RenderThreadSafe
-		);
-#endif
-	};
-
 	int32 GD3D12NumViewportBuffers = D3D12RHI_DEFAULT_NUM_BACKBUFFER;
 	static FAutoConsoleVariableRef CVarD3D12NumViewportBuffers(
 		TEXT("r.D3D12.NumViewportBuffers"),
@@ -317,19 +297,6 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 			FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
 			SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
 
-		#if !UE_BUILD_SHIPPING
-			if (RHIConsoleVariables::LogViewportEvents)
-			{
-				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)",
-					*ThreadName,
-					Viewport,
-					Viewport->GetBackBuffer_RHIThread(),
-					Context.GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
-				);
-			}
-		#endif
-
 			const bool bNativelyPresented = Viewport->EndRendering(Context, PresentArgs);
 
 			if (bNativelyPresented || PresentArgs.bPresent == false)
@@ -357,33 +324,13 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 		});
 	}
 
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport", *ThreadName);
-	}
-#endif
-
 	ResourceCast(ViewportRHI)->AdvanceExpectedBackBufferIndex_RenderThread(PresentArgs.bPresent);
 }
 
 FTextureRHIRef FD3D12DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)
 {
 	check(IsInRenderingThread());
-
-	const FD3D12Viewport* const Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-
-	FRHITexture* SelectedBackBuffer = Viewport->GetBackBuffer_RenderThread();
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIGetViewportBackBuffer (Viewport %#016llx: BackBuffer %#016llx)", *ThreadName, Viewport, SelectedBackBuffer);
-	}
-#endif
-
-	return SelectedBackBuffer;
+	return ResourceCast(ViewportRHI)->GetBackBuffer_RenderThread();
 }
 
 void FD3D12Viewport::SyncToSubmissionThread(FD3D12CommandContextBase& ContextBase)
