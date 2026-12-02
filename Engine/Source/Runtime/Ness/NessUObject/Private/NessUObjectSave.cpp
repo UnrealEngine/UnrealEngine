@@ -6,6 +6,7 @@
 #include "NessBuildSchema.h"
 #include "NessDeclareMember.h"
 #include "NessLinker.h"
+#include "NessLog.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
@@ -16,6 +17,7 @@
 #include "NessVisitDeclaration.h"
 #include "NessWrite.h"
 #include "Algo/AnyOf.h"
+#include "Logging/StructuredLog.h"
 #include "Serialization/BufferWriter.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/LinkerSave.h"
@@ -543,6 +545,13 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 	TArray<FExportClass, TInlineAllocator<8>> Exports = IndexExportClasses(LinkerSave);
 	BindExportClasses(Exports);
 	DispatchDefaultBinds();
+	if (!IsInGameThread() && HasPendingDefaultBinds())
+	{
+		static std::atomic<bool> bLogged{false};
+		UE_CLOGFMT(!bLogged.exchange(true), LogNessUObject, Warning,
+			"Saving {Package} off the game thread while struct defaults are still queued for the game thread: values of those structs save every member. Logged once.",
+			LinkerSave.LinkerRoot ? LinkerSave.LinkerRoot->GetName() : FString(TEXT("<unknown>")));
+	}
 
 	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
 	FLinkerBatchSaver BatchSaver(LinkerSave, GUE.Customs, DynamicIds);
