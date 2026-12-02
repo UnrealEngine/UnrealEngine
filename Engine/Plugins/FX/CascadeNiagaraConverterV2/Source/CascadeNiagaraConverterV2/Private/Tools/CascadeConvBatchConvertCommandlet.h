@@ -38,6 +38,7 @@ class UNiagaraSystem;
  *   -AtOrigin                 Place both components at the origin (unless -OwnerLocation/-OwnerRotation are given).
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
+ *   -CaptureSize=N            Width and height of each side's screenshot in pixels (default 512).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.
  *   -Attributes               Write per-emitter particle attribute stats (min/p10/mean/p90/max) for both sides to attributes.json.
  *   -AttributeInterval=N      Sample attributes every N ticks (default 2).

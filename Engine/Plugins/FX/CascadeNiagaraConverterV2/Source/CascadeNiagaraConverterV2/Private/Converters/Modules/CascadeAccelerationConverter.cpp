@@ -34,6 +34,7 @@ public:
 		// Cascade scales the spawn-time acceleration by the component scale before the emitter frame; GPU emitters use the
 		// unscaled compiled constant (CompileModule).
 		const bool bGpuEmitter = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const bool bLocalSpace = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
 		if (Module->bApplyOwnerScale && !bGpuEmitter)
 		{
 			UCascadeConvScriptContext* MulScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
@@ -42,13 +43,25 @@ public:
 			AccelInput = CreateScriptInputDynamic(MulScript, ECascadeConvScriptInputType::Vec3);
 		}
 		// Cascade only applies the emitter frame to acceleration on local-space emitters.
-		if (Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace && !Module->bAlwaysInWorldSpace)
+		if (bLocalSpace && !Module->bAlwaysInWorldSpace)
 		{
 			AccelInput = Utils::RotateByEmitterRotation(AccelInput, Args.RequiredModule);
 		}
 
 		Emitter->SetParameterDirectly(TEXT("Particles.Acceleration"), AccelInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputLinkedParameter(TEXT("Particles.Acceleration"), ECascadeConvScriptInputType::Vec3));
+		UCascadeConvScriptInput* AppliedInput = CreateScriptInputLinkedParameter(TEXT("Particles.Acceleration"), ECascadeConvScriptInputType::Vec3);
+		// A local-space emitter's Always In World Space acceleration goes through the scaled component's
+		// InverseTransformVector every update (UParticleModuleAcceleration::Update), which world-to-local with scale matches.
+		if (bLocalSpace && Module->bAlwaysInWorldSpace)
+		{
+			UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
+			TransformScript->SetParameter(TEXT("Vector"), AppliedInput);
+			TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
+			TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Simulation")));
+			TransformScript->SetParameter(TEXT("Apply Scale"), CreateScriptInputBool(true));
+			AppliedInput = CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
+		}
+		AccelScript->SetParameter(TEXT("Acceleration"), AppliedInput);
 
 		Emitter->FindOrAddModuleScript(
 			TEXT("SolveForcesAndVelocity"),

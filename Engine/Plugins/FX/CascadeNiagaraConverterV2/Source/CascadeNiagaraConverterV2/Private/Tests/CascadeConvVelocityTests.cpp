@@ -100,18 +100,24 @@ bool FCascadeConvVelocityApplyOwnerScaleTest::RunTest(const FString& Parameters)
 		EOwnerScaleCase Kind;
 		const TCHAR* Attribute;
 		bool bGpu;
+		bool bLocalAlwaysInWorldSpace;
 		double ExpectedRatio;
+		// Largest magnitude without the flag; 0 skips the check.
+		double ExpectedUnflagged;
 	};
 
 	// Cascade multiplies these by the component scale when Apply Owner Scale is set (UParticleModuleVelocity::SpawnEx,
 	// UParticleModuleAcceleration::Spawn), whatever the converter's Owner Scale option. GPU emitters take acceleration
-	// from the unscaled compiled constant instead.
+	// from the unscaled compiled constant instead. A local-space Always In World Space acceleration goes through the
+	// scaled component's InverseTransformVector every update, so without the flag the local velocity grows at 100 / 3
+	// per second: about 11.1 for the oldest particle after ten 1/30 s frames.
 	const FTransform OwnerTransform(FRotator(0.0, 30.0, 0.0), FVector(1200.0, -800.0, 300.0), FVector(3.0));
 	const FVelocityCase Cases[] = {
-		{ TEXT("start velocity"), EOwnerScaleCase::StartVelocity, TEXT("Velocity"), false, 3.0 },
-		{ TEXT("radial velocity"), EOwnerScaleCase::RadialVelocity, TEXT("Velocity"), false, 3.0 },
-		{ TEXT("acceleration"), EOwnerScaleCase::Acceleration, TEXT("Acceleration"), false, 3.0 },
-		{ TEXT("GPU acceleration"), EOwnerScaleCase::Acceleration, TEXT("Acceleration"), true, 1.0 },
+		{ TEXT("start velocity"), EOwnerScaleCase::StartVelocity, TEXT("Velocity"), false, false, 3.0, 0.0 },
+		{ TEXT("radial velocity"), EOwnerScaleCase::RadialVelocity, TEXT("Velocity"), false, false, 3.0, 0.0 },
+		{ TEXT("acceleration"), EOwnerScaleCase::Acceleration, TEXT("Acceleration"), false, false, 3.0, 0.0 },
+		{ TEXT("GPU acceleration"), EOwnerScaleCase::Acceleration, TEXT("Acceleration"), true, false, 1.0, 0.0 },
+		{ TEXT("local-space always-world acceleration"), EOwnerScaleCase::Acceleration, TEXT("Velocity"), false, true, 3.0, 100.0 / 3.0 * (10.0 / 30.0) },
 	};
 	for (const FVelocityCase& Case : Cases)
 	{
@@ -139,6 +145,8 @@ bool FCascadeConvVelocityApplyOwnerScaleTest::RunTest(const FString& Parameters)
 				UParticleModuleAcceleration* Acceleration = NewObject<UParticleModuleAcceleration>(Source);
 				Acceleration->Acceleration.Distribution = MakeVector(Acceleration, FVector(0.0, 0.0, 100.0));
 				Acceleration->bApplyOwnerScale = bApplyOwnerScale;
+				Acceleration->bAlwaysInWorldSpace = Case.bLocalAlwaysInWorldSpace;
+				Lod->RequiredModule->bUseLocalSpace = Case.bLocalAlwaysInWorldSpace;
 				Lod->Modules.Add(Acceleration);
 			}
 			else
@@ -169,6 +177,10 @@ bool FCascadeConvVelocityApplyOwnerScaleTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: has a value without the flag (%f)"), Case.Label, Magnitudes[0]), Magnitudes[0] > 1.0);
 		const double Ratio = Magnitudes[0] > 1.0 ? Magnitudes[1] / Magnitudes[0] : 0.0;
 		TestTrue(FString::Printf(TEXT("%s: Apply Owner Scale gives ratio %f (expected %f)"), Case.Label, Ratio, Case.ExpectedRatio), FMath::IsNearlyEqual(Ratio, Case.ExpectedRatio, 0.01));
+		if (Case.ExpectedUnflagged > 0.0)
+		{
+			TestTrue(FString::Printf(TEXT("%s: unflagged magnitude %f is about %f"), Case.Label, Magnitudes[0], Case.ExpectedUnflagged), FMath::IsNearlyEqual(Magnitudes[0], Case.ExpectedUnflagged, Case.ExpectedUnflagged * 0.2));
+		}
 	}
 	return true;
 }

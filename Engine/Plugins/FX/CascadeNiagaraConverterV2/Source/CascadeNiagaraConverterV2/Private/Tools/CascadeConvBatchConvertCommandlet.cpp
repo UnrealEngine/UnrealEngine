@@ -63,6 +63,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
+#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 namespace CascadeConvBatchConvertCommandletPrivate
@@ -136,6 +137,13 @@ namespace CascadeConvBatchConvertCommandletPrivate
 			// Square sprite alignments draw Size.X on both axes (GetParticleSize).
 			const EParticleScreenAlignment Alignment = Required != nullptr ? Required->ScreenAlignment.GetValue() : PSA_Square;
 			const bool bSquareSprite = Instance->CurrentLODLevel != nullptr && Instance->CurrentLODLevel->TypeDataModule == nullptr && (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend);
+			// Lights-only and invisible sprite and mesh emitters draw no size (their renderers only draw ERM_Normal), so it is
+			// reported unscaled, as Niagara has no drawn copy for them. Beam and trail renderers ignore the render mode.
+			const EEmitterRenderMode RenderMode = Instance->SpriteTemplate->EmitterRenderMode;
+			const UParticleModuleTypeDataBase* TypeData = Instance->CurrentLODLevel != nullptr ? Instance->CurrentLODLevel->TypeDataModule.Get() : nullptr;
+			const bool bSpriteOrMesh = TypeData == nullptr || TypeData->IsA<UParticleModuleTypeDataMesh>();
+			const bool bDrawsSize = !bSpriteOrMesh || (RenderMode != ERM_LightsOnly && RenderMode != ERM_None);
+			const FVector SizeScale = bDrawsSize ? OwnerScale : FVector::OneVector;
 			for (int32 ParticleIndex = 0; ParticleIndex < Instance->ActiveParticles; ++ParticleIndex)
 			{
 				const FBaseParticle& Particle = *reinterpret_cast<const FBaseParticle*>(Instance->ParticleData + Instance->ParticleStride * Instance->ParticleIndices[ParticleIndex]);
@@ -145,8 +153,8 @@ namespace CascadeConvBatchConvertCommandletPrivate
 				AddValues(Emitter, TEXT("Position"), { float(WorldLocation.X), float(WorldLocation.Y), float(WorldLocation.Z) });
 				AddValues(Emitter, TEXT("Velocity"), { Particle.Velocity.X, Particle.Velocity.Y, Particle.Velocity.Z });
 				AddValues(Emitter, TEXT("Color"), { Particle.Color.R, Particle.Color.G, Particle.Color.B, Particle.Color.A });
-				const double SizeY = bSquareSprite ? Particle.Size.X * OwnerScale.X : Particle.Size.Y * OwnerScale.Y;
-				AddValues(Emitter, TEXT("Size"), { float(Particle.Size.X * OwnerScale.X), float(SizeY), float(Particle.Size.Z * OwnerScale.Z) });
+				const double SizeY = bSquareSprite ? Particle.Size.X * SizeScale.X : Particle.Size.Y * SizeScale.Y;
+				AddValues(Emitter, TEXT("Size"), { float(Particle.Size.X * SizeScale.X), float(SizeY), float(Particle.Size.Z * SizeScale.Z) });
 				AddValues(Emitter, TEXT("RotationDegrees"), { FMath::RadiansToDegrees(Particle.Rotation) });
 				AddValues(Emitter, TEXT("NormalizedAge"), { Particle.RelativeTime });
 				AddValues(Emitter, TEXT("Age"), { Particle.RelativeTime * Lifetime });
@@ -361,6 +369,7 @@ namespace
 		bool bSave = false;
 		bool bCapture = false;
 		int32 CaptureInterval = 5;
+		int32 CaptureSize = 512; // -CaptureSize=N: width and height of each side's screenshot
 		int32 CaptureFrames = 120;
 		bool bAttributes = false;
 		int32 AttributeInterval = 2;
@@ -560,6 +569,7 @@ namespace
 		Args.bSave = FParse::Param(*Params, TEXT("Save"));
 		Args.bCapture = FParse::Param(*Params, TEXT("Capture"));
 		FParse::Value(*Params, TEXT("CaptureInterval="), Args.CaptureInterval);
+		FParse::Value(*Params, TEXT("CaptureSize="), Args.CaptureSize);
 		Args.bAttributes = FParse::Param(*Params, TEXT("Attributes"));
 		FParse::Value(*Params, TEXT("AttributeInterval="), Args.AttributeInterval);
 		Args.bNoImages = FParse::Param(*Params, TEXT("NoImages"));
@@ -638,6 +648,7 @@ namespace
 		Args.WarmupFrames = FMath::Max(0, Args.WarmupFrames);
 
 		Args.CaptureInterval = FMath::Max(1, Args.CaptureInterval);
+		Args.CaptureSize = FMath::Clamp(Args.CaptureSize, 64, 4096);
 		Args.AttributeInterval = FMath::Max(1, Args.AttributeInterval);
 		Args.CaptureFrames = FMath::Max(1, Args.CaptureFrames);
 		return Args;
@@ -960,12 +971,12 @@ namespace
 		return bSaved;
 	}
 
-	UTextureRenderTarget2D* CreateRenderTarget()
+	UTextureRenderTarget2D* CreateRenderTarget(int32 Size)
 	{
 		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
 		RenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
 		RenderTarget->ClearColor = FLinearColor(0.04f, 0.04f, 0.05f, 1.0f);
-		RenderTarget->InitAutoFormat(512, 512);
+		RenderTarget->InitAutoFormat(Size, Size);
 		RenderTarget->UpdateResourceImmediate(true);
 		return RenderTarget;
 	}
@@ -1132,8 +1143,8 @@ namespace
 		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, OwnerTransform, BoundMesh);
 		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, OwnerTransform, BoundMesh);
 
-		UTextureRenderTarget2D* CascadeRT = CreateRenderTarget();
-		UTextureRenderTarget2D* NiagaraRT = CreateRenderTarget();
+		UTextureRenderTarget2D* CascadeRT = CreateRenderTarget(Args.CaptureSize);
+		UTextureRenderTarget2D* NiagaraRT = CreateRenderTarget(Args.CaptureSize);
 
 		UWorld* World = PreviewScene.GetWorld();
 		const float DeltaSeconds = (Args.FrameRate > 0.0f) ? (1.0f / Args.FrameRate) : (1.0f / 30.0f);
@@ -1150,12 +1161,20 @@ namespace
 			World->SendAllEndOfFrameUpdates();
 		};
 
-		// Shared camera framed to the tighter system's bounds (a fixed-bounds emitter otherwise zooms out to specks).
+		// Shared camera framed to the tighter system's bounds (a fixed-bounds emitter otherwise zooms out to specks). The
+		// radius only grows, and the centre moves only when it does, so the view holds steady; warmup seeds it.
+		FVector LockedOrigin = OwnerTransform.GetLocation();
+		float LockedRadius = 0.0f;
 		auto ComputeSharedFraming = [&](FVector& OutOrigin, float& OutRadius)
 		{
 			const FBoxSphereBounds& TightBounds = (CascadeComp->Bounds.SphereRadius <= NiagaraComp->Bounds.SphereRadius) ? CascadeComp->Bounds : NiagaraComp->Bounds;
-			OutOrigin = FVector(TightBounds.Origin);
-			OutRadius = static_cast<float>(TightBounds.SphereRadius);
+			if (TightBounds.SphereRadius > LockedRadius)
+			{
+				LockedOrigin = FVector(TightBounds.Origin);
+				LockedRadius = static_cast<float>(TightBounds.SphereRadius);
+			}
+			OutOrigin = LockedOrigin;
+			OutRadius = LockedRadius;
 		};
 
 		// Cascade GPU emitters only simulate when the scene renders, so every frame renders both views; Cascade consumes
