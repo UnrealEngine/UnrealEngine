@@ -3748,7 +3748,13 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 				continue;
 			}
 
-			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
+			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader(false);
+			if (ComputeShader == nullptr)
+			{
+				UE_LOGF(LogNiagara, Warning, "Niagara ComputePSOPrecache could not create compute shader %d for Emitter(%ls) System(%ls), skipping precache. The emitter will fail if it is dispatched.", i, *NiagaraEmitter.GetName(), *GetNameSafe(NiagaraEmitter.GetTypedOuter<UNiagaraSystem>()));
+				PSOPrecacheResult = EPSOPrecacheResult::NotSupported;
+				return PSOReadyGraphTasks;
+			}
 			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, PSORequestParams);
 			if (PSOPrecacheRequestResult.AsyncCompileEvent.IsValid())
 			{
@@ -3798,9 +3804,8 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 						continue;
 					}
 
-					FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
-					const EPSOPrecacheResult ShaderResult = PipelineStateCache::CheckPipelineStateInCache(ComputeShader);
-					if (ShaderResult != EPSOPrecacheResult::Complete)
+					FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader(false);
+					if (ComputeShader == nullptr || PipelineStateCache::CheckPipelineStateInCache(ComputeShader) != EPSOPrecacheResult::Complete)
 					{
 						EmitterData->PSOPrecacheResult = EPSOPrecacheResult::NotSupported;
 
@@ -3843,9 +3848,15 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 				continue;
 			}
 
+			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader(false);
+			if (ComputeShader == nullptr)
+			{
+				UE_LOGF(LogNiagara, Warning, "Niagara ComputePSOPrecache could not create compute shader %d for Emitter(%ls) System(%ls), skipping precache. The emitter will fail if it is dispatched.", i, *NiagaraEmitter.GetName(), *GetNameSafe(NiagaraEmitter.GetTypedOuter<UNiagaraSystem>()));
+				continue;
+			}
 			FPSOPrecacheData PSOPrecacheData;
 			PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
-			PSOPrecacheData.ComputeInitializer = FComputePipelineStateInitializer(ShaderRef.GetComputeShader());
+			PSOPrecacheData.ComputeInitializer = FComputePipelineStateInitializer(ComputeShader);
 			PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 			PSOPrecacheData.Priority = EPSOPrecachePriority::High;
 		#if PSO_PRECACHING_VALIDATE

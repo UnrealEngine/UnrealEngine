@@ -4428,11 +4428,19 @@ void UNiagaraScript::ProcessSerializedShaderMaps()
 	if (HasScriptResource)
 	{
 		ScriptResource->BuildScriptParametersMetadata(CachedScriptVM.ShaderScriptParametersMetadata);
+		if (FNiagaraShaderMap* ShaderMap = ScriptResource->GetGameThreadShaderMap())
+		{
+			ShaderMap->GetResource()->SetOwnerName(GetOutermost()->GetFName());
+		}
 	}
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	if (ScriptResourceSecondaryFL.IsValid())
 	{
 		ScriptResourceSecondaryFL->BuildScriptParametersMetadata(CachedScriptVM.ShaderScriptParametersMetadata);
+		if (FNiagaraShaderMap* ShaderMap = ScriptResourceSecondaryFL->GetGameThreadShaderMap())
+		{
+			ShaderMap->GetResource()->SetOwnerName(GetOutermost()->GetFName());
+		}
 	}
 #endif
 }
