@@ -10,6 +10,7 @@
 #include "Particles/Location/ParticleModuleLocationEmitter.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
@@ -57,6 +58,11 @@ public:
 			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is %ls but this emitter is %ls; the Particle Attribute Reader can't read across sim targets. Put both emitters on the same sim target."), *Module->EmitterName.ToString(), bSourceGpu ? TEXT("GPU") : TEXT("CPU"), bReaderGpu ? TEXT("GPU") : TEXT("CPU")), ENiagaraMessageSeverity::Error);
 		}
 
+		// Cascade moves a source particle into this emitter's space (component transform); the module copies it as is.
+		const bool bSourceLocal = SourceLod != nullptr && SourceLod->RequiredModule != nullptr && SourceLod->RequiredModule->bUseLocalSpace;
+		const bool bReceiverLocal = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
+		const bool bConvertSpace = bSourceLocal != bReceiverLocal;
+
 		UCascadeConvScriptContext* LocationEmitterScript = Emitter->AddUniqueModuleScript(
 			TEXT("EmitterInitialLocation"),
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
@@ -81,6 +87,63 @@ public:
 			LocationEmitterScript->SetParameter(TEXT("bInheritSourceRotation"), CreateScriptInputBool(true));
 			LocationEmitterScript->SetParameter(TEXT("InheritSourceRotationScale"), CreateScriptInputFloat(Module->InheritSourceRotationScale));
 		}
+
+		if (bConvertSpace)
+		{
+			// Park the particle on a sentinel the module only overwrites when it finds a source particle, then either restore
+			// it or move the found position into this emitter's space.
+			const FName ModuleName(LocationEmitterScript->GetModuleName());
+			Emitter->SetParameterBeforeModule(ModuleName, PrePositionName, CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+			Emitter->SetParameterBeforeModule(ModuleName, TEXT("Particles.Position"), VectorAsPosition(CreateScriptInputVector(FVector(SentinelCoordinate))));
+			Emitter->SetParameterAfterModule(ModuleName, TEXT("Particles.Position"), MakeSourceToReceiverPosition(bSourceLocal));
+		}
+	}
+
+private:
+	static constexpr const TCHAR* PrePositionName = TEXT("Particles.CascadeLocationEmitterPrePosition");
+	static constexpr double SentinelCoordinate = 1.0e15;
+
+	static UCascadeConvScriptInput* PositionAsVector(UCascadeConvScriptInput* Position)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		Script->SetParameter(TEXT("Input Position"), Position);
+		return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Vec3);
+	}
+
+	static UCascadeConvScriptInput* VectorAsPosition(UCascadeConvScriptInput* Vector)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* Script = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VecToPos)));
+		Script->SetParameter(TEXT("Input Position"), Vector);
+		return CreateScriptInputDynamic(Script, ECascadeConvScriptInputType::Position);
+	}
+
+	static UCascadeConvScriptInput* MakeSourceToReceiverPosition(bool bSourceLocal)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformPosition)));
+		TransformScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+		TransformScript->SetParameter(TEXT("Source Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, bSourceLocal ? TEXT("Local") : TEXT("World")));
+		TransformScript->SetParameter(TEXT("Destination Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, bSourceLocal ? TEXT("World") : TEXT("Local")));
+
+		// A failed lookup leaves the particle exactly on the sentinel, so one component tells.
+		UCascadeConvScriptContext* ChannelScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
+		ChannelScript->SetParameter(TEXT("Vector"), PositionAsVector(CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position)));
+		ChannelScript->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vector3Channels, TEXT("Z")));
+		UCascadeConvScriptContext* MissedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SetBoolByFloatComparison)));
+		MissedScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(ChannelScript, ECascadeConvScriptInputType::Float));
+		MissedScript->SetParameter(TEXT("ComparisonType"), CreateScriptInputEnum(CascadeConvPaths::Enum_BooleanLogicOps, TEXT("Greater Than")));
+		MissedScript->SetParameter(TEXT("B"), CreateScriptInputFloat(float(0.5 * SentinelCoordinate)));
+
+		UCascadeConvScriptContext* SelectScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MakeCustomVectorFromBool)));
+		SelectScript->SetParameter(TEXT("Bool"), CreateScriptInputDynamic(MissedScript, ECascadeConvScriptInputType::Bool));
+		SelectScript->SetParameter(TEXT("True Vector"), PositionAsVector(CreateScriptInputLinkedParameter(PrePositionName, ECascadeConvScriptInputType::Position)));
+		SelectScript->SetParameter(TEXT("False Vector"), PositionAsVector(CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Position)));
+		return VectorAsPosition(CreateScriptInputDynamic(SelectScript, ECascadeConvScriptInputType::Vec3));
 	}
 };
 

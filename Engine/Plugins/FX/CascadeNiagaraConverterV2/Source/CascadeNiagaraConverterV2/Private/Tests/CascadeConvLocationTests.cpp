@@ -14,8 +14,11 @@
 #include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/Location/ParticleModuleLocation.h"
+#include "Particles/Location/ParticleModuleLocationEmitter.h"
 #include "Particles/Location/ParticleModuleLocationPrimitiveCylinder.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
@@ -32,7 +35,7 @@ namespace CascadeConvLocationTestsPrivate
 	}
 
 	// Compiles and runs the system for a second, returning the emitter's particle positions and velocities on the last frame.
-	void SimulateParticles(UNiagaraSystem* System, FName EmitterName, TArray<FVector>& OutPositions, TArray<FVector>& OutVelocities)
+	void SimulateParticles(UNiagaraSystem* System, FName EmitterName, TArray<FVector>& OutPositions, TArray<FVector>& OutVelocities, const FTransform& OwnerTransform = FTransform::Identity)
 	{
 		System->RequestCompile(false);
 		System->WaitForCompilationComplete(true);
@@ -42,7 +45,7 @@ namespace CascadeConvLocationTestsPrivate
 		Component->SetAllowScalability(false);
 		Component->SetAsset(System);
 		Component->SetForceSolo(true);
-		PreviewScene.AddComponent(Component, FTransform::Identity);
+		PreviewScene.AddComponent(Component, OwnerTransform);
 		Component->Activate(true);
 		Component->SetComponentTickEnabled(false);
 		for (int32 Frame = 0; Frame < 30; ++Frame)
@@ -227,6 +230,83 @@ bool FCascadeConvCylinderRestrictedAxisVelocityTest::RunTest(const FString& Para
 	}
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvLocationEmitterAcrossSpacesTest, "CascadeConvV2.Location.LocationEmitterAcrossSpaces",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvLocationEmitterAcrossSpacesTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvLocationTestsPrivate;
+
+	// Cascade moves the source particle into the reader's space, so on a moved, rotated owner the child sits on its parent in
+	// the world whichever emitter is local; a failed lookup leaves the child at its own spawn position.
+	const FTransform OwnerTransform(FRotator(0.0, 90.0, 0.0), FVector(1000.0, 2000.0, 300.0));
+	const FVector ParentWorld = OwnerTransform.TransformPosition(FVector(0.0, 500.0, 0.0));
+	const FVector ChildOffset(0.0, 0.0, 50.0);
+	const FVector ChildSpawnWorld = OwnerTransform.TransformPosition(ChildOffset);
+	for (const bool bParentLocal : { false, true })
+	{
+		for (const bool bParentHasParticles : { true, false })
+		{
+			const FString Label = FString::Printf(TEXT("%s parent, %s child, %s"), bParentLocal ? TEXT("local") : TEXT("world"), bParentLocal ? TEXT("world") : TEXT("local"), bParentHasParticles ? TEXT("live parent") : TEXT("empty parent"));
+			const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+			UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+			for (const bool bParent : { true, false })
+			{
+				UParticleSpriteEmitter* Emitter = NewObject<UParticleSpriteEmitter>(Source);
+				Emitter->SetEmitterName(bParent ? TEXT("Parent") : TEXT("Child"));
+				Emitter->CreateLODLevel(0);
+				UParticleLODLevel* Lod = Emitter->GetLODLevel(0);
+				Lod->RequiredModule->bUseLocalSpace = bParent == bParentLocal;
+				Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, bParent && !bParentHasParticles ? 0.0f : 30.0f);
+				UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+				Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+				Lod->Modules.Add(Lifetime);
+				UParticleModuleLocation* Location = NewObject<UParticleModuleLocation>(Source);
+				UDistributionVectorConstant* Value = NewObject<UDistributionVectorConstant>(Location);
+				Value->Constant = bParent ? FVector(0.0, 500.0, 0.0) : ChildOffset;
+				Location->StartLocation.Distribution = Value;
+				Lod->Modules.Add(Location);
+				if (!bParent)
+				{
+					UParticleModuleLocationEmitter* LocationEmitter = NewObject<UParticleModuleLocationEmitter>(Source);
+					LocationEmitter->EmitterName = TEXT("Parent");
+					Lod->Modules.Add(LocationEmitter);
+				}
+				Source->Emitters.Add(Emitter);
+			}
+
+			FCascadeConvConversionReport Report;
+			UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_AcrossSpaces"), &Report, FCascadeConvOptions());
+			if (!TestNotNull(FString::Printf(TEXT("%s: system created"), *Label), Converted))
+			{
+				CascadeConvMaterialTests::CleanupAssets(Folder);
+				continue;
+			}
+
+			TArray<FVector> Positions;
+			TArray<FVector> Velocities;
+			SimulateParticles(Converted, TEXT("Child"), Positions, Velocities, OwnerTransform);
+			int32 NumOnParent = 0;
+			for (const FVector& Position : Positions)
+			{
+				const bool bOnParent = Position.Equals(ParentWorld, 0.5);
+				NumOnParent += bOnParent ? 1 : 0;
+				// A first-frame child can find no parent particle yet, which keeps its own position.
+				TestTrue(FString::Printf(TEXT("%s: child at %s is on the %s"), *Label, *Position.ToString(), bParentHasParticles ? TEXT("parent or its own spawn position") : TEXT("its own spawn position")), (bParentHasParticles && bOnParent) || Position.Equals(ChildSpawnWorld, 0.5));
+			}
+			TestTrue(FString::Printf(TEXT("%s: children spawned (%d)"), *Label, Positions.Num()), Positions.Num() >= 26);
+			if (bParentHasParticles)
+			{
+				TestTrue(FString::Printf(TEXT("%s: only first-frame children miss the parent (%d of %d on it)"), *Label, NumOnParent, Positions.Num()), NumOnParent >= Positions.Num() - 2);
+			}
+
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+		}
+	}
 	return true;
 }
 

@@ -505,11 +505,40 @@ void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameStrin
 	PrivateSetParameterDirectly(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(EventHandlerAddAction));
 }
 
+void UCascadeConvEmitterContext::SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput)
+{
+	FCascadeConvStackEntryAddAction Action;
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(ECascadeConvScriptExecutionCategory::ParticleSpawn), Action))
+	{
+		Action.ModuleName = ModuleName;
+		AfterModuleSetActions.Add(MoveTemp(Action));
+	}
+}
+
+void UCascadeConvEmitterContext::SetParameterBeforeModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput)
+{
+	FCascadeConvStackEntryAddAction Action;
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(ECascadeConvScriptExecutionCategory::ParticleSpawn), Action))
+	{
+		Action.ModuleName = ModuleName;
+		BeforeModuleSetActions.Add(MoveTemp(Action));
+	}
+}
+
 void UCascadeConvEmitterContext::PrivateSetParameterDirectly(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID)
+{
+	FCascadeConvStackEntryAddAction Action;
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, StackEntryID, Action))
+	{
+		StackEntryAddActions.Add(MoveTemp(Action));
+	}
+}
+
+bool UCascadeConvEmitterContext::MakeSetParameterAction(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID, FCascadeConvStackEntryAddAction& OutAction)
 {
 	if (ParameterInput == nullptr || ParameterInput->ClipboardFunctionInput == nullptr)
 	{
-		return;
+		return false;
 	}
 
 	const FName ParameterName = FName(ParameterNameString);
@@ -519,7 +548,8 @@ void UCascadeConvEmitterContext::PrivateSetParameterDirectly(const FString& Para
 	UNiagaraClipboardFunction* Assignment = UNiagaraClipboardFunction::CreateAssignmentFunction(this, "SetParameter", InVariables, InVariableDefaults);
 	ParameterInput->ClipboardFunctionInput->InputName = ParameterName;
 	Assignment->Inputs.Add(ParameterInput->ClipboardFunctionInput);
-	StackEntryAddActions.Emplace(Assignment, StackEntryID);
+	OutAction = FCascadeConvStackEntryAddAction(Assignment, StackEntryID);
+	return true;
 }
 
 void UCascadeConvEmitterContext::AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties)
@@ -918,7 +948,21 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 			}
 			else
 			{
+				for (const FCascadeConvStackEntryAddAction& BeforeAction : BeforeModuleSetActions)
+				{
+					if (BeforeAction.ModuleName == AddAction.ModuleName)
+					{
+						AddSetParameterToBatch(BeforeAction);
+					}
+				}
 				AddModuleToBatch(AddAction);
+				for (const FCascadeConvStackEntryAddAction& AfterAction : AfterModuleSetActions)
+				{
+					if (AfterAction.ModuleName == AddAction.ModuleName)
+					{
+						AddSetParameterToBatch(AfterAction);
+					}
+				}
 			}
 
 			if (bWrapSetter)

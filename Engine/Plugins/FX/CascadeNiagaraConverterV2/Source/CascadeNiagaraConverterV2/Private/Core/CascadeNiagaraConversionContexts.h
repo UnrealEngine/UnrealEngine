@@ -159,6 +159,12 @@ public:
 	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory);
 	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction);
 
+	/** Add a particle spawn set-parameter pasted directly after the named module, inside any event handling placed around it. */
+	void SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput);
+
+	/** Add a particle spawn set-parameter pasted directly before the named module, inside any event handling placed around it. */
+	void SetParameterBeforeModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput);
+
 	/** Add a renderer to this emitter through renderer properties. */
 	void AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties);
 
@@ -214,6 +220,13 @@ private:
 	UPROPERTY()
 	TArray<FCascadeConvStackEntryAddAction> StackEntryAddActions;
 
+	// Set-parameters that wrap a module; ModuleName holds the module they wrap.
+	UPROPERTY()
+	TArray<FCascadeConvStackEntryAddAction> AfterModuleSetActions;
+
+	UPROPERTY()
+	TArray<FCascadeConvStackEntryAddAction> BeforeModuleSetActions;
+
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UNiagaraRendererProperties>> RendererNameToStagedRendererPropertiesMap;
 
@@ -231,6 +244,7 @@ private:
 
 	UCascadeConvScriptContext* PrivateFindOrAddModuleScript(const FString& ScriptNameString, const FCascadeConvCreateScriptContextArgs& CreateScriptContextArgs, const FCascadeConvStackEntryID& StackEntryID);
 	void PrivateSetParameterDirectly(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID);
+	bool MakeSetParameterAction(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID, FCascadeConvStackEntryAddAction& OutAction);
 };
 
 /** A user (User.*) parameter the conversion needs to create on the system, gathered while modules convert. */
