@@ -20,6 +20,21 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"MassCore",
+					"MassCommon",
+					"MassSpawner",
+					"MassRepresentation",
+					"MassLOD",
+					"MassActors",
+					"AssetRegistry",
+					"GameplayTags",
+					"NetCore",
+					"IrisCore",
+				}
+			);
+
 			if (Target.bBuildEditor)
 			{
 				// the scripting tests drive the editor scripting library, the level editor selection and the transaction buffer
@@ -28,7 +43,6 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 						"InstancedActorsEditor",
 						"AssetTools",
-						"GameplayTags",
 					}
 				);
 			}
