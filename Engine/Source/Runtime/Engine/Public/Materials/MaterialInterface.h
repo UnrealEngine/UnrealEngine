@@ -1117,6 +1117,51 @@ public:
 	{ 
 		return false; 
 	}
+
+#if WITH_EDITOR
+	/**
+	 * Finishes caching the shader maps this material renders with that are still pending on asynchronous work after PostLoad, and
+	 * updates the data derived from them. Called by getters that need them complete, e.g. GetUsedTextures. No-op off the game thread.
+	 */
+	ENGINE_API void FinishPendingShaderMaps() const;
+
+	/**
+	 * Whether any shader map this material renders with is still pending on asynchronous work after PostLoad, or the data derived
+	 * from them is not updated yet. Off the game thread, conservatively true while any shader map is.
+	 */
+	ENGINE_API bool HasPendingShaderMaps() const;
+
+	enum class EEmptyTexturesSamplingInfo : uint8
+	{
+		Always,
+		/** Keep a cache that is already there. */
+		OnlyIfMissing,
+	};
+
+	/**
+	 * Caches an empty texture sampling info, reported until CacheTexturesSamplingInfo runs. Used while the shader maps the textures
+	 * come from are still pending, so readers get no textures rather than a missing cache or one computed from incomplete data.
+	 * The empty cache is tracked as stale (see MaterialTexturesSamplingCacheRefresh.h).
+	 */
+	void CacheEmptyTexturesSamplingInfo(EEmptyTexturesSamplingInfo Mode = EEmptyTexturesSamplingInfo::Always);
+#else
+	void FinishPendingShaderMaps() const
+	{
+	}
+
+	bool HasPendingShaderMaps() const
+	{
+		return false;
+	}
+#endif
+
+	/**
+	 * Updates the data derived from the shader maps this material renders with, e.g. Lightmass texture tracking and the texture
+	 * sampling info. Runs at the end of PostLoad, or once the shader maps are available when they finish caching after PostLoad.
+	 */
+	virtual void UpdateShaderMapDerivedData()
+	{
+	}
 	
 	/** @return The override bOverrideCastShadowAsMasked setting of the material. */
 	inline bool GetOverrideCastShadowAsMasked() const

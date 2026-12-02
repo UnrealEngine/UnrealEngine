@@ -1,0 +1,3494 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
+#include "DerivedDataCache.h"
+#include "Engine/Texture2D.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "IO/IoHash.h"
+#include "MaterialAsyncCacheTracker.h"
+#include "MaterialCacheAttemptValidation.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameters.h"
+#include "Materials/MaterialSourceTemplate.h"
+#include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslatorDDC.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
+#include "RenderUtils.h"
+#include "RHIFeatureLevel.h"
+#include "RHIShaderPlatform.h"
+#include "Serialization/MemoryWriter.h"
+#include "ShaderCompiler.h"
+#include "ShaderCore.h"
+#include "StaticParameterSet.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+
+// Defined in ObjectCacheContext.cpp, in this module. Called directly so the test exercises the iteration path whatever
+// Editor.ObjectReverseLookupMode is, without changing that console variable.
+namespace ObjectCacheContextImpl
+{
+	void GetMaterialsAffectedByMaterials_Iteration(TArrayView<UMaterialInterface*> InMaterials, TSet<UMaterialInterface*>& OutAffectedMaterials);
+}
+
+DEFINE_LOG_CATEGORY_STATIC(LogMaterialAsyncCacheRecoveryTests, Log, All);
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/**
+	 * Whether FMaterial::BeginCacheShaders can leave a cache of Material pending on its MIR translation lookup, mirroring the conditions
+	 * of BeginPendingTranslationLookup and BeginMaterialTranslationAsyncLookup. Fills OutReason when it cannot.
+	 */
+	static bool CanLeaveCachePending(const UMaterial& Material, FString& OutReason)
+	{
+		const IConsoleVariable* AsyncTranslationOnLoad = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.AsyncTranslationOnLoad"));
+		if (!GIsEditor || IsRunningCommandlet())
+		{
+			OutReason = TEXT("pending shader caches only exist in an editor that is not running a commandlet");
+		}
+		else if (!FApp::CanEverRender())
+		{
+			OutReason = TEXT("this process cannot render");
+		}
+		else if (!GShaderCompilingManager || GShaderCompilingManager->IsShaderCompilationSkipped())
+		{
+			OutReason = TEXT("shader compilation is skipped");
+		}
+		else if (IsMaterialMapDDCEnabled())
+		{
+			OutReason = TEXT("material maps are loaded from the DDC, so caches wait on that load instead of a translation lookup");
+		}
+		else if (!AsyncTranslationOnLoad || !AsyncTranslationOnLoad->GetBool())
+		{
+			OutReason = TEXT("r.Material.AsyncTranslationOnLoad is disabled");
+		}
+		else if (FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc")) || !FPlatformProcess::SupportsMultithreading())
+		{
+			OutReason = TEXT("MIR translations are not read from the DDC");
+		}
+		else if (!Material.IsUsingNewHLSLGenerator())
+		{
+			OutReason = TEXT("r.Material.Translator.EnableNew is 0, so materials do not use the MIR translator");
+		}
+		return OutReason.IsEmpty();
+	}
+
+	/** A transient material that uses the MIR translator, in a domain with few shaders. Its fresh state id keeps any shader map from being found in memory. */
+	static UMaterial* CreateMirMaterial()
+	{
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		Material->MaterialDomain = MD_PostProcess;
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Standard;
+		return Material;
+	}
+
+	/** As UMaterial::PostLoad does when shaders are compiled on demand: begins caches that can stay pending on their translation lookup. */
+	static void BeginPendingCache(UMaterial& Material)
+	{
+		FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+		Material.ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+	}
+
+	/** The resources are created for the shader platforms of the cached feature levels, which need not include GMaxRHIShaderPlatform. */
+	static EShaderPlatform GetCachedShaderPlatform()
+	{
+		return GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()];
+	}
+
+	/** Key construction reads uniform expressions, which would finish a pending resource. Inspect these fixtures through an untracked probe. */
+	static FMaterialShaderMapId BuildCurrentShaderMapId(const FMaterialResource& Resource, FIoHash* OutTranslationKey = nullptr)
+	{
+		UMaterialInterface* Interface = Resource.GetMaterialInterface();
+		FMaterialResource Probe;
+		Probe.SetMaterial(Interface->GetMaterial(), Cast<UMaterialInstance>(Interface), Resource.GetShaderPlatform(), Resource.GetQualityLevel());
+		FMaterialShaderMapId ShaderMapId;
+		Probe.BuildShaderMapId(ShaderMapId, nullptr);
+		if (OutTranslationKey)
+		{
+			*OutTranslationKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(Probe, ShaderMapId);
+		}
+		return ShaderMapId;
+	}
+
+	/**
+	 * Brings the tracker back to its baseline for Material whatever state a failed check left it in: caches its cancelled resources again,
+	 * finishes the pending ones and updates its deferred derived data, then drops its compilation and publishes what was queued.
+	 */
+	static void CleanUpTrackedMaterial(UMaterial& Material)
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		Tracker.FinishPendingFor(Material);
+		Material.CancelOutstandingCompilation();
+		Tracker.ProcessReady();
+		Material.MarkAsGarbage();
+	}
+
+	static UMaterialInstanceConstant* CreateInstance(UMaterialInterface* Parent)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
+		// Assigned directly: the iteration only walks Parent, and SetParentEditorOnly would also set up render proxies and the reverse lookup cache.
+		Instance->Parent = Parent;
+		return Instance;
+	}
+
+	template<typename ExpressionType>
+	static ExpressionType* AddExpression(UMaterial& Material)
+	{
+		ExpressionType* Expression = NewObject<ExpressionType>(&Material);
+		Material.GetExpressionCollection().AddExpression(Expression);
+		Expression->Material = &Material;
+		return Expression;
+	}
+
+	static const FName GraphSwitchName(TEXT("MaterialAsyncCacheGraphSwitch"));
+
+	/**
+	 * A MIR material whose emissive output is a static switch, both inputs of which read one of two scalar parameters. Swapping the
+	 * parameter both inputs read changes the translation (the uniform parameters differ) without changing the shader map id: no
+	 * connection, usage, function or static parameter changes, only the graph, which only the state id captures.
+	 */
+	struct FGraphSwapFixture
+	{
+		TStrongObjectPtr<UMaterial> Material;
+		UMaterialExpressionScalarParameter* ParamA = nullptr;
+		UMaterialExpressionScalarParameter* ParamB = nullptr;
+		UMaterialExpressionStaticSwitchParameter* Switch = nullptr;
+
+		/** Connects the switch to ParamB, through the same cancellation hook MaterialEditingLibrary calls before mutating a graph. */
+		void SwapToB()
+		{
+			CancelPendingMaterialCachesForEdit(*Material);
+			Switch->A.Connect(0, ParamB);
+			Switch->B.Connect(0, ParamB);
+		}
+	};
+
+	static FGraphSwapFixture CreateGraphSwapFixture()
+	{
+		FGraphSwapFixture Fixture;
+		Fixture.Material.Reset(CreateMirMaterial());
+		UMaterial& Material = *Fixture.Material;
+
+		Fixture.ParamA = AddExpression<UMaterialExpressionScalarParameter>(Material);
+		Fixture.ParamA->ParameterName = TEXT("MaterialAsyncCacheGraphA");
+		Fixture.ParamA->DefaultValue = 0.25f;
+		Fixture.ParamA->UpdateParameterGuid(true, false);
+
+		Fixture.ParamB = AddExpression<UMaterialExpressionScalarParameter>(Material);
+		Fixture.ParamB->ParameterName = TEXT("MaterialAsyncCacheGraphB");
+		Fixture.ParamB->DefaultValue = 0.75f;
+		Fixture.ParamB->UpdateParameterGuid(true, false);
+
+		Fixture.Switch = AddExpression<UMaterialExpressionStaticSwitchParameter>(Material);
+		Fixture.Switch->ParameterName = GraphSwitchName;
+		Fixture.Switch->UpdateParameterGuid(true, false);
+		Fixture.Switch->A.Connect(0, Fixture.ParamA);
+		Fixture.Switch->B.Connect(0, Fixture.ParamA);
+
+		Material.GetEditorOnlyData()->EmissiveColor.Connect(0, Fixture.Switch);
+		Material.UpdateCachedExpressionData();
+		return Fixture;
+	}
+
+	/**
+	 * Translates the current graph of Material (with Instance's static parameters when not null) for Platform and QualityLevel without
+	 * the translation DDC, the expected content of a shader map cached now under ShaderMapId. OutEnvironment, when not null, receives
+	 * the translation's compiler environment, which holds the generated Material.ush.
+	 */
+	static bool TranslateReference(FAutomationTestBase& Test, UMaterial& Material, UMaterialInstance* Instance, EShaderPlatform Platform,
+		EMaterialQualityLevel::Type QualityLevel, const FMaterialShaderMapId& ShaderMapId, FMaterialCompilationOutput& OutCompilationOutput,
+		TRefCountPtr<FSharedShaderCompilerEnvironment>* OutEnvironment = nullptr)
+	{
+		FMaterialResource Resource;
+		Resource.SetMaterial(&Material, Instance, Platform, QualityLevel);
+		FStaticParameterSet StaticParameters;
+		Resource.GetStaticParameterSet(StaticParameters);
+
+		TArray<FString> CompileErrors;
+		FTranslateMaterialParams Params;
+		Params.Material = &Resource;
+		Params.FeatureLevel = GetMaxSupportedFeatureLevel(Platform);
+		Params.QualityLevel = QualityLevel;
+		Params.StaticParameters = &StaticParameters;
+		Params.ShaderMapId = &ShaderMapId;
+		Params.OutCompileErrors = &CompileErrors;
+		Params.bForceDisableTranslationDDC = true;
+
+		TRefCountPtr<FSharedShaderCompilerEnvironment> Environment;
+		if (!MaterialTranslation::TranslateMaterialToHLSL(Params, OutCompilationOutput, Environment))
+		{
+			for (const FString& Error : CompileErrors)
+			{
+				Test.AddError(Error);
+			}
+			Test.AddError(TEXT("The reference translation failed."));
+			return false;
+		}
+		if (OutEnvironment)
+		{
+			*OutEnvironment = Environment;
+		}
+		return true;
+	}
+
+	/** A MIR translation as stored in the translation DDC. */
+	struct FStoredTranslation
+	{
+		FMaterialCompilationOutput CompilationOutput;
+		TMap<FString, FString> ShaderStringParameters;
+		FShaderCompilerEnvironment Environment;
+	};
+
+	/** Reads the translation stored under KeyHash with a blocking request. Resource must not be pending, so no lookup of it is taken. */
+	static bool ReadTranslationFromDDC(const FIoHash& KeyHash, const FMaterial& Resource, FStoredTranslation& Out)
+	{
+		bool bPrefetched = false;
+		double DeserializeSeconds = 0.0;
+		return MaterialTranslation::GetMIRTranslationFromDDC(KeyHash, Resource, nullptr, Out.CompilationOutput, Out.ShaderStringParameters, Out.Environment,
+			bPrefetched, DeserializeSeconds);
+	}
+
+	/** Puts to the DDC are not waited for, so polls the key for up to TimeoutSeconds. */
+	static bool WaitForTranslationInDDC(const FIoHash& KeyHash, const FMaterial& Resource, FStoredTranslation& Out, double TimeoutSeconds = 30.0)
+	{
+		const double EndTime = FPlatformTime::Seconds() + TimeoutSeconds;
+		for (;;)
+		{
+			if (ReadTranslationFromDDC(KeyHash, Resource, Out))
+			{
+				return true;
+			}
+			if (FPlatformTime::Seconds() > EndTime)
+			{
+				return false;
+			}
+			FPlatformProcess::Sleep(0.05f);
+		}
+	}
+
+	static const TCHAR* const GeneratedMaterialPath = TEXT("/Engine/Generated/Material.ush");
+
+	/** The generated Material.ush of a translation, and the serialized rest of its compiler environment. */
+	struct FTranslationCode
+	{
+		FString MaterialCode;
+		TArray<uint8> EnvironmentBytes;
+	};
+
+	/** The code of a reference translation. Its environment holds Material.ush, which the translation DDC does not store, so it is split off. */
+	static FTranslationCode GetReferenceCode(const FShaderCompilerEnvironment& Environment)
+	{
+		FTranslationCode Code;
+		FShaderCompilerEnvironment Copy(Environment);
+		if (const FString* MaterialCode = Copy.IncludeVirtualPathToContentsMap.Find(GeneratedMaterialPath))
+		{
+			Code.MaterialCode = *MaterialCode;
+		}
+		Copy.IncludeVirtualPathToContentsMap.Remove(GeneratedMaterialPath);
+		FMemoryWriter Writer(Code.EnvironmentBytes);
+		Writer << Copy;
+		return Code;
+	}
+
+	/** The code of a stored translation: Material.ush resolved from its shader string parameters as a DDC hit does, and its environment. */
+	static FTranslationCode GetStoredCode(const FStoredTranslation& Stored, EShaderPlatform Platform)
+	{
+		FTranslationCode Code;
+		TMap<FString, FString> Parameters = Stored.ShaderStringParameters;
+		int32 LineNumber = 0;
+		FStringTemplateResolver Resolver = FMaterialSourceTemplate::Get().BeginResolve(Platform, &LineNumber);
+		Parameters.Add(TEXT("line_number"), FString::Printf(TEXT("%u"), LineNumber));
+		Resolver.SetParameterMap(&Parameters);
+		Code.MaterialCode = Resolver.Finalize();
+		FShaderCompilerEnvironment Copy(Stored.Environment);
+		FMemoryWriter Writer(Code.EnvironmentBytes);
+		Writer << Copy;
+		return Code;
+	}
+
+	/**
+	 * Non-fatally checks that a stored translation is the reference one: its uniform expressions, its generated Material.ush and the rest
+	 * of its compiler environment. Returns whether all matched.
+	 */
+	static bool TestStoredTranslationMatches(FAutomationTestBase& Test, const FString& What, const FStoredTranslation& Stored, EShaderPlatform Platform,
+		const FMaterialCompilationOutput& ReferenceOutput, const FShaderCompilerEnvironment& ReferenceEnvironment)
+	{
+		const FTranslationCode StoredCode = GetStoredCode(Stored, Platform);
+		const FTranslationCode ReferenceCode = GetReferenceCode(ReferenceEnvironment);
+		bool bMatches = Test.TestTrue(What + TEXT(": uniform expressions"), Stored.CompilationOutput.UniformExpressionSet == ReferenceOutput.UniformExpressionSet);
+		bMatches &= Test.TestFalse(What + TEXT(": the reference has generated code"), ReferenceCode.MaterialCode.IsEmpty());
+		bMatches &= Test.TestTrue(What + TEXT(": generated Material.ush"), StoredCode.MaterialCode == ReferenceCode.MaterialCode);
+		bMatches &= Test.TestTrue(What + TEXT(": compiler environment"), StoredCode.EnvironmentBytes == ReferenceCode.EnvironmentBytes);
+		return bMatches;
+	}
+
+	/** Waits for the shader map of Resource to finish compiling and returns it. */
+	static const FMaterialShaderMap* FinishShaderMap(FMaterialResource& Resource)
+	{
+		Resource.FinishCompilation();
+		return Resource.GetGameThreadShaderMap();
+	}
+
+	static int32 CountGuid(TConstArrayView<FGuid> Guids, const FGuid& Guid)
+	{
+		int32 Count = 0;
+		for (const FGuid& Each : Guids)
+		{
+			Count += Each == Guid ? 1 : 0;
+		}
+		return Count;
+	}
+
+	static FMaterialParameterMetadata MakeSwitchValue(const UMaterialExpressionStaticSwitchParameter& Switch, bool bValue)
+	{
+		FMaterialParameterMetadata Meta;
+		Meta.Value = bValue;
+		Meta.ExpressionGuid = Switch.ExpressionGUID;
+		return Meta;
+	}
+
+	static const FName TextureSwitchName(TEXT("MaterialAsyncCacheTextureSwitch"));
+
+	/** A MIR base material whose emissive output samples TextureTrue or TextureFalse depending on a static switch, false by default. */
+	struct FTextureSwitchFixture
+	{
+		TStrongObjectPtr<UMaterial> Material;
+		UMaterialExpressionStaticSwitchParameter* Switch = nullptr;
+	};
+
+	static FTextureSwitchFixture CreateTextureSwitchFixture(UTexture* TextureTrue, UTexture* TextureFalse)
+	{
+		FTextureSwitchFixture Fixture;
+		Fixture.Material.Reset(CreateMirMaterial());
+		UMaterial& Material = *Fixture.Material;
+
+		UMaterialExpressionTextureSample* SampleTrue = AddExpression<UMaterialExpressionTextureSample>(Material);
+		SampleTrue->Texture = TextureTrue;
+		SampleTrue->AutoSetSampleType();
+		UMaterialExpressionTextureSample* SampleFalse = AddExpression<UMaterialExpressionTextureSample>(Material);
+		SampleFalse->Texture = TextureFalse;
+		SampleFalse->AutoSetSampleType();
+
+		Fixture.Switch = AddExpression<UMaterialExpressionStaticSwitchParameter>(Material);
+		Fixture.Switch->ParameterName = TextureSwitchName;
+		Fixture.Switch->UpdateParameterGuid(true, false);
+		Fixture.Switch->A.Connect(0, SampleTrue);
+		Fixture.Switch->B.Connect(0, SampleFalse);
+
+		Material.GetEditorOnlyData()->EmissiveColor.Connect(0, Fixture.Switch);
+		// Compiles the base synchronously, so only the instance below is ever pending.
+		Material.PostEditChange();
+		return Fixture;
+	}
+
+	/**
+	 * The texture lighting guids the instance contributes to its lighting guid chain: the chain minus what its parent chain holds. Reads
+	 * through GetLightingGuidChain, which finishes pending shader maps first, as Lightmass export does.
+	 */
+	static void GetInstanceOnlyTextureGuidCounts(const UMaterialInstance& Instance, const FGuid& GuidTrue, const FGuid& GuidFalse, int32& OutTrue, int32& OutFalse)
+	{
+		TArray<FGuid> InstanceChain;
+		Instance.GetLightingGuidChain(true, InstanceChain);
+		TArray<FGuid> ParentChain;
+		if (Instance.Parent)
+		{
+			Instance.Parent->GetLightingGuidChain(true, ParentChain);
+		}
+		OutTrue = CountGuid(InstanceChain, GuidTrue) - CountGuid(ParentChain, GuidTrue);
+		OutFalse = CountGuid(InstanceChain, GuidFalse) - CountGuid(ParentChain, GuidFalse);
+	}
+
+	/** Finishes and publishes the instance's tracked state, then releases it. */
+	static void CleanUpTrackedInstance(UMaterialInstance& Instance)
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		Tracker.FinishPendingFor(Instance);
+		Tracker.ProcessReady();
+		Instance.MarkAsGarbage();
+	}
+
+	/**
+	 * Publishes until the tracker is back to Baseline, at most MaxRounds times. Returns whether it got there. Unrelated work outstanding
+	 * when Baseline was taken can finish meanwhile, so dropping below it counts too.
+	 */
+	static bool DrainTracker(TConstArrayView<UMaterialInterface*> Interfaces, int32 Baseline, int32 MaxRounds = 4)
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		for (int32 Round = 0; Round < MaxRounds && Tracker.GetNumPending() > Baseline; ++Round)
+		{
+			for (UMaterialInterface* Interface : Interfaces)
+			{
+				Tracker.FinishPendingFor(*Interface);
+			}
+			Tracker.ProcessReady();
+		}
+		return Tracker.GetNumPending() <= Baseline;
+	}
+}
+
+// A native PostEditChangeProperty without Modify or PreEditChange, of a property that does not recompile the material, must not drop a cache
+// left pending after load. CancelOutstandingCompilation forgets it, so unless the edit cancels it through the tracker first, nothing caches the
+// resource again and it stays without a shader map.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheNativePhysMaterialEditTest,
+	"System.Engine.Materials.AsyncCacheRecovery.NativePhysMaterialEditRecachesPendingCache",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheNativePhysMaterialEditTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		Material->MarkAsGarbage();
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	ON_SCOPE_EXIT
+	{
+		Material->CancelOutstandingCompilation();
+		// Publishes the owner the recache queued, as the next shader compiling manager tick would, so the outstanding count is back to its baseline.
+		Tracker.ProcessReady();
+		Material->MarkAsGarbage();
+		Material.Reset();
+	};
+
+	const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+	BeginPendingCache(*Material);
+
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	const FMaterialResource* Resource = Material->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource for the current feature level's shader platform"), Resource);
+	UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	UTEST_NULL(TEXT("The pending resource has no shader map yet"), Resource->GetGameThreadShaderMap());
+
+	// The graph identity the pending cache began with. The edit below may have changed the graph without renewing it, since a
+	// PhysMaterial edit does not recompile, so caching again under it could store a translation of the new graph under the old key.
+	const FGuid PendingStateId = Material->StateId;
+	UTEST_TRUE(TEXT("The pending cache began with the material's current state id"),
+		BuildCurrentShaderMapId(*Resource).BaseMaterialId == PendingStateId);
+
+	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+	UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
+
+	UTEST_TRUE(TEXT("Key inspection left the real resource pending before the edit"), Tracker.IsPending(*Resource));
+	FPropertyChangedEvent PropertyChangedEvent(PhysMaterialProperty, EPropertyChangeType::ValueSet);
+	Material->PostEditChangeProperty(PropertyChangedEvent);
+
+	Resource = Material->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material still has a resource for the current feature level's shader platform"), Resource);
+	UTEST_FALSE(TEXT("The edit did not leave the resource pending"), Tracker.IsPending(*Resource));
+	UTEST_FALSE(TEXT("The replacement cache completion has run"), Resource->IsCachingShaders());
+	UTEST_NOT_NULL(TEXT("The replacement resource has a shader map"), Resource->GetGameThreadShaderMap());
+	UTEST_EQUAL(TEXT("The recached material is queued for publishing"), Tracker.GetNumPending(), NumOutstandingBefore + 1);
+	UTEST_TRUE(TEXT("The edit end renewed the graph identity captured by the cancelled cache"), Material->StateId != PendingStateId);
+	UTEST_TRUE(TEXT("The stored shader map uses the renewed graph identity"),
+		Resource->GetGameThreadShaderMap()->GetShaderMapId().BaseMaterialId == Material->StateId);
+	UTEST_TRUE(TEXT("The stored shader map does not use the cancelled identity"),
+		Resource->GetGameThreadShaderMap()->GetShaderMapId().BaseMaterialId != PendingStateId);
+
+	return true;
+}
+
+// Caching a base material directly (here ForceRecompileForRendering, without any PostEditChangeProperty) after an edit notification cancelled
+// its pending cache must renew its state id before building a key: the edit can have changed the graph, which only the state id captures.
+// The second variant also changes a shader map id field unrelated to the graph identity, which must not stand in for the renewal.
+// Only edit notifications are sent and no graph is changed, so even the old key would hold a translation of the same source.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheDirectRecompileAfterCancelTest,
+	"System.Engine.Materials.AsyncCacheRecovery.DirectRecompileAfterCancelRenewsBaseIdentity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheDirectRecompileAfterCancelTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bChangeUnrelatedKeyField, bool bEditAfterIdentityChange) -> bool
+	{
+		const TCHAR* VariantName = bChangeUnrelatedKeyField ? TEXT("unrelated key field changed") : TEXT("no other key change");
+		if (bEditAfterIdentityChange)
+		{
+			VariantName = TEXT("further source edit after identity renewal");
+		}
+
+		TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+		FString SkipReason;
+		if (!CanLeaveCachePending(*Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), VariantName, *SkipReason));
+			Material->MarkAsGarbage();
+			return true;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedMaterial(*Material);
+			Material.Reset();
+		};
+
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		BeginPendingCache(*Material);
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		const FMaterialResource* Resource = Material->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material has a resource for the current feature level's shader platform"), Resource);
+		UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+
+		const FGuid PendingStateId = Material->StateId;
+		const FMaterialShaderMapId PendingShaderMapId = BuildCurrentShaderMapId(*Resource);
+		UTEST_TRUE(TEXT("The pending cache began with the material's current state id"), PendingShaderMapId.BaseMaterialId == PendingStateId);
+
+		// As a native edit that notifies the tracker but ends without a PostEditChangeProperty.
+		UTEST_TRUE(TEXT("Key inspection left the real resource pending before the edit"), Tracker.IsPending(*Resource));
+		Tracker.CancelForEdit(*Material);
+
+		// Nothing may translate under the old key from here on: the cancelled resource no longer holds its lookup.
+		UTEST_FALSE(TEXT("The edit notification cancelled the pending cache"), Tracker.IsPending(*Resource));
+		UTEST_TRUE(TEXT("The cancellation did not renew the state id by itself"), Material->StateId == PendingStateId);
+		UTEST_EQUAL(TEXT("The cancelled owner is counted until it caches again"), Tracker.GetNumPending(), NumOutstandingBefore + 1);
+
+		if (bChangeUnrelatedKeyField)
+		{
+			// Part of the full shader map id but not of the graph identity, so the full key differs while the state id does not.
+			Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Legacy;
+			const FMaterialShaderMapId ChangedShaderMapId = BuildCurrentShaderMapId(*Resource);
+			UTEST_TRUE(TEXT("The unrelated field changed the full shader map id"),
+				ChangedShaderMapId.bUsingNewHLSLGenerator != PendingShaderMapId.bUsingNewHLSLGenerator);
+			UTEST_TRUE(TEXT("The full shader map id still carries the captured graph identity"), ChangedShaderMapId.BaseMaterialId == PendingStateId);
+		}
+
+		if (bEditAfterIdentityChange)
+		{
+			// Model a base renewal by another owner while this cancellation record survives. A later edit must invalidate the new id too.
+			Material->StateId = FGuid::NewGuid();
+			Tracker.CancelForEdit(*Material);
+		}
+		const FGuid StateIdBeforeRecache = Material->StateId;
+		Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+
+		Resource = Material->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material still has a resource for the current feature level's shader platform"), Resource);
+		UTEST_TRUE(TEXT("Caching directly renewed the identity invalidated by the latest source edit"), Material->StateId != StateIdBeforeRecache);
+		UTEST_FALSE(TEXT("The direct cache did not leave the resource pending"), Tracker.IsPending(*Resource));
+		UTEST_FALSE(TEXT("The direct cache completion has run"), Resource->IsCachingShaders());
+		UTEST_NOT_NULL(TEXT("The direct cache produced a shader map"), Resource->GetGameThreadShaderMap());
+		UTEST_TRUE(TEXT("The stored shader map uses the renewed graph identity"),
+			Resource->GetGameThreadShaderMap()->GetShaderMapId().BaseMaterialId == Material->StateId);
+		UTEST_TRUE(TEXT("The stored shader map does not use the invalidated identity"),
+			Resource->GetGameThreadShaderMap()->GetShaderMapId().BaseMaterialId != StateIdBeforeRecache);
+		UTEST_EQUAL(TEXT("The direct cache stopped counting the cancelled owner"), Tracker.GetNumPending(), NumOutstandingBefore);
+		return true;
+	};
+
+	const bool bWithoutKeyChange = RunVariant(false, false);
+	const bool bWithKeyChange = RunVariant(true, false);
+	const bool bAfterIdentityChange = RunVariant(false, true);
+	return bWithoutKeyChange && bWithKeyChange && bAfterIdentityChange;
+}
+
+// UMaterialInstance::UpdateStaticPermutation opens a FResourceCacheScope, then supersedes its pending caches before caching new ones. Getters
+// re-entered in between (e.g. through UpdateCachedData) call FinishPendingFor, which must not update the deferred derived data (e.g. Lightmass
+// texture GUIDs) while the owner has neither a pending nor a cancelled resource, only an old one being replaced. A nested scope must not unmark
+// the outer one. Driven on a base material with the same tracker calls, as reaching that window through UpdateStaticPermutation itself needs
+// a hook inside it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheResourceCacheScopeTest,
+	"System.Engine.Materials.AsyncCacheRecovery.ResourceCacheScopeKeepsDeferredDerivedData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheResourceCacheScopeTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	// The second variant also compiles the material for ES3_1, so a second feature level's resource is pending in the fixture and must be
+	// cancelled too: finishing it would queue a publication and leave the replacement-only window unexercised.
+	auto RunVariant = [this, &Tracker](bool bExtraFeatureLevel) -> bool
+	{
+		const TCHAR* VariantName = bExtraFeatureLevel ? TEXT("two feature levels") : TEXT("current feature level");
+
+		TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+		FString SkipReason;
+		if (!CanLeaveCachePending(*Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), VariantName, *SkipReason));
+			Material->MarkAsGarbage();
+			return true;
+		}
+
+		// Declared before assertions and resource scopes, so failed fixture checks also clean up.
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedMaterial(*Material);
+			Material.Reset();
+		};
+
+		const ERHIFeatureLevel::Type ExtraFeatureLevel = ERHIFeatureLevel::ES3_1;
+		if (bExtraFeatureLevel)
+		{
+			// Per material, so no global state needs restoring.
+			UTEST_TRUE(TEXT("The editor does not already run at the extra feature level"), GetRuntimeSwitchedFeatureLevel() != ExtraFeatureLevel);
+			UTEST_TRUE(TEXT("The extra feature level has a shader platform"), GShaderPlatformForFeatureLevel[ExtraFeatureLevel] < SP_NumPlatforms);
+			Material->SetFeatureLevelToCompile(ExtraFeatureLevel, true);
+		}
+
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		BeginPendingCache(*Material);
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		FMaterialResource* Resource = Material->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material has a resource for the current feature level's shader platform"), Resource);
+		UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+
+		// The fixture only adds ExtraFeatureLevel to the globally required levels.
+		const uint32 FeatureLevels = UMaterialInterface::GetFeatureLevelsToCompileForAllMaterials()
+			| (bExtraFeatureLevel ? (1u << ExtraFeatureLevel) : 0u);
+		if (bExtraFeatureLevel)
+		{
+			const FMaterialResource* ExtraResource = Material->GetMaterialResource(GShaderPlatformForFeatureLevel[ExtraFeatureLevel]);
+			UTEST_NOT_NULL(TEXT("The material has a resource for the extra feature level"), ExtraResource);
+			UTEST_TRUE(TEXT("The extra feature level's resource is a different resource"), ExtraResource != Resource);
+			UTEST_TRUE(TEXT("The extra feature level's resource is pending too"), Tracker.IsPending(*ExtraResource));
+		}
+
+		// As UMaterial::PostLoad does while its shader map is pending.
+		UTEST_TRUE(TEXT("The derived data is deferred while the resource is pending"), Tracker.DeferShaderMapDerivedData(*Material));
+		UTEST_TRUE(TEXT("The derived data is reported deferred"), Tracker.IsDerivedDataDeferred(*Material));
+
+		{
+			FMaterialAsyncCacheTracker::FResourceCacheScope OuterScope(*Material);
+
+			// Cancel every fixture resource, as CancelPendingStaticPermutationCaches does. Finishing another feature level here
+			// would queue publication and would no longer exercise the replacement-only window.
+			int32 NumCancelled = 0;
+			for (int32 FeatureLevel = 0; FeatureLevel < ERHIFeatureLevel::Num; ++FeatureLevel)
+			{
+				if ((FeatureLevels & (1u << FeatureLevel)) != 0)
+				{
+					if (FMaterialResource* FeatureResource = Material->GetMaterialResource(GShaderPlatformForFeatureLevel[FeatureLevel]))
+					{
+						NumCancelled += Tracker.IsPending(*FeatureResource) ? 1 : 0;
+						FeatureResource->CancelSupersededPendingCache();
+					}
+				}
+			}
+			UTEST_TRUE(TEXT("Every pending fixture resource was cancelled"), NumCancelled >= (bExtraFeatureLevel ? 2 : 1));
+			UTEST_FALSE(TEXT("No fixture resource remains pending"), Tracker.HasPendingDependency(*Material));
+
+			Tracker.FinishPendingFor(*Material);
+			UTEST_TRUE(TEXT("A nested FinishPendingFor keeps the derived data deferred while the old resource is replaced"),
+				Tracker.IsDerivedDataDeferred(*Material));
+
+			{
+				FMaterialAsyncCacheTracker::FResourceCacheScope NestedScope(*Material);
+				Tracker.FinishPendingFor(*Material);
+				UTEST_TRUE(TEXT("FinishPendingFor in a nested scope keeps the derived data deferred"), Tracker.IsDerivedDataDeferred(*Material));
+			}
+
+			Tracker.FinishPendingFor(*Material);
+			UTEST_TRUE(TEXT("Ending the nested scope did not unmark the outer one"), Tracker.IsDerivedDataDeferred(*Material));
+
+			// The replacement cache, not pending as no FAllowPendingScope is alive. No edit happened, so its key is the superseded one.
+			Material->ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+			Resource = Material->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The material still has a resource for the current feature level's shader platform"), Resource);
+			UTEST_FALSE(TEXT("The replacement cache is not pending"), Tracker.IsPending(*Resource));
+			UTEST_TRUE(TEXT("The replacement cache exists"), Resource->GetGameThreadShaderMap() != nullptr || Resource->IsCachingShaders());
+
+			Tracker.FinishPendingFor(*Material);
+			UTEST_TRUE(TEXT("The derived data stays deferred until the outer scope ends"), Tracker.IsDerivedDataDeferred(*Material));
+		}
+
+		Tracker.FinishPendingFor(*Material);
+		UTEST_FALSE(TEXT("Once the outer scope ended, FinishPendingFor updated the deferred derived data"), Tracker.IsDerivedDataDeferred(*Material));
+		UTEST_EQUAL(TEXT("Nothing is left outstanding for the material"), Tracker.GetNumPending(), NumOutstandingBefore);
+		return true;
+	};
+
+	const bool bCurrentFeatureLevel = RunVariant(false);
+	const bool bTwoFeatureLevels = RunVariant(true);
+	return bCurrentFeatureLevel && bTwoFeatureLevels;
+}
+
+// FinishPendingFor and PreSave fail a check when an owner is not finished, so a cancel or recache path that loses track of a resource is
+// reported instead of leaving stale shader maps or derived data. Each state FindUnfinishedState names must be detected, and none may remain
+// once FinishPendingFor finished the owner, or that check would fire on correct code.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheUnfinishedStateTest,
+	"System.Engine.Materials.AsyncCacheRecovery.UnfinishedStateDetection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheUnfinishedStateTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		Material->MarkAsGarbage();
+		return true;
+	}
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedMaterial(*Material);
+		Material.Reset();
+	};
+
+	// Null Expected means finished; otherwise the reported state must mention it.
+	auto ExpectState = [this, &Tracker, &Material](const TCHAR* When, const TCHAR* Expected) -> bool
+	{
+		const TCHAR* State = Tracker.FindUnfinishedState(*Material);
+		const bool bMatches = Expected ? (State && FCString::Strstr(State, Expected)) : !State;
+		if (!bMatches)
+		{
+			AddError(FString::Printf(TEXT("%s: expected %s, found '%s'."), When, Expected ? Expected : TEXT("finished"), State ? State : TEXT("finished")));
+		}
+		return bMatches;
+	};
+
+	const uint32 FeatureLevels = UMaterialInterface::GetFeatureLevelsToCompileForAllMaterials();
+	auto CancelSupersededCaches = [&Material, FeatureLevels]()
+	{
+		for (int32 FeatureLevel = 0; FeatureLevel < ERHIFeatureLevel::Num; ++FeatureLevel)
+		{
+			if ((FeatureLevels & (1u << FeatureLevel)) != 0)
+			{
+				if (FMaterialResource* Resource = Material->GetMaterialResource(GShaderPlatformForFeatureLevel[FeatureLevel]))
+				{
+					Resource->CancelSupersededPendingCache();
+				}
+			}
+		}
+	};
+
+	UTEST_TRUE(TEXT("A new material is finished"), ExpectState(TEXT("Before caching"), nullptr));
+
+	// As UMaterial::PostLoad does: pending caches, with the derived data deferred until they are done.
+	BeginPendingCache(*Material);
+	FMaterialResource* Resource = Material->GetMaterialResource(GetCachedShaderPlatform());
+	UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+	UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	UTEST_TRUE(TEXT("The derived data is deferred"), Tracker.DeferShaderMapDerivedData(*Material));
+	UTEST_TRUE(TEXT("A pending cache is detected"), ExpectState(TEXT("While pending"), TEXT("pending")));
+
+	// An edit cancels the cache; the owner caches again at the end of the edit, or when something needs it.
+	CancelPendingMaterialCachesForEdit(*Material);
+	UTEST_TRUE(TEXT("A cancelled cache is detected"), ExpectState(TEXT("After an edit cancelled the cache"), TEXT("cancelled")));
+	Tracker.FinishPendingFor(*Material);
+	UTEST_TRUE(TEXT("FinishPendingFor caches the cancelled owner again and updates its derived data"), ExpectState(TEXT("After FinishPendingFor"), nullptr));
+
+	// A superseded cache leaves only the deferred derived data, which a replacement cache keeps deferred while it runs.
+	// A fresh material, so the cache cannot find the shader map the recache above compiled and must be pending again.
+	CleanUpTrackedMaterial(*Material);
+	Material.Reset(CreateMirMaterial());
+	BeginPendingCache(*Material);
+	FMaterialResource* SupersededResource = Material->GetMaterialResource(GetCachedShaderPlatform());
+	UTEST_TRUE(TEXT("The second resource is pending"), SupersededResource && Tracker.IsPending(*SupersededResource));
+	UTEST_TRUE(TEXT("The derived data is deferred again"), Tracker.DeferShaderMapDerivedData(*Material));
+	CancelSupersededCaches();
+	UTEST_TRUE(TEXT("Deferred derived data is detected"), ExpectState(TEXT("After superseding the cache"), TEXT("deferred")));
+	{
+		FMaterialAsyncCacheTracker::FResourceCacheScope Scope(*Material);
+		UTEST_TRUE(TEXT("A replacement cache is detected"), ExpectState(TEXT("During a replacement cache"), TEXT("recached")));
+	}
+	Tracker.FinishPendingFor(*Material);
+	UTEST_TRUE(TEXT("FinishPendingFor updates the deferred derived data"), ExpectState(TEXT("After the replacement cache"), nullptr));
+	return true;
+}
+
+// Proves PreSave fails its check rather than save stale shader map derived data: with -MaterialAsyncUnfinishedSaveFatalProbe, this saves a
+// material whose cache is pending inside a replacement cache scope, where FinishPendingShaderMaps defers by design. That must stop the process
+// on the check 'PreSave: <owner> is not finished'. A marker is logged and flushed first for the external harness. Run in a dedicated process.
+// Without the parameter, or when checks are compiled out, it does nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheUnfinishedSaveFatalProbeTest,
+	"System.Engine.Materials.AsyncCacheRecovery.UnfinishedSaveFatalProbe",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheUnfinishedSaveFatalProbeTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	if (!FParse::Param(FCommandLine::Get(), TEXT("MaterialAsyncUnfinishedSaveFatalProbe")))
+	{
+		AddInfo(TEXT("Skipped: only runs with -MaterialAsyncUnfinishedSaveFatalProbe, in a dedicated process."));
+		return true;
+	}
+	if (!DO_CHECK)
+	{
+		AddInfo(TEXT("Skipped: checks are compiled out, so the save is not fatal."));
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterial> Material(CreateMirMaterial());
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedMaterial(*Material);
+		Material.Reset();
+	};
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Material, SkipReason))
+	{
+		// The harness must not mistake a skip for a pass: no marker, and an error.
+		AddError(FString::Printf(TEXT("The fatal probe cannot run: %s."), *SkipReason));
+		return false;
+	}
+
+	BeginPendingCache(*Material);
+	UTEST_TRUE(TEXT("The derived data is deferred"), Tracker.DeferShaderMapDerivedData(*Material));
+	{
+		FMaterialAsyncCacheTracker::FResourceCacheScope Scope(*Material);
+		UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Display, "MaterialAsyncUnfinishedSaveFatalProbe: saving owner=%ls expect='PreSave: %ls is not finished'",
+			*Material->GetPathName(), *Material->GetPathName());
+		GLog->Flush();
+
+		FObjectSaveContextData SaveData;
+		FObjectPreSaveContext SaveContext(SaveData);
+		Material->PreSave(SaveContext);
+	}
+
+	// Only reached when the check did not stop the process.
+	UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Error, "MaterialAsyncUnfinishedSaveFatalProbe: survived owner=%ls", *Material->GetPathName());
+	GLog->Flush();
+	AddError(TEXT("Saving an unfinished material did not stop on the production check."));
+	return false;
+}
+
+// A FResourceCacheScope of an owner without pending, cancelled or deferred state must stay inactive: otherwise every resource cache in the
+// editor would mark its owner as recaching, and derived data updates would be deferred for owners the tracker never publishes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheInactiveResourceCacheScopeTest,
+	"System.Engine.Materials.AsyncCacheRecovery.ResourceCacheScopeInactiveWithoutTrackedState",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheInactiveResourceCacheScopeTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	ON_SCOPE_EXIT
+	{
+		// Updates the derived data if the scope wrongly deferred it, so the outstanding count is back to its baseline.
+		Tracker.FinishPendingFor(*Material);
+		Material->MarkAsGarbage();
+		Material.Reset();
+	};
+
+	const int32 NumOutstandingBefore = Tracker.GetNumPending();
+	UTEST_FALSE(TEXT("The material has no pending shader maps"), Material->HasPendingShaderMaps());
+
+	{
+		FMaterialAsyncCacheTracker::FResourceCacheScope Scope(*Material);
+		UTEST_FALSE(TEXT("An inactive scope does not make derived data deferrable"), Tracker.DeferShaderMapDerivedData(*Material));
+	}
+
+	UTEST_FALSE(TEXT("The derived data is not deferred"), Tracker.IsDerivedDataDeferred(*Material));
+	UTEST_EQUAL(TEXT("Nothing is outstanding for the material"), Tracker.GetNumPending(), NumOutstandingBefore);
+
+	return true;
+}
+
+// The iteration fallback of FObjectCacheContext::GetMaterialsAffectedByMaterials must find the instances inheriting from an updated instance:
+// it filters candidates by base material, which an updated instance is not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FObjectCacheContextAffectedByInstanceIterationTest,
+	"System.Engine.Materials.ObjectCacheContext.IterationFindsDescendantsOfUpdatedInstance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FObjectCacheContextAffectedByInstanceIterationTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+
+	TStrongObjectPtr<UMaterial> Base(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
+	TStrongObjectPtr<UMaterialInstanceConstant> Parent(CreateInstance(Base.Get()));
+	TStrongObjectPtr<UMaterialInstanceConstant> Child(CreateInstance(Parent.Get()));
+	TStrongObjectPtr<UMaterialInstanceConstant> GrandChild(CreateInstance(Child.Get()));
+	TStrongObjectPtr<UMaterialInstanceConstant> Sibling(CreateInstance(Base.Get()));
+
+	ON_SCOPE_EXIT
+	{
+		Sibling->MarkAsGarbage();
+		GrandChild->MarkAsGarbage();
+		Child->MarkAsGarbage();
+		Parent->MarkAsGarbage();
+		Base->MarkAsGarbage();
+		Sibling.Reset();
+		GrandChild.Reset();
+		Child.Reset();
+		Parent.Reset();
+		Base.Reset();
+	};
+
+	UMaterialInterface* UpdatedMaterials[] = { Parent.Get() };
+	TSet<UMaterialInterface*> AffectedMaterials;
+	ObjectCacheContextImpl::GetMaterialsAffectedByMaterials_Iteration(UpdatedMaterials, AffectedMaterials);
+
+	TestTrue(TEXT("The updated instance is affected"), AffectedMaterials.Contains(Parent.Get()));
+	TestTrue(TEXT("A child of the updated instance is affected"), AffectedMaterials.Contains(Child.Get()));
+	TestTrue(TEXT("A grandchild of the updated instance is affected"), AffectedMaterials.Contains(GrandChild.Get()));
+	TestFalse(TEXT("A sibling of the updated instance is not affected"), AffectedMaterials.Contains(Sibling.Get()));
+	TestFalse(TEXT("The base material of the updated instance is not affected"), AffectedMaterials.Contains(Base.Get()));
+	TestEqual(TEXT("Only the updated instance and its descendants are affected"), AffectedMaterials.Num(), 3);
+
+	return true;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/** How a base material whose pending cache an edit cancelled caches again. */
+	enum class ERecoveryRoute : uint8
+	{
+		/** A native PostEditChangeProperty of a property that does not recompile (PhysMaterial). */
+		EditEnd,
+		/** A direct ForceRecompileForRendering, without any PostEditChangeProperty. */
+		DirectRecache,
+		/** The next ProcessReady, as the shader compiling manager tick runs it. */
+		Tick,
+	};
+
+	static const TCHAR* LexToString(ERecoveryRoute Route)
+	{
+		switch (Route)
+		{
+		case ERecoveryRoute::EditEnd:
+			return TEXT("edit end");
+		case ERecoveryRoute::DirectRecache:
+			return TEXT("direct recache");
+		default:
+			return TEXT("tick");
+		}
+	}
+
+	static bool CreateTestTextures(FAutomationTestBase& Test, UTexture2D*& OutTextureTrue, UTexture2D*& OutTextureFalse)
+	{
+		OutTextureTrue = UTexture2D::CreateTransient(1, 1);
+		OutTextureFalse = UTexture2D::CreateTransient(1, 1);
+		if (!OutTextureTrue || !OutTextureFalse)
+		{
+			Test.AddError(TEXT("The transient test textures could not be created."));
+			return false;
+		}
+		// Engine fallback textures may have invalid lighting guids. Never mutate those shared assets for a fixture.
+		OutTextureTrue->SetLightingGuid(FGuid::NewGuid());
+		OutTextureFalse->SetLightingGuid(FGuid::NewGuid());
+		return true;
+	}
+}
+
+// A pending base material cache cancelled by a graph edit (the cancellation hook MaterialEditingLibrary calls, then a swap of the parameter
+// the output reads, which leaves the shader map id unchanged) must cache the edited graph under a renewed key, whichever route caches it
+// again. Checks the actual content: the stored shader map's uniform expressions must be those of a DDC-free translation of the edited graph,
+// and the translation DDC must hold nothing new under the cancelled key. The old key either misses, where a stale recache would Put the edited
+// graph under it, or holds a translation of the original graph (seeded from another material with the same graph), which a stale recache
+// would consume. Writes to the translation DDC: only run with an isolated DDC.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheGraphSwapContentTest,
+	"System.Engine.Materials.AsyncCacheRecovery.GraphSwapRecoveryCachesEditedGraphUnderRenewedKey",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheGraphSwapContentTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	// Only the hierarchy backend counts detached modern Put requests in WaitForIdle.
+	const IConsoleVariable* UseQueue = IConsoleManager::Get().FindConsoleVariable(TEXT("DDC.UseQueue"));
+	if (UseQueue && UseQueue->GetBool())
+	{
+		AddInfo(TEXT("Skipped: the old-key absence check requires DDC.UseQueue=0 to drain detached writes."));
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](ERecoveryRoute Route, bool bSeedOldKey) -> bool
+	{
+		const FString VariantName = FString::Printf(TEXT("%s, old key %s"), LexToString(Route), bSeedOldKey ? TEXT("hit") : TEXT("miss"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *VariantName));
+
+		FGraphSwapFixture Fixture = CreateGraphSwapFixture();
+		UMaterial& Material = *Fixture.Material;
+		FString SkipReason;
+		if (!CanLeaveCachePending(Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *VariantName, *SkipReason));
+			Material.MarkAsGarbage();
+			return true;
+		}
+
+		TStrongObjectPtr<UMaterial> Seed;
+		ON_SCOPE_EXIT
+		{
+			if (Seed)
+			{
+				CleanUpTrackedMaterial(*Seed);
+				Seed.Reset();
+			}
+			CleanUpTrackedMaterial(*Fixture.Material);
+			Fixture.Material.Reset();
+		};
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		FIoHash SeededKey;
+		FStoredTranslation SeededTranslation;
+		if (bSeedOldKey)
+		{
+			// Another material with the same graph and a different state id translates graph A, which is copied under the key the tested
+			// material will look up. Its own shader map is registered under its own id, so it cannot serve the tested material from memory.
+			FGraphSwapFixture SeedFixture = CreateGraphSwapFixture();
+			Seed = SeedFixture.Material;
+			Seed->ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+			FMaterialResource* SeedResource = Seed->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The seed material has a resource"), SeedResource);
+			UTEST_FALSE(TEXT("The seed material is not pending"), Tracker.IsPending(*SeedResource));
+
+			const FIoHash SeedKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*SeedResource, BuildCurrentShaderMapId(*SeedResource));
+			FStoredTranslation SeedTranslation;
+			UTEST_TRUE(TEXT("The seed translation of graph A reached the DDC"), WaitForTranslationInDDC(SeedKey, *SeedResource, SeedTranslation));
+
+			FMaterialResource ScratchResource;
+			ScratchResource.SetMaterial(&Material, nullptr, ShaderPlatform, SeedResource->GetQualityLevel());
+			SeededKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(ScratchResource, BuildCurrentShaderMapId(ScratchResource));
+			UTEST_TRUE(TEXT("The seed and the tested material have different keys"), SeededKey != SeedKey);
+			MaterialTranslation::PutMIRTranslationToDDC(SeededKey, ScratchResource, SeedTranslation.CompilationOutput, SeedTranslation.ShaderStringParameters, SeedTranslation.Environment);
+			UTEST_TRUE(TEXT("The seeded translation is readable under the tested material's key"),
+				WaitForTranslationInDDC(SeededKey, ScratchResource, SeededTranslation));
+		}
+
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		BeginPendingCache(Material);
+
+		FMaterialResource* Resource = Material.GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material has a resource for the current feature level's shader platform"), Resource);
+		UTEST_TRUE(TEXT("The resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+
+		const FGuid PendingStateId = Material.StateId;
+		FIoHash PendingKey;
+		const FMaterialShaderMapId PendingShaderMapId = BuildCurrentShaderMapId(*Resource, &PendingKey);
+		const EMaterialQualityLevel::Type QualityLevel = Resource->GetQualityLevel();
+		UTEST_TRUE(TEXT("The pending cache began with the material's current state id"), PendingShaderMapId.BaseMaterialId == PendingStateId);
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The pending lookup is for the seeded key"), PendingKey == SeededKey);
+		}
+
+		FMaterialCompilationOutput ReferenceA;
+		if (!TranslateReference(*this, Material, nullptr, ShaderPlatform, QualityLevel, PendingShaderMapId, ReferenceA))
+		{
+			return false;
+		}
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The seeded translation is graph A's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceA.UniformExpressionSet);
+		}
+
+		UTEST_TRUE(TEXT("Reference translation and key inspection left the real resource pending before the edit"), Tracker.IsPending(*Resource));
+		Fixture.SwapToB();
+		Material.UpdateCachedExpressionData();
+		UTEST_FALSE(TEXT("The graph edit cancelled the pending cache"), Tracker.IsPending(*Resource));
+		UTEST_TRUE(TEXT("The graph edit did not renew the state id by itself"), Material.StateId == PendingStateId);
+		UTEST_TRUE(TEXT("The graph edit alone leaves the shader map id unchanged, so only a renewal can tell the graphs apart"),
+			BuildCurrentShaderMapId(*Resource) == PendingShaderMapId);
+		UTEST_TRUE(TEXT("Refreshing the edited graph does not change the translation key without identity renewal"),
+			MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, BuildCurrentShaderMapId(*Resource)) == PendingKey);
+
+		FMaterialCompilationOutput ReferenceB;
+		TRefCountPtr<FSharedShaderCompilerEnvironment> ReferenceBEnvironment;
+		if (!TranslateReference(*this, Material, nullptr, ShaderPlatform, QualityLevel, PendingShaderMapId, ReferenceB, &ReferenceBEnvironment))
+		{
+			return false;
+		}
+		UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions"), ReferenceA.UniformExpressionSet == ReferenceB.UniformExpressionSet);
+
+		switch (Route)
+		{
+		case ERecoveryRoute::EditEnd:
+		{
+			FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+			UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
+			FPropertyChangedEvent PropertyChangedEvent(PhysMaterialProperty, EPropertyChangeType::ValueSet);
+			Material.PostEditChangeProperty(PropertyChangedEvent);
+			break;
+		}
+		case ERecoveryRoute::DirectRecache:
+			Material.ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+			break;
+		case ERecoveryRoute::Tick:
+			Tracker.ProcessReady();
+			break;
+		}
+
+		Resource = Material.GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material still has a resource for the current feature level's shader platform"), Resource);
+		UTEST_FALSE(TEXT("The recovery did not leave the resource pending"), Tracker.IsPending(*Resource));
+		UTEST_TRUE(TEXT("The recovery renewed the graph identity captured by the cancelled cache"), Material.StateId != PendingStateId);
+
+		const FMaterialShaderMap* ShaderMap = FinishShaderMap(*Resource);
+		UTEST_NOT_NULL(TEXT("The recovered resource has a shader map"), ShaderMap);
+		const FMaterialShaderMapId StoredShaderMapId = ShaderMap->GetShaderMapId();
+		UTEST_TRUE(TEXT("The stored shader map uses the renewed graph identity"), StoredShaderMapId.BaseMaterialId == Material.StateId);
+		UTEST_TRUE(TEXT("The stored shader map holds the edited graph's uniform expressions"),
+			ShaderMap->GetUniformExpressionSet() == ReferenceB.UniformExpressionSet);
+		UTEST_FALSE(TEXT("The stored shader map does not hold the original graph's uniform expressions"),
+			ShaderMap->GetUniformExpressionSet() == ReferenceA.UniformExpressionSet);
+
+		const FIoHash RenewedKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*Resource, StoredShaderMapId);
+		UTEST_TRUE(TEXT("The renewed key differs from the cancelled one"), RenewedKey != PendingKey);
+		FStoredTranslation RenewedTranslation;
+		UTEST_TRUE(TEXT("The recovery stored its translation under the renewed key"), WaitForTranslationInDDC(RenewedKey, *Resource, RenewedTranslation));
+		UTEST_TRUE(TEXT("The renewed key holds the edited graph's translation"),
+			RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceB.UniformExpressionSet);
+		TestStoredTranslationMatches(*this, TEXT("The renewed key's translation is the edited graph's"), RenewedTranslation, ShaderPlatform, ReferenceB, *ReferenceBEnvironment);
+
+		// Drain all writes before checking absence: observing the new key alone does not rule out a delayed old-key Put.
+		UE::DerivedData::GetCache().WaitForIdle();
+		FStoredTranslation OldTranslation;
+		const bool bOldKeyHit = ReadTranslationFromDDC(PendingKey, *Resource, OldTranslation);
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
+			UTEST_TRUE(TEXT("The cancelled key still holds the original graph's translation"),
+				OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceA.UniformExpressionSet);
+		}
+		else
+		{
+			UTEST_FALSE(TEXT("Nothing was stored under the cancelled key"), bOldKeyHit);
+		}
+
+		UMaterialInterface* Interfaces[] = { &Material };
+		UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		return true;
+	};
+
+	bool bAllPassed = true;
+	for (const ERecoveryRoute Route : { ERecoveryRoute::EditEnd, ERecoveryRoute::DirectRecache, ERecoveryRoute::Tick })
+	{
+		bAllPassed &= RunVariant(Route, false);
+		bAllPassed &= RunVariant(Route, true);
+	}
+	return bAllPassed;
+}
+
+// A static permutation instance whose cache is pending after load defers its shader map derived data. A direct parameter update context
+// (no PostEditChangeProperty) then changes its static switch: UpdateStaticPermutation supersedes the pending cache and re-enters getters
+// before caching the replacement. The deferred update must run once the replacement exists, so the instance's Lightmass texture guids are
+// those of the new permutation's texture, not missing and not the replaced permutation's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheStaticPermutationLightmassGuidsTest,
+	"System.Engine.Materials.AsyncCacheRecovery.DirectStaticPermutationUpdateKeepsLightmassTextureGuids",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheStaticPermutationLightmassGuidsTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	UTexture2D* TextureTrue = nullptr;
+	UTexture2D* TextureFalse = nullptr;
+	if (!CreateTestTextures(*this, TextureTrue, TextureFalse))
+	{
+		return false;
+	}
+	TStrongObjectPtr<UTexture2D> KeepTextureTrue(TextureTrue);
+	TStrongObjectPtr<UTexture2D> KeepTextureFalse(TextureFalse);
+	const FGuid GuidTrue = TextureTrue->GetLightingGuid();
+	const FGuid GuidFalse = TextureFalse->GetLightingGuid();
+
+	FTextureSwitchFixture Base = CreateTextureSwitchFixture(TextureTrue, TextureFalse);
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Base.Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		CleanUpTrackedMaterial(*Base.Material);
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedInstance(*Instance);
+		Instance.Reset();
+		CleanUpTrackedMaterial(*Base.Material);
+		Base.Material.Reset();
+	};
+
+	const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+	// As a loaded instance overriding the switch to false: the permutation samples TextureFalse, and is cached pending as PostLoad does.
+	Instance->SetParentEditorOnly(Base.Material.Get(), false);
+	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), false);
+	{
+		FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+		Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+	}
+	UTEST_TRUE(TEXT("The instance has a static permutation"), Instance->bHasStaticPermutationResource != 0);
+
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	FMaterialResource* Resource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance has its own resource"), Resource);
+	UTEST_TRUE(TEXT("The instance's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	UTEST_TRUE(TEXT("The instance's derived data is deferred, as PostLoad does"), Tracker.DeferShaderMapDerivedData(*Instance));
+
+	{
+		FMaterialInstanceParameterUpdateContext UpdateContext(Instance.Get());
+		UpdateContext.SetParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), MakeSwitchValue(*Base.Switch, true));
+	}
+
+	Resource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance still has its own resource"), Resource);
+	UTEST_FALSE(TEXT("The replacement is not pending"), Tracker.IsPending(*Resource));
+	UTEST_NOT_NULL(TEXT("The replacement has a shader map"), FinishShaderMap(*Resource));
+
+	UMaterialInterface* Interfaces[] = { Instance.Get(), Base.Material.Get() };
+	UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	UTEST_FALSE(TEXT("The instance's derived data is no longer deferred"), Tracker.IsDerivedDataDeferred(*Instance));
+
+	TArray<UTexture*> UsedTextures;
+	Instance->GetUsedTextures(UsedTextures, TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform>());
+	UTEST_TRUE(TEXT("The updated permutation samples the switch's true texture"), UsedTextures.Contains(TextureTrue));
+	UTEST_FALSE(TEXT("The updated permutation does not sample the replaced permutation's texture"), UsedTextures.Contains(TextureFalse));
+
+	int32 NumGuidTrue = 0;
+	int32 NumGuidFalse = 0;
+	GetInstanceOnlyTextureGuidCounts(*Instance, GuidTrue, GuidFalse, NumGuidTrue, NumGuidFalse);
+	UTEST_TRUE(TEXT("The instance's Lightmass texture guids include the updated permutation's texture"), NumGuidTrue > 0);
+	UTEST_EQUAL(TEXT("The instance's Lightmass texture guids do not include the replaced permutation's texture"), NumGuidFalse, 0);
+
+	return true;
+}
+
+// An edit of its base cancels a static permutation instance's pending cache, then the instance is reparented back and forth between two bases
+// (MaterialEditingLibrary's SetMaterialInstanceParent), with an edit of the other base in between. Recovery must terminate, cache the instance
+// under its final base's current identity with the final permutation's Lightmass texture guids, and renew the base whose edit was captured.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheReparentAfterCancelTest,
+	"System.Engine.Materials.AsyncCacheRecovery.RepeatedReparentAfterBaseEditTerminatesWithFinalBaseIdentity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheReparentAfterCancelTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	UTexture2D* TextureTrue = nullptr;
+	UTexture2D* TextureFalse = nullptr;
+	if (!CreateTestTextures(*this, TextureTrue, TextureFalse))
+	{
+		return false;
+	}
+	TStrongObjectPtr<UTexture2D> KeepTextureTrue(TextureTrue);
+	TStrongObjectPtr<UTexture2D> KeepTextureFalse(TextureFalse);
+
+	FTextureSwitchFixture BaseA = CreateTextureSwitchFixture(TextureTrue, TextureFalse);
+	FTextureSwitchFixture BaseB = CreateTextureSwitchFixture(TextureTrue, TextureFalse);
+	FString SkipReason;
+	if (!CanLeaveCachePending(*BaseA.Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		CleanUpTrackedMaterial(*BaseA.Material);
+		CleanUpTrackedMaterial(*BaseB.Material);
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedInstance(*Instance);
+		Instance.Reset();
+		CleanUpTrackedMaterial(*BaseA.Material);
+		CleanUpTrackedMaterial(*BaseB.Material);
+		BaseA.Material.Reset();
+		BaseB.Material.Reset();
+	};
+
+	const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+	Instance->SetParentEditorOnly(BaseA.Material.Get(), false);
+	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TextureSwitchName), true);
+	{
+		FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+		Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+	}
+
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	FMaterialResource* Resource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance has its own resource"), Resource);
+	UTEST_TRUE(TEXT("The instance's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	UTEST_TRUE(TEXT("The instance's derived data is deferred, as PostLoad does"), Tracker.DeferShaderMapDerivedData(*Instance));
+
+	const FGuid BaseAStateId = BaseA.Material->StateId;
+
+	CancelPendingMaterialCachesForEdit(*BaseA.Material);
+	UTEST_FALSE(TEXT("The base edit cancelled the instance's pending cache"), Tracker.IsPending(*Resource));
+
+	{
+		FMaterialUpdateContext UpdateContext;
+		Instance->SetParentEditorOnly(BaseB.Material.Get());
+	}
+	// Nothing reads BaseB pending anymore: this edit must not leave a cancellation that never recaches.
+	CancelPendingMaterialCachesForEdit(*BaseB.Material);
+	{
+		FMaterialUpdateContext UpdateContext;
+		Instance->SetParentEditorOnly(BaseA.Material.Get());
+	}
+	{
+		FMaterialUpdateContext UpdateContext;
+		Instance->SetParentEditorOnly(BaseB.Material.Get());
+	}
+
+	UMaterialInterface* Interfaces[] = { Instance.Get(), BaseA.Material.Get(), BaseB.Material.Get() };
+	UTEST_TRUE(TEXT("Recovery terminates: the tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	UTEST_TRUE(TEXT("The instance ends on the second base"), Instance->Parent == BaseB.Material.Get());
+
+	Resource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance still has its own resource"), Resource);
+	UTEST_FALSE(TEXT("The instance's resource is not pending"), Tracker.IsPending(*Resource));
+	const FMaterialShaderMap* ShaderMap = FinishShaderMap(*Resource);
+	UTEST_NOT_NULL(TEXT("The instance's resource has a shader map"), ShaderMap);
+	UTEST_TRUE(TEXT("The instance's stored shader map uses its final base's current identity"),
+		ShaderMap->GetShaderMapId().BaseMaterialId == BaseB.Material->StateId);
+	UTEST_TRUE(TEXT("The base whose edit cancelled the instance's cache got a new identity"), BaseA.Material->StateId != BaseAStateId);
+	UTEST_FALSE(TEXT("The instance's derived data is no longer deferred"), Tracker.IsDerivedDataDeferred(*Instance));
+
+	int32 NumGuidTrue = 0;
+	int32 NumGuidFalse = 0;
+	GetInstanceOnlyTextureGuidCounts(*Instance, TextureTrue->GetLightingGuid(), TextureFalse->GetLightingGuid(), NumGuidTrue, NumGuidFalse);
+	UTEST_TRUE(TEXT("The instance's Lightmass texture guids include its permutation's texture"), NumGuidTrue > 0);
+	UTEST_EQUAL(TEXT("The instance's Lightmass texture guids do not include the other texture"), NumGuidFalse, 0);
+
+	return true;
+}
+
+// A completed static permutation instance keeps its shader map while its base's pending cache is cancelled by a graph edit and recovered
+// under a renewed base identity (renewal does not recompile completed instances). The explicit recompile MaterialEditingLibrary's
+// RecompileMaterial does (an update context around PreEditChange/PostEditChange of the base) must then cache the instance under the base's
+// current identity with the edited graph's content.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheCompletedInstanceRecompileTest,
+	"System.Engine.Materials.AsyncCacheRecovery.ExplicitRecompilePropagatesRecoveredBaseToCompletedInstance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheCompletedInstanceRecompileTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FGraphSwapFixture Base = CreateGraphSwapFixture();
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Base.Material, SkipReason))
+	{
+		AddInfo(FString::Printf(TEXT("Skipped: %s."), *SkipReason));
+		Base.Material->MarkAsGarbage();
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	TStrongObjectPtr<UMaterialInstanceConstant> Instance(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+	ON_SCOPE_EXIT
+	{
+		CleanUpTrackedInstance(*Instance);
+		Instance.Reset();
+		CleanUpTrackedMaterial(*Base.Material);
+		Base.Material.Reset();
+	};
+
+	const int32 NumOutstandingBefore = Tracker.GetNumPending();
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+
+	// The completed instance, cached without a FAllowPendingScope.
+	Instance->SetParentEditorOnly(Base.Material.Get(), false);
+	Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(GraphSwitchName), true);
+	Instance->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+	UTEST_TRUE(TEXT("The instance has a static permutation"), Instance->bHasStaticPermutationResource != 0);
+	FMaterialResource* InstanceResource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance has its own resource"), InstanceResource);
+	UTEST_FALSE(TEXT("The instance is not pending"), Tracker.IsPending(*InstanceResource));
+	const FMaterialShaderMap* InstanceShaderMap = FinishShaderMap(*InstanceResource);
+	UTEST_NOT_NULL(TEXT("The completed instance has a shader map"), InstanceShaderMap);
+	const FGuid OriginalStateId = Base.Material->StateId;
+	UTEST_TRUE(TEXT("The completed instance uses the base's original identity"), InstanceShaderMap->GetShaderMapId().BaseMaterialId == OriginalStateId);
+
+	FMaterialCompilationOutput ReferenceA;
+	if (!TranslateReference(*this, *Base.Material, Instance.Get(), ShaderPlatform, InstanceResource->GetQualityLevel(), InstanceShaderMap->GetShaderMapId(), ReferenceA))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The completed instance holds the original graph's uniform expressions"), InstanceShaderMap->GetUniformExpressionSet() == ReferenceA.UniformExpressionSet);
+
+	// The base is pending after load, then edited and recovered at the end of a native edit.
+	BeginPendingCache(*Base.Material);
+	FMaterialResource* BaseResource = Base.Material->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The base has a resource"), BaseResource);
+	UTEST_TRUE(TEXT("The base's resource is pending on its translation lookup"), Tracker.IsPending(*BaseResource));
+
+	Base.SwapToB();
+	FProperty* PhysMaterialProperty = FindFProperty<FProperty>(UMaterial::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterial, PhysMaterial));
+	UTEST_NOT_NULL(TEXT("UMaterial has a PhysMaterial property"), PhysMaterialProperty);
+	FPropertyChangedEvent PropertyChangedEvent(PhysMaterialProperty, EPropertyChangeType::ValueSet);
+	Base.Material->PostEditChangeProperty(PropertyChangedEvent);
+	UTEST_TRUE(TEXT("The base's recovery renewed its identity"), Base.Material->StateId != OriginalStateId);
+
+	// As UMaterialEditingLibrary::RecompileMaterial.
+	{
+		FMaterialUpdateContext UpdateContext;
+		UpdateContext.AddMaterial(Base.Material.Get());
+		Base.Material->PreEditChange(nullptr);
+		Base.Material->PostEditChange();
+	}
+
+	InstanceResource = Instance->GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The instance still has its own resource"), InstanceResource);
+	UTEST_FALSE(TEXT("The recompiled instance is not pending"), Tracker.IsPending(*InstanceResource));
+	InstanceShaderMap = FinishShaderMap(*InstanceResource);
+	UTEST_NOT_NULL(TEXT("The recompiled instance has a shader map"), InstanceShaderMap);
+	UTEST_TRUE(TEXT("The recompiled instance uses the base's current identity"),
+		InstanceShaderMap->GetShaderMapId().BaseMaterialId == Base.Material->StateId);
+
+	FMaterialCompilationOutput ReferenceB;
+	if (!TranslateReference(*this, *Base.Material, Instance.Get(), ShaderPlatform, InstanceResource->GetQualityLevel(), InstanceShaderMap->GetShaderMapId(), ReferenceB))
+	{
+		return false;
+	}
+	UTEST_FALSE(TEXT("The edited graph translates to different uniform expressions for the instance"), ReferenceA.UniformExpressionSet == ReferenceB.UniformExpressionSet);
+	UTEST_TRUE(TEXT("The recompiled instance holds the edited graph's uniform expressions"), InstanceShaderMap->GetUniformExpressionSet() == ReferenceB.UniformExpressionSet);
+
+	UMaterialInterface* Interfaces[] = { Instance.Get(), Base.Material.Get() };
+	UTEST_TRUE(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+	return true;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	static const FName InheritedSwitchName(TEXT("MaterialAsyncCacheInheritedSwitch"));
+	static const FName ChildOwnSwitchName(TEXT("MaterialAsyncCacheChildOwnSwitch"));
+
+	/**
+	 * A MIR base material whose emissive output is ChildOwnSwitch, both inputs of which are InheritedSwitch, which reads ParamA when true and
+	 * ParamB when false (its default). Overriding ChildOwnSwitch gives an instance its own static permutation without changing what it renders,
+	 * so an instance overriding only ChildOwnSwitch translates differently depending on the InheritedSwitch value it inherits from its parent.
+	 */
+	struct FInheritedSwitchFixture
+	{
+		TStrongObjectPtr<UMaterial> Material;
+	};
+
+	static FInheritedSwitchFixture CreateInheritedSwitchFixture()
+	{
+		FInheritedSwitchFixture Fixture;
+		Fixture.Material.Reset(CreateMirMaterial());
+		UMaterial& Material = *Fixture.Material;
+
+		UMaterialExpressionScalarParameter* ParamA = AddExpression<UMaterialExpressionScalarParameter>(Material);
+		ParamA->ParameterName = TEXT("MaterialAsyncCacheInheritedA");
+		ParamA->DefaultValue = 0.25f;
+		ParamA->UpdateParameterGuid(true, false);
+
+		UMaterialExpressionScalarParameter* ParamB = AddExpression<UMaterialExpressionScalarParameter>(Material);
+		ParamB->ParameterName = TEXT("MaterialAsyncCacheInheritedB");
+		ParamB->DefaultValue = 0.75f;
+		ParamB->UpdateParameterGuid(true, false);
+
+		UMaterialExpressionStaticSwitchParameter* InheritedSwitch = AddExpression<UMaterialExpressionStaticSwitchParameter>(Material);
+		InheritedSwitch->ParameterName = InheritedSwitchName;
+		InheritedSwitch->UpdateParameterGuid(true, false);
+		InheritedSwitch->A.Connect(0, ParamA);
+		InheritedSwitch->B.Connect(0, ParamB);
+
+		UMaterialExpressionStaticSwitchParameter* ChildOwnSwitch = AddExpression<UMaterialExpressionStaticSwitchParameter>(Material);
+		ChildOwnSwitch->ParameterName = ChildOwnSwitchName;
+		ChildOwnSwitch->UpdateParameterGuid(true, false);
+		ChildOwnSwitch->A.Connect(0, InheritedSwitch);
+		ChildOwnSwitch->B.Connect(0, InheritedSwitch);
+
+		Material.GetEditorOnlyData()->EmissiveColor.Connect(0, ChildOwnSwitch);
+		// Compiles the base synchronously, so only the child instance below is ever pending.
+		Material.PostEditChange();
+		return Fixture;
+	}
+
+	/**
+	 * Parent overrides InheritedSwitch to false, Child (of Parent) overrides only ChildOwnSwitch, so it owns its static permutation resources
+	 * and inherits InheritedSwitch. Neither caches here.
+	 */
+	static void SetUpInheritingChain(UMaterial& Base, UMaterialInstanceConstant& Parent, UMaterialInstanceConstant& Child)
+	{
+		Parent.SetParentEditorOnly(&Base, false);
+		Parent.SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		Child.SetParentEditorOnly(&Parent, false);
+		Child.SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+	}
+}
+
+// A parent instance's direct UpdateStaticPermutation with an external update context (no PostEditChangeProperty, no setter notification)
+// changes a static switch that a child instance with its own static permutation inherits while the child's cache is pending after load.
+// The child's pending cache was begun under the child's old shader map id (the inherited switch is part of it), so it must be cancelled
+// before the parent's parameters change: a getter finishing the child before the context ends (and recompiles it) must cache it under its
+// renewed id with the new permutation's translation, store nothing under the old key when it missed, and not consume what the old key held
+// when it hit. The same-value variant changes the parent's parameters first (SetPermutationParameters, which notifies nothing) and then
+// forces the update with unchanged parameters. Post-update checks are non-fatal so DDC content is reported whatever the cancellation did.
+// Writes to the translation DDC: only run with an isolated DDC.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheInheritedStaticPermutationTest,
+	"System.Engine.Materials.AsyncCacheRecovery.ParentStaticPermutationUpdateCancelsInheritingChildPendingCache",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheInheritedStaticPermutationTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	// Only the hierarchy backend counts detached modern Put requests in WaitForIdle.
+	const IConsoleVariable* UseQueue = IConsoleManager::Get().FindConsoleVariable(TEXT("DDC.UseQueue"));
+	if (UseQueue && UseQueue->GetBool())
+	{
+		AddInfo(TEXT("Skipped: the old-key absence check requires DDC.UseQueue=0 to drain detached writes."));
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bForceSameValue, bool bSeedOldKey) -> bool
+	{
+		const FString VariantName = FString::Printf(TEXT("%s, old key %s"),
+			bForceSameValue ? TEXT("forced same-value update") : TEXT("changed-value update"), bSeedOldKey ? TEXT("hit") : TEXT("miss"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *VariantName));
+
+		FInheritedSwitchFixture Base = CreateInheritedSwitchFixture();
+		FString SkipReason;
+		if (!CanLeaveCachePending(*Base.Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *VariantName, *SkipReason));
+			CleanUpTrackedMaterial(*Base.Material);
+			return true;
+		}
+
+		TStrongObjectPtr<UMaterialInstanceConstant> Parent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> Child(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		FInheritedSwitchFixture SeedBase;
+		TStrongObjectPtr<UMaterialInstanceConstant> SeedParent;
+		TStrongObjectPtr<UMaterialInstanceConstant> SeedChild;
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedInstance(*Child);
+			Child.Reset();
+			CleanUpTrackedInstance(*Parent);
+			Parent.Reset();
+			if (SeedChild)
+			{
+				CleanUpTrackedInstance(*SeedChild);
+				SeedChild.Reset();
+			}
+			if (SeedParent)
+			{
+				CleanUpTrackedInstance(*SeedParent);
+				SeedParent.Reset();
+			}
+			if (SeedBase.Material)
+			{
+				CleanUpTrackedMaterial(*SeedBase.Material);
+				SeedBase.Material.Reset();
+			}
+			CleanUpTrackedMaterial(*Base.Material);
+			Base.Material.Reset();
+		};
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		SetUpInheritingChain(*Base.Material, *Parent, *Child);
+
+		// The completed parent, cached without a FAllowPendingScope.
+		Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		UTEST_TRUE(TEXT("The parent has a static permutation"), Parent->bHasStaticPermutationResource != 0);
+		FMaterialResource* ParentResource = Parent->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The parent has its own resource"), ParentResource);
+		UTEST_FALSE(TEXT("The parent is not pending"), Tracker.IsPending(*ParentResource));
+		UTEST_NOT_NULL(TEXT("The parent has a shader map"), FinishShaderMap(*ParentResource));
+
+		// Match InitStaticPermutation's inherited base properties before predicting its lookup key, without starting the lookup.
+		Child->UpdateOverridableBaseProperties();
+		// The key the child's cache will look up, computed through an untracked resource before the child caches.
+		FMaterialResource ScratchResource;
+		ScratchResource.SetMaterial(Base.Material.Get(), Child.Get(), ShaderPlatform, ParentResource->GetQualityLevel());
+		FIoHash ExpectedOldKey;
+		const FMaterialShaderMapId ExpectedOldShaderMapId = BuildCurrentShaderMapId(ScratchResource, &ExpectedOldKey);
+
+		FStoredTranslation SeededTranslation;
+		if (bSeedOldKey)
+		{
+			// The same chain on another base (a different state id, so a different shader map id than the tested child's: its shader map
+			// cannot serve the tested child from memory) translates the old permutation, copied under the tested child's old key.
+			SeedBase = CreateInheritedSwitchFixture();
+			SeedParent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			SeedChild.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			SetUpInheritingChain(*SeedBase.Material, *SeedParent, *SeedChild);
+			SeedParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+			SeedChild->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+			FMaterialResource* SeedResource = SeedChild->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The seed child has its own resource"), SeedResource);
+			UTEST_FALSE(TEXT("The seed child is not pending"), Tracker.IsPending(*SeedResource));
+			UTEST_NOT_NULL(TEXT("The seed child has a shader map"), FinishShaderMap(*SeedResource));
+
+			FIoHash SeedKey;
+			const FMaterialShaderMapId SeedShaderMapId = BuildCurrentShaderMapId(*SeedResource, &SeedKey);
+			UTEST_FALSE(TEXT("The seed child's shader map id differs from the tested child's"), SeedShaderMapId == ExpectedOldShaderMapId);
+			UTEST_TRUE(TEXT("The seed and the tested child have different keys"), SeedKey != ExpectedOldKey);
+			FStoredTranslation SeedTranslation;
+			UTEST_TRUE(TEXT("The seed translation of the old permutation reached the DDC"), WaitForTranslationInDDC(SeedKey, *SeedResource, SeedTranslation));
+
+			MaterialTranslation::PutMIRTranslationToDDC(ExpectedOldKey, ScratchResource, SeedTranslation.CompilationOutput, SeedTranslation.ShaderStringParameters, SeedTranslation.Environment);
+			UTEST_TRUE(TEXT("The seeded translation is readable under the tested child's old key"),
+				WaitForTranslationInDDC(ExpectedOldKey, ScratchResource, SeededTranslation));
+		}
+		else
+		{
+			FStoredTranslation Unexpected;
+			UTEST_FALSE(TEXT("The tested child's old key is genuinely unseeded"), ReadTranslationFromDDC(ExpectedOldKey, ScratchResource, Unexpected));
+		}
+
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		// As the child's PostLoad: its cache stays pending on its translation lookup.
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		UTEST_TRUE(TEXT("The child has its own static permutation"), Child->bHasStaticPermutationResource != 0);
+		FMaterialResource* ChildResource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child has its own resource"), ChildResource);
+		UTEST_TRUE(TEXT("The child's resource is pending on its translation lookup"), Tracker.IsPending(*ChildResource));
+
+		FIoHash OldKey;
+		const FMaterialShaderMapId OldShaderMapId = BuildCurrentShaderMapId(*ChildResource, &OldKey);
+		const EMaterialQualityLevel::Type QualityLevel = ChildResource->GetQualityLevel();
+		UTEST_TRUE(TEXT("The pending cache began with the expected old shader map id"), OldShaderMapId == ExpectedOldShaderMapId);
+		UTEST_TRUE(TEXT("The pending lookup is for the expected old key"), OldKey == ExpectedOldKey);
+
+		FMaterialCompilationOutput ReferenceOld;
+		if (!TranslateReference(*this, *Base.Material, Child.Get(), ShaderPlatform, QualityLevel, OldShaderMapId, ReferenceOld))
+		{
+			return false;
+		}
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+
+		FStaticParameterSet NewParameters = Parent->GetStaticParameters();
+		FStaticSwitchParameter* InheritedSwitchParameter = NewParameters.StaticSwitchParameters.FindByPredicate([](const FStaticSwitchParameter& Parameter)
+		{
+			return Parameter.ParameterInfo.Name == InheritedSwitchName;
+		});
+		UTEST_NOT_NULL(TEXT("The parent overrides the inherited switch"), InheritedSwitchParameter);
+		UTEST_TRUE(TEXT("The parent's override is false before the update"), InheritedSwitchParameter->bOverride && !InheritedSwitchParameter->Value);
+		InheritedSwitchParameter->Value = true;
+
+		FMaterialShaderMapId NewShaderMapId;
+		FIoHash NewKey;
+		FMaterialCompilationOutput ReferenceNew;
+		TRefCountPtr<FSharedShaderCompilerEnvironment> ReferenceNewEnvironment;
+		{
+			FMaterialUpdateContext UpdateContext;
+			FMaterialInstanceBasePropertyOverrides Overrides = Parent->BasePropertyOverrides;
+			if (bForceSameValue)
+			{
+				// Changes the parameters without notifying anything, so the forced update below sees the same values.
+				Parent->SetPermutationParameters(NewParameters, Overrides);
+			}
+
+			// Mandatory: nothing (key inspection, reference translation, the setter above) finished the child's cache before the update.
+			UTEST_TRUE(TEXT("The child's resource is still pending immediately before the parent's update"), Tracker.IsPending(*ChildResource));
+			if (bForceSameValue)
+			{
+				Parent->UpdateStaticPermutation(Parent->GetStaticParameters(), Overrides, true, &UpdateContext);
+			}
+			else
+			{
+				Parent->UpdateStaticPermutation(NewParameters, &UpdateContext);
+			}
+
+			NewShaderMapId = BuildCurrentShaderMapId(*ChildResource, &NewKey);
+			TestFalse(TEXT("The parent's update changed the child's live shader map id"), NewShaderMapId == OldShaderMapId);
+			TestTrue(TEXT("The parent's update changed the child's live key"), NewKey != OldKey);
+			TestFalse(TEXT("The parent's update cancelled the child's pending cache"), Tracker.IsPending(*ChildResource));
+
+			// Untracked: leaves the child's cache as the update left it.
+			if (!TranslateReference(*this, *Base.Material, Child.Get(), ShaderPlatform, QualityLevel, NewShaderMapId, ReferenceNew, &ReferenceNewEnvironment))
+			{
+				return false;
+			}
+			UTEST_FALSE(TEXT("The inherited switch change translates to different uniform expressions"),
+				ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+
+			// As a getter reading the child before the context ends and recompiles the inheriting instances.
+			TArray<UTexture*> UsedTextures;
+			Child->GetUsedTextures(UsedTextures, TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform>());
+
+			FMaterialResource* FinishedResource = Child->GetMaterialResource(ShaderPlatform);
+			TestNotNull(TEXT("The child still has its own resource when the getter returns"), FinishedResource);
+			if (FinishedResource)
+			{
+				TestFalse(TEXT("The getter left nothing pending for the child"), Tracker.IsPending(*FinishedResource));
+				// Checked before the context ends: it recompiles the child, which can release this shader map.
+				const FMaterialShaderMap* FinishedShaderMap = FinishShaderMap(*FinishedResource);
+				TestNotNull(TEXT("The child has a shader map when the getter returns"), FinishedShaderMap);
+				if (FinishedShaderMap)
+				{
+					// The one a stale finish would have produced, before the context recompiles the child.
+					const FMaterialShaderMapId FinishedShaderMapId = FinishedShaderMap->GetShaderMapId();
+					TestTrue(TEXT("The child's getter-time shader map uses its renewed shader map id"), FinishedShaderMapId == NewShaderMapId);
+					TestFalse(TEXT("The child's getter-time shader map does not use the cancelled shader map id"), FinishedShaderMapId == OldShaderMapId);
+					TestTrue(TEXT("The child's getter-time shader map holds the new permutation's uniform expressions"),
+						FinishedShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+					TestFalse(TEXT("The child's getter-time shader map does not hold the old permutation's uniform expressions"),
+						FinishedShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+				}
+			}
+		}
+
+		FMaterialResource* FinalResource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child still has its own resource"), FinalResource);
+		const FMaterialShaderMap* FinalShaderMap = FinishShaderMap(*FinalResource);
+		UTEST_NOT_NULL(TEXT("The child has a final shader map"), FinalShaderMap);
+		TestTrue(TEXT("The child's final shader map uses its renewed shader map id"), FinalShaderMap->GetShaderMapId() == NewShaderMapId);
+
+		// Drain all writes before checking the old key: observing the new key alone does not rule out a delayed old-key Put.
+		UE::DerivedData::GetCache().WaitForIdle();
+		FStoredTranslation OldTranslation;
+		const bool bOldKeyHit = ReadTranslationFromDDC(OldKey, *FinalResource, OldTranslation);
+		if (bSeedOldKey)
+		{
+			TestTrue(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
+			TestTrue(TEXT("The cancelled key still holds the old permutation's translation"),
+				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+		else
+		{
+			TestFalse(TEXT("Nothing was stored under the cancelled key"), bOldKeyHit);
+			if (bOldKeyHit)
+			{
+				TestFalse(TEXT("The cancelled key does not hold the new permutation's translation"),
+					OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			}
+		}
+
+		FStoredTranslation RenewedTranslation;
+		const bool bRenewedKeyHit = WaitForTranslationInDDC(NewKey, *FinalResource, RenewedTranslation);
+		TestTrue(TEXT("The new permutation's translation is stored under the renewed key"), bRenewedKeyHit);
+		TestTrue(TEXT("The renewed key holds the new permutation's translation"),
+			bRenewedKeyHit && RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+		if (bRenewedKeyHit)
+		{
+			TestStoredTranslationMatches(*this, TEXT("The renewed key's translation is the new permutation's"), RenewedTranslation, ShaderPlatform, ReferenceNew, *ReferenceNewEnvironment);
+		}
+
+		UMaterialInterface* Interfaces[] = { Child.Get(), Parent.Get(), Base.Material.Get() };
+		TestTrue(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		return true;
+	};
+
+	// The return values only report fatal fixture failures; non-fatal checks are recorded on the test.
+	bool bAllRan = true;
+	for (const bool bForceSameValue : { false, true })
+	{
+		bAllRan &= RunVariant(bForceSameValue, false);
+		bAllRan &= RunVariant(bForceSameValue, true);
+	}
+	return bAllRan;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/** The InheritedSwitch value the static parameters of Interface resolve to through its current parent chain. Reads no resource. */
+	static bool GetResolvedInheritedSwitch(UMaterialInterface& Interface, bool& OutValue)
+	{
+		FStaticParameterSet StaticParameters;
+		Interface.GetStaticParameterValues(StaticParameters);
+		const FStaticSwitchParameter* Switch = StaticParameters.StaticSwitchParameters.FindByPredicate([](const FStaticSwitchParameter& Parameter)
+		{
+			return Parameter.ParameterInfo.Name == InheritedSwitchName;
+		});
+		if (!Switch)
+		{
+			return false;
+		}
+		OutValue = Switch->Value;
+		return true;
+	}
+}
+
+// A static permutation instance whose cache is pending after load is reparented directly, with no Modify, PreEditChange, manual
+// cancellation or recache before: either the instance itself (SetParentEditorOnly without recaching shaders, which only reinitializes
+// its resources) or an ancestor it inherits through (SetParentEditorOnly recaching the ancestor's shaders, inside the empty update context
+// MaterialEditingLibrary's SetMaterialInstanceParent uses). The new parent overrides the inherited static switch to true where the old one
+// overrides it to false, on the same base or on another one. The pending cache was begun under the old shader map id, so the reparent must
+// cancel it before the parent changes: recovery (a getter, or the tracker on tick) must cache the instance under its new id and base with
+// the new permutation's translation, store nothing under the old key when it missed, and not consume what the old key held when it hit.
+// Post-reparent checks are non-fatal so DDC content is reported whatever the cancellation did.
+// Writes to the translation DDC: only run with an isolated DDC.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialAsyncCacheDirectReparentTest,
+	"System.Engine.Materials.AsyncCacheRecovery.DirectReparentCancelsPendingStaticPermutationCaches",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialAsyncCacheDirectReparentTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	// Only the hierarchy backend counts detached modern Put requests in WaitForIdle.
+	const IConsoleVariable* UseQueue = IConsoleManager::Get().FindConsoleVariable(TEXT("DDC.UseQueue"));
+	if (UseQueue && UseQueue->GetBool())
+	{
+		AddInfo(TEXT("Skipped: the old-key absence check requires DDC.UseQueue=0 to drain detached writes."));
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bReparentAncestor, bool bCrossBase, bool bSeedOldKey, bool bTickRecovery) -> bool
+	{
+		const FString VariantName = FString::Printf(TEXT("%s, %s, old key %s, %s recovery"),
+			bReparentAncestor ? TEXT("ancestor reparent recaching shaders") : TEXT("instance reparent without recaching shaders"),
+			bCrossBase ? TEXT("cross-base") : TEXT("same-base"), bSeedOldKey ? TEXT("hit") : TEXT("miss"),
+			bTickRecovery ? TEXT("tick") : TEXT("getter-time"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *VariantName));
+
+		FInheritedSwitchFixture OldBase = CreateInheritedSwitchFixture();
+		FString SkipReason;
+		if (!CanLeaveCachePending(*OldBase.Material, SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *VariantName, *SkipReason));
+			CleanUpTrackedMaterial(*OldBase.Material);
+			return true;
+		}
+
+		FInheritedSwitchFixture OtherBase;
+		if (bCrossBase)
+		{
+			OtherBase = CreateInheritedSwitchFixture();
+		}
+		UMaterial* NewBase = bCrossBase ? OtherBase.Material.Get() : OldBase.Material.Get();
+
+		TStrongObjectPtr<UMaterialInstanceConstant> OldParent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> NewParent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> Middle;
+		TStrongObjectPtr<UMaterialInstanceConstant> Child(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		FInheritedSwitchFixture SeedBase;
+		TStrongObjectPtr<UMaterialInstanceConstant> SeedParent;
+		TStrongObjectPtr<UMaterialInstanceConstant> SeedChild;
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedInstance(*Child);
+			Child.Reset();
+			if (Middle)
+			{
+				CleanUpTrackedInstance(*Middle);
+				Middle.Reset();
+			}
+			CleanUpTrackedInstance(*NewParent);
+			NewParent.Reset();
+			CleanUpTrackedInstance(*OldParent);
+			OldParent.Reset();
+			if (SeedChild)
+			{
+				CleanUpTrackedInstance(*SeedChild);
+				SeedChild.Reset();
+			}
+			if (SeedParent)
+			{
+				CleanUpTrackedInstance(*SeedParent);
+				SeedParent.Reset();
+			}
+			if (SeedBase.Material)
+			{
+				CleanUpTrackedMaterial(*SeedBase.Material);
+				SeedBase.Material.Reset();
+			}
+			if (OtherBase.Material)
+			{
+				CleanUpTrackedMaterial(*OtherBase.Material);
+				OtherBase.Material.Reset();
+			}
+			CleanUpTrackedMaterial(*OldBase.Material);
+			OldBase.Material.Reset();
+		};
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+
+		// The completed parents, cached without a FAllowPendingScope: the old one resolves the inherited switch to false, the new one to true.
+		OldParent->SetParentEditorOnly(OldBase.Material.Get(), false);
+		OldParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		OldParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		NewParent->SetParentEditorOnly(NewBase, false);
+		NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		for (UMaterialInstanceConstant* CompletedParent : { OldParent.Get(), NewParent.Get() })
+		{
+			UTEST_TRUE(TEXT("The parent has a static permutation"), CompletedParent->bHasStaticPermutationResource != 0);
+			FMaterialResource* CompletedResource = CompletedParent->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The parent has its own resource"), CompletedResource);
+			UTEST_FALSE(TEXT("The parent is not pending"), Tracker.IsPending(*CompletedResource));
+			UTEST_NOT_NULL(TEXT("The parent has a shader map"), FinishShaderMap(*CompletedResource));
+		}
+		bool bNewParentValue = false;
+		UTEST_TRUE(TEXT("The new parent resolves the inherited switch"), GetResolvedInheritedSwitch(*NewParent, bNewParentValue));
+		UTEST_TRUE(TEXT("The new parent resolves the inherited switch to true"), bNewParentValue);
+
+		// The reparented instance: the child itself, or a middle instance without overrides between the child and its parent.
+		UMaterialInstanceConstant* ChildParent = OldParent.Get();
+		if (bReparentAncestor)
+		{
+			Middle.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			Middle->SetParentEditorOnly(OldParent.Get(), false);
+			ChildParent = Middle.Get();
+		}
+		UMaterialInstanceConstant* const Reparented = bReparentAncestor ? Middle.Get() : Child.Get();
+		Child->SetParentEditorOnly(ChildParent, false);
+		Child->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+
+		bool bOldInheritedValue = true;
+		UTEST_TRUE(TEXT("The child resolves the inherited switch through its old chain"), GetResolvedInheritedSwitch(*Child, bOldInheritedValue));
+		UTEST_FALSE(TEXT("The child's old chain resolves the inherited switch to false"), bOldInheritedValue);
+
+		// Match InitStaticPermutation's inherited base properties, parents first, before predicting its lookup key, without starting the lookup.
+		if (Middle)
+		{
+			Middle->UpdateOverridableBaseProperties();
+		}
+		Child->UpdateOverridableBaseProperties();
+		const EMaterialQualityLevel::Type ParentQualityLevel = OldParent->GetMaterialResource(ShaderPlatform)->GetQualityLevel();
+		FMaterialResource ScratchResource;
+		ScratchResource.SetMaterial(OldBase.Material.Get(), Child.Get(), ShaderPlatform, ParentQualityLevel);
+		FIoHash ExpectedOldKey;
+		const FMaterialShaderMapId ExpectedOldShaderMapId = BuildCurrentShaderMapId(ScratchResource, &ExpectedOldKey);
+
+		FStoredTranslation SeededTranslation;
+		if (bSeedOldKey)
+		{
+			// The same old permutation on another base (a different state id: its shader map cannot serve the tested child from memory),
+			// copied under the tested child's old key.
+			SeedBase = CreateInheritedSwitchFixture();
+			SeedParent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			SeedChild.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			SetUpInheritingChain(*SeedBase.Material, *SeedParent, *SeedChild);
+			SeedParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+			SeedChild->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+			FMaterialResource* SeedResource = SeedChild->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The seed child has its own resource"), SeedResource);
+			UTEST_FALSE(TEXT("The seed child is not pending"), Tracker.IsPending(*SeedResource));
+			UTEST_NOT_NULL(TEXT("The seed child has a shader map"), FinishShaderMap(*SeedResource));
+
+			FIoHash SeedKey;
+			const FMaterialShaderMapId SeedShaderMapId = BuildCurrentShaderMapId(*SeedResource, &SeedKey);
+			UTEST_FALSE(TEXT("The seed child's shader map id differs from the tested child's"), SeedShaderMapId == ExpectedOldShaderMapId);
+			UTEST_TRUE(TEXT("The seed and the tested child have different keys"), SeedKey != ExpectedOldKey);
+			FStoredTranslation SeedTranslation;
+			UTEST_TRUE(TEXT("The seed translation of the old permutation reached the DDC"), WaitForTranslationInDDC(SeedKey, *SeedResource, SeedTranslation));
+
+			MaterialTranslation::PutMIRTranslationToDDC(ExpectedOldKey, ScratchResource, SeedTranslation.CompilationOutput, SeedTranslation.ShaderStringParameters, SeedTranslation.Environment);
+			UTEST_TRUE(TEXT("The seeded translation is readable under the tested child's old key"),
+				WaitForTranslationInDDC(ExpectedOldKey, ScratchResource, SeededTranslation));
+		}
+		else
+		{
+			FStoredTranslation Unexpected;
+			UTEST_FALSE(TEXT("The tested child's old key is genuinely unseeded"), ReadTranslationFromDDC(ExpectedOldKey, ScratchResource, Unexpected));
+		}
+
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		// As the child's PostLoad: its cache stays pending on its translation lookup.
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		UTEST_TRUE(TEXT("The child has its own static permutation"), Child->bHasStaticPermutationResource != 0);
+		FMaterialResource* ChildResource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child has its own resource"), ChildResource);
+		UTEST_TRUE(TEXT("The child's resource is pending on its translation lookup"), Tracker.IsPending(*ChildResource));
+		UTEST_TRUE(TEXT("The child's pending resource uses the old base"), ChildResource->GetMaterial() == OldBase.Material.Get());
+
+		FIoHash OldKey;
+		const FMaterialShaderMapId OldShaderMapId = BuildCurrentShaderMapId(*ChildResource, &OldKey);
+		const EMaterialQualityLevel::Type QualityLevel = ChildResource->GetQualityLevel();
+		UTEST_TRUE(TEXT("The pending cache began with the expected old shader map id"), OldShaderMapId == ExpectedOldShaderMapId);
+		UTEST_TRUE(TEXT("The pending lookup is for the expected old key"), OldKey == ExpectedOldKey);
+		UTEST_TRUE(TEXT("The old shader map id uses the old base's identity"), OldShaderMapId.BaseMaterialId == OldBase.Material->StateId);
+
+		FMaterialCompilationOutput ReferenceOld;
+		if (!TranslateReference(*this, *OldBase.Material, Child.Get(), ShaderPlatform, QualityLevel, OldShaderMapId, ReferenceOld))
+		{
+			return false;
+		}
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The seeded translation is the old permutation's"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+
+		// Mandatory: nothing (key inspection, reference translation) finished the child's cache before the reparent.
+		UTEST_TRUE(TEXT("The child's resource is still pending immediately before the reparent"), Tracker.IsPending(*ChildResource));
+		if (bReparentAncestor)
+		{
+			// As MaterialEditingLibrary's SetMaterialInstanceParent: an update context nothing is added to.
+			FMaterialUpdateContext UpdateContext;
+			Middle->SetParentEditorOnly(NewParent.Get(), true);
+		}
+		else
+		{
+			Child->SetParentEditorOnly(NewParent.Get(), false);
+		}
+
+		UTEST_TRUE(TEXT("The reparented instance has the new parent"), Reparented->Parent == NewParent.Get());
+		UTEST_TRUE(TEXT("The child's chain ends on the new base"), Child->GetMaterial() == NewBase);
+		bool bNewInheritedValue = false;
+		UTEST_TRUE(TEXT("The child resolves the inherited switch through its new chain"), GetResolvedInheritedSwitch(*Child, bNewInheritedValue));
+		UTEST_TRUE(TEXT("The child's new chain resolves the inherited switch to true"), bNewInheritedValue);
+
+		FMaterialResource* LiveResource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child still has its own resource after the reparent"), LiveResource);
+		TestFalse(TEXT("The reparent cancelled the child's pending cache"), Tracker.IsPending(*LiveResource));
+
+		FIoHash NewKey;
+		const FMaterialShaderMapId NewShaderMapId = BuildCurrentShaderMapId(*LiveResource, &NewKey);
+		TestFalse(TEXT("The reparent changed the child's live shader map id"), NewShaderMapId == OldShaderMapId);
+		TestTrue(TEXT("The reparent changed the child's live key"), NewKey != OldKey);
+		TestTrue(TEXT("The child's live shader map id uses the new base's identity"), NewShaderMapId.BaseMaterialId == NewBase->StateId);
+
+		// Untracked: leaves the child's cache as the reparent left it.
+		FMaterialCompilationOutput ReferenceNew;
+		TRefCountPtr<FSharedShaderCompilerEnvironment> ReferenceNewEnvironment;
+		if (!TranslateReference(*this, *NewBase, Child.Get(), ShaderPlatform, QualityLevel, NewShaderMapId, ReferenceNew, &ReferenceNewEnvironment))
+		{
+			return false;
+		}
+		UTEST_FALSE(TEXT("The inherited switch change translates to different uniform expressions"),
+			ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+
+		// A cancelled lookup finished during the reparent (e.g. by its uniform expression caching) would have left the old shader map.
+		if (const FMaterialShaderMap* ReparentShaderMap = LiveResource->GetGameThreadShaderMap())
+		{
+			TestFalse(TEXT("No shader map under the cancelled shader map id was set during the reparent"), ReparentShaderMap->GetShaderMapId() == OldShaderMapId);
+			TestFalse(TEXT("No shader map holding the old permutation's uniform expressions was set during the reparent"),
+				ReparentShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+		}
+
+		if (bTickRecovery)
+		{
+			// As the editor tick: the tracker caches cancelled owners again before publishing.
+			Tracker.ProcessReady();
+		}
+		else
+		{
+			// As a getter reading the child: it caches the child's cancelled resource again before reading.
+			TArray<UTexture*> UsedTextures;
+			Child->GetUsedTextures(UsedTextures, TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform>());
+		}
+
+		FMaterialResource* RecoveredResource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child still has its own resource after recovery"), RecoveredResource);
+		TestFalse(TEXT("Recovery left nothing pending for the child"), Tracker.IsPending(*RecoveredResource));
+		TestTrue(TEXT("The child's recovered resource uses the new base"), RecoveredResource->GetMaterial() == NewBase);
+		const FMaterialShaderMap* RecoveredShaderMap = FinishShaderMap(*RecoveredResource);
+		TestNotNull(TEXT("The child has a shader map after recovery"), RecoveredShaderMap);
+		if (RecoveredShaderMap)
+		{
+			const FMaterialShaderMapId RecoveredShaderMapId = RecoveredShaderMap->GetShaderMapId();
+			TestTrue(TEXT("The child's recovered shader map uses its new shader map id"), RecoveredShaderMapId == NewShaderMapId);
+			TestFalse(TEXT("The child's recovered shader map does not use the cancelled shader map id"), RecoveredShaderMapId == OldShaderMapId);
+			TestTrue(TEXT("The child's recovered shader map uses the new base's current identity"), RecoveredShaderMapId.BaseMaterialId == NewBase->StateId);
+			TestTrue(TEXT("The child's recovered shader map holds the new permutation's uniform expressions"),
+				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+			TestFalse(TEXT("The child's recovered shader map does not hold the old permutation's uniform expressions"),
+				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+		}
+
+		// Drain all writes before checking the old key: observing the new key alone does not rule out a delayed old-key Put.
+		UE::DerivedData::GetCache().WaitForIdle();
+		FStoredTranslation OldTranslation;
+		const bool bOldKeyHit = ReadTranslationFromDDC(OldKey, *RecoveredResource, OldTranslation);
+		if (bSeedOldKey)
+		{
+			TestTrue(TEXT("The seeded translation is still under the cancelled key"), bOldKeyHit);
+			TestTrue(TEXT("The cancelled key still holds the old permutation's translation"),
+				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+		else
+		{
+			TestFalse(TEXT("Nothing was stored under the cancelled key"), bOldKeyHit);
+			if (bOldKeyHit)
+			{
+				TestFalse(TEXT("The cancelled key does not hold the new permutation's translation"),
+					OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			}
+		}
+
+		FStoredTranslation RenewedTranslation;
+		const bool bNewKeyHit = WaitForTranslationInDDC(NewKey, *RecoveredResource, RenewedTranslation);
+		TestTrue(TEXT("The new permutation's translation is stored under the new key"), bNewKeyHit);
+		TestTrue(TEXT("The new key holds the new permutation's translation"),
+			bNewKeyHit && RenewedTranslation.CompilationOutput.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+		if (bNewKeyHit)
+		{
+			TestStoredTranslationMatches(*this, TEXT("The new key's translation is the new permutation's"), RenewedTranslation, ShaderPlatform, ReferenceNew, *ReferenceNewEnvironment);
+		}
+
+		TArray<UMaterialInterface*> Interfaces = { Child.Get(), OldParent.Get(), NewParent.Get(), OldBase.Material.Get() };
+		if (Middle)
+		{
+			Interfaces.Add(Middle.Get());
+		}
+		if (OtherBase.Material)
+		{
+			Interfaces.Add(OtherBase.Material.Get());
+		}
+		TestTrue(TEXT("The tracker returns to its baseline"), DrainTracker(Interfaces, NumOutstandingBefore));
+		return true;
+	};
+
+	// The return values only report fatal fixture failures; non-fatal checks are recorded on the test.
+	bool bAllRan = true;
+	for (const bool bCrossBase : { false, true })
+	{
+		for (const bool bSeedOldKey : { false, true })
+		{
+			for (const bool bTickRecovery : { false, true })
+			{
+				bAllRan &= RunVariant(false, bCrossBase, bSeedOldKey, bTickRecovery);
+			}
+		}
+	}
+
+	// The ancestor reparent covers each base, old key and recovery route once, without the full product.
+	bAllRan &= RunVariant(true, false, false, false);
+	bAllRan &= RunVariant(true, false, true, true);
+	bAllRan &= RunVariant(true, true, false, true);
+	bAllRan &= RunVariant(true, true, true, false);
+	return bAllRan;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/** The production diagnostic of a rejected cache attempt, see FMaterial::ValidateCacheAttempt. */
+	static const TCHAR* const StaleAttemptAssertPrefix = TEXT("Rejected stale material cache attempt for");
+
+	/** Whether a failed check fires in this configuration. The rejection itself does not depend on it. */
+	static constexpr int32 StaleAttemptAssertsPerRejection = DO_CHECK ? 1 : 0;
+
+	/**
+	 * While alive, lets the production checkf of a rejected stale cache attempt on this thread continue into its explicit rejection,
+	 * recording its message. Any other failed check or verify goes to the previous handler, or the regular fatal handling. This changes
+	 * no production code path: the validation runs and rejects exactly as without it.
+	 */
+	class FScopedStaleAttemptAssertCapture
+	{
+	public:
+		FScopedStaleAttemptAssertCapture()
+		{
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+			Previous = UE::Assert::SetAssertHandler([this](const UE::Assert::FAssertHandlerArgs& Args) -> bool
+			{
+				if (Args.Message && FCString::Strstr(Args.Message, StaleAttemptAssertPrefix))
+				{
+					Messages.Add(Args.Message);
+					return true;
+				}
+				return Previous ? Previous(Args) : false;
+			});
+#endif
+		}
+
+		~FScopedStaleAttemptAssertCapture()
+		{
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+			UE::Assert::SetAssertHandler(MoveTemp(Previous));
+#endif
+		}
+
+		UE_NONCOPYABLE(FScopedStaleAttemptAssertCapture);
+
+		const TArray<FString>& GetMessages() const
+		{
+			return Messages;
+		}
+
+	private:
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
+		TUniqueFunction<bool(const UE::Assert::FAssertHandlerArgs& Args)> Previous;
+#endif
+		TArray<FString> Messages;
+	};
+
+	/** How a raw change is expected to affect the shader map id of the attempt, which the guard must not depend on. */
+	enum class EKeyChange : uint8
+	{
+		/** The change is in the key: the attempt would be cached under an obsolete id. */
+		Changes,
+		/** The change is not in the key (yet): only an independent check can see it. */
+		Unchanged,
+	};
+
+	/**
+	 * Checks the independent guard against one raw change of the inputs of Resource, made without any cancellation hook: an attempt
+	 * captured now is valid, invalid after Mutate (with a reason containing ExpectedReason when not null), and valid again after Restore.
+	 * Evaluating the guard must not finish a pending resource. Restore always runs before returning, so the resource is never finished
+	 * while its inputs differ from the captured ones and the production guard of its own attempt cannot fire during cleanup.
+	 * AfterMutate runs while the change is in place, for oracles proving it matters. BuildId builds the resource's own key.
+	 */
+	static void TestGuardDetectsRawChange(FAutomationTestBase& Test, const FString& Variant, FMaterialResource& Resource, const TCHAR* ExpectedReason,
+		EKeyChange KeyChange, TFunctionRef<void()> Mutate, TFunctionRef<void()> Restore, TFunctionRef<void()> AfterMutate,
+		TFunctionRef<FMaterialShaderMapId()> BuildId)
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		const bool bWasPending = Tracker.IsPending(Resource);
+		const FMaterialShaderMapId CapturedShaderMapId = BuildId();
+		const FMaterialCacheAttemptValidation Validation(Resource, CapturedShaderMapId);
+
+		FString Reason;
+		if (!Test.TestTrue(Variant + TEXT(": an attempt captured on unchanged inputs is valid"), Validation.IsValid(Resource, Reason)))
+		{
+			Test.AddInfo(FString::Printf(TEXT("%s: unexpected reason: %s"), *Variant, *Reason));
+			return;
+		}
+
+		bool bRestored = false;
+		ON_SCOPE_EXIT
+		{
+			if (!bRestored)
+			{
+				Restore();
+			}
+		};
+		Mutate();
+
+		const bool bPendingAfterChange = Tracker.IsPending(Resource);
+		if (bWasPending && !bPendingAfterChange)
+		{
+			// The guard is still checked: it must not rely on the hooks, whatever they cover.
+			Test.AddInfo(FString::Printf(TEXT("%s: a cancellation hook now handles this raw change."), *Variant));
+		}
+
+		const FMaterialShaderMapId ChangedShaderMapId = BuildId();
+		if (KeyChange == EKeyChange::Changes)
+		{
+			Test.TestFalse(Variant + TEXT(": the raw change is in the shader map id"), ChangedShaderMapId == CapturedShaderMapId);
+		}
+		else
+		{
+			Test.TestTrue(Variant + TEXT(": the raw change is not in the shader map id, so only an independent check sees it"), ChangedShaderMapId == CapturedShaderMapId);
+		}
+		AfterMutate();
+
+		const bool bValid = Validation.IsValid(Resource, Reason);
+		Test.TestFalse(Variant + TEXT(": the guard rejects the attempt after the raw change"), bValid);
+		if (!bValid)
+		{
+			Test.TestFalse(Variant + TEXT(": the rejection has a reason"), Reason.IsEmpty());
+			if (ExpectedReason)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s: the reason ('%s') names the change ('%s')"), *Variant, *Reason, ExpectedReason), Reason.Contains(ExpectedReason));
+			}
+		}
+		if (bPendingAfterChange)
+		{
+			Test.TestTrue(Variant + TEXT(": evaluating the guard left the resource pending"), Tracker.IsPending(Resource));
+		}
+
+		Restore();
+		bRestored = true;
+		Test.TestTrue(Variant + TEXT(": the attempt is valid again once the inputs are restored"), Validation.IsValid(Resource, Reason));
+		Test.TestTrue(Variant + TEXT(": the restored inputs have the captured shader map id"), BuildId() == CapturedShaderMapId);
+	}
+
+	/** As above, for an FMaterialResource keyed canonically, inspected through an untracked probe so a pending resource is never finished. */
+	static void TestGuardDetectsRawChange(FAutomationTestBase& Test, const FString& Variant, FMaterialResource& Resource, const TCHAR* ExpectedReason,
+		EKeyChange KeyChange, TFunctionRef<void()> Mutate, TFunctionRef<void()> Restore, TFunctionRef<void()> AfterMutate)
+	{
+		TestGuardDetectsRawChange(Test, Variant, Resource, ExpectedReason, KeyChange, Mutate, Restore, AfterMutate,
+			[&Resource]() { return BuildCurrentShaderMapId(Resource); });
+	}
+
+	/** Flips the value of the overridden static switch Name in Parameters. Returns false when Parameters does not override it. */
+	static bool FlipStaticSwitch(FStaticParameterSet& Parameters, FName Name)
+	{
+		FStaticSwitchParameter* Switch = Parameters.StaticSwitchParameters.FindByPredicate([Name](const FStaticSwitchParameter& Parameter)
+		{
+			return Parameter.ParameterInfo.Name == Name;
+		});
+		if (!Switch || !Switch->bOverride)
+		{
+			return false;
+		}
+		Switch->Value = !Switch->Value;
+		return true;
+	}
+
+	/** Sets the static parameters of Instance without any notification, as SetPermutationParameters does. */
+	static void SetPermutationParametersRaw(UMaterialInstance& Instance, const FStaticParameterSet& Parameters)
+	{
+		FMaterialInstanceBasePropertyOverrides Overrides = Instance.BasePropertyOverrides;
+		Instance.SetPermutationParameters(Parameters, Overrides);
+	}
+
+	static const FName CollectionScalarName(TEXT("MaterialAsyncCacheCollectionScalar"));
+
+	/**
+	 * A MIR material whose emissive output reads a scalar of the Ancestor parameter collection through Derived, a collection whose Base is
+	 * Ancestor: the shader map id holds Derived's state id only, while the parameter's layout comes from Ancestor. OtherDerived is a second
+	 * derived collection with the same layout. Only the material caches, nothing here.
+	 */
+	struct FCollectionFixture
+	{
+		TStrongObjectPtr<UMaterialParameterCollection> Ancestor;
+		TStrongObjectPtr<UMaterialParameterCollection> Derived;
+		TStrongObjectPtr<UMaterialParameterCollection> OtherDerived;
+		TStrongObjectPtr<UMaterial> Material;
+		UMaterialExpressionCollectionParameter* Parameter = nullptr;
+
+		void CleanUp()
+		{
+			if (Material)
+			{
+				CleanUpTrackedMaterial(*Material);
+				Material.Reset();
+			}
+			for (TStrongObjectPtr<UMaterialParameterCollection>* Collection : { &OtherDerived, &Derived, &Ancestor })
+			{
+				if (*Collection)
+				{
+					(*Collection)->MarkAsGarbage();
+					Collection->Reset();
+				}
+			}
+		}
+	};
+
+	static UMaterialParameterCollection* CreateDerivedCollection(UMaterialParameterCollection& Ancestor)
+	{
+		FObjectProperty* BaseProperty = FindFProperty<FObjectProperty>(UMaterialParameterCollection::StaticClass(),
+			UMaterialParameterCollection::GetBaseParameterCollectionMemberName());
+		if (!BaseProperty)
+		{
+			return nullptr;
+		}
+		UMaterialParameterCollection* Derived = NewObject<UMaterialParameterCollection>(GetTransientPackage(), NAME_None, RF_Transient);
+		// Records the empty layout first, so PostEditChange sees the inherited storage as a layout change and creates the uniform buffer struct.
+		Derived->PreEditChange(nullptr);
+		BaseProperty->SetObjectPropertyValue_InContainer(Derived, &Ancestor);
+		Derived->PostEditChange();
+		return Derived->GetBaseParameterCollection() == &Ancestor ? Derived : nullptr;
+	}
+
+	static bool CreateCollectionFixture(FAutomationTestBase& Test, FCollectionFixture& Fixture)
+	{
+		Fixture.Ancestor.Reset(NewObject<UMaterialParameterCollection>(GetTransientPackage(), NAME_None, RF_Transient));
+		Fixture.Ancestor->PreEditChange(nullptr);
+		FCollectionScalarParameter& Scalar = Fixture.Ancestor->ScalarParameters.AddDefaulted_GetRef();
+		Scalar.ParameterName = CollectionScalarName;
+		Scalar.DefaultValue = 0.5f;
+		Fixture.Ancestor->PostEditChange();
+
+		// Created after the ancestor's layout is final: its PostEditChange updates the derived collections already loaded.
+		Fixture.Derived.Reset(CreateDerivedCollection(*Fixture.Ancestor));
+		Fixture.OtherDerived.Reset(CreateDerivedCollection(*Fixture.Ancestor));
+		if (!Fixture.Derived || !Fixture.OtherDerived)
+		{
+			Test.AddError(TEXT("The derived parameter collections could not be created."));
+			return false;
+		}
+
+		Fixture.Material.Reset(CreateMirMaterial());
+		Fixture.Parameter = AddExpression<UMaterialExpressionCollectionParameter>(*Fixture.Material);
+		Fixture.Parameter->Collection = Fixture.Derived.Get();
+		Fixture.Parameter->ParameterName = CollectionScalarName;
+		Fixture.Parameter->ParameterId = Fixture.Ancestor->ScalarParameters[0].Id;
+		Fixture.Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Fixture.Parameter);
+		Fixture.Material->UpdateCachedExpressionData();
+		return true;
+	}
+}
+
+// The independent cache-attempt guard (FMaterialCacheAttemptValidation) against raw static parameter changes that bypass every
+// cancellation hook: SetPermutationParameters of the instance itself, and of a parent whose static switch it inherits. Checked on a completed
+// attempt and on one pending after load, where the tracker must still report it pending (no hook cancelled it) and the guard alone must
+// see the change. Controls: an unchanged attempt, an identical rewrite of the parameters and restored parameters are all valid. Nothing
+// ever finishes the resource while the change is in place, so this never reaches the production check.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptStaticParametersTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.RawStaticParameterChangesInvalidateAttempt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptStaticParametersTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bInheritedChange, bool bPending) -> bool
+	{
+		const FString Variant = FString::Printf(TEXT("%s, %s attempt"),
+			bInheritedChange ? TEXT("parent's inherited switch") : TEXT("instance's own switch"), bPending ? TEXT("pending") : TEXT("completed"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *Variant));
+
+		FInheritedSwitchFixture Base = CreateInheritedSwitchFixture();
+		FString SkipReason;
+		if (!bPending && !FApp::CanEverRender())
+		{
+			SkipReason = TEXT("this process cannot render");
+		}
+		if (!SkipReason.IsEmpty() || (bPending && !CanLeaveCachePending(*Base.Material, SkipReason)))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *Variant, *SkipReason));
+			CleanUpTrackedMaterial(*Base.Material);
+			return true;
+		}
+
+		TStrongObjectPtr<UMaterialInstanceConstant> Parent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> Child(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedInstance(*Child);
+			Child.Reset();
+			CleanUpTrackedInstance(*Parent);
+			Parent.Reset();
+			CleanUpTrackedMaterial(*Base.Material);
+			Base.Material.Reset();
+		};
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		SetUpInheritingChain(*Base.Material, *Parent, *Child);
+		Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		if (bPending)
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		else
+		{
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		UTEST_TRUE(TEXT("The child has its own static permutation"), Child->bHasStaticPermutationResource != 0);
+		FMaterialResource* Resource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child has its own resource"), Resource);
+		UTEST_EQUAL(TEXT("The child's resource is pending exactly when the variant asks for it"), Tracker.IsPending(*Resource), bPending);
+
+		UMaterialInstanceConstant& Target = bInheritedChange ? *Parent : *Child;
+		const FStaticParameterSet Original = Target.GetStaticParameters();
+		FStaticParameterSet Changed = Original;
+		UTEST_TRUE(TEXT("The changed instance overrides the switch"), FlipStaticSwitch(Changed, bInheritedChange ? InheritedSwitchName : ChildOwnSwitchName));
+
+		// Unchanged control: the guard compares inputs, not calls. A raw rewrite with identical parameters keeps the attempt valid.
+		{
+			const FMaterialCacheAttemptValidation Validation(*Resource, BuildCurrentShaderMapId(*Resource));
+			SetPermutationParametersRaw(Target, Original);
+			FString Reason;
+			TestTrue(Variant + TEXT(": rewriting identical static parameters keeps the attempt valid"), Validation.IsValid(*Resource, Reason));
+		}
+
+		TestGuardDetectsRawChange(*this, Variant, *Resource, TEXT("static parameters"), EKeyChange::Changes,
+			[&Target, &Changed]() { SetPermutationParametersRaw(Target, Changed); },
+			[&Target, &Original]() { SetPermutationParametersRaw(Target, Original); },
+			[]() {});
+		return true;
+	};
+
+	bool bAllRan = true;
+	for (const bool bPending : { false, true })
+	{
+		bAllRan &= RunVariant(false, bPending);
+		bAllRan &= RunVariant(true, bPending);
+	}
+	return bAllRan;
+}
+
+// The independent cache-attempt guard against raw reparenting (assigning Parent, which notifies nothing) of a static permutation instance
+// or of an ancestor it inherits through, to a parent resolving its inherited static switch differently, on the same base or on another one.
+// Completed and pending attempts, as above; the attempt must be valid again once the original parent is restored.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptReparentTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.RawReparentInvalidatesAttempt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptReparentTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](bool bReparentAncestor, bool bCrossBase, bool bPending) -> bool
+	{
+		const FString Variant = FString::Printf(TEXT("%s, %s, %s attempt"),
+			bReparentAncestor ? TEXT("ancestor reparent") : TEXT("instance reparent"), bCrossBase ? TEXT("cross-base") : TEXT("same-base"),
+			bPending ? TEXT("pending") : TEXT("completed"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *Variant));
+
+		FInheritedSwitchFixture OldBase = CreateInheritedSwitchFixture();
+		FString SkipReason;
+		if (!bPending && !FApp::CanEverRender())
+		{
+			SkipReason = TEXT("this process cannot render");
+		}
+		if (!SkipReason.IsEmpty() || (bPending && !CanLeaveCachePending(*OldBase.Material, SkipReason)))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *Variant, *SkipReason));
+			CleanUpTrackedMaterial(*OldBase.Material);
+			return true;
+		}
+		FInheritedSwitchFixture OtherBase;
+		if (bCrossBase)
+		{
+			OtherBase = CreateInheritedSwitchFixture();
+		}
+		UMaterial* NewBase = bCrossBase ? OtherBase.Material.Get() : OldBase.Material.Get();
+
+		TStrongObjectPtr<UMaterialInstanceConstant> OldParent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> NewParent(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		TStrongObjectPtr<UMaterialInstanceConstant> Middle;
+		TStrongObjectPtr<UMaterialInstanceConstant> Child(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		ON_SCOPE_EXIT
+		{
+			CleanUpTrackedInstance(*Child);
+			Child.Reset();
+			if (Middle)
+			{
+				CleanUpTrackedInstance(*Middle);
+				Middle.Reset();
+			}
+			CleanUpTrackedInstance(*NewParent);
+			NewParent.Reset();
+			CleanUpTrackedInstance(*OldParent);
+			OldParent.Reset();
+			if (OtherBase.Material)
+			{
+				CleanUpTrackedMaterial(*OtherBase.Material);
+				OtherBase.Material.Reset();
+			}
+			CleanUpTrackedMaterial(*OldBase.Material);
+			OldBase.Material.Reset();
+		};
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		OldParent->SetParentEditorOnly(OldBase.Material.Get(), false);
+		OldParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), false);
+		OldParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		NewParent->SetParentEditorOnly(NewBase, false);
+		NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+
+		UMaterialInstanceConstant* ChildParent = OldParent.Get();
+		if (bReparentAncestor)
+		{
+			Middle.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+			Middle->SetParentEditorOnly(OldParent.Get(), false);
+			ChildParent = Middle.Get();
+		}
+		UMaterialInstanceConstant* const Reparented = bReparentAncestor ? Middle.Get() : Child.Get();
+		UMaterialInterface* const ReparentedOldParent = bReparentAncestor ? OldParent.Get() : ChildParent;
+		Child->SetParentEditorOnly(ChildParent, false);
+		Child->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ChildOwnSwitchName), true);
+		if (bPending)
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		else
+		{
+			Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+		UTEST_TRUE(TEXT("The child has its own static permutation"), Child->bHasStaticPermutationResource != 0);
+		FMaterialResource* Resource = Child->GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The child has its own resource"), Resource);
+		UTEST_EQUAL(TEXT("The child's resource is pending exactly when the variant asks for it"), Tracker.IsPending(*Resource), bPending);
+
+		// A cross-base change is reported as a base identity change, which the guard checks before the parent chain.
+		TestGuardDetectsRawChange(*this, Variant, *Resource, bCrossBase ? TEXT("base material") : TEXT("parent chain"), EKeyChange::Changes,
+			[Reparented, &NewParent]() { Reparented->Parent = NewParent.Get(); },
+			[Reparented, ReparentedOldParent]() { Reparented->Parent = ReparentedOldParent; },
+			[this, &Variant, &Child, NewBase]() { TestTrue(Variant + TEXT(": the child's chain ends on the new base"), Child->GetMaterial() == NewBase); });
+		return true;
+	};
+
+	bool bAllRan = true;
+	for (const bool bPending : { false, true })
+	{
+		for (const bool bCrossBase : { false, true })
+		{
+			bAllRan &= RunVariant(false, bCrossBase, bPending);
+			bAllRan &= RunVariant(true, bCrossBase, bPending);
+		}
+	}
+	return bAllRan;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	enum class ECollectionChange : uint8
+	{
+		/** The derived collection's state id is renewed, as UpdateOverrides does after its base's layout changes, without Modify on it. */
+		DerivedStateId,
+		/** The ancestor's layout changes (a scalar inserted before the read one) and its state id is renewed, without updating the derived one. */
+		AncestorLayout,
+		/** The expression reads another derived collection with the same layout. */
+		ReferenceSwap,
+	};
+
+	static const TCHAR* LexToString(ECollectionChange Change)
+	{
+		switch (Change)
+		{
+		case ECollectionChange::DerivedStateId:
+			return TEXT("derived collection state id renewed");
+		case ECollectionChange::AncestorLayout:
+			return TEXT("ancestor collection layout changed");
+		default:
+			return TEXT("collection reference swapped");
+		}
+	}
+}
+
+// The independent cache-attempt guard against raw parameter collection changes that bypass every cancellation hook, on a material reading a
+// collection derived from another one. None of these changes is in the material's cached shader map id until the material's cached data is
+// rebuilt, so only a check of the live collections can see them. The ancestor layout variant also proves the change matters: the generated
+// code differs while the shader map id does not. Completed and pending attempts, restored inputs valid again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptCollectionTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.RawDerivedCollectionChangesInvalidateAttempt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptCollectionTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+	// Only recorded references name the changed collection in the rejection reason.
+	const TGuardConsoleVariable<bool> RecordReferences(TEXT("r.Material.AsyncCacheValidation.RecordReferences"), true);
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](ECollectionChange Change, bool bPending) -> bool
+	{
+		const FString Variant = FString::Printf(TEXT("%s, %s attempt"), LexToString(Change), bPending ? TEXT("pending") : TEXT("completed"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *Variant));
+
+		FCollectionFixture Fixture;
+		ON_SCOPE_EXIT
+		{
+			Fixture.CleanUp();
+		};
+		if (!CreateCollectionFixture(*this, Fixture))
+		{
+			return false;
+		}
+		UMaterial& Material = *Fixture.Material;
+		FString SkipReason;
+		if (!bPending && !FApp::CanEverRender())
+		{
+			SkipReason = TEXT("this process cannot render");
+		}
+		if (!SkipReason.IsEmpty() || (bPending && !CanLeaveCachePending(Material, SkipReason)))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *Variant, *SkipReason));
+			return true;
+		}
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		if (bPending)
+		{
+			BeginPendingCache(Material);
+		}
+		else
+		{
+			Material.ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+		}
+		FMaterialResource* Resource = Material.GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+		UTEST_EQUAL(TEXT("The material's resource is pending exactly when the variant asks for it"), Tracker.IsPending(*Resource), bPending);
+		UTEST_TRUE(TEXT("The shader map id holds the derived collection's state id"),
+			BuildCurrentShaderMapId(*Resource).ReferencedParameterCollections.Contains(Fixture.Derived->StateId));
+
+		UMaterialParameterCollection& Ancestor = *Fixture.Ancestor;
+		UMaterialParameterCollection& Derived = *Fixture.Derived;
+		const FGuid AncestorStateId = Ancestor.StateId;
+		const FGuid DerivedStateId = Derived.StateId;
+
+		// Oracle for the ancestor layout change: the code the material translates to now, under the captured id.
+		FString OriginalCode;
+		const bool bCanTranslate = Material.IsUsingNewHLSLGenerator();
+		if (Change == ECollectionChange::AncestorLayout && bCanTranslate)
+		{
+			FMaterialCompilationOutput Output;
+			TRefCountPtr<FSharedShaderCompilerEnvironment> Environment;
+			if (!TranslateReference(*this, Material, nullptr, ShaderPlatform, Resource->GetQualityLevel(), BuildCurrentShaderMapId(*Resource), Output, &Environment))
+			{
+				return false;
+			}
+			OriginalCode = GetReferenceCode(*Environment).MaterialCode;
+		}
+
+		switch (Change)
+		{
+		case ECollectionChange::DerivedStateId:
+			TestGuardDetectsRawChange(*this, Variant, *Resource, TEXT("collection"), EKeyChange::Unchanged,
+				[&Derived]() { Derived.StateId = FGuid::NewGuid(); },
+				[&Derived, DerivedStateId]() { Derived.StateId = DerivedStateId; },
+				[]() {});
+			break;
+		case ECollectionChange::AncestorLayout:
+			// No reason is required: the guard may report the ancestor through its inventory or its derived collection.
+			TestGuardDetectsRawChange(*this, Variant, *Resource, nullptr, EKeyChange::Unchanged,
+				[&Ancestor]()
+				{
+					FCollectionScalarParameter Inserted;
+					Inserted.ParameterName = TEXT("MaterialAsyncCacheCollectionInserted");
+					Ancestor.ScalarParameters.Insert(Inserted, 0);
+					Ancestor.StateId = FGuid::NewGuid();
+				},
+				[&Ancestor, AncestorStateId]()
+				{
+					Ancestor.ScalarParameters.RemoveAt(0);
+					Ancestor.StateId = AncestorStateId;
+				},
+				[this, &Variant, &Material, Resource, ShaderPlatform, bCanTranslate, &OriginalCode]()
+				{
+					if (!bCanTranslate)
+					{
+						return;
+					}
+					FMaterialCompilationOutput Output;
+					TRefCountPtr<FSharedShaderCompilerEnvironment> Environment;
+					if (TranslateReference(*this, Material, nullptr, ShaderPlatform, Resource->GetQualityLevel(), BuildCurrentShaderMapId(*Resource), Output, &Environment))
+					{
+						// Reported only: whether the derived collection's stale inherited storage or the ancestor's layout is translated is not
+						// what this test pins. The guard must reject either way.
+						AddInfo(FString::Printf(TEXT("%s: the generated code %s under an unchanged shader map id."), *Variant,
+							GetReferenceCode(*Environment).MaterialCode == OriginalCode ? TEXT("is unchanged") : TEXT("changes")));
+					}
+				});
+			break;
+		case ECollectionChange::ReferenceSwap:
+			TestGuardDetectsRawChange(*this, Variant, *Resource, TEXT("collection"), EKeyChange::Unchanged,
+				[&Fixture]() { Fixture.Parameter->Collection = Fixture.OtherDerived.Get(); },
+				[&Fixture]() { Fixture.Parameter->Collection = Fixture.Derived.Get(); },
+				[]() {});
+			break;
+		}
+		return true;
+	};
+
+	bool bAllRan = true;
+	for (const bool bPending : { false, true })
+	{
+		for (const ECollectionChange Change : { ECollectionChange::DerivedStateId, ECollectionChange::AncestorLayout, ECollectionChange::ReferenceSwap })
+		{
+			bAllRan &= RunVariant(Change, bPending);
+		}
+	}
+	return bAllRan;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/**
+	 * A custom resource with its own key contract, as node previews: its own material id instead of the base material's state id, and the
+	 * generic FMaterial key, without the cached function and collection ids FMaterialResource adds.
+	 */
+	class FCustomKeyMaterialResource : public FMaterialResource
+	{
+	public:
+		FGuid MaterialId = FGuid::NewGuid();
+
+		virtual FGuid GetMaterialId() const override
+		{
+			return MaterialId;
+		}
+
+		virtual bool HasMaterialSourceDependenciesInKey() const override
+		{
+			return false;
+		}
+
+	protected:
+		virtual void BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const override
+		{
+			FMaterial::BuildShaderMapIdOverride(Args);
+		}
+	};
+}
+
+// The guard's key contract for a custom resource (FCustomKeyMaterialResource, as node previews): its valid key, with its own material id and
+// no dependency ids although the graph reads a parameter collection, is accepted unchanged, while its live source is still guarded: a base
+// state id change, a collection reference swap, and a change of its own key identity are rejected. Controls: the canonical FMaterialResource contract rejects the same stripped key, and a custom key that already differs from the
+// resource's identity is rejected at capture. Only probe resources, nothing caches or finishes here.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptCustomKeyResourceTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.CustomKeyResourceAcceptedAndStillGuarded",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptCustomKeyResourceTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// Only recorded references name the changed collection in the rejection reason.
+	const TGuardConsoleVariable<bool> RecordReferences(TEXT("r.Material.AsyncCacheValidation.RecordReferences"), true);
+
+	FCollectionFixture Fixture;
+	ON_SCOPE_EXIT
+	{
+		Fixture.CleanUp();
+	};
+	if (!CreateCollectionFixture(*this, Fixture))
+	{
+		return false;
+	}
+	UMaterial& Material = *Fixture.Material;
+	Material.ForceRecompileForRendering(EMaterialShaderPrecompileMode::None);
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	FMaterialResource* OwnerResource = Material.GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource"), OwnerResource);
+	const EMaterialQualityLevel::Type QualityLevel = OwnerResource->GetQualityLevel();
+
+	FCustomKeyMaterialResource Custom;
+	Custom.SetMaterial(&Material, nullptr, ShaderPlatform, QualityLevel);
+	FMaterialShaderMapId CustomId;
+	Custom.BuildShaderMapId(CustomId, nullptr);
+	UTEST_TRUE(TEXT("The custom key uses the resource's own material id"), CustomId.BaseMaterialId == Custom.MaterialId);
+	UTEST_TRUE(TEXT("The custom key does not use the base material's state id"), CustomId.BaseMaterialId != Material.StateId);
+	UTEST_TRUE(TEXT("The custom key holds no function ids"), CustomId.ReferencedFunctions.IsEmpty());
+	UTEST_TRUE(TEXT("The custom key holds no collection ids although the graph reads one"), CustomId.ReferencedParameterCollections.IsEmpty());
+
+	// Canonical contract control: the same stripped dependencies are rejected for FMaterialResource.
+	{
+		FMaterialResource Canonical;
+		Canonical.SetMaterial(&Material, nullptr, ShaderPlatform, QualityLevel);
+		FMaterialShaderMapId StrippedId;
+		Canonical.BuildShaderMapId(StrippedId, nullptr);
+		UTEST_TRUE(TEXT("The canonical key holds the derived collection's id"), StrippedId.ReferencedParameterCollections.Contains(Fixture.Derived->StateId));
+		{
+			const FMaterialCacheAttemptValidation Validation(Canonical, StrippedId);
+			FString Reason;
+			TestTrue(TEXT("The canonical resource's complete key is accepted"), Validation.IsValid(Canonical, Reason));
+		}
+		StrippedId.ReferencedParameterCollections.Reset();
+		const FMaterialCacheAttemptValidation Validation(Canonical, StrippedId);
+		FString Reason;
+		TestFalse(TEXT("The canonical contract rejects a key missing the live collection id"), Validation.IsValid(Canonical, Reason));
+	}
+
+	// A custom key that already differs from the resource's identity is rejected at capture.
+	{
+		FMaterialShaderMapId MismatchedId = CustomId;
+		MismatchedId.BaseMaterialId = FGuid::NewGuid();
+		const FMaterialCacheAttemptValidation Validation(Custom, MismatchedId);
+		FString Reason;
+		TestFalse(TEXT("A custom key not describing the resource's identity is rejected"), Validation.IsValid(Custom, Reason));
+	}
+
+	// The custom resource is untracked: its own key is built directly.
+	auto BuildCustomId = [&Custom]()
+	{
+		FMaterialShaderMapId Id;
+		Custom.BuildShaderMapId(Id, nullptr);
+		return Id;
+	};
+	const FGuid StateId = Material.StateId;
+	TestGuardDetectsRawChange(*this, TEXT("custom key, base state id"), Custom, TEXT("base material"), EKeyChange::Unchanged,
+		[&Material]() { Material.StateId = FGuid::NewGuid(); },
+		[&Material, StateId]() { Material.StateId = StateId; },
+		[]() {}, BuildCustomId);
+	TestGuardDetectsRawChange(*this, TEXT("custom key, collection reference"), Custom, TEXT("collection"), EKeyChange::Unchanged,
+		[&Fixture]() { Fixture.Parameter->Collection = Fixture.OtherDerived.Get(); },
+		[&Fixture]() { Fixture.Parameter->Collection = Fixture.Derived.Get(); },
+		[]() {}, BuildCustomId);
+	const FGuid CustomMaterialId = Custom.MaterialId;
+	TestGuardDetectsRawChange(*this, TEXT("custom key, resource identity"), Custom, TEXT("key identity"), EKeyChange::Changes,
+		[&Custom]() { Custom.MaterialId = FGuid::NewGuid(); },
+		[&Custom, CustomMaterialId]() { Custom.MaterialId = CustomMaterialId; },
+		[]() {}, BuildCustomId);
+	return true;
+}
+
+namespace MaterialAsyncCacheRecoveryTests
+{
+	/** A raw change that bypasses every cancellation hook while a cache is pending, so only the production guard can reject the attempt. */
+	enum class ERawChange : uint8
+	{
+		/** SetPermutationParameters of the parent, flipping the static switch the pending child inherits. */
+		ParentStaticParameters,
+		/** The pending child's Parent assigned to a parent resolving the inherited switch the other way. */
+		Reparent,
+		/** The derived collection's state id renewed and the material's cached data rebuilt, without Modify or PreEditChange on either. */
+		DerivedCollection,
+	};
+
+	static const TCHAR* LexToString(ERawChange Change)
+	{
+		switch (Change)
+		{
+		case ERawChange::ParentStaticParameters:
+			return TEXT("StaticParams");
+		case ERawChange::Reparent:
+			return TEXT("Reparent");
+		default:
+			return TEXT("Collection");
+		}
+	}
+
+	static bool ParseRawChange(const FString& Name, ERawChange& OutChange)
+	{
+		for (const ERawChange Change : { ERawChange::ParentStaticParameters, ERawChange::Reparent, ERawChange::DerivedCollection })
+		{
+			if (Name.Equals(LexToString(Change), ESearchCase::IgnoreCase))
+			{
+				OutChange = Change;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The fixture of a raw change while a cache is pending: Child (overriding ChildOwnSwitch) under Parent (InheritedSwitch false), with
+	 * NewParent (InheritedSwitch true) on the same base, or the collection fixture for DerivedCollection. Owner is the pending interface.
+	 */
+	struct FRawChangeFixture
+	{
+		ERawChange Change = ERawChange::ParentStaticParameters;
+		FInheritedSwitchFixture Base;
+		TStrongObjectPtr<UMaterialInstanceConstant> Parent;
+		TStrongObjectPtr<UMaterialInstanceConstant> NewParent;
+		TStrongObjectPtr<UMaterialInstanceConstant> Child;
+		FCollectionFixture Collection;
+		UMaterialInterface* Owner = nullptr;
+
+		TArray<UMaterialInterface*> GetInterfaces() const
+		{
+			TArray<UMaterialInterface*> Interfaces;
+			for (UMaterialInterface* Interface : { (UMaterialInterface*)Child.Get(), (UMaterialInterface*)Parent.Get(), (UMaterialInterface*)NewParent.Get(),
+				(UMaterialInterface*)Base.Material.Get(), (UMaterialInterface*)Collection.Material.Get() })
+			{
+				if (Interface)
+				{
+					Interfaces.Add(Interface);
+				}
+			}
+			return Interfaces;
+		}
+
+		void CleanUp()
+		{
+			for (TStrongObjectPtr<UMaterialInstanceConstant>* Instance : { &Child, &NewParent, &Parent })
+			{
+				if (*Instance)
+				{
+					CleanUpTrackedInstance(**Instance);
+					Instance->Reset();
+				}
+			}
+			if (Base.Material)
+			{
+				CleanUpTrackedMaterial(*Base.Material);
+				Base.Material.Reset();
+			}
+			Collection.CleanUp();
+		}
+	};
+
+	/** Creates the fixture of Change without caching anything pending yet. Completed parents are cached here. */
+	static bool CreateRawChangeFixture(FAutomationTestBase& Test, ERawChange Change, FRawChangeFixture& Fixture)
+	{
+		Fixture.Change = Change;
+		if (Change == ERawChange::DerivedCollection)
+		{
+			if (!CreateCollectionFixture(Test, Fixture.Collection))
+			{
+				return false;
+			}
+			Fixture.Owner = Fixture.Collection.Material.Get();
+			return true;
+		}
+
+		Fixture.Base = CreateInheritedSwitchFixture();
+		Fixture.Parent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		Fixture.NewParent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		Fixture.Child.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		SetUpInheritingChain(*Fixture.Base.Material, *Fixture.Parent, *Fixture.Child);
+		Fixture.NewParent->SetParentEditorOnly(Fixture.Base.Material.Get(), false);
+		Fixture.NewParent->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(InheritedSwitchName), true);
+		Fixture.Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		Fixture.NewParent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		// Match InitStaticPermutation's inherited base properties before any key is predicted.
+		Fixture.Child->UpdateOverridableBaseProperties();
+		Fixture.Owner = Fixture.Child.Get();
+		return true;
+	}
+
+	/** Leaves the cache of the fixture's owner pending on its translation lookup, as its PostLoad does. */
+	static void BeginRawChangeFixturePending(FRawChangeFixture& Fixture)
+	{
+		if (Fixture.Change == ERawChange::DerivedCollection)
+		{
+			BeginPendingCache(*Fixture.Collection.Material);
+		}
+		else
+		{
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+			Fixture.Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		}
+	}
+
+	/** Makes the raw change of the fixture: no Modify, PreEditChange, cancellation hook or recache. */
+	static bool ApplyRawChange(FAutomationTestBase& Test, FRawChangeFixture& Fixture)
+	{
+		switch (Fixture.Change)
+		{
+		case ERawChange::ParentStaticParameters:
+		{
+			FStaticParameterSet Changed = Fixture.Parent->GetStaticParameters();
+			if (!FlipStaticSwitch(Changed, InheritedSwitchName))
+			{
+				Test.AddError(TEXT("The parent does not override the inherited switch."));
+				return false;
+			}
+			SetPermutationParametersRaw(*Fixture.Parent, Changed);
+			return true;
+		}
+		case ERawChange::Reparent:
+			Fixture.Child->Parent = Fixture.NewParent.Get();
+			return true;
+		default:
+			// As the derived collection's UpdateOverrides and the material's rebuilt cached data after an ancestor layout change, with the
+			// material's PreEditChange (the hook) skipped: the recovered attempt can then be keyed on the derived collection's new id.
+			Fixture.Collection.Derived->StateId = FGuid::NewGuid();
+			Fixture.Collection.Material->UpdateCachedExpressionData();
+			return true;
+		}
+	}
+
+	/** The same inheriting chain on another base (another state id, so another shader map id and key), seeding an old key. */
+	struct FChainSeedFixture
+	{
+		FInheritedSwitchFixture Base;
+		TStrongObjectPtr<UMaterialInstanceConstant> Parent;
+		TStrongObjectPtr<UMaterialInstanceConstant> Child;
+
+		void CleanUp()
+		{
+			for (TStrongObjectPtr<UMaterialInstanceConstant>* Instance : { &Child, &Parent })
+			{
+				if (*Instance)
+				{
+					CleanUpTrackedInstance(**Instance);
+					Instance->Reset();
+				}
+			}
+			if (Base.Material)
+			{
+				CleanUpTrackedMaterial(*Base.Material);
+				Base.Material.Reset();
+			}
+		}
+	};
+
+	/**
+	 * Translates the old permutation of an inheriting chain (parent InheritedSwitch false, child overriding ChildOwnSwitch) on another base,
+	 * and copies it under OldKey, the tested child's predicted key, through ScratchResource. A shader map of the seed chain cannot serve the
+	 * tested child from memory: their shader map ids differ.
+	 */
+	static bool SeedOldKeyFromEquivalentChain(FAutomationTestBase& Test, FChainSeedFixture& Seed, EShaderPlatform Platform, const FIoHash& OldKey,
+		const FMaterialShaderMapId& OldShaderMapId, const FMaterialResource& ScratchResource, FStoredTranslation& OutSeeded)
+	{
+		Seed.Base = CreateInheritedSwitchFixture();
+		Seed.Parent.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		Seed.Child.Reset(NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient));
+		SetUpInheritingChain(*Seed.Base.Material, *Seed.Parent, *Seed.Child);
+		Seed.Parent->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		Seed.Child->InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+
+		FMaterialResource* SeedResource = Seed.Child->GetMaterialResource(Platform);
+		if (!SeedResource || FMaterialAsyncCacheTracker::Get().IsPending(*SeedResource) || !FinishShaderMap(*SeedResource))
+		{
+			Test.AddError(TEXT("The seed child has no completed resource and shader map."));
+			return false;
+		}
+		FIoHash SeedKey;
+		const FMaterialShaderMapId SeedShaderMapId = BuildCurrentShaderMapId(*SeedResource, &SeedKey);
+		if (SeedShaderMapId == OldShaderMapId || SeedKey == OldKey)
+		{
+			Test.AddError(TEXT("The seed child has the tested child's shader map id or key."));
+			return false;
+		}
+		FStoredTranslation SeedTranslation;
+		if (!WaitForTranslationInDDC(SeedKey, *SeedResource, SeedTranslation))
+		{
+			Test.AddError(TEXT("The seed translation of the old permutation did not reach the DDC."));
+			return false;
+		}
+		MaterialTranslation::PutMIRTranslationToDDC(OldKey, ScratchResource, SeedTranslation.CompilationOutput, SeedTranslation.ShaderStringParameters, SeedTranslation.Environment);
+		if (!WaitForTranslationInDDC(OldKey, ScratchResource, OutSeeded))
+		{
+			Test.AddError(TEXT("The seeded translation is not readable under the tested child's old key."));
+			return false;
+		}
+		return true;
+	}
+
+	/** Reacquires the resource after every tick: rejection recovery can replace the old resource. */
+	static bool TickUntilNotPending(const UMaterialInterface& Owner, EShaderPlatform Platform, double TimeoutSeconds = 30.0)
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		const double EndTime = FPlatformTime::Seconds() + TimeoutSeconds;
+		while (const FMaterialResource* Resource = Owner.GetMaterialResource(Platform))
+		{
+			if (!Tracker.IsPending(*Resource))
+			{
+				return true;
+			}
+			Tracker.ProcessReady();
+			if (FPlatformTime::Seconds() > EndTime)
+			{
+				return false;
+			}
+			FPlatformProcess::Sleep(0.01f);
+		}
+		return false;
+	}
+
+	/** The material the reference translations of Owner use: its base. Instances translate with their static parameters. */
+	static bool TranslateOwnerReference(FAutomationTestBase& Test, UMaterialInterface& Owner, EShaderPlatform Platform, EMaterialQualityLevel::Type QualityLevel,
+		const FMaterialShaderMapId& ShaderMapId, FMaterialCompilationOutput& OutOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>* OutEnvironment = nullptr)
+	{
+		UMaterial* Base = Owner.GetMaterial();
+		if (!Base)
+		{
+			Test.AddError(TEXT("The owner has no base material."));
+			return false;
+		}
+		return TranslateReference(Test, *Base, Cast<UMaterialInstance>(&Owner), Platform, QualityLevel, ShaderMapId, OutOutput, OutEnvironment);
+	}
+}
+
+// A cache pending after load whose inputs then change through a raw API that bypasses every cancellation hook (a parent's
+// SetPermutationParameters, a raw Parent assignment, or a derived collection renewal with the material's cached data rebuilt) must be
+// rejected by the production guard when it finishes, whichever route finishes it (a getter, or the tracker on tick), and recovered under
+// the current inputs. The production checkf fires and is captured by a scoped assert handler matching only its diagnostic, so execution
+// continues into the production rejection: exactly one rejection per variant (none when checks are compiled out), the recovered shader map
+// is keyed and filled from the current inputs (uniform expressions, generated code and environment of the stored translation), nothing is
+// stored under the rejected key when it missed, and a translation already there (seeded from an equivalent chain) is neither consumed nor
+// overwritten. Writes to the translation DDC: only run with an isolated DDC.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptRejectionRecoveryTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.RawChangeIsRejectedAtFinishAndRecovered",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptRejectionRecoveryTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+	// Only a validated attempt can be rejected.
+	const TGuardConsoleVariable<bool> AsyncCacheValidation(TEXT("r.Material.AsyncCacheValidation"), true);
+
+	// Only the hierarchy backend counts detached modern Put requests in WaitForIdle.
+	const IConsoleVariable* UseQueue = IConsoleManager::Get().FindConsoleVariable(TEXT("DDC.UseQueue"));
+	if (UseQueue && UseQueue->GetBool())
+	{
+		AddInfo(TEXT("Skipped: the old-key absence check requires DDC.UseQueue=0 to drain detached writes."));
+		return true;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+
+	auto RunVariant = [this, &Tracker](ERawChange Change, bool bSeedOldKey, bool bTickRecovery) -> bool
+	{
+		const FString VariantName = FString::Printf(TEXT("%s, old key %s, %s recovery"), LexToString(Change), bSeedOldKey ? TEXT("hit") : TEXT("miss"),
+			bTickRecovery ? TEXT("tick") : TEXT("getter-time"));
+		AddInfo(FString::Printf(TEXT("Variant: %s."), *VariantName));
+
+		// Declared first so it outlives the cleanup below: a failed check must not leave the stale attempt to an uncaptured finish.
+		FScopedStaleAttemptAssertCapture AssertCapture;
+
+		FRawChangeFixture Fixture;
+		FChainSeedFixture Seed;
+		ON_SCOPE_EXIT
+		{
+			Seed.CleanUp();
+			Fixture.CleanUp();
+		};
+		if (!CreateRawChangeFixture(*this, Change, Fixture))
+		{
+			return false;
+		}
+		UMaterialInterface& Owner = *Fixture.Owner;
+		FString SkipReason;
+		if (!CanLeaveCachePending(*Owner.GetMaterial(), SkipReason))
+		{
+			AddInfo(FString::Printf(TEXT("Skipped (%s): %s."), *VariantName, *SkipReason));
+			return true;
+		}
+
+		const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+		const int32 NumOutstandingBefore = Tracker.GetNumPending();
+
+		// An untracked resource for the owner, to predict, seed and read its keys without finishing its pending cache.
+		FMaterialResource ScratchResource;
+		FIoHash ExpectedOldKey;
+		FStoredTranslation SeededTranslation;
+		if (bSeedOldKey)
+		{
+			// The key the pending cache will look up, seeded before the cache begins. The completed parent has the child's quality level.
+			UTEST_TRUE(TEXT("Only the instance changes are seeded from an equivalent chain"), Change != ERawChange::DerivedCollection);
+			FMaterialResource* ParentResource = Fixture.Parent->GetMaterialResource(ShaderPlatform);
+			UTEST_NOT_NULL(TEXT("The parent has its own resource"), ParentResource);
+			ScratchResource.SetMaterial(Owner.GetMaterial(), Cast<UMaterialInstance>(&Owner), ShaderPlatform, ParentResource->GetQualityLevel());
+			const FMaterialShaderMapId ExpectedOldShaderMapId = BuildCurrentShaderMapId(ScratchResource, &ExpectedOldKey);
+			if (!SeedOldKeyFromEquivalentChain(*this, Seed, ShaderPlatform, ExpectedOldKey, ExpectedOldShaderMapId, ScratchResource, SeededTranslation))
+			{
+				return false;
+			}
+		}
+
+		BeginRawChangeFixturePending(Fixture);
+		FMaterialResource* Resource = Owner.GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The owner has its own resource"), Resource);
+		UTEST_TRUE(TEXT("The owner's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+		FIoHash OldKey;
+		const FMaterialShaderMapId OldShaderMapId = BuildCurrentShaderMapId(*Resource, &OldKey);
+		const EMaterialQualityLevel::Type QualityLevel = Resource->GetQualityLevel();
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The pending lookup is for the seeded key"), OldKey == ExpectedOldKey);
+		}
+		else
+		{
+			// A read only: the pending lookup stores nothing before it finishes.
+			ScratchResource.SetMaterial(Owner.GetMaterial(), Cast<UMaterialInstance>(&Owner), ShaderPlatform, QualityLevel);
+			FStoredTranslation Unexpected;
+			UTEST_FALSE(TEXT("The old key is genuinely unseeded"), ReadTranslationFromDDC(OldKey, ScratchResource, Unexpected));
+		}
+
+		FMaterialCompilationOutput ReferenceOld;
+		if (!TranslateOwnerReference(*this, Owner, ShaderPlatform, QualityLevel, OldShaderMapId, ReferenceOld))
+		{
+			return false;
+		}
+		if (bSeedOldKey)
+		{
+			UTEST_TRUE(TEXT("The seeded translation is the old inputs'"), SeededTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+
+		UTEST_TRUE(TEXT("Nothing finished the owner's cache before the raw change"), Tracker.IsPending(*Resource));
+		if (!ApplyRawChange(*this, Fixture))
+		{
+			return false;
+		}
+		// The premise: if a hook handled the change, this test no longer exercises the guard and needs a new bypass.
+		UTEST_TRUE(TEXT("The raw change bypassed every cancellation hook: only the guard can reject the attempt"), Tracker.IsPending(*Resource));
+		const FMaterialShaderMapId ChangedShaderMapId = BuildCurrentShaderMapId(*Resource);
+		UTEST_FALSE(TEXT("The raw change changes the owner's shader map id"), ChangedShaderMapId == OldShaderMapId);
+		{
+			const FMaterialCacheAttemptValidation Probe(*Resource, OldShaderMapId);
+			FString Reason;
+			UTEST_FALSE(TEXT("An attempt captured with the old id is invalid on the changed inputs"), Probe.IsValid(*Resource, Reason));
+		}
+
+		if (bTickRecovery)
+		{
+			TestTrue(TEXT("The tracker finished the owner's attempt on tick"), TickUntilNotPending(Owner, ShaderPlatform));
+		}
+		else
+		{
+			TArray<UTexture*> UsedTextures;
+			Owner.GetUsedTextures(UsedTextures, TOptional<EMaterialQualityLevel::Type>(), TOptional<EShaderPlatform>());
+		}
+
+		const TArray<FString>& Rejections = AssertCapture.GetMessages();
+		TestEqual(TEXT("The production guard rejected the stale attempt exactly once"), Rejections.Num(), StaleAttemptAssertsPerRejection);
+		if (Rejections.Num() > 0)
+		{
+			AddInfo(FString::Printf(TEXT("Rejection: %s"), *Rejections[0]));
+			TestTrue(TEXT("The rejection names the owner"), Rejections[0].Contains(Owner.GetName()));
+		}
+
+		TestTrue(TEXT("Recovery terminates: the tracker returns to its baseline"), DrainTracker(Fixture.GetInterfaces(), NumOutstandingBefore));
+		TestEqual(TEXT("Recovery itself is not rejected"), AssertCapture.GetMessages().Num(), StaleAttemptAssertsPerRejection);
+
+		FMaterialResource* RecoveredResource = Owner.GetMaterialResource(ShaderPlatform);
+		UTEST_NOT_NULL(TEXT("The owner still has its own resource after recovery"), RecoveredResource);
+		TestFalse(TEXT("Recovery left nothing pending for the owner"), Tracker.IsPending(*RecoveredResource));
+		const FMaterialShaderMap* RecoveredShaderMap = FinishShaderMap(*RecoveredResource);
+		UTEST_NOT_NULL(TEXT("The owner has a shader map after recovery"), RecoveredShaderMap);
+		const FMaterialShaderMapId RecoveredShaderMapId = RecoveredShaderMap->GetShaderMapId();
+		TestTrue(TEXT("The recovered shader map uses the owner's current shader map id"), RecoveredShaderMapId == BuildCurrentShaderMapId(*RecoveredResource));
+		TestFalse(TEXT("The recovered shader map does not use the rejected shader map id"), RecoveredShaderMapId == OldShaderMapId);
+
+		// Untracked: the owner is no longer pending.
+		FMaterialCompilationOutput ReferenceNew;
+		TRefCountPtr<FSharedShaderCompilerEnvironment> ReferenceNewEnvironment;
+		if (!TranslateOwnerReference(*this, Owner, ShaderPlatform, QualityLevel, RecoveredShaderMapId, ReferenceNew, &ReferenceNewEnvironment))
+		{
+			return false;
+		}
+		TestTrue(TEXT("The recovered shader map holds the current inputs' uniform expressions"),
+			RecoveredShaderMap->GetUniformExpressionSet() == ReferenceNew.UniformExpressionSet);
+		if (Change != ERawChange::DerivedCollection)
+		{
+			UTEST_FALSE(TEXT("The instance change translates to different uniform expressions"), ReferenceOld.UniformExpressionSet == ReferenceNew.UniformExpressionSet);
+			TestFalse(TEXT("The recovered shader map does not hold the old inputs' uniform expressions"),
+				RecoveredShaderMap->GetUniformExpressionSet() == ReferenceOld.UniformExpressionSet);
+		}
+
+		// Drain all writes before checking the old key: observing the new key alone does not rule out a delayed old-key Put.
+		UE::DerivedData::GetCache().WaitForIdle();
+		FStoredTranslation OldTranslation;
+		const bool bOldKeyHit = ReadTranslationFromDDC(OldKey, ScratchResource, OldTranslation);
+		if (bSeedOldKey)
+		{
+			TestTrue(TEXT("The seeded translation is still under the rejected key"), bOldKeyHit);
+			TestTrue(TEXT("The rejected key still holds the old inputs' translation"),
+				bOldKeyHit && OldTranslation.CompilationOutput.UniformExpressionSet == ReferenceOld.UniformExpressionSet);
+		}
+		else
+		{
+			TestFalse(TEXT("Nothing was stored under the rejected key"), bOldKeyHit);
+		}
+
+		const FIoHash RecoveredKey = MaterialTranslation::FindOrComputeMIRTranslationDDCKeyHash(*RecoveredResource, RecoveredShaderMapId);
+		TestTrue(TEXT("The recovered key differs from the rejected one"), RecoveredKey != OldKey);
+		FStoredTranslation RecoveredTranslation;
+		const bool bRecoveredKeyHit = WaitForTranslationInDDC(RecoveredKey, *RecoveredResource, RecoveredTranslation);
+		TestTrue(TEXT("Recovery stored its translation under the recovered key"), bRecoveredKeyHit);
+		if (bRecoveredKeyHit)
+		{
+			TestStoredTranslationMatches(*this, TEXT("The recovered key's translation is the current inputs'"), RecoveredTranslation, ShaderPlatform,
+				ReferenceNew, *ReferenceNewEnvironment);
+		}
+		return true;
+	};
+
+	// The return values only report fatal fixture failures; non-fatal checks are recorded on the test.
+	bool bAllRan = true;
+	for (const ERawChange Change : { ERawChange::ParentStaticParameters, ERawChange::Reparent })
+	{
+		bAllRan &= RunVariant(Change, false, false);
+		bAllRan &= RunVariant(Change, true, true);
+	}
+	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, false);
+	bAllRan &= RunVariant(ERawChange::DerivedCollection, false, true);
+	return bAllRan;
+}
+
+// Proves the production guard is fatal when nothing captures its check: with -MaterialAsyncValidationFatalProbe=<StaticParams|Reparent|Collection>
+// this makes the raw change of that case while a cache is pending and finishes it directly, which must stop the process on the check
+// 'Rejected stale material cache attempt for <owner>: <reason>'. A unique marker naming the case, owner and rejected key is logged and
+// flushed first, for the external harness to match the exact assertion rather than any crash. Run one case per process. Without the
+// parameter it does nothing, so the normal suite never crashes on purpose. Does nothing when checks are compiled out.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialCacheAttemptFatalProbeTest,
+	"System.Engine.Materials.AsyncCacheRecovery.AttemptValidation.FatalProbe",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialCacheAttemptFatalProbeTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialAsyncCacheRecoveryTests;
+	// The tracked paths only run with the feature on, which is off by default.
+	const TGuardConsoleVariable<bool> AsyncTranslationOnLoad(TEXT("r.Material.AsyncTranslationOnLoad"), true);
+	// Only a validated attempt can be rejected.
+	const TGuardConsoleVariable<bool> AsyncCacheValidation(TEXT("r.Material.AsyncCacheValidation"), true);
+
+	FString CaseName;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("-MaterialAsyncValidationFatalProbe="), CaseName))
+	{
+		AddInfo(TEXT("Skipped: only runs with -MaterialAsyncValidationFatalProbe=<StaticParams|Reparent|Collection>, in a dedicated process."));
+		return true;
+	}
+	if (!DO_CHECK)
+	{
+		AddInfo(TEXT("Skipped: checks are compiled out, so the rejection is not fatal."));
+		return true;
+	}
+	ERawChange Change;
+	if (!ParseRawChange(CaseName, Change))
+	{
+		AddError(FString::Printf(TEXT("Unknown fatal probe case '%s'."), *CaseName));
+		return false;
+	}
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	FRawChangeFixture Fixture;
+	ON_SCOPE_EXIT
+	{
+		Fixture.CleanUp();
+	};
+	if (!CreateRawChangeFixture(*this, Change, Fixture))
+	{
+		return false;
+	}
+	UMaterialInterface& Owner = *Fixture.Owner;
+	FString SkipReason;
+	if (!CanLeaveCachePending(*Owner.GetMaterial(), SkipReason))
+	{
+		// The harness must not mistake a skip for a pass: no marker, and an error.
+		AddError(FString::Printf(TEXT("The fatal probe cannot run: %s."), *SkipReason));
+		return false;
+	}
+
+	const EShaderPlatform ShaderPlatform = GetCachedShaderPlatform();
+	BeginRawChangeFixturePending(Fixture);
+	FMaterialResource* Resource = Owner.GetMaterialResource(ShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The owner has its own resource"), Resource);
+	UTEST_TRUE(TEXT("The owner's resource is pending on its translation lookup"), Tracker.IsPending(*Resource));
+	FIoHash OldKey;
+	const FMaterialShaderMapId OldShaderMapId = BuildCurrentShaderMapId(*Resource, &OldKey);
+
+	if (!ApplyRawChange(*this, Fixture))
+	{
+		return false;
+	}
+	if (!Tracker.IsPending(*Resource))
+	{
+		AddError(TEXT("A cancellation hook handled the raw change: the probe no longer reaches the guard."));
+		return false;
+	}
+	{
+		const FMaterialCacheAttemptValidation Probe(*Resource, OldShaderMapId);
+		FString Reason;
+		if (Probe.IsValid(*Resource, Reason))
+		{
+			AddError(TEXT("The changed inputs still validate the old attempt: the probe would not reach the check."));
+			return false;
+		}
+		UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Display,
+			"MaterialAsyncValidationFatalProbe: finishing case=%ls owner=%ls key=%ls expect='%ls' reason='%ls'",
+			LexToString(Change), *Owner.GetPathName(), *LexToString(OldKey), StaleAttemptAssertPrefix, *Reason);
+		GLog->Flush();
+	}
+
+	Resource->FinishCacheShaders();
+
+	// Only reached when the guard did not stop the process.
+	UE_LOGF(LogMaterialAsyncCacheRecoveryTests, Error, "MaterialAsyncValidationFatalProbe: survived case=%ls owner=%ls", LexToString(Change), *Owner.GetPathName());
+	GLog->Flush();
+	AddError(TEXT("Finishing the stale attempt did not stop on the production check."));
+	return false;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

@@ -6,11 +6,13 @@
 #include "Containers/ContainersFwd.h"
 #include "IO/IoHash.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/SharedPointerFwd.h"
 
 class FMaterial;
 class FMaterialCompilationOutput;
 class FMaterialShaderMapId;
 class ITargetPlatform;
+struct FMaterialTranslationAsyncLookup;
 struct FShaderCompilerEnvironment;
 
 namespace MaterialTranslation
@@ -19,12 +21,13 @@ namespace MaterialTranslation
 // Whether MIR translations of Material are read from and written to the DDC. Preview and transient materials never are.
 bool IsMIRTranslationDDCAllowed(const FMaterial& Material);
 
-// The DDC key a MIR translation of Material with ShaderMapId is stored under. Reuses the key the active prefetch batch built for
-// Material when nothing the key depends on changed.
+// The DDC key a MIR translation of Material with ShaderMapId is stored under. Rebuilt from current inputs so a lookup started
+// before a keyed global setting changed cannot supply a stale key to the translation.
 FIoHash FindOrComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId);
 
-// Reads the MIR translation stored under KeyHash, from the active prefetch batch when it looked the key up, otherwise with a
-// blocking request. Returns true on a hit. bOutPrefetched reports whether the prefetch batch served the call.
+// Reads the MIR translation stored under KeyHash, from the asynchronous lookup of Material or the active prefetch batch when they
+// looked the key up, otherwise with a blocking request. Returns true on a hit. bOutPrefetched reports whether an earlier lookup
+// served the call.
 bool GetMIRTranslationFromDDC(
 	const FIoHash& KeyHash,
 	const FMaterial& Material,
@@ -58,5 +61,16 @@ void CacheWithMaterialTranslationPrefetch(
 void QueueMaterialTranslationPrefetch(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId);
 
 } // namespace MaterialTranslation
+
+// Starts looking up the MIR translation of Material with ShaderMapId without waiting, for a later translation of Material to
+// consume through FMaterialAsyncCacheTracker, which owns the lookup. Materials beginning the same shader map (same id and
+// platform) while a lookup for it is alive share that lookup instead of hashing the key and requesting it again, unless it
+// completed without a record. Destroying the last reference cancels it. OnComplete runs once the lookup completed, on an
+// arbitrary thread or, when a shared lookup already completed, before this returns; it must not access Material.
+// Returns null, without starting anything, when the translation is not read from the DDC. Game thread only.
+TSharedPtr<FMaterialTranslationAsyncLookup> BeginMaterialTranslationAsyncLookup(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId, TUniqueFunction<void()>&& OnComplete);
+
+// Whether Lookup completed, so consuming it does not wait.
+bool IsMaterialTranslationAsyncLookupComplete(const FMaterialTranslationAsyncLookup& Lookup);
 
 #endif // WITH_EDITOR

@@ -563,12 +563,15 @@ namespace ObjectCacheContextImpl {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetMaterialsAffectedByMaterials_Iteration);
 
-		TSet<UMaterialInterface*> Materials;
-		Materials.Reserve(InMaterials.Num());
+		TSet<UMaterial*> BaseMaterials;
+		BaseMaterials.Reserve(InMaterials.Num());
 		for (UMaterialInterface* Material : InMaterials)
 		{
 			OutAffectedMaterials.FindOrAdd(Material);
-			Materials.FindOrAdd(Material);
+			if (Material)
+			{
+				BaseMaterials.FindOrAdd(Material->GetMaterial());
+			}
 		}
 
 		TSet<UMaterialInterface*> AffectedMaterials;
@@ -577,7 +580,7 @@ namespace ObjectCacheContextImpl {
 			UMaterialInstance* MaterialInstance = *It;
 			UMaterial* BaseMaterial = MaterialInstance->GetMaterial();
 
-			if (Materials.Contains(BaseMaterial))
+			if (BaseMaterials.Contains(BaseMaterial))
 			{
 				// Check to see if this instance is dependent on any of the material interfaces we directly updated.
 				for (UMaterialInterface* MaterialInterface : InMaterials)

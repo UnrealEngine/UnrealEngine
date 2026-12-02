@@ -114,6 +114,8 @@
 #include "ODSC/ODSCManager.h"
 #endif
 
+#include "MaterialAsyncCacheTracker.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstance)
 
 #if WITH_EDITORONLY_DATA
@@ -2495,6 +2497,8 @@ void UMaterialInstance::GetTextureCollectionExpressionValues(const FMaterialReso
 
 void UMaterialInstance::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel, TOptional<EShaderPlatform> InSpecificShaderPlatform) const
 {
+	FinishPendingShaderMaps();
+
 	OutTextures.Empty();
 
 	// Do not care if we're running dedicated server
@@ -2725,6 +2729,8 @@ void UMaterialInstance::ValidateTextureOverrides(EShaderPlatform InShaderPlatfor
 
 void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
+	FinishPendingShaderMaps();
+
 	OutTextures.Empty();
 	OutIndices.Empty();
 
@@ -2771,6 +2777,8 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel)
 {
 #if WITH_EDITOR
+	FinishPendingShaderMaps();
+
 	FMaterialResource* SourceMaterialResource = nullptr;
 	if (bHasStaticPermutationResource)
 	{
@@ -3047,6 +3055,8 @@ void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInte
 void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInterface& SourceMaterialToCopyFrom, EShaderPlatform ShaderPlatform)
 {
 	check(IsInGameThread());
+
+	FinishPendingShaderMaps();
 
 	// We get the parameter list form the input material, this might be different from the base material
 	// because static (bool) parameters can cause some parameters to be hidden
@@ -3478,6 +3488,11 @@ void UMaterialInstance::SetStaticSwitchParameterValueEditorOnly(const FMaterialP
 		return;
 	}
 
+#if WITH_EDITOR
+	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+#endif
+
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
 
@@ -3503,6 +3518,11 @@ void UMaterialInstance::SetStaticComponentMaskParameterValueEditorOnly(const FMa
 	{
 		return;
 	}
+
+#if WITH_EDITOR
+	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+#endif
 
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
@@ -3675,8 +3695,26 @@ void UMaterialInstance::GetDependentFunctions(TArray<UMaterialFunctionInterface*
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+/**
+ * Cancels the caches of Resources still pending after PostLoad, before the inputs they were begun with change. They are superseded,
+ * or unused once the instance has no static permutation, and finishing them would translate the new inputs under their old id.
+ */
+static void CancelPendingStaticPermutationCaches(TConstArrayView<FMaterialResource*> Resources)
+{
+	for (FMaterialResource* Resource : Resources)
+	{
+		if (Resource)
+		{
+			Resource->CancelSupersededPendingCache();
+		}
+	}
+}
+
 void UMaterialInstance::ForceRecompileForRendering(EMaterialShaderPrecompileMode CompileMode)
 {
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+	CancelPendingStaticPermutationCaches(StaticPermutationMaterialResources);
 	UpdateCachedData();
 	CacheResourceShadersForRendering(CompileMode);
 }
@@ -3684,7 +3722,14 @@ void UMaterialInstance::ForceRecompileForRendering(EMaterialShaderPrecompileMode
 
 void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode PrecompileMode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::InitStaticPermutation);
+
 #if WITH_EDITOR
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+	// bHasStaticPermutationResource can turn off below, in which case no new cache supersedes the pending ones.
+	CancelPendingStaticPermutationCaches(StaticPermutationMaterialResources);
+
 	// The permutation state below is derived from the stored overrides, so the final rule must hold on them whatever path wrote them
 	EnforceFinal();
 #endif
@@ -3991,7 +4036,14 @@ void UMaterialInstance::CacheResourceShadersForRendering(EMaterialShaderPrecompi
 
 void UMaterialInstance::BeginCacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode, FMaterialResourceDeferredDeletionArray& OutResourcesToFree)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::BeginCacheResourceShadersForRendering);
 	check(IsInGameThread() || IsAsyncLoading());
+
+#if WITH_EDITOR
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+	FMaterialAsyncCacheTracker::Get().NotifyResourcesCached(*this);
+#endif
 
 	UpdateOverridableBaseProperties();
 
@@ -4059,13 +4111,21 @@ void UMaterialInstance::BeginCacheResourceShadersForRendering(EMaterialShaderPre
 
 void UMaterialInstance::FinishCacheResourceShadersForRendering()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::FinishCacheResourceShadersForRendering);
+
 #if WITH_EDITOR
+	const FMaterialAsyncCacheTracker& AsyncCaches = FMaterialAsyncCacheTracker::Get();
 	for (FMaterialResource* MaterialResource : StaticPermutationMaterialResources)
 	{
-		MaterialResource->FinishCacheShaders();
+		// Pending resources are finished by the tracker once their asynchronous work is done, instead of blocking on it here.
+		if (!AsyncCaches.IsPending(*MaterialResource))
+		{
+			MaterialResource->FinishCacheShaders();
+		}
 	}
 #endif
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::RecacheUniformExpressionsAndInitResources);
 	RecacheUniformExpressions(true);
 	InitResources();
 }
@@ -4086,6 +4146,9 @@ void UMaterialInstance::CacheResourceShadersForCooking(
 	bool bBlocking
 )
 {
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+
 	if (bHasStaticPermutationResource)
 	{
 		UMaterial* BaseMaterial = GetMaterial();
@@ -4351,6 +4414,8 @@ FGraphEventArray UMaterialInstance::PrecachePSOs(const FPSOPrecacheVertexFactory
 void UMaterialInstance::CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::CacheGivenTypes);
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
 
 	if (bHasStaticPermutationResource)
 	{
@@ -4485,6 +4550,9 @@ bool UMaterialInstance::IsCompiling() const
 #if WITH_EDITOR
 bool UMaterialInstance::SetMaterialLayers(const FMaterialLayersFunctions& LayersValue)
 {
+	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
 
@@ -4698,6 +4766,11 @@ void UMaterialInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		CleanupTextureOverrides();
 	}
+
+	// Saves the shader map derived data (e.g. Lightmass texture GUIDs), which is deferred while the shader map is pending.
+	FinishPendingShaderMaps();
+	// Even where FinishPendingShaderMaps defers by design (inside a completion or recache), saving would persist stale data.
+	FMaterialAsyncCacheTracker::Get().CheckFinished(*this, TEXT("PreSave"));
 #endif
 }
 
@@ -5036,6 +5109,7 @@ void UMaterialInstance::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
 	SCOPED_LOADTIMER(MaterialInstancePostLoad);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::PostLoad);
 
 #if WITH_EDITORONLY_DATA // fixup serialization before everything else
 	if (IsEditorOnlyDataValid() && !GetEditorOnlyData()->StaticParameters.StaticSwitchParameters_DEPRECATED.IsEmpty())
@@ -5075,6 +5149,7 @@ void UMaterialInstance::PostLoad()
 	// Ensure that the instance's parent is PostLoaded before the instance.
 	if (Parent)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::PostLoad_ParentPostLoad);
 		Parent->ConditionalPostLoad();
 	}
 
@@ -5085,7 +5160,10 @@ void UMaterialInstance::PostLoad()
 #endif
 
 	// Add references to the expression object if we do not have one already, and fix up any names that were changed.
-	UpdateParameters();
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::UpdateParameters);
+		UpdateParameters();
+	}
 
 	// We have to make sure the resources are created for all used textures.
 	for( int32 ValueIndex=0; ValueIndex<TextureParameterValues.Num(); ValueIndex++ )
@@ -5196,7 +5274,10 @@ void UMaterialInstance::PostLoad()
 	}
 
 #if WITH_EDITOR
-	UpdateCachedData();
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::UpdateCachedData);
+		UpdateCachedData();
+	}
 #endif
 
 	for (UObject* Texture : ReferencedDefaultTextures)
@@ -5236,6 +5317,9 @@ void UMaterialInstance::PostLoad()
 		// Make sure static parameters are up to date and shaders are cached for the current platform
 		if (bSkipCompilationOnPostLoad)
 		{
+#if WITH_EDITOR
+			FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+#endif
 			InitStaticPermutation(EMaterialShaderPrecompileMode::None);
 		}
 		else
@@ -5264,12 +5348,6 @@ void UMaterialInstance::PostLoad()
 	FinalizeRuntimeFeatureLevelSwitchInlineShaderMaps(StaticPermutationMaterialResources);
 #endif
 
-	if (GIsEditor && GEngine != NULL && !IsTemplate() && Parent)
-	{
-		// Ensure that the ReferencedTextureGuids array is up to date.
-		UpdateLightmassTextureTracking();
-	}
-
 	// Fixup for legacy instances which didn't recreate the lighting guid properly on duplication
 	if (GetLinker() && GetLinker()->UEVer() < VER_UE4_BUMPED_MATERIAL_EXPORT_GUIDS)
 	{
@@ -5282,6 +5360,27 @@ void UMaterialInstance::PostLoad()
 		}
 
 		LightingGuidFixupMap.Add(GetLightingGuid(), this);
+	}
+
+#if WITH_EDITOR
+	// A shader map still being cached (by this instance or its parent) is not available yet, the tracker updates the derived data once it is.
+	if (FMaterialAsyncCacheTracker::Get().DeferShaderMapDerivedData(*this))
+	{
+		return;
+	}
+#endif
+
+	UpdateShaderMapDerivedData();
+}
+
+void UMaterialInstance::UpdateShaderMapDerivedData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialInstance::UpdateShaderMapDerivedData);
+
+	if (GIsEditor && GEngine != NULL && !IsTemplate() && Parent)
+	{
+		// Ensure that the ReferencedTextureGuids array is up to date.
+		UpdateLightmassTextureTracking();
 	}
 
 	if (IsPSOShaderPreloadingEnabled())
@@ -6050,6 +6149,10 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 		}
 		else
 		{
+#if WITH_EDITOR
+			// Reparenting changes inherited inputs even when shader recaching is deferred, including those of descendants.
+			FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+#endif
 			Parent = NewParent;
 			bSetParent = true;
 
@@ -6864,11 +6967,19 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 
 	const FStaticParameterSet CurrentParameters = GetStaticParameters();
 	const FMaterialInstanceBasePropertyOverrides CurrentBasePropertyOverrides = BasePropertyOverrides;
+	const bool bShouldEnforceFinal = EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid);
+
+	// An external update context defers descendant recaching. Cancel their pending caches before inherited inputs change,
+	// so a getter in that interval cannot translate the new inputs under a previously captured shader map id.
+	if (CurrentParameters != CompareParameters || CurrentBasePropertyOverrides != NewBasePropertyOverrides || bForceStaticPermutationUpdate || bShouldEnforceFinal)
+	{
+		FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+	}
 
 	// Below a final ancestor, or with overrides stashed for one, the new overrides are stored and go through EnforceFinal like
 	// those found at load. What it leaves is what the instance renders with and is compared from here on.
 	bool bEnforcedFinal = false;
-	if (EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid))
+	if (bShouldEnforceFinal)
 	{
 		StaticParametersRuntime = CompareParameters.GetRuntime();
 		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
@@ -6895,8 +7006,14 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 
 	if (bRecacheShaders)
 	{
+		FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+		FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+
 		// This will flush the rendering thread which is necessary before changing bHasStaticPermutationResource, since the RT is reading from that directly
 		FlushRenderingCommands();
+
+		// Before the static parameters change, and also when bHasStaticPermutationResource turns off and no new cache supersedes them.
+		CancelPendingStaticPermutationCaches(StaticPermutationMaterialResources);
 
 		// A forced update gives the instance a permutation of its own, which a final ancestor does not allow
 		bHasStaticPermutationResource = bWantsStaticPermutationResource || (bForceStaticPermutationUpdate && (bIsStaticMeshUsagePreview || !FindFinalAncestor()));
@@ -7112,6 +7229,10 @@ void UMaterialInstance::RecacheUniformExpressions(bool bRecreateUniformBuffer) c
 #if WITH_EDITOR
 void UMaterialInstance::PreEditChange(FProperty* PropertyAboutToChange)
 {
+	// Cancel rather than finish caches still pending after PostLoad: this can be called after the change. See
+	// FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+
 	Super::PreEditChange(PropertyAboutToChange);
 
 	if (PropertyAboutToChange != nullptr && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent))
@@ -7166,6 +7287,9 @@ namespace MaterialInstance_Private
 
 		// Parents first, a child caches its base properties from its parent's
 		Descendants.Sort([](FDescendant const& A, FDescendant const& B) { return A.Depth < B.Depth; });
+
+		// EnforceFinal rewrites inherited inputs before UpdateStaticPermutation can observe the change.
+		FMaterialAsyncCacheTracker::Get().CancelForEdit(InInstance);
 
 		{
 			FMaterialUpdateContext UpdateContext;
@@ -7301,6 +7425,10 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 				});
 			}
 		}
+
+		// The edit is done, so the caches its notifications cancelled can begin again: those of this instance if UpdateStaticPermutation
+		// did not recache them, and those of the instances inheriting from it.
+		FMaterialAsyncCacheTracker::Get().RecacheCancelledFor(*this);
 	}
 
 	UpdateCachedData();
@@ -8078,6 +8206,7 @@ void UMaterialInstance::GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid
 #if WITH_EDITOR
 	if (bIncludeTextures)
 	{
+		FinishPendingShaderMaps();
 		OutGuids.Append(GetPartial<FMaterialInstanceBuildData>().ReferencedTextureGuids);
 	}
 	if (Parent)
@@ -8659,6 +8788,8 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 		return;
 	}
 
+	Source->FinishPendingShaderMaps();
+
 	ClearParameterValuesInternal();
 
 	if (!FPlatformProperties::IsServerOnly())
@@ -8702,6 +8833,9 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 			}
 			else if (UMaterial* AsMaterial = Cast<UMaterial>(Interface))
 			{
+				// A static-permutation source uses its own resources, but these defaults come from the base material.
+				AsMaterial->FinishPendingShaderMaps();
+
 				// Material should be the base and only append new parameters
 				checkSlow(ScalarParameterValues.Num() == 0);
 				checkSlow(VectorParameterValues.Num() == 0);

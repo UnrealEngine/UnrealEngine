@@ -1492,8 +1492,9 @@ public:
 	void StartCacheUniformExpressions() const;
 	void FinishCacheUniformExpressions() const;
 
-protected:
+	ENGINE_API virtual void UpdateShaderMapDerivedData() override;
 
+protected:
 	/**
 	* Copies the uniform parameters (scalar, vector and texture) from a material or instance hierarchy.
 	* This will typically be faster than parsing all expressions but still slow as it must walk the full

@@ -369,14 +369,36 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 	FMaterialShaderTypes ShaderTypes;
 	DebugViewModeInterface->AddShaderTypes(FeatureLevel, LocalVertexFactory, ShaderTypes);
 
-	TArray<FMaterial*> PendingMaterials;
+	// Finish the selected materials before queuing debug shaders: recovering one can replace another's resources.
+	for (UMaterialInterface* MaterialInterface : Materials)
+	{
+		check(MaterialInterface); // checked for null in GetTextureStreamingBuildMaterials
+		MaterialInterface->FinishPendingShaderMaps();
+
+		// The finish blocks without polling, so a cancel requested meanwhile is only noticed here.
+		ProgressTask->TickProgress();
+		if (GWarn->ReceivedUserCancel())
+		{
+			return false;
+		}
+	}
+
+	struct FPendingMaterial
+	{
+		UMaterialInterface* Interface;
+		UPTRINT QueuedResourceAddress;
+		uint64 QueuedShaderMapIdHash;
+		bool bRetried = false;
+	};
+
+	TArray<FPendingMaterial> PendingMaterials;
 	PendingMaterials.Reserve(Materials.Num());
+	TArray<UMaterialInterface*> MaterialsToValidate;
+	MaterialsToValidate.Reserve(Materials.Num());
 
 	for (TSet<UMaterialInterface*>::TIterator It(Materials); It; ++It)
 	{
 		UMaterialInterface* MaterialInterface = *It;
-		check(MaterialInterface); // checked for null in GetTextureStreamingBuildMaterials
-		
 		FMaterial* Material = MaterialInterface->GetMaterialResource(Platform, QualityLevel);
 		if (!Material)
 		{
@@ -390,25 +412,62 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 			continue;
 		}
 		
-		// If material needs the shaders for this platform cached, begin the operation.
-		if (Material->GetGameThreadShaderMap()
-			&& Material->ShouldCacheShaders(ShaderTypes, LocalVertexFactory)
-			&& !Material->HasShaders(ShaderTypes, LocalVertexFactory))
+		// Keep the existing eligibility rules, but validate eligible materials even when they already have the shaders.
+		if (Material->GetGameThreadShaderMap() && Material->ShouldCacheShaders(ShaderTypes, LocalVertexFactory))
 		{
-			Material->CacheShaders(EMaterialShaderPrecompileMode::Default);
-			PendingMaterials.Push(Material);
+			MaterialsToValidate.Add(MaterialInterface);
+			if (!Material->HasShaders(ShaderTypes, LocalVertexFactory))
+			{
+				FMaterialShaderMapId ShaderMapId;
+				Material->BuildShaderMapId(ShaderMapId, nullptr);
+				PendingMaterials.Add({ MaterialInterface, reinterpret_cast<UPTRINT>(Material), ShaderMapId.GetMaterialHash() });
+				Material->CacheShaders(EMaterialShaderPrecompileMode::Default);
+			}
 		}
+	}
+
+	// Queuing can block too, and with nothing pending the loop below would never check for a cancel.
+	ProgressTask->TickProgress();
+	if (GWarn->ReceivedUserCancel())
+	{
+		return false;
 	}
 
 	bool bAllMaterialsCompiledSuccessfully = true;
 	while (PendingMaterials.Num() > 0)
 	{
-		FMaterial* Material = PendingMaterials.Last();
+		FPendingMaterial& Pending = PendingMaterials.Last();
+		// The stored address is only an identity check, never dereferenced: materials are not kept alive by their debug refcount.
+		FMaterial* Material = Pending.Interface->GetMaterialResource(Platform, QualityLevel);
+		if (!Material)
+		{
+			bAllMaterialsCompiledSuccessfully = false;
+			PendingMaterials.Pop();
+			continue;
+		}
 
 		// Check if material has completed compiling the shaders.
 		if (Material->IsCompilationFinished())
 		{
-			bAllMaterialsCompiledSuccessfully &= Material->HasShaders(ShaderTypes, LocalVertexFactory);
+			const bool bHasShaders = Material->HasShaders(ShaderTypes, LocalVertexFactory);
+			if (!bHasShaders && !Pending.bRetried
+				&& Material->GetMaterialDomain() == MD_Surface && !Material->IsUsedWithLandscape()
+				&& Material->GetGameThreadShaderMap() && Material->ShouldCacheShaders(ShaderTypes, LocalVertexFactory))
+			{
+				FMaterialShaderMapId ShaderMapId;
+				Material->BuildShaderMapId(ShaderMapId, nullptr);
+				const uint64 ShaderMapIdHash = ShaderMapId.GetMaterialHash();
+				if (reinterpret_cast<UPTRINT>(Material) != Pending.QueuedResourceAddress || ShaderMapIdHash != Pending.QueuedShaderMapIdHash)
+				{
+					// ProcessAsyncResults can replace resources too. Retry that replacement once, not a failed compile of the same resource/key.
+					Pending.QueuedResourceAddress = reinterpret_cast<UPTRINT>(Material);
+					Pending.QueuedShaderMapIdHash = ShaderMapIdHash;
+					Pending.bRetried = true;
+					Material->CacheShaders(EMaterialShaderPrecompileMode::Default);
+					continue;
+				}
+			}
+			bAllMaterialsCompiledSuccessfully &= bHasShaders;
 			PendingMaterials.Pop();
 			continue;
 		}
@@ -424,6 +483,21 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 		// Wait a little then try again.
 		FPlatformProcess::Sleep(0.1f);
 		GShaderCompilingManager->ProcessAsyncResults(false, false);
+	}
+
+	if (bAllMaterialsCompiledSuccessfully)
+	{
+		// Processing results can replace resources already checked, including ones that needed no compilation initially.
+		for (UMaterialInterface* MaterialInterface : MaterialsToValidate)
+		{
+			const FMaterial* Material = MaterialInterface->GetMaterialResource(Platform, QualityLevel);
+			if (!Material || (Material->GetMaterialDomain() == MD_Surface && !Material->IsUsedWithLandscape()
+				&& Material->ShouldCacheShaders(ShaderTypes, LocalVertexFactory)
+				&& !Material->HasShaders(ShaderTypes, LocalVertexFactory)))
+			{
+				return false;
+			}
+		}
 	}
 
 	return bAllMaterialsCompiledSuccessfully;

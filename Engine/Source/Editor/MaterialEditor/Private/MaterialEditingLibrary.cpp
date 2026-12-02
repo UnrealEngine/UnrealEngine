@@ -39,6 +39,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ShaderCompiler.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UnrealType.h"
 #include "MaterialCachedData.h"
 #include "GraphEditorSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -52,6 +53,13 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditingLibrary)
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditingLibrary, Log, All);
+
+static void PrepareMaterialSourceForEdit(UObject& Object)
+{
+	// Modify coalesces its notifications within a frame. Cancel explicitly without sending a synthetic property edit to unrelated listeners.
+	CancelPendingMaterialCachesForEdit(Object);
+	Object.Modify();
+}
 
 /** The name scripts use for an input named InputName: the shortened name the graph shows on the pin, or InputName when the graph shows no name. */
 static FName GetInputScriptName(FName InputName)
@@ -845,6 +853,8 @@ void UMaterialEditingLibrary::DeleteMaterialExpression(UMaterial* Material, UMat
 {
 	if (Material && Expression && Expression->GetOuter() == Material)
 	{
+		CancelPendingMaterialCachesForEdit(*Material);
+
 		// Break any links to this expression
 		BreakLinksToExpression(Material->GetExpressions(), Expression);
 
@@ -895,9 +905,15 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 	UMaterialExpression* NewExpression = nullptr;
 	if (Material || MaterialFunction)
 	{
+		if (Material)
+		{
+			CancelPendingMaterialCachesForEdit(*Material);
+		}
+
 		UObject* ExpressionOuter = Material;
 		if (MaterialFunction)
 		{
+			CancelPendingMaterialCachesForEdit(*MaterialFunction);
 			ExpressionOuter = MaterialFunction;
 		}
 
@@ -949,9 +965,15 @@ UMaterialExpression* UMaterialEditingLibrary::CreateMaterialExpressionEx(UMateri
 	UMaterialExpression* NewExpression = nullptr;
 	if (Material || MaterialFunction)
 	{
+		if (Material)
+		{
+			CancelPendingMaterialCachesForEdit(*Material);
+		}
+
 		UObject* ExpressionOuter = Material;
 		if (MaterialFunction)
 		{
+			CancelPendingMaterialCachesForEdit(*MaterialFunction);
 			ExpressionOuter = MaterialFunction;
 		}
 
@@ -1103,6 +1125,7 @@ void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMateria
 		return;
 	}
 
+	CancelPendingMaterialCachesForEdit(*Material);
 	Material->SetUsageByFlag(Usage, bValue);
 	RecompileMaterialInternal( { Material }, nullptr);
 
@@ -1179,6 +1202,7 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 			int32 FromIndex = GetExpressionOutputIndexByName(FromExpression, *FromOutputName);
 			if (Input && FromIndex != INDEX_NONE)
 			{
+				PrepareMaterialSourceForEdit(*Material);
 				Input->Connect(FromIndex, FromExpression);
 				bResult = true;
 
@@ -1198,6 +1222,7 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 		int32 FromIndex = GetExpressionOutputIndexByName(FromExpression, *FromOutputName);
 		if (Input && FromIndex != INDEX_NONE)
 		{
+			PrepareMaterialSourceForEdit(*ToExpression);
 			Input->Connect(FromIndex, FromExpression);
 			bResult = true;
 			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(FromExpression->GetOuter()));
@@ -1217,6 +1242,7 @@ bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression*
 	{
 		return false;
 	}
+	PrepareMaterialSourceForEdit(*ToExpression);
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
@@ -1236,6 +1262,7 @@ bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EM
 	{
 		return false;
 	}
+	PrepareMaterialSourceForEdit(*Material);
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
@@ -1692,6 +1719,8 @@ void UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(UMaterialFuncti
 {
 	if (MaterialFunction && Expression && Expression->GetOuter() == MaterialFunction)
 	{
+		CancelPendingMaterialCachesForEdit(*MaterialFunction);
+
 		// Break any links to this expression
 		BreakLinksToExpression(MaterialFunction->GetExpressions(), Expression);
 
@@ -1706,6 +1735,9 @@ void UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(UMaterialFuncti
 void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::UpdateMaterialFunction)
+
+	// Cancellation matches the function's current StateId, before ForceRecompileForRendering replaces it.
+	CancelPendingMaterialCachesForEdit(*MaterialFunction);
 
 	// Dirty before recompiling, legacy compatibility validation of the dependent materials keys off unsaved function edits.
 	MaterialFunction->MarkPackageDirty();
@@ -1723,6 +1755,7 @@ void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateCont
 			FunctionInstance->GetDependentFunctions(Functions);
 			if (Functions.Contains(MaterialFunction))
 			{
+				CancelPendingMaterialCachesForEdit(*FunctionInstance);
 				FunctionInstance->UpdateParameterSet();
 				FunctionInstance->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
 
@@ -3060,6 +3093,7 @@ UMaterialExpressionMaterialFunctionCall* UMaterialEditingLibrary::CreateMaterial
 	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
 	UMaterialExpressionMaterialFunctionCall* FunctionCall = CastChecked<UMaterialExpressionMaterialFunctionCall>(
 		CreateMaterialExpressionEx(Material, CallingFunction, UMaterialExpressionMaterialFunctionCall::StaticClass(), nullptr, NodePosX, NodePosY));
+	CancelPendingMaterialCachesForEdit(*MaterialOrFunction);
 	FunctionCall->SetMaterialFunction(Function);
 	NotifyMaterialEditorOfChange(Material);
 	return FunctionCall;
@@ -3202,7 +3236,7 @@ void UMaterialEditingLibrary::SetNamedRerouteDeclaration(UMaterialExpressionName
 		return;
 	}
 
-	Usage->Modify();
+	PrepareMaterialSourceForEdit(*Usage);
 	Usage->SetDeclaration(Declaration);
 	Usage->MarkPackageDirty();
 	NotifyMaterialEditorOfChange(Cast<UMaterial>(Usage->GetOuter()));
@@ -3405,7 +3439,7 @@ static bool CheckCustomPinName(const UMaterialExpressionCustom* Custom, FName Na
 // once, when it's done.
 static void AddToCustomExpressionList(UMaterialExpressionCustom* Custom, TFunctionRef<void()> AddEntry)
 {
-	Custom->Modify();
+	PrepareMaterialSourceForEdit(*Custom);
 	AddEntry();
 	Custom->RebuildOutputs();
 	if (Custom->GraphNode)

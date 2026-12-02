@@ -42,6 +42,8 @@
 #include "Stats/StatsMisc.h"
 #include "SubstrateDefinitions.h"
 #if WITH_EDITOR
+#include "MaterialAsyncCacheTracker.h"
+#include "MaterialCacheAttemptValidation.h"
 #include "MaterialKeyGeneratorContext.h"
 #include "Materials/MaterialInsights.h"
 #include "MIR/MIRModule.h"
@@ -129,7 +131,13 @@ void FMaterial::AddShaderMapIDsWithUnfinishedCompilation(TArray<int32>& ShaderMa
 
 bool FMaterial::IsCompilationFinished() const
 {
-	if (CacheShadersPending.IsValid() && !CacheShadersPending->IsReady())
+	if (PendingCacheAttempt && PendingCacheAttempt->Pending && !PendingCacheAttempt->Pending->IsReady())
+	{
+		return false;
+	}
+
+	// Same for a cache left pending on asynchronous work: finishing it now would block on that work.
+	if (!FMaterialAsyncCacheTracker::Get().IsAsyncWorkComplete(*this))
 	{
 		return false;
 	}
@@ -143,16 +151,30 @@ bool FMaterial::IsCompilationFinished() const
 	return true;
 }
 
+void FMaterial::CancelSupersededPendingCache()
+{
+	if (IsCachingShaders())
+	{
+		// Unlike CancelCompilation, detach from the compiling shader map instead of cancelling its jobs: a pending resource only
+		// attaches to one another resource is compiling, which still needs it.
+		FMaterialAsyncCacheTracker::Get().Remove(*this);
+		PendingCacheAttempt.Reset();
+		if (ReleaseGameThreadCompilingShaderMap())
+		{
+			ReleaseRenderThreadCompilingShaderMap();
+		}
+	}
+}
+
 void FMaterial::CancelCompilation()
 {
-	if (CacheShadersPending.IsValid())
+	// Drop rather than finish a pending cache: the material can already be edited (its translation would be stored under the
+	// pre-edit key) or its pointers replaced. See FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().Remove(*this);
+	PendingCacheAttempt.Reset();
+	if (RunningCacheAttempt)
 	{
-		CacheShadersPending.Reset();
-	}
-
-	if (CacheShadersCompletion)
-	{
-		CacheShadersCompletion.Reset();
+		RunningCacheAttempt->bRejected = true;
 	}
 
 	TArray<int32> ShaderMapIdsToCancel;
@@ -693,6 +715,9 @@ void FMaterial::BeginCacheShaders(EShaderPlatform Platform, EMaterialShaderPreco
 
 void FMaterial::BeginCacheShaders(EMaterialShaderPrecompileMode PrecompileMode, const ITargetPlatform* TargetPlatform, TUniqueFunction<void(bool bSuccess)>&& CompletionCallback)
 {
+	// Before building the id: that reads the uniform expressions, which would finish the superseded cache.
+	CancelSupersededPendingCache();
+
 	FAllowCachingStaticParameterValues AllowCachingStaticParameterValues(*this);
 	FMaterialShaderMapId NoStaticParametersId;
 	BuildShaderMapId(NoStaticParametersId, TargetPlatform);
@@ -701,21 +726,124 @@ void FMaterial::BeginCacheShaders(EMaterialShaderPrecompileMode PrecompileMode, 
 
 bool FMaterial::IsCachingShaders() const
 {
-	return CacheShadersCompletion || CacheShadersPending.IsValid();
+	return PendingCacheAttempt.IsValid();
+}
+
+bool FMaterial::ValidateCacheAttempt() const
+{
+	// Keep a pending attempt alive while its rejection resets the member. A running one is owned by FinishCacheShaders's stack.
+	const TSharedPtr<FMaterialCacheAttempt> Pending = PendingCacheAttempt;
+	FMaterialCacheAttempt* Attempt = RunningCacheAttempt ? RunningCacheAttempt : Pending.Get();
+	if (!Attempt)
+	{
+		return true;
+	}
+	if (Attempt->bRejected)
+	{
+		return false;
+	}
+	if (!Attempt->Validation)
+	{
+		return true;
+	}
+
+	// The first check on the FinishCacheShaders stack rehashes the inputs, which also catches writes that bypass Modify. The later
+	// ones (after translation, before completion) only need to see edits made on this stack, which CancelForEdit observes; the
+	// stack does not run GC or the editor tick in between.
+	const uint64 EditGeneration = FMaterialAsyncCacheTracker::Get().GetEditGeneration();
+	const bool bRunning = Attempt == RunningCacheAttempt;
+	if (bRunning && EditGeneration != 0 && Attempt->ValidatedEditGeneration == EditGeneration)
+	{
+		return true;
+	}
+
+	FString Reason;
+	const bool bValid = Attempt->Validation->IsValid(*this, Reason);
+	if (bValid)
+	{
+		if (bRunning)
+		{
+			Attempt->ValidatedEditGeneration = EditGeneration;
+		}
+		return true;
+	}
+	Attempt->bRejected = true;
+
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	// Bookkeeping only: recovery must not replace this resource while its completion or translator is on the stack.
+	const FMaterialCacheAttemptValidation& Validation = *Attempt->Validation;
+	Tracker.QueueRejectedCacheAttempt(*this, Validation.GetOwner(), Validation.GetBaseMaterial(), Validation.GetBaseMaterialStateId());
+
+	// A running completion may have begun a newer attempt. Never clear its pending data or shader-map associations.
+	if (!RunningCacheAttempt || !PendingCacheAttempt)
+	{
+		if (Tracker.IsPending(*this))
+		{
+			Tracker.Remove(*this);
+		}
+		PendingCacheAttempt.Reset();
+		FMaterial* MutableThis = const_cast<FMaterial*>(this);
+		if (MutableThis->ReleaseGameThreadCompilingShaderMap())
+		{
+			MutableThis->ReleaseRenderThreadCompilingShaderMap();
+		}
+		MutableThis->GameThreadPendingCompilerEnvironment.SafeRelease();
+		if (IsUsedForMaterialStats())
+		{
+			MutableThis->SetGameThreadShaderMapForStats(nullptr);
+		}
+		else
+		{
+			MutableThis->SetGameThreadShaderMap(nullptr);
+		}
+	}
+
+	// The owner became unreachable or garbage before its BeginDestroy detached this resource; incremental purge can leave
+	// that window open across ticks. Nothing is stale, the attempt is just moot.
+	const UMaterialInterface* Owner = Validation.GetOwner();
+	if (!Owner)
+	{
+		UE_LOGF(LogMaterial, Verbose, "Dropped material cache attempt for %ls (%ls, %ls): owner was destroyed",
+			*GetAssetPath().ToString(), *LexToString(GetShaderPlatform()), *LexToString(GetQualityLevel()));
+		return false;
+	}
+
+	// Name the owner object: the asset path of a transient or nested owner is only its package.
+	const FString OwnerName = Owner->GetPathName();
+#if DO_CHECK
+	checkf(bValid, TEXT("Rejected stale material cache attempt for %s (%s, %s): %s"),
+		*OwnerName, *LexToString(GetShaderPlatform()), *LexToString(GetQualityLevel()), *Reason);
+#else
+	UE_LOGF(LogMaterial, Error, "Rejected stale material cache attempt for %ls (%ls, %ls): %ls",
+		*OwnerName, *LexToString(GetShaderPlatform()), *LexToString(GetQualityLevel()), *Reason);
+#endif
+	return false; // A disabled checkf expands to CA_ASSUME, so it must not erase this rejection path.
 }
 
 bool FMaterial::FinishCacheShaders() const
 {
 	COOK_STAT(FScopedDurationTimer BlockingTimer(MaterialSharedCookStats::FinishCacheShadersSec));
-
-	if (CacheShadersCompletion)
+	if (!PendingCacheAttempt)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FinishCacheShaders);
-
-		return CacheShadersCompletion();
+		return false;
 	}
 
-	return false;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FinishCacheShaders);
+
+	// Take the attempt off the material before validation or completion can re-enter through a getter: a nested BeginCacheShaders
+	// then begins a newer pending attempt and marks this one rejected, and nothing below resets the newer one.
+	const TSharedPtr<FMaterialCacheAttempt> Attempt = MoveTemp(PendingCacheAttempt);
+	PendingCacheAttempt.Reset();
+	TGuardValue<FMaterialCacheAttempt*> RunningScope(RunningCacheAttempt, Attempt.Get());
+
+	// Before FFinishScope removes pending status or makes any cached result available to translation/compilation.
+	if (!ValidateCacheAttempt())
+	{
+		return false;
+	}
+
+	FMaterialAsyncCacheTracker::FFinishScope TrackerFinishScope(*this);
+	return Attempt->Completion(MoveTemp(Attempt->Pending)) && !Attempt->bRejected;
 }
 
 // Deprecated in 5.7
@@ -880,6 +1008,7 @@ static bool ShouldCaptureMaterialInsights(EShaderPlatform ShaderPlatform)
 
 bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStaticParameterSet& InStaticParameters, const ITargetPlatform* InTargetPlatform, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::Translate);
 	FTranslateMaterialParams Params;
 	Params.Material = this;
 	Params.TargetPlatform = InTargetPlatform;
@@ -921,6 +1050,7 @@ bool FMaterial::BeginCompileShaderMap(
 	EMaterialShaderPrecompileMode PrecompileMode,
 	const ITargetPlatform* TargetPlatform)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::BeginCompileShaderMap);
 	bool bSuccess = false;
 
 	STAT(double MaterialCompileTime = 0);
@@ -936,6 +1066,11 @@ bool FMaterial::BeginCompileShaderMap(
 	FMaterialCompilationOutput NewCompilationOutput;
 	TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;
 	bSuccess = Translate(ShaderMapId, StaticParameterSet, TargetPlatform, NewCompilationOutput, MaterialEnvironment);
+	// Before compiling or installing the translation: a DDC hit or a nested edit during translation can leave it stale.
+	if (!ValidateCacheAttempt())
+	{
+		return false;
+	}
 
 	if(bSuccess)
 	{
@@ -997,7 +1132,6 @@ bool FMaterial::BeginCompileShaderMap(
 			// No support for background async compile
 			PrecompileMode = EMaterialShaderPrecompileMode::Synchronous;
 		}
-		// Compile the shaders for the material.
 		NewShaderMap->Compile(this, ShaderMapId, MaterialEnvironment, NewCompilationOutput, GetShaderPlatform(), PrecompileMode);
 
 		// early in the startup we can save some time by compiling all special/default materials asynchronously, even if normally they are synchronous
@@ -1050,6 +1184,13 @@ bool FMaterial::BeginCompileShaderMap(
 void FMaterial::SubmitCompileJobs_GameThread(EShaderCompileJobPriority Priority)
 {
 	check(IsInGameThread());
+
+	// A pending attempt the tracker owns has no compiling shader map yet; finishing it validates it and starts its compile. Other
+	// pending attempts (full-map DDC loads) keep submitting nothing until they finish on their own, as before.
+	if (PendingCacheAttempt && FMaterialAsyncCacheTracker::Get().IsPending(*this) && !FinishCacheShaders())
+	{
+		return;
+	}
 
 	if (GameThreadCompilingShaderMapId != 0u && GameThreadShaderMap)
 	{

@@ -116,6 +116,7 @@ void IMaterial::UnregisterImplementer(UClass* Class)
 #include "Misc/AssetAccessRestrictions.h"
 #include "Misc/PackageName.h"
 #endif
+#include "MaterialAsyncCacheTracker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInterface)
 
@@ -2738,12 +2739,23 @@ void UMaterialInterface::EnsureIsComplete()
 	//}
 
 #if WITH_EDITOR
+	// Through the tracker rather than only FinishCacheShaders below, so resources whose pending cache an edit cancelled are cached again.
+	FinishPendingShaderMaps();
+
 	uint32 FeatureLevelsToCompile = GetFeatureLevelsToCompileForRendering();
 	while (FeatureLevelsToCompile != 0)
 	{
 		const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 		FMaterialResource* MaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
-		if (MaterialResource && !MaterialResource->IsGameThreadShaderMapComplete())
+		if (!MaterialResource)
+		{
+			continue;
+		}
+
+		// A pending cache has no compiling shader map yet, so submitting below would do nothing. Finish it first.
+		MaterialResource->FinishCacheShaders();
+
+		if (!MaterialResource->IsGameThreadShaderMapComplete())
 		{
 			MaterialResource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::ForceLocal);
 			MaterialResource->FinishCompilation(); // this is WITH_EDITOR only
@@ -2751,6 +2763,33 @@ void UMaterialInterface::EnsureIsComplete()
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void UMaterialInterface::FinishPendingShaderMaps() const
+{
+	// The tracker is not transactional; getters reach this inside AutoRTFM transactions (Verse setting dynamic instance parameters).
+	UE_AUTORTFM_OPEN
+	{
+		FMaterialAsyncCacheTracker::Get().FinishPendingFor(*this);
+	};
+}
+
+bool UMaterialInterface::HasPendingShaderMaps() const
+{
+	// The tracker is not transactional; dynamic instances are created and edited inside AutoRTFM transactions (Verse).
+	bool bPending = false;
+	UE_AUTORTFM_OPEN
+	{
+		const FMaterialAsyncCacheTracker& AsyncCaches = FMaterialAsyncCacheTracker::Get();
+
+		// Which owners are pending is only known on the game thread. Elsewhere, conservatively report pending while anything is.
+		bPending = IsInGameThread()
+			? AsyncCaches.HasPendingDependency(*this) || AsyncCaches.IsDerivedDataDeferred(*this)
+			: AsyncCaches.GetNumPending() > 0;
+	};
+	return bPending;
+}
+#endif
 
 void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform InPlatform, FMaterialShadingModelField& ShadingModels)
 {
@@ -3272,6 +3311,26 @@ TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCache
 	return Cache;
 }
 
+#if WITH_EDITOR
+namespace UE::MaterialInterface::Private
+{
+	/**
+	 * Whether the texture sampling info of Material cannot be computed now, because its shader maps are pending, cancelled by an edit or
+	 * waiting for their derived data update (only known on the game thread). Computing it would block on, or recache, those shader maps;
+	 * the tracker rebuilds the info once they are done.
+	 */
+	static bool AreTexturesSamplingInfoShaderMapsPending(const UMaterialInterface& Material)
+	{
+		bool bPending = false;
+		UE_AUTORTFM_OPEN
+		{
+			bPending = IsInGameThread() ? Material.HasPendingShaderMaps() : FMaterialAsyncCacheTracker::Get().HasPendingDependency(Material);
+		};
+		return bPending;
+	}
+}
+#endif
+
 void UMaterialInterface::CacheTexturesSamplingInfo()
 {
 	if (!CanCacheTexturesSamplingInfo())
@@ -3290,6 +3349,32 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 		return;
 	}
 
+#if WITH_EDITOR
+	// GetUsedTextures would block on the pending shader maps, the tracker caches the info once they are done instead.
+	// The parallel game thread cannot defer, so keep the current cache: an interface with pending shader maps got its empty one when
+	// it deferred on the game thread, which the tracker rebuilds once they are done. Not reset, as workers reading a missing cache
+	// skip the material's textures and ensure. One that never deferred (e.g. a dynamic instance created here) gets an empty one.
+	// In the open: dynamic instances update this inside AutoRTFM transactions (Verse), and an instance a transaction rolls back
+	// leaves a deferred entry for a destroyed object, which the tracker drops.
+	bool bDeferred = false;
+	bool bKeepCurrent = false;
+	UE_AUTORTFM_OPEN
+	{
+		FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+		bDeferred = Tracker.DeferShaderMapDerivedData(*this);
+		bKeepCurrent = !bDeferred && !IsInGameThread() && Tracker.HasPendingDependency(*this);
+	};
+	if (bDeferred)
+	{
+		return;
+	}
+	if (bKeepCurrent)
+	{
+		CacheEmptyTexturesSamplingInfo(EEmptyTexturesSamplingInfo::OnlyIfMissing);
+		return;
+	}
+#endif
+
 	// Compute outside the lock; holding the write lock across GetUsedTextures would stall every reader.
 	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
 
@@ -3297,6 +3382,30 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 	CachedTexturesSamplingInfo = MoveTemp(NewCache);
 	UE::MaterialInterface::Private::PublishComputedTexturesSamplingCacheState(this);
 }
+
+#if WITH_EDITOR
+void UMaterialInterface::CacheEmptyTexturesSamplingInfo(EEmptyTexturesSamplingInfo Mode)
+{
+	if (!CanCacheTexturesSamplingInfo())
+	{
+		return;
+	}
+
+	// Empty rather than reset: readers off the game thread treat a missing cache as an error, and readers on it would rebuild it
+	// from the incomplete shader maps.
+	UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+	if (Mode == EEmptyTexturesSamplingInfo::OnlyIfMissing && CachedTexturesSamplingInfo)
+	{
+		return;
+	}
+	CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>();
+	// Marked stale like any cache built from incomplete inputs, so the stale refresh rebuilds it should the tracker not.
+	UE::MaterialInterface::Private::FTexturesSamplingCacheStaleState StaleState;
+	StaleState.bStale = true;
+	StaleState.InputsGeneration = UE::MaterialInterface::Private::GetTexturesSamplingCacheInputsGeneration();
+	UE::MaterialInterface::Private::SetCopiedTexturesSamplingCacheStaleState(this, StaleState);
+}
+#endif
 
 TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCachedTexturesSamplingInfo() const
 {
@@ -3320,6 +3429,9 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 		ExistingCache = CachedTexturesSamplingInfo;
 		bShouldRefresh = ExistingCache && bCanRefresh && UE::MaterialInterface::Private::ShouldRefreshTexturesSamplingCache(this);
 	}
+#if WITH_EDITOR
+	bShouldRefresh = bShouldRefresh && !UE::MaterialInterface::Private::AreTexturesSamplingInfoShaderMapsPending(*this);
+#endif
 
 	if (ExistingCache)
 	{
@@ -3353,6 +3465,17 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 	{
 		return nullptr;
 	}
+
+#if WITH_EDITOR
+	// The textures are not known while the shader maps are pending after PostLoad, and computing them would block on those (see
+	// FinishPendingShaderMaps). Report none without caching it; publication recreates the affected primitives' render state.
+	// Refreshing existing static level streaming records is a separate follow-up, not guaranteed by render-state recreation.
+	if (UE::MaterialInterface::Private::AreTexturesSamplingInfoShaderMapsPending(*this))
+	{
+		static const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> EmptyInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>();
+		return EmptyInfo;
+	}
+#endif
 
 	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
 

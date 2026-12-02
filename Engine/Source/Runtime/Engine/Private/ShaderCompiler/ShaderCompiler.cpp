@@ -27,6 +27,7 @@
 #include "Logging/StructuredLog.h"
 #include "Mac/MacPlatformProperties.h"
 #include "MaterialShared.h"
+#include "MaterialAsyncCacheTracker.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialInstance.h"
@@ -288,6 +289,11 @@ FShaderCompilingManager::FShaderCompilingManager()
 
 FShaderCompilingManager::~FShaderCompilingManager()
 {
+#if WITH_EDITOR
+	// Pending material caches hold DDC requests, which must be cancelled before the DDC is torn down.
+	FMaterialAsyncCacheTracker::Get().Shutdown();
+#endif
+
 	// we never initialized, so nothing to do
 	if (!AllowShaderCompiling())
 	{
@@ -349,7 +355,36 @@ int32 FShaderCompilingManager::GetNumRemainingAssets() const
 	// if there are still shaders that have not had their primitives updated on the render thread.
 	// So we track jobs first and when everything is finished compiling but are still lying around in other structures
 	// waiting to be further processed, we show those numbers and ultimately we always return 1 unless IsCompiling() is false.
-	return FMath::Max3(GetNumRemainingJobs(), ShaderMapJobs.Num() + PendingFinalizeShaderMaps.Num(), IsCompiling() ? 1 : 0);
+	return FMath::Max3(GetNumRemainingJobs() + GetNumPendingMaterialCaches(), ShaderMapJobs.Num() + PendingFinalizeShaderMaps.Num(), IsCompiling() ? 1 : 0);
+}
+
+int32 FShaderCompilingManager::GetNumPendingMaterialCaches() const
+{
+#if WITH_EDITOR
+	return FMaterialAsyncCacheTracker::Get().GetNumPending();
+#else
+	return 0;
+#endif
+}
+
+void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion)
+{
+#if WITH_EDITOR
+	// Finish the material caches whose asynchronous work completed since the last call.
+	FMaterialAsyncCacheTracker::Get().ProcessReady();
+#endif
+
+	FShaderCompileJobManager::ProcessAsyncResults(TimeSlice, bBlockOnGlobalShaderCompletion);
+}
+
+void FShaderCompilingManager::ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion)
+{
+#if WITH_EDITOR
+	// Finish the material caches whose asynchronous work completed since the last call.
+	FMaterialAsyncCacheTracker::Get().ProcessReady();
+#endif
+
+	FShaderCompileJobManager::ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);
 }
 
 void FShaderCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
@@ -751,17 +786,34 @@ void FShaderCompilingManager::PropagateMaterialChangesToPrimitives(TMap<TRefCoun
 		return;
 	}
 
-	TSet<FSceneInterface*> ScenesToUpdate;
+	TArray<UMaterialInterface*> UpdatedMaterials;
+	for (TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>::TConstIterator MaterialIt(MaterialsToUpdate); MaterialIt; ++MaterialIt)
+	{
+		FMaterial* UpdatedMaterial = MaterialIt.Key();
+		UpdatedMaterials.Add(UpdatedMaterial->GetMaterialInterface());
+	}
+
+	PropagateMaterialInterfaceChangesToPrimitives(UpdatedMaterials, MaterialUpdateID);
+
+	// Recreating the render state for the primitives may end up recreating the material resources if some materials are missing some usage flags.
+	// For example, if some materials are not marked as used with static lighting and we build lightmaps, UMaterialInstance::CheckMaterialUsage
+	// will catch the problem and try to set the flag. However, since MaterialsToUpdate stores smart pointers, the material resources will have
+	// a refcount of 2, so the FMaterial destructor will trigger a check failure because the refcount doesn't reach 0. Empty this map before
+	// recreating the render state to allow resources to be deleted cleanly.
+	MaterialsToUpdate.Empty();
+}
+
+void FShaderCompilingManager::PropagateMaterialInterfaceChangesToPrimitives(TArrayView<UMaterialInterface*> UpdatedMaterials, uint64 MaterialUpdateID)
+{
+	// don't perform any work if no compiling
+	if (!AllowShaderCompiling())
+	{
+		return;
+	}
+
 	FObjectCacheContextScope ObjectCacheScope;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::PropagateMaterialChangesToPrimitives);
-
-		TArray<UMaterialInterface*> UpdatedMaterials;
-		for (TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>::TConstIterator MaterialIt(MaterialsToUpdate); MaterialIt; ++MaterialIt)
-		{
-			FMaterial* UpdatedMaterial = MaterialIt.Key();
-			UpdatedMaterials.Add(UpdatedMaterial->GetMaterialInterface());
-		}
 
 #if UE_RENDER_TRACING_ENABLED
 		TArray<UMaterialInterface*> TracedUsedMaterials;
@@ -790,13 +842,6 @@ void FShaderCompilingManager::PropagateMaterialChangesToPrimitives(TMap<TRefCoun
 			PrimitiveComponent->MarkRenderStateDirty();
 		}
 	}
-
-	// Recreating the render state for the primitives may end up recreating the material resources if some materials are missing some usage flags.
-	// For example, if some materials are not marked as used with static lighting and we build lightmaps, UMaterialInstance::CheckMaterialUsage
-	// will catch the problem and try to set the flag. However, since MaterialsToUpdate stores smart pointers, the material resources will have
-	// a refcount of 2, so the FMaterial destructor will trigger a check failure because the refcount doesn't reach 0. Empty this map before
-	// recreating the render state to allow resources to be deleted cleanly.
-	MaterialsToUpdate.Empty();
 }
 
 
@@ -820,6 +865,11 @@ void FShaderCompilingManager::FinishAllCompilation()
 #if WITH_EDITOR
 	// This is here for backward compatibility since textures are most probably expected to be ready too.
 	FTextureCompilingManager::Get().FinishAllCompilation();
+#endif
+
+#if WITH_EDITOR
+	// Materials still waiting to finish caching have no shader map yet. Finish them first so callers waiting on all compilation see them.
+	FMaterialAsyncCacheTracker::Get().FinishAll();
 #endif
 
 	FShaderCompileJobManager::FinishAllCompilation();

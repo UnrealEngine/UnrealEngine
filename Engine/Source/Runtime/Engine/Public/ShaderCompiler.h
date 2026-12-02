@@ -91,6 +91,22 @@ public:
 	 */
 	ENGINE_API void Shutdown() override;
 
+	/** Returns whether async compiling is happening, pending material caches included. Hides the FShaderCompileJobManager version. */
+	bool IsCompiling() const
+	{
+		return FShaderCompileJobManager::IsCompiling() || GetNumPendingMaterialCaches() > 0;
+	}
+
+	/** Returns the number of material resources whose shader caching is waiting on asynchronous work before it can finish. */
+	ENGINE_API int32 GetNumPendingMaterialCaches() const;
+
+	/** Marks the render state of the primitives using any of UpdatedMaterials dirty. MaterialUpdateID is the render tracing ID of the update, or 0. */
+	ENGINE_API void PropagateMaterialInterfaceChangesToPrimitives(TArrayView<UMaterialInterface*> UpdatedMaterials, uint64 MaterialUpdateID);
+
+	/** Finish the material caches whose asynchronous work completed, then process the compiled shader maps. Hide the FShaderCompileJobManager versions. */
+	ENGINE_API void ProcessAsyncResults(float TimeSlice, bool bBlockOnGlobalShaderCompletion);
+	ENGINE_API void ProcessAsyncResults(bool bLimitExecutionTime, bool bBlockOnGlobalShaderCompletion);
+
 private:
 	FName GetAssetTypeName() const override;
 	FTextFormat GetAssetNameFormat() const override;

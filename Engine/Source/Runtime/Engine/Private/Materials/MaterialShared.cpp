@@ -89,6 +89,8 @@
 
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
+#include "MaterialAsyncCacheTracker.h"
+#include "MaterialCacheAttemptValidation.h"
 #if WITH_EDITOR
 #include "MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
@@ -809,6 +811,7 @@ int32 FMaterialAttributesInput::CompileWithDefault(class FMaterialCompiler* Comp
 
 void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const
 { 
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::BuildShaderMapIdOverride);
 	FMaterialShaderMapId& OutId = *Args.OutId;
 	if (bLoadedCookedShaderMapId)
 	{
@@ -938,13 +941,35 @@ const FMaterialShaderMap* FMaterial::GetShaderMapForCurrentThread() const
 
 const FUniformExpressionSet& FMaterial::GetUniformExpressions() const
 { 
+	static const FUniformExpressionSet EmptyExpressions;
+
+#if WITH_EDITOR
+	const FMaterialAsyncCacheTracker& AsyncCaches = FMaterialAsyncCacheTracker::Get();
+
+	// A pending resource has no shader map yet, finish it rather than return empty expressions.
+	if (AsyncCaches.IsPending(*this))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::GetUniformExpressions_FinishPending);
+		FinishCacheShaders();
+	}
+	// The parallel game thread cannot finish it, and the game thread can install its shader map meanwhile (e.g. by finishing it from
+	// GetUsedTextures), so do not read it.
+	else if (IsInParallelGameThread() && !IsInGameThread())
+	{
+		const UMaterialInterface* Owner = GetMaterialInterface();
+		if (Owner && AsyncCaches.HasPendingDependency(*Owner))
+		{
+			return EmptyExpressions;
+		}
+	}
+#endif
+
 	const FMaterialShaderMap* ShaderMapToUse = GetShaderMapForCurrentThread();
 	if (ShaderMapToUse)
 	{
 		return ShaderMapToUse->GetUniformExpressionSet();
 	}
 
-	static const FUniformExpressionSet EmptyExpressions;
 	return EmptyExpressions;
 }
 
@@ -1263,6 +1288,7 @@ ESubstrateBsdfFeature FMaterial::MaterialGetSubstrateMaterialBsdfFeatures_Render
 
 void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::SetGameThreadShaderMap);
 	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 
 	bool bAssumeShaderMapIsComplete = false;
@@ -1730,6 +1756,12 @@ void FMaterialResource::AddReferencedObjects(FReferenceCollector& Collector)
 		check(IsInGameThread());
 		ReleaseGameThreadCompilingShaderMap();
 		ReleaseRenderThreadCompilingShaderMap();
+
+		// Same reason: a pending cache would later be finished against the replaced pointers.
+		if (IsCachingShaders())
+		{
+			CancelCompilation();
+		}
 	}
 #endif // WITH_EDITOR
 }
@@ -2505,7 +2537,7 @@ void FMaterial::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) co
 {
 	check(IsInGameThread());
 
-	if (CacheShadersPending && !CacheShadersPending->IsReady())
+	if (PendingCacheAttempt && PendingCacheAttempt->Pending && !PendingCacheAttempt->Pending->IsReady())
 	{
 		OutDebugInfo << "Pending async DDC load\n";
 	}
@@ -2593,6 +2625,13 @@ bool FMaterial::PrepareDestroy_GameThread()
 	ReleasePSOPrecacheData(TmpPrecachedPSORequestIDs);
 
 #if WITH_EDITOR
+	FMaterialAsyncCacheTracker::Get().Remove(*this);
+	PendingCacheAttempt.Reset();
+	if (RunningCacheAttempt)
+	{
+		RunningCacheAttempt->bRejected = true;
+	}
+
 	const bool bReleasedCompilingId = ReleaseGameThreadCompilingShaderMap();
 
 	if (GIsEditor)
@@ -2697,6 +2736,11 @@ bool FMaterial::CacheShaders(EShaderPlatform Platform, EMaterialShaderPrecompile
 
 bool FMaterial::CacheShaders(EMaterialShaderPrecompileMode PrecompileMode, const ITargetPlatform* TargetPlatform)
 {
+#if WITH_EDITOR
+	// Before building the id: that reads the uniform expressions, which would finish the superseded cache.
+	CancelSupersededPendingCache();
+#endif
+
 	FAllowCachingStaticParameterValues AllowCachingStaticParameterValues(*this);
 	FMaterialShaderMapId NoStaticParametersId;
 	BuildShaderMapId(NoStaticParametersId, TargetPlatform);
@@ -2720,6 +2764,45 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId & ShaderMapId, EShaderPl
 #endif
 
 #if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarMaterialAsyncTranslationOnLoad(
+	TEXT("r.Material.AsyncTranslationOnLoad"),
+	false,
+	TEXT("Editor only. When enabled, materials translated while loading look up their MIR translation in the DDC without waiting for it.\n")
+	TEXT("They finish caching their shaders once the lookup completed instead of during PostLoad."),
+	ECVF_Default);
+
+static bool IsAsyncTranslationOnLoadEnabled()
+{
+	return GIsEditor && !IsRunningCommandlet() && FApp::CanEverRender() && CVarMaterialAsyncTranslationOnLoad.GetValueOnAnyThread();
+}
+
+static TAutoConsoleVariable<bool> CVarMaterialAsyncCacheValidation(
+	TEXT("r.Material.AsyncCacheValidation"),
+	true,
+	TEXT("Editor only, with r.Material.AsyncTranslationOnLoad. When enabled, each shader cache attempt snapshots its material source and\n")
+	TEXT("fails a check when the source changed without the attempt being cancelled, instead of caching a stale shader map.\n")
+	TEXT("Costs a material graph walk per attempt and per validation point, also with a warm DDC."),
+	ECVF_Default);
+
+// Leaves the shader cache of Material pending on an asynchronous MIR translation lookup, so FinishCacheShaders does not block on it.
+// Only for caches begun under a FMaterialAsyncCacheTracker::FAllowPendingScope that do not compile anything right away.
+static bool BeginPendingTranslationLookup(FMaterial& Material, const FMaterialShaderMapId& ShaderMapId, EMaterialShaderPrecompileMode PrecompileMode)
+{
+	FMaterialAsyncCacheTracker& Tracker = FMaterialAsyncCacheTracker::Get();
+	if (!Tracker.IsPendingAllowed()
+		|| !IsAsyncTranslationOnLoadEnabled()
+		|| PrecompileMode != EMaterialShaderPrecompileMode::None
+		|| Material.IsRequiredComplete()
+		// Slate reads the used textures of UI materials once, possibly on the rendering thread where pending caches cannot finish.
+		|| Material.IsUIMaterial()
+		|| GShaderCompilingManager->IsShaderCompilationSkipped())
+	{
+		return false;
+	}
+
+	return Tracker.BeginTranslationLookup(Material, ShaderMapId);
+}
+
 void FMaterial::BeginCacheShaders(const FMaterialShaderMapId& ShaderMapId,  EMaterialShaderPrecompileMode PrecompileMode, const ITargetPlatform* TargetPlatform, TUniqueFunction<void (bool bSuccess)>&& CompletionCallback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::BeginCacheShaders);
@@ -2734,9 +2817,18 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 
 	FString DDCKeyHash;
 
+	CancelSupersededPendingCache();
+
 	// Just make sure that we don't already have a pending cache going on.
 	FinishCacheShaders();
-	
+
+	// A cache begun from a completion supersedes that completion, but its cleanup must leave this new attempt alone.
+	if (RunningCacheAttempt)
+	{
+		RunningCacheAttempt->bRejected = true;
+	}
+	// Installed as PendingCacheAttempt once fully set up, at the end of this function.
+	TSharedPtr<FMaterialCacheAttempt> Attempt = MakeShared<FMaterialCacheAttempt>();
 	bool bBeginFoundCompiling = false;
 #endif // WITH_EDITOR
 
@@ -2798,14 +2890,27 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 				if (bSkipCompilationOnPostLoad == false || IsRequiredComplete())
 				{
 					TRefCountPtr<FMaterialShaderMap> LoadedShaderMap;
-					CacheShadersPending = FMaterialShaderMap::BeginLoadFromDerivedDataCache(this, ShaderMapId, GetShaderPlatform(), TargetPlatform, LoadedShaderMap, DDCKeyHash);
+					Attempt->Pending = FMaterialShaderMap::BeginLoadFromDerivedDataCache(this, ShaderMapId, GetShaderPlatform(), TargetPlatform, LoadedShaderMap, DDCKeyHash);
 				}
 			}
 
-			// Nothing in memory and no full shader map load, so FinishCacheShaders will translate. Lets a bulk recompile overlap the lookup.
-			if (!ShaderMap && !CacheShadersPending.IsValid() && !FPlatformProperties::RequiresCookedData() && !IsUsedForMaterialStats())
+			// Nothing in memory and no full shader map load, so FinishCacheShaders will translate. Lets a bulk recompile or a load overlap the lookup.
+			if (!ShaderMap && !Attempt->Pending.IsValid() && !FPlatformProperties::RequiresCookedData() && !IsUsedForMaterialStats())
 			{
-				MaterialTranslation::QueueMaterialTranslationPrefetch(*this, ShaderMapId);
+				if (BeginPendingTranslationLookup(*this, ShaderMapId, PrecompileMode))
+				{
+					// Only attempts the tracker leaves pending span source edits, which cancel them. They own a snapshot of their sources
+					// to detect a change no cancellation saw. Untracked attempts (cook, shader queries) cannot be cancelled by an edit,
+					// so they are not validated.
+					if (CVarMaterialAsyncCacheValidation.GetValueOnAnyThread())
+					{
+						Attempt->Validation = MakeUnique<FMaterialCacheAttemptValidation>(*this, ShaderMapId);
+					}
+				}
+				else
+				{
+					MaterialTranslation::QueueMaterialTranslationPrefetch(*this, ShaderMapId);
+				}
 			}
 
 			if (IsUsedForMaterialStats())
@@ -2825,18 +2930,18 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 	// FinishCacheShaders once the DDC call initiated in BeginLoadFromDerivedDataCache above has finished.
 	// For client builds, this is executed in place without any lambda.
 #if WITH_EDITOR
-	CacheShadersCompletion = [this, ShaderMapId, DDCKeyHash, bBeginFoundCompiling, PrecompileMode, TargetPlatform, CompletionCallback = MoveTemp(CompletionCallback)]() {
+	Attempt->Completion = [this, ShaderMapId, DDCKeyHash, bBeginFoundCompiling, PrecompileMode, TargetPlatform, CompletionCallback = MoveTemp(CompletionCallback)](TSharedPtr<FMaterialShaderMap::FAsyncLoadContext> Pending) {
 
-	ON_SCOPE_EXIT{ CacheShadersCompletion.Reset(); };
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::CacheShadersCompletion);
 	
 	bool bFoundCompiling = bBeginFoundCompiling;
 	if (!GameThreadShaderMap)
 	{
 		TRefCountPtr<FMaterialShaderMap> ShaderMap;
-		if (CacheShadersPending.IsValid()) // we started a load above, check the result
+		if (Pending.IsValid()) // we started a load above, check the result
 		{
-			ShaderMap = CacheShadersPending->Get();
-			CacheShadersPending.Reset();
+			ShaderMap = Pending->Get();
+			Pending.Reset();
 		}
 		
 		// Same exception as the FindId in BeginCacheShaders, a cook that skips material shader compilation must not pick up a cached map here either.
@@ -3094,6 +3199,11 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 	}
 
 #if WITH_EDITOR
+	// Before reporting success: a nested edit or newer attempt during compilation rejects this one.
+	if (!ValidateCacheAttempt())
+	{
+		return false;
+	}
 	if (CompletionCallback)
 	{
 		CompletionCallback(bShaderMapValid);
@@ -3103,6 +3213,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 
 #if WITH_EDITOR
 }; // Close the lambda
+	PendingCacheAttempt = MoveTemp(Attempt);
 #endif
 }
 
@@ -4071,6 +4182,7 @@ void FMaterial::GetDependentShaderAndVFTypes(EShaderPlatform Platform, const FPl
 
 void FMaterial::GetDependentShaderAndVFTypes(const FPlatformTypeLayoutParameters& LayoutParams, TArray<FShaderType*>& OutShaderTypes, TArray<const FShaderPipelineType*>& OutShaderPipelineTypes, TArray<FVertexFactoryType*>& OutVFTypes) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::GetDependentShaderAndVFTypes);
 	const FConservativeShaderParameters MaterialParameters(this);
 	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(GetShaderPlatform(), GetShaderPermutationFlags(LayoutParams), MaterialParameters);
 

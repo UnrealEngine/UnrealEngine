@@ -251,10 +251,20 @@ void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMat
 		 * manually after the parent edit. */
 		// Copy from the parent SetParentInternal accepted. ParentMaterial can be refused (a dynamic instance is not a valid
 		// parent), in which case the instance does not use it and its cache must not be copied.
+		// While the parent's shader maps are pending, or done but its derived data not updated yet, its info is still empty, so on the
+		// game thread do not copy it either: CacheTexturesSamplingInfo then defers this instance's info until they are done, or
+		// computes it if they are. Elsewhere the copy is made: an empty cache copied from a pending parent is stale, see above.
 		UE::MaterialInterface::Private::FTexturesSamplingCacheStaleState ParentStaleState;
-		const UMaterialInterface* AcceptedParent = (Parent == ParentMaterial) ? ParentMaterial : nullptr;
+		const bool bParentPending = ParentMaterial && IsInGameThread() && ParentMaterial->HasPendingShaderMaps();
+		const UMaterialInterface* AcceptedParent = (ParentMaterial && Parent == ParentMaterial && !bParentPending) ? ParentMaterial : nullptr;
 		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = UE::MaterialInterface::Private::GetCachedTexturesSamplingInfoWithStaleState(AcceptedParent, ParentStaleState))
 		{
+			// Off the game thread a pending parent can report an uncached empty info with no stale marker; conservatively track the copy as
+			// stale while any shader map is pending, so it is rebuilt once the inputs change.
+			if (!IsInGameThread() && !ParentStaleState.bStale && AcceptedParent && AcceptedParent->HasPendingShaderMaps())
+			{
+				ParentStaleState.bStale = true;
+			}
 			UE::TWriteScopeLock<UMaterialInterface::FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 			CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>(*ParentCachedTexturesSamplingInfo);
 			// A copy of a cache built while the parent's shader map or textures were compiling is rebuilt like it.

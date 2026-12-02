@@ -283,6 +283,14 @@ public:
 	/** This override is required otherwise the shaders aren't ready for use when the surface is rendered resulting in a blank image */
 	virtual bool RequiresSynchronousCompilation() const override { return bSynchronousCompilation; };
 
+#if WITH_EDITOR
+	/** The shader map id is built from the instance's rendering resource, which can be its parent's, not from this proxy's owner. */
+	virtual bool HasMaterialSourceDependenciesInKey() const override
+	{
+		return false;
+	}
+#endif
+
 	/**
 	* Should the shader for this material with the given platform, shader type and vertex
 	* factory type combination be compiled

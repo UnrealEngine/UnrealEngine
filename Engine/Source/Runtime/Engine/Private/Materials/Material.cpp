@@ -143,6 +143,7 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PSOPrecacheSettings.h"
+#include "MaterialAsyncCacheTracker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Material)
 
@@ -1383,6 +1384,11 @@ void UMaterial::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITOR
 	GMaterialsWithDirtyUsageFlags.RemoveAnnotation(this);
+
+	// Saves the shader map derived data (e.g. Lightmass texture GUIDs), which is deferred while the shader map is pending.
+	FinishPendingShaderMaps();
+	// Even where FinishPendingShaderMaps defers by design (inside a completion or recache), saving would persist stale data.
+	FMaterialAsyncCacheTracker::Get().CheckFinished(*this, TEXT("PreSave"));
 #endif
 }
 
@@ -1459,6 +1465,8 @@ FMaterialResource* UMaterial::AllocateResource()
 
 void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMaterialQualityLevel::Type> InSpecificQualityLevel, TOptional<EShaderPlatform> InSpecificShaderPlatform) const
 {
+	FinishPendingShaderMaps();
+
 	OutTextures.Empty();
 
 	if (!FPlatformProperties::IsServerOnly())
@@ -1476,6 +1484,8 @@ void UMaterial::GetUsedTextures(TArray<UTexture*>& OutTextures, TOptional<EMater
 
 void UMaterial::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures, TArray< TArray<int32> >& OutIndices, EMaterialQualityLevel::Type QualityLevel, EShaderPlatform InShaderPlatform) const
 {
+	FinishPendingShaderMaps();
+
 	OutTextures.Empty();
 	OutIndices.Empty();
 
@@ -1562,6 +1572,8 @@ void UMaterial::LogMaterialsAndTextures(FOutputDevice& Ar, int32 Indent) const
 void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel)
 {
 #if WITH_EDITOR
+	FinishPendingShaderMaps();
+
 	bool bShouldRecacheMaterialExpressions = false;
 	ERHIFeatureLevel::Type FeatureLevelsToUpdate[1] = { InFeatureLevel };
 	int32 NumFeatureLevelsToUpdate = 1;
@@ -2711,6 +2723,8 @@ void UMaterial::UpdateCachedExpressionData()
 	//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
 	ConditionalPostLoad();
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::UpdateCachedExpressionData);
+
 	if (bLoadedCachedExpressionData)
 	{
 		const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
@@ -2947,6 +2961,7 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 #if WITH_EDITOR
 uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::GetForceRecompileTextureIdsHash);
 	if (!GTextureStateInShaderMapHash)
 	{
 		return 0;
@@ -3058,7 +3073,18 @@ void UMaterial::CacheResourceShadersForRendering(bool bRegenerateId, EMaterialSh
 
 void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::BeginCacheResourceShadersForRendering);
+
 #if WITH_EDITOR
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	if (FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this, true))
+	{
+		// A graph edit need not have reached a shader-invalidating PostEdit. Renew before acquiring any resource or key.
+		FlushRenderingCommands();
+		UpdateCachedExpressionData();
+		bRegenerateId = true;
+	}
+
 	// Always rebuild the shading model field on recompile
 	RebuildShadingModelField();
 #endif //WITH_EDITOR
@@ -3070,6 +3096,10 @@ void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMater
 		// We can't give this function a unique transformation id, let it generate a new one.
 		ReleaseResourcesAndMutateDDCKey();
 	}
+
+#if WITH_EDITOR
+	FMaterialAsyncCacheTracker::Get().NotifyResourcesCached(*this);
+#endif
 
 	if (FApp::CanEverRender())
 	{
@@ -3114,12 +3144,19 @@ void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMater
 
 void UMaterial::FinishCacheResourceShadersForRendering()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::FinishCacheResourceShadersForRendering);
+
 	if (FApp::CanEverRender())
 	{
 #if WITH_EDITOR
+		const FMaterialAsyncCacheTracker& AsyncCaches = FMaterialAsyncCacheTracker::Get();
 		for (FMaterialResource* MaterialResource : MaterialResources)
 		{
-			MaterialResource->FinishCacheShaders();
+			// Pending resources are finished by the tracker once their asynchronous work is done, instead of blocking on it here.
+			if (!AsyncCaches.IsPending(*MaterialResource))
+			{
+				MaterialResource->FinishCacheShaders();
+			}
 		}
 
 		FString AdditionalFormatToCache = GCompileMaterialsForShaderFormatCVar->GetString();
@@ -3132,8 +3169,15 @@ void UMaterial::FinishCacheResourceShadersForRendering()
 				CacheResourceShadersForCooking(AdditionalPlatform, CookResourcesToCache);
 			}
 		}
+
+		// Recaching walks every material instance. The tracker recaches once the pending resources are finished.
+		if (AsyncCaches.HasPendingDependency(*this))
+		{
+			return;
+		}
 #endif
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::RecacheUniformExpressions);
 		RecacheUniformExpressions(true);
 	}
 }
@@ -3143,6 +3187,9 @@ void UMaterial::CacheResourceShadersForCooking(EShaderPlatform ShaderPlatform,
 	TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, const ITargetPlatform* TargetPlatform,
 	bool bBlocking)
 {
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
+
 	// Only new resources need to have CacheShaders() called on them, whereas OutCachedMaterialResources
 	// may already contain resources for another shader platform
 	TArray<FMaterialResource*> NewResourcesToCache;
@@ -3373,6 +3420,8 @@ void UMaterial::PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform Targe
 void UMaterial::CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::CacheGivenTypes);
+	FMaterialAsyncCacheTracker::FResourceCacheScope ResourceCacheScope(*this);
+	FMaterialAsyncCacheTracker::Get().PrepareForResourceCache(*this);
 
 	if (QualityLevel == EMaterialQualityLevel::Num)
 	{
@@ -4953,6 +5002,7 @@ void UMaterial::PostLoad()
 	LLM_SCOPE(ELLMTag::Materials);
 
 	SCOPED_LOADTIMER(MaterialPostLoad);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::PostLoad);
 
 	Super::PostLoad();
 
@@ -5399,6 +5449,9 @@ void UMaterial::PostLoad()
 			const bool bSkipCompilationOnPostLoad = IsMaterialMapDDCEnabled() == false;
 			if (bSkipCompilationOnPostLoad)
 			{
+#if WITH_EDITOR
+				FMaterialAsyncCacheTracker::FAllowPendingScope AllowPending;
+#endif
 				CacheResourceShadersForRendering(false, EMaterialShaderPrecompileMode::None);
 			}
 			else
@@ -5414,14 +5467,27 @@ void UMaterial::PostLoad()
 #endif
 
 #if WITH_EDITOR
+	// A shader map still being cached is not available yet, the tracker updates the derived data once it is.
+	if (FMaterialAsyncCacheTracker::Get().DeferShaderMapDerivedData(*this))
+	{
+		return;
+	}
+#endif
+
+	UpdateShaderMapDerivedData();
+}
+
+void UMaterial::UpdateShaderMapDerivedData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterial::UpdateShaderMapDerivedData);
+
+#if WITH_EDITOR
 	if( GIsEditor && !IsTemplate() )
 	{
 		// Ensure that the ReferencedTextureGuids array is up to date.
 		UpdateLightmassTextureTracking();
 	}
 #endif // WITH_EDITOR
-
-	
 
 	if(IsPSOShaderPreloadingEnabled())
 	{ 
@@ -5988,6 +6054,10 @@ bool UMaterial::Modify(bool bAlwaysMarkDirty)
 
 void UMaterial::PreEditChange(FProperty* PropertyThatChanged)
 {
+	// Cancel rather than finish caches still pending after PostLoad: this can be called after the change, e.g. by
+	// UMaterialExpression::PostEditChangeProperty. See FMaterialAsyncCacheTracker::CancelForEdit.
+	FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+
 	Super::PreEditChange(PropertyThatChanged);
 }
 
@@ -6011,6 +6081,12 @@ static bool ShouldAllowSubstrateReset(const UMaterialEditorOnlyData* EditorOnly)
 
 void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, const EPostEditChangeEffectOnShaders EffectOnShaders)
 {
+	// Native callers can skip PreEditChange. Record cancellation before callbacks can read modified source; preserve duplicate handling below.
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Duplicate)
+	{
+		FMaterialAsyncCacheTracker::Get().CancelForEdit(*this);
+	}
+
 	// PreEditChange is not enforced to be called before PostEditChange.
 	// CacheResourceShadersForRendering if called will cause a rendering thread race condition with a debug mechanism (bDeletedThroughDeferredCleanup) if there is no flush or
 	// FMaterialUpdateContext present.
@@ -6019,6 +6095,12 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
+
+	// Duplicate notifications bypass recompilation below. Finish any remaining pending cache; edits that notified PreEditChange were already cancelled.
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
+	{
+		FinishPendingShaderMaps();
+	}
 
 	//Cancel any current compilation jobs that are in flight for this material.
 	CancelOutstandingCompilation();
@@ -6092,6 +6174,13 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 		{
 			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
 		}
+	}
+
+	// The edit is done, unless interactive, so the caches its notifications cancelled can begin again: those of this material if it
+	// did not recompile above, and those of its instances.
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		FMaterialAsyncCacheTracker::Get().RecacheCancelledFor(*this);
 	}
 
 	// needed for UMaterial as it doesn't have the InitResources() override where this is called
@@ -8981,6 +9070,7 @@ void UMaterial::GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid>& OutGu
 #if WITH_EDITORONLY_DATA
 	if (bIncludeTextures)
 	{
+		FinishPendingShaderMaps();
 		OutGuids.Append(GetPartial<FMaterialBuildData>().ReferencedTextureGuids);
 	}
 

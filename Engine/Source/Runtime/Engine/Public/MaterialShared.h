@@ -93,6 +93,7 @@ class FShaderCompileJobStatus;
 class FShaderMapLayout;
 namespace MIR { struct FDebugDumpIRState; }
 #if WITH_EDITOR
+struct FMaterialCacheAttempt;
 class FMaterialKeyGeneratorContext;
 #endif
 
@@ -130,6 +131,11 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMaterial, Log, All);
 /** Creates a string that represents the given quality level. */
 extern void GetMaterialQualityLevelName(EMaterialQualityLevel::Type InMaterialQualityLevel, FString& OutName);
 extern FName GetMaterialQualityLevelFName(EMaterialQualityLevel::Type InMaterialQualityLevel);
+
+#if WITH_EDITOR
+/** Cancels pending material caches before editing Object's shader source. Game thread only; does not broadcast editor property notifications. */
+ENGINE_API void CancelPendingMaterialCachesForEdit(const UObject& Object);
+#endif
 
 inline bool IsSubsurfaceShadingModel(FMaterialShadingModelField ShadingModel)
 {
@@ -2682,6 +2688,15 @@ public:
 	 */
 	ENGINE_API bool FinishCacheShaders() const;
 
+	/** Rejects a stale cache attempt before accepting cached data or submitting translation/compilation results. */
+	ENGINE_API bool ValidateCacheAttempt() const;
+
+	/**
+	 * Cancels a cache that is still pending on asynchronous work after PostLoad, because a new one supersedes it. Finishing it instead
+	 * would translate the current material state (e.g. edited static parameters) under the shader map id it was begun with.
+	 */
+	void CancelSupersededPendingCache();
+
 	/**
 	 * Submits local compile jobs for the exact given shader types and vertex factory type combination.
 	 * @note CacheShaders() should be called first to prepare the resource for compilation.
@@ -3524,6 +3539,12 @@ protected:
 	bool GetLoadedCookedShaderMapId() const { return bLoadedCookedShaderMapId; }
 
 #if WITH_EDITOR
+	/** Whether the key uses the base material identity and cached UObject dependency IDs. Custom previews can use a different key contract. */
+	virtual bool HasMaterialSourceDependenciesInKey() const
+	{
+		return false;
+	}
+
 	void SetCompilingShaderMap(FMaterialShaderMap* InMaterialShaderMap);
 
 	/**
@@ -3560,8 +3581,10 @@ private:
 	/** List of material expressions which generated a compiler error during the last compile. */
 	TArray<TObjectPtr<UMaterialExpression>> ErrorExpressions;
 
-	TSharedPtr<FMaterialShaderMap::FAsyncLoadContext> CacheShadersPending;
-	TUniqueFunction<bool ()> CacheShadersCompletion;
+	/** The cache begun by BeginCacheShaders, until FinishCacheShaders takes it to run its completion. */
+	mutable TSharedPtr<FMaterialCacheAttempt> PendingCacheAttempt;
+	/** The attempt FinishCacheShaders is running, owned by its stack; a newer one can be pending meanwhile. */
+	mutable FMaterialCacheAttempt* RunningCacheAttempt = nullptr;
 
 	uint32 GameThreadCompilingShaderMapId = 0;
 	uint32 RenderingThreadCompilingShaderMapId = 0;
@@ -3702,6 +3725,7 @@ private:
 
 	friend class FMaterialShaderMap;
 	friend class FShaderCompilingManager;
+	friend class FMaterialCacheAttemptValidation;
 	friend class FHLSLMaterialTranslator;
 	friend class FMaterialHLSLErrorHandler;
 	friend class UE::Cook::FODSCClientData;
@@ -3910,6 +3934,11 @@ public:
 	ENGINE_API virtual FGuid GetMaterialId() const override;
 
 #if WITH_EDITOR
+	virtual bool HasMaterialSourceDependenciesInKey() const override
+	{
+		return true;
+	}
+
 	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const override;
 	ENGINE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const override;
 	ENGINE_API virtual void NotifyCompilationFinished() override;

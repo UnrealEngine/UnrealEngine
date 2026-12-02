@@ -1502,8 +1502,9 @@ public:
 		const bool bInRecurseIntoMaterialFunctions = false);
 #endif // WITH_EDITOR
 
-protected:
+	ENGINE_API virtual void UpdateShaderMapDerivedData() override;
 
+protected:
 #if WITH_EDITOR
 	/**
 	*	Recursively update the bRealtimePreview for each expression based on whether it is connected to something that is time-varying.
@@ -1600,6 +1601,8 @@ private:
 	friend void UE::MaterialBuild::UpdateMaterialShaders(TArray<const FShaderType*>&, TArray<const FShaderPipelineType*>&, TArray<const FVertexFactoryType*>&, EShaderPlatform);
 #if WITH_EDITOR
 	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
+	/** Renews the state id of a material whose pending shader cache an edit cancelled, see FMaterialAsyncCacheTracker::RecacheCancelledOwners. */
+	friend class FMaterialAsyncCacheTracker;
 #endif
 
 	// DO NOT CALL outside of FMaterialEditor!
