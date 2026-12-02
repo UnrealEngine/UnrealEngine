@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 #include "Containers/Ticker.h"
+#include "Engine/EngineBaseTypes.h"
 #include "PlayCheckBurstManager.h"
 
 #define UE_API PLAYCHECK_API
@@ -134,6 +135,7 @@ public:
 private:
 	bool OnTick(const float DeltaTime);
 	void OnWorldBeginTearDown(UWorld* World);
+	void OnWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void DrainWatchedTokens();
 	void TickAutoStop();
 
@@ -167,6 +169,7 @@ private:
 	TUniquePtr<FPlayCheckConsoleCommands> ConsoleCommands;
 	FTSTicker::FDelegateHandle TickDelegateHandle;
 	FDelegateHandle WorldTearDownHandle;
+	FDelegateHandle WorldTickStartHandle;
 
 	static FPlayCheckModule* Instance;
 };

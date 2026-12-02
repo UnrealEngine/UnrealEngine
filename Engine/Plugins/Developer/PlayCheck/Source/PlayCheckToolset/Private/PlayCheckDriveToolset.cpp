@@ -1250,6 +1250,7 @@ FPlayCheckDriveStatus UPlayCheckDriveToolset::GetDriveStatus(const TOptional<TAr
 		Active.Description = Drive.Description;
 		Active.Player = Drive.Player;
 		Active.Inputs = Drive.Inputs;
+		Active.PlayerBlockedFrames = Drive.PlayerBlockedFrames;
 	}
 	return Status;
 }

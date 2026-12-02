@@ -613,7 +613,11 @@ public:
 	// input is null when it is off, else {player, first_engine_frame, last_engine_frame (the capture window),
 	// inputs [{input, asked, path, source, value_type, declaration_index, reaches}], events [{engine_frame, input,
 	// kind, value}], unregistered_ranges [{input, first_engine_frame, last_engine_frame}], drives [{drive_id,
-	// start_frame, end_frame, outcome, error}]}; a Realtime run publishes it too, since it is what PlayCheck sent
+	// start_frame, end_frame, outcome, error, player_blocked_frames, player_blocked_ranges [{first_engine_frame,
+	// last_engine_frame, reasons}]}]}. player_blocked_frames counts the ticks the drive has carried so far (every one, once it has
+	// ended) on which the player's input mode (reason input_mode) or game viewport (viewport_ignores_input) kept a real player's
+	// input from the game.
+	// A Realtime run publishes input too, since it is what PlayCheck sent
 	// by engine frame rather than a per-row attribution. reaches [{input, path}] lists the actions a driven key feeds
 	// (empty for anything else), additive within v8 as source was; rows, events and ranges name only what PlayCheck sent, never
 	// the game's readings of the actions a key reaches. A client manifest describes only its own player. Every

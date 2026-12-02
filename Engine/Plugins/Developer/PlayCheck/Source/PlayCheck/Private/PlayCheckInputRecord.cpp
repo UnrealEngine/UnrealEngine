@@ -416,6 +416,28 @@ void FPlayCheckInputRecorder::RecordRegistration(const int32 PlayerNumber, const
 	++Player->Revision;
 }
 
+void FPlayCheckInputRecorder::RecordPlayerBlocked(const int32 PlayerNumber, const int32 DriveId, const int64 Frame, const TConstArrayView<FString> Reasons)
+{
+	check(IsInGameThread());
+	check(!Reasons.IsEmpty());
+	FPlayerState* const Player = FindPlayer(PlayerNumber);
+	check(Player);
+	const int32 DriveIndex = PlayCheckInputRecord::FindRecordedDriveIndex(Player->Record.Drives, DriveId);
+	check(DriveIndex != INDEX_NONE);
+	TArray<FPlayCheckBlockedRange>& Ranges = Player->Record.Drives[DriveIndex].PlayerBlocked;
+	if (!Ranges.IsEmpty() && Ranges.Last().LastFrame + 1 == Frame && Ranges.Last().Reasons == Reasons)
+	{
+		Ranges.Last().LastFrame = Frame;
+	}
+	else
+	{
+		Ranges.Add({ .FirstFrame = Frame, .LastFrame = Frame, .Reasons = TArray<FString>(Reasons) });
+		UE_LOGF(LogPlayCheck, Verbose, "input record: drive %d on player %d reaches the game on frame %lld where a real player's input would not (%ls)",
+			DriveId, PlayerNumber, Frame, *FString::Join(Reasons, TEXT(", ")));
+	}
+	++Player->Revision;
+}
+
 void FPlayCheckInputRecorder::EndDrive(const int32 PlayerNumber, const int32 DriveId, const int64 EndFrame, const FString& Outcome, const FString& Error)
 {
 	check(IsInGameThread());

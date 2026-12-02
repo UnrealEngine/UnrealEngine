@@ -98,6 +98,16 @@ struct FPlayCheckInputRange
 	int64 LastFrame = 0;
 };
 
+// Consecutive ticks a drive carried while a real player's input could not have reached the game, for the same reasons.
+struct FPlayCheckBlockedRange
+{
+	int64 FirstFrame = 0;
+	int64 LastFrame = 0;
+
+	// What kept a real player's input from the game, as the capture manifest names it.
+	TArray<FString> Reasons;
+};
+
 struct FPlayCheckRecordedDrive
 {
 	int32 DriveId = 0;
@@ -118,6 +128,9 @@ struct FPlayCheckRecordedDrive
 
 	// Per InputIndices entry, the ticks the game did not register.
 	TArray<int32> UnregisteredTicks;
+
+	// The ticks it carried while the player's input mode or game viewport kept a real player's input from the game.
+	TArray<FPlayCheckBlockedRange> PlayerBlocked;
 };
 
 // Everything PlayCheck injected into one player.
@@ -199,6 +212,10 @@ public:
 	// handed the input over, which DriveId, holding the span now, observes as the first tick its own budget counts. Nothing happens
 	// when DriveId holds no open span on the input.
 	UE_API void RecordRegistration(int32 PlayerNumber, int32 DriveId, int32 InputIndex, int64 Frame, bool bRegistered);
+
+	// DriveId carried tick Frame while a real player's input could not have reached the game, for Reasons. Consecutive ticks with the same
+	// reasons extend one range.
+	UE_API void RecordPlayerBlocked(int32 PlayerNumber, int32 DriveId, int64 Frame, TConstArrayView<FString> Reasons);
 
 	UE_API void EndDrive(int32 PlayerNumber, int32 DriveId, int64 EndFrame, const FString& Outcome, const FString& Error);
 

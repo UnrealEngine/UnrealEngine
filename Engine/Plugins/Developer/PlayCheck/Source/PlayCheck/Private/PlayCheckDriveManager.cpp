@@ -17,6 +17,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -35,6 +36,7 @@
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/UObjectIterator.h"
+#include "Widgets/SViewport.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
@@ -530,6 +532,50 @@ namespace PlayCheckDrive
 	{
 		return FString::Printf(TEXT("value %s, modifiers %s, triggers %s"), *Slot.RawValue.Get<FVector>().ToCompactString(),
 			*JoinClassNames(Slot.Modifiers), *JoinClassNames(Slot.Triggers));
+	}
+
+	// What keeps a real player's device input from the game right now, which a drive's input reaches anyway: it goes in below the
+	// viewport and Slate. A UI-only input mode (or a CommonUI menu) sends device input to the UI instead; a viewport ignoring input drops it.
+	// A controller that keeps the viewport routing device input to Enhanced Input under a UI-only mode lets a real player's mapped keys
+	// through, so its mode blocks nothing here; so does a CommonUI menu that leaves the viewport the cursor capture, to turn a preview in
+	// the world (a UI-only mode releases it).
+	TArray<EPlayCheckPlayerBlock, TInlineAllocator<2>> FindPlayerBlocks(const APlayerController& Controller)
+	{
+		TArray<EPlayCheckPlayerBlock, TInlineAllocator<2>> Blocks;
+		const ULocalPlayer* const LocalPlayer = Controller.GetLocalPlayer();
+		const bool bViewportHasCursor = [LocalPlayer]()
+		{
+			if (LocalPlayer == nullptr || LocalPlayer->ViewportClient == nullptr)
+			{
+				return false;
+			}
+			const TSharedPtr<const FSlateUser> SlateUser = LocalPlayer->GetSlateUser();
+			const TSharedPtr<SViewport> ViewportWidget = LocalPlayer->ViewportClient->GetGameViewportWidget();
+			return SlateUser.IsValid() && ViewportWidget.IsValid() && SlateUser->DoesWidgetHaveCursorCapture(ViewportWidget);
+		}();
+		if (Controller.ShouldSuppressLegacyInputDelegates() && !Controller.ShouldViewportContinueRoutingInputInUIOnlyMode() && !bViewportHasCursor)
+		{
+			Blocks.Add(EPlayCheckPlayerBlock::InputMode);
+		}
+		if (LocalPlayer != nullptr && LocalPlayer->ViewportClient != nullptr && LocalPlayer->ViewportClient->IgnoreInput())
+		{
+			Blocks.Add(EPlayCheckPlayerBlock::ViewportIgnoresInput);
+		}
+		return Blocks;
+	}
+
+	// As the capture manifest's player_blocked_ranges name it.
+	const TCHAR* GetPlayerBlockManifestName(const EPlayCheckPlayerBlock Block)
+	{
+		switch (Block)
+		{
+		case EPlayCheckPlayerBlock::InputMode:
+			return TEXT("input_mode");
+		case EPlayCheckPlayerBlock::ViewportIgnoresInput:
+			return TEXT("viewport_ignores_input");
+		}
+		checkNoEntry();
+		return TEXT("");
 	}
 
 	const UInputAction* Chosen(const FString& Role, const FPlayCheckInputAction& Info, const bool bWarnUnbound)
@@ -1995,6 +2041,19 @@ struct FPlayCheckDriveManager::FDrive
 
 	// Where the inputs it handed over to newer drives went, for its result. Not warnings: the caller asked for the hand-over.
 	TArray<FString> HandOverNotes;
+
+	// The ticks it carried while a real player's input could not have reached the game, and every reason seen on them.
+	int32 PlayerBlockedFrames = 0;
+	TArray<EPlayCheckPlayerBlock> PlayerBlockedReasons;
+
+	// What kept a real player's input out as each of its world's ticks began since the drive last advanced, before the game read the
+	// input it carried: one per engine frame, a world ticked more than once in a frame merging what each tick met.
+	struct FTickStartSample
+	{
+		int64 Frame = 0;
+		TArray<EPlayCheckPlayerBlock, TInlineAllocator<2>> Blocks;
+	};
+	TArray<FTickStartSample, TInlineAllocator<2>> TickStartSamples;
 	bool bEnded = false;
 
 	// Cancelled while RunningDrives was being walked; ended once the walk is done.
@@ -3514,17 +3573,25 @@ bool FPlayCheckDriveManager::PrepareInputs(UWorld& World, APlayerController& Con
 		Drive->Channels.Add(MoveTemp(Channel));
 	}
 
-	// Input a real player could not give right now reaches the game anyway.
-	if (Controller.ShouldSuppressLegacyInputDelegates())
+	// Input a real player could not give right now reaches the game anyway. The result's PlayerBlockedFrames counts every tick it does,
+	// a mode the game sets after the drive starts included.
+	const TArray<EPlayCheckPlayerBlock, TInlineAllocator<2>> Blocks = PlayCheckDrive::FindPlayerBlocks(Controller);
+	if (Blocks.Contains(EPlayCheckPlayerBlock::InputMode))
 	{
 		Drive->StartNotes.Add({ .Text = FString::Printf(TEXT("%s's input mode (UI only, or a CommonUI menu) keeps a real player's input from the game, ")
-			TEXT("and this drive's reaches it anyway%s"), *Controller.GetName(),
+			TEXT("and this drive's reaches it anyway (its PlayerBlockedFrames counts those ticks)%s"), *Controller.GetName(),
 			bDrivesKey ? TEXT("; the mode mutes legacy bindings, so a driven key runs only its Enhanced Input mappings") : TEXT("")) });
 	}
-	if (LocalPlayer->ViewportClient != nullptr && LocalPlayer->ViewportClient->IgnoreInput())
+	if (Blocks.Contains(EPlayCheckPlayerBlock::ViewportIgnoresInput))
 	{
 		Drive->StartNotes.Add({ .Text = TEXT("the game viewport ignores input (UGameViewportClient::SetIgnoreInput), so a real player's would not reach ")
-			TEXT("the game; this drive's does") });
+			TEXT("the game; this drive's does (its PlayerBlockedFrames counts those ticks)") });
+	}
+	if (Controller.ShouldSuppressLegacyInputDelegates() && Controller.ShouldViewportContinueRoutingInputInUIOnlyMode())
+	{
+		Drive->StartNotes.Add({ .Text = FString::Printf(TEXT("%s's input mode mutes legacy bindings, and its viewport still routes device input to Enhanced Input, ")
+			TEXT("where each mapping context's own input-mode filter decides what a real player's keys reach: a driven key goes through that filter, ")
+			TEXT("an injected action does not"), *Controller.GetName()) });
 	}
 	OutDrive.Drive = MoveTemp(Drive);
 	return true;
@@ -4336,6 +4403,7 @@ TArray<int32> FPlayCheckDriveManager::BeginBatch(TArray<FPreparedDrive>&& Drives
 			{
 				const UWorld* const World = Predecessor.World.Get();
 				check(World);
+				RecordPlayerBlock(Predecessor, Frame);
 				Predecessor.LastFrame = Frame;
 				Predecessor.LastWorldSeconds = World->GetTimeSeconds();
 			}
@@ -4455,6 +4523,7 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 	// is recorded before anything below changes a channel; a channel that finishes on this tick ends its input
 	// from the next one, on every way out.
 	RecordTicks(Drive, Frame);
+	RecordPlayerBlock(Drive, Frame);
 	for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
 	{
 		if (Channel->State == FChannel::EState::Running || Channel->State == FChannel::EState::Stopped)
@@ -4563,6 +4632,69 @@ void FPlayCheckDriveManager::RecordTicks(const FDrive& Drive, const int64 Frame)
 		{
 			RecordChannelTick(Drive, *Channel, Frame, false);
 		}
+	}
+}
+
+void FPlayCheckDriveManager::OnWorldTickStart(const UWorld& World)
+{
+	const int64 Frame = static_cast<int64>(GFrameCounter);
+	for (const TUniquePtr<FDrive>& Drive : RunningDrives)
+	{
+		if (Drive->World.Get() != &World)
+		{
+			continue;
+		}
+		if (const APlayerController* const Controller = Drive->Controller.Get())
+		{
+			const TArray<EPlayCheckPlayerBlock, TInlineAllocator<2>> Blocks = PlayCheckDrive::FindPlayerBlocks(*Controller);
+			if (Drive->TickStartSamples.IsEmpty() || Drive->TickStartSamples.Last().Frame != Frame)
+			{
+				Drive->TickStartSamples.Add({ .Frame = Frame, .Blocks = Blocks });
+				continue;
+			}
+			for (const EPlayCheckPlayerBlock Block : Blocks)
+			{
+				Drive->TickStartSamples.Last().Blocks.AddUnique(Block);
+			}
+		}
+	}
+}
+
+void FPlayCheckDriveManager::RecordPlayerBlock(FDrive& Drive, const int64 Frame)
+{
+	// Read as each world tick began, before the game read the input: a press that opens or closes a menu counts against the mode it
+	// was read under. A world not ticked through UWorld::Tick since the drive last advanced is read now.
+	TArray<FDrive::FTickStartSample, TInlineAllocator<2>> Samples = MoveTemp(Drive.TickStartSamples);
+	Drive.TickStartSamples.Reset();
+	if (Samples.IsEmpty())
+	{
+		const APlayerController* const Controller = Drive.Controller.Get();
+		if (Controller == nullptr)
+		{
+			return;
+		}
+		Samples.Add({ .Frame = Frame, .Blocks = PlayCheckDrive::FindPlayerBlocks(*Controller) });
+	}
+	for (const FDrive::FTickStartSample& Sample : Samples)
+	{
+		check(Sample.Frame <= Frame);
+		if (Sample.Blocks.IsEmpty())
+		{
+			continue;
+		}
+		if (Drive.PlayerBlockedFrames == 0)
+		{
+			UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: from frame %lld its input reaches the game where a real player's would not (%ls); the result's PlayerBlockedFrames counts every such tick",
+				Drive.Id, Drive.Player.Number, Sample.Frame, *FString::JoinBy(Sample.Blocks, TEXT(", "), [](const EPlayCheckPlayerBlock Block) { return PlayCheckDrive::GetPlayerBlockManifestName(Block); }));
+		}
+		++Drive.PlayerBlockedFrames;
+		TArray<FString> Reasons;
+		for (const EPlayCheckPlayerBlock Block : Sample.Blocks)
+		{
+			Drive.PlayerBlockedReasons.AddUnique(Block);
+			Reasons.Add(PlayCheckDrive::GetPlayerBlockManifestName(Block));
+		}
+		InputRecorder.RecordPlayerBlocked(Drive.Player.Number, Drive.Id, Sample.Frame, Reasons);
 	}
 }
 
@@ -4723,6 +4855,8 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 		}
 		Finished.Result.UnregisteredFrames.Add(UnregisteredTicks);
 	}
+	Finished.Result.PlayerBlockedFrames = Drive->PlayerBlockedFrames;
+	Finished.Result.PlayerBlockedReasons = Drive->PlayerBlockedReasons;
 
 	// The start notes were logged when the drive began; what its channels found as it ran is logged here.
 	for (const FDrive::FStartNote& Note : Drive->StartNotes)
@@ -4763,8 +4897,9 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 
 	if (Error.IsEmpty())
 	{
-		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d finished: %d frames (%lld..%lld), %.4f world s", Drive->Id, *Drive->Description,
-			Drive->Player.Number, Finished.Result.Frames, Drive->StartFrame + 1, Drive->LastFrame, Finished.Result.WorldSeconds);
+		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d finished: %d frames (%lld..%lld), %.4f world s, %d of them where a real player's input could not reach the game",
+			Drive->Id, *Drive->Description, Drive->Player.Number, Finished.Result.Frames, Drive->StartFrame + 1, Drive->LastFrame, Finished.Result.WorldSeconds,
+			Finished.Result.PlayerBlockedFrames);
 	}
 	// Asked for, not a failure of the drive: its watchers still get the error.
 	else if (Outcome == EOutcome::Cancelled)
@@ -5006,6 +5141,7 @@ TArray<FPlayCheckActiveDriveInfo> FPlayCheckDriveManager::GetActiveDrives() cons
 		Info.DriveId = Drive->Id;
 		Info.Description = FString::Printf(TEXT("drive %d: %s"), Drive->Id, *Drive->Description);
 		Info.Player = Drive->Player;
+		Info.PlayerBlockedFrames = Drive->PlayerBlockedFrames;
 		for (const TUniquePtr<FChannel>& Channel : Drive->Channels)
 		{
 			if (Channel->State == FChannel::EState::Running || Channel->State == FChannel::EState::Stopped)

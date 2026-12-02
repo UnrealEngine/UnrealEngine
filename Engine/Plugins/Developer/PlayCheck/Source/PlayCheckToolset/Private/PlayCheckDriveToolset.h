@@ -278,6 +278,10 @@ struct FPlayCheckActiveDrive
 	/** The inputs it still carries. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Inputs;
+
+	/** The ticks so far its input reached the game on while the player's input mode or game viewport kept a real player's out. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 PlayerBlockedFrames = 0;
 };
 
 /** Whether anything is playing, and the drives running in it. */
@@ -454,10 +458,12 @@ public:
 	 * Holds one key for a budget, then releases it, as its device would at the player controller: for input with no
 	 * action to inject, such as a look still bound to legacy Turn/LookUp axes. Its legacy mappings, input-component
 	 * bindings, Enhanced Input mappings and debug exec bindings all run (the notes name the last); the console, UI
-	 * widgets and CommonUI never see it, so it presses no menu button. An axis key carries Value every tick; a mouse
+	 * widgets and CommonUI never see it, so it presses no menu button, and a gamepad key does not switch CommonUI's
+	 * input type (CommonUIToolset SetInputTypeLock does). An axis key carries Value every tick; a mouse
 	 * axis is a device delta the engine scales by sensitivity, field of view and smoothing, so measure the turn a value
 	 * gives rather than compute it, or use a gamepad stick key for a steadier look (its dead zone still applies). A
-	 * button is held down. It lands from the next tick whatever the UI input mode or window focus, and is refused while
+	 * button is held down. It lands from the next tick whatever the UI input mode or window focus (the result's
+	 * PlayerBlockedFrames counts the ticks under a mode that keeps a real player's out), and is refused while
 	 * the game has not yet read the key's last release. A key the player already holds through a running drive is taken
 	 * over at this value and budget with no release between (a button is not pressed again); when the old value was
 	 * already queued, the first tick still carries it and the new value covers one tick less (a note says so). A
@@ -598,9 +604,11 @@ public:
 	 * Completes once a drive's last input frame has ticked -- at once when it already finished. Fails if the
 	 * drive was cancelled or interfered with, released by the safety ceiling (input still held after 7200 frames
 	 * and 240 real seconds; a route's scales with its timeout), or play ended under it; an aim that ends off target
-	 * and a route that stalls or times out fail too.
+	 * and a route that stalls or times out fail too. PlayerBlockedFrames counts the ticks its input reached the game while
+	 * the player's input mode (UI only, or a CommonUI menu) or game viewport kept a real player's out: above 0, the drive
+	 * shows what the game does with the input, not that a player could give it.
 	 * @param DriveId The id a drive tool returned; it names its player.
-	 * @return The frames and world seconds the drive covered, and the player it ran on.
+	 * @return The frames and world seconds the drive covered, the player it ran on, and PlayerBlockedFrames with its reasons.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static UPlayCheckDriveAsyncResult* WaitForDrive(int32 DriveId);
@@ -616,7 +624,7 @@ public:
 	/**
 	 * Reports the running drives. Starts and changes nothing.
 	 * @param Players Player numbers as ListPlayers reports them, to list only their drives; empty lists every drive.
-	 * @return Whether anything is playing, and each drive with its player and the inputs it still carries.
+	 * @return Whether anything is playing, and each drive with its player, the inputs it still carries and its PlayerBlockedFrames so far.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStatus GetDriveStatus(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());

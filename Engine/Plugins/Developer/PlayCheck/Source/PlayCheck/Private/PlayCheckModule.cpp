@@ -92,6 +92,8 @@ void FPlayCheckModule::StartupModule()
 	// no editor module, so the same guard works in -game and in a packaged build.
 	WorldTearDownHandle = FWorldDelegates::OnWorldBeginTearDown.AddRaw(
 		this, &FPlayCheckModule::OnWorldBeginTearDown);
+	// Before the game reads the input a drive carries on that tick: what a real player's input would have met.
+	WorldTickStartHandle = FWorldDelegates::OnWorldTickStart.AddRaw(this, &FPlayCheckModule::OnWorldTickStart);
 
 	UE_LOGF(LogPlayCheck, Log, "PlayCheck module started -- capture manager ready");
 }
@@ -100,6 +102,8 @@ void FPlayCheckModule::ShutdownModule()
 {
 	FWorldDelegates::OnWorldBeginTearDown.Remove(WorldTearDownHandle);
 	WorldTearDownHandle.Reset();
+	FWorldDelegates::OnWorldTickStart.Remove(WorldTickStartHandle);
+	WorldTickStartHandle.Reset();
 
 	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
 	TickDelegateHandle.Reset();
@@ -414,6 +418,14 @@ void FPlayCheckModule::BroadcastUndeliveredRun(const uint64 RunToken, const TCHA
 	UE_LOGF(LogPlayCheck, Warning, "run token=%llu ended with no result to deliver (%ls) -- reporting it as failed",
 		RunToken, Reason);
 	CaptureCompletedDelegate.Broadcast(Result);
+}
+
+void FPlayCheckModule::OnWorldTickStart(UWorld* World, ELevelTick, float)
+{
+	check(World);
+	// As OnTick: ShutdownModule removes this delegate before it resets the manager.
+	check(DriveManager.IsValid());
+	DriveManager->OnWorldTickStart(*World);
 }
 
 void FPlayCheckModule::OnWorldBeginTearDown(UWorld* World)

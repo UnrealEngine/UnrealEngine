@@ -189,6 +189,26 @@ TSharedRef<FJsonObject> UE::PlayCheck::MakeInputManifestJson(const FPlayCheckPla
 		DriveObject->SetNumberField(TEXT("end_frame"), static_cast<double>(Drive.EndFrame));
 		DriveObject->SetStringField(TEXT("outcome"), Drive.Outcome);
 		DriveObject->SetStringField(TEXT("error"), Drive.Error);
+		// Every tick the drive has carried, as its result counts them, though it runs past this capture's frames; a drive still running
+		// counts those up to now.
+		int64 BlockedFrames = 0;
+		TArray<TSharedPtr<FJsonValue>> BlockedRanges;
+		for (const FPlayCheckBlockedRange& Range : Drive.PlayerBlocked)
+		{
+			BlockedFrames += Range.LastFrame - Range.FirstFrame + 1;
+			const TSharedRef<FJsonObject> RangeObject = MakeShared<FJsonObject>();
+			RangeObject->SetNumberField(TEXT("first_engine_frame"), static_cast<double>(Range.FirstFrame));
+			RangeObject->SetNumberField(TEXT("last_engine_frame"), static_cast<double>(Range.LastFrame));
+			TArray<TSharedPtr<FJsonValue>> Reasons;
+			for (const FString& Reason : Range.Reasons)
+			{
+				Reasons.Add(MakeShared<FJsonValueString>(Reason));
+			}
+			RangeObject->SetArrayField(TEXT("reasons"), Reasons);
+			BlockedRanges.Add(MakeShared<FJsonValueObject>(RangeObject));
+		}
+		DriveObject->SetNumberField(TEXT("player_blocked_frames"), static_cast<double>(BlockedFrames));
+		DriveObject->SetArrayField(TEXT("player_blocked_ranges"), BlockedRanges);
 		Drives.Add(MakeShared<FJsonValueObject>(DriveObject));
 	}
 

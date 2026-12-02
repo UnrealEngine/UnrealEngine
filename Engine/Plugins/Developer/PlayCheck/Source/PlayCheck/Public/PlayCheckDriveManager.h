@@ -17,6 +17,16 @@ class UEnhancedInputLocalPlayerSubsystem;
 class UInputAction;
 class UWorld;
 
+// What kept a real player's input from the game on a tick a drive's input reached it.
+UENUM(BlueprintType)
+enum class EPlayCheckPlayerBlock : uint8
+{
+	// The player controller's input mode: UI only, or a CommonUI menu.
+	InputMode,
+	// The player's game viewport ignores input (UGameViewportClient::SetIgnoreInput).
+	ViewportIgnoresInput,
+};
+
 // What a finished drive did, measured on the engine frame counter and the world clock it ran on.
 USTRUCT(BlueprintType, MinimalAPI)
 struct FPlayCheckDriveResult
@@ -68,6 +78,15 @@ struct FPlayCheckDriveResult
 	// 0 for a key and for the direct fallback, which have no game reading to compare.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Drive")
 	TArray<int32> UnregisteredFrames;
+
+	// The ticks the drive's input reached the game on while the player's input mode or game viewport kept a real player's input
+	// out. Above 0, the drive shows what the game does with the input, not that a player could give it.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Drive")
+	int32 PlayerBlockedFrames = 0;
+
+	// What kept a real player's input out on those ticks, each named once.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Drive")
+	TArray<EPlayCheckPlayerBlock> PlayerBlockedReasons;
 
 	// What the caller should know about how the drive's input reached the game, though it did not fail: a debug
 	// binding a key ran, a mode a real player's input would not get through, something else touching the input
@@ -365,6 +384,9 @@ struct FPlayCheckActiveDriveInfo
 
 	// The player it runs on, as recorded when it started.
 	FPlayCheckPlayerRef Player;
+
+	// The ticks so far its input reached the game on while a real player's could not, as its result counts them.
+	int32 PlayerBlockedFrames = 0;
 };
 
 // One input action the local player can trigger right now: an action its applied mapping contexts map,
@@ -683,6 +705,10 @@ public:
 	// ticker, which runs after the world tick.
 	void Tick();
 
+	// Reads, for every drive running in World, what keeps a real player's input from the game as the world's tick begins, before the
+	// game reads the input the drive carries. Called from FWorldDelegates::OnWorldTickStart by the module.
+	void OnWorldTickStart(const UWorld& World);
+
 	// Fail every drive and wait running in World, releasing its input while the world still exists.
 	void OnWorldBeginTearDown(const UWorld& World);
 
@@ -829,6 +855,10 @@ private:
 
 	// Records the tick Frame every channel still applying input carried.
 	void RecordTicks(const FDrive& Drive, int64 Frame);
+
+	// Counts and records tick Frame when the drive's player could not have given it: its input mode or game viewport keeps device
+	// input from the game.
+	void RecordPlayerBlock(FDrive& Drive, int64 Frame);
 
 	// Records the tick Frame one channel carried. Of a tick the drive it took its input over from had queued, which that drive recorded,
 	// it records only the game's reading, once the tick has run. bQueued: the tick is still to run, so the game has no reading of it yet.

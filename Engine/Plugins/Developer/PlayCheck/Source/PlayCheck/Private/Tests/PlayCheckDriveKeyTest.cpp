@@ -4,9 +4,11 @@
 #include "Components/InputComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Dom/JsonObject.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -16,8 +18,10 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "PlayCheckBurstManager.h"
 #include "PlayCheckDriveManager.h"
+#include "PlayCheckInputManifest.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckPlayers.h"
 #include "UObject/Package.h"
@@ -1416,6 +1420,216 @@ bool FPlayCheckDriveAimKeepsItsLookTest::RunTest(const FString& Parameters)
 	const int32 RefusedAim = StartAim(Manager, World, Controller, Behind, 60, Error);
 	TestTrue(FString::Printf(TEXT("an aim on a key another drive holds is refused (got: %s)"), *Error), RefusedAim == 0 && Error.Contains(TEXT("an aim steers its look")));
 	TestEqual(TEXT("Cancel ends the hold"), Manager.Cancel({ HoldDrive }), 1);
+	Manager.Shutdown();
+	return true;
+}
+
+// A drive counts the ticks its input reached the game while a real player's could not, and why, as the mode stood when each tick
+// began: none in a game input mode; every tick under a UI-only input mode; from the tick a mode set between ticks first meets, but not
+// on the tick whose own input made the game set it; and every tick while the game viewport ignores input, with the input mode named
+// too once it is set. GetActiveDrives reports the count so far, and the input record and the manifest hold the same ticks as ranges.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckDrivePlayerBlockedFramesTest, "PlayCheck.Drive.PlayerBlockedFrames", PlayCheckDriveKeyTest::Flags)
+
+bool FPlayCheckDrivePlayerBlockedFramesTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckDriveKeyTest;
+	if (RefuseWhileSomethingIsLive(*this))
+	{
+		return false;
+	}
+	const FScopedTestGameWorld TestWorld(7);
+	const FScopedTestPlayer TestPlayer(TestWorld.Get());
+	APlayerController& Controller = *TestPlayer.Controller;
+	ULocalPlayer* const LocalPlayer = Controller.GetLocalPlayer();
+	check(LocalPlayer);
+	FWorldContext* const WorldContext = GEngine->GetWorldContextFromWorld(TestWorld.Get());
+	check(WorldContext);
+	// A game viewport client with no viewport widget: SetInputMode records the mode's legacy suppression on the controller and leaves
+	// the viewport's ignore-input flag to the test.
+	const TStrongObjectPtr<UGameViewportClient> ViewportClient(NewObject<UGameViewportClient>(GEngine));
+	WorldContext->GameViewport = ViewportClient.Get();
+	LocalPlayer->ViewportClient = ViewportClient.Get();
+	ON_SCOPE_EXIT
+	{
+		LocalPlayer->ViewportClient = nullptr;
+		WorldContext->GameViewport = nullptr;
+	};
+	FPlayCheckDriveManager Manager;
+	// The UI-only drive's start note and the twice-ticked drive's.
+	AddExpectedMessagePlain(TEXT("keeps a real player's input from the game"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessagePlain(TEXT("the game viewport ignores input"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	// Ticks the drive to its end as the engine does: each world tick begins (BeforeTickStart runs first, as code between ticks does),
+	// the game runs (DuringTick, as game code reacting to the input does), then the manager advances. Ticks are numbered from 1.
+	UWorld& World = *TestWorld.Get();
+	const auto RunDrive = [this, &Manager, &World](const int32 DriveId, const TFunctionRef<void(int32)> BeforeTickStart, const TFunctionRef<void(int32)> DuringTick)
+	{
+		FWatchedDrive Watched;
+		for (int32 TickNumber = 1; TickNumber <= 20 && !Watched.bFinished; ++TickNumber)
+		{
+			BeforeTickStart(TickNumber);
+			++GFrameCounter;
+			Manager.OnWorldTickStart(World);
+			DuringTick(TickNumber);
+			Manager.Tick();
+			Watched = WatchNow(Manager, DriveId);
+		}
+		TestTrue(FString::Printf(TEXT("drive %d completed (error: %s)"), DriveId, *Watched.Error), Watched.bFinished && Watched.Error.IsEmpty());
+		return Watched;
+	};
+	const auto NoChange = [](int32) {};
+	const auto FindRecorded = [&Manager](const FPlayCheckDriveResult& Result) -> const FPlayCheckRecordedDrive*
+	{
+		const FPlayCheckPlayerInputRecord* const Record = Manager.GetInputRecorder().FindRecord(Result.PlayerNumber);
+		return Record != nullptr ? Record->Drives.FindByPredicate([&Result](const FPlayCheckRecordedDrive& Drive) { return Drive.DriveId == Result.DriveId; }) : nullptr;
+	};
+
+	FString Error;
+	Controller.SetInputMode(FInputModeGameOnly());
+	const int32 GameDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(HeldButton, 1.0, 4) }, TEXT("hold F6"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the game-mode drive starts (error: %s)"), *Error), GameDrive > 0))
+	{
+		return false;
+	}
+	const FWatchedDrive Game = RunDrive(GameDrive, NoChange, NoChange);
+	TestEqual(TEXT("a game input mode blocks no tick"), Game.Result.PlayerBlockedFrames, 0);
+	TestTrue(TEXT("and names no reason"), Game.Result.PlayerBlockedReasons.IsEmpty());
+
+	Controller.SetInputMode(FInputModeUIOnly());
+	const int32 MenuDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(OtherButton, 1.0, 4) }, TEXT("hold F7"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the UI-only drive starts (error: %s)"), *Error), MenuDrive > 0))
+	{
+		return false;
+	}
+	TestTrue(TEXT("its start notes name the input mode and the count"), Manager.GetStartNotes(MenuDrive).ContainsByPredicate([](const FString& Note)
+	{
+		return Note.Contains(TEXT("input mode")) && Note.Contains(TEXT("PlayerBlockedFrames"));
+	}));
+	const FWatchedDrive Menu = RunDrive(MenuDrive, NoChange, NoChange);
+	TestEqual(TEXT("a UI-only input mode blocks every tick"), Menu.Result.PlayerBlockedFrames, Menu.Result.Frames);
+	TestEqual(TEXT("over its four frames"), Menu.Result.Frames, 4);
+	TestTrue(TEXT("for the input mode"), Menu.Result.PlayerBlockedReasons == TArray<EPlayCheckPlayerBlock>({ EPlayCheckPlayerBlock::InputMode }));
+	if (const FPlayCheckRecordedDrive* const Recorded = FindRecorded(Menu.Result); TestNotNull(TEXT("the record holds the UI-only drive"), Recorded))
+	{
+		TestTrue(TEXT("as one range over its input frames, named input_mode"), Recorded->PlayerBlocked.Num() == 1
+			&& Recorded->PlayerBlocked[0].FirstFrame == Menu.Result.StartFrame + 1 && Recorded->PlayerBlocked[0].LastFrame == Menu.Result.EndFrame
+			&& Recorded->PlayerBlocked[0].Reasons == TArray<FString>({ TEXT("input_mode") }));
+	}
+
+	Controller.SetInputMode(FInputModeGameOnly());
+	const int32 SwitchDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(BoundButton, 1.0, 6) }, TEXT("hold F8"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the switching drive starts (error: %s)"), *Error), SwitchDrive > 0))
+	{
+		return false;
+	}
+	int32 ActiveAfterSwitch = INDEX_NONE;
+	const FWatchedDrive Switch = RunDrive(SwitchDrive, [&Controller, &Manager, &ActiveAfterSwitch, SwitchDrive](const int32 TickNumber)
+	{
+		if (TickNumber == 3)
+		{
+			Controller.SetInputMode(FInputModeUIOnly());
+		}
+		else if (TickNumber == 4)
+		{
+			const TArray<FPlayCheckActiveDriveInfo> Active = Manager.GetActiveDrives();
+			const FPlayCheckActiveDriveInfo* const Info = Active.FindByPredicate([SwitchDrive](const FPlayCheckActiveDriveInfo& Candidate) { return Candidate.DriveId == SwitchDrive; });
+			ActiveAfterSwitch = Info != nullptr ? Info->PlayerBlockedFrames : INDEX_NONE;
+		}
+	}, NoChange);
+	TestEqual(TEXT("a mode set between ticks blocks from the next tick on"), Switch.Result.PlayerBlockedFrames, Switch.Result.Frames - 2);
+	TestEqual(TEXT("GetActiveDrives counts the blocked tick so far"), ActiveAfterSwitch, 1);
+
+	// The game reacting to the drive's own press: the tick that carried it was read in a game mode.
+	Controller.SetInputMode(FInputModeGameOnly());
+	const int32 OpeningDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::F9, 1.0, 6) }, TEXT("hold F9"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the menu-opening drive starts (error: %s)"), *Error), OpeningDrive > 0))
+	{
+		return false;
+	}
+	const FWatchedDrive Opening = RunDrive(OpeningDrive, NoChange, [&Controller](const int32 TickNumber)
+	{
+		if (TickNumber == 3)
+		{
+			Controller.SetInputMode(FInputModeUIOnly());
+		}
+	});
+	TestEqual(TEXT("a mode the game sets during a tick blocks only the ticks after it"), Opening.Result.PlayerBlockedFrames, Opening.Result.Frames - 3);
+
+	Controller.SetInputMode(FInputModeGameOnly());
+	ViewportClient->SetIgnoreInput(true);
+	const int32 IgnoredDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(ForeignButton, 1.0, 4) }, TEXT("hold F10"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the ignored-viewport drive starts (error: %s)"), *Error), IgnoredDrive > 0))
+	{
+		return false;
+	}
+	const FWatchedDrive Ignored = RunDrive(IgnoredDrive, [&Controller](const int32 TickNumber)
+	{
+		if (TickNumber == 3)
+		{
+			Controller.SetInputMode(FInputModeUIOnly());
+		}
+	}, NoChange);
+	Controller.SetInputMode(FInputModeGameOnly());
+	ViewportClient->SetIgnoreInput(false);
+	TestEqual(TEXT("a viewport ignoring input blocks every tick"), Ignored.Result.PlayerBlockedFrames, 4);
+	TestTrue(TEXT("naming the viewport, then the input mode once it is set"),
+		Ignored.Result.PlayerBlockedReasons == TArray<EPlayCheckPlayerBlock>({ EPlayCheckPlayerBlock::ViewportIgnoresInput, EPlayCheckPlayerBlock::InputMode }));
+	if (const FPlayCheckRecordedDrive* const Recorded = FindRecorded(Ignored.Result); TestNotNull(TEXT("the record holds the ignored-viewport drive"), Recorded))
+	{
+		TestTrue(TEXT("as two ranges, split where the reasons change"), Recorded->PlayerBlocked.Num() == 2
+			&& Recorded->PlayerBlocked[0].LastFrame == Ignored.Result.StartFrame + 2 && Recorded->PlayerBlocked[0].Reasons == TArray<FString>({ TEXT("viewport_ignores_input") })
+			&& Recorded->PlayerBlocked[1].FirstFrame == Ignored.Result.StartFrame + 3
+			&& Recorded->PlayerBlocked[1].Reasons == TArray<FString>({ TEXT("input_mode"), TEXT("viewport_ignores_input") }));
+	}
+	const FPlayCheckPlayerInputRecord Record = Manager.GetInputRecorder().CopyRecord(Ignored.Result.PlayerNumber);
+	const TSharedRef<FJsonObject> Manifest = UE::PlayCheck::MakeInputManifestJson(Record, Ignored.Result.StartFrame, Ignored.Result.EndFrame);
+	const TArray<TSharedPtr<FJsonValue>>* Drives = nullptr;
+	const TSharedPtr<FJsonValue>* const Row = Manifest->TryGetArrayField(TEXT("drives"), Drives)
+		? Drives->FindByPredicate([IgnoredDrive](const TSharedPtr<FJsonValue>& Value) { return Value->AsObject()->GetIntegerField(TEXT("drive_id")) == IgnoredDrive; })
+		: nullptr;
+	if (TestNotNull(TEXT("the manifest lists the ignored-viewport drive"), Row))
+	{
+		const TSharedPtr<FJsonObject> RowObject = (*Row)->AsObject();
+		const TArray<TSharedPtr<FJsonValue>>* Ranges = nullptr;
+		TestEqual(TEXT("with its blocked frames"), static_cast<int32>(RowObject->GetIntegerField(TEXT("player_blocked_frames"))), 4);
+		const FPlayCheckRecordedDrive* const Recorded = FindRecorded(Ignored.Result);
+		// Left null when the field is missing.
+		RowObject->TryGetArrayField(TEXT("player_blocked_ranges"), Ranges);
+		const bool bRangesMatch = Recorded != nullptr && Ranges != nullptr && Ranges->Num() == Recorded->PlayerBlocked.Num();
+		TestTrue(TEXT("and as many ranges as the record"), bRangesMatch);
+		if (Recorded != nullptr && Ranges != nullptr && bRangesMatch)
+		{
+			for (int32 RangeIndex = 0; RangeIndex < Ranges->Num(); ++RangeIndex)
+			{
+				const TSharedPtr<FJsonObject> RangeObject = (*Ranges)[RangeIndex]->AsObject();
+				const FPlayCheckBlockedRange& Expected = Recorded->PlayerBlocked[RangeIndex];
+				TArray<FString> Reasons;
+				RangeObject->TryGetStringArrayField(TEXT("reasons"), Reasons);
+				TestTrue(FString::Printf(TEXT("range %d matches the record's frames and reasons"), RangeIndex),
+					static_cast<int64>(RangeObject->GetNumberField(TEXT("first_engine_frame"))) == Expected.FirstFrame
+					&& static_cast<int64>(RangeObject->GetNumberField(TEXT("last_engine_frame"))) == Expected.LastFrame && Reasons == Expected.Reasons);
+			}
+		}
+	}
+
+	// A world ticked twice before the drive advances: each tick is judged as it began, not only the last.
+	Controller.SetInputMode(FInputModeUIOnly());
+	const int32 SubTickDrive = Manager.StartInjection(World, Controller, { MakeKeyRequest(EKeys::F11, 1.0, 4) }, TEXT("hold F11"), Error);
+	if (!TestTrue(FString::Printf(TEXT("the twice-ticked drive starts (error: %s)"), *Error), SubTickDrive > 0))
+	{
+		return false;
+	}
+	++GFrameCounter;
+	Manager.OnWorldTickStart(World);
+	Controller.SetInputMode(FInputModeGameOnly());
+	++GFrameCounter;
+	Manager.OnWorldTickStart(World);
+	Manager.Tick();
+	const TArray<FPlayCheckActiveDriveInfo> Active = Manager.GetActiveDrives();
+	const FPlayCheckActiveDriveInfo* const SubTickInfo = Active.FindByPredicate([SubTickDrive](const FPlayCheckActiveDriveInfo& Candidate) { return Candidate.DriveId == SubTickDrive; });
+	TestTrue(TEXT("the blocked first tick is counted, the second is not"), SubTickInfo != nullptr && SubTickInfo->PlayerBlockedFrames == 1);
+	const FWatchedDrive SubTick = RunDrive(SubTickDrive, NoChange, NoChange);
+	TestEqual(TEXT("and only it, once the drive has ended"), SubTick.Result.PlayerBlockedFrames, 1);
 	Manager.Shutdown();
 	return true;
 }
