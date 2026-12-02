@@ -142,9 +142,15 @@ namespace UE::Audio::WidgetToolkit
 			NewEntry.Receiver = InReceiver;
 			NewEntry.Inbox = InInbox;
 
+			EnqueueAddCommand(MoveTemp(NewEntry));
+		}
+
+		// Any thread. Queues a registration; the caller has fully populated the entry.
+		void EnqueueAddCommand(EntryType&& InEntry)
+		{
 			FReceiverCommand Command;
 			Command.Type = FReceiverCommand::EType::Add;
-			Command.Entry = MoveTemp(NewEntry);
+			Command.Entry = MoveTemp(InEntry);
 
 			PendingCommands.Enqueue(MoveTemp(Command));
 		}
@@ -360,8 +366,6 @@ namespace UE::Audio::WidgetToolkit
 	template <typename DataType>
 	class TAudioDataRangeProviderBase : public TAudioDataProviderBase<IAudioDataRangeProvider<DataType>, DataType, TAudioDataRangeReceiverEntry<DataType>>
 	{
-		using FBaseType = TAudioDataProviderBase<IAudioDataRangeProvider<DataType>, DataType, TAudioDataRangeReceiverEntry<DataType>>;
-
 	public:
 		// The construction range is the floor; the captured domain never shrinks below it. Fixed at construction, so
 		// the baseline is published to the producer thread together with the provider itself and needs no synchronisation.
@@ -515,11 +519,7 @@ namespace UE::Audio::WidgetToolkit
 				BoundReceivers.AddUnique(TWeakPtr<IAudioDataRangeReceiver<DataType>>(InReceiver));
 			}
 
-			typename FBaseType::FReceiverCommand Command;
-			Command.Type = FBaseType::FReceiverCommand::EType::Add;
-			Command.Entry = MoveTemp(NewEntry);
-
-			this->PendingCommands.Enqueue(MoveTemp(Command));
+			this->EnqueueAddCommand(MoveTemp(NewEntry));
 		}
 
 		// Bound to a receiver's request-change delegate; the new values travel with the broadcast, so this touches nothing but PendingCommands.

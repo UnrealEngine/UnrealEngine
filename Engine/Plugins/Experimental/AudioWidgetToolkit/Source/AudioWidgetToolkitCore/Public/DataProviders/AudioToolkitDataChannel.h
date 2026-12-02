@@ -114,71 +114,7 @@ namespace UE::Audio::WidgetToolkit
 		// Counts must be whole numbers of frames; the reader stays channel-aligned only by that induction.
 		bool SetWindow(const int32 InWindowSamples, const int32 InEndOffsetSamples, const uint32 InNumDimensions, const uint32 InSampleRate)
 		{
-			const int64 RequestedTotalSamples = static_cast<int64>(InWindowSamples) + InEndOffsetSamples;
-			// The ring's read index can sit near its end and advance by one total before wrapping.
-			const int64 MaxTotalSamples = TNumericLimits<int32>::Max() / (RingSlackFactor + 1);
-
-			const bool bRingWouldOverflow = RequestedTotalSamples > MaxTotalSamples;
-
-			if (!ensureMsgf(InWindowSamples >= 0 && InEndOffsetSamples >= 0 && RequestedTotalSamples > 0 && !bRingWouldOverflow, TEXT("Inbox window request %d with end offset %d totals outside (0, %lld] samples and was rejected."), InWindowSamples, InEndOffsetSamples, MaxTotalSamples))
-			{
-				return false;
-			}
-
-			const int32 TotalSamples = static_cast<int32>(RequestedTotalSamples);
-
-			if (!ensureMsgf(InNumDimensions > 0 && InSampleRate > 0, TEXT("SetWindow requested with num dimensions %d and sample rate %d - rejected as both should be greater than 0."), InNumDimensions, InSampleRate))
-			{
-				return false;
-			}
-
-			// No change in geometry or format, can return without republishing; the current ring keeps its pending data.
-			if (InWindowSamples == RequestedWindowSamples && InEndOffsetSamples == RequestedEndOffsetSamples && InNumDimensions == RequestedNumDimensions && InSampleRate == RequestedSampleRate)
-			{
-				return true;
-			}
-
-			const bool bNeedsNewRing = TotalSamples > RequestedCapacitySamples || InNumDimensions != RequestedNumDimensions || InSampleRate != RequestedSampleRate || !Input.IsValid();
-
-			// Pre-sized for the maximum, so a later window change must not reallocate.
-			if (bResizeLocked && bNeedsNewRing)
-			{
-				return false;
-			}
-
-			FPendingRing NewRing;
-			NewRing.WindowSamples    = InWindowSamples;
-			NewRing.EndOffsetSamples = InEndOffsetSamples;
-			NewRing.NumDimensions    = InNumDimensions;
-			NewRing.SampleRate       = InSampleRate;
-			NewRing.StreamGeneration = RequestedStreamGeneration;
-
-			if (bNeedsNewRing)
-			{
-				NewRing.CapacitySamples = TotalSamples;
-				NewRing.Output = MakeShared<::Audio::FPatchOutput, ESPMode::ThreadSafe>(TotalSamples * RingSlackFactor);
-
-				Input = ::Audio::FPatchInput(NewRing.Output);
-				RequestedCapacitySamples = TotalSamples;
-			}
-			else
-			{
-				// Geometry-only: republish the current ring so pending stream data survives the change.
-				NewRing.CapacitySamples = RequestedCapacitySamples;
-				NewRing.Output = CurrentOutput;
-			}
-
-			CurrentOutput = NewRing.Output;
-
-			PendingRing.GetWriteBuffer() = MoveTemp(NewRing);
-			PendingRing.SwapWriteBuffers();
-
-			RequestedWindowSamples    = InWindowSamples;
-			RequestedEndOffsetSamples = InEndOffsetSamples;
-			RequestedNumDimensions    = InNumDimensions;
-			RequestedSampleRate       = InSampleRate;
-
-			return true;
+			return PublishGeometry(InWindowSamples, InEndOffsetSamples, InNumDimensions, InSampleRate);
 		}
 
 		// Provider thread only. Reader resets on next read.
@@ -191,17 +127,7 @@ namespace UE::Audio::WidgetToolkit
 
 			++RequestedStreamGeneration;
 
-			FPendingRing NewRing;
-			NewRing.Output           = CurrentOutput;
-			NewRing.CapacitySamples  = RequestedCapacitySamples;
-			NewRing.WindowSamples    = RequestedWindowSamples;
-			NewRing.EndOffsetSamples = RequestedEndOffsetSamples;
-			NewRing.NumDimensions    = RequestedNumDimensions;
-			NewRing.SampleRate       = RequestedSampleRate;
-			NewRing.StreamGeneration = RequestedStreamGeneration;
-
-			PendingRing.GetWriteBuffer() = MoveTemp(NewRing);
-			PendingRing.SwapWriteBuffers();
+			PublishRing(CurrentOutput);
 		}
 
 		// Provider thread only. Pushes newly captured samples; whole frames only, or channel alignment drifts.
@@ -300,6 +226,86 @@ namespace UE::Audio::WidgetToolkit
 			uint32 StreamGeneration = 0;
 		};
 
+		// Provider thread only. The body of SetWindow.
+		bool PublishGeometry(const int32 InWindowSamples, const int32 InEndOffsetSamples, const uint32 InNumDimensions, const uint32 InSampleRate)
+		{
+			const int64 RequestedTotalSamples = static_cast<int64>(InWindowSamples) + InEndOffsetSamples;
+			const bool bRingWouldOverflow = RequestedTotalSamples > MaxTotalSamples;
+
+			if (!ensureMsgf(InWindowSamples >= 0 && InEndOffsetSamples >= 0 && RequestedTotalSamples > 0 && !bRingWouldOverflow, TEXT("Inbox window request %d with end offset %d totals outside (0, %d] samples and was rejected."), InWindowSamples, InEndOffsetSamples, MaxTotalSamples))
+			{
+				return false;
+			}
+
+			const int32 TotalSamples = static_cast<int32>(RequestedTotalSamples);
+
+			if (!ensureMsgf(InNumDimensions > 0 && InSampleRate > 0, TEXT("SetWindow requested with num dimensions %d and sample rate %d - rejected as both should be greater than 0."), InNumDimensions, InSampleRate))
+			{
+				return false;
+			}
+
+			// No change in geometry or format, can return without republishing; the current ring keeps its pending data.
+			if (InWindowSamples == RequestedWindowSamples && InEndOffsetSamples == RequestedEndOffsetSamples && InNumDimensions == RequestedNumDimensions && InSampleRate == RequestedSampleRate)
+			{
+				return true;
+			}
+
+			const bool bNeedsNewRing = TotalSamples > RequestedCapacitySamples || InNumDimensions != RequestedNumDimensions || InSampleRate != RequestedSampleRate || !Input.IsValid();
+
+			// Pre-sized for the maximum, so a later window change must not reallocate.
+			if (bResizeLocked && bNeedsNewRing)
+			{
+				return false;
+			}
+
+			// A geometry-only change republishes the current ring so pending stream data survives; a rebuild replaces it below.
+			::Audio::FPatchOutputStrongPtr NewOutput = CurrentOutput;
+
+			if (bNeedsNewRing)
+			{
+				NewOutput = StartNewRing(TotalSamples, TotalSamples * RingSlackFactor);
+			}
+
+			RequestedWindowSamples    = InWindowSamples;
+			RequestedEndOffsetSamples = InEndOffsetSamples;
+			RequestedNumDimensions    = InNumDimensions;
+			RequestedSampleRate       = InSampleRate;
+
+			PublishRing(MoveTemp(NewOutput));
+
+			return true;
+		}
+
+		// Provider thread only. Allocates a ring of InRingCapacitySamples and points Input at it; the reader's ConsumerBuffer
+		// holds InCapacitySamples.
+		::Audio::FPatchOutputStrongPtr StartNewRing(const int32 InCapacitySamples, const int32 InRingCapacitySamples)
+		{
+			::Audio::FPatchOutputStrongPtr NewOutput = MakeShared<::Audio::FPatchOutput, ESPMode::ThreadSafe>(InRingCapacitySamples);
+
+			Input = ::Audio::FPatchInput(NewOutput);
+			RequestedCapacitySamples = InCapacitySamples;
+
+			return NewOutput;
+		}
+
+		// Provider thread only. Hands InOutput to the reader with the requested geometry and format.
+		void PublishRing(::Audio::FPatchOutputStrongPtr InOutput)
+		{
+			CurrentOutput = InOutput;
+
+			FPendingRing NewRing;
+			NewRing.Output           = MoveTemp(InOutput);
+			NewRing.CapacitySamples  = RequestedCapacitySamples;
+			NewRing.WindowSamples    = RequestedWindowSamples;
+			NewRing.EndOffsetSamples = RequestedEndOffsetSamples;
+			NewRing.NumDimensions    = RequestedNumDimensions;
+			NewRing.SampleRate       = RequestedSampleRate;
+			NewRing.StreamGeneration = RequestedStreamGeneration;
+
+			PendingRing.GetWriteBuffer() = MoveTemp(NewRing);
+			PendingRing.SwapWriteBuffers();
+		}
+
 		// Receiver thread only. Swaps in a published ring, geometry change or stream clear before any is read.
 		// Returns true when the borrowed view was invalidated: a ring rebuild or a stream clear.
 		bool AdoptPendingRing()
@@ -354,6 +360,9 @@ namespace UE::Audio::WidgetToolkit
 
 		// Holds several windows of headroom for a slow consumer; a full ring drops the newest audio (whole frames), it never laps.
 		static constexpr int32 RingSlackFactor = 4;
+
+		// The ring's read index can sit near its end and advance by one total before wrapping.
+		static constexpr int32 MaxTotalSamples = TNumericLimits<int32>::Max() / (RingSlackFactor + 1);
 
 		// Receiver thread only, once adopted from PendingRing.
 		::Audio::FPatchOutputStrongPtr Output;

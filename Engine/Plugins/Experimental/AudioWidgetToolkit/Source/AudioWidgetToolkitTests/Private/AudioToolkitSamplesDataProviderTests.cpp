@@ -2,9 +2,7 @@
 
 #include "AudioToolkitTestProvidersAndReceivers.h"
 #include "AudioToolkitTestUtils.h"
-#include "Containers/Ticker.h"
 #include "DataProviders/AudioToolkitSamplesDataProvider.h"
-#include "Interfaces/IAudioSampleSource.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/SharedPointer.h"
 
@@ -21,32 +19,6 @@ namespace UE::Audio::WidgetToolkit::Tests
 		constexpr float BaselineWindowMs = 50.0f;
 		constexpr float GrownWindowMs = 200.0f;
 		constexpr int32 BaselineWindowSamples = static_cast<int32>(BaselineWindowMs) * NumChannels;
-
-		// Hands the provider exactly the samples a test queued since the last tick.
-		class FScriptedSampleSource final : public IAudioSampleSource
-		{
-		public:
-			virtual int32 PopAudio(TArray<float>& OutSamples) override
-			{
-				OutSamples = Pending;
-				Pending.Reset();
-
-				return OutSamples.Num();
-			}
-
-			virtual int32 GetNumChannels() const override { return NumChannels; }
-			virtual int32 GetSampleRate() const override { return SampleRate; }
-
-			// Interleaved samples delivered whole on the next PopAudio.
-			TArray<float> Pending;
-		};
-
-		// The provider ticks on the core ticker and tests run between engine ticks, so each pass is pumped manually.
-		// Safe here because automation tests execute from the engine loop, never from inside a core ticker delegate.
-		void PumpProviderTick()
-		{
-			FTSTicker::GetCoreTicker().Tick(0.001f);
-		}
 	}
 
 	// Regression test for the resize-mid-pass hazard: GenerateAndDeliverView points the full view at the window
@@ -60,7 +32,7 @@ namespace UE::Audio::WidgetToolkit::Tests
 	{
 		using namespace SamplesDataProviderTestsPrivate;
 
-		const TSharedRef<FScriptedSampleSource> Source = MakeShared<FScriptedSampleSource>();
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
 		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
 
 		// Both modes ride the same pass: the inline receiver borrows provider memory, the deferred one copies into its inbox.
@@ -80,7 +52,7 @@ namespace UE::Audio::WidgetToolkit::Tests
 
 		// First pass: registrations drain at the baseline window and a full capture is delivered undisturbed.
 		const TArray<float> FirstCapture = MakeRamp(BaselineWindowSamples);
-		Source->Pending = FirstCapture;
+		Source->QueueChunk(FirstCapture);
 		PumpProviderTick();
 
 		UTEST_EQUAL("The first pass delivered one window inline", InlineReceiver->ReceivedWindows.Num(), 1);
@@ -95,7 +67,7 @@ namespace UE::Audio::WidgetToolkit::Tests
 		InlineReceiver->MaxWindowMs = GrownWindowMs;
 		InlineReceiver->SetDesiredWindowMs(GrownWindowMs);
 
-		Source->Pending = MakeRamp(40, 100.0f);
+		Source->QueueChunk(MakeRamp(40, 100.0f));
 		const int32 NumInlineBeforeResize = InlineReceiver->ReceivedWindows.Num();
 		PumpProviderTick();
 
@@ -115,7 +87,7 @@ namespace UE::Audio::WidgetToolkit::Tests
 
 		// Next pass: capture and delivery resume from the rebuilt buffer, so the values must match the new push exactly.
 		const TArray<float> PostResizeCapture = MakeRamp(120, 200.0f);
-		Source->Pending = PostResizeCapture;
+		Source->QueueChunk(PostResizeCapture);
 		const int32 NumInlineBeforeResume = InlineReceiver->ReceivedWindows.Num();
 		PumpProviderTick();
 

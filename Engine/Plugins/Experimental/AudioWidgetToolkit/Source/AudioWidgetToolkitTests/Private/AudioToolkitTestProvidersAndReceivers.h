@@ -4,14 +4,65 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Ticker.h"
 #include "DataProviders/AudioDataProviderBase.h"
 #include "DataSources/AudioToolkitFixedSampledSequenceView.h"
 #include "Interfaces/AudioThreadSafeDataRangeReceiver.h"
 #include "Interfaces/AudioThreadSafeDataReceiver.h"
+#include "Interfaces/IAudioSampleSource.h"
 
 namespace UE::Audio::WidgetToolkit::Tests
 {
 	using FWindowView = FAudioToolkitFixedSampledSequenceView;
+
+	// The samples provider ticks on the core ticker and tests run between engine ticks, so each pass is pumped manually.
+	// Safe here because automation tests execute from the engine loop, never from inside a core ticker delegate.
+	inline void PumpProviderTick()
+	{
+		FTSTicker::GetCoreTicker().Tick(0.001f);
+	}
+
+	// Feeds known interleaved samples to a samples provider, one queued chunk per PopAudio, so a test decides what each tick reads.
+	class FTestSampleSource final : public IAudioSampleSource
+	{
+	public:
+		FTestSampleSource(const int32 InNumChannels, const int32 InSampleRate)
+			: NumChannels(InNumChannels)
+			, SampleRate(InSampleRate)
+		{
+		}
+
+		// Queues InSamples as one chunk, read whole by one PopAudio after every chunk queued before it.
+		void QueueChunk(const TConstArrayView<float> InSamples)
+		{
+			Chunks.Emplace(InSamples.GetData(), InSamples.Num());
+		}
+
+		// IAudioSampleSource interface overrides
+		virtual int32 PopAudio(TArray<float>& OutSamples) override
+		{
+			if (Chunks.IsEmpty())
+			{
+				return 0;
+			}
+
+			OutSamples = Chunks[0];
+			Chunks.RemoveAt(0);
+
+			return OutSamples.Num();
+		}
+
+		virtual int32 GetNumChannels() const override { return NumChannels; }
+		virtual int32 GetSampleRate() const override { return SampleRate; }
+
+	private:
+		TArray<TArray<float>> Chunks;
+
+		int32 NumChannels = 0;
+		int32 SampleRate = 0;
+	};
 
 	// Records every value delivered through SetData, so a test can assert on the delivery sequence.
 	class FRecordingReceiver final : public TAudioThreadSafeDataReceiver<float>
