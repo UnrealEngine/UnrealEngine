@@ -794,7 +794,48 @@ static TArray<FString> DefaultStatusParameters(const FString& InRepositoryRoot, 
 	return Parameters;
 }
 
+/**
+ * Checks that every file of the repository is conflicted, before ResolveMine or ResolveTheirs hand them to Lore, which accepts files that are not.
+ * Files already resolved within the merge in progress still count as conflicted until the resolution is completed.
+ * Adds an error for each file that is refused.
+ * @return True when every file is conflicted.
+ */
+static bool ValidateFilesConflicted(const FRepositoryInputContext& InContext, FRepositoryOutputContextDefault& OutContext)
+{
+	if (LoreSourceControlCached::GetMergedRevisionId(InContext.RepositoryRoot).IsEmpty())
+	{
+		OutContext.ErrorMessages.Add(LOCTEXT("FResolveMineTheirs_NoConflicts", "There are no conflicts to resolve.").ToString());
+		return false;
+	}
 
+	TArray<FString> Parameters = DefaultStatusParameters(InContext.RepositoryRoot);
+	Parameters.Add(TEXT("--skip-lock-status"));
+
+	TArray<FLoreSourceControlState> States;
+	if (!LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, Parameters, InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, States))
+	{
+		return false;
+	}
+
+	bool bAllConflicted = true;
+	for (const FLoreSourceControlState& State : States)
+	{
+		if (State.IsConflicted())
+		{
+			continue;
+		}
+
+		FString RelativePath = State.GetFilename();
+		FPaths::MakePathRelativeTo(RelativePath, *InContext.RepositoryRoot);
+
+		OutContext.ErrorMessages.Add(
+			FText::Format(LOCTEXT("FResolveMineTheirs_NotConflicted", "'{0}' is not conflicted; there is nothing to resolve."), FText::FromString(RelativePath)).ToString()
+		);
+		bAllConflicted = false;
+	}
+
+	return bAllConflicted;
+}
 
 static const FString UrcIgnoreContent = TEXT(R"(
 # Exclude files and directories from being tracked.
@@ -5536,8 +5577,6 @@ bool FLoreGetFileListWorker::PostExecuteRepository(const FRepositoryInputContext
 	return false;
 }
 
-
-
 FName FLoreResolveMineWorker::GetName() const
 {
 	return "ResolveMine";
@@ -5556,6 +5595,12 @@ bool FLoreResolveMineWorker::ExecuteRepository(const FRepositoryInputContext& In
 
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FResolveMine, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FResolveMine>(InContext.Operation);
+
+	if (!ValidateFilesConflicted(InContext, OutContext))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
 
 	if (!LoreSourceControlAPI::RunBranchMergeResolveMine(InContext.RepositoryRoot, /*InParameters=*/ TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 	{
@@ -5712,6 +5757,12 @@ bool FLoreResolveTheirsWorker::ExecuteRepository(const FRepositoryInputContext& 
 
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FResolveTheirs, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FResolveTheirs>(InContext.Operation);
+
+	if (!ValidateFilesConflicted(InContext, OutContext))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
 
 	if (!LoreSourceControlAPI::RunBranchMergeResolveTheirs(InContext.RepositoryRoot, /*InParameters=*/ TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 	{
