@@ -30,6 +30,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "Misc/EngineVersion.h"
@@ -106,7 +107,7 @@ namespace UE::MaterialExporterUSD::Private
 		if (const UMaterialInstanceConstant* InstanceConstant = Cast<const UMaterialInstanceConstant>(&Material))
 		{
 			// MIC already have a nice GUID we can use
-			VersionHash.Update(reinterpret_cast<const uint8*>(&InstanceConstant->ParameterStateId[0]), sizeof(FGuid));
+			VersionHash.Update(reinterpret_cast<const uint8*>(&InstanceConstant->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId[0]), sizeof(FGuid));
 		}
 		else if (const UMaterialInstance* Instance = Cast<const UMaterialInstance>(&Material))
 		{

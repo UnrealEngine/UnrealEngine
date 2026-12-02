@@ -5,6 +5,7 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "Materials/Material.h"
+#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"

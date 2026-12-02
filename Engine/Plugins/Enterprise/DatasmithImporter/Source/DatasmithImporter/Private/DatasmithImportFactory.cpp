@@ -32,6 +32,7 @@
 #include "Logging/MessageLog.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PackageTools.h"
@@ -88,7 +89,7 @@ namespace DatasmithImportFactoryImpl
 			}
 			if (Class->IsChildOf(UMaterialInterface::StaticClass()))
 			{
-				return Cast< UMaterialInterface >(Obj)->AssetImportData;
+				return Cast< UMaterialInterface >(Obj)->GetPartial<FMaterialInterfaceBuildData>().AssetImportData;
 			}
 		}
 
@@ -945,7 +946,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportScene(UDatasmithScene* Sc
 EReimportResult::Type UDatasmithImportFactory::ReimportMaterial( UMaterialInterface* Material )
 {
 	using namespace UE::DatasmithImporter;
-	UDatasmithAssetImportData* MaterialImportData = Material ? Cast< UDatasmithAssetImportData >( Material->AssetImportData ) : nullptr;
+	UDatasmithAssetImportData* MaterialImportData = Material ? Cast< UDatasmithAssetImportData >( Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData ) : nullptr;
 	if ( MaterialImportData == nullptr )
 	{
 		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: missing import data.");

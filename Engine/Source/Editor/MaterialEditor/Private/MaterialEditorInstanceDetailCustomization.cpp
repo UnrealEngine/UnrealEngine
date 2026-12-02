@@ -15,6 +15,7 @@
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "EditorSupportDelegates.h"
@@ -1333,8 +1334,8 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 			TAttribute<bool> IsOverrideStashed = TAttribute<bool>::CreateLambda([WeakSourceInstance, OverrideFlagProperty]()
 				{
 					UMaterialInstance const* LocalSourceInstance = WeakSourceInstance.Get();
-					return LocalSourceInstance && OverrideFlagProperty && LocalSourceInstance->FinalStash.bValid
-						&& OverrideFlagProperty->GetPropertyValue_InContainer(&LocalSourceInstance->FinalStash.BasePropertyOverrides);
+					return LocalSourceInstance && OverrideFlagProperty && LocalSourceInstance->GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid
+						&& OverrideFlagProperty->GetPropertyValue_InContainer(&LocalSourceInstance->GetPartial<FMaterialInstanceBuildData>().FinalStash.BasePropertyOverrides);
 				});
 
 			TSharedPtr<SWidget> NameWidget;
@@ -1712,8 +1713,8 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 			UsageNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithStashedOverrideWarning(UsageNameWidget, TAttribute<bool>::CreateLambda([WeakSourceInstance, UsageIndex]()
 				{
 					UMaterialInstance const* LocalSourceInstance = WeakSourceInstance.Get();
-					return LocalSourceInstance && LocalSourceInstance->FinalStash.bValid
-						&& (LocalSourceInstance->FinalStash.BasePropertyOverrides.bOverride_UsageFlags & (1u << UsageIndex)) != 0;
+					return LocalSourceInstance && LocalSourceInstance->GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid
+						&& (LocalSourceInstance->GetPartial<FMaterialInstanceBuildData>().FinalStash.BasePropertyOverrides.bOverride_UsageFlags & (1u << UsageIndex)) != 0;
 				}));
 		}
 

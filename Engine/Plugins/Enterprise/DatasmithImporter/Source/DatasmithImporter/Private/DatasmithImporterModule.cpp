@@ -35,6 +35,7 @@
 #include "DirectLinkUriResolver.h"
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Styling/AppStyle.h"
 #include "Engine/StaticMesh.h"
 #include "ExternalSourceModule.h"
@@ -408,7 +409,7 @@ TSharedRef<FExtender> FDatasmithImporterModule::OnExtendContentBrowserAssetSelec
 		{
 			UMaterialInterface* MaterialInterface = Cast< UMaterialInterface >( Asset.GetAsset() ); // Need to load the asset at this point to figure out the type of the AssetImportData
 
-			if ( ( MaterialInterface && MaterialInterface->AssetImportData && MaterialInterface->AssetImportData->IsA< UDatasmithAssetImportData >() ) ||
+			if ( ( MaterialInterface && MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData && MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->IsA< UDatasmithAssetImportData >() ) ||
 				 FDatasmithObjectTemplateUtils::HasObjectTemplates( MaterialInterface ) )
 			{
 				bShouldExtendAssetActions = true;
@@ -501,7 +502,7 @@ void FDatasmithImporterModule::PopulateDatasmithActionsMenu( FMenuBuilder& MenuB
 			bCanResetOverrides = true;
 
 			UMaterialInterface* MaterialInterface = Cast< UMaterialInterface >( Asset.GetAsset() );
-			bCanReimportMaterial = ( MaterialInterface && MaterialInterface->AssetImportData && MaterialInterface->AssetImportData->IsA< UDatasmithAssetImportData >() );
+			bCanReimportMaterial = ( MaterialInterface && MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData && MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->IsA< UDatasmithAssetImportData >() );
 		}
 		else if ( Asset.AssetClassPath == UStaticMesh::StaticClass()->GetClassPathName() )
 		{

@@ -31,6 +31,7 @@
 
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
@@ -293,8 +294,9 @@ void FDatasmithMaterialExpressions::GetSamplersRecursive(UMaterialExpression* Ex
 void FDatasmithMaterialExpressions::GetTextureSamplersMaterial(UMaterialInterface* MaterialInterface, TArray<UMaterialExpressionTextureSample*>& TextureSamplers)
 {
 	UMaterial* Material = MaterialInterface->GetMaterial();
-	Material->EditorX = 0;
-	Material->EditorY = 0;
+	FMaterialBuildData& MaterialBuildData = Material->GetPartial<FMaterialBuildData>();
+	MaterialBuildData.EditorX = 0;
+	MaterialBuildData.EditorY = 0;
 
 	TArray<FExpressionInput*> ExpressionInputs;
 	// all the connections to the material

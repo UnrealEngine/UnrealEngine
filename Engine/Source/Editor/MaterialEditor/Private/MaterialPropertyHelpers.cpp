@@ -31,6 +31,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"

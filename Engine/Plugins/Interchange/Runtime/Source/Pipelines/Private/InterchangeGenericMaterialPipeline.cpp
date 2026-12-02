@@ -27,6 +27,9 @@
 #include "InterchangeTextureNode.h"
 #include "InterchangeVolumeTextureNode.h"
 #include "Materials/Material.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInterfaceBuildData.h"
+#endif
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
@@ -1212,7 +1215,7 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 					// Skip it if it is not a reimport of the current material instance factory node
 					bEnableFactoryNode = false;
 
-					if (const UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ExistingMaterial->AssetImportData))
+					if (const UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ExistingMaterial->GetPartial<FMaterialInterfaceBuildData>().AssetImportData))
 					{
 						const UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset);
 						if (SceneImportAsset->AssetImportData)

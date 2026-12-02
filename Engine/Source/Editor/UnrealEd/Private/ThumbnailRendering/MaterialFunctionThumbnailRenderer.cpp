@@ -8,6 +8,7 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "ThumbnailHelpers.h"
 #include "Slate/WidgetRenderer.h"
 #include "Widgets/Images/SImage.h"
@@ -103,7 +104,7 @@ void UMaterialFunctionThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 
 			if (PreviewMaterial)
 			{
-				PreviewMaterial->ThumbnailInfo = ThumbnailInfo;
+				PreviewMaterial->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo = ThumbnailInfo;
 				if (FunctionUsage == EMaterialFunctionUsage::MaterialLayerBlend)
 				{
 					PreviewMaterial->SetShouldForcePlanePreview(true);

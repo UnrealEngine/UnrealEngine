@@ -10,6 +10,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialEditorUtilities.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialBuildData.h"
 #include "GraphEditorSettings.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenu.h"
@@ -90,8 +91,9 @@ void UMaterialGraphNode_Root::PostPlacedNewNode()
 {
 	if (Material)
 	{
-		NodePosX = Material->EditorX;
-		NodePosY = Material->EditorY;
+		const FMaterialBuildData& MaterialBuildData = Material->GetPartial<FMaterialBuildData>();
+		NodePosX = MaterialBuildData.EditorX;
+		NodePosY = MaterialBuildData.EditorY;
 	}
 }
 

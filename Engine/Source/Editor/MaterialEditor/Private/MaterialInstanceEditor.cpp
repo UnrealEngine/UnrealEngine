@@ -17,7 +17,9 @@
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "MaterialEditorModule.h"
@@ -513,12 +515,12 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 	
 	// Set the preview mesh for the material.  This call must occur after the toolbar is initialized.
 	
-	if ( !SetPreviewAssetByName( *InstanceConstant->PreviewMesh.ToString() ) )
+	if ( !SetPreviewAssetByName( *InstanceConstant->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh.ToString() ) )
 	{
 		// If the preview mesh could not be found for this instance, attempt to use the preview mesh for the parent material if one exists,
 		//	or use a default instead if the parent's preview mesh cannot be used
 
-		if ( InstanceConstant->Parent == nullptr || !SetPreviewAssetByName( *InstanceConstant->Parent->PreviewMesh.ToString() ) )
+		if ( InstanceConstant->Parent == nullptr || !SetPreviewAssetByName( *InstanceConstant->Parent->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh.ToString() ) )
 		{
 			// Fallback on the default material editor preview mesh
 			if (const UMaterialEditorOptions* MaterialEditorOptions = UMaterialEditorOptions::Get())
@@ -1294,14 +1296,14 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 
 void FMaterialInstanceEditor::RefreshPreviewAsset()
 {
-	UObject* PreviewAsset = MaterialEditorInstance->SourceInstance->PreviewMesh.TryLoad();
+	UObject* PreviewAsset = MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh.TryLoad();
 	if (!PreviewAsset)
 	{
 		// Attempt to use the parent material's preview mesh if the instance's preview mesh is invalid, and use the default
 		//	preview mesh instead if the parent's mesh is also invalid
 		UMaterialInterface* ParentMaterial = MaterialEditorInstance->SourceInstance->Parent;
 
-		PreviewAsset = ParentMaterial != nullptr ? ParentMaterial->PreviewMesh.TryLoad() : nullptr;
+		PreviewAsset = ParentMaterial != nullptr ? ParentMaterial->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh.TryLoad() : nullptr;
 
 		if (!PreviewAsset)
 		{
@@ -1312,7 +1314,7 @@ void FMaterialInstanceEditor::RefreshPreviewAsset()
 			}
 		}
 
-		USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialEditorInstance->SourceInstance->ThumbnailInfo);
+		USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo);
 		if (ThumbnailInfo)
 		{
 			ThumbnailInfo->PreviewMesh.Reset();

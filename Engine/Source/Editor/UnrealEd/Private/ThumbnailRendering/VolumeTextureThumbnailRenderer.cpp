@@ -4,6 +4,7 @@
 #include "Misc/App.h"
 #include "ShowFlags.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Engine/VolumeTexture.h"
 #include "SceneView.h"
 #include "ThumbnailHelpers.h"
@@ -74,7 +75,7 @@ void FVolumeTextureThumbnailScene::SetMaterialInterface(UMaterialInstance* InMat
 		// Transform the preview mesh as necessary
 		FTransform Transform = FTransform::Identity;
 
-		const USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(InMaterial->ThumbnailInfo);
+		const USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(InMaterial->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo);
 		if ( !ThumbnailInfo )
 		{
 			ThumbnailInfo = USceneThumbnailInfoWithPrimitive::StaticClass()->GetDefaultObject<USceneThumbnailInfoWithPrimitive>();
@@ -111,7 +112,7 @@ void FVolumeTextureThumbnailScene::GetViewMatrixParameters(const float InFOVDegr
 	const float TargetDistance = HalfMeshSize / FMath::Tan(HalfFOVRadians);
 
 	// Since we're using USceneThumbnailInfoWithPrimitive in SetMaterialInterface, we should use it here instead of USceneThumbnailInfoWithPrimitive for consistency.
-	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(PreviewActor->GetStaticMeshComponent()->GetMaterial(0)->ThumbnailInfo);
+	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(PreviewActor->GetStaticMeshComponent()->GetMaterial(0)->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo);
 	if ( ThumbnailInfo )
 	{
 		if ( TargetDistance + ThumbnailInfo->OrbitZoom < 0 )

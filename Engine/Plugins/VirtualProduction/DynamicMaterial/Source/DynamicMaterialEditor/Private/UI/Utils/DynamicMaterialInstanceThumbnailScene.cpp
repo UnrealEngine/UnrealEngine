@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Material/DynamicMaterialInstance.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "UnrealEdGlobals.h"
@@ -81,7 +82,7 @@ void FDynamicMaterialInstanceThumbnailScene::SetDynamicMaterialInstance(UDynamic
 	const UDynamicMaterialEditorSettings* Settings = GetDefault<UDynamicMaterialEditorSettings>();
 	check(Settings);
 
-	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(InMaterialInstance->ThumbnailInfo);
+	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(InMaterialInstance->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo);
 	EThumbnailPrimType PrimitiveType = TPT_Plane;
 
 	if (ThumbnailInfo && ThumbnailInfo->bUserModifiedShape)
@@ -175,7 +176,7 @@ void FDynamicMaterialInstanceThumbnailScene::GetViewMatrixParameters(const float
 	const float BoundsZOffset = GetBoundsZOffset(PreviewActor->GetStaticMeshComponent()->Bounds);
 	const float TargetDistance = HalfMeshSize / FMath::Tan(HalfFOVRadians);
 
-	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialInstance->ThumbnailInfo);
+	USceneThumbnailInfoWithPrimitive* ThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().ThumbnailInfo);
 
 	OutOrigin = FVector(0, 0, -BoundsZOffset);
 

@@ -19,6 +19,7 @@
 #endif
 
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"

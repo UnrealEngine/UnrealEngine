@@ -4,6 +4,8 @@
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceBuildData.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "PropertyHandle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -221,7 +223,7 @@ bool SMaterialLayersFunctionsInstanceTree::HasStashedLayerStackOverride() const
 		return false;
 	}
 
-	FMaterialInstanceFinalStash const& FinalStash = MaterialEditorInstance->SourceInstance->FinalStash;
+	FMaterialInstanceFinalStash const& FinalStash = MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInstanceBuildData>().FinalStash;
 	return FinalStash.bValid && FinalStash.StaticParametersRuntime.bHasMaterialLayers;
 }
 
@@ -981,19 +983,20 @@ void SMaterialLayersFunctionsInstanceTree::OnGetChildrenMaterialLayersFunctionsT
 
 void SMaterialLayersFunctionsInstanceTree::OnExpansionChanged(TSharedPtr<FSortedParamData> Item, bool bIsExpanded)
 {
-	bool* ExpansionValue = MaterialEditorInstance->SourceInstance->LayerParameterExpansion.Find(Item->NodeKey);
+	TMap<FString, bool>& LayerParameterExpansion = MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceBuildData>().LayerParameterExpansion;
+	bool* ExpansionValue = LayerParameterExpansion.Find(Item->NodeKey);
 	if (ExpansionValue == nullptr)
 	{
-		MaterialEditorInstance->SourceInstance->LayerParameterExpansion.Add(Item->NodeKey, bIsExpanded);
+		LayerParameterExpansion.Add(Item->NodeKey, bIsExpanded);
 	}
 	else if (*ExpansionValue != bIsExpanded)
 	{
-		MaterialEditorInstance->SourceInstance->LayerParameterExpansion.Emplace(Item->NodeKey, bIsExpanded);
+		LayerParameterExpansion.Emplace(Item->NodeKey, bIsExpanded);
 	}
 	// Expand any children that are also expanded
 	for (auto Child : Item->Children)
 	{
-		bool* ChildExpansionValue = MaterialEditorInstance->SourceInstance->LayerParameterExpansion.Find(Child->NodeKey);
+		bool* ChildExpansionValue = LayerParameterExpansion.Find(Child->NodeKey);
 		if (ChildExpansionValue != nullptr && *ChildExpansionValue == true)
 		{
 			SetItemExpansion(Child, true);
@@ -1003,11 +1006,12 @@ void SMaterialLayersFunctionsInstanceTree::OnExpansionChanged(TSharedPtr<FSorted
 
 void SMaterialLayersFunctionsInstanceTree::SetParentsExpansionState()
 {
+	const TMap<FString, bool>& LayerParameterExpansion = MaterialEditorInstance->SourceInstance->GetPartial<FMaterialInterfaceBuildData>().LayerParameterExpansion;
 	for (const auto& Pair : LayerProperties)
 	{
 		if (Pair->Children.Num())
 		{
-			bool* bIsExpanded = MaterialEditorInstance->SourceInstance->LayerParameterExpansion.Find(Pair->NodeKey);
+			const bool* bIsExpanded = LayerParameterExpansion.Find(Pair->NodeKey);
 			if (bIsExpanded)
 			{
 				SetItemExpansion(Pair, *bIsExpanded);
@@ -2254,19 +2258,20 @@ void SMaterialLayersFunctionsMaterialTree::OnGetChildrenMaterialLayersFunctionsT
 
 void SMaterialLayersFunctionsMaterialTree::OnExpansionChanged(TSharedPtr<FSortedParamData> Item, bool bIsExpanded)
 {
-	bool* ExpansionValue = MaterialEditorInstance->PreviewMaterial->LayerParameterExpansion.Find(Item->NodeKey);
+	TMap<FString, bool>& LayerParameterExpansion = MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialInterfaceBuildData>().LayerParameterExpansion;
+	bool* ExpansionValue = LayerParameterExpansion.Find(Item->NodeKey);
 	if (ExpansionValue == nullptr)
 	{
-		MaterialEditorInstance->PreviewMaterial->LayerParameterExpansion.Add(Item->NodeKey, bIsExpanded);
+		LayerParameterExpansion.Add(Item->NodeKey, bIsExpanded);
 	}
 	else if (*ExpansionValue != bIsExpanded)
 	{
-		MaterialEditorInstance->PreviewMaterial->LayerParameterExpansion.Emplace(Item->NodeKey, bIsExpanded);
+		LayerParameterExpansion.Emplace(Item->NodeKey, bIsExpanded);
 	}
 	// Expand any children that are also expanded
 	for (auto Child : Item->Children)
 	{
-		bool* ChildExpansionValue = MaterialEditorInstance->PreviewMaterial->LayerParameterExpansion.Find(Child->NodeKey);
+		bool* ChildExpansionValue = LayerParameterExpansion.Find(Child->NodeKey);
 		if (ChildExpansionValue != nullptr && *ChildExpansionValue == true)
 		{
 			SetItemExpansion(Child, true);
@@ -2276,11 +2281,12 @@ void SMaterialLayersFunctionsMaterialTree::OnExpansionChanged(TSharedPtr<FSorted
 
 void SMaterialLayersFunctionsMaterialTree::SetParentsExpansionState()
 {
+	const TMap<FString, bool>& LayerParameterExpansion = MaterialEditorInstance->PreviewMaterial->GetPartial<FMaterialInterfaceBuildData>().LayerParameterExpansion;
 	for (const auto& Pair : LayerProperties)
 	{
 		if (Pair->Children.Num())
 		{
-			bool* bIsExpanded = MaterialEditorInstance->PreviewMaterial->LayerParameterExpansion.Find(Pair->NodeKey);
+			const bool* bIsExpanded = LayerParameterExpansion.Find(Pair->NodeKey);
 			if (bIsExpanded)
 			{
 				SetItemExpansion(Pair, *bIsExpanded);

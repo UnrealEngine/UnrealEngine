@@ -46,6 +46,7 @@
 
 #if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #endif //WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -1062,7 +1063,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 			// For the time being, reimport policies are only enforced on UMaterialInstanceConstant
 			if (Arguments.ReimportObject && MaterialInstance->IsA<UMaterialInstanceConstant>())
 			{
-				if(UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(MaterialInstance->AssetImportData))
+				if(UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().AssetImportData))
 				{
 					UInterchangeMaterialInstanceFactoryNode* PreviousNode = Cast<UInterchangeMaterialInstanceFactoryNode>(AssetImportData->GetStoredFactoryNode(AssetImportData->NodeUniqueID));
 
@@ -1210,7 +1211,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::ImportA
 	else if(UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialObject))
 	{
 		//Apply the re import strategy
-		UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(MaterialInstance->AssetImportData);
+		UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().AssetImportData);
 		UInterchangeFactoryBaseNode* PreviousNode = nullptr;
 		if(InterchangeAssetImportData)
 		{
@@ -1310,14 +1311,14 @@ void UInterchangeMaterialFactory::SetupObject_GameThread(const FSetupObjectParam
 
 #if WITH_EDITORONLY_DATA
 		UE::Interchange::FFactoryCommon::FUpdateImportAssetDataParameters UpdateImportAssetDataParameters(ImportedMaterialInterface
-																										  , ImportedMaterialInterface->AssetImportData
+																										  , ImportedMaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData
 																										  , Arguments.SourceData
 																										  , Arguments.NodeUniqueID
 																										  , Arguments.NodeContainer
 																										  , Arguments.OriginalPipelines
 																										  , Arguments.Translator);
 
-		ImportedMaterialInterface->AssetImportData = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters);
+		ImportedMaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData = UE::Interchange::FFactoryCommon::UpdateImportAssetData(UpdateImportAssetDataParameters);
 #endif // WITH_EDITORONLY_DATA
 	}
 }
@@ -1327,7 +1328,7 @@ bool UInterchangeMaterialFactory::GetSourceFilenames(const UObject* Object, TArr
 #if WITH_EDITORONLY_DATA
 	if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::GetSourceFilenames(MaterialInterface->AssetImportData.Get(), OutSourceFilenames);
+		return UE::Interchange::FFactoryCommon::GetSourceFilenames(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.Get(), OutSourceFilenames);
 	}
 #endif
 
@@ -1339,7 +1340,7 @@ bool UInterchangeMaterialFactory::SetSourceFilename(const UObject* Object, const
 #if WITH_EDITORONLY_DATA
 	if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::SetSourceFilename(MaterialInterface->AssetImportData.Get(), SourceFilename, SourceIndex);
+		return UE::Interchange::FFactoryCommon::SetSourceFilename(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.Get(), SourceFilename, SourceIndex);
 	}
 #endif
 
@@ -1351,7 +1352,7 @@ void UInterchangeMaterialFactory::BackupSourceData(const UObject* Object) const
 #if WITH_EDITORONLY_DATA
 	if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		UE::Interchange::FFactoryCommon::BackupSourceData(MaterialInterface->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::BackupSourceData(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -1361,7 +1362,7 @@ void UInterchangeMaterialFactory::ReinstateSourceData(const UObject* Object) con
 #if WITH_EDITORONLY_DATA
 	if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ReinstateSourceData(MaterialInterface->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ReinstateSourceData(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -1370,7 +1371,7 @@ void UInterchangeMaterialFactory::ClearBackupSourceData(const UObject* Object) c
 #if WITH_EDITORONLY_DATA
 	if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ClearBackupSourceData(MaterialInterface->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ClearBackupSourceData(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.Get());
 	}
 #endif
 }

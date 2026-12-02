@@ -13,7 +13,6 @@
 #include "Materials/MaterialInterface.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
-#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialOverrideNanite.h"
 #include "Materials/MaterialTranslatorProfile.h"
@@ -28,6 +27,7 @@ enum class EMaterialStaticSwitchBranchOverride : uint8;
 class FMaterialShaderMapId;
 class ITargetPlatform;
 class UMaterialExpressionComment;
+class UMaterialFunctionInterface;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
 class USubsurfaceProfile;
@@ -458,9 +458,6 @@ class UMaterial : public UMaterialInterface
 
 	virtual UMaterialEditorOnlyData* GetEditorOnlyData() override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
 	virtual const UMaterialEditorOnlyData* GetEditorOnlyData() const override { return CastChecked<UMaterialEditorOnlyData>(Super::GetEditorOnlyData(), ECastCheckedType::NullAllowed); }
-
-	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
-	FString Description;
 #endif
 
 	// Physics.
@@ -530,12 +527,6 @@ public:
 private:
 	UPROPERTY(AssetRegistrySearchable)
 	FMaterialShadingModelField ShadingModels;
-
-#if WITH_EDITORONLY_DATA
-	/** These are the shading models present in this material. Note that all these shading models might not be used in all feature levels and quality levels. */
-	UPROPERTY(VisibleAnywhere, Transient, Category=Material)
-	FString UsedShadingModels;
-#endif
 
 public:
 
@@ -1067,29 +1058,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material, AdvancedDisplay)
 	uint8 bAllowVariableRateShading : 1;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	int32 EditorX;
-
-	UPROPERTY()
-	int32 EditorY;
-
-	UPROPERTY()
-	int32 EditorPitch;
-
-	UPROPERTY()
-	int32 EditorYaw;
-#endif // WITH_EDITORONLY_DATA
-
 	/** When set, a material whose Blend Mode is Masked is treated as Opaque and its Opacity Mask input is ignored. */
 	UPROPERTY(EditAnywhere, Category=Material, AdvancedDisplay, meta=(DisplayName="Masked is Forced Opaque (Legacy)", EditCondition="bCanMaskedBeAssumedOpaqueWasSet", EditConditionHides))
 	uint8 bCanMaskedBeAssumedOpaque : 1;
-
-#if WITH_EDITORONLY_DATA
-	/** Whether bCanMaskedBeAssumedOpaque was set when this material was loaded. Drives details panel visibility of that flag only. */
-	UPROPERTY(transient)
-	uint8 bCanMaskedBeAssumedOpaqueWasSet : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** true if Material is masked and uses custom opacity */
 	UPROPERTY()
@@ -1297,9 +1268,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** Used to detect duplicate parameters.  Does not contain parameters in referenced functions! */
 	TMap<FName, TArray<UMaterialExpression*> > EditorParameters;
-
-	/** EdGraph based representation of the Material */
-	TObjectPtr<class UMaterialGraph>	MaterialGraph;
 #endif //WITH_EDITORONLY_DATA
 
 private:
@@ -1313,17 +1281,6 @@ private:
 	 * These are always valid and non-null, but only the entries affected by CacheResourceShadersForRendering are actually valid for rendering.
 	 */
 	TArray<FMaterialResource*> MaterialResources;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	bool bSavedCachedExpressionData_DEPRECATED;
-#endif
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FGuid> ReferencedTextureGuids;
-
-#endif // WITH_EDITORONLY_DATA
 public:
 
 	ENGINE_API UMaterial();
@@ -1681,7 +1638,7 @@ public:
 	{
 		if (InGUID.IsValid())
 		{
-			return FindExpressionByGUIDRecursive<ExpressionType>(InGUID, GetExpressions());
+			return Cast<ExpressionType>(FindExpressionByGUIDInternal(InGUID, ExpressionType::StaticClass()));
 		}
 		return nullptr;
 	}
@@ -1712,83 +1669,38 @@ public:
 	};
 	static ENGINE_API TOptional<FLayersInterfaces> GetExpressionLayers(const UMaterialExpression* Expression);
 
+	/** Visits all expressions in this material and recursively in any referenced material functions/layers. Stops early if Predicate returns false. */
+	ENGINE_API bool ForEachExpressionInMaterialAndFunctions(TFunctionRef<bool(UMaterialExpression*)> Predicate) const;
+
 	/** Get all expressions of the requested type, recursing through any function expressions in the material */
 	template<typename ExpressionType>
 	void GetAllExpressionsInMaterialAndFunctionsOfType(TArray<ExpressionType*>& OutExpressions) const
 	{
-		for (UMaterialExpression* Expression : GetExpressions())
+		ForEachExpressionInMaterialAndFunctions([&OutExpressions](UMaterialExpression* Expression)
 		{
-			ExpressionType* ExpressionOfType = Cast<ExpressionType>(Expression);
-			if (ExpressionOfType)
+			if (ExpressionType* ExpressionOfType = Cast<ExpressionType>(Expression))
 			{
 				OutExpressions.Add(ExpressionOfType);
 			}
-
-			if (UMaterialFunctionInterface* MaterialFunction = GetExpressionFunctionPointer(Expression))
-			{
-				MaterialFunction->GetAllExpressionsOfType<ExpressionType>(OutExpressions);
-			}
-			else if (TOptional<FLayersInterfaces> LayersInterfaces = GetExpressionLayers(Expression))
-			{
-				for (UMaterialFunctionInterface* Layer : LayersInterfaces->Layers)
-				{
-					if (Layer)
-					{
-						Layer->GetAllExpressionsOfType<ExpressionType>(OutExpressions);
-					}
-				}
-
-				for (UMaterialFunctionInterface* Blend : LayersInterfaces->Blends)
-				{
-					if (Blend)
-					{
-						Blend->GetAllExpressionsOfType<ExpressionType>(OutExpressions);
-					}
-				}
-			}
-		}
+			return true;
+		});
 	}
 
 	/** Checks if the material contains an expression of the requested type, recursing through any function expressions in the material */
 	template<typename ExpressionType>
 	bool HasAnyExpressionsInMaterialAndFunctionsOfType() const
 	{
-		for (UMaterialExpression* Expression : GetExpressions())
+		bool bFound = false;
+		ForEachExpressionInMaterialAndFunctions([&bFound](UMaterialExpression* Expression)
 		{
-			ExpressionType* ExpressionOfType = Cast<ExpressionType>(Expression);
-			if (ExpressionOfType)
+			if (Cast<ExpressionType>(Expression) != nullptr)
 			{
-				return true;
+				bFound = true;
+				return false;
 			}
-
-			if (UMaterialFunctionInterface* MaterialFunction = GetExpressionFunctionPointer(Expression))
-			{
-				if (MaterialFunction->HasAnyExpressionsOfType<ExpressionType>())
-				{
-					return true;
-				}
-			}
-			else if (TOptional<FLayersInterfaces> LayersInterfaces = GetExpressionLayers(Expression))
-			{
-				for (auto* Layer : LayersInterfaces->Layers)
-				{
-					if (Layer && Layer->HasAnyExpressionsOfType<ExpressionType>())
-					{
-						return true;
-					}
-				}
-
-				for (auto* Blend : LayersInterfaces->Blends)
-				{
-					if (Blend && Blend->HasAnyExpressionsOfType<ExpressionType>())
-					{
-						return true;
-					}
-				}
-			}
-		}
-
-		return false;
+			return true;
+		});
+		return bFound;
 	}
 
 	ENGINE_API void UpdateTransientExpressionData();
@@ -2184,140 +2096,8 @@ private:
 	ENGINE_API static void ForceNoCompilationInPostLoad(bool bForceNoCompilation);
 
 #if WITH_EDITORONLY_DATA
-	/* Helper function to help finding expression GUID taking into account UMaterialExpressionMaterialFunctionCall */
-	template<typename ExpressionType>
-	ExpressionType* FindExpressionByGUIDRecursive(const FGuid& InGUID, TConstArrayView<TObjectPtr<UMaterialExpression>> InMaterialExpression)
-	{
-		for (int32 ExpressionIndex = 0; ExpressionIndex < InMaterialExpression.Num(); ExpressionIndex++)
-		{
-			UMaterialExpression* ExpressionPtr = InMaterialExpression[ExpressionIndex];
-
-			if (ExpressionPtr && ExpressionPtr->GetParameterExpressionId() == InGUID)
-			{
-				check(ExpressionPtr->bIsParameterExpression);
-				return Cast<ExpressionType>(ExpressionPtr);
-			}
-#if WITH_EDITOR
-			else if (ExpressionPtr && ExpressionPtr->GetInnerParameter(InGUID, nullptr, nullptr))
-			{
-				return Cast<ExpressionType>(ExpressionPtr);
-			}
-#endif // WITH_EDITOR
-			else if (UMaterialFunctionInterface* MaterialFunction = GetExpressionFunctionPointer(ExpressionPtr))
-			{
-				if (ExpressionType* Expression = FindExpressionByGUIDRecursive<ExpressionType>(InGUID, MaterialFunction->GetExpressions()))
-				{
-					return Expression;
-				}
-			}
-			else if (TOptional<FLayersInterfaces> LayersInterfaces = UMaterial::GetExpressionLayers(ExpressionPtr))
-			{
-				for (const auto* Layer : LayersInterfaces->Layers)
-				{
-					if (Layer)
-					{
-						if (ExpressionType* Expression = FindExpressionByGUIDRecursive<ExpressionType>(InGUID, Layer->GetExpressions()))
-						{
-							return Expression;
-						}
-					}
-				}
-
-				for (const auto* Blend : LayersInterfaces->Blends)
-				{
-					if (Blend)
-					{
-						if (ExpressionType* Expression = FindExpressionByGUIDRecursive<ExpressionType>(InGUID, Blend->GetExpressions()))
-						{
-							return Expression;
-						}
-					}
-				}
-			}
-		}
-
-		return nullptr;
-	}
-#endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<TObjectPtr<class UMaterialExpressionComment>> EditorComments_DEPRECATED;
-
-	UPROPERTY()
-	TArray<TObjectPtr<class UMaterialExpression>> Expressions_DEPRECATED;
-
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "GetEditorOnlyData().ParameterGroupData"))
-	TArray<FParameterGroupData> ParameterGroupData_DEPRECATED;
-
-	UPROPERTY()
-	FColorMaterialInput DiffuseColor_DEPRECATED;
-
-	UPROPERTY()
-	FColorMaterialInput SpecularColor_DEPRECATED;
-
-	UPROPERTY()
-	FColorMaterialInput BaseColor_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Metallic_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Specular_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Roughness_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Anisotropy_DEPRECATED;
-
-	UPROPERTY()
-	FVectorMaterialInput Normal_DEPRECATED;
-
-	UPROPERTY()
-	FVectorMaterialInput Tangent_DEPRECATED;
-
-	UPROPERTY()
-	FColorMaterialInput EmissiveColor_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Opacity_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput OpacityMask_DEPRECATED;
-
-	UPROPERTY()
-	FVectorMaterialInput WorldPositionOffset_DEPRECATED;
-
-	UPROPERTY()
-	FColorMaterialInput SubsurfaceColor_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput ClearCoat_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput ClearCoatRoughness_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput AmbientOcclusion_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput Refraction_DEPRECATED;
-
-	UPROPERTY()
-	FVector2MaterialInput CustomizedUVs_DEPRECATED[8];
-
-	UPROPERTY()
-	FMaterialAttributesInput MaterialAttributes_DEPRECATED;
-
-	UPROPERTY()
-	FScalarMaterialInput PixelDepthOffset_DEPRECATED;
-
-	UPROPERTY()
-	FShadingModelMaterialInput ShadingModelFromMaterialExpression_DEPRECATED;
-
-	UPROPERTY()
-	FSubstrateMaterialInput FrontMaterial_DEPRECATED;
+	/** Helper function to find an expression by GUID taking into account UMaterialExpressionMaterialFunctionCall. */
+	ENGINE_API UMaterialExpression* FindExpressionByGUIDInternal(const FGuid& InGUID, const UClass* ExpectedClass = nullptr);
 #endif // WITH_EDITORONLY_DATA
 };
 

@@ -16,6 +16,7 @@
 #include "UObject/EnterpriseObjectVersion.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "TextureImportData.h"
 #endif
 
@@ -188,7 +189,7 @@ UAssetImportData* Datasmith::GetAssetImportData(UObject* Asset)
 	}
 	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Asset))
 	{
-		return Material->AssetImportData;
+		return Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData;
 	}
 #endif // WITH_EDITOR
 

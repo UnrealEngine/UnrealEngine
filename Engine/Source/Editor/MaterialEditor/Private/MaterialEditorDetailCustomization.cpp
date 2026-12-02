@@ -7,6 +7,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -1337,7 +1338,7 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 
 #if WITH_EDITORONLY_DATA
 			// Hide the shading model 
-			if (!bIsShadingModelFromMaterialExpression && PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, UsedShadingModels))
+			if (!bIsShadingModelFromMaterialExpression && PropertyName == GET_MEMBER_NAME_CHECKED(FMaterialBuildData, UsedShadingModels))
 			{
 				 DetailLayout.HideProperty(PropertyHandle);
 			}

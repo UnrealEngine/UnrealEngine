@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
@@ -141,7 +142,7 @@ namespace MegaMeshEditorComponentLocals
 
 		UMaterialInstanceConstant* RuntimeMaterialInstance = NewObject<UMaterialInstanceConstant>(InOuter, TEXT("MeshPartitionRuntimeMaterialMainInstance"), RF_Public);
 		RuntimeMaterialInstance->Parent = DefaultInspectorMaterial;
-		RuntimeMaterialInstance->EnumerationObjects.Add((UObject*)InDefinition);
+		RuntimeMaterialInstance->GetPartial<FMaterialInstanceBuildData>().EnumerationObjects.Add((UObject*)InDefinition);
 
 		RuntimeMaterialInstance->UpdateCachedData();
 		

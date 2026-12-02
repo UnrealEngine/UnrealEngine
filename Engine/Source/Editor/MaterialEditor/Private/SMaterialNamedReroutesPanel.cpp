@@ -4,6 +4,7 @@
 #include "MaterialEditor.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -106,12 +107,12 @@ void SMaterialNamedReroutesPanel::CollectAllActions(FGraphActionListBuilderBase&
 	}
 
 	UMaterial* Material = MaterialEditor->Material;
-	if (!Material || !Material->MaterialGraph)
+	if (!Material || !Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 	{
 		return;
 	}
 
-	UMaterialGraphSchema::GetNamedRerouteActionsForGraph(OutAllActions, Material->MaterialGraph);
+	UMaterialGraphSchema::GetNamedRerouteActionsForGraph(OutAllActions, Material->GetPartial<FMaterialBuildData>().MaterialGraph);
 }
 
 void SMaterialNamedReroutesPanel::OnActionDoubleClicked(const TArray<TSharedPtr<FEdGraphSchemaAction>>& InActions)

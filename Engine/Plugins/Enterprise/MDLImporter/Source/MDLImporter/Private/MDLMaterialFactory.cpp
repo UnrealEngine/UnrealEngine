@@ -15,6 +15,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EditorFramework/AssetImportData.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 
@@ -208,8 +209,9 @@ bool FMDLMaterialFactory::CreateMaterials(const FString& Filename, UObject* Pare
 
 		UMaterial* NewMaterial = NewObject<UMaterial>(MaterialPackage, UMaterial::StaticClass(), FName(*MaterialName), Flags);
 		check(NewMaterial != nullptr);
-		NewMaterial->AssetImportData = NewObject<UAssetImportData>(NewMaterial, TEXT("AssetImportData"));
-		NewMaterial->AssetImportData->Update(Filename);
+		FMaterialInterfaceBuildData& NewMaterialBuildData = NewMaterial->GetPartial<FMaterialInterfaceBuildData>();
+		NewMaterialBuildData.AssetImportData = NewObject<UAssetImportData>(NewMaterial, TEXT("AssetImportData"));
+		NewMaterialBuildData.AssetImportData->Update(Filename);
 
 		const FString DbName        = Mdl::Util::GetMaterialDatabaseName(Materials.Name, MdlMaterial.BaseName, true);
 		NameMaterialMap.Add(DbName) = NewMaterial;

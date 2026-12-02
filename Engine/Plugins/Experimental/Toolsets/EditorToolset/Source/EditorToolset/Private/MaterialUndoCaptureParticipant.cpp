@@ -6,6 +6,7 @@
 #include "MaterialEditor/PreviewMaterial.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "UObject/Package.h"
@@ -25,7 +26,7 @@ namespace UE::EditorToolset
 				continue;
 			}
 			const UMaterial* Material = Cast<UMaterial>(Current);
-			if (Material && Material->MaterialGraph)
+			if (Material && Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 			{
 				return true;
 			}

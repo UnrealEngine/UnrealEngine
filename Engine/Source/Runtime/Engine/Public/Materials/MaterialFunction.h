@@ -7,6 +7,7 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "Templates/Casts.h"
+#include "Engine/EngineTypes.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"

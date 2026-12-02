@@ -33,6 +33,7 @@
 #include "Styling/SlateIconFinder.h"
 
 #if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Widgets/Images/SImage.h"
 #include "AssetThumbnail.h"
 #endif
@@ -132,7 +133,7 @@ void SetDeterministicMICIds(UMaterialInstanceConstant& MIC, const FStaticParamet
 	MIC.GetPathName(nullptr, Key);
 	Key << TEXT('|') << GetPathNameSafe(MIC.Parent);
 	MIC.SetLightingGuid(FGuid::NewDeterministicGuid(Key.ToView(), Seed));
-	MIC.ParameterStateId = FGuid::NewDeterministicGuid(Key.ToView(), Seed + 1);
+	MIC.GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId = FGuid::NewDeterministicGuid(Key.ToView(), Seed + 1);
 }
 
 #endif

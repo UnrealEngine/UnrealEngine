@@ -8,6 +8,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
@@ -216,12 +217,12 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 		NewMaterialEditor = OpenMaterialEditorForAsset(NewMaterialFunction);
 		if (!ensure(NewMaterialEditor) ||
 			!ensure(NewMaterialEditor->Material) ||
-			!ensure(NewMaterialEditor->Material->MaterialGraph))
+			!ensure(NewMaterialEditor->Material->GetPartial<FMaterialBuildData>().MaterialGraph))
 		{
 			return;
 		}
 		
-		NewGraph = NewMaterialEditor->Material->MaterialGraph;
+		NewGraph = NewMaterialEditor->Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 	}
 
 	// Create the new function nodes
@@ -510,11 +511,11 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor)
 void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMaterialEditor& FunctionMaterialEditor, UMaterialGraphNode* FunctionCallNode)
 {
 	if (!ensure(MaterialEditor.Material) ||
-		!ensure(MaterialEditor.Material->MaterialGraph))
+		!ensure(MaterialEditor.Material->GetPartial<FMaterialBuildData>().MaterialGraph))
 	{
 		return;
 	}
-	UMaterialGraph* Graph = MaterialEditor.Material->MaterialGraph;
+	UMaterialGraph* Graph = MaterialEditor.Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 	
 	UMaterialExpressionMaterialFunctionCall* FunctionCallExpression = CastChecked<UMaterialExpressionMaterialFunctionCall>(FunctionCallNode->MaterialExpression);
 	
@@ -525,12 +526,12 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 	FVector2D PastePositionOffset(ForceInit);
 	{
 		if (!ensure(FunctionMaterialEditor.OriginalMaterial) ||
-			!ensure(FunctionMaterialEditor.OriginalMaterial->MaterialGraph))
+			!ensure(FunctionMaterialEditor.OriginalMaterial->GetPartial<FMaterialBuildData>().MaterialGraph))
 		{
 			return;
 		}
 		
-		TSet<UEdGraphNode*> NodesToCopy(FunctionMaterialEditor.OriginalMaterial->MaterialGraph->Nodes);
+		TSet<UEdGraphNode*> NodesToCopy(FunctionMaterialEditor.OriginalMaterial->GetPartial<FMaterialBuildData>().MaterialGraph->Nodes);
 
 		// Make sure to not copy the function input/outputs - these can't be copied into materials
 		for (auto It = NodesToCopy.CreateIterator(); It; ++It)
@@ -814,11 +815,11 @@ FBox2D FMaterialEditorHelpers::GetNodesBounds(FMaterialEditor& MaterialEditor, c
 void FMaterialEditorHelpers::FindNewNodes(FMaterialEditor& MaterialEditor, TMap<FGuid, UMaterialGraphNode*>& OutOldGuidToNewNode, const TMap<FGuid, FGuid>& OldToNewGuids)
 {
 	if (!ensure(MaterialEditor.Material) ||
-		!ensure(MaterialEditor.Material->MaterialGraph))
+		!ensure(MaterialEditor.Material->GetPartial<FMaterialBuildData>().MaterialGraph))
 	{
 		return;
 	}
-	UMaterialGraph* Graph = MaterialEditor.Material->MaterialGraph;
+	UMaterialGraph* Graph = MaterialEditor.Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 	
 	TMap<FGuid, UMaterialGraphNode*> GuidToNode;
 	for (UEdGraphNode* Node : Graph->Nodes)

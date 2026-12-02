@@ -14,6 +14,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Object.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -495,19 +496,20 @@ void SMaterialDynamicParametersOverviewTree::OnGetChildrenMaterialLayersFunction
 
 void SMaterialDynamicParametersOverviewTree::OnExpansionChanged(TSharedPtr<FPropertySortedParamData> Item, bool bIsExpanded)
 {
-	bool* ExpansionValue = MaterialInstance->ParameterOverviewExpansion.Find(Item->NodeKey);
+	TMap<FString, bool>& ParameterOverviewExpansion = MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().ParameterOverviewExpansion;
+	bool* ExpansionValue = ParameterOverviewExpansion.Find(Item->NodeKey);
 	if (ExpansionValue == nullptr)
 	{
-		MaterialInstance->ParameterOverviewExpansion.Add(Item->NodeKey, bIsExpanded);
+		ParameterOverviewExpansion.Add(Item->NodeKey, bIsExpanded);
 	}
 	else if (*ExpansionValue != bIsExpanded)
 	{
-		MaterialInstance->ParameterOverviewExpansion.Emplace(Item->NodeKey, bIsExpanded);
+		ParameterOverviewExpansion.Emplace(Item->NodeKey, bIsExpanded);
 	}
 	// Expand any children that are also expanded
 	for (TSharedPtr<FPropertySortedParamData> Child : Item->Children)
 	{
-		bool* ChildExpansionValue = MaterialInstance->ParameterOverviewExpansion.Find(Child->NodeKey);
+		bool* ChildExpansionValue = ParameterOverviewExpansion.Find(Child->NodeKey);
 		if (ChildExpansionValue != nullptr && *ChildExpansionValue == true)
 		{
 			SetItemExpansion(Child, true);
@@ -517,11 +519,12 @@ void SMaterialDynamicParametersOverviewTree::OnExpansionChanged(TSharedPtr<FProp
 
 void SMaterialDynamicParametersOverviewTree::SetParentsExpansionState()
 {
+	const TMap<FString, bool>& ParameterOverviewExpansion = MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().ParameterOverviewExpansion;
 	for (const auto& Pair : SortedParameters)
 	{
 		if (Pair->Children.Num())
 		{
-			bool* bIsExpanded = MaterialInstance->ParameterOverviewExpansion.Find(Pair->NodeKey);
+			const bool* bIsExpanded = ParameterOverviewExpansion.Find(Pair->NodeKey);
 			if (bIsExpanded)
 			{
 				SetItemExpansion(Pair, *bIsExpanded);

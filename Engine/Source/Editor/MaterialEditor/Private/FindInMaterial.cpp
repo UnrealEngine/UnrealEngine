@@ -26,6 +26,7 @@
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -610,7 +611,7 @@ void SFindInMaterial::MatchTokens(const TArray<FString> &Tokens)
 {
 	RootSearchResult.Reset();
 
-	UEdGraph* Graph = MaterialEditorPtr.Pin()->Material->MaterialGraph;
+	UEdGraph* Graph = MaterialEditorPtr.Pin()->Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 	MatchTokensInGraph(Graph, Tokens);
 }
 

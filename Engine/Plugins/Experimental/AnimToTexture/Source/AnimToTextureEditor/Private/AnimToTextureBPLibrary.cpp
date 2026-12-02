@@ -17,6 +17,7 @@
 #include "Math/NumericLimits.h"
 #include "MeshDescription.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "MaterialEditingLibrary.h"
 #include "Misc/ScopedSlowTask.h"
 
@@ -744,7 +745,7 @@ void UAnimToTextureBPLibrary::UpdateMaterialInstanceFromDataAsset(const UAnimToT
 	// Set Preview Mesh
 	if(UStaticMesh* StaticMesh = DataAsset->GetStaticMesh())
 	{
-		MaterialInstance->PreviewMesh = FSoftObjectPath(StaticMesh);
+		MaterialInstance->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh = FSoftObjectPath(StaticMesh);
 	}
 
 	MaterialInstance->MarkPackageDirty();

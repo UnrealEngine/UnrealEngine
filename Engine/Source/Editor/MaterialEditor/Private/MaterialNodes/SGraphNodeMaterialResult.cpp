@@ -16,6 +16,7 @@
 #include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "Misc/Guid.h"
@@ -89,10 +90,11 @@ void SGraphNodeMaterialResult::MoveTo(const FVector2f& NewPosition, FNodeSet& No
 {
 	SGraphNode::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 
-	RootNode->Material->EditorX = RootNode->NodePosX;
-	RootNode->Material->EditorY = RootNode->NodePosY;
+	FMaterialBuildData& MaterialBuildData = RootNode->Material->GetPartial<FMaterialBuildData>();
+	MaterialBuildData.EditorX = RootNode->NodePosX;
+	MaterialBuildData.EditorY = RootNode->NodePosY;
 	RootNode->Material->MarkPackageDirty();
-	RootNode->Material->MaterialGraph->MaterialDirtyDelegate.ExecuteIfBound();
+	MaterialBuildData.MaterialGraph->MaterialDirtyDelegate.ExecuteIfBound();
 }
 
 

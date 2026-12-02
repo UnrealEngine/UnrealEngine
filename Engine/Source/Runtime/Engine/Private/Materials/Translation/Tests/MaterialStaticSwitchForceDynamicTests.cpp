@@ -22,6 +22,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Misc/ConfigCacheIni.h"

@@ -21,6 +21,7 @@
 #include "RHIShaderPlatform.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Misc/EnumerateRange.h"
 #include "Engine/StaticMesh.h"
 #include "SceneInterface.h"
@@ -501,14 +502,14 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 			{
 				if (PreviewMaterial)
 				{
-					PreviewMaterial->PreviewMesh = nullptr;
+					PreviewMaterial->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh = nullptr;
 				}
 			}
 			else
 			{
 				if (PreviewMaterial)
 				{
-					PreviewMaterial->PreviewMesh = InAsset->GetPathName();
+					PreviewMaterial->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh = InAsset->GetPathName();
 				}
 			}
 			

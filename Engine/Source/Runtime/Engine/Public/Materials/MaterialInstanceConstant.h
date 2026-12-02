@@ -21,16 +21,6 @@ class UMaterialInstanceConstant : public UMaterialInstance
 {
 	GENERATED_UCLASS_BODY()
 
-#if WITH_EDITORONLY_DATA
-	/** Unique ID for this material instance's parameter set 
-	 *  Updated on changes in the editor to allow those changes to be detected */
-	UPROPERTY()
-	FGuid ParameterStateId;
-
-	UPROPERTY(EditAnywhere, Category = Material, AssetRegistrySearchable)
-	FString Description;
-#endif
-
 	virtual ENGINE_API void PostInitProperties() override;
 	virtual ENGINE_API void PostLoad() override;
 	virtual ENGINE_API void FinishDestroy() override;

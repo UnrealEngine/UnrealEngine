@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanDefaultEditorPipelineBase.h"
+#include "Materials/MaterialInstanceBuildData.h"
 
 #include "Item/MetaHumanDefaultGroomPipeline.h"
 #include "Item/MetaHumanGroomEditorPipeline.h"

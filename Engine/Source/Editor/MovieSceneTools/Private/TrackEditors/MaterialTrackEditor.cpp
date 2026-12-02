@@ -5,6 +5,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "Sections/MovieSceneComponentMaterialParameterSection.h"
 #include "Tracks/MovieSceneMaterialTrack.h"

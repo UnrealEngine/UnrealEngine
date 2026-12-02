@@ -3,6 +3,9 @@
 #include "Exporters/GLTFExporterUtilities.h"
 #include "AssetRegistry/AssetData.h"
 #include "Materials/MaterialInstance.h"
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInterfaceBuildData.h"
+#endif
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -33,7 +36,7 @@ const UStaticMesh* FGLTFExporterUtilities::GetPreviewMesh(const UMaterialInterfa
 #if WITH_EDITORONLY_DATA
 	do
 	{
-		const UStaticMesh* PreviewMesh = Cast<UStaticMesh>(Material->PreviewMesh.TryLoad());
+		const UStaticMesh* PreviewMesh = Cast<UStaticMesh>(Material->GetPartial<FMaterialInterfaceBuildData>().PreviewMesh.TryLoad());
 		if (PreviewMesh != nullptr)
 		{
 			return PreviewMesh;

@@ -44,6 +44,7 @@ class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
 class UMaterialExpressionNamedRerouteDeclaration;
 class UMaterialInstance;
+class UMaterialGraph;
 class UMaterialGraphNode;
 struct FGraphAppearanceInfo;
 class UMaterialFunctionInstance;

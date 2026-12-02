@@ -10,6 +10,7 @@
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -101,7 +102,7 @@ namespace UE::AIAssistant
 			{
 				return;
 			}
-			UMaterialGraph* WorkingGraph = WorkingMaterial->MaterialGraph;
+			UMaterialGraph* WorkingGraph = WorkingMaterial->GetPartial<FMaterialBuildData>().MaterialGraph;
 			if (!TestTrue(TEXT("WorkingGraphValid"), IsValid(WorkingGraph)))
 			{
 				return;

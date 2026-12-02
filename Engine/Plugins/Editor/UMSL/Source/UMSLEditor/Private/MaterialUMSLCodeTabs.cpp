@@ -10,6 +10,7 @@
 #include "MaterialEditorUtilities.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionUMSL.h"
 #include "Materials/UMSLCompiler.h"
 #include "MaterialEditorModule.h"
@@ -50,7 +51,7 @@ static bool IsEdited(const UMaterialExpressionUMSL* Expression, const IMaterialE
 		Graph = OuterGraph;
 	}
 	const UMaterial* Material = Cast<UMaterial>(Editor.GetMaterialInterface());
-	return Material && Material->MaterialGraph == Graph;
+	return Material && Material->GetPartial<FMaterialBuildData>().MaterialGraph == Graph;
 }
 
 static bool CloseCodeTabsOfRemovedExpressions(float DeltaTime)

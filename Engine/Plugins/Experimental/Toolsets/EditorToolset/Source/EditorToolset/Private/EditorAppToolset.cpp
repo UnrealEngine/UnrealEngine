@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorAppToolset.h"
+#include "Materials/MaterialBuildData.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
@@ -607,7 +608,7 @@ FAssetEditorSelection UEditorAppToolset::GetAssetEditorSelection(UObject* Asset)
 	{
 		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
 		Toolkit = MaterialEditor;
-		Result.FocusedGraph = Material->MaterialGraph.Get();
+		Result.FocusedGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph.Get();
 		SelectedNodes = MaterialEditor->GetSelectedNodes();
 	}
 	for (UObject* Node : SelectedNodes)

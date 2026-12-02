@@ -87,6 +87,11 @@
 #include "LocalVertexFactory.h"
 #include "PSOPrecacheMaterial.h"
 
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialInstanceBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
@@ -4736,21 +4741,22 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		}
 	}
 
+	FMaterialInstanceBuildData& BuildData = GetPartial<FMaterialInstanceBuildData>();
 	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::MaterialLayerStacksAreNotParameters)
 	{
-		StaticParameters_DEPRECATED.UpdateLegacyMaterialLayersData();
+		BuildData.StaticParameters_DEPRECATED.UpdateLegacyMaterialLayersData();
 	}
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::TerrainLayerWeightsAreNotParameters)
 	{
-		StaticParameters_DEPRECATED.UpdateLegacyTerrainLayerWeightData();
+		BuildData.StaticParameters_DEPRECATED.UpdateLegacyTerrainLayerWeightData();
 	}
 
-	if (Ar.IsLoading() && !StaticParameters_DEPRECATED.IsEmpty())
+	if (Ar.IsLoading() && !BuildData.StaticParameters_DEPRECATED.IsEmpty())
 	{
-		StaticParametersRuntime = MoveTemp(StaticParameters_DEPRECATED.GetRuntime());
-		GetEditorOnlyData()->StaticParameters = MoveTemp(StaticParameters_DEPRECATED.EditorOnly);
-		StaticParameters_DEPRECATED.Empty();
+		StaticParametersRuntime = MoveTemp(BuildData.StaticParameters_DEPRECATED.GetRuntime());
+		GetEditorOnlyData()->StaticParameters = MoveTemp(BuildData.StaticParameters_DEPRECATED.EditorOnly);
+		BuildData.StaticParameters_DEPRECATED.Empty();
 	}
 
 #endif // WITH_EDITOR
@@ -4793,9 +4799,9 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		Ar << bSavedCachedData;
 	}
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() && bSavedCachedData_DEPRECATED)
+	if (Ar.IsLoading() && GetPartial<FMaterialInstanceBuildData>().bSavedCachedData_DEPRECATED)
 	{
-		bSavedCachedData_DEPRECATED = false;
+		GetPartial<FMaterialInstanceBuildData>().bSavedCachedData_DEPRECATED = false;
 		bSavedCachedData = true;
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -4824,9 +4830,10 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 			if (Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::MaterialAttributeLayerParameters)
 			{
-				StaticParameters_DEPRECATED.SerializeLegacy(Ar);
-				StaticParametersRuntime = MoveTemp(StaticParameters_DEPRECATED.GetRuntime());
-				GetEditorOnlyData()->StaticParameters = MoveTemp(StaticParameters_DEPRECATED.EditorOnly);
+				FStaticParameterSet& StaticParametersDeprecated = GetPartial<FMaterialInstanceBuildData>().StaticParameters_DEPRECATED;
+				StaticParametersDeprecated.SerializeLegacy(Ar);
+				StaticParametersRuntime = MoveTemp(StaticParametersDeprecated.GetRuntime());
+				GetEditorOnlyData()->StaticParameters = MoveTemp(StaticParametersDeprecated.EditorOnly);
 			}
 #endif
 
@@ -4878,7 +4885,7 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 		if( Ar.UEVer() < VER_UE4_FIX_MATERIAL_PROPERTY_OVERRIDE_SERIALIZE )
 		{
 			// awful old native serialize of FMaterialInstanceBasePropertyOverrides UStruct
-			Ar << bOverrideBaseProperties_DEPRECATED;
+			Ar << GetPartial<FMaterialInstanceBuildData>().bOverrideBaseProperties_DEPRECATED;
 			bool bHasPropertyOverrides = false;
 			Ar << bHasPropertyOverrides;
 			if( bHasPropertyOverrides )
@@ -5340,7 +5347,7 @@ bool UMaterialInstance::HasStaticPermutationOverrides() const
 
 bool UMaterialInstance::HasStashedStaticPermutationOverrides() const
 {
-	return FinalStash.bValid;
+	return GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid;
 }
 
 bool UMaterialInstance::ClearStashedStaticPermutationOverrides()
@@ -5351,7 +5358,7 @@ bool UMaterialInstance::ClearStashedStaticPermutationOverrides()
 	}
 
 	Modify();
-	FinalStash = FMaterialInstanceFinalStash();
+	GetPartial<FMaterialInstanceBuildData>().FinalStash = FMaterialInstanceFinalStash();
 	return true;
 }
 
@@ -5466,7 +5473,7 @@ namespace MaterialInstance_Private
 	 */
 	static void RekeyLayerParameterValues(UMaterialInstance& InOutInstance, TArray<FGuid> const& InFromLayerGuids, TArray<FGuid> const& InToLayerGuids)
 	{
-		FMaterialInstanceLayerValueKeys& Keys = InOutInstance.LayerValueKeys;
+		FMaterialInstanceLayerValueKeys& Keys = InOutInstance.GetPartial<FMaterialInstanceBuildData>().LayerValueKeys;
 		RekeyLayerParameters(InOutInstance.ScalarParameterValues, Keys.ScalarParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
 		RekeyLayerParameters(InOutInstance.VectorParameterValues, Keys.VectorParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
 		RekeyLayerParameters(InOutInstance.DoubleVectorParameterValues, Keys.DoubleVectorParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
@@ -5500,9 +5507,10 @@ namespace MaterialInstance_Private
 			}
 			Visited.Add(Instance);
 
-			if (Instance->FinalStash.bValid && Instance->FinalStash.StaticParametersRuntime.bHasMaterialLayers)
+			const FMaterialInstanceFinalStash& InstanceFinalStash = Instance->GetPartial<FMaterialInstanceBuildData>().FinalStash;
+			if (InstanceFinalStash.bValid && InstanceFinalStash.StaticParametersRuntime.bHasMaterialLayers)
 			{
-				return Instance->FinalStash.StaticParameters.MaterialLayers.LayerGuids;
+				return InstanceFinalStash.StaticParameters.MaterialLayers.LayerGuids;
 			}
 			if (Instance->GetStaticParameters().bHasMaterialLayers)
 			{
@@ -5522,6 +5530,8 @@ namespace MaterialInstance_Private
 
 bool UMaterialInstance::IsStaticParameterStashedForFinal(FMaterialParameterInfo const& InParameterInfo) const
 {
+	const FMaterialInstanceBuildData& BuildData = GetPartial<FMaterialInstanceBuildData>();
+	const FMaterialInstanceFinalStash& FinalStash = BuildData.FinalStash;
 	if (!FinalStash.bValid)
 	{
 		return false;
@@ -5532,6 +5542,7 @@ bool UMaterialInstance::IsStaticParameterStashedForFinal(FMaterialParameterInfo 
 	const int32 LayerIndex = MaterialInstance_Private::GetLayerIndexOfParameter(InParameterInfo);
 	if (LayerIndex != INDEX_NONE && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
 	{
+		const FMaterialInstanceLayerValueKeys& LayerValueKeys = BuildData.LayerValueKeys;
 		const FGuid LayerGuid = LayerValueKeys.LayerValueGuids.IsValidIndex(LayerIndex) ? LayerValueKeys.LayerValueGuids[LayerIndex] : FGuid();
 		if (!MaterialInstance_Private::SetLayerIndexOfParameter(StashedParameterInfo, MaterialInstance_Private::FindLayerByGuid(FinalStash.StaticParameters.MaterialLayers.LayerGuids, LayerGuid)))
 		{
@@ -5557,7 +5568,9 @@ bool UMaterialInstance::EnforceFinal()
 		return false;
 	}
 
-	FMaterialInstanceFinalStash& Stash = FinalStash;
+	FMaterialInstanceBuildData& BuildData = GetPartial<FMaterialInstanceBuildData>();
+	FMaterialInstanceFinalStash& Stash = BuildData.FinalStash;
+	FMaterialInstanceLayerValueKeys& LayerValueKeys = BuildData.LayerValueKeys;
 	const bool bBelowFinal = FindFinalAncestor() != nullptr;
 
 	// The stack this instance inherits once it has none of its own. Its parent has enforced the rule on itself, so below a final
@@ -6777,7 +6790,7 @@ void UMaterialInstance::ClearParameterValuesInternal(EMaterialInstanceClearParam
 		StaticParametersRuntime.Empty();
 #if WITH_EDITORONLY_DATA
 		// Or they come back when the instance stops having a final ancestor
-		FinalStash = FMaterialInstanceFinalStash();
+		GetPartial<FMaterialInstanceBuildData>().FinalStash = FMaterialInstanceFinalStash();
 		UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 		if (EditorOnly)
 		{
@@ -6837,7 +6850,7 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	// Below a final ancestor, or with overrides stashed for one, the new overrides are stored and go through EnforceFinal like
 	// those found at load. What it leaves is what the instance renders with and is compared from here on.
 	bool bEnforcedFinal = false;
-	if (EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || FinalStash.bValid))
+	if (EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid))
 	{
 		StaticParametersRuntime = CompareParameters.GetRuntime();
 		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
@@ -6925,6 +6938,7 @@ void UMaterialInstance::SetPermutationParameters(const FStaticParameterSet& InPa
 
 TSoftObjectPtr<UObject> UMaterialInstance::GetEnumerationObject(int32 Index) const
 {
+	const TArray<TSoftObjectPtr<UObject>>& EnumerationObjects = GetPartial<FMaterialInstanceBuildData>().EnumerationObjects;
 	if (EnumerationObjects.IsValidIndex(Index) && !EnumerationObjects[Index].IsNull())
 	{
 		return EnumerationObjects[Index];
@@ -7340,6 +7354,7 @@ bool UMaterialInstance::UpdateLightmassTextureTracking()
 	bool bTexturesHaveChanged = false;
 #if WITH_EDITOR
 	TArray<UTexture*> UsedTextures;
+	TArray<FGuid>& ReferencedTextureGuids = GetPartial<FMaterialInstanceBuildData>().ReferencedTextureGuids;
 	
 	GetUsedTextures(UsedTextures);
 	if (UsedTextures.Num() != ReferencedTextureGuids.Num())
@@ -8045,7 +8060,7 @@ void UMaterialInstance::GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid
 #if WITH_EDITOR
 	if (bIncludeTextures)
 	{
-		OutGuids.Append(ReferencedTextureGuids);
+		OutGuids.Append(GetPartial<FMaterialInstanceBuildData>().ReferencedTextureGuids);
 	}
 	if (Parent)
 	{

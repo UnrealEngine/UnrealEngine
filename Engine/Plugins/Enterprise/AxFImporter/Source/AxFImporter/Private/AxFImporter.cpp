@@ -21,6 +21,7 @@
 #include "MaterialEditingLibrary.h"
 
 #include "Materials/Material.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
@@ -2194,8 +2195,9 @@ private:
 				Material.Build();
 			}
 
-			NewMaterial->AssetImportData = NewObject<UAssetImportData>(NewMaterial, TEXT("AssetImportData"));
-			NewMaterial->AssetImportData->Update(Filename);
+			FMaterialInterfaceBuildData& NewMaterialBuildData = NewMaterial->GetPartial<FMaterialInterfaceBuildData>();
+			NewMaterialBuildData.AssetImportData = NewObject<UAssetImportData>(NewMaterial, TEXT("AssetImportData"));
+			NewMaterialBuildData.AssetImportData->Update(Filename);
 			UMaterialEditingLibrary::LayoutMaterialExpressions(NewMaterial);
 
 			NewMaterial->MarkPackageDirty();

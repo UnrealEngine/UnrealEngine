@@ -13,6 +13,7 @@
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 
 namespace UE::Editor::Private
@@ -134,32 +135,33 @@ public:
 
 	virtual void RelinkMaterialGraphForMaterial(UMaterial* Material) const override
 	{
-		Material->MaterialGraph->Modify();
-		Material->MaterialGraph->LinkGraphNodesFromMaterial();
-		Material->MaterialGraph->LinkMaterialExpressionsFromGraph();
+		UMaterialGraph* MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
+		MaterialGraph->Modify();
+		MaterialGraph->LinkGraphNodesFromMaterial();
+		MaterialGraph->LinkMaterialExpressionsFromGraph();
 	}
 
 	virtual void ModifyMaterialGraph(UMaterial* Material) const override
 	{
-		if (Material->MaterialGraph)
+		if (UMaterialGraph* MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 		{
-			Material->MaterialGraph->Modify();
+			MaterialGraph->Modify();
 		}
 	}
 
 	virtual void RebuildMaterialGraph(UMaterial* Material) const override
 	{
-		if (Material->MaterialGraph)
+		if (UMaterialGraph* MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 		{
-			Material->MaterialGraph->RebuildGraph();
+			MaterialGraph->RebuildGraph();
 		}
 	}
 
 	virtual void MarkMaterialGraphPackageDirty(UMaterial* Material) const override
 	{
-		if (Material->MaterialGraph)
+		if (UMaterialGraph* MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph)
 		{
-			Material->MaterialGraph->MarkPackageDirty();
+			MaterialGraph->MarkPackageDirty();
 		}
 	}
 

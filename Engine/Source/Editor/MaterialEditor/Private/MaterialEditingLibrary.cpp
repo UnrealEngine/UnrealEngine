@@ -10,8 +10,10 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Root.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialFunctionInstance.h"
@@ -1602,8 +1604,9 @@ void UMaterialEditingLibrary::GetMaterialRootNodePosition(UMaterial* Material, i
 		return;
 	}
 
-	OutX = Material->EditorX;
-	OutY = Material->EditorY;
+	const FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+	OutX = BuildData.EditorX;
+	OutY = BuildData.EditorY;
 }
 
 void UMaterialEditingLibrary::SetMaterialRootNodePosition(UMaterial* Material, int32 X, int32 Y)
@@ -1615,8 +1618,9 @@ void UMaterialEditingLibrary::SetMaterialRootNodePosition(UMaterial* Material, i
 	}
 
 	Material->Modify();
-	Material->EditorX = X;
-	Material->EditorY = Y;
+	FMaterialBuildData& BuildData = Material->GetPartial<FMaterialBuildData>();
+	BuildData.EditorX = X;
+	BuildData.EditorY = Y;
 	Material->MarkPackageDirty();
 
 	// An open Material Editor draws the root node of its working copy and writes that node's position back to the
@@ -1627,10 +1631,11 @@ void UMaterialEditingLibrary::SetMaterialRootNodePosition(UMaterial* Material, i
 		if (WorkingMaterial && WorkingMaterial != Material)
 		{
 			WorkingMaterial->Modify();
-			WorkingMaterial->EditorX = X;
-			WorkingMaterial->EditorY = Y;
+			FMaterialBuildData& WorkingBuildData = WorkingMaterial->GetPartial<FMaterialBuildData>();
+			WorkingBuildData.EditorX = X;
+			WorkingBuildData.EditorY = Y;
 
-			UMaterialGraph* WorkingGraph = WorkingMaterial->MaterialGraph;
+			UMaterialGraph* WorkingGraph = WorkingBuildData.MaterialGraph;
 			if (WorkingGraph && WorkingGraph->RootNode)
 			{
 				WorkingGraph->RootNode->Modify();

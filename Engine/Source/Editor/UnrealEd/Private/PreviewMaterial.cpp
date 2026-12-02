@@ -19,7 +19,9 @@
 #include "MaterialEditorModule.h"
 #include "MaterialCachedData.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -958,7 +960,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 			}
 		}
 
-		SourceInstance->Description = Description;
+		SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().Description = Description;
 
 		// Copy phys material back to source instance
 		SourceInstance->PhysMaterial = PhysMaterial;
@@ -966,7 +968,7 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 
 		SourceInstance->NaniteOverrideMaterial.bEnableOverride = bNaniteOverride;
 		SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor = NaniteOverrideMaterial;
-		SourceInstance->EnumerationObjects = EnumerationObjects;
+		SourceInstance->GetPartial<FMaterialInstanceBuildData>().EnumerationObjects = EnumerationObjects;
 
 		// Copy the Lightmass settings...
 		SourceInstance->SetOverrideCastShadowAsMasked(LightmassSettings.CastShadowAsMasked.bOverride);
@@ -1107,7 +1109,7 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 
 	bNaniteOverride = SourceInstance->NaniteOverrideMaterial.bEnableOverride;
 	NaniteOverrideMaterial = SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor;
-	EnumerationObjects = SourceInstance->EnumerationObjects;
+	EnumerationObjects = SourceInstance->GetPartial<FMaterialInstanceBuildData>().EnumerationObjects;
 
 	CopyBasePropertiesFromParent();
 
@@ -1181,7 +1183,7 @@ void UMaterialEditorInstanceConstant::UpdateSourceInstanceParent()
 
 void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 {
-	Description = SourceInstance->Description;
+	Description = SourceInstance->GetPartial<FMaterialInstanceConstantBuildData>().Description;
 
 	BasePropertyOverrides = SourceInstance->BasePropertyOverrides;
 	// Copy the overrides (if not yet overridden), so they match their true values in the UI

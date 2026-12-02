@@ -57,6 +57,10 @@
 #include "MeshComponentDebugRendering.h"
 #include "MaterialCache/MaterialCacheMaterial.h"
 
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInterfaceBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
@@ -1179,7 +1183,7 @@ bool FStaticMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 Secti
 					UVChannelIndices[TextureIndex / 4][TextureIndex % 4] = TextureData.UVChannelIndex;
 				}
 			}
-			for (const FMaterialTextureInfo& TextureData : Material->TextureStreamingDataMissingEntries)
+			for (const FMaterialTextureInfo& TextureData : Material->GetPartial<FMaterialInterfaceBuildData>().TextureStreamingDataMissingEntries)
 			{
 				const int32 TextureIndex = TextureData.TextureIndex;
 				if (TextureIndex >= 0 && TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)

@@ -9,6 +9,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "MaterialValidationConfig.h"
@@ -268,7 +269,7 @@ static bool HasStashedOverridesInChain(UMaterialInterface const* InMaterial)
 	for (UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial); Instance && !Visited.Contains(Instance); Instance = Cast<UMaterialInstance>(Instance->Parent))
 	{
 		Visited.Add(Instance);
-		if (Instance->FinalStash.bValid)
+		if (Instance->GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid)
 		{
 			return true;
 		}
@@ -291,7 +292,7 @@ static bool GetStaticParameterValue(UMaterialInterface const* InMaterial, EStati
 			}
 			Visited.Add(Instance);
 
-			if (GetStashedParameterValue(Instance->FinalStash, InType, InParameterInfo, OutMeta) || Instance->GetParameterOverrideValue(InType, InParameterInfo, OutMeta))
+			if (GetStashedParameterValue(Instance->GetPartial<FMaterialInstanceBuildData>().FinalStash, InType, InParameterInfo, OutMeta) || Instance->GetParameterOverrideValue(InType, InParameterInfo, OutMeta))
 			{
 				return true;
 			}
@@ -316,7 +317,7 @@ static uint32 BuildLayerHash(UMaterialInterface const* InMaterial, EStaticStateV
 			}
 			Visited.Add(Instance);
 
-			FMaterialInstanceFinalStash const& FinalStash = Instance->FinalStash;
+			FMaterialInstanceFinalStash const& FinalStash = Instance->GetPartial<FMaterialInstanceBuildData>().FinalStash;
 			if (FinalStash.bValid && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
 			{
 				FMaterialLayersFunctions StashedLayers;
@@ -420,9 +421,9 @@ static void GetAssetData(
 	FStaticPermutationProperties StaticProperties = GetStaticPermutationProperties(InMaterialInstance);
 
 	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides = InMaterialInstance.BasePropertyOverrides;
-	if (InView == EStaticStateView::Authored && InMaterialInstance.FinalStash.bValid)
+	if (InView == EStaticStateView::Authored && InMaterialInstance.GetPartial<FMaterialInstanceBuildData>().FinalStash.bValid)
 	{
-		BasePropertyOverrides.CopyPermutingOverrides(InMaterialInstance.FinalStash.BasePropertyOverrides);
+		BasePropertyOverrides.CopyPermutingOverrides(InMaterialInstance.GetPartial<FMaterialInstanceBuildData>().FinalStash.BasePropertyOverrides);
 	}
 	OutAssetData.StaticProperties = GetStaticPermutationPropertyOverrides(BasePropertyOverrides);
 	OutAssetData.StaticPropertyOverrideFlags = GetStaticPermutationPropertyOverrideFlags(BasePropertyOverrides);

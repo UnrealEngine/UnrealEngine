@@ -28,8 +28,10 @@
 #include "MaterialBakingStructures.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureObject.h"
@@ -924,7 +926,7 @@ namespace UnFbx
 
 				bLambert = !MFPhongUsed;
 
-				return MFPhongUsed || (MaterialInterface->AssetImportData.IsA(UInterchangeAssetImportData::StaticClass()));
+				return MFPhongUsed || (MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.IsA(UInterchangeAssetImportData::StaticClass()));
 			}
 
 			return false;
@@ -1030,7 +1032,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				
 
-				if (MaterialInterface->AssetImportData.IsA(UInterchangeAssetImportData::StaticClass()))
+				if (MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData.IsA(UInterchangeAssetImportData::StaticClass()))
 				{
 					UMaterial* Material = MaterialInterface->GetMaterial();
 

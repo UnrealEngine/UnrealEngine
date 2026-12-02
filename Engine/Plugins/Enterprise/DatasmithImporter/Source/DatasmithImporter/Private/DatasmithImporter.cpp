@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DatasmithImporter.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 
 #include "DatasmithActorImporter.h"
 #include "DatasmithAdditionalData.h"
@@ -924,12 +925,13 @@ UMaterialInterface* FDatasmithImporter::ImportMaterial( FDatasmithImportContext&
 		}
 	}
 
-	UDatasmithAssetImportData* AssetImportData = Cast< UDatasmithAssetImportData >(ImportedMaterial->AssetImportData);
+	FMaterialInterfaceBuildData& MaterialBuildData = ImportedMaterial->GetPartial<FMaterialInterfaceBuildData>();
+	UDatasmithAssetImportData* AssetImportData = Cast< UDatasmithAssetImportData >(MaterialBuildData.AssetImportData);
 
 	if (!AssetImportData)
 	{
 		AssetImportData = NewObject< UDatasmithAssetImportData >(ImportedMaterial);
-		ImportedMaterial->AssetImportData = AssetImportData;
+		MaterialBuildData.AssetImportData = AssetImportData;
 	}
 
 	AssetImportData->Update(ImportContext.Options->FilePath, ImportContext.FileHash.IsValid() ? &ImportContext.FileHash : nullptr);

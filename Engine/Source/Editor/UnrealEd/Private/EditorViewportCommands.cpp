@@ -12,6 +12,7 @@
 #include "EditorViewportClient.h"
 #include "IContentBrowserSingleton.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "MaterialShared.h"
 #include "Engine/Texture2D.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
@@ -396,7 +397,7 @@ static void AppendTextureStreamingInfoToMenu(const UMaterialInterface* MaterialI
 		}
 	}
 
-	for (const FMaterialTextureInfo& MissingEntry : MaterialInterface->TextureStreamingDataMissingEntries)
+	for (const FMaterialTextureInfo& MissingEntry : MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().TextureStreamingDataMissingEntries)
 	{
 		if (bSingleMaterial)
 		{

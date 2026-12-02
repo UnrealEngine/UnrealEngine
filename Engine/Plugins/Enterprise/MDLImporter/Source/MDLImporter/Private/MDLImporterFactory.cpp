@@ -17,6 +17,7 @@
 #include "IMessageLogListing.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "MessageLogModule.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
@@ -283,11 +284,11 @@ bool UMDLImporterFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilename
 	UMaterialInterface* Material = Cast<UMaterialInterface>(Obj);
 	if (Material != nullptr)
 	{
-		if (Material->AssetImportData)
+		if (Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData)
 		{
-			Material->AssetImportData->ExtractFilenames(OutFilenames);
+			Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->ExtractFilenames(OutFilenames);
 
-			const FString FileName(Material->AssetImportData->GetFirstFilename());
+			const FString FileName(Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->GetFirstFilename());
 			const FString Extension = FPaths::GetExtension(FileName);
 			if (MDLImporterImpl::ListOfExtensions.FindByPredicate([&Extension](const FString& Current) { return Current == Extension; }) != nullptr)
 				return true;
@@ -310,7 +311,7 @@ EReimportResult::Type UMDLImporterFactory::Reimport(UObject* Obj)
 
 	UMaterialInterface* Material    = Cast<UMaterialInterface>(Obj);
 
-	const FString FileName(Material->AssetImportData->GetFirstFilename());
+	const FString FileName(Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->GetFirstFilename());
 	const FString Extension = FPaths::GetExtension(FileName);
 	check(MDLImporterImpl::ListOfExtensions.FindByPredicate([&Extension](const FString& Current) { return Current == Extension; }) != nullptr);
 	if (!FileName.Len())
@@ -356,7 +357,7 @@ void UMDLImporterFactory::SetReimportPaths(UObject* Obj, const TArray<FString>& 
 	{
 		if (FactoryCanImport(NewReimportPaths[0]))
 		{
-			Material->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+			Material->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
 		}
 	}
 }

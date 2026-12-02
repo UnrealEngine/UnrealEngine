@@ -15,6 +15,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionCustom.h"
@@ -219,7 +220,7 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 	}
 	else if (const UMaterial* Material = Cast<UMaterial>(Object))
 	{
-		const UMaterialGraph* MaterialGraph = Material->MaterialGraph;
+		const UMaterialGraph* MaterialGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph;
 		if (MaterialGraph)
 		{
 			return MaterialGraph->RootNode;
@@ -647,8 +648,9 @@ void UMaterialGraph::LinkMaterialExpressionsFromGraph()
 		{
 			// Setup Material's inputs from root node
 			Material->Modify();
-			Material->EditorX = RootNode->NodePosX;
-			Material->EditorY = RootNode->NodePosY;
+			FMaterialBuildData& MaterialBuildData = Material->GetPartial<FMaterialBuildData>();
+			MaterialBuildData.EditorX = RootNode->NodePosX;
+			MaterialBuildData.EditorY = RootNode->NodePosY;
 			
 			for (UEdGraphPin* Pin : RootNode->Pins)
 			{

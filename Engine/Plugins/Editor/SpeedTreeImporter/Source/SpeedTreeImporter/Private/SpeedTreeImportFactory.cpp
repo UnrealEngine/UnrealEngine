@@ -18,6 +18,7 @@
 #include "Input/Reply.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -563,8 +564,9 @@ UTexture* CreateSpeedTreeMaterialTexture(UObject* Parent,const FString& Filename
 void LayoutMaterial(UMaterialInterface* MaterialInterface, bool bOffsetOddColumns = false)
 {
 	UMaterial* Material = MaterialInterface->GetMaterial();
-	Material->EditorX = 0;
-	Material->EditorY = 0;
+	FMaterialBuildData& MaterialBuildData = Material->GetPartial<FMaterialBuildData>();
+	MaterialBuildData.EditorX = 0;
+	MaterialBuildData.EditorY = 0;
 
 	const int32 Height = 200;
 	const int32 Width = 300;

@@ -12,6 +12,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceConstant)
 
+#if WITH_EDITORONLY_DATA
+#include "Materials/MaterialInstanceConstantBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
 #endif
@@ -77,7 +81,7 @@ void UMaterialInstanceConstant::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	ParameterStateId = FGuid::NewGuid();
+	GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId = FGuid::NewGuid();
 }
 
 void UMaterialInstanceConstant::SetParentEditorOnly(UMaterialInterface* NewParent, bool RecacheShader)
@@ -302,7 +306,7 @@ static uint32 GetMICParameterStateIdCRCRecursive(const UMaterialInstanceConstant
 		UMaterialInstanceConstant* Next = Cast<UMaterialInstanceConstant>(MIC->Parent);
 		CRC = GetMICParameterStateIdCRCRecursive(Next);
 
-		CRC = FCrc::TypeCrc32(MIC->ParameterStateId, CRC);
+		CRC = FCrc::TypeCrc32(MIC->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId, CRC);
 	}
 
 	return CRC;

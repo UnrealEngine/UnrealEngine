@@ -13,6 +13,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "Misc/Paths.h"
 #include "Interfaces/IPluginManager.h"
 
@@ -124,9 +125,9 @@ TSharedRef<FExtender> FAxFImporterModule::OnExtendContentBrowserAssetSelectionMe
 			// Need to load the material at this point to figure out the type of the AssetImportData
 			UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Asset.GetAsset());
 
-			if (MaterialInterface && MaterialInterface->AssetImportData)
+			if (MaterialInterface && MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData)
 			{
-				const FString FileName(MaterialInterface->AssetImportData->GetFirstFilename());
+				const FString FileName(MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().AssetImportData->GetFirstFilename());
 				const FString Extension = FPaths::GetExtension(FileName);
 				if (Extension == TEXT("axf"))
 				{

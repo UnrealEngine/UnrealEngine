@@ -4,6 +4,7 @@
 #include "MaterialEditorTabs.h"
 #include "MaterialEditor.h"
 #include "MaterialGraph/MaterialGraph.h"
+#include "Materials/MaterialBuildData.h"
 
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "Framework/Docking/TabManager.h"
@@ -55,7 +56,7 @@ FTabSpawnerEntry& FMaterialGraphEditorSummoner::RegisterTabSpawner(TSharedRef<FT
 {
 	FWorkflowTabSpawnInfo SpawnInfo;
 	SpawnInfo.TabManager = InTabManager;
-	SpawnInfo.Payload = FTabPayload_UObject::Make(MaterialEditorPtr.Pin()->Material->MaterialGraph);
+	SpawnInfo.Payload = FTabPayload_UObject::Make(MaterialEditorPtr.Pin()->Material->GetPartial<FMaterialBuildData>().MaterialGraph);
 
 	TWeakPtr<FTabManager> WeakTabManager(InTabManager);
 	FTabSpawnerEntry& SpawnerEntry = InTabManager->RegisterTabSpawner(GetIdentifier(), FOnSpawnTab::CreateSP(this, &FMaterialGraphEditorSummoner::OnSpawnTab, WeakTabManager), FCanSpawnTab::CreateSP(this, &FMaterialGraphEditorSummoner::CanSpawnTab, WeakTabManager))
@@ -90,7 +91,7 @@ TSharedRef<SDockTab> FMaterialGraphEditorSummoner::OnSpawnTab(const FSpawnTabArg
 {
 	FWorkflowTabSpawnInfo SpawnInfo;
 	SpawnInfo.TabManager = WeakTabManager.Pin();
-	SpawnInfo.Payload = FTabPayload_UObject::Make(MaterialEditorPtr.Pin()->Material->MaterialGraph);
+	SpawnInfo.Payload = FTabPayload_UObject::Make(MaterialEditorPtr.Pin()->Material->GetPartial<FMaterialBuildData>().MaterialGraph);
 
 	return SpawnInfo.TabManager.IsValid() ? SpawnTab(SpawnInfo) : SNew(SDockTab);
 }

@@ -7,6 +7,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/Guid.h"
 #include "NiagaraDeterministicIds.h"
 #include "NiagaraRendererPropertiesPrivate.h"
@@ -46,13 +47,13 @@ bool FNiagaraDeterministicIdsRendererMICTest::RunTest(const FString& Parameters)
 		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(Package, FName("M_Test_MIC"));
 		MIC->Parent = UMaterial::GetDefaultMaterial(MD_Surface);
 		MIC->SetLightingGuid();
-		MIC->ParameterStateId = FGuid::NewGuid();
+		MIC->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId = FGuid::NewGuid();
 
 		FStaticParameterSet StaticParameters;
 		StaticParameters.StaticSwitchParameters.Emplace(FMaterialParameterInfo(FName("Switch")), bSwitchValue, true, FGuid());
 		NiagaraRendererPropertiesPrivate::SetDeterministicMICIds(*MIC, StaticParameters);
 
-		const TPair<FGuid, FGuid> Ids(MIC->GetLightingGuid(), MIC->ParameterStateId);
+		const TPair<FGuid, FGuid> Ids(MIC->GetLightingGuid(), MIC->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId);
 		MIC->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 		MIC->MarkAsGarbage();
 		return Ids;

@@ -15,6 +15,7 @@
 #if WITH_EDITOR
 #include "Algo/ForEach.h"
 #include "DerivedDataCacheKey.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Editor/IEditorObjectToolsProvider.h"
@@ -342,7 +343,7 @@ uint32 UHLODProxy::GetCRC(UMaterialInterface* InMaterialInterface, uint32 InCRC)
 		{
 			if(UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(MI))
 			{
-				Ar << MIC->ParameterStateId;
+				Ar << MIC->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId;
 			}
 			MaterialInterface = MI->Parent;
 		}

@@ -495,14 +495,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Lightmass)
 	struct FLightmassMaterialInterfaceSettings LightmassSettings;
 
-#if WITH_EDITORONLY_DATA
-	/** Because of redirector, the texture names need to be resorted at each load in case they changed. */
-	UPROPERTY(transient)
-	bool bTextureStreamingDataSorted;
-	UPROPERTY()
-	int32 TextureStreamingDataVersion;
-#endif
-
 	/** Data used by the texture streaming to know how each texture is sampled by the material. Sorted by names for quick access. */
 	UPROPERTY()
 	TArray<FMaterialTextureInfo> TextureStreamingData;
@@ -659,36 +651,6 @@ public:
 	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
 	ENGINE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
 	//~ End IInterface_AssetUserData Interface
-
-#if WITH_EDITORONLY_DATA
-	/** List of all used but missing texture indices in TextureStreamingData. Used for visualization / debugging only. */
-	UPROPERTY(transient)
-	TArray<FMaterialTextureInfo> TextureStreamingDataMissingEntries;
-
-	/** The mesh used by the material editor to preview the material.*/
-	UPROPERTY(EditAnywhere, Category=Previewing, meta=(AllowedClasses="/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ExactClass="true"))
-	FSoftObjectPath PreviewMesh;
-
-	/** Information for thumbnail rendering */
-	UPROPERTY(VisibleAnywhere, Instanced, Category = Thumbnail)
-	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
-
-	UPROPERTY()
-	TMap<FString, bool> LayerParameterExpansion;
-
-	UPROPERTY()
-	TMap<FString, bool> ParameterOverviewExpansion;
-
-	/** Importing data and options used for this material */
-	UPROPERTY(EditAnywhere, Instanced, Category = ImportSettings)
-	TObjectPtr<class UAssetImportData> AssetImportData;
-
-private:
-	/** Unique ID for this material, used for caching during distributed lighting */
-	UPROPERTY()
-	FGuid LightingGuid;
-
-#endif // WITH_EDITORONLY_DATA
 
 private:
 	/** Feature level bitfield to compile for all materials */
@@ -1135,29 +1097,25 @@ public:
 	int32 GetWidth() const;
 	int32 GetHeight() const;
 
+#if WITH_EDITORONLY_DATA
+	ENGINE_API const FGuid& GetLightingGuid() const;
+	ENGINE_API void SetLightingGuid();
+	ENGINE_API void SetLightingGuid(const FGuid& InLightingGuid);
+#else
 	const FGuid& GetLightingGuid() const
 	{
-#if WITH_EDITORONLY_DATA
-		return LightingGuid;
-#else
 		static constexpr FGuid NullGuid( 0, 0, 0, 0 );
-		return NullGuid; 
-#endif // WITH_EDITORONLY_DATA
+		return NullGuid;
 	}
 
 	void SetLightingGuid()
 	{
-#if WITH_EDITORONLY_DATA
-		LightingGuid = FGuid::NewGuid();
-#endif // WITH_EDITORONLY_DATA
 	}
 
 	void SetLightingGuid(const FGuid& InLightingGuid)
 	{
-#if WITH_EDITORONLY_DATA
-		LightingGuid = InLightingGuid;
-#endif // WITH_EDITORONLY_DATA
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 *	Returns all the Guids related to this material. For material instances, this includes the parent hierarchy.

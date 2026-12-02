@@ -20,6 +20,7 @@
 #include "ISourceControlModule.h"
 #include "SourceControlHelpers.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "AI/NavigationSystemBase.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Settings/LevelEditorMiscSettings.h"
@@ -1526,7 +1527,7 @@ void FEditorBuildUtils::UpdateTextureStreamingMaterialBindings(UWorld* InWorld)
 			MaterialInterface->GetUsedTexturesAndIndices(UsedTextures, UsedIndices, QualityLevel, ShaderPlatform);
 			MaterialInterface->SortTextureStreamingData(true, false);
 
-			MaterialInterface->TextureStreamingDataMissingEntries.Empty();
+			MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().TextureStreamingDataMissingEntries.Empty();
 
 			for (int32 UsedIndex = 0; UsedIndex < UsedTextures.Num(); ++UsedIndex)
 			{
@@ -1551,7 +1552,7 @@ void FEditorBuildUtils::UpdateTextureStreamingMaterialBindings(UWorld* InWorld)
 						for (int32 SubIndex = 0; SubIndex < UsedIndices[UsedIndex].Num(); ++SubIndex)
 						{
 							MissingInfo.TextureIndex = UsedIndices[UsedIndex][SubIndex];
-							MaterialInterface->TextureStreamingDataMissingEntries.Add(MissingInfo);
+							MaterialInterface->GetPartial<FMaterialInterfaceBuildData>().TextureStreamingDataMissingEntries.Add(MissingInfo);
 						}
 					}
 				}

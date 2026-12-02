@@ -39,6 +39,7 @@
 #if WITH_EDITOR
 #include "Components/BrushComponent.h"
 #include "Engine/Brush.h"
+#include "Materials/MaterialInterfaceBuildData.h"
 #include "MeshPaintVisualize.h"
 #endif
 
@@ -2036,7 +2037,7 @@ bool FSkeletalMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 Sec
 					UVChannelIndices[TextureIndex / 4][TextureIndex % 4] = TextureData.UVChannelIndex;
 				}
 			}
-			for (const FMaterialTextureInfo& TextureData : Material->TextureStreamingDataMissingEntries)
+			for (const FMaterialTextureInfo& TextureData : Material->GetPartial<FMaterialInterfaceBuildData>().TextureStreamingDataMissingEntries)
 			{
 				const int32 TextureIndex = TextureData.TextureIndex;
 				if (TextureIndex >= 0 && TextureIndex < TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL)

@@ -5,6 +5,7 @@
 #include "MaterialEditor/PreviewMaterial.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
@@ -51,7 +52,7 @@ void FMaterialUndoCaptureParticipantSpec::Define()
 		{
 			TStrongObjectPtr<UMaterial> FunctionPreview(NewObject<UMaterial>(
 				GetTransientPackage(), NAME_None, RF_Transactional));
-			FunctionPreview->MaterialGraph = NewObject<UMaterialGraph>(FunctionPreview.Get());
+			FunctionPreview->GetPartial<FMaterialBuildData>().MaterialGraph = NewObject<UMaterialGraph>(FunctionPreview.Get());
 
 			TestTrue(
 				TEXT("Function preview claimed"),
@@ -83,11 +84,11 @@ void FMaterialUndoCaptureParticipantSpec::Define()
 			UPackage* Package = CreatePackage(TEXT("/Temp/MaterialUndoCaptureParticipantSpec"));
 			TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(
 				Package, TEXT("M_MaterialUndoCaptureParticipantSpec"), RF_Transactional));
-			Material->MaterialGraph = NewObject<UMaterialGraph>(GetTransientPackage());
+			Material->GetPartial<FMaterialBuildData>().MaterialGraph = NewObject<UMaterialGraph>(GetTransientPackage());
 
 			TestFalse(TEXT("Asset claimed"), Participant.IsDerivedEditorState(*Material));
 
-			Material->MaterialGraph = nullptr;
+			Material->GetPartial<FMaterialBuildData>().MaterialGraph = nullptr;
 			Material->MarkAsGarbage();
 			Package->MarkAsGarbage();
 		});
