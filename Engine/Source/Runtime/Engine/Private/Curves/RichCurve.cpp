@@ -221,11 +221,33 @@ bool FRichCurveKey::Serialize(FArchive& Ar)
 
 bool FRichCurveKey::operator==( const FRichCurveKey& Curve ) const
 {
-	return (Time == Curve.Time) && (Value == Curve.Value) && (InterpMode == Curve.InterpMode) &&
-		   (TangentMode == Curve.TangentMode) && (TangentWeightMode == Curve.TangentWeightMode) &&
-		   ((InterpMode != RCIM_Cubic) || //also verify if it is cubic that tangents are the same
-		   ((ArriveTangent == Curve.ArriveTangent) && (LeaveTangent == Curve.LeaveTangent) ));
+	if ((Time != Curve.Time) || (Value != Curve.Value) || (InterpMode != Curve.InterpMode) ||
+		(TangentMode != Curve.TangentMode) || (TangentWeightMode != Curve.TangentWeightMode))
+	{
+		return false;
+	}
 
+	// Compare only the data that evaluation can read, so that unused tangent data does not make keys unequal.
+	// The segment before this key reads the arrive data when the previous key is cubic, whatever the interp mode
+	// of this key is. A key cannot see the previous key, so always compare the arrive data.
+	const bool bIsArriveWeighted = (TangentWeightMode == RCTWM_WeightedArrive) || (TangentWeightMode == RCTWM_WeightedBoth);
+	if ((ArriveTangent != Curve.ArriveTangent) || (bIsArriveWeighted && (ArriveTangentWeight != Curve.ArriveTangentWeight)))
+	{
+		return false;
+	}
+
+	// The segment after this key reads the leave data unless this key is linear or constant.
+	// Use the same test as evaluation, which interpolates RCIM_None keys as cubic.
+	if ((InterpMode != RCIM_Constant) && (InterpMode != RCIM_Linear))
+	{
+		const bool bIsLeaveWeighted = (TangentWeightMode == RCTWM_WeightedLeave) || (TangentWeightMode == RCTWM_WeightedBoth);
+		if ((LeaveTangent != Curve.LeaveTangent) || (bIsLeaveWeighted && (LeaveTangentWeight != Curve.LeaveTangentWeight)))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 
