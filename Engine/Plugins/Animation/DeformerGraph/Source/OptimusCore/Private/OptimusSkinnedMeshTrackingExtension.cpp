@@ -130,32 +130,30 @@ void FOptimusSkinnedMeshTrackingExtension::MarkDeformed(
 	}
 
 	FComponentData& Data = Extension->ComponentDataMap.FindOrAdd(ComponentId);
+	const int32 LodIndex = MeshObject->GetLOD();
 
 	// Start fresh when it is a new frame
 	if (Data.DeformedFrame != GFrameNumberRenderThread)
 	{
 		Data.DeformedFrame = GFrameNumberRenderThread;
-		
-		const int32 LodIndex = MeshObject->GetLOD();
 
 		// Avoid using previous position from the new lod during LOD transition, 
 		// because it likely contains position data too outdated to be used to 
 		// compute motion vectors for the current frame
-		bool bInvalidatePreviousPosition = false;
+		Data.bInvalidatePreviousPosition = false;
 		if (LodIndex != Data.LastLodIndex)
 		{
 			Data.LastLodIndex = LodIndex;
-			bInvalidatePreviousPosition = true;
+			Data.bInvalidatePreviousPosition = true;
 		}
 
-		// Add a pass to override vertex factory buffers with buffers allocated by Optimus
-		FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(
-			GraphBuilder, MeshObject, LodIndex, bInvalidatePreviousPosition);
-		
 		// Restart output buffer tracking
 		Data.EndOfFrameUpdateOutputs = FRecordedOutputs();
 		Data.BeginInitViewsOutputs = FRecordedOutputs();
 	}
+
+	FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(
+		GraphBuilder.RHICmdList, MeshObject, LodIndex, Data.bInvalidatePreviousPosition);
 
 	if (FRecordedOutputs* GroupOutputs = UE::Optimus::Private::FindGroupOutputs(Data, ExecutionGroup))
 	{

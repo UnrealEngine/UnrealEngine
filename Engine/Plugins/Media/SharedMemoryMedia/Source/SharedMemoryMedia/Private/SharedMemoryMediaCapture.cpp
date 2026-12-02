@@ -457,37 +457,24 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 	PassParameters->DstTexture = SharedTexture;
 
-	// We increment RunningTasksCount here because the RDG build will run on an RHI related thread,
-	// so for the purposes of waiting for resources to be freed, we must include the AddPass lambda execution,
-	// which contains the async task that will decrement RunningTasksCount.
-	RunningTasksCount++;
+	// Wait for the previous receiver transfer on this slot before recording shared access and copy passes.
+	if (bTextureReadyFenceBusy[SharedTextureIdx])
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SharedMemMediaOutputFenceBusy);
 
-	// In its own pass, so that the platform takes the texture from the receivers only once they are done with it. It runs
-	// inline on the render thread (immediate command list), so it finishes before the passes after it are recorded. Passes
-	// without parameters are never culled.
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("WaitForSharedGpuTexture"),
-		ERDGPassFlags::None,
-		[SharedTextureIdx, this](FRHICommandListImmediate& RHICmdList)
+		UE_LOGF(LogSharedMemoryMedia, Verbose, "bTextureReadyFenceBusy[%d] for frame %lld was busy, so we wait",
+			SharedTextureIdx, GFrameCounterRenderThread
+		);
+
+		while (bTextureReadyFenceBusy[SharedTextureIdx])
 		{
-			// bTextureReadyFenceBusy will also signal that the resource is safe to reuse
-			if (bTextureReadyFenceBusy[SharedTextureIdx])
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(SharedMemMediaOutputFenceBusy);
+			FPlatformProcess::SleepNoStats(SpinWaitTimeSeconds);
+		}
+	}
 
-				UE_LOGF(LogSharedMemoryMedia, Verbose, "bTextureReadyFenceBusy[%d] for frame %lld was busy, so we wait",
-					SharedTextureIdx, GFrameCounterRenderThread
-				);
+	bTextureReadyFenceBusy[SharedTextureIdx] = true;
 
-				while (bTextureReadyFenceBusy[SharedTextureIdx])
-				{
-					FPlatformProcess::SleepNoStats(SpinWaitTimeSeconds);
-				}
-			}
-
-			// This flag will be cleared by the async task when the receiver is done with the shared cross gpu texture
-			bTextureReadyFenceBusy[SharedTextureIdx] = true;
-		});
+	RunningTasksCount++;
 
 	UE::SMMCapture::AddSharedAccessPass(GraphBuilder, PlatformData, SharedTexture, true /* bBegin */);
 
@@ -502,21 +489,18 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 	UE::SMMCapture::AddSharedAccessPass(GraphBuilder, PlatformData, SharedTexture, false /* bBegin */);
 
-	// After the platform gave the texture back, since the fence tells the receivers that they can take it. Inline like the
-	// wait, so it never runs before the wait has finished.
+	const uint64 FrameNumber = GFrameCounterRenderThread;
+	FRHIGPUFence* ReadyFence = TextureReadyFences[SharedTextureIdx].GetReference();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SignalSharedGpuTexture"),
 		ERDGPassFlags::None,
-		[SharedTextureIdx, this](FRHICommandListImmediate& RHICmdList)
+		[this, SharedTextureIdx, FrameNumber, ReadyFence](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			// Write GPU fence
-			RHICmdList.WriteGPUFence(TextureReadyFences[SharedTextureIdx]);
+			RHICmdList.WriteGPUFence(ReadyFence);
 
-			// Spawn a thread that via shared ram will notify receiver that data is ready
-			// It will also verify that the data has been consumed (with a timeout).
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [FrameNumber = GFrameCounterRenderThread, SharedTextureIdx, this]()
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, SharedTextureIdx, FrameNumber, ReadyFence]()
 			{
-				// Decrement RunningTasksCount when the task exits
 				ON_SCOPE_EXIT
 				{
 					RunningTasksCount--;
@@ -525,17 +509,14 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 				const FString CopyThreadName = FString::Printf(TEXT("SharedMemMediaOutputGpuTextureInTransitForFrame_%lld"), FrameNumber % 100);
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*CopyThreadName);
 
-				// Wait for fence that indicates that the gpu texture has the data
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForGpuTextureReadyFence);
 
-					while (TextureReadyFences[SharedTextureIdx] && !TextureReadyFences[SharedTextureIdx]->Poll())
+					while (ReadyFence && !ReadyFence->Poll())
 					{
 						FPlatformProcess::SleepNoStats(0);
 					}
 				}
-
-				// Update shared memory metadata to indicate to the receiver that there is new data
 
 				FSharedMemoryMediaFrameMetadata* SharedMemoryData = static_cast<FSharedMemoryMediaFrameMetadata*>(SharedMemory[SharedTextureIdx]->GetAddress());
 				{
@@ -543,12 +524,9 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 					SenderMetadata.FrameNumber = FrameNumber;
 					SenderMetadata.TextureGuid = SharedCrossGpuTextureGuids[SharedTextureIdx];
 
-					// We only send the sender structure
 					FMemory::Memcpy(&SharedMemoryData->Sender, &SenderMetadata, sizeof(FSharedMemoryMediaFrameMetadata::FSender));
 				}
 
-				// Wait for FrameNumber ack, unless the output does not wait for its receivers. Since we may have more than
-				// one receiver, we must wait until all active receivers have acked a frame number equal or greater than FrameNumber.
 				if (bWaitForReceivers)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForGpuTextureAck)
@@ -562,24 +540,22 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 						if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 						{
-							UE_LOGF(LogSharedMemoryMedia, Warning, 
+							UE_LOGF(LogSharedMemoryMedia, Warning,
 								"FSharedMemoryMediaCapture timed out waiting for its receiver to ack frame %lld", FrameNumber
 							);
 
-							// We break this while loop because we will not be waiting any longer, 
-							// even if receivers haven't acked the frame.
-							// This includes any newly connected receivers that may have joined during this time.
 							break;
 						}
 					}
 				}
 
-				// Decrement the keep alive. The receiver must keep resetting it to avoid letting it expire.
 				SharedMemoryData->DecrementKeepAlives();
 
-				// Clear fence and flag that we're ready for a new frame
+				if (ReadyFence)
+				{
+					ReadyFence->Clear();
+				}
 
-				TextureReadyFences[SharedTextureIdx]->Clear();
 				bTextureReadyFenceBusy[SharedTextureIdx] = false;
 			});
 		});

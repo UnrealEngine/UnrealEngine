@@ -42,6 +42,7 @@ public:
 		FRecordedOutputs BeginInitViewsOutputs;
 		uint32 DeformedFrame = 0;
 		int8 LastLodIndex = INDEX_NONE;
+		bool bInvalidatePreviousPosition = false;
 	};
 
 	using ISceneExtension::ISceneExtension;
@@ -50,9 +51,8 @@ public:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 	/**
-	 * RT: Mark a component as deformed by Optimus. 
-	 * Adds a RDG pass to make sure the passthrough vertex factory bind to buffers allocated by Optimus.
-	 * Also keeps track of the deformer geometry buffers that Optimus writes to during the dispatch of each execution group
+	 * Marks a component as deformed and binds its passthrough vertex factory to its allocated deformer buffers.
+	 * Records which deformer output buffers are written during each execution group.
 	 */
 	static void MarkDeformed(
 		FRDGBuilder& GraphBuilder, 

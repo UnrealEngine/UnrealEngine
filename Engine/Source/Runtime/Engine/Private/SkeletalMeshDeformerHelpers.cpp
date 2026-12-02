@@ -529,14 +529,6 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 	}
 }
 
-void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInvalidatePreviousPosition)
-{
-	GraphBuilder.AddPass({}, ERDGPassFlags::None, [InMeshObject, InLodIndex, bInvalidatePreviousPosition](FRHICommandList& RHICmdList)
-	{
-		UpdateVertexFactoryBufferOverrides(RHICmdList, InMeshObject, InLodIndex, bInvalidatePreviousPosition);
-	});
-}
-
 void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

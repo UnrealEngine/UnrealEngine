@@ -1001,20 +1001,19 @@ namespace UE::RivermaxMedia
 
 	void FRivermaxMediaPlayer::PostSampleUsage(FRDGBuilder& GraphBuilder, TSharedPtr<FRivermaxMediaTextureSample> Sample)
 	{
+		FRHIGPUFence* ConversionFence = Sample->SampleConversionFence.GetReference();
+		++TasksInFlight;
+
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RivermaxPostSampleUsage"),
-			ERDGPassFlags::NeverCull,
-			[SamplePtr = Sample, this](FRHICommandList& RHICmdList)
+			ERDGPassFlags::None,
+			[SamplePtr = MoveTemp(Sample), ConversionFence, this](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RivermaxMedia_SampleUsageFence, "RivermaxMedia_SampleUsageFence");
 
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %llu"), (SamplePtr->GetFrameNumber())));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %llu"), SamplePtr->GetFrameNumber()));
 
-				// Write a fence in the post sample usage pass to be able to know when we can reuse it
-				RHICmdList.WriteGPUFence(SamplePtr->SampleConversionFence);
+				RHICmdList.WriteGPUFence(ConversionFence);
 
-				++TasksInFlight;
-
-				// This async task is waiting for the GPU to be finished with Sample's resources and then release them.
 				UE::Tasks::Launch(UE_SOURCE_LOCATION,
 					[SamplePtr, this]()
 					{
@@ -1028,7 +1027,7 @@ namespace UE::RivermaxMedia
 						{
 							const bool bHasValidFence = SamplePtr->SampleConversionFence.IsValid();
 							const bool bHasFenceCompleted = bHasValidFence ? SamplePtr->SampleConversionFence->Poll() : false;
-							if (bHasValidFence == false || bHasFenceCompleted)
+							if (!bHasValidFence || bHasFenceCompleted)
 							{
 								break;
 							}
@@ -1037,7 +1036,6 @@ namespace UE::RivermaxMedia
 
 						} while (true);
 
-						// We clear the sample states, mark this sample as ready for reuse and that rendering is completed.
 						SamplePtr->ShutdownPoolable();
 					});
 			});

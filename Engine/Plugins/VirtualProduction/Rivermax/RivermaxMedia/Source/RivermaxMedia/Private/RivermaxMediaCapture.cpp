@@ -349,8 +349,8 @@ void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder, u
 	URivermaxMediaCapture* Capturer = this;
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("RivermaxFrameReservation"),
-		ERDGPassFlags::NeverCull,
-		[Capturer, FrameIdentifier](FRHICommandListImmediate& RHICmdList)
+		ERDGPassFlags::None,
+		[Capturer, FrameIdentifier](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.EnqueueLambda([Capturer, FrameIdentifier](FRHICommandList&)
 			{
