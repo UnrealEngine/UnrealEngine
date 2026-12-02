@@ -19,6 +19,8 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStreamDebugRenderer.h"
+#include "Templates/Tuple.h"
+#include <atomic>
 #include <type_traits>
 
 namespace UE::StateStream::Private
@@ -51,6 +53,14 @@ namespace UE::StateStream::Private
 		/** Add entity data to the state stream and return a handle. SourceTypeId and Mobility pick the immutable id
 		 *  partition (source 0 = none), the source read back via TEntityConsumerProxy::GetSourceType / Filter::Source. */
 		TStateStreamHandle<EntityType> AddEntityData(EntityType&& EntityData, const int32 SourceTypeId = 0, const EEntityMobility Mobility = EEntityMobility::Static);
+
+		/** AddEntityData for a creation in a transaction: the index is taken and the data stored now, but no tick lists the entity as
+		 *  created, and no joining consumer takes it in, until PublishEntityData. Producer thread. */
+		TStateStreamHandle<EntityType> ReserveEntityData(EntityType&& EntityData, const int32 SourceTypeId, const EEntityMobility Mobility);
+
+		/** Lists a reserved entity as created in the open tick, at the transaction's commit: after every seal the transaction queued
+		 *  before its creation, and before the writes it made after it, as outside a transaction. Producer thread. */
+		void PublishEntityData(const uint32 EntityIndex);
 
 		/** The batch functions of TEntityStateStream build on the three below */
 
@@ -175,6 +185,10 @@ namespace UE::StateStream::Private
 		/** Check if the entity component data has its mask valid */
 		bool IsEntityValid(const TStateStreamHandle<EntityType>& EntityHandle) const;
 
+		/** True once the tick that created the entity closed: the creation is published, and a write made from then on reaches the
+		 *  consumers in a later tick than it. Producer thread, or inside a write scope. */
+		bool IsEntitySealed(const TStateStreamHandle<EntityType>& EntityHandle) const;
+
 		/** True when the entity has the component in the open tick */
 		template<typename ComponentType>
 		bool IsComponentValid(const TStateStreamHandle<EntityType>& EntityHandle) const;
@@ -183,15 +197,9 @@ namespace UE::StateStream::Private
 		template<typename ComponentType>
 		bool IsComponentDirty(const TStateStreamHandle<EntityType>& EntityHandle) const;
 
-		/** The open tick's index, 0 while none is open: the same for every write of the tick, from any thread inside a write scope */
-		uint32 GetOpenTick() const { return CurrentTick ? CurrentTick->TickIndex : 0; }
-
 		/** Set the component data */
 		template<typename ComponentType>
 		void SetComponentData(const TStateStreamHandle<EntityType>& EntityHandle, ComponentType&& ComponentData);
-
-		/** Modify the entity data store in state stream */
-		EntityType& ModifyEntityData(const TStateStreamHandle<EntityType>& EntityHandle);
 
 		/** Modify the component data store in state stream. The reference stays valid until this thread's next write of
 		 *  the component type. */
@@ -313,6 +321,10 @@ namespace UE::StateStream::Private
 		/** Entities the closed ticks not reclaimed yet deleted: none, and a close checks no first value against a deletion.
 		 *  Producer thread. */
 		int32 NumRetainedDeletions = 0;
+
+		/** Entities ReserveEntityData stored that PublishEntityData has not listed yet: valid in the store, created by no tick (their
+		 *  creation tick is 0, which no tick is). FindJoinEntities looks for them only while some are. */
+		std::atomic<int32> ReservedCount = 0;
 
 		/** Tick counter used to increment tick indices */
 		uint32 TickCounter = 1;
@@ -703,7 +715,39 @@ namespace UE::StateStream::Private
 	
 		return TStateStreamHandle<EntityType>(StateStream, EntityIndex);
 	}
-	
+
+	template<typename EntityType>
+	TStateStreamHandle<EntityType> TEntityProducerProxy<EntityType>::ReserveEntityData(EntityType&& EntityData, const int32 SourceTypeId, const EEntityMobility Mobility)
+	{
+		CheckInTick();
+
+		const int32 EntityIndex = StreamEntities.EntityState.Emplace(GetEntityPartition(SourceTypeId, Mobility), MoveTemp(EntityData));
+
+		// Created by no tick until published, rather than by the recycled index's previous life
+		StreamEntities.GetLifeTicks(EntityIndex) = FEntityLifeTicks{0, 0};
+		ReservedCount.fetch_add(1, std::memory_order_relaxed);
+
+		return TStateStreamHandle<EntityType>(StateStream, EntityIndex);
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::PublishEntityData(const uint32 EntityIndex)
+	{
+		CheckInTick();
+
+		FEntityLifeTicks& LifeTicks = StreamEntities.GetLifeTicks(EntityIndex);
+		checkf(LifeTicks.CreationTick == 0 && LifeTicks.DeletionTick == 0, TEXT("%s entity %u is published without being reserved"), EntityType::DebugName, EntityIndex);
+		LifeTicks = FEntityLifeTicks{CurrentTick->TickIndex, 0};
+		CurrentTick->TickUpdates.CreatedEntities.Add(static_cast<int32>(EntityIndex));
+		ReservedCount.fetch_sub(1, std::memory_order_relaxed);
+
+		if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
+		{
+			UE_LOGF(LogStateStream, Log, "[GT][%ls][Entity=%u][Tick=%d][Stream=%p]-Publishing reserved entity data",
+				EntityType::DebugName, EntityIndex, CurrentTick->TickIndex, &StateStream);
+		}
+	}
+
 	template<typename EntityType>
 	template<typename MakeFunctionType, typename StoreFunctionType>
 	void TEntityProducerProxy<EntityType>::AddEntityBatch(const int32 NumEntities, const MakeFunctionType& MakeEntityData,
@@ -1118,6 +1162,33 @@ namespace UE::StateStream::Private
 				}
 			});
 		}
+
+		// Nor are the reserved ones, created by no tick: the tick publishing them lists them as created. Almost never any, as a join
+		// rarely meets an open transaction.
+		if (ReservedCount.load(std::memory_order_relaxed) > 0)
+		{
+			TArray<TPair<int32, uint64>> ReservedWords;
+			OutEntities.ForEachSetWord([this, &ReservedWords](const int32 WordIndex, const uint64 Bits)
+			{
+				uint64 ReservedBits = 0;
+				for (uint64 Remaining = Bits; Remaining; Remaining &= Remaining - 1)
+				{
+					const int32 BitIndex = static_cast<int32>(FMath::CountTrailingZeros64(Remaining));
+					if (StreamEntities.FindLifeTicks((WordIndex << WordShift) + BitIndex).CreationTick == 0)
+					{
+						ReservedBits |= 1ull << BitIndex;
+					}
+				}
+				if (ReservedBits)
+				{
+					ReservedWords.Emplace(WordIndex, ReservedBits);
+				}
+			});
+			for (const TPair<int32, uint64>& ReservedWord : ReservedWords)
+			{
+				OutEntities.ClearWordBitsSingleWriter(ReservedWord.Key, ReservedWord.Value);
+			}
+		}
 	}
 
 	template<typename EntityType>
@@ -1221,6 +1292,18 @@ namespace UE::StateStream::Private
 	}
 
 	template<typename EntityType>
+	bool TEntityProducerProxy<EntityType>::IsEntitySealed(const TStateStreamHandle<EntityType>& EntityHandle) const
+	{
+		// An entity reserved from closed code is created by no tick (0) until its commit lists it
+		if (!IsEntityValid(EntityHandle))
+		{
+			return false;
+		}
+		const uint32 CreationTick = StreamEntities.FindLifeTicks(EntityHandle.GetEntityIndex()).CreationTick;
+		return CreationTick != 0 && (!CurrentTick || CreationTick != CurrentTick->TickIndex);
+	}
+
+	template<typename EntityType>
 	template<typename ComponentType>
 	const ComponentType* TEntityProducerProxy<EntityType>::FindComponentValue(const EComponentTickType TickType, const int32 EntityIndex) const
 	{
@@ -1282,17 +1365,6 @@ namespace UE::StateStream::Private
 				ComponentArray->SetComponentData(EntityHandle.GetEntityIndex(), MoveTemp(ComponentData), MakeWriteContext());
 			}
 		}
-	}
-
-	template<typename EntityType>
-	EntityType& TEntityProducerProxy<EntityType>::ModifyEntityData(const TStateStreamHandle<EntityType>& EntityHandle)
-	{
-		CheckInTick();
-		check(IsEntityValid(EntityHandle));
-		// Entity data is not snapshotted per tick and consumers read it lock-free once published
-		checkf(StreamEntities.FindLifeTicks(EntityHandle.GetEntityIndex()).CreationTick == CurrentTick->TickIndex,
-			TEXT("%s entity data is immutable once published - put per-tick data in a component"), EntityType::DebugName);
-		return StreamEntities.EntityState[EntityHandle.GetEntityIndex()];
 	}
 
 	template<typename EntityType>

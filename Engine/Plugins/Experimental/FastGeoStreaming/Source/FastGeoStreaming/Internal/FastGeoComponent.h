@@ -71,18 +71,6 @@ public:
 	virtual bool ShouldComponentAddToRenderScene() const;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
-	// True for a component whose render state lives in a state stream (UE::StateStream), e.g. a light. Constant for a component.
-	// An async render state job cannot write a state stream, so UFastGeoContainer completes the render state of these
-	// components on the game thread with the two functions below.
-	virtual bool UsesStateStream() const { return false; }
-	// Game-thread completion of the CreateRenderState / DestroyRenderState calls made by an async render state job: publishes
-	// to the state stream what a job built, releases from it what a job left created.
-	// Called only on the state stream components a create, deferred create or destroy pass processed, once the pass completed
-	// and before its *_End_GameThread logic. Must act on the state it finds and do nothing for a component that has nothing
-	// left to complete: the game thread can have destroyed or recreated the component in the meantime.
-	// The PSO recreate pass does not call them: a state stream component must not report NeedsPSORecreate.
-	virtual void FinishCreateRenderState_GameThread() {}
-	virtual void FinishDestroyRenderState_GameThread() {}
 	void MarkRenderStateDirty(bool bEvenIfNotCreated);
 	bool IsRenderStateDirty() const;
 	bool IsRenderStateDelayed() const;

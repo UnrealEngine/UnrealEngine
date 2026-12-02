@@ -24,7 +24,8 @@ struct UE::StateStream::TEntitySceneDataId<UE::StateStream::Primitive::FEntity>
  * release. The scene's remove command, which destroyed the resources, always runs ahead of that update: the release and the command are made
  * in one write scope, and a scene update is enqueued under the producer's tick lock (ENQUEUE_SCENE_UPDATE), so the update consuming the tick
  * holding the release runs after the command, and every update after the command consumes it.
- * FScene::Update and the scene extensions consuming a primitive component walk the components the producers changed through here.
+ * FScene::Update and the scene extensions consuming a primitive component walk the components the producers changed on the render consumer
+ * (UE::StateStream::GetRenderConsumer): a TRenderConsumerContext<Primitive::FEntity> context carries the primitive's id in SceneDataId.
  */
 class FPrimitiveSceneExtension : public ISceneExtension
 {
@@ -54,46 +55,12 @@ public:
 	 *  the scene, or deletes it without adding it when it consumes its creation. */
 	void RemoveStreamlessPrimitive(FPrimitiveSceneProxy& SceneProxy, int32 EntityIndex);
 
-	/**
-	 * Visits the primitives in the scene whose ComponentType was written since the last update.
-	 * VisitFunction: (SceneData::FPrimitiveId, const ComponentType&)
-	 */
-	template<typename ComponentType, typename FunctionType>
-	void ForeachDirtyComponents(const FunctionType& VisitFunction) const
-	{
-		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
-		{
-			RenderConsumer->ForeachDirtyComponents([RenderConsumer, &VisitFunction](const ComponentType& ComponentData,
-				const UE::StateStream::TEntityConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
-			{
-				VisitFunction(RenderConsumer->GetSceneDataId(ConsumerContext), ComponentData);
-			});
-		}
-	}
-
 	/** Whether any primitive's ComponentType was written since the last update. */
 	template<typename ComponentType>
 	bool HasDirtyComponents() const
 	{
 		const UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene);
 		return RenderConsumer && RenderConsumer->NumDirtyComponents<UE::StateStream::Primitive::FEntity, ComponentType>() > 0;
-	}
-
-	/**
-	 * Visits the primitives in the scene that had TagType triggered since the last update.
-	 * VisitFunction: (SceneData::FPrimitiveId, const UE::StateStream::Primitive::FEntity&)
-	 */
-	template<typename TagType, typename FunctionType>
-	void ForeachTaggedPrimitives(const FunctionType& VisitFunction) const
-	{
-		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
-		{
-			RenderConsumer->ForeachTaggedEntities<TagType>([RenderConsumer, &VisitFunction](const UE::StateStream::Primitive::FEntity& SceneEntity,
-				const UE::StateStream::TEntityConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
-			{
-				VisitFunction(RenderConsumer->GetSceneDataId(ConsumerContext), SceneEntity);
-			});
-		}
 	}
 
 private:

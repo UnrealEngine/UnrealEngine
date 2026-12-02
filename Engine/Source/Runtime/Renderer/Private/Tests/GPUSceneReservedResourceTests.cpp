@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/World.h"
+#include "EngineModule.h"
 #include "StateStream/StateStreamPrimitiveUtils.h"
 #include "GPUScene.h"
 #include "HAL/IConsoleManager.h"
@@ -13,6 +14,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "MaterialShared.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneInfoData.h"
@@ -364,7 +366,7 @@ public:
 			{
 				if (Primitive->Proxy)
 				{
-					UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitive->SceneDesc);
+					UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitive->SceneDesc);
 				}
 			}
 			FlushRenderingCommands();
@@ -411,9 +413,27 @@ public:
 		return Primitive.Get();
 	}
 
+	/** Adds a single instance primitive whose proxy build updates the static draw lists of materials, synchronized with the render thread, as
+	 *  a proxy's constructor setting a missing material usage flag does in the editor (FMaterialUpdateContext) */
+	FTestPrimitive* AddMaterialUpdatePrimitive()
+	{
+		FTestPrimitive* Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>()).Get();
+		Primitive->ProxyDesc.Scene = Scene;
+		InitSceneDesc(*Primitive);
+		UE::StateStream::Primitive::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(World.Get()), Primitive->SceneDesc, [Primitive]()
+		{
+			GetRendererModule().UpdateStaticDrawListsForMaterials(TArray<const FMaterial*>());
+			FlushRenderingCommands();
+			Primitive->Proxy = new FSingleInstanceSceneProxy(Primitive->ProxyDesc);
+			Primitive->SceneData.SceneProxy = Primitive->Proxy;
+			return Primitive->Proxy;
+		});
+		return Primitive;
+	}
+
 	void RemovePrimitive(FTestPrimitive* Primitive)
 	{
-		UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitive->SceneDesc);
+		UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitive->SceneDesc);
 		Primitive->Proxy = nullptr;
 	}
 
@@ -453,9 +473,16 @@ private:
 	// The scene owns the proxy once added; the descs must outlive its removal.
 	void AddToScene(FTestPrimitive& Primitive)
 	{
-		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.0), 100.0);
 		Primitive.SceneData.SceneProxy = Primitive.Proxy;
 		Primitive.SceneDesc.SceneProxy = Primitive.Proxy;
+		InitSceneDesc(Primitive);
+		UE::StateStream::Primitive::AddSceneProxy(*Scene, &Primitive.SceneDesc);
+	}
+
+	// Everything of the scene desc but its proxy.
+	void InitSceneDesc(FTestPrimitive& Primitive)
+	{
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.0), 100.0);
 		Primitive.SceneDesc.ProxyDesc = &Primitive.ProxyDesc;
 		Primitive.SceneDesc.PrimitiveSceneData = &Primitive.SceneData;
 		Primitive.SceneDesc.Bounds = Bounds;
@@ -463,7 +490,6 @@ private:
 		Primitive.SceneDesc.RenderMatrix = FMatrix::Identity;
 		Primitive.SceneDesc.AttachmentRootPosition = Bounds.Origin;
 		Primitive.SceneDesc.Mobility = EComponentMobility::Movable;
-		UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitive.SceneDesc);
 	}
 
 	TStrongObjectPtr<UWorld> World;
@@ -509,6 +535,50 @@ static bool CanTestGPUScene(FAutomationTestBase& Test)
 }
 
 } // namespace UE::Renderer::Private::GPUSceneReservedResourceTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneMaterialUpdateInProxyBuildTest,
+	"System.Renderer.GPUScene.StateStream.MaterialUpdateInProxyBuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FGPUSceneMaterialUpdateInProxyBuildTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
+
+	if (!CanTestGPUScene(*this))
+	{
+		return true;
+	}
+
+	FTestScene TestScene;
+	FScene* Scene = TestScene.GetScene();
+	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
+	{
+		return false;
+	}
+
+	// The material update inside the build seals no tick: the entity, its proxy and the add command reach the next update together. A seal
+	// there would publish the entity alone (the entity creation scope ensures), the consumer's create command check would fire, and the
+	// primitive would never be added.
+	FTestPrimitive* Primitive = TestScene.AddMaterialUpdatePrimitive();
+	if (!TestNotNull(TEXT("The build that updated the material draw lists returned its proxy"), Primitive->Proxy))
+	{
+		return false;
+	}
+	TestScene.Process();
+
+	bool bIsAdded = false;
+	ENQUEUE_RENDER_COMMAND(GPUSceneMaterialUpdateTestQuery)(
+		[Proxy = Primitive->Proxy, &bIsAdded](FRHICommandListImmediate& RHICmdList)
+		{
+			bIsAdded = Proxy->GetPrimitiveSceneInfo()->GetSceneDataId().IsValid();
+		});
+	FlushRenderingCommands();
+	TestTrue(TEXT("A primitive whose proxy build updated the material draw lists is added to the scene"), bIsAdded);
+
+	TestScene.RemovePrimitive(Primitive);
+	TestScene.Process();
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest,
 	"System.Renderer.GPUScene.ReservedResourceSwitchPreservesGPUOnlyInstances",
@@ -802,7 +872,7 @@ bool FGPUSceneDefragRelocatesCPUInstancesTest::RunTest(const FString& Parameters
 			// An update that changes neither the primitive's instances nor its transform
 			if (bWithNoDirtyUpdate)
 			{
-				UE::StateStream::Primitive::UpdatePrimitiveOcclusionBoundsSlack(Moved->SceneData, 1.0f);
+				Moved->SceneData.GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FOcclusionBoundsComponent{ .OcclusionBoundsSlack = 1.0f });
 			}
 			TestScene.Process();
 		}

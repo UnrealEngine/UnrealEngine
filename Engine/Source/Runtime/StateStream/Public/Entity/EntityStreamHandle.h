@@ -4,6 +4,7 @@
 // Internal to the entity state stream: include "EntityStateStream.h" rather than this header directly.
 
 #include "AutoRTFM.h"
+#include "Misc/AssertionMacros.h"
 #include "StateStreamInterface.h"
 #include "StateStreamTypeId.h"
 #include "Entity/EntityComponentUtils.h"
@@ -61,8 +62,8 @@ namespace UE::StateStream
 	 * transactional: FStateStreamProducer::CreateEntityData mints the entity at once and an abort removes it,
 	 * ReleaseEntityData detaches the handle at once and removes the entity at commit, and the callable writes,
 	 * SetComponentData, TriggerTagData and EnqueueQuerySystem run at commit. Their callables must therefore own what
-	 * they capture (no references to locals), and the handle must stay where it is until the commit. The writes that
-	 * return a reference and the reads are open-only.
+	 * they capture (no references to locals); they write the entity the handle held when they were made. The reads are
+	 * open-only.
 	 */
 	template<typename EntityType>
 	struct TStateStreamHandle
@@ -129,31 +130,16 @@ namespace UE::StateStream
 		template<typename TagType>
 		void TriggerTagData() const;
 
-		/** Get the game entity data. Only in the tick that created the entity: consumers read entity data
-		 *  lock-free once it is published, so per-tick data belongs in a component. */
-		EntityType& ModifyEntityData() const;
-
-		/** Get the game component data given a type */
-		template<typename ComponentType>
-		ComponentType& ModifyComponentData() const;
-
-		/** Like ModifyComponentData but skips copying the previous tick's payload, for components rewritten every
-		 *  tick (bone poses). The caller must assign every member: a value that needs no construction arrives
-		 *  uninitialized. */
-		template<typename ComponentType>
-		ComponentType& OverwriteComponentData() const;
-
-		/** Preferred callable forms of the writes above: the type comes from the callable's (concrete, never
-		 *  const auto&) first parameter, and an invalid handle or inaccessible stream (see GetStateStream) is a
-		 *  no-op instead of a dereference. */
+		/** Modify the component in the current tick, from its previous value: ModifyFunction(ComponentType& Value), the type taken from its
+		 *  (concrete, never const auto&) first parameter. An invalid handle or inaccessible stream (see GetStateStream) is a no-op. */
 		template<typename FunctionType>
 		void ModifyComponentData(const FunctionType& ModifyFunction) const;
 
+		/** Like ModifyComponentData but skips copying the previous tick's payload, for components rewritten every tick (bone poses). The
+		 *  function must assign every member: a value that needs no construction arrives uninitialized, one declaring bKeepsValues keeps
+		 *  its allocations. */
 		template<typename FunctionType>
 		void OverwriteComponentData(const FunctionType& ModifyFunction) const;
-
-		template<typename FunctionType>
-		void ModifyEntityData(const FunctionType& ModifyFunction) const;
 
 		/** Move a whole component value into the current tick. Rvalues only, so an lvalue is never moved
 		 *  from behind the caller's back: pass MoveTemp(Value), or use ModifyComponentData to copy. */
@@ -179,12 +165,12 @@ namespace UE::StateStream
 		template<typename ComponentType>
 		bool IsComponentValid() const;
 
-		/** The index of the producer tick open for writes, 0 without a stream or an open tick: the same for every write of one tick, from any
-		 *  thread inside a write scope, so a producer can tell apart the writes of one tick (several flushes it gathers in one value) */
-		uint32 GetOpenTick() const;
-		
 		/** Check if an entiy is valid */
 		bool IsEntityValid() const;
+
+		/** True once the tick that created the entity closed, which published its creation: a component given from then on reaches the
+		 *  consumers in a later tick than the creation. False without an entity or its stream. */
+		bool IsEntitySealed() const;
 
 		/** Get the state stream pointer: null when unassigned or when the stream's owner released it
 		 *  (handles can outlive their manager at world teardown). */
@@ -208,17 +194,27 @@ namespace UE::StateStream
 		/** Forgets the entity and the stream but keeps the stream reference, for the handle adopting them */
 		void DetachKeepingReference() { OwnerRawPtr = nullptr; Id = 0; }
 
-		/** From closed (AutoRTFM) code: runs Write at commit, unless the handle no longer holds this entity by then
-		 *  (released, or released and created again within the transaction, on this stream or another). */
+		/** From closed (AutoRTFM) code: runs Write(Handle) at commit on the entity this handle holds now, through a handle naming it.
+		 *  The entity is still there when the transaction released it too: the release's removal runs at commit after the writes made
+		 *  before it (commit handlers run in order), so a created and released entity still carries its proxy. Write captures by value. */
 		template<typename FunctionType>
 		void DeferClosedWrite(FunctionType&& Write) const
 		{
-			AutoRTFM::OnCommit([this, EntityId = Id, EntityStream = OwnerRawPtr, Write = Forward<FunctionType>(Write)]() mutable
+			if (!IsHandleValid())
 			{
-				if (Id == EntityId && OwnerRawPtr == EntityStream)
+				return;
+			}
+			AutoRTFM::OnCommit([EntityStream = OwnerRawPtr, EntityIndex = GetEntityIndex(), Write = Forward<FunctionType>(Write)]() mutable
+			{
+				if (EntityStream->IsHandleAccessDisabled())
 				{
-					Write();
+					return;
 				}
+				// Holds no stream reference: the writing handle, or the release's commit handler, keeps the stream alive until after this.
+				TStateStreamHandle CommitHandle;
+				CommitHandle.AdoptOpenEntity(*EntityStream, EntityIndex);
+				Write(CommitHandle);
+				CommitHandle.DetachKeepingReference();
 			});
 		}
 
@@ -295,6 +291,16 @@ namespace UE::StateStream
 	}
 
 	template<typename EntityType>
+	bool TStateStreamHandle<EntityType>::IsEntitySealed() const
+	{
+		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
+		{
+			return StateStream->TypedProducerProxy().IsEntitySealed(*this);
+		}
+		return false;
+	}
+
+	template<typename EntityType>
 	void TStateStreamHandle<EntityType>::ReleaseEntityData()
 	{
 		if (AutoRTFM::IsClosed())
@@ -317,6 +323,9 @@ namespace UE::StateStream
 
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
+			// An open-code release inside a transaction frees the index now, before the transaction's deferred writes run at commit
+			// (DeferClosedWrite): they would write a removed entity, or one an open create minted on the recycled index.
+			ensureMsgf(!AutoRTFM::IsTransactional(), TEXT("State stream entity %u released from open code inside a transaction"), GetEntityIndex());
 			StateStream->TypedProducerProxy().RemoveEntityData(*this);
 		}
 		// Detach even when the stream died first: the release attempt ends this handle's ownership.
@@ -329,7 +338,7 @@ namespace UE::StateStream
 	{
 		if (AutoRTFM::IsClosed())
 		{
-			DeferClosedWrite([this]() { this->template TriggerTagData<TagType>(); });
+			DeferClosedWrite([](const TStateStreamHandle& CommitHandle) { CommitHandle.template TriggerTagData<TagType>(); });
 			return;
 		}
 
@@ -339,16 +348,6 @@ namespace UE::StateStream
 		}
 	}
 	
-	template<typename EntityType>
-	uint32 TStateStreamHandle<EntityType>::GetOpenTick() const
-	{
-		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
-		{
-			return StateStream->TypedProducerProxy().GetOpenTick();
-		}
-		return 0;
-	}
-
 	template<typename EntityType>
 	template<typename ComponentType>
 	bool TStateStreamHandle<EntityType>::IsComponentDirty() const
@@ -372,38 +371,12 @@ namespace UE::StateStream
 	}
 	
 	template<typename EntityType>
-	EntityType& TStateStreamHandle<EntityType>::ModifyEntityData() const
-	{
-		TEntityStateStream<EntityType>* StateStream = GetStateStream();
-		check(StateStream);
-		return StateStream->TypedProducerProxy().ModifyEntityData(*this);
-	}
-	
-	template<typename EntityType>
-	template<typename ComponentType>
-	ComponentType& TStateStreamHandle<EntityType>::ModifyComponentData() const
-	{
-		TEntityStateStream<EntityType>* StateStream = GetStateStream();
-		check(StateStream);
-		return StateStream->TypedProducerProxy().template ModifyComponentData<ComponentType>(*this);
-	}
-
-	template<typename EntityType>
-	template<typename ComponentType>
-	ComponentType& TStateStreamHandle<EntityType>::OverwriteComponentData() const
-	{
-		TEntityStateStream<EntityType>* StateStream = GetStateStream();
-		check(StateStream);
-		return StateStream->TypedProducerProxy().template OverwriteComponentData<ComponentType>(*this);
-	}
-
-	template<typename EntityType>
 	template<typename FunctionType>
 	void TStateStreamHandle<EntityType>::ModifyComponentData(const FunctionType& ModifyFunction) const
 	{
 		if (AutoRTFM::IsClosed())
 		{
-			DeferClosedWrite([this, ModifyFunction]() { ModifyComponentData(ModifyFunction); });
+			DeferClosedWrite([ModifyFunction](const TStateStreamHandle& CommitHandle) { CommitHandle.ModifyComponentData(ModifyFunction); });
 			return;
 		}
 
@@ -419,29 +392,13 @@ namespace UE::StateStream
 	{
 		if (AutoRTFM::IsClosed())
 		{
-			DeferClosedWrite([this, ModifyFunction]() { OverwriteComponentData(ModifyFunction); });
+			DeferClosedWrite([ModifyFunction](const TStateStreamHandle& CommitHandle) { CommitHandle.OverwriteComponentData(ModifyFunction); });
 			return;
 		}
 
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			ModifyFunction(StateStream->TypedProducerProxy().template OverwriteComponentData<Private::TFirstArgOf<FunctionType>>(*this));
-		}
-	}
-
-	template<typename EntityType>
-	template<typename FunctionType>
-	void TStateStreamHandle<EntityType>::ModifyEntityData(const FunctionType& ModifyFunction) const
-	{
-		if (AutoRTFM::IsClosed())
-		{
-			DeferClosedWrite([this, ModifyFunction]() { ModifyEntityData(ModifyFunction); });
-			return;
-		}
-
-		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
-		{
-			ModifyFunction(StateStream->TypedProducerProxy().ModifyEntityData(*this));
 		}
 	}
 
@@ -454,7 +411,7 @@ namespace UE::StateStream
 
 		if (AutoRTFM::IsClosed())
 		{
-			DeferClosedWrite([this, Value = MoveTemp(ComponentData)]() mutable { SetComponentData(MoveTemp(Value)); });
+			DeferClosedWrite([Value = MoveTemp(ComponentData)](const TStateStreamHandle& CommitHandle) mutable { CommitHandle.SetComponentData(MoveTemp(Value)); });
 			return;
 		}
 
@@ -481,9 +438,9 @@ namespace UE::StateStream
 	{
 		if (AutoRTFM::IsClosed())
 		{
-			DeferClosedWrite([this, ComponentData, SystemFunction = Forward<FunctionType>(SystemFunction)]() mutable
+			DeferClosedWrite([ComponentData, SystemFunction = Forward<FunctionType>(SystemFunction)](const TStateStreamHandle& CommitHandle) mutable
 			{
-				this->template AddSystemFunction<TagName, ConsumerType>(ComponentData, MoveTemp(SystemFunction));
+				CommitHandle.template AddSystemFunction<TagName, ConsumerType>(ComponentData, MoveTemp(SystemFunction));
 			});
 			return;
 		}

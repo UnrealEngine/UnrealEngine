@@ -241,17 +241,20 @@ void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, 
 
 	// The explicit previous transform overrides (motion vector simulation) the producers wrote, the ones primitives were added with included,
 	// and the teleports they wrote. Runs after the transform-update loop, preserving override-wins ordering.
-	const FPrimitiveSceneExtension& PrimitiveExtension = Scene.GetExtension<FPrimitiveSceneExtension>();
-	PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FPreviousTransformComponent>(
-		[this, &PrimitiveComponentIds](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FPreviousTransformComponent& ComponentData)
+	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
 	{
-		Extension->OverridePreviousTransform(PrimitiveComponentIds[ScenePrimitiveId], ComponentData.PreviousLocalToWorld);
-	});
-	PrimitiveExtension.ForeachTaggedPrimitives<UE::StateStream::Primitive::FTeleportTag>(
-		[this](SceneData::FPrimitiveId, const UE::StateStream::Primitive::FEntity& SceneEntity)
-	{
-		Extension->RecordPrimitiveTeleport(SceneEntity.PrimitiveComponentId);
-	});
+		RenderConsumer->ForeachDirtyComponents(
+			[this, &PrimitiveComponentIds](const UE::StateStream::Primitive::FPreviousTransformComponent& ComponentData,
+				const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
+		{
+			Extension->OverridePreviousTransform(PrimitiveComponentIds[ConsumerContext.SceneDataId], ComponentData.PreviousLocalToWorld);
+		});
+		RenderConsumer->ForeachTaggedEntities<UE::StateStream::Primitive::FTeleportTag>(
+			[this](const UE::StateStream::Primitive::FEntity& SceneEntity, const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>&)
+		{
+			Extension->RecordPrimitiveTeleport(SceneEntity.PrimitiveComponentId);
+		});
+	}
 
 	// Resolve against the surviving primitive and final transform, after ordinary overrides. Unlike
 	// scene-info payloads, this intent survives deletion of the proxy that originally received it.

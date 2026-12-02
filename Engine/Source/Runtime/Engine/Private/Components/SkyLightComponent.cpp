@@ -524,7 +524,9 @@ void USkyLightComponent::CreateRenderState_Concurrent(FRegisterComponentContext*
 
 		const uint64 Serial = UE::StateStream::Private::MakeEntitySerial();
 
-		bHasSceneProxy = UE::StateStream::Private::CreateEntitySceneProxy<UE::StateStream::SkyLight::FProxyComponent>(World, SkyLightStateStreamHandle, UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); }, UE::StateStream::GetSourceTypeId<USkyLightComponent>()) != nullptr;
+		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::SkyLight::FProxyComponent>(UE::StateStream::MakeProxyBuilder(World), SkyLightStateStreamHandle,
+			UE::StateStream::SkyLight::FEntity{ .Serial = Serial }, [this]() { return CreateSceneProxy(); },
+			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility)) != nullptr;
 
 		if (bHasSceneProxy)
 		{
@@ -587,7 +589,7 @@ void USkyLightComponent::UpdateLimitedRenderingStateFast()
 		Color.IndirectLightingIntensity = IndirectLightingIntensity;
 		Color.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
 		Color.LowerHemisphereColor = LowerHemisphereColor;
-		UE::StateStream::Private::SetEntityComponentData(SkyLightStateStreamHandle, MoveTemp(Color));
+		SkyLightStateStreamHandle.SetComponentData(MoveTemp(Color));
 	}
 }
 
@@ -600,7 +602,7 @@ void USkyLightComponent::UpdateOcclusionRenderingStateFast()
 		Occlusion.OcclusionExponent = OcclusionExponent;
 		Occlusion.MinOcclusion = MinOcclusion;
 		Occlusion.OcclusionTint = FLinearColor(OcclusionTint);
-		UE::StateStream::Private::SetEntityComponentData(SkyLightStateStreamHandle, MoveTemp(Occlusion));
+		SkyLightStateStreamHandle.SetComponentData(MoveTemp(Occlusion));
 	}
 }
 
@@ -617,7 +619,7 @@ void USkyLightComponent::DestroyRenderState_Concurrent()
 			UE::SkyLight::Private::RemoveRegisteredSkyLight(World, Serial);
 		});
 
-		UE::StateStream::Private::ReleaseEntitySceneProxy(SkyLightStateStreamHandle);
+		SkyLightStateStreamHandle.ReleaseEntityData();
 		bHasSceneProxy = false;
 	}
 
@@ -634,7 +636,7 @@ void USkyLightComponent::SendRenderTransform_Concurrent()
 {
 	if (bHasSceneProxy)
 	{
-		UE::StateStream::Private::SetEntityComponentData(SkyLightStateStreamHandle, UE::StateStream::SkyLight::FTransformComponent{ .CapturePosition = GetComponentTransform().GetLocation() });
+		SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FTransformComponent{ .CapturePosition = GetComponentTransform().GetLocation() });
 	}
 
 	Super::SendRenderTransform_Concurrent();
@@ -977,7 +979,7 @@ void USkyLightComponent::UpdateSkyCaptureContentsArray(UWorld* WorldToUpdate, TA
 		EditorStatus.bCaptureSkyLightWaitingForMeshesOrTextures = bCaptureSkyLightWaitingForMeshOrTexAssets;
 		if (CaptureComponent->bHasSceneProxy && !CaptureComponent->IsRenderStateDirty())
 		{
-			UE::StateStream::Private::SetEntityComponentData(CaptureComponent->SkyLightStateStreamHandle, MoveTemp(EditorStatus));
+			CaptureComponent->SkyLightStateStreamHandle.SetComponentData(MoveTemp(EditorStatus));
 		}
 		else
 		{
@@ -1171,7 +1173,7 @@ void USkyLightComponent::SetCubemapBlend(UTextureCube* SourceCubemap, UTextureCu
 
 			if (bHasSceneProxy)
 			{
-				UE::StateStream::Private::SetEntityComponentData(SkyLightStateStreamHandle, UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = InBlendFraction });
+				SkyLightStateStreamHandle.SetComponentData(UE::StateStream::SkyLight::FBlendComponent{ .BlendFraction = InBlendFraction });
 			}
 		}
 	}

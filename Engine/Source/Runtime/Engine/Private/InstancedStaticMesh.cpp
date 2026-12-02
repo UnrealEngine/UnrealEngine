@@ -2249,7 +2249,7 @@ void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 		else
 		{
 			UpdateBounds();
-			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
 
 			// A scene proxy was not created during render state creation possibly due to lacking instance data.
 			// In that case, this component hasn't been added to the streamers so do it now
@@ -4513,7 +4513,7 @@ void UInstancedStaticMeshComponent::SetCullDistances(int32 StartCullDistance, in
 
 		if (GetScene() && SceneProxy)
 		{
-			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), StartCullDistance, EndCullDistance);
+			GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FInstanceCullDistanceComponent{ .StartCullDistance = static_cast<float>(StartCullDistance), .EndCullDistance = static_cast<float>(EndCullDistance) });
 		}
 	}
 }

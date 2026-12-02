@@ -1011,27 +1011,32 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask
 		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 		auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FInstanceComputeComponent>(
-			[&GraphBuilder, &Params, &InstanceDataAllocations, &InstanceDatas](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FInstanceComputeComponent& ComponentData)
+		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
 		{
-			Params.PersistentPrimitiveId = (uint32)ScenePrimitiveId.Index;
-			Params.InstanceSceneDataOffset = InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset;
-
-			const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceDatas[ScenePrimitiveId].GetDataBuffers();
-			check(InstanceSceneDataBuffers);
-			Params.NumCustomDataFloats = InstanceSceneDataBuffers->GetNumCustomDataFloats();
-			Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
-
-			// A one-shot write: the writer moves into the graph builder, which releases it with the graph's memory, once every task of the
-			// graph is done (asynchronous pass tasks included), as its passes may read its captures (GPU buffers) until then. An empty writer is
-			// left in its place: IsBound() is false from now on, so the component's later reads run nothing.
-			if (ComponentData.GPUSceneWriter->IsBound())
+			RenderConsumer->ForeachDirtyComponents(
+				[&GraphBuilder, &Params, &InstanceDataAllocations, &InstanceDatas](const UE::StateStream::Primitive::FInstanceComputeComponent& ComponentData,
+					const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
 			{
-				ComponentData.GPUSceneWriter->Execute(GraphBuilder, Params);
-				GraphBuilder.AllocObject<FGPUSceneWriteDelegate>(MoveTemp(*ComponentData.GPUSceneWriter));
-				*ComponentData.GPUSceneWriter = FGPUSceneWriteDelegate();
-			}
-		});
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				Params.PersistentPrimitiveId = (uint32)ScenePrimitiveId.Index;
+				Params.InstanceSceneDataOffset = InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset;
+
+				const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = InstanceDatas[ScenePrimitiveId].GetDataBuffers();
+				check(InstanceSceneDataBuffers);
+				Params.NumCustomDataFloats = InstanceSceneDataBuffers->GetNumCustomDataFloats();
+				Params.PackedInstanceSceneDataFlags = UE::Renderer::Private::PackInstanceDataFlags(InstanceSceneDataBuffers->GetFlags());
+
+				// A one-shot write: the writer moves into the graph builder, which releases it with the graph's memory, once every task of the
+				// graph is done (asynchronous pass tasks included), as its passes may read its captures (GPU buffers) until then. An empty writer is
+				// left in its place: IsBound() is false from now on, so the component's later reads run nothing.
+				if (ComponentData.GPUSceneWriter->IsBound())
+				{
+					ComponentData.GPUSceneWriter->Execute(GraphBuilder, Params);
+					GraphBuilder.AllocObject<FGPUSceneWriteDelegate>(MoveTemp(*ComponentData.GPUSceneWriter));
+					*ComponentData.GPUSceneWriter = FGPUSceneWriteDelegate();
+				}
+			});
+		}
 	}
 }
 
@@ -2077,10 +2082,10 @@ void FGPUScene::SelectInstanceDefragRelocations(TArray<FPrimitiveInstanceUpdate,
 			|| Filter::Dirty<Primitive::FInstanceComputeComponent> || Filter::Dirty<Primitive::FCustomDataComponent>
 			|| Filter::Dirty<Primitive::FInstanceCullDistanceComponent> || Filter::Dirty<Primitive::FDrawDistanceComponent>
 			|| Filter::Dirty<Primitive::FPreviousTransformComponent>,
-			[RenderConsumer, &UpdatedPrimitiveMask](const UE::StateStream::TComponentIterator<UE::StateStream::Primitive::FEntity>&,
-				const UE::StateStream::TEntityConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
+			[&UpdatedPrimitiveMask](const UE::StateStream::TComponentIterator<UE::StateStream::Primitive::FEntity>&,
+				const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
 		{
-			UpdatedPrimitiveMask[RenderConsumer->GetSceneDataId(ConsumerContext).GetIndex()] = true;
+			UpdatedPrimitiveMask[ConsumerContext.SceneDataId.GetIndex()] = true;
 		});
 	}
 

@@ -5,8 +5,6 @@
 #include "CoreTypes.h"
 #include "EntityStateStream.h"
 
-class UWorld;
-
 namespace UE::StateStream::Annotation
 {
 	/**
@@ -30,11 +28,4 @@ namespace UE::StateStream::Annotation
 	 * stream is disabled.
 	 */
 	ENGINE_API bool IsEnabled();
-
-	/**
-	 * Creates an annotation entity in World's game producer lane, unless OutHandle already holds one. Leaves OutHandle
-	 * invalid when annotations are disabled or nothing in World consumes them, so the caller falls back to its legacy
-	 * proxy. Game thread, or parallel work the game thread tagged as its own; the caller then writes the components.
-	 */
-	ENGINE_API void CreateEntity(FAnnotationHandle& OutHandle, UWorld* World);
 }

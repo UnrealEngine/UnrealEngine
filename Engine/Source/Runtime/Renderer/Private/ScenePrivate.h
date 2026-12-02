@@ -678,7 +678,7 @@ public:
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override;
 
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) override;
+	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) override;
 		
 	/**
 	 * Retrieves the lights interacting with the passed in primitive and adds them to the out array.

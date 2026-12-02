@@ -7,6 +7,7 @@
 #include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveUpdates.h"
 #include "ScenePrivate.h"
+#include "StateStream/StateStreamRenderInterface.h"
 
 IMPLEMENT_SCENE_EXTENSION(FLightingAttachmentGroupSceneExtension);
 
@@ -168,23 +169,28 @@ public:
 		}
 
 		// Applied after the add loop, preserving unlink -> set -> relink semantics.
-		Extension.Scene.GetExtension<FPrimitiveSceneExtension>().ForeachDirtyComponents<UE::StateStream::Primitive::FLightingAttachmentComponent>(
-			[this, &AttachmentsRW, &GroupsRW, &OcclusionFlagsRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FLightingAttachmentComponent& ComponentData)
+		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Extension.Scene))
 		{
-			FPrimitiveSceneInfo& PrimitiveSceneInfo = *Extension.Scene.PrimitiveData.SceneInfos[ScenePrimitiveId];
-			Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo);
-			Extension.LinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo, ComponentData.LightingAttachmentRoot);
+			RenderConsumer->ForeachDirtyComponents(
+				[this, &AttachmentsRW, &GroupsRW, &OcclusionFlagsRW](const UE::StateStream::Primitive::FLightingAttachmentComponent& ComponentData,
+					const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
+			{
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				FPrimitiveSceneInfo& PrimitiveSceneInfo = *Extension.Scene.PrimitiveData.SceneInfos[ScenePrimitiveId];
+				Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo);
+				Extension.LinkPrimitive(AttachmentsRW, GroupsRW, PrimitiveSceneInfo, ComponentData.LightingAttachmentRoot);
 
-			uint8& OcclusionFlags = OcclusionFlagsRW[ScenePrimitiveId];
-			if (ComponentData.LightingAttachmentRoot.IsValid())
-			{
-				OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
-			}
-			else if (!PrimitiveSceneInfo.Proxy->AllowApproximateOcclusion())
-			{
-				OcclusionFlags &= ~EOcclusionFlags::AllowApproximateOcclusion;
-			}
-		});
+				uint8& OcclusionFlags = OcclusionFlagsRW[ScenePrimitiveId];
+				if (ComponentData.LightingAttachmentRoot.IsValid())
+				{
+					OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
+				}
+				else if (!PrimitiveSceneInfo.Proxy->AllowApproximateOcclusion())
+				{
+					OcclusionFlags &= ~EOcclusionFlags::AllowApproximateOcclusion;
+				}
+			});
+		}
 	}
 
 private:

@@ -2005,7 +2005,7 @@ TEST_CASE("StateStream::QuietPagesRebuildBase", "[StateStream]")
 	// A write after carries values again, and reads see the values written
 	RunTick(41, [&]
 	{
-		Entities[3].ModifyComponentData<FCompA>().ComponentData = 30.0f;
+		Entities[3].ModifyComponentData([](FCompA& Component) { Component.ComponentData = 30.0f; });
 		CHECK_EQUAL(Entities[4].ReadComponentData<FCompA>()->ComponentData, 4.0f);
 	});
 	CHECK_EQUAL(Entities[3].ReadComponentData<FCompA>()->ComponentData, 30.0f);
@@ -2751,7 +2751,7 @@ TEST_CASE("StateStream::WriteScopeFromUntaggedThread", "[StateStream]")
 		{
 			bWorkerWasProducerThread = FTestProducerType::IsProducerThread();
 			FProducerWriteScope WriteScope(Producer);
-			Producer.CreateEntityData(EntityA, FStateStreamBaseEntity());
+			Producer.CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 			{
 				FProducerWriteScope NestedScope(Producer);
 				EntityA.SetComponentData(FCompA(5.0f));
@@ -2796,7 +2796,7 @@ TEST_CASE("StateStream::SealWaitsForWriteScope", "[StateStream]")
 
 	Producer.BeginProducerTick();
 	TStateStreamHandle<FStateStreamBaseEntity> EntityA;
-	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity());
+	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 	EntityA.SetComponentData(FCompA(1.0f));
 	Producer.SealProducerTick(100);
 
@@ -2867,7 +2867,7 @@ TEST_CASE("StateStream::StreamWriteScope", "[StateStream]")
 
 	Producer.BeginProducerTick();
 	TStateStreamHandle<FStateStreamBaseEntity> EntityA;
-	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity());
+	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 	{
 		FStreamWriteScope WriteScope(EntityA.GetStateStream());
 		EntityA.SetComponentData(FCompA(1.0f));
@@ -2933,7 +2933,7 @@ TEST_CASE("StateStream::SealHeldTickLock", "[StateStream]")
 
 	Producer.BeginProducerTick();
 	TStateStreamHandle<FStateStreamBaseEntity> EntityA;
-	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity());
+	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 	EntityA.SetComponentData(FCompA(1.0f));
 
 	std::atomic<bool> bLockReleased = false;
@@ -2985,7 +2985,7 @@ TEST_CASE("StateStream::SealHolderOpensNoScope", "[StateStream]")
 
 	Producer.BeginProducerTick();
 	TStateStreamHandle<FStateStreamBaseEntity> EntityA;
-	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity());
+	Producer.CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 	EntityA.SetComponentData(FCompA(1.0f));
 	CHECK_FALSE(Producer.IsProducerThread());
 	{
@@ -3057,7 +3057,7 @@ TEST_CASE("StateStream::StreamWriteScopeAfterTeardown", "[StateStream]")
 
 	Producer->BeginProducerTick();
 	TStateStreamHandle<FStateStreamBaseEntity> EntityA;
-	Producer->CreateEntityData(EntityA, FStateStreamBaseEntity());
+	Producer->CreateEntityData(EntityA, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 	Producer->EndProducerTick(100, ETickCloseMode::Force);
 	Producer.Reset();
 	ManagerPtr->DisableStreamHandleAccess();
@@ -3132,7 +3132,7 @@ TEST_CASE("StateStream::WriteScopesStress", "[StateStream]")
 	Producer.BeginProducerTick();
 	for (FHandle& Handle : Counted)
 	{
-		Producer.CreateEntityData(Handle, FStateStreamBaseEntity());
+		Producer.CreateEntityData(Handle, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 		Handle.SetComponentData(FWriteScopeCountA{0});
 		Handle.SetComponentData(FWriteScopeCountB{0});
 	}
@@ -3169,7 +3169,7 @@ TEST_CASE("StateStream::WriteScopesStress", "[StateStream]")
 			}
 
 			FHandle& NewEntity = Churn.AddDefaulted_GetRef();
-			Producer.CreateEntityData(NewEntity, FStateStreamBaseEntity());
+			Producer.CreateEntityData(NewEntity, FStateStreamBaseEntity(), 0, EEntityMobility::Static);
 			NewEntity.SetComponentData(FWriteScopeCountA{Scope});
 			if (Churn.Num() > NumChurnPerWorker)
 			{
@@ -3463,7 +3463,7 @@ TEST_CASE("StateStream::ProducerReadComponent", "[StateStream]")
 	CHECK_EQUAL(Entity.IsComponentDirty<FCompA>(), false);
 	CHECK_EQUAL(GetProducerProxy(StateStream).NumStoredComponents<FCompA>(), 1);
 
-	Entity.ModifyComponentData<FCompA>().ComponentData = 2.0f;
+	Entity.ModifyComponentData([](FCompA& Component) { Component.ComponentData = 2.0f; });
 	CHECK_EQUAL(Entity.IsComponentDirty<FCompA>(), true);
 	CHECK_EQUAL(Entity.ReadComponentData<FCompA>()->ComponentData, 2.0f);
 	Producer.EndProducerTick(20);
@@ -5396,8 +5396,43 @@ TEST_CASE("StateStream::SnapComponentDataUntilTick", "[StateStream]")
 	Producer.EndProducerTick(400);
 }
 
+namespace BlendTaggedEntitiesTest
+{
+	using namespace UE::StateStream;
+
+	/** A context carrying the consumer's own data, filled by its MakeContext, as the render consumer's carries the scene data id */
+	struct FBlendContext : TEntityConsumerContext<FStateStreamBaseEntity>
+	{
+		using TEntityConsumerContext<FStateStreamBaseEntity>::TEntityConsumerContext;
+
+		/** Twice the entity index, to tell a filled context from a default one */
+		int32 DoubledIndex = INDEX_NONE;
+	};
+
+	class FBlendQueryConsumer
+	:	public FStateStreamConsumer
+	,	public TEntityConsumerQueries<FBlendQueryConsumer>
+	{
+	public:
+		using FStateStreamConsumer::FStateStreamConsumer;
+
+		/** Fills FBlendContext's own data, as FRenderStateStreamConsumer fills the scene data id */
+		template<typename ContextType>
+		ContextType MakeContext(const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty) const
+		{
+			ContextType Context(EntityIndex, bIsCreated, bIsDeleted, bIsDirty);
+			if constexpr (std::is_same_v<ContextType, FBlendContext>)
+			{
+				Context.DoubledIndex = EntityIndex * 2;
+			}
+			return Context;
+		}
+	};
+}
+
 TEST_CASE("StateStream::BlendTaggedEntities", "[StateStream]")
 {
+	using namespace BlendTaggedEntitiesTest;
 	using namespace UE::StateStream;
 	using FCompA = TStateStreamBaseComponent<float, 3>;
 
@@ -5406,13 +5441,17 @@ TEST_CASE("StateStream::BlendTaggedEntities", "[StateStream]")
 
 	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
 	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
-	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	FBlendQueryConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
 	Consumer.AddStateStream(StateStreamPtr);
 
 	auto Visited = [&Consumer]()
 	{
 		TArray<int32> EntityIndices;
-		Consumer.ForeachBlendTaggedEntities<FStateStreamBaseEntity, FTestTagA>([&EntityIndices](const int32 EntityIndex) { EntityIndices.Add(EntityIndex); });
+		Consumer.ForeachTaggedEntities<FTestTagA>([&EntityIndices](const FStateStreamBaseEntity&, const FBlendContext& Context)
+		{
+			CHECK_EQUAL(Context.DoubledIndex, Context.EntityIndex * 2);
+			EntityIndices.Add(Context.EntityIndex);
+		}, ETagWindow::Blended);
 		return EntityIndices;
 	};
 
@@ -5469,121 +5508,6 @@ TEST_CASE("StateStream::BlendTaggedEntities", "[StateStream]")
 	Producer.BeginProducerTick();
 	EntityA.ReleaseEntityData();
 	EntityB.ReleaseEntityData();
-	Producer.EndProducerTick(600);
-}
-
-TEST_CASE("StateStream::OpenTickIndex", "[StateStream]")
-{
-	using namespace UE::StateStream;
-
-	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
-	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
-
-	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
-	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
-	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
-	Consumer.AddStateStream(StateStreamPtr);
-
-	// No stream: no tick
-	CHECK(TStateStreamHandle<FStateStreamBaseEntity>().GetOpenTick() == 0u);
-
-	Producer.BeginProducerTick();
-	auto EntityA = GetProducerProxy(*StateStreamPtr).AddEntityData(FStateStreamBaseEntity());
-	auto EntityB = GetProducerProxy(*StateStreamPtr).AddEntityData(FStateStreamBaseEntity());
-	const uint32 FirstTick = EntityA.GetOpenTick();
-	CHECK(FirstTick != 0u);
-	CHECK(EntityB.GetOpenTick() == FirstTick);
-	Producer.EndProducerTick(100);
-
-	// Each tick has its own index, the same for all of its writes
-	Producer.BeginProducerTick();
-	const uint32 SecondTick = EntityA.GetOpenTick();
-	CHECK(SecondTick != FirstTick);
-	CHECK(EntityB.GetOpenTick() == SecondTick);
-	EntityA.ReleaseEntityData();
-	EntityB.ReleaseEntityData();
-	Producer.EndProducerTick(200);
-}
-
-TEST_CASE("StateStream::ComponentWritesVisitedOnce", "[StateStream]")
-{
-	using namespace UE::StateStream;
-	using FCompA = TStateStreamBaseComponent<float, 3>;
-
-	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
-	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
-
-	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
-	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
-	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
-	Consumer.AddStateStream(StateStreamPtr);
-
-	// Entity, value, created and deleted in the frame
-	using FWrite = TTuple<int32, float, bool, bool>;
-	auto Visited = [&Consumer]()
-	{
-		TArray<FWrite> Writes;
-		Consumer.ForeachComponentWrites<FStateStreamBaseEntity, FCompA>([&Writes](const TEntityConsumerContext<FStateStreamBaseEntity>& Context, const FCompA& Value)
-		{
-			Writes.Add(FWrite(Context.EntityIndex, Value.ComponentData, Context.bIsCreated, Context.bIsDeleted));
-		});
-		return Writes;
-	};
-
-	Producer.BeginProducerTick();
-	auto EntityA = GetProducerProxy(*StateStreamPtr).AddEntityData(FStateStreamBaseEntity());
-	auto EntityB = GetProducerProxy(*StateStreamPtr).AddEntityData(FStateStreamBaseEntity());
-	EntityA.SetComponentData(FCompA(1.0f));
-	Producer.EndProducerTick(100);
-	const int32 EntityIndexA = EntityA.GetEntityIndex();
-	const int32 EntityIndexB = EntityB.GetEntityIndex();
-	REQUIRE(EntityIndexA < EntityIndexB);
-
-	Consumer.BeginConsumerFrame(100);
-	CHECK(Visited() == TArray<FWrite>({ FWrite(EntityIndexA, 1.0f, true, false) }));
-	Consumer.EndConsumerFrame();
-
-	// A frame taking in two ticks visits both writes of an entity, each with its tick's value, in tick order
-	Producer.BeginProducerTick();
-	EntityA.SetComponentData(FCompA(2.0f));
-	Producer.EndProducerTick(200);
-	Producer.BeginProducerTick();
-	EntityA.SetComponentData(FCompA(3.0f));
-	EntityB.SetComponentData(FCompA(5.0f));
-	Producer.EndProducerTick(300);
-
-	Consumer.BeginConsumerFrame(300);
-	CHECK(Visited() == TArray<FWrite>({ FWrite(EntityIndexA, 2.0f, false, false), FWrite(EntityIndexA, 3.0f, false, false),
-		FWrite(EntityIndexB, 5.0f, false, false) }));
-	Consumer.EndConsumerFrame();
-
-	// A tick is visited by the frame taking it in, blending toward it, and by no frame after
-	Producer.BeginProducerTick();
-	EntityA.SetComponentData(FCompA(4.0f));
-	Producer.EndProducerTick(400);
-
-	Consumer.BeginConsumerFrame(350);
-	CHECK(Visited() == TArray<FWrite>({ FWrite(EntityIndexA, 4.0f, false, false) }));
-	Consumer.EndConsumerFrame();
-	Consumer.BeginConsumerFrame(375);
-	CHECK(Visited().IsEmpty());
-	Consumer.EndConsumerFrame();
-	Consumer.BeginConsumerFrame(400);
-	CHECK(Visited().IsEmpty());
-	Consumer.EndConsumerFrame();
-
-	// The writes of an entity deleted in the frame are visited too, flagged deleted
-	Producer.BeginProducerTick();
-	EntityB.SetComponentData(FCompA(6.0f));
-	EntityB.ReleaseEntityData();
-	Producer.EndProducerTick(500);
-
-	Consumer.BeginConsumerFrame(500);
-	CHECK(Visited() == TArray<FWrite>({ FWrite(EntityIndexB, 6.0f, false, true) }));
-	Consumer.EndConsumerFrame();
-
-	Producer.BeginProducerTick();
-	EntityA.ReleaseEntityData();
 	Producer.EndProducerTick(600);
 }
 
@@ -5836,7 +5760,7 @@ TEST_CASE("StateStream::SharedWholePages", "[StateStream]")
 	for (int32 EntitySlot = 0; EntitySlot < 1024; EntitySlot += 2)
 	{
 		Expected[EntitySlot] += 1000.0f;
-		Entities[EntitySlot].ModifyComponentData<FCompA>().ComponentData += 1000.0f;
+		Entities[EntitySlot].ModifyComponentData([](FCompA& Component) { Component.ComponentData += 1000.0f; });
 	}
 	Expected[1500] = -1.0f;
 	Entities[1500].SetComponentData(FCompA(-1.0f));
@@ -5851,7 +5775,7 @@ TEST_CASE("StateStream::SharedWholePages", "[StateStream]")
 		if (EntitySlot < 1024)
 		{
 			Expected[EntitySlot] *= 2.0f;
-			Entities[EntitySlot].ModifyComponentData<FCompA>().ComponentData *= 2.0f;
+			Entities[EntitySlot].ModifyComponentData([](FCompA& Component) { Component.ComponentData *= 2.0f; });
 		}
 		else
 		{
@@ -5875,7 +5799,7 @@ TEST_CASE("StateStream::SharedWholePages", "[StateStream]")
 	Expected[5] = 7.0f;
 	Entities[5].SetComponentData(FCompA(7.0f));
 	Expected[6] += 0.5f;
-	Entities[6].ModifyComponentData<FCompA>().ComponentData += 0.5f;
+	Entities[6].ModifyComponentData([](FCompA& Component) { Component.ComponentData += 0.5f; });
 	CHECK_EQUAL(CountWrongOpenTickValues(), 0);
 	Producer.EndProducerTick(TickTime += 100);
 	CheckClosedTick(TEXT("overwritten then modified in part"));
@@ -5999,6 +5923,100 @@ TEST_CASE("StateStream::WriteAfterDeletionDropped", "[StateStream]")
 	CHECK_EQUAL(GetProducerProxy(StateStream).NumStoredComponents<FCompA>(), 0);
 	EntityA.ReleaseEntityData();
 	Producer.EndProducerTick(40);
+}
+
+// A creation in a transaction reserves its entity at the call and publishes it at commit (FStateStreamProducer::CreateEntityData): a
+// tick closed in between carries nothing of it, not even to a consumer type joining at that tick, and the publishing tick carries the
+// entity with the writes made after it. An abort publishes and removes it in one tick.
+TEST_CASE("StateStream::ReservedEntityPublishedLater", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using namespace UE::StateStream::Private;
+	using FCompA = TStateStreamBaseComponent<float, 3>;
+
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
+	TEntityStateStream<FStateStreamBaseEntity>& StateStream = *StateStreamPtr;
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FStateStreamConsumer FirstConsumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	FirstConsumer.AddStateStream(StateStreamPtr);
+
+	// The first consumer reads every tick: the producer retires the first ones, so a consumer type joining later starts from a join tick
+	TStateStreamHandle<FStateStreamBaseEntity> LiveEntity;
+	for (int32 TickIndex = 1; TickIndex <= 4; ++TickIndex)
+	{
+		Producer.BeginProducerTick();
+		if (TickIndex == 1)
+		{
+			LiveEntity = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+		}
+		LiveEntity.SetComponentData(FCompA(float(TickIndex)));
+		Producer.EndProducerTick(double(TickIndex));
+		FirstConsumer.BeginConsumerFrame(double(TickIndex));
+		FirstConsumer.EndConsumerFrame();
+	}
+
+	// Reserved, then sealed: the tick creates nothing, and the joining consumer type takes in only the live entity
+	FStateStreamConsumer LateConsumer(ManagerPtr, GetConsumerTypeId<FLeavingConsumerType>());
+	LateConsumer.AddStateStream(StateStreamPtr);
+	Producer.BeginProducerTick();
+	TStateStreamHandle<FStateStreamBaseEntity> Entity = GetProducerProxy(StateStream).ReserveEntityData(FStateStreamBaseEntity(), 0, EEntityMobility::Static);
+	const int32 EntityIndex = Entity.GetEntityIndex();
+	Producer.EndProducerTick(5.0);
+	// Created by no tick: still unsealed once the tick it was reserved in closed
+	CHECK_FALSE(Entity.IsEntitySealed());
+
+	TEntityConsumerProxy<FStateStreamBaseEntity>& FirstProxy = GetConsumerProxy(StateStream);
+	TEntityConsumerProxy<FStateStreamBaseEntity>& LateProxy = GetConsumerProxy(StateStream, GetConsumerTypeId<FLeavingConsumerType>());
+	FirstConsumer.BeginConsumerFrame(5.0);
+	CHECK_FALSE(FirstProxy.HasEntityTag(EEntityTagType::Created, EntityIndex));
+	FirstConsumer.EndConsumerFrame();
+	LateConsumer.BeginConsumerFrame(5.0);
+	REQUIRE(LateProxy.GetConsumerTick<EComponentTickType::Published>() != nullptr);
+	CHECK(LateProxy.HasEntityTag(EEntityTagType::Created, LiveEntity.GetEntityIndex()));
+	CHECK_FALSE(LateProxy.HasEntityTag(EEntityTagType::Created, EntityIndex));
+	LateConsumer.EndConsumerFrame();
+
+	// Published, then written: both consumer types take in the creation and the value in one tick
+	Producer.BeginProducerTick();
+	GetProducerProxy(StateStream).PublishEntityData(EntityIndex);
+	Entity.SetComponentData(FCompA(3.0f));
+	CHECK_FALSE(Entity.IsEntitySealed());
+	Producer.EndProducerTick(6.0);
+	CHECK(Entity.IsEntitySealed());
+
+	FirstConsumer.BeginConsumerFrame(6.0);
+	CHECK(FirstProxy.HasEntityTag(EEntityTagType::Created, EntityIndex));
+	CHECK_EQUAL(FirstProxy.GetComponentData<FCompA>(EntityIndex).ComponentData, 3.0f);
+	FirstConsumer.EndConsumerFrame();
+	LateConsumer.BeginConsumerFrame(6.0);
+	CHECK(LateProxy.HasEntityTag(EEntityTagType::Created, EntityIndex));
+	CHECK_EQUAL(LateProxy.GetComponentData<FCompA>(EntityIndex).ComponentData, 3.0f);
+	LateConsumer.EndConsumerFrame();
+
+	// What an abort's callback does (CreateEntityData's OnAbort; this test has no transaction): it publishes and removes the entity in one
+	// tick, created and deleted in the same window
+	Producer.BeginProducerTick();
+	TStateStreamHandle<FStateStreamBaseEntity> AbortedEntity = GetProducerProxy(StateStream).ReserveEntityData(FStateStreamBaseEntity(), 0, EEntityMobility::Static);
+	const int32 AbortedIndex = AbortedEntity.GetEntityIndex();
+	GetProducerProxy(StateStream).PublishEntityData(AbortedIndex);
+	AbortedEntity.ReleaseEntityData();
+	Producer.EndProducerTick(7.0);
+
+	FirstConsumer.BeginConsumerFrame(7.0);
+	CHECK(FirstProxy.HasEntityTag(EEntityTagType::Created, AbortedIndex));
+	CHECK(FirstProxy.HasEntityTag(EEntityTagType::Deleted, AbortedIndex));
+	FirstConsumer.EndConsumerFrame();
+	LateConsumer.BeginConsumerFrame(7.0);
+	LateConsumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	LiveEntity.ReleaseEntityData();
+	Entity.ReleaseEntityData();
+	Producer.EndProducerTick(8.0, ETickCloseMode::Force);
+	LateConsumer.RemoveStateStream(StateStreamPtr);
+	FirstConsumer.RemoveStateStream(StateStreamPtr);
 }
 
 TEST_CASE("StateStream::BatchWrites", "[StateStream]")

@@ -14,7 +14,7 @@ namespace UE::StateStream
 		{
 			if (const FStateStreamSceneExtension* SceneExtension = Scene->GetExtensionPtr<FStateStreamSceneExtension>())
 			{
-				return SceneExtension->GetStateStreamConsumer();
+				return SceneExtension->StateStreamConsumer.Get();
 			}
 		}
 		return nullptr;

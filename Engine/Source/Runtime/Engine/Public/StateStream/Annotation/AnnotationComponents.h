@@ -55,10 +55,17 @@ namespace UE::StateStream::Annotation
 		FLinearColor PrimitiveColor = FLinearColor::White;
 		uint8 bSelected : 1 = false;
 		uint8 bIndividuallySelected : 1 = false;
-		uint8 bHovered : 1 = false;
 		uint8 bLevelInstanceEditing : 1 = false;
 		uint8 bLocked : 1 = false;
 		uint8 bDrawOnlyWhenSelected : 1 = false;
+	};
+
+	/** The editor's hover of the annotation, apart from FEditorStateComponent: a producer is handed the hover (PushHoveredToProxy) and keeps
+	 *  no copy of it, so the editor state it writes whole would reset it. */
+	struct FHoverStateComponent
+	{
+		/** Drawn with the editor's hover highlight */
+		uint8 bHovered : 1 = false;
 	};
 
 	/** Everything derived from who the annotation belongs to. Optional: ownerless annotations leave it unset. */

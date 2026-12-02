@@ -8,6 +8,7 @@
 #include "Misc/App.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
+#include "SceneInterface.h"
 #include "StateStream/StateStreamSubsystem.h"
 #include "StateStream/StateStreamTypes.h"
 #include "StateStreamManager.h"
@@ -192,12 +193,14 @@ namespace UE::StateStream
 	}
 
 	/** This world's game-lane producer, or null when the world has no state stream subsystem (or it is
-	 *  not initialized yet). The single entry point from world-scoped code into state stream: entity
+	 *  not initialized yet) or its scene has no renderer. The single entry point from world-scoped code into state stream: entity
 	 *  creation and tick boundaries hang off the producer, so lane ownership and thread affinity can be
 	 *  asserted at the point of use rather than assumed. */
 	inline FStateStreamProducer* GetGameProducer(UWorld* World)
 	{
-		if (World)
+		// A scene without a renderer (FNullScene: PIE's purged editor scene, -nullrhi) would never read nor free an entity, and the scene
+		// it replaced may still subscribe to the streams until the render thread deletes it.
+		if (World && World->Scene && World->Scene->GetRenderScene())
 		{
 			if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
 			{

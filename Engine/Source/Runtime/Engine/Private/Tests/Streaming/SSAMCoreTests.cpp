@@ -2213,7 +2213,7 @@ namespace SSAMTests
 		ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::AddSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2228,7 +2228,7 @@ namespace SSAMTests
 		ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2522,7 +2522,7 @@ namespace SSAMTests
 			ParallelFor(NumDescPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::AddSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 			});
 		});
 
@@ -2553,7 +2553,7 @@ namespace SSAMTests
 		ParallelFor(NumDescPrimitives, [&Primitives, Scene](int32 Index)
 		{
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+			UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 		});
 		FlushRenderingCommands();
 		Env.ProcessSSAM();
@@ -2750,7 +2750,7 @@ namespace SSAMTests
 			ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				UE::StateStream::Primitive::CreateSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::AddSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 			});
 			FlushRenderingCommands();
 			Env.ProcessSSAM();
@@ -2766,7 +2766,7 @@ namespace SSAMTests
 			ParallelFor(NumPrimitives, [&Primitives, Scene](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, Primitives[Index]->SceneDesc);
+				UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &Primitives[Index]->SceneDesc);
 			});
 			FlushRenderingCommands();
 			Env.ProcessSSAM();

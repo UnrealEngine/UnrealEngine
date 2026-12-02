@@ -898,9 +898,8 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 
 	SCOPE_CYCLE_COUNTER(STAT_AddScenePrimitiveGT);
 
-	// The entities bring the primitives to the renderer: FPrimitiveSceneExtension adds each one when it consumes its entity's creation.
-	UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::FindSceneProducer(this);
-
+	// The entities bring the primitives to the renderer: FPrimitiveSceneExtension adds each one when it consumes its entity's creation. The
+	// caller (UE::StateStream::Primitive::AddSceneProxy) created them before and gives them their proxies after.
 	struct FCreateCommand
 	{
 		FCreateCommand(
@@ -937,17 +936,8 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 
 		checkf(!Primitive->IsUnreachable(), TEXT("%s"), *Primitive->GetFullName());
 
-		// No entity could bring a new proxy to the renderer (FindSceneProducer ensures when that's unexpected): none is built.
-		if (!GameProducer && !Primitive->GetSceneProxy())
-		{
-			continue;
-		}
-
-		// Entity first: created before a proxy built here, which can write it (an instance data flush), and given the proxy below, in the same tick.
-		// A producer building its own proxy through CreateSceneProxy's build function created it already.
-		UE::StateStream::TStateStreamHandle<UE::StateStream::Primitive::FEntity>& StateStreamHandle = SceneData.GetStateStreamHandle();
-		const bool bCreatedEntity = GameProducer && !StateStreamHandle.IsHandleValid()
-			&& UE::StateStream::Primitive::Private::CreatePrimitiveEntity(*GameProducer, Primitive);
+		// Entity first: created before a proxy built here, which can write it (an instance data flush), and given the proxy after, in the same tick.
+		const UE::StateStream::TStateStreamHandle<UE::StateStream::Primitive::FEntity>& StateStreamHandle = SceneData.GetStateStreamHandle();
 
 		FPrimitiveSceneProxy* PrimitiveSceneProxy  = nullptr;
 
@@ -980,12 +970,7 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 	
 		if(!PrimitiveSceneProxy)
 		{
-			// Primitives which don't have a proxy are irrelevant to the scene manager. Their entity goes in the tick that created it: the renderer
-			// ignores an entity without a proxy component.
-			if (bCreatedEntity)
-			{
-				StateStreamHandle.ReleaseEntityData();
-			}
+			// Primitives which don't have a proxy are irrelevant to the scene manager. The caller releases their entity in the tick that created it.
 			continue;
 		}
 
@@ -995,17 +980,14 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 		UE::StateStream::Primitive::Private::CheckAndSanitizeBounds(WorldBounds, Primitive);
 
 		// A proxy built here always has its entity (none is built without). Its owner keeps pointers to a proxy it built, which deleting it here
-		// would leave dangling: only a world without a state stream gets here, which FindSceneProducer ensured on, so stop rather than corrupt memory.
+		// would leave dangling: UE::StateStream::Primitive::CreateSceneProxy builds none without an entity, so stop rather than corrupt memory.
 		checkf(StateStreamHandle.IsHandleValid(), TEXT("No state stream entity for the primitive %s, whose proxy its owner built"), *Primitive->GetName());
-
-		// Given in the tick that created the entity, before the scene info, which the renderer only reads once it consumes the creation.
-		UE::StateStream::Primitive::Private::SetPrimitiveProxy(Primitive, PrimitiveSceneProxy, WorldBounds);
 
 		// Create the primitive scene info.
 		FPrimitiveSceneInfo* PrimitiveSceneInfo = new FPrimitiveSceneInfo(Primitive, this);
 		PrimitiveSceneProxy->PrimitiveSceneInfo = PrimitiveSceneInfo;
 
-		// The values CreatePrimitiveEntity wrote: the renderer only sets the transform again if it changes before the primitive is added.
+		// The values the caller writes to the entity next: the renderer only sets the transform again if it changes before the primitive is added.
 		CreateCommands.Emplace(
 			PrimitiveSceneProxy,
 			RenderMatrix,
@@ -1131,6 +1113,13 @@ void FScene::RemovePrimitive(FPrimitiveSceneDesc* Primitive)
 	BatchRemovePrimitives(MakeArrayView(&Primitive, 1));
 }
 
+/** The entity of a primitive whose release reaches no stream, INDEX_NONE otherwise: released once the world's state stream subsystem
+ *  deinitialized, which no scene update will consume, so the remove command takes the primitive out (RemoveStreamlessPrimitive). */
+static int32 GetStreamlessIndex(const UE::StateStream::TStateStreamHandle<UE::StateStream::Primitive::FEntity>& EntityHandle)
+{
+	return EntityHandle.IsHandleValid() && !EntityHandle.GetStateStream() ? int32(EntityHandle.GetEntityIndex()) : INDEX_NONE;
+}
+
 template <class T>
 void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 {
@@ -1140,7 +1129,7 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 	{
 		FPrimitiveSceneProxy* PrimitiveSceneProxy;
 		FAttachmentCounter* AttachmentCounter;
-		/** The entity of a release that reached no stream, INDEX_NONE otherwise (UE::StateStream::Primitive::Private::ReleaseEntityHandle) */
+		/** See GetStreamlessIndex */
 		int32 StreamlessIndex;
 	};
 
@@ -1157,9 +1146,10 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 			Primitive->ReleaseSceneProxy();
 			Primitive->GetSceneData().ReleaseHitProxies();
 
-			// The renderer takes the primitive out when it consumes the release, after the command below destroyed its resources: the release and
-			// the command are made in the caller's write scope, which a scene update's seal and enqueue wait for (ENQUEUE_SCENE_UPDATE).
-			const int32 StreamlessIndex = UE::StateStream::Primitive::Private::ReleaseEntityHandle(Primitive->GetSceneData().GetStateStreamHandle());
+			// The renderer takes the primitive out when it consumes the release, after the command below destroyed its resources: the caller
+			// (UE::StateStream::Primitive::RemoveSceneProxy) releases the entity after this, in its write scope, which a scene update's seal and
+			// enqueue wait for (ENQUEUE_SCENE_UPDATE).
+			const int32 StreamlessIndex = GetStreamlessIndex(Primitive->GetSceneData().GetStateStreamHandle());
 			DestroyCommands.Add({ PrimitiveSceneProxy, Primitive->GetAttachmentCounter(), StreamlessIndex });
 		}
 	}
@@ -1198,9 +1188,9 @@ void FScene::BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives
 	BatchRemovePrimitivesInternal(InPrimitives);
 }
 
-void FScene::BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives)
+void FScene::BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives)
 {
-	// A released proxy, with the entity of a release that reached no stream (see BatchRemovePrimitivesInternal).
+	// A released proxy, with the entity of a release that reaches no stream (see GetStreamlessIndex).
 	struct FReleasedProxy
 	{
 		FPrimitiveSceneProxy* SceneProxy;
@@ -1208,11 +1198,11 @@ void FScene::BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives
 	};
 	TArray<FReleasedProxy, SceneRenderingAllocator> ReleasedProxies;
 	ReleasedProxies.Reserve(InPrimitives.Num());
-	for (FPrimitiveProxyRelease& Release : InPrimitives)
+	for (const FPrimitiveProxyRelease& Release : InPrimitives)
 	{
-		// Taken out of the scene when the renderer consumes the release (see BatchRemovePrimitivesInternal).
-		const int32 StreamlessIndex = UE::StateStream::Primitive::Private::ReleaseEntityHandle(Release.EntityHandle);
-		ReleasedProxies.Add({ Release.SceneProxy, StreamlessIndex });
+		// Taken out of the scene when the renderer consumes the release, which the caller (UE::StateStream::Primitive::ReleaseSceneProxies)
+		// makes after this (see BatchRemovePrimitivesInternal).
+		ReleasedProxies.Add({ Release.SceneProxy, GetStreamlessIndex(Release.EntityHandle) });
 	}
 
 	if (!ReleasedProxies.IsEmpty())
@@ -2788,6 +2778,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	FPrimitiveSceneExtension& PrimitiveExtension = GetExtension<FPrimitiveSceneExtension>();
 	PrimitiveExtension.UpdateScenePrimitives(GraphBuilder, SceneExtensionsUpdaters, SceneUpdateChangeSetStorage, DeletedPrimitiveSceneInfos);
 
+	// The primitive component walks below: each context carries the primitive's id in SceneDataId.
+	UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(this);
+	using FPrimitiveContext = UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>;
+
 	const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> &AddedPrimitiveSceneInfos = SceneUpdateChangeSetStorage.AddedPrimitiveSceneInfos;
 	FLevelCommandSceneExtension& LevelCommandExtension = GetExtension<FLevelCommandSceneExtension>();
 
@@ -2833,11 +2827,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	// The instance updates: the primitives whose instances the stream changed, then the GPUScene defrag relocations.
 	TArray<FPrimitiveInstanceUpdate, SceneRenderingAllocator> UpdatedInstances;
-	PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FInstanceBoundsComponent>(
-		[&UpdatedInstances](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FInstanceBoundsComponent& ComponentData)
+	if (RenderConsumer)
 	{
-		UpdatedInstances.Add({ .ScenePrimitiveId = ScenePrimitiveId, .WorldBounds = ComponentData.WorldBounds, .LocalBounds = ComponentData.LocalBounds });
-	});
+		RenderConsumer->ForeachDirtyComponents(
+			[&UpdatedInstances](const UE::StateStream::Primitive::FInstanceBoundsComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
+		{
+			UpdatedInstances.Add({ .ScenePrimitiveId = ConsumerContext.SceneDataId, .WorldBounds = ComponentData.WorldBounds, .LocalBounds = ComponentData.LocalBounds });
+		});
+	}
 	GPUScene.SelectInstanceDefragRelocations(UpdatedInstances);
 
 	// Perform instance releases before adds, such that allocator consolidation can happen only once.
@@ -2940,52 +2937,56 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 		auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
 
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FTransformComponent>(
-			[this, &GraphBuilder, &TransformsRW, &QueueAddToScene, &QueueAddStaticMeshes, &QueueFlushRuntimeVirtualTexture, &TransformUpdatedMask](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FTransformComponent& ComponentData)
+		if (RenderConsumer)
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveData.SceneInfos[ScenePrimitiveId];
-			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
-
-			const FBoxSphereBounds& WorldBounds = ComponentData.WorldBounds;
-			const FBoxSphereBounds& LocalBounds = ComponentData.LocalBounds;
-			const FMatrix& LocalToWorld = ComponentData.LocalToWorld;
-			const FVector& AttachmentRootPosition = ComponentData.AttachmentRootPosition;
-
-			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
-
-			// An added primitive already has this transform, and its streaming state with it (UpdateScenePrimitives set both before the add path
-			// queued it for the scene and its static meshes), and the runtime virtual textures flush every added primitive.
-			if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
+			RenderConsumer->ForeachDirtyComponents(
+				[this, &GraphBuilder, &TransformsRW, &QueueAddToScene, &QueueAddStaticMeshes, &QueueFlushRuntimeVirtualTexture, &TransformUpdatedMask](const UE::StateStream::Primitive::FTransformComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
 			{
-				return;
-			}
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveData.SceneInfos[ScenePrimitiveId];
+				FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
 
-			const bool bUpdateStaticDrawLists = !PrimitiveSceneProxy->StaticElementsAlwaysUseProxyPrimitiveUniformBuffer();
+				const FBoxSphereBounds& WorldBounds = ComponentData.WorldBounds;
+				const FBoxSphereBounds& LocalBounds = ComponentData.LocalBounds;
+				const FMatrix& LocalToWorld = ComponentData.LocalToWorld;
+				const FVector& AttachmentRootPosition = ComponentData.AttachmentRootPosition;
 
-			if (QueueAddToScene(ScenePrimitiveId))
-			{
-				if (bUpdateStaticDrawLists)
+				FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
+
+				// An added primitive already has this transform, and its streaming state with it (UpdateScenePrimitives set both before the add path
+				// queued it for the scene and its static meshes), and the runtime virtual textures flush every added primitive.
+				if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 				{
-					QueueAddStaticMeshes(PrimitiveSceneInfo);
+					return;
 				}
-			}
 
-			QueueFlushRuntimeVirtualTexture(ScenePrimitiveId);
+				const bool bUpdateStaticDrawLists = !PrimitiveSceneProxy->StaticElementsAlwaysUseProxyPrimitiveUniformBuffer();
 
-			// Update the primitive transform.
-			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
-			TransformsRW[ScenePrimitiveId] = LocalToWorld;
+				if (QueueAddToScene(ScenePrimitiveId))
+				{
+					if (bUpdateStaticDrawLists)
+					{
+						QueueAddStaticMeshes(PrimitiveSceneInfo);
+					}
+				}
 
-			FSimpleStreamableAssetManager::UpdateStreamingState(PrimitiveSceneProxy, LocalToWorld, WorldBounds);
-			if (TransformUpdatedMask.Num() > 0)
-			{
-				TransformUpdatedMask[ScenePrimitiveId.GetIndex()] = true;
-			}
+				QueueFlushRuntimeVirtualTexture(ScenePrimitiveId);
 
-			// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
-			// A queued rebuild still holds its old meshes here; RemoveStaleDrawState releases them before the build task.
-			check(!(bUpdateStaticDrawLists && GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes()[ScenePrimitiveId].Meshes.Num() > 0) || PrimitiveData.PendingAddStaticMeshes.IsDirty(ScenePrimitiveId));
-		});
+				// Update the primitive transform.
+				PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
+				TransformsRW[ScenePrimitiveId] = LocalToWorld;
+
+				FSimpleStreamableAssetManager::UpdateStreamingState(PrimitiveSceneProxy, LocalToWorld, WorldBounds);
+				if (TransformUpdatedMask.Num() > 0)
+				{
+					TransformUpdatedMask[ScenePrimitiveId.GetIndex()] = true;
+				}
+
+				// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
+				// A queued rebuild still holds its old meshes here; RemoveStaleDrawState releases them before the build task.
+				check(!(bUpdateStaticDrawLists && GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes()[ScenePrimitiveId].Meshes.Num() > 0) || PrimitiveData.PendingAddStaticMeshes.IsDirty(ScenePrimitiveId));
+			});
+		}
 	}
 
 
@@ -3087,13 +3088,16 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	// Mark the InstanceData dirty for the primitives given a GPU-Scene writer.
 	{
 		auto InstanceDataRW = PrimitiveData.InstanceData.GetWriteView();
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FInstanceComputeComponent>(
-			[&InstanceDataRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FInstanceComputeComponent&)
+		if (RenderConsumer)
 		{
-			// The compute update will produce GPU-side instance data changes, so we mark InstanceData dirty.
-			// The actual writers are executed during GPU-Scene update.
-			InstanceDataRW.MarkDirty(ScenePrimitiveId);
-		});
+			RenderConsumer->ForeachDirtyComponents(
+				[&InstanceDataRW](const UE::StateStream::Primitive::FInstanceComputeComponent&, const FPrimitiveContext& ConsumerContext)
+			{
+				// The compute update will produce GPU-side instance data changes, so we mark InstanceData dirty.
+				// The actual writers are executed during GPU-Scene update.
+				InstanceDataRW.MarkDirty(ConsumerContext.SceneDataId);
+			});
+		}
 	}
 
 	// Only QueueAddStaticMeshes writes this, lock to avoid unexpected writes later.
@@ -3113,12 +3117,15 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	{
 		auto CustomOcclusionBoundsSlacksRW = PrimitiveData.CustomOcclusionBoundsSlacks.GetWriteView();
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FOcclusionBoundsComponent>(
-			[&CustomOcclusionBoundsSlacksRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FOcclusionBoundsComponent& ComponentData)
+		if (RenderConsumer)
 		{
-			// TODO: remove when the slack is 0.0f
-			CustomOcclusionBoundsSlacksRW[ScenePrimitiveId] = ComponentData.OcclusionBoundsSlack;
-		});
+			RenderConsumer->ForeachDirtyComponents(
+				[&CustomOcclusionBoundsSlacksRW](const UE::StateStream::Primitive::FOcclusionBoundsComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
+			{
+				// TODO: remove when the slack is 0.0f
+				CustomOcclusionBoundsSlacksRW[ConsumerContext.SceneDataId] = ComponentData.OcclusionBoundsSlack;
+			});
+		}
 	}
 
 	LevelCommandExtension.OnPostSceneUpdate();
@@ -3137,30 +3144,38 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		// Applied before SceneExtensionsUpdaters.PostSceneUpdate so they observe the values through PrimitiveBounds dirty tracking.
 		auto PrimitiveBoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
 
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FDrawDistanceComponent>(
-			[this, &PrimitiveBoundsRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FDrawDistanceComponent& ComponentData)
+		if (RenderConsumer)
 		{
-			FPrimitiveSceneProxy* SceneProxy = PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
-			SceneProxy->SetDrawDistance_RenderThread(ComponentData.MinDrawDistance, ComponentData.MaxDrawDistance, ComponentData.VirtualTextureMaxDrawDistance);
+			RenderConsumer->ForeachDirtyComponents(
+				[this, &PrimitiveBoundsRW](const UE::StateStream::Primitive::FDrawDistanceComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
+			{
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				FPrimitiveSceneProxy* SceneProxy = PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
+				SceneProxy->SetDrawDistance_RenderThread(ComponentData.MinDrawDistance, ComponentData.MaxDrawDistance, ComponentData.VirtualTextureMaxDrawDistance);
 
-			FPrimitiveBounds& Bounds = PrimitiveBoundsRW[ScenePrimitiveId];
-			Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
-			Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
-			Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
-		});
+				FPrimitiveBounds& Bounds = PrimitiveBoundsRW[ScenePrimitiveId];
+				Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
+				Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
+				Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
+			});
+		}
 	}
 
 	{
 		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
 		auto UniformBufferDirtyRW = PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FInstanceCullDistanceComponent>(
-			[this, &GPUSceneDirtyRW, &UniformBufferDirtyRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FInstanceCullDistanceComponent& ComponentData)
+		if (RenderConsumer)
 		{
-			PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy->SetInstanceCullDistance_RenderThread(ComponentData.StartCullDistance, ComponentData.EndCullDistance);
+			RenderConsumer->ForeachDirtyComponents(
+				[this, &GPUSceneDirtyRW, &UniformBufferDirtyRW](const UE::StateStream::Primitive::FInstanceCullDistanceComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
+			{
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy->SetInstanceCullDistance_RenderThread(ComponentData.StartCullDistance, ComponentData.EndCullDistance);
 
-			GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
-			UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
-		});
+				GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
+				UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
+			});
+		}
 	}
 
 	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
@@ -3309,15 +3324,19 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		auto UniformBufferDirtyRW = PrimitiveData.PrimitivesNeedingUniformBufferUpdate.GetWriteView();
 		auto GPUSceneDirtyRW = PrimitiveData.GPUSceneDirty.GetWriteView();
-		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FCustomDataComponent>(
-			[this, &UniformBufferDirtyRW, &GPUSceneDirtyRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FCustomDataComponent& ComponentData)
+		if (RenderConsumer)
 		{
-			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
-			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
-			PrimitiveSceneProxy->CustomPrimitiveData = ComponentData.CustomPrimitiveData;
-			UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
-			GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
-		});
+			RenderConsumer->ForeachDirtyComponents(
+				[this, &UniformBufferDirtyRW, &GPUSceneDirtyRW](const UE::StateStream::Primitive::FCustomDataComponent& ComponentData, const FPrimitiveContext& ConsumerContext)
+			{
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
+				FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
+				PrimitiveSceneProxy->CustomPrimitiveData = ComponentData.CustomPrimitiveData;
+				UniformBufferDirtyRW.MarkDirty(ScenePrimitiveId);
+				GPUSceneDirtyRW.MarkDirty(ScenePrimitiveId);
+			});
+		}
 	}
 
 	FSkinningSceneExtension::FUpdater& SkinningUpdater = SceneExtensionsUpdaters.GetUpdater<FSkinningSceneExtension::FUpdater>();
@@ -3548,15 +3567,12 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_SCENE_UPDATE(FUpdateStaticMeshesForMaterials,UsedPrimitives)(
+	// Marks the primitives only: the next scene update recaches them, once it has taken in the creations and releases sealed before it (a mark
+	// on a primitive it removes is cleared with its id). No tick is sealed and no scene update runs here: a proxy build setting a missing
+	// material usage flag (FMaterialUpdateContext) gets here between its entity's creation and its add command, which share one tick.
+	ENQUEUE_RENDER_COMMAND(FUpdateStaticMeshesForMaterials)(
 	[UsedPrimitives = MoveTemp(UsedPrimitives), MaterialUpdateID](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		// Defer the caching until the next render tick, to make sure that all render components queued
-		// for re-creation are processed. Otherwise, we may end up caching mesh commands from stale data.
-		for (auto& SceneInfos: UsedPrimitives)
-		{
-			SceneInfos.Key->UpdateAllPrimitiveSceneInfos(RHICmdList);
-		}
 		for (auto& SceneInfos : UsedPrimitives)
 		{
 			TArray<FPrimitiveSceneInfo*>& SceneInfoArray = SceneInfos.Value;

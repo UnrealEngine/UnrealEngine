@@ -18,7 +18,7 @@
 IMPLEMENT_SCENE_EXTENSION(FLightSceneExtension);
 
 using FLightEntity = UE::StateStream::Light::FEntity;
-using FLightContext = UE::StateStream::TEntityConsumerContext<FLightEntity>;
+using FLightContext = UE::StateStream::TRenderConsumerContext<FLightEntity>;
 #if WITH_EDITOR
 using FInvisibleLightEntity = UE::StateStream::Light::FInvisibleEntity;
 using FInvisibleLightContext = UE::StateStream::TEntityConsumerContext<FInvisibleLightEntity>;
@@ -131,7 +131,7 @@ void FLightSceneExtension::ProcessRemovedLights(FLightIdArray& InOutRemovedLight
 	// A light created and deleted within one window was never bound: RemoveSceneLights frees its proxy.
 	Consumer->ForeachDeletedEntities([&](const FLightEntity&, const FLightContext& Context)
 	{
-		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		const SceneData::FLightId SceneLightId = Context.SceneDataId;
 		if (!SceneLightId.IsValid())
 		{
 			return;
@@ -237,7 +237,7 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 	FLightIdArray ResizedLightIds;
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FRadiusComponent& ComponentData, const FLightContext& Context)
 	{
-		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		const SceneData::FLightId SceneLightId = Context.SceneDataId;
 		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, SceneLightId)->Proxy;
 		check(Proxy->IsLocalLight());
 		static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateRadius(ComponentData.Radius);
@@ -249,7 +249,7 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FLocalComponent& ComponentData, const FLightContext& Context)
 	{
-		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy;
+		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy;
 		check(Proxy->IsLocalLight());
 		static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateClipRanges(ComponentData.ClipMin, ComponentData.ClipMax);
 	});
@@ -257,7 +257,7 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FTransformComponent& ComponentData, const FLightContext& Context)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_UpdateSceneLightTime);
-		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		const SceneData::FLightId SceneLightId = Context.SceneDataId;
 		FLightSceneInfo* LightSceneInfo = GetLightSceneInfo(PendingAddedLights, SceneLightId);
 		if (IsPendingAdd(SceneLightId))
 		{
@@ -292,7 +292,7 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FColorComponent& ComponentData, const FLightContext& Context)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_UpdateSceneLightTime);
-		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		const SceneData::FLightId SceneLightId = Context.SceneDataId;
 		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, SceneLightId)->Proxy;
 
 		// Mobile renderer:
@@ -321,13 +321,13 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FFunctionComponent& ComponentData, const FLightContext& Context)
 	{
-		GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy->LightFunctionMaterial = ComponentData.MaterialProxy;
+		GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy->LightFunctionMaterial = ComponentData.MaterialProxy;
 	});
 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FTransmissionComponent& ComponentData, const FLightContext& Context)
 	{
 		// A mobile shadow-casting light has no transmission; elsewhere it needs dynamic shadows and no static shadowing.
-		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy;
+		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy;
 		if (ComponentData.bCastShadows && IsMobilePlatform(Scene.GetShaderPlatform()))
 		{
 			Proxy->bTransmission = false;
@@ -340,14 +340,14 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FSelectionComponent& ComponentData, const FLightContext& Context)
 	{
-		GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy->SetSelected(ComponentData.bIsSelected);
+		GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy->SetSelected(ComponentData.bIsSelected);
 	});
 
 	// Only directional lights publish these two. A live directional light takes these five fields and its sun disk colour scale;
 	// the rest of both components is read at construction.
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FDirectionalComponent& ComponentData, const FLightContext& Context)
 	{
-		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy;
+		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy;
 		check(Proxy->GetLightType() == LightType_Directional);
 		FDirectionalLightSceneProxy* DirectionalProxy = static_cast<FDirectionalLightSceneProxy*>(Proxy);
 		DirectionalProxy->bEnableLightShaftOcclusion = ComponentData.bEnableLightShaftOcclusion;
@@ -359,13 +359,13 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 
 	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FAtmosphereComponent& ComponentData, const FLightContext& Context)
 	{
-		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Consumer->GetSceneDataId(Context))->Proxy;
+		FLightSceneProxy* Proxy = GetLightSceneInfo(PendingAddedLights, Context.SceneDataId)->Proxy;
 		check(Proxy->GetLightType() == LightType_Directional);
 		static_cast<FDirectionalLightSceneProxy*>(Proxy)->SetAtmosphereSunDiskColorScale(ComponentData.AtmosphereSunDiskColorScale);
 	});
 
 	// Before the adds below, so a new stationary light is added with its depth map uploaded.
-	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FStaticShadowDepthMapComponent& ComponentData, const FLightContext& Context)
+	Consumer->ForeachDirtyComponents([&](const UE::StateStream::Light::FStaticShadowDepthMapComponent& ComponentData, const FLightContext&)
 	{
 		UE::SceneExtension::Light::Private::ApplyStaticShadowDepthMap(RHICmdList, ComponentData);
 	});
@@ -374,7 +374,7 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 	auto GPUSceneDirtyRW = LightSceneData.GPUSceneDirty.GetWriteView();
 	Consumer->ForeachDirtyEntities([&](const FLightEntity&, const FLightContext& Context)
 	{
-		GPUSceneDirtyRW.MarkDirty(Consumer->GetSceneDataId(Context));
+		GPUSceneDirtyRW.MarkDirty(Context.SceneDataId);
 	});
 }
 

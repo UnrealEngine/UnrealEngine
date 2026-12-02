@@ -145,6 +145,25 @@ public:
 		return bHandleAccessDisabled.load(std::memory_order_acquire);
 	}
 
+	/** True while a consumer reads the stream or holds a reservation on it: an entity created without one would never be read
+	 *  nor freed (the stream outlives a consumer that let go of it). Any thread. */
+	bool HasSubscriptions() const
+	{
+		return NumSubscriptions.load(std::memory_order_acquire) > 0;
+	}
+
+	/** Counts a consumer's subscription or reservation, as it starts (see HasSubscriptions). The manager's, under the lane's consumer lock. */
+	void AddSubscription()
+	{
+		NumSubscriptions.fetch_add(1, std::memory_order_release);
+	}
+
+	/** Counts a subscription out, once it holds neither a consumer nor a reservation. The manager's, under the lane's consumer lock. */
+	void RemoveSubscription()
+	{
+		NumSubscriptions.fetch_sub(1, std::memory_order_release);
+	}
+
 	/** Get the state stream id */
 	virtual uint32 GetStreamId() = 0;
 
@@ -220,6 +239,9 @@ private:
 	std::atomic<int32> NumReferences = 1;
 
 	std::atomic<bool> bHandleAccessDisabled = false;
+
+	/** The lane's subscriptions to this stream, each holding a consumer or a reservation (see HasSubscriptions) */
+	std::atomic<int32> NumSubscriptions = 0;
 };
 
 }

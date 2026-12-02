@@ -11,7 +11,7 @@
 IMPLEMENT_SCENE_EXTENSION(FSkyLightSceneExtension);
 
 using FSkyLightEntity = UE::StateStream::SkyLight::FEntity;
-using FSkyLightContext = UE::StateStream::TEntityConsumerContext<FSkyLightEntity>;
+using FSkyLightContext = UE::StateStream::TRenderConsumerContext<FSkyLightEntity>;
 
 FSkyLightSceneExtension::~FSkyLightSceneExtension()
 {
@@ -67,7 +67,7 @@ void FSkyLightSceneExtension::RemoveSceneSkyLights(UE::StateStream::FRenderState
 {
 	Consumer.ForeachDeletedEntities([this, &Consumer, &bRemoved](const FSkyLightEntity&, const FSkyLightContext& Context)
 	{
-		const int32 SkyLightId = Consumer.GetSceneDataId(Context);
+		const int32 SkyLightId = Context.SceneDataId;
 		// Never added (created and deleted within one window): the created walk below deletes its proxy.
 		if (SkyLightId == INDEX_NONE)
 		{
@@ -119,38 +119,38 @@ bool FSkyLightSceneExtension::AddSceneSkyLights(UE::StateStream::FRenderStateStr
 void FSkyLightSceneExtension::TransferStateStream(UE::StateStream::FRenderStateStreamConsumer& Consumer)
 {
 	// Dirty walks only report bound entities.
-	Consumer.ForeachDirtyComponents([this, &Consumer](const UE::StateStream::SkyLight::FColorComponent& ComponentData, const FSkyLightContext& Context)
+	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FColorComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Consumer.GetSceneDataId(Context)].Proxy;
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
 		Proxy->LightColor = ComponentData.LightColor;
 		Proxy->IndirectLightingIntensity = ComponentData.IndirectLightingIntensity;
 		Proxy->VolumetricScatteringIntensity = ComponentData.VolumetricScatteringIntensity;
 		Proxy->LowerHemisphereColor = ComponentData.LowerHemisphereColor;
 	});
 
-	Consumer.ForeachDirtyComponents([this, &Consumer](const UE::StateStream::SkyLight::FOcclusionComponent& ComponentData, const FSkyLightContext& Context)
+	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FOcclusionComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Consumer.GetSceneDataId(Context)].Proxy;
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
 		Proxy->Contrast = ComponentData.Contrast;
 		Proxy->OcclusionExponent = ComponentData.OcclusionExponent;
 		Proxy->MinOcclusion = ComponentData.MinOcclusion;
 		Proxy->OcclusionTint = ComponentData.OcclusionTint;
 	});
 
-	Consumer.ForeachDirtyComponents([this, &Consumer](const UE::StateStream::SkyLight::FTransformComponent& ComponentData, const FSkyLightContext& Context)
+	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FTransformComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		SkyLights[Consumer.GetSceneDataId(Context)].Proxy->CapturePosition = ComponentData.CapturePosition;
+		SkyLights[Context.SceneDataId].Proxy->CapturePosition = ComponentData.CapturePosition;
 	});
 
-	Consumer.ForeachDirtyComponents([this, &Consumer](const UE::StateStream::SkyLight::FBlendComponent& ComponentData, const FSkyLightContext& Context)
+	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FBlendComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		SkyLights[Consumer.GetSceneDataId(Context)].Proxy->Initialize(ComponentData.BlendFraction);
+		SkyLights[Context.SceneDataId].Proxy->Initialize(ComponentData.BlendFraction);
 	});
 
 #if WITH_EDITOR
-	Consumer.ForeachDirtyComponents([this, &Consumer](const UE::StateStream::SkyLight::FEditorStatusComponent& ComponentData, const FSkyLightContext& Context)
+	Consumer.ForeachDirtyComponents([this](const UE::StateStream::SkyLight::FEditorStatusComponent& ComponentData, const FSkyLightContext& Context)
 	{
-		FSkyLightSceneProxy* Proxy = SkyLights[Consumer.GetSceneDataId(Context)].Proxy;
+		FSkyLightSceneProxy* Proxy = SkyLights[Context.SceneDataId].Proxy;
 		Proxy->SecondsToNextIncompleteCapture = ComponentData.SecondsToNextIncompleteCapture;
 		Proxy->bCubemapSkyLightWaitingForCubeMapTexture = ComponentData.bCubemapSkyLightWaitingForCubeMapTexture;
 		Proxy->bCaptureSkyLightWaitingForShaders = ComponentData.bCaptureSkyLightWaitingForShaders;

@@ -2645,7 +2645,7 @@ void UStaticMeshComponent::SetDistanceFieldSelfShadowBias(float NewValue)
 		});
 
 		// Queue an update to GPU data
-		UE::StateStream::Primitive::UpdatePrimitiveDistanceFieldSceneData(GetSceneData());
+		GetSceneData().GetStateStreamHandle().TriggerTagData<UE::StateStream::Primitive::FDistanceFieldTag>();
 	}
 }
 

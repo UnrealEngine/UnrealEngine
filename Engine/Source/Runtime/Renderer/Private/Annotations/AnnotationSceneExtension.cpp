@@ -8,6 +8,7 @@
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
+#include "StateStream/StateStreamRenderInterface.h"
 #include "StateStream/StateStreamSceneExtension.h"
 #include "TextureResource.h"
 
@@ -25,9 +26,9 @@ namespace UE::StateStream::Annotation
 		using FComponent = typename ArrayType::FData;
 
 		auto WriteView = Array.GetWriteView();
-		Consumer.ForeachDirtyComponents([&Consumer, &WriteView](const FComponent& Component, const TEntityConsumerContext<FAnnotationEntity>& Context)
+		Consumer.ForeachDirtyComponents([&WriteView](const FComponent& Component, const TRenderConsumerContext<FAnnotationEntity>& Context)
 		{
-			WriteView[Consumer.GetSceneDataId(Context)] = Component;
+			WriteView[Context.SceneDataId] = Component;
 		});
 	}
 }
@@ -145,11 +146,12 @@ static bool IsWithinDrawDistance(const FViewInfo& View, const SceneData::Annotat
 static FLinearColor GetSpriteColor(
 	const FViewInfo& View,
 	const SceneData::Annotation::FSprite& Sprite,
-	const SceneData::Annotation::FEditorState* EditorState)
+	const SceneData::Annotation::FEditorState* EditorState,
+	const SceneData::Annotation::FHoverState* HoverState)
 {
 	const bool bSelected = EditorState && EditorState->bSelected;
 	const bool bIndividuallySelected = EditorState && EditorState->bIndividuallySelected;
-	const bool bHovered = EditorState && EditorState->bHovered;
+	const bool bHovered = HoverState && HoverState->bHovered;
 #if WITH_EDITOR
 	const bool bSubdued = View.bHasSelectedComponents && !bIndividuallySelected;
 #else
@@ -188,6 +190,7 @@ FAnnotationSceneExtension::FAnnotationSceneExtension(FScene& InScene)
 	, Transforms(AnnotationData)
 	, Visibilities(AnnotationData)
 	, EditorStates(AnnotationData)
+	, HoverStates(AnnotationData)
 	, Owners(AnnotationData)
 	, Sprites(AnnotationData)
 {
@@ -219,7 +222,7 @@ void FAnnotationSceneExtension::InitExtension(FScene& InScene)
 	if (StateStreamExtension)
 	{
 		StateStreamExtension->AddStateStreams<UE::StateStream::Annotation::FAnnotationEntity>();
-		StateStreamConsumer = StateStreamExtension->GetStateStreamConsumer();
+		StateStreamConsumer = UE::StateStream::GetRenderConsumer(&InScene);
 	}
 }
 
@@ -259,10 +262,10 @@ void FAnnotationSceneExtension::UpdateEntities()
 	FRenderStateStreamConsumer& Consumer = *StateStreamConsumer;
 
 	AnnotationData.BeginPreUpdate();
-	Consumer.ForeachDeletedEntities([this, &Consumer](const FAnnotationEntity&, const TEntityConsumerContext<FAnnotationEntity>& Context)
+	Consumer.ForeachDeletedEntities([this, &Consumer](const FAnnotationEntity&, const TRenderConsumerContext<FAnnotationEntity>& Context)
 	{
 		// Created and deleted within one window: never bound (the created walk skips it too).
-		const SceneData::FAnnotationId AnnotationId = Consumer.GetSceneDataId(Context);
+		const SceneData::FAnnotationId AnnotationId = Context.SceneDataId;
 		if (AnnotationId.IsValid())
 		{
 			AnnotationData.DirtyState.MarkDeleted(AnnotationId);
@@ -297,6 +300,7 @@ void FAnnotationSceneExtension::UpdateEntities()
 		.Write(Transforms)
 		.Write(Visibilities)
 		.Write(EditorStates)
+		.Write(HoverStates)
 		.Write(Owners)
 		.Write(Sprites);
 
@@ -308,6 +312,7 @@ void FAnnotationSceneExtension::UpdateEntities()
 		MirrorDirtyComponents(Consumer, Transforms);
 		MirrorDirtyComponents(Consumer, Visibilities);
 		MirrorDirtyComponents(Consumer, EditorStates);
+		MirrorDirtyComponents(Consumer, HoverStates);
 		MirrorDirtyComponents(Consumer, Owners);
 		MirrorDirtyComponents(Consumer, Sprites);
 	});
@@ -341,6 +346,7 @@ void FAnnotationSceneExtensionRenderer::PreRender(FRDGBuilder& GraphBuilder)
 			.Read(SceneExtension.Transforms)
 			.Read(SceneExtension.Visibilities)
 			.Read(SceneExtension.EditorStates)
+			.Read(SceneExtension.HoverStates)
 			.Read(SceneExtension.Owners);
 
 		Entry.BuildTask = SceneData::AddProcessingTask(Params, [this, &View, Elements = Entry.Elements]
@@ -417,6 +423,7 @@ void FAnnotationSceneExtensionRenderer::BuildSprites(const FViewInfo& View, FSim
 	const auto TransformView = SceneExtension.Transforms.GetReadView();
 	const auto VisibilityView = SceneExtension.Visibilities.GetReadView();
 	const auto EditorStateView = SceneExtension.EditorStates.GetReadView();
+	const auto HoverStateView = SceneExtension.HoverStates.GetReadView();
 	const auto OwnerView = SceneExtension.Owners.GetReadView();
 
 	const auto SpriteFilter = AnnotationData.MakeFilter().All(SceneExtension.Sprites);
@@ -475,7 +482,7 @@ void FAnnotationSceneExtensionRenderer::BuildSprites(const FViewInfo& View, FSim
 			SizeX,
 			SizeY,
 			TextureResource,
-			GetSpriteColor(View, Sprite, EditorState),
+			GetSpriteColor(View, Sprite, EditorState, HoverStateView.Contains(AnnotationId) ? &HoverStateView[AnnotationId] : nullptr),
 			Visibility.bDepthTest ? SDPG_World : SDPG_Foreground,
 			Sprite.UV.X,
 			UL,

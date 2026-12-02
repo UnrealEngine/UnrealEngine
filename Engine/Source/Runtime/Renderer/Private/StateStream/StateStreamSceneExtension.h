@@ -7,10 +7,20 @@
 #include "RenderStateStreamConsumer.h"
 #include "StateStream/StateStreamGameInterface.h"
 
+class FScene;
+
+namespace UE::StateStream
+{
+	inline FRenderStateStreamConsumer* GetRenderConsumer(FScene* Scene);
+}
+
 /** State stream scene extension to manage the scene updates */
 class FStateStreamSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FStateStreamSceneExtension);
+
+	/** The one accessor of the scene's consumer (StateStreamRenderInterface.h) */
+	friend UE::StateStream::FRenderStateStreamConsumer* UE::StateStream::GetRenderConsumer(FScene* Scene);
 
 public:
 	explicit FStateStreamSceneExtension(FScene& InScene);
@@ -37,13 +47,6 @@ public:
 	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> GetStreamManager() const
 	{
 		return StateStreamManager;
-	}
-
-	/** Consumer reading the streams this scene subscribed to, or null if the scene never resolved a manager.
-	 *  This is what every state stream query goes through, and it owns the entity <-> scene data binding. */
-	UE::StateStream::FRenderStateStreamConsumer* GetStateStreamConsumer() const
-	{
-		return StateStreamConsumer.Get();
 	}
 
 	/** Subscribe this scene to streams, for any scene extension reading them. Call on the game thread from
@@ -109,7 +112,7 @@ private:
 	/** Shared state stream manager in between world/scene */
 	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> StateStreamManager = nullptr;
 
-	/** Reads the streams this scene renders. Declared after StateStreamManager so it is destroyed first,
-	 *  while the manager it unsubscribes from is still alive. */
+	/** Reads the streams this scene renders, and owns the entity -> scene data binding (GetRenderConsumer). Declared after
+	 *  StateStreamManager so it is destroyed first, while the manager it unsubscribes from is still alive. */
 	TUniquePtr<UE::StateStream::FRenderStateStreamConsumer> StateStreamConsumer;
 };

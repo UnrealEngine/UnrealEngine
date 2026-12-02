@@ -17,7 +17,7 @@
 IMPLEMENT_SCENE_EXTENSION(FPrimitiveSceneExtension);
 
 using FPrimitiveEntity = UE::StateStream::Primitive::FEntity;
-using FPrimitiveContext = UE::StateStream::TEntityConsumerContext<FPrimitiveEntity>;
+using FPrimitiveContext = UE::StateStream::TRenderConsumerContext<FPrimitiveEntity>;
 using FPrimitiveProxyComponent = UE::StateStream::Primitive::FProxyComponent;
 using FPrimitiveTransformComponent = UE::StateStream::Primitive::FTransformComponent;
 
@@ -110,7 +110,7 @@ void FPrimitiveSceneExtension::ProcessRemovedPrimitives(FSceneUpdateChangeSetSto
 	// released (the walk below).
 	RenderConsumer->ForeachDeletedEntities([&](const FPrimitiveEntity&, const FPrimitiveContext& ConsumerContext)
 	{
-		const SceneData::FPrimitiveId ScenePrimitiveId = RenderConsumer->GetSceneDataId(ConsumerContext);
+		const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
 		if (ScenePrimitiveId.IsValid())
 		{
 			RemoveScenePrimitive(ScenePrimitiveId, ConsumerContext.EntityIndex);
@@ -271,10 +271,10 @@ void FPrimitiveSceneExtension::SnapTaggedTransforms()
 
 	// The tags of the ticks the frame blends toward, on every frame of the blend: those ticks share the interpolated tick's time, so the
 	// snap shows the tagged write. A tag from a tick the frame shows as written is not seen, nor a later blend snapped for it.
-	const auto SnapTaggedEntity = [RenderConsumer](const int32 EntityIndex)
+	const auto SnapTaggedEntity = [RenderConsumer](const FPrimitiveEntity&, const FPrimitiveContext& ConsumerContext)
 	{
-		RenderConsumer->SnapComponentData<FPrimitiveEntity, FPrimitiveTransformComponent>(EntityIndex);
+		RenderConsumer->SnapComponentData<FPrimitiveEntity, FPrimitiveTransformComponent>(ConsumerContext.EntityIndex);
 	};
-	RenderConsumer->ForeachBlendTaggedEntities<FPrimitiveEntity, UE::StateStream::Primitive::FTeleportTag>(SnapTaggedEntity);
-	RenderConsumer->ForeachBlendTaggedEntities<FPrimitiveEntity, UE::StateStream::Primitive::FSnapTransformTag>(SnapTaggedEntity);
+	RenderConsumer->ForeachTaggedEntities<UE::StateStream::Primitive::FTeleportTag>(SnapTaggedEntity, UE::StateStream::ETagWindow::Blended);
+	RenderConsumer->ForeachTaggedEntities<UE::StateStream::Primitive::FSnapTransformTag>(SnapTaggedEntity, UE::StateStream::ETagWindow::Blended);
 }

@@ -130,14 +130,6 @@ namespace UE::StateStream
 		 *  frame only. */
 		UE_API void RequestInterpolationTime(StateStreamTime Time);
 
-		/** Old name of RequestInterpolationTime, with its contract: one frame only, consumer thread, before the frame
-		 *  opens. Unlike the old function, the time no longer persists until the next delivery. Kept until the
-		 *  remaining callers move over. */
-		void SetInterpolationTime(StateStreamTime Time)
-		{
-			RequestInterpolationTime(Time);
-		}
-
 		/** The open frame's interpolation time. Between frames, the time the next frame would open with: the
 		 *  requested time if any, else the published target. Consumer thread: a request or a frame opening changes it
 		 *  unsynchronized. */
@@ -211,26 +203,6 @@ namespace UE::StateStream
 		 *  after its interpolation. */
 		template<typename EntityType, typename ComponentType>
 		uint32 SnapComponentData(const int32 EntityIndex, const uint32 SnapTickIndex = 0);
-
-		/** Function(int32 EntityIndex) for each trigger of TagType in the ticks this frame blends toward: see
-		 *  TEntityConsumerProxy::QueryBlendTaggedEntities. Inside the frame, after its interpolation. */
-		template<typename EntityType, typename TagType, typename FunctionType>
-		void ForeachBlendTaggedEntities(const FunctionType& Function) const;
-
-		/** Function(const TEntityConsumerContext<EntityType>& Context, const ComponentType& Value) for each write of the component in the
-		 *  ticks this frame took in, in tick order, created and deleted entities included: see TEntityConsumerProxy::ForeachComponentWrites.
-		 *  Not gated by the consumer's query validity: the context says which writes the caller takes. Inside the frame. */
-		template<typename EntityType, typename ComponentType, typename FunctionType>
-		void ForeachComponentWrites(const FunctionType& Function) const;
-
-		/** The first tick this frame takes in, to show as written or to blend toward (TEntityConsumerProxy::GetOldestFrameTick), 0 without
-		 *  the stream */
-		template<typename EntityType>
-		uint32 GetOldestFrameTick() const;
-
-		/** The newest tick published to the consumer (TEntityConsumerProxy::GetPublishedTickIndex), 0 without the stream */
-		template<typename EntityType>
-		uint32 GetPublishedTickIndex() const;
 
 		/** The consumer side created the entity's data by a command: checked against the next frame window, and visited by its readers
 		 *  (ForeachCreatedCommands). Consumer thread, between frames. */
@@ -391,8 +363,20 @@ namespace UE::StateStream
 		}
 	};
 
+	/** Which frames ForeachTaggedEntities visits a trigger on */
+	enum class ETagWindow : uint8
+	{
+		/** The frame its tick enters the window, once */
+		Taken,
+
+		/** Every frame that blends toward its tick, after the lerp start: those ticks share the interpolated tick's time, so a snap on each
+		 *  of them shows the tagged write (see TEntityConsumerProxy::QueryBlendTaggedEntities). None once the tick shows as written. */
+		Blended
+	};
+
 	/** Entity walks, mixed in next to FStateStreamConsumer (class FMyConsumer : public FStateStreamConsumer,
-	 *  public TEntityConsumerQueries<FMyConsumer>) so each walk can ask the concrete consumer's IsQueryValid. */
+	 *  public TEntityConsumerQueries<FMyConsumer>) so each walk can ask the concrete consumer's IsQueryValid. The context type is the
+	 *  callable's second parameter: TEntityConsumerContext, or a type derived from it that the consumer's MakeContext fills. */
 	template<typename DerivedConsumer>
 	class TEntityConsumerQueries
 	{
@@ -431,10 +415,11 @@ namespace UE::StateStream
 		template<typename FilterType, typename FunctionType>
 		void ForeachFilteredComponents(const FilterType& Filter, const FunctionType& Function) const;
 
-		/** Entities that had TagType triggered this window - observed exactly once.
+		/** Entities that had TagType triggered, on the frames TagWindow picks. Taken: each trigger once, gated as a dirty entity. Blended:
+		 *  an entity tagged twice is visited twice, on frames it may not be dirty, and ungated: a snap must reach an entity not bound yet.
 		 *  Callable: (const EntityType&, const TEntityConsumerContext<EntityType>&) */
 		template<typename TagType, typename FunctionType>
-		void ForeachTaggedEntities(const FunctionType& Function) const;
+		void ForeachTaggedEntities(const FunctionType& Function, const ETagWindow TagWindow = ETagWindow::Taken) const;
 
 		/** Whether a walk visits this entity. Hidden by a consumer that binds entities to its own data;
 		 *  DataState is what tells it which side of that binding the walk is for. */
@@ -442,6 +427,13 @@ namespace UE::StateStream
 		bool IsQueryValid(const TEntityConsumerContext<EntityType>&, const EFilterDataState) const
 		{
 			return true;
+		}
+
+		/** The context a walk hands its callable. Hidden by a consumer whose context type carries its own data. */
+		template<typename ContextType>
+		ContextType MakeContext(const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty) const
+		{
+			return ContextType(EntityIndex, bIsCreated, bIsDeleted, bIsDirty);
 		}
 
 	private:
@@ -539,7 +531,7 @@ namespace UE::StateStream
 		ConsumerProxy.QueryEntityBits(*Bits, [this, &Function, &ConsumerProxy, DataState](const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted,
 			const bool bIsDirty)
 		{
-			const ContextType Context(EntityIndex, bIsCreated, bIsDeleted, bIsDirty);
+			const ContextType Context = Self().template MakeContext<ContextType>(EntityIndex, bIsCreated, bIsDeleted, bIsDirty);
 			if (Self().IsQueryValid(Context, DataState))
 			{
 				Function(ConsumerProxy.GetEntityData(EntityIndex), Context);
@@ -565,7 +557,7 @@ namespace UE::StateStream
 				const bool bIsDirty)
 			{
 				// A component walk never visits a deleted entity
-				const ContextType Context(EntityIndex, bIsCreated, false /*bIsDeleted*/, bIsDirty);
+				const ContextType Context = Self().template MakeContext<ContextType>(EntityIndex, bIsCreated, false /*bIsDeleted*/, bIsDirty);
 				if (Self().IsQueryValid(Context, DataState))
 				{
 					Function(ComponentData, Context);
@@ -598,7 +590,7 @@ namespace UE::StateStream
 			ConsumerProxy.QueryFilteredEntities(Filter,
 				[this, &Function](const TComponentIterator<EntityType>& Iterator, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty)
 				{
-					const ContextType Context(Iterator.GetEntityIndex(), bIsCreated, bIsDeleted, bIsDirty);
+					const ContextType Context = Self().template MakeContext<ContextType>(Iterator.GetEntityIndex(), bIsCreated, bIsDeleted, bIsDirty);
 					if (Self().IsQueryValid(Context, DataState))
 					{
 						Function(Iterator, Context);
@@ -609,14 +601,32 @@ namespace UE::StateStream
 
 	template<typename DerivedConsumer>
 	template<typename TagType, typename FunctionType>
-	void TEntityConsumerQueries<DerivedConsumer>::ForeachTaggedEntities(const FunctionType& Function) const
+	void TEntityConsumerQueries<DerivedConsumer>::ForeachTaggedEntities(const FunctionType& Function, const ETagWindow TagWindow) const
 	{
-		// A trigger is a write, so a tagged entity is by definition dirty this window
-		using EntityType = typename Private::TSecondArgOf<FunctionType>::FEntityType;
-		ForeachEntityBits(Function, EFilterDataState::Dirty, [](const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy)
+		using ContextType = Private::TSecondArgOf<FunctionType>;
+		using EntityType = typename ContextType::FEntityType;
+		if (TagWindow == ETagWindow::Taken)
 		{
-			return ConsumerProxy.GetEntityTagPtr(Private::GetTagTypeId<EntityType, TagType>());
-		});
+			// A trigger is a write, so a tagged entity is by definition dirty this window
+			ForeachEntityBits(Function, EFilterDataState::Dirty, [](const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy)
+			{
+				return ConsumerProxy.GetEntityTagPtr(Private::GetTagTypeId<EntityType, TagType>());
+			});
+			return;
+		}
+
+		const FScopedConsumerTiming Timing(Self().GetConsumerTypeId(), EConsumerTimingStep::Query);
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = Self().template FindConsumerProxy<EntityType>())
+		{
+			ConsumerProxy->template QueryBlendTaggedEntities<TagType>([this, &Function, ConsumerProxy](const int32 EntityIndex)
+			{
+				const ContextType Context = Self().template MakeContext<ContextType>(EntityIndex,
+					ConsumerProxy->HasEntityTag(Private::EEntityTagType::Created, EntityIndex),
+					ConsumerProxy->HasEntityTag(Private::EEntityTagType::Deleted, EntityIndex),
+					ConsumerProxy->HasEntityTag(Private::EEntityTagType::Dirty, EntityIndex));
+				Function(ConsumerProxy->GetEntityData(EntityIndex), Context);
+			});
+		}
 	}
 
 	template<typename EntityType, typename ComponentType>
@@ -708,42 +718,6 @@ namespace UE::StateStream
 	{
 		Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy ? ConsumerProxy->template SnapComponentData<ComponentType>(EntityIndex, SnapTickIndex) : 0;
-	}
-
-	template<typename EntityType>
-	uint32 FStateStreamConsumer::GetOldestFrameTick() const
-	{
-		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy ? ConsumerProxy->GetOldestFrameTick() : 0;
-	}
-
-	template<typename EntityType>
-	uint32 FStateStreamConsumer::GetPublishedTickIndex() const
-	{
-		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy ? ConsumerProxy->GetPublishedTickIndex() : 0;
-	}
-
-	template<typename EntityType, typename TagType, typename FunctionType>
-	void FStateStreamConsumer::ForeachBlendTaggedEntities(const FunctionType& Function) const
-	{
-		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
-		{
-			ConsumerProxy->template QueryBlendTaggedEntities<TagType>(Function);
-		}
-	}
-
-	template<typename EntityType, typename ComponentType, typename FunctionType>
-	void FStateStreamConsumer::ForeachComponentWrites(const FunctionType& Function) const
-	{
-		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
-		{
-			ConsumerProxy->template ForeachComponentWrites<ComponentType>([&Function](const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted,
-				const bool bIsDirty, const ComponentType& Value)
-			{
-				Function(TEntityConsumerContext<EntityType>(EntityIndex, bIsCreated, bIsDeleted, bIsDirty), Value);
-			});
-		}
 	}
 
 	template<typename EntityType>

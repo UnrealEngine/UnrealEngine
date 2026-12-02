@@ -17,6 +17,7 @@
 #include "GameFramework/PrimitiveComponentUtilities.h"
 #include "SpriteSceneProxyDesc.h"
 #include "StateStream/Annotation/AnnotationComponents.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BillboardComponent)
@@ -338,21 +339,6 @@ namespace UE::BillboardAnnotation
 		return IsEnabled();
 	}
 
-	/**
-	 * Writes the annotation's component while the billboard renders as an annotation, and returns whether it does. False means the
-	 * proxy path, which the caller updates. A missing entity still counts as the annotation path, see UsesAnnotation.
-	 */
-	template<typename FunctionType>
-	static bool ModifyComponentData(const FAnnotationHandle& Handle, const FunctionType& ModifyFunction)
-	{
-		if (!UsesAnnotation())
-		{
-			return false;
-		}
-		Handle.ModifyComponentData(ModifyFunction);
-		return true;
-	}
-
 	/** A quarter world unit per texel at unit scale, as the legacy sprite proxy draws, times the owner's and the editor's scales. */
 	static float GetBillboardSpriteScale(const UBillboardComponent& Billboard)
 	{
@@ -438,6 +424,23 @@ namespace UE::BillboardAnnotation
 		return EditorState;
 	}
 
+	/**
+	 * Rebuilds the annotation's sprite from the billboard while the billboard renders as an annotation, and returns whether it does. False
+	 * means the proxy path, which the caller updates. A missing entity still counts as the annotation path, see UsesAnnotation.
+	 */
+	static bool UpdateBillboardSprite(const FAnnotationHandle& Handle, const UBillboardComponent& Billboard)
+	{
+		if (!UsesAnnotation())
+		{
+			return false;
+		}
+		if (Handle.IsHandleValid())
+		{
+			Handle.SetComponentData(MakeBillboardSprite(Billboard));
+		}
+		return true;
+	}
+
 	static FOwnerComponent MakeBillboardOwner(const UBillboardComponent& Billboard, const FHitProxyId HitProxyId)
 	{
 		FOwnerComponent OwnerComponent;
@@ -473,7 +476,11 @@ FPrimitiveSceneProxy* UBillboardComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	CreateEntity(AnnotationHandle, GetWorld());
+	if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
+	{
+		GameProducer->CreateEntityData(AnnotationHandle, FAnnotationEntity(), UE::StateStream::GetClassTypeId(GetClass()),
+			UE::StateStream::GetEntityMobility(Mobility));
+	}
 	if (!AnnotationHandle.IsHandleValid())
 	{
 		return nullptr;
@@ -529,41 +536,39 @@ void UBillboardComponent::DestroyRenderState_Concurrent()
 
 void UBillboardComponent::PushSelectionToProxy()
 {
-	const bool bIndividuallySelected = IsComponentIndividuallySelected();
-	const bool bSelected = ShouldRenderSelected() || bIndividuallySelected;
-	AnnotationHandle.ModifyComponentData([bSelected, bIndividuallySelected](UE::StateStream::Annotation::FEditorStateComponent& EditorState)
+	if (AnnotationHandle.IsHandleValid())
 	{
-		EditorState.bSelected = bSelected;
-		EditorState.bIndividuallySelected = bIndividuallySelected;
-	});
+		AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardEditorState(*this));
+	}
 	Super::PushSelectionToProxy();
 }
 
 void UBillboardComponent::PushHoveredToProxy(const bool bInHovered)
 {
-	AnnotationHandle.ModifyComponentData([bInHovered](UE::StateStream::Annotation::FEditorStateComponent& EditorState)
-	{
-		EditorState.bHovered = bInHovered;
-	});
+	AnnotationHandle.SetComponentData(UE::StateStream::Annotation::FHoverStateComponent{ .bHovered = bInHovered });
 	Super::PushHoveredToProxy(bInHovered);
 }
 
 void UBillboardComponent::PushEditorVisibilityToProxy(const uint64 InVisibility)
 {
-	AnnotationHandle.ModifyComponentData([InVisibility](UE::StateStream::Annotation::FVisibilityComponent& Visibility)
+	if (AnnotationHandle.IsHandleValid())
 	{
+		UE::StateStream::Annotation::FVisibilityComponent Visibility = UE::BillboardAnnotation::MakeBillboardVisibility(*this);
 		Visibility.HiddenEditorViews = InVisibility;
-	});
+		AnnotationHandle.SetComponentData(MoveTemp(Visibility));
+	}
 	Super::PushEditorVisibilityToProxy(InVisibility);
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 void UBillboardComponent::PushPrimitiveColorToProxy(const FLinearColor& InPrimitiveColor)
 {
-	AnnotationHandle.ModifyComponentData([InPrimitiveColor](UE::StateStream::Annotation::FEditorStateComponent& EditorState)
+	if (AnnotationHandle.IsHandleValid())
 	{
+		UE::StateStream::Annotation::FEditorStateComponent EditorState = UE::BillboardAnnotation::MakeBillboardEditorState(*this);
 		EditorState.PrimitiveColor = InPrimitiveColor;
-	});
+		AnnotationHandle.SetComponentData(MoveTemp(EditorState));
+	}
 	Super::PushPrimitiveColorToProxy(InPrimitiveColor);
 }
 #endif
@@ -630,12 +635,7 @@ bool UBillboardComponent::ComponentIsTouchingSelectionFrustum(const FConvexVolum
 void UBillboardComponent::SetSprite(UTexture2D* NewSprite)
 {
 	Sprite = NewSprite;
-	const bool bUsesAnnotation = UE::BillboardAnnotation::ModifyComponentData(AnnotationHandle, 
-	[NewSprite](UE::StateStream::Annotation::FSpriteComponent& OutSpriteComponent)
-	{
-		OutSpriteComponent.Texture = NewSprite;
-	});
-	if (bUsesAnnotation)
+	if (UE::BillboardAnnotation::UpdateBillboardSprite(AnnotationHandle, *this))
 	{
 		// Keeps the component's bounds, read by game-thread code, in step with the texture size; the proxy path gets this from the render state recreate.
 		UpdateBounds();
@@ -652,13 +652,7 @@ void UBillboardComponent::SetUV(int32 NewU, int32 NewUL, int32 NewV, int32 NewVL
 	UL = NewUL;
 	V = NewV;
 	VL = NewVL;
-	const bool bUsesAnnotation = UE::BillboardAnnotation::ModifyComponentData(AnnotationHandle, 
-	[&](UE::StateStream::Annotation::FSpriteComponent& OutSpriteComponent)
-	{
-		OutSpriteComponent.UV = FVector2f(U, V);
-		OutSpriteComponent.UVSize = FVector2f(UL, VL);;
-	});
-	if (!bUsesAnnotation)
+	if (!UE::BillboardAnnotation::UpdateBillboardSprite(AnnotationHandle, *this))
 	{
 		MarkRenderStateDirty();
 	}
@@ -670,25 +664,13 @@ void UBillboardComponent::SetSpriteAndUV(UTexture2D* NewSprite, int32 NewU, int3
 	UL = NewUL;
 	V = NewV;
 	VL = NewVL;
-	const bool bUsesAnnotation = UE::BillboardAnnotation::ModifyComponentData(AnnotationHandle, 
-	[&](UE::StateStream::Annotation::FSpriteComponent& OutSpriteComponent)
-	{
-		OutSpriteComponent.UV = FVector2f(U, V);
-		OutSpriteComponent.UVSize = FVector2f(UL, VL);;
-	});
-
 	SetSprite(NewSprite);
 }
 
 void UBillboardComponent::SetOpacityMaskRefVal(float RefVal)
 {
 	OpacityMaskRefVal = RefVal;
-	const bool bUsesAnnotation = UE::BillboardAnnotation::ModifyComponentData(AnnotationHandle, 
-	[RefVal](UE::StateStream::Annotation::FSpriteComponent& OutSpriteComponent)
-	{
-		OutSpriteComponent.OpacityMaskRefVal = RefVal;
-	});
-	if (!bUsesAnnotation)
+	if (!UE::BillboardAnnotation::UpdateBillboardSprite(AnnotationHandle, *this))
 	{
 		MarkRenderStateDirty();
 	}
@@ -700,13 +682,7 @@ void UBillboardComponent::SetEditorScale(float InEditorScale)
 	EditorScale = InEditorScale;
 	for(TObjectIterator<UBillboardComponent> It; It; ++It)
 	{
-		const bool bUsesAnnotation = UE::BillboardAnnotation::ModifyComponentData(It->AnnotationHandle, 
-		[&](UE::StateStream::Annotation::FSpriteComponent& OutSpriteComponent)
-		{
-			OutSpriteComponent.Scale = UE::BillboardAnnotation::GetBillboardSpriteScale(**It);
-		});
-
-		if (!bUsesAnnotation)
+		if (!UE::BillboardAnnotation::UpdateBillboardSprite(It->AnnotationHandle, **It))
 		{
 			It->MarkRenderStateDirty();
 		}

@@ -395,12 +395,16 @@ bool FSkyLightStateStreamPurgedSceneTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Purged: not recorded"), UE::SkyLight::Private::GetNumRegisteredSkyLights(World), 0);
 	TestFalse(TEXT("Purged: no lighting build dependency"), USkyLightComponent::HasSkyLightRequiringLightingBuild(World));
 
-	// The helper every proxy producer registers through: it frees the proxy it built when nothing would consume the entity.
+	// The helper the proxy producers create through: a world whose scene has no renderer has no game producer, so no proxy is built.
 	const int32 NumAliveBefore = FCountedProxy::NumAlive;
 	UE::StateStream::TStateStreamHandle<UE::StateStream::SkyLight::FEntity> Handle;
-	FCountedProxy* Proxy = UE::StateStream::Private::CreateEntitySceneProxy<FCountedProxyComponent>(World, Handle, UE::StateStream::SkyLight::FEntity{ .Serial = 1 }, []() { return new FCountedProxy(); }, 0);
+	TestNull(TEXT("Purged: no game producer"), UE::StateStream::GetGameProducer(World));
+	bool bBuilt = false;
+	FCountedProxy* Proxy = UE::StateStream::BuildSceneProxy<FCountedProxyComponent>(UE::StateStream::MakeProxyBuilder(World), Handle,
+		UE::StateStream::SkyLight::FEntity{ .Serial = 1 }, [&bBuilt]() { bBuilt = true; return new FCountedProxy(); }, 0, UE::StateStream::EEntityMobility::Static);
 	TestNull(TEXT("Purged: no proxy is returned"), Proxy);
-	TestEqual(TEXT("Purged: the built proxy is freed"), FCountedProxy::NumAlive, NumAliveBefore);
+	TestFalse(TEXT("Purged: no proxy is built"), bBuilt);
+	TestEqual(TEXT("Purged: no proxy is alive"), FCountedProxy::NumAlive, NumAliveBefore);
 	TestEqual(TEXT("Purged: no entity is created"), Handle.GetHandleId(), 0u);
 
 	Light->SetIndirectLightingIntensity(3.0f);

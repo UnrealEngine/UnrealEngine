@@ -71,11 +71,8 @@ FTransform FMassLightRenderStateHelper::GetTransform() const
 
 void FMassLightRenderStateHelper::WriteTransform() const
 {
-	StateStreamHandle.OverwriteComponentData([Transform = GetTransform()](UE::StateStream::Light::FTransformComponent& ComponentData)
-	{
-		ComponentData.LightToWorld = Transform.ToMatrixNoScale();
-		ComponentData.Position = FVector4(Transform.GetLocation(), 1.0);
-	});
+	const FTransform Transform = GetTransform();
+	StateStreamHandle.SetComponentData(UE::StateStream::Light::MakeTransformComponent(Transform, FVector4(Transform.GetLocation(), 1.0)));
 }
 
 bool FMassLightRenderStateHelper::HasBuilderForLightType(const EMassLightType LightType) const
@@ -117,15 +114,17 @@ EMassRenderStateCreateResult FMassLightRenderStateHelper::CreateRenderStateAfter
 	Desc.SceneInterface = Scene;
 	Desc.LightComponentId = LightComponentId;
 
-	// Creates the entity and gives it the proxy, or deletes the proxy when no renderer would consume the entity (a null scene, no state stream).
-	UE::StateStream::Light::CreateSceneProxy(GetWorld(), StateStreamHandle, SceneProxy, LightComponentId, [this]() { return Builder->CreateSceneProxy(); },
-		UE::StateStream::GetSourceTypeId<FMassLightRenderStateHelper>());
-
-	// The renderer adds the light once its entity carries a proxy, with the transform stamped first: no proxy constructor takes one.
-	if (SceneProxy)
+	// Creates the entity and gives it the proxy and its transform; builds no proxy when no renderer would consume the entity (a null scene,
+	// no state stream).
+	const FTransform Transform = GetTransform();
+	SceneProxy = UE::StateStream::Light::CreateSceneProxy(UE::StateStream::MakeProxyBuilder(Scene->GetWorld()), UE::StateStream::Light::TSceneDesc<UE::StateStream::Light::FEntity>
 	{
-		WriteTransform();
-	}
+		.EntityHandle = &StateStreamHandle,
+		.ComponentId = LightComponentId,
+		.LightTransform = UE::StateStream::Light::MakeTransformComponent(Transform, FVector4(Transform.GetLocation(), 1.0)),
+		.SourceTypeId = UE::StateStream::GetSourceTypeId<FMassLightRenderStateHelper>(),
+		.ComponentMobility = Desc.bMovable ? EComponentMobility::Movable : EComponentMobility::Static
+	}, [this]() { return Builder->CreateSceneProxy(); });
 	return EMassRenderStateCreateResult::Done;
 }
 
@@ -171,11 +170,11 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChangesInPlace(con
 		FLightSceneColorDesc ColorUpdate;
 		if (Builder->TryBuildRadianceUpdate(SceneProxy, bShouldCreateRenderState, Authored.Light, Authored.Radiance, Authored.Influence, Authored.Assets, ColorUpdate))
 		{
-			StateStreamHandle.OverwriteComponentData([ColorUpdate](UE::StateStream::Light::FColorComponent& ComponentData)
+			StateStreamHandle.SetComponentData(UE::StateStream::Light::FColorComponent
 			{
-				ComponentData.Color = ColorUpdate.ColoredBrightness;
-				ComponentData.IndirectLightingScale = ColorUpdate.IndirectLightingScale;
-				ComponentData.VolumetricScatteringIntensity = ColorUpdate.VolumetricScatteringIntensity;
+				.Color = ColorUpdate.ColoredBrightness,
+				.IndirectLightingScale = ColorUpdate.IndirectLightingScale,
+				.VolumetricScatteringIntensity = ColorUpdate.VolumetricScatteringIntensity
 			});
 		}
 		else
@@ -202,7 +201,7 @@ void FMassLightRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateCont
 	}
 
 	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion.
-	UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy, []() {});
+	UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy);
 }
 
 TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreatedTagType() const

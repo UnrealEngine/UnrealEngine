@@ -713,7 +713,7 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 		else
 		{
 			UpdateBounds();
-			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
 		}
 	}
 }
@@ -1466,7 +1466,7 @@ void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, i
 
 		if (GetScene() && SceneProxy)
 		{
-			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), StartCullDistance, EndCullDistance);
+			GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FInstanceCullDistanceComponent{ .StartCullDistance = static_cast<float>(StartCullDistance), .EndCullDistance = static_cast<float>(EndCullDistance) });
 		}
 	}
 }

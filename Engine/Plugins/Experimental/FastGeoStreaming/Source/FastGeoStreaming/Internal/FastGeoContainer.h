@@ -33,6 +33,12 @@ class FFastGeoComponentCluster;
 class FChaosUserDefinedEntity;
 class AFastGeoSurrogateActor;
 
+namespace UE::StateStream
+{
+	class FStateStreamProducer;
+	struct FGameProxyBuilder;
+}
+
 /** Result of UFastGeoContainer::CreateRuntime. */
 struct FFastGeoCreateRuntimeResult
 {
@@ -59,6 +65,7 @@ struct FFastGeoAsyncContext
 		bInitialized = false;
 		World = nullptr;
 		Scene = nullptr;
+		GameProducer = nullptr;
 		PhysicsScene = nullptr;
 		WorldSubsystem = nullptr;
 		TimeSeconds.store(0.0f, std::memory_order_relaxed);
@@ -67,6 +74,8 @@ struct FFastGeoAsyncContext
 
 	UWorld* GetWorld() const { check(bInitialized); return World; }
 	FSceneInterface* GetScene() const { check(bInitialized); return Scene; }
+	/** The world's state stream producer the render state jobs create their entities in, null without a state stream */
+	UE::StateStream::FStateStreamProducer* GetGameProducer() const { check(bInitialized); return GameProducer; }
 	FPhysScene* GetPhysicsScene() const { check(bInitialized); return PhysicsScene; }
 	UFastGeoWorldSubsystem* GetWorldSubsystem() const { check(bInitialized); return WorldSubsystem; }
 	float GetTimeSeconds() const { check(bInitialized); return TimeSeconds.load(std::memory_order_relaxed); }
@@ -76,6 +85,8 @@ private:
 	bool bInitialized = false;
 	UWorld* World = nullptr;
 	FSceneInterface* Scene = nullptr;
+	/** See GetGameProducer */
+	UE::StateStream::FStateStreamProducer* GameProducer = nullptr;
 	FPhysScene* PhysicsScene = nullptr;
 	UFastGeoWorldSubsystem* WorldSubsystem = nullptr;
 	std::atomic<float> TimeSeconds = 0.0f;
@@ -372,6 +383,8 @@ public:
 	// GT-mutable engine state from a generic worker thread.
 	UFastGeoWorldSubsystem* GetWorldSubsystem() const;
 	FSceneInterface* GetScene() const;
+	/** The scene and state stream producer the components create their render state with (UE::StateStream::<Type>::CreateSceneProxy) */
+	UE::StateStream::FGameProxyBuilder GetProxyBuilder() const;
 	FPhysScene* GetPhysicsScene() const;
 	float GetWorldTimeSeconds() const;
 
@@ -573,8 +586,6 @@ private:
 	TArray<IPrimitiveComponent*> PrimitiveComponents;
 	TArray<IStaticMeshComponent*> StaticMeshComponents;
 	TArray<FFastGeoComponent*> CollisionComponents;
-	// Components whose render state lives in a state stream (FFastGeoComponent::UsesStateStream): the destroy pass, which processes all the components, completes their render state on the game thread when it ends.
-	TArray<FFastGeoComponent*> StateStreamComponents;
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
 	bool bIsBeingAsyncDestroyed = false;

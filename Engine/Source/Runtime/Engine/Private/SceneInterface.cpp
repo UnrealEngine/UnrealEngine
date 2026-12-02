@@ -255,14 +255,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) override
-	{
-		// No renderer reads the entities: released only so no handle is destroyed still owning one
-		for (FPrimitiveProxyRelease& Release : InPrimitives)
-		{
-			Release.EntityHandle.ReleaseEntityData();
-		}
-	}
+	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) override {}
 
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override {}
 

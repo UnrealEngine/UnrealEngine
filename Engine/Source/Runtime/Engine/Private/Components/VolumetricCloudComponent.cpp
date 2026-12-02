@@ -108,7 +108,7 @@ void UVolumetricCloudComponent::SendRenderParameters()
 {
 	if (bHasEntity)
 	{
-		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, GetStateStreamParameters());
+		StateStreamHandle.SetComponentData(GetStateStreamParameters());
 	}
 }
 
@@ -127,7 +127,7 @@ void UVolumetricCloudComponent::SendRenderMaterial()
 		UE::MaterialInstance::FScopedRenderProxyDependent ForceMaterialize(UE::MaterialInstance::ForceMaterializeRenderProxies);
 		MaterialProxy = SceneProxyMaterial->GetRenderProxy();
 	}
-	UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::VolumetricCloud::FMaterialComponent{ MaterialProxy });
+	StateStreamHandle.SetComponentData(UE::StateStream::VolumetricCloud::FMaterialComponent{ MaterialProxy });
 }
 
 void UVolumetricCloudComponent::SendRenderDynamicData_Concurrent()
@@ -153,8 +153,12 @@ void UVolumetricCloudComponent::CreateRenderState_Concurrent(FRegisterComponentC
 	// The renderer builds the cloud from both components: written right after the entity, so both are valid when it is consumed.
 	if (ShouldAddToScene())
 	{
-		const UE::StateStream::VolumetricCloud::FEntity Entity{ .Serial = UE::StateStream::Private::MakeEntitySerial() };
-		bHasEntity = UE::StateStream::Private::CreateEntity(GetWorld(), StateStreamHandle, Entity, UE::StateStream::GetSourceTypeId<UVolumetricCloudComponent>());
+		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
+		{
+			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::VolumetricCloud::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
+				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
+		}
+		bHasEntity = StateStreamHandle.IsHandleValid();
 		SendRenderParameters();
 		SendRenderMaterial();
 	}
@@ -166,7 +170,7 @@ void UVolumetricCloudComponent::DestroyRenderState_Concurrent()
 
 	if (bHasEntity)
 	{
-		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		StateStreamHandle.ReleaseEntityData();
 		bHasEntity = false;
 	}
 

@@ -4,6 +4,7 @@
 #include "TestMacros/Assertions.h"
 #include "EntityStateStream.h"
 #include "HAL/Thread.h"
+#include "Math/RandomStream.h"
 #include "StateStreamConsumer.h"
 #include "StateStreamManager.h"
 #include "StateStreamProducer.h"
@@ -37,6 +38,18 @@ namespace UE::StateStream
 	{
 		StateStreamInterpolate(Context, Out.Value, From.Value, To.Value);
 	}
+
+	/** Written once, in the tick creating its entity, and never blended, as a primitive's proxy component: trivially destructible */
+	struct FLightProducerTestProxy
+	{
+		const void* Proxy = nullptr;
+	};
+
+	/** The same with a value holding memory: a page releasing its values destroys it, through another producer path */
+	struct FLightProducerTestPayload
+	{
+		TArray<int32> Values;
+	};
 
 	/** Binds nothing, like the renderer's walks of an entity type with no scene data: every walk is ungated. */
 	class FLightProducerTestConsumer
@@ -111,7 +124,7 @@ TEST_CASE("StateStream::ParallelEntityCreateAndRelease", "[StateStream]")
 	RunWorkers([&Producer, &Handles](const int32 EntitySlot)
 	{
 		// Two id partitions, as different producer sources (light components, FastGeo) create entities in one stream.
-		Producer.CreateEntityData(Handles[EntitySlot], FLightProducerTestEntity{ .Marker = uint32(EntitySlot) }, EntitySlot % 2);
+		Producer.CreateEntityData(Handles[EntitySlot], FLightProducerTestEntity{ .Marker = uint32(EntitySlot) }, EntitySlot % 2, EEntityMobility::Static);
 		Handles[EntitySlot].SetComponentData(FLightProducerTestComponent(float(EntitySlot)));
 	});
 	Producer.EndProducerTick(100);
@@ -194,8 +207,8 @@ TEST_CASE("StateStream::CreatedAndDeletedInOneWindowReadable", "[StateStream]")
 	TStateStreamHandle<FLightProducerTestEntity> EntityA;
 	TStateStreamHandle<FLightProducerTestEntity> EntityB;
 	Producer.BeginProducerTick();
-	Producer.CreateEntityData(EntityA, FLightProducerTestEntity{ .Marker = 1 });
-	Producer.CreateEntityData(EntityB, FLightProducerTestEntity{ .Marker = 2 });
+	Producer.CreateEntityData(EntityA, FLightProducerTestEntity{ .Marker = 1 }, 0, EEntityMobility::Static);
+	Producer.CreateEntityData(EntityB, FLightProducerTestEntity{ .Marker = 2 }, 0, EEntityMobility::Static);
 	EntityA.SetComponentData(FLightProducerTestComponent(7.0f));
 	EntityB.SetComponentData(FLightProducerTestComponent(9.0f));
 	const int32 IndexA = EntityA.GetEntityIndex();
@@ -269,7 +282,7 @@ TEST_CASE("StateStream::CommandListsLastOneFrame", "[StateStream]")
 	// creation checks the command against it, and its readers visit the command.
 	TStateStreamHandle<FLightProducerTestEntity> Entity;
 	Producer.BeginProducerTick();
-	Producer.CreateEntityData(Entity, FLightProducerTestEntity{ .Marker = 1 });
+	Producer.CreateEntityData(Entity, FLightProducerTestEntity{ .Marker = 1 }, 0, EEntityMobility::Static);
 	const int32 EntityIndex = Entity.GetEntityIndex();
 	Consumer.EnqueueCreateCommand<FLightProducerTestEntity>(EntityIndex);
 	Producer.EndProducerTick(100);
@@ -314,6 +327,254 @@ TEST_CASE("StateStream::CommandListsLastOneFrame", "[StateStream]")
 	Consumer.RemoveStateStream(StateStreamPtr);
 }
 
+TEST_CASE("StateStream::RetiredDeletionKeepsPageValues", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FContext = TEntityConsumerContext<FLightProducerTestEntity>;
+	using FIterator = TComponentIterator<FLightProducerTestEntity>;
+
+	TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FLightProducerTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	// Page 0 full of live entities, page 1 holding A and B
+	const FLightProducerTestProxy LiveProxy{ &Producer };
+	TArray<TStateStreamHandle<FLightProducerTestEntity>> Fillers;
+	Fillers.SetNum(64);
+	TStateStreamHandle<FLightProducerTestEntity> EntityA;
+	TStateStreamHandle<FLightProducerTestEntity> EntityB;
+	Producer.BeginProducerTick();
+	for (TStateStreamHandle<FLightProducerTestEntity>& Filler : Fillers)
+	{
+		Producer.CreateEntityData(Filler, FLightProducerTestEntity(), 0, EEntityMobility::Static);
+		Filler.SetComponentData(FLightProducerTestProxy(LiveProxy));
+	}
+	Producer.CreateEntityData(EntityA, FLightProducerTestEntity(), 0, EEntityMobility::Static);
+	Producer.CreateEntityData(EntityB, FLightProducerTestEntity(), 0, EEntityMobility::Static);
+	EntityA.SetComponentData(FLightProducerTestProxy(LiveProxy));
+	EntityB.SetComponentData(FLightProducerTestProxy(LiveProxy));
+	Producer.EndProducerTick(100);
+	Consumer.BeginConsumerFrame(100);
+	Consumer.EndConsumerFrame();
+
+	// A and B leave page 1 in two ticks, then E is created with its value and released in the same tick, as a primitive whose render state
+	// is recreated within a frame. The page has no newest value left.
+	Producer.BeginProducerTick();
+	EntityA.ReleaseEntityData();
+	Producer.EndProducerTick(200);
+	Producer.BeginProducerTick();
+	EntityB.ReleaseEntityData();
+	Producer.EndProducerTick(300);
+	TStateStreamHandle<FLightProducerTestEntity> EntityE;
+	Producer.BeginProducerTick();
+	Producer.CreateEntityData(EntityE, FLightProducerTestEntity(), 0, EEntityMobility::Static);
+	const int32 IndexE = EntityE.GetEntityIndex();
+	CHECK_EQUAL(IndexE >> 6, 1);
+	EntityE.SetComponentData(FLightProducerTestProxy(LiveProxy));
+	EntityE.ReleaseEntityData();
+	Producer.EndProducerTick(400);
+
+	// A frame behind the newest tick takes the deletions of A and B in, not E's tick: A's deletion retires at the next open, which may let the
+	// page go of its values while E's still has to be shown
+	Consumer.BeginConsumerFrame(300);
+	Consumer.EndConsumerFrame();
+
+	// A tick at E's time, then a frame blending toward both from the lerp start before E: E shows the value it was created with
+	Producer.BeginProducerTick();
+	Producer.EndProducerTick(400);
+	Consumer.BeginConsumerFrame(399);
+	bool bVisited = false;
+	Consumer.ForeachFilteredComponents(Filter::Created && Filter::Deleted && Filter::Valid<FLightProducerTestProxy>,
+		[&bVisited, &LiveProxy, IndexE](const FIterator& Iterator, const FContext& Context)
+	{
+		if (Context.EntityIndex == IndexE)
+		{
+			bVisited = true;
+			CHECK(Iterator.GetComponentData<FLightProducerTestProxy>().Proxy == LiveProxy.Proxy);
+		}
+	});
+	CHECK(bVisited);
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	for (TStateStreamHandle<FLightProducerTestEntity>& Filler : Fillers)
+	{
+		Filler.ReleaseEntityData();
+	}
+	Producer.EndProducerTick(500);
+	Consumer.BeginConsumerFrame(500);
+	Consumer.EndConsumerFrame();
+	Consumer.RemoveStateStream(StateStreamPtr);
+}
+
+TEST_CASE("StateStream::CreatedAndDeletedShowsWrite", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FContext = TEntityConsumerContext<FLightProducerTestEntity>;
+	using FIterator = TComponentIterator<FLightProducerTestEntity>;
+
+	// What FPrimitiveSceneExtension::ProcessRemovedPrimitives reads (UE-418213): an entity created and deleted in a frame's window shows the
+	// value written in the tick creating it, which the renderer frees the proxy of. Random churn, as the editor's level loads: entities released
+	// in the tick creating them or later, index reuse, ticks sharing a time, frames behind the newest tick, a consumer joining late. Seed 177
+	// retires an older deletion of a page while a newer deleted entity of it is still to be consumed, which emptied the page's next tick
+	// (RetiredDeletionKeepsPageValues is that case on its own).
+	int32 NumWalked = 0;
+	int32 NumUnshownProxies = 0;
+	int32 NumUnshownPayloads = 0;
+	for (int32 Seed = 150; Seed <= 200; ++Seed)
+	{
+		FRandomStream Random(Seed);
+		TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+		TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+		ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+		FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+		FLightProducerTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+		const int32 JoinTick = Random.RandRange(0, 1) ? 40 : INDEX_NONE;
+		if (JoinTick == INDEX_NONE)
+		{
+			Consumer.AddStateStream(StateStreamPtr);
+		}
+
+		TArray<TStateStreamHandle<FLightProducerTestEntity>> Live;
+		StateStreamTime Time = 0;
+		StateStreamTime FrameTime = 0;
+		int32 NextValue = 1;
+		for (int32 Tick = 0; Tick < 300; ++Tick)
+		{
+			Producer.BeginProducerTick();
+			for (int32 NumCreates = Random.RandRange(0, 6); NumCreates > 0; --NumCreates)
+			{
+				TStateStreamHandle<FLightProducerTestEntity> Handle;
+				Producer.CreateEntityData(Handle, FLightProducerTestEntity(), 0, EEntityMobility::Static);
+				const int32 Kind = Random.RandRange(0, 9);
+				if (Kind != 0)
+				{
+					Handle.SetComponentData(FLightProducerTestProxy{ &Live });
+					Handle.SetComponentData(FLightProducerTestPayload{ { NextValue++ } });
+				}
+				if (Random.RandRange(0, 1))
+				{
+					Handle.SetComponentData(FLightProducerTestComponent(float(Tick)));
+				}
+				if (Kind <= 1)
+				{
+					Handle.ReleaseEntityData();
+					continue;
+				}
+				Live.Add(MoveTemp(Handle));
+			}
+			for (int32 Slot = Live.Num() - 1; Slot >= 0; --Slot)
+			{
+				const int32 Roll = Random.RandRange(0, 99);
+				if (Roll < 12)
+				{
+					Live[Slot].ReleaseEntityData();
+					Live.RemoveAtSwap(Slot);
+				}
+				else if (Roll < 40)
+				{
+					Live[Slot].SetComponentData(FLightProducerTestComponent(float(Tick)));
+				}
+			}
+			Time += Random.RandRange(0, 2) == 0 ? 0 : 100;
+			Producer.EndProducerTick(Time);
+			if (Tick == JoinTick)
+			{
+				Consumer.AddStateStream(StateStreamPtr);
+			}
+
+			if (Tick >= JoinTick && Random.RandRange(0, 2) == 0)
+			{
+				FrameTime = FMath::Max(FrameTime, Consumer.GetInterpolationTime() - StateStreamTime(Random.RandRange(0, 250)));
+				Consumer.BeginConsumerFrame(FrameTime);
+				Consumer.ForeachFilteredComponents(Filter::Created && Filter::Deleted && Filter::Valid<FLightProducerTestProxy>,
+					[&NumWalked, &NumUnshownProxies](const FIterator& Iterator, const FContext&)
+				{
+					++NumWalked;
+					NumUnshownProxies += Iterator.GetComponentData<FLightProducerTestProxy>().Proxy ? 0 : 1;
+				});
+				Consumer.ForeachFilteredComponents(Filter::Created && Filter::Deleted && Filter::Valid<FLightProducerTestPayload>,
+					[&NumUnshownPayloads](const FIterator& Iterator, const FContext&)
+				{
+					NumUnshownPayloads += Iterator.GetComponentData<FLightProducerTestPayload>().Values.IsEmpty() ? 1 : 0;
+				});
+				Consumer.EndConsumerFrame();
+			}
+		}
+
+		Producer.BeginProducerTick();
+		for (TStateStreamHandle<FLightProducerTestEntity>& Handle : Live)
+		{
+			Handle.ReleaseEntityData();
+		}
+		Producer.EndProducerTick(Time + 100);
+		Consumer.RemoveStateStream(StateStreamPtr);
+	}
+	CHECK(NumWalked > 0);
+	CHECK_EQUAL(NumUnshownProxies, 0);
+	CHECK_EQUAL(NumUnshownPayloads, 0);
+}
+
+TEST_CASE("StateStream::EntityCreationScopeCounts", "[StateStream]")
+{
+	using namespace UE::StateStream;
+
+	TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FLightProducerTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	// What the scene's add holds on the game thread, where no write scope keeps the tick open: the entity, its proxy and the create command
+	// in one tick. A close inside the scope would ensure; the close after it does not.
+	TStateStreamHandle<FLightProducerTestEntity> Entity;
+	Producer.BeginProducerTick();
+	{
+		const FEntityCreationScope NoProducer(nullptr);
+		CHECK_FALSE(Producer.IsCreatingEntities());
+
+		const FEntityCreationScope CreationScope(&Producer);
+		CHECK(Producer.IsCreatingEntities());
+		Producer.CreateEntityData(Entity, FLightProducerTestEntity{ .Marker = 1 }, 0, EEntityMobility::Static);
+		{
+			// The light helpers nest their entity's build in their own scope
+			const FEntityCreationScope NestedScope(&Producer);
+			CHECK(Producer.IsCreatingEntities());
+			Entity.SetComponentData(FLightProducerTestComponent(3.0f));
+		}
+		CHECK(Producer.IsCreatingEntities());
+		Consumer.EnqueueCreateCommand<FLightProducerTestEntity>(Entity.GetEntityIndex());
+	}
+	CHECK_FALSE(Producer.IsCreatingEntities());
+
+	// Off the producer thread the write scope holds the tick open, and the creation scope counts none
+	FThread Worker(TEXT("StateStreamCreationScope"), [&Producer]()
+	{
+		const FEntityCreationScope WorkerScope(&Producer);
+		check(!Producer.IsCreatingEntities());
+	});
+	Worker.Join();
+	Producer.EndProducerTick(100);
+
+	Consumer.BeginConsumerFrame(100);
+	CHECK(Consumer.HasCreatedEntity<FLightProducerTestEntity>(Entity.GetEntityIndex()));
+	FLightProducerTestComponent ShownComponent;
+	CHECK((Consumer.ExtractComponentData<FLightProducerTestEntity, FLightProducerTestComponent>(Entity.GetEntityIndex(), ShownComponent)));
+	CHECK_EQUAL(ShownComponent.Value, 3.0f);
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	Entity.ReleaseEntityData();
+	Producer.EndProducerTick(200);
+	Consumer.BeginConsumerFrame(200);
+	Consumer.EndConsumerFrame();
+	Consumer.RemoveStateStream(StateStreamPtr);
+}
+
 TEST_CASE("StateStream::DeletedWalksAskDeletedGate", "[StateStream]")
 {
 	using namespace UE::StateStream;
@@ -332,7 +593,7 @@ TEST_CASE("StateStream::DeletedWalksAskDeletedGate", "[StateStream]")
 	TStateStreamHandle<FLightProducerTestEntity> EntityB;
 	TStateStreamHandle<FLightProducerTestEntity> EntityC;
 	Producer.BeginProducerTick();
-	Producer.CreateEntityData(EntityA, FLightProducerTestEntity{ .Marker = 1 });
+	Producer.CreateEntityData(EntityA, FLightProducerTestEntity{ .Marker = 1 }, 0, EEntityMobility::Static);
 	EntityA.SetComponentData(FLightProducerTestComponent(1.0f));
 	Producer.EndProducerTick(100);
 	Consumer.BeginConsumerFrame(100);
@@ -340,10 +601,10 @@ TEST_CASE("StateStream::DeletedWalksAskDeletedGate", "[StateStream]")
 
 	Producer.BeginProducerTick();
 	EntityA.ReleaseEntityData();
-	Producer.CreateEntityData(EntityB, FLightProducerTestEntity{ .Marker = 2 });
+	Producer.CreateEntityData(EntityB, FLightProducerTestEntity{ .Marker = 2 }, 0, EEntityMobility::Static);
 	EntityB.SetComponentData(FLightProducerTestComponent(2.0f));
 	EntityB.ReleaseEntityData();
-	Producer.CreateEntityData(EntityC, FLightProducerTestEntity{ .Marker = 3 });
+	Producer.CreateEntityData(EntityC, FLightProducerTestEntity{ .Marker = 3 }, 0, EEntityMobility::Static);
 	EntityC.SetComponentData(FLightProducerTestComponent(3.0f));
 	Producer.EndProducerTick(200);
 	Consumer.BeginConsumerFrame(200);
@@ -375,4 +636,43 @@ TEST_CASE("StateStream::DeletedWalksAskDeletedGate", "[StateStream]")
 	EntityC.ReleaseEntityData();
 	Producer.EndProducerTick(300);
 	Consumer.RemoveStateStream(StateStreamPtr);
+}
+
+// The stream outlives the consumers reading it (a scene that unsubscribed): an entity created while none subscribes would never be read nor
+// freed, so none is created.
+TEST_CASE("StateStream::CreateEntityDataNeedsSubscription", "[StateStream]")
+{
+	using namespace UE::StateStream;
+
+	TEntityStateStream<FLightProducerTestEntity>* StateStreamPtr = new TEntityStateStream<FLightProducerTestEntity>();
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+
+	// Before any consumer subscribes
+	TStateStreamHandle<FLightProducerTestEntity> Unread;
+	Producer.BeginProducerTick();
+	Producer.CreateEntityData(Unread, FLightProducerTestEntity{ .Marker = 1 }, 0, EEntityMobility::Static);
+	CHECK_FALSE(Unread.IsHandleValid());
+	Producer.EndProducerTick(100);
+
+	// While a consumer reads it
+	{
+		FLightProducerTestConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+		Consumer.AddStateStream(StateStreamPtr);
+		TStateStreamHandle<FLightProducerTestEntity> Read;
+		Producer.BeginProducerTick();
+		Producer.CreateEntityData(Read, FLightProducerTestEntity{ .Marker = 2 }, 0, EEntityMobility::Static);
+		CHECK(Read.IsHandleValid());
+		Read.ReleaseEntityData();
+		Producer.EndProducerTick(200);
+		Consumer.RemoveStateStream(StateStreamPtr);
+	}
+
+	// After the consumer let go of it
+	TStateStreamHandle<FLightProducerTestEntity> AfterRelease;
+	Producer.BeginProducerTick();
+	Producer.CreateEntityData(AfterRelease, FLightProducerTestEntity{ .Marker = 3 }, 0, EEntityMobility::Static);
+	CHECK_FALSE(AfterRelease.IsHandleValid());
+	Producer.EndProducerTick(300);
 }

@@ -13,7 +13,6 @@
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
-#include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Animation/TransformProviderData.h"
@@ -39,6 +38,7 @@
 #include "PSOPrecacheSettings.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "Templates/Invoke.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
@@ -198,39 +198,7 @@ namespace FastGeo::Private
 		State.NumProcessed = State.ComponentsToProcess.Num();
 	}
 
-	// Runs the game-thread completion of the state stream components a create or deferred create pass just processed, for the
-	// part of their render state an async render state job cannot change (see FFastGeoComponent::FinishCreateRenderState_GameThread).
-	// Must be called before the *_End_GameThread callback advances the batch: [TotalNumProcessed, TotalNumProcessed + NumProcessed)
-	// is what the pass processed. Only walks the state stream components of that range, so the other components cost nothing.
-	static void FinishCreateStateStreamRenderStates_GameThread(const FFastGeoRenderStateBatch& State)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FastGeo::FinishCreateStateStreamRenderStates_GameThread);
-		check(IsInGameThread());
-
-		const int32 EndIndex = State.TotalNumProcessed + State.NumProcessed;
-		check(State.TotalNumProcessed >= 0 && EndIndex <= State.ComponentsToProcess.Num());
-
-		const TArray<int32>& Indices = State.StateStreamComponentIndices;
-		for (int32 It = Algo::LowerBound(Indices, State.TotalNumProcessed); It < Indices.Num() && Indices[It] < EndIndex; ++It)
-		{
-			State.ComponentsToProcess[Indices[It]]->FinishCreateRenderState_GameThread();
-		}
-	}
-
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	// Fills StateStreamComponentIndices of a batch whose ComponentsToProcess is built.
-	static void GatherStateStreamComponentIndices(FFastGeoRenderStateBatch& State)
-	{
-		State.StateStreamComponentIndices.Reset();
-		for (int32 Index = 0; Index < State.ComponentsToProcess.Num(); ++Index)
-		{
-			if (State.ComponentsToProcess[Index]->UsesStateStream())
-			{
-				State.StateStreamComponentIndices.Add(Index);
-			}
-		}
-	}
-
 	// Collapses duplicate entries in the not-yet-processed range of a batch. For PSORecreateState only -- see below.
 	// NeedsPSORecreate() stays true until the recreate runs, so the PSO precache callback and the
 	// OnCreateRenderStateEnd_GameThread safety net can both route one component, and neither the queue nor the merge
@@ -386,10 +354,6 @@ void UFastGeoContainer::StartRegisterTransition()
 					StaticMeshComponent->BindMeshPaintTexture();
 				}
 
-				if (Component.UsesStateStream())
-				{
-					PendingCreate.RenderState.StateStreamComponentIndices.Add(PendingCreate.RenderState.ComponentsToProcess.Num());
-				}
 				PendingCreate.RenderState.ComponentsToProcess.Add(&Component);
 			}
 		});
@@ -1137,6 +1101,15 @@ FSceneInterface* UFastGeoContainer::GetScene() const
 	return nullptr;
 }
 
+UE::StateStream::FGameProxyBuilder UFastGeoContainer::GetProxyBuilder() const
+{
+	if (AsyncContext.IsInitialized())
+	{
+		return UE::StateStream::FGameProxyBuilder{ .ProxyScene = AsyncContext.GetScene(), .GameProducer = AsyncContext.GetGameProducer() };
+	}
+	return UE::StateStream::MakeProxyBuilder(GetWorld());
+}
+
 FPhysScene* UFastGeoContainer::GetPhysicsScene() const
 {
 	if (AsyncContext.IsInitialized())
@@ -1360,9 +1333,6 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 		check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 	}
 
-	// First, so the logic below sees the final render state of the state stream components.
-	FastGeo::Private::FinishCreateStateStreamRenderStates_GameThread(PendingCreate.RenderState);
-
 	const int32 BatchNumProcessed = PendingCreate.RenderState.NumProcessed;
 	const int32 BatchStartIndex = PendingCreate.RenderState.TotalNumProcessed;
 
@@ -1513,7 +1483,6 @@ void UFastGeoContainer::CheckPSODeferredReadiness(bool bPollPending)
 	check(PSODeferredCreateState.ComponentsToProcess.IsEmpty());
 	PSODeferredCreateState.Reset();
 	PSODeferredCreateState.ComponentsToProcess = MoveTemp(PSODeferredReadyComponents);
-	FastGeo::Private::GatherStateStreamComponentIndices(PSODeferredCreateState);
 
 	// Don't unregister from ContainersWithPSODeferredWork here -- this function can be
 	// called from inside the WorldSubsystem::Tick polling loop, and removing from the set
@@ -1556,7 +1525,6 @@ void UFastGeoContainer::ForceCreateDeferredComponents()
 	PSODeferredCreateState.Reset();
 	PSODeferredCreateState.ComponentsToProcess = MoveTemp(PSODeferredReadyComponents);
 	PSODeferredCreateState.ComponentsToProcess.Append(PSODeferredPendingComponents.Array());
-	FastGeo::Private::GatherStateStreamComponentIndices(PSODeferredCreateState);
 	PSODeferredPendingComponents.Reset();
 	GetWorldSubsystem()->UnregisterContainerWithPSODeferredWork(this);
 	StartDeferredCreateRenderStateWork();
@@ -1591,10 +1559,6 @@ void UFastGeoContainer::OnDeferredCreateRenderState_Concurrent()
 void UFastGeoContainer::OnDeferredCreateRenderStateEnd_GameThread()
 {
 	check(IsInGameThread());
-
-	// First, so the logic below sees the final render state of the state stream components.
-	FastGeo::Private::FinishCreateStateStreamRenderStates_GameThread(PSODeferredCreateState);
-
 	PSODeferredCreateState.TotalNumProcessed += PSODeferredCreateState.NumProcessed;
 	PSODeferredCreateState.NumToProcess = 0;
 	PSODeferredCreateState.NumProcessed = 0;
@@ -1792,14 +1756,6 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 	{
 		check(PendingDestroy.RenderState.NumToProcess != 0);
 		check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
-	}
-
-	// The destroy pass processes all the components of the container before this is called, so every state stream component
-	// went through it. First, so the logic below sees their final render state.
-	check(PendingDestroy.RenderState.TotalNumProcessed + PendingDestroy.RenderState.NumProcessed == PendingDestroy.RenderState.ComponentsToProcess.Num());
-	for (FFastGeoComponent* Component : StateStreamComponents)
-	{
-		Component->FinishDestroyRenderState_GameThread();
 	}
 
 	PendingDestroy.RenderState.TotalNumProcessed += PendingDestroy.RenderState.NumProcessed;
@@ -2269,6 +2225,7 @@ void FFastGeoAsyncContext::Initialize(UFastGeoContainer& Container)
 	check(World);
 	Scene = World->Scene;
 	check(Scene);
+	GameProducer = UE::StateStream::GetGameProducer(World);
 	PhysicsScene = World->GetPhysicsScene();
 	check(PhysicsScene);
 	WorldSubsystem = World->GetSubsystemChecked<UFastGeoWorldSubsystem>();
@@ -2373,7 +2330,6 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 		PrimitiveComponents.Reset();
 		StaticMeshComponents.Reset();
 		CollisionComponents.Reset();
-		StateStreamComponents.Reset();
 		ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
 		{
 			ComponentCluster.ForEachComponent([this](FFastGeoComponent& Component)
@@ -2381,11 +2337,6 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 				if (Component.IsCollisionEnabled())
 				{
 					CollisionComponents.Add(&Component);
-				}
-
-				if (Component.UsesStateStream())
-				{
-					StateStreamComponents.Add(&Component);
 				}
 
 				if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())

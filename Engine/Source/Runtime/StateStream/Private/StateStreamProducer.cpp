@@ -83,6 +83,23 @@ namespace UE::StateStream
 		}
 	}
 
+	FEntityCreationScope::FEntityCreationScope(FStateStreamProducer* InProducer)
+	{
+		if (InProducer && !AutoRTFM::IsClosed() && InProducer->IsProducerThread())
+		{
+			ScopeProducer = InProducer;
+			ScopeProducer->OpenCreations.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
+	FEntityCreationScope::~FEntityCreationScope()
+	{
+		if (ScopeProducer)
+		{
+			ScopeProducer->OpenCreations.fetch_sub(1, std::memory_order_relaxed);
+		}
+	}
+
 	FStateStreamProducer::FStateStreamProducer(TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> InManager, uint32 InLaneId)
 	:	Manager(MoveTemp(InManager))
 	,	LaneId(InLaneId)
@@ -154,6 +171,8 @@ namespace UE::StateStream
 		// Held through the debug refresh too, which reads what the write scopes write
 		const FProducerTickLock TickLock = LockProducerTick();
 		check(bIsInTick);
+		ensureMsgf(!IsCreatingEntities(), TEXT("Lane %u closed its tick inside an entity creation: the entity is published without its proxy, its build's ")
+			TEXT("writes or its render command (a proxy build issuing a scene update?)"), LaneId);
 		const TArray<IStateStream*>& LaneStreams = Manager->GetStateStreams(LaneId);
 		{
 			const FScopedProducerTiming Timing(LaneId, EProducerTimingStep::Close);

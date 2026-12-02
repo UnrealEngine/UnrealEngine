@@ -292,7 +292,7 @@ void SetDummyLocalFogVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FViewInfo*
 IMPLEMENT_SCENE_EXTENSION(FLocalFogVolumeSceneExtension);
 
 using FLocalFogVolumeEntity = UE::StateStream::LocalFogVolume::FEntity;
-using FLocalFogVolumeContext = UE::StateStream::TEntityConsumerContext<FLocalFogVolumeEntity>;
+using FLocalFogVolumeContext = UE::StateStream::TRenderConsumerContext<FLocalFogVolumeEntity>;
 
 FLocalFogVolumeSceneExtension::~FLocalFogVolumeSceneExtension()
 {
@@ -321,7 +321,7 @@ void FLocalFogVolumeSceneExtension::UpdateSceneLocalFogVolumes()
 
 	Consumer->ForeachDeletedEntities([this, Consumer](const FLocalFogVolumeEntity&, const FLocalFogVolumeContext& Context)
 	{
-		const int32 Id = Consumer->GetSceneDataId(Context);
+		const int32 Id = Context.SceneDataId;
 		// Never added (created and deleted within one window): the created walk below deletes its proxy.
 		if (Id == INDEX_NONE)
 		{
@@ -350,9 +350,9 @@ void FLocalFogVolumeSceneExtension::UpdateSceneLocalFogVolumes()
 	});
 
 	// Dirty walks only report bound entities.
-	Consumer->ForeachDirtyComponents([this, Consumer](const UE::StateStream::LocalFogVolume::FTransformComponent& ComponentData, const FLocalFogVolumeContext& Context)
+	Consumer->ForeachDirtyComponents([this](const UE::StateStream::LocalFogVolume::FTransformComponent& ComponentData, const FLocalFogVolumeContext& Context)
 	{
-		LocalFogVolumes[Consumer->GetSceneDataId(Context)]->UpdateComponentTransform(ComponentData.Transform);
+		LocalFogVolumes[Context.SceneDataId]->UpdateComponentTransform(ComponentData.Transform);
 	});
 }
 

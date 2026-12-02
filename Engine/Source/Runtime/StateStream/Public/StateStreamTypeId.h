@@ -132,9 +132,13 @@ FORCEINLINE int32 GetEntityTypeId()
 	return Id;
 }
 
+/** Source type id of a producer that is not a UObject (a Mass helper, a FastGeo component, a decal primitive). A UObject producer
+ *  takes its class's, from GetClassTypeId(GetClass()), so a Blueprint subclass and its native parent share one. */
 template<typename SourceType>
 FORCEINLINE int32 GetSourceTypeId()
 {
+	static_assert(!requires { SourceType::StaticClass(); }, "A UObject producer takes its class's source type id: GetClassTypeId(GetClass())");
+
 	// +1: source id 0 is reserved for "no source / default partition" (entities created without one)
 	static const int32 Id = 1 +
 		UE::StateStream::Private::BuildTypeId(static_cast<int32>(UE::StateStream::Private::EKeyOffset::SourceOffset),

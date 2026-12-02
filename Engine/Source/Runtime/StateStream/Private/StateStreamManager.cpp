@@ -177,6 +177,7 @@ static Private::FStreamSubscription& FindOrAddSubscription(Private::FStateStream
 	{
 		return *Subscription;
 	}
+	Stream->AddSubscription();
 	return Lane.Subscriptions.Add_GetRef(Private::FStreamSubscription{Stream, ConsumerTypeId});
 }
 
@@ -338,6 +339,7 @@ void FStateStreamManager::ReleaseLaneStreams(uint32 LaneId, TConstArrayView<ISta
 		Lane.Subscriptions[Index].Consumer = nullptr;
 		if (Lane.Subscriptions[Index].ReservedConsumer == nullptr)
 		{
+			Stream->RemoveSubscription();
 			Lane.Subscriptions.RemoveAtSwap(Index);
 		}
 	}
@@ -352,19 +354,19 @@ void FStateStreamManager::ReserveLaneStreams(uint32 LaneId, TConstArrayView<uint
 	TArray<IStateStream*> Streams;
 	for (uint32 StreamId : StreamIds)
 	{
-		Streams.Add(FindOrCreateLaneStream(LaneId, StreamId));
-	}
-	// Adopted now rather than at the producer's next tick: handles created later this frame, such as by components
-	// registering after their scene, would otherwise find no stream and never retry.
-	AdoptQueuedStreams(LaneId, Lane.LaneProducer && Lane.LaneProducer->IsInTick());
+		IStateStream* Stream = FindOrCreateLaneStream(LaneId, StreamId);
+		Streams.Add(Stream);
 
-	for (IStateStream* Stream : Streams)
-	{
+		// Counted before the stream is published below: a producer creating an entity as soon as it finds the stream must see the reservation.
 		Private::FStreamSubscription& Subscription = FindOrAddSubscription(Lane, Stream, ConsumerTypeId);
 		checkf(Subscription.ReservedConsumer == nullptr,
 			TEXT("Lane %u: %s is already reserved for a consumer of type %u"), LaneId, Stream->GetDebugName(), ConsumerTypeId);
 		Subscription.ReservedConsumer = &Consumer;
 	}
+	// Adopted now rather than at the producer's next tick: handles created later this frame, such as by components
+	// registering after their scene, would otherwise find no stream and never retry.
+	AdoptQueuedStreams(LaneId, Lane.LaneProducer && Lane.LaneProducer->IsInTick());
+
 	JoinConsumerStreams(LaneId, Lane, Streams, Consumer);
 }
 
@@ -382,6 +384,7 @@ void FStateStreamManager::CancelConsumerReservations(UE::StateStream::FStateStre
 				Subscription.ReservedConsumer = nullptr;
 				if (Subscription.Consumer == nullptr)
 				{
+					Subscription.Stream->RemoveSubscription();
 					Lane.Subscriptions.RemoveAtSwap(Index);
 				}
 			}

@@ -6,6 +6,7 @@
 #include "ScenePrivate.h"
 #include "StateStream/RenderStateStreamConsumer.h"
 #include "StateStream/LightStateStream.h"
+#include "StateStream/StateStreamRenderInterface.h"
 
 class FLightSceneInfo;
 

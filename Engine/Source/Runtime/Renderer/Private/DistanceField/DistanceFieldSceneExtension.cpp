@@ -6,6 +6,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "PrimitiveSceneExtension.h"
 #include "ScenePrimitiveUpdates.h"
+#include "StateStream/StateStreamRenderInterface.h"
 #include "RHI.h"
 #include "DistanceFieldAtlas.h"
 #include "GameFramework/WorldSettings.h"
@@ -161,14 +162,19 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 		auto PendingUpdateRW = Extension->PendingUpdatePrimitives.GetWriteView();
 		auto PendingRemoveRW = Extension->PendingRemovePrimitives.GetWriteView();
 
-		Scene.GetExtension<FPrimitiveSceneExtension>().ForeachTaggedPrimitives<UE::StateStream::Primitive::FDistanceFieldTag>(
-			[&Registrations, &PendingUpdateRW](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FEntity&)
+		if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&Scene))
 		{
-			if (Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty())
+			RenderConsumer->ForeachTaggedEntities<UE::StateStream::Primitive::FDistanceFieldTag>(
+				[&Registrations, &PendingUpdateRW](const UE::StateStream::Primitive::FEntity&,
+					const UE::StateStream::TRenderConsumerContext<UE::StateStream::Primitive::FEntity>& ConsumerContext)
 			{
-				PendingUpdateRW.MarkDirty(ScenePrimitiveId);
-			}
-		});
+				const SceneData::FPrimitiveId ScenePrimitiveId = ConsumerContext.SceneDataId;
+				if (Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty())
+				{
+					PendingUpdateRW.MarkDirty(ScenePrimitiveId);
+				}
+			});
+		}
 
 		// Visibility toggles: wanted-and-unregistered re-adds, unwanted-and-registered removes, anything else is a no-op.
 		auto IsDrawnFilter = Scene.PrimitiveData.MakeFilter()

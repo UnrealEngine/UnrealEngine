@@ -11,6 +11,8 @@
 #include "StateStreamTypeId.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 #define UE_API STATESTREAM_API
 
 namespace UE::StateStream
@@ -125,29 +127,22 @@ namespace UE::StateStream
 		 *  already, and a write scope there would wait on its own lock. A lane without a thread validator has no other way to tell. */
 		AUTORTFM_OPEN bool IsHoldingTickLock() const { return TickMutex.IsLockedByCurrentThread(); }
 
+		/** True while an FEntityCreationScope is open on a producer thread: closing the tick then publishes an entity without what its
+		 *  creation gives it next, which the close ensures on. Any thread. */
+		bool IsCreatingEntities() const { return OpenCreations.load(std::memory_order_relaxed) > 0; }
+
 		/** The entity stream for EntityType, or null while no consumer reads it. Asserts if it belongs to another
 		 *  lane, since writing through it would break the single-writer guarantee. */
 		template<typename EntityType>
 		TEntityStateStream<EntityType>* GetStateStream() const;
 
 		/** Create an entity inside a tick, unless OutHandle already holds one. SourceTypeId and Mobility pick the id
-		 *  partition (source 0 = none, see GetSourceTypeId and EEntityMobility). Released by TStateStreamHandle::ReleaseEntityData, which needs
-		 *  no producer: removal must still work at teardown and for handles from another world's stream.
+		 *  partition (see GetSourceTypeId and EEntityMobility). None is created while no consumer subscribes to the stream
+		 *  (see IStateStream::HasSubscriptions): OutHandle stays invalid. Released by TStateStreamHandle::ReleaseEntityData,
+		 *  which needs no producer: removal must still work at teardown and for handles from another world's stream.
 		 *  From closed (AutoRTFM) code the entity is minted at once and an abort removes it, see TStateStreamHandle. */
 		template<typename EntityType>
-		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId = 0,
-			EEntityMobility Mobility = EEntityMobility::Static);
-
-		/** Overwrite one component of the stream's entity at EntityIndex, as OverwriteComponentData on its handle: for a write that must
-		 *  land after its handle let go of the entity (a commit handler writing an entity the transaction also released). Producer
-		 *  thread, in tick, the entity not removed yet. WriteFunction(ComponentType& Value) assigns every member. */
-		template<typename ComponentType, typename EntityType, typename FunctionType>
-		static void OverwriteEntityComponent(TEntityStateStream<EntityType>& StateStream, const uint32 EntityIndex, const FunctionType& WriteFunction)
-		{
-			StateStream.TypedProducerProxy().template WriteComponentBatch<ComponentType, false>(1,
-				[EntityIndex](int32) { return static_cast<int32>(EntityIndex); },
-				[&WriteFunction](int32, ComponentType& ComponentData) { WriteFunction(ComponentData); });
-		}
+		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId, EEntityMobility Mobility);
 
 	private:
 		/** See the typed constructor, which keeps setup code from passing a raw lane id. */
@@ -173,6 +168,32 @@ namespace UE::StateStream
 
 		/** Held shared by each FProducerWriteScope, exclusive while the tick opens or closes */
 		mutable UE::FSharedRecursiveMutex TickMutex;
+
+		/** The FEntityCreationScope open on producer threads (see IsCreatingEntities): the game thread's, and its parallel tasks' */
+		friend class FEntityCreationScope;
+		std::atomic<int32> OpenCreations{ 0 };
+	};
+
+	/**
+	 * Around an entity creation on a producer thread, which nothing else holds in one tick: the entity, what its build writes (a proxy
+	 * constructor), its proxy and the render command paired with it. A tick close meanwhile publishes the entity without them, and ensures
+	 * (a proxy build issuing a scene update seals the tick). Off the producer thread an FStreamWriteScope holds the tick open instead, so
+	 * none counts there; nor in closed (AutoRTFM) code, whose creations are published at commit. Scopes nest.
+	 */
+	class FEntityCreationScope
+	{
+	public:
+		/** Counts on InProducer while on its producer thread; none for a null producer */
+		UE_API explicit FEntityCreationScope(FStateStreamProducer* InProducer);
+
+		UE_API ~FEntityCreationScope();
+
+		FEntityCreationScope(const FEntityCreationScope&) = delete;
+		FEntityCreationScope& operator=(const FEntityCreationScope&) = delete;
+
+	private:
+		/** The producer counting this scope, null when it counts none */
+		FStateStreamProducer* ScopeProducer = nullptr;
 	};
 
 	/** Lets a thread its lane does not allow (an async task, a pipe) write a producer's streams. The producer can't close its tick
@@ -250,17 +271,24 @@ namespace UE::StateStream
 
 		if (AutoRTFM::IsClosed())
 		{
-			// The stream's locks and atomics are not transactional: the entity is minted in the open, the handle is
-			// written in the closed so that an abort rolls it back, and the abort removes the entity again. The stream
-			// takes a copy made in the open: an abort frees what the closed data allocated, which a moved value would share.
+			// The stream's locks and atomics are not transactional: the entity's index is reserved in the open, the handle is
+			// written in the closed so that an abort rolls it back. The creation is listed at commit, where it lands after the
+			// seals the transaction queued before it and before its writes, which also run at commit: in the order of the open
+			// code, so no tick carries the entity without the components written with it. An abort lists it and removes it at
+			// once, so no consumer keeps it. The stream takes a copy made in the open: an abort frees what the closed data
+			// allocated, which a moved value would share.
 			TEntityStateStream<EntityType>* StateStream = nullptr;
 			uint32 EntityIndex = 0;
 			AutoRTFM::Open([&]()
 			{
 				StateStream = GetStateStream<EntityType>();
+				if (StateStream && !StateStream->HasSubscriptions())
+				{
+					StateStream = nullptr;
+				}
 				if (StateStream)
 				{
-					TStateStreamHandle<EntityType> NewHandle = StateStream->TypedProducerProxy().AddEntityData(EntityType(EntityData), SourceTypeId, Mobility);
+					TStateStreamHandle<EntityType> NewHandle = StateStream->TypedProducerProxy().ReserveEntityData(EntityType(EntityData), SourceTypeId, Mobility);
 					EntityIndex = NewHandle.GetEntityIndex();
 					NewHandle.DetachKeepingReference();
 				}
@@ -269,8 +297,16 @@ namespace UE::StateStream
 			if (StateStream)
 			{
 				OutHandle.AdoptOpenEntity(*StateStream, EntityIndex);
+				AutoRTFM::OnCommit([StateStream, EntityIndex]()
+				{
+					if (!StateStream->IsHandleAccessDisabled())
+					{
+						StateStream->TypedProducerProxy().PublishEntityData(EntityIndex);
+					}
+				});
 				AutoRTFM::OnAbort([StateStream, EntityIndex]()
 				{
+					StateStream->TypedProducerProxy().PublishEntityData(EntityIndex);
 					StateStream->TypedProducerProxy().RemoveEntityData(EntityIndex);
 					StateStream->ReleaseReference();
 				});
@@ -278,7 +314,8 @@ namespace UE::StateStream
 			return;
 		}
 
-		if (TEntityStateStream<EntityType>* StateStream = GetStateStream<EntityType>())
+		TEntityStateStream<EntityType>* StateStream = GetStateStream<EntityType>();
+		if (StateStream && StateStream->HasSubscriptions())
 		{
 			OutHandle = StateStream->TypedProducerProxy().AddEntityData(MoveTemp(EntityData), SourceTypeId, Mobility);
 		}

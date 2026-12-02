@@ -7,6 +7,7 @@
 #include "AutoRTFM/Testing.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
+#include "LightSceneProxy.h"
 #include "Misc/ScopedCVar.h"
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
@@ -20,11 +21,9 @@
 // consumes the stream (FLightSceneExtension). Under NullRHI the world has no state stream, so registration builds
 // and deletes the proxy without an entity. Inside a transaction the stream is written at commit.
 
-AUTORTFM_DISABLE static void UpdateScene(FScene* const Scene)
+/** From closed code, the seal and the enqueue run at commit */
+static void EnqueueSceneUpdate(FScene* const Scene)
 {
-	// See Cleanup: the synchronous light upload path checks for zero scatters before any shader lookup.
-	FScopedCVar<int32> AsyncLightSetupDisabled(TEXT("r.GPUScene.Lights.AsyncSetup"), 0, TEXT("AutoRTFMSceneLightsTests"));
-
 	ENQUEUE_SCENE_UPDATE(AutoRTFMSceneLightsUpdate, Scene)([Scene](FRHICommandListImmediate& RHICmdList)
 	{
 		FRDGBuilder GraphBuilder(RHICmdList);
@@ -32,6 +31,14 @@ AUTORTFM_DISABLE static void UpdateScene(FScene* const Scene)
 		Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
 		GraphBuilder.Execute();
 	});
+}
+
+AUTORTFM_DISABLE static void UpdateScene(FScene* const Scene)
+{
+	// See Cleanup: the synchronous light upload path checks for zero scatters before any shader lookup.
+	FScopedCVar<int32> AsyncLightSetupDisabled(TEXT("r.GPUScene.Lights.AsyncSetup"), 0, TEXT("AutoRTFMSceneLightsTests"));
+
+	EnqueueSceneUpdate(Scene);
 	FlushRenderingCommands();
 }
 
@@ -90,6 +97,10 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 
 	CHECK(World->Scene == Scene);
 
+	// A scene update queued ahead of the registrations: from within a transaction it seals the open tick at commit, before the
+	// registrations' writes. Their entities are listed at commit too, after that seal, so no update sees an entity without its proxy.
+	EnqueueSceneUpdate(Scene);
+
 	// Added: registering creates the light's entity and builds its proxy into it.
 	UPointLightComponent* const Light = NewObject<UPointLightComponent>(GetTransientPackage());
 	Light->RegisterComponentWithWorld(World);
@@ -97,8 +108,8 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 	CHECK(Light->GetWorld() == World);
 	// A world without a type only renders in the editor (USceneComponent::ShouldRender).
 	const bool bLightRenders = bHasStateStream && Light->ShouldRender();
-	// The proxy is built now, and the rollback frees it on abort; the entity is created at commit.
-	CHECK(Light->GetStateStreamHandle().IsHandleValid() == (bLightRenders && !AutoRTFM::IsClosed()));
+	// The entity is minted now and the proxy built: an abort removes the entity and the rollback frees the proxy.
+	CHECK(Light->GetStateStreamHandle().IsHandleValid() == bLightRenders);
 	CHECK((Light->SceneProxy != nullptr) == bLightRenders);
 	// The scene counts the light as it registers, at commit from within a transaction.
 	CHECK(Scene->HasAnyLights() == (bLightRenders && !AutoRTFM::IsClosed()));
@@ -106,24 +117,40 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 	// Added and removed within the transaction: unregistering releases the entity, and the renderer never adds the light.
 	UPointLightComponent* const RemovedLight = NewObject<UPointLightComponent>(GetTransientPackage());
 	RemovedLight->RegisterComponentWithWorld(World);
-	CHECK(RemovedLight->GetStateStreamHandle().IsHandleValid() == (bLightRenders && !AutoRTFM::IsClosed()));
+	CHECK(RemovedLight->GetStateStreamHandle().IsHandleValid() == bLightRenders);
 	RemovedLight->UnregisterComponent();
 	CHECK(!RemovedLight->GetStateStreamHandle().IsHandleValid());
 	CHECK(RemovedLight->SceneProxy == nullptr);
 
-	UE_AUTORTFM_ONCOMMIT(World, Scene, Light, bHasStateStream, bLightRenders)
-	{
-		// The commit created the light's entity; the one removed within the transaction created and released its own.
-		CHECK(Light->GetStateStreamHandle().IsHandleValid() == bLightRenders);
+	// Removed and added again within the transaction: the release lets go of the entity at once, so the new registration gets its own.
+	UPointLightComponent* const RecreatedLight = NewObject<UPointLightComponent>(GetTransientPackage());
+	RecreatedLight->RegisterComponentWithWorld(World);
+	RecreatedLight->UnregisterComponent();
+	RecreatedLight->RegisterComponentWithWorld(World);
+	CHECK(RecreatedLight->GetStateStreamHandle().IsHandleValid() == bLightRenders);
+	CHECK((RecreatedLight->SceneProxy != nullptr) == bLightRenders);
 
-		// The committed light is added, the one removed within the transaction is not.
+	UE_AUTORTFM_ONCOMMIT(World, Scene, Light, RecreatedLight, bHasStateStream, bLightRenders)
+	{
+		// The light keeps its entity; the one removed within the transaction created and released its own, with its proxy.
+		CHECK(Light->GetStateStreamHandle().IsHandleValid() == bLightRenders);
+		CHECK(RecreatedLight->GetStateStreamHandle().IsHandleValid() == bLightRenders);
+
+		// The committed lights are added, the one removed within the transaction is not. The update queued ahead of the
+		// registrations runs first, alone: it consumes the tick it sealed, which must not carry the lights' entities.
 		if (bHasStateStream)
 		{
+			FlushRenderingCommands();
+			CHECK(!(Light->SceneProxy && Light->SceneProxy->GetLightSceneInfo()));
+			CHECK(!(RecreatedLight->SceneProxy && RecreatedLight->SceneProxy->GetLightSceneInfo()));
 			UpdateScene(Scene);
 			CHECK(World->Scene->HasAnyLights() == bLightRenders);
+			CHECK((Light->SceneProxy && Light->SceneProxy->GetLightSceneInfo()) == bLightRenders);
+			CHECK((RecreatedLight->SceneProxy && RecreatedLight->SceneProxy->GetLightSceneInfo()) == bLightRenders);
 		}
 
 		Light->UnregisterComponent();
+		RecreatedLight->UnregisterComponent();
 		if (bHasStateStream)
 		{
 			UpdateScene(Scene);

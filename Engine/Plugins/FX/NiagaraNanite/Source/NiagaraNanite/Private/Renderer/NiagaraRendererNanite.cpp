@@ -82,7 +82,7 @@ namespace NiagaraRendererNaniteLocal
 		{
 			if (PrimitiveSceneData.SceneProxy && Scene)
 			{
-				UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, SceneDesc);
+				UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &SceneDesc);
 				PrimitiveSceneData.SceneProxy = nullptr;
 			}
 		}
@@ -130,7 +130,7 @@ namespace NiagaraRendererNaniteLocal
 					UpdateTransform();
 				}
 
-				UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(
+				UE::StateStream::Primitive::UpdateComputeInstances(
 					PrimitiveSceneData,
 					FGPUSceneWriteDelegate::CreateLambda(
 						[UpdateFunction_RT = MoveTemp(UpdateFunction)](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& GpuSceneParams)
@@ -209,7 +209,7 @@ namespace NiagaraRendererNaniteLocal
 			SceneDesc.LocalBounds					= Bounds;
 			SceneDesc.SourceTypeId					= UE::StateStream::GetSourceTypeId<FNiagaraNaniteMeshPrimitive>();
 
-			UE::StateStream::Primitive::CreateSceneProxy(*Scene, SceneDesc);
+			UE::StateStream::Primitive::AddSceneProxy(*Scene, &SceneDesc);
 		}
 
 		FPrimitiveSceneProxy* CreateSceneProxy()

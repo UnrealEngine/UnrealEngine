@@ -366,9 +366,8 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 #if WITH_EDITOR
 	NotifyRenderStateChanged();
 #endif
-	
-	FSceneInterface* Scene = GetScene();
-	check(Scene);
+
+	check(GetScene());
 
 	// Entity first: the primitive's entity is created before the proxy is built, which can write it (an instanced skinned mesh flushes its
 	// instance data), then the scene adds the primitive with the proxy, from an async render state job too (the wrapper opens the write scope).
@@ -376,7 +375,7 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	// components are never shifted (they have no ApplyWorldOffset), as the scene's AddPrimitive after the shift's command did before the stream.
 	ESceneProxyCreationError Error = ESceneProxyCreationError::None;
 	FPrimitiveSceneDesc Desc = BuildSceneDesc();
-	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(*Scene, Desc, [this, &Error]()
+	FPrimitiveSceneProxy* SceneProxy = UE::StateStream::Primitive::CreateSceneProxy(GetOwnerContainer()->GetProxyBuilder(), Desc, [this, &Error]()
 	{
 		// No backing UPrimitiveComponent here, so an elided material instance force-materializes instead of going untracked.
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(this);

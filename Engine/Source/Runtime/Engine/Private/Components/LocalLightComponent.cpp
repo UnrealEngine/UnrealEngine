@@ -4,7 +4,6 @@
 #include "Engine/Scene.h"
 #include "LocalLightSceneProxy.h"
 #include "StateStream/LightStateStream.h"
-#include "StateStream/StateStreamLightUtils.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocalLightComponent)
@@ -62,17 +61,15 @@ void ULocalLightComponent::SetClipRanges(FFloatInterval NewRangeX, FFloatInterva
 		ClipRangeY = ClampedY;
 		ClipRangeZ = ClampedZ;
 
-		// By value: from closed (AutoRTFM) code the write runs at commit.
-		auto WriteClipRanges = [ClipMin = FVector3f(ClampedX.Min, ClampedY.Min, ClampedZ.Min), ClipMax = FVector3f(ClampedX.Max, ClampedY.Max, ClampedZ.Max)]
-			(UE::StateStream::Light::FLocalComponent& ComponentData)
+		const UE::StateStream::Light::FLocalComponent LocalComponent
 		{
-			ComponentData.ClipMin = ClipMin;
-			ComponentData.ClipMax = ClipMax;
+			.ClipMin = FVector3f(ClampedX.Min, ClampedY.Min, ClampedZ.Min),
+			.ClipMax = FVector3f(ClampedX.Max, ClampedY.Max, ClampedZ.Max)
 		};
 		// The light is in the scene with at most one of the two; a hidden one keeps its volume current for the overlap view mode.
-		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, WriteClipRanges);
+		StateStreamHandle.SetComponentData(CopyTemp(LocalComponent));
 #if WITH_EDITOR
-		UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, WriteClipRanges);
+		InvisibleLightStateStreamHandle.SetComponentData(CopyTemp(LocalComponent));
 #endif
 	}
 }
@@ -214,14 +211,11 @@ void ULocalLightComponent::PushRadiusToRenderThread()
 
 void ULocalLightComponent::PushRadiusToStateStream() const
 {
-	auto WriteRadius = [this](UE::StateStream::Light::FRadiusComponent& ComponentData)
-	{
-		ComponentData.Radius = AttenuationRadius;
-	};
+	const UE::StateStream::Light::FRadiusComponent RadiusComponent{ .Radius = AttenuationRadius };
 	// The light is in the scene with at most one of the two; a hidden one keeps its volume current for the overlap view mode.
-	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, WriteRadius);
+	StateStreamHandle.SetComponentData(CopyTemp(RadiusComponent));
 #if WITH_EDITOR
-	UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, WriteRadius);
+	InvisibleLightStateStreamHandle.SetComponentData(CopyTemp(RadiusComponent));
 #endif
 }
 

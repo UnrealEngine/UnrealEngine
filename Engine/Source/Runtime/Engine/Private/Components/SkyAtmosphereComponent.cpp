@@ -215,7 +215,7 @@ void USkyAtmosphereComponent::SendRenderParameters()
 	{
 		UE::StateStream::SkyAtmosphere::FParametersComponent Parameters = GetStateStreamParameters();
 		Parameters.bStaticLightingBuilt = bStaticLightingBuiltAtCreate;
-		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, MoveTemp(Parameters));
+		StateStreamHandle.SetComponentData(MoveTemp(Parameters));
 	}
 }
 
@@ -223,7 +223,7 @@ void USkyAtmosphereComponent::SendRenderTransformCommand()
 {
 	if (bHasEntity)
 	{
-		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FTransformComponent{ GetComponentTransform(), uint8(TransformMode) });
+		StateStreamHandle.SetComponentData(UE::StateStream::SkyAtmosphere::FTransformComponent{ GetComponentTransform(), uint8(TransformMode) });
 	}
 }
 
@@ -252,7 +252,12 @@ void USkyAtmosphereComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 	if (ShouldAddToScene())
 	{
 		bStaticLightingBuiltAtCreate = SkyAtmosphereComponentStaticLightingBuilt(this);
-		bHasEntity = UE::StateStream::Private::CreateEntity(GetWorld(), StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() }, UE::StateStream::GetSourceTypeId<USkyAtmosphereComponent>());
+		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
+		{
+			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::SkyAtmosphere::FEntity{ .Serial = UE::StateStream::Private::MakeEntitySerial() },
+				UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
+		}
+		bHasEntity = StateStreamHandle.IsHandleValid();
 		SendRenderParameters();
 		SendRenderTransformCommand();
 	}
@@ -270,7 +275,7 @@ void USkyAtmosphereComponent::DestroyRenderState_Concurrent()
 
 	if (bHasEntity)
 	{
-		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		StateStreamHandle.ReleaseEntityData();
 		bHasEntity = false;
 	}
 }

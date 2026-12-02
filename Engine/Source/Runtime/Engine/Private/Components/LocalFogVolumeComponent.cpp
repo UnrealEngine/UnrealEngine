@@ -31,7 +31,7 @@ void ULocalFogVolumeComponent::SendRenderTransformCommand()
 {
 	if (bHasSceneProxy)
 	{
-		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::LocalFogVolume::FTransformComponent{ GetComponentTransform() });
+		StateStreamHandle.SetComponentData(UE::StateStream::LocalFogVolume::FTransformComponent{ GetComponentTransform() });
 	}
 }
 
@@ -50,8 +50,9 @@ void ULocalFogVolumeComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 
 	if (GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		bHasSceneProxy = UE::StateStream::Private::CreateEntitySceneProxy<UE::StateStream::LocalFogVolume::FProxyComponent>(GetWorld(), StateStreamHandle,
-			UE::StateStream::LocalFogVolume::FEntity(), [this]() { return CreateSceneProxy(); }, UE::StateStream::GetSourceTypeId<ULocalFogVolumeComponent>()) != nullptr;
+		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::LocalFogVolume::FProxyComponent>(UE::StateStream::MakeProxyBuilder(GetWorld()), StateStreamHandle,
+			UE::StateStream::LocalFogVolume::FEntity(), [this]() { return CreateSceneProxy(); },
+			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility)) != nullptr;
 	}
 }
 
@@ -67,7 +68,7 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 
 	if (bHasSceneProxy)
 	{
-		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		StateStreamHandle.ReleaseEntityData();
 		bHasSceneProxy = false;
 	}
 }

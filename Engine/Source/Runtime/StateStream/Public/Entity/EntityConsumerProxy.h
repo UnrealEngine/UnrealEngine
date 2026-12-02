@@ -161,22 +161,6 @@ namespace UE::StateStream::Private
 		template<typename TagType, typename FunctionType>
 		void QueryBlendTaggedEntities(const FunctionType& Function) const;
 
-		/** Function(int32 EntityIndex, bool bIsCreated, bool bIsDeleted, bool bIsDirty, const ComponentType& Value) for each write of the
-		 *  component in the ticks the frame took in, tick by tick, with that tick's value and the entity's created and deleted window tags
-		 *  (see QueryEntityBits), always dirty: an entity written in several of them is visited once per tick. Each tick is taken in by one frame, so a component carrying a
-		 *  change rather than a value has every change visited once, in order, the writes of entities created or deleted in the frame
-		 *  included. Consumer thread, inside the frame. */
-		template<typename ComponentType, typename FunctionType>
-		void ForeachComponentWrites(const FunctionType& Function) const;
-
-		/** The first tick this frame takes in, to show as written or to blend toward: every value the frame changes was written in it or
-		 *  after. One past the tick already shown when the frame takes in none, which the frame still shows: not a retirement bound.
-		 *  Consumer thread, inside the frame. */
-		uint32 GetOldestFrameTick() const { return ReplayFrame.AppliedRange.Min; }
-
-		/** The newest tick published to the consumer, the latest one interpolation may reach. 0 before the first. Consumer thread. */
-		uint32 GetPublishedTickIndex() const { return PublishedTick ? PublishedTick->TickIndex : 0; }
-
 		/** Records that the consumer side removed the entity by a command, ahead of the tick deleting it. Consumer thread, between
 		 *  frames: the next frame's readers visit it (ForeachDeletedCommands). */
 		void EnqueueDeleteCommand(const int32 EntityIndex);
@@ -373,10 +357,6 @@ namespace UE::StateStream::Private
 
 		/** Set by AdvanceFrameWindow, cleared by GarbageCollectData */
 		bool bIsWindowAdvanced = false;
-
-		/** The ticks the frame took in, (the last frame's interpolated tick, this frame's]: set by AdvanceFrameWindow, emptied by
-		 *  GarbageCollectData, so a frame that takes no tick in visits none (ForeachComponentWrites) */
-		TInterval<uint32> TakenTicks{1, 0};
 
 		/** The components the frame interpolated already, a bit per type id: set by InterpolateComponent, cleared by
 		 *  GarbageCollectData */
@@ -586,7 +566,6 @@ namespace UE::StateStream::Private
 		InterpolatedTime = 0;
 		LastTickIndex = 0;
 		bIsWindowAdvanced = false;
-		TakenTicks = TInterval<uint32>(1, 0);
 		ClearInterpolatedComponents();
 		RequestedTime = 0;
 		ReplayFrame = FConsumerReplayFrame();
@@ -1102,9 +1081,6 @@ namespace UE::StateStream::Private
 			}
 			InterpolatedTick = LastTick;
 
-			// The ticks just stored, each taken in by this frame only: from the chain start on the first interpolation
-			TakenTicks = TInterval<uint32>(LastTickIndex ? LastTickIndex + 1 : OldestTick->TickIndex, InterpolatedTick->TickIndex);
-
 			// The ticks up to the lerp start show as written, the ones after it blend toward the interpolated tick's time.
 			// Landing on that time, or with nothing older to lerp from, everything shows as written.
 			const TProducerPublishedTick<EntityType>* LerpStartTick = FindLerpStartTick(InterpolatedTick.GetReference(), OldestTick.GetReference());
@@ -1207,7 +1183,6 @@ namespace UE::StateStream::Private
 			bTookDeletions = false;
 		}
 		bIsWindowAdvanced = false;
-		TakenTicks = TInterval<uint32>(1, 0);
 		ClearInterpolatedComponents();
 
 		if (OldestTick)
@@ -1356,40 +1331,6 @@ namespace UE::StateStream::Private
 					Function(TagEvent.EntityIndex);
 				}
 			});
-		}
-	}
-
-	template<typename EntityType>
-	template<typename ComponentType, typename FunctionType>
-	void TEntityConsumerProxy<EntityType>::ForeachComponentWrites(const FunctionType& Function) const
-	{
-		const uint32 ComponentTypeId = GetComponentTypeId<EntityType, ComponentType>();
-		const FChunkedBitArray& CreatedTag = GetEntityTag(EEntityTagType::Created);
-		const FChunkedBitArray& DeletedTag = GetEntityTag(EEntityTagType::Deleted);
-		for (uint32 TickIndex = TakenTicks.Min; TickIndex <= TakenTicks.Max; ++TickIndex)
-		{
-			const TTickComponentState<ComponentType>* const TickValues = FindTickState<ComponentType>(RetainedTicks, TickIndex, ComponentTypeId);
-			if (!TickValues)
-			{
-				continue;
-			}
-
-			for (const typename TTickComponentState<ComponentType>::FTickValuePage& TickPage : TickValues->TickPages.PageEntries)
-			{
-				const uint64 CreatedBits = CreatedTag.GetWordBits(TickPage.PageIndex);
-				const uint64 DeletedBits = DeletedTag.GetWordBits(TickPage.PageIndex);
-				for (uint64 WrittenMask = TickPage.WrittenMask; WrittenMask; WrittenMask &= WrittenMask - 1)
-				{
-					const int32 LocalEntity = static_cast<int32>(FMath::CountTrailingZeros64(WrittenMask));
-					if (const ComponentType* const Value = TickPage.TickSnapshot.FindEntityValue(LocalEntity))
-					{
-						// Dirty: the write changed the component, whichever components the frame replayed so far
-						const uint64 EntityBit = 1ull << LocalEntity;
-						Function((TickPage.PageIndex << ValuePageShift) + LocalEntity, (CreatedBits & EntityBit) != 0, (DeletedBits & EntityBit) != 0,
-							true, *Value);
-					}
-				}
-			}
 		}
 	}
 

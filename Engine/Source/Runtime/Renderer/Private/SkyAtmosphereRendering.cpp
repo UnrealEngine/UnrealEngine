@@ -726,7 +726,7 @@ void FSkyAtmosphereSceneProxy::ApplyWorldOffset(const FVector3f& InOffset)
 IMPLEMENT_SCENE_EXTENSION(FSkyAtmosphereSceneExtension);
 
 using FSkyAtmosphereEntity = UE::StateStream::SkyAtmosphere::FEntity;
-using FSkyAtmosphereContext = UE::StateStream::TEntityConsumerContext<FSkyAtmosphereEntity>;
+using FSkyAtmosphereContext = UE::StateStream::TRenderConsumerContext<FSkyAtmosphereEntity>;
 
 FSkyAtmosphereSceneExtension::~FSkyAtmosphereSceneExtension()
 {
@@ -760,16 +760,16 @@ void FSkyAtmosphereSceneExtension::UpdateSceneSkyAtmospheres()
 	// Only the atmosphere in use reaches the render info: an animated one below it must not reset path tracing.
 	const FSkyAtmosphereSceneProxy* ActiveProxy = FindMostRecentlyRegistered();
 	bool bActiveParametersChanged = false;
-	Consumer->ForeachDirtyComponents([this, Consumer, ActiveProxy, &bActiveParametersChanged](const UE::StateStream::SkyAtmosphere::FParametersComponent& ComponentData, const FSkyAtmosphereContext& Context)
+	Consumer->ForeachDirtyComponents([this, ActiveProxy, &bActiveParametersChanged](const UE::StateStream::SkyAtmosphere::FParametersComponent& ComponentData, const FSkyAtmosphereContext& Context)
 	{
 		// bStaticLightingBuilt is fixed for the entity's life (set at render state creation), so the uncached count is unchanged.
-		FSkyAtmosphereSceneProxy* Proxy = SkyAtmospheres[Consumer->GetSceneDataId(Context)].Proxy;
+		FSkyAtmosphereSceneProxy* Proxy = SkyAtmospheres[Context.SceneDataId].Proxy;
 		Proxy->SetParameters(ComponentData);
 		bActiveParametersChanged |= Proxy == ActiveProxy;
 	});
-	Consumer->ForeachDirtyComponents([this, Consumer](const UE::StateStream::SkyAtmosphere::FTransformComponent& ComponentData, const FSkyAtmosphereContext& Context)
+	Consumer->ForeachDirtyComponents([this](const UE::StateStream::SkyAtmosphere::FTransformComponent& ComponentData, const FSkyAtmosphereContext& Context)
 	{
-		SkyAtmospheres[Consumer->GetSceneDataId(Context)].Proxy->UpdateTransform(ComponentData);
+		SkyAtmospheres[Context.SceneDataId].Proxy->UpdateTransform(ComponentData);
 	});
 
 	if (!bAdded && !bRemoved && !bActiveParametersChanged)
@@ -809,7 +809,7 @@ bool FSkyAtmosphereSceneExtension::RemoveSceneSkyAtmospheres(UE::StateStream::FR
 	bool bRemoved = false;
 	Consumer.ForeachDeletedEntities([this, &Consumer, &bRemoved](const FSkyAtmosphereEntity&, const FSkyAtmosphereContext& Context)
 	{
-		const int32 Id = Consumer.GetSceneDataId(Context);
+		const int32 Id = Context.SceneDataId;
 		// Never added (created and deleted within one window).
 		if (Id == INDEX_NONE)
 		{

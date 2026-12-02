@@ -569,7 +569,7 @@ FVolumetricCloudRenderSceneInfo::~FVolumetricCloudRenderSceneInfo()
 IMPLEMENT_SCENE_EXTENSION(FVolumetricCloudSceneExtension);
 
 using FVolumetricCloudEntity = UE::StateStream::VolumetricCloud::FEntity;
-using FVolumetricCloudContext = UE::StateStream::TEntityConsumerContext<FVolumetricCloudEntity>;
+using FVolumetricCloudContext = UE::StateStream::TRenderConsumerContext<FVolumetricCloudEntity>;
 using FVolumetricCloudParameters = UE::StateStream::VolumetricCloud::FParametersComponent;
 using FVolumetricCloudMaterial = UE::StateStream::VolumetricCloud::FMaterialComponent;
 
@@ -599,15 +599,15 @@ void FVolumetricCloudSceneExtension::UpdateSceneVolumetricClouds()
 	// Only changes to the cloud in use reset path tracing: an animated one below it must not.
 	const FVolumetricCloud* ActiveCloud = FindMostRecentlyRegistered();
 	bool bActiveCloudChanged = false;
-	Consumer->ForeachDirtyComponents([this, Consumer, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudParameters& ComponentData, const FVolumetricCloudContext& Context)
+	Consumer->ForeachDirtyComponents([this, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudParameters& ComponentData, const FVolumetricCloudContext& Context)
 	{
-		FVolumetricCloud& Cloud = Clouds[Consumer->GetSceneDataId(Context)];
+		FVolumetricCloud& Cloud = Clouds[Context.SceneDataId];
 		Cloud.Proxy->SetParameters(ComponentData);
 		bActiveCloudChanged |= &Cloud == ActiveCloud;
 	});
-	Consumer->ForeachDirtyComponents([this, Consumer, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudMaterial& ComponentData, const FVolumetricCloudContext& Context)
+	Consumer->ForeachDirtyComponents([this, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudMaterial& ComponentData, const FVolumetricCloudContext& Context)
 	{
-		FVolumetricCloud& Cloud = Clouds[Consumer->GetSceneDataId(Context)];
+		FVolumetricCloud& Cloud = Clouds[Context.SceneDataId];
 		Cloud.Proxy->SetMaterial(ComponentData.MaterialProxy);
 		bActiveCloudChanged |= &Cloud == ActiveCloud;
 	});
@@ -639,7 +639,7 @@ void FVolumetricCloudSceneExtension::RemoveSceneVolumetricClouds(UE::StateStream
 {
 	Consumer.ForeachDeletedEntities([this, &Consumer](const FVolumetricCloudEntity&, const FVolumetricCloudContext& Context)
 	{
-		const int32 Id = Consumer.GetSceneDataId(Context);
+		const int32 Id = Context.SceneDataId;
 		// Never added (created and deleted within one window).
 		if (Id == INDEX_NONE)
 		{

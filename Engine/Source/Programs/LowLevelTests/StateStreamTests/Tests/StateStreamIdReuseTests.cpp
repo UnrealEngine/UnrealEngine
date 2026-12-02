@@ -170,7 +170,7 @@ TEST_CASE("StateStream::RecreatedEntitiesKeepTheirIds", "[StateStream]")
 	Producer.BeginProducerTick();
 	for (int32 EntitySlot = 0; EntitySlot < NumEntities; ++EntitySlot)
 	{
-		Producer.CreateEntityData(Handles[EntitySlot], FIdReuseTestEntity{ .Marker = uint32(EntitySlot) }, SourceTypeId);
+		Producer.CreateEntityData(Handles[EntitySlot], FIdReuseTestEntity{ .Marker = uint32(EntitySlot) }, SourceTypeId, EEntityMobility::Static);
 	}
 	EndTick();
 
@@ -200,7 +200,7 @@ TEST_CASE("StateStream::RecreatedEntitiesKeepTheirIds", "[StateStream]")
 	ShownSlots.Sort();
 	for (const int32 EntitySlot : ShownSlots)
 	{
-		Producer.CreateEntityData(Handles[EntitySlot], FIdReuseTestEntity{ .Marker = uint32(EntitySlot) }, SourceTypeId);
+		Producer.CreateEntityData(Handles[EntitySlot], FIdReuseTestEntity{ .Marker = uint32(EntitySlot) }, SourceTypeId, EEntityMobility::Static);
 	}
 	for (int32 HiddenIndex = 0; HiddenIndex < UE_ARRAY_COUNT(HiddenSlots); ++HiddenIndex)
 	{

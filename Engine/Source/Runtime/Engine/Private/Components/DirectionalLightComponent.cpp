@@ -20,7 +20,6 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "StateStream/LightStateStream.h"
-#include "StateStream/StateStreamLightUtils.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DirectionalLightComponent)
@@ -697,10 +696,7 @@ void UDirectionalLightComponent::SetAtmosphereSunDiskColorScale(FLinearColor New
 		&& AtmosphereSunDiskColorScale != NewValue)
 	{
 		AtmosphereSunDiskColorScale = NewValue;
-		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this](UE::StateStream::Light::FAtmosphereComponent& ComponentData)
-		{
-			ComponentData.AtmosphereSunDiskColorScale = AtmosphereSunDiskColorScale;
-		});
+		StateStreamHandle.SetComponentData(UE::StateStream::Light::FAtmosphereComponent{ .AtmosphereSunDiskColorScale = AtmosphereSunDiskColorScale });
 	}
 }
 
@@ -710,13 +706,13 @@ void UDirectionalLightComponent::PushDirectionalToStateStream() const
 	// Normalize keeps a vector too short to normalize as it is, where GetSafeNormal would zero it.
 	FVector NormalizedLightShaftOverrideDirection = LightShaftOverrideDirection;
 	NormalizedLightShaftOverrideDirection.Normalize();
-	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this, NormalizedLightShaftOverrideDirection](UE::StateStream::Light::FDirectionalComponent& ComponentData)
+	StateStreamHandle.SetComponentData(UE::StateStream::Light::FDirectionalComponent
 	{
-		ComponentData.bEnableLightShaftOcclusion = bEnableLightShaftOcclusion;
-		ComponentData.LightShaftOverrideDirection = NormalizedLightShaftOverrideDirection;
-		ComponentData.LightSourceAngle = LightSourceAngle;
-		ComponentData.LightSourceSoftAngle = LightSourceSoftAngle;
-		ComponentData.ShadowSourceAngleFactor = ShadowSourceAngleFactor;
+		.bEnableLightShaftOcclusion = bEnableLightShaftOcclusion != 0,
+		.LightShaftOverrideDirection = NormalizedLightShaftOverrideDirection,
+		.LightSourceAngle = LightSourceAngle,
+		.LightSourceSoftAngle = LightSourceSoftAngle,
+		.ShadowSourceAngleFactor = ShadowSourceAngleFactor
 	});
 }
 

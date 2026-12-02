@@ -51,6 +51,7 @@
 #include "RenderGraphBuilder.h"
 #include "StaticMeshResources.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "StateStream/StateStreamSubsystem.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorEngineProvider.h"
@@ -1212,7 +1213,12 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 	}
 
 	FEndOfFrameUpdateContext* Context = new FEndOfFrameUpdateContext();
-	Context->GameProducer = UE::StateStream::GetGameProducer(this);
+	// The subsystem's, not GetGameProducer's: a scene without a renderer (PIE's purged editor scene) creates no entity, but the components'
+	// existing entities are still written until their render state is destroyed, and each write needs the scope.
+	if (UStateStreamSubsystem* StateStreamSubsystem = GetSubsystem<UStateStreamSubsystem>())
+	{
+		Context->GameProducer = StateStreamSubsystem->GetGameProducer();
+	}
 	MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate_AsyncTick);
 
 	if (!bAsyncInTick)

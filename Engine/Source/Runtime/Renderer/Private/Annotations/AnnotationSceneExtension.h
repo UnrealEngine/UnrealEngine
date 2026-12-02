@@ -46,7 +46,8 @@ namespace SceneData
 		using FTransform = UE::StateStream::Annotation::FTransformComponent;
 		using FVisibility = UE::StateStream::Annotation::FVisibilityComponent;
 		using FEditorState = UE::StateStream::Annotation::FEditorStateComponent;
-		using FOwner= UE::StateStream::Annotation::FOwnerComponent;
+		using FHoverState = UE::StateStream::Annotation::FHoverStateComponent;
+		using FOwner=UE::StateStream::Annotation::FOwnerComponent;
 		using FSprite = UE::StateStream::Annotation::FSpriteComponent;
 	}
 }
@@ -125,6 +126,8 @@ private:
 	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FTransform> Transforms;
 	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FVisibility> Visibilities;
 	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FEditorState> EditorStates;
+	/** Only the annotations the editor hovers or has hovered */
+	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FHoverState> HoverStates;
 	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FOwner> Owners;
 	FAnnotationDataManager::TDataArraySparse<SceneData::Annotation::FSprite> Sprites;
 

@@ -1325,7 +1325,7 @@ TEST_CASE("StateStream::ParallelBoneInterpolation", "[StateStream]")
 		Pipeline.BeginTick();
 		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
 		{
-			Handles[EntityIndex].OverwriteComponentData<FPerfBonesLinearComponent>().Bones = MakeBones(EntityIndex, 100.0f).Bones;
+			Handles[EntityIndex].OverwriteComponentData([&MakeBones, EntityIndex](FPerfBonesLinearComponent& Component) { Component.Bones = MakeBones(EntityIndex, 100.0f).Bones; });
 		}
 		Pipeline.EndTick();
 
@@ -1593,17 +1593,19 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 			{
 				// The test lane admits game-thread fan-out only, as the engine's parallel GT paths tag it.
 				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-				FPerfBonesLinearComponent& Component = Handles[HandleIndex].OverwriteComponentData<FPerfBonesLinearComponent>();
 				const int32 EntityIndex = int32(Handles[HandleIndex].GetEntityIndex());
-				Component.Bones.SetNum(NumBones);
-				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				Handles[HandleIndex].OverwriteComponentData([Tick, EntityIndex](FPerfBonesLinearComponent& Component)
 				{
-					FMatrix44f& Bone = Component.Bones[BoneIndex];
-					Bone = FMatrix44f::Identity;
-					Bone.M[3][0] = float(Tick);
-					Bone.M[3][1] = float(EntityIndex);
-					Bone.M[3][2] = float(BoneIndex);
-				}
+					Component.Bones.SetNum(NumBones);
+					for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+					{
+						FMatrix44f& Bone = Component.Bones[BoneIndex];
+						Bone = FMatrix44f::Identity;
+						Bone.M[3][0] = float(Tick);
+						Bone.M[3][1] = float(EntityIndex);
+						Bone.M[3][2] = float(BoneIndex);
+					}
+				});
 			});
 
 			// Stamp before closing: EndProducerTick hands the batch to the consumer synchronously, and the
@@ -2024,7 +2026,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 				for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
 				{
 					ComposePoseInto(ComposeScratch, float(WriteCounter));
-					Handles[MeshIndex].OverwriteComponentData<FPerfBonesLinearComponent>().Bones = ComposeScratch;
+					Handles[MeshIndex].OverwriteComponentData([&ComposeScratch](FPerfBonesLinearComponent& Component) { Component.Bones = ComposeScratch; });
 				}
 				break;
 			case EPublishMode::Swap:
@@ -2034,7 +2036,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 				for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
 				{
 					ComposePoseInto(ComposeScratch, float(WriteCounter));
-					Swap(Handles[MeshIndex].OverwriteComponentData<FPerfBonesLinearComponent>().Bones, ComposeScratch);
+					Handles[MeshIndex].OverwriteComponentData([&ComposeScratch](FPerfBonesLinearComponent& Component) { Swap(Component.Bones, ComposeScratch); });
 				}
 				break;
 			case EPublishMode::Compose:
@@ -2042,7 +2044,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 				// slot, so the compose write IS the publish.
 				for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
 				{
-					ComposePoseInto(Handles[MeshIndex].OverwriteComponentData<FPerfBonesLinearComponent>().Bones, float(WriteCounter));
+					Handles[MeshIndex].OverwriteComponentData([&ComposePoseInto, WriteCounter](FPerfBonesLinearComponent& Component) { ComposePoseInto(Component.Bones, float(WriteCounter)); });
 				}
 				break;
 			}

@@ -494,9 +494,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void BatchRemovePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) = 0;
 
-	/** Removes proxies their producers built, in one batch: releases each one's entity and destroys its resources, then deletes it once the
-	 *  renderer removed the primitive. Use UE::StateStream::Primitive::ReleaseSceneProxies, which opens the write scope off the game thread. */
-	virtual void BatchRemovePrimitives(TArray<FPrimitiveProxyRelease>&& InPrimitives) = 0;
+	/** Removes proxies their producers built, in one batch: destroys each one's resources, then deletes it once the renderer removed the
+	 *  primitive. Use UE::StateStream::Primitive::ReleaseSceneProxies, which opens the write scope off the game thread and releases the
+	 *  entities after this. */
+	virtual void BatchRemovePrimitives(TConstArrayView<FPrimitiveProxyRelease> InPrimitives) = 0;
 	
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) = 0;
 

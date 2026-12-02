@@ -562,28 +562,8 @@ protected:
 	}
 
 #if WITH_EDITOR
-public:
 	/** The light's entity while it is in the scene as an editor invisible stationary light (see Light::FInvisibleEntity). */
-	UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity>& GetInvisibleLightStateStreamHandle()
-	{
-		return InvisibleLightStateStreamHandle;
-	}
-
-	/** See the non-const overload. */
-	const UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity>& GetInvisibleLightStateStreamHandle() const
-	{
-		return InvisibleLightStateStreamHandle;
-	}
-
-	/** Whether the light is in the scene as an editor invisible stationary light. */
-	bool HasInvisibleLightStateStreamHandle() const
-	{
-		return InvisibleLightStateStreamHandle.IsHandleValid();
-	}
-
-protected:
-	/** The light's entity while it is in the scene as an editor invisible stationary light (see Light::FInvisibleEntity). */
-	UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity> InvisibleLightStateStreamHandle;
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::Light::FInvisibleEntity, InvisibleLightStateStreamHandle)
 #endif
 
 private:

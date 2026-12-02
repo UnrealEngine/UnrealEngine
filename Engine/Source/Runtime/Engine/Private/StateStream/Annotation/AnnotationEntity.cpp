@@ -27,18 +27,4 @@ namespace UE::StateStream::Annotation
 	{
 		return CVarSceneAnnotations.GetValueOnAnyThread() && IsStateStreamEnabled();
 	}
-
-	void CreateEntity(FAnnotationHandle& OutHandle, UWorld* World)
-	{
-		if (OutHandle.IsHandleValid() || !IsEnabled())
-		{
-			return;
-		}
-
-		FStateStreamProducer* Producer = GetGameProducer(World);
-		if (Producer)
-		{
-			Producer->CreateEntityData(OutHandle, FAnnotationEntity());
-		}
-	}
 }

@@ -5,9 +5,9 @@
 #include "ScenePrivate.h"
 #include "ShadowRendering.h"
 #include "ScenePrimitiveUpdates.h"
-#include "StateStream/StateStreamRenderInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderingThread.h"
+#include "StateStream/StateStreamRenderInterface.h"
 
 TAutoConsoleVariable<bool> CVarCSMShadowDepthReuse(
 	TEXT("r.Shadow.CSMShadowDepthReuse"),
@@ -608,29 +608,27 @@ void FShadowSceneExtension::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder,
 void FShadowSceneExtension::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	// The captured views ride the light state stream entities, written with the light's id once FLightSceneExtension has bound it.
-	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&ShadowSceneExtension.Scene);
-	if (!Consumer)
+	if (UE::StateStream::FRenderStateStreamConsumer* RenderConsumer = UE::StateStream::GetRenderConsumer(&ShadowSceneExtension.Scene))
 	{
-		return;
-	}
-
-	Consumer->ForeachDirtyComponents([&](const FShadowDepthCaptureView& View, const UE::StateStream::TEntityConsumerContext<UE::StateStream::Light::FEntity>& Context)
-	{
-		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
-		if (View.IsValid())
+		RenderConsumer->ForeachDirtyComponents(
+			[&](const FShadowDepthCaptureView& View, const UE::StateStream::TRenderConsumerContext<UE::StateStream::Light::FEntity>& ConsumerContext)
 		{
-			// A request seen again (the component reported dirty without a new write) must not unfreeze its capture.
-			const FShadowDepthCaptureView* CapturedView = ShadowSceneExtension.GetCapturedView(SceneLightId);
-			if (!CapturedView || CapturedView->RequestId != View.RequestId)
+			const SceneData::FLightId SceneLightId = ConsumerContext.SceneDataId;
+			if (View.IsValid())
 			{
-				ShadowSceneExtension.SetCapturedView(SceneLightId, View);
+				// A request seen again (the component reported dirty without a new write) must not unfreeze its capture.
+				const FShadowDepthCaptureView* CapturedView = ShadowSceneExtension.GetCapturedView(SceneLightId);
+				if (!CapturedView || CapturedView->RequestId != View.RequestId)
+				{
+					ShadowSceneExtension.SetCapturedView(SceneLightId, View);
+				}
 			}
-		}
-		else
-		{
-			ShadowSceneExtension.ClearCapturedView(SceneLightId);
-		}
-	});
+			else
+			{
+				ShadowSceneExtension.ClearCapturedView(SceneLightId);
+			}
+		});
+	}
 }
 
 IMPLEMENT_SCENE_EXTENSION(FShadowSceneExtension);

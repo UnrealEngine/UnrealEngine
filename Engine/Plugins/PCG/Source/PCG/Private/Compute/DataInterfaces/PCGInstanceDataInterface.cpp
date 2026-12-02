@@ -539,7 +539,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			// (a FastGeo proxy an async render state job is adding).
 			const bool bWritten = Factory->WritePrimitiveInfo(PrimitiveIndex, [&GPUSceneWriter](const FPrimitiveSceneInfoData& PrimitiveInfo)
 			{
-				UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(PrimitiveInfo, MoveTemp(GPUSceneWriter));
+				UE::StateStream::Primitive::UpdateComputeInstances(PrimitiveInfo, MoveTemp(GPUSceneWriter));
 			});
 			if (!bWritten)
 			{

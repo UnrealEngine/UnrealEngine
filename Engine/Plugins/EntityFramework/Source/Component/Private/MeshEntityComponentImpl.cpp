@@ -220,7 +220,11 @@ void FMeshEntityComponentImpl::OnRenderTransformOverrideChanged()
 
 void FMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
 {
-	UE::StateStream::Primitive::UpdateCustomPrimitiveData(PrimitiveSceneData, GetMeshComponentChecked()->GetCustomPrimitiveData());
+	// Filled in place from the mesh component's own data, which outlives a transaction the write is deferred to: no temporary copy.
+	PrimitiveSceneData.GetStateStreamHandle().OverwriteComponentData([&CustomPrimitiveData = GetMeshComponentChecked()->GetCustomPrimitiveData()](UE::StateStream::Primitive::FCustomDataComponent& ComponentData)
+	{
+		ComponentData.CustomPrimitiveData = CustomPrimitiveData;
+	});
 }
 
 bool FMeshEntityComponentImpl::GetVisibleInGame() const
@@ -778,7 +782,7 @@ void FMeshEntityComponentImpl::DestroyRenderState()
 		{
 			// From closed (AutoRTFM) code the entity's proxy component is written at commit, ahead of this release (Private::CreateSceneEntity):
 			// an entity created and released in one transaction still brings the renderer the proxy it deletes.
-			UE::StateStream::Primitive::ReleaseSceneProxy(*Scene, PrimitiveSceneDesc);
+			UE::StateStream::Primitive::RemoveSceneProxy(*Scene, &PrimitiveSceneDesc);
 		}
 
 		bRenderStateDirty = false;
@@ -816,7 +820,7 @@ void FMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Cont
 	if (FSceneInterface* Scene = GetScene())
 	{
 		// Its source type is the mesh component's class (PrimitiveUObject).
-		UE::StateStream::Primitive::CreateSceneProxy(*Scene, PrimitiveSceneDesc);
+		UE::StateStream::Primitive::AddSceneProxy(*Scene, &PrimitiveSceneDesc);
 	}
 
 	ProxyState = ProxyCreationState::Created;

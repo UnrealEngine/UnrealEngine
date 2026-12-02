@@ -703,7 +703,7 @@ void UPrimitiveComponent::CreateRenderState_Concurrent(FRegisterComponentContext
 		}
 		else
 		{
-			UE::StateStream::Primitive::CreateSceneProxy(*GetWorld()->Scene, this);
+			UE::StateStream::Primitive::AddSceneProxy(*GetWorld()->Scene, this);
 		}
 	}
 
@@ -937,12 +937,45 @@ TStructOnScope<FActorComponentInstanceData> UPrimitiveComponent::GetComponentIns
 	return MakeStructOnScope<FActorComponentInstanceData, FPrimitiveComponentInstanceData>(this);
 }
 
+/** Publishes the lighting attachment root of the primitive and of every primitive attached below it in the scene: a new root moves the whole subtree. */
+static void UpdateLightingAttachment(FSceneInterface& PrimitiveScene, UPrimitiveComponent* ScenePrimitive)
+{
+	TArray<USceneComponent*, TInlineAllocator<1>> ProcessStack;
+	ProcessStack.Push(ScenePrimitive);
+
+	while (ProcessStack.Num() > 0)
+	{
+		USceneComponent* CurrentComponent = ProcessStack.Pop(EAllowShrinking::No);
+		if (CurrentComponent)
+		{
+			UPrimitiveComponent* CurrentPrimitive = Cast<UPrimitiveComponent>(CurrentComponent);
+			const UE::StateStream::TStateStreamHandle<UE::StateStream::Primitive::FEntity>* EntityHandle = CurrentPrimitive
+				? &CurrentPrimitive->GetSceneData().GetStateStreamHandle()
+				: nullptr;
+			if (EntityHandle
+				&& EntityHandle->IsHandleValid()
+				&& CurrentPrimitive->GetWorld()
+				&& CurrentPrimitive->GetWorld()->Scene == &PrimitiveScene
+				&& CurrentPrimitive->ShouldComponentAddToScene())
+			{
+				const UPrimitiveComponent* LightingAttachmentRoot = CurrentPrimitive->GetLightingAttachmentRoot();
+				const FPrimitiveComponentId RootComponentId = LightingAttachmentRoot && LightingAttachmentRoot != CurrentPrimitive
+					? LightingAttachmentRoot->GetPrimitiveSceneId()
+					: FPrimitiveComponentId();
+				EntityHandle->SetComponentData(UE::StateStream::Primitive::FLightingAttachmentComponent{ .LightingAttachmentRoot = RootComponentId });
+			}
+
+			ProcessStack.Append(CurrentComponent->GetAttachChildren());
+		}
+	}
+}
+
 void UPrimitiveComponent::OnAttachmentChanged()
 {
 	UWorld* World = GetWorld();
 	if (World && World->Scene)
 	{
-		UE::StateStream::Primitive::UpdatePrimitiveAttachment(*World->Scene, this);
+		UpdateLightingAttachment(*World->Scene, this);
 	}
 }
 
@@ -952,7 +985,7 @@ void UPrimitiveComponent::DestroyRenderState_Concurrent()
 	UWorld* World = GetWorld();
 	if(World && World->Scene)
 	{
-		UE::StateStream::Primitive::ReleaseSceneProxy(*World->Scene, this);
+		UE::StateStream::Primitive::RemoveSceneProxy(*World->Scene, this);
 	}
 
 	Super::DestroyRenderState_Concurrent();
@@ -2666,7 +2699,8 @@ void UPrimitiveComponent::SetCachedMaxDrawDistance(const float NewCachedMaxDrawD
 		
 		if (GetScene() && SceneProxy)
 		{
-			UE::StateStream::Primitive::UpdatePrimitiveDrawDistance(GetSceneData(), MinDrawDistance, NewMaxDrawDistance, GetVirtualTextureMainPassMaxDrawDistance());
+			GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FDrawDistanceComponent{ .MinDrawDistance = MinDrawDistance,
+				.MaxDrawDistance = NewMaxDrawDistance, .VirtualTextureMaxDrawDistance = GetVirtualTextureMainPassMaxDrawDistance() });
 		}
 	}
 }
@@ -2858,7 +2892,11 @@ void UPrimitiveComponent::SetCustomPrimitiveDataInternal(int32 DataIndex, TConst
 		UWorld* World = GetWorld();
 		if (World && World->Scene)
 		{
-			UE::StateStream::Primitive::UpdateCustomPrimitiveData(GetSceneData(), GetCustomPrimitiveData());
+			// Filled in place from the component's own data, which outlives a transaction the write is deferred to: no temporary copy.
+			GetSceneData().GetStateStreamHandle().OverwriteComponentData([&CustomPrimitiveData = GetCustomPrimitiveData()](UE::StateStream::Primitive::FCustomDataComponent& ComponentData)
+			{
+				ComponentData.CustomPrimitiveData = CustomPrimitiveData;
+			});
 		}
 	}
 }
@@ -5024,7 +5062,7 @@ void UPrimitiveComponent::UpdateOcclusionBoundsSlack(float NewSlack)
 {
 	if (SceneProxy && GetWorld() && GetWorld()->Scene && NewSlack != OcclusionBoundsSlack)
 	{
-		UE::StateStream::Primitive::UpdatePrimitiveOcclusionBoundsSlack(GetSceneData(), NewSlack);
+		GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FOcclusionBoundsComponent{ .OcclusionBoundsSlack = NewSlack });
 		OcclusionBoundsSlack = NewSlack;
 	}
 }

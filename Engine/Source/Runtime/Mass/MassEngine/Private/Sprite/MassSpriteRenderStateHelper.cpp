@@ -14,6 +14,7 @@
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "Sprite/MassSpriteRenderStateFragment.h"
 #include "StateStream/Annotation/AnnotationComponents.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "StateStreamTypeId.h"
 
 // The fragment header cannot include the Engine/Internal desc header, so it carries its own copy of the default.
@@ -169,10 +170,7 @@ void FMassSpriteRenderStateHelper::WriteAnnotationComponents(const EMassRenderSt
 
 	AnnotationHandle.SetComponentData(MoveTemp(SpriteComponent));
 	AnnotationHandle.SetComponentData(MoveTemp(Visibility));
-	AnnotationHandle.ModifyComponentData([bSelected](FEditorStateComponent& EditorState)
-	{
-		EditorState.bSelected = bSelected;
-	});
+	AnnotationHandle.SetComponentData(FEditorStateComponent{ .bSelected = bSelected });
 
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform | EMassRenderStateChange::RenderStateDirty))
 	{
@@ -186,7 +184,11 @@ EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreatePrimitiveRender
 	// The cvar picks the path for render state created from here on; an entity created before a change keeps its proxy until rebuilt.
 	if (UE::StateStream::Annotation::IsEnabled())
 	{
-		UE::StateStream::Annotation::CreateEntity(AnnotationHandle, GetWorld());
+		if (UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld()))
+		{
+			GameProducer->CreateEntityData(AnnotationHandle, UE::StateStream::Annotation::FAnnotationEntity(), GetEntitySourceTypeId(),
+				UE::StateStream::GetEntityMobility(SpriteSceneProxyDesc.Mobility));
+		}
 		if (!AnnotationHandle.IsHandleValid())
 		{
 			// Never falls back to the proxy while annotations are the enabled path: the create pass retries instead.

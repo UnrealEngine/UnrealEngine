@@ -393,7 +393,7 @@ void UPCGProceduralISMComponent::SetCullDistances(int32 InStartCullDistance, int
 
 		if (GetScene() && SceneProxy)
 		{
-			UE::StateStream::Primitive::UpdateInstanceCullDistance(GetSceneData(), InStartCullDistance, InEndCullDistance);
+			GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FInstanceCullDistanceComponent{ .StartCullDistance = static_cast<float>(InStartCullDistance), .EndCullDistance = static_cast<float>(InEndCullDistance) });
 		}
 	}
 }
@@ -406,7 +406,7 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 
 		if (GetScene() && SceneProxy)
 		{
-			UE::StateStream::Primitive::UpdatePrimitiveDrawDistance(GetSceneData(), InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
+			GetSceneData().GetStateStreamHandle().SetComponentData(UE::StateStream::Primitive::FDrawDistanceComponent{ .MinDrawDistance = static_cast<float>(InMinDrawDistance) });
 		}
 	}
 }

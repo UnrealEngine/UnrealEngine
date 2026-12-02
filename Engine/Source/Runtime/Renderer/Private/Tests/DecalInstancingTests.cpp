@@ -160,7 +160,7 @@ namespace UE::DecalInstancingTests
 			SceneDesc.World = InScene.GetWorld();
 			SceneDesc.SourceTypeId = UE::StateStream::GetSourceTypeId<FInstancedDecalTestOwner>();
 
-			UE::StateStream::Primitive::CreateSceneProxy(InScene, SceneDesc);
+			UE::StateStream::Primitive::AddSceneProxy(InScene, &SceneDesc);
 
 			if (bGPUWritten)
 			{
@@ -179,7 +179,7 @@ namespace UE::DecalInstancingTests
 
 			TArray<FVector4f> Packed = PackInstances(Instances);
 			const uint32 NumInstances = uint32(Instances.Num());
-			UE::StateStream::Primitive::UpdatePrimitiveInstancesFromCompute(SceneData, FGPUSceneWriteDelegate::CreateLambda(
+			UE::StateStream::Primitive::UpdateComputeInstances(SceneData, FGPUSceneWriteDelegate::CreateLambda(
 				[Packed = MoveTemp(Packed), NumInstances](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 				{
 					FRDGBufferRef InstanceBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DecalInstancingTest.Instances"), Packed);
@@ -215,7 +215,7 @@ namespace UE::DecalInstancingTests
 			check(IsInGameThread());
 			if (InOwner->SceneData.SceneProxy && InOwner->Scene)
 			{
-				UE::StateStream::Primitive::ReleaseSceneProxy(*InOwner->Scene, InOwner->SceneDesc);
+				UE::StateStream::Primitive::RemoveSceneProxy(*InOwner->Scene, &InOwner->SceneDesc);
 				InOwner->Scene->ReleasePrimitive(&InOwner->SceneDesc);
 			}
 			ENQUEUE_RENDER_COMMAND(FDeleteInstancedDecalTestOwner)(
