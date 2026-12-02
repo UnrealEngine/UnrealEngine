@@ -74,7 +74,7 @@ public class BlockPackingTests
 				}
 				return Task.CompletedTask;
 			}
-			await store.BulkLoadPayloadsAsync(Replay);
+			await store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay);
 			BlockStoreStatistics statistics = store.GetStatistics();
 			long slots = ((Count + 255L) / 256) * 256;
 			Assert.AreEqual(slots * 32, statistics.IndexCapacityBytes);
@@ -95,7 +95,7 @@ public class BlockPackingTests
 			store.Clear();
 			Assert.AreEqual(256L * 32, store.GetStatistics().IndexCapacityBytes);
 			Assert.AreEqual(0L, store.GetStatistics().BlockMetadataBytes);
-			await store.BulkLoadPayloadsAsync(Replay);
+			await store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay);
 			Assert.AreEqual(statistics.BlockMetadataBytes, store.GetStatistics().BlockMetadataBytes);
 		}
 		finally
@@ -118,7 +118,7 @@ public class BlockPackingTests
 			}
 			Assert.IsTrue(await first.DrainAsync());
 			// Replay crosses the explicit key serialization boundary used by durable records.
-			await second.BulkLoadPayloadsAsync(append =>
+			await second.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 			{
 				foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in first.Enumerate())
 				{

@@ -15,7 +15,7 @@ internal delegate void PartitionPayloadConsumer(DataStorePartitionKey key, ReadO
 /// <summary>Optional direct cold-load path; publishes only after successful replay and construction.</summary>
 internal interface IPartitionPayloadStore
 {
-	Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token);
+	Task<long> BulkLoadPayloadsAsync<TObjectType>(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token) where TObjectType : struct, IDataStoreTableObject<TObjectType>;
 }
 
 /// <summary>Optional full-hydration capability. Other consumers retain the owned-payload table-log API.</summary>

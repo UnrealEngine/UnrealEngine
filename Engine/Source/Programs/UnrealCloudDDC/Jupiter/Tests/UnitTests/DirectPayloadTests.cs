@@ -39,7 +39,7 @@ public class DirectPayloadTests
 		await using (DataStoreObjectStreamReader reader = Reader(stream))
 		await using (DataStoreObjectStreamReader.PreparedPayloadRead prepared = reader.PreparePayloadRead(default, pool))
 		{
-			await store.BulkLoadPayloadsAsync(append => prepared.ReplayAsync(new DataStorePayloadSink((DataStoreSegmentId segment, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => append(key, payload, 1234, true))));
+			await store.BulkLoadPayloadsAsync<ReplayTestRecord>(append => prepared.ReplayAsync(new DataStorePayloadSink((DataStoreSegmentId segment, DataStorePartitionKey key, ReadOnlySpan<byte> payload) => append(key, payload, 1234, true))));
 		}
 		Assert.AreEqual(0, pool.OutstandingBytes);
 		Assert.IsTrue(pool.PeakBytes <= BufferSize * 3, $"Unexpected buffer peak: {pool.PeakBytes}");
@@ -267,7 +267,7 @@ public class DirectPayloadTests
 	{
 		CompactPartitionStore store = Store();
 		byte[] buffer = new byte[75];
-		await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => store.BulkLoadPayloadsAsync(append =>
+		await Assert.ThrowsExactlyAsync<InvalidStreamException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 		{
 			for (int index = 0; index < 300; index++)
 			{
@@ -278,7 +278,7 @@ public class DirectPayloadTests
 		}));
 		Assert.AreEqual(0, store.Count);
 		Assert.AreEqual(0L, store.MergeCount);
-		long size = await store.BulkLoadPayloadsAsync(append =>
+		long size = await store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 		{
 			append(Key(1), buffer, 10, false);
 			return Task.CompletedTask;
@@ -290,7 +290,7 @@ public class DirectPayloadTests
 		Assert.IsFalse(value.IsFinalized);
 		Assert.AreEqual(10L, value.LastLogWriteTimeUtc.Ticks);
 		Assert.AreEqual((byte)43, value.GetFirstRow()[0]);
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadPayloadsAsync(_ => Task.CompletedTask));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(_ => Task.CompletedTask));
 	}
 
 	[TestMethod]

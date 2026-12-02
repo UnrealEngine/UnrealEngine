@@ -273,7 +273,7 @@ public class PartitionBuildArrayTests
 		}
 		try
 		{
-			await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(Replay(), new(), root, NullLogger.Instance, default);
+			await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync<ReplayTestRecord>(Replay(), new(), root, NullLogger.Instance, token: default);
 			Assert.AreEqual(expected.Count, store.Count);
 			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in expected)
 			{

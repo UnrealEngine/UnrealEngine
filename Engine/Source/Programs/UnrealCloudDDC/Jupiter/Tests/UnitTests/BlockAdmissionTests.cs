@@ -920,8 +920,8 @@ public class BlockAdmissionTests
 			Task<long> firstLoad, secondLoad;
 			using (BlockMaintenanceBudget.Lease held = budget.TryReserve(1)!)
 			{
-				firstLoad = first.BulkLoadPayloadsAsync(Replay, cancellation.Token);
-				secondLoad = second.BulkLoadPayloadsAsync(Replay);
+				firstLoad = first.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay, token: cancellation.Token);
+				secondLoad = second.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay);
 				Assert.AreEqual(2, budget.WaitingOperations);
 				await cancellation.CancelAsync();
 				await Assert.ThrowsAsync<OperationCanceledException>(() => firstLoad);
@@ -1809,7 +1809,7 @@ public class BlockAdmissionTests
 			{
 				admission = store.ReserveWrite(Key(1), bytes);
 			}
-			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadPayloadsAsync(append =>
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 			{
 				append(Key(2), new byte[] { 2 }, 1, true);
 				return Task.CompletedTask;
@@ -1835,10 +1835,10 @@ public class BlockAdmissionTests
 		fixture.Store.Clear();
 		BlockPartitionStore.WriteReservation current = fixture.Store.ReserveWrite(Key(1), null);
 		stale.Dispose();
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Store.BulkLoadPayloadsAsync(_ => Task.CompletedTask));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Store.BulkLoadPayloadsAsync<ReplayTestRecord>(_ => Task.CompletedTask));
 		current.Dispose();
 		current.Dispose();
-		Assert.AreEqual(1L, await fixture.Store.BulkLoadPayloadsAsync(append =>
+		Assert.AreEqual(1L, await fixture.Store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 		{
 			append(Key(2), new byte[] { 2 }, 1, true);
 			return Task.CompletedTask;

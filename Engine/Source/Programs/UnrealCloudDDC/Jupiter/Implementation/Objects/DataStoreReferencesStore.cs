@@ -319,6 +319,15 @@ internal record struct DataStoreRefRecord : IDataStoreTableObject<DataStoreRefRe
 		return record;
 	}
 
+	static int IDataStoreTableObject<DataStoreRefRecord>.MergeHeaderLength => VersionedHeaderLength;
+	static DataStoreRefRecord IDataStoreTableObject<DataStoreRefRecord>.ReadMergeHeader(ReadOnlySpan<byte> header, int serializedLength)
+		=> DeserializeMetadata(header, serializedLength);
+	static DataStoreMergeMetadata IDataStoreTableObject<DataStoreRefRecord>.GetMergeMetadata(DataStoreRefRecord record) => record.Metadata;
+	static void IDataStoreTableObject<DataStoreRefRecord>.WriteMergeMetadata(Span<byte> header, DataStoreMergeMetadata metadata)
+		=> metadata.Write(header[LegacyHeaderLength..]);
+	static bool IDataStoreTableObject<DataStoreRefRecord>.MayHaveNativeMutation(ReadOnlySpan<byte> header)
+		=> BinaryPrimitives.ReadInt32LittleEndian(header[HashLength..]) < 0;
+
 	public static void ValidatePayloadHeader(ReadOnlySpan<byte> header, int serializedLength) => DeserializeMetadata(header, serializedLength);
 
 	public static DataStoreRefRecord DeserializeMetadata(ReadOnlySpan<byte> header, int serializedLength)

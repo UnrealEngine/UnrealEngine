@@ -9,8 +9,10 @@ using System.Runtime.Intrinsics;
 
 namespace Jupiter.DataStore;
 
+internal readonly record struct PartitionReplayResolution(bool UseIncoming, bool HeaderChanged, long Ticks, bool Finalized);
+
 /// <summary>
-/// Private replay construction shared by compact and block stores. Enumeration order wins; equal-size
+/// Private replay construction shared by compact and block stores. The record mutation contract resolves duplicates; equal-size
 /// replacements reuse storage. Arena capacity follows replay history, not a total-memory admission limit.
 /// Borrowed payloads are copied synchronously and never retained. Dispose releases all construction storage.
 /// </summary>
@@ -18,6 +20,8 @@ internal sealed class PartitionReplayBuffer : IDisposable
 {
 	/// <summary>Resolves replay order without keeping one managed payload array alive per key.</summary>
 	internal const int MaxReplayRecords = (1 << 30) - (1 << 27);
+	// The disk replay index allocates 1024 headers per page below the large-object threshold.
+	internal const int MaxMergeHeaderLength = 82;
 	private FlatReplayTable? _resolved;
 	private readonly int _maxReplayRecords;
 	private readonly PayloadBuffer _payloads;
@@ -41,10 +45,10 @@ internal sealed class PartitionReplayBuffer : IDisposable
 		_payloads = new PayloadBuffer(chunkShift);
 	}
 
-	public void Add(DataStorePartitionKey key, DataStorePartitionValue value)
-		=> AddPayload(key, value.IsDeleted() ? ReadOnlySpan<byte>.Empty : value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+	public void Add<TObjectType>(DataStorePartitionKey key, DataStorePartitionValue value) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+		=> AddPayload<TObjectType>(key, value.IsDeleted() ? ReadOnlySpan<byte>.Empty : value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
 
-	public void AddPayload(DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized)
+	public void AddPayload<TObjectType>(DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		if (payload.IsEmpty)
 		{
@@ -65,6 +69,31 @@ internal sealed class PartitionReplayBuffer : IDisposable
 		}
 
 		ref PackedEntry entry = ref _resolved!.GetValueRefOrAddDefault(key, out bool exists);
+		int headerLength = GetMergeHeaderLength<TObjectType>();
+		Span<byte> mergedHeader = stackalloc byte[headerLength];
+		bool headerChanged = false;
+		if (headerLength != 0)
+		{
+			Span<byte> resident = stackalloc byte[exists ? Math.Min(entry.Length, headerLength) : 0];
+			if (exists)
+			{
+				_payloads.CopyTo(entry.Offset, resident);
+			}
+			PartitionReplayResolution result = Resolve<TObjectType>(resident, exists ? entry.Length : 0, entry.Ticks, entry.Finalized,
+				payload, payload.Length, ticks, finalized, mergedHeader);
+			ticks = result.Ticks;
+			finalized = result.Finalized;
+			headerChanged = result.HeaderChanged;
+			if (!result.UseIncoming)
+			{
+				if (headerChanged)
+				{
+					_payloads.Write(entry.Offset, mergedHeader);
+				}
+				entry = entry with { Ticks = ticks, Finalized = finalized };
+				return;
+			}
+		}
 		long offset;
 		if (exists && entry.Length == payload.Length)
 		{
@@ -79,8 +108,94 @@ internal sealed class PartitionReplayBuffer : IDisposable
 			offset = _payloads.Allocate(payload.Length);
 		}
 		_payloads.Write(offset, payload);
-		// Enumeration order wins even if this entry has an older timestamp.
+		if (headerChanged)
+		{
+			_payloads.Write(offset, mergedHeader);
+		}
 		entry = new PackedEntry(offset, ticks, payload.Length, finalized);
+	}
+
+	/// <summary>Gets the bounded replay projection; records without Mutation retain physical replay order.</summary>
+	internal static int GetMergeHeaderLength<TObjectType>() where TObjectType : struct, IDataStoreTableObject<TObjectType>
+	{
+		if ((TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Mutation) == 0)
+		{
+			return 0;
+		}
+		if (TObjectType.MergeHeaderLength is <= 0 or > MaxMergeHeaderLength)
+		{
+			throw new InvalidOperationException($"Mutation replay for {typeof(TObjectType).Name} requires a merge header of 1 to {MaxMergeHeaderLength} bytes.");
+		}
+		return TObjectType.MergeHeaderLength;
+	}
+
+	internal static bool HasNativeMutation<TObjectType>(ReadOnlySpan<byte> payload) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+		=> (TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Mutation) != 0
+			&& !payload.IsEmpty && !TObjectType.GetMergeMetadata(TObjectType.ReadMergeHeader(payload, payload.Length)).IsLegacy;
+
+	internal static DataStorePartitionValue ResolveValue<TObjectType>(DataStorePartitionValue? resident, DataStorePartitionValue incoming) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+	{
+		int headerLength = GetMergeHeaderLength<TObjectType>();
+		if (headerLength == 0 || incoming.IsDeleted())
+		{
+			return incoming;
+		}
+		byte[] current = resident?.GetFirstRow() ?? Array.Empty<byte>();
+		byte[] payload = incoming.GetFirstRow();
+		Span<byte> header = stackalloc byte[headerLength];
+		PartitionReplayResolution result = Resolve<TObjectType>(current, current.Length, resident?.LastLogWriteTimeUtc.Ticks ?? 0, resident?.IsFinalized ?? false,
+			payload, payload.Length, incoming.LastLogWriteTimeUtc.Ticks, incoming.IsFinalized, header);
+		byte[] selected = result.UseIncoming ? payload : current;
+		if (result.HeaderChanged)
+		{
+			selected = (byte[])selected.Clone();
+			header.CopyTo(selected);
+		}
+		return new(selected, result.Finalized, new DateTime(result.Ticks, DateTimeKind.Utc));
+	}
+
+	/// <summary>Folds record metadata while retaining the winning payload storage and its supported log-write age.</summary>
+	internal static PartitionReplayResolution Resolve<TObjectType>(ReadOnlySpan<byte> resident, int residentLength, long residentTicks, bool residentFinalized,
+		ReadOnlySpan<byte> incoming, int incomingLength, long incomingTicks, bool incomingFinalized, Span<byte> header) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+	{
+		TObjectType next = TObjectType.WithStorageState(TObjectType.ReadMergeHeader(incoming, incomingLength), incomingFinalized);
+		DataStoreMergeMetadata nextMetadata = TObjectType.GetMergeMetadata(next);
+		if (residentLength == 0)
+		{
+			return new(true, false, incomingTicks, nextMetadata.IsFinalized);
+		}
+		TObjectType current = TObjectType.WithStorageState(TObjectType.ReadMergeHeader(resident, residentLength), residentFinalized);
+		DataStoreMergeMetadata currentMetadata = TObjectType.GetMergeMetadata(current);
+		// Legacy records have no mutation ordering evidence. Their encounter order also prevents
+		// assumed legacy finalization from being transferred to a later native record.
+		if (currentMetadata.IsLegacy || nextMetadata.IsLegacy)
+		{
+			return new(true, false, incomingTicks, nextMetadata.IsFinalized);
+		}
+
+		// The record contract owns metadata merging; storage retains the selected payload.
+		TObjectType merged = TObjectType.Merge(current, next).Record;
+		DataStoreMergeMetadata metadata = TObjectType.GetMergeMetadata(merged);
+		// The Mutation contract binds payload identity to the mutation ID; the reducer rejects conflicting equal IDs.
+		bool matchesCurrent = metadata == currentMetadata;
+		bool matchesIncoming = metadata == nextMetadata;
+		bool useIncoming = nextMetadata.MutationId.CompareTo(currentMetadata.MutationId) > 0;
+		if (!matchesCurrent && matchesIncoming && residentLength == incomingLength)
+		{
+			useIncoming = true;
+		}
+		bool changed = metadata != (useIncoming ? nextMetadata : currentMetadata);
+		if (changed)
+		{
+			(useIncoming ? incoming : resident)[..TObjectType.MergeHeaderLength].CopyTo(header);
+			TObjectType.WriteMergeMetadata(header, metadata);
+		}
+
+		// A complete durable occurrence supports its own physical age. Synthesized metadata keeps the oldest
+		// supporting age so replay cannot suppress a required retention refresh.
+		long ticks = matchesCurrent && matchesIncoming ? Math.Max(residentTicks, incomingTicks)
+			: matchesCurrent ? residentTicks : matchesIncoming ? incomingTicks : Math.Min(residentTicks, incomingTicks);
+		return new(useIncoming, changed, ticks, metadata.IsFinalized);
 	}
 
 	public KeyValuePair<DataStorePartitionKey, PackedEntry>[] TakeEntries(int maxRecords = int.MaxValue)

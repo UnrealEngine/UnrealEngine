@@ -38,13 +38,13 @@ internal sealed partial class BlockPartitionStore
 		return readOrder;
 	}
 
-	public Task<long> BulkLoadFromDiskAsync(
+	public Task<long> BulkLoadFromDiskAsync<TObjectType>(
 		IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
-		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger, CancellationToken token,
-		Func<Stream, Stream>? decorate = null)
+		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger,
+		Func<Stream, Stream>? decorate = null, CancellationToken token = default) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		(long generation, long version) = CaptureBulkLoadVersion();
-		return PartitionDiskBuild.BuildAsync(entries, settings, tempPayloadRoot, logger,
+		return PartitionDiskBuild.BuildAsync<TObjectType>(entries, settings, tempPayloadRoot, logger,
 			(sorted, spool, cancellation) => PackFromSpoolAsync(sorted, spool, generation, version, cancellation),
 			token, decorate, _options.MaxPartitionRecords);
 	}

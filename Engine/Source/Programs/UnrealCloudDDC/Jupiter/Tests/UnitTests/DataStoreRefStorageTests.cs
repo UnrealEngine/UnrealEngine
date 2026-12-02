@@ -16,6 +16,7 @@ using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -1325,6 +1326,674 @@ public class DataStoreRefStorageTests
 		}
 	}
 
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task ReplayKeepsNewerMutationFromEarlierSegmentAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord newer = ReplayRecord(2, 2, true);
+		DataStoreRefRecord older = ReplayRecord(1, 1, true);
+		DataStoreSegmentId first = new(0, 1, 1, 1);
+		DataStoreSegmentId second = new(0, 2, 1, 1);
+		fixture.Entries.Add((first, Key, DataStoreRefRecord.Serialize(newer)));
+		fixture.Entries.Add((second, Key, DataStoreRefRecord.Serialize(older)));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		await AssertReplayAsync(fixture, newer, first.AsTimeOffset().UtcDateTime);
+		await fixture.Partition.IncrementallyHydrateAsync(second, default);
+		await AssertReplayAsync(fixture, newer, first.AsTimeOffset().UtcDateTime);
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		await AssertReplayAsync(fixture, newer, first.AsTimeOffset().UtcDateTime);
+		Assert.IsTrue(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
+		await AssertReplayAsync(fixture, newer, first.AsTimeOffset().UtcDateTime);
+		Assert.AreEqual(0, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(1, false)]
+	[DataRow(1, true)]
+	[DataRow(2, false)]
+	[DataRow(2, true)]
+	[DataRow(3, true)]
+	public async Task ReplayMatchesOrderedNativeReducerAsync(int engine, bool disk)
+	{
+		DataStoreRefRecord staged = ReplayRecord(3, 3);
+		DataStoreRefRecord finalized = ReplayRecord(1, 1, true);
+		DataStoreRefRecord deleted = ReplayRecord(2, 0, deleted: true);
+		DataStoreRefRecord refreshed = staged with { Metadata = staged.Metadata with { FreshnessUtcTicks = staged.Metadata.FreshnessUtcTicks + TimeSpan.TicksPerDay } };
+		DataStoreRefRecord finalizedSame = staged with { Metadata = staged.Metadata with { IsFinalized = true } };
+		DataStoreRefRecord olderSame = ReplayRecord(1, 3) with { Metadata = finalized.Metadata with { IsFinalized = false, FreshnessUtcTicks = refreshed.Metadata.FreshnessUtcTicks } };
+		DataStoreRefRecord[][] histories =
+		{
+			new[] { staged, olderSame }, new[] { olderSame, staged },
+			new[] { staged, refreshed }, new[] { refreshed, staged },
+			new[] { staged, finalizedSame }, new[] { finalizedSame, staged },
+			new[] { staged, finalized }, new[] { finalized, staged },
+			new[] { finalized, deleted }, new[] { deleted, finalized },
+			new[] { finalized, deleted, staged }, new[] { deleted, staged, finalized },
+			new[] { staged, deleted }, new[] { deleted, staged },
+		};
+		foreach (bool nativeWrites in new[] { false, true })
+		{
+			foreach (DataStoreRefRecord[] history in histories)
+			{
+				await using Fixture fixture = new(engine);
+				fixture.Settings.RefMergeWritesEnabled = nativeWrites;
+				fixture.Settings.DiskBackedRebuild.Enabled = disk;
+				DataStoreRefRecord? expected = null;
+				foreach (DataStoreRefRecord record in history)
+				{
+					expected = DataStoreRefRecord.Merge(expected, record).Record;
+					fixture.Entries.Add((new DataStoreSegmentId(0, 1, 1, 1), Key, DataStoreRefRecord.Serialize(record)));
+				}
+				await AssertReplayAsync(fixture, expected!.Value, fixture.Entries[0].Segment.AsTimeOffset().UtcDateTime);
+				await fixture.Partition.RunGarbageCollectionAsync(default);
+				Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+				await AssertReplayAsync(fixture, expected.Value, fixture.Entries[0].Segment.AsTimeOffset().UtcDateTime);
+				Assert.AreEqual(expected.Value.Metadata.IsDeleted ? 0 : 1, await fixture.Partition.EnumerateKeysAsync(default).CountAsync());
+				Assert.AreEqual(0, fixture.Appends.Count);
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task NativeOverwriteDoesNotInheritReplayedLegacyFinalizationAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord legacy = new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 });
+		DataStoreRefRecord native = ReplayRecord(1, 2);
+		await fixture.Partition.InsertAsync(Key, legacy, false, default);
+		await fixture.Partition.InsertAsync(Key, native, false, default);
+		Assert.IsFalse((await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.IsFinalized);
+		foreach (byte[] payload in fixture.Appends)
+		{
+			fixture.Entries.Add((new DataStoreSegmentId(0, 1, 1, 1), Key, payload));
+		}
+		fixture.Recent = null;
+		Assert.IsTrue(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
+		await AssertReplayAsync(fixture, native, fixture.Entries[^1].Segment.AsTimeOffset().UtcDateTime);
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		await AssertReplayAsync(fixture, native, fixture.Entries[^1].Segment.AsTimeOffset().UtcDateTime);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task MixedLegacyIncrementalReplayDoesNotReadResidentBodyAsync(bool nativeFirst)
+	{
+		await using Fixture fixture = new(3);
+		DataStoreRefRecord legacy = new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 });
+		DataStoreRefRecord native = ReplayRecord(1, 2);
+		DataStoreSegmentId first = new(0, 1, 1, 1);
+		DataStoreSegmentId second = new(0, 2, 1, 1);
+		fixture.Entries.Add((first, Key, DataStoreRefRecord.Serialize(nativeFirst ? native : legacy)));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Clear();
+		fixture.Entries.Add((second, Key, DataStoreRefRecord.Serialize(nativeFirst ? legacy : native)));
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		await fixture.Partition.IncrementallyHydrateAsync(second, default);
+		Assert.AreEqual(0, reads, "A mixed legacy/native transition needs no resident merge metadata or body.");
+		CollectionAssert.AreEqual(fixture.Entries[0].Payload, (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+	}
+
+	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(0, true)]
+	[DataRow(1, false)]
+	[DataRow(1, true)]
+	[DataRow(2, false)]
+	[DataRow(2, true)]
+	[DataRow(3, false)]
+	[DataRow(3, true)]
+	public async Task WriterRollbackSurvivesReplayAsync(int engine, bool deleted)
+	{
+		foreach (bool disk in new[] { false, true })
+		{
+			await using Fixture fixture = new(engine);
+			fixture.Settings.DiskBackedRebuild.Enabled = disk;
+			fixture.Settings.RefMergeWritesEnabled = true;
+			await fixture.PutAsync(ReplayRecord(1, 1), false);
+			if (deleted)
+			{
+				await fixture.References.DeleteAsync(Ns, Bucket, Ref);
+			}
+			fixture.Settings.RefMergeWritesEnabled = false;
+			DataStoreRefRecord replacement = new(BlobId.FromBlob(new byte[] { 2 }), new byte[] { 2 });
+			await fixture.PutAsync(replacement, false, overwrite: true);
+			byte[] expected = DataStoreRefRecord.Serialize(replacement);
+			CollectionAssert.AreEqual(expected, (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+			int appends = fixture.Appends.Count;
+			for (int index = 0; index < appends; index++)
+			{
+				fixture.Entries.Add((new DataStoreSegmentId(0, (uint)index + 1, 1, 1), Key, fixture.Appends[index]));
+			}
+			fixture.Recent = null;
+			Assert.IsTrue(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
+			CollectionAssert.AreEqual(expected, (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+			await fixture.Partition.RunGarbageCollectionAsync(default);
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+			CollectionAssert.AreEqual(expected, (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+			Assert.AreEqual(appends, fixture.Appends.Count);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0, false)]
+	[DataRow(1, false)]
+	[DataRow(1, true)]
+	[DataRow(2, false)]
+	[DataRow(2, true)]
+	[DataRow(3, true)]
+	public async Task MixedLegacyReplayKeepsEncounterOrderAsync(int engine, bool disk)
+	{
+		DataStoreRefRecord native = ReplayRecord(2, 2);
+		DataStoreRefRecord legacy = new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 });
+		DataStoreRefRecord[][] histories =
+		{
+			new[] { native, legacy }, new[] { legacy, native },
+			new[] { ReplayRecord(2, 0, deleted: true), legacy },
+			new[] { native, ReplayRecord(0, 1, true) }, new[] { ReplayRecord(0, 1, true), native },
+			new[] { native, legacy, ReplayRecord(1, 3) },
+		};
+		foreach (DataStoreRefRecord[] history in histories)
+		{
+			await using Fixture fixture = new(engine);
+			fixture.Settings.DiskBackedRebuild.Enabled = disk;
+			for (int index = 0; index < history.Length; index++)
+			{
+				fixture.Entries.Add((new DataStoreSegmentId(0, (uint)index + 1, 1, 1), Key, DataStoreRefRecord.Serialize(history[index])));
+			}
+			await CheckAsync();
+			await fixture.Partition.RunGarbageCollectionAsync(default);
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+			await CheckAsync();
+			Assert.AreEqual(0, fixture.Appends.Count);
+
+			async Task CheckAsync()
+			{
+				DataStorePartitionValue? value = await fixture.Partition.ReadWithoutRefreshAsync(Key, default);
+				Assert.IsNotNull(value);
+				CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(history[^1]), value.Value.GetFirstRow());
+				Assert.AreEqual(fixture.Entries[^1].Segment.AsTimeOffset().UtcDateTime, value.Value.LastLogWriteTimeUtc);
+				if (!history[^1].Metadata.IsLegacy)
+				{
+					Assert.IsFalse(value.Value.IsFinalized, "Assumed legacy finalization must not finalize a native successor.");
+				}
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task MixedLegacyIncrementalReplayKeepsEncounterOrderAsync(int engine)
+	{
+		foreach (bool versionedLegacy in new[] { false, true })
+		{
+			await using Fixture fixture = new(engine);
+			DataStoreRefRecord legacy = versionedLegacy ? ReplayRecord(0, 1, true) : new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 });
+			DataStoreRefRecord[] history = { ReplayRecord(3, 3), legacy, ReplayRecord(2, 2), ReplayRecord(4, 0, deleted: true), legacy };
+			await fixture.Partition.EnsureHydrationAsync(default);
+			foreach (DataStoreRefRecord record in history)
+			{
+				fixture.Entries.Clear();
+				DataStoreSegmentId segment = new(0, 1, 1, 1);
+				fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(record)));
+				await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+				DataStorePartitionValue value = (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value;
+				CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(record), value.GetFirstRow());
+				if (!record.Metadata.IsLegacy)
+				{
+					Assert.IsFalse(value.IsFinalized);
+				}
+				if (record.Metadata.IsDeleted)
+				{
+					Assert.IsNull(await fixture.ReadAsync());
+				}
+			}
+			Assert.AreEqual(0, fixture.Appends.Count);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task IncrementalReplayFoldsOnlyNewInputsAsync(int engine)
+	{
+		DataStoreRefRecord finalized = ReplayRecord(1, 1, true);
+		DataStoreRefRecord deleted = ReplayRecord(2, 0, deleted: true);
+		DataStoreRefRecord recreated = ReplayRecord(3, 3);
+		foreach (DataStoreRefRecord[] history in new[] { new[] { finalized, deleted, recreated }, new[] { deleted, recreated, finalized } })
+		{
+			await using Fixture fixture = new(engine);
+			await fixture.Partition.EnsureHydrationAsync(default);
+			DataStoreRefRecord? expected = null;
+			foreach (DataStoreRefRecord record in history)
+			{
+				expected = DataStoreRefRecord.Merge(expected, record).Record;
+				fixture.Entries.Clear();
+				DataStoreSegmentId segment = new(0, 1, 1, 1);
+				fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(record)));
+				await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+				await AssertReplayAsync(fixture, expected.Value, segment.AsTimeOffset().UtcDateTime);
+			}
+			Assert.AreEqual(0, fixture.Appends.Count);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task LegacyReplayAndPhysicalDeletesKeepEncounterOrderAsync(int engine)
+	{
+		DataStoreRefRecord first = new(BlobId.FromBlob(new byte[] { 1 }), new byte[] { 1 });
+		DataStoreRefRecord second = new(BlobId.FromBlob(new byte[] { 2 }), new byte[] { 2 });
+		DataStoreRefRecord native = ReplayRecord(2, 3);
+		byte[][][] histories =
+		{
+			new[] { DataStoreRefRecord.Serialize(first), DataStoreRefRecord.Serialize(second) },
+			new[] { DataStoreRefRecord.Serialize(native), Array.Empty<byte>(), DataStoreRefRecord.Serialize(second) },
+			new[] { DataStoreRefRecord.Serialize(native), Array.Empty<byte>(), DataStoreRefRecord.Serialize(ReplayRecord(1, 2)) },
+			new[] { DataStoreRefRecord.Serialize(ReplayRecord(0, 1)), DataStoreRefRecord.Serialize(ReplayRecord(0, 2)) },
+		};
+		foreach (byte[][] history in histories)
+		{
+			await using Fixture fixture = new(engine);
+			DataStoreSegmentId segment = new(0, 1, 1, 1);
+			foreach (byte[] payload in history)
+			{
+				fixture.Entries.Add((segment, Key, payload));
+			}
+			await fixture.Partition.EnsureHydrationAsync(default);
+			CollectionAssert.AreEqual(history[^1], (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+			await fixture.Partition.RunGarbageCollectionAsync(default);
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+			CollectionAssert.AreEqual(history[^1], (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+			fixture.Entries.Clear();
+			fixture.Entries.Add((segment, Key, Array.Empty<byte>()));
+			await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+			Assert.IsTrue(fixture.Partition.IsEmpty);
+			Assert.AreEqual(0, fixture.Appends.Count);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task ReplayPhysicalAgeRequiresCompleteDurableEvidenceAsync(int engine)
+	{
+		DataStoreRefRecord staged = ReplayRecord(3, 3);
+		DataStoreRefRecord finalizedOlder = staged with { Metadata = staged.Metadata with { FreshnessUtcTicks = staged.Metadata.FreshnessUtcTicks - 1, IsFinalized = true } };
+		DataStoreRefRecord combined = DataStoreRefRecord.Merge(staged, finalizedOlder).Record;
+		DataStoreSegmentId oldSegment = new(0, 1, 1, 1);
+		DataStoreSegmentId recentSegment = new(0, 2, 1, 1);
+		await using Fixture fixture = new(engine);
+		fixture.Entries.Add((oldSegment, Key, DataStoreRefRecord.Serialize(staged)));
+		fixture.Entries.Add((recentSegment, Key, DataStoreRefRecord.Serialize(finalizedOlder)));
+		await AssertReplayAsync(fixture, combined, oldSegment.AsTimeOffset().UtcDateTime);
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		await AssertReplayAsync(fixture, combined, oldSegment.AsTimeOffset().UtcDateTime);
+		fixture.Entries.Clear();
+		fixture.Entries.Add((recentSegment, Key, DataStoreRefRecord.Serialize(combined)));
+		await fixture.Partition.IncrementallyHydrateAsync(recentSegment, default);
+		await AssertReplayAsync(fixture, combined, recentSegment.AsTimeOffset().UtcDateTime);
+		Assert.AreEqual(0, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task ReplayConflictCannotPublishReplacementAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord first = ReplayRecord(1, 1);
+		DataStoreRefRecord conflicting = ReplayRecord(1, 2);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(first)));
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(conflicting)));
+		await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.Partition.EnsureHydrationAsync(default));
+		Assert.IsTrue(fixture.Partition.IsEmpty);
+		Assert.IsFalse(fixture.Partition.IsHydrated);
+		fixture.Entries.RemoveAt(1);
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(conflicting)));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		fixture.Logger.Invocations.Clear();
+		await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.Partition.RebuildIfPendingAsync(default));
+		string rebuildMessage = fixture.Logger.Invocations.Last(invocation => invocation.Method.Name == "Log" && (LogLevel)invocation.Arguments[0] == LogLevel.Error).Arguments[2].ToString()!;
+		StringAssert.Contains(rebuildMessage, Key.ToString(), StringComparison.Ordinal);
+		StringAssert.Contains(rebuildMessage, segment.ToString(), StringComparison.Ordinal);
+		StringAssert.Contains(rebuildMessage, "rebuilding", StringComparison.Ordinal);
+		await AssertReplayAsync(fixture, first, segment.AsTimeOffset().UtcDateTime);
+		Assert.IsNotNull(fixture.Partition.GetPendingRebuild());
+		await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
+		Assert.IsTrue(fixture.Partition.IsDegraded);
+		string message = fixture.Logger.Invocations.Last(invocation => invocation.Method.Name == "Log" && (LogLevel)invocation.Arguments[0] == LogLevel.Error).Arguments[2].ToString()!;
+		StringAssert.Contains(message, Key.ToString(), StringComparison.Ordinal);
+		StringAssert.Contains(message, segment.ToString(), StringComparison.Ordinal);
+		Assert.AreEqual(0, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task DirtyOlderNativeWriteCannotOverwriteNewerShadowAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord original = ReplayRecord(1, 1);
+		DataStoreRefRecord local = ReplayRecord(2, 2);
+		DataStoreRefRecord remote = ReplayRecord(3, 3);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(original)));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(remote)));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		DataStoreRebuildTestHooks.BeforeSwapAsync = () => fixture.Partition.InsertAsync(Key, local, false, default);
+		try
+		{
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		}
+		finally
+		{
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+		fixture.Recent = null;
+		await AssertReplayAsync(fixture, remote, segment.AsTimeOffset().UtcDateTime);
+		Assert.AreEqual(1, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task RebuildWaitsForNativeWriteBeforeReconcilingAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord original = ReplayRecord(1, 1);
+		DataStoreRefRecord local = ReplayRecord(2, 2);
+		DataStoreRefRecord remote = ReplayRecord(3, 3);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(original)));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(remote)));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		Task write = Task.CompletedTask;
+		fixture.BeforeInsert = () =>
+		{
+			entered.TrySetResult();
+			return release.Task;
+		};
+		DataStoreRebuildTestHooks.BeforeSwapAsync = async () =>
+		{
+			write = fixture.Partition.InsertAsync(Key, local, false, default);
+			await entered.Task;
+		};
+		Task<bool> rebuild = fixture.Partition.RebuildIfPendingAsync(default);
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await Task.WhenAny(rebuild, Task.Delay(100));
+			Assert.IsFalse(rebuild.IsCompleted, "Publication must wait for the write that already read the old resident.");
+		}
+		finally
+		{
+			release.TrySetResult();
+			await write.WaitAsync(TimeSpan.FromSeconds(10));
+			await rebuild.WaitAsync(TimeSpan.FromSeconds(10));
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+		fixture.Recent = null;
+		await AssertReplayAsync(fixture, remote, segment.AsTimeOffset().UtcDateTime);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task DirtyLegacyWriteRemainsAuthoritativeAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreRefRecord remote = ReplayRecord(3, 3);
+		DataStoreRefRecord local = new(BlobId.FromBlob(new byte[] { 2 }), new byte[] { 2 });
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(ReplayRecord(1, 1))));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(remote)));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		DataStoreRebuildTestHooks.BeforeSwapAsync = () => fixture.Partition.InsertAsync(Key, local, true, default);
+		try
+		{
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		}
+		finally
+		{
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+		fixture.Recent = null;
+		CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(local), (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task InclusiveReplayPreservesRecreationFinalizationAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		DataStoreRefRecord recreated = ReplayRecord(3, 3);
+		foreach (DataStoreRefRecord record in new[] { ReplayRecord(1, 1, true), ReplayRecord(2, 0, deleted: true), recreated })
+		{
+			fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(record)));
+		}
+		await AssertReplayAsync(fixture, recreated, segment.AsTimeOffset().UtcDateTime);
+		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		Assert.IsFalse((await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.IsFinalized,
+			"Replaying the same segment must not finalize an unfinalized recreation.");
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task DirtyRefreshPreservesRecreationFinalizationAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		DataStoreRefRecord original = ReplayRecord(1, 1, true);
+		DataStoreRefRecord recreated = ReplayRecord(3, 3);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(original)));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(ReplayRecord(2, 0, deleted: true))));
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(recreated)));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		DataStoreRefRecord refreshed = original with
+		{
+			Metadata = original.Metadata with { FreshnessUtcTicks = original.Metadata.FreshnessUtcTicks + TimeSpan.TicksPerDay },
+		};
+		DataStoreRebuildTestHooks.BeforeSwapAsync = () => fixture.Partition.InsertAsync(Key, refreshed, true, default);
+		try
+		{
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+		}
+		finally
+		{
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+		fixture.Recent = null;
+		DataStorePartitionValue value = (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value;
+		value.AsObject(out DataStoreRefRecord actual);
+		Assert.AreEqual(recreated.Metadata.MutationId, actual.Metadata.MutationId);
+		Assert.IsFalse(value.IsFinalized, "A refresh of the deleted incarnation must not finalize its recreation.");
+	}
+
+	[TestMethod]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task DiskSpoolFitsSerializedInputBudgetAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		fixture.Settings.DiskBackedRebuild.Enabled = true;
+		byte[] body = new byte[32768];
+		DataStoreRefRecord newer = ReplayRecord(2, 2) with { Blob = body, BlobHash = BlobId.FromBlob(body).AsIoHash() };
+		DataStoreRefRecord older = ReplayRecord(1, 1, true) with { Blob = Array.Empty<byte>(), BlobHash = BlobId.FromBlob(Array.Empty<byte>()).AsIoHash() };
+		byte[] newerBytes = DataStoreRefRecord.Serialize(newer);
+		byte[] olderBytes = DataStoreRefRecord.Serialize(older);
+		Assert.AreEqual(32814, newerBytes.Length);
+		Assert.AreEqual(46, olderBytes.Length);
+		fixture.Settings.DiskBackedRebuild.MaxSpoolBytes = newerBytes.Length + olderBytes.Length;
+		fixture.Settings.DiskBackedRebuild.MaxConcurrentSpoolBytes = newerBytes.Length + olderBytes.Length;
+		Assert.IsTrue(fixture.Settings.DiskBackedRebuild.HasValidLimits());
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, newerBytes));
+		fixture.Entries.Add((segment, Key, olderBytes));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task RebuildPreservesConcurrentReplayFailureAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreSegmentId oldSegment = new(0, 1, 1, 1);
+		DataStoreSegmentId newSegment = new(0, 2, 1, 1);
+		fixture.Entries.Add((oldSegment, Key, DataStoreRefRecord.Serialize(ReplayRecord(1, 1))));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		fixture.Entries.Add((newSegment, Key, DataStoreRefRecord.Serialize(ReplayRecord(1, 2))));
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.BeforeEnumerate = () =>
+		{
+			entered.TrySetResult();
+			return release.Task;
+		};
+		Task incremental = fixture.Partition.IncrementallyHydrateAsync(newSegment, default);
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			fixture.BeforeEnumerate = null;
+			fixture.Entries.RemoveAt(1);
+			DataStoreRebuildTestHooks.BeforeSwapAsync = async () =>
+			{
+				release.TrySetResult();
+				await Assert.ThrowsExactlyAsync<System.IO.InvalidDataException>(() => incremental.WaitAsync(TimeSpan.FromSeconds(10)));
+				Assert.IsTrue(fixture.Partition.IsDegraded, "Incremental failure should first mark the partition incomplete.");
+			};
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.IsTrue(fixture.Partition.IsDegraded, "A rebuild of an older snapshot must not clear a newer failure.");
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+			await fixture.Partition.RunGarbageCollectionAsync(default);
+			Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
+			Assert.IsFalse(fixture.Partition.IsDegraded, "A later complete rebuild must still restore completeness.");
+		}
+		finally
+		{
+			release.TrySetResult();
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+			fixture.BeforeEnumerate = null;
+			try
+			{
+				await incremental.WaitAsync(TimeSpan.FromSeconds(10));
+			}
+			catch (System.IO.InvalidDataException)
+			{
+				// The expected injected conflict is asserted above.
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task RebuildConflictLogsTheDirtyKeyAsync(int engine)
+	{
+		await using Fixture fixture = new(engine);
+		DataStoreSegmentId segment = new(0, 1, 1, 1);
+		DataStoreRefRecord local = ReplayRecord(3, 2);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(ReplayRecord(1, 1))));
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(ReplayRecord(3, 3))));
+		await fixture.Partition.RunGarbageCollectionAsync(default);
+		DataStoreRebuildTestHooks.BeforeSwapAsync = () => fixture.Partition.InsertAsync(Key, local, false, default);
+		try
+		{
+			await Assert.ThrowsExactlyAsync<InvalidDataException>(() => fixture.Partition.RebuildIfPendingAsync(default));
+		}
+		finally
+		{
+			DataStoreRebuildTestHooks.BeforeSwapAsync = null;
+		}
+		string message = fixture.Logger.Invocations.Last(invocation => invocation.Method.Name == "Log" && (LogLevel)invocation.Arguments[0] == LogLevel.Error).Arguments[2].ToString()!;
+		StringAssert.Contains(message, Key.ToString(), StringComparison.Ordinal);
+		StringAssert.Contains(message, "reconciling", StringComparison.Ordinal);
+		Assert.IsNotNull(fixture.Partition.GetPendingRebuild());
+		fixture.Recent = null;
+		CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(local), (await fixture.Partition.ReadWithoutRefreshAsync(Key, default))!.Value.GetFirstRow());
+	}
+
+	private static DataStoreRefRecord ReplayRecord(byte mutation, byte content, bool finalized = false, bool deleted = false)
+	{
+		byte[] id = new byte[12];
+		id[^1] = mutation;
+		byte[] payload = deleted ? Array.Empty<byte>() : new[] { content };
+		return new DataStoreRefRecord
+		{
+			Blob = payload,
+			BlobHash = deleted ? default : BlobId.FromBlob(payload).AsIoHash(),
+			Metadata = new(new CbObjectId(id), new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks, deleted, finalized),
+		};
+	}
+
+	private static async Task AssertReplayAsync(Fixture fixture, DataStoreRefRecord expected, DateTime written)
+	{
+		DataStorePartitionValue? value = await fixture.Partition.ReadWithoutRefreshAsync(Key, default);
+		Assert.IsNotNull(value);
+		value.Value.AsObject(out DataStoreRefRecord actual);
+		Assert.AreEqual(expected.BlobHash, actual.BlobHash);
+		Assert.AreEqual(expected.Metadata, actual.Metadata);
+		Assert.AreEqual(expected.Metadata.IsFinalized, value.Value.IsFinalized);
+		Assert.AreEqual(written, value.Value.LastLogWriteTimeUtc);
+		CollectionAssert.AreEqual(expected.Blob, actual.Blob);
+	}
+
 	private sealed class TestLog(Fixture fixture) : IDataStoreTableLog, IDataStoreHydrationSource
 	{
 		public bool ReadRecentValueSupported => true;
@@ -1339,8 +2008,20 @@ public class DataStoreRefStorageTests
 			{
 				onSegmentSkipped?.Invoke(default, new InvalidDataException("Injected skipped segment."));
 			}
-			return fixture.Entries.ToArray().ToAsyncEnumerable();
+			(DataStoreSegmentId, DataStorePartitionKey, byte[])[] entries = fixture.Entries.ToArray();
+			Func<Task>? beforeEnumerate = fixture.BeforeEnumerate;
+			return beforeEnumerate == null ? entries.ToAsyncEnumerable() : EnumerateAfterGateAsync(entries, beforeEnumerate);
 		}
+		private static async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> EnumerateAfterGateAsync(
+			(DataStoreSegmentId, DataStorePartitionKey, byte[])[] entries, Func<Task> beforeEnumerate)
+		{
+			await beforeEnumerate();
+			foreach ((DataStoreSegmentId, DataStorePartitionKey, byte[]) entry in entries)
+			{
+				yield return entry;
+			}
+		}
+
 		public Task ReplayPayloadsAsync(DataStorePayloadSink sink, DataStoreSegmentId? startSegment = null,
 			Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null, CancellationToken cancellationToken = default)
 		{
@@ -1354,11 +2035,14 @@ public class DataStoreRefStorageTests
 			}
 			return Task.CompletedTask;
 		}
-		public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default)
+		public async Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default)
 		{
+			if (fixture.BeforeInsert != null)
+			{
+				await fixture.BeforeInsert();
+			}
 			fixture.Appends.Add(data);
 			fixture.Recent = data;
-			return Task.CompletedTask;
 		}
 		public Task<int> RunGarbageCollectionAsync(CancellationToken cancellationToken) => Task.FromResult(1);
 		public Task FlushAsync() => Task.CompletedTask;
@@ -1372,6 +2056,7 @@ public class DataStoreRefStorageTests
 		private readonly ServiceProvider _provider;
 		private readonly string _root = Path.Combine(Path.GetTempPath(), "jupiter-ref-storage-" + Guid.NewGuid().ToString("N"));
 		public DataStoreSettings Settings { get; }
+		public Mock<ILogger> Logger { get; } = new();
 		public NamespacePolicy Policy { get; } = new NamespacePolicy { AllowOverwritesOfRefs = false };
 		public DataStoreTablePartition<DataStoreRefRecord> Partition { get; }
 		public DataStoreReferencesStore References { get; }
@@ -1383,6 +2068,8 @@ public class DataStoreRefStorageTests
 		public bool SkipSegment { get; set; }
 		public byte[]? Recent { get; set; }
 		public Func<Task<byte[]?>>? ReadRecent { get; set; }
+		public Func<Task>? BeforeInsert { get; set; }
+		public Func<Task>? BeforeEnumerate { get; set; }
 		public Func<DataStoreRefRecord, CancellationToken, Task>? OnWritten { get; set; }
 
 		public Fixture(int engine, bool background = false)
@@ -1396,6 +2083,9 @@ public class DataStoreRefStorageTests
 			IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == Settings);
 			ServiceCollection services = new();
 			services.AddLogging();
+			Mock<ILoggerFactory> loggerFactory = new();
+			loggerFactory.Setup(factory => factory.CreateLogger(It.IsAny<string>())).Returns(Logger.Object);
+			services.AddSingleton<ILogger<DataStoreTablePartition<DataStoreRefRecord>>>(new Logger<DataStoreTablePartition<DataStoreRefRecord>>(loggerFactory.Object));
 			services.AddSingleton(options);
 			services.Configure<BufferedPayloadOptions>(o => o.FilesystemTempPayloadRoot = Path.Combine(_root, "temp"));
 			services.AddSingleton<BlockPayloadStorage>();

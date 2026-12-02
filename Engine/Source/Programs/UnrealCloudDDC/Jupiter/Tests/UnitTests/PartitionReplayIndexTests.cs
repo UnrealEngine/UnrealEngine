@@ -77,11 +77,14 @@ public class PartitionReplayIndexTests
 	}
 
 	[TestMethod]
-	public void GrowthUsesSmallPagesAndDoesNotCopyEntryArrays()
+	[DataRow(0)]
+	[DataRow(46)]
+	[DataRow(82)]
+	public void GrowthUsesSmallPagesAndDoesNotCopyEntryArrays(int headerLength)
 	{
-		PartitionReplayIndex warm = new();
+		PartitionReplayIndex warm = new(headerLength);
 		warm.Set(Key(0), Value(0));
-		PartitionReplayIndex index = new();
+		PartitionReplayIndex index = new(headerLength);
 		index.Set(Key(0), Value(0));
 		object firstPage = Pages(index, "_entries")[0]!;
 		long start = GC.GetAllocatedBytesForCurrentThread();
@@ -90,9 +93,11 @@ public class PartitionReplayIndexTests
 			index.Set(Key(i), Value(i));
 		}
 		long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
-		Assert.IsTrue(allocated < 8 * 1024 * 1024, $"Replay index allocated {allocated} bytes.");
+		long headerBytes = 98L * 1024 * headerLength;
+		Console.WriteLine($"Header length {headerLength}: {allocated} bytes allocated for 100000 keys; {headerBytes} header bytes.");
+		Assert.IsTrue(allocated < 8 * 1024 * 1024 + headerBytes, $"Replay index allocated {allocated} bytes.");
 		Assert.AreSame(firstPage, Pages(index, "_entries")[0]);
-		foreach (string field in new[] { "_entries", "_buckets" })
+		foreach (string field in new[] { "_entries", "_buckets", "_headers" })
 		{
 			foreach (Array page in Pages(index, field))
 			{
@@ -189,7 +194,7 @@ public class PartitionReplayIndexTests
 		}
 		try
 		{
-			long bytes = await PartitionDiskBuild.BuildAsync(Replay(), new DiskBackedRebuildSettings(), root, NullLogger.Instance,
+			long bytes = await PartitionDiskBuild.BuildAsync<ReplayTestRecord>(Replay(), new DiskBackedRebuildSettings(), root, NullLogger.Instance,
 				async (sorted, spool, token) =>
 				{
 					CollectionAssert.AreEqual(expected.Keys.Order().ToArray(), sorted.Select(pair => pair.Key).ToArray());

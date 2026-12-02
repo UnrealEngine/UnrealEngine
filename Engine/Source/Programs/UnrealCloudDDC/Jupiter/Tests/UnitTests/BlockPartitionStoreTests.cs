@@ -154,10 +154,10 @@ public class BlockPartitionStoreTests
 			}
 			return Task.CompletedTask;
 		}
-		await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => store.BulkLoadPayloadsAsync(Replay));
+		await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay));
 		Assert.IsTrue(store.IsEmpty);
 		Assert.AreEqual(0L, store.GetStatistics().LogicalPayloadBytes);
-		await store.BulkLoadPayloadsAsync(async append =>
+		await store.BulkLoadPayloadsAsync<ReplayTestRecord>(async append =>
 		{
 			await Replay(append);
 			append(Key(1), ReadOnlySpan<byte>.Empty, 1000, false);
@@ -171,12 +171,12 @@ public class BlockPartitionStoreTests
 	public void ReplayCapacityIsIndependentOfSurvivorCapacityAndAllowsUpdatesAndDeletes()
 	{
 		using PartitionReplayBuffer replay = new(4, maxReplayRecords: 2);
-		replay.Add(Key(0), Value(0));
-		replay.Add(Key(1), Value(1));
-		Assert.ThrowsExactly<PartitionCapacityException>(() => replay.Add(Key(2), Value(2)));
-		replay.Add(Key(0), Value(3));
-		replay.AddPayload(Key(1), ReadOnlySpan<byte>.Empty, 1000, false);
-		replay.Add(Key(2), Value(2));
+		replay.Add<ReplayTestRecord>(Key(0), Value(0));
+		replay.Add<ReplayTestRecord>(Key(1), Value(1));
+		Assert.ThrowsExactly<PartitionCapacityException>(() => replay.Add<ReplayTestRecord>(Key(2), Value(2)));
+		replay.Add<ReplayTestRecord>(Key(0), Value(3));
+		replay.AddPayload<ReplayTestRecord>(Key(1), ReadOnlySpan<byte>.Empty, 1000, false);
+		replay.Add<ReplayTestRecord>(Key(2), Value(2));
 		Assert.ThrowsExactly<PartitionCapacityException>(() => replay.TakeEntries(maxRecords: 1));
 		Assert.AreEqual(2, replay.TakeEntries().Length);
 	}
@@ -305,7 +305,7 @@ public class BlockPartitionStoreTests
 	{
 		BlockPartitionStore store = Store(target: 65536);
 		Dictionary<DataStorePartitionKey, DataStorePartitionValue> expected = new();
-		await store.BulkLoadPayloadsAsync(append =>
+		await store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 		{
 			byte[] reused = new byte[1003];
 			for (int i = 0; i < 3000; i++)
@@ -363,7 +363,7 @@ public class BlockPartitionStoreTests
 			append(Key(1), Value(1).GetFirstRow(), 1000, false);
 			return Task.CompletedTask;
 		}
-		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadPayloadsAsync(append =>
+		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 		{
 			append(Key(1), Value(1).GetFirstRow(), 1000, false);
 			throw new IOException("injected replay failure");
@@ -372,7 +372,7 @@ public class BlockPartitionStoreTests
 		using (BlockMaintenanceBudget.Lease held = budget.TryReserve(1)!)
 		{
 			using CancellationTokenSource pressure = new();
-			Task load = store.BulkLoadPayloadsAsync(Replay, pressure.Token);
+			Task load = store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay, token: pressure.Token);
 			Assert.IsFalse(load.IsCompleted);
 			await pressure.CancelAsync();
 			await Assert.ThrowsAsync<OperationCanceledException>(() => load);
@@ -380,12 +380,12 @@ public class BlockPartitionStoreTests
 		Assert.IsTrue(store.IsEmpty);
 		using CancellationTokenSource stop = new();
 		store.BeforeBulkPublish = stop.Cancel;
-		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => store.BulkLoadPayloadsAsync(Replay, stop.Token));
+		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay, token: stop.Token));
 		Assert.IsTrue(store.IsEmpty);
 		Assert.IsNull(store.LastBulkLoad);
 		Assert.AreEqual(0L, budget.Usage.ScratchBytes);
 		store.BeforeBulkPublish = null;
-		await store.BulkLoadPayloadsAsync(Replay);
+		await store.BulkLoadPayloadsAsync<ReplayTestRecord>(Replay);
 		AssertContents(store, new() { [Key(1)] = Value(1) });
 	}
 
@@ -852,8 +852,8 @@ public class BlockPartitionStoreTests
 		try
 		{
 			long bytes = disk
-				? await reloaded.BulkLoadFromDiskAsync(Replay(), new(), root, NullLogger.Instance, default)
-				: await reloaded.BulkLoadAsync(Replay());
+				? await reloaded.BulkLoadFromDiskAsync<ReplayTestRecord>(Replay(), new(), root, NullLogger.Instance, token: default)
+				: await reloaded.BulkLoadAsync<ReplayTestRecord>(Replay());
 			Assert.AreEqual(expected.Values.Sum(v => (long)v.GetFirstRow().Length), bytes);
 			AssertContents(reloaded, expected);
 			Assert.AreEqual((0L, 0L, 0), budget.Usage);
@@ -1516,10 +1516,10 @@ public class BlockPartitionStoreTests
 	public async Task BulkLoadOwnsInputBuffersAndPublishesOnlyAfterSuccessfulReplayAsync()
 	{
 		BlockPartitionStore store = Store();
-		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadAsync(HistoryAsync(fail: true)));
+		await Assert.ThrowsExactlyAsync<IOException>(() => store.BulkLoadAsync<ReplayTestRecord>(HistoryAsync(fail: true)));
 		Assert.IsTrue(store.IsEmpty);
 		Assert.AreEqual(0L, store.GetStatistics().LogicalPayloadBytes);
-		Assert.AreEqual(1200L, await store.BulkLoadAsync(HistoryAsync()));
+		Assert.AreEqual(1200L, await store.BulkLoadAsync<ReplayTestRecord>(HistoryAsync()));
 		Assert.AreEqual(12, store.Count);
 		Assert.IsFalse(store.TryGetValue(Key(0), out _));
 		for (int i = 1; i < 13; i++)
@@ -1529,7 +1529,7 @@ public class BlockPartitionStoreTests
 			CollectionAssert.AreEqual(Enumerable.Repeat((byte)last, 100).ToArray(), value.GetFirstRow());
 			Assert.AreEqual(1000L + last, value.LastLogWriteTimeUtc.Ticks);
 		}
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(HistoryAsync()));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync<ReplayTestRecord>(HistoryAsync()));
 	}
 
 	[TestMethod]
@@ -1541,7 +1541,7 @@ public class BlockPartitionStoreTests
 			store.Clear();
 			store.Upsert(Key(1000), Value(1000), deferMerge: true);
 		};
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync(HistoryAsync()));
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => store.BulkLoadAsync<ReplayTestRecord>(HistoryAsync()));
 		AssertContents(store, new() { [Key(1000)] = Value(1000) });
 	}
 	[TestMethod]
@@ -1574,7 +1574,7 @@ public class BlockPartitionStoreTests
 			};
 			using (BlockMaintenanceBudget.Lease? held = failure == "admission" ? budget.TryReserve(1) : null)
 			{
-				Func<Task> build = () => store.BulkLoadFromDiskAsync(HistoryAsync(), new(), root, NullLogger.Instance, cancellation.Token);
+				Func<Task> build = () => store.BulkLoadFromDiskAsync<ReplayTestRecord>(HistoryAsync(), new(), root, NullLogger.Instance, token: cancellation.Token);
 				if (failure == "admission")
 				{
 					Task waiting = build();
@@ -1600,7 +1600,7 @@ public class BlockPartitionStoreTests
 			Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(root)).Length);
 			store.Clear();
 			store.BeforeBulkPublish = null;
-			Assert.AreEqual(1200L, await store.BulkLoadFromDiskAsync(HistoryAsync(), new(), root, NullLogger.Instance, default));
+			Assert.AreEqual(1200L, await store.BulkLoadFromDiskAsync<ReplayTestRecord>(HistoryAsync(), new(), root, NullLogger.Instance, token: default));
 			Assert.AreEqual((0L, 0L, 0), budget.Usage);
 		}
 		finally
@@ -1628,9 +1628,9 @@ public class BlockPartitionStoreTests
 		}
 		try
 		{
-			await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => store.BulkLoadFromDiskAsync(Replay(false), new(), root, NullLogger.Instance, default));
+			await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => store.BulkLoadFromDiskAsync<ReplayTestRecord>(Replay(false), new(), root, NullLogger.Instance, token: default));
 			Assert.IsTrue(store.IsEmpty);
-			Assert.AreEqual(100L, await store.BulkLoadFromDiskAsync(Replay(true), new(), root, NullLogger.Instance, default));
+			Assert.AreEqual(100L, await store.BulkLoadFromDiskAsync<ReplayTestRecord>(Replay(true), new(), root, NullLogger.Instance, token: default));
 			Assert.ThrowsExactly<PartitionCapacityException>(() => store.Upsert(Key(2), Value(2)));
 			store.Upsert(Key(1), Value(3));
 			AssertContents(store, new() { [Key(1)] = Value(3) });

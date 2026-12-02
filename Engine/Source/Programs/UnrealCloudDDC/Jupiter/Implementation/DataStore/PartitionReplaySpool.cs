@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Jupiter.DataStore;
 
-/// <summary>Disposable replay payload storage. A spool has one writer, then one reader; it is never shared.</summary>
+/// <summary>Disposable replay payload storage. Reads and writes are serialized by its single owner; it is never shared.</summary>
 internal sealed class PartitionReplaySpool : IDisposable
 {
 	private static readonly Lock s_budgetLock = new();
@@ -105,9 +105,25 @@ internal sealed class PartitionReplaySpool : IDisposable
 			s_reservedBytes += payload.Length;
 		}
 		long offset = BytesWritten;
+		// Reads and metadata updates may have moved the position since the last append.
+		_stream.Position = offset;
 		await _stream.WriteAsync(payload, token);
 		BytesWritten = checked(offset + payload.Length);
 		return offset;
+	}
+
+	/// <summary>Replaces bytes in the private spool without growing its charged extent.</summary>
+	public async ValueTask OverwriteAsync(long offset, ReadOnlyMemory<byte> payload, CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		ArgumentOutOfRangeException.ThrowIfNegative(offset);
+		if (offset > BytesWritten || payload.Length > BytesWritten - offset)
+		{
+			throw new ArgumentOutOfRangeException(nameof(payload), "Replacement must fit inside the staged bytes.");
+		}
+		_stream.Position = offset;
+		await _stream.WriteAsync(payload, token);
 	}
 
 	public async Task FinishWritesAsync(CancellationToken token)
@@ -214,7 +230,7 @@ internal sealed class PartitionReplaySpool : IDisposable
 		}
 	}
 
-	/// <summary>Buffered sequential appends followed by exact positional reads without read-ahead amplification.</summary>
+	/// <summary>Buffered appends and exact positional reads without read-ahead amplification; reads flush pending writes.</summary>
 	private sealed class PositionalReadStream(FileStream file) : Stream
 	{
 		private const int WriteBufferSize = 1024 * 1024;

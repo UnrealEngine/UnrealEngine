@@ -22,7 +22,7 @@ public class DataStoreKeyEnumerationTests
 	{
 		IPartitionRecordStore store = CreateStore(compact);
 		AssertKeys(store, Array.Empty<DataStorePartitionKey>());
-		await store.BulkLoadAsync(Entries(4, new byte[65]));
+		await store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(4, new byte[65]));
 		AssertKeys(store, new[] { Key(0), Key(1), Key(2), Key(3) });
 
 		store.Upsert(Key(0), new DataStorePartitionValue(new byte[17], false), deferMerge: true);
@@ -46,7 +46,7 @@ public class DataStoreKeyEnumerationTests
 	{
 		const int Count = 4096;
 		IPartitionRecordStore store = CreateStore(compact: true);
-		await store.BulkLoadAsync(Entries(Count, new byte[1024]));
+		await store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(Count, new byte[1024]));
 		// Warm the iterator before measuring only the scan, without collecting its results into another array.
 		CountKeys(store);
 		long before = GC.GetAllocatedBytesForCurrentThread();
@@ -94,7 +94,7 @@ public class DataStoreKeyEnumerationTests
 		return new DataStorePartitionKey(bytes);
 	}
 
-	private static async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Entries(int count, byte[] payload)
+	private static async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EntriesAsync(int count, byte[] payload)
 	{
 		await Task.CompletedTask;
 		for (int index = 0; index < count; index++)

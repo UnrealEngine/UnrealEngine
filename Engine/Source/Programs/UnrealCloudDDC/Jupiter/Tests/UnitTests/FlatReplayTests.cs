@@ -182,7 +182,7 @@ public class FlatReplayTests
 		public int Capacity => (int)Table.GetType().GetProperty("Capacity")!.GetValue(Table)!;
 		public int Occupied => (int)Table.GetType().GetField("_used", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Table)!;
 		public void Add(DataStorePartitionKey key, DataStorePartitionValue value)
-			=> _builder.GetType().GetMethod("Add")!.Invoke(_builder, new object[] { key, value });
+			=> _builder.GetType().GetMethod("Add")!.MakeGenericMethod(typeof(ReplayTestRecord)).Invoke(_builder, new object[] { key, value });
 		public void Dispose() => _builder.Dispose();
 	}
 
@@ -205,7 +205,7 @@ public class FlatReplayTests
 		long bytes;
 		if (direct)
 		{
-			bytes = await store.BulkLoadPayloadsAsync(append =>
+			bytes = await store.BulkLoadPayloadsAsync<ReplayTestRecord>(append =>
 			{
 				replays++;
 				foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in log)
@@ -226,7 +226,7 @@ public class FlatReplayTests
 				}
 				await Task.CompletedTask;
 			}
-			bytes = await store.BulkLoadAsync(Entries());
+			bytes = await store.BulkLoadAsync<ReplayTestRecord>(Entries());
 		}
 		Assert.AreEqual(1, replays);
 		Assert.AreEqual(reference.Count, store.Count);

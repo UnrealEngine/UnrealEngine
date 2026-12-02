@@ -14,9 +14,9 @@ namespace Jupiter.DataStore;
 /// <summary>Optional disk-staged construction of an exclusively owned replacement store.</summary>
 internal interface IPartitionDiskBuildStore
 {
-	Task<long> BulkLoadFromDiskAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
-		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger, CancellationToken token,
-		Func<Stream, Stream>? decorate = null);
+	Task<long> BulkLoadFromDiskAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
+		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger,
+		Func<Stream, Stream>? decorate = null, CancellationToken token = default) where TObjectType : struct, IDataStoreTableObject<TObjectType>;
 }
 
 internal readonly record struct PartitionSpoolEntry(long Offset, int Length, long Ticks, bool Finalized);
@@ -29,11 +29,11 @@ internal static class PartitionDiskBuild
 	private static readonly Histogram<double> s_stagingDuration = DataStoreTelemetry.Meter.CreateHistogram<double>("jupiter.datastore.rebuild.staging_duration", "s");
 	private static readonly Histogram<double> s_packingDuration = DataStoreTelemetry.Meter.CreateHistogram<double>("jupiter.datastore.rebuild.packing_duration", "s");
 
-	internal static async Task<long> BuildAsync(
+	internal static async Task<long> BuildAsync<TObjectType>(
 		IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
 		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger,
 		Func<PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>>, PartitionReplaySpool, CancellationToken, Task<long>> packAndPublish, CancellationToken token,
-		Func<Stream, Stream>? decorate = null, int maxRecords = int.MaxValue)
+		Func<Stream, Stream>? decorate = null, int maxRecords = int.MaxValue) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		PartitionReplaySpool? spool = null;
 		string stage = "create";
@@ -46,7 +46,10 @@ internal static class PartitionDiskBuild
 			token.ThrowIfCancellationRequested();
 			spool = new PartitionReplaySpool(settings, tempPayloadRoot, logger, decorate);
 			stage = "replay";
-			PartitionReplayIndex resolved = new();
+			int headerLength = PartitionReplayBuffer.GetMergeHeaderLength<TObjectType>();
+			PartitionReplayIndex resolved = new(headerLength);
+			byte[] residentHeader = new byte[headerLength];
+			byte[] mergedHeader = new byte[headerLength];
 			await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries.WithCancellation(token))
 			{
 				token.ThrowIfCancellationRequested();
@@ -59,8 +62,34 @@ internal static class PartitionDiskBuild
 					continue;
 				}
 				byte[] payload = value.GetFirstRow();
+				long ticks = value.LastLogWriteTimeUtc.Ticks;
+				bool finalized = value.IsFinalized;
+				if (headerLength != 0)
+				{
+					bool exists = resolved.TryGetValue(key, residentHeader, out PartitionSpoolEntry current);
+					PartitionReplayResolution result = PartitionReplayBuffer.Resolve<TObjectType>(residentHeader.AsSpan(0, Math.Min(current.Length, headerLength)), exists ? current.Length : 0, current.Ticks, current.Finalized,
+						payload, payload.Length, ticks, finalized, mergedHeader);
+					ticks = result.Ticks;
+					finalized = result.Finalized;
+					if (!result.UseIncoming)
+					{
+						if (result.HeaderChanged)
+						{
+							await spool.OverwriteAsync(current.Offset, mergedHeader, token);
+							mergedHeader.CopyTo(residentHeader, 0);
+						}
+						resolved.Set(key, current with { Ticks = ticks, Finalized = finalized }, residentHeader.AsSpan(0, Math.Min(current.Length, headerLength)));
+						continue;
+					}
+					if (result.HeaderChanged)
+					{
+						payload = (byte[])payload.Clone();
+						mergedHeader.CopyTo(payload, 0);
+					}
+				}
 				long offset = await spool.AppendAsync(payload, token);
-				PartitionSpoolEntry previous = resolved.Set(key, new PartitionSpoolEntry(offset, payload.Length, value.LastLogWriteTimeUtc.Ticks, value.IsFinalized));
+				PartitionSpoolEntry previous = resolved.Set(key, new PartitionSpoolEntry(offset, payload.Length, ticks, finalized),
+					payload.AsSpan(0, Math.Min(payload.Length, headerLength)));
 				survivingBytes = checked(survivingBytes + payload.Length - previous.Length);
 			}
 			stage = "flush";

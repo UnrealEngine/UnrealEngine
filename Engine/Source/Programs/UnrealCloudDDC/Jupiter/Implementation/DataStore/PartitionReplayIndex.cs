@@ -10,8 +10,10 @@ namespace Jupiter.DataStore;
 /// Private disk-replay resolver. Entry pages stay in place during hash-table growth, and deleted slots
 /// are reused. Entry and bucket pages stay below the large-object threshold; page directories still
 /// grow with the peak live set. The owner supplies exclusive access.
+/// Cached headers add headerLength bytes per allocated slot; their 1024-slot pages stay below
+/// the large-object threshold for header lengths up to 82 bytes.
 /// </summary>
-internal sealed class PartitionReplayIndex
+internal sealed class PartitionReplayIndex(int headerLength = 0)
 {
 	private const int EntryShift = 10;
 	private const int EntryPageSize = 1 << EntryShift;
@@ -19,6 +21,7 @@ internal sealed class PartitionReplayIndex
 	private const int BucketPageSize = 1 << BucketShift;
 	private readonly List<Entry[]> _entries = new();
 	private readonly List<int[]> _buckets = new();
+	private readonly List<byte[]> _headers = new();
 	private uint _bucketCount;
 	private int _used;
 	private int _free;
@@ -40,8 +43,31 @@ internal sealed class PartitionReplayIndex
 		return ref _buckets[(int)(index >> BucketShift)][(int)(index & (BucketPageSize - 1))];
 	}
 
+	public bool TryGetValue(DataStorePartitionKey key, Span<byte> header, out PartitionSpoolEntry value)
+	{
+		if (_bucketCount != 0)
+		{
+			uint hash = unchecked((uint)key.GetHashCode());
+			for (int index = Bucket(hash) - 1; index >= 0; index = At(index).Next - 1)
+			{
+				ref Entry entry = ref At(index);
+				if (entry.Hash == hash && entry.Key.Equals(key))
+				{
+					value = entry.Value;
+					HeaderAt(index)[..Math.Min(headerLength, value.Length)].CopyTo(header);
+					return true;
+				}
+			}
+		}
+		value = default;
+		return false;
+	}
+
+	private Span<byte> HeaderAt(int index) => headerLength == 0 ? Span<byte>.Empty
+		: _headers[index >> EntryShift].AsSpan((index & (EntryPageSize - 1)) * headerLength, headerLength);
+
 	/// <summary>Stores the last replayed metadata and returns the previous value, or default for a new key.</summary>
-	public PartitionSpoolEntry Set(DataStorePartitionKey key, PartitionSpoolEntry value)
+	public PartitionSpoolEntry Set(DataStorePartitionKey key, PartitionSpoolEntry value, ReadOnlySpan<byte> header = default)
 	{
 		if (_bucketCount == 0)
 		{
@@ -55,6 +81,7 @@ internal sealed class PartitionReplayIndex
 			{
 				PartitionSpoolEntry previous = entry.Value;
 				entry.Value = value;
+				header.CopyTo(HeaderAt(index));
 				return previous;
 			}
 		}
@@ -78,11 +105,16 @@ internal sealed class PartitionReplayIndex
 			if ((slot & (EntryPageSize - 1)) == 0)
 			{
 				_entries.Add(new Entry[EntryPageSize]);
+				if (headerLength != 0)
+				{
+					_headers.Add(new byte[EntryPageSize * headerLength]);
+				}
 			}
 			_used++;
 		}
 		ref int bucket = ref Bucket(hash);
 		At(slot) = new Entry { Key = key, Value = value, Hash = hash, Next = bucket };
+		header.CopyTo(HeaderAt(slot));
 		bucket = slot + 1;
 		Count++;
 		return default;
@@ -174,6 +206,8 @@ internal sealed class PartitionReplayIndex
 				}
 			}
 		}
+		_headers.Clear();
+		_headers.TrimExcess();
 		_entries.Clear();
 		_entries.TrimExcess();
 		_buckets.Clear();

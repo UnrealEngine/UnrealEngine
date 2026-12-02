@@ -18,12 +18,8 @@ using OpenTelemetry.Trace;
 namespace Jupiter.Tests.Unit
 {
 	/// <summary>
-	/// Covers the order <see cref="FilesystemDataStoreTableLog.GetEntriesAsync"/> yields log entries in, and which
-	/// segments it covers when resuming from a given one. Since the record stores a partition applies these entries to
-	/// overwrite unconditionally, that order is what decides which value for a key ends up resident - so these tests
-	/// drive the log directly and stand in for the partition with a local last-write-wins apply step.
-	/// The partition side of the resume (the announced-segment clamp in DataStoreTablePartition) is NOT covered here:
-	/// building a partition needs the TestServer harness the functional DataStore tests use, which cannot run on WSL.
+	/// Covers filesystem segment ordering, resume points, and native Ref replay through the partition.
+	/// Physical records use last-write order; native Ref records retain their mutation ordering.
 	/// </summary>
 	[TestClass]
 	public class FilesystemDataStoreTableLogTest
@@ -72,6 +68,49 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(first, entries[0].Segment, "the oldest segment must be replayed first");
 			Assert.AreEqual(second, entries[1].Segment);
 			Assert.AreEqual(third, entries[2].Segment, "the newest segment must be replayed last");
+		}
+
+		[TestMethod]
+		[DataRow(0)]
+		[DataRow(1)]
+		[DataRow(2)]
+		[DataRow(3)]
+		public async Task NativeMutationOrderSurvivesFilesystemReplayAsync(int engine)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			DataStorePartitionKey key = MakeKey(0);
+			DateTime freshness = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+			DataStoreRefRecord older = new() { Blob = new byte[] { 1 }, BlobHash = BlobId.FromBlob(new byte[] { 1 }).AsIoHash(),
+				Metadata = new(new EpicGames.Serialization.CbObjectId(new byte[12] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }), freshness.Ticks, false, true) };
+			DataStoreRefRecord newer = new() { Blob = new byte[] { 2 }, BlobHash = BlobId.FromBlob(new byte[] { 2 }).AsIoHash(),
+				Metadata = new(new EpicGames.Serialization.CbObjectId(new byte[12] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2 }), freshness.Ticks, false, true) };
+			DataStoreSegmentId first = new(0, 1, 1, 1);
+			DataStoreSegmentId second = new(0, 2, 1, 1);
+			DataStorePartitionKey secondKey = MakeKey(1);
+			Assert.IsTrue(await log.WriteStagedSegmentAsync(first, StagedEntriesAsync((key, DataStoreRefRecord.Serialize(newer))), default));
+			Assert.IsTrue(await log.WriteStagedSegmentAsync(second, StagedEntriesAsync((key, DataStoreRefRecord.Serialize(older)),
+				(secondKey, DataStoreRefRecord.Serialize(older))), default));
+			DataStoreSettings settings = new()
+			{
+				CompactPartitionsEnabled = engine != 0,
+				BlockPartitions = new() { Enabled = engine >= 2, PayloadPaging = new() { Enabled = engine == 3, RootDir = Path.Combine(_rootDir, "pages") } },
+			};
+			ServiceCollection services = new();
+			services.AddLogging();
+			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == settings));
+			services.Configure<BufferedPayloadOptions>(o => o.FilesystemTempPayloadRoot = Path.Combine(_rootDir, "temp"));
+			services.AddSingleton<BlockPayloadStorage>();
+			services.AddSingleton(TracerProvider.Default.GetTracer("filesystem-replay"));
+			services.AddSingleton(Mock.Of<IDataStoreTableLogService>(l => l.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>()) == log));
+			await using ServiceProvider provider = services.BuildServiceProvider();
+			using DataStoreTablePartition<DataStoreRefRecord> partition = new(provider, log.Keyspace, log.Type, log.Prefix, settings.CompactPartitionsEnabled);
+			DataStorePartitionValue value = (await partition.ReadWithoutRefreshAsync(key, default))!.Value;
+			value.AsObject(out DataStoreRefRecord actual);
+			Assert.AreEqual(newer.Metadata, actual.Metadata);
+			CollectionAssert.AreEqual(newer.Blob, actual.Blob);
+			Assert.AreEqual(first.AsTimeOffset().UtcDateTime, value.LastLogWriteTimeUtc);
+			Assert.IsFalse(partition.IsDegraded, "Both segments must be replayed successfully.");
+			Assert.IsNotNull(await partition.ReadWithoutRefreshAsync(secondKey, default), "The older-mutation segment must be consumed.");
 		}
 
 		[TestMethod]

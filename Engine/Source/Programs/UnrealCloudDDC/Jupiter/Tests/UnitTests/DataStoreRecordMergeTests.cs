@@ -87,11 +87,11 @@ public class DataStoreRecordMergeTests
 	}
 
 	[TestMethod]
-	public void FinalizedOlderPayloadAdvancesFlagWithoutTransferringPayloadOrUse()
+	public void FinalizedOlderMutationDoesNotChangeNewerMutation()
 	{
 		DataStoreRefRecord old = Ref(1, s_payloadA, freshness: 100, finalized: true) with { Blob = new byte[] { 1 } };
 		DataStoreRefRecord newer = Ref(2, s_payloadB, freshness: 10) with { Blob = new byte[] { 2 } };
-		DataStoreRefRecord expected = newer with { Metadata = newer.Metadata with { IsFinalized = true } };
+		DataStoreRefRecord expected = newer;
 		DataStoreMergeResult<DataStoreRefRecord> forward = Merge(old, newer);
 		DataStoreMergeResult<DataStoreRefRecord> reverse = Merge(newer, old);
 		Assert.AreEqual(expected, forward.Record);
@@ -99,7 +99,7 @@ public class DataStoreRecordMergeTests
 		Assert.AreSame(newer.Blob, forward.Record.Blob);
 		Assert.AreSame(newer.Blob, reverse.Record.Blob);
 		Assert.IsTrue(forward.WriteRequired);
-		Assert.IsTrue(reverse.WriteRequired);
+		Assert.IsFalse(reverse.WriteRequired);
 		Assert.IsFalse(Merge(expected, old).WriteRequired);
 	}
 
@@ -146,13 +146,35 @@ public class DataStoreRecordMergeTests
 	}
 
 	[TestMethod]
-	public void NoPermanentFinalizationEpochSurvivesObservedTombstoneReplacement()
+	public void OlderFinalizationDoesNotFinalizeRecreatedMutation()
 	{
 		DataStoreRefRecord old = Ref(1, s_payloadA, finalized: true);
 		DataStoreRefRecord recreated = Ref(3, s_payloadB);
 		DataStoreRefRecord merged = Merge(recreated, old).Record;
 		Assert.AreEqual(recreated.BlobHash, merged.BlobHash);
-		Assert.IsTrue(merged.Metadata.IsFinalized, "Retained live versions use OR; there is no permanent deletion history fence.");
+		Assert.IsFalse(merged.Metadata.IsFinalized, "Finalization belongs to the selected mutation.");
+	}
+
+	[TestMethod]
+	public void NativeMergesAreAssociativeAcrossDeletionAndFinalization()
+	{
+		DataStoreRefRecord[] records =
+		{
+			Ref(1, s_payloadA, finalized: true), Ref(1, s_payloadA, freshness: 100),
+			Ref(2, default, deleted: true), Ref(3, s_payloadB),
+			Ref(3, s_payloadB, finalized: true), Ref(3, s_payloadB, freshness: 100),
+		};
+		foreach (DataStoreRefRecord first in records)
+		{
+			foreach (DataStoreRefRecord second in records)
+			{
+				foreach (DataStoreRefRecord third in records)
+				{
+					Assert.AreEqual(Merge(Merge(first, second).Record, third).Record,
+						Merge(first, Merge(second, third).Record).Record);
+				}
+			}
+		}
 	}
 
 	[TestMethod]
@@ -187,11 +209,11 @@ public class DataStoreRecordMergeTests
 	}
 
 	[TestMethod]
-	public void NativeMutationOutranksLegacyButCanInheritLiveFinalization()
+	public void NativeMutationDoesNotInheritLegacyFinalization()
 	{
 		DataStoreRefRecord legacy = new DataStoreRefRecord { BlobHash = s_payloadA, Blob = Array.Empty<byte>(), Metadata = DataStoreMergeMetadata.FromLegacy(false, true).Refresh(s_now) };
 		DataStoreRefRecord native = Ref(1, s_payloadB);
-		DataStoreRefRecord expected = native with { Metadata = native.Metadata with { IsFinalized = true } };
+		DataStoreRefRecord expected = native;
 		Assert.AreEqual(expected, Merge(legacy, native).Record);
 		Assert.AreEqual(expected, Merge(native, legacy).Record);
 		DataStoreRefRecord deleted = Ref(1, default, deleted: true);

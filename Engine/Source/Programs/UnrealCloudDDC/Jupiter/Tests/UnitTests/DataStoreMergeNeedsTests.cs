@@ -17,14 +17,14 @@ using OpenTelemetry.Trace;
 
 namespace Jupiter.Tests;
 
-/// <summary>Exercise ObjectService against the pure merge contract; persistence integration is a later slice.</summary>
+/// <summary>Exercise ObjectService needs handling with a record-backed Ref writer.</summary>
 [TestClass]
 public class DataStoreMergeNeedsTests
 {
 	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
-	public async Task StickyFinalizedReplacementStillResolvesSubmittedPayloadNeedsAsync(bool missingContentId)
+	public async Task ObservedFinalizationOnReplacementStillResolvesSubmittedPayloadNeedsAsync(bool missingContentId)
 	{
 		NamespaceId ns = new NamespaceId("merge-needs");
 		BucketId bucket = new BucketId("bucket");
@@ -40,6 +40,7 @@ public class DataStoreMergeNeedsTests
 			.Callback<NamespaceId, BucketId, RefId, BlobId, byte[], bool, bool, CancellationToken>((_, _, _, hash, bytes, finalized, _, _) =>
 			{
 				DataStoreRefRecord incoming = new DataStoreRefRecord { BlobHash = hash.AsIoHash(), Blob = bytes, Metadata = new DataStoreMergeMetadata(new CbObjectId(2, 0, 0), 2, false, finalized) };
+				incoming = DataStoreRefRecord.WithFinalization(incoming, resident.Metadata.IsFinalized);
 				resident = DataStoreRefRecord.Merge(resident, incoming).Record;
 			})
 			.Returns(Task.CompletedTask);

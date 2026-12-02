@@ -246,7 +246,11 @@ public class DataStoreMergeImporterTests
 		await fixture.ImportAsync(Event(bytes), bytes);
 		DataStoreRefRecord result = await fixture.ReadAsync();
 		Assert.AreEqual(recent.BlobHash, result.BlobHash);
-		Assert.AreEqual(recent.Metadata with { IsFinalized = true }, result.Metadata);
+		Assert.AreEqual(recent.Metadata, result.Metadata);
+		Assert.AreEqual(0, fixture.RefLog.Appends);
+		bytes = Segment(DataStoreRefRecord.Serialize(recent with { Metadata = recent.Metadata with { IsFinalized = true } }));
+		await fixture.ImportAsync(Event(bytes), bytes);
+		Assert.AreEqual(recent.Metadata with { IsFinalized = true }, (await fixture.ReadAsync()).Metadata);
 		Assert.AreEqual(1, fixture.RefLog.Appends);
 	}
 
@@ -284,9 +288,19 @@ public class DataStoreMergeImporterTests
 			return Task.CompletedTask;
 		};
 		Assert.IsTrue(await fixture.ImportAsync(source, bytes));
-		Assert.AreEqual(1, fixture.RefLog.Appends, "The joined metadata is not present in either observed record.");
+		Assert.AreEqual(sameMutation ? 1 : 0, fixture.RefLog.Appends, "Only complementary metadata for the same mutation needs a durable join.");
 		Assert.AreEqual(1, fixture.ReceiptAppends);
-		DataStoreRefRecord expected = newest with { Metadata = newest.Metadata with { IsFinalized = true } };
+		if (!sameMutation)
+		{
+			// No joined state was created: the importer leaves both complete observations untouched.
+			CollectionAssert.AreEqual(DataStoreRefRecord.Serialize(swap ? newest : finalized), fixture.RefLog.Recent[Key]);
+			fixture.RefLog.Recent.Clear();
+			Assert.AreEqual((swap ? finalized : newest).Metadata, (await fixture.ReadAsync()).Metadata);
+			Assert.IsFalse(await fixture.ImportAsync(source, bytes));
+			Assert.AreEqual(0, fixture.RefLog.Appends);
+			return;
+		}
+		DataStoreRefRecord expected = newest with { Metadata = newest.Metadata with { IsFinalized = sameMutation } };
 		DataStoreRefRecord actual = await fixture.ReadAsync();
 		Assert.AreEqual(expected.BlobHash, actual.BlobHash);
 		Assert.AreEqual(expected.Metadata, actual.Metadata);
@@ -297,7 +311,7 @@ public class DataStoreMergeImporterTests
 		Assert.AreEqual(expected.Metadata, (await fixture.ReadAsync()).Metadata, "Cold replay must retain the acknowledged join.");
 		Assert.IsFalse(await fixture.ImportAsync(source, bytes));
 		Assert.IsTrue(await fixture.ImportAsync(Event(bytes), bytes));
-		Assert.AreEqual(1, fixture.RefLog.Appends, "A repacked source is a no-op after the joined state is durable.");
+		Assert.AreEqual(sameMutation ? 1 : 0, fixture.RefLog.Appends, "A repacked source is a no-op after the joined state is durable.");
 		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
 	}
 
@@ -334,7 +348,7 @@ public class DataStoreMergeImporterTests
 		await using Fixture fixture = new(engine);
 		DataStoreRefRecord newest = Record(3);
 		fixture.RefLog.Seed(DataStoreRefRecord.Serialize(newest));
-		fixture.RefLog.Recent[Key] = DataStoreRefRecord.Serialize(Record(2, true));
+		fixture.RefLog.Recent[Key] = DataStoreRefRecord.Serialize(newest with { Metadata = newest.Metadata with { FreshnessUtcTicks = newest.Metadata.FreshnessUtcTicks - 1, IsFinalized = true } });
 		byte[] bytes = Segment(DataStoreRefRecord.Serialize(Record(1)));
 		DataStoreSegmentReplicationLogEvent source = Event(bytes);
 		fixture.RefLog.AfterAppend = () => throw new IOException("Joined-state acknowledgement lost");
@@ -362,7 +376,7 @@ public class DataStoreMergeImporterTests
 		DataStoreRefRecord native = Record(1);
 		bytes = Segment(DataStoreRefRecord.Serialize(native));
 		await fixture.ImportAsync(Event(bytes), bytes);
-		Assert.AreEqual(native.Metadata with { IsFinalized = true }, (await fixture.ReadAsync()).Metadata);
+		Assert.AreEqual(native.Metadata, (await fixture.ReadAsync()).Metadata);
 		Assert.AreEqual(1, fixture.RefLog.Appends);
 	}
 

@@ -65,6 +65,7 @@ internal sealed partial class BlockPartitionStore
 		internal DateTime LastLogWriteTimeUtc => _store == null ? _pending.LastLogWriteTimeUtc : new DateTime(_row.Ticks, DateTimeKind.Utc);
 		internal bool IsFinalized => _store == null ? _pending.IsFinalized : _row.Finalized;
 		internal int Length => _store == null ? _pending.GetFirstRow().Length : _row.Length;
+		internal ReadOnlySpan<byte> Header => _header.Span;
 		internal PartitionRecordMetadata Metadata => new(_header.ToArray(), Length, LastLogWriteTimeUtc, IsFinalized);
 
 		internal DataStorePartitionValue ReadResident()
@@ -77,12 +78,15 @@ internal sealed partial class BlockPartitionStore
 			return new(_block!.Payload.AsSpan(_row.Offset, _row.Length).ToArray(), IsFinalized, LastLogWriteTimeUtc);
 		}
 		internal ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, CancellationToken token)
-			=> ReadAsync(foreground, false, token);
+			=> ReadAsync(foreground, false, null, token);
 
 		internal ValueTask<DataStorePartitionValue> ReadForMergeAsync(CancellationToken token)
-			=> ReadAsync(false, true, token);
+			=> ReadAsync(false, true, null, token);
 
-		private async ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, bool forMerge, CancellationToken token)
+		internal ValueTask<DataStorePartitionValue> ReadForReplayAsync(DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
+			=> ReadAsync(false, true, diagnostics, token);
+
+		private async ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, bool forMerge, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
 		{
 			token.ThrowIfCancellationRequested();
 			if (_store == null || _block!.IsResident)
@@ -91,7 +95,7 @@ internal sealed partial class BlockPartitionStore
 			}
 			_store.AfterReadCapture?.Invoke();
 			byte[] payload = forMerge
-				? await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token)
+				? await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, diagnostics, token)
 				: await _store._payloadStorage!.ReadAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, foreground, token);
 			return new(payload, IsFinalized, LastLogWriteTimeUtc);
 		}

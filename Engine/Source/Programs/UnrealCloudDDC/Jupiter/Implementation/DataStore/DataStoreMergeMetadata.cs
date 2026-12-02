@@ -12,15 +12,20 @@ namespace Jupiter.DataStore;
 public enum DataStoreMergeCapabilities
 {
 	None = 0,
+	/// <summary>Higher mutation IDs own the payload; equal IDs identify compatible payloads or fail to merge.
+	/// Enables native replay through the record's Merge and bounded merge-header contract.
+	/// Replay preserves encounter order whenever either record is legacy.</summary>
+	/// <remarks>Merge may combine metadata, but must retain the payload selected by mutation ID.</remarks>
 	Mutation = 1,
 	Freshness = 2,
+	/// <summary>Finalization is monotonic within a mutation; a different mutation retains its own flag.</summary>
 	StickyFinalization = 4,
 	/// <summary>Insert absent records and retain existing values without mutation metadata.</summary>
 	InsertOnly = 8,
 }
 
 /// <summary>
-/// Record-owned logical metadata. Freshness belongs to the mutation and is independent of local log-write age.
+/// Record-owned logical metadata. Freshness and finalization belong to the mutation, independently of local log-write age.
 /// A zero mutation identifies legacy state, including legacy state forwarded in a versioned record.
 /// </summary>
 internal readonly record struct DataStoreMergeMetadata(CbObjectId MutationId, long FreshnessUtcTicks, bool IsDeleted, bool IsFinalized)
@@ -119,7 +124,7 @@ internal readonly record struct DataStoreMergeMetadata(CbObjectId MutationId, lo
 		{
 			selected = selected with { FreshnessUtcTicks = Math.Max(FreshnessUtcTicks, incoming.FreshnessUtcTicks) };
 		}
-		if (!IsDeleted && !incoming.IsDeleted)
+		if (comparison == 0 && !IsDeleted && !incoming.IsDeleted)
 		{
 			selected = selected with { IsFinalized = IsFinalized || incoming.IsFinalized };
 		}

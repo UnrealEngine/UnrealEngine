@@ -18,8 +18,8 @@ internal sealed partial class BlockPartitionStore
 	/// <summary>Stage timings for the most recent in-memory load; disk builds use shared rebuild telemetry.</summary>
 	public BlockBulkLoadStatistics? LastBulkLoad { get; private set; }
 
-	public Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
-		=> UsesPayloadFiles ? BulkLoadFromDiskAsync(entries, _settings.CurrentValue.DiskBackedRebuild, _payloadStorage!.ReplayRoot, _payloadStorage.Logger, CancellationToken.None) : BulkLoadPayloadsAsync(async append =>
+	public Task<long> BulkLoadAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) where TObjectType : struct, IDataStoreTableObject<TObjectType>
+		=> UsesPayloadFiles ? BulkLoadFromDiskAsync<TObjectType>(entries, _settings.CurrentValue.DiskBackedRebuild, _payloadStorage!.ReplayRoot, _payloadStorage.Logger) : BulkLoadPayloadsAsync<TObjectType>(async append =>
 		{
 			await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries)
 			{
@@ -27,15 +27,15 @@ internal sealed partial class BlockPartitionStore
 			}
 		});
 
-	Task<long> IPartitionPayloadStore.BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token)
-		=> BulkLoadPayloadsAsync(replay, token);
+	Task<long> IPartitionPayloadStore.BulkLoadPayloadsAsync<TObjectType>(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token)
+		=> BulkLoadPayloadsAsync<TObjectType>(replay, token);
 
 	/// <summary>
 	/// Resolves borrowed payloads in private construction storage, then packs survivors and bulk-builds the index.
 	/// The replay arena and final store coexist during packing, as in compact cold hydration. The maintenance
 	/// budget bounds individual packing scratch; it does not bound the arena or the total cold-load footprint.
 	/// </summary>
-	internal async Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token = default)
+	internal async Task<long> BulkLoadPayloadsAsync<TObjectType>(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token = default) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		token.ThrowIfCancellationRequested();
 		if (UsesPayloadFiles)
@@ -49,7 +49,7 @@ internal sealed partial class BlockPartitionStore
 		await replay((DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized) =>
 		{
 			token.ThrowIfCancellationRequested();
-			buffer.AddPayload(key, payload, ticks, finalized);
+			buffer.AddPayload<TObjectType>(key, payload, ticks, finalized);
 			sourceBytes += payload.Length;
 		});
 		double replayMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;

@@ -52,8 +52,8 @@ internal interface IPartitionRecordStore
 
 	/// <summary>
 	/// Fills an EMPTY store from a log replay in one pass, applying the entries in the order they arrive with the last
-	/// write for a key winning - the same semantics as feeding them through <see cref="Upsert"/> and
-	/// <see cref="Remove"/> one at a time, but without paying to reorganise the store once per few thousand entries.
+	/// write for a key winning unless the record declares mutation merging. Construction avoids reorganizing
+	/// the store once per few thousand entries.
 	/// An entry whose value <see cref="DataStorePartitionValue.IsDeleted"/> is a tombstone and removes the key.
 	/// Returns the total tracked byte size of the loaded contents, so the caller can set its accounting in one step.
 	///
@@ -63,7 +63,7 @@ internal interface IPartitionRecordStore
 	/// Throws if the store is not empty - the caller must own the store outright for the duration of the load, as this
 	/// bypasses the incremental accounting a live partition relies on.
 	/// </summary>
-	Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries);
+	Task<long> BulkLoadAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) where TObjectType : struct, IDataStoreTableObject<TObjectType>;
 
 	void Clear();
 
@@ -136,7 +136,7 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 	/// resolved anyway to keep the all-or-nothing contract: applying entries as they arrive would leave a half loaded
 	/// store behind if the log enumeration faulted, which the caller could then neither account for nor retry.
 	/// </remarks>
-	public async Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+	public async Task<long> BulkLoadAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		if (!IsEmpty)
 		{
@@ -152,7 +152,8 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 				continue;
 			}
 
-			resolved[key] = value;
+			resolved[key] = (TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Mutation) == 0 ? value : PartitionReplayBuffer.ResolveValue<TObjectType>(
+				resolved.TryGetValue(key, out DataStorePartitionValue current) ? current : null, value);
 		}
 
 		// nothing above this line touched the store, so a faulted replay leaves it empty and the caller can retry
@@ -403,7 +404,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 	/// replay history rather than just live payload size. Final construction holds the arena and snapshot together;
 	/// a shadow rebuild with disk staging disabled additionally retains the live store. No intermediate snapshots or repacking occur.
 	/// </remarks>
-	public async Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+	public async Task<long> BulkLoadAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		if (!IsEmpty)
 		{
@@ -415,19 +416,19 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 		using PartitionReplayBuffer builder = new PartitionReplayBuffer(Math.Min(_payloadChunkShift, 20));
 		await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in entries)
 		{
-			builder.Add(key, value);
+			builder.Add<TObjectType>(key, value);
 		}
 		return PublishBulkLoad(Snapshot.BuildPacked(builder.TakeEntries(), builder, _payloadChunkShift));
 	}
 
-	Task<long> IPartitionPayloadStore.BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token)
+	Task<long> IPartitionPayloadStore.BulkLoadPayloadsAsync<TObjectType>(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-		return BulkLoadPayloadsAsync(replay, token);
+		return BulkLoadPayloadsAsync<TObjectType>(replay, token);
 	}
 
 	/// <summary>Copies synchronous borrowed payloads into private storage and publishes only after replay succeeds.</summary>
-	internal async Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token = default)
+	internal async Task<long> BulkLoadPayloadsAsync<TObjectType>(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token = default) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		if (!IsEmpty)
 		{
@@ -437,7 +438,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 		await replay((DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized) =>
 		{
 			token.ThrowIfCancellationRequested();
-			builder.AddPayload(key, payload, ticks, finalized);
+			builder.AddPayload<TObjectType>(key, payload, ticks, finalized);
 		});
 		token.ThrowIfCancellationRequested();
 		return PublishBulkLoad(Snapshot.BuildPacked(builder.TakeEntries(), builder, _payloadChunkShift, token), token);
@@ -528,16 +529,16 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore, IPartitionP
 	}
 
 	/// <summary>Builds a private replacement snapshot without retaining replay payload arrays. No file I/O holds a store lock.</summary>
-	public Task<long> BulkLoadFromDiskAsync(
+	public Task<long> BulkLoadFromDiskAsync<TObjectType>(
 		IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
-		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger, CancellationToken token,
-		Func<System.IO.Stream, System.IO.Stream>? decorate = null)
+		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger,
+		Func<System.IO.Stream, System.IO.Stream>? decorate = null, CancellationToken token = default) where TObjectType : struct, IDataStoreTableObject<TObjectType>
 	{
 		if (!IsEmpty)
 		{
 			throw new InvalidOperationException("Bulk loading a partition store that already holds records would lose those records.");
 		}
-		return PartitionDiskBuild.BuildAsync(entries, settings, tempPayloadRoot, logger,
+		return PartitionDiskBuild.BuildAsync<TObjectType>(entries, settings, tempPayloadRoot, logger,
 			async (sorted, spool, cancellation) => PublishBulkLoad(await Snapshot.BuildFromSpoolAsync(sorted, spool, _payloadChunkShift, cancellation), cancellation), token, decorate);
 	}
 

@@ -205,12 +205,12 @@ public class BlockPayloadPagingTests
 		}
 		if (mode == "disk")
 		{
-			await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
-				fixture.SpoolRoot, NullLogger.Instance, default);
+			await fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
+				fixture.SpoolRoot, NullLogger.Instance, token: default);
 		}
 		else if (mode == "bulk")
 		{
-			await fixture.Store.BulkLoadAsync(EntriesAsync(entries.ToArray()));
+			await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(entries.ToArray()));
 		}
 		else
 		{
@@ -286,8 +286,8 @@ public class BlockPayloadPagingTests
 		{
 			entries.Add((key, Payload(key, 400 * 1024 + key), timestamp));
 		}
-		await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
-			fixture.SpoolRoot, NullLogger.Instance, default);
+		await fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(EntriesAsync(entries.ToArray()), fixture.Settings.DiskBackedRebuild,
+			fixture.SpoolRoot, NullLogger.Instance, token: default);
 		Assert.AreEqual(3, fixture.Storage.Statistics.Files, "Three-row blocks force repeated rentals and a short final block.");
 		AssertColdWriteBufferReturned(fixture.Budget, output);
 		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
@@ -309,14 +309,14 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new(diskBytes: 200, targetBlockBytes: 4 * 1024 * 1024);
 		byte[] output = fixture.Budget.RentColdWriteBuffer();
 		fixture.Budget.ReturnColdWriteBuffer(output);
-		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadFromDiskAsync(
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(
 			EntriesAsync((1, Payload(1, 1024 * 1024), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild,
-			fixture.SpoolRoot, NullLogger.Instance, default));
+			fixture.SpoolRoot, NullLogger.Instance, token: default));
 		AssertColdWriteBufferReturned(fixture.Budget, output);
 		Assert.AreEqual(0L, fixture.Budget.Usage.ScratchBytes);
 		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
 		Assert.IsTrue(fixture.Store.IsEmpty);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		Assert.AreEqual(1, fixture.Store.Count);
 	}
 
@@ -328,10 +328,10 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new(targetBlockBytes: 4 * 1024 * 1024);
 		byte[][] payloads = new[] { Payload(1, 1024 * 1024 - 37), Payload(2, 1024 * 1024 + 77), Payload(3, middleBytes - 24) };
 		DateTime timestamp = DateTime.UtcNow;
-		await fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(
+		await fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(EntriesAsync(
 			(1, payloads[0], timestamp), (2, Payload(9, 43), timestamp), (3, payloads[2], timestamp),
 			(2, payloads[1], timestamp), (4, Payload(4, 37), timestamp), (4, Array.Empty<byte>(), timestamp)),
-			fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, default);
+			fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, token: default);
 		Assert.AreEqual(3, fixture.Store.Count);
 		Assert.IsFalse(fixture.Store.ContainsKey(Key(4)));
 		for (byte key = 1; key <= 3; key++)
@@ -374,9 +374,9 @@ public class BlockPayloadPagingTests
 		});
 		byte[] output = fixture.Budget.RentColdWriteBuffer();
 		fixture.Budget.ReturnColdWriteBuffer(output);
-		Task build = fixture.Store.BulkLoadFromDiskAsync(EntriesAsync(
+		Task build = fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(EntriesAsync(
 			(1, Payload(1, 1024 * 1024 + 13), DateTime.UtcNow), (2, Payload(2, 40), DateTime.UtcNow),
-			(3, Payload(3, 40), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, cancellation.Token);
+			(3, Payload(3, 40), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, token: cancellation.Token);
 		if (cancel)
 		{
 			await Assert.ThrowsAsync<OperationCanceledException>(() => build);
@@ -392,7 +392,7 @@ public class BlockPayloadPagingTests
 		fixture.Storage.Sweep();
 		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
 		Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(fixture.SpoolRoot)).Length);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		Assert.AreEqual(1, fixture.Store.Count);
 	}
 
@@ -413,7 +413,7 @@ public class BlockPayloadPagingTests
 			BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(20), payload.Length - 24);
 			entries.Add((key, payload, DateTime.UtcNow));
 		}
-		await fixture.Store.BulkLoadAsync(EntriesAsync(entries.ToArray()));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(entries.ToArray()));
 		Assert.AreEqual(1, fixture.Storage.Statistics.Files, "All rows must share read windows in one block.");
 		foreach ((byte key, byte[] payload, DateTime timestamp) in entries)
 		{
@@ -432,7 +432,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 1024 * 1024);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		string path = Directory.EnumerateFiles(fixture.Root, "*.payload", SearchOption.AllDirectories).Single();
 		await using (FileStream stream = new(path, FileMode.Open, FileAccess.Write, FileShare.Read, 4096, FileOptions.Asynchronous))
 		{
@@ -450,7 +450,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new(captureRefMetadata: false);
 		byte[] payload = new byte[] { 42, 10, 20 };
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		using (BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!)
 		{
 			CollectionAssert.AreEqual(payload, (await read.ReadAsync(true, default)).GetFirstRow());
@@ -467,7 +467,7 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new();
 		byte[] first = Payload(1, 30), replacement = Payload(2, 40), oversized = Payload(3, 1024);
 		DateTime earlier = DateTime.UtcNow.AddDays(-1);
-		await fixture.Store.BulkLoadAsync(EntriesAsync(
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(
 			(1, first, DateTime.UtcNow), (2, first, earlier), (1, replacement, earlier),
 			(2, Array.Empty<byte>(), earlier), (3, oversized, earlier)));
 		Assert.AreEqual(2, fixture.Store.Count);
@@ -494,7 +494,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
 		try
 		{
@@ -517,7 +517,7 @@ public class BlockPayloadPagingTests
 	public async Task CachePressureAndIdleExpiryDoNotChangeMetadataAsync()
 	{
 		using Fixture fixture = new(cacheBytes: 400);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow), (2, Payload(2, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow), (2, Payload(2, 40), DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease one = fixture.Store.CaptureRead(Key(1))!;
 		using BlockPartitionStore.ReadLease two = fixture.Store.CaptureRead(Key(2))!;
 		await one.ReadAsync(true, default);
@@ -538,7 +538,7 @@ public class BlockPayloadPagingTests
 	public async Task UnlimitedDiskPreservesPayloadsThroughMemoryEvictionAsync(bool explicitUnlimitedLimit)
 	{
 		using Fixture fixture = new(diskBytes: explicitUnlimitedLimit ? 0 : null, cacheBytes: 600);
-		await fixture.Store.BulkLoadAsync(EntriesAsync(
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync(
 			(1, Payload(1, 256), DateTime.UtcNow), (2, Payload(2, 256), DateTime.UtcNow),
 			(3, Payload(3, 256), DateTime.UtcNow), (4, Payload(4, 256), DateTime.UtcNow)));
 		long diskBytes = fixture.Storage.Statistics.DiskBytes;
@@ -573,7 +573,7 @@ public class BlockPayloadPagingTests
 	public async Task KnownPayloadFailuresNeverBecomeMissesAsync(string fault)
 	{
 		using Fixture fixture = new();
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		string path = Directory.EnumerateFiles(fixture.Root, "*.payload", SearchOption.AllDirectories).Single();
 		if (fault == "missing")
 		{
@@ -605,7 +605,7 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 40);
 		DateTime timestamp = DateTime.UtcNow;
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, timestamp)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, timestamp)));
 		using (BlockPartitionStore.WriteReservation unchanged = await fixture.Store.ReserveWriteAsync(Key(1), payload, default))
 		{
 			Assert.AreEqual(timestamp, unchanged.MatchingPayloadWriteTimeUtc);
@@ -656,7 +656,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new(diskBytes: 96);
 		byte[] payload = Payload(1, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(async () => await fixture.Store.ReserveWriteAsync(Key(2), Payload(2, 1024), default));
 		Assert.AreEqual(1, fixture.Store.Count);
 		Assert.IsFalse(fixture.Store.ContainsKey(Key(2)));
@@ -670,19 +670,19 @@ public class BlockPayloadPagingTests
 	public async Task QuotaAndPublicationCancellationLeaveColdLoadRetryableAsync()
 	{
 		using Fixture fixture = new(diskBytes: 200);
-		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 256), DateTime.UtcNow))));
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 256), DateTime.UtcNow))));
 		Assert.IsTrue(fixture.Store.IsEmpty);
 		fixture.Storage.Sweep();
 		Assert.AreEqual(0, fixture.Storage.Statistics.DiskBytes);
 		using CancellationTokenSource cancellation = new();
 		fixture.Store.BeforeBulkPublish = cancellation.Cancel;
-		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.Store.BulkLoadFromDiskAsync(
-			EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, cancellation.Token));
+		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.Store.BulkLoadFromDiskAsync<ReplayTestRecord>(
+			EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)), fixture.Settings.DiskBackedRebuild, fixture.SpoolRoot, NullLogger.Instance, token: cancellation.Token));
 		fixture.Store.BeforeBulkPublish = null;
 		fixture.Storage.Sweep();
 		Assert.IsTrue(fixture.Store.IsEmpty);
 		Assert.AreEqual(0, fixture.Storage.Statistics.DiskBytes);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		Assert.AreEqual(1, fixture.Store.Count);
 	}
 
@@ -702,7 +702,7 @@ public class BlockPayloadPagingTests
 	public async Task CanceledWaitingReadDoesNotCancelAnotherReaderAsync()
 	{
 		using Fixture fixture = new();
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		using ManualResetEventSlim entered = new();
 		using ManualResetEventSlim release = new();
 		fixture.Storage.BeforeRead = () =>
@@ -732,14 +732,14 @@ public class BlockPayloadPagingTests
 	public async Task CleanupFailureStaysChargedAndCanBeRetriedAsync()
 	{
 		using Fixture fixture = new(diskBytes: 96);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, Payload(1, 40), DateTime.UtcNow)));
 		fixture.Storage.BeforeDelete = () => throw new IOException("temporary cleanup failure");
 		fixture.Store.Clear();
 		fixture.Storage.Sweep();
 		Assert.AreEqual(96L, fixture.Storage.Statistics.DiskBytes);
-		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadAsync(EntriesAsync((2, Payload(2, 40), DateTime.UtcNow))));
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((2, Payload(2, 40), DateTime.UtcNow))));
 		fixture.Storage.BeforeDelete = null;
-		await fixture.Store.BulkLoadAsync(EntriesAsync((2, Payload(2, 40), DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((2, Payload(2, 40), DateTime.UtcNow)));
 		Assert.AreEqual(96L, fixture.Storage.Statistics.DiskBytes);
 	}
 
@@ -748,7 +748,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		using (BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!)
 		{
 			fixture.Storage.Dispose();
@@ -782,7 +782,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] one = Payload(1, 40), two = Payload(2, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, one, DateTime.UtcNow), (2, two, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, one, DateTime.UtcNow), (2, two, DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease captured = fixture.Store.CaptureRead(Key(2))!;
 		fixture.Store.Remove(Key(1), deferMerge: true);
 		using BlockPartitionStore.WriteReservation same = await fixture.Store.ReserveWriteAsync(Key(2), two, default);
@@ -970,7 +970,7 @@ public class BlockPayloadPagingTests
 		// Each 64-byte payload costs 320 bytes including its entry; two cannot fit.
 		using Fixture fixture = new(cacheBytes: 639);
 		byte[] first = Payload(1, 40), second = Payload(2, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, first, DateTime.UtcNow), (2, second, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, first, DateTime.UtcNow), (2, second, DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease one = fixture.Store.CaptureRead(Key(1))!;
 		using BlockPartitionStore.ReadLease two = fixture.Store.CaptureRead(Key(2))!;
 		await one.ReadAsync(true, default);
@@ -1030,7 +1030,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease captured = fixture.Store.CaptureRead(Key(1))!;
 		await captured.ReadAsync(true, default);
 		using ManualResetEventSlim release = new();
@@ -1081,7 +1081,7 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new();
 		using CancellationTokenSource cancellation = new();
 		byte[] payload = Payload(1, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease captured = fixture.Store.CaptureRead(Key(1))!;
 		await captured.ReadAsync(true, default);
 		fixture.Storage.BeforeCacheReadCopy = () =>
@@ -1114,7 +1114,7 @@ public class BlockPayloadPagingTests
 	{
 		using Fixture fixture = new();
 		byte[] oldPayload = Payload(1, 40), newPayload = Payload(2, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, oldPayload, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, oldPayload, DateTime.UtcNow)));
 		using BlockPartitionStore.ReadLease captured = fixture.Store.CaptureRead(Key(1))!;
 		byte[] cold = (await captured.ReadAsync(true, default)).GetFirstRow();
 		cold.AsSpan().Clear();
@@ -1134,7 +1134,7 @@ public class BlockPayloadPagingTests
 			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			fixture.Storage.BeforeCacheReadCopy = null;
 			fixture.Store.Clear();
-			await fixture.Store.BulkLoadAsync(EntriesAsync((1, newPayload, DateTime.UtcNow)));
+			await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, newPayload, DateTime.UtcNow)));
 			fixture.Storage.Sweep();
 			using BlockPartitionStore.ReadLease current = fixture.Store.CaptureRead(Key(1))!;
 			CollectionAssert.AreEqual(newPayload, (await current.ReadAsync(true, default)).GetFirstRow());
@@ -1389,7 +1389,7 @@ public class BlockPayloadPagingTests
 		byte[] original = Payload(1, 40);
 		byte[] changed = Payload(1, differentLength ? 41 : 40);
 		changed[^1]++;
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, original, DateTime.UtcNow)));
 		fixture.Storage.BeforeRead = () => Assert.Fail("Resident length/checksum differences prove inequality without reading old bytes.");
 		using BlockPartitionStore.WriteReservation write = await fixture.Store.ReserveWriteAsync(Key(1), changed, default);
 		Assert.IsNull(write.MatchingPayloadWriteTimeUtc);
@@ -1407,7 +1407,7 @@ public class BlockPayloadPagingTests
 		byte[] original = Payload(1, 40);
 		byte[] changed = original.AsSpan().ToArray();
 		changed[^1]++;
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, original, DateTime.UtcNow)));
 		int reads = 0;
 		fixture.Storage.BeforeRead = () => reads++;
 		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
@@ -1424,7 +1424,7 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new();
 		byte[] payload = Payload(1, 40);
 		DateTime timestamp = DateTime.UtcNow;
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, timestamp)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, payload, timestamp)));
 		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
 		CollectionAssert.AreEqual(payload, (await read.ReadAsync(true, default)).GetFirstRow());
 		fixture.Clock.Advance(TimeSpan.FromHours(23));
@@ -1447,7 +1447,7 @@ public class BlockPayloadPagingTests
 		using Fixture fixture = new();
 		byte[] original = Payload(1, 40);
 		byte[] replacement = Payload(2, 40);
-		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		await fixture.Store.BulkLoadAsync<ReplayTestRecord>(EntriesAsync((1, original, DateTime.UtcNow)));
 		using ManualResetEventSlim entered = new();
 		using ManualResetEventSlim release = new();
 		fixture.Storage.BeforeRead = () =>

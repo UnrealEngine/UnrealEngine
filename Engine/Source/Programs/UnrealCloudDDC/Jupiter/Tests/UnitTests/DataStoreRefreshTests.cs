@@ -650,7 +650,7 @@ namespace Jupiter.Tests.Unit
 			public long Remove(DataStorePartitionKey key, bool deferMerge = false) => _inner.Remove(key, deferMerge);
 			public long MergeIfDue() => _inner.MergeIfDue();
 			public bool IsFoldDue() => _inner.IsFoldDue();
-			public Task<long> BulkLoadAsync(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) => _inner.BulkLoadAsync(entries);
+			public Task<long> BulkLoadAsync<TObjectType>(IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries) where TObjectType : struct, IDataStoreTableObject<TObjectType> => _inner.BulkLoadAsync<TObjectType>(entries);
 			public void Clear()
 			{
 				_beforeClear();
