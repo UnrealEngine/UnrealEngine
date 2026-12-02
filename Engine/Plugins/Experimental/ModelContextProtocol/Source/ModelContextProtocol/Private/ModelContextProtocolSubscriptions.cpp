@@ -409,7 +409,12 @@ namespace UE::ModelContextProtocol::Private
 					const auto Provider = Subscription.Resources.FindChecked(Uri).Pin();
 					const auto CanPublishFrom = [this, Module, &Uri](const TSharedRef<IModelContextProtocolResourceProvider>& Candidate)
 					{
-						return Module->GetResourceProviders().Contains(Candidate) && Candidate->CanReadResource(Uri) && !bStopped && Module->GetResourceProviders().Contains(Candidate);
+						if (!Module->GetResourceProviders().Contains(Candidate) || !Candidate->CanReadResource(Uri))
+						{
+							return false;
+						}
+						// CanReadResource runs provider code, which can stop the server or unregister the provider.
+						return !bStopped && Module->GetResourceProviders().Contains(Candidate);
 					};
 					bool bAvailable = Module && Provider && CanPublishFrom(Provider.ToSharedRef());
 					if (bStopped) { return; }
