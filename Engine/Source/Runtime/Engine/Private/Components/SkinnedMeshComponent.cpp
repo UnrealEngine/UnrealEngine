@@ -31,6 +31,7 @@
 #include "Animation/MeshDeformer.h"
 #include "Animation/MeshDeformerInstance.h"
 #include "Animation/MeshDeformerProvider.h"
+#include "Animation/SkinnedMeshDeformerSelection.h"
 #include "AnimationRuntime.h"
 #include "BoneWeights.h"
 #include "Animation/SkinWeightProfileManager.h"
@@ -2846,116 +2847,17 @@ USkinnedAsset* USkinnedMeshComponent::GetSkinnedAsset() const
 
 FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 {
-	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
-
-	if (!RenderData
-		|| !GetSkinnedAsset()
-		|| FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this))
-	{
-		// In order to select the right deformer, there needs to be a valid mesh and valid render data.
-		return FMeshDeformerSet();
-	}
-
-	UMeshDeformer* ActiveDeformer = nullptr;
-	if (bSetMeshDeformer)
-	{
-		ActiveDeformer = MeshDeformer;
-	}
-	else
-	{
-		ActiveDeformer = GetSkinnedAsset()->GetDefaultMeshDeformer();
-	}
-
-	const bool bIsDeformerRequestedByUser = ActiveDeformer != nullptr;
-
-	// If there's no user-specified deformer, find out if we need to set a default deformer for
-	// Unlimited Bone Influences.
-	EShaderPlatform ShaderPlatformToCheck = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
-	if (GetScene())
-	{
-		ShaderPlatformToCheck = GetScene()->GetShaderPlatform();
-	}
-	
-	const bool bIsDeformerRequiredForUBI = FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(ShaderPlatformToCheck);
-
-	if (!bIsDeformerRequestedByUser)
-	{
-		bool bShouldStillUseMeshDeformer = false;
-		
-		if (bAlwaysUseMeshDeformer)
-		{
-			bShouldStillUseMeshDeformer = true;
-		}
-		else if (bIsDeformerRequiredForUBI)
-		{
-			bool bMeshUsesUBI = false;
-			for (const FSkeletalMeshLODRenderData& LODRenderData : RenderData->LODRenderData)
-			{
-				if (LODRenderData.IsDataReady() && 
-					LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence)
-				{
-					bMeshUsesUBI = true;
-					break;
-				}
-			}
-
-			if (bMeshUsesUBI)
-			{
-				bShouldStillUseMeshDeformer = true;
-			}
-		}
-
-		if (bShouldStillUseMeshDeformer)
-		{
-			static IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
-
-			if (MeshDeformerProvider)
-			{
-				IMeshDeformerProvider::FDefaultMeshDeformerSetup Setup;
-				Setup.bIsRequestingDeformer = true;
-
-				ActiveDeformer = MeshDeformerProvider->GetDefaultMeshDeformer(Setup);
-				if (!ActiveDeformer)
-				{
-					UE_LOGF(LogSkinnedMeshComp, Error, "Failed to fetch default mesh deformer for a mesh that requires it: %ls. "
-						"Ensure DefaultDeformer is set to a valid Deformer Graph asset in the project settings", *GetSkinnedAsset()->GetPathName());
-				}
-			}
-		}
-	}
-
-	if (!ActiveDeformer)
-	{
-		return FMeshDeformerSet();
-	}
-
-	// Currently only one active deformer is supported
-	FMeshDeformerSet Result;
-	Result.Deformers.Empty(1);
-	Result.Deformers.Add(ActiveDeformer);
-
-	const int32 NumLODs = GetSkinnedAsset()->GetLODNum();
-	const int32 MaxLOD = GetMeshDeformerMaxLOD();
-
-	// Every entry of this array will be written by the loop below
-	Result.DeformerIndexForLOD.Empty(RenderData->LODRenderData.Num());
-	Result.DeformerIndexForLOD.AddUninitialized(RenderData->LODRenderData.Num());
-
-	for (int32 Index = 0; Index < RenderData->LODRenderData.Num(); Index++)
-	{
-		const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
-		const bool bRequiredForUBI = bIsDeformerRequiredForUBI && LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence;
-
-		const bool bAllowedByMaxLOD = Index <= MaxLOD;
-		// There should be a LODInfo entry for this LOD, but if not, default to allowing the deformer
-		const bool bAllowedByLODInfo = Index >= NumLODs || GetSkinnedAsset()->GetLODInfo(Index)->bAllowMeshDeformer;
-
-		// Always enable for UBI requests, conditional if it is either user requested or triggered by AlwaysUseMeshDeformer 
-		const bool bDeformerEnabledForThisLOD = bRequiredForUBI || ((bIsDeformerRequestedByUser || bAlwaysUseMeshDeformer) && bAllowedByMaxLOD && bAllowedByLODInfo);
-		Result.DeformerIndexForLOD[Index] = bDeformerEnabledForThisLOD ? 0 : INDEX_NONE;
-	}
-
-	return Result;
+	// The selection rules are shared with hosts that are not components, so that every host picks the same deformer per LOD.
+	UE::MeshDeformer::FSkinnedMeshDeformerSelectionParams Params;
+	Params.SkinnedAsset = GetSkinnedAsset();
+	Params.RenderData = GetSkeletalMeshRenderData();
+	Params.Scene = GetScene();
+	Params.HostDeformer = MeshDeformer;
+	Params.bUseHostDeformer = bSetMeshDeformer;
+	Params.bAlwaysUseMeshDeformer = bAlwaysUseMeshDeformer;
+	Params.bNaniteSkinned = Params.RenderData && Params.SkinnedAsset && FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
+	Params.MaxLOD = GetMeshDeformerMaxLOD();
+	return UE::MeshDeformer::SelectSkinnedMeshDeformers(Params);
 }
 
 void USkinnedMeshComponent::CreateMeshDeformerInstances(const FMeshDeformerSet& DeformerSet)
