@@ -13,9 +13,10 @@ bool FCharacterEditAssemblyToolState::IsValid() const
 
 FString FCharacterEditAssemblyToolState::ToString() const
 {
-	return FString::Format(TEXT("SelectedPipelineClass='{0}', PipelinesPerClass.Num()={1}, AppearanceName='{2}', bBakeMaterials={3}"),
+	return FString::Format(TEXT("SelectedPipelineClass='{0}', PipelinesPerClass.Num()={1}, AppearanceName='{2}', bBakeMaterials={3}, UnpackFolderPath='{4}'"),
 		{ SelectedPipelineClass ? SelectedPipelineClass->GetName() : TEXT("(none)"),
 		  FString::FromInt(PipelinesPerClass.Num()),
 		  AppearanceName.IsNone() ? TEXT("(none)") : AppearanceName.ToString(),
-		  bBakeMaterials ? TEXT("true") : TEXT("false") });
+		  bBakeMaterials ? TEXT("true") : TEXT("false"),
+		  UnpackFolderPath.IsEmpty() ? TEXT("(default)") : UnpackFolderPath });
 }

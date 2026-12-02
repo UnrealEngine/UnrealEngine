@@ -42,6 +42,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"AppFramework",
 			"AssetTools",
 			"ContentBrowser",
+			"ContentBrowserData",
 			"StructUtilsEditor",
 			"BlueprintGraph",
 			"KismetWidgets",

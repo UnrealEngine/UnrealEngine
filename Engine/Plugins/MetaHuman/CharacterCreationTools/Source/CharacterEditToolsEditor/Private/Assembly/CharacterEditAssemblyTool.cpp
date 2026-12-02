@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Assembly/CharacterEditAssemblyTool.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "IContentBrowserDataModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/PackageName.h"
 #include "UObject/Class.h"
@@ -133,6 +135,20 @@ void UCharacterEditAssemblyTool::SetBakeMaterials(bool bInBakeMaterials)
 	NotifyCommitted();
 }
 
+void UCharacterEditAssemblyTool::SetUnpackFolderPath(const FString& InUnpackFolderPath)
+{
+	if (InUnpackFolderPath == AssemblyState.UnpackFolderPath)
+	{
+		return;
+	}
+
+	Modify();
+
+	AssemblyState.UnpackFolderPath = InUnpackFolderPath;
+
+	NotifyCommitted();
+}
+
 UMetaHumanCollectionPipeline* UCharacterEditAssemblyTool::GetSelectedPipelineInstance() const
 {
 	if (!AssemblyState.SelectedPipelineClass)
@@ -229,6 +245,61 @@ bool UCharacterEditAssemblyTool::CanRunPipeline(FText& OutFailureReason) const
 	return true;
 }
 
+FString UCharacterEditAssemblyTool::ResolveUnpackFolderPath(const FString& InFolderPath)
+{
+	if (InFolderPath.IsEmpty())
+	{
+		return InFolderPath;
+	}
+
+	constexpr int32 AllPrefixLen = 4; // Length of "/All"
+
+	// Guard before virtual-path conversion: TryConvertVirtualPath builds FNames from path prefixes,
+	// which hits a fatal check if a path exceeds NAME_SIZE. Let IsValidUnpackRoot reject overlong paths cleanly.
+	if (InFolderPath.Len() + AllPrefixLen < NAME_SIZE)
+	{
+		if (IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr())
+		{
+			if (UContentBrowserDataSubsystem* ContentBrowserData = ContentBrowserDataModule->GetSubsystem())
+			{
+				FString InternalPath;
+				if (ContentBrowserData->TryConvertVirtualPath(InFolderPath, InternalPath) == EContentBrowserPathType::Internal)
+				{
+					return InternalPath;
+				}
+
+				if (InFolderPath.StartsWith(TEXT("/All/")))
+				{
+					// Handle retained "/All/..." paths when the Content Browser's Show All Folder setting is disabled.
+					const FStringView WithoutAllPrefix = FStringView(InFolderPath).RightChop(AllPrefixLen);
+					if (ContentBrowserData->TryConvertVirtualPath(WithoutAllPrefix, InternalPath) == EContentBrowserPathType::Internal)
+					{
+						return InternalPath;
+					}
+				}
+				else if (InFolderPath.StartsWith(TEXT("/")))
+				{
+					// Only try prepending "/All" when the path is not already under a mounted root,
+					// so an explicit internal path is never shadowed by a virtual folder of the same name.
+					const bool bWithoutSlashes = false;
+					const FName MountPoint = FPackageName::GetPackageMountPoint(InFolderPath, bWithoutSlashes);
+					if (!FPackageName::MountPointExists(MountPoint.ToString()))
+					{
+						// UEFN Content Browser pickers can omit the leading "/All" virtual root (e.g. "/<Owner>/<Project>/...").
+						const FString AllPrefixedVirtualPath = TEXT("/All") + InFolderPath;
+						if (ContentBrowserData->TryConvertVirtualPath(AllPrefixedVirtualPath, InternalPath) == EContentBrowserPathType::Internal)
+						{
+							return InternalPath;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return InFolderPath;
+}
+
 bool UCharacterEditAssemblyTool::IsValidUnpackRoot(EMetaHumanCharacterUnpackPathMode InMode, const FString& InFolderPath, FText& OutFailureReason)
 {
 	// The run always builds its Collection in the transient package (see RunPipeline), so a mode that resolves
@@ -247,10 +318,20 @@ bool UCharacterEditAssemblyTool::IsValidUnpackRoot(EMetaHumanCharacterUnpackPath
 		return false;
 	}
 
+	const FString ResolvedFolderPath = ResolveUnpackFolderPath(InFolderPath);
+
+	if (ResolvedFolderPath.Len() >= NAME_SIZE)
+	{
+		OutFailureReason = FText::Format(
+			LOCTEXT("UnpackRootFailed_TooLong", "'{0}' is too long to be a valid content folder path."),
+			FText::FromString(InFolderPath));
+		return false;
+	}
+
 	// Checked ahead of IsValidLongPackageName because a syntactically valid path can still name a root that
 	// was never mounted, which only fails later when the packages are saved.
 	const bool bWithoutSlashes = false;
-	const FName MountPoint = FPackageName::GetPackageMountPoint(InFolderPath, bWithoutSlashes);
+	const FName MountPoint = FPackageName::GetPackageMountPoint(ResolvedFolderPath, bWithoutSlashes);
 	if (!FPackageName::MountPointExists(MountPoint.ToString()))
 	{
 		OutFailureReason = FText::Format(
@@ -263,11 +344,11 @@ bool UCharacterEditAssemblyTool::IsValidUnpackRoot(EMetaHumanCharacterUnpackPath
 	// and they are exactly where an unset destination would otherwise send the assets.
 	const bool bIncludeReadOnlyRoots = false;
 	FText InvalidPathReason;
-	if (!FPackageName::IsValidLongPackageName(InFolderPath, bIncludeReadOnlyRoots, &InvalidPathReason))
+	if (!FPackageName::IsValidLongPackageName(ResolvedFolderPath, bIncludeReadOnlyRoots, &InvalidPathReason))
 	{
 		OutFailureReason = FText::Format(
 			LOCTEXT("UnpackRootFailed_InvalidPackageName", "'{0}' cannot be written to: {1}"),
-			FText::FromString(InFolderPath),
+			FText::FromString(ResolvedFolderPath),
 			InvalidPathReason);
 		return false;
 	}
@@ -285,15 +366,17 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 		return;
 	}
 
+	const FString ResolvedUnpackFolderPath = Params.bUnpackAssets ? ResolveUnpackFolderPath(Params.UnpackFolderPath) : Params.UnpackFolderPath;
+
 	// Only meaningful when the assets are being written out; a preview run never resolves an unpack folder.
-	if (Params.bUnpackAssets && !IsValidUnpackRoot(Params.UnpackPathMode, Params.UnpackFolderPath, FailureReason))
+	if (Params.bUnpackAssets && !IsValidUnpackRoot(Params.UnpackPathMode, ResolvedUnpackFolderPath, FailureReason))
 	{
 		UE_LOGF(LogCharacterEditTools, Error, "RunPipeline: %ls", *FailureReason.ToString());
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
 	}
 
-	const FString EffectiveCharacterName = Params.CharacterNameOverride.IsEmpty() ? CharacterName : Params.CharacterNameOverride;
+	const FString& EffectiveCharacterName = Params.CharacterNameOverride.IsEmpty() ? CharacterName : Params.CharacterNameOverride;
 
 	// Scratch copy: built and assembled in place of the character's own Collection, so neither the authored
 	// Collection nor the pipeline instance the user is configuring is touched by the run. Outered to the
@@ -318,7 +401,7 @@ void UCharacterEditAssemblyTool::RunPipeline(const FRunPipelineParams& Params, c
 	// Params.UnpackPathMode is Absolute when unpacking; for a preview run (bUnpackAssets false) the value is
 	// never read, so whatever Params carries is harmless.
 	RunCollection->UnpackPathMode = Params.UnpackPathMode;
-	RunCollection->UnpackFolderPath = Params.UnpackFolderPath / EffectiveCharacterName;
+	RunCollection->UnpackFolderPath = ResolvedUnpackFolderPath / EffectiveCharacterName;
 
 	// The copy has to own its pipeline too: SetPipeline stores the instance directly, and handing it the
 	// one the user is still editing would let the build mutate the configured settings.

@@ -26,6 +26,22 @@
 
 namespace UE::CharacterEditPipelineTools::Private
 {
+	/** Mirrors host-owned assembly settings into the tool's details panel properties without rebuilding the view. */
+	void SyncAssemblySettingsFromHost(
+		UCharacterEditAssemblyToolProperties& InProperties,
+		const UCharacterEditAssemblyTool& InHostTool,
+		TFunctionRef<bool()> InCanBakeAppearance)
+	{
+		InProperties.PipelineClass = InHostTool.AssemblyState.SelectedPipelineClass;
+		InProperties.Appearance = InHostTool.AssemblyState.AppearanceName;
+		InProperties.bBakeMaterials = InHostTool.AssemblyState.bBakeMaterials;
+		// Evaluated after Appearance is updated because CanBakeAppearance reads Properties->Appearance.
+		InProperties.bCanBakeAppearance = InCanBakeAppearance();
+		InProperties.UnpackFolderPath.Path = InHostTool.AssemblyState.UnpackFolderPath.IsEmpty()
+			? GetDefault<UCharacterEditAssemblyToolProperties>()->UnpackFolderPath.Path
+			: InHostTool.AssemblyState.UnpackFolderPath;
+	}
+
 	/** Reports RunAssembly's outcome as a toast, with a link to the destination folder on success. */
 	void ShowRunAssemblyNotification(bool bSucceeded, const FText& CharacterName, const FString& DestinationFolder)
 	{
@@ -72,7 +88,7 @@ TArray<UClass*> UCharacterEditAssemblyToolProperties::GetAllowedPipelineClasses(
 		return AllowedPipelines;
 	}
 
-	TSubclassOf<UMetaHumanCollectionPipeline> PipelineBaseClass = AssemblyTool->PipelineBaseClass;
+	const TSubclassOf<UMetaHumanCollectionPipeline> PipelineBaseClass = AssemblyTool->PipelineBaseClass;
 	
 	if (PipelineBaseClass)
 	{
@@ -198,10 +214,8 @@ void UCharacterEditAssemblyInteractiveTool::Setup()
 				RefreshPropertiesFromHost();
 				return;
 			}
-			Properties->PipelineClass = HostTool->AssemblyState.SelectedPipelineClass;
-			Properties->Appearance = HostTool->AssemblyState.AppearanceName;
-			Properties->bBakeMaterials = HostTool->AssemblyState.bBakeMaterials;
-			Properties->bCanBakeAppearance = CanBakeAppearance();
+			UE::CharacterEditPipelineTools::Private::SyncAssemblySettingsFromHost(
+				*Properties, *HostTool, [this]() { return CanBakeAppearance(); });
 		});
 	}
 }
@@ -213,10 +227,8 @@ void UCharacterEditAssemblyInteractiveTool::RefreshPropertiesFromHost()
 		return;
 	}
 
-	Properties->PipelineClass = HostTool->AssemblyState.SelectedPipelineClass;
-	Properties->Appearance = HostTool->AssemblyState.AppearanceName;
-	Properties->bBakeMaterials = HostTool->AssemblyState.bBakeMaterials;
-	Properties->bCanBakeAppearance = CanBakeAppearance();
+	UE::CharacterEditPipelineTools::Private::SyncAssemblySettingsFromHost(
+		*Properties, *HostTool, [this]() { return CanBakeAppearance(); });
 
 	// Seeded only when unset, unlike the fields above: this one is the user's to edit and nothing pushes
 	// it back to the host, so overwriting it on every refresh would discard their choice.
@@ -245,9 +257,8 @@ void UCharacterEditAssemblyInteractiveTool::OnPropertyModified(UObject* Property
 
 	const FName PropertyName = Property->GetFName();
 
-	// Only the class and the appearance are pushed to the host: they are the state it persists. The
-	// pipeline's own properties already mutate the host's instance in place, and the destination folder
-	// is a per-run choice read at run time.
+	// Push persistent state back to the host. The pipeline's own properties already mutate the host's
+	// instance in place.
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCharacterEditAssemblyToolProperties, PipelineClass))
 	{
 		HostTool->SetSelectedPipelineClass(Properties->PipelineClass);
@@ -266,6 +277,11 @@ void UCharacterEditAssemblyInteractiveTool::OnPropertyModified(UObject* Property
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCharacterEditAssemblyToolProperties, bBakeMaterials))
 	{
 		HostTool->SetBakeMaterials(Properties->bBakeMaterials);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCharacterEditAssemblyToolProperties, UnpackFolderPath)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(FDirectoryPath, Path))
+	{
+		HostTool->SetUnpackFolderPath(Properties->UnpackFolderPath.Path);
 	}
 }
 
@@ -351,7 +367,7 @@ void UCharacterEditAssemblyInteractiveTool::RunAssembly()
 
 	// Recomputed rather than read back from the run: RunPipeline appends the character name on a
 	// throwaway Collection that is gone by the time completion fires. Keep in step with its UnpackFolderPath.
-	const FString DestinationFolder = RunParams.UnpackFolderPath / DisplayedCharacterName;
+	const FString DestinationFolder = UCharacterEditAssemblyTool::ResolveUnpackFolderPath(RunParams.UnpackFolderPath) / DisplayedCharacterName;
 
 	// Shared, and torn down by an explicit Destroy, not by this handle dying: a delegate copies its functor,
 	// so several copies exist and none going away alone reaches a zero refcount. FSlowTask has no

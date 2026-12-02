@@ -115,7 +115,17 @@ public:
 	/** Sets whether to assemble with baked materials, for an appearance that supports baking. */
 	UE_API void SetBakeMaterials(bool bInBakeMaterials);
 
+	/** Sets the root content folder assembled assets are written under. Persisted on the character asset. */
+	UE_API void SetUnpackFolderPath(const FString& InUnpackFolderPath);
+
 	DECLARE_DELEGATE_OneParam(FOnRunPipelineComplete, EMetaHumanBuildStatus /* Status */);
+
+	/**
+	 * Resolves a Content Browser virtual folder path (such as UEFN's /<Owner>/<Project>/...) to its
+	 * internal mounted package path. Paths that already name a mounted root or cannot be converted are
+	 * returned unchanged.
+	 */
+	static UE_API FString ResolveUnpackFolderPath(const FString& InFolderPath);
 
 	/**
 	 * Whether InFolderPath can be written to under InMode, with a user-facing reason when it cannot.

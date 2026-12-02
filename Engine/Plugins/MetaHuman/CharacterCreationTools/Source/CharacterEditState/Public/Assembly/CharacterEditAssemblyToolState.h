@@ -46,6 +46,10 @@ struct FCharacterEditAssemblyToolState
 	UPROPERTY(VisibleAnywhere, Category = "Assembly")
 	bool bBakeMaterials = true;
 
+	/** Root content folder the assembled assets are written to, under <UnpackFolderPath>/<CharacterName>. Empty falls back to the UI default. */
+	UPROPERTY(VisibleAnywhere, Category = "Assembly")
+	FString UnpackFolderPath;
+
 	/** True if any pipeline class has been configured. */
 	UE_API bool IsValid() const;
 
