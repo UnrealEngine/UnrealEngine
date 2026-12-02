@@ -75,23 +75,23 @@ namespace LoreEvents
 		return LogEvent;
 	}
 
-	lore_event_t MakeErrorEvent(uint32 ErrorType, const FString& InErrorInner)
-	{
-		// An empty FString needs no special case here: FLoreString leaves its span {nullptr, 0}.
-		const FLoreString& ErrorInner = GStringArena.Emplace_GetRef(InErrorInner);
-
-		lore_event_t ErrorEvent{};
-		ErrorEvent.tag = lore_event_id_t::LORE_EVENT_ERROR;
-		ErrorEvent.error.error_type = ErrorType;
-		ErrorEvent.error.error_inner = ErrorInner;
-		return ErrorEvent;
-	}
-
 	lore_event_t MakeCompleteEvent(int32 InStatus)
 	{
 		lore_event_t CompleteEvent{};
 		CompleteEvent.tag = lore_event_id_t::LORE_EVENT_COMPLETE;
 		CompleteEvent.complete.status = InStatus;
+		return CompleteEvent;
+	}
+
+	lore_event_t MakeFailedCompleteEvent(int32 InStatus, const FString& InMessage)
+	{
+		// An empty FString needs no special case here: FLoreString leaves its span {nullptr, 0}.
+		const FLoreString& Message = GStringArena.Emplace_GetRef(InMessage);
+
+		// Lore reports a failure's code in both places, so the builder does too.
+		lore_event_t CompleteEvent = MakeCompleteEvent(InStatus);
+		CompleteEvent.complete.error.error_code = InStatus;
+		CompleteEvent.complete.error.message = Message;
 		return CompleteEvent;
 	}
 
@@ -170,26 +170,6 @@ bool FLoreEventsTest::RunTest(const FString& Parameters)
 			LogEvent.log.message.length > StaticCast<uintptr_t>(Message.Len()));
 	}
 
-	// LORE_EVENT_ERROR
-	{
-		const FString ErrorInner = TEXT("repository is locked");
-		const lore_event_t ErrorEvent = MakeErrorEvent(1, ErrorInner);
-
-		TestEqual(TEXT("MakeErrorEvent sets the ERROR tag"), ErrorEvent.tag, LORE_EVENT_ERROR);
-		TestEqual(TEXT("MakeErrorEvent carries the error type"), ErrorEvent.error.error_type, 1);
-		TestTrue(TEXT("MakeErrorEvent round-trips the inner message"),
-			MatchesUtf8(ErrorEvent.error.error_inner, ErrorInner));
-	}
-
-	// An empty string is a null pointer with length 0.
-	{
-		const lore_event_t ErrorEvent = MakeErrorEvent(0, FString());
-
-		TestNull(TEXT("An empty inner message is a null pointer"), ErrorEvent.error.error_inner.string);
-		TestEqual(TEXT("An empty inner message has zero length"),
-			ErrorEvent.error.error_inner.length, 0ull);
-	}
-
 	// LORE_EVENT_COMPLETE
 	{
 		const lore_event_t CompleteEvent = MakeCompleteEvent(7);
@@ -198,6 +178,32 @@ bool FLoreEventsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("MakeCompleteEvent carries the status"), CompleteEvent.complete.status, 7);
 		TestNull(TEXT("MakeCompleteEvent leaves the error detail empty"),
 			CompleteEvent.complete.error.message.string);
+	}
+
+	// lore.h dropped LORE_EVENT_ERROR, which sat between PROGRESS and COMPLETE, and pinned COMPLETE
+	// to the value it had with ERROR in place, so every tag after it keeps its number.
+	static_assert(LORE_EVENT_COMPLETE == 2, "LORE_EVENT_COMPLETE keeps its value without LORE_EVENT_ERROR.");
+
+	// A failure arrives on COMPLETE alone: its code in both the status and the detail, its text in
+	// the detail.
+	{
+		const FString ErrorMessage = TEXT("repository is locked");
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, ErrorMessage);
+
+		TestEqual(TEXT("MakeFailedCompleteEvent sets the COMPLETE tag"), FailureEvent.tag, LORE_EVENT_COMPLETE);
+		TestEqual(TEXT("MakeFailedCompleteEvent carries the status"), FailureEvent.complete.status, 3);
+		TestEqual(TEXT("MakeFailedCompleteEvent carries the error code"), FailureEvent.complete.error.error_code, 3);
+		TestTrue(TEXT("MakeFailedCompleteEvent round-trips the error message"),
+			MatchesUtf8(FailureEvent.complete.error.message, ErrorMessage));
+	}
+
+	// An empty string is a null pointer with length 0.
+	{
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, FString());
+
+		TestNull(TEXT("An empty error message is a null pointer"), FailureEvent.complete.error.message.string);
+		TestEqual(TEXT("An empty error message has zero length"),
+			FailureEvent.complete.error.message.length, 0ull);
 	}
 
 	// LORE_EVENT_END
@@ -248,7 +254,6 @@ bool FLoreEventViewTest::RunTest(const FString& Parameters)
 	// lore_event_t is what the view exists to avoid: the copy's lore_string_t fields point at
 	// bytes Lore owns, which die when the callback that delivered them returns.
 	const lore_event_t LogEvent = MakeLogEvent(LORE_LOG_LEVEL_INFO, TEXT("Sync started"));
-	const lore_event_t ErrorEvent = MakeErrorEvent(1, TEXT("repository is locked"));
 	const lore_event_t CompleteEvent = MakeCompleteEvent(0);
 	const lore_event_t EndEvent = MakeEndEvent();
 
@@ -256,8 +261,6 @@ bool FLoreEventViewTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("A view over a LOG event reports LORE_EVENT_LOG"),
 			FLoreEventView(LogEvent).GetTag(), LORE_EVENT_LOG);
-		TestEqual(TEXT("A view over an ERROR event reports LORE_EVENT_ERROR"),
-			FLoreEventView(ErrorEvent).GetTag(), LORE_EVENT_ERROR);
 		TestEqual(TEXT("A view over a COMPLETE event reports LORE_EVENT_COMPLETE"),
 			FLoreEventView(CompleteEvent).GetTag(), LORE_EVENT_COMPLETE);
 		TestEqual(TEXT("A view over an END event reports LORE_EVENT_END"),
@@ -266,7 +269,7 @@ bool FLoreEventViewTest::RunTest(const FString& Parameters)
 
 	// Copying the view is cheap and safe; copying the event it points at is what is not.
 	{
-		const FLoreEventView Original(ErrorEvent);
+		const FLoreEventView Original(LogEvent);
 		const FLoreEventView Copy = Original;
 
 		TestEqual(TEXT("A copied view reports the original's tag"),
@@ -358,19 +361,17 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 	using namespace LoreEvents;
 
 	const FString LogMessage = TEXT("Sync started");
-	const FString ErrorMessage = TEXT("repository is locked");
 
 	const lore_event_t LogEvent = MakeLogEvent(LORE_LOG_LEVEL_INFO, LogMessage);
-	const lore_event_t ErrorEvent = MakeErrorEvent(3, ErrorMessage);
 	const lore_event_t CompleteEvent = MakeCompleteEvent(7);
 	const lore_event_t EndEvent = MakeEndEvent();
 	const lore_event_t LockFileQueryBeginEvent = MakeLockFileQueryBeginEvent(3ull);
 	const lore_event_t LockFileQueryEvent =
 		MakeLockFileQueryEvent(FLoreBranchId(), TEXT("Content/Map.umap"), TEXT("owner"), 1ull);
 
-	// Each accessor is truthy for exactly the event it names and falsy for the other five. This
+	// Each accessor is truthy for exactly the event it names and falsy for the other four. This
 	// is the safety property itself: a falsy view is what stops a caller reading an inactive
-	// union member, so the thirty-six results below are the whole contract in one table.
+	// union member, so the twenty-five results below are the whole contract in one table.
 	//
 	// LOCK_FILE_QUERY_BEGIN and LOCK_FILE_QUERY are the pair most worth pinning here: they arrive
 	// back to back in one callback stream, so an accessor that confused them would read a count as
@@ -378,8 +379,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("AsLog is truthy on a LOG event"),
 			StaticCast<bool>(FLoreEventView(LogEvent).AsLog()));
-		TestFalse(TEXT("AsLog is falsy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsLog()));
 		TestFalse(TEXT("AsLog is falsy on a COMPLETE event"),
 			StaticCast<bool>(FLoreEventView(CompleteEvent).AsLog()));
 		TestFalse(TEXT("AsLog is falsy on an END event"),
@@ -389,23 +388,8 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("AsLog is falsy on a LOCK_FILE_QUERY event"),
 			StaticCast<bool>(FLoreEventView(LockFileQueryEvent).AsLog()));
 
-		TestFalse(TEXT("AsError is falsy on a LOG event"),
-			StaticCast<bool>(FLoreEventView(LogEvent).AsError()));
-		TestTrue(TEXT("AsError is truthy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsError()));
-		TestFalse(TEXT("AsError is falsy on a COMPLETE event"),
-			StaticCast<bool>(FLoreEventView(CompleteEvent).AsError()));
-		TestFalse(TEXT("AsError is falsy on an END event"),
-			StaticCast<bool>(FLoreEventView(EndEvent).AsError()));
-		TestFalse(TEXT("AsError is falsy on a LOCK_FILE_QUERY_BEGIN event"),
-			StaticCast<bool>(FLoreEventView(LockFileQueryBeginEvent).AsError()));
-		TestFalse(TEXT("AsError is falsy on a LOCK_FILE_QUERY event"),
-			StaticCast<bool>(FLoreEventView(LockFileQueryEvent).AsError()));
-
 		TestFalse(TEXT("AsComplete is falsy on a LOG event"),
 			StaticCast<bool>(FLoreEventView(LogEvent).AsComplete()));
-		TestFalse(TEXT("AsComplete is falsy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsComplete()));
 		TestTrue(TEXT("AsComplete is truthy on a COMPLETE event"),
 			StaticCast<bool>(FLoreEventView(CompleteEvent).AsComplete()));
 		TestFalse(TEXT("AsComplete is falsy on an END event"),
@@ -417,8 +401,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 
 		TestFalse(TEXT("AsEnd is falsy on a LOG event"),
 			StaticCast<bool>(FLoreEventView(LogEvent).AsEnd()));
-		TestFalse(TEXT("AsEnd is falsy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsEnd()));
 		TestFalse(TEXT("AsEnd is falsy on a COMPLETE event"),
 			StaticCast<bool>(FLoreEventView(CompleteEvent).AsEnd()));
 		TestTrue(TEXT("AsEnd is truthy on an END event"),
@@ -430,8 +412,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 
 		TestFalse(TEXT("AsLockFileQueryBegin is falsy on a LOG event"),
 			StaticCast<bool>(FLoreEventView(LogEvent).AsLockFileQueryBegin()));
-		TestFalse(TEXT("AsLockFileQueryBegin is falsy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsLockFileQueryBegin()));
 		TestFalse(TEXT("AsLockFileQueryBegin is falsy on a COMPLETE event"),
 			StaticCast<bool>(FLoreEventView(CompleteEvent).AsLockFileQueryBegin()));
 		TestFalse(TEXT("AsLockFileQueryBegin is falsy on an END event"),
@@ -443,8 +423,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 
 		TestFalse(TEXT("AsLockFileQuery is falsy on a LOG event"),
 			StaticCast<bool>(FLoreEventView(LogEvent).AsLockFileQuery()));
-		TestFalse(TEXT("AsLockFileQuery is falsy on an ERROR event"),
-			StaticCast<bool>(FLoreEventView(ErrorEvent).AsLockFileQuery()));
 		TestFalse(TEXT("AsLockFileQuery is falsy on a COMPLETE event"),
 			StaticCast<bool>(FLoreEventView(CompleteEvent).AsLockFileQuery()));
 		TestFalse(TEXT("AsLockFileQuery is falsy on an END event"),
@@ -472,17 +450,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 			AddError(TEXT("AsLog on a LOG event must yield a truthy view"));
 		}
 
-		if (const FLoreErrorEventDataView Error = FLoreEventView(ErrorEvent).AsError())
-		{
-			TestEqual(TEXT("An ERROR view reports the error type"), Error.GetErrorType(), 3u);
-			TestEqual(TEXT("An ERROR view reports the inner message"),
-				Error.GetErrorInner().ToString(), ErrorMessage);
-		}
-		else
-		{
-			AddError(TEXT("AsError on an ERROR event must yield a truthy view"));
-		}
-
 		TestEqual(TEXT("A COMPLETE view reports the non-zero failure status"),
 			FLoreEventView(CompleteEvent).AsComplete().GetStatus(), 7);
 	}
@@ -504,10 +471,7 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 
 	// A failed COMPLETE carries the error detail alongside the status.
 	{
-		lore_event_t FailureEvent = MakeCompleteEvent(7);
-		const FLoreString& Message = GStringArena.Emplace_GetRef(TEXT("operation failed"));
-		FailureEvent.complete.error.error_code = 7;
-		FailureEvent.complete.error.message = Message;
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(7, TEXT("operation failed"));
 
 		const FLoreErrorDetailView Error = FLoreEventView(FailureEvent).AsComplete().GetError();
 
@@ -535,17 +499,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A falsy log view reads no timestamp"), Log.GetTimestamp(), 0ull);
 	}
 
-	{
-		lore_event_t RetaggedError = MakeErrorEvent(0x5A5A5A5A, TEXT("must not be read"));
-		RetaggedError.tag = LORE_EVENT_LOG;
-
-		const FLoreErrorEventDataView Error = FLoreEventView(RetaggedError).AsError();
-
-		TestFalse(TEXT("AsError on an event retagged to LOG is falsy"), StaticCast<bool>(Error));
-		TestTrue(TEXT("A falsy error view reads no inner message"), Error.GetErrorInner().IsEmpty());
-		TestEqual(TEXT("A falsy error view reads no error type"), Error.GetErrorType(), 0u);
-	}
-
 	// The falsy status is MAX_int32, not 0: zero is the success status, so a mismatched view that
 	// returned it would read as "this operation succeeded". MAX_int32 is the same unset sentinel
 	// FLoreResult::StatusCode uses.
@@ -568,7 +521,6 @@ bool FLoreEventSubViewTest::RunTest(const FString& Parameters)
 	// A default-constructed sub-view is falsy, so a caller can hold one before it has an event.
 	{
 		TestFalse(TEXT("A default log view is falsy"), StaticCast<bool>(FLoreLogEventDataView()));
-		TestFalse(TEXT("A default error view is falsy"), StaticCast<bool>(FLoreErrorEventDataView()));
 		TestFalse(TEXT("A default complete view is falsy"), StaticCast<bool>(FLoreCompleteEventDataView()));
 		TestFalse(TEXT("A default end view is falsy"), StaticCast<bool>(FLoreEndEventDataView()));
 		TestFalse(TEXT("A default lock file query begin view is falsy"),
@@ -802,10 +754,11 @@ bool FLoreStorageItemCompleteErrorViewTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A put item view still reports the flags after the error"), View.IsStoredLocal());
 	}
 
-	// Lore's ShutDown (193): a registry code lore_error_code_t has no enumerator for, and outside the
-	// range that enum can represent, so it has to come back as the raw code.
+	// Lore's ShutDown (193), which lore_error_code_t names as LORE_ERROR_CODE_SHUT_DOWN. The detail
+	// carries the code as a plain int32, so a code well past the small ones still comes back whole.
 	{
-		constexpr int32 ShutDownCode = 193;
+		constexpr int32 ShutDownCode = static_cast<int32>(LORE_ERROR_CODE_SHUT_DOWN);
+		static_assert(ShutDownCode == 193, "lore_error_code_t numbers ShutDown as Lore's registry does.");
 
 		lore_storage_mutable_list_item_complete_event_data_t Payload{};
 		Payload.id = 7ull;
@@ -814,7 +767,7 @@ bool FLoreStorageItemCompleteErrorViewTest::RunTest(const FString& Parameters)
 
 		const FLoreStorageMutableListItemCompleteEventDataView View(Payload);
 
-		TestEqual(TEXT("A mutable list item view reports a code lore_error_code_t does not name"),
+		TestEqual(TEXT("A mutable list item view reports LORE_ERROR_CODE_SHUT_DOWN"),
 			View.GetError().GetErrorCode(), ShutDownCode);
 		TestEqual(TEXT("A mutable list item view reports the error message"),
 			View.GetError().GetMessage().ToString(), ErrorMessage);
@@ -1705,6 +1658,171 @@ bool FLoreRevisionGraphViewTest::RunTest(const FString& Parameters)
 			LocationComplete.GetError().GetErrorCode(), MAX_int32);
 		TestFalse(TEXT("A falsy branch pushed view reads no fast-forward merge"),
 			FLoreRevisionGraphBranchPushedEventDataView().IsFastForwardMerged());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreScopeViewTest,
+	"LoreCore.LoreScopeView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreScopeViewTest::RunTest(const FString& Parameters)
+{
+	static_assert(std::is_trivially_copyable_v<FLoreScopeEventDataView>,
+		"A view is a borrowed pointer; copying one must not do work.");
+	static_assert(std::is_trivially_destructible_v<FLoreScopeEventDataView>,
+		"A view owns nothing, so it has nothing to release.");
+	static_assert(sizeof(FLoreScopeEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+	static_assert(std::is_trivially_copyable_v<FLoreBranchScopeEventDataView>,
+		"A view is a borrowed pointer; copying one must not do work.");
+	static_assert(std::is_trivially_destructible_v<FLoreBranchScopeEventDataView>,
+		"A view owns nothing, so it has nothing to release.");
+	static_assert(sizeof(FLoreBranchScopeEventDataView) == sizeof(void*),
+		"A view is exactly its payload pointer -- anything larger means it is caching fields.");
+
+	const lore_scope_id_t  NativeScope = MakeNativeId<lore_scope_id_t>(0x10);
+	const lore_branch_id_t NativeBranch = MakeNativeId<lore_branch_id_t>(0x20);
+	const FString          Name = TEXT("team");
+	const FString          Creator = TEXT("user");
+
+	// The four scope events share one payload type, each in its own union member. Every one is seeded
+	// with the same scope, so whichever accessor the tag selects has to read the same fields back.
+	constexpr int32 NumScopeTags = 4;
+	const lore_event_id_t ScopeTags[NumScopeTags] = {
+		LORE_EVENT_SCOPE_CREATE, LORE_EVENT_SCOPE_INFO, LORE_EVENT_SCOPE_RENAME, LORE_EVENT_SCOPE_ARCHIVE };
+
+	lore_scope_event_data_t ScopePayload{};
+	ScopePayload.id = NativeScope;
+	ScopePayload.name = GStringArena.Emplace_GetRef(Name);
+	ScopePayload.creator = GStringArena.Emplace_GetRef(Creator);
+	ScopePayload.created = 1724198400000ull;
+	ScopePayload.archived = 1;
+
+	lore_event_t ScopeEvents[NumScopeTags] = {};
+	for (int32 Index = 0; Index < NumScopeTags; ++Index)
+	{
+		ScopeEvents[Index].tag = ScopeTags[Index];
+	}
+	ScopeEvents[0].scope_create = ScopePayload;
+	ScopeEvents[1].scope_info = ScopePayload;
+	ScopeEvents[2].scope_rename = ScopePayload;
+	ScopeEvents[3].scope_archive = ScopePayload;
+
+	lore_event_t BranchScopeEvent{};
+	BranchScopeEvent.tag = LORE_EVENT_BRANCH_SCOPE;
+	BranchScopeEvent.branch_scope.branch = NativeBranch;
+	BranchScopeEvent.branch_scope.scope = NativeScope;
+	BranchScopeEvent.branch_scope.name = GStringArena.Emplace_GetRef(Name);
+	BranchScopeEvent.branch_scope.inherited = 1;
+
+	// Each accessor is truthy for exactly the tag it names, and falsy for the other scope tags and for
+	// BRANCH_SCOPE: the four share a payload type, so only the tag tells them apart.
+	{
+		const TCHAR* const AccessorNames[] = {
+			TEXT("AsScopeCreate"), TEXT("AsScopeInfo"), TEXT("AsScopeRename"), TEXT("AsScopeArchive") };
+
+		auto Accessor = [](const FLoreEventView& View, int32 Which)
+		{
+			switch (Which)
+			{
+			case 0: return View.AsScopeCreate();
+			case 1: return View.AsScopeInfo();
+			case 2: return View.AsScopeRename();
+			default: return View.AsScopeArchive();
+			}
+		};
+
+		for (int32 Which = 0; Which < NumScopeTags; ++Which)
+		{
+			for (int32 EventIndex = 0; EventIndex < NumScopeTags; ++EventIndex)
+			{
+				const bool bTruthy = StaticCast<bool>(Accessor(FLoreEventView(ScopeEvents[EventIndex]), Which));
+				TestTrue(FString::Printf(TEXT("%s on scope event %d is truthy only on its own tag"),
+						AccessorNames[Which], EventIndex),
+					bTruthy == (Which == EventIndex));
+			}
+
+			TestFalse(FString::Printf(TEXT("%s is falsy on a BRANCH_SCOPE event"), AccessorNames[Which]),
+				StaticCast<bool>(Accessor(FLoreEventView(BranchScopeEvent), Which)));
+		}
+
+		for (const lore_event_t& ScopeEvent : ScopeEvents)
+		{
+			TestFalse(TEXT("AsBranchScope is falsy on a scope event"),
+				StaticCast<bool>(FLoreEventView(ScopeEvent).AsBranchScope()));
+		}
+		TestTrue(TEXT("AsBranchScope is truthy on a BRANCH_SCOPE event"),
+			StaticCast<bool>(FLoreEventView(BranchScopeEvent).AsBranchScope()));
+		TestFalse(TEXT("AsBranchInfo is falsy on a BRANCH_SCOPE event"),
+			StaticCast<bool>(FLoreEventView(BranchScopeEvent).AsBranchInfo()));
+	}
+
+	// A matching view reads its payload, through every one of the four accessors.
+	{
+		const FLoreScopeEventDataView Views[] = {
+			FLoreEventView(ScopeEvents[0]).AsScopeCreate(),
+			FLoreEventView(ScopeEvents[1]).AsScopeInfo(),
+			FLoreEventView(ScopeEvents[2]).AsScopeRename(),
+			FLoreEventView(ScopeEvents[3]).AsScopeArchive() };
+
+		for (const FLoreScopeEventDataView& View : Views)
+		{
+			TestEqual(TEXT("A scope view reports the id"), View.GetId().ToString(), NativeIdToString(NativeScope));
+			TestEqual(TEXT("A scope view reports the name"), View.GetName().ToString(), Name);
+			TestEqual(TEXT("A scope view reports the creator"), View.GetCreator().ToString(), Creator);
+			TestEqual(TEXT("A scope view reports the creation time"), View.GetCreated(), 1724198400000ull);
+			TestTrue(TEXT("A scope view reports an archived scope"), View.IsArchived());
+		}
+	}
+
+	// Branch and scope are seeded differently, so a getter reading its neighbour cannot pass.
+	if (const FLoreBranchScopeEventDataView View = FLoreEventView(BranchScopeEvent).AsBranchScope())
+	{
+		TestEqual(TEXT("A BRANCH_SCOPE view reports the branch"),
+			View.GetBranch().ToString(), NativeIdToString(NativeBranch));
+		TestEqual(TEXT("A BRANCH_SCOPE view reports the scope"),
+			View.GetScope().ToString(), NativeIdToString(NativeScope));
+		TestEqual(TEXT("A BRANCH_SCOPE view reports the name"), View.GetName().ToString(), Name);
+		TestTrue(TEXT("A BRANCH_SCOPE view reports an inherited scope"), View.IsInherited());
+	}
+	else
+	{
+		AddError(TEXT("AsBranchScope on a BRANCH_SCOPE event must yield a truthy view"));
+	}
+
+	// The flags read zero as false, not merely non-zero as true.
+	{
+		lore_scope_event_data_t LiveScope = ScopePayload;
+		LiveScope.archived = 0;
+
+		lore_branch_scope_event_data_t OwnScope = BranchScopeEvent.branch_scope;
+		OwnScope.inherited = 0;
+
+		TestFalse(TEXT("A scope view reports a live scope"), FLoreScopeEventDataView(LiveScope).IsArchived());
+		TestFalse(TEXT("A BRANCH_SCOPE view reports a scope the branch does not inherit"),
+			FLoreBranchScopeEventDataView(OwnScope).IsInherited());
+	}
+
+	// A falsy view reads nothing, and answers the zero scope id that names no scope.
+	{
+		const FLoreScopeEventDataView       Scope;
+		const FLoreBranchScopeEventDataView BranchScope;
+
+		TestFalse(TEXT("A default scope view is falsy"), StaticCast<bool>(Scope));
+		TestTrue(TEXT("A falsy scope view reads a zero id"), Scope.GetId().IsZero());
+		TestTrue(TEXT("A falsy scope view reads no name"), Scope.GetName().IsEmpty());
+		TestTrue(TEXT("A falsy scope view reads no creator"), Scope.GetCreator().IsEmpty());
+		TestEqual(TEXT("A falsy scope view reads no creation time"), Scope.GetCreated(), 0ull);
+		TestFalse(TEXT("A falsy scope view reads no archived flag"), Scope.IsArchived());
+
+		TestFalse(TEXT("A default branch scope view is falsy"), StaticCast<bool>(BranchScope));
+		TestTrue(TEXT("A falsy branch scope view reads a zero branch"), BranchScope.GetBranch().IsZero());
+		TestTrue(TEXT("A falsy branch scope view reads a zero scope"), BranchScope.GetScope().IsZero());
+		TestTrue(TEXT("A falsy branch scope view reads no name"), BranchScope.GetName().IsEmpty());
+		TestFalse(TEXT("A falsy branch scope view reads no inherited flag"), BranchScope.IsInherited());
 	}
 
 	return true;

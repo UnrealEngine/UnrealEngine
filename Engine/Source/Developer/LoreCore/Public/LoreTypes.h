@@ -449,6 +449,9 @@ using FLoreHash = TLoreId<lore_hash_t>;
 using FLoreContext  = TLoreId<lore_context_t>;
 using FLoreBranchId = FLoreContext;
 
+/** A scope's 16-byte identifier; lore_scope_id_t is likewise a typedef of lore_context_t. */
+using FLoreScopeId = FLoreContext;
+
 /** 16-byte partition identifier; lore_repository_id_t is likewise a typedef of lore_partition_t. */
 using FLorePartition    = TLoreId<lore_partition_t>;
 using FLoreRepositoryId = FLorePartition;
@@ -973,7 +976,12 @@ public:
 		return *this;
 	}
 
-	/** POSIX permission bits. */
+	/**
+	 * Mode of the new node. Bits 0 to 12 hold the caller's mode, such as POSIX permission bits, of
+	 * which Lore reads bit 0 as the executable bit. Bits 13 to 15 are reserved for Lore: an entry
+	 * setting any of them is rejected with LORE_ERROR_CODE_INVALID_ARGUMENTS, and a node the entry
+	 * restores keeps its own.
+	 */
 	FLoreRevisionTreeAddEntry& SetMode(uint16 InMode) &
 	{
 		Entry.mode = InMode;
@@ -1117,7 +1125,11 @@ public:
 		return *this;
 	}
 
-	/** New POSIX permission bits. */
+	/**
+	 * New mode. Bits 0 to 12 hold the caller's mode, such as POSIX permission bits, of which Lore
+	 * reads bit 0 as the executable bit. Bits 13 to 15 are reserved for Lore, and the node keeps its
+	 * own: an entry setting any of them is rejected with LORE_ERROR_CODE_INVALID_ARGUMENTS.
+	 */
 	FLoreRevisionTreeModifyEntry& SetMode(uint16 InMode) &
 	{
 		Entry.mode = InMode;

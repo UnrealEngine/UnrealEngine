@@ -18,8 +18,10 @@ namespace LoreEvents
 	 * Synthetic events, shaped as LoreLib would deliver them.
 	 */
 	lore_event_t MakeLogEvent(lore_log_level_t Level, const FString& Message);
-	lore_event_t MakeErrorEvent(uint32 ErrorType, const FString& ErrorInner);
 	lore_event_t MakeCompleteEvent(int32 Status);
+
+	/** A COMPLETE carrying a failure: Status as both its status and its error code, with Message. */
+	lore_event_t MakeFailedCompleteEvent(int32 Status, const FString& Message);
 	lore_event_t MakeEndEvent();
 	lore_event_t MakeLockFileQueryBeginEvent(uint64 Count);
 	lore_event_t MakeLockFileQueryEvent(const FLoreBranchId& Branch, const FString& Path,

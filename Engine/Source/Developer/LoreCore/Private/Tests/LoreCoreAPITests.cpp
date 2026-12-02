@@ -174,17 +174,32 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// An ERROR event carries its own text rather than a log level, and folds to Errors.
+	// A failed COMPLETE carries the error's own text rather than a log level, and folds it to Errors
+	// alongside its status.
 	{
-		const FString      ErrorInner = TEXT("repository is locked");
-		const lore_event_t ErrorEvent = MakeErrorEvent(3, ErrorInner);
+		const FString      ErrorMessage = TEXT("repository is locked");
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, ErrorMessage);
 
 		FLoreResult Result;
-		FoldEvent(FLoreEventView(ErrorEvent), Result, ELoreFoldChannels::All);
+		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::All);
 
-		TestEqual(TEXT("An ERROR event folds its inner message into Errors"),
-			Result.Errors, TArray<FString>{ ErrorInner });
-		TestEqual(TEXT("An ERROR event folds nowhere else"), TotalChannelEntries(Result), 1);
+		TestEqual(TEXT("A failed COMPLETE folds its error message into Errors"),
+			Result.Errors, TArray<FString>{ ErrorMessage });
+		TestEqual(TEXT("A failed COMPLETE folds its message nowhere else"), TotalChannelEntries(Result), 1);
+		TestEqual(TEXT("A failed COMPLETE still folds its status"), Result.StatusCode, 3);
+	}
+
+	// A failure without a message adds no empty entry: Errors holds text, not one line per failure.
+	{
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(3, FString());
+
+		FLoreResult Result;
+		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::All);
+
+		TestEqual(FString::Printf(TEXT("A failed COMPLETE without a message folds no text -- %s"),
+				*DescribeChannels(Result)),
+			TotalChannelEntries(Result), 0);
+		TestEqual(TEXT("A failed COMPLETE without a message still folds its status"), Result.StatusCode, 3);
 	}
 
 	// COMPLETE carries the status, and only the status: IsSuccess() also wants END, which the fold
@@ -240,12 +255,12 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 		const lore_event_t First  = MakeLogEvent(LORE_LOG_LEVEL_INFO,  TEXT("one"));
 		const lore_event_t Second = MakeLogEvent(LORE_LOG_LEVEL_WARN,  TEXT("two"));
 		const lore_event_t Third  = MakeLogEvent(LORE_LOG_LEVEL_TRACE, TEXT("three"));
-		const lore_event_t Fourth = MakeErrorEvent(1, TEXT("four"));
+		const lore_event_t Fourth = MakeLogEvent(LORE_LOG_LEVEL_ERROR, TEXT("four"));
 		const lore_event_t Fifth  = MakeLogEvent(LORE_LOG_LEVEL_INFO,  TEXT("five"));
 		const lore_event_t Sixth  = MakeLogEvent(LORE_LOG_LEVEL_DEBUG, TEXT("six"));
 		const lore_event_t Seventh = MakeLogEvent(LORE_LOG_LEVEL_ERROR, TEXT("seven"));
 		const lore_event_t Eighth = MakeLockFileQueryBeginEvent(2ull);
-		const lore_event_t Ninth  = MakeCompleteEvent(0);
+		const lore_event_t Ninth  = MakeFailedCompleteEvent(7, TEXT("nine"));
 		const lore_event_t Tenth  = MakeEndEvent();
 
 		const lore_event_t* Stream[] = {
@@ -265,10 +280,10 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 			Result.Trace, TArray<FString>{ TEXT("three") });
 		TestEqual(TEXT("A DEBUG log accumulates alongside them"),
 			Result.Debug, TArray<FString>{ TEXT("six") });
-		TestEqual(TEXT("An ERROR event and an ERROR log share Errors, in arrival order"),
-			Result.Errors, TArray<FString>{ TEXT("four"), TEXT("seven") });
-		TestEqual(TEXT("Ten mixed events lose nothing"), TotalChannelEntries(Result), 7);
-		TestEqual(TEXT("The stream's COMPLETE still folds its status"), Result.StatusCode, 0);
+		TestEqual(TEXT("ERROR logs and a failed COMPLETE's message share Errors, in arrival order"),
+			Result.Errors, TArray<FString>{ TEXT("four"), TEXT("seven"), TEXT("nine") });
+		TestEqual(TEXT("Ten mixed events lose nothing"), TotalChannelEntries(Result), 8);
+		TestEqual(TEXT("The stream's COMPLETE still folds its status"), Result.StatusCode, 7);
 	}
 
 	// Folding appends; it never clears what a previous fold -- or the caller -- put there.
@@ -302,8 +317,8 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 			FoldEvent(FLoreEventView(LogEvent), Result, ELoreFoldChannels::None);
 		}
 
-		const lore_event_t ErrorEvent = MakeErrorEvent(1, TEXT("dropped too"));
-		FoldEvent(FLoreEventView(ErrorEvent), Result, ELoreFoldChannels::None);
+		const lore_event_t DroppedFailureEvent = MakeFailedCompleteEvent(5, TEXT("dropped too"));
+		FoldEvent(FLoreEventView(DroppedFailureEvent), Result, ELoreFoldChannels::None);
 
 		TestEqual(FString::Printf(TEXT("None accumulates no text -- %s"), *DescribeChannels(Result)),
 			TotalChannelEntries(Result), 0);
@@ -319,19 +334,32 @@ bool FLoreFoldEventTest::RunTest(const FString& Parameters)
 		const lore_event_t ErrorLog   = MakeLogEvent(LORE_LOG_LEVEL_ERROR, TEXT("error log"));
 		const lore_event_t WarnLog    = MakeLogEvent(LORE_LOG_LEVEL_WARN,  TEXT("warn log"));
 		const lore_event_t InfoLog    = MakeLogEvent(LORE_LOG_LEVEL_INFO,  TEXT("info log"));
-		const lore_event_t ErrorEvent = MakeErrorEvent(1, TEXT("error event"));
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(1, TEXT("failed complete"));
 
 		FLoreResult Result;
-		FoldEvent(FLoreEventView(ErrorLog),   Result, ELoreFoldChannels::Errors);
-		FoldEvent(FLoreEventView(WarnLog),    Result, ELoreFoldChannels::Errors);
-		FoldEvent(FLoreEventView(InfoLog),    Result, ELoreFoldChannels::Errors);
-		FoldEvent(FLoreEventView(ErrorEvent), Result, ELoreFoldChannels::Errors);
+		FoldEvent(FLoreEventView(ErrorLog),     Result, ELoreFoldChannels::Errors);
+		FoldEvent(FLoreEventView(WarnLog),      Result, ELoreFoldChannels::Errors);
+		FoldEvent(FLoreEventView(InfoLog),      Result, ELoreFoldChannels::Errors);
+		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::Errors);
 
-		TestEqual(TEXT("An Errors-only mask keeps both an ERROR log and an ERROR event"),
-			Result.Errors, TArray<FString>{ TEXT("error log"), TEXT("error event") });
+		TestEqual(TEXT("An Errors-only mask keeps both an ERROR log and a failed COMPLETE's message"),
+			Result.Errors, TArray<FString>{ TEXT("error log"), TEXT("failed complete") });
 		TestEqual(FString::Printf(TEXT("An Errors-only mask drops every other channel -- %s"),
 				*DescribeChannels(Result)),
 			TotalChannelEntries(Result), 2);
+	}
+
+	// A mask without Errors drops a failed COMPLETE's message, and still takes its status.
+	{
+		const lore_event_t FailureEvent = MakeFailedCompleteEvent(7, TEXT("not asked for"));
+
+		FLoreResult Result;
+		FoldEvent(FLoreEventView(FailureEvent), Result, ELoreFoldChannels::Warnings);
+
+		TestEqual(FString::Printf(TEXT("A Warnings-only mask drops a failed COMPLETE's message -- %s"),
+				*DescribeChannels(Result)),
+			TotalChannelEntries(Result), 0);
+		TestEqual(TEXT("A Warnings-only mask still folds the status"), Result.StatusCode, 7);
 	}
 
 	// A two-bit mask keeps both of its channels and no others.
@@ -387,9 +415,9 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 	const FString LogMessage = TEXT("Sync started");
 
 	const lore_event_t LogEvent = MakeLogEvent(LORE_LOG_LEVEL_INFO, LogMessage);
-	const lore_event_t ErrorEvent = MakeErrorEvent(3, TEXT("repository is locked"));
 	const lore_event_t SuccessEvent = MakeCompleteEvent(0);
 	const lore_event_t FailureEvent = MakeCompleteEvent(7);
+	const lore_event_t FailedWithMessageEvent = MakeFailedCompleteEvent(7, TEXT("repository is locked"));
 	const lore_event_t EndEvent = MakeEndEvent();
 
 	FLoreGlobalArgs Globals;
@@ -402,10 +430,9 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 		FObserved Observed;
 
 		const FLoreResult Result = LoreCore::Private::RunSync(Globals,
-			[&LogEvent, &ErrorEvent, &SuccessEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
+			[&LogEvent, &SuccessEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
 			{
 				DriveEvent(Config, LogEvent);
-				DriveEvent(Config, ErrorEvent);
 				DriveEvent(Config, SuccessEvent);
 				DriveEvent(Config, EndEvent);
 				return 0;
@@ -413,31 +440,30 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 			MakeRecorder(Observed));
 
 		const TArray<lore_event_id_t> Expected{
-			LORE_EVENT_LOG, LORE_EVENT_ERROR, LORE_EVENT_COMPLETE, LORE_EVENT_END };
+			LORE_EVENT_LOG, LORE_EVENT_COMPLETE, LORE_EVENT_END };
 
-		TestEqual(TEXT("The handler saw all four events in arrival order"), Observed.Tags, Expected);
+		TestEqual(TEXT("The handler saw all three events in arrival order"), Observed.Tags, Expected);
 		TestTrue(TEXT("A COMPLETE of zero followed by END is a success"), Result.IsSuccess());
 		TestEqual(TEXT("A COMPLETE of zero sets the status to zero"), Result.StatusCode, 0);
 		TestTrue(TEXT("END is recorded on the result, not only delivered to the handler"),
 			Result.bEndEventDelivered);
 
 		// A bare lambda folds nothing, so a caller reading only the status pays for no FString it
-		// will not read. The LOG and the ERROR above both reached the handler regardless.
+		// will not read. The LOG above reached the handler regardless.
 		TestEqual(FString::Printf(TEXT("A default config accumulates no text -- %s"),
 				*DescribeChannels(Result)),
 			TotalChannelEntries(Result), 0);
 	}
 
-	// Asking for the channels is what fills them, and it costs the handler nothing: the same four
+	// Asking for the channels is what fills them, and it costs the handler nothing: the same three
 	// events still arrive, in the same order.
 	{
 		FObserved Observed;
 
 		const FLoreResult Result = LoreCore::Private::RunSync(Globals,
-			[&LogEvent, &ErrorEvent, &SuccessEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
+			[&LogEvent, &SuccessEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
 			{
 				DriveEvent(Config, LogEvent);
-				DriveEvent(Config, ErrorEvent);
 				DriveEvent(Config, SuccessEvent);
 				DriveEvent(Config, EndEvent);
 				return 0;
@@ -445,18 +471,37 @@ bool FLoreRunSyncTest::RunTest(const FString& Parameters)
 			FLoreEventCallbackConfig(MakeRecorder(Observed), 0, ELoreFoldChannels::All));
 
 		const TArray<lore_event_id_t> Expected{
-			LORE_EVENT_LOG, LORE_EVENT_ERROR, LORE_EVENT_COMPLETE, LORE_EVENT_END };
+			LORE_EVENT_LOG, LORE_EVENT_COMPLETE, LORE_EVENT_END };
 
 		TestEqual(TEXT("Folding does not stop the handler seeing every event in arrival order"),
 			Observed.Tags, Expected);
 		TestEqual(TEXT("The driver folds an INFO log into Messages"),
 			Result.Messages, TArray<FString>{ LogMessage });
-		TestEqual(TEXT("The driver folds an ERROR event into Errors"),
-			Result.Errors, TArray<FString>{ TEXT("repository is locked") });
 		TestEqual(FString::Printf(TEXT("The driver folds nowhere else -- %s"),
 				*DescribeChannels(Result)),
-			TotalChannelEntries(Result), 2);
+			TotalChannelEntries(Result), 1);
 		TestTrue(TEXT("Folding leaves the outcome unchanged"), Result.IsSuccess());
+	}
+
+	// A failure's message arrives only on its COMPLETE, and the driver folds it from there.
+	{
+		const FLoreResult Result = LoreCore::Private::RunSync(Globals,
+			[&LogEvent, &FailedWithMessageEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
+			{
+				DriveEvent(Config, LogEvent);
+				DriveEvent(Config, FailedWithMessageEvent);
+				DriveEvent(Config, EndEvent);
+				return 7;
+			},
+			FLoreEventCallbackConfig([](FLoreEventView, uint64) {}, 0, ELoreFoldChannels::All));
+
+		TestEqual(TEXT("The driver folds a failed COMPLETE's message into Errors"),
+			Result.Errors, TArray<FString>{ TEXT("repository is locked") });
+		TestEqual(FString::Printf(TEXT("The driver folds the log and the message and nothing else -- %s"),
+				*DescribeChannels(Result)),
+			TotalChannelEntries(Result), 2);
+		TestEqual(TEXT("A failed COMPLETE sets the status to its code"), Result.StatusCode, 7);
+		TestFalse(TEXT("A failed COMPLETE is not a success"), Result.IsSuccess());
 	}
 
 	// The caller's uint64 is forwarded verbatim, even though the native context channel is carrying
@@ -676,9 +721,9 @@ bool FLoreRunAsyncTest::RunTest(const FString& Parameters)
 	// Built up front, before any worker exists: MakeLogEvent and friends append to an arena a worker
 	// may already be reading through an event it was handed.
 	const lore_event_t LogEvent = MakeLogEvent(LORE_LOG_LEVEL_INFO, LogMessage);
-	const lore_event_t ErrorEvent = MakeErrorEvent(3, TEXT("repository is locked"));
 	const lore_event_t SuccessEvent = MakeCompleteEvent(0);
 	const lore_event_t FailureEvent = MakeCompleteEvent(7);
+	const lore_event_t FailedWithMessageEvent = MakeFailedCompleteEvent(7, TEXT("repository is locked"));
 	const lore_event_t EndEvent = MakeEndEvent();
 
 	FLoreGlobalArgs Globals;
@@ -1025,11 +1070,10 @@ bool FLoreRunAsyncTest::RunTest(const FString& Parameters)
 		FObserved Observed;
 
 		TFuture<FLoreResult> Future = LoreCore::Private::RunAsync(Globals,
-			[&LogEvent, &ErrorEvent, &FailureEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
+			[&LogEvent, &FailedWithMessageEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
 			{
 				DriveEvent(Config, LogEvent);
-				DriveEvent(Config, ErrorEvent);
-				DriveEvent(Config, FailureEvent);
+				DriveEvent(Config, FailedWithMessageEvent);
 				DriveEvent(Config, EndEvent);
 			},
 			FLoreEventCallbackConfig(MakeRecorder(Observed), 0, ELoreFoldChannels::All),
@@ -1041,7 +1085,7 @@ bool FLoreRunAsyncTest::RunTest(const FString& Parameters)
 
 			TestEqual(TEXT("The driver folds an INFO log into Messages"),
 				Result.Messages, TArray<FString>{ LogMessage });
-			TestEqual(TEXT("The driver folds an ERROR event into Errors"),
+			TestEqual(TEXT("The driver folds a failed COMPLETE's message into Errors"),
 				Result.Errors, TArray<FString>{ TEXT("repository is locked") });
 			TestEqual(FString::Printf(TEXT("The driver folds nowhere else -- %s"),
 					*DescribeChannels(Result)),

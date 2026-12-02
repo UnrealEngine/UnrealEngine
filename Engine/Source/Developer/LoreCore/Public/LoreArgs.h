@@ -333,7 +333,8 @@ private:
 };
 
 /**
- * The options for creating a branch: its name, its category, and the identifier it takes.
+ * The options for creating a branch: its name, its category, the identifier it takes, and the scope
+ * it is created in.
  *
  * Write-only, chaining setters, defaults that are Lore's own:
  *
@@ -358,6 +359,12 @@ public:
 	/** Explicit branch ID, as a hex-encoded 16-byte context. */
 	LORECORE_API FLoreBranchCreateArgs& SetId(FStringView InId) &;
 
+	/**
+	 * The scope to create the branch in, by ID or by name. Empty, the default, takes the scope the
+	 * branch inherits from its parent, or keeps the one it had where the create restores it.
+	 */
+	LORECORE_API FLoreBranchCreateArgs& SetScope(FStringView InScope) &;
+
 	LORECORE_API operator lore_branch_create_args_t() const&;
 	operator lore_branch_create_args_t() const&& = delete;
 
@@ -365,6 +372,7 @@ private:
 	FLoreString Branch;
 	FLoreString Category;
 	FLoreString Id;
+	FLoreString Scope;
 };
 
 /**
@@ -1388,7 +1396,8 @@ private:
 };
 
 /**
- * The options for marking files dirty in the staged state: which files to mark.
+ * The options for marking files dirty in the staged state: which files to mark, and whether each is
+ * checked against its record first.
  *
  * Write-only, chaining setters, defaults that are Lore's own:
  *
@@ -1407,10 +1416,26 @@ public:
 	/** Repository-relative paths to mark dirty; add, modify or delete is inferred per path. */
 	LORECORE_API FLoreFileDirtyArgs& SetPaths(TConstArrayView<FString> InPaths) &;
 
+	/**
+	 * Mark a file the current revision holds only where its name as the file system spells it
+	 * differs from the name Lore holds for it, a rename marked with `lore dirty move` included, its
+	 * size or its mode from that revision, or its modified time from its modified-time record. A
+	 * file that matches has its dirty mark cleared, unless it is staged or marked moved, or lies in a
+	 * folder of a linked repository that another link also mounts. No content is read, so a file
+	 * with no record, or of a FUSE instance, is marked.
+	 */
+	FLoreFileDirtyArgs& SetCheckDirty(bool bInCheckDirty) &
+	{
+		Args.check_dirty = StaticCast<uint8>(bInCheckDirty);
+		return *this;
+	}
+
 	LORECORE_API operator lore_file_dirty_args_t() const&;
 	operator lore_file_dirty_args_t() const&& = delete;
 
 private:
+	lore_file_dirty_args_t Args{};
+
 	FLoreStringArray Paths;
 };
 
@@ -2208,6 +2233,21 @@ public:
 		return *this;
 	}
 
+	/**
+	 * Leave the local stores' background index writes until the call ends: the delayed flushes of
+	 * their changes, and the writes of eviction passes, which still run and evict in memory. The
+	 * call writes what it held back before it completes, whether or not it fails, and a call that
+	 * otherwise succeeds fails if that write fails. A storage handle opened with this holds the
+	 * writes back until its close. If the process stops meanwhile, the index loses the changes held
+	 * back: content fetched from the remote is fetched again, and content written locally stays in
+	 * the packfiles unindexed until compaction reclaims it.
+	 */
+	FLoreGlobalArgs& SetNoBackgroundFlush(bool bInNoBackgroundFlush) &
+	{
+		Args.no_background_flush = StaticCast<uint8>(bInNoBackgroundFlush);
+		return *this;
+	}
+
 	/** Maximum number of files processed in parallel. */
 	FLoreGlobalArgs& SetFileCountLimit(uint64 InFileCountLimit) &
 	{
@@ -2316,6 +2356,19 @@ public:
 	FLoreGlobalArgs& SetFastFlush(bool bInFastFlush) &
 	{
 		Args.fast_flush = StaticCast<uint8>(bInFastFlush);
+		return *this;
+	}
+
+	/**
+	 * Fail at once with LORE_ERROR_CODE_WOULD_BLOCK where opening the instance would wait for another
+	 * command or process using it, rather than wait; retry later. Once the instance is open, the call
+	 * runs as without it. A write call also fails while an earlier write call of its process on the
+	 * instance still flushes after completing, where that call changed the modified times the
+	 * instance records.
+	 */
+	FLoreGlobalArgs& SetNoBlock(bool bInNoBlock) &
+	{
+		Args.no_block = StaticCast<uint8>(bInNoBlock);
 		return *this;
 	}
 
@@ -2456,7 +2509,7 @@ class FLoreLinkAddArgs
 public:
 	FLoreLinkAddArgs() = default;
 
-	/** URL of the repository to link. */
+	/** Name, ID or URL of a repository on this repository's remote. */
 	LORECORE_API FLoreLinkAddArgs& SetLink(FStringView InLink) &;
 
 	/** Path within this repository where the link is added. */
@@ -2833,7 +2886,10 @@ public:
 		return *this;
 	}
 
-	/** Use direct file write. */
+	/**
+	 * Use direct file write: on Windows, write files past the file cache. A clone writes every file at
+	 * its own path either way.
+	 */
 	FLoreRepositoryCloneArgs& SetDirectFileWrite(bool bInDirectFileWrite) &
 	{
 		Args.direct_file_write = StaticCast<uint8>(bInDirectFileWrite);
@@ -2872,6 +2928,29 @@ public:
 	FLoreRepositoryCloneArgs& SetDependencyDepthLimit(uint32 InDependencyDepthLimit) &
 	{
 		Args.dependency_depth_limit = InDependencyDepthLimit;
+		return *this;
+	}
+
+	/**
+	 * Fragments the new instance's store holds before eviction removes some. Zero uses the default of
+	 * 2000000, and the periodic eviction pass treats a value below 1048576 as 1048576. Ignored, with a
+	 * warning, where the instance uses a shared store, whose limits are set in its
+	 * shared_store.toml, and where SetNoTracking(true), or the globals' SetInMemory(true), is set.
+	 */
+	FLoreRepositoryCloneArgs& SetMaxCapacity(uint64 InMaxCapacity) &
+	{
+		Args.max_capacity = InMaxCapacity;
+		return *this;
+	}
+
+	/**
+	 * Bytes the new instance's store holds before compaction reclaims space. Zero uses the default of
+	 * 10 GiB. Ignored, with a warning, where the instance uses a shared store, whose limits are set in
+	 * its shared_store.toml, and where SetNoTracking(true), or the globals' SetInMemory(true), is set.
+	 */
+	FLoreRepositoryCloneArgs& SetMaxSize(uint64 InMaxSize) &
+	{
+		Args.max_size = InMaxSize;
 		return *this;
 	}
 
@@ -3355,6 +3434,41 @@ public:
 
 	operator lore_repository_release_args_t() const& { return lore_repository_release_args_t{}; }
 	operator lore_repository_release_args_t() const&& = delete;
+};
+
+/**
+ * The options for renaming a repository on the remote server: which repository, and its new name.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreRepositoryRenameArgs Args;
+ *     Args.SetRepositoryUrl(RepositoryUrl).SetName(Name);
+ *     const lore_repository_rename_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreRepositoryRenameArgs
+{
+public:
+	FLoreRepositoryRenameArgs() = default;
+
+	/**
+	 * URL of the remote repository to rename, or a name or ID resolved against the remote of the
+	 * repository at the global repository path. Empty renames the repository of the instance at the
+	 * global repository path.
+	 */
+	LORECORE_API FLoreRepositoryRenameArgs& SetRepositoryUrl(FStringView InRepositoryUrl) &;
+
+	/** The new name of the repository. */
+	LORECORE_API FLoreRepositoryRenameArgs& SetName(FStringView InName) &;
+
+	LORECORE_API operator lore_repository_rename_args_t() const&;
+	operator lore_repository_rename_args_t() const&& = delete;
+
+private:
+	FLoreString RepositoryUrl;
+	FLoreString Name;
 };
 
 /**
@@ -4603,6 +4717,17 @@ public:
 		return *this;
 	}
 
+	/**
+	 * The scope the new branch is created in, which the remote must hold live. A zero id, the
+	 * default, names none, and the remote has the branch inherit its scope. A call that names a scope
+	 * must create the branch at the remote.
+	 */
+	FLoreRevisionGraphBranchCreateArgs& SetScope(const FLoreScopeId& InScope) &
+	{
+		Args.scope = InScope;
+		return *this;
+	}
+
 	LORECORE_API operator lore_revision_graph_branch_create_args_t() const&;
 	operator lore_revision_graph_branch_create_args_t() const&& = delete;
 
@@ -5459,6 +5584,124 @@ private:
 };
 
 /**
+ * The options for archiving a scope of the repository: which scope.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreScopeArchiveArgs Args;
+ *     Args.SetId(Id);
+ *     const lore_scope_archive_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreScopeArchiveArgs
+{
+public:
+	FLoreScopeArchiveArgs() = default;
+
+	/** ID of the scope to archive. */
+	LORECORE_API FLoreScopeArchiveArgs& SetId(FStringView InId) &;
+
+	LORECORE_API operator lore_scope_archive_args_t() const&;
+	operator lore_scope_archive_args_t() const&& = delete;
+
+private:
+	FLoreString Id;
+};
+
+/**
+ * The options for creating a scope in the repository: its name, and the ID it takes.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreScopeCreateArgs Args;
+ *     Args.SetName(Name);
+ *     const lore_scope_create_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreScopeCreateArgs
+{
+public:
+	FLoreScopeCreateArgs() = default;
+
+	/** Name of the scope. */
+	LORECORE_API FLoreScopeCreateArgs& SetName(FStringView InName) &;
+
+	/**
+	 * ID of the scope. Empty takes a new ID; an archived scope's ID restores that scope under the name.
+	 */
+	LORECORE_API FLoreScopeCreateArgs& SetId(FStringView InId) &;
+
+	LORECORE_API operator lore_scope_create_args_t() const&;
+	operator lore_scope_create_args_t() const&& = delete;
+
+private:
+	FLoreString Name;
+	FLoreString Id;
+};
+
+/**
+ * The options for retrieving a scope of the repository: which scope.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreScopeInfoArgs Args;
+ *     Args.SetScope(Scope);
+ *     const lore_scope_info_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreScopeInfoArgs
+{
+public:
+	FLoreScopeInfoArgs() = default;
+
+	/** ID of the scope, which names an archived scope too, or name of a live scope. */
+	LORECORE_API FLoreScopeInfoArgs& SetScope(FStringView InScope) &;
+
+	LORECORE_API operator lore_scope_info_args_t() const&;
+	operator lore_scope_info_args_t() const&& = delete;
+
+private:
+	FLoreString Scope;
+};
+
+/**
+ * The options for renaming a scope of the repository: which scope, and its new name.
+ *
+ * Write-only, chaining setters, defaults that are Lore's own:
+ *
+ *     FLoreScopeRenameArgs Args;
+ *     Args.SetId(Id).SetName(Name);
+ *     const lore_scope_rename_args_t Native = Args;
+ *
+ * Lifetime: the converted struct's spans point into bytes this object owns,
+ * and the ref-qualifiers make configuring or converting a temporary a compile error.
+ */
+class FLoreScopeRenameArgs
+{
+public:
+	FLoreScopeRenameArgs() = default;
+
+	/** ID of the scope to rename. */
+	LORECORE_API FLoreScopeRenameArgs& SetId(FStringView InId) &;
+
+	/** New name of the scope. */
+	LORECORE_API FLoreScopeRenameArgs& SetName(FStringView InName) &;
+
+	LORECORE_API operator lore_scope_rename_args_t() const&;
+	operator lore_scope_rename_args_t() const&& = delete;
+
+private:
+	FLoreString Id;
+	FLoreString Name;
+};
+
+/**
  * The options for naming the executable the Lore background service runs from: the executable.
  *
  * Write-only, chaining setters, defaults that are Lore's own:
@@ -5703,7 +5946,10 @@ class FLoreSharedStoreListArgs
 public:
 	FLoreSharedStoreListArgs() = default;
 
-	/** Load each shared store to search for the instances using it. */
+	/**
+	 * Load each shared store to search for the instances using it. A store another process still
+	 * holds after the listing's wait is listed without its instances.
+	 */
 	FLoreSharedStoreListArgs& SetIncludeInstances(bool bInIncludeInstances) &
 	{
 		Args.include_instances = StaticCast<uint8>(bInIncludeInstances);

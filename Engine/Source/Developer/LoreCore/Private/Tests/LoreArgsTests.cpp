@@ -879,6 +879,16 @@ bool FLoreRevisionGraphBranchArgsTest::RunTest(const FString& Parameters)
 	const FLoreHash      Hash(TEXT("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
 	const FLoreBranchId  Branch(TEXT("0123456789abcdeffedcba9876543210"));
 	const FLorePartition Repository(TEXT("fedcba98765432100123456789abcdef"));
+	const FLoreScopeId   Scope(TEXT("00112233445566778899aabbccddeeff"));
+
+	// A zero scope names none, so the remote has the branch inherit its scope.
+	{
+		const FLoreRevisionGraphBranchCreateArgs       Args;
+		const lore_revision_graph_branch_create_args_t Native = Args;
+
+		TestTrue(TEXT("Create: leaves scope zero by default"),
+			FLoreScopeId(TConstArrayView<uint8>(Native.scope.data, FLoreScopeId::NumBytes)).IsZero());
+	}
 
 	{
 		FLoreRevisionGraphBranchCreateArgs Args;
@@ -887,7 +897,8 @@ bool FLoreRevisionGraphBranchArgsTest::RunTest(const FString& Parameters)
 			.SetRepository(Repository)
 			.SetName(TEXT("feature"))
 			.SetCategory(TEXT("users"))
-			.SetFrom(FLoreRevisionIdentifier::MakeBranch(Branch, 4));
+			.SetFrom(FLoreRevisionIdentifier::MakeBranch(Branch, 4))
+			.SetScope(Scope);
 		const lore_revision_graph_branch_create_args_t Native = Args;
 
 		TestEqual(TEXT("Create: carries id"), StaticCast<int32>(Native.id), 3);
@@ -901,6 +912,8 @@ bool FLoreRevisionGraphBranchArgsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Create: carries the from revision number"), StaticCast<int32>(Native.from.revision_number), 4);
 		TestTrue(TEXT("Create: leaves the from hash zero"),
 			FLoreHash(TConstArrayView<uint8>(Native.from.hash.data, FLoreHash::NumBytes)).IsZero());
+		TestTrue(TEXT("Create: carries scope"),
+			FLoreScopeId(TConstArrayView<uint8>(Native.scope.data, FLoreScopeId::NumBytes)) == Scope);
 	}
 
 	// The options struct is folded into the args' own setters, so each one has to land in it.
@@ -956,6 +969,266 @@ bool FLoreRevisionGraphBranchArgsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("MetadataSet: carries the entry value's kind"),
 			StaticCast<int32>(Native.entries.ptr[0].value.tag), StaticCast<int32>(LORE_METADATA_TYPE_BOOLEAN));
 		TestEqual(TEXT("MetadataSet: carries one key to remove"), StaticCast<int32>(Native.remove.count), 1);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreGlobalArgsNoBackgroundFlushNoBlockTest,
+	"LoreCore.LoreArgs.GlobalNoBackgroundFlushNoBlock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreGlobalArgsNoBackgroundFlushNoBlockTest::RunTest(const FString& Parameters)
+{
+	{
+		const FLoreGlobalArgs    Args;
+		const lore_global_args_t Native = Args;
+
+		TestEqual(TEXT("Defaults no_background_flush to zero"), StaticCast<int32>(Native.no_background_flush), 0);
+		TestEqual(TEXT("Defaults no_block to zero"), StaticCast<int32>(Native.no_block), 0);
+	}
+
+	// Each set alone, so a setter wired to its sibling would set the wrong one.
+	{
+		FLoreGlobalArgs Args;
+		Args.SetNoBackgroundFlush(true);
+		const lore_global_args_t Native = Args;
+
+		TestEqual(TEXT("Carries no_background_flush"), StaticCast<int32>(Native.no_background_flush), 1);
+		TestEqual(TEXT("Leaves no_block alone"), StaticCast<int32>(Native.no_block), 0);
+		TestEqual(TEXT("Leaves fast_flush alone"), StaticCast<int32>(Native.fast_flush), 0);
+	}
+
+	{
+		FLoreGlobalArgs Args;
+		Args.SetNoBlock(true);
+		const lore_global_args_t Native = Args;
+
+		TestEqual(TEXT("Carries no_block"), StaticCast<int32>(Native.no_block), 1);
+		TestEqual(TEXT("Leaves no_background_flush alone"), StaticCast<int32>(Native.no_background_flush), 0);
+	}
+
+	// A flag set back to false clears rather than latches.
+	{
+		FLoreGlobalArgs Args;
+		Args.SetNoBackgroundFlush(true).SetNoBlock(true);
+		Args.SetNoBackgroundFlush(false).SetNoBlock(false);
+		const lore_global_args_t Native = Args;
+
+		TestEqual(TEXT("Clears no_background_flush when set false"), StaticCast<int32>(Native.no_background_flush), 0);
+		TestEqual(TEXT("Clears no_block when set false"), StaticCast<int32>(Native.no_block), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreBranchCreateArgsScopeTest,
+	"LoreCore.LoreArgs.BranchCreateScope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreBranchCreateArgsScopeTest::RunTest(const FString& Parameters)
+{
+	// Empty is Lore's default: the branch takes the scope it inherits from its parent.
+	{
+		const FLoreBranchCreateArgs     Args;
+		const lore_branch_create_args_t Native = Args;
+
+		TestNull(TEXT("Leaves scope unset by default"), Native.scope.string);
+		TestTrue(TEXT("Leaves the scope length at zero by default"), Native.scope.length == 0);
+	}
+
+	// Four separate strings; a setter wired to a sibling would show up as a mismatch.
+	{
+		FLoreBranchCreateArgs Args;
+		Args.SetBranch(TEXT("feature"))
+			.SetCategory(TEXT("users"))
+			.SetId(TEXT("0123456789abcdeffedcba9876543210"))
+			.SetScope(TEXT("team"));
+		const lore_branch_create_args_t Native = Args;
+
+		TestEqual(TEXT("Carries scope"), FLoreStringView(Native.scope).ToString(), FString(TEXT("team")));
+		TestEqual(TEXT("Carries branch"), FLoreStringView(Native.branch).ToString(), FString(TEXT("feature")));
+		TestEqual(TEXT("Carries category"), FLoreStringView(Native.category).ToString(), FString(TEXT("users")));
+		TestEqual(TEXT("Carries id"), FLoreStringView(Native.id).ToString(),
+			FString(TEXT("0123456789abcdeffedcba9876543210")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreFileDirtyArgsCheckDirtyTest,
+	"LoreCore.LoreArgs.FileDirtyCheckDirty",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreFileDirtyArgsCheckDirtyTest::RunTest(const FString& Parameters)
+{
+	{
+		const FLoreFileDirtyArgs     Args;
+		const lore_file_dirty_args_t Native = Args;
+
+		TestEqual(TEXT("Defaults check_dirty to zero"), StaticCast<int32>(Native.check_dirty), 0);
+		TestEqual(TEXT("Carries no paths by default"), StaticCast<int32>(Native.paths.count), 0);
+	}
+
+	// The flag rides alongside the owned paths, so both have to survive the conversion.
+	{
+		const TArray<FString> Paths = { TEXT("dir/a.txt"), TEXT("dir/b.txt") };
+
+		FLoreFileDirtyArgs Args;
+		Args.SetPaths(Paths).SetCheckDirty(true);
+		const lore_file_dirty_args_t Native = Args;
+
+		TestEqual(TEXT("Carries check_dirty"), StaticCast<int32>(Native.check_dirty), 1);
+		TestEqual(TEXT("Keeps the paths"), StaticCast<int32>(Native.paths.count), 2);
+	}
+
+	// A flag set back to false clears rather than latches.
+	{
+		FLoreFileDirtyArgs Args;
+		Args.SetCheckDirty(true).SetCheckDirty(false);
+		const lore_file_dirty_args_t Native = Args;
+
+		TestEqual(TEXT("Clears check_dirty when set false"), StaticCast<int32>(Native.check_dirty), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRepositoryCloneArgsStoreLimitsTest,
+	"LoreCore.LoreArgs.RepositoryCloneStoreLimits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRepositoryCloneArgsStoreLimitsTest::RunTest(const FString& Parameters)
+{
+	// Zero takes Lore's own defaults.
+	{
+		const FLoreRepositoryCloneArgs     Args;
+		const lore_repository_clone_args_t Native = Args;
+
+		TestEqual(TEXT("Defaults max_capacity to zero"), StaticCast<uint64>(Native.max_capacity), 0ull);
+		TestEqual(TEXT("Defaults max_size to zero"), StaticCast<uint64>(Native.max_size), 0ull);
+	}
+
+	// Distinct values above 32 bits, so neither a setter wired to its sibling nor a narrowing one passes.
+	{
+		FLoreRepositoryCloneArgs Args;
+		Args.SetMaxCapacity(0x100000001ull).SetMaxSize(0x200000002ull).SetDependencyDepthLimit(3u);
+		const lore_repository_clone_args_t Native = Args;
+
+		TestEqual(TEXT("Carries max_capacity"), StaticCast<uint64>(Native.max_capacity), 0x100000001ull);
+		TestEqual(TEXT("Carries max_size"), StaticCast<uint64>(Native.max_size), 0x200000002ull);
+		TestEqual(TEXT("Leaves dependency_depth_limit as set"), StaticCast<int32>(Native.dependency_depth_limit), 3);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreRepositoryRenameArgsTest,
+	"LoreCore.LoreArgs.RepositoryRename",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreRepositoryRenameArgsTest::RunTest(const FString& Parameters)
+{
+	// An empty repository_url is Lore's default: the repository of the instance at the global path.
+	{
+		const FLoreRepositoryRenameArgs     Args;
+		const lore_repository_rename_args_t Native = Args;
+
+		TestNull(TEXT("Leaves repository_url unset by default"), Native.repository_url.string);
+		TestNull(TEXT("Leaves name unset by default"), Native.name.string);
+	}
+
+	// Two separate strings; a setter wired to its sibling would show up as a mismatch.
+	{
+		FLoreRepositoryRenameArgs Args;
+		Args.SetRepositoryUrl(TEXT("lore://remote/old")).SetName(TEXT("new"));
+		const lore_repository_rename_args_t Native = Args;
+
+		TestEqual(TEXT("Carries repository_url"), FLoreStringView(Native.repository_url).ToString(),
+			FString(TEXT("lore://remote/old")));
+		TestEqual(TEXT("Carries name"), FLoreStringView(Native.name).ToString(), FString(TEXT("new")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreScopeArgsTest,
+	"LoreCore.LoreArgs.Scope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreScopeArgsTest::RunTest(const FString& Parameters)
+{
+	const FString Id = TEXT("00112233445566778899aabbccddeeff");
+
+	{
+		const FLoreScopeCreateArgs     Args;
+		const lore_scope_create_args_t Native = Args;
+
+		TestNull(TEXT("Create: leaves name unset by default"), Native.name.string);
+		TestNull(TEXT("Create: leaves id unset by default, which takes a new ID"), Native.id.string);
+	}
+
+	// Two separate strings per struct; a setter wired to its sibling would show up as a mismatch.
+	{
+		FLoreScopeCreateArgs Args;
+		Args.SetName(TEXT("team")).SetId(Id);
+		const lore_scope_create_args_t Native = Args;
+
+		TestEqual(TEXT("Create: carries name"), FLoreStringView(Native.name).ToString(), FString(TEXT("team")));
+		TestEqual(TEXT("Create: carries id"), FLoreStringView(Native.id).ToString(), Id);
+	}
+
+	{
+		const FLoreScopeInfoArgs     Args;
+		const lore_scope_info_args_t Native = Args;
+
+		TestNull(TEXT("Info: leaves scope unset by default"), Native.scope.string);
+	}
+
+	{
+		FLoreScopeInfoArgs Args;
+		Args.SetScope(TEXT("team"));
+		const lore_scope_info_args_t Native = Args;
+
+		TestEqual(TEXT("Info: carries scope"), FLoreStringView(Native.scope).ToString(), FString(TEXT("team")));
+	}
+
+	{
+		const FLoreScopeRenameArgs     Args;
+		const lore_scope_rename_args_t Native = Args;
+
+		TestNull(TEXT("Rename: leaves id unset by default"), Native.id.string);
+		TestNull(TEXT("Rename: leaves name unset by default"), Native.name.string);
+	}
+
+	{
+		FLoreScopeRenameArgs Args;
+		Args.SetId(Id).SetName(TEXT("renamed"));
+		const lore_scope_rename_args_t Native = Args;
+
+		TestEqual(TEXT("Rename: carries id"), FLoreStringView(Native.id).ToString(), Id);
+		TestEqual(TEXT("Rename: carries name"), FLoreStringView(Native.name).ToString(), FString(TEXT("renamed")));
+	}
+
+	{
+		const FLoreScopeArchiveArgs     Args;
+		const lore_scope_archive_args_t Native = Args;
+
+		TestNull(TEXT("Archive: leaves id unset by default"), Native.id.string);
+	}
+
+	{
+		FLoreScopeArchiveArgs Args;
+		Args.SetId(Id);
+		const lore_scope_archive_args_t Native = Args;
+
+		TestEqual(TEXT("Archive: carries id"), FLoreStringView(Native.id).ToString(), Id);
 	}
 
 	return true;

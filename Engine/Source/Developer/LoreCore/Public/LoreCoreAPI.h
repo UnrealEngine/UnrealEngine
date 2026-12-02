@@ -263,8 +263,16 @@ LORECORE_API TFuture<FLoreResult> LoreBranchArchiveAsync(
 /**
  * Creates a new branch in the repository, blocking until the operation finishes.
  *
- * Lore emits one of [LORE_EVENT_BRANCH_CREATE | LORE_EVENT_LINK_BRANCH_CREATE]
- * Read them from the callback with FLoreEventView::[AsBranchCreate() | AsLinkBranchCreate()].
+ * The branch is created in the scope the args' scope names by ID or by name, or without one in the
+ * scope it inherits from its parent. A scope the remote doesn't hold, or an archived one, fails
+ * before the branch is created. A create whose id names an archived branch restores it in the scope
+ * the args name, and without one the branch keeps its scope.
+ *
+ * Lore emits one of [LORE_EVENT_BRANCH_CREATE | LORE_EVENT_BRANCH_SCOPE | LORE_EVENT_LINK_BRANCH_CREATE]
+ * Read them from the callback with FLoreEventView::[AsBranchCreate() | AsBranchScope() |
+ * AsLinkBranchCreate()].
+ * The scope event arrives after a create that doesn't restore the branch, with the scope it is
+ * created in or inherits, unless the local store fails to read the scope it inherits.
  * The link event arrives once per linked repository mount.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
@@ -323,8 +331,10 @@ LORECORE_API TFuture<FLoreResult> LoreBranchDiffAsync(
 /**
  * Retrieves metadata about a specific branch, blocking until the operation finishes.
  *
- * Lore emits LORE_EVENT_BRANCH_INFO
- * Read it from the callback with FLoreEventView::AsBranchInfo().
+ * Lore emits one of [LORE_EVENT_BRANCH_INFO | LORE_EVENT_BRANCH_SCOPE]
+ * Read them from the callback with FLoreEventView::[AsBranchInfo() | AsBranchScope()].
+ * The scope event arrives after the info event, with the branch's scope, unless the local store
+ * fails to read the scope of a branch the remote doesn't hold.
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -683,9 +693,8 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMergeUnresolveAsync(
 /**
  * Removes metadata keys from a branch, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -736,9 +745,8 @@ LORECORE_API TFuture<FLoreResult> LoreBranchMetadataGetAsync(
 /**
  * Sets metadata key-value pairs on a branch, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -1091,9 +1099,8 @@ LORECORE_API TFuture<FLoreResult> LoreFileDirtyAsync(
  * The file system is never touched: a destination node is created and the source node is left as it
  * was.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -1122,9 +1129,8 @@ LORECORE_API TFuture<FLoreResult> LoreFileDirtyCopyAsync(
  * The file system is never touched: only the recorded node moves, recursively for a directory, and
  * both the old and the new parent directories are marked dirty.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -1334,9 +1340,8 @@ LORECORE_API TFuture<FLoreResult> LoreFileMetadataListAsync(
 /**
  * Sets a metadata key-value pair on a file, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2096,9 +2101,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryCreateAsync(
 /**
  * Deletes a repository on the remote server, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2151,9 +2155,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryDumpAsync(
 /**
  * Waits on the repository's outstanding asynchronous tasks, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2178,9 +2181,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryFlushAsync(
 /**
  * Runs garbage collection on the local repository store, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2403,9 +2405,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryListAsync(
 /**
  * Removes metadata keys from the current repository, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2456,9 +2457,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryMetadataGetAsync(
 /**
  * Sets metadata key-value pairs on the current repository, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2484,9 +2484,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryMetadataSetAsync(
  * Releases the cached store references for the repository path, blocking until the operation
  * finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -2505,6 +2504,44 @@ LORECORE_API FLoreResult LoreRepositoryRelease(
 LORECORE_API TFuture<FLoreResult> LoreRepositoryReleaseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryReleaseArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Renames a repository on the remote server, blocking until the operation finishes. The repository
+ * keeps its ID.
+ *
+ * The repository URL in the args is a URL, or a repository name or ID on the remote of the
+ * repository at the globals' repository path; empty renames the repository of the instance there.
+ *
+ * On failure, the status is LORE_ERROR_CODE_NOT_SUPPORTED when the remote cannot rename
+ * repositories, and LORE_ERROR_CODE_REPOSITORY_RENAME_INCOMPLETE when the remote can have stopped the
+ * rename after its checks passed. LORE_ERROR_CODE_DISCONNECTED and LORE_ERROR_CODE_SLOW_DOWN can also
+ * follow a rename the remote started. The same rename, made again, completes it, and a rename back
+ * to the old name abandons it. Make the repeat by URL and ID, `<remote_url>/<id>`, which the
+ * message of LORE_ERROR_CODE_REPOSITORY_RENAME_INCOMPLETE names: a repeat by the old name can fail,
+ * since the remote can already have released that name.
+ *
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreRepositoryRename(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryRenameArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreRepositoryRename, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreRepositoryRenameAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryRenameArgs& Args,
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
@@ -2569,9 +2606,8 @@ LORECORE_API TFuture<FLoreResult> LoreRepositoryStoreImmutableQueryAsync(
  * Updates the recorded path of the current repository instance, blocking until the operation
  * finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -3951,12 +3987,128 @@ LORECORE_API TFuture<FLoreResult> LoreRevisionTreeResolvePathAsync(
 	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
 
 /**
+ * Archives a scope of the repository, blocking until the operation finishes: its name stops naming
+ * it, and its ID, its record and the branches in it stay. The default scope's ID fails with
+ * LORE_ERROR_CODE_INVALID_ARGUMENTS before the remote is asked.
+ *
+ * Lore emits LORE_EVENT_SCOPE_ARCHIVE
+ * Read it from the callback with FLoreEventView::AsScopeArchive().
+ * The event carries the archived scope.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreScopeArchive(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeArchiveArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreScopeArchive, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreScopeArchiveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeArchiveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Creates a scope in the repository, under the ID the args name or a new one, blocking until the
+ * operation finishes.
+ *
+ * A create of an archived scope's ID restores the scope under the name. The name `default`, a name a
+ * branch can't take, an ID that isn't valid and the default scope's ID fail with
+ * LORE_ERROR_CODE_INVALID_ARGUMENTS before the remote is asked.
+ *
+ * Lore emits LORE_EVENT_SCOPE_CREATE
+ * Read it from the callback with FLoreEventView::AsScopeCreate().
+ * The event carries the created or restored scope.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreScopeCreate(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeCreateArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreScopeCreate, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreScopeCreateAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeCreateArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Retrieves a scope of the repository by its ID, which names an archived scope too, or by the name
+ * of a live scope, blocking until the operation finishes.
+ *
+ * Lore emits LORE_EVENT_SCOPE_INFO
+ * Read it from the callback with FLoreEventView::AsScopeInfo().
+ * The event carries the scope.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreScopeInfo(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeInfoArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreScopeInfo, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreScopeInfoAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeInfoArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
+ * Renames a live scope of the repository, blocking until the operation finishes. The default
+ * scope's ID fails with LORE_ERROR_CODE_INVALID_ARGUMENTS before the remote is asked.
+ *
+ * Lore emits LORE_EVENT_SCOPE_RENAME
+ * Read it from the callback with FLoreEventView::AsScopeRename().
+ * The event carries the renamed scope.
+ *
+ * The callback is invoked on the calling thread, once per event, in arrival order, before this
+ * function returns.
+ */
+LORECORE_API FLoreResult LoreScopeRename(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeRenameArgs& Args,
+	const FLoreEventCallbackConfig& Callback);
+
+/**
+ * The non-blocking form of LoreScopeRename, over the same arguments and events.
+ *
+ * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
+ * before this function returns. The future is fulfilled on CompletionThread once END arrives.
+ */
+LORECORE_API TFuture<FLoreResult> LoreScopeRenameAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeRenameArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread = ELoreCompletionThread::WorkerThread);
+
+/**
  * Names the executable the Lore background service runs from for this machine, blocking until the
  * operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -3985,9 +4137,8 @@ LORECORE_API TFuture<FLoreResult> LoreServiceSetExecutableAsync(
  * Runs in the calling process, never in the service, which it stops for the move and starts again.
  * With dry run set in the globals, only reports what it would do.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4013,9 +4164,8 @@ LORECORE_API TFuture<FLoreResult> LoreServiceSetExternalDirectoryAsync(
  * Sets whether commands are carried out by the Lore background service, blocking until the
  * operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4040,9 +4190,8 @@ LORECORE_API TFuture<FLoreResult> LoreServiceSetUseAutomaticallyAsync(
 /**
  * Starts the Lore background service, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4096,9 +4245,8 @@ LORECORE_API TFuture<FLoreResult> LoreServiceStatusAsync(
 /**
  * Stops the Lore background service, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4202,9 +4350,8 @@ LORECORE_API TFuture<FLoreResult> LoreSharedStoreListAsync(
 /**
  * Sets whether the shared store is used automatically, blocking until the operation finishes.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4232,9 +4379,8 @@ LORECORE_API TFuture<FLoreResult> LoreSharedStoreSetUseAutomaticallyAsync(
  * A later call against the same handle is rejected, and the flush the close spawns is not waited
  * on, so a completed close does not mean the pending writes have landed.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.
@@ -4293,9 +4439,8 @@ LORECORE_API TFuture<FLoreResult> LoreStorageCopyAsync(
  * A disk-backed store is fsynced; an in-memory one has nothing to flush and still completes
  * successfully.
  *
- * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_ERROR |
- * LORE_EVENT_COMPLETE | LORE_EVENT_END]
- * Read them from the callback with FLoreEventView::[AsLog() | AsError() | AsComplete() | AsEnd()].
+ * Lore emits none of its own, only the standard [LORE_EVENT_LOG | LORE_EVENT_COMPLETE | LORE_EVENT_END]
+ * Read them from the callback with FLoreEventView::[AsLog() | AsComplete() | AsEnd()].
  *
  * The callback is invoked on the calling thread, once per event, in arrival order, before this
  * function returns.

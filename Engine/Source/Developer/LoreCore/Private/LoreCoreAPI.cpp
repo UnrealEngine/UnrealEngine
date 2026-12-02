@@ -16,7 +16,8 @@ namespace LoreCore::Private
 
 /**
  * Accumulates one event's standard payload into Result: log text into the channel its level names,
- * and a COMPLETE status into StatusCode. Appends only, so folding a stream accumulates it.
+ * a COMPLETE status into StatusCode, and a COMPLETE error message into Errors. Appends only, so
+ * folding a stream accumulates it.
  *
  * A channel the caller did not ask for is not transcoded, which is the point of asking. The status
  * is not a channel and is always taken: it is a scalar, and the result means nothing without it.
@@ -67,20 +68,21 @@ void FoldEvent(const FLoreEventView& Event, FLoreResult& Result, ELoreFoldChanne
 		return;
 	}
 
-	if (const FLoreErrorEventDataView Error = Event.AsError())
-	{
-		if (EnumHasAnyFlags(Channels, ELoreFoldChannels::Errors))
-		{
-			// The inner message alone: error_type stays on the event for a handler that wants it.
-			Result.Errors.Add(Error.GetErrorInner().ToString());
-		}
-
-		return;
-	}
-
 	if (const FLoreCompleteEventDataView Complete = Event.AsComplete())
 	{
 		Result.StatusCode = Complete.GetStatus();
+
+		// A failure's message arrives only here, so it is the Errors channel's to take. The message
+		// alone: the code is the status above, and the trace stays on the event for a handler that
+		// wants it.
+		if (EnumHasAnyFlags(Channels, ELoreFoldChannels::Errors))
+		{
+			const FLoreStringView ErrorMessage = Complete.GetError().GetMessage();
+			if (!ErrorMessage.IsEmpty())
+			{
+				Result.Errors.Add(ErrorMessage.ToString());
+			}
+		}
 	}
 
 	// END is a lifetime signal rather than a payload, so it folds to nothing; so does every event
@@ -3869,6 +3871,46 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryReleaseAsync(
 #endif // WITH_LORE
 }
 
+FLoreResult LoreCore::LoreRepositoryRename(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryRenameArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_LORE
+	const lore_repository_rename_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_repository_rename(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_LORE
+}
+
+TFuture<FLoreResult> LoreCore::LoreRepositoryRenameAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreRepositoryRenameArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_LORE
+	const lore_repository_rename_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_repository_rename_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_LORE
+}
+
 FLoreResult LoreCore::LoreRepositoryStatus(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryStatusArgs& Args,
@@ -5821,6 +5863,166 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeResolvePathAsync(
 		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
 		{
 			lore_revision_tree_resolve_path_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_LORE
+}
+
+FLoreResult LoreCore::LoreScopeArchive(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeArchiveArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_LORE
+	const lore_scope_archive_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_scope_archive(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_LORE
+}
+
+TFuture<FLoreResult> LoreCore::LoreScopeArchiveAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeArchiveArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_LORE
+	const lore_scope_archive_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_scope_archive_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_LORE
+}
+
+FLoreResult LoreCore::LoreScopeCreate(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeCreateArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_LORE
+	const lore_scope_create_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_scope_create(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_LORE
+}
+
+TFuture<FLoreResult> LoreCore::LoreScopeCreateAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeCreateArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_LORE
+	const lore_scope_create_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_scope_create_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_LORE
+}
+
+FLoreResult LoreCore::LoreScopeInfo(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeInfoArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_LORE
+	const lore_scope_info_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_scope_info(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_LORE
+}
+
+TFuture<FLoreResult> LoreCore::LoreScopeInfoAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeInfoArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_LORE
+	const lore_scope_info_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_scope_info_async(NativeGlobals, &NativeArgs, Config);
+		},
+		MoveTemp(Callback),
+		CompletionThread);
+#else
+	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
+#endif // WITH_LORE
+}
+
+FLoreResult LoreCore::LoreScopeRename(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeRenameArgs& Args,
+	const FLoreEventCallbackConfig& Callback)
+{
+#if WITH_LORE
+	const lore_scope_rename_args_t NativeArgs = Args;
+
+	return Private::RunSync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			return lore_scope_rename(NativeGlobals, &NativeArgs, Config);
+		},
+		Callback);
+#else
+	return Private::FailSync(Private::LibraryUnavailableError);
+#endif // WITH_LORE
+}
+
+TFuture<FLoreResult> LoreCore::LoreScopeRenameAsync(
+	const FLoreGlobalArgs& Globals,
+	const FLoreScopeRenameArgs& Args,
+	FLoreEventCallbackConfig Callback,
+	ELoreCompletionThread CompletionThread)
+{
+#if WITH_LORE
+	const lore_scope_rename_args_t NativeArgs = Args;
+
+	return Private::RunAsync(Globals,
+		[&NativeArgs](const lore_global_args_t* NativeGlobals, lore_event_callback_config_t Config)
+		{
+			lore_scope_rename_async(NativeGlobals, &NativeArgs, Config);
 		},
 		MoveTemp(Callback),
 		CompletionThread);

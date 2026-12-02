@@ -46,7 +46,6 @@ namespace LoreContractTestHelpers
 	const TCHAR* const TagRevisionInfoDelta = TEXT("revision_info_delta");
 	const TCHAR* const TagMetadata = TEXT("metadata");
 	const TCHAR* const TagBranchInfo = TEXT("branch_info");
-	const TCHAR* const TagError = TEXT("error");
 
 	TSharedPtr<FJsonObject> ParseObject(const FString& InText)
 	{
@@ -218,12 +217,6 @@ namespace LoreContractTestHelpers
 				Data.creator = String(TEXT("creator"));
 				Data.created = Number(TEXT("created"));
 				Data.archived = Flag(TEXT("archived"));
-			}
-			else if (Tag == TagError)
-			{
-				Event.tag = LORE_EVENT_ERROR;
-				Event.error.error_type = static_cast<uint32_t>(Number(TEXT("error_type")));
-				Event.error.error_inner = String(TEXT("error_inner"));
 			}
 			else
 			{
@@ -485,12 +478,6 @@ namespace LoreContractTestHelpers
 				Out->SetStringField(TEXT("creator"), Branch.GetCreator().IsEmpty() ? FString() : FString(TEXT("recorded-user")));
 				SetNumber(*Out, TEXT("created"), Branch.GetCreated());
 				Out->SetBoolField(TEXT("archived"), Branch.IsArchived());
-			}
-			else if (FLoreErrorEventDataView Error = InEvent.AsError())
-			{
-				Out->SetStringField(TEXT("tag"), TagError);
-				SetNumber(*Out, TEXT("error_type"), Error.GetErrorType());
-				SetString(*Out, TEXT("error_inner"), Error.GetErrorInner());
 			}
 			else
 			{

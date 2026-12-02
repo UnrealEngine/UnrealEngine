@@ -842,6 +842,23 @@ bool FLoreIdTest::RunTest(const FString& Parameters)
 		FLoreBranchId(TConstArrayView<uint8>(NativeBranchId.data, FLoreBranchId::NumBytes)).ToString(),
 		ExpectedContextHex);
 
+	// lore_scope_id_t is a typedef of lore_context_t too, so FLoreScopeId names the same type rather
+	// than a second one, and converts straight back into a native scope id.
+	static_assert(std::is_same_v<FLoreScopeId, FLoreContext>,
+		"lore_scope_id_t is a typedef of lore_context_t, so FLoreScopeId must alias FLoreContext.");
+	static_assert(FLoreScopeId::NumBytes == static_cast<int32>(sizeof(lore_scope_id_t)),
+		"A scope id is the full 16-byte context.");
+
+	lore_scope_id_t NativeScopeId{};
+	FMemory::Memcpy(NativeScopeId.data, ContextBytes, sizeof(ContextBytes));
+	const FLoreScopeId ScopeId(TConstArrayView<uint8>(NativeScopeId.data, FLoreScopeId::NumBytes));
+	TestEqual(TEXT("A scope id renders through the context instantiation"), ScopeId.ToString(), ExpectedContextHex);
+
+	const lore_scope_id_t RoundTrippedScopeId = ScopeId;
+	TestEqual(TEXT("Converting a scope id back to the native type preserves the bytes"),
+		FMemory::Memcmp(RoundTrippedScopeId.data, NativeScopeId.data, sizeof(NativeScopeId.data)), 0);
+	TestTrue(TEXT("A default scope id is zero, the value that names no scope"), FLoreScopeId().IsZero());
+
 	// Equality compares every byte.
 	lore_hash_t NativeHashLastByteDiffers = NativeHash;
 	NativeHashLastByteDiffers.data[FLoreHash::NumBytes - 1] ^= 0xff;

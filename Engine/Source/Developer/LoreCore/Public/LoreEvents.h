@@ -59,33 +59,8 @@ private:
 };
 
 /**
- * A borrowed, read-only view over the payload of one LORE_EVENT_ERROR event.
- */
-class FLoreErrorEventDataView
-{
-public:
-	constexpr FLoreErrorEventDataView() = default;
-
-	constexpr explicit FLoreErrorEventDataView(const lore_error_event_data_t& InPayload)
-		: Payload(&InPayload)
-	{
-	}
-
-	constexpr explicit operator bool() const { return Payload != nullptr; }
-
-	uint32 GetErrorType() const { return Payload ? Payload->error_type : 0u; }
-
-	FLoreStringView GetErrorInner() const
-	{
-		return Payload ? FLoreStringView(Payload->error_inner) : FLoreStringView();
-	}
-
-private:
-	const lore_error_event_data_t* Payload = nullptr;
-};
-
-/**
- * A borrowed, read-only view over the payload of one LORE_EVENT_COMPLETE event.
+ * A borrowed, read-only view over the payload of one LORE_EVENT_COMPLETE event: the operation's
+ * status, and on failure the error's code, message and trace.
  */
 class FLoreCompleteEventDataView
 {
@@ -100,7 +75,7 @@ public:
 	constexpr explicit operator bool() const { return Payload != nullptr; }
 
 	/**
-	 * The operation's completion status: zero on success, non-zero on failure.
+	 * The operation's completion status: zero on success, or the failure's lore_error_code_t value.
 	 *
 	 * A falsy view answers MAX_int32 rather than 0, because 0 is the success status and would
 	 * read as a verdict this view is in no position to give.
@@ -5905,7 +5880,10 @@ public:
 
 	bool IsConflict() const { return Payload && Payload->flag_conflict != 0; }
 
-	/** File mode bits. */
+	/**
+	 * File mode bits 0 to 12, the caller's, of which Lore reads bit 0 as the executable bit. Bits 13
+	 * to 15, which Lore reserves, read as zero.
+	 */
 	uint16 GetMode() const { return Payload ? Payload->mode : 0u; }
 
 	/** Size in the repository, in bytes. */
@@ -8084,7 +8062,10 @@ public:
 			: FLoreHash();
 	}
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8129,7 +8110,10 @@ public:
 	/** The change staged on the node, as a LoreNodeStagedAction. */
 	uint32 GetStagedAction() const { return Payload ? Payload->staged_action : 0u; }
 
-	/** The file mode bits. */
+	/**
+	 * The node's mode, bits 0 to 12, the caller's, of which Lore reads bit 0 as the executable bit.
+	 * Bits 13 to 15, which Lore reserves, read as zero.
+	 */
 	uint16 GetMode() const { return Payload ? Payload->mode : 0u; }
 
 	uint64 GetSize() const { return Payload ? Payload->size : 0ull; }
@@ -8199,7 +8183,10 @@ public:
 	/** The change staged on the node, as a LoreNodeStagedAction. */
 	uint32 GetStagedAction() const { return Payload ? Payload->staged_action : 0u; }
 
-	/** The file mode bits. */
+	/**
+	 * The node's mode, bits 0 to 12, the caller's, of which Lore reads bit 0 as the executable bit.
+	 * Bits 13 to 15, which Lore reserves, read as zero.
+	 */
 	uint16 GetMode() const { return Payload ? Payload->mode : 0u; }
 
 	uint64 GetSize() const { return Payload ? Payload->size : 0ull; }
@@ -8218,7 +8205,10 @@ public:
 			: FLoreContext();
 	}
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8300,7 +8290,10 @@ public:
 	/** The newly-added node. The invalid-node sentinel on failure, since nothing was created. */
 	uint32 GetNodeId() const { return Payload ? Payload->node_id : 0u; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8333,7 +8326,10 @@ public:
 	/** How many nodes the entry's subtree removed. Zero on failure, since nothing was removed. */
 	uint64 GetNodeCount() const { return Payload ? Payload->node_count : 0ull; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8366,7 +8362,10 @@ public:
 	/** The rewritten node. The invalid-node sentinel on failure, since nothing was rewritten. */
 	uint32 GetNodeId() const { return Payload ? Payload->node_id : 0u; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8399,7 +8398,10 @@ public:
 	/** The moved node. */
 	uint32 GetNodeId() const { return Payload ? Payload->node_id : 0u; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8430,7 +8432,10 @@ public:
 	/** Correlation id of the entry this reports, not of the call. */
 	uint64 GetEntryId() const { return Payload ? Payload->entry_id : 0ull; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: the code of the failure that ended it, while COMPLETE reports the verb's own
+	 * code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8628,7 +8633,10 @@ public:
 			: FLoreHash();
 	}
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: on a failure of the State, any code of the State's error set, while COMPLETE
+	 * reports the verb's own code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -8698,7 +8706,10 @@ public:
 
 	uint32 GetMetadataKeyCount() const { return Payload ? Payload->metadata_key_count : 0u; }
 
-	/** The outcome of the call. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code. */
+	/**
+	 * The outcome: the code of the failure that ended it, while COMPLETE reports the verb's own
+	 * code. A falsy view answers LORE_ERROR_CODE_INTERNAL, never the success code.
+	 */
 	lore_error_code_t GetErrorCode() const
 	{
 		return Payload ? Payload->error_code : LORE_ERROR_CODE_INTERNAL;
@@ -10410,6 +10421,105 @@ private:
 };
 
 /**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_SCOPE_CREATE, LORE_EVENT_SCOPE_INFO,
+ * LORE_EVENT_SCOPE_RENAME or LORE_EVENT_SCOPE_ARCHIVE event: one scope of the repository. The four
+ * events share the payload type, and FLoreEventView hands it out through the accessor for each.
+ */
+class FLoreScopeEventDataView
+{
+public:
+	constexpr FLoreScopeEventDataView() = default;
+
+	constexpr explicit FLoreScopeEventDataView(const lore_scope_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreScopeId GetId() const
+	{
+		return Payload
+			? FLoreScopeId(TConstArrayView<uint8>(Payload->id.data, FLoreScopeId::NumBytes))
+			: FLoreScopeId();
+	}
+
+	/** The scope's name, empty for an archived scope. */
+	FLoreStringView GetName() const
+	{
+		return Payload ? FLoreStringView(Payload->name) : FLoreStringView();
+	}
+
+	/** The identifier of the user who created the scope, empty for the default scope and in a dry run. */
+	FLoreStringView GetCreator() const
+	{
+		return Payload ? FLoreStringView(Payload->creator) : FLoreStringView();
+	}
+
+	/**
+	 * The scope's creation time, in milliseconds since the Unix epoch, zero for the default scope and
+	 * in a dry run.
+	 */
+	uint64 GetCreated() const { return Payload ? Payload->created : 0ull; }
+
+	/** Whether the scope has been archived. */
+	bool IsArchived() const { return Payload && Payload->archived != 0; }
+
+private:
+	const lore_scope_event_data_t* Payload = nullptr;
+};
+
+/**
+ * A borrowed, read-only view over the payload of one LORE_EVENT_BRANCH_SCOPE event: the scope of a
+ * branch, which a branch create and a branch info report.
+ */
+class FLoreBranchScopeEventDataView
+{
+public:
+	constexpr FLoreBranchScopeEventDataView() = default;
+
+	constexpr explicit FLoreBranchScopeEventDataView(const lore_branch_scope_event_data_t& InPayload)
+		: Payload(&InPayload)
+	{
+	}
+
+	constexpr explicit operator bool() const { return Payload != nullptr; }
+
+	FLoreBranchId GetBranch() const
+	{
+		return Payload
+			? FLoreBranchId(TConstArrayView<uint8>(Payload->branch.data, FLoreBranchId::NumBytes))
+			: FLoreBranchId();
+	}
+
+	/** The identifier of the branch's scope. */
+	FLoreScopeId GetScope() const
+	{
+		return Payload
+			? FLoreScopeId(TConstArrayView<uint8>(Payload->scope.data, FLoreScopeId::NumBytes))
+			: FLoreScopeId();
+	}
+
+	/**
+	 * The scope's name: `default` for the default scope, and otherwise the name the remote answered,
+	 * empty where the name is unknown, as offline, or the scope is archived.
+	 */
+	FLoreStringView GetName() const
+	{
+		return Payload ? FLoreStringView(Payload->name) : FLoreStringView();
+	}
+
+	/**
+	 * Whether the branch isn't on the remote yet and the scope is the one it inherits from its parent
+	 * branch.
+	 */
+	bool IsInherited() const { return Payload && Payload->inherited != 0; }
+
+private:
+	const lore_branch_scope_event_data_t* Payload = nullptr;
+};
+
+/**
  * A borrowed, read-only view over one Lore event.
  *
  * Lifetime: a view is valid for exactly one handler invocation.
@@ -10438,11 +10548,6 @@ public:
 	FLoreLogEventDataView AsLog() const
 	{
 		return GetTag() == LORE_EVENT_LOG ? FLoreLogEventDataView(Event->log) : FLoreLogEventDataView();
-	}
-
-	FLoreErrorEventDataView AsError() const
-	{
-		return GetTag() == LORE_EVENT_ERROR ? FLoreErrorEventDataView(Event->error) : FLoreErrorEventDataView();
 	}
 
 	FLoreCompleteEventDataView AsComplete() const
@@ -12221,6 +12326,41 @@ public:
 		return GetTag() == LORE_EVENT_REVISION_GRAPH_BRANCH_PUSHED
 			? FLoreRevisionGraphBranchPushedEventDataView(Event->revision_graph_branch_pushed)
 			: FLoreRevisionGraphBranchPushedEventDataView();
+	}
+
+	FLoreScopeEventDataView AsScopeCreate() const
+	{
+		return GetTag() == LORE_EVENT_SCOPE_CREATE
+			? FLoreScopeEventDataView(Event->scope_create)
+			: FLoreScopeEventDataView();
+	}
+
+	FLoreScopeEventDataView AsScopeInfo() const
+	{
+		return GetTag() == LORE_EVENT_SCOPE_INFO
+			? FLoreScopeEventDataView(Event->scope_info)
+			: FLoreScopeEventDataView();
+	}
+
+	FLoreScopeEventDataView AsScopeRename() const
+	{
+		return GetTag() == LORE_EVENT_SCOPE_RENAME
+			? FLoreScopeEventDataView(Event->scope_rename)
+			: FLoreScopeEventDataView();
+	}
+
+	FLoreScopeEventDataView AsScopeArchive() const
+	{
+		return GetTag() == LORE_EVENT_SCOPE_ARCHIVE
+			? FLoreScopeEventDataView(Event->scope_archive)
+			: FLoreScopeEventDataView();
+	}
+
+	FLoreBranchScopeEventDataView AsBranchScope() const
+	{
+		return GetTag() == LORE_EVENT_BRANCH_SCOPE
+			? FLoreBranchScopeEventDataView(Event->branch_scope)
+			: FLoreBranchScopeEventDataView();
 	}
 
 private:

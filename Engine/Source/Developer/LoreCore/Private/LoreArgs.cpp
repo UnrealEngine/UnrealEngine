@@ -209,6 +209,13 @@ FLoreBranchCreateArgs& FLoreBranchCreateArgs::SetId(FStringView InId) &
 	return *this;
 }
 
+FLoreBranchCreateArgs& FLoreBranchCreateArgs::SetScope(FStringView InScope) &
+{
+	Scope = FLoreString(InScope);
+
+	return *this;
+}
+
 FLoreBranchCreateArgs::operator lore_branch_create_args_t() const&
 {
 	lore_branch_create_args_t OutArgs{};
@@ -216,6 +223,7 @@ FLoreBranchCreateArgs::operator lore_branch_create_args_t() const&
 	OutArgs.branch = Branch;
 	OutArgs.category = Category;
 	OutArgs.id = Id;
+	OutArgs.scope = Scope;
 
 	return OutArgs;
 }
@@ -864,7 +872,7 @@ FLoreFileDirtyArgs& FLoreFileDirtyArgs::SetPaths(TConstArrayView<FString> InPath
 
 FLoreFileDirtyArgs::operator lore_file_dirty_args_t() const&
 {
-	lore_file_dirty_args_t OutArgs{};
+	lore_file_dirty_args_t OutArgs = Args;
 
 	OutArgs.paths = Paths;
 
@@ -1965,6 +1973,30 @@ FLoreRepositoryMetadataSetArgs::operator lore_repository_metadata_set_args_t() c
 	return OutArgs;
 }
 
+FLoreRepositoryRenameArgs& FLoreRepositoryRenameArgs::SetRepositoryUrl(FStringView InRepositoryUrl) &
+{
+	RepositoryUrl = FLoreString(InRepositoryUrl);
+
+	return *this;
+}
+
+FLoreRepositoryRenameArgs& FLoreRepositoryRenameArgs::SetName(FStringView InName) &
+{
+	Name = FLoreString(InName);
+
+	return *this;
+}
+
+FLoreRepositoryRenameArgs::operator lore_repository_rename_args_t() const&
+{
+	lore_repository_rename_args_t OutArgs{};
+
+	OutArgs.repository_url = RepositoryUrl;
+	OutArgs.name = Name;
+
+	return OutArgs;
+}
+
 FLoreRepositoryStatusArgs& FLoreRepositoryStatusArgs::SetPaths(TConstArrayView<FString> InPaths) &
 {
 	Paths = FLoreStringArray(InPaths);
@@ -2788,6 +2820,86 @@ FLoreRevisionTreeMetadataClearArgs::operator lore_revision_tree_metadata_clear_a
 FLoreRevisionTreeCommitArgs::operator lore_revision_tree_commit_args_t() const&
 {
 	return Args;
+}
+
+FLoreScopeArchiveArgs& FLoreScopeArchiveArgs::SetId(FStringView InId) &
+{
+	Id = FLoreString(InId);
+
+	return *this;
+}
+
+FLoreScopeArchiveArgs::operator lore_scope_archive_args_t() const&
+{
+	lore_scope_archive_args_t OutArgs{};
+
+	OutArgs.id = Id;
+
+	return OutArgs;
+}
+
+FLoreScopeCreateArgs& FLoreScopeCreateArgs::SetName(FStringView InName) &
+{
+	Name = FLoreString(InName);
+
+	return *this;
+}
+
+FLoreScopeCreateArgs& FLoreScopeCreateArgs::SetId(FStringView InId) &
+{
+	Id = FLoreString(InId);
+
+	return *this;
+}
+
+FLoreScopeCreateArgs::operator lore_scope_create_args_t() const&
+{
+	lore_scope_create_args_t OutArgs{};
+
+	OutArgs.name = Name;
+	OutArgs.id = Id;
+
+	return OutArgs;
+}
+
+FLoreScopeInfoArgs& FLoreScopeInfoArgs::SetScope(FStringView InScope) &
+{
+	Scope = FLoreString(InScope);
+
+	return *this;
+}
+
+FLoreScopeInfoArgs::operator lore_scope_info_args_t() const&
+{
+	lore_scope_info_args_t OutArgs{};
+
+	OutArgs.scope = Scope;
+
+	return OutArgs;
+}
+
+FLoreScopeRenameArgs& FLoreScopeRenameArgs::SetId(FStringView InId) &
+{
+	Id = FLoreString(InId);
+
+	return *this;
+}
+
+FLoreScopeRenameArgs& FLoreScopeRenameArgs::SetName(FStringView InName) &
+{
+	Name = FLoreString(InName);
+
+	return *this;
+}
+
+FLoreScopeRenameArgs::operator lore_scope_rename_args_t() const&
+{
+	lore_scope_rename_args_t OutArgs{};
+
+	OutArgs.id = Id;
+	OutArgs.name = Name;
+
+	return OutArgs;
 }
 
 FLoreServiceSetExecutableArgs& FLoreServiceSetExecutableArgs::SetExecutable(FStringView InExecutable) &
