@@ -11,9 +11,9 @@
 #include "Containers/SparseArray.h"
 #include "SceneExtensions.h"
 #include "SceneUniformBuffer.h"
+#include "LocalFogVolumeSceneProxy.h"
 #include "StateStream/StateStreamTypes.h"
 
-class FLocalFogVolumeSceneProxy;
 class FScene;
 class FViewInfo;
 struct FMinimalSceneTextures;
@@ -33,22 +33,20 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene) { return true; }
 
-	virtual ~FLocalFogVolumeSceneExtension() override;
-
 	//~ Begin ISceneExtension interface
 	virtual void InitExtension(FScene& InScene) override;
 	//~ End ISceneExtension interface
 
-	/** Applies the local fog volume state stream's adds, removals and transform updates. Called by FScene::Update. */
+	/** Applies the local fog volume state stream's adds, removals, parameter and transform updates. Called by FScene::Update. */
 	void UpdateSceneLocalFogVolumes();
 
 	/** Render thread. */
 	bool HasAnyLocalFogVolume() const { return LocalFogVolumes.Num() > 0; }
-	const TSparseArray<FLocalFogVolumeSceneProxy*>& GetLocalFogVolumes() const { return LocalFogVolumes; }
+	const TSparseArray<FLocalFogVolumeSceneProxy>& GetLocalFogVolumes() const { return LocalFogVolumes; }
 
 private:
 	/** Indexed by the scene data id bound to the entity. */
-	TSparseArray<FLocalFogVolumeSceneProxy*> LocalFogVolumes;
+	TSparseArray<FLocalFogVolumeSceneProxy> LocalFogVolumes;
 };
 
 

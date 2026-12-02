@@ -3,10 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Math/Color.h"
 #include "Math/Transform.h"
 #include "StateStreamGameInterface.h"
-
-class FLocalFogVolumeSceneProxy;
 
 /** The local fog volume state stream: its entity and the components ULocalFogVolumeComponent publishes on it. */
 namespace UE::StateStream::LocalFogVolume
@@ -17,14 +16,27 @@ namespace UE::StateStream::LocalFogVolume
 		DECLARE_ENTITY_REGISTERED_NAME(LocalFogVolumeEntity);
 	};
 
-	/** The proxy the component built; the scene owns it once the renderer consumes the entity. */
-	struct FProxyComponent
+	/** ULocalFogVolumeComponent's settings. */
+	struct FParametersComponent
 	{
-		FLocalFogVolumeSceneProxy* SceneProxy = nullptr;
+		float RadialFogExtinction = 0.0f;
+		float HeightFogExtinction = 0.0f;
+		float HeightFogFalloff = 0.0f;
+		float HeightFogOffset = 0.0f;
+		float FogPhaseG = 0.0f;
+		float FogStartDistance = 0.0f;
+		FLinearColor FogAlbedo = FLinearColor::White;
+		FLinearColor FogEmissive = FLinearColor::Black;
+		/** ULocalFogVolumeComponent::FogSortPriority, in [-127, 127]. */
+		int32 FogSortPriority = 0;
+
+		DECLARE_COMPONENT_INTERPOLATED_MEMBERS(RadialFogExtinction, HeightFogExtinction, HeightFogFalloff, HeightFogOffset, FogPhaseG, FogStartDistance, FogAlbedo, FogEmissive);
 	};
 
 	struct FTransformComponent
 	{
 		FTransform Transform;
+
+		DECLARE_COMPONENT_INTERPOLATED_MEMBERS(Transform);
 	};
 }

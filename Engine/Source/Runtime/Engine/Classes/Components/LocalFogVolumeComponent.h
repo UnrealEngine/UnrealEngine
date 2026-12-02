@@ -8,8 +8,6 @@
 #include "StateStream/LocalFogVolumeStateStream.h"
 #include "LocalFogVolumeComponent.generated.h"
 
-class FLocalFogVolumeSceneProxy;
-
 UCLASS(ClassGroup = Rendering, collapsecategories, hidecategories = (Object, Mobility, Activation, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), MinimalAPI)
 class ULocalFogVolumeComponent : public USceneComponent
 {
@@ -84,22 +82,20 @@ public:
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
-	/** Callback to create the rendering thread mirror. */
-	ENGINE_API FLocalFogVolumeSceneProxy* CreateSceneProxy();
-
 protected:
 	//~ Begin UActorComponent Interface.
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	virtual void SendRenderTransform_Concurrent() override;
+	virtual void SendRenderDynamicData_Concurrent() override;
 	virtual void DestroyRenderState_Concurrent() override;
 	//~ End UActorComponent Interface.
 
 	void SendRenderTransformCommand();
+	void SendRenderParameters();
 
 private:
 
-	/** An entity exists on StateStreamHandle. The renderer owns its proxy. */
-	bool bHasSceneProxy = false;
+	UE::StateStream::LocalFogVolume::FParametersComponent GetStateStreamParameters() const;
 
 	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::LocalFogVolume::FEntity)
 };

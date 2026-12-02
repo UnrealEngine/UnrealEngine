@@ -293,15 +293,8 @@ IMPLEMENT_SCENE_EXTENSION(FLocalFogVolumeSceneExtension);
 
 using FLocalFogVolumeEntity = UE::StateStream::LocalFogVolume::FEntity;
 using FLocalFogVolumeContext = UE::StateStream::TRenderConsumerContext<FLocalFogVolumeEntity>;
-
-FLocalFogVolumeSceneExtension::~FLocalFogVolumeSceneExtension()
-{
-	// Entities the scene's last update did not see deleted: the scene owns their proxies.
-	for (FLocalFogVolumeSceneProxy* Proxy : LocalFogVolumes)
-	{
-		delete Proxy;
-	}
-}
+using FLocalFogVolumeParameters = UE::StateStream::LocalFogVolume::FParametersComponent;
+using FLocalFogVolumeTransform = UE::StateStream::LocalFogVolume::FTransformComponent;
 
 void FLocalFogVolumeSceneExtension::InitExtension(FScene& InScene)
 {
@@ -322,12 +315,11 @@ void FLocalFogVolumeSceneExtension::UpdateSceneLocalFogVolumes()
 	Consumer->ForeachDeletedEntities([this, Consumer](const FLocalFogVolumeEntity&, const FLocalFogVolumeContext& Context)
 	{
 		const int32 Id = Context.SceneDataId;
-		// Never added (created and deleted within one window): the created walk below deletes its proxy.
+		// Never added (created and deleted within one window).
 		if (Id == INDEX_NONE)
 		{
 			return;
 		}
-		delete LocalFogVolumes[Id];
 		LocalFogVolumes.RemoveAt(Id);
 		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
 		Consumer->RemoveRenderData<FLocalFogVolumeEntity>(Context.EntityIndex);
@@ -336,23 +328,29 @@ void FLocalFogVolumeSceneExtension::UpdateSceneLocalFogVolumes()
 	// Created walks only report unbound entities, so each volume is added once.
 	Consumer->ForeachCreatedEntities([this, Consumer](const FLocalFogVolumeEntity&, const FLocalFogVolumeContext& Context)
 	{
-		UE::StateStream::LocalFogVolume::FProxyComponent ProxyComponent;
-		if (!Consumer->ExtractComponentData<FLocalFogVolumeEntity>(Context.EntityIndex, ProxyComponent) || !ProxyComponent.SceneProxy)
-		{
-			return;
-		}
 		if (Context.bIsDeleted)
 		{
-			delete ProxyComponent.SceneProxy;
 			return;
 		}
-		Consumer->AddRenderData<FLocalFogVolumeEntity>(Context.EntityIndex, LocalFogVolumes.Add(ProxyComponent.SceneProxy));
+		FLocalFogVolumeParameters Parameters;
+		FLocalFogVolumeTransform Transform;
+		const bool bHasParameters = Consumer->ExtractComponentData<FLocalFogVolumeEntity>(Context.EntityIndex, Parameters);
+		const bool bHasTransform = Consumer->ExtractComponentData<FLocalFogVolumeEntity>(Context.EntityIndex, Transform);
+		if (!ensureMsgf(bHasParameters && bHasTransform, TEXT("A local fog volume entity was created without its parameters or transform")))
+		{
+			return;
+		}
+		Consumer->AddRenderData<FLocalFogVolumeEntity>(Context.EntityIndex, LocalFogVolumes.Emplace(Parameters, Transform.Transform));
 	});
 
-	// Dirty walks only report bound entities.
-	Consumer->ForeachDirtyComponents([this](const UE::StateStream::LocalFogVolume::FTransformComponent& ComponentData, const FLocalFogVolumeContext& Context)
+	// Dirty walks only report bound entities, with the values interpolated for this frame.
+	Consumer->ForeachDirtyComponents([this](const FLocalFogVolumeParameters& ComponentData, const FLocalFogVolumeContext& Context)
 	{
-		LocalFogVolumes[Context.SceneDataId]->UpdateComponentTransform(ComponentData.Transform);
+		LocalFogVolumes[Context.SceneDataId].SetParameters(ComponentData);
+	});
+	Consumer->ForeachDirtyComponents([this](const FLocalFogVolumeTransform& ComponentData, const FLocalFogVolumeContext& Context)
+	{
+		LocalFogVolumes[Context.SceneDataId].SetTransform(ComponentData.Transform);
 	});
 }
 
@@ -429,7 +427,7 @@ static void LocalFogVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& Gra
 // This is view data because the transform is expressed in translated world space
 void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& Out)
 {
-	const TSparseArray<FLocalFogVolumeSceneProxy*>& LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
+	const TSparseArray<FLocalFogVolumeSceneProxy>& LocalFogVolumes = Scene->GetExtension<FLocalFogVolumeSceneExtension>().GetLocalFogVolumes();
 	check(LocalFogVolumes.Num() > 0); // We should not get there if there is not any local fog volume.
 
 	// No culling as of today
@@ -439,9 +437,9 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 	Out.LocalFogVolumeCenterPos = (FVector*)GraphBuilder.Alloc(sizeof(FVector) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeStartDistanceAndUniformScale = (FVector2f*)GraphBuilder.Alloc(sizeof(FVector2f) * Out.LocalFogVolumeInstanceCount, 16);
 	Out.LocalFogVolumeSortKeys.SetNumUninitialized(Out.LocalFogVolumeInstanceCount);
-	for (FLocalFogVolumeSceneProxy* LHF : LocalFogVolumes)
+	for (const FLocalFogVolumeSceneProxy& LHF : LocalFogVolumes)
 	{
-		if (LHF->RadialFogExtinction <= 0.0f && LHF->HeightFogExtinction <= 0.0f)
+		if ((LHF.RadialFogExtinction <= 0.0f && LHF.HeightFogExtinction <= 0.0f) || !(LHF.FogUniformScale > 0.0f))
 		{
 			continue; // this volume will never be visible
 		}
@@ -451,15 +449,15 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		// Falloff needs to be made safe in order to avoid artifact when the camera is looking toward the horizon at the level of the offset.
 		const float SafeFalloffThreshold = 1.0f;
 		const float FalloffScaleUI = 0.01f;
-		const float SafeFallOff = FMath::Max(LHF->HeightFogFalloff, SafeFalloffThreshold) * FalloffScaleUI;
+		const float SafeFallOff = FMath::Max(LHF.HeightFogFalloff, SafeFalloffThreshold) * FalloffScaleUI;
 
-		FTransform RotationScaleMatrix = LHF->FogTransform;
+		FTransform RotationScaleMatrix = LHF.FogTransform;
 		RotationScaleMatrix.SetTranslation(FVector::ZeroVector);
 		FMatrix44f InvTransform = FMatrix44f(RotationScaleMatrix.ToMatrixWithScale().Inverse());
 
 		FVector3f XVec(InvTransform.M[0][0], InvTransform.M[0][1], InvTransform.M[0][2]);
 		FVector3f YVec(InvTransform.M[1][0], InvTransform.M[1][1], InvTransform.M[1][2]);
-		FVector3f TranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + LHF->FogTransform.GetTranslation());
+		FVector3f TranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + LHF.FogTransform.GetTranslation());
 
 		// Normalization requires small tolerance for large volumes.
 		const float NormalizeTolerance = 1.e-32f;
@@ -473,7 +471,7 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		};
 
 		// Rows of the inverse rotation, scaled to the unit sphere space.
-		const float UniformScaleInv = 1.0f / LHF->FogUniformScale;
+		const float UniformScaleInv = 1.0f / LHF.FogUniformScale;
 		const FVector3f ZVec = FVector3f::CrossProduct(XVec, YVec);
 		const FVector3f XVecU = XVec * UniformScaleInv;
 		const FVector3f YVecU = YVec * UniformScaleInv;
@@ -483,12 +481,12 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		LocalFogVolumeGPUInstanceDataIt->Data0[0] = AsUint32(TranslatedWorldPosition.X);
 		LocalFogVolumeGPUInstanceDataIt->Data0[1] = AsUint32(TranslatedWorldPosition.Y);
 		LocalFogVolumeGPUInstanceDataIt->Data0[2] = AsUint32(TranslatedWorldPosition.Z);
-		LocalFogVolumeGPUInstanceDataIt->Data0[3] = AsUint32(LHF->FogUniformScale);
+		LocalFogVolumeGPUInstanceDataIt->Data0[3] = AsUint32(LHF.FogUniformScale);
 
 		LocalFogVolumeGPUInstanceDataIt->Data1[0] = AsUint32(XVecU.X);
 		LocalFogVolumeGPUInstanceDataIt->Data1[1] = AsUint32(XVecU.Y);
 		LocalFogVolumeGPUInstanceDataIt->Data1[2] = AsUint32(XVecU.Z);
-		LocalFogVolumeGPUInstanceDataIt->Data1[3] = AsUint32(LHF->FogStartDistance);
+		LocalFogVolumeGPUInstanceDataIt->Data1[3] = AsUint32(LHF.FogStartDistance);
 
 		LocalFogVolumeGPUInstanceDataIt->Data2[0] = AsUint32(YVecU.X);
 		LocalFogVolumeGPUInstanceDataIt->Data2[1] = AsUint32(YVecU.Y);
@@ -498,32 +496,32 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 		LocalFogVolumeGPUInstanceDataIt->Data3[0] = AsUint32(ZVecU.X);
 		LocalFogVolumeGPUInstanceDataIt->Data3[1] = AsUint32(ZVecU.Y);
 		LocalFogVolumeGPUInstanceDataIt->Data3[2] = AsUint32(ZVecU.Z);
-		LocalFogVolumeGPUInstanceDataIt->Data3[3] = AsUint32(LHF->HeightFogOffset);
+		LocalFogVolumeGPUInstanceDataIt->Data3[3] = AsUint32(LHF.HeightFogOffset);
 
 		// Positive extinctions and emissive, albedo in [0, 1]. Phase G stays below 1 (the property's ClampMax, which Blueprint setters bypass) since Henyey-Greenstein is singular at 1.
-		LocalFogVolumeGPUInstanceDataIt->Data4[0] = AsUint32(FMath::Max(LHF->RadialFogExtinction, 0.0f));
-		LocalFogVolumeGPUInstanceDataIt->Data4[1] = AsUint32(FMath::Max(LHF->HeightFogExtinction, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data4[0] = AsUint32(FMath::Max(LHF.RadialFogExtinction, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data4[1] = AsUint32(FMath::Max(LHF.HeightFogExtinction, 0.0f));
 		LocalFogVolumeGPUInstanceDataIt->Data4[2] = AsUint32(SafeFallOff);
-		LocalFogVolumeGPUInstanceDataIt->Data4[3] = AsUint32(FMath::Clamp(LHF->FogPhaseG, 0.0f, 0.999f));
+		LocalFogVolumeGPUInstanceDataIt->Data4[3] = AsUint32(FMath::Clamp(LHF.FogPhaseG, 0.0f, 0.999f));
 
-		LocalFogVolumeGPUInstanceDataIt->Data5[0] = AsUint32(FMath::Max(LHF->FogEmissive.R, 0.0f));
-		LocalFogVolumeGPUInstanceDataIt->Data5[1] = AsUint32(FMath::Max(LHF->FogEmissive.G, 0.0f));
-		LocalFogVolumeGPUInstanceDataIt->Data5[2] = AsUint32(FMath::Max(LHF->FogEmissive.B, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[0] = AsUint32(FMath::Max(LHF.FogEmissive.R, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[1] = AsUint32(FMath::Max(LHF.FogEmissive.G, 0.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data5[2] = AsUint32(FMath::Max(LHF.FogEmissive.B, 0.0f));
 		LocalFogVolumeGPUInstanceDataIt->Data5[3] = 0;
 
-		LocalFogVolumeGPUInstanceDataIt->Data6[0] = AsUint32(FMath::Clamp(LHF->FogAlbedo.R, 0.0f, 1.0f));
-		LocalFogVolumeGPUInstanceDataIt->Data6[1] = AsUint32(FMath::Clamp(LHF->FogAlbedo.G, 0.0f, 1.0f));
-		LocalFogVolumeGPUInstanceDataIt->Data6[2] = AsUint32(FMath::Clamp(LHF->FogAlbedo.B, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[0] = AsUint32(FMath::Clamp(LHF.FogAlbedo.R, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[1] = AsUint32(FMath::Clamp(LHF.FogAlbedo.G, 0.0f, 1.0f));
+		LocalFogVolumeGPUInstanceDataIt->Data6[2] = AsUint32(FMath::Clamp(LHF.FogAlbedo.B, 0.0f, 1.0f));
 		LocalFogVolumeGPUInstanceDataIt->Data6[3] = 0;
 
 		// Register the sorting data
-		Out.LocalFogVolumeCenterPos[Out.LocalFogVolumeInstanceCountFinal]					= LHF->FogTransform.GetTranslation();
-		Out.LocalFogVolumeStartDistanceAndUniformScale[Out.LocalFogVolumeInstanceCountFinal]= FVector2f(LHF->FogStartDistance, LHF->FogUniformScale);
+		Out.LocalFogVolumeCenterPos[Out.LocalFogVolumeInstanceCountFinal]					= LHF.FogTransform.GetTranslation();
+		Out.LocalFogVolumeStartDistanceAndUniformScale[Out.LocalFogVolumeInstanceCountFinal]= FVector2f(LHF.FogStartDistance, LHF.FogUniformScale);
 
 		FLocalFogVolumeSortKey* LocalFogVolumeSortKeysIt= &Out.LocalFogVolumeSortKeys[Out.LocalFogVolumeInstanceCountFinal];
 		LocalFogVolumeSortKeysIt->FogVolume.Index		= Out.LocalFogVolumeInstanceCountFinal;
 		LocalFogVolumeSortKeysIt->FogVolume.Distance	= 0;	// Filled up right before sorting according to a view
-		LocalFogVolumeSortKeysIt->FogVolume.Priority	= LHF->FogSortPriority;
+		LocalFogVolumeSortKeysIt->FogVolume.Priority	= LHF.FogSortPriority;
 
 		Out.LocalFogVolumeInstanceCountFinal++;
 	}

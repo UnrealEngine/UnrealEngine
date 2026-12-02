@@ -2,7 +2,6 @@
 
 #include "Components/LocalFogVolumeComponent.h"
 #include "Engine/LocalFogVolume.h"
-#include "LocalFogVolumeSceneProxy.h"
 #include "Components/ArrowComponent.h"
 #include "Components/DrawSphereComponent.h"
 #include "Components/BillboardComponent.h"
@@ -29,9 +28,37 @@ ULocalFogVolumeComponent::~ULocalFogVolumeComponent()
 
 void ULocalFogVolumeComponent::SendRenderTransformCommand()
 {
-	if (bHasSceneProxy)
+	if (StateStreamHandle.IsHandleValid())
 	{
-		StateStreamHandle.SetComponentData(UE::StateStream::LocalFogVolume::FTransformComponent{ GetComponentTransform() });
+		// The volume is a sphere of the largest axis: blending that, not signed axes, keeps its radius between the ticks' radii.
+		FTransform Transform = GetComponentTransform();
+		Transform.SetScale3D(FVector(Transform.GetMaximumAxisScale()));
+		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
+		StateStreamHandle.SetComponentData(UE::StateStream::LocalFogVolume::FTransformComponent{ Transform });
+	}
+}
+
+UE::StateStream::LocalFogVolume::FParametersComponent ULocalFogVolumeComponent::GetStateStreamParameters() const
+{
+	UE::StateStream::LocalFogVolume::FParametersComponent Parameters;
+	Parameters.RadialFogExtinction = RadialFogExtinction;
+	Parameters.HeightFogExtinction = HeightFogExtinction;
+	Parameters.HeightFogFalloff = HeightFogFalloff;
+	Parameters.HeightFogOffset = HeightFogOffset;
+	Parameters.FogPhaseG = FogPhaseG;
+	Parameters.FogStartDistance = FogStartDistance;
+	Parameters.FogAlbedo = FogAlbedo;
+	Parameters.FogEmissive = FogEmissive;
+	Parameters.FogSortPriority = FogSortPriority;
+	return Parameters;
+}
+
+void ULocalFogVolumeComponent::SendRenderParameters()
+{
+	if (StateStreamHandle.IsHandleValid())
+	{
+		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
+		StateStreamHandle.SetComponentData(GetStateStreamParameters());
 	}
 }
 
@@ -50,9 +77,15 @@ void ULocalFogVolumeComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 
 	if (GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		bHasSceneProxy = UE::StateStream::BuildSceneProxy<UE::StateStream::LocalFogVolume::FProxyComponent>(UE::StateStream::MakeProxyBuilder(GetWorld()), StateStreamHandle,
-			UE::StateStream::LocalFogVolume::FEntity(), [this]() { return CreateSceneProxy(); },
-			UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility)) != nullptr;
+		// The renderer builds the volume from both components: written in the entity's tick, so both are valid when it is consumed.
+		UE::StateStream::FStateStreamProducer* GameProducer = UE::StateStream::GetGameProducer(GetWorld());
+		UE::StateStream::FStreamWriteScope WriteScope(GameProducer);
+		if (GameProducer)
+		{
+			GameProducer->CreateEntityData(StateStreamHandle, UE::StateStream::LocalFogVolume::FEntity(), UE::StateStream::GetClassTypeId(GetClass()), UE::StateStream::GetEntityMobility(Mobility));
+		}
+		SendRenderParameters();
+		SendRenderTransformCommand();
 	}
 }
 
@@ -62,14 +95,20 @@ void ULocalFogVolumeComponent::SendRenderTransform_Concurrent()
 	SendRenderTransformCommand();
 }
 
+void ULocalFogVolumeComponent::SendRenderDynamicData_Concurrent()
+{
+	Super::SendRenderDynamicData_Concurrent();
+	SendRenderParameters();
+}
+
 void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (bHasSceneProxy)
+	if (StateStreamHandle.IsHandleValid())
 	{
+		UE::StateStream::FStreamWriteScope WriteScope(StateStreamHandle.GetStateStream());
 		StateStreamHandle.ReleaseEntityData();
-		bHasSceneProxy = false;
 	}
 }
 
@@ -78,7 +117,7 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 	if (AreDynamicDataChangesAllowed() && MemberName != NewValue)\
 	{\
 		MemberName = FMath::Max(MemberType(0), NewValue);\
-		MarkRenderStateDirty();\
+		MarkRenderDynamicDataDirty();\
 	}\
 }\
 
@@ -87,7 +126,7 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 	if (AreDynamicDataChangesAllowed() && MemberName != NewValue)\
 	{\
 		MemberName = NewValue.GetClamped(0.0f, 1e38f); \
-		MarkRenderStateDirty();\
+		MarkRenderDynamicDataDirty();\
 	}\
 }\
 
@@ -96,7 +135,7 @@ void ULocalFogVolumeComponent::DestroyRenderState_Concurrent()
 	if (AreDynamicDataChangesAllowed() && MemberName != NewValue)\
 	{\
 		MemberName = NewValue.GetClamped(0.0f, 1.0f); \
-		MarkRenderStateDirty();\
+		MarkRenderDynamicDataDirty();\
 	}\
 }\
 
@@ -151,11 +190,6 @@ void ULocalFogVolumeComponent::PostEditChangeProperty(FPropertyChangedEvent& Pro
 }
 
 #endif // WITH_EDITOR
-
-FLocalFogVolumeSceneProxy* ULocalFogVolumeComponent::CreateSceneProxy()
-{
-	return new FLocalFogVolumeSceneProxy(this);
-}
 
 #if WITH_EDITOR
 #include "ObjectEditorUtils.h"
