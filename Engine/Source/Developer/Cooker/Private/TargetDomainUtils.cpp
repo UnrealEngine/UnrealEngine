@@ -27,6 +27,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/TopLevelAssetPath.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::TargetDomain
 {
@@ -107,14 +108,24 @@ bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 				return true;
 			});
 		InMemoryImportedClasses.Reserve(PackageClasses.Num());
+		TArray<FTopLevelAssetPath> InMemoryImportedClassPaths;
+		InMemoryImportedClassPaths.Reserve(PackageClasses.Num());
 		for (UClass* Class : PackageClasses)
 		{
 			TStringBuilder<256> ClassPath;
 			Class->GetPathName(nullptr, ClassPath);
 			InMemoryImportedClasses.Add(FName(ClassPath));
+			InMemoryImportedClassPaths.Emplace(Class);
 		}
 		InMemoryImportedClasses.Sort(FNameLexicalLess());
 		ImportedClasses = &InMemoryImportedClasses;
+
+		// CalculatePackageDigest precaches the class digests of an on-disk package's imports, but in-memory packages have
+		// no package digest, so precache them here under the same conditions.
+		if (IsInGameThread() && !UE::IsSavingPackage())
+		{
+			UE::EditorDomain::PrecacheClassDigests(InMemoryImportedClassPaths);
+		}
 	}
 
 	if (!bAllowAllClasses)
