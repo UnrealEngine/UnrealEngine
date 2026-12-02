@@ -104,6 +104,102 @@ namespace UE::Audio::WidgetToolkit::Tests
 
 		return true;
 	}
+
+	// A source format that drops out and returns unchanged empties a cross-thread window receiver's window, so audio from
+	// before the dropout never joins the audio after it.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderWindowCrossThreadFormatDropoutIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Window.CrossThreadFormatDropoutIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderWindowCrossThreadFormatDropoutIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingWindowReceiver> Receiver = MakeShared<FRecordingWindowReceiver>();
+		Receiver->DesiredWindowMs = BaselineWindowMs;
+		Receiver->MaxWindowMs = BaselineWindowMs;
+		Provider->AddCrossThreadRangeReceiver(Receiver, Receiver->GetViewRequest());
+
+		Provider->Start();
+
+		const TArray<float> BeforeDropoutChunk = MakeRamp(40);
+		Source->QueueChunk(BeforeDropoutChunk);
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		UTEST_EQUAL("The first read applied one window", Receiver->ReceivedWindows.Num(), 1);
+		UTEST_TRUE("It is the chunk from before the dropout", Receiver->ReceivedWindows[0] == BeforeDropoutChunk);
+
+		Source->SetFormat(0, 0);
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		UTEST_EQUAL("The read after the dropout applied a window", Receiver->ReceivedWindows.Num(), 2);
+		UTEST_TRUE("The dropout emptied the window", Receiver->ReceivedWindows[1].IsEmpty());
+
+		const TArray<float> AfterDropoutChunk = MakeRamp(20, 100.0f);
+		Source->SetFormat(NumChannels, SampleRate);
+		Source->QueueChunk(AfterDropoutChunk);
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		UTEST_EQUAL("The read after the format returned applied a window", Receiver->ReceivedWindows.Num(), 3);
+		UTEST_TRUE("The window holds only the chunk from after the dropout", Receiver->ReceivedWindows[2] == AfterDropoutChunk);
+
+		return true;
+	}
+
+	// A source that restarts capture in the same format empties a cross-thread window receiver's window, so audio from
+	// before the restart never joins the audio after it.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderWindowCrossThreadCaptureRestartIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Window.CrossThreadCaptureRestartIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderWindowCrossThreadCaptureRestartIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		// Every chunk after the restart starts at this value or above, and the chunk before it stays below.
+		const float FirstRestartedValue = 100.0f;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingWindowReceiver> Receiver = MakeShared<FRecordingWindowReceiver>();
+		Receiver->DesiredWindowMs = BaselineWindowMs;
+		Receiver->MaxWindowMs = BaselineWindowMs;
+		Provider->AddCrossThreadRangeReceiver(Receiver, Receiver->GetViewRequest());
+
+		Provider->Start();
+
+		const TArray<float> BeforeRestartChunk = MakeRamp(40);
+		Source->QueueChunk(BeforeRestartChunk);
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		UTEST_TRUE("The first window is the chunk from before the restart", Receiver->ReceivedWindows.Num() == 1 && Receiver->ReceivedWindows[0] == BeforeRestartChunk);
+
+		Source->RestartCapture();
+		Source->QueueChunk(MakeRamp(20, FirstRestartedValue));
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		const TArray<float> LaterChunk = MakeRamp(20, 2.0f * FirstRestartedValue);
+		Source->QueueChunk(LaterChunk);
+		PumpProviderTick();
+		Receiver->ReadLatestFromInbox();
+
+		UTEST_EQUAL("Each read after the restart applied a window", Receiver->ReceivedWindows.Num(), 3);
+
+		// The chunk stored in the restart's own tick goes with the clear, which the reader applies at its next read.
+		UTEST_TRUE("The read after the restart is the reset", Receiver->ReceivedWindows[1].IsEmpty());
+		UTEST_TRUE("The next window holds only the chunk after it", Receiver->ReceivedWindows[2] == LaterChunk);
+
+		return true;
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

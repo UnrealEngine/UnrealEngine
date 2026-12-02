@@ -62,23 +62,27 @@ namespace UE::Audio::WidgetToolkit
 	{
 		const int32 LatestNumChannels = Source->GetNumChannels();
 		const int32 LatestSampleRate  = Source->GetSampleRate();
+		const uint32 LatestDiscontinuityCount = Source->GetDiscontinuityCount();
 
 		if (bBuffersInitialized)
 		{
-			if (LatestNumChannels == NumChannels && LatestSampleRate == SampleRate)
+			if (LatestNumChannels == NumChannels && LatestSampleRate == SampleRate && LatestDiscontinuityCount == DiscontinuityCount)
 			{
 				return true;
 			}
 
-			// The source's format has changed at runtime - clear the window and rebuild from silence in the new format.
+			// The source's format changed or its samples broke off: clear the window and rebuild from silence in the latest format.
+			// Every inbox is cleared too, since a resize-locked one keeps its ring through the resize below.
 			ClearWindow();
 			BroadcastEmptyView();
+			ClearAllInboxes();
 
 			bBuffersInitialized = false;
 		}
 
 		NumChannels = LatestNumChannels;
 		SampleRate  = LatestSampleRate;
+		DiscontinuityCount = LatestDiscontinuityCount;
 
 		if (NumChannels <= 0 || SampleRate <= 0)
 		{

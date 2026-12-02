@@ -29,5 +29,10 @@ namespace UE::Audio::WidgetToolkit
 
 		// Sample rate in Hz, or 0 if not yet known.
 		virtual int32 GetSampleRate() const = 0;
+
+		// Goes up each time the samples stop joining up with the ones before (capture stops, restarts or drops samples), before the
+		// first PopAudio that returns audio after the break, so a reader can tell a break from a pause. Read it on the PopAudio
+		// thread before each PopAudio, and compare only for a change. The default suits a source that never restarts or drops.
+		virtual uint32 GetDiscontinuityCount() const { return 0; }
 	};
 }

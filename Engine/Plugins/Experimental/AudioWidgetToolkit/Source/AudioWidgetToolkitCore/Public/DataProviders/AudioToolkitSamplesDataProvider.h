@@ -90,6 +90,10 @@ namespace UE::Audio::WidgetToolkit
 
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
+
+		// The source's discontinuity count the buffers were built at; a change means the samples broke off.
+		uint32 DiscontinuityCount = 0;
+
 		int32 WindowSizeSamples = 0;
 		int32 NumValidWindowSamples = 0;
 

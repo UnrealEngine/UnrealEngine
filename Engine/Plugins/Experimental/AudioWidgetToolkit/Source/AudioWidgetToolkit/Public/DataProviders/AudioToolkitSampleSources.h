@@ -19,7 +19,8 @@ namespace UE::Audio::WidgetToolkit
 {
 	/**
 	 * Sample source that taps an audio bus via a patch output.
-	 * Capture is owner-driven: Start() starts the bus and opens the tap, Stop() closes the tap and stops the bus.
+	 * Capture is owner-driven: Start() opens the tap and starts the bus if it is not running,
+	 * Stop() closes the tap and stops the bus only if Start() started it.
 	 */
 	class FAudioToolkitBusSampleSource : public IAudioSampleSource
 	{
@@ -36,18 +37,39 @@ namespace UE::Audio::WidgetToolkit
 
 		virtual int32 GetNumChannels() const override { return NumChannels; }
 		virtual int32 GetSampleRate() const override { return SampleRate; }
+		virtual uint32 GetDiscontinuityCount() const override { return DiscontinuityCount; }
 
 	private:
 		bool RebuildPatchOutput();
+
+		// Counts a break in the samples if the current capture returned any, so readers reset before the samples after it.
+		void MarkDiscontinuity();
 
 		TWeakObjectPtr<UAudioBus> AudioBusWeak;
 		FAudioDeviceHandle AudioDeviceHandle;
 		::Audio::FPatchOutputStrongPtr PatchOutput;
 
+		// When the current patch was added; it reads as stale until the audio thread connects it.
+		double PatchAddedSeconds = 0.0;
+
 		uint32 AudioBusId = 0;
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
+		int32 NumFramesPerMixerBuffer = 0;
+		uint32 DiscontinuityCount = 0;
 		bool bStarted = false;
+
+		// Whether this source started the bus, so Stop() leaves a bus that something else started running.
+		bool bStartedAudioBus = false;
+
+		// Whether the audio thread has connected the current patch.
+		bool bPatchConnected = false;
+
+		// Whether the current capture has returned samples; a rebuild counts a discontinuity only then.
+		bool bPatchDelivered = false;
+
+		// Whether the current patch's capacity is not a whole number of mixer buffers, so a count that is not whole means a drop.
+		bool bCountShowsDrops = false;
 	};
 
 	/**
@@ -69,12 +91,18 @@ namespace UE::Audio::WidgetToolkit
 
 		UE_API virtual int32 GetNumChannels() const override;
 		UE_API virtual int32 GetSampleRate() const override;
+		virtual uint32 GetDiscontinuityCount() const override { return DiscontinuityCount; }
 
 	private:
 		TWeakObjectPtr<USoundSubmix> SubmixWeak;
 		FAudioDeviceHandle AudioDeviceHandle;
 
 		TSharedPtr<ISubmixBufferListener, ESPMode::ThreadSafe> Listener;
+
+		uint32 DiscontinuityCount = 0;
+
+		// The listener's dropped-buffer count at the last pop; a change is a gap in the capture.
+		uint32 NumDroppedBuffersSeen = 0;
 
 		bool bStarted = false;
 	};

@@ -9,8 +9,11 @@
 #include "AudioWidgetToolkitLog.h"
 #include "DSP/Dsp.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "ISubmixBufferListener.h"
 #include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
 #include "Sound/AudioBus.h"
 #include "Sound/SoundSubmix.h"
 
@@ -33,10 +36,34 @@ namespace UE::Audio::WidgetToolkit
 			// ISubmixBufferListener interface overrides
 			virtual void OnNewSubmixBuffer(const USoundSubmix* InOwningSubmix, float* InAudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double InAudioClock) override
 			{
+				// The buffer holds no format per sample, so a format change counts as a drop and PopAudio discards the old-format
+				// samples with it. Counted before the new format is stored, so a pop that reads the new format also sees the drop,
+				// and again after, so a reader that took the first count while the old format still showed resets once more.
+				const int32 PreviousNumChannels = NumChannels.load();
+				const int32 PreviousSampleRate = SampleRate.load();
+				const bool bFormatChanged = (PreviousNumChannels > 0 && PreviousNumChannels != InNumChannels) || (PreviousSampleRate > 0 && PreviousSampleRate != InSampleRate);
+
+				if (bFormatChanged)
+				{
+					NumDroppedBuffers.fetch_add(1);
+				}
+
 				NumChannels.store(InNumChannels);
 				SampleRate.store(InSampleRate);
 
-				// Push drops samples if the buffer is full.
+				if (bFormatChanged)
+				{
+					NumDroppedBuffers.fetch_add(1);
+				}
+
+				// A buffer that does not fit is dropped whole, so the samples kept stay frame-aligned; PopAudio reports the gap.
+				if (Buffer.Remainder() < static_cast<uint32>(InNumSamples))
+				{
+					NumDroppedBuffers.fetch_add(1);
+
+					return;
+				}
+
 				Buffer.Push(InAudioData, static_cast<uint32>(InNumSamples));
 			}
 
@@ -62,12 +89,14 @@ namespace UE::Audio::WidgetToolkit
 
 			int32 GetNumChannels() const { return NumChannels.load(); }
 			int32 GetSampleRate() const { return SampleRate.load(); }
+			uint32 GetNumDroppedBuffers() const { return NumDroppedBuffers.load(); }
 
 		private:
 			::Audio::TCircularAudioBuffer<float> Buffer;
 
 			std::atomic<int32> NumChannels { 0 };
 			std::atomic<int32> SampleRate { 0 };
+			std::atomic<uint32> NumDroppedBuffers { 0 };
 		};
 
 		// Downcasts the base listener pointer to the concrete type. Callers must check Listener.IsValid() first.
@@ -98,6 +127,68 @@ namespace UE::Audio::WidgetToolkit
 			}
 
 			return MixerDevice->GetSubsystem<UAudioBusSubsystem>();
+		}
+
+		// Returns au.PatchBufferBlocks, the number of blocks FMixerDevice::MakePatch sizes a patch by. Read by name: the mixer
+		// keeps the value private.
+		int32 GetPatchBufferBlocks()
+		{
+			constexpr int32 DefaultPatchBufferBlocks = 3;
+
+			const IConsoleVariable* const PatchBufferBlocksCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.PatchBufferBlocks"));
+
+			return PatchBufferBlocksCVar ? FMath::Max(1, PatchBufferBlocksCVar->GetInt()) : DefaultPatchBufferBlocks;
+		}
+
+		// Returns the sample capacity of the patch FMixerDevice::MakePatch builds for InFrames frames; RebuildPatchOutput ensures it matches the real patch.
+		int32 ComputePatchCapacitySamples(const int32 InFrames, const int32 InNumFramesPerMixerBuffer, const int32 InNumChannels, const int32 InPatchBufferBlocks)
+		{
+			const int32 MaxFrames = FMath::Max(InFrames, InNumFramesPerMixerBuffer);
+			const int32 MinFrames = FMath::Min(InFrames, InNumFramesPerMixerBuffer);
+
+			return InPatchBufferBlocks * InFrames * FMath::DivideAndRoundUp(MaxFrames, MinFrames) * InNumChannels;
+		}
+
+		// Returns the frame count to request for a bus patch that holds about one second, so a game-thread hitch drops nothing.
+		// FMixerDevice::MakePatch holds au.PatchBufferBlocks * InFrames * ceil(InFrames / InNumOutputFrames) frames,
+		// so a request of K mixer buffers holds about au.PatchBufferBlocks * K * K of them.
+		int32 ComputeBusPatchRequestFrames(const int32 InNumOutputFrames, const int32 InSampleRate, const int32 InPatchBufferBlocks)
+		{
+			if (InNumOutputFrames <= 0)
+			{
+				return InNumOutputFrames;
+			}
+
+			const int32 NumBuffersPerRequestSquared = FMath::DivideAndRoundUp(FMath::Max(InSampleRate, 1), InPatchBufferBlocks * InNumOutputFrames);
+			const int32 NumBuffersPerRequest        = FMath::Max(1, FMath::CeilToInt32(FMath::Sqrt(static_cast<float>(NumBuffersPerRequestSquared))));
+
+			return NumBuffersPerRequest * InNumOutputFrames;
+		}
+
+		// Returns a frame count near InNumRequestFrames whose bus patch does not hold a whole number of mixer buffers, or INDEX_NONE
+		// when none is found. The bus builds its patch with MakePatch, and a patch not yet connected has its whole capacity free.
+		int32 FindPartialBufferPatchRequestFrames(const int32 InNumRequestFrames, const int32 InNumFramesPerMixerBuffer, const int32 InNumChannels, const int32 InPatchBufferBlocks)
+		{
+			const int32 NumBufferSamples = InNumFramesPerMixerBuffer * InNumChannels;
+
+			if (NumBufferSamples <= 0)
+			{
+				return INDEX_NONE;
+			}
+
+			// The request is whole mixer buffers, so its patch is too. One extra frame changes that unless the buffer size divides
+			// au.PatchBufferBlocks times the factor MakePatch rounds up; one more buffer changes that factor.
+			for (const int32 NumExtraFrames : { 1, InNumFramesPerMixerBuffer + 1 })
+			{
+				const int32 NumCandidateFrames = InNumRequestFrames + NumExtraFrames;
+
+				if (ComputePatchCapacitySamples(NumCandidateFrames, InNumFramesPerMixerBuffer, InNumChannels, InPatchBufferBlocks) % NumBufferSamples != 0)
+				{
+					return NumCandidateFrames;
+				}
+			}
+
+			return INDEX_NONE;
 		}
 	}
 
@@ -158,14 +249,16 @@ namespace UE::Audio::WidgetToolkit
 
 		bStarted = false;
 		PatchOutput = nullptr;
+		MarkDiscontinuity();
 
 		TObjectPtr<UAudioBusSubsystem> const AudioBusSubsystem = AudioToolkitSampleSourcesPrivate::GetAudioBusSubsystem(AudioDeviceHandle);
 
-		if (AudioBusSubsystem != nullptr)
+		if (AudioBusSubsystem != nullptr && bStartedAudioBus)
 		{
-			// Stops the bus even if something else started it; coordinating shared buses is the owner's responsibility.
 			AudioBusSubsystem->StopAudioBus(::Audio::FAudioBusKey(AudioBusId));
 		}
+
+		bStartedAudioBus = false;
 	}
 
 	bool FAudioToolkitBusSampleSource::RebuildPatchOutput()
@@ -191,16 +284,47 @@ namespace UE::Audio::WidgetToolkit
 			return false;
 		}
 
+		MarkDiscontinuity();
+
 		NumChannels = AudioBus->GetNumChannels();
+		NumFramesPerMixerBuffer = MixerDevice->GetNumOutputFrames();
 
 		const ::Audio::FAudioBusKey AudioBusKey(AudioBusId);
 
-		AudioBusSubsystem->StartAudioBus(AudioBusKey, AudioBus->GetPathName(), NumChannels, false);
+		// A bus that is already running belongs to whoever started it, so Stop() leaves it running.
+		if (!AudioBusSubsystem->IsAudioBusActive(AudioBusKey))
+		{
+			AudioBusSubsystem->StartAudioBus(AudioBusKey, AudioBus->GetPathName(), NumChannels, false);
+			bStartedAudioBus = true;
+		}
 
-		const int32 NumFramesPerBuffer = MixerDevice->GetNumOutputFrames();
-		PatchOutput = AudioBusSubsystem->AddPatchOutputForAudioBus(AudioBusKey, NumFramesPerBuffer, NumChannels);
+		const int32 PatchBufferBlocks = AudioToolkitSampleSourcesPrivate::GetPatchBufferBlocks();
+		const int32 NumRequestFrames = AudioToolkitSampleSourcesPrivate::ComputeBusPatchRequestFrames(NumFramesPerMixerBuffer, SampleRate, PatchBufferBlocks);
+		const int32 NumPartialBufferRequestFrames = AudioToolkitSampleSourcesPrivate::FindPartialBufferPatchRequestFrames(NumRequestFrames, NumFramesPerMixerBuffer, NumChannels, PatchBufferBlocks);
+
+		const bool bFoundPartialBufferRequest = NumPartialBufferRequestFrames != INDEX_NONE;
+
+		PatchOutput = AudioBusSubsystem->AddPatchOutputForAudioBus(AudioBusKey, bFoundPartialBufferRequest ? NumPartialBufferRequestFrames : NumRequestFrames, NumChannels);
+		PatchAddedSeconds = FPlatformTime::Seconds();
+		bPatchConnected = false;
+
+		// A patch holding a whole number of mixer buffers can fill exactly with nothing dropped, so PopAudio could not tell a full patch from a drop.
+		// Read from the patch, not the copied formula: the bus pushes whole buffers, so the free room keeps the capacity's remainder.
+		const int32 NumBufferSamples = NumFramesPerMixerBuffer * NumChannels;
+		bCountShowsDrops = PatchOutput.IsValid() && NumBufferSamples > 0 && PatchOutput->GetNumSamplesOverhead() % NumBufferSamples != 0;
+		ensureMsgf(!PatchOutput.IsValid() || bCountShowsDrops == bFoundPartialBufferRequest, TEXT("FMixerDevice::MakePatch sized the bus patch differently from ComputePatchCapacitySamples; update it to match."));
 
 		return PatchOutput.IsValid();
+	}
+
+	void FAudioToolkitBusSampleSource::MarkDiscontinuity()
+	{
+		// A capture that delivered nothing needs no reset, so a patch replaced before the audio thread connects it keeps the count.
+		if (bPatchDelivered)
+		{
+			++DiscontinuityCount;
+			bPatchDelivered = false;
+		}
 	}
 
 	int32 FAudioToolkitBusSampleSource::PopAudio(TArray<float>& OutSamples)
@@ -215,9 +339,18 @@ namespace UE::Audio::WidgetToolkit
 
 		const bool bPatchStale = !PatchOutput.IsValid() || PatchOutput->IsInputStale();
 
-		if (AudioBus && (bPatchStale || AudioBus->GetNumChannels() != NumChannels))
+		bPatchConnected = bPatchConnected || !bPatchStale;
+
+		// A new patch reads as stale until the audio thread connects it, so it gets a while before it is replaced.
+		constexpr double MaxSecondsAwaitingConnection = 1.0;
+		const bool bAwaitingConnection = PatchOutput.IsValid() && !bPatchConnected && FPlatformTime::Seconds() - PatchAddedSeconds < MaxSecondsAwaitingConnection;
+
+		// The restarted capture waits for the next pop, so a reader sees the new discontinuity count before its first samples.
+		if (AudioBus && ((bPatchStale && !bAwaitingConnection) || AudioBus->GetNumChannels() != NumChannels))
 		{
 			RebuildPatchOutput();
+
+			return 0;
 		}
 
 		if (!PatchOutput.IsValid())
@@ -234,8 +367,40 @@ namespace UE::Audio::WidgetToolkit
 
 		OutSamples.SetNumUninitialized(NumAvailable, EAllowShrinking::No);
 
+		// The bus pushes one whole mixer buffer per render and each pop takes everything counted, so with nothing dropped the
+		// patch holds whole buffers. A full patch keeps the front of the push it cannot take whole, so when its capacity is not
+		// a whole number of buffers, a drop leaves a count that is not either; one cut short after this count is caught at the
+		// next pop. Only when au.PatchBufferBlocks is a multiple of the mixer buffer size is no such patch found; then less than
+		// one buffer of room may mean a drop. The popped audio may straddle the gap, so it is discarded and the gap is reported
+		// as a capture restart.
+		const int32 NumBufferSamples = NumFramesPerMixerBuffer * NumChannels;
+		const bool bMayHaveDropped = bCountShowsDrops ? NumAvailable % NumBufferSamples != 0 : PatchOutput->GetNumSamplesOverhead() < NumBufferSamples;
 		const int32 NumPopped = PatchOutput->PopAudio(OutSamples.GetData(), NumAvailable, false);
-		return FMath::Max(NumPopped, 0);
+
+		if (NumPopped <= 0)
+		{
+			return 0;
+		}
+		else if (bMayHaveDropped)
+		{
+			// A push that landed after the count may have been cut short, so what is left goes with the gap. The pop freed
+			// room, so every later push is whole.
+			const int32 NumLeft = PatchOutput->GetNumSamplesAvailable();
+
+			if (NumLeft > 0)
+			{
+				OutSamples.SetNumUninitialized(NumLeft, EAllowShrinking::No);
+				PatchOutput->PopAudio(OutSamples.GetData(), NumLeft, false);
+			}
+
+			MarkDiscontinuity();
+
+			return 0;
+		}
+
+		bPatchDelivered = true;
+
+		return NumPopped;
 	}
 
 	FAudioToolkitSubmixSampleSource::FAudioToolkitSubmixSampleSource(UWorld* const InWorld, USoundSubmix* const InSubmix)
@@ -291,6 +456,16 @@ namespace UE::Audio::WidgetToolkit
 			return;
 		}
 
+		// Until the audio thread runs the queued unregister, the old listener can still receive pre-Stop buffers, so a restart
+		// captures into a fresh listener. Every Start counts a discontinuity, so a nonzero count means the listener has been used.
+		if (DiscontinuityCount > 0)
+		{
+			Listener = MakeShared<AudioToolkitSampleSourcesPrivate::FAudioToolkitSubmixListener>();
+			NumDroppedBuffersSeen = 0;
+		}
+
+		++DiscontinuityCount;
+
 		AudioDevice->RegisterSubmixBufferListener(Listener.ToSharedRef(), *Submix);
 		bStarted = true;
 	}
@@ -303,6 +478,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		bStarted = false;
+		++DiscontinuityCount;
 
 		if (!Listener.IsValid() || !AudioDeviceHandle.IsValid())
 		{
@@ -325,12 +501,33 @@ namespace UE::Audio::WidgetToolkit
 
 	int32 FAudioToolkitSubmixSampleSource::PopAudio(TArray<float>& OutSamples)
 	{
-		if (!Listener.IsValid())
+		// Stop already reported the end of the capture, so what the listener still holds is left for the next Start to drop.
+		if (!bStarted || !Listener.IsValid())
 		{
 			return 0;
 		}
 
-		return AudioToolkitSampleSourcesPrivate::GetTypedListener(Listener)->PopAudio(OutSamples);
+		AudioToolkitSampleSourcesPrivate::FAudioToolkitSubmixListener* const TypedListener = AudioToolkitSampleSourcesPrivate::GetTypedListener(Listener);
+
+		const int32 NumPopped = TypedListener->PopAudio(OutSamples);
+
+		// Read after the pop, so a drop before any popped sample is seen here. The popped audio may straddle the gap, so it is
+		// discarded and the gap is reported as a capture restart.
+		const uint32 NumDroppedBuffers = TypedListener->GetNumDroppedBuffers();
+
+		if (NumDroppedBuffers != NumDroppedBuffersSeen)
+		{
+			// Buffers pushed after the pop's count may come from before the gap, so what is left goes with it. The pop freed
+			// room, so nothing is dropped after it.
+			TypedListener->PopAudio(OutSamples);
+
+			NumDroppedBuffersSeen = NumDroppedBuffers;
+			++DiscontinuityCount;
+
+			return 0;
+		}
+
+		return NumPopped;
 	}
 
 	int32 FAudioToolkitSubmixSampleSource::GetNumChannels() const

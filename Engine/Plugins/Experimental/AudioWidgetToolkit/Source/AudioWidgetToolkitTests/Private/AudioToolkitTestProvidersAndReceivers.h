@@ -40,6 +40,19 @@ namespace UE::Audio::WidgetToolkit::Tests
 			Chunks.Emplace(InSamples.GetData(), InSamples.Num());
 		}
 
+		// The provider picks the new format up at its next tick; chunks still queued are read in it.
+		void SetFormat(const int32 InNumChannels, const int32 InSampleRate)
+		{
+			NumChannels = InNumChannels;
+			SampleRate = InSampleRate;
+		}
+
+		// Restarts capture in the same format; the provider picks it up at its next tick, and chunks still queued count as restarted audio.
+		void RestartCapture()
+		{
+			++DiscontinuityCount;
+		}
+
 		// IAudioSampleSource interface overrides
 		virtual int32 PopAudio(TArray<float>& OutSamples) override
 		{
@@ -56,12 +69,14 @@ namespace UE::Audio::WidgetToolkit::Tests
 
 		virtual int32 GetNumChannels() const override { return NumChannels; }
 		virtual int32 GetSampleRate() const override { return SampleRate; }
+		virtual uint32 GetDiscontinuityCount() const override { return DiscontinuityCount; }
 
 	private:
 		TArray<TArray<float>> Chunks;
 
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
+		uint32 DiscontinuityCount = 0;
 	};
 
 	// Records every value delivered through SetData, so a test can assert on the delivery sequence.
