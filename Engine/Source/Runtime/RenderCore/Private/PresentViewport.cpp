@@ -160,20 +160,7 @@ void UE::RenderCore::PresentViewport_RenderThread(FRHICommandListImmediate& RHIC
 
 	if (GRHIGlobals.NeedsExtraTransitions)
 	{
-		TArray<FRHITransitionInfo, TInlineAllocator<2>> Transitions =
-		{
-			FRHITransitionInfo(BackBuffer, ERHIAccess::Unknown, ERHIAccess::Present)
-		};
-
-		if (Viewport)
-		{
-			if (FRHITexture* OptionalSDRBuffer = Viewport->GetOptionalSDRBackBuffer(BackBuffer))
-			{
-				RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
-			}
-		}
-
-		RHICmdList.Transition(Transitions);
+		RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
 	}
 
 	if (Viewport)

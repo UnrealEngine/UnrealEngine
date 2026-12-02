@@ -2953,8 +2953,6 @@ public:
 	 */
 	virtual class FRHICustomPresent* GetCustomPresent() const { return nullptr; }
 
-	virtual FRHITexture* GetOptionalSDRBackBuffer(FRHITexture* BackBuffer) const { return nullptr; }
-
 	virtual void WaitForFrameEventCompletion() { }
 
 	virtual void IssueFrameEvent() { }
