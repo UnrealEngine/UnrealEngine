@@ -586,7 +586,6 @@ namespace UE::GameplayDebugger::Private
 	/** Joins the PrintAt cells of one row in a capture. */
 	constexpr const TCHAR* CapturePrintAtCellSeparator = TEXT("  ");
 
-	/** The markup that draws text in Color: its GColorList name where it has one, else its RGBA value. */
 	FString MakeColorTag(const FColor& Color)
 	{
 		for (int32 ColorIndex = 0; ColorIndex < GColorList.GetColorsNum(); ++ColorIndex)
@@ -767,7 +766,6 @@ private:
 
 namespace UE::GameplayDebugger::Private
 {
-	/** The color the HUD draws in at the end of Line when it starts drawing it in StartColor, read with the HUD's own parser. */
 	FColor GetColorAfter(const FString& Line, const FColor& StartColor)
 	{
 		FTaggedStringParser Parser(StartColor);

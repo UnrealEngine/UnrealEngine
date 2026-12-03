@@ -1491,6 +1491,17 @@ TArray<FGameplayDebuggerCategorySnapshot> UGameplayDebuggerSubsystem::GetCategor
 		{
 			TArray<FString> SplitLines;
 			ReplicatedLine.ParseIntoArrayLines(SplitLines, /*bCullEmpty*/false);
+			// the HUD prints each replicated line from white and carries a color tag across its newlines
+			FColor LineStartColor = FColor::White;
+			for (FString& SplitLine : SplitLines)
+			{
+				const FColor LineEndColor = GetColorAfter(SplitLine, LineStartColor);
+				if (LineStartColor != FColor::White)
+				{
+					SplitLine = MakeColorTag(LineStartColor) + SplitLine;
+				}
+				LineStartColor = LineEndColor;
+			}
 			Snapshot.Lines.Append(MoveTemp(SplitLines));
 		}
 		if (!CaptureCanvas.IsSet())

@@ -53,7 +53,7 @@ namespace UE::GameplayDebugger::Test
 	 * The count travels in the actor pack (HandlerRuns, so a client sees the server's) and stays on the instance (LocalHandlerRuns, what ran here).
 	 * A third pack outgrows one packet after compression (random bytes seeded by the count), so a handler's collect starts a multi-packet transfer.
 	 * After ChurnBigPack runs, that pack's bytes change on every collect, from seeds no handler count reaches.
-	 * BraceLines are replicated lines too.
+	 * BraceLines are replicated lines too, and so is a two-line one whose color tag carries across its newline.
 	 */
 	class FTestCategory : public FGameplayDebuggerCategory
 	{
@@ -115,6 +115,7 @@ namespace UE::GameplayDebugger::Test
 			{
 				AddTextLine(BraceLine.Key);
 			}
+			AddTextLine(TEXT("{red}ReplicatedA\nReplicatedB"));
 			AddShape(FGameplayDebuggerShape::MakePoint(FVector(1., 2., 3.), 10.f, FColor::Red, TEXT("TestPoint")));
 			ActorPack.ActorName = GetNameSafe(DebugActor);
 			ActorPack.HandlerRuns = HandlerRuns;
@@ -652,6 +653,26 @@ TEST_CLASS(FGameplayDebuggerSubsystemStandaloneCQTest, "System.AI.GameplayDebugg
 			ASSERT_THAT(IsTrue(HasLine(Raw[0], TEXT("{yellow}Carried"))));
 			ASSERT_THAT(IsTrue(HasLine(Raw[0], TEXT("{yellow}On"))));
 			ASSERT_THAT(IsTrue(HasLine(Raw[0], TEXT("{red}RedCell  {white}WhiteCell"))));
+		});
+	}
+
+	TEST_METHOD(GetCategorySnapshots_ReplicatedLineCarriesColorAcrossNewline)
+	{
+		using namespace UE::GameplayDebugger::Test;
+		TestCommandBuilder.Do([this]()
+		{
+			ASSERT_THAT(IsTrue(ActivateWithTestCategory()));
+			Subsystem.SetDebugActor(ActorA);
+
+			const TArray<FGameplayDebuggerCategorySnapshot> Raw = Subsystem.GetCategorySnapshots({ CategoryName }, /*bStripMarkup*/ false);
+			ASSERT_THAT(AreEqual(1, Raw.Num()));
+			ASSERT_THAT(IsTrue(HasLine(Raw[0], TEXT("{red}ReplicatedA"))));
+			ASSERT_THAT(IsTrue(HasLine(Raw[0], TEXT("{red}ReplicatedB"))));
+
+			const TArray<FGameplayDebuggerCategorySnapshot> Stripped = Subsystem.GetCategorySnapshots({ CategoryName });
+			ASSERT_THAT(AreEqual(1, Stripped.Num()));
+			ASSERT_THAT(IsTrue(HasLine(Stripped[0], TEXT("ReplicatedA"))));
+			ASSERT_THAT(IsTrue(HasLine(Stripped[0], TEXT("ReplicatedB"))));
 		});
 	}
 
