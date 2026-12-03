@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modifiers/MeshPartitionWeightUtilityModifier.h"
-#include "DynamicMesh/MeshNormals.h"
+#include "Async/ParallelFor.h"
 #include "VectorUtil.h"
 
 
@@ -32,7 +32,7 @@ namespace MegaMeshWeightUtilityModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static constexpr FGuid VersionKey(TEXT("6f7c7bac-9256-4b16-9a3a-ffa2261c426f"));
+			static constexpr FGuid VersionKey(TEXT("3b9e2d71-5c48-4f0a-a6e3-91d7c2b8f05e"));
 			return VersionKey;
 		}
 
@@ -61,7 +61,11 @@ void MegaMeshWeightUtilityModifierLocals::FBackgroundOp::GetInstancesInBounds(co
 	
 	if (!WeightChannelName.IsNone() && !OutInstanceInfos.IsEmpty())
 	{
-		OutInstanceInfos[0].ReadViewComponents  |= EMeshViewComponents::DynamicSubmesh;
+		OutInstanceInfos[0].ReadViewComponents  |= EMeshViewComponents::VertexPos;
+		if (bCosineWeighted)
+		{
+			OutInstanceInfos[0].ReadViewComponents |= EMeshViewComponents::VertexNormals;
+		}
 		OutInstanceInfos[0].ReadViewComponents  |= EMeshViewComponents::VertexAttributeWeight;
 		OutInstanceInfos[0].WriteViewComponents |= EMeshViewComponents::VertexAttributeWeight;
 		OutInstanceInfos[0].UsedChannels.Emplace(WeightChannelName);
@@ -95,23 +99,16 @@ void MegaMeshWeightUtilityModifierLocals::FBackgroundOp::ApplyModifications(Mesh
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UWeightUtilityModifier::ApplyModifications);
 
-	const FVector MeshSpaceLocation = InTransform.InverseTransformPosition(WorldLocation);
-
 	if (WeightChannelName.IsNone())
 	{
 		return;
 	}
 
-	const FDynamicMesh3& Mesh = InMeshView.GetSubmesh();
-	Geometry::FMeshNormals MeshNormals(&Mesh);
-	if (bCosineWeighted)
-	{
-		MeshNormals.ComputeVertexNormals();
-	}
+	const FVector MeshSpaceLocation = InTransform.InverseTransformPosition(WorldLocation);
 
-	for (int VertexIndex = 0; VertexIndex < InMeshView.VertexCount(); ++ VertexIndex)
+	ParallelFor(InMeshView.VertexCount(), [this, &InMeshView, &InTransform, &MeshSpaceLocation](int32 VertexIndex)
 	{
-		FVector3d MeshVertex = InMeshView.GetVertexPos(VertexIndex);
+		const FVector3d MeshVertex = InMeshView.GetVertexPos(VertexIndex);
 		const double Distance = FVector2D::Distance(FVector2D(MeshVertex), FVector2D(MeshSpaceLocation));
 
 		const float FalloffWeight = FMath::SmoothStep<float>(Radius, Radius + Falloff, Distance);
@@ -120,7 +117,12 @@ void MegaMeshWeightUtilityModifierLocals::FBackgroundOp::ApplyModifications(Mesh
 		
 		if (bCosineWeighted)
 		{
-			const FVector3d MeshNormal = MeshNormals[VertexIndex];
+			const FVector3d MeshNormal = FVector3d(InMeshView.GetVertexNormal(VertexIndex));
+			// Leave vertices with no triangle fully inside the view unchanged.
+			if (MeshNormal.IsZero())
+			{
+				return;
+			}
 			const FVector3d MeshNormalWorld = Geometry::VectorUtil::TransformNormal(InTransform, MeshNormal);
 			const FVector3d MeshNormalPatch = Geometry::VectorUtil::InverseTransformNormal(ComponentTransform, MeshNormalWorld);
 
@@ -130,7 +132,7 @@ void MegaMeshWeightUtilityModifierLocals::FBackgroundOp::ApplyModifications(Mesh
 		}
 
 		InMeshView.SetVertexAttributeWeight(WeightChannelName, VertexIndex, Weight);
-	}
+	});
 }
 
 void UWeightUtilityModifier::GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const
