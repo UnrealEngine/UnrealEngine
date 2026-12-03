@@ -206,7 +206,9 @@ bool Write::BuildEntityRecord(const FPackageStructuredMetadataContext& InSaveCon
 	FEntityMetaDataSavedComponentLevelMap Inherited;
 	if (Archetype != nullptr)
 	{
-		for (TNonNullPtr<verse::component> TemplateComponent : Archetype->GetComponents())
+		TArray<TNonNullPtr<verse::component>> TemplateComponents;
+		Archetype->GetComponents(TemplateComponents);
+		for (TNonNullPtr<verse::component> TemplateComponent : TemplateComponents)
 		{
 			if (RecordLoadingRules::IsSaved(InSaveContext, *TemplateComponent))
 			{
@@ -234,7 +236,9 @@ bool Write::BuildEntityRecord(const FPackageStructuredMetadataContext& InSaveCon
 
 	// Components by name, as loading identifies them; see RecordLoadingRules::FindArchetypeComponent.
 	TSet<FName> OwnComponentNames;
-	for (TNonNullPtr<verse::component> Component : InEntity.GetComponents())
+	TArray<TNonNullPtr<verse::component>> EntityComponents;
+	InEntity.GetComponents(EntityComponents);
+	for (TNonNullPtr<verse::component> Component : EntityComponents)
 	{
 		// A component the save does not write is not in the package: loading never has it (RecordLoadingRules::IsSaved)
 		if (!RecordLoadingRules::IsSaved(InSaveContext, *Component))
@@ -360,7 +364,9 @@ bool Write::BuildEntityRecord(const FPackageStructuredMetadataContext& InSaveCon
 		TSet<FName> RemovedByOverrides;
 		bool bComponentsArraySavedWhole = false;
 		RecordLoadingRules::GetComponentsRemovedByOverrides(InEntity, RemovedByOverrides, bComponentsArraySavedWhole);
-		for (TNonNullPtr<verse::component> TemplateComponent : Archetype->GetComponents())
+		TArray<TNonNullPtr<verse::component>> TemplateComponents;
+		Archetype->GetComponents(TemplateComponents);
+		for (TNonNullPtr<verse::component> TemplateComponent : TemplateComponents)
 		{
 			if (!RecordLoadingRules::IsSaved(InSaveContext, *TemplateComponent))
 			{

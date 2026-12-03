@@ -158,12 +158,13 @@ public:
 	void RunEpicInternalScopeTests();
 	void RunIgnoreAccessSpecifiersTests();
 	void RunIgnoreConstructorAccessSpecifierTests();
+	void RunDynamicFieldAccessTests();
 
 	// Ancestor, parent, and derived-data parity.
 	void RunDerivedDataParityTests();
 	void RunAncestorParityTests();
 	void RunClassAncestorParityTests();
-	void RunScopedAncestorParityTests();
+	void RunNonPublicAncestorParityTests();
 	void RunSharedPathAcrossBuildersTests();
 
 	// Batch append ordering and shared-module reference counting.
@@ -821,6 +822,90 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 				{ .Context { "/verse.org/X/B/myOtherFunction" }, .Target { "/verse.org/X/A/myFunction" }, .bCanRead = true },
 			}
 		},
+		// Module targets. Like any definition, a module is checked against its enclosing module, which is its parent.
+		{
+			.RegisteredPaths =
+			{
+				/*
+					X<internal> := module:
+						Inner<internal> := module:
+							Deeper<internal> := module:
+							C<internal> := class:
+						A := class:
+							myFunction():void=
+								Inner.C{}
+					Y<internal> := module:
+						B := class:
+							myFunction():void=
+				*/
+				{ .Path { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{ .Path { "/verse.org/X" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/Inner" }, .Parent { "/verse.org/X" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/Inner/Deeper" }, .Parent { "/verse.org/X/Inner" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/Inner/C" }, .Parent { "/verse.org/X/Inner" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/A" }, .Parent { "/verse.org/X" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/A/myFunction" }, .Parent { "/verse.org/X/A" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y/B" }, .Parent { "/verse.org/Y" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y/B/myFunction" }, .Parent { "/verse.org/Y/B" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+			},
+			.Tests =
+			{
+				{ .Context { "/verse.org/X" }, .Target { "/verse.org/X/Inner" }, .bCanRead = true },
+				{ .Context { "/verse.org/X/A/myFunction" }, .Target { "/verse.org/X/Inner" }, .bCanRead = true },
+				{ .Context { "/verse.org/X/Inner/C" }, .Target { "/verse.org/X/Inner" }, .bCanRead = true },
+				{ .Context { "/verse.org/Y/B/myFunction" }, .Target { "/verse.org/X/Inner" }, .bCanRead = false },
+				{ .Context { "/verse.org/X/Inner/C" }, .Target { "/verse.org/X/Inner/Deeper" }, .bCanRead = true },
+				{ .Context { "/verse.org/X/A" }, .Target { "/verse.org/X/Inner/Deeper" }, .bCanRead = false }, // Enclosed by Inner, not X
+				{ .Context { "/verse.org/Y/B" }, .Target { "/verse.org/X" }, .bCanRead = true }, // Enclosed by /verse.org
+			}
+		},
+		{
+			.RegisteredPaths =
+			{
+				/*
+					X<internal> := module:
+						Inner<scoped{/verse.org/Y}> := module:
+						A := class:
+					Y<internal> := module:
+						B := class:
+					Z<internal> := module:
+						D := class:
+				*/
+				{ .Path { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{ .Path { "/verse.org/X" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X/Inner" }, .Parent { "/verse.org/X" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { UE::Core::FStrongVersePath("/verse.org/Y") } },
+				{ .Path { "/verse.org/X/A" }, .Parent { "/verse.org/X" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y/B" }, .Parent { "/verse.org/Y" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Z" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Z/D" }, .Parent { "/verse.org/Z" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+			},
+			.Tests =
+			{
+				{ .Context { "/verse.org/X/A" }, .Target { "/verse.org/X/Inner" }, .bCanRead = true }, // Enclosed by X
+				{ .Context { "/verse.org/Y/B" }, .Target { "/verse.org/X/Inner" }, .bCanRead = true }, // Scoped
+				{ .Context { "/verse.org/Z/D" }, .Target { "/verse.org/X/Inner" }, .bCanRead = false },
+			}
+		},
+		{
+			.RegisteredPaths =
+			{
+				// A root module has no enclosing module, so it stands in for its own. The compiler makes the modules of a Verse
+				// path public, so this only comes from registered paths that it did not produce.
+				{ .Path { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{ .Path { "/verse.org/Y" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/Y/B" }, .Parent { "/verse.org/Y" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/root.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { UE::Core::FStrongVersePath("/verse.org/Y") } },
+				{ .Path { "/root.org/C" }, .Parent { "/root.org" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+			},
+			.Tests =
+			{
+				{ .Context { "/root.org/C" }, .Target { "/root.org" }, .bCanRead = true },
+				{ .Context { "/verse.org/Y/B" }, .Target { "/root.org" }, .bCanRead = true }, // Scoped
+				{ .Context { "/verse.org" }, .Target { "/root.org" }, .bCanRead = false },
+			}
+		},
 		// Scoped tests
 		{
 			.RegisteredPaths =
@@ -1225,6 +1310,67 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 				{ .Context { "/verse.org/X/myFunction" }, .Target { "/verse.org/X/A" }, .bCanConstruct = false }, // Abstract
 			}
 		},
+		{
+			.RegisteredPaths =
+			{
+				/*
+					Like CScope::CanAccess, a definition is only accessible where every definition enclosing it is readable.
+
+					M<public> := module:
+						c<internal> := class:
+							F<public>:int = 0
+							var V<public>:int = 0
+							H<public>():int = 0
+							P<private>:int = 0
+							SF<scoped{X}>:int = 0
+						s<scoped{X}> := class:
+							F<public>:int = 0
+						I<internal> := module:
+							d<public> := class<public>:
+								G<public>:int = 0
+						mFn():void = {}
+					N<public> := module:
+						nFn():void = {}
+					X<public> := module:
+						xFn():void = {}
+				*/
+				{ .Path { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/c" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/M/c/F" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/c/V" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
+				{ .Path { "/verse.org/M/c/H" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/c/P" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private },
+				{ .Path { "/verse.org/M/c/SF" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { UE::Core::FStrongVersePath("/verse.org/X") } },
+				{ .Path { "/verse.org/M/s" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { UE::Core::FStrongVersePath("/verse.org/X") } },
+				{ .Path { "/verse.org/M/s/F" }, .Parent { "/verse.org/M/s" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/I" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/M/I/d" }, .Parent { "/verse.org/M/I" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/I/d/G" }, .Parent { "/verse.org/M/I/d" }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/M/mFn" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/N" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/N/nFn" }, .Parent { "/verse.org/N" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+				{ .Path { "/verse.org/X" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{ .Path { "/verse.org/X/xFn" }, .Parent { "/verse.org/X" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+			},
+			.Tests =
+			{
+				{ .Context { "/verse.org/M/mFn" }, .Target { "/verse.org/M/c/F" }, .bCanRead = true },
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/c/F" }, .bCanRead = false }, // c is internal to M
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/c/H" }, .bCanRead = false },
+				{ .Context { "/verse.org/M/mFn" }, .Target { "/verse.org/M/c/V" }, .bCanRead = true, .bCanWrite = true },
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/c/V" }, .bCanRead = false, .bCanWrite = false },
+				{ .Context { "/verse.org/M/c/H" }, .Target { "/verse.org/M/c/P" }, .bCanRead = true }, // Private to its class, and the class is readable there
+				{ .Context { "/verse.org/X/xFn" }, .Target { "/verse.org/M/c/SF" }, .bCanRead = false }, // Scoped to X, but c isn't readable from X
+				{ .Context { "/verse.org/X/xFn" }, .Target { "/verse.org/M/s/F" }, .bCanRead = true }, // s is scoped to X
+				{ .Context { "/verse.org/M/mFn" }, .Target { "/verse.org/M/s/F" }, .bCanRead = true }, // s is declared in M
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/s/F" }, .bCanRead = false },
+				{ .Context { "/verse.org/M/mFn" }, .Target { "/verse.org/M/I/d/G" }, .bCanRead = true }, // I is internal to M
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/I/d/G" }, .bCanRead = false },
+				{ .Context { "/verse.org/M/mFn" }, .Target { "/verse.org/M/I/d" }, .bCanConstruct = true },
+				{ .Context { "/verse.org/N/nFn" }, .Target { "/verse.org/M/I/d" }, .bCanConstruct = false }, // The constructor is public, but I isn't readable from N
+			}
+		},
 	};
 
 	// Test cases
@@ -1265,6 +1411,211 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 	}
 }
 
+// CanAccessDynamicField answers whether a caller could reference a field with the given access level. The declaring class grants what it
+// does for a static field, and each scope grants as well: a module a scoped field names, or where a field without a declaring class is
+// declared. Each expectation matches what the compiler reports.
+void FVersePathRegistryTestsBase::RunDynamicFieldAccessTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	/*
+		M<public> := module:
+			X<internal> := module:
+				Child<internal> := module:
+					childFn():void = {}
+				xFn():void = {}
+				xc<public> := class:
+			c<public> := class:
+				cFn():void = {}
+			d<public> := class(c):
+				dFn():void = {}
+			e<public> := class:
+				eFn():void = {}
+			ic<internal> := class:
+				icFn():void = {}
+			sc<scoped{N}> := class:
+			mFn():void = {}
+		N<public> := module:
+			nd<public> := class(M.c):
+				ndFn():void = {}
+			nFn():void = {}
+		O<public> := module:
+			oFn():void = {}
+		S<scoped{N}> := module:
+			sic<internal> := class:
+			spc<public> := class:
+	*/
+	const FRegistryBuilder::FPathDesc PathDescs[] =
+	{
+		{ .Path { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/M" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/M/X" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/X/Child" }, .Parent { "/verse.org/M/X" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/X/Child/childFn" }, .Parent { "/verse.org/M/X/Child" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/X/xFn" }, .Parent { "/verse.org/M/X" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/c" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/M/c/cFn" }, .Parent { "/verse.org/M/c" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/d" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ClassSuper { "/verse.org/M/c" } },
+		{ .Path { "/verse.org/M/d/dFn" }, .Parent { "/verse.org/M/d" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/e" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/M/e/eFn" }, .Parent { "/verse.org/M/e" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/ic" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/ic/icFn" }, .Parent { "/verse.org/M/ic" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/M/sc" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { FStrongVersePath("/verse.org/N") } },
+		{ .Path { "/verse.org/M/X/xc" }, .Parent { "/verse.org/M/X" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/M/mFn" }, .Parent { "/verse.org/M" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/N" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/N/nd" }, .Parent { "/verse.org/N" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ClassSuper { "/verse.org/M/c" } },
+		{ .Path { "/verse.org/N/nd/ndFn" }, .Parent { "/verse.org/N/nd" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/N/nFn" }, .Parent { "/verse.org/N" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/O" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+		{ .Path { "/verse.org/O/oFn" }, .Parent { "/verse.org/O" }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/S" }, .Parent { "/verse.org" }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { FStrongVersePath("/verse.org/N") } },
+		{ .Path { "/verse.org/S/sic" }, .Parent { "/verse.org/S" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+		{ .Path { "/verse.org/S/spc" }, .Parent { "/verse.org/S" }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
+	};
+
+	FVersePathRegistry Registry;
+	Registry.DeclareEpicInternalCapableRoot(FStrongVersePath("/verse.org/N"));
+	FRegistryBuilder Builder(TEXT("ScopeAccessTestPackage"));
+	for (const FRegistryBuilder::FPathDesc& PathDesc : PathDescs)
+	{
+		const bool bResult = Builder.RegisterPath(PathDesc);
+		check(bResult);
+	}
+	Registry.RegisterPackagePaths(Builder);
+
+	struct FTest
+	{
+		FStrongVersePath Context;
+		FStrongVersePath DeclaringClass;
+		EAccess AccessLevel;
+		TArray<FStrongVersePath> Scopes;
+		bool bExpected;
+	};
+
+	const FTest Tests[] =
+	{
+		// Internal: the scope is where the field is declared, so its module and everything under it are granted
+		{ .Context { "/verse.org/M/X/xFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = true },
+		{ .Context { "/verse.org/M/X/Child/childFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = true },
+		{ .Context { "/verse.org/M/X" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = true },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = false }, // The scope's parent
+		{ .Context { "/verse.org/M/c/cFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = false }, // Beside the scope
+		{ .Context { "/verse.org/N/nFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/X") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = true }, // Declared in class c, so module M
+		{ .Context { "/verse.org/N/nFn" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Internal, .Scopes = {}, .bExpected = false },
+
+		// Scoped: any listed module grants its own subtree, whatever access level the module itself has
+		{ .Context { "/verse.org/N/nFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/M/X"), FStrongVersePath("/verse.org/N") }, .bExpected = true },
+		{ .Context { "/verse.org/M/X/Child/childFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/M/X"), FStrongVersePath("/verse.org/N") }, .bExpected = true },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/M/X"), FStrongVersePath("/verse.org/N") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N") }, .bExpected = false }, // N is public
+		{ .Context { "/verse.org/M/X/xFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/Unregistered"), FStrongVersePath("/verse.org/M/X") }, .bExpected = true },
+		{ .Context { "/verse.org/M/X/xFn" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/Unregistered") }, .bExpected = false },
+
+		// Private: only the scope class itself, not its subclasses or its module
+		{ .Context { "/verse.org/M/c/cFn" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = true },
+		{ .Context { "/verse.org/M/d/dFn" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+		{ .Context { "/verse.org/M/e/eFn" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M") }, .bExpected = false }, // A module isn't a class
+
+		// Protected: the scope class and its subclasses, in any module
+		{ .Context { "/verse.org/M/c/cFn" }, .AccessLevel = EAccess::Protected, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = true },
+		{ .Context { "/verse.org/M/d/dFn" }, .AccessLevel = EAccess::Protected, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = true },
+		{ .Context { "/verse.org/N/nd/ndFn" }, .AccessLevel = EAccess::Protected, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = true },
+		{ .Context { "/verse.org/M/e/eFn" }, .AccessLevel = EAccess::Protected, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Protected, .Scopes = { FStrongVersePath("/verse.org/M/c") }, .bExpected = false },
+
+		// Public needs no scope, and EpicInternal follows the context's EpicInternalScope flag
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/N/nFn" }, .AccessLevel = EAccess::EpicInternal, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/M/mFn" }, .AccessLevel = EAccess::EpicInternal, .Scopes = {}, .bExpected = false },
+
+		// Every level also needs the declaring class to be readable from the context, enclosing modules included
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = false }, // ic is internal to M
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/S/spc" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true }, // S is scoped to N
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/S/sic" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = false }, // From FN 42.00, S's scoped grant doesn't reach its internal class
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/X/xc" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true }, // X is internal to M
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/X/xc" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/sc" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = true }, // sc is scoped to N
+		{ .Context { "/verse.org/O/oFn" }, .DeclaringClass { "/verse.org/M/sc" }, .AccessLevel = EAccess::Public, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N"), FStrongVersePath("/verse.org/M") }, .bExpected = false }, // N is a scope, but ic isn't readable there
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N"), FStrongVersePath("/verse.org/M") }, .bExpected = true },
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::EpicInternal, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::EpicInternal, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::Internal, .Scopes = { FStrongVersePath("/verse.org/M") }, .bExpected = true },
+		{ .Context { "/verse.org/M/ic/icFn" }, .DeclaringClass { "/verse.org/M/ic" }, .AccessLevel = EAccess::Private, .Scopes = { FStrongVersePath("/verse.org/M/ic") }, .bExpected = true },
+
+		// The declaring class grants what it does for a static field, so a field declared in it needs no scope for that
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Internal, .Scopes = {}, .bExpected = true }, // c's module
+		{ .Context { "/verse.org/M/X/xFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Internal, .Scopes = {}, .bExpected = true }, // Under c's module
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Internal, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N") }, .bExpected = true }, // c's module, next to N
+		{ .Context { "/verse.org/N/nFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N") }, .bExpected = true },
+		{ .Context { "/verse.org/O/oFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Scoped, .Scopes = { FStrongVersePath("/verse.org/N") }, .bExpected = false },
+		{ .Context { "/verse.org/M/c/cFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Private, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/M/d/dFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Private, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/M/mFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Private, .Scopes = {}, .bExpected = false },
+		{ .Context { "/verse.org/M/d/dFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Protected, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/N/nd/ndFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Protected, .Scopes = {}, .bExpected = true },
+		{ .Context { "/verse.org/M/e/eFn" }, .DeclaringClass { "/verse.org/M/c" }, .AccessLevel = EAccess::Protected, .Scopes = {}, .bExpected = false },
+	};
+
+	for (const FTest& Test : Tests)
+	{
+		TUtf8StringBuilder<256> ScopeList;
+		for (const FStrongVersePath& Scope : Test.Scopes)
+		{
+			if (ScopeList.Len() > 0)
+			{
+				ScopeList << UTF8TEXT(", ");
+			}
+			Scope.ToString(ScopeList);
+		}
+		const bool bActualResult = Registry.CanAccessDynamicField(Test.Context, Test.DeclaringClass, Test.AccessLevel, Test.Scopes);
+		TestTrue(FString::Printf(TEXT("Access level %d declared in [%hs] with scopes [%hs] %hs grant %hs"), static_cast<int32>(Test.AccessLevel), *Test.DeclaringClass.ToString(), *ScopeList,
+			(Test.bExpected ? "should" : "should not"), *Test.Context.ToString()), bActualResult == Test.bExpected);
+	}
+
+	// Every class registers with its package, so a declaring class the registry doesn't know is stale data and fails closed, even for a public field
+	{
+		FExpectedRegistryWarnings ExpectedWarnings;
+		TestFalse(TEXT("A public field of an unregistered declaring class is denied"), Registry.CanAccessDynamicField(FStrongVersePath("/verse.org/N/nFn"), FStrongVersePath("/verse.org/M/Unregistered"), EAccess::Public, {}));
+		ExpectedWarnings.TestCaptured(TEXT("Unregistered declaring class"), { TEXT("Declaring class path /verse.org/M/Unregistered does not exist") });
+	}
+
+	// Static queries follow FN 42.00 as well, so the scoped module's grant doesn't reach its internal class there either
+	TestFalse(TEXT("CanRead denies an internal class through a scoped enclosing module"), Registry.CanRead(FStrongVersePath("/verse.org/N/nFn"), FStrongVersePath("/verse.org/S/sic")));
+
+	// A caller the registry doesn't know is denied, and reported like an unknown CanRead context
+	{
+		FExpectedRegistryWarnings ExpectedWarnings;
+		const FStrongVersePath Scopes[] = { FStrongVersePath("/verse.org/M/X") };
+		TestFalse(TEXT("An unregistered caller is denied"), Registry.CanAccessDynamicField(FStrongVersePath("/verse.org/Unregistered/fn"), FStrongVersePath("/verse.org/M/c"), EAccess::Internal, Scopes));
+		ExpectedWarnings.TestCaptured(TEXT("Unregistered caller"), { TEXT("does not exist") });
+	}
+
+	// An unknown caller is denied a public field too, so a caller whose path was lost can't read more than it could otherwise
+	{
+		FExpectedRegistryWarnings ExpectedWarnings;
+		TestFalse(TEXT("An unregistered caller is denied a public field"), Registry.CanAccessDynamicField(FStrongVersePath("/verse.org/Unregistered/fn"), FStrongVersePath("/verse.org/M/ic"), EAccess::Public, {}));
+		ExpectedWarnings.TestCaptured(TEXT("Unregistered caller of a public field"), { TEXT("does not exist") });
+	}
+
+	// The invalid handle is an unknown caller as well, even for a public field with no declaring class
+	{
+		FExpectedRegistryWarnings ExpectedWarnings;
+		TestFalse(TEXT("A caller without a Verse path is denied a public field"), Registry.CanAccessDynamicField(InvalidVersePathHandle, InvalidVersePathHandle, EAccess::Public, {}));
+		ExpectedWarnings.TestCaptured(TEXT("Caller without a Verse path"), { TEXT("does not exist") });
+	}
+}
+
 void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 {
 	using namespace UE::VersePathRegistry;
@@ -1274,6 +1625,8 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 	const FStrongVersePath RootPath("/example.com/Proj");
 	const FStrongVersePath NestedModulePath("/example.com/Proj/Sub");
 	const FStrongVersePath NestedClassPath("/example.com/Proj/Sub/ProjClass");
+	const FStrongVersePath NestedClassMemberPath("/example.com/Proj/Sub/ProjClass/Member");
+	const FStrongVersePath NestedClassMethodPath("/example.com/Proj/Sub/ProjClass/Method");
 	const FStrongVersePath AssetsModulePath("/example.com/Proj/AssetsSub");
 	const FStrongVersePath AssetsDataPath("/example.com/Proj/AssetsSub/ProjAsset");
 
@@ -1285,6 +1638,8 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 			Builder.RegisterPath({ .Path = RootPath, .Parent = DomainPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 			Builder.RegisterPath({ .Path = NestedModulePath, .Parent = RootPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
 			Builder.RegisterPath({ .Path = NestedClassPath, .Parent = NestedModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::EpicInternal });
+			Builder.RegisterPath({ .Path = NestedClassMemberPath, .Parent = NestedClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+			Builder.RegisterPath({ .Path = NestedClassMethodPath, .Parent = NestedClassPath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
 			return Builder;
 		};
 
@@ -1319,6 +1674,8 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 
 		TestTrue(TEXT("EpicInternal target readable from a scope under the root"), Registry.CanRead(NestedModulePath, NestedClassPath));
 		TestFalse(TEXT("EpicInternal target not readable from outside the root"), Registry.CanRead(DomainPath, NestedClassPath));
+		TestTrue(TEXT("Public member of an EpicInternal class readable from inside the class"), Registry.CanRead(NestedClassMethodPath, NestedClassMemberPath));
+		TestFalse(TEXT("Public member of an EpicInternal class not readable from outside the root"), Registry.CanRead(DomainPath, NestedClassMemberPath));
 	}
 
 	// No declaration: nothing flagged, EpicInternal denied
@@ -1330,6 +1687,8 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 		TestFalse(TEXT("Root not flagged without a declaration"), HasFlag(Registry, RootPath));
 		TestFalse(TEXT("Nested class not flagged without a declaration"), HasFlag(Registry, NestedClassPath));
 		TestFalse(TEXT("EpicInternal denied without a declaration"), Registry.CanRead(NestedModulePath, NestedClassPath));
+		// Enclosing the context grants public, internal and scoped definitions, but an EpicInternal class still needs an Epic context
+		TestFalse(TEXT("Public member of an EpicInternal class denied from inside the class without a declaration"), Registry.CanRead(NestedClassMethodPath, NestedClassMemberPath));
 	}
 
 	// Two packages share the root: rows from both packages are flagged
@@ -1615,6 +1974,8 @@ void FVersePathRegistryTestsBase::RunDerivedDataParityTests()
 				Reg.GetModuleNoLock(Index), Reg.GetModuleRawNoLock(Index));
 			TestEqual(TEXT("baked scope class/interface index matches raw walk"),
 				Reg.GetScopeClassOrInterfaceNoLock(Index), Reg.GetScopeClassOrInterfaceRawNoLock(Index));
+			TestEqual(TEXT("baked non-public ancestor matches raw walk"),
+				Reg.GetNonPublicAncestorNoLock(Index), Reg.GetNonPublicAncestorRawNoLock(Index));
 		}
 	};
 
@@ -2060,13 +2421,12 @@ void FVersePathRegistryTestsBase::RunClassAncestorParityTests()
 	}
 }
 
-void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
+void FVersePathRegistryTestsBase::RunNonPublicAncestorParityTests()
 {
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
 
-	// Flexible adder: lets a path declare Scoped in Read and/or Constructor access, with the matching scope lists, so the
-	// test can exercise the "any scoped access type" coarseness of the baked flag (Read-scoped and Ctor-scoped ancestors).
+	// Lets a path declare its Read, Constructor and Write access and their scope lists.
 	auto Add = [](FRegistryBuilder& Builder, const FUtf8StringView Path, const FUtf8StringView Parent, EPathKind Kind,
 		EAccess Read = EAccess::Internal, EAccess Ctor = EAccess::Internal,
 		TArray<FStrongVersePath> ReadScopes = {}, TArray<FStrongVersePath> CtorScopes = {},
@@ -2081,86 +2441,80 @@ void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
 		Desc.ConstructorAccess = Ctor;
 		Desc.ReadScopeAccessPaths = MoveTemp(ReadScopes);
 		Desc.ConstructorScopeAccessPaths = MoveTemp(CtorScopes);
-		TestTrue(TEXT("scoped-ancestor parity path registers"), Builder.RegisterPath(Desc));
+		TestTrue(TEXT("non-public ancestor parity path registers"), Builder.RegisterPath(Desc));
 	};
 
-	// Verifies, for every live index, that the baked BakedHasScopedAncestor flag equals the raw strict-ancestor walk, and
-	// that the raw walk itself equals an independant ancestor-set oracle (collect strict ancestors first, then test the
-	// predicate -- structurally distinct from the raw early-return walk). Also asserts the flag is non-vacuous both ways.
-	auto CheckScopedAncestorParity = [this](FVersePathRegistry& Reg)
+	// Verifies, for every live index, that the baked BakedNonPublicAncestor equals the raw strict-ancestor walk, and that the raw
+	// walk equals an independent oracle. Set by any check, since some mutations leave no public node between a path and its
+	// nearest non-public ancestor.
+	bool bAnySkipsPublicParent = false;
+	auto CheckParity = [this, &bAnySkipsPublicParent](FVersePathRegistry& Reg)
 	{
-		TestTrue(TEXT("scoped-ancestor registry is non-empty"), Reg.Num() > 0);
+		TestTrue(TEXT("non-public ancestor registry is non-empty"), Reg.Num() > 0);
 
-		auto OracleHasScopedAncestor = [&Reg](uint32 Index)
+		auto OracleNonPublicAncestor = [&Reg](uint32 Index)
 		{
-			// Collect the full strict-ancestor set (bounded by handle validity, matching the production walk), then test.
-			TArray<uint32> Ancestors;
 			TSet<uint32> Seen;
 			FPathHandle H = Reg.PathDatas[Index].Parent;
 			while (Reg.IsValidHandleNoLock(H) && !Seen.Contains(H.Index))
 			{
 				Seen.Add(H.Index);
-				Ancestors.Add(H.Index);
+				if (Reg.PathDatas[H.Index].ReadAccess != EAccess::Public)
+				{
+					return H.Index;
+				}
 				H = Reg.PathDatas[H.Index].Parent;
 			}
-			for (const uint32 A : Ancestors)
-			{
-				const FPathData& D = Reg.PathDatas[A];
-				if (D.ReadAccess == EAccess::Scoped || D.WriteAccess == EAccess::Scoped || D.ConstructorAccess == EAccess::Scoped)
-				{
-					return true;
-				}
-			}
-			return false;
+			return FPathHandle::Null.Index;
 		};
 
-		bool bAnyTrue = false;
-		bool bAnyFalse = false;
+		bool bAnyNonPublic = false;
+		bool bAnyNone = false;
 		for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : Reg.PathToPathDataIndex)
 		{
 			const uint32 Index = Pair.Value;
-			const bool bRaw = Reg.HasScopedAncestorRawNoLock(Index);
-			TestTrue(TEXT("raw scoped-ancestor flag matches independent oracle"), bRaw == OracleHasScopedAncestor(Index));
-			TestTrue(TEXT("baked scoped-ancestor flag matches raw walk"), Reg.BakedHasScopedAncestor[Index] == bRaw);
-			bAnyTrue |= bRaw;
-			bAnyFalse |= !bRaw;
+			const uint32 RawNonPublic = Reg.GetNonPublicAncestorRawNoLock(Index);
+			TestTrue(TEXT("raw non-public ancestor matches independent oracle"), RawNonPublic == OracleNonPublicAncestor(Index));
+			TestTrue(TEXT("baked non-public ancestor matches raw walk"), Reg.BakedNonPublicAncestor[Index] == RawNonPublic);
+			const FPathHandle Parent = Reg.PathDatas[Index].Parent;
+			bAnySkipsPublicParent |= RawNonPublic != FPathHandle::Null.Index && Reg.IsValidHandleNoLock(Parent) && Parent.Index != RawNonPublic;
+			bAnyNonPublic |= RawNonPublic != FPathHandle::Null.Index;
+			bAnyNone |= RawNonPublic == FPathHandle::Null.Index;
 		}
-		// Guard against a degenerate forest making either side of the flag vacuous.
-		TestTrue(TEXT("some live node has a scoped ancestor"), bAnyTrue);
-		TestTrue(TEXT("some live node has no scoped ancestor"), bAnyFalse);
+		// Guard against a degenerate forest making either outcome vacuous.
+		TestTrue(TEXT("some live node has a non-public ancestor"), bAnyNonPublic);
+		TestTrue(TEXT("some live node has no non-public ancestor"), bAnyNone);
 	};
 
-	// Base forest. Depths and access types are varied: a Read-scoped class with internal descendants, a Ctor-scoped class
-	// with internal descendants (exercises the "any access type" coarseness), branches with NO scoped node at all, and a
-	// dedicated reference-site module /g/Ref that the scoped grants name.
+	auto IndexOf = [](FVersePathRegistry& Reg, const FUtf8StringView Path)
+	{
+		return Reg.FindPath(FStrongVersePath(Path)).Index;
+	};
+
+	// Base forest: internal modules and classes, classes scoped for read, construction and write, and public classes that a
+	// descendant's nearest non-public ancestor skips past. /g/Ref is the module the scoped grants name.
 	auto PopulateBase = [&Add](FRegistryBuilder& Builder)
 	{
 		Add(Builder, "/g", nullptr, EPathKind::Module);
 		Add(Builder, "/g/Ref", "/g", EPathKind::Module);
 		Add(Builder, "/g/Ref/fn", "/g/Ref", EPathKind::Function);
-		// A branch with no scoped node anywhere (every node's flag must be false).
 		Add(Builder, "/g/NoScope", "/g", EPathKind::Module);
 		Add(Builder, "/g/NoScope/A", "/g/NoScope", EPathKind::Class);
 		Add(Builder, "/g/NoScope/A/m", "/g/NoScope/A", EPathKind::Data);
-		// Read-scoped class deep under internal modules; its descendants have a scoped ancestor, it itself does not.
 		Add(Builder, "/g/Deep", "/g", EPathKind::Module);
 		Add(Builder, "/g/Deep/S", "/g/Deep", EPathKind::Class, EAccess::Scoped, EAccess::Internal,
 			{ FStrongVersePath("/g/Ref") });
 		Add(Builder, "/g/Deep/S/d", "/g/Deep/S", EPathKind::Data);
 		Add(Builder, "/g/Deep/S/g2", "/g/Deep/S", EPathKind::Function);
-		// Constructor-scoped class; its descendants have a scoped ancestor via a NON-Read access type.
 		Add(Builder, "/g/Ctor", "/g", EPathKind::Module);
 		Add(Builder, "/g/Ctor/K", "/g/Ctor", EPathKind::Class, EAccess::Public, EAccess::Scoped,
 			{}, { FStrongVersePath("/g/Ref") });
 		Add(Builder, "/g/Ctor/K/inner", "/g/Ctor/K", EPathKind::Class, EAccess::Public);
 		Add(Builder, "/g/Ctor/K/inner/x", "/g/Ctor/K/inner", EPathKind::Data);
-		// Write-scoped class; its descendant has a scoped ancestor via the WRITE access type (exercises the Write branch of
-		// the scoped-ancestor flag/oracle). ReadAccess=Public keeps write no more visible than read.
 		Add(Builder, "/g/Write", "/g", EPathKind::Module);
 		Add(Builder, "/g/Write/W", "/g/Write", EPathKind::Class, EAccess::Public, EAccess::Internal,
 			{}, {}, EAccess::Scoped);
 		Add(Builder, "/g/Write/W/w", "/g/Write/W", EPathKind::Data);
-		// Another no-scope branch (kept across mutations so bAnyFalse stays satisfied).
 		Add(Builder, "/g/Plain", "/g", EPathKind::Module);
 		Add(Builder, "/g/Plain/P", "/g/Plain", EPathKind::Class);
 		Add(Builder, "/g/Plain/P/q", "/g/Plain/P", EPathKind::Data);
@@ -2168,73 +2522,60 @@ void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
 
 	// Initial registration.
 	FVersePathRegistry Registry;
-	FRegistryBuilder Builder(TEXT("ScopedAncestorPkg"));
+	FRegistryBuilder Builder(TEXT("NonPublicAncestorPkg"));
 	PopulateBase(Builder);
 	Registry.RegisterPackagePaths(Builder);
-	CheckScopedAncestorParity(Registry);
+	CheckParity(Registry);
+	TestEqual(TEXT("x skips its public enclosing classes to the internal module"), Registry.BakedNonPublicAncestor[IndexOf(Registry, "/g/Ctor/K/inner/x")], IndexOf(Registry, "/g/Ctor"));
 
-	// Confirm the write access type drives the scoped-ancestor flag: w's only scoped strict ancestor (W) is scoped via
-	// WriteAccess alone, so this would be false if the flag/oracle ignored the Write access type.
-	TestTrue(TEXT("w has a scoped ancestor via the Write access type"),
-		Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath("/g/Write/W/w")).Index));
-
-	// Functional controls proving the gate does not change results. These hold identically with and without the gate.
-	// (1) Far-internal deny: target has no scoped ancestor - the gate skips the ancestor loop -> still denied.
-	TestFalse(TEXT("far-internal read with no scoped ancestor is denied"),
+	// From FN 42.00 a scoped definition doesn't grant the internal definitions inside it to the modules it names.
+	TestFalse(TEXT("far-internal read is denied"),
 		Registry.CanRead(FStrongVersePath("/g/Ref"), FStrongVersePath("/g/NoScope/A/m")));
-	// (2) Scoped-miss deny: target S is Scoped but the context is not in its scope and not same-module - no scoped ancestor
-	//     above S -> gate skips loop -> still denied.
 	TestFalse(TEXT("scoped-miss read is denied"),
 		Registry.CanRead(FStrongVersePath("/g/NoScope"), FStrongVersePath("/g/Deep/S")));
-	// (3) Inherited-scope grant (Read): internal data d under Read-scoped ancestor S that grants /g/Ref -> granted.
-	TestTrue(TEXT("inherited read scope grants far-internal data"),
+	TestTrue(TEXT("a read-scoped class grants the module it names"),
+		Registry.CanRead(FStrongVersePath("/g/Ref"), FStrongVersePath("/g/Deep/S")));
+	TestFalse(TEXT("a read-scoped class doesn't grant its internal data to the module it names"),
 		Registry.CanRead(FStrongVersePath("/g/Ref"), FStrongVersePath("/g/Deep/S/d")));
-	// (4) Inherited-scope grant (Constructor): internal class inner under Ctor-scoped ancestor K that grants /g/Ref.
-	TestTrue(TEXT("inherited constructor scope grants far-internal class"),
+	TestFalse(TEXT("a constructor-scoped class doesn't grant constructing its internal inner class to the module it names"),
 		Registry.CanConstruct(FStrongVersePath("/g/Ref"), FStrongVersePath("/g/Ctor/K/inner")));
 
-	// Mutation (add): add a new internal data child under the Read-scoped class S -> it must gain a scoped ancestor.
+	// Mutation (add): a new data child under the scoped class S takes S as its nearest non-public ancestor.
 	{
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg"));
 		PopulateBase(B);
 		Add(B, "/g/Deep/S/d2", "/g/Deep/S", EPathKind::Data);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
+		CheckParity(Registry);
+		TestEqual(TEXT("added d2 has S as its nearest non-public ancestor"), Registry.BakedNonPublicAncestor[IndexOf(Registry, "/g/Deep/S/d2")], IndexOf(Registry, "/g/Deep/S"));
 	}
 
-	// Mutation (update, scope-level change on): flip /g/Plain/P from Internal to Read-scoped. Its unchanged descendant q
-	// must gain a scoped ancestor even though q itself was not edited -> the updated node's whole subtree must be re-baked.
+	// Mutation (update to public): flip /g/Plain/P from Internal to Public. Its unchanged descendant q now skips P, so the updated
+	// node's whole subtree has to be re-baked.
 	{
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg"));
 		PopulateBase(B);
-		// Overwrite /g/Plain/P in place with a scoped read access + scope list.
-		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class, EAccess::Scoped, EAccess::Internal,
-			{ FStrongVersePath("/g/Ref") });
+		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class, EAccess::Public);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
-		TestTrue(TEXT("q gained a scoped ancestor after P became scoped"),
-			Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath("/g/Plain/P/q")).Index));
+		CheckParity(Registry);
+		TestEqual(TEXT("q skips P once P is public"), Registry.BakedNonPublicAncestor[IndexOf(Registry, "/g/Plain/P/q")], IndexOf(Registry, "/g/Plain"));
 	}
 
-	// Mutation (update, scope-level change off): flip /g/Deep/S back from Scoped to Internal. Its descendants d, g2, d2
-	// must lose their scoped ancestor. (We must re-add P as scoped here too so it is unchanged vs the prior state.)
+	// Mutation (update to non-public): flip /g/Ctor/K/inner from Public to Internal, so its descendant x stops at inner. P stays
+	// public as in the previous state.
 	{
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg"));
 		PopulateBase(B);
-		Add(B, "/g/Deep/S", "/g/Deep", EPathKind::Class, EAccess::Internal); // Scoped -> Internal
-		Add(B, "/g/Deep/S/d2", "/g/Deep/S", EPathKind::Data);
-		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class, EAccess::Scoped, EAccess::Internal,
-			{ FStrongVersePath("/g/Ref") });
+		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class, EAccess::Public);
+		Add(B, "/g/Ctor/K/inner", "/g/Ctor/K", EPathKind::Class, EAccess::Internal);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
-		TestFalse(TEXT("d lost its scoped ancestor after S became internal"),
-			Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath("/g/Deep/S/d")).Index));
+		CheckParity(Registry);
+		TestEqual(TEXT("x stops at inner once inner is internal"), Registry.BakedNonPublicAncestor[IndexOf(Registry, "/g/Ctor/K/inner/x")], IndexOf(Registry, "/g/Ctor/K/inner"));
 	}
 
-	// Mutation (reparent): move the NoScope class A (and its data m) to live under the Ctor-scoped class K. A and m must
-	// gain a scoped ancestor (K) even though A/m themselves are structurally the same nodes, just re-parented.
+	// Mutation (reparent): move the NoScope class A (and its data m) under the public class K. A now skips K to the internal module.
 	{
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg"));
 		Add(B, "/g", nullptr, EPathKind::Module);
 		Add(B, "/g/Ref", "/g", EPathKind::Module);
 		Add(B, "/g/Ref/fn", "/g/Ref", EPathKind::Function);
@@ -2249,21 +2590,20 @@ void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
 			{}, { FStrongVersePath("/g/Ref") });
 		Add(B, "/g/Ctor/K/inner", "/g/Ctor/K", EPathKind::Class, EAccess::Public);
 		Add(B, "/g/Ctor/K/inner/x", "/g/Ctor/K/inner", EPathKind::Data);
-		// A (+ m) moved under the Ctor-scoped K.
 		Add(B, "/g/Ctor/K/A", "/g/Ctor/K", EPathKind::Class);
 		Add(B, "/g/Ctor/K/A/m", "/g/Ctor/K/A", EPathKind::Data);
 		Add(B, "/g/Plain", "/g", EPathKind::Module);
 		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class);
 		Add(B, "/g/Plain/P/q", "/g/Plain/P", EPathKind::Data);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
-		TestTrue(TEXT("reparented A/m gained a scoped ancestor under K"), Registry.HasScopedAncestorRawNoLock(Registry.FindPath(FStrongVersePath("/g/Ctor/K/A/m")).Index));
+		CheckParity(Registry);
+		TestEqual(TEXT("reparented A skips the public K"), Registry.BakedNonPublicAncestor[IndexOf(Registry, "/g/Ctor/K/A")], IndexOf(Registry, "/g/Ctor"));
 	}
 
-	// Mutation (cull): re-register omitting the whole /g/Ctor subtree (K, inner, x, and the reparented A/m) -> those
-	// indices are freed, and every remaining live index must still match the raw walk.
+	// Mutation (cull): re-register omitting the whole /g/Ctor subtree, so those indices are freed and every remaining live index
+	// must still match the raw walk.
 	{
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg"));
 		Add(B, "/g", nullptr, EPathKind::Module);
 		Add(B, "/g/Ref", "/g", EPathKind::Module);
 		Add(B, "/g/Ref/fn", "/g/Ref", EPathKind::Function);
@@ -2271,23 +2611,24 @@ void FVersePathRegistryTestsBase::RunScopedAncestorParityTests()
 		Add(B, "/g/Deep/S", "/g/Deep", EPathKind::Class, EAccess::Scoped, EAccess::Internal,
 			{ FStrongVersePath("/g/Ref") });
 		Add(B, "/g/Deep/S/d", "/g/Deep/S", EPathKind::Data);
-		// Keep a no-scope branch so the "some node has no scoped ancestor" guard stays satisfied.
 		Add(B, "/g/Plain", "/g", EPathKind::Module);
 		Add(B, "/g/Plain/P", "/g/Plain", EPathKind::Class);
 		Add(B, "/g/Plain/P/q", "/g/Plain/P", EPathKind::Data);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
+		CheckParity(Registry);
 		TestTrue(TEXT("/g/Ctor culled"), Registry.FindPath(FStrongVersePath("/g/Ctor")).IsNull());
 	}
 
 	// Mutation (unregister + re-register): free every slot then rebuild so the recycled FreeList indices are re-baked.
 	{
-		Registry.UnregisterPackagePaths(TEXT("ScopedAncestorPkg"));
-		FRegistryBuilder B(TEXT("ScopedAncestorPkg2"));
+		Registry.UnregisterPackagePaths(TEXT("NonPublicAncestorPkg"));
+		FRegistryBuilder B(TEXT("NonPublicAncestorPkg2"));
 		PopulateBase(B);
 		Registry.RegisterPackagePaths(B);
-		CheckScopedAncestorParity(Registry);
+		CheckParity(Registry);
 	}
+
+	TestTrue(TEXT("some live node's nearest non-public ancestor is above a public parent"), bAnySkipsPublicParent);
 }
 
 void FVersePathRegistryTestsBase::RunSharedPathAcrossBuildersTests()
@@ -5435,6 +5776,11 @@ TEST_CASE("VersePathRegistry::Accessibility", "[VersePathRegistry]")
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunAccessibilityTests();
 }
+TEST_CASE("VersePathRegistry::DynamicFieldAccess", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunDynamicFieldAccessTests();
+}
 TEST_CASE("VersePathRegistry::EpicInternalScope", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -5467,10 +5813,10 @@ TEST_CASE("VersePathRegistry::ClassAncestorParity", "[VersePathRegistry]")
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunClassAncestorParityTests();
 }
-TEST_CASE("VersePathRegistry::ScopedAncestorParity", "[VersePathRegistry]")
+TEST_CASE("VersePathRegistry::NonPublicAncestorParity", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
-	Tests.RunScopedAncestorParityTests();
+	Tests.RunNonPublicAncestorParityTests();
 }
 TEST_CASE("VersePathRegistry::SharedPathAcrossBuilders", "[VersePathRegistry]")
 {

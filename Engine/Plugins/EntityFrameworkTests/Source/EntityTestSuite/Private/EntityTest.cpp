@@ -10,11 +10,13 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/VersePath.h"
 #include "ReplicationEntityComponent.h"
 #include "Runtime/Engine/Classes/Engine/CoreSettings.h"
 #include "SimulationEntity.h"
 #include "TransformEntityComponent.h"
 #include "UObject/ReferenceChainSearch.h"
+#include "UObject/UnrealType.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMVerseSubobjectBase.h"
 
@@ -75,6 +77,17 @@ namespace FEntityTest
 		});
 	}
 	*/
+
+	// DeclaringClassVersePath is private to CoreUObject, so it's read by name, as UE::SceneGraphAPI::EditOwningFieldAccessSpecifier reaches VerseAccessibility.
+	static FString GetDeclaringClassVersePath(TNotNull<const UBaseVerseSubobject*> Subobject)
+	{
+		const FStrProperty* Property = CastField<FStrProperty>(UBaseVerseSubobject::StaticClass()->FindPropertyByName(FName("DeclaringClassVersePath")));
+		if (!ensureMsgf(Property, TEXT("UBaseVerseSubobject::DeclaringClassVersePath not found")))
+		{
+			return FString(TEXT("<DeclaringClassVersePath not found>"));
+		}
+		return Property->GetPropertyValue_InContainer(NotNullGet(Subobject));
+	}
 
 	BEGIN_DEFINE_SPEC(FEntityTestFixture, "SceneGraph.Entity", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		FEntityTestHelpers::FEntityTestContext* TestContext = nullptr;
@@ -6567,9 +6580,60 @@ namespace FEntityTest
 				const FVerseAccessSpecifier ScopedSpecifier = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ScopedComponent);
 				ENTITY_TEST_EQUAL(TEXT("Expecting Access := \"scoped\" to promote as scoped"), ScopedSpecifier.GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
 				const TConstArrayView<FString> ScopedPaths = ScopedSpecifier.GetAccessScopes();
-				ENTITY_TEST_EQUAL(TEXT("Expecting the scoped value to carry one scope path"), ScopedPaths.Num(), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scoped value to carry only its authored scope path, since the registry grants the owning class' module"), ScopedPaths.Num(), 1);
 				const bool bHasAuthoredScopePath = ScopedPaths.ContainsByPredicate([](const FString& Path) { return Path.Equals(TEXT("/Game/FieldAccessTestScope"), ESearchCase::CaseSensitive); });
 				ENTITY_TEST_TRUE(TEXT("Expecting the scoped value to carry the authored scope path"), bHasAuthoredScopePath);
+			});
+
+			It("drops the declaring class of a promoted component added back with its own access", [this]()
+			{
+				verse::field_access_test_entity* TestEntity = NewObject<verse::field_access_test_entity>(World);
+				Entity = TestEntity;
+				verse::component* PublicComponent = TestEntity->PublicComponent;
+				ENTITY_TEST_FALSE(TEXT("Expecting the promoted component to keep the class that declares its field"), GetDeclaringClassVersePath(PublicComponent).IsEmpty());
+
+				TestEntity->RemoveComponentsNative({PublicComponent});
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to be added back"), TestEntity->AddComponentsNative({PublicComponent}, EVerseAccessLevel::EpicInternal));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the access the component was added with"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(PublicComponent).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
+				ENTITY_TEST_TRUE(TEXT("Expecting a component added with its own access to have no declaring class"), GetDeclaringClassVersePath(PublicComponent).IsEmpty());
+			});
+
+			It("keeps the declaring class of a promoted component added back without an access level", [this]()
+			{
+				verse::field_access_test_entity* TestEntity = NewObject<verse::field_access_test_entity>(World);
+				Entity = TestEntity;
+				verse::component* HiddenComponent = TestEntity->HiddenComponent;
+				const FString DeclaringClass = GetDeclaringClassVersePath(HiddenComponent);
+				ENTITY_TEST_FALSE(TEXT("Expecting the promoted component to keep the class that declares its field"), DeclaringClass.IsEmpty());
+
+				TestEntity->RemoveComponentsNative({HiddenComponent});
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to be added back"), TestEntity->AddComponentsNative({HiddenComponent}));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the field's access to stay"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(HiddenComponent).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the declaring class to stay"), GetDeclaringClassVersePath(HiddenComponent), DeclaringClass);
+			});
+
+			It("drops the declaring class of an entity added with its own access", [this]()
+			{
+				const UE::Core::FStrongVersePath DeclaringClassPath(TEXT("/Game/FieldAccessTestScope/declaring_class"));
+				Child = NewObject<verse::entity>(World);
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Child, FVerseAccessSpecifier(EVerseAccessLevel::Public), DeclaringClassPath.ToWeak());
+				ENTITY_TEST_FALSE(TEXT("Expecting the child to start with a declaring class"), GetDeclaringClassVersePath(Child).IsEmpty());
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the child to be added"), Entity->AddEntitiesNative({Child}, EVerseAccessLevel::EpicInternal));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the access the child was added with"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Child).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
+				ENTITY_TEST_TRUE(TEXT("Expecting a child added with its own access to have no declaring class"), GetDeclaringClassVersePath(Child).IsEmpty());
+			});
+
+			It("keeps the declaring class of an entity added without an access level", [this]()
+			{
+				const UE::Core::FStrongVersePath DeclaringClassPath(TEXT("/Game/FieldAccessTestScope/declaring_class"));
+				Child = NewObject<verse::entity>(World);
+				UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Child, FVerseAccessSpecifier(EVerseAccessLevel::Public), DeclaringClassPath.ToWeak());
+				const FString DeclaringClass = GetDeclaringClassVersePath(Child);
+				ENTITY_TEST_FALSE(TEXT("Expecting the child to start with a declaring class"), DeclaringClass.IsEmpty());
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the child to be added"), Entity->AddEntitiesNative({Child}));
+				ENTITY_TEST_EQUAL(TEXT("Expecting the declaring class to stay"), GetDeclaringClassVersePath(Child), DeclaringClass);
 			});
 		});
 	}

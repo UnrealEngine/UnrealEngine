@@ -13,8 +13,14 @@ incremental_compilation
                 PrivateField<private>:int = 0
                 var PubVar<public>:int = 0
             InternalClass<internal> := class{}
+            HiddenClass<internal> := class:
+                Shown<public>:int = 0
 
-    test_package(Checks, ?Dependencies:=("P0", "Engine/VerseTestScriptCmd")):
+    vpackage(P1, /B, ?Scope:=InternalUser):
+        snippet:
+            OtherClass<public> := class{}
+
+    test_package(Checks, ?Dependencies:=("P0", "P1", "Engine/VerseTestScriptCmd")):
         using {/Verse.org/Tests/VerseTestScriptCmd}
         # read: granted
         assert:
@@ -29,10 +35,15 @@ incremental_compilation
         # write: a public var is writable from another class
         assert:
             can_access[write, "/A/InternalClass", "/A/PublicClass/PubVar"]
+        # read: a public field is only readable where the class enclosing it is
+        assert:
+            can_access[read, "/A/PublicClass", "/A/HiddenClass/Shown"]
+        assert:
+            not can_access[read, "/B/OtherClass", "/A/HiddenClass/Shown"]
         # unregistered paths resolve to false
         assert:
             not can_access[read, "/Does/Not/Exist", "/A/PublicClass"]
 
     build_packages{}
-    expected_rebuild_set := array{ "P0", "Checks" }
+    expected_rebuild_set := array{ "P0", "P1", "Checks" }
 }

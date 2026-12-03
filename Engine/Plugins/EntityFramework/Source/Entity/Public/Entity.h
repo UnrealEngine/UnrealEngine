@@ -352,7 +352,7 @@ public:
 	ENTITY_API TArray<TNonNullPtr<entity>> GetEntities() const;
 	/** Unfiltered iteration for native callers. */
 	ENTITY_API void GetEntities(TArray<TNonNullPtr<entity>>& OutResults, EEntityIterationFlags Flags = EEntityIterationFlags::IncludePending) const;
-	/** Iteration filtered for CallerPath per Entity.EnforceAccessSpecifiers; the invalid handle means no Verse caller and never grants scoped access. */
+	/** Iteration filtered for CallerPath per Entity.EnforceAccessSpecifiers; a caller path the Verse path registry doesn't know, such as the invalid handle, is denied every child. */
 	ENTITY_API void GetEntities(TArray<TNonNullPtr<entity>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const;
 
 	/** Returns the number of child entities belonging to this entity. */
@@ -454,11 +454,15 @@ public:
 
 	/** 
 	 * Version of GetComponentByType that takes a verse castable subtype.
+	 * Filtered for the calling Verse context per Entity.EnforceAccessSpecifiers. Native code should use GetComponentByType instead.
 	 */
 	ENTITY_API TOptional<TNonNullPtr<component>> GetComponent(castable_subtype<component> ComponentType);
+	/** GetComponent filtered for CallerPath per Entity.EnforceAccessSpecifiers; a caller path the Verse path registry doesn't know is denied every component. */
+	ENTITY_API TOptional<TNonNullPtr<component>> GetComponent(castable_subtype<component> ComponentType, const UE::Core::FWeakVersePath& CallerPath);
 
 	/**
-	 * Returns the child components belonging to this entity.
+	 * Returns the child components belonging to this entity which are accessible from the calling Verse context.
+	 * Native code should use the out-parameter overloads instead.
 	 * @return an array containing the valid child components belonging to this entity.
 	 */
 	ENTITY_API TArray<TNonNullPtr<component>> GetComponents() const;
@@ -469,7 +473,12 @@ public:
 	 * @param Flags Override behavior for specific use cases
 	 */
 	ENTITY_API void GetComponents(TArray<TNonNullPtr<component>>& OutResults, EEntityIterationFlags Flags = EEntityIterationFlags::IncludePending) const;
-	/** Iteration filtered for CallerPath per Entity.EnforceAccessSpecifiers; the invalid handle means no Verse caller and never grants scoped access. */
+	/**
+	 * Fills out an array of child components belonging to this entity filtered for CallerPath per Entity.EnforceAccessSpecifiers.
+	 * If the CallerPath is unknown/invalid, all child components are filtered and OutResults will be Empty.
+	 * @param OutResults Array to append child components to
+	 * @param Flags Override behavior for specific use cases
+	 */
 	ENTITY_API void GetComponents(TArray<TNonNullPtr<component>>& OutResults, EEntityIterationFlags Flags, const UE::Core::FWeakVersePath& CallerPath) const;
 	
 	/** Returns the number of components belonging to this entity. */

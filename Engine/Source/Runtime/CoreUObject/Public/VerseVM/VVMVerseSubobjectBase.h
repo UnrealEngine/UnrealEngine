@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "Misc/NotNull.h"
 #include "Misc/VersePath.h"
 #include "UObject/Object.h"
@@ -29,11 +30,15 @@ COREUOBJECT_API FVerseAccessSpecifier GetOwningFieldAccessSpecifier(TNotNull<con
 COREUOBJECT_API void SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec);
 
 /**
- * Returns the specifier with the scope its access level implies from the declaring class when none was authored.
- * Internal implies the module enclosing the class, Private and Protected imply the class itself.
- * Public, EpicInternal, Scoped, authored scopes and an invalid class path are returned unchanged.
+ * Sets the Verse access specifier on this subobject along with the class that declares its owning field.
+ * Like a static field, the field is then only accessible where that class is readable, whatever its access level, and the class
+ * grants an Internal or Scoped field to its module and a Private or Protected one to itself, so InSpec needs no scope for that.
+ * UE::Core::InvalidVersePathHandle clears the class, for a subobject that's no longer reached through a declared field,
+ * such as a child added with its own access.
+ * A default-constructed FWeakVersePath is the root path "/", not an invalid handle, so it doesn't clear it.
+ * The overload without a class keeps the one already set, so an edit of the access level doesn't drop it.
  */
-COREUOBJECT_API FVerseAccessSpecifier ResolveImpliedAccessScope(const FVerseAccessSpecifier& InSpec, const UE::Core::FWeakVersePath& DeclaringClassPath);
+COREUOBJECT_API void SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec, const UE::Core::FWeakVersePath& DeclaringClassPath);
 
 /**
  * Returns the Verse path of the Verse code that called into the currently-executing native function.
@@ -60,14 +65,29 @@ struct FRuntimeVerseAccessSpecifier
 
 	FRuntimeVerseAccessSpecifier() {}
 
+	/** Returns true if code at CallerPath could read a static field declared in the cached declaring class with the cached access level and scopes. */
 	bool IsAccessibleBy(const UE::Core::FWeakVersePath& CallerPath) const;
 
-	/** Rebuilds the cached scope paths from the editor-authored access scopes; a scope-based level with no valid scope denies every caller. */
-	COREUOBJECT_API void Rebuild(const FVerseAccessSpecifier& Specifier);
+	/**
+	 * Returns true if code at CallerPath could read the cached declaring class, which a field of any access level needs.
+	 * A field without a declaring class has nothing enclosing it, so it's granted to any caller the registry knows.
+	 * A declaring class the registry doesn't know is denied, since every class registers with its package.
+	 * A caller the registry doesn't know is denied, including one without a Verse path, such as a native caller or a task
+	 * BPVM can't trace back to its Verse caller after a resume.
+	 */
+	bool IsDeclaringClassAccessibleBy(const UE::Core::FWeakVersePath& CallerPath) const;
+
+	/**
+	 * Rebuilds the cached access level, scope paths and declaring class from the editor-authored specifier and the class that declares the field.
+	 * A scope-based level with neither a valid scope nor a declaring class denies every caller. An empty declaring class leaves the field unenclosed.
+	 */
+	COREUOBJECT_API void Rebuild(const FVerseAccessSpecifier& Specifier, FStringView InDeclaringClassPath = {});
 
 protected:
 	// Strong paths keep the path records alive so a cached scope can never go stale or be reused by a different path.
 	TArray<UE::Core::FStrongVersePath> ScopePaths{};
+	UE::Core::FStrongVersePath DeclaringClassPath{};
+	EVerseAccessLevel AccessLevel = EVerseAccessLevel::Public;
 };
 
 /**
@@ -97,8 +117,11 @@ public:
 public:
 	/**
 	 * Returns true if the caller at the provided Verse path may read the dynamic field that owns this subobject.
-	 * This only evaluates the owning field's own access specifier, as if it were a static field declared with that specifier.
-	 * Public is always visible, EpicInternal requires a native or epic_internal caller, and scoped levels require the caller to be inside a listed scope.
+	 * This evaluates the owning field's access specifier as if it were a static field declared with that specifier in its declaring class.
+	 * Every level denies a caller the Verse path registry doesn't know, including one without a Verse path, and needs the
+	 * declaring class, when one is set, to be registered and readable from the caller.
+	 * Public needs nothing more, EpicInternal also requires an epic_internal caller, and the Verse path registry
+	 * checks the scope-based levels the way the compiler checks a reference to a field declared with them.
 	 * It does not check the accessibility of the field's declared type, the value's concrete type, or the path by which the caller reached this entity.
 	 * Those checks remain the compiler's job for static types and the Verse path registry's job for registered paths.
 	 */
@@ -109,8 +132,14 @@ private:
 	UPROPERTY()
 	FVerseAccessSpecifier VerseAccessibility;
 
+	// Verse path of the class that declares the owning field. Empty when the subobject isn't a declared field, such as a child added at runtime.
+	// Verse path types aren't UPROPERTY-able, so the path is kept as a string and cached as a path by the runtime specifier.
+	UPROPERTY()
+	FString DeclaringClassVersePath;
+
 	FRuntimeVerseAccessSpecifier RuntimeVerseAccess;
 
 	friend FVerseAccessSpecifier UE::AccessSpecifier::GetOwningFieldAccessSpecifier(TNotNull<const UBaseVerseSubobject*>);
 	friend void UE::AccessSpecifier::SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*>, const FVerseAccessSpecifier&);
+	friend void UE::AccessSpecifier::SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*>, const FVerseAccessSpecifier&, const UE::Core::FWeakVersePath&);
 };

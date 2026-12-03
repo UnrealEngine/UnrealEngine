@@ -14,7 +14,9 @@
 
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
@@ -214,6 +216,28 @@ namespace FEntityTestHelpers
 		PackagesToUnload.Add(Package);
 		UPackageTools::UnloadPackages(PackagesToUnload);
 #endif
+	}
+
+	static const TCHAR* const ScopedVerseCallerPackageName = TEXT("EntityTestSuiteScopedVerseCaller");
+	static const TCHAR* const ScopedVerseCallerModulePath = TEXT("/verse.org/EntityTestSuiteScopedVerseCaller");
+
+	FScopedVerseCaller::FScopedVerseCaller()
+	{
+		using namespace UE::VersePathRegistry;
+		using namespace UE::Core;
+
+		FRegistryBuilder RegistryBuilder{FName(ScopedVerseCallerPackageName)};
+		RegistryBuilder.RegisterPath({ .Path = FStrongVersePath(TEXT("/verse.org")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Public });
+		RegistryBuilder.RegisterPath({ .Path = FStrongVersePath(ScopedVerseCallerModulePath), .Parent = FStrongVersePath(TEXT("/verse.org")), .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Public });
+		FVersePathRegistry::Get().RegisterPackagePaths(RegistryBuilder);
+
+		// The registry holds the path record while the package is registered, so the weak path stays valid until the destructor.
+		CallerPath = FStrongVersePath(ScopedVerseCallerModulePath).ToWeak();
+	}
+
+	FScopedVerseCaller::~FScopedVerseCaller()
+	{
+		UE::VersePathRegistry::FVersePathRegistry::Get().UnregisterPackagePaths(FName(ScopedVerseCallerPackageName));
 	}
 
 	UEntityPrefab* LoadPrefabAsset(const FString& PackagePath, const FString& PrefabAssetName)

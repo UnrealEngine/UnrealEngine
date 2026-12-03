@@ -104,7 +104,9 @@ bool FStyleCascadeComponentAccessTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const UE::Core::FWeakVersePath CallerPath = UE::Core::InvalidVersePathHandle;
+	// Access checks deny a caller the Verse path registry doesn't know, so the caller needs a registered path.
+	const FEntityTestHelpers::FScopedVerseCaller VerseCaller;
+	const UE::Core::FWeakVersePath& CallerPath = VerseCaller.GetPath();
 
 	FCascadeObjects Unenforced;
 	{

@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
+#include "Misc/VersePath.h"
 
 #include "EntityTestSuite.test_component.gen.h"
 #include "EntityTestSuite.test_component_2.gen.h"
@@ -142,6 +143,27 @@ namespace FEntityTestHelpers
 	private:
 		UWorld& World;
 		IReplicatedMovementHandler* Displaced = nullptr;
+	};
+
+	/**
+	 * Registers a Verse path that stands in for a Verse caller in access tests, and unregisters it on destruction.
+	 * Runtime access checks deny a caller the Verse path registry doesn't know, so the invalid handle can't stand in for one.
+	 * The path is a public module no field is scoped to, so it reads what any Verse code could.
+	 */
+	class FScopedVerseCaller
+	{
+	public:
+		ENTITYTESTSUITE_API FScopedVerseCaller();
+		ENTITYTESTSUITE_API ~FScopedVerseCaller();
+		UE_NONCOPYABLE(FScopedVerseCaller);
+
+		const UE::Core::FWeakVersePath& GetPath() const
+		{
+			return CallerPath;
+		}
+
+	private:
+		UE::Core::FWeakVersePath CallerPath = UE::Core::InvalidVersePathHandle;
 	};
 
 	/**

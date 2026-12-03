@@ -273,7 +273,9 @@ namespace UE::EntityEditor
 				const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
 				const TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
 
-				for (TNonNullPtr<verse::component> ComponentPtr : Entity->GetComponents())
+				TArray<TNonNullPtr<verse::component>> EntityComponents;
+				Entity->GetComponents(EntityComponents);
+				for (TNonNullPtr<verse::component> ComponentPtr : EntityComponents)
 				{
 					verse::component* Component = ComponentPtr;
 					if (IsComponentVisible(DataStorage, EditingScopeRow, GlobalClassFilter, ClassFilterFuncs, *Component))

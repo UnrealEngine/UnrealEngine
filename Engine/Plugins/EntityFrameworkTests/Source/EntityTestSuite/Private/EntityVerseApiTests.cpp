@@ -707,8 +707,19 @@ namespace FEntityTest
 
 		Describe("AccessSpecifiers", [this]()
 		{
-			static auto IsVisibleEntity = [](verse::entity* Entity, verse::entity* SubEntity) { return Entity->GetEntities().Find(SubEntity) != INDEX_NONE; };
-			static auto IsVisibleComponent = [](verse::entity* Entity, verse::component* Component) { return Entity->GetComponents().Find(Component) != INDEX_NONE; };
+			// Called from C++, the Verse natives find no Verse caller, which access checks deny, so these read as a registered caller would.
+			static auto IsVisibleEntity = [](verse::entity* Entity, verse::entity* SubEntity, const UE::Core::FWeakVersePath& CallerPath)
+			{
+				TArray<TNonNullPtr<verse::entity>> Children;
+				Entity->GetEntities(Children, EEntityIterationFlags::IncludePending, CallerPath);
+				return Children.Contains(SubEntity);
+			};
+			static auto IsVisibleComponent = [](verse::entity* Entity, verse::component* Component, const UE::Core::FWeakVersePath& CallerPath)
+			{
+				TArray<TNonNullPtr<verse::component>> Components;
+				Entity->GetComponents(Components, EEntityIterationFlags::IncludePending, CallerPath);
+				return Components.Contains(Component);
+			};
 		
 			AfterEach([]()
 			{
@@ -720,6 +731,7 @@ namespace FEntityTest
 			It("DoesNotFilterEpicInternalChildrenWhenEnforcementDisabled", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
 				verse::entity* SubEntity = NewObject<verse::entity>();
@@ -728,13 +740,14 @@ namespace FEntityTest
 				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to still be returned when access specifier enforcement is disabled"), IsVisibleEntity(Entity, SubEntity));
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to still be returned when access specifier enforcement is disabled"), IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to still be returned when access specifier enforcement is disabled"), IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to still be returned when access specifier enforcement is disabled"), IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
 
 			It("MakesEpicInternalChildrenVisibleWhenForceVisible", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(false);
 				UE::AccessSpecifier::SetForceEpicInternalVisible(true);
@@ -745,13 +758,14 @@ namespace FEntityTest
 				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be visible when force-visible is enabled"), IsVisibleEntity(Entity, SubEntity));
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be visible when force-visible is enabled"), IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be visible when force-visible is enabled"), IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be visible when force-visible is enabled"), IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
 
 			It("ReturnsAccessibleBaseTypeMatchWhenFirstMatchIsHidden", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
@@ -760,14 +774,19 @@ namespace FEntityTest
 				verse::component* Visible = NewObject<verse::lambda_test_component_2>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Visible}));
 
-				const TOptional<TNonNullPtr<verse::component>> AnyComponent = Entity->GetComponent(verse::component::StaticClass());
+				const TOptional<TNonNullPtr<verse::component>> AnyComponent = Entity->GetComponent(verse::component::StaticClass(), VerseCaller.GetPath());
 				ENTITY_TEST_TRUE(TEXT("Expecting a base type query to skip the hidden component and return the visible one"), AnyComponent.IsSet() && AnyComponent->Get() == Visible);
-				ENTITY_TEST_FALSE(TEXT("Expecting a query for the hidden component's own type to return nothing"), Entity->GetComponent(verse::lambda_test_component::StaticClass()).IsSet());
+				ENTITY_TEST_FALSE(TEXT("Expecting a query for the hidden component's own type to return nothing"), Entity->GetComponent(verse::lambda_test_component::StaticClass(), VerseCaller.GetPath()).IsSet());
+
+				// Called from C++, the Verse native finds no Verse caller, which is denied even the visible component.
+				AddExpectedMessagePlain(TEXT("does not exist in the Verse Path Registry"), EAutomationExpectedMessageFlags::Contains, 0);
+				ENTITY_TEST_FALSE(TEXT("Expecting the Verse native to return nothing to a caller without a Verse path"), Entity->GetComponent(verse::component::StaticClass()).IsSet());
 			});
 
 			It("HidesEpicInternalChildrenWhenForceHidden", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
@@ -777,29 +796,31 @@ namespace FEntityTest
 				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden when force-hidden is enabled"), !IsVisibleEntity(Entity, SubEntity));
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden when force-hidden is enabled"), !IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden when force-hidden is enabled"), !IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden when force-hidden is enabled"), !IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
 
 			It("UpdatesEntitySpecifierWhenReAddedWithDifferentSpecifierAfterRemoval", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
 				verse::entity* SubEntity = NewObject<verse::entity>();
 				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before re-adding"), !IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before re-adding"), !IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
 
 				SubEntity->RemoveFromParent();
 				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::Public);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to be visible after being re-added as public"), IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to be visible after being re-added as public"), IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
 			});
 
 			It("KeepsEntitySpecifierWhenAddedAgainWithoutRemoval", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
@@ -808,32 +829,34 @@ namespace FEntityTest
 
 				verse::entity* SubEntity = NewObject<verse::entity>();
 				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::EpicInternal);
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before the second add call"), !IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal child entity to be hidden before the second add call"), !IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
 
 				Entity->AddEntities(TArray<TNonNullPtr<verse::entity>>({SubEntity}), Einternal_access_specifier::Public);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to stay hidden after being added again as public without being removed first"), !IsVisibleEntity(Entity, SubEntity));
+				ENTITY_TEST_TRUE(TEXT("Expecting the child entity to stay hidden after being added again as public without being removed first"), !IsVisibleEntity(Entity, SubEntity, VerseCaller.GetPath()));
 			});
 
 			It("UpdatesComponentSpecifierWhenReAddedWithDifferentSpecifierAfterRemoval", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
 				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before re-adding"), !IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before re-adding"), !IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 
 				Entity->RemoveComponent(Comp1);
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::Public);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the component to be visible after being re-added as public"), IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to be visible after being re-added as public"), IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
 
 			It("KeepsComponentSpecifierWhenAddedAgainWithoutRemoval", [this]()
 			{
 				ENTITY_VERSE_API_TEST_HARNESS
+				FEntityTestHelpers::FScopedVerseCaller VerseCaller;
 				verse::CVarEnforceAccessSpecifiers->Set(true);
 				UE::AccessSpecifier::SetForceEpicInternalHidden(true);
 
@@ -843,11 +866,11 @@ namespace FEntityTest
 
 				verse::component* Comp1 = NewObject<verse::lambda_test_component>();
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::EpicInternal);
-				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before the second add call"), !IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the epic_internal component to be hidden before the second add call"), !IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 
 				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({Comp1}), Einternal_access_specifier::Public);
 
-				ENTITY_TEST_TRUE(TEXT("Expecting the component to stay hidden after being added again as public without being removed first"), !IsVisibleComponent(Entity, Comp1));
+				ENTITY_TEST_TRUE(TEXT("Expecting the component to stay hidden after being added again as public without being removed first"), !IsVisibleComponent(Entity, Comp1, VerseCaller.GetPath()));
 			});
 		});
 	}

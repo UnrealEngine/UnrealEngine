@@ -136,6 +136,7 @@ void FNetSubobjectAccessOverride::Deserialize(FNetBitStreamReader* Reader)
 void FNetSubobjectAccessOverride::ApplyTo(TNotNull<UBaseVerseSubobject*> Subobject) const
 {
 	// Applied whenever present so a re-add that goes back to Public also reaches a client that still holds the subobject.
+	// TODO: Resolve SOL-10638 to replicate the declaring class too. A child the server added with its own access drops the class there, but keeps the one it has here.
 	if (bHasOverride)
 	{
 		UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Subobject, FVerseAccessSpecifier(bIsEpicInternal ? EVerseAccessLevel::EpicInternal : EVerseAccessLevel::Public));

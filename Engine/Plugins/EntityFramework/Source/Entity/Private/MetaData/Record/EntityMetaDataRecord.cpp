@@ -249,7 +249,9 @@ namespace UE::EntityMetaData
 
 void Record::CollectLiveExportClasses(const FPackageStructuredMetadataContext& InSaveContext, const verse::entity& InEntity, FEntityMetaDataExportClasses& Out)
 {
-	for (TNonNullPtr<verse::component> Component : InEntity.GetComponents())
+	TArray<TNonNullPtr<verse::component>> Components;
+	InEntity.GetComponents(Components);
+	for (TNonNullPtr<verse::component> Component : Components)
 	{
 		CollectLiveExportClasses(InSaveContext, *Component, Out);
 	}

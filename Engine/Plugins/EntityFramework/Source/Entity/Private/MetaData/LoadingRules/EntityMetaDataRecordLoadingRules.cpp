@@ -319,7 +319,9 @@ bool RecordLoadingRules::IsOneObjectOnLoad(FName InHeldName, const UClass& InHel
 
 const verse::component* RecordLoadingRules::FindArchetypeComponent(const verse::entity& InArchetype, const verse::component& InComponent)
 {
-	for (TNonNullPtr<verse::component> Candidate : InArchetype.GetComponents())
+	TArray<TNonNullPtr<verse::component>> Candidates;
+	InArchetype.GetComponents(Candidates);
+	for (TNonNullPtr<verse::component> Candidate : Candidates)
 	{
 		if (PairsWithArchetype(InComponent.GetFName(), *InComponent.GetClass(), Candidate->GetFName(), Candidate->GetClass()))
 		{
@@ -351,7 +353,9 @@ TSet<FName> RecordLoadingRules::GetComponentsAddedByOverrides(const verse::entit
 	if (IsObjectArraySavedWhole(InEntity, ComponentsProperty))
 	{
 		// The array is saved whole: loading creates every element of it, whatever the archetype has
-		for (TNonNullPtr<verse::component> Component : InEntity.GetComponents())
+		TArray<TNonNullPtr<verse::component>> Components;
+		InEntity.GetComponents(Components);
+		for (TNonNullPtr<verse::component> Component : Components)
 		{
 			Added.Add(Component->GetFName());
 		}
@@ -366,7 +370,9 @@ TSet<FName> RecordLoadingRules::GetComponentsAddedByOverrides(const verse::entit
 	}
 	// An element's node is identified by its object, and a node ID's object is not readable: each component of InEntity is looked up by
 	// the ID made from it, as the override system makes the element IDs (FOverriddenPropertyNodeID::FromArrayElement)
-	for (TNonNullPtr<verse::component> Component : InEntity.GetComponents())
+	TArray<TNonNullPtr<verse::component>> Components;
+	InEntity.GetComponents(Components);
+	for (TNonNullPtr<verse::component> Component : Components)
 	{
 		const FOverriddenPropertyNode* ElementNode = ArrayNode->FindNode(FOverriddenPropertyNodeID(Component.Get()));
 		if (ElementNode != nullptr && ElementNode->GetOperation() == EOverriddenPropertyOperation::Add)
@@ -402,7 +408,9 @@ void RecordLoadingRules::GetComponentsRemovedByOverrides(const verse::entity& In
 	{
 		return;
 	}
-	for (TNonNullPtr<verse::component> TemplateComponent : Archetype->GetComponents())
+	TArray<TNonNullPtr<verse::component>> TemplateComponents;
+	Archetype->GetComponents(TemplateComponents);
+	for (TNonNullPtr<verse::component> TemplateComponent : TemplateComponents)
 	{
 		const FOverriddenPropertyNode* ElementNode = ArrayNode->FindNode(FOverriddenPropertyNodeID(TemplateComponent.Get()));
 		if (ElementNode != nullptr && ElementNode->GetOperation() == EOverriddenPropertyOperation::Remove)

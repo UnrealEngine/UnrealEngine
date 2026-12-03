@@ -25,6 +25,7 @@
 #include "IVersePredictsModule.h"
 #include "MassSubsystemBase.h"
 #include "Misc/Paths.h"
+#include "Misc/VersePath.h"
 #include "ObjectTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -1565,6 +1566,20 @@ bool entity::ContainsEntity(TNotNull<const entity*> Entity) const
 
 TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<component> ComponentType)
 {
+	// Finding the caller walks the stack, so it's only done when enforcement needs it.
+	if (!CVarEnforceAccessSpecifiers.GetValueOnAnyThread())
+	{
+		if (component* FoundComponent = GetComponentByClass(ComponentType.AsUEClassChecked()))
+		{
+			return TNonNullPtr{FoundComponent};
+		}
+		return NullOpt;
+	}
+	return GetComponent(ComponentType, UE::AccessSpecifier::GetCallerVersePath());
+}
+
+TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<component> ComponentType, const UE::Core::FWeakVersePath& CallerPath)
+{
 	const UClass* ComponentClass = ComponentType.AsUEClassChecked();
 	component* FoundComponent = GetComponentByClass(ComponentClass);
 	if (!FoundComponent)
@@ -1577,7 +1592,6 @@ TOptional<TNonNullPtr<component>> entity::GetComponent(verse::castable_subtype<c
 		return TNonNullPtr{FoundComponent};
 	}
 
-	const UE::Core::FWeakVersePath CallerPath = UE::AccessSpecifier::GetCallerVersePath();
 	if (FoundComponent->IsDirectlyAccessible(CallerPath))
 	{
 		return TNonNullPtr{FoundComponent};
@@ -3084,9 +3098,10 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities, T
 		Entity->SetParentInternal(this);
 
 		// Apply the access now so no lifetime notification below can observe the child with its previous access.
+		// A child added with its own access is reached through this entity rather than a declared field, so it drops the field's declaring class.
 		if (AccessLevel)
 		{
-			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(Entity), FVerseAccessSpecifier(*AccessLevel));
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(Entity), FVerseAccessSpecifier(*AccessLevel), UE::Core::InvalidVersePathHandle);
 		}
 
 #if WITH_EDITOR
@@ -3560,9 +3575,10 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 		NewComponent->InitializeEntityPropertyInternal(this);
 
 		// Apply the access now so no lifetime notification below can observe the component with its previous access.
+		// A component added with its own access is reached through this entity rather than a declared field, so it drops the field's declaring class.
 		if (AccessLevel)
 		{
-			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(NewComponent), FVerseAccessSpecifier(*AccessLevel));
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(NotNullGet(NewComponent), FVerseAccessSpecifier(*AccessLevel), UE::Core::InvalidVersePathHandle);
 		}
 
 		// Only take ownership if the outer is not already the current entity

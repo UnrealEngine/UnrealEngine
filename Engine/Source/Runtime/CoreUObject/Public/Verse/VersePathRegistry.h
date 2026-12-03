@@ -34,6 +34,7 @@ class FVersePathRegistryBenchmarksBase;
 class FVerseSubobjectAccessTestRegistryHelper;
 namespace FEntityTest { class FEntityAccessSpecifierBenchmarkFixture; }
 namespace FVerseSubobjectPrefabAccessTests { class FVerseSubobjectPrefabAccessTestFixture; }
+namespace FEntityTestHelpers { class FScopedVerseCaller; }
 
 namespace UE::VersePathRegistry
 {
@@ -470,6 +471,22 @@ public:
 	*/
 	[[nodiscard]] COREUOBJECT_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
+	/**
+	* Determines if code at the context path could reference a dynamic field, as the compiler checks a reference to a static field.
+	* A dynamic field has no Verse path of its own, so its access is defined by the class declaring it, AccessLevel and ScopePaths.
+	* As with a static field, the declaring class must be readable from the context, along with every module enclosing it.
+	* An invalid declaring class adds no restriction. One that is not registered fails closed at every level, since every class
+	* registers with its package, and a warning is logged.
+	* For Internal, Scoped, Private and Protected, the declaring class grants what it does for a static field, and so does each scope.
+	* For Internal and Scoped, a scope grants its module and every module under it, so a class grants its module. For Private, a scope
+	* grants code in that class or interface, and for Protected also its subclasses, sub-interfaces and implementors. So ScopePaths only
+	* needs the modules a Scoped field names, or, for a field without a declaring class, the module or class it belongs to.
+	* Public grants once the declaring class does, and EpicInternal grants a context in an EpicInternal scope. A scope that is not
+	* registered grants nothing.
+	* If the context is not registered, which includes the invalid handle, false is returned at every level, Public included, and a warning is logged.
+	*/
+	[[nodiscard]] COREUOBJECT_API bool CanAccessDynamicField(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath DeclaringClassVersePath, const EVerseAccessLevel AccessLevel, TConstArrayView<UE::Core::FStrongVersePath> ScopePaths) const;
+
 	/** Returns a copy of the registered FPathData for the provided path. If the path is not registered, false is returned. */
 	COREUOBJECT_API bool TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const;
 
@@ -544,6 +561,7 @@ private:
 	friend class ::FVerseSubobjectAccessTestRegistryHelper;
 	friend class ::FEntityTest::FEntityAccessSpecifierBenchmarkFixture;
 	friend class ::FVerseSubobjectPrefabAccessTests::FVerseSubobjectPrefabAccessTestFixture;
+	friend class ::FEntityTestHelpers::FScopedVerseCaller;
 	friend class FRegistryBuilder;
 	friend class UVersePathRegistryPayload;
 
@@ -618,7 +636,17 @@ private:
 		Write,		// Write access. Only applicable to Targets that are IsVar()
 		Construct	// Type construction access. Only applicable to Targets that are EPathKind::Class
 	};
+	/** Checks the target's access level and then the read access of every definition enclosing it, as CScope::CanAccess recurses. */
 	[[nodiscard]] bool CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const;
+
+	/** Checks only the target's own access level for AccessType, not the definitions enclosing it. */
+	[[nodiscard]] bool CanAccessDefinitionNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const;
+
+	/** Implementation of the public CanAccessDynamicField, once the caller holds the lock and the interval labels are valid. */
+	[[nodiscard]] bool CanAccessDynamicFieldNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath DeclaringClassVersePath, const EVerseAccessLevel AccessLevel, TConstArrayView<UE::Core::FStrongVersePath> ScopePaths) const;
+
+	/** Protected access: is the context class or interface the target one, or a subclass, sub-interface or implementor of it. Either index may be null. */
+	[[nodiscard]] bool IsProtectedAccessibleNoLock(const uint32 ContextClassOrInterfaceIndex, const uint32 TargetClassOrInterfaceIndex) const;
 
 	/**
 	* Shared implementation of the public CanRead/CanWrite/CanConstruct read entry points.
@@ -649,12 +677,12 @@ private:
 	/** Walk up the parent chain looking for the nearest class or interface. Drives the bake of BakedScopeClassOrInterface. */
 	[[nodiscard]] uint32 GetScopeClassOrInterfaceRawNoLock(const uint32 Index) const;
 
-	/** Walk up Index's ancestors (parent, grandparent, ...) returning true iff any one of them declares a Scoped
-	 *  access level in any of its three access types (ReadAccess/WriteAccess/ConstructorAccess). This is a cheap, access-type-
-	 *  coarse superset filter: it is the oracle that drives (and the parity test for) the baked BakedHasScopedAncestor flag,
-	 *  which gates the O(depth) ancestor scope walk in CanAccessNoLock. Stops walking at the first non-live parent handle,
-	 *  matching the IsValidHandleNoLock-bounded walk in CanAccessNoLock. */
-	[[nodiscard]] bool HasScopedAncestorRawNoLock(const uint32 Index) const;
+	/** Walk up the parent chain, stopping at the first non-live parent handle, for the nearest strict ancestor whose read access isn't
+	 *  Public, or FPathHandle::Null.Index. Drives the bake of BakedNonPublicAncestor. */
+	[[nodiscard]] uint32 GetNonPublicAncestorRawNoLock(const uint32 Index) const;
+
+	/** Returns the baked nearest strict ancestor whose read access isn't Public, or FPathHandle::Null.Index. */
+	[[nodiscard]] uint32 GetNonPublicAncestorNoLock(const uint32 Index) const;
 
 	/** 
 	* Return the index for the path that represents the logical scope for Index.
@@ -699,7 +727,7 @@ private:
 	void BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInternalFlipped = nullptr);
 
 	/**
-	* Incrementally updates the derived navigation arrays (BakedModuleIndex / BakedScopeClassOrInterface / BakedHasScopedAncestor)
+	* Incrementally updates the derived navigation arrays (BakedModuleIndex / BakedScopeClassOrInterface / BakedNonPublicAncestor)
 	* after an append. Each added and updated path is re-baked with its whole subtree, since baked values depend on a node's
 	* Kind and ancestor chain. Interval labels are invalidated for lazy rebuild. Produces the same result as
 	* BakeDerivedDataNoLock in O(affected) instead of O(live paths). A cull removes whole subtrees, so no remaining path
@@ -864,12 +892,10 @@ private:
 	// Consumed by the CanAccess path (via GetModuleNoLock / GetScopeClassOrInterfaceNoLock) to make those O(1).
 	TArray<uint32> BakedModuleIndex;
 	TArray<uint32> BakedScopeClassOrInterface;
-	// Per-path "has a scoped strict ancestor" flag, indexed in lockstep with PathDatas (free/invalid slots hold false).
-	// BakedHasScopedAncestor[i] == true iff some ancestor of i declares EVerseAccessLevel::Scoped in any of its three
-	// access types (see HasScopedAncestorRawNoLock). A coarse "any type" superset filter. CanAccessNoLock gates its O(depth)
-	// ancestor scope walk on this flag, skipping the walk entirely when false (no scoped ancestor can ever grant). Pure
-	// hierarchy data -- rebuilt with BakedModuleIndex in both bake paths, independent of the lazy interval labels.
-	TArray<bool> BakedHasScopedAncestor;
+	// Nearest strict ancestor whose read access isn't Public (FPathHandle::Null.Index if none), indexed in lockstep with PathDatas.
+	// CanAccessNoLock follows it to check the definitions enclosing a target without visiting the public ones, which always grant.
+	// It depends on every ancestor's access, so both bake paths rebuild it for a changed node's subtree.
+	TArray<uint32> BakedNonPublicAncestor;
 
 	// Euler-tour Data:
 	// Euler-tour interval labels (indexed in lockstep with PathDatas) that make IsModuleSameOrChildOfNoLock O(1).

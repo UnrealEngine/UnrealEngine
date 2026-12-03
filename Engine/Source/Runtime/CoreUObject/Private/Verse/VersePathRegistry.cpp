@@ -347,7 +347,145 @@ bool FVersePathRegistry::CanRead(const FPathHandle ContextHandle, const FPathHan
 	return CanAccessLazy(ContextHandle, TargetHandle, EAccessType::Read);
 }
 
+bool FVersePathRegistry::CanAccessDynamicField(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath DeclaringClassVersePath, const EVerseAccessLevel AccessLevel, TConstArrayView<UE::Core::FStrongVersePath> ScopePaths) const
+{
+	// Hot path
+	{
+		TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (bIntervalLabelsValid)
+		{
+			return CanAccessDynamicFieldNoLock(ContextVersePath, DeclaringClassVersePath, AccessLevel, ScopePaths);
+		}
+	}
+	// Cold Path (paid once after registration of paths)
+	{
+		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
+		if (!bIntervalLabelsValid)
+		{
+			RebuildIntervalLabelsNoLock();
+		}
+	}
+	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+	return CanAccessDynamicFieldNoLock(ContextVersePath, DeclaringClassVersePath, AccessLevel, ScopePaths);
+}
+
+bool FVersePathRegistry::CanAccessDynamicFieldNoLock(const UE::Core::FWeakVersePath ContextVersePath, const UE::Core::FWeakVersePath DeclaringClassVersePath, const EVerseAccessLevel AccessLevel, TConstArrayView<UE::Core::FStrongVersePath> ScopePaths) const
+{
+	const uint32* ContextIndexPtr = PathToPathDataIndex.FindByHash(GetTypeHashHelper(ContextVersePath), ContextVersePath);
+	if (!ContextIndexPtr)
+	{
+		// A context can't be checked without its registry data, so an unknown one, the invalid handle included, fails closed at every level,
+		// Public too. A caller whose path was lost to a bug then can't read a field it otherwise couldn't.
+		UE_LOGFMT(LogVersePathRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath.ToString());
+		return false;
+	}
+	const uint32 ContextIndex = *ContextIndexPtr;
+
+	// Like a static field, a dynamic one is only accessible where the class declaring it is readable, enclosing modules included.
+	// A class registers when its package is compiled or loaded with its cooked payload, so one the registry doesn't know is stale data,
+	// such as content cooked without a payload, and fails closed like an unknown context. A field without a declaring class, such as a
+	// child added at runtime, has nothing enclosing it.
+	uint32 DeclaringClassIndex = FPathHandle::Null.Index;
+	if (DeclaringClassVersePath.IsValidHandle())
+	{
+		const uint32* DeclaringClassIndexPtr = PathToPathDataIndex.FindByHash(GetTypeHashHelper(DeclaringClassVersePath), DeclaringClassVersePath);
+		if (!DeclaringClassIndexPtr)
+		{
+			UE_LOGFMT(LogVersePathRegistry, Warning, "Declaring class path {VersePath} does not exist in the Verse Path Registry.", DeclaringClassVersePath.ToString());
+			return false;
+		}
+		DeclaringClassIndex = *DeclaringClassIndexPtr;
+		if (!CanAccessNoLock(ContextIndex, DeclaringClassIndex, EAccessType::Read))
+		{
+			return false;
+		}
+	}
+
+	if (AccessLevel == EVerseAccessLevel::Public)
+	{
+		return true;
+	}
+	if (AccessLevel == EVerseAccessLevel::EpicInternal)
+	{
+		return EnumHasAnyFlags(PathDatas[ContextIndex].Flags, EFlags::EpicInternalScope);
+	}
+
+	const uint32 ContextModuleIndex = GetModuleNoLock(ContextIndex);
+	const uint32 ContextClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(ContextIndex);
+	// Unlike a CanRead target, a scope is what the field is declared in or scoped to, so a module scope is its own module.
+	const auto IsGrantedByScope = [this, AccessLevel, ContextModuleIndex, ContextClassOrInterfaceIndex](const uint32 ScopeIndex)
+	{
+		switch (AccessLevel)
+		{
+			case EVerseAccessLevel::Internal:
+			case EVerseAccessLevel::Scoped:
+			{
+				const uint32 ScopeModuleIndex = GetModuleNoLock(ScopeIndex);
+				return ContextModuleIndex && ScopeModuleIndex && IsModuleSameOrChildOfNoLock(ContextModuleIndex, ScopeModuleIndex);
+			}
+			case EVerseAccessLevel::Private:
+			{
+				return ContextClassOrInterfaceIndex && ContextClassOrInterfaceIndex == GetScopeClassOrInterfaceNoLock(ScopeIndex);
+			}
+			case EVerseAccessLevel::Protected:
+			{
+				return IsProtectedAccessibleNoLock(ContextClassOrInterfaceIndex, GetScopeClassOrInterfaceNoLock(ScopeIndex));
+			}
+			default:
+			{
+				return false;
+			}
+		}
+	};
+
+	// From FN 42.00 a field's own level depends only on where it's declared and the modules it names, as CheckScopedAccessLevelHelper no
+	// longer looks at the definitions enclosing it. So the declaring class grants what it does for a static field without a scope naming it.
+	if (DeclaringClassIndex != FPathHandle::Null.Index && IsGrantedByScope(DeclaringClassIndex))
+	{
+		return true;
+	}
+
+	for (const UE::Core::FStrongVersePath& ScopePath : ScopePaths)
+	{
+		const UE::Core::FWeakVersePath ScopeVersePath = ScopePath.ToWeak();
+		const uint32* ScopeIndexPtr = PathToPathDataIndex.FindByHash(GetTypeHashHelper(ScopeVersePath), ScopeVersePath);
+		// A scope that is not registered grants nothing until it is registered.
+		if (ScopeIndexPtr && IsGrantedByScope(*ScopeIndexPtr))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const
+{
+	if (!CanAccessDefinitionNoLock(ContextIndex, TargetIndex, AccessType))
+	{
+		return false;
+	}
+
+	// CScope::CanAccess also requires the enclosing definition to be accessible, recursively, so a public member of an internal class is
+	// denied wherever the class is. A path's parent is its enclosing definition, and an enclosing definition is only ever read.
+	// A public parent grants everywhere, so the walk only visits the non-public ones.
+	bool bEnclosesContext = false;
+	for (uint32 AncestorIndex = GetNonPublicAncestorNoLock(TargetIndex); AncestorIndex != FPathHandle::Null.Index; AncestorIndex = GetNonPublicAncestorNoLock(AncestorIndex))
+	{
+		// Once a parent encloses the context, every parent above it does too, and an internal or scoped definition is readable from
+		// inside itself, so only the other levels still need the full check. The interval test works for any path, not only modules.
+		bEnclosesContext = bEnclosesContext || IsModuleSameOrChildOfNoLock(ContextIndex, AncestorIndex);
+		const EVerseAccessLevel AncestorAccess = PathDatas[AncestorIndex].ReadAccess;
+		const bool bGrantedFromInside = bEnclosesContext && (AncestorAccess == EVerseAccessLevel::Internal || AncestorAccess == EVerseAccessLevel::Scoped);
+		if (!bGrantedFromInside && !CanAccessDefinitionNoLock(ContextIndex, AncestorIndex, EAccessType::Read))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FVersePathRegistry::CanAccessDefinitionNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const
 {
 	check(ContextIndex < (uint32)PathDatas.Num());
 	check(TargetIndex < (uint32)PathDatas.Num());
@@ -414,65 +552,36 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		case EVerseAccessLevel::Scoped:
 		case EVerseAccessLevel::Internal:
 		{
-			// for both internal and scoped, we may need to do some work to see if any parent scopes are scoped
+			// Both grant the module enclosing the target, and scoped also grants the modules it names.
 			const uint32 ReferenceSiteModuleIndex = GetModuleNoLock(ContextIndex);
 
 			// Note, Solaris has the concept of constrained definitions which allows us to conditionally perform these checks.
 			// We can likely capture that flag in our PathData to do the same optimization here
 
-			const uint32 TargetModuleIndex = GetModuleNoLock(TargetIndex);
-			const FPathData& TargetModule = PathDatas[TargetModuleIndex];
+			// Like Definition._EnclosingScope.GetModule() in CScope::CanAccess, this is the module enclosing the target, which for a
+			// module is its parent's. The compiler makes root modules public, so a root module stands in for its own.
+			const uint32 TargetModuleIndex = TargetData.Kind == EPathKind::Module && IsValidHandleNoLock(TargetData.Parent)
+				? GetModuleNoLock(TargetData.Parent.Index)
+				: GetModuleNoLock(TargetIndex);
 			if (IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, TargetModuleIndex))
 			{
 				return true;
 			}
 
-			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessLevel AccessLevel, const TArray<FScopeAccessPath>* ScopeAccessPaths)
-				{
-					if (AccessLevel != EVerseAccessLevel::Scoped)
-					{
-						return false;
-					}
-					check(ScopeAccessPaths);
-					for (const FScopeAccessPath& Scope : *ScopeAccessPaths)
-					{
-						// A grant to a module that is not registered grants nothing until it is.
-						const uint32 ScopeIndex = ResolveScopeIndexNoLock(Scope);
-						if (ScopeIndex != FPathHandle::Null.Index && IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, ScopeIndex))
-						{
-							return true;
-						}
-					}
-					return false;
-				};
-
-			// If the definition is scoped, then we need to check each of those to see if they can see the reference scope
-			if (HasScopedAccess(AccessLevel, ScopeAccessPaths))
+			// A scoped enclosing definition doesn't grant the definitions inside it, as CheckScopedAccessLevelHelper skips that walk
+			// from FN 42.00, so only the target's own scopes are left.
+			if (AccessLevel != EVerseAccessLevel::Scoped)
 			{
-				return true;
+				return false;
 			}
-
-			// If the definition site is internal, but the reference site is scoped to the definition, then that's also ok
-			// Walk up the parent scopes for the Definition and look for any scope access levels. We want to know if any of those
-			// parents of the definition gave access to the reference site.
-			// Gate: only an ancestor that declares a Scoped access level could ever grant here. BakedHasScopedAncestor
-			// is that precomputed predicate (coarse over all three access types). When it is false no ancestor is scoped in
-			// any type -- so in particular none is scoped in this AccessType -- hence HasScopedAccess would return false for
-			// every iteration and the loop could only fall through to `return false`. Skipping it is therefore behaviour
-			// identical and removes a O(depth) walk from common no-grant / far-internal paths.
-			if (BakedHasScopedAncestor[TargetIndex])
+			check(ScopeAccessPaths);
+			for (const FScopeAccessPath& Scope : *ScopeAccessPaths)
 			{
-				FPathHandle ParentHandle = TargetData.Parent;
-				while (IsValidHandleNoLock(ParentHandle))
+				// A grant to a module that is not registered grants nothing until it is.
+				const uint32 ScopeIndex = ResolveScopeIndexNoLock(Scope);
+				if (ScopeIndex != FPathHandle::Null.Index && IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, ScopeIndex))
 				{
-					const FPathData& ParentData = PathDatas[ParentHandle.Index];
-					const TArray<FScopeAccessPath>* ParentScopeAccessPaths = nullptr;
-					const EVerseAccessLevel ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
-					if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
-					{
-						return true;
-					}
-					ParentHandle = ParentData.Parent;
+					return true;
 				}
 			}
 			return false;
@@ -485,34 +594,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 				return false;
 			}
 			const uint32 TargetLogicalScopeIndex = GetLogicalScopeNoLock(TargetIndex);
-			const uint32 TargetClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(TargetLogicalScopeIndex);
-			if (!TargetClassOrInterfaceIndex)
-			{
-				return false;
-			}
-
-			const FPathData& ContextClassOrInterfaceData = PathDatas[ContextClassOrInterfaceIndex];
-			if (ContextClassOrInterfaceData.Kind == EPathKind::Class)
-			{
-				const FPathData& TargetClassOrInterfaceData = PathDatas[TargetClassOrInterfaceIndex];
-				if (TargetClassOrInterfaceData.Kind == EPathKind::Class)
-				{
-					return IsClassNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
-				}
-				if (TargetClassOrInterfaceData.Kind == EPathKind::Interface)
-				{
-					return IsInterfaceImplementorNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
-				}
-			}
-			else if (ContextClassOrInterfaceData.Kind == EPathKind::Interface)
-			{
-				const FPathData& TargetClassOrInterfaceData = PathDatas[TargetClassOrInterfaceIndex];
-				if (TargetClassOrInterfaceData.Kind == EPathKind::Interface)
-				{
-					return IsInterfaceNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
-				}
-			}
-			return false;
+			return IsProtectedAccessibleNoLock(ContextClassOrInterfaceIndex, GetScopeClassOrInterfaceNoLock(TargetLogicalScopeIndex));
 		}
 		case EVerseAccessLevel::Private:
 		{
@@ -536,6 +618,36 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		}
 	}
 
+	return false;
+}
+
+bool FVersePathRegistry::IsProtectedAccessibleNoLock(const uint32 ContextClassOrInterfaceIndex, const uint32 TargetClassOrInterfaceIndex) const
+{
+	if (!ContextClassOrInterfaceIndex || !TargetClassOrInterfaceIndex)
+	{
+		return false;
+	}
+
+	const FPathData& ContextClassOrInterfaceData = PathDatas[ContextClassOrInterfaceIndex];
+	const FPathData& TargetClassOrInterfaceData = PathDatas[TargetClassOrInterfaceIndex];
+	if (ContextClassOrInterfaceData.Kind == EPathKind::Class)
+	{
+		if (TargetClassOrInterfaceData.Kind == EPathKind::Class)
+		{
+			return IsClassNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
+		}
+		if (TargetClassOrInterfaceData.Kind == EPathKind::Interface)
+		{
+			return IsInterfaceImplementorNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
+		}
+	}
+	else if (ContextClassOrInterfaceData.Kind == EPathKind::Interface)
+	{
+		if (TargetClassOrInterfaceData.Kind == EPathKind::Interface)
+		{
+			return IsInterfaceNoLock(ContextClassOrInterfaceIndex, TargetClassOrInterfaceIndex);
+		}
+	}
 	return false;
 }
 
@@ -601,31 +713,31 @@ uint32 FVersePathRegistry::GetScopeClassOrInterfaceNoLock(const uint32 Index) co
 	return BakedScopeClassOrInterface[Index];
 }
 
-bool FVersePathRegistry::HasScopedAncestorRawNoLock(const uint32 Index) const
+uint32 FVersePathRegistry::GetNonPublicAncestorRawNoLock(const uint32 Index) const
 {
-	// Walk ancestors only (start at the parent). A node's own scope level never grants via this path -- the
-	// own-scope check in CanAccessNoLock handles that -- so the flag is purely about ancestors. The walk is bounded by
-	// IsValidHandleNoLock exactly like the ancestor loop in CanAccessNoLock.
 	// Depth cap against a parent cycle, see GetModuleRawNoLock.
 	int32 StepsRemaining = PathDatas.Num();
 	FPathHandle ParentHandle = PathDatas[Index].Parent;
 	while (IsValidHandleNoLock(ParentHandle))
 	{
-		const FPathData& ParentData = PathDatas[ParentHandle.Index];
-		if (ParentData.ReadAccess == EVerseAccessLevel::Scoped
-			|| ParentData.WriteAccess == EVerseAccessLevel::Scoped
-			|| ParentData.ConstructorAccess == EVerseAccessLevel::Scoped)
+		if (PathDatas[ParentHandle.Index].ReadAccess != EVerseAccessLevel::Public)
 		{
-			return true;
+			return ParentHandle.Index;
 		}
 		if (--StepsRemaining < 0)
 		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected walking scoped ancestors -- input corruption"));
-			return false;
+			checkf(false, TEXT("VersePathRegistry: parent cycle detected walking non-public ancestors -- input corruption"));
+			return FPathHandle::Null.Index;
 		}
-		ParentHandle = ParentData.Parent;
+		ParentHandle = PathDatas[ParentHandle.Index].Parent;
 	}
-	return false;
+	return FPathHandle::Null.Index;
+}
+
+uint32 FVersePathRegistry::GetNonPublicAncestorNoLock(const uint32 Index) const
+{
+	checkSlow(BakedNonPublicAncestor.IsValidIndex(Index));
+	return BakedNonPublicAncestor[Index];
 }
 
 void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInternalFlipped)
@@ -635,9 +747,7 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 	// Default free/invalid slots to the invalid index so stray reads are detectable, not UB.
 	BakedModuleIndex.Init(FPathHandle::Null.Index, Num);
 	BakedScopeClassOrInterface.Init(FPathHandle::Null.Index, Num);
-
-	// Free/invalid slots default to false (no scoped ancestor) to ensure unset slot terminate walks in raw calls.
-	BakedHasScopedAncestor.Init(false, Num);
+	BakedNonPublicAncestor.Init(FPathHandle::Null.Index, Num);
 
 	// Only live indices (values of PathToPathDataIndex) have valid Kind/Parent to walk.
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
@@ -645,7 +755,7 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 		const uint32 Index = Pair.Value;
 		BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
 		BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
-		BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
+		BakedNonPublicAncestor[Index] = GetNonPublicAncestorRawNoLock(Index);
 	}
 
 	// EpicInternalScope is inherited, so a reparent that moved a capable-root boundary can change it on descendants.
@@ -679,11 +789,11 @@ void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathH
 	}
 
 	// PathDatas only grows across mutations, so this only appends the slots allocated this mutation. New slots default to
-	// 0 (FPathHandle::Null.Index) and false (no scoped ancestor), matching what a full bake stores for free slots.
+	// 0 (FPathHandle::Null.Index), matching what a full bake stores for free slots.
 	const int32 Num = PathDatas.Num();
 	BakedModuleIndex.SetNum(Num);
 	BakedScopeClassOrInterface.SetNum(Num);
-	BakedHasScopedAncestor.SetNum(Num);
+	BakedNonPublicAncestor.SetNum(Num);
 	// The interval labels are left invalid here, but their arrays must stay co-sized with PathDatas.
 	BakedEnter.SetNum(Num);
 	BakedExit.SetNum(Num);
@@ -712,7 +822,7 @@ void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathH
 			}
 			BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
 			BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
-			BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
+			BakedNonPublicAncestor[Index] = GetNonPublicAncestorRawNoLock(Index);
 			// This also reaches descendants from other packages, which the per-builder reconcile never revisits. A flip has no
 			// own-data change, so collect it for the caller to report as updated (e.g. for TEDS access tags).
 			if (ApplyEpicInternalScopeNoLock(Index) && OutEpicInternalFlipped)
