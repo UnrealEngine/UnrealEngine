@@ -1154,7 +1154,7 @@ void Record(TChroniclesOf<FBits> Out)
 	FChronicler Bools(Out, "Ness::Upgrade::Test", "FBools");
 	Bools.In<R0>([](IOps& Out)
 	{
-		// Must flush after FInjectA's injection of C and D
+		// Must wait for FInjectA's injection of C and D
 		Out.Add({~"A"_Bool, ~"B"_Bool, ~"C"_Bool, ~"D"_Bool}, {"Bits"_U32}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			uint32 A{In[0].OptBool().Get(false)};
@@ -1186,7 +1186,7 @@ void Record(TChroniclesOf<FInjectB> Out)
 	FChronicler FInjectA(Out, "Ness::Upgrade::Test", "FInjectA");
 	FInjectA.In<R0>([](IOps& Out)
 	{
-		// Must flush before FBools fusing ABCD into Bits
+		// Must run or be flushed before FBools fuses ABCD into Bits
 		FMemberList CD = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FBools"}, ~"C"_Bool, ~"D"_Bool);
 		Out.Add({~"C"_Bool, ~"D"_Bool}, {"Inner"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
@@ -1271,12 +1271,342 @@ void Record(TChroniclesOf<FOrder2> Out)
 		// This should run after Y's A,B -> AB
 		FMemberList AB = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOrderInner1"}, "AB"_U8);
 		FMemberList CD = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
-		Out.Add({"X"_Struct(AB)}, {"Y"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
+		Out.Add({"Y"_Struct(AB)}, {"X"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = static_cast<uint8>(In[/*Y*/0].StructMembers()[/*AB*/0].U8());
 		});
 	});
 	FOrder1.Rename<R0>({"Ness::Upgrade::Test", "FOrder2"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FBeamOld
+{
+	int32 Dim = 0;
+	int32 Meters = 0;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBeamOld, void, Dim, Meters);
+
+struct FBeam
+{
+	int32 DimGlow = 0;
+	int32 Cm = 0;
+	bool operator==(const FBeam&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FBeam, void, DimGlow, Cm);
+
+void Record(TChroniclesOf<FBeam> Out)
+{
+	FChronicler BeamOld(Out, "Ness::Upgrade::Test", "FBeamOld");
+	BeamOld.In<R0>([](IOps& Out)
+	{
+		// Must wait for FLampOld to inject Glow
+		Out.Add({~"Dim"_S32, ~"Glow"_S32}, {"DimGlow"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*DimGlow*/0].S32() = In[/*Dim*/0].OptS32().Get(0) * 1000 + In[/*Glow*/1].OptS32().Get(0);
+		});
+
+		// Added later but must be flushed first, FLampOld needs Cm to make Glow. Scale is never saved.
+		Out.Add({~"Meters"_S32, ~"Scale"_S32}, {"Cm"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Cm*/0].S32() = In[/*Meters*/0].OptS32().Get(0) * In[/*Scale*/1].OptS32().Get(100);
+		});
+	});
+	BeamOld.Rename<R0>({"Ness::Upgrade::Test", "FBeam"});
+}
+
+struct FLampOld
+{
+	FBeamOld Beam;
+	int32 Reach = 0; // Fused into Beam.DimGlow together with Beam.Cm
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FLampOld, void, Beam, Reach);
+
+struct FLamp
+{
+	FBeam Beam;
+	bool operator==(const FLamp&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FLamp, void, Beam);
+
+void Record(TChroniclesOf<FLamp> Out)
+{
+	FChronicler LampOld(Out, "Ness::Upgrade::Test", "FLampOld");
+	LampOld.In<R0>([](IOps& Out)
+	{
+		FStructId Beam = Out.NameStruct({"Ness::Upgrade::Test", "FBeamOld"});
+		FMemberList Cm = Out.ListMembersToCopy(Beam, ~"Cm"_S32);
+		FMemberList Glow = Out.ListSomeMembers(Beam, "Glow"_S32);
+		Out.Add({~"Reach"_S32, ~"Beam"_Struct(Cm)}, {"Beam"_Struct(Glow)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers Beam = In[/*Beam*/1].OptStructMembers();
+			int32 Cm = Beam ? Beam[/*Cm*/0].OptS32().Get(0) : 0;
+			Out[/*Beam*/0].StructMembers()[/*Glow*/0].S32() = In[/*Reach*/0].OptS32().Get(0) + Cm;
+		});
+	});
+	LampOld.Rename<R0>({"Ness::Upgrade::Test", "FLamp"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FKnobOld
+{
+	int32 Level = 0;
+	int32 Fine = 0;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FKnobOld, void, Level, Fine);
+
+struct FKnob
+{
+	int32 Total = 0;
+	bool operator==(const FKnob&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FKnob, void, Total);
+
+void Record(TChroniclesOf<FKnob> Out)
+{
+	FChronicler KnobOld(Out, "Ness::Upgrade::Test", "FKnobOld");
+	KnobOld.In<R0>([](IOps& Out)
+	{
+		Out.Add({~"Level"_S32, ~"Fine"_S32}, {"Total"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Total*/0].S32() = In[/*Level*/0].OptS32().Get(0) * 100 + In[/*Fine*/1].OptS32().Get(0);
+		});
+	});
+	KnobOld.Rename<R0>({"Ness::Upgrade::Test", "FKnob"});
+}
+
+struct FGearOld
+{
+	int32 Speed = 0;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FGearOld, void, Speed);
+
+struct FGear
+{
+	int32 Speed = 0;
+	int32 Torque = 0;
+	bool operator==(const FGear&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FGear, void, Speed, Torque);
+
+void Record(TChroniclesOf<FGear> Out)
+{
+	FChronicler GearOld(Out, "Ness::Upgrade::Test", "FGearOld");
+	GearOld.In<R0>([](IOps& Out)
+	{
+		Out.Add({"Speed"_S32}, {"Speed"_S32, "Torque"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Speed*/0].S32() = In[/*Speed*/0].S32() + 1;
+			Out[/*Torque*/1].S32() = In[/*Speed*/0].S32() * 10;
+		});
+	});
+	GearOld.Rename<R0>({"Ness::Upgrade::Test", "FGear"});
+}
+
+struct FAxleOld
+{
+	FGearOld Front;
+	FGearOld Rear;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FAxleOld, void, Front, Rear);
+
+struct FAxle
+{
+	FGear Front;
+	FGear Rear;
+	int32 FrontPower = 0;
+	int32 RearPower = 0;
+	bool operator==(const FAxle&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FAxle, void, Front, Rear, FrontPower, RearPower);
+
+void Record(TChroniclesOf<FAxle> Out)
+{
+	FChronicler AxleOld(Out, "Ness::Upgrade::Test", "FAxleOld");
+	AxleOld.In<R0>([](IOps& Out)
+	{
+		FStructId Gear = Out.NameStruct({"Ness::Upgrade::Test", "FGearOld"});
+
+		// Extracting Torque waits for the gear's own op, so Speed is the speed that op outputs regardless of listing order
+		Out.Add({"Front"_Struct(Out.ListSomeMembers(Gear, "Speed"_S32, "Torque"_S32))}, {"FrontPower"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers Gear = In[/*Front*/0].StructMembers();
+			Out[/*FrontPower*/0].S32() = Gear[/*Speed*/0].S32() * 100 + Gear[/*Torque*/1].S32();
+		});
+		Out.Add({"Rear"_Struct(Out.ListSomeMembers(Gear, "Torque"_S32, "Speed"_S32))}, {"RearPower"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers Gear = In[/*Rear*/0].StructMembers();
+			Out[/*RearPower*/0].S32() = Gear[/*Speed*/1].S32() * 100 + Gear[/*Torque*/0].S32();
+		});
+	});
+	AxleOld.Rename<R0>({"Ness::Upgrade::Test", "FAxle"});
+}
+
+struct FDial
+{
+	int32 Ticks = 0;
+	int32 Bonus = 0;
+	bool operator==(const FDial&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FDial, void, Ticks, Bonus);
+
+void Record(TChroniclesOf<FDial> Out)
+{
+	// Not renamed, so what remains of a dial after its ops ran is fully upgraded
+	FChronicler Dial(Out, "Ness::Upgrade::Test", "FDial");
+	Dial.In<R0>([](IOps& Out)
+	{
+		Out.Add({"Ticks"_S32}, {"Ticks"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Ticks*/0].S32() = In[/*Ticks*/0].S32() * 2;
+		});
+	});
+}
+
+struct FClockOld
+{
+	FDial Dial;
+	int32 Extra = 0;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FClockOld, void, Dial, Extra);
+
+struct FClock
+{
+	FDial Dial;
+	bool operator==(const FClock&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FClock, void, Dial);
+
+void Record(TChroniclesOf<FClock> Out)
+{
+	FChronicler ClockOld(Out, "Ness::Upgrade::Test", "FClockOld");
+	ClockOld.In<R0>([](IOps& Out)
+	{
+		FMemberList Bonus = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FDial"}, "Bonus"_S32);
+		Out.Add({"Extra"_S32}, {"Dial"_Struct(Bonus)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Dial*/0].StructMembers()[/*Bonus*/0].S32() = In[/*Extra*/0].S32();
+		});
+	});
+	ClockOld.Rename<R0>({"Ness::Upgrade::Test", "FClock"});
+}
+
+// Structs without upgrades of their own, with a saved member that has its default value
+struct FPlainJ { int32 X = 0; int32 Y = 0; bool operator==(const FPlainJ&) const = default; };
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPlainJ, void, X, Y);
+struct FPlainM { FPlainJ J; bool operator==(const FPlainM&) const = default; };
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPlainM, void, J);
+struct FPlainOOld { FPlainM M; int32 P = 0; };
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPlainOOld, void, M, P);
+struct FPlainO { FPlainM M; bool operator==(const FPlainO&) const = default; };
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPlainO, void, M);
+void Record(TChroniclesOf<FPlainO> Out)
+{
+	FChronicler Old(Out, "Ness::Upgrade::Test", "FPlainOOld");
+	Old.In<R0>([](IOps& Out)
+	{
+		FMemberList X = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FPlainJ"}, "X"_S32);
+		FMemberList JX = Out.ListSomeMembers(FTypename{"Ness::Upgrade::Test", "FPlainM"}, "J"_Struct(X));
+		Out.Add({"P"_S32}, {"M"_Struct(JX)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[0].StructMembers()[0].StructMembers()[0].S32() = In[0].S32();
+		});
+	});
+	Old.Rename<R0>({"Ness::Upgrade::Test", "FPlainO"});
+}
+
+struct FPanelOld
+{
+	FKnobOld Knob;
+	int32 Level = 0; // Overrides Knob.Level
+	int32 Boost = 0; // Added to Knob.Fine
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPanelOld, void, Knob, Level, Boost);
+
+struct FPanel
+{
+	FKnob Knob;
+	bool operator==(const FPanel&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FPanel, void, Knob);
+
+void Record(TChroniclesOf<FPanel> Out)
+{
+	FChronicler PanelOld(Out, "Ness::Upgrade::Test", "FPanelOld");
+	PanelOld.In<R0>([](IOps& Out)
+	{
+		FStructId Knob = Out.NameStruct({"Ness::Upgrade::Test", "FKnobOld"});
+
+		// Injected Level has precedence over the Level saved in Knob
+		FMemberList Level = Out.ListSomeMembers(Knob, "Level"_S32);
+		Out.Add({"Level"_S32}, {"Knob"_Struct(Level)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Knob*/0].StructMembers()[/*Level*/0].S32() = In[/*Level*/0].S32();
+		});
+
+		// Steal Fine before Knob's own op gets it, boost it and inject it again
+		FMemberList Fine = Out.ListSomeMembers(Knob, ~"Fine"_S32);
+		Out.Add({~"Boost"_S32, ~"Knob"_Struct(Fine)}, {"Knob"_Struct(Fine)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers Knob = In[/*Knob*/1].OptStructMembers();
+			int32 Fine = Knob ? Knob[/*Fine*/0].OptS32().Get(0) : 0;
+			Out[/*Knob*/0].StructMembers()[/*Fine*/0].S32() = Fine + In[/*Boost*/0].OptS32().Get(0);
+		});
+	});
+	PanelOld.Rename<R0>({"Ness::Upgrade::Test", "FPanel"});
+}
+
+struct FTowerOld
+{
+	FPanelOld Panel;
+	int32 Level = 0; // Overrides Panel.Level and Panel.Knob.Level
+	int32 Extra = 0; // Added to Panel.Knob.Fine
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FTowerOld, void, Panel, Level, Extra);
+
+struct FTower
+{
+	FPanel Panel;
+	int32 Total = 0; // Copy of Panel.Knob.Total
+	bool operator==(const FTower&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Upgrade::Test, FTower, void, Panel, Total);
+
+void Record(TChroniclesOf<FTower> Out)
+{
+	FChronicler TowerOld(Out, "Ness::Upgrade::Test", "FTowerOld");
+	TowerOld.In<R0>([](IOps& Out)
+	{
+		FStructId Panel = Out.NameStruct({"Ness::Upgrade::Test", "FPanelOld"});
+		FStructId Knob = Out.NameStruct({"Ness::Upgrade::Test", "FKnobOld"});
+
+		// Injected straight into the knob, has precedence over the Level that FPanelOld injects
+		FMemberList KnobLevel = Out.ListSomeMembers(Panel, "Knob"_Struct(Out.ListSomeMembers(Knob, "Level"_S32)));
+		Out.Add({"Level"_S32}, {"Panel"_Struct(KnobLevel)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Panel*/0].StructMembers()[/*Knob*/0].StructMembers()[/*Level*/0].S32() = In[/*Level*/0].S32();
+		});
+
+		// Steal Fine before FPanelOld steals it. FPanelOld then steals what this injects.
+		FMemberList KnobFine = Out.ListSomeMembers(Panel, ~"Knob"_Struct(Out.ListSomeMembers(Knob, ~"Fine"_S32)));
+		Out.Add({~"Extra"_S32, ~"Panel"_Struct(KnobFine)}, {"Panel"_Struct(KnobFine)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FInMembers Panel = In[/*Panel*/1].OptStructMembers();
+			FInMembers Knob = Panel ? Panel[/*Knob*/0].OptStructMembers() : Panel;
+			int32 Fine = Knob ? Knob[/*Fine*/0].OptS32().Get(0) : 0;
+			Out[/*Panel*/0].StructMembers()[/*Knob*/0].StructMembers()[/*Fine*/0].S32() = Fine + In[/*Extra*/0].OptS32().Get(0);
+		});
+
+		// Copy the Total that the knob's own op makes from what FPanelOld and FTowerOld inject
+		FMemberList KnobTotal = Out.ListMembersToCopy(Panel, "Knob"_Struct(Out.ListMembersToCopy(Knob, "Total"_S32)));
+		Out.Add({"Panel"_Struct(KnobTotal)}, {"Total"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Total*/0].S32() = In[/*Panel*/0].StructMembers()[/*Knob*/0].StructMembers()[/*Total*/0].S32();
+		});
+	});
+	TowerOld.Rename<R0>({"Ness::Upgrade::Test", "FTower"});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1290,32 +1620,25 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
 		TScopedStructUpgradeBinding<FBits> FBits(*History);
 		TScopedStructUpgradeBinding<FInjectB> InjectB(*History);
-		
-		// TODO: Move down
-		//Run(*History,
-		//	[](FBatchSaver& Batch)
-		//	{
-		//		//Batch.Bind<FBools>();
-		//		//Batch.Save(FInjectA{{true, false}, true, false});
 
-		//		for (bool A : {false, true})
-		//			for (bool B : {false, true})
-		//				for (bool C : {false, true})
-		//					for (bool D : {false, true})
-		//						Batch.Save(FInjectA{{A,B},C,D});
-		//	}, 
-		//	[](FBatchLoader& Batch)
-		//	{
-		//		FInjectB Actual = Batch.Load<FInjectB>(0);
-		//		CHECK(Actual.Inner.Bits == 14);
-
-		//		for (uint8 I = 0; I < 16; ++I)
-		//		{
-		//			FInjectB Actual = Batch.Load<FInjectB>(I);
-		//			CHECK(Actual.ABC.Bits == I);
-		//		}
-		//	});
-
+		// False members aren't saved, so this covers all combinations of missing members and missing inner struct
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FBools>();
+				for (bool A : {false, true})
+					for (bool B : {false, true})
+						for (bool C : {false, true})
+							for (bool D : {false, true})
+								Batch.Save(FInjectA{{A,B},C,D});
+			},
+			[](FBatchLoader& Batch)
+			{
+				for (uint32 I = 0; I < 16; ++I)
+				{
+					CHECK(Batch.Load<FInjectB>(I).Inner.Bits == I);
+				}
+			});
 	}
 
 	SECTION("Order")
@@ -1324,25 +1647,170 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 		TScopedStructUpgradeBinding<FOrderInner2> OrderInner2(*History);
 		TScopedStructUpgradeBinding<FOrder2> Order2(*History);
 
-		// TODO: Move down
-		//Run(*History,
-		//	[](FBatchSaver& Batch)
-		//	{
-		//		Batch.Bind<FOrderInner1>();
-		//		for (bool XA : {false, true})
-		//			for (bool XB : {false, true})
-		//				for (bool YA : {false, true})
-		//					for (bool YB : {false, true})
-		//						Batch.Save(FOrder1{{XA},{YA},XB,YB});
-		//	}, 
-		//	[](FBatchLoader& Batch)
-		//	{
-		//		for (uint8 I = 0; I < 16; ++I)
-		//		{
-		//			FOrder2 Actual = Batch.Load<FOrder2>(I);
-		//			CHECK(Actual == FOrder2{ .X = {I}, .Y = {0} });
-		//		}
-		//	});
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FOrderInner1>();
+				for (bool XA : {false, true})
+					for (bool XB : {false, true})
+						for (bool YA : {false, true})
+							for (bool YB : {false, true})
+								Batch.Save(FOrder1{{XA},{YA},XB,YB});
+			},
+			[](FBatchLoader& Batch)
+			{
+				for (uint8 I = 0; I < 16; ++I)
+				{
+					CHECK(Batch.Load<FOrder2>(I) == FOrder2{ .X = {I}, .Y = {0} });
+				}
+			});
+	}
+
+	SECTION("Reorder")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FBeam> Beam(*History);
+		TScopedStructUpgradeBinding<FLamp> Lamp(*History);
+
+		// Zero members aren't saved
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FBeamOld>();
+				for (int32 Dim : {0, 3})
+					for (int32 Meters : {0, 2})
+						for (int32 Reach : {0, 5})
+							Batch.Save(FLampOld{{Dim, Meters}, Reach});
+			},
+			[](FBatchLoader& Batch)
+			{
+				int32 Idx = 0;
+				for (int32 Dim : {0, 3})
+					for (int32 Meters : {0, 2})
+						for (int32 Reach : {0, 5})
+						{
+							const int32 Cm = Meters * 100;
+							CHECK(Batch.Load<FLamp>(Idx++).Beam == FBeam{ .DimGlow = Dim * 1000 + Reach + Cm, .Cm = Cm });
+						}
+			});
+	}
+
+	SECTION("Together")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FGear> Gear(*History);
+		TScopedStructUpgradeBinding<FAxle> Axle(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FGearOld>();
+				Batch.Save(FAxleOld{{3}, {5}});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FAxle>(0) == FAxle{{}, {}, 430, 650});
+			});
+	}
+
+	SECTION("Once")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FDial> Dial(*History);
+		TScopedStructUpgradeBinding<FClock> Clock(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FClockOld{{3, 0}, 7});
+			},
+			[](FBatchLoader& Batch)
+			{
+				// The dial's op doubles Ticks once, it doesn't run again on what remains of the dial
+				CHECK(Batch.Load<FClock>(0) == FClock{{6, 7}});
+			});
+	}
+
+	SECTION("Plain")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructBinding<FPlainJ, FDefaultRuntime> J;
+		TScopedStructBinding<FPlainM, FDefaultRuntime> M;
+		TScopedStructUpgradeBinding<FPlainO> Plain(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FPlainOOld{{{0, 5}}, 7}); Batch.Save(FPlainOOld{{{3, 5}}, 7});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FPlainO>(0) == FPlainO{{{7, 5}}}); CHECK(Batch.Load<FPlainO>(1) == FPlainO{{{7, 5}}});
+			});
+	}
+
+	SECTION("Overload")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FKnob> Knob(*History);
+		TScopedStructUpgradeBinding<FPanel> Panel(*History);
+
+		// Zero members aren't saved
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FKnobOld>();
+				for (int32 KnobLevel : {0, 1})
+					for (int32 Fine : {0, 3})
+						for (int32 Level : {0, 2})
+							for (int32 Boost : {0, 4})
+								Batch.Save(FPanelOld{{KnobLevel, Fine}, Level, Boost});
+			},
+			[](FBatchLoader& Batch)
+			{
+				int32 Idx = 0;
+				for (int32 KnobLevel : {0, 1})
+					for (int32 Fine : {0, 3})
+						for (int32 Level : {0, 2})
+							for (int32 Boost : {0, 4})
+							{
+								CHECK(Batch.Load<FPanel>(Idx++).Knob.Total == (Level ? Level : KnobLevel) * 100 + Fine + Boost);
+							}
+			});
+	}
+
+	SECTION("Nested")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FKnob> Knob(*History);
+		TScopedStructUpgradeBinding<FPanel> Panel(*History);
+		TScopedStructUpgradeBinding<FTower> Tower(*History);
+
+		// Zero members aren't saved
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Bind<FKnobOld>();
+				Batch.Bind<FPanelOld>();
+				for (int32 KnobLevel : {0, 1})
+					for (int32 Fine : {0, 3})
+						for (int32 Level : {0, 2})
+							for (int32 Boost : {0, 4})
+								for (int32 TowerLevel : {0, 7})
+									for (int32 Extra : {0, 50})
+										Batch.Save(FTowerOld{{{KnobLevel, Fine}, Level, Boost}, TowerLevel, Extra});
+			},
+			[](FBatchLoader& Batch)
+			{
+				int32 Idx = 0;
+				for (int32 KnobLevel : {0, 1})
+					for (int32 Fine : {0, 3})
+						for (int32 Level : {0, 2})
+							for (int32 Boost : {0, 4})
+								for (int32 TowerLevel : {0, 7})
+									for (int32 Extra : {0, 50})
+									{
+										const int32 Total = (TowerLevel ? TowerLevel : Level ? Level : KnobLevel) * 100 + Fine + Boost + Extra;
+										CHECK(Batch.Load<FTower>(Idx++) == FTower{ .Panel = {{Total}}, .Total = Total });
+									}
+			});
 	}
 
 	SECTION("Enums")

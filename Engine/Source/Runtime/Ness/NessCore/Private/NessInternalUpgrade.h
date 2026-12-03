@@ -18,8 +18,11 @@ class FEnumLoosener;
 struct FEnumTransformation;
 class FInstanceUpgrader;
 struct FMatchHelper;
+struct FLinkPlan;
 struct FMidDecomposedTarget;
+struct FMidDecomposition;
 struct FOps;
+struct FPendingOps;
 class FItemExtractor;
 struct FVersionUpgrades;
 
@@ -83,8 +86,17 @@ struct FOutParameter
 	FParameterId						Name;
 	uint8								NumInners = 0;	// Named struct members or enumerators/flags
 	uint8								RecompIdx = 0;	// Only for enums with NumInners > 0
+	uint8								MatchFrom = 0;	// Only for op outputs: first of Name's matches to scan, earlier ones belong to this or earlier ops
+	uint8								Injector = 0;	// Only for injections: indexes the inner's FVersionUpgrades::GetInjectors()
+	uint16								Decomp = 0;		// Only for injections: indexes FVersionUpgrades::GetDecompositions() and FInstanceUpgrader::Parked
 	FLooseType							Type;
 };
+
+// @return whether an op output or its value injects the listed members into an inner struct, instead of emitting a whole struct
+inline bool IsInjection(FLooseType Type)
+{
+	return Type.SomeMembersParameter && Type.IsStruct() && Type.InnermostType.Struct.IsDecomposed;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -218,20 +230,27 @@ struct FOp
 	int32		NumInputs() const { return NumOptionalInputs + NumRequiredInputs; }
 };
 
-enum class EMatch : uint8 { Op, Decomp, Extract};
+// What a named and typed member value is given to. The matches of a name form a timeline that
+// a value travels from the first match its writer can reach until some match consumes it:
+// * Op and Decomp feed this struct's own ops
+// * Extract lets an outer op steal the value, or copy it and let it travel on
+// * Inject marks where an outer op injects a value. Values reaching the mark are withheld until the injector
+//   has run or been flushed past. They're then discarded in favor of the injected value or released to travel on.
+enum class EMatch : uint8 { Op, Decomp, Extract, Inject };
 
 union FMatchIdx
 {
 	uint16		Op;			// Indexes FVersionUpgrades::GetOps()
 	uint16		Decomp;		// Indexes FVersionUpgrades::GetDecompositions()
-	uint16		Extract;	// Indexes FInstanceUpgrader::Extraction->Members
+	uint16		Extract;	// Indexes FRoutes::Members
+	uint16		Inject;		// Indexes FRoutes::GetWithheld() and FRoutes::GetInjections()
 };
 
 // Note: Can be extended to at 14 bits using 2 bits for EMatch
 union FPartIdx
 {
 	uint8		Input;		// Indexes op input parameters (FIn)
-	uint8		Target;		// Indexes extraction targets (FDecomposedTarget)
+	uint8		Target;		// Indexes extraction targets (FDecomposedTarget), or injectors for EMatch::Inject
 };
 
 struct FMemberMatch
@@ -242,22 +261,30 @@ struct FMemberMatch
 	EMatch		What;
 };
 
-// Indexed by FPartIdx::Target
+inline constexpr uint16 FlushAllOps = 0xFFFF;
+inline constexpr uint16 NoOp = 0xFFFF;
+
+// An outer op parameter that extracts members from or injects members into an inner struct
+// Extraction targets are indexed by FPartIdx::Target, injectors by FOutParameter::Injector
 struct FDecomposedTarget
 {
-	FMatchIdx	Dest;
+	FMatchIdx	Dest;				// Outer op that extracts or injects, or the outer's own extracted or injected member that it forwards
 	FPartIdx 	Part;
-	EMatch		What : 2;			// Never EMatch::Decomp	
+	EMatch		What : 2;			// Op, or Extract / Inject when the outer forwards to its own outer
 	uint8		Optional : 1;
 	EAccess		Access : 5;			// Never EAccess::WholeValue
 	uint16		NumMembers;			// > 0
+	uint16		NumFlushes;			// Extraction only: Inner ops to flush before missing members are known absent
 };
 
 // Help access input struct members and enumerators in FMemberList order and upgrade/loosen them first
 struct FDecomposedSplit
 {
-	uint16		TotalMembers;		// Sum of members of all targets
-	uint8		NumTargets;			// Usually 1, unless >1 SomeMembers. Deducible from FVersionUpgrades matches.
+	uint16		TotalMembers;		// Sum of members of all extraction targets
+	uint16		TotalInjected;		// Sum of members of all injectors
+	uint16		LastEmitter;		// Last op of the direct outer that can emit the whole inner struct, NoOp if none
+	uint8		NumTargets;			// Extraction targets. Usually 1, unless >1 SomeMembers. Deducible from FVersionUpgrades matches.
+	uint8		NumInjectors;		// Stored after the extraction targets
 	uint8		LeaveSome : 1;		// 1 if all targets are EAccess::SomeMembers or EAccess::CopySomeMembers
 	uint8		IsRange : 1;
 };
@@ -307,6 +334,8 @@ struct FVersionUpgrades
 	uint16						NumRecompositions;		// Enum outputs with named enumerators / flags
 	uint16						NumRecompositionIds;	
 	uint16						NumOptionalInputs;		// Total optional inputs, enables type-checking missing optional inputs
+	uint16						NumInjections;			// Total op outputs that inject members into inner structs
+	uint32						FlushOrderOffset;		// 0 if ops are flushed in add order
 	FDecomposedSplit			Split;					// Describes how members are split into decomposed parts
 	uint16						NextVersion;			// Next version for this OR renamed struct
 	FMiniSlice					NameMatches[0];			// #NumNames
@@ -319,8 +348,10 @@ struct FVersionUpgrades
 	const FDecompositionPtr*	GetDecompositions() const	{ return AlignPtr<FDecompositionPtr>(GetOps() + NumOps); }
 	const FLooseParameter*		GetOptionalInputs()	const	{ return AlignPtr<FLooseParameter>(GetDecompositions() + NumDecompositions); }
 	const uint16*				GetRecompJumps() const		{ return AlignPtr<uint16>(GetOptionalInputs() + NumOptionalInputs); }
-	const FDecomposedTarget*	GetDecompTargets() const	{ return &At<FDecomposedTarget>(OutputsOffset) - Split.NumTargets; }
+	const FDecomposedTarget*	GetDecompTargets() const	{ return GetInjectors() - Split.NumTargets; }
+	const FDecomposedTarget*	GetInjectors() const		{ return &At<FDecomposedTarget>(OutputsOffset) - Split.NumInjectors; }
 	const FOutParameter*		GetOutputs() const			{ return &At<FOutParameter>(OutputsOffset); }
+	const uint16*				GetFlushOrder() const		{ return FlushOrderOffset ? &At<uint16>(FlushOrderOffset) : nullptr; } // #NumOps op indices
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -500,14 +531,42 @@ struct FBatchContext
 	FDebugPrinter				Debug;
 };
 
-struct FExtractionContext
+// State of an injected member's mark in the inner match timeline
+enum class EInjection : uint8
+{
+	Open,		// Injector hasn't run nor been flushed past, values reaching the mark are withheld
+	Injected,	// An injected value travelled on from the mark, values reaching the mark are discarded
+	Absent		// Injector closed without injecting a value, values reaching the mark travel on
+};
+
+// Inner upgrader state for members extracted and injected by its outer
+struct FRoutes
 {
 	FDecomposedSplit			Split;
 	IExtractor&					Outer;
-	FLooseMember				Members[0];
+	uint64						OpenInjectors;			// Bit per injector that hasn't run nor been flushed past
+	FLooseMember				Members[0];				// #TotalMembers extracted members, then #TotalInjected withheld members
 
-	uint16*						GetTargetCounters()			{ return reinterpret_cast<uint16*>(Members + Split.TotalMembers); }
+	bool						IsOpen(uint8 Injector) const { return !!(OpenInjectors & (uint64(1) << Injector)); }
+	FLooseMember*				GetWithheld()				{ return Members + Split.TotalMembers; }
+	uint16*						GetTargetCounters()			{ return reinterpret_cast<uint16*>(GetWithheld() + Split.TotalInjected); }
 	uint16&						GetTargetCounter(uint8 Idx) { check(Idx < Split.NumTargets); return GetTargetCounters()[Idx]; }
+	EInjection*					GetInjections()				{ return reinterpret_cast<EInjection*>(GetTargetCounters() + Split.NumTargets); }
+	EInjection&					GetInjection(uint16 Idx)	{ check(Idx < Split.TotalInjected); return GetInjections()[Idx]; }
+};
+
+// Outer upgrader state for an inner struct that outer ops inject into
+struct FParkedInner
+{
+	FInstanceUpgrader*			Upgrader = nullptr;	// Parked in scratch memory until all injectors closed
+	uint16						VisitDepth = 0;		// Visit() calls into Upgrader on the stack, any of which might close the last injector
+};
+
+// Where an outer continues to inject, via a member it injects, into an inner struct
+struct FInjectorRef
+{
+	uint16						DecompIdx = 0;			// Indexes FVersionUpgrades::GetDecompositions() and FInstanceUpgrader::Parked
+	uint8						Injector = 0;			// Indexes the inner's FVersionUpgrades::GetInjectors()
 };
 
 // Upgrades a single struct instance
@@ -520,48 +579,76 @@ class FInstanceUpgrader final : public IExtractor
 	const FStructUpgrades*			Struct = nullptr;			// Null for decompositions
 	FInstanceInfo					Info;						// This could be in a union with Struct
 	const FVersionUpgrades*			Current = nullptr;			// Never null
-	bool							bUntypedOutcome = false;	// Unknown types and intermediate versions lack known schema
 	const uint32					NumNames;
-	uint16							FirstPartialOpIdx = 0xFFFF;	// First "polyary" (>1 inputs) op idx, Flush() opt
-	uint8*							NameToScanIndices;			// #NumNames - note: wont fly all the way, should support loop around + track used matches
+	bool							bUntypedOutcome = false;	// Unknown types and intermediate versions lack known schema
+	bool							bFedOrAbsent = false;		// Feed() is done, or the outer of a parked upgrader knows that its struct never arrives
+	bool							bAnyPartialInputs = false;	// Some "polyary" (>1 inputs) op got an input, Flush() opt
+	uint16							NumFlushed = 0;				// Ops, in flush order, that Flush() has reached. Inputs that reach them are late.
+	uint16							FlushingOp = NoOp;			// Op that Flush() is running, unlike other flushed ops it might still output
+	uint16							NumParked = 0;				// Entries of Parked with an inner upgrader
+	uint16							NumInFlight = 0;			// Structs being dispatched from an injection mark, parked inner upgraders might still get them
 	TArrayView<FInputDependencies*>	PartialInputs;				// #Max(NumOps) for versions with polyary ops
+	TArrayView<uint64>				CompleteInputs;				// Bit per op that got all its inputs and ran, it takes no more inputs
+	TArrayView<FParkedInner>		Parked;						// #NumDecompositions for versions that inject or forward injections
 	TArrayView<FLooseMember>		Outcome;					// #NumNames, initialized by Expect()
 	TArray<FLooseMember>			Mismatches;
 
-	FExtractionContext*				Extraction = nullptr;
-	
+	FRoutes*						Routes = nullptr;			// Null unless an outer extracts from or injects into this
+
 	void							Expect(const FLooseSchema* Target);
 	void							Feed(FLooseMemberReader&& SourceMembers);
 	void							Feed(TConstArrayView<FLooseMember> LooseMembers);
-	void							Dispatch(FLooseType Type, FLooseValue Value);
-	void							Dispatch(FLooseType Type, FLooseValue Value, FMatchHelper Helper);
+	void							Feed(FStructMember In);
+	void							Dispatch(FLooseType Type, FLooseValue Value, uint8 MatchFrom);
+	void							Dispatch(FLooseType Type, FLooseValue Value, uint8 MatchFrom, FMatchHelper Helper);
 
-	void							Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx);
+	void							Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx, uint8 MatchRemainsFrom);
 	void							Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
 	FRangeData						Decompose(FLooseType Type, FLooseRange Value, const FEnumDecomposition& Decomp);
 	FEnumIndexData					Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
-	void							Decompose(FLooseType Type, FLooseValue Value, const FVersionUpgrades& Decomp);
+	void							Decompose(FLooseType Type, FLooseValue Value, const FVersionUpgrades& Decomp, uint16 DecompIdx, uint8 MatchRemainsFrom);
 	void							Decompose(FLooseType Type, FLooseRange Value, const FVersionUpgrades& Decomp, FItemExtractor& To);
 	FLooseValue						Decompose(FStructMember Input, const FVersionUpgrades& Decomp, IExtractor& To);
-	TArrayView<FLooseMember>		Decompose(FStructView Input, const FVersionUpgrades& Decomp, FParameterId Name, EMismatch& OutMismatch);
 
-	void							Redispatch(FLooseType Type, FLooseValue Remains);
+	void							Redispatch(FLooseType Type, FLooseValue Remains, uint8 MatchFrom);
+
+	// Outer side of injection
+	void							Spawn(uint16 DecompIdx, FInstanceInfo InnerInfo);
+	void							Visit(FParkedInner& Inner, TFunctionRef<void(FInstanceUpgrader&)> Call);
+	void							Visit(TFunctionRef<void(FInstanceUpgrader&)> Call); // All parked inners
+	void							Retire(FParkedInner& Inner);
+	void							Route(uint16 DecompIdx, uint8 Injector, const FLooseMember& Injection);
+	void							Pull(uint16 OpIdx);
+	void							Pass(uint16 OpIdx);
+
+	// Inner side of injection
+	void							Inject(uint8 Injector, TConstArrayView<FLooseMember> Members);
+	void							Close(uint8 Injector);
+	bool							Withhold(FMemberMatch Mark, FLooseValue Value);
+	void							Release(uint16 InjectIdx);
+	void							Supply(EMatch By, uint16 OuterIdx);
+	void							Settle(uint8 TargetIdx);
+
+	FInjectorRef					FindInnerInjector(uint16 InjectIdx) const;
+	bool							CantArrive(const FParkedInner& Inner) const;
 	
 	FEnumIndexData					Reorder(FEnumeratorData Input, const TSet<FEnumeratorId>& Order, bool bFlagMode);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
 	FEnumIndexData					Reorder(FEnumeratorIdSet Flags, const TSet<FEnumeratorId>& Order);
 	virtual void					Take(FDecomposedTarget Target, uint8 TargetIdx, FInstanceInfo Inner, FLooseMember* Members) override;
 	void							Take(FDecomposedTarget Target, FLooseType Type, FLooseValue Value);
-	EAccess							Extract(FMemberMatch Match, FLooseValue Value);
+	bool							Extract(FMemberMatch Match, FLooseValue Value);
 	void							Input(FMemberMatch Match, FLooseValue Value);
+	bool							IsFlushed(uint16 OpIdx) const;
+	bool							IsPassed(uint16 OpIdx) const;
 	void							Stash(FLooseType Type, FLooseValue Value);
 	void							Run(FOp Op, const FIn* Inputs);
 	void							Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Expected);
 	FEnumeratorData					Recompose(FEnumIndexData In, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Recompose(FRangeData Out, uint64 Num, uint8 Depth, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
-	void							Flush();
-	void							Flush(FExtractionContext& Ext);
+	void							Flush(uint16 NumOps);
 	FLooseStruct					Finish(EMismatch& OutMismatch);
+	FStructMember					Finish(FParameterId Name);
 
 	FString							Print(FParameterId Parameter) const;
 	FString							Print(FLooseType Type) const;
@@ -570,6 +657,7 @@ class FInstanceUpgrader final : public IExtractor
 public:
 	FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades& Upgrades, uint16 Version);
 	FInstanceUpgrader(FBatchContext& InCtx, const FVersionUpgrades& Upgrades, FInstanceInfo Nfo, IExtractor* Outer);
+	~FInstanceUpgrader();
 	
 	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch);
 	FLooseStruct					Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch);
@@ -619,15 +707,16 @@ struct FHistory
 	FScratchAllocator					CommitScratch;
 	TArray<FOpsPtr>						CommitQueue;
 	TMap<FDeclId, FStructUpgradesPtr>	CompiledUpgrades;
-	
+
 	void								Compile();
 	void								Erase(FStructId Id);
 
 private:
 	void								CompileStruct(TArrayView<FOpsPtr> AllVersions);
-	void								Link(const FOps& Version);
-	FDecompositionPtr					Link(FLooseParameter Input, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops);
-	const FVersionUpgrades*				Link(FStructId Id, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops, FLooseType Type);
+	const FVersionUpgrades*				FindLinked(FStructId Id, uint16 Version, const FPendingOps& Pending);
+	FLinkPlan							PlanLink(const FPendingOps& Pending, FLooseParameter Member, const FMidDecomposition& Routes, const FOps& Ops, const FVersionUpgrades* Inner, uint16 DecompIdx);
+	void								Link(const FOps& Version, const FPendingOps& Pending);
+	const FVersionUpgrades*				Link(const FLinkPlan& Plan, const FOps& Ops, const FVersionUpgrades& Outer);
 	const FEnumDecomposition*			Link(FEnumId Id, TConstArrayView<FMidDecomposedTarget> Decomp, const FOps& Ops);
 };
 
