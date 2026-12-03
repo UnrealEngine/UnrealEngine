@@ -28,6 +28,7 @@ public:
 	/**
 	 * Returns the manifest at InRootManifestIndex of the reader and its parent chain, newest first, as they are now.
 	 * Empty when there is no provenance or InRootManifestIndex names no manifest.
+	 * Leaves out an empty working manifest. @see IProvenanceReader::IsEmptyWorkingManifest
 	 */
 	TArray<FLineageManifestItem> BuildLineage(int32 InRootManifestIndex) const;
 

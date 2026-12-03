@@ -52,6 +52,12 @@ int32 FManifestStoreReaderC2PA::GetActiveManifestIndex() const
 	return Manifests.ActiveIndex;
 }
 
+bool FManifestStoreReaderC2PA::IsEmptyWorkingManifest(int32 InIndex) const
+{
+	// Every manifest in a store was signed.
+	return false;
+}
+
 int32 FManifestStoreReaderC2PA::GetParentManifestIndex(int32 InIndex) const
 {
 	RefreshManifests();

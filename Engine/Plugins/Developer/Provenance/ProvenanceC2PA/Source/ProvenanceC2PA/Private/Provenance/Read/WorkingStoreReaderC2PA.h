@@ -57,6 +57,7 @@ public:
 		);
 
 	//~ Begin IProvenanceReader Interface
+	virtual bool IsEmptyWorkingManifest(int32 InIndex) const override;
 	virtual TOptional<AssetProvenance::FManifestThumbnail> ReadManifestThumbnail(int32 InIndex) const override;
 	//~ End IProvenanceReader Interface
 

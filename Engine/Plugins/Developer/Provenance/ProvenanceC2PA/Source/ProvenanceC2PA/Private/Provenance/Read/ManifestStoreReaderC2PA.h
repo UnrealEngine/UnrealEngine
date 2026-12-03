@@ -29,6 +29,7 @@ public:
 	//~ Begin IProvenanceReader Interface
 	virtual int32 NumManifests() const override;
 	virtual int32 GetActiveManifestIndex() const override;
+	virtual bool IsEmptyWorkingManifest(int32 InIndex) const override;
 	virtual int32 GetParentManifestIndex(int32 InIndex) const override;
 	virtual bool IsUnrealGeneratedManifest(int32 InIndex) const override;
 	virtual const AssetProvenance::IGenericManifestReader* GetGenericManifestReader(int32 InIndex) const override;

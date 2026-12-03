@@ -6,6 +6,7 @@
 #include "LogProvenanceC2PA.h"
 #include "Provenance/Data/AssetDataC2PA.h"
 #include "Provenance/Data/History/ArchivedIngredient.h"
+#include "Provenance/Data/History/UnsignedChangesUtils.h"
 #include "Provenance/Read/History/HistoryGenericReaderC2PA.h"
 #include "Provenance/Read/History/HistoryUnrealReaderC2PA.h"
 #include "Templates/UnrealTemplate.h"
@@ -231,6 +232,19 @@ FWorkingStoreReaderC2PA::FWorkingStoreReaderC2PA(
 	, EngineIdentitySettings(MoveTemp(InEngineIdentitySettings))
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 {
+}
+
+bool FWorkingStoreReaderC2PA::IsEmptyWorkingManifest(int32 InIndex) const
+{
+	RefreshManifests();
+	if (InIndex == INDEX_NONE || InIndex != Manifests.ActiveIndex || UnsignedChangesUtils::HasUnsignedChanges(AssetData.History))
+	{
+		return false;
+	}
+
+	// Otherwise an asset whose parent archive cannot be read would look like it has no provenance.
+	const bool bHasUnreadableParent = !AssetData.ParentIngredientArchive.IsEmpty() && GetParentManifestIndex(InIndex) == INDEX_NONE;
+	return !bHasUnreadableParent;
 }
 
 TOptional<AssetProvenance::FManifestThumbnail> FWorkingStoreReaderC2PA::ReadManifestThumbnail(int32 InIndex) const

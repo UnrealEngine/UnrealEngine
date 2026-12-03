@@ -6,6 +6,7 @@
 #include "Provenance/Data/AssetDataSerializationUtils.h"
 #include "Provenance/Data/CapturedIngredientC2PA.h"
 #include "Provenance/Data/History/Actions/RecordedAction.h"
+#include "Provenance/Data/History/UnsignedChangesUtils.h"
 #include "Provenance/Sensitive/SensitiveItemUtilsC2PA.h"
 #include "Provenance/Signing/PendingRollForwardC2PA.h"
 #include "Provenance/Write/EngineIdentityUpdate.h"
@@ -684,24 +685,7 @@ TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance:
 
 bool FUnrealDataProvenanceC2PA::HasUnsignedChanges() const
 {
-	// A question about recorded data rather than one inferred from the shape of a store, which is the single largest thing
-	// this design buys. It needs no library, no round trip, and has no case it cannot answer - where the previous version
-	// had to treat anything it failed to parse as an edit, and could not tell a user's action from one the library had
-	// generated without knowing which names those were.
-	//
-	// The asset information and the thumbnail are deliberately not consulted: both are recorded on every save, and
-	// counting either would leave every asset always demanding a signature.
-	//
-	// An engine upgrade is left out for the same reason. It is recorded, and the next manifest states it, but nothing
-	// about the asset changed - counting it would have a whole project demand a signature after a sync, and refuse to
-	// hand any of its assets over as an ingredient until it got one.
-	static_assert(static_cast<int32>(ERecordedActionType::Count) == 9,
-		"ERecordedActionType gained a value; say whether recording it means the asset has changed.");
-
-	return AssetData.History.Actions.ContainsByPredicate([](const FRecordedAction& InAction)
-	{
-		return InAction.Type != ERecordedActionType::EngineVersionChanged;
-	});
+	return UnsignedChangesUtils::HasUnsignedChanges(AssetData.History);
 }
 
 bool FUnrealDataProvenanceC2PA::HasSensitiveInfo() const

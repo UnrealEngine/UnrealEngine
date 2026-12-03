@@ -33,6 +33,12 @@ static TArray<int32> GatherChain(const AssetProvenance::IProvenanceReader& InRea
 	return Chain;
 }
 
+/** Returns the parent of InRootManifestIndex when it is an empty working manifest. @see IProvenanceReader::IsEmptyWorkingManifest */
+static int32 SkipEmptyWorkingManifest(const AssetProvenance::IProvenanceReader& InReader, int32 InRootManifestIndex)
+{
+	return InReader.IsEmptyWorkingManifest(InRootManifestIndex) ? InReader.GetParentManifestIndex(InRootManifestIndex) : InRootManifestIndex;
+}
+
 static FText MakeManifestName(int32 InPosition, int32 InCount)
 {
 	const FText Number = FText::AsNumber(InCount - InPosition);
@@ -613,7 +619,8 @@ TArray<FLineageManifestItem> BuildLineageManifests(const AssetProvenance::IProve
 {
 	using namespace LineageItemBuilderDetail;
 
-	const TArray<int32> Chain = GatherChain(InReader, InRootManifestIndex);
+	const int32 NewestManifestIndex = SkipEmptyWorkingManifest(InReader, InRootManifestIndex);
+	const TArray<int32> Chain = GatherChain(InReader, NewestManifestIndex);
 
 	TArray<FLineageManifestItem> Manifests;
 	Manifests.Reserve(Chain.Num());

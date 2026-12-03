@@ -38,6 +38,12 @@ public:
 	virtual int32 GetActiveManifestIndex() const = 0;
 
 	/**
+	 * @return Whether the manifest at InIndex is the working manifest and records nothing to sign yet, e.g. right after signing.
+	 * False for a signed manifest, for an index that names no manifest, and when the manifest it continues cannot be read.
+	 */
+	virtual bool IsEmptyWorkingManifest(int32 InIndex) const = 0;
+
+	/**
 	 * @return The index of the version the one at InIndex continues, or INDEX_NONE if it continues none.
 	 *
 	 * The step immediately behind the one asked about, which is what makes the list above a history rather than a set:

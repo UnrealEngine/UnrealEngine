@@ -10,7 +10,10 @@ namespace UE::AssetProvenance { class IProvenanceReader; }
 
 namespace UE::AssetProvenanceUI
 {
-/** Returns InRootManifestIndex and the manifests on its parent chain, newest first. Empty when InRootManifestIndex names no manifest. */
+/**
+ * Returns InRootManifestIndex and the manifests on its parent chain, newest first. Empty when InRootManifestIndex names no manifest.
+ * Leaves out an empty working manifest. @see IProvenanceReader::IsEmptyWorkingManifest
+ */
 TArray<FLineageManifestItem> BuildLineageManifests(const AssetProvenance::IProvenanceReader& InReader, int32 InRootManifestIndex);
 
 /** Returns what to call the manifest at InManifestIndex: its title, else "This asset". InReader may be null. */
