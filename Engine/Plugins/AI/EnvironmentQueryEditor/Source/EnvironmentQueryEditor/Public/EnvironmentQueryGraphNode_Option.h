@@ -6,6 +6,7 @@
 #include "EnvironmentQueryGraphNode_Option.generated.h"
 
 class UEdGraph;
+class UEnvQueryTest;
 
 UCLASS()
 class UEnvironmentQueryGraphNode_Option : public UEnvironmentQueryGraphNode
@@ -22,6 +23,7 @@ class UEnvironmentQueryGraphNode_Option : public UEnvironmentQueryGraphNode
 	virtual FText GetDescription() const override;
 
 	virtual void PrepareForCopying() override;
+	virtual void PostCopyNode() override;
 	virtual void UpdateNodeClassData() override;
 
 	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
@@ -33,4 +35,12 @@ class UEnvironmentQueryGraphNode_Option : public UEnvironmentQueryGraphNode
 protected:
 
 	virtual void ResetNodeOwner() override;
+
+private:
+
+	/**
+	 * The option instance's Tests, kept out of the copied text from PrepareForCopying until PostCopyNode.
+	 * Not a UPROPERTY so the export skips it; the test graph nodes keep the tests alive across that synchronous window.
+	 */
+	TArray<TObjectPtr<UEnvQueryTest>> TestsHeldForCopy;
 };

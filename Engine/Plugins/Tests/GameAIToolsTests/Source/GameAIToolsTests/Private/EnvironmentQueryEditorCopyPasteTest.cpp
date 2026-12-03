@@ -17,11 +17,14 @@
 #include "GameAIToolsTestHelpers.h"
 #include "GraphEditor.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "ScopedAssetEditor.h"
 #include "ScopedClipboard.h"
 #include "Templates/UniquePtr.h"
 #include "ToolkitCommandDriver.h"
 #include "UObject/Package.h"
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -63,6 +66,43 @@ namespace UE::GameAIToolsTests::Private
 			, Node.GetOutputPin() ? Node.GetOutputPin()->LinkedTo.Num() : 0);
 		return Line;
 	}
+
+	// Counts the LogProperty "unresolved reference" warnings logged while it lives.
+	class FUnresolvedReferenceCounter : public FOutputDevice
+	{
+	public:
+		FUnresolvedReferenceCounter()
+		{
+			GLog->AddOutputDevice(this);
+		}
+
+		virtual ~FUnresolvedReferenceCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (Verbosity == ELogVerbosity::Warning && Category == TEXT("LogProperty") && FCString::Strstr(Message, TEXT("unresolved reference")))
+			{
+				++Count;
+			}
+		}
+
+		// unbuffered, so the count is current once the logging call returns
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return true;
+		}
+
+		int32 GetCount() const
+		{
+			return Count.load();
+		}
+
+	private:
+		std::atomic<int32> Count = 0;
+	};
 }
 
 /**
@@ -262,6 +302,31 @@ void FEnvironmentQueryEditorCopyPasteSpec::Define()
 			}
 			Graph->UpdateAsset();
 			TestEqual(TEXT("Unlinked copy does not compile into the query"), Query->GetOptions().Num(), 1);
+		});
+
+		It(TEXT("Copy leaves the source option's compiled tests in place and paste logs no unresolved reference"), [this]()
+		{
+			if (!OpenOptionInEditor())
+			{
+				return;
+			}
+			const UEnvQueryOption* SourceOption = Cast<UEnvQueryOption>(Option->NodeInstance);
+			if (!TestNotNull(TEXT("The option has an instance"), SourceOption))
+			{
+				return;
+			}
+			const TArray<TObjectPtr<UEnvQueryTest>> TestsBeforeCopy = SourceOption->Tests;
+			TestEqual(TEXT("The source option compiled both tests"), TestsBeforeCopy.Num(), 2);
+			FUnresolvedReferenceCounter UnresolvedReferences;
+			Driver->CopyAll();
+			TestTrue(TEXT("Copy leaves the source option's compiled tests unchanged"), SourceOption->Tests == TestsBeforeCopy);
+			if (!TestTrue(TEXT("The copy reached the clipboard"), FScopedClipboard::HoldsCopiedNodes()))
+			{
+				return;
+			}
+			Driver->Paste(TEXT("pasted"));
+			TestEqual(TEXT("Paste added one option"), CountOptions(*Graph), 2);
+			TestEqual(TEXT("Copy and paste log no unresolved reference"), UnresolvedReferences.GetCount(), 0);
 		});
 
 		It(TEXT("Cut removes the option and paste brings it back with its tests, unlinked"), [this]()

@@ -71,6 +71,24 @@ void UEnvironmentQueryGraphNode_Option::PrepareForCopying()
 		// Temporarily take ownership of the node instance, so that it is not deleted when cutting
 		OptionInstance->Generator->Rename(NULL, this, REN_DontCreateRedirectors | REN_DoNotDirty );
 	}
+
+	if (OptionInstance)
+	{
+		// the tests are exported under their own graph nodes, which are renamed on import, so references to them cannot resolve on paste
+		TestsHeldForCopy.Append(MoveTemp(OptionInstance->Tests));
+	}
+}
+
+void UEnvironmentQueryGraphNode_Option::PostCopyNode()
+{
+	Super::PostCopyNode();
+
+	UEnvQueryOption* OptionInstance = Cast<UEnvQueryOption>(NodeInstance);
+	if (OptionInstance && !TestsHeldForCopy.IsEmpty())
+	{
+		OptionInstance->Tests = MoveTemp(TestsHeldForCopy);
+	}
+	TestsHeldForCopy.Reset();
 }
 
 void UEnvironmentQueryGraphNode_Option::UpdateNodeClassData()
