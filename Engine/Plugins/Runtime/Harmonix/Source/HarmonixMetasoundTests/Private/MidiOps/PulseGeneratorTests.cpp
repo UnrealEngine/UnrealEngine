@@ -33,22 +33,16 @@ namespace Harmonix::Midi::Ops::Tests
 			Clock->SeekTo(0,0,0);
 			Clock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
 
-			FTimeSignature TimeSignature(4, 4);
-			const FTimeSignature* TimeSigPtr = Clock->GetSongMapEvaluator().GetTimeSignatureAtTick(0);
-			if (TimeSigPtr)
-			{
-				TimeSignature = *TimeSigPtr;
-			}
 			FMusicTimeInterval Interval = PulseGenerator.GetInterval();
 			FMusicTimestamp NextPulse{ 1, 1 };
-			IncrementTimestampByOffset(NextPulse, Interval, TimeSignature);
+			NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByOffset(NextPulse, Interval);
 
 			int32 EndTick = 0;
 			{
 				FMusicTimestamp EndTimestamp{ NextPulse };
 				for (int i = 0; i < NotesUntilWeAreSatisfiedThisWorks; ++i)
 				{
-					IncrementTimestampByInterval(EndTimestamp, Interval, TimeSignature);
+					EndTimestamp = Clock->GetSongMapEvaluator().IncrementTimestampByInterval(EndTimestamp, Interval);
 				}
 				EndTick = Clock->GetSongMapEvaluator().MusicTimestampToTick(EndTimestamp);
 			}
@@ -117,7 +111,7 @@ namespace Harmonix::Midi::Ops::Tests
 						UTEST_FALSE("Did not get note off", GotNoteOff);
 					}
 
-					IncrementTimestampByInterval(NextPulse, Interval, TimeSignature);
+					NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByInterval(NextPulse, Interval);
 				}
 
 				// we can prepare the clock for the next block...
@@ -155,12 +149,12 @@ namespace Harmonix::Midi::Ops::Tests
 			Clock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
 			const FMusicTimeInterval Interval = PulseGenerator.GetInterval();
 			FMusicTimestamp NextPulse{ 1, 1 };
-			IncrementTimestampByOffset(NextPulse, Interval, TimeSignature);
+			NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByOffset(NextPulse, Interval);
 
 			FMusicTimestamp EndTimestamp{ NextPulse };
 			for (int i = 0; i < PulsesToDo; ++i)
 			{
-				IncrementTimestampByInterval(EndTimestamp, Interval, TimeSignature);
+				EndTimestamp = Clock->GetSongMapEvaluator().IncrementTimestampByInterval(EndTimestamp, Interval);
 			}
 			
 			while (Clock->GetMusicTimestampAtBlockEnd() < EndTimestamp)
@@ -188,7 +182,7 @@ namespace Harmonix::Midi::Ops::Tests
 				{
 					UTEST_EQUAL("Got the right number of pulses", PulsesThisBlock.Num(), 1);
 
-					IncrementTimestampByInterval(NextPulse, Interval, TimeSignature);
+					NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByInterval(NextPulse, Interval);
 				}
 
 				// we can prepare the clock for the next block...
@@ -202,7 +196,7 @@ namespace Harmonix::Midi::Ops::Tests
 			Clock->SeekTo(0, 0, 0);
 			NumPulsesReceived = 0;
 			NextPulse = { 1, 1 };
-			IncrementTimestampByOffset(NextPulse, Interval, TimeSignature);
+			NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByOffset(NextPulse, Interval);
 
 			while (Clock->GetMusicTimestampAtBlockEnd() < EndTimestamp)
 			{
@@ -230,7 +224,7 @@ namespace Harmonix::Midi::Ops::Tests
 				{
 					UTEST_EQUAL("Got the right number of pulses", PulsesThisBlock.Num(), 1);
 
-					IncrementTimestampByInterval(NextPulse, Interval, TimeSignature);
+					NextPulse = Clock->GetSongMapEvaluator().IncrementTimestampByInterval(NextPulse, Interval);
 				}
 
 				// we can prepare the clock for the next block...

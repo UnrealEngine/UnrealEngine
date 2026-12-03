@@ -27,7 +27,8 @@ class UMusicTimerManager : public UObject
 public:
 
 	// We need the MidiSongPosition in each calibrated time, because each timer can be operating on their own timebase.
-	void UpdateForGameFrame(const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions);
+	void UpdateForGameFrame(const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions,
+		const ISongMapEvaluator& SongMaps);
 
 	/**
 	 * Adds a musical timer.

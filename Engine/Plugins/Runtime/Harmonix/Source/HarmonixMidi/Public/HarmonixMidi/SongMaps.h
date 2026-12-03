@@ -19,6 +19,7 @@ class FStdMidiFileReader;
 class FSongMapReceiver;
 class UMidiFile;
 struct FMidiFileData;
+struct FMusicTimeInterval;
 
 namespace HarmonixMetasound 
 {
@@ -153,6 +154,10 @@ public:
 	UE_API void TickToBarBeatTick(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const; // OutBarIndex is zero indexed, includes count-in. OutBeatInBar is one indexed.
 	UE_API int32 MusicTimestampToQuantizedTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
 	UE_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
+	/** Moves Timestamp by the interval, earlier for a negative multiplier. */
+	UE_API FMusicTimestamp IncrementTimestampByInterval(const FMusicTimestamp& Timestamp, const FMusicTimeInterval& Interval) const;
+	/** Moves Timestamp by the interval's offset, less any whole intervals in it. */
+	UE_API FMusicTimestamp IncrementTimestampByOffset(const FMusicTimestamp& Timestamp, const FMusicTimeInterval& Interval) const;
 	UE_API float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
 	UE_API int32 MusicTimestampBarToTick(int32 BarNumber, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
@@ -209,6 +214,11 @@ protected:
 	virtual const FBarMap& GetBarMap() const = 0;
 	virtual const FSectionMap& GetSectionMap() const = 0;
 	virtual const FChordProgressionMap& GetChordMap() const = 0;
+
+private:
+	// Steps Tick by Count subdivisions, earlier for a negative Count, each sized by the time signature it lies in.
+	// None has no length, and ticks before the song take the first time signature.
+	float StepSubdivisions(float Tick, EMidiClockSubdivisionQuantization Subdivision, int32 Count) const;
 };
 
 

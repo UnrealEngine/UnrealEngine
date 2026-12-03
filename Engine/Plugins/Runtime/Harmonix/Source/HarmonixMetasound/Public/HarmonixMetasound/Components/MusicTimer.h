@@ -7,6 +7,8 @@
 #include "HarmonixMidi/MusicTimeInterval.h"
 #include "HarmonixMidi/MidiSongPos.h"
 
+struct ISongMapEvaluator;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogMusicTimer, Warning, All);
 
 /** Called with the song position the timer fired at. */
@@ -28,7 +30,7 @@ public:
 	bool IsPaused() const { return Pause.IsSet(); }
 
 	// Returns whether or not the timer is finished
-	bool Update(const FMidiSongPos& SongPos);
+	bool Update(const FMidiSongPos& SongPos, const ISongMapEvaluator& SongMaps);
 	void Reset();
 private:
 	// Resuming moves the start by the time spent paused, given a song position at both ends.

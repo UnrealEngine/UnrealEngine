@@ -197,7 +197,9 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 			continue;
 		}
 
-		if (CurrentTimer->Update(SongPos))
+		// Timers wait while the source has no song maps.
+		const ISongMapEvaluator* SongMaps = GetSongMaps();
+		if (SongMaps && CurrentTimer->Update(SongPos, *SongMaps))
 		{
 			Iter.RemoveCurrentSwap();
 		}

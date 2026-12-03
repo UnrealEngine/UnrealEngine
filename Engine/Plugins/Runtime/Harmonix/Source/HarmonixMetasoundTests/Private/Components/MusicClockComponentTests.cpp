@@ -104,13 +104,9 @@ namespace HarmonixMetasound::MidiStream::Tests
 
 		FMusicTimestamp GetExpectedEndTime() const
 		{
-			FMusicTimestamp EndTime = StartTime;
-			Harmonix::IncrementTimestampByInterval(EndTime, Interval, TimeSignature);
-
-			FMusicTimestamp OffsetTimeStamp = EndTime;
-			Harmonix::IncrementTimestampByOffset(OffsetTimeStamp, Interval, TimeSignature);
-
-			return OffsetTimeStamp;
+			const ISongMapEvaluator& SongMaps = MusicClockComponent->GetSongMaps();
+			const FMusicTimestamp EndTime = SongMaps.IncrementTimestampByInterval(StartTime, Interval);
+			return SongMaps.IncrementTimestampByOffset(EndTime, Interval);
 		}
 
 		FMusicTimestamp GetStartTime() const

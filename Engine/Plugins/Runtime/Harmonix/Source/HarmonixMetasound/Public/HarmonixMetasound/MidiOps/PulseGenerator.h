@@ -58,9 +58,6 @@ namespace Harmonix::Midi::Ops
 		// the interval of the pulse
 		FMusicTimeInterval Interval{};
 
-		// cache the time signature from the clock to calculate seconds from musical time
-		FTimeSignature CurrentTimeSignature{};
-
 		// pulse width as a percentage of the current interval
 		float DutyCycle = 1.0f;
 

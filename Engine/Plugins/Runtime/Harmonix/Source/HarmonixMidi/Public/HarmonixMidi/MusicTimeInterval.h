@@ -26,22 +26,6 @@ struct FMusicTimeInterval
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Time Interval Settings")
 	int32 OffsetMultiplier = 0;
-
-	UE_API float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
-	UE_API float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
 };
-
-namespace Harmonix
-{
-	UE_API void IncrementTimestampByInterval(
-			FMusicTimestamp& Timestamp,
-			const FMusicTimeInterval& Interval,
-			const FTimeSignature& TimeSignature);
-
-	UE_API void IncrementTimestampByOffset(
-			FMusicTimestamp& Timestamp,
-			const FMusicTimeInterval& Interval,
-			const FTimeSignature& TimeSignature);
-}
 
 #undef UE_API

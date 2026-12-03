@@ -2,6 +2,7 @@
 #include "HarmonixMetasound/Components/MusicTimer.h"
 #include "HarmonixMetasound/Components/MusicTimerHandle.h"
 #include "FrameBasedMusicMap.h"
+#include "HarmonixMidi/SongMaps.h"
 
 DEFINE_LOG_CATEGORY(LogMusicTimer);
 
@@ -62,15 +63,10 @@ void FMusicTimer::UpdatePaused(const FMidiSongPos& SongPos)
 	}
 }
 
-bool FMusicTimer::Update(const FMidiSongPos& SongPos)
+bool FMusicTimer::Update(const FMidiSongPos& SongPos, const ISongMapEvaluator& SongMaps)
 {
-	const FTimeSignature& TimeSignature = SongPos.TimeSignature;
-
-	FMusicTimestamp EndTimestamp = StartTime;
-	Harmonix::IncrementTimestampByInterval(EndTimestamp, TimeInterval, TimeSignature);
-
-	FMusicTimestamp OffsetTimeStamp = EndTimestamp;
-	Harmonix::IncrementTimestampByOffset(OffsetTimeStamp, TimeInterval, TimeSignature);
+	const FMusicTimestamp EndTimestamp = SongMaps.IncrementTimestampByInterval(StartTime, TimeInterval);
+	const FMusicTimestamp OffsetTimeStamp = SongMaps.IncrementTimestampByOffset(EndTimestamp, TimeInterval);
 
 	if (SongPos.Timestamp >= OffsetTimeStamp)
 	{

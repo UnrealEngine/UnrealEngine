@@ -4,6 +4,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
 #include "HarmonixMidi/MidiFile.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -480,6 +481,116 @@ namespace HarmonixMidiTests::SongMaps
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsIncrementTimestampAcrossMeters,
+		"Harmonix.Midi.SongMaps.IncrementTimestampAcrossMeters",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsIncrementTimestampAcrossMeters::RunTest(const FString&)
+	{
+		// Bars 1-2 are 4/4, bar 3 is 3/4, and bar 4 on is 6/8.
+		constexpr int32 TicksPerQuarterNote = 480;
+		FSongMaps SongMaps;
+		SongMaps.Init(TicksPerQuarterNote);
+		SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
+		SongMaps.AddTimeSignatureAtBarIncludingCountIn(2, 3, 4);
+		SongMaps.AddTimeSignatureAtBarIncludingCountIn(3, 6, 8);
+		SongMaps.AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(120.0f), 0);
+
+		struct FCase
+		{
+			FMusicTimestamp From;
+			EMidiClockSubdivisionQuantization Subdivision;
+			int32 Count;
+			FMusicTimestamp To;
+			float ToTick;
+		};
+		const FCase Cases[] =
+		{
+			// 4 + 4 + 3 quarter notes.
+			{ { 1, 1.0f }, EMidiClockSubdivisionQuantization::Bar, 3, { 4, 1.0f }, 11.0f * TicksPerQuarterNote },
+			// Two quarter-note beats to the 3/4 bar, then one.
+			{ { 2, 3.0f }, EMidiClockSubdivisionQuantization::Beat, 3, { 3, 2.0f }, 9.0f * TicksPerQuarterNote },
+			// The last 3/4 beat, then eighth-note beats in 6/8.
+			{ { 3, 3.0f }, EMidiClockSubdivisionQuantization::Beat, 3, { 4, 3.0f }, 12.0f * TicksPerQuarterNote },
+			{ { 2, 1.0f }, EMidiClockSubdivisionQuantization::Bar, 0, { 2, 1.0f }, 4.0f * TicksPerQuarterNote },
+			// Back across the 3/4 bar, then a 4/4 one.
+			{ { 4, 1.0f }, EMidiClockSubdivisionQuantization::Bar, -2, { 2, 1.0f }, 4.0f * TicksPerQuarterNote },
+			// 4 + 4 + 3 quarter notes, then 997 bars of 6/8 at 3 quarter notes each, and back.
+			{ { 1, 1.0f }, EMidiClockSubdivisionQuantization::Bar, 1000, { 1001, 1.0f }, 3002.0f * TicksPerQuarterNote },
+			{ { 1001, 1.0f }, EMidiClockSubdivisionQuantization::Bar, -1000, { 1, 1.0f }, 0.0f },
+		};
+		for (const FCase& Case : Cases)
+		{
+			const FMusicTimestamp To = SongMaps.IncrementTimestampByInterval(Case.From,
+				FMusicTimeInterval{ Case.Subdivision, EMidiClockSubdivisionQuantization::Beat, Case.Count, 0 });
+			const FString What = FString::Printf(TEXT("%d subdivisions from %d|%.2f"), Case.Count, Case.From.Bar, Case.From.Beat);
+			UTEST_EQUAL(*(What + TEXT(": bar")), To.Bar, Case.To.Bar);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": beat")), To.Beat, Case.To.Beat, 0.001f);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": tick")), SongMaps.MusicTimestampToTick(To), Case.ToTick, 0.5f);
+		}
+
+		struct FOffsetCase
+		{
+			FMusicTimestamp From;
+			int32 OffsetBeats;
+			FMusicTimestamp To;
+			float ToTick;
+		};
+		// Offsets in beats, wrapped to within one bar.
+		const FOffsetCase OffsetCases[] =
+		{
+			// Two quarter-note beats into the 3/4 bar.
+			{ { 3, 1.0f }, 2, { 3, 3.0f }, 10.0f * TicksPerQuarterNote },
+			// Five beats run past the 4/4 bar they start in, so they wrap by its length.
+			{ { 2, 3.0f }, 5, { 2, 4.0f }, 7.0f * TicksPerQuarterNote },
+			// Seven beats are the 4/4 bar and then the 3/4 one, so nothing is left.
+			{ { 2, 1.0f }, 7, { 2, 1.0f }, 4.0f * TicksPerQuarterNote },
+			// Back from 6/8 into the 3/4 bar.
+			{ { 4, 1.0f }, -1, { 3, 3.0f }, 10.0f * TicksPerQuarterNote },
+			{ { 3, 2.0f }, 0, { 3, 2.0f }, 9.0f * TicksPerQuarterNote },
+		};
+		for (const FOffsetCase& Case : OffsetCases)
+		{
+			const FMusicTimestamp To = SongMaps.IncrementTimestampByOffset(Case.From,
+				FMusicTimeInterval{ EMidiClockSubdivisionQuantization::Bar, EMidiClockSubdivisionQuantization::Beat, 1, Case.OffsetBeats });
+			const FString What = FString::Printf(TEXT("%d beat offset from %d|%.2f"), Case.OffsetBeats, Case.From.Bar, Case.From.Beat);
+			UTEST_EQUAL(*(What + TEXT(": bar")), To.Bar, Case.To.Bar);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": beat")), To.Beat, Case.To.Beat, 0.001f);
+			UTEST_NEARLY_EQUAL(*(What + TEXT(": tick")), SongMaps.MusicTimestampToTick(To), Case.ToTick, 0.5f);
+		}
+
+		// None has no length.
+		const FMusicTimestamp From{ 2, 3.0f };
+		const FMusicTimestamp NoInterval = SongMaps.IncrementTimestampByInterval(From,
+			FMusicTimeInterval{ EMidiClockSubdivisionQuantization::None, EMidiClockSubdivisionQuantization::Beat, 3, 0 });
+		UTEST_NEARLY_EQUAL("None interval", SongMaps.MusicTimestampToTick(NoInterval), 6.0f * TicksPerQuarterNote, 0.5f);
+		const FMusicTimestamp NoOffset = SongMaps.IncrementTimestampByOffset(From,
+			FMusicTimeInterval{ EMidiClockSubdivisionQuantization::Bar, EMidiClockSubdivisionQuantization::None, 1, 3 });
+		UTEST_NEARLY_EQUAL("None offset", SongMaps.MusicTimestampToTick(NoOffset), 6.0f * TicksPerQuarterNote, 0.5f);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsSubdivisionWithZeroTimeSignature,
+		"Harmonix.Midi.SongMaps.SubdivisionWithZeroTimeSignature",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsSubdivisionWithZeroTimeSignature::RunTest(const FString&)
+	{
+		// A time signature with a zero in it sizes subdivisions as 4/4.
+		constexpr int32 TicksPerQuarterNote = 480;
+		const FTimeSignature Meters[] = { { 0, 4 }, { 4, 0 }, { 0, 0 } };
+		for (const FTimeSignature& Meter : Meters)
+		{
+			FSongMaps SongMaps;
+			SongMaps.Init(TicksPerQuarterNote);
+			SongMaps.AddTimeSignatureAtBarIncludingCountIn(0, Meter.Numerator, Meter.Denominator);
+			const FString What = FString::Printf(TEXT("%d/%d"), Meter.Numerator, Meter.Denominator);
+			UTEST_EQUAL(*(What + TEXT(": bar")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Bar, 0), 4 * TicksPerQuarterNote);
+			UTEST_EQUAL(*(What + TEXT(": beat")), SongMaps.SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, 0), TicksPerQuarterNote);
+		}
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FTestSongMapsNearestSubdivisionBeforeZero,
 		"Harmonix.Midi.SongMaps.NearestSubdivisionBeforeZero",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -720,6 +831,7 @@ namespace HarmonixMidiTests::SongMaps
 			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4} },
 			{ FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
 			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4} },
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
 		};
 
 		for (const TArray<FTimeSignature>& Meters : MetersPerBar)
@@ -836,6 +948,7 @@ namespace HarmonixMidiTests::SongMaps
 			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4} },
 			{ FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
 			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4} },
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
 		};
 
 		for (const TArray<FTimeSignature>& Meters : MetersPerBar)

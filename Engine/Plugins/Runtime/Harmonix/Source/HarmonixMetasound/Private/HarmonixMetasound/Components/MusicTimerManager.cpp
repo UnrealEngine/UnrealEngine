@@ -25,7 +25,8 @@ FMusicTimerHandle UMusicTimerManager::AddTimerNative(const FMusicTimeInterval& T
 	return Handle;
 }
 
-void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions)
+void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count>& CurrentSongPositions,
+	const ISongMapEvaluator& SongMaps)
 {
 	if (GFrameCounter == LastUpdateFrame)
 	{
@@ -57,7 +58,7 @@ void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSo
 			continue;
 		}
 
-		if (CurrentTimer->Update(*SongPos))
+		if (CurrentTimer->Update(*SongPos, SongMaps))
 		{
 			Iter.RemoveCurrentSwap();
 		}

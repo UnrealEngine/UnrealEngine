@@ -9,6 +9,11 @@ namespace Harmonix::Midi::Constants
 {
 	int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const FTimeSignature& TimeSignature, const int32 TicksPerQuarterNote)
 	{
+		// A time signature with a zero in it counts as 4/4, as in FBarMap::TickToMusicTimestamp.
+		if (TimeSignature.Numerator <= 0 || TimeSignature.Denominator <= 0)
+		{
+			return SubdivisionToMidiTicks(Division, FTimeSignature{ 4, 4 }, TicksPerQuarterNote);
+		}
 		switch (Division)
 		{
 		case EMidiClockSubdivisionQuantization::None:                   return 1;

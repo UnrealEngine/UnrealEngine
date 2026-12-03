@@ -4,6 +4,8 @@
 #include "HarmonixMidi/MidiFile.h"
 #include "HarmonixMidi/MidiReader.h"
 #include "HarmonixMidi/MidiConstants.h"
+#include "HarmonixMidi/MusicTimeInterval.h"
+#include "Algo/BinarySearch.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/PlatformFileManager.h"
@@ -1060,6 +1062,77 @@ int32 ISongMapEvaluator::SubdivisionToMidiTicks(const EMidiClockSubdivisionQuant
 {
 	const FBarMap& BarMap = GetBarMap();
 	return BarMap.SubdivisionToMidiTicks(Division, AtTick);
+}
+
+float ISongMapEvaluator::StepSubdivisions(float Tick, EMidiClockSubdivisionQuantization Subdivision, int32 Count) const
+{
+	if (Subdivision == EMidiClockSubdivisionQuantization::None)
+	{
+		return Tick;
+	}
+	// Steps between two time signature changes share a length, so each run of them is one jump.
+	const TArray<FTimeSignaturePoint>& Points = GetBarMap().GetTimeSignaturePoints();
+	while (Count > 0)
+	{
+		const int32 AtTick = FMath::Max(FMath::FloorToInt32(Tick), 0);
+		const int32 Length = SubdivisionToMidiTicks(Subdivision, AtTick);
+		if (Length <= 0)
+		{
+			break;
+		}
+		const int32 NextChange = Algo::UpperBoundBy(Points, AtTick, &FTimeSignaturePoint::StartTick);
+		const int32 Steps = Points.IsValidIndex(NextChange)
+			? FMath::Clamp(FMath::CeilToInt32((Points[NextChange].StartTick - Tick) / Length), 1, Count)
+			: Count;
+		Tick += static_cast<float>(Steps) * Length;
+		Count -= Steps;
+	}
+	while (Count < 0)
+	{
+		const int32 AtTick = FMath::Max(FMath::CeilToInt32(Tick) - 1, 0);
+		const int32 Length = SubdivisionToMidiTicks(Subdivision, AtTick);
+		if (Length <= 0)
+		{
+			break;
+		}
+		// Ticks before the song share the first time signature's length.
+		const int32 Change = Algo::UpperBoundBy(Points, AtTick, &FTimeSignaturePoint::StartTick) - 1;
+		const int32 Steps = Points.IsValidIndex(Change) && Points[Change].StartTick > 0
+			? FMath::Clamp(FMath::CeilToInt32((Tick - Points[Change].StartTick) / Length), 1, -Count)
+			: -Count;
+		Tick -= static_cast<float>(Steps) * Length;
+		Count += Steps;
+	}
+	return Tick;
+}
+
+FMusicTimestamp ISongMapEvaluator::IncrementTimestampByInterval(const FMusicTimestamp& Timestamp, const FMusicTimeInterval& Interval) const
+{
+	return TickToMusicTimestamp(StepSubdivisions(MusicTimestampToTick(Timestamp), Interval.Interval, Interval.IntervalMultiplier));
+}
+
+FMusicTimestamp ISongMapEvaluator::IncrementTimestampByOffset(const FMusicTimestamp& Timestamp, const FMusicTimeInterval& Interval) const
+{
+	const float Tick = MusicTimestampToTick(Timestamp);
+	const float OffsetTick = StepSubdivisions(Tick, Interval.Offset, Interval.OffsetMultiplier);
+	if (FMath::IsNearlyEqual(OffsetTick, Tick))
+	{
+		return Timestamp;
+	}
+	const int32 IntervalCount = OffsetTick < Tick ? -FMath::Abs(Interval.IntervalMultiplier) : FMath::Abs(Interval.IntervalMultiplier);
+	float IntervalStart = Tick;
+	float IntervalEnd = StepSubdivisions(IntervalStart, Interval.Interval, IntervalCount);
+	if (FMath::IsNearlyEqual(IntervalEnd, IntervalStart))
+	{
+		return Timestamp;
+	}
+	// Drops whole intervals from the offset.
+	while (IntervalEnd != IntervalStart && (IntervalCount > 0 ? IntervalEnd <= OffsetTick : IntervalEnd >= OffsetTick))
+	{
+		IntervalStart = IntervalEnd;
+		IntervalEnd = StepSubdivisions(IntervalStart, Interval.Interval, IntervalCount);
+	}
+	return TickToMusicTimestamp(Tick + OffsetTick - IntervalStart);
 }
 
 float ISongMapEvaluator::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
