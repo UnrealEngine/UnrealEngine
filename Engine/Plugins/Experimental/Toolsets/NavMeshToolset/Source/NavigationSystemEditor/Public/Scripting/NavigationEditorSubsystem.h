@@ -12,6 +12,7 @@
 class ANavMeshBoundsVolume;
 class ANavSystemConfigOverride;
 class ARecastNavMesh;
+class USplineComponent;
 class USplineNavModifierComponent;
 class UAsyncFunctionResultNavigationBuild;
 class UNavigationSystemV1;
@@ -145,6 +146,40 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
 	static NAVIGATIONSYSTEMEDITOR_API void UpdateSplineNavModifier(USplineNavModifierComponent* Component);
+
+	/**
+	 * Points Component at Spline, as picking it in the component's Nav Modifier Spline row does: the reference is built the
+	 * way the picker builds it (the actor's variable name for a native or Blueprint-added spline, else the spline's name
+	 * inside the actor), written in a transaction, and the component is notified. Setting the spline it already names does nothing.
+	 * Null clears the reference, the picker's Clear; a cleared reference still resolves to the actor's root component when
+	 * that is a spline (see GetSplineNavModifierSpline).
+	 * The notification re-registers Component and reruns its actor's construction scripts: Component and Spline are replaced
+	 * by new objects if a Blueprint created them, so get them from the actor again after the call.
+	 * Undo restores the reference when Component is transactional, as components added in the editor are.
+	 * Call UpdateSplineNavModifier afterwards to recompute the bounds and push the modifier volumes.
+	 * For a component of a Blueprint or of a class default object set attached_spline.component_property to the spline's
+	 * variable name instead; this function takes components of actors in an editor world only.
+	 * Raises a script error when Component is null or destroyed, has no valid owning actor, is a template or outside an editor
+	 * world, or is not editable in the Details panel; when Spline is destroyed, belongs to another actor, or is one the picker does
+	 * not list (created by a user construction script, a visualization component, or a native component no visible property
+	 * of the actor points at); and when the reference built for Spline does not resolve back to it (a native spline held
+	 * only in an array or map property).
+	 * @param Component a spline navigation modifier on an actor in an editor world
+	 * @param Spline a spline component of the same actor, or null to clear
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API void SetSplineNavModifierSpline(USplineNavModifierComponent* Component, USplineComponent* Spline = nullptr);
+
+	/**
+	 * The spline Component marks the navmesh along: what its Nav Modifier Spline reference resolves to on its actor.
+	 * An empty reference resolves to the actor's root component, so this returns the root when it is a spline although the
+	 * Details row shows no spline; a reference that names nothing, or a component that is not a spline, returns null.
+	 * Raises a script error when Component is null or destroyed or has no valid owning actor.
+	 * @param Component a spline navigation modifier on an actor, in any world
+	 * @return the resolved spline, or null when the modifier has none; null after a raise
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Navigation|Build")
+	static NAVIGATIONSYSTEMEDITOR_API USplineComponent* GetSplineNavModifierSpline(USplineNavModifierComponent* Component);
 
 	/**
 	 * Whether the project's navigation system class generates navigation only around navigation invokers

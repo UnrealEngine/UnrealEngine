@@ -3,7 +3,9 @@
 #include "Scripting/NavigationEditorSubsystem.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/WorldSettings.h"
@@ -12,6 +14,7 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/ComponentEditorUtils.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "NavAreas/NavArea.h"
@@ -23,8 +26,10 @@
 #include "NavSystemConfigOverride.h"
 #include "Scripting/NavigationBuildResult.h"
 #include "Scripting/WorldPartitionBuildLogCapture.h"
+#include "ScopedTransaction.h"
 #include "SplineNavModifierComponent.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VisualLogger/VisualLogger.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -55,6 +60,19 @@ namespace UE::NavigationEditor::Private
 				, CrowdVisualLoggingCVarName));
 		}
 		return CVar;
+	}
+
+	/** USplineNavModifierComponent::AttachedSpline, private in C++; null after raising a script error when the engine no longer has it. */
+	static FStructProperty* FindAttachedSplinePropertyOrRaise()
+	{
+		FStructProperty* Property = CastField<FStructProperty>(
+			USplineNavModifierComponent::StaticClass()->FindPropertyByName(TEXT("AttachedSpline")));
+		if (Property == nullptr || Property->Struct != FComponentReference::StaticStruct())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("SplineNavModifierComponent has no AttachedSpline component reference"));
+			return nullptr;
+		}
+		return Property;
 	}
 
 	static FString JoinAgentNames(const TArray<FNavDataConfig>& Agents)
@@ -548,6 +566,125 @@ void UNavigationEditorSubsystem::UpdateSplineNavModifier(USplineNavModifierCompo
 	// UpdateNavigationWithComponentData is a private UFUNCTION; the Details button reaches it the same way
 	UFunction* UpdateFunction = Component->FindFunctionChecked(TEXT("UpdateNavigationWithComponentData"));
 	Component->ProcessEvent(UpdateFunction, nullptr);
+}
+
+void UNavigationEditorSubsystem::SetSplineNavModifierSpline(USplineNavModifierComponent* Component, USplineComponent* Spline)
+{
+	if (!IsValid(Component))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null or destroyed"));
+		return;
+	}
+	AActor* Owner = Component->GetOwner();
+	if (!IsValid(Owner))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no valid owning actor"), *Component->GetPathName()));
+		return;
+	}
+	// the Details panel propagates an edit of a class default or archetype to its instances, which this function does not do
+	if (Component->IsTemplate() || Owner->IsTemplate())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s is a template; set attached_spline.component_property to the spline's variable name on a Blueprint or class default")
+			, *Component->GetPathName()));
+		return;
+	}
+	// a Play In Editor edit is lost with the session; a Blueprint editor preview actor is not saved; an inactive world is not the open level
+	const UWorld* World = Owner->GetWorld();
+	if (World == nullptr || World->WorldType != EWorldType::Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in an editor world"), *Component->GetPathName()));
+		return;
+	}
+	FStructProperty* Property = UE::NavigationEditor::Private::FindAttachedSplinePropertyOrRaise();
+	if (Property == nullptr)
+	{
+		return;
+	}
+	// the Details row is disabled in this state
+	if (!Component->CanEditChange(Property))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Nav Modifier Spline of %s is not editable (its actor or its archetype disallows the edit)"), *Component->GetPathName()));
+		return;
+	}
+
+	FComponentReference Reference;
+	if (Spline != nullptr)
+	{
+		if (!IsValid(Spline))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Spline must not be destroyed"));
+			return;
+		}
+		if (Spline->GetOwner() != Owner)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not a component of %s; the modifier's spline must be on its own actor")
+				, *Spline->GetPathName(), *Owner->GetPathName()));
+			return;
+		}
+		// the component picker's filter, argument for argument
+		const bool bAllowUserConstructionScript = false;
+		if (!FComponentEditorUtils::CanEditComponentInstance(Spline, Spline, bAllowUserConstructionScript))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s cannot be picked as a Nav Modifier Spline: it is created by a user construction script, is a visualization component"
+					", or is a native component no visible property of %s points at")
+				, *Spline->GetPathName(), *Owner->GetPathName()));
+			return;
+		}
+		Reference = FComponentEditorUtils::MakeComponentReference(Owner, Spline);
+		// the picker writes such a reference without a message, and the modifier then resolves no spline
+		if (Reference.GetComponent(Owner) != Spline)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s cannot be named by a component reference on %s (a native component held only in an array or map property)")
+				, *Spline->GetPathName(), *Owner->GetPathName()));
+			return;
+		}
+	}
+
+	// the property editor writes and notifies only on a change; a repeat would re-register and record an empty undo step
+	if (*Property->ContainerPtrToValuePtr<FComponentReference>(Component) == Reference)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("NavigationEditorSubsystem", "SetSplineNavModifierSpline", "Set Nav Modifier Spline"));
+	// the chain notifications, as the property editor sends them: overridable serialization records the edit only through these
+	FEditPropertyChain PropertyChain;
+	PropertyChain.AddHead(Property);
+	PropertyChain.SetActivePropertyNode(Property);
+	PropertyChain.SetActiveMemberPropertyNode(Property);
+	// UActorComponent's PreEditChange(FProperty*) override hides the chain overload
+	static_cast<UObject*>(Component)->PreEditChange(PropertyChain);
+	Property->SetValue_InContainer(Component, &Reference);
+	FPropertyChangedEvent ChangedEvent(Property, EPropertyChangeType::ValueSet);
+	FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
+	// reruns the owner's construction scripts, which can replace Component and Spline: neither is used after this
+	Component->PostEditChangeChainProperty(ChainEvent);
+}
+
+USplineComponent* UNavigationEditorSubsystem::GetSplineNavModifierSpline(USplineNavModifierComponent* Component)
+{
+	if (!IsValid(Component))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null or destroyed"));
+		return nullptr;
+	}
+	AActor* Owner = Component->GetOwner();
+	if (!IsValid(Owner))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s has no valid owning actor"), *Component->GetPathName()));
+		return nullptr;
+	}
+	const FStructProperty* Property = UE::NavigationEditor::Private::FindAttachedSplinePropertyOrRaise();
+	if (Property == nullptr)
+	{
+		return nullptr;
+	}
+	// the modifier's own resolution, root component fallback included
+	return Cast<USplineComponent>(Property->ContainerPtrToValuePtr<FComponentReference>(Component)->GetComponent(Owner));
 }
 
 UNavigationSystemV1* UNavigationEditorSubsystem::GetProjectNavigationSystemDefaultsOrRaise()
