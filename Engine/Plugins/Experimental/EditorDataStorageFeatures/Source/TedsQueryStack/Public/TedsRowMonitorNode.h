@@ -45,7 +45,9 @@ namespace UE::Editor::DataStorage::QueryStack
 		// Event that is called during Update() to allow systems to respond to monitored rows being added
 		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsAdded();
 
-		// Event that is called during Update() to allow systems to respond to monitored rows being removed
+		// Event that is called during Update() to allow systems to respond to monitored rows being removed.
+		// It reports every row that lost a monitored column, including the ones that still match the query and so stay in this node.
+		// Check GetRows() to tell the two apart.
 		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsRemoved();
 
 		// Returns true if the observers have recorded row additions/removals that haven't been merged into the parent node yet,

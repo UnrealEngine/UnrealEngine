@@ -110,7 +110,10 @@ namespace UE::Editor::Outliner
     	static FTedsOutlinerHierarchyData GetDefaultHierarchyData();
     };
 	
-	// Legacy data interface for displaying custom hierarchies in the Teds Outliner
+	// Legacy data interface for displaying custom hierarchies in the Teds Outliner.
+	// It only reports a parent change for a row that has an item in the Outliner, since that item is how it tells a parent change from any
+	// other change to the row. A row the filters hide has no item, so when it moves it isn't filtered again until the Outliner is fully
+	// refreshed. A filter that depends on the rows above a row needs the hierarchy API on ICoreProvider for that reason.
 	class FTedsOutlinerLegacyHierarchyInterface : public ITedsOutlinerHierarchyDataInterface
 	{
 	public:

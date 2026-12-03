@@ -82,6 +82,10 @@ namespace UE::Editor::DataStorage::QueryStack
 			RemovedRows.Sort();
 			RemovedRows.MakeUnique();
 
+			// Reported in full. ResolveRemovedRows below drops the rows that still match the query, since they stay in the parent, but a
+			// listener can depend on the column those rows lost.
+			const FRowHandleArray ReportedRemovedRows = RemovedRows;
+
 			if (MergeChanges)
 			{
 				ResolveRemovedRows();
@@ -102,9 +106,9 @@ namespace UE::Editor::DataStorage::QueryStack
 				RowsAddedEvent.Broadcast(AddedRows.GetRows());
 			}
 
-			if (!RemovedRows.IsEmpty())
+			if (!ReportedRemovedRows.IsEmpty())
 			{
-				RowsRemovedEvent.Broadcast(RemovedRows.GetRows());
+				RowsRemovedEvent.Broadcast(ReportedRemovedRows.GetRows());
 			}
 
 			AddedRows.Empty();

@@ -197,10 +197,21 @@ namespace UE::Editor::Outliner
 		
 		if (HierarchyData.GetChildren.IsBound())
 		{
-			if (const void* HierarchyColumnData = Storage.GetColumnData(InRow, HierarchyData.HierarchyColumn))
+			// GetChildren only returns the rows directly below a row, so those are gone through the same way to reach every row below InRow
+			TFunction<void(RowHandle)> GetChildrenRecursive =
+				[&Children, &Storage, &GetChildrenRecursive, InHierarchyData = HierarchyData](RowHandle ParentRow) -> void
 			{
-				Children = HierarchyData.GetChildren.Execute(const_cast<void*>(HierarchyColumnData));
-			}
+				if (const void* HierarchyColumnData = Storage.GetColumnData(ParentRow, InHierarchyData.HierarchyColumn))
+				{
+					for (RowHandle ChildRow : InHierarchyData.GetChildren.Execute(const_cast<void*>(HierarchyColumnData)))
+					{
+						Children.Add(ChildRow);
+						GetChildrenRecursive(ChildRow);
+					}
+				}
+			};
+
+			GetChildrenRecursive(InRow);
 		}
 		// We still have to support the legacy case of grabbing child rows manually since it is still in use by places that don't specify HierarchyData.GetChildren
 		// This runs a query to get all rows with FTableRowParentColumn and recurses through the tree to find rows that are children of InRow
