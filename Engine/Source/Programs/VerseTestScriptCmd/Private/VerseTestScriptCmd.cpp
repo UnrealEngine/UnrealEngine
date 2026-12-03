@@ -10089,7 +10089,7 @@ VERSE_API TIfNoRuntimeError<bool> CanCallerAccessEpicInternal(verse::FExecutionC
 namespace verse {
 namespace VerseTestScriptCmd {
 
-void ReportNativeAssertionFailure(const TCHAR* Message)
+AUTORTFM_DISABLE void ReportNativeAssertionFailure(const TCHAR* Message)
 {
 	uLang::ReportError(GState.CurrentAssert ? GState.CurrentAssert->_Locus : uLang::STextRange{}, TCHAR_TO_UTF8(Message));
 	++GState.NumErrors;

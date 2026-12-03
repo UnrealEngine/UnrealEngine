@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "VerseTestScriptCmd.iris_default_state_base.gen.h"
 #include "VerseTestScriptCmd.iris_default_state_native_control.gen.h"
 
@@ -11,7 +12,7 @@ namespace verse
 {
 namespace VerseTestScriptCmd
 {
-void ReportNativeAssertionFailure(const TCHAR* Message);
+AUTORTFM_DISABLE void ReportNativeAssertionFailure(const TCHAR* Message);
 }
 
 class iris_default_state_base : public UObject
