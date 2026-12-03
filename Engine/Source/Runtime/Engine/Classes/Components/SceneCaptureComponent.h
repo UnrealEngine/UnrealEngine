@@ -337,6 +337,15 @@ protected:
 	ENGINE_API void UnregisterDelegates();
 	ENGINE_API void ReleaseGarbageReferences();
 
+private:
+	/** Applies the settings of flags that registered after UpdateShowFlags, without resetting other changes to ShowFlags */
+	void ApplyLateShowFlagSettings();
+
+	/** Settings, the archetype's included, whose flag wasn't registered when UpdateShowFlags last ran */
+	TArray<FEngineShowFlagsSetting> LateShowFlagSettings;
+
+protected:
+
 	ENGINE_API bool IsCulledByDetailMode() const;
 
 	/**

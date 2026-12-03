@@ -207,12 +207,16 @@ void USceneCaptureComponent::RegisterDelegates()
 {
 	ensureMsgf(IsInGameThread(), TEXT("Potential race condition in USceneCaptureComponent registering to a delegate from non game-thread"));
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddUObject(this, &USceneCaptureComponent::ReleaseGarbageReferences);
+
+	// Apply saved settings of flags that a module registers after this component loaded
+	FEngineShowFlags::OnCustomShowFlagRegistered.AddUObject(this, &USceneCaptureComponent::ApplyLateShowFlagSettings);
 }
 
 void USceneCaptureComponent::UnregisterDelegates()
 {
 	ensureMsgf(IsInGameThread(), TEXT("Potential race condition in USceneCaptureComponent unregistering to a delegate from non game-thread"));
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
+	FEngineShowFlags::OnCustomShowFlagRegistered.RemoveAll(this);
 }
 
 void USceneCaptureComponent::PostLoad()
@@ -460,20 +464,46 @@ FSceneViewStateInterface* USceneCaptureComponent::GetViewState(int32 ViewIndex)
 
 void USceneCaptureComponent::UpdateShowFlags()
 {
+	LateShowFlagSettings.Reset();
+
 	USceneCaptureComponent* Archetype = Cast<USceneCaptureComponent>(GetArchetype());
 	if (Archetype)
 	{
 		ShowFlags = Archetype->ShowFlags;
+
+		// Templates don't listen for late flags, so apply the archetype's late settings here
+		LateShowFlagSettings = Archetype->LateShowFlagSettings;
+		ApplyLateShowFlagSettings();
 	}
 
-	for (FEngineShowFlagsSetting ShowFlagSetting : ShowFlagSettings)
+	for (const FEngineShowFlagsSetting& ShowFlagSetting : ShowFlagSettings)
 	{
 		int32 SettingIndex = ShowFlags.FindIndexByName(*(ShowFlagSetting.ShowFlagName));
 		if (SettingIndex != INDEX_NONE)
-		{ 
+		{
 			ShowFlags.SetSingleFlag(SettingIndex, ShowFlagSetting.Enabled);
 		}
+		else
+		{
+			LateShowFlagSettings.Add(ShowFlagSetting);
+		}
 	}
+}
+
+void USceneCaptureComponent::ApplyLateShowFlagSettings()
+{
+	// RemoveAll visits in order, so the last of duplicate settings wins as in UpdateShowFlags
+	LateShowFlagSettings.RemoveAll([this](const FEngineShowFlagsSetting& ShowFlagSetting)
+	{
+		const int32 SettingIndex = ShowFlags.FindIndexByName(*ShowFlagSetting.ShowFlagName);
+		if (SettingIndex == INDEX_NONE)
+		{
+			return false;
+		}
+
+		ShowFlags.SetSingleFlag(SettingIndex, ShowFlagSetting.Enabled);
+		return true;
+	});
 }
 
 #if WITH_EDITOR
