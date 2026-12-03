@@ -173,7 +173,7 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 	/**
 	 * Leaves the editor mode, when this host has a mode manager, and runs its Exit now.
 	 * DeactivateMode only queues the exit for the next mode-tools tick,
-	 * and Exit restores the on-screen messages state the mode saved.
+	 * and Exit puts back the on-screen messages state the mode saved, while messages are still off.
 	 */
 	static void LeaveEditorMode()
 	{
@@ -199,7 +199,7 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 			EditorSubsystem.SetAIDebugShowFlagEnabled(false);
 		}
 		LeaveEditorMode();
-		// after the mode's Exit, which restores the value it saved on Enter
+		// after the mode's Exit, which puts back the value it saved on Enter while messages are still off
 		SavedScreenMessagesEnabled = GAreScreenMessagesEnabled;
 	}
 
@@ -326,13 +326,19 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 
 	TEST_METHOD(EditorWorld_HudPath_FlagDrivesTheEditorMode)
 	{
-		RunEditorWorldHudPath();
+		RunEditorWorldHudPath(/*bDeactivateBeforeModeExit=*/false);
+	}
+
+	TEST_METHOD(EditorWorld_HudPath_DeactivateBeforeModeExit_RestoresMessages)
+	{
+		RunEditorWorldHudPath(/*bDeactivateBeforeModeExit=*/true);
 	}
 
 	/**
 	 * Activates the editor world's debugger and sets the flag until the HUD brings the mode up, then turns both off.
+	 * @param bDeactivateBeforeModeExit deactivates the debugger before clearing the flag, so the mode's Exit runs after the debugger's restore
 	 */
-	void RunEditorWorldHudPath()
+	void RunEditorWorldHudPath(const bool bDeactivateBeforeModeExit)
 	{
 		using namespace UE::GameplayDebugger::EditorModeTest;
 		if (!HasLevelViewports() || !HasToolkitHost())
@@ -376,8 +382,12 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 		{
 			return EditorSubsystem.IsEditorModeActive();
 		}, EngineReactionTimeout)
-		.Then([this]()
+		.Then([this, Subsystem, bDeactivateBeforeModeExit]()
 		{
+			if (bDeactivateBeforeModeExit)
+			{
+				ASSERT_THAT(IsTrue(UE::GameplayDebugger::Test::IsCompleteWithoutError(Subsystem.SetGameplayDebuggerActive(false))));
+			}
 			EditorSubsystem.SetAIDebugShowFlagEnabled(false);
 		})
 		.Until(TEXT("the viewport tick leaves the editor mode"), [this]()
@@ -388,14 +398,18 @@ TEST_CLASS(FGameplayDebuggerEditorModeCQTest, "System.AI.GameplayDebugger.Script
 		{
 			FrameAtModeLeave = GFrameCounter;
 		})
-		// the mode's Exit, which restores on-screen messages, runs at the mode-tools tick after IsEditorModeActive reads false
+		// the mode's Exit, which puts back on-screen messages while they are still off,
+		// runs at the mode-tools tick after IsEditorModeActive reads false
 		.Until(TEXT("one more frame for the mode's Exit"), [this]()
 		{
 			return GFrameCounter > FrameAtModeLeave + 1;
 		}, EngineReactionTimeout)
-		.Then([this, Subsystem]()
+		.Then([this, Subsystem, bDeactivateBeforeModeExit]()
 		{
-			ASSERT_THAT(IsTrue(UE::GameplayDebugger::Test::IsCompleteWithoutError(Subsystem.SetGameplayDebuggerActive(false))));
+			if (!bDeactivateBeforeModeExit)
+			{
+				ASSERT_THAT(IsTrue(UE::GameplayDebugger::Test::IsCompleteWithoutError(Subsystem.SetGameplayDebuggerActive(false))));
+			}
 			ASSERT_THAT(IsTrue(GAreScreenMessagesEnabled == SavedScreenMessagesEnabled.Get(true)));
 		});
 	}

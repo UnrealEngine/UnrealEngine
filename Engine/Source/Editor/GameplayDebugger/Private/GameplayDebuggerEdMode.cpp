@@ -42,7 +42,12 @@ void FGameplayDebuggerEdMode::Exit()
 	}
 
 	FEdMode::Exit();
-	GAreScreenMessagesEnabled = bPrevGAreScreenMessagesEnabled;
+	// messages already on means another owner (the debugger's controller, or the user) restored them;
+	// writing the value saved at Enter, which may be the controller's "off", would turn them back off
+	if (!GAreScreenMessagesEnabled)
+	{
+		GAreScreenMessagesEnabled = bPrevGAreScreenMessagesEnabled;
+	}
 }
 
 void FGameplayDebuggerEdMode::EnableViewportClientFlags(FEditorViewportClient* ViewportClient, bool bEnable)
