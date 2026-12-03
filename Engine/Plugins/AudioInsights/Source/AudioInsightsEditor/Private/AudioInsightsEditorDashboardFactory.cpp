@@ -24,6 +24,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "ISettingsModule.h"
 #include "Messages/BookmarkTraceMessages.h"
+#include "Styling/StyleColors.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Trace.h"
 #include "Widgets/Input/SButton.h"
@@ -41,6 +42,9 @@ namespace UE::Audio::Insights
 		static const FText ToolNameText = LOCTEXT("AudioDashboardEditor_ToolName_Text", "Audio Insights");
 
 		static const FText PreviewDeviceText = LOCTEXT("AudioDashboardEditor_PreviewDevice_Text", "[Preview Audio]");
+
+		static const FText NoAudioDeviceText = LOCTEXT("AudioDashboardEditor_NoAudioDevice_Text", "[No Audio Device]");
+		static const FText NoAudioDeviceTooltipText = LOCTEXT("AudioDashboardEditor_NoAudioDevice_TooltipText", "No audio device is available: audio is disabled (for example with -nosound) or the audio device failed to initialize. See LogAudio in the Output Log for details.");
 
 		static const FText MainMenuFileText = LOCTEXT("AudioDashboardEditor_MainMenu_File_Text", "File");
 		static const FText MainMenuViewText = LOCTEXT("AudioDashboardEditor_MainMenu_View_Text", "View");
@@ -137,6 +141,11 @@ namespace UE::Audio::Insights
 
 		FText GetDebugNameFromDeviceId(::Audio::FDeviceId InDeviceId)
 		{
+			if (InDeviceId == INDEX_NONE)
+			{
+				return NoAudioDeviceText;
+			}
+
 			FString WorldName;
 			if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 			{
@@ -278,14 +287,21 @@ namespace UE::Audio::Insights
 	void FEditorDashboardFactory::OnPIEStarted(bool bSimulating)
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStarted);
+		// INDEX_NONE when audio is off or failed to initialize; trace providers ensure on it in FindOrAddDeviceEntry
+		if (ActiveDeviceId != INDEX_NONE)
+		{
+			::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStarted);
+		}
 #endif
 	}
 
 	void FEditorDashboardFactory::OnPIEStopped(bool bSimulating)
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStopped);
+		if (ActiveDeviceId != INDEX_NONE)
+		{
+			::Audio::Trace::EventLog::SendEvent(ActiveDeviceId, ::Audio::Trace::EventLog::ID::PIEStopped);
+		}
 #endif
 	}
 
@@ -1035,7 +1051,10 @@ namespace UE::Audio::Insights
 					.Padding(2.0f, 0.0f)
 					[
 						SAssignNew(AudioDeviceComboBox, SComboBox<TSharedPtr<::Audio::FDeviceId>>)
-						.ToolTipText(WorldFilterTooltipText)
+						.ToolTipText_Lambda([this]()
+						{
+							return ActiveDeviceId == INDEX_NONE ? NoAudioDeviceTooltipText : WorldFilterTooltipText;
+						})
 						.OptionsSource(&AudioDeviceIds)
 						.OnGenerateWidget_Lambda([](const TSharedPtr<::Audio::FDeviceId>& WidgetDeviceId)
 						{
@@ -1060,6 +1079,10 @@ namespace UE::Audio::Insights
 							.Text_Lambda([this]()
 							{
 								return GetDebugNameFromDeviceId(ActiveDeviceId);
+							})
+							.ColorAndOpacity_Lambda([this]()
+							{
+								return ActiveDeviceId == INDEX_NONE ? FStyleColors::Error : FSlateColor::UseForeground();
 							})
 						]
 					]
