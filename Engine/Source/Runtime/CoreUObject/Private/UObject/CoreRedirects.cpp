@@ -2109,7 +2109,8 @@ bool FCoreRedirects::GetMatchingRedirectsUnderReadLock(ECoreRedirectFlags Search
 	return bFound;
 }
 
-bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames)
+bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames,
+	EFindPreviousNamesFlags InFlags)
 {
 	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 
@@ -2117,13 +2118,17 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 	bool bFound = false;
 
 	// If we're not explicitly searching for packages or looking for removed things, add the implicit (Type=Package,Category=None) redirects
-	const bool bSearchPackageRedirects = !(SearchFlags & ECoreRedirectFlags::Type_Package) && !(SearchFlags & ECoreRedirectFlags::Category_Removed);
+	const bool bSearchPackageRedirects = !(SearchFlags & ECoreRedirectFlags::Type_Package) && !(SearchFlags & ECoreRedirectFlags::Category_Removed)
+		&& !EnumHasAnyFlags(InFlags, EFindPreviousNamesFlags::SkipImplicitPackageRedirects);
 
 	// We always search Type_Asset as well as whatever is requested
 	// That is because asset redirectors can redirect packages (implicitly) and any UObject type (explicitly)
 	SearchFlags |= ECoreRedirectFlags::Type_Asset;
 
-	auto TryReverseRedirect = [](const FCoreRedirect& Redirect, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames)
+	// The names already in PreviousNames, the caller's included: a name is added once, without scanning the array for each one found
+	TSet<FCoreRedirectObjectName> SeenPreviousNames(PreviousNames);
+
+	auto TryReverseRedirect = [&SeenPreviousNames](const FCoreRedirect& Redirect, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames)
 		{
 			FCoreRedirect ReverseRedirect = FCoreRedirect(Redirect);
 			ReverseRedirect.OldName = Redirect.NewName;
@@ -2133,7 +2138,12 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 
 			if (OldName != NewObjectName)
 			{
-				PreviousNames.AddUnique(OldName);
+				bool bAlreadySeen = false;
+				SeenPreviousNames.Add(OldName, &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					PreviousNames.Add(MoveTemp(OldName));
+				}
 				return true;
 			}
 			return false;
@@ -2904,6 +2914,17 @@ bool FCoreRedirectFindPreviousNamesTest::RunTest(const FString& Parameters)
 	TestPreviousNames(TEXT("asset"), ECoreRedirectFlags::Type_Asset, AssetNew, { FCoreRedirectObjectName(TEXT("/Game/ReverseIndexAssetOld.Asset")) });
 	FCoreRedirects::RemoveAllAssetRedirects();
 	TestPreviousNames(TEXT("after remove all asset redirects"), ECoreRedirectFlags::Type_Asset, AssetNew, {});
+
+	// A package redirect is added to a search for another type, unless the caller skips it
+	const FCoreRedirect PackageRedirect(ECoreRedirectFlags::Type_Package, TEXT("/Game/ReverseIndexOldPackage"), TEXT("/Game/ReverseIndexTarget"));
+	FCoreRedirects::AddRedirectList(MakeArrayView(&PackageRedirect, 1), TEXT("FindPreviousNamesTest.Package"));
+	const FCoreRedirectObjectName OldPackage(TEXT("/Game/ReverseIndexOldPackage.Target"));
+	TArray<FCoreRedirectObjectName> WithPackage;
+	FCoreRedirects::FindPreviousNames(ObjectFlags, Target, WithPackage);
+	TestTrue(TEXT("The package redirect is found by default"), WithPackage.Contains(OldPackage));
+	TArray<FCoreRedirectObjectName> WithoutPackage;
+	FCoreRedirects::FindPreviousNames(ObjectFlags, Target, WithoutPackage, FCoreRedirects::EFindPreviousNamesFlags::SkipImplicitPackageRedirects);
+	TestTrue(TEXT("The package redirect is skipped"), WithoutPackage == TArray<FCoreRedirectObjectName>({ OldA, OldNone }));
 
 	return true;
 }

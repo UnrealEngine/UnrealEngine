@@ -128,8 +128,10 @@ TArray<FName> Generated::Private::FindPreviousLoadingNames(const UClass& InSourc
 	{
 		const UPackage* Package = CheckStruct->GetOutermost();
 		const FName OuterName = Package == CheckStruct->GetOuter() ? CheckStruct->GetFName() : FName(CheckStruct->GetPathName(Package));
+		// No package redirects: they keep the property's name, and a Verse package has one per class
 		TArray<FCoreRedirectObjectName> PreviousNames;
-		FCoreRedirects::FindPreviousNames(ECoreRedirectFlags::Type_Property, FCoreRedirectObjectName(InName, OuterName, Package->GetFName()), PreviousNames);
+		FCoreRedirects::FindPreviousNames(ECoreRedirectFlags::Type_Property, FCoreRedirectObjectName(InName, OuterName, Package->GetFName()), PreviousNames,
+			FCoreRedirects::EFindPreviousNamesFlags::SkipImplicitPackageRedirects);
 		for (const FCoreRedirectObjectName& Previous : PreviousNames)
 		{
 			const FName OldName = Previous.ObjectName;

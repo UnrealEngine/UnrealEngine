@@ -377,8 +377,18 @@ struct FCoreRedirects
 
 	static COREUOBJECT_API void ClearKnownMissing(ECoreRedirectFlags Type, ECoreRedirectFlags Channel = ECoreRedirectFlags::Option_MissingLoad);
 
+	/** Flags for FindPreviousNames. */
+	enum class EFindPreviousNamesFlags : uint8
+	{
+		None = 0,
+		/** Leave out the implicit Type_Package redirects added when searching for another type.
+		 *  For a caller that only wants the names the object itself had, not the packages it was in. */
+		SkipImplicitPackageRedirects = (1 << 0)
+	};
+
 	/** Returns list of names it may have been before */
-	static COREUOBJECT_API bool FindPreviousNames(ECoreRedirectFlags Type, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames);
+	static COREUOBJECT_API bool FindPreviousNames(ECoreRedirectFlags Type, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames,
+		EFindPreviousNamesFlags Flags = EFindPreviousNamesFlags::None);
 
 	/** Returns list of all core redirects that match requirements */
 	static COREUOBJECT_API bool GetMatchingRedirects(ECoreRedirectFlags Type, const FCoreRedirectObjectName& OldObjectName,
@@ -595,5 +605,6 @@ private:
 
 	friend struct FCoreRedirectsContext;
 };
+ENUM_CLASS_FLAGS(FCoreRedirects::EFindPreviousNamesFlags);
 
 
