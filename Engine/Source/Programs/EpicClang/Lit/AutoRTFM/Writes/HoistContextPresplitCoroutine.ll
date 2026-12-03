@@ -1,13 +1,9 @@
 ; Copyright Epic Games, Inc. All Rights Reserved.
 
-; RUN: opt -passes=autortfm-instrumentation -autortfm-hoist-context=function -S -o - %s | FileCheck %s %filecheck_options
-; RUN: opt -passes=autortfm-instrumentation -autortfm-hoist-context=block -S -o - %s | FileCheck %s %filecheck_options
-; RUN: opt -passes=autortfm-instrumentation -autortfm-hoist-context=run -S -o - %s | FileCheck %s %filecheck_options
+; RUN: opt -passes=autortfm-instrumentation -S -o - %s | FileCheck %s %filecheck_options
 
-; Under a ThinLTO pre-link the instrumentation runs before coroutines are split.
-; A coroutine may suspend between a context fetch and a barrier, and resume on
-; another thread or in a later transaction, so its barriers each fetch the
-; context. A plain function with the same body shares one fetch.
+; A coroutine that has not been split yet keeps the context-free barriers. A
+; plain function with the same body shares one context fetch.
 
 target triple = "x86_64-unknown-linux-gnu"
 

@@ -1,15 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -mllvm -autortfm-hoist-context=none -o - %s | FileCheck %s %filecheck_options
-// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -mllvm -autortfm-hoist-context=none -o - %s | FileCheck %s %filecheck_options
-
-// Checks the context-free barriers, since sharing a context fetch between them
-// is covered by Writes/HoistContext.cpp.
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
 
 // CHECK:     define dso_local void @__RTFM.BasicWrite(ptr {{[^%]+}}%[[X:[0-9a-zA-Z_.]+]], ptr {{[^%]+}}%[[Y:[0-9a-zA-Z_.]+]])
-// CHECK:     call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[X]])
+// CHECK:     call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[X]])
 // CHECK:     store i32 13
-// CHECK:     call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[Y]])
+// CHECK:     call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[Y]])
 // CHECK-NOT: call  void @autortfm_record_write
 // CHECK:     store i32 53
 extern "C" void BasicWrite(int* X, int* Y)
@@ -178,11 +175,11 @@ extern "C" void DominatingBlockDoesWrite(bool B, int* X, int* Y)
 // CHECK: i32 0, label %[[sw_bb0:[0-9a-zA-Z_.]+]]
 // CHECK: i32 1, label %[[sw_bb1:[0-9a-zA-Z_.]+]]
 // CHECK: [[sw_bb0]]:
-// CHECK: call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[Z:[0-9a-zA-Z_.]+]])
-// CHECK: call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[X:[0-9a-zA-Z_.]+]])
+// CHECK: call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[Z:[0-9a-zA-Z_.]+]])
+// CHECK: call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[X:[0-9a-zA-Z_.]+]])
 // CHECK: [[sw_bb1]]:
-// CHECK: call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[W:[0-9a-zA-Z_.]+]])
-// CHECK: call  void @autortfm_record_write_4(ptr {{[^%]*}}%[[X]])
+// CHECK: call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[W:[0-9a-zA-Z_.]+]])
+// CHECK: call  void @autortfm_record_write_4{{(_ctx)?}}({{.*}}%[[X]])
 // CHECK: [[if_end]]:
 // CHECK: call  void @autortfm_record_write
 // CHECK-NOT: call  void @autortfm_record_write

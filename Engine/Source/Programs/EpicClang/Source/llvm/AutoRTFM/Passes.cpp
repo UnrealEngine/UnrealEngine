@@ -108,24 +108,9 @@ static cl::opt<bool> ForceSanitizerEnabledOpt("autortfm-force-sanitizer-enabled"
 
 static cl::opt<bool> CoverageOpt("autortfm-coverage", cl::desc("Record which functions execute in closed context, one byte per function"), cl::init(false));
 
-// Fetch the thread's AutoRTFM context once per closed function (or region) and
-// pass it to context-taking write barriers, instead of having every barrier read
-// the thread-local itself. Function is the fastest mode measured.
-enum class EHoistContext { None, Function, Block, Run };
-static cl::opt<EHoistContext> HoistContextOpt(
-	"autortfm-hoist-context",
-	cl::desc("Hoist the AutoRTFM context lookup out of write barriers"),
-	cl::values(
-		clEnumValN(EHoistContext::None, "none", "Every barrier fetches the context itself"),
-		clEnumValN(EHoistContext::Function, "function", "One fetch per function, at the barriers' common dominator, hoisted out of loops"),
-		clEnumValN(EHoistContext::Block, "block", "One fetch per basic block"),
-		clEnumValN(EHoistContext::Run, "run", "One fetch per run of barriers not separated by another call")),
-	cl::init(EHoistContext::Function));
-
-static cl::opt<unsigned> HoistContextThresholdOpt(
-	"autortfm-hoist-context-threshold",
-	cl::desc("Minimum weighted number of barriers sharing one context fetch. A barrier in a loop counts as the threshold."),
-	cl::init(2));
+// The fewest write barriers in a closed function worth one shared fetch of the
+// thread's AutoRTFM context. A barrier in a loop counts as this many.
+static constexpr unsigned HoistContextThreshold = 2;
 
 static cl::opt<bool> EarlyInstrumentationOpt("autortfm-early-instrumentation", cl::desc("Clone and instrument the closed variants before optimization, and finish them after it"), cl::init(false));
 
@@ -2642,16 +2627,11 @@ struct AutoRTFMInstrumentationPassImpl final
         RemoveRedundantLookupCalls();
     }
 
-    // Applies -autortfm-hoist-context to every closed clone. This runs after every
-    // other change to the clones' write barriers, including the late phase's, which
-    // only recognizes the context-free barriers.
+    // Shares context fetches between the write barriers of every closed clone. This
+    // runs after every other change to the clones' write barriers, including the
+    // late phase's, which only recognizes the context-free barriers.
     void HoistContextLookupsInClones()
     {
-        if (HoistContextOpt == EHoistContext::None)
-        {
-            return;
-        }
-
         for (Function* InstrumentedFunction : IFM.GatherInstrumentedClones(M))
         {
             HoistContextLookups(*InstrumentedFunction);
@@ -2760,9 +2740,10 @@ struct AutoRTFMInstrumentationPassImpl final
     }
 
     // Rewrites the write barriers of a closed clone to their context-taking
-    // variants, sharing context fetches according to -autortfm-hoist-context.
-    // The active context cannot change within one activation of a closed
-    // function, because FContext::WithNewContext is strictly scoped.
+    // variants, sharing one context fetch placed at the barriers' nearest common
+    // dominator and moved out of loops. The active context cannot change within
+    // one activation of a closed function, because FContext::WithNewContext is
+    // strictly scoped.
     void HoistContextLookups(Function& F)
     {
         if (F.isDeclaration())
@@ -2787,7 +2768,6 @@ struct AutoRTFMInstrumentationPassImpl final
         };
 
         SmallVector<FBarrier, 16> Barriers;
-        DenseMap<CallInst*, FunctionCallee> BarrierCallees;
         for (BasicBlock& BB : F)
         {
             for (Instruction& I : BB)
@@ -2799,7 +2779,6 @@ struct AutoRTFMInstrumentationPassImpl final
                         if (FunctionCallee CtxCallee = Import.RecordWriteCtxFor(Callee->getName()))
                         {
                             Barriers.push_back({CI, CtxCallee});
-                            BarrierCallees[CI] = CtxCallee;
                         }
                     }
                 }
@@ -2810,8 +2789,6 @@ struct AutoRTFMInstrumentationPassImpl final
         {
             return;
         }
-
-        const unsigned Threshold = std::max(1u, static_cast<unsigned>(HoistContextThresholdOpt));
 
         DenseMap<BasicBlock*, ColorVector> BlockColors;
         if (F.hasPersonalityFn() && isFuncletEHPersonality(classifyEHPersonality(F.getPersonalityFn())))
@@ -2838,122 +2815,69 @@ struct AutoRTFMInstrumentationPassImpl final
             return isa<FuncletPadInst>(Pad) ? Pad : nullptr;
         };
 
-        // Emits a context fetch before InsertPt and rewrites Group to use it.
-        auto Rewrite = [&](Instruction* InsertPt, Instruction* FuncletPad, ArrayRef<FBarrier> Group)
+        DominatorTree DT(F);
+        LoopInfo LI(DT);
+
+        // Barriers in unreachable blocks keep the context-free variant.
+        llvm::erase_if(Barriers, [&](const FBarrier& B) { return !DT.isReachableFromEntry(B.Call->getParent()); });
+
+        unsigned Weight = 0;
+        BasicBlock* Common = nullptr;
+        for (const FBarrier& B : Barriers)
         {
-            IRBuilder<> Builder(InsertPt);
-            SmallVector<OperandBundleDef, 1> Bundles;
-            if (FuncletPad)
-            {
-                Bundles.emplace_back("funclet", FuncletPad);
-            }
-            CallInst* const Ctx = Builder.CreateCall(Import.GetContext(), {}, Bundles, "autortfm.ctx");
-            Ctx->setDebugLoc(Group.front().Call->getDebugLoc());
-            ForceFixupCall(Ctx);
-
-            for (const FBarrier& B : Group)
-            {
-                SmallVector<Value*, 5> Args{Ctx};
-                Args.append(B.Call->arg_begin(), B.Call->arg_end());
-                SmallVector<OperandBundleDef, 1> CallBundles;
-                B.Call->getOperandBundlesAsDefs(CallBundles);
-                CallInst* const New = CallInst::Create(B.CtxCallee, Args, CallBundles, "", B.Call->getIterator());
-                New->setDebugLoc(B.Call->getDebugLoc());
-                ForceFixupCall(New);
-                B.Call->eraseFromParent();
-            }
-        };
-
-        if (HoistContextOpt == EHoistContext::Function)
+            BasicBlock* const BB = B.Call->getParent();
+            Weight += LI.getLoopFor(BB) ? HoistContextThreshold : 1;
+            Common = Common ? DT.findNearestCommonDominator(Common, BB) : BB;
+        }
+        if (Weight < HoistContextThreshold)
         {
-            DominatorTree DT(F);
-            LoopInfo LI(DT);
-
-            // Barriers in unreachable blocks keep the context-free variant.
-            llvm::erase_if(Barriers, [&](const FBarrier& B) { return !DT.isReachableFromEntry(B.Call->getParent()); });
-
-            unsigned Weight = 0;
-            BasicBlock* Common = nullptr;
-            for (const FBarrier& B : Barriers)
-            {
-                BasicBlock* const BB = B.Call->getParent();
-                Weight += LI.getLoopFor(BB) ? Threshold : 1;
-                Common = Common ? DT.findNearestCommonDominator(Common, BB) : BB;
-            }
-            if (Weight < Threshold || !Common)
-            {
-                return;
-            }
-
-            // A fetch in a loop would run every iteration, so move it out.
-            while (Loop* const L = LI.getLoopFor(Common))
-            {
-                BasicBlock* const Preheader = L->getLoopPreheader();
-                if (!Preheader)
-                {
-                    break;
-                }
-                Common = Preheader;
-            }
-
-            bool bAmbiguous = false;
-            Instruction* FuncletPad = FuncletPadOf(Common, bAmbiguous);
-            if (bAmbiguous || Common->isEHPad())
-            {
-                Common = &F.getEntryBlock();
-                FuncletPad = nullptr;
-            }
-
-            // The first insertion point dominates every barrier in Common too.
-            Instruction* const InsertPt = Common == &F.getEntryBlock()
-                ? &*Common->getFirstNonPHIOrDbgOrAlloca()
-                : &*Common->getFirstInsertionPt();
-
-            Rewrite(InsertPt, FuncletPad, Barriers);
             return;
         }
 
-        // Block and Run group barriers within a basic block. Run also breaks a
-        // group at any other call, so the context is never live across one.
-        SmallVector<FBarrier, 16> Group;
-        auto Flush = [&]()
+        // A fetch in a loop would run every iteration, so move it out.
+        while (Loop* const L = LI.getLoopFor(Common))
         {
-            if (Group.size() >= Threshold)
+            BasicBlock* const Preheader = L->getLoopPreheader();
+            if (!Preheader)
             {
-                bool bAmbiguous = false;
-                Instruction* const FuncletPad = FuncletPadOf(Group.front().Call->getParent(), bAmbiguous);
-                if (!bAmbiguous)
-                {
-                    Rewrite(Group.front().Call, FuncletPad, Group);
-                }
+                break;
             }
-            Group.clear();
-        };
+            Common = Preheader;
+        }
 
-        for (BasicBlock& BB : F)
+        bool bAmbiguous = false;
+        Instruction* FuncletPad = FuncletPadOf(Common, bAmbiguous);
+        if (bAmbiguous || Common->isEHPad())
         {
-            SmallVector<CallBase*, 32> Calls;
-            for (Instruction& I : BB)
-            {
-                if (CallBase* const CB = dyn_cast<CallBase>(&I))
-                {
-                    Calls.push_back(CB);
-                }
-            }
-            for (CallBase* const CB : Calls)
-            {
-                CallInst* const CI = dyn_cast<CallInst>(CB);
-                auto It = CI ? BarrierCallees.find(CI) : BarrierCallees.end();
-                if (It != BarrierCallees.end())
-                {
-                    Group.push_back({CI, It->second});
-                }
-                else if (HoistContextOpt == EHoistContext::Run && !isa<IntrinsicInst>(CB))
-                {
-                    Flush();
-                }
-            }
-            Flush();
+            Common = &F.getEntryBlock();
+            FuncletPad = nullptr;
+        }
+
+        // The first insertion point dominates every barrier in Common too.
+        Instruction* const InsertPt = Common == &F.getEntryBlock()
+            ? &*Common->getFirstNonPHIOrDbgOrAlloca()
+            : &*Common->getFirstInsertionPt();
+
+        IRBuilder<> Builder(InsertPt);
+        SmallVector<OperandBundleDef, 1> Bundles;
+        if (FuncletPad)
+        {
+            Bundles.emplace_back("funclet", FuncletPad);
+        }
+        CallInst* const Ctx = Builder.CreateCall(Import.GetContext(), {}, Bundles, "autortfm.ctx");
+        Ctx->setDebugLoc(Barriers.front().Call->getDebugLoc());
+        ForceFixupCall(Ctx);
+
+        for (const FBarrier& B : Barriers)
+        {
+            SmallVector<Value*, 5> Args{Ctx};
+            Args.append(B.Call->arg_begin(), B.Call->arg_end());
+            SmallVector<OperandBundleDef, 1> CallBundles;
+            B.Call->getOperandBundlesAsDefs(CallBundles);
+            CallInst* const New = CallInst::Create(B.CtxCallee, Args, CallBundles, "", B.Call->getIterator());
+            New->setDebugLoc(B.Call->getDebugLoc());
+            ForceFixupCall(New);
+            B.Call->eraseFromParent();
         }
     }
 
