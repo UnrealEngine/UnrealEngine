@@ -58,7 +58,9 @@ public class BlockPartitionStoreTests
 		foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in expected)
 		{
 			Assert.IsTrue(store.TryGetValue(key, out DataStorePartitionValue actual));
-			CollectionAssert.AreEqual(value.GetFirstRow(), actual.GetFirstRow());
+			byte[] payload = actual.GetFirstRow();
+			Assert.IsNotNull(payload, $"Missing payload for {key}.");
+			Assert.IsTrue(value.GetFirstRow().AsSpan().SequenceEqual(payload), $"Payload mismatch for {key}.");
 			Assert.AreEqual(value.IsFinalized, actual.IsFinalized);
 			Assert.AreEqual(value.LastLogWriteTimeUtc, actual.LastLogWriteTimeUtc);
 		}
@@ -251,7 +253,9 @@ public class BlockPartitionStoreTests
 				foreach ((DataStorePartitionKey known, DataStorePartitionValue value) in expected)
 				{
 					Assert.IsTrue(compact.TryGetValue(known, out DataStorePartitionValue control));
-					CollectionAssert.AreEqual(value.GetFirstRow(), control.GetFirstRow());
+					byte[] payload = control.GetFirstRow();
+					Assert.IsNotNull(payload, $"Missing compact payload for {known}.");
+					Assert.IsTrue(value.GetFirstRow().AsSpan().SequenceEqual(payload), $"Compact payload mismatch for {known}.");
 					Assert.AreEqual(value.LastLogWriteTimeUtc, control.LastLogWriteTimeUtc);
 					Assert.AreEqual(value.IsFinalized, control.IsFinalized);
 				}

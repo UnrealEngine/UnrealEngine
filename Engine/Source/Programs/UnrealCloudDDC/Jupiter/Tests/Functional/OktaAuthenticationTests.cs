@@ -127,7 +127,8 @@ namespace Jupiter.Tests.Functional
 			await using ServiceProvider provider = CreateProvider(handler);
 			using HttpClient backchannel = provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get(Scheme).Backchannel;
 			Assert.AreEqual(TimeSpan.FromSeconds(10), backchannel.Timeout);
-			// Exercise the actual configured client, including cancellation propagation to its transport.
+			backchannel.Timeout = TimeSpan.FromSeconds(1);
+			// Exercise the configured client's cancellation without waiting for the production timeout.
 			await Assert.ThrowsExactlyAsync<TaskCanceledException>(async () =>
 			{
 				using HttpResponseMessage response = await backchannel.GetAsync(new Uri(Issuer + "/.well-known/openid-configuration"));

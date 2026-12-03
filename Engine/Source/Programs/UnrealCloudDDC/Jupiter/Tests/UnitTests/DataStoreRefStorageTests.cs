@@ -538,6 +538,7 @@ public class DataStoreRefStorageTests
 	public async Task RefreshRetryReusesMetadataAndDoesNotWarmPagedPayloadAsync(int engine)
 	{
 		await using Fixture fixture = new Fixture(engine, background: true);
+		fixture.Refreshes.RetryDelay = _ => TimeSpan.Zero;
 		DataStoreRefRecord original = Record(true);
 		fixture.Entries.Add((new DataStoreSegmentId(0, 1, 1, 1), Key, DataStoreRefRecord.Serialize(original)));
 		await fixture.Partition.FindRecordAsync(Key, false, false, false, default);

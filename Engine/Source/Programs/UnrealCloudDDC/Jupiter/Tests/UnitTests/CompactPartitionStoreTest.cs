@@ -1478,7 +1478,8 @@ namespace Jupiter.Tests.Unit
 			foreach (KeyValuePair<string, Tuple<byte[], bool, long>> pair in expectedSet)
 			{
 				Assert.IsTrue(actualSet.TryGetValue(pair.Key, out Tuple<byte[], bool, long>? av), $"{message} (missing key {pair.Key})");
-				CollectionAssert.AreEqual(pair.Value.Item1, av!.Item1, $"{message} (payload for {pair.Key})");
+				Assert.IsNotNull(av!.Item1, $"{message} (payload for {pair.Key})");
+				Assert.IsTrue(pair.Value.Item1.AsSpan().SequenceEqual(av.Item1), $"{message} (payload for {pair.Key})");
 				Assert.AreEqual(pair.Value.Item2, av.Item2, $"{message} (finalized for {pair.Key})");
 				Assert.AreEqual(pair.Value.Item3, av.Item3, $"{message} (creation time for {pair.Key})");
 			}
@@ -1488,7 +1489,9 @@ namespace Jupiter.Tests.Unit
 			{
 				DataStorePartitionKey key = new DataStorePartitionKey(Convert.FromHexString(hexKey));
 				Assert.IsTrue(actual.TryGetValue(key, out DataStorePartitionValue value), $"{message} (key {hexKey} not found by lookup)");
-				CollectionAssert.AreEqual(expectedSet[hexKey].Item1, value.GetFirstRow(), $"{message} (looked up payload for {hexKey})");
+				byte[] payload = value.GetFirstRow();
+				Assert.IsNotNull(payload, $"{message} (looked up payload for {hexKey})");
+				Assert.IsTrue(expectedSet[hexKey].Item1.AsSpan().SequenceEqual(payload), $"{message} (looked up payload for {hexKey})");
 			}
 		}
 
