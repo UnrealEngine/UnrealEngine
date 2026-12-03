@@ -36,6 +36,9 @@ TSharedRef<SDockTab> CreateClassPickerTab( const FSpawnTabArgs& Args )
 	FClassViewerInitializationOptions InitOptions;
 	InitOptions.Mode = EClassViewerMode::ClassBrowsing;
 	InitOptions.DisplayMode = EClassViewerDisplayMode::TreeView;
+	// Default the tab to "Placeable Only", which implies "Actors Only"
+	InitOptions.bIsPlaceableOnly = true;
+	InitOptions.bIsActorsOnly = true;
 
 	return SNew(SDockTab)
 		.TabRole( ETabRole::NomadTab )

@@ -1811,13 +1811,6 @@ void SClassViewer::Construct(const FArguments& InArgs, const FClassViewerInitial
 	// Construct the class hierarchy.
 	ClassViewer::Helpers::ConstructClassHierarchy();
 
-	// Only want filter options enabled in browsing mode.
-	if( this->InitOptions.Mode == EClassViewerMode::ClassBrowsing )
-	{
-		// Default the "Only Placeable" checkbox to be checked, it will check "Only Actors"
-		MenuPlaceableOnly_Execute();
-	}
-
 	ClassViewer::Helpers::PopulateClassviewerDelegate.AddSP(this, &SClassViewer::Refresh);
 
 	// Request delayed setting of focus to the search box
