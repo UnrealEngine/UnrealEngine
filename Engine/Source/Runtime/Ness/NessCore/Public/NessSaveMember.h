@@ -46,7 +46,7 @@ struct TStructSerializer : FSplitStructId
 
 	FTypedValue SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		FMemberDeclaration Member = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
+		FDeepMemberType Member = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
 		return { Member, {.Struct = SaveItem(Value, Ctx)} };
 	}
 
@@ -83,7 +83,7 @@ struct TStructSerializer : FSplitStructId
 		return SaveStruct(&Value, BindId, Ctx);
 	}
 
-	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
+	FDeepMemberType MakeRangeType(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(BindId), nullptr };
 	}
@@ -178,7 +178,7 @@ public:
 
 	FTypedValue	SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		return { MakeDeclaration(), {.Range = SaveItem(Value, Ctx)} };
+		return { MakeDeepType(), {.Range = SaveItem(Value, Ctx)} };
 	}
 
 	template<typename ContextType>
@@ -222,7 +222,7 @@ public:
 		return Track(bDiff, Ctx, BindTypes[0].Value, Name, MakeDiffMetadata(), &A, &B);
 	}
 		
-	FMemberDeclaration MakeDeclaration() const
+	FDeepMemberType MakeDeepType() const
 	{
 		return { Types[0], Types[1], NumRanges, InnermostId, NumRanges > 1 ? Types + 1 : nullptr };
 	}
@@ -236,7 +236,7 @@ public:
 
 	using BuiltItemType = FBuiltRange*;
 
-	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
+	FDeepMemberType MakeRangeType(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), Types[0], NumTypes, InnermostId, Types };
 	}
@@ -312,7 +312,7 @@ struct TArithmeticSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
+	FDeepMemberType MakeRangeType(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, NoId, nullptr };
 	}
@@ -350,7 +350,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
+	FDeepMemberType MakeRangeType(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, FInnerId(Id), nullptr };
 	}
@@ -402,7 +402,7 @@ protected:
 		It += sizeof(Item);
 	}
 
-	[[nodiscard]] FTypedRange Finalize(FMemberDeclaration RangeMember)
+	[[nodiscard]] FTypedRange Finalize(FDeepMemberType RangeMember)
 	{
 #if DO_CHECK
 		check(It == End);
@@ -439,7 +439,7 @@ public:
 
 	[[nodiscard]] FTypedRange Finalize(ESizeType MaxSize)
 	{
-		return FRangeSaverBase::Finalize(Schema.MakeRangeDeclaration(MaxSize));
+		return FRangeSaverBase::Finalize(Schema.MakeRangeType(MaxSize));
 	}
 
 private:	
@@ -480,7 +480,7 @@ UE_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId 
 
 //////////////////////////////////////////////////////////////////////////
 
-[[nodiscard]] UE_API FMemberDeclaration	CreateRangeDeclaration(FScratchAllocator& Scratch, FRangeMemberBinding Member);
+[[nodiscard]] UE_API FDeepMemberType	ToDeepType(FScratchAllocator& Scratch, FRangeMemberBinding Member);
 
 //////////////////////////////////////////////////////////////////////////
 

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessPrint.h"
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessDiff.h"
 #include "NessIndex.h"
 #include "NessMount.h"
@@ -317,7 +317,7 @@ static void PrintSchema(FUtf8Builder& Out, const FBatchIds& Ids, FRangeType Type
 	}
 }
 
-void PrintMemberDeclaration(FUtf8Builder& Out, const FRuntimeIds& Ids, FMemberDeclaration Member)
+void PrintDeepMemberType(FUtf8Builder& Out, const FRuntimeIds& Ids, FDeepMemberType Member)
 {
 	PrintInnermostSchema(Out, Ids, Member.GetInnermostType(), Member.InnermostId);
 
@@ -1680,10 +1680,10 @@ FString FDebugIds::Print(FStructId Name) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-FString FDebugIds::Print(const FMemberDeclaration& Member) const
+FString FDebugIds::Print(const FDeepMemberType& Member) const
 {
 	TUtf8StringBuilder<256> Out;
-	PrintMemberDeclaration(Out, Ids, Member);
+	PrintDeepMemberType(Out, Ids, Member);
 	FString SchemaStr(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 
 	FMemberType InnermostType = Member.GetInnermostType();

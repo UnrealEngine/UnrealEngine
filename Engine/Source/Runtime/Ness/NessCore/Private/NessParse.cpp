@@ -758,11 +758,11 @@ private:
 
 	[[nodiscard]] FBuiltStruct* BuildAndReset(FDeclId Id);
 
-	[[nodiscard]] FTypedRange	ParseLeaves(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens);
-	[[nodiscard]] FTypedRange	ParseStructs(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens);
-	[[nodiscard]] FTypedRange	ParseRanges(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens);
+	[[nodiscard]] FTypedRange	ParseLeaves(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens);
+	[[nodiscard]] FTypedRange	ParseStructs(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens);
+	[[nodiscard]] FTypedRange	ParseRanges(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens);
 
-	[[nodiscard]] FTypedRange	ParseRangeInternal(const FMemberDeclaration& RangeMember);
+	[[nodiscard]] FTypedRange	ParseRangeInternal(const FDeepMemberType& RangeMember);
 
 	[[nodiscard]] FBuiltStruct*	ParseMembersInternal(
 		FStructType StructType,
@@ -1983,7 +1983,7 @@ bool FMemberParser::ParseRange()
 	const FMemberId MemberId = MemberNames[MemberIdx];
 	const FParsedMemberSchema& MemberSchema = MemberSchemas[MemberIdx];
 
-	FMemberDeclaration RangeMember
+	FDeepMemberType RangeMember
 	{
 		.Type = MemberSchema.Type,
 		.InnerRangeType = MemberSchema.InnerRangeTypes[0],
@@ -2109,7 +2109,7 @@ template<UnsignedIntegral T>
 	return BuildHexRange(Scratch, MaxSize, TConstArrayView<T>(Values));
 }
 
-FTypedRange FMemberParser::ParseLeaves(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens)
+FTypedRange FMemberParser::ParseLeaves(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens)
 {
 	const FOptionalEnumId Enum = ToOptionalEnum(RangeMember.InnermostId);
 	const FMemberType InnermostType = RangeMember.GetInnerRangeTypes().Last();
@@ -2178,7 +2178,7 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberDeclaration& RangeMember, FS
 	return TypedRange;
 }
 
-FTypedRange FMemberParser::ParseStructs(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens)
+FTypedRange FMemberParser::ParseStructs(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens)
 {
 	check(RangeMember.NumInnerRanges == 1);
 	ESizeType NumType = RangeMember.Type.AsRange().MaxSize;
@@ -2217,9 +2217,9 @@ FTypedRange FMemberParser::ParseStructs(const FMemberDeclaration& RangeMember, F
 		}
 	}
 
-	FMemberDeclaration BuildRangeMember = DeclId ?
-		MakeStructRangeDeclaration(NumType, DeclId.Get()) :
-		MakeDynamicStructRangeDeclaration(NumType);
+	FDeepMemberType BuildRangeMember = DeclId ?
+		MakeStructRangeType(NumType, DeclId.Get()) :
+		MakeDynamicStructRangeType(NumType);
 
 	FTypedRange TypedRange { BuildRangeMember };
 	if (int64 Num = Structs.Num())
@@ -2232,14 +2232,14 @@ FTypedRange FMemberParser::ParseStructs(const FMemberDeclaration& RangeMember, F
 	return TypedRange;
 }
 
-FTypedRange FMemberParser::ParseRanges(const FMemberDeclaration& RangeMember, FScopedTokenReader RangeTokens)
+FTypedRange FMemberParser::ParseRanges(const FDeepMemberType& RangeMember, FScopedTokenReader RangeTokens)
 {
 	check(RangeMember.NumInnerRanges > 1);
 	check(RangeMember.NestedRangeTypes);
 
 	const ESizeType NumType = RangeMember.Type.AsRange().MaxSize;
 	const bool IsDynamic = RangeMember.GetInnermostType() == DynamicStructType;
-	const FMemberDeclaration InnerRangeMember
+	const FDeepMemberType InnerRangeMember
 	{
 		.Type = RangeMember.NestedRangeTypes[0],
 		.InnerRangeType = RangeMember.NestedRangeTypes[1],
@@ -2248,7 +2248,7 @@ FTypedRange FMemberParser::ParseRanges(const FMemberDeclaration& RangeMember, FS
 		.NestedRangeTypes = RangeMember.NumInnerRanges > 2 ? RangeMember.NestedRangeTypes + 1 : nullptr,
 	};
 
-	FMemberDeclaration BuiltInnerRangeMember = InnerRangeMember;
+	FDeepMemberType BuiltInnerRangeMember = InnerRangeMember;
 
 	TArray64<FBuiltRange*> Ranges;
 	while (RangeTokens.HasMore())
@@ -2258,9 +2258,9 @@ FTypedRange FMemberParser::ParseRanges(const FMemberDeclaration& RangeMember, FS
 		if (IsDynamic)
 		{
 			checkf(!BuiltInnerRangeMember.InnermostId ||
-				BuiltInnerRangeMember.InnermostId.Get() == TypedRange.Member.InnermostId,
+				BuiltInnerRangeMember.InnermostId.Get() == TypedRange.DeepType.InnermostId,
 				TEXT("Heterogeneous struct ranges have not been implemented yet"));
-			BuiltInnerRangeMember = TypedRange.Member;
+			BuiltInnerRangeMember = TypedRange.DeepType;
 		}
 	}
 
@@ -2271,17 +2271,17 @@ FTypedRange FMemberParser::ParseRanges(const FMemberDeclaration& RangeMember, FS
 		FMemory::Memcpy(Out->Data, Ranges.GetData(), Ranges.NumBytes());
 	}
 
-	return { MakeNestedRangeDeclaration(Scratch, NumType, BuiltInnerRangeMember), Out };
+	return { MakeNestedRangeType(Scratch, NumType, BuiltInnerRangeMember), Out };
 }
 
-static bool IsUnicodeString(const FMemberDeclaration& Member)
+static bool IsUnicodeString(const FDeepMemberType& Member)
 {
 	return Member.Type.IsRange() &&
 		Member.NumInnerRanges == 1 &&
 		Member.InnerRangeType.AsLeaf().Type == ELeafType::Unicode;
 }
 
-FTypedRange FMemberParser::ParseRangeInternal(const FMemberDeclaration& RangeMember)
+FTypedRange FMemberParser::ParseRangeInternal(const FDeepMemberType& RangeMember)
 {
 	FTypedRange TypedRange{ };
 

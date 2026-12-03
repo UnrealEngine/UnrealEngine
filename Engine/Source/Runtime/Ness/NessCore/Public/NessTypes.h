@@ -459,6 +459,24 @@ inline constexpr FUnpackedLeafType ReflectLeaf = MakeLeafType<T>();
 
 //////////////////////////////////////////////////////////////////////////
 
+inline constexpr FMemberType DefaultStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
+inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
+
+template<typename T>
+inline constexpr FMemberType ReflectInnermostType() requires (std::is_class_v<T> || std::is_array_v<T>)
+{
+	return DefaultStructType;
+}
+
+template<LeafType T>
+inline constexpr FMemberType ReflectInnermostType()
+{
+	return ReflectLeaf<T>.Pack();
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 inline constexpr ESizeType RangeSizeOf(bool)	{ return ESizeType::Uni; }
 inline constexpr ESizeType RangeSizeOf(int8)	{ return ESizeType::S8; }
 inline constexpr ESizeType RangeSizeOf(int16)	{ return ESizeType::S16; }
@@ -538,7 +556,7 @@ public:
 	UE_API FString			Print(FType Type) const;
 	UE_API FString			Print(FEnumId Enum) const;
 	UE_API FString			Print(FStructId Struct) const;
-	UE_API FString			Print(const struct FMemberDeclaration& Member) const;
+	UE_API FString			Print(const struct FDeepMemberType& Member) const;
 
 private:
 	const FRuntimeIds& Ids;

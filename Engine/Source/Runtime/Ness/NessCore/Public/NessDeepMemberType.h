@@ -15,7 +15,7 @@ class FScratchAllocator;
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FMemberDeclaration
+struct FDeepMemberType
 {
 	FMemberType						Type;
 	FMemberType						InnerRangeType;
@@ -42,9 +42,9 @@ struct FMemberDeclaration
 	}
 };
 
-inline bool operator==(FMemberDeclaration A, FMemberDeclaration B)
+inline bool operator==(FDeepMemberType A, FDeepMemberType B)
 {
-	if (FMemory::Memcmp(&A, &B, sizeof(FMemberDeclaration)) == 0)
+	if (FMemory::Memcmp(&A, &B, sizeof(FDeepMemberType)) == 0)
 	{
 		return true;
 	}
@@ -55,69 +55,52 @@ inline bool operator==(FMemberDeclaration A, FMemberDeclaration B)
 //////////////////////////////////////////////////////////////////////////
 
 template<Arithmetic T>
-FMemberDeclaration MakeLeafRangeDeclaration(ESizeType MaxSize)
+FDeepMemberType MakeLeafRangeType(ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectArithmetic<T>.Pack(), 1, NoId, nullptr };
 }
 
 template<Arithmetic T, typename SizeType>
-FMemberDeclaration MakeLeafRangeDeclaration()
+FDeepMemberType MakeLeafRangeType()
 {
-	return MakeLeafRangeDeclaration<T>(RangeSizeOf(SizeType{}));
+	return MakeLeafRangeType<T>(RangeSizeOf(SizeType{}));
 }
 
 template<UnsignedIntegral T>
-FMemberDeclaration MakeHexRangeDeclaration(ESizeType MaxSize)
+FDeepMemberType MakeHexRangeType(ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Hex, ReflectArithmetic<T>.Width), 1, NoId, nullptr };
 }
 
 template<Enumeration T>
-FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id, ESizeType MaxSize)
+FDeepMemberType MakeEnumRangeType(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, FInnerId(Id), nullptr };
 }
 
 template<Enumeration T, typename SizeType>
-FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id)
+FDeepMemberType MakeEnumRangeType(FEnumId Id)
 {
-	return MakeEnumRangeDeclaration<T>(Id, RangeSizeOf(SizeType{}));
+	return MakeEnumRangeType<T>(Id, RangeSizeOf(SizeType{}));
 }
 
 template<UnsignedIntegral T>
-FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id, ESizeType MaxSize)
+FDeepMemberType MakeEnumRangeType(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Enum, ReflectArithmetic<T>.Width), 1, FInnerId(Id), nullptr };
 }
 
-inline constexpr FMemberType DefaultStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
-inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
-inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
-
-template<typename T>
-inline constexpr FMemberType ReflectInnermostType()
-{
-	if constexpr (LeafType<T>)
-	{
-		return ReflectLeaf<T>.Pack();
-	}
-	else
-	{
-		return DefaultStructType;
-	}
-}
-
-inline FMemberDeclaration MakeStructRangeDeclaration(ESizeType SizeType, FStructId Id)
+inline FDeepMemberType MakeStructRangeType(ESizeType SizeType, FStructId Id)
 {
 	return { FMemberType(SizeType), DefaultStructType, 1, FInnerId(Id), nullptr };
 }
 
-inline FMemberDeclaration MakeDynamicStructRangeDeclaration(ESizeType SizeType)
+inline FDeepMemberType MakeDynamicStructRangeType(ESizeType SizeType)
 {
 	return { FMemberType(SizeType), DynamicStructType, 1, NoId, nullptr };
 }
 
-UE_API FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember);
+UE_API FDeepMemberType MakeNestedRangeType(FScratchAllocator& Scratch, ESizeType SizeType, FDeepMemberType InnerRangeMember);
 
 } // namespace Ness
 

@@ -10,7 +10,7 @@
 #include "NessBuild.h"
 #include "NessBuildSchema.h"
 #include "NessDeclare.h"
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessLoad.h"
 #include "NessLoadMember.h"
 #include "NessMount.h"
@@ -125,7 +125,7 @@ struct FNessTypeSchemas
 
 	const Ness::FBindDeclarations Declarations;
 	Ness::FBuiltSchemas Schemas; // The type's struct is first
-	TArray<TUniquePtr<Ness::FMemberDeclaration>> Members; // What Schemas points at
+	TArray<TUniquePtr<Ness::FDeepMemberType>> Members; // What Schemas points at
 	TArray<uint16> Versions; // Declared version of each struct in Schemas
 
 	// See HashNessSchema
@@ -173,13 +173,13 @@ struct FNessTypeSchemasBuilder
 		Out.Versions.Add(Declaration->Version);
 
 		TArray<Ness::FMemberId> MemberNames;
-		TArray<const Ness::FMemberDeclaration*> MemberDeclarations;
+		TArray<const Ness::FDeepMemberType*> MemberDeepTypes;
 		Ness::FDeclarationVisitor Members(*Declaration);
 		for (const Ness::FMemberId Name : Declaration->GetMemberOrder())
 		{
-			const Ness::FMemberDeclaration& Member = *Out.Members.Add_GetRef(MakeUnique<Ness::FMemberDeclaration>(Members.GrabMember()));
+			const Ness::FDeepMemberType& Member = *Out.Members.Add_GetRef(MakeUnique<Ness::FDeepMemberType>(Members.GrabMember()));
 			MemberNames.Add(Name);
-			MemberDeclarations.Add(&Member);
+			MemberDeepTypes.Add(&Member);
 
 			// A dynamic struct member has no id
 			if (Member.InnermostId)
@@ -196,7 +196,7 @@ struct FNessTypeSchemasBuilder
 		}
 
 		Out.Schemas.Structs[Index].MemberNames = MoveTemp(MemberNames);
-		Out.Schemas.Structs[Index].MemberDeclarations = MoveTemp(MemberDeclarations);
+		Out.Schemas.Structs[Index].MemberDeepTypes = MoveTemp(MemberDeepTypes);
 	}
 
 	void AddEnum(Ness::FEnumId Id)

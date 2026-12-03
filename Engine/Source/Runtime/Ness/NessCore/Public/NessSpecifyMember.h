@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "NessDeclareMember.h"
 #include "NessIndexCpp.h"
 #include "NessSpecify.h"
 #include "NessSplitTypes.h"

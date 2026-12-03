@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NessDeclare.h"
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessTypes.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -130,7 +130,7 @@ inline uint64 ValueCast(E Value)			{ return ValueCast(static_cast<__underlying_t
 
 struct FTypedRange
 {
-	FMemberDeclaration Member;
+	FDeepMemberType DeepType;
 	FBuiltRange* Values = nullptr;
 };
 
@@ -142,7 +142,7 @@ template<Arithmetic T>
 [[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ESizeType SizeType, const T* Values, uint64 Num)
 {
 	// todo: detect invalid floats
-	return { MakeLeafRangeDeclaration<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
+	return { MakeLeafRangeType<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
 }
 
 template<Arithmetic T, typename SizeType>
@@ -166,30 +166,30 @@ template<Arithmetic T, typename SizeType>
 template<UnsignedIntegral T, typename SizeType>
 [[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
 {
-	return { MakeHexRangeDeclaration<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeHexRangeType<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<UnsignedIntegral T>
 [[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, ESizeType SizeType, TConstArrayView<T> Values)
 {
-	return { MakeHexRangeDeclaration<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeHexRangeType<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<Enumeration T, typename SizeType>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, TConstArrayView<T, SizeType> Values)
 {
-	return { MakeEnumRangeDeclaration<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeEnumRangeType<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<UnsignedIntegral T>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, ESizeType SizeType, TConstArrayView<T> Values)
 {
-	return { MakeEnumRangeDeclaration<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeEnumRangeType<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 [[nodiscard]] inline FTypedRange MakeStructRange(FStructId Id, ESizeType SizeType, FBuiltRange* Values )
 {
-	return { MakeStructRangeDeclaration(SizeType, Id), Values };
+	return { MakeStructRangeType(SizeType, Id), Values };
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -203,21 +203,21 @@ union FBuiltValue
 
 struct FTypedValue
 {
-	FMemberDeclaration	Member;
+	FDeepMemberType	DeepType;
 	FBuiltValue			Value;
 };
 
 struct FBuiltMember
 {
-	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.Member, In.Value) {}
-	FBuiltMember(FOptionalMemberId N, FMemberDeclaration S, FBuiltValue V) : Name(N), Declaration(MoveTemp(S)), Value(V) {}
+	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.DeepType, In.Value) {}
+	FBuiltMember(FOptionalMemberId N, FDeepMemberType S, FBuiltValue V) : Name(N), DeepType(MoveTemp(S)), Value(V) {}
 	UE_API FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumId Id, uint64 Value);
 	UE_API FBuiltMember(FMemberId Name, FTypedRange Range);
 	UE_API FBuiltMember(FMemberId Name, FStructId Id, FBuiltStruct* Value);
 	UE_API static FBuiltMember MakeSuper(FStructId Id, FBuiltStruct* Value);
 
 	FOptionalMemberId		Name;
-	FMemberDeclaration		Declaration;
+	FDeepMemberType		DeepType;
 	FBuiltValue				Value;
 };
 
@@ -325,7 +325,7 @@ private:
 class FNestedRangeBuilder
 {
 public:
-	FNestedRangeBuilder(FMemberDeclaration InMember, int64 InitialReserve)
+	FNestedRangeBuilder(FDeepMemberType InMember, int64 InitialReserve)
 	: Member(InMember)
 	{
 		Ranges.Reserve(InitialReserve);
@@ -335,7 +335,7 @@ public:
 
 	void Add(FTypedRange Range)
 	{
-		check(Range.Values == nullptr || Range.Member == Member);
+		check(Range.Values == nullptr || Range.DeepType == Member);
 		Ranges.Add(Range.Values);
 	}
 
@@ -343,7 +343,7 @@ public:
 
 private:
 	TArray64<FBuiltRange*> Ranges; 
-	FMemberDeclaration Member;
+	FDeepMemberType Member;
 };
 
 } // namespace Ness

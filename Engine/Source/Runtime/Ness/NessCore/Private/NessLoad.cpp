@@ -3,7 +3,6 @@
 #include "NessLoad.h"
 #include "NessLoadMember.h"
 #include "NessBind.h"
-#include "NessDeclareMember.h"
 #include "NessMount.h"
 #include "NessInternalBind.h"
 #include "NessInternalFormat.h"

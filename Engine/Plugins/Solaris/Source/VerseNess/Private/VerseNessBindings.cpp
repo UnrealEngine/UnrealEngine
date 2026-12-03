@@ -219,7 +219,7 @@ static FTypedRange SaveArrayElements(const FRuntimeTypeArray& Type, const void* 
 	const FScriptArray* Array = static_cast<const FScriptArray*>(Data);
 	const int32 Num = Array->Num();
 
-	const FMemberDeclaration RangeMember = MakeStructRangeDeclaration(DefaultRangeMax, ElementId);
+	const FDeepMemberType RangeMember = MakeStructRangeType(DefaultRangeMax, ElementId);
 	FTypedRange Out{ RangeMember, nullptr };
 	if (Num)
 	{
@@ -240,7 +240,7 @@ static FTypedRange SaveMapPairs(const FRuntimeTypeMap& Type, const void* Data, c
 	const FScriptMapLayout Layout = MakeMapLayout(Type);
 	const FScriptMap* Map = static_cast<const FScriptMap*>(Data);
 
-	const FMemberDeclaration RangeMember = MakeStructRangeDeclaration(DefaultRangeMax, FBindId(WrapperIds.MapPair));
+	const FDeepMemberType RangeMember = MakeStructRangeType(DefaultRangeMax, FBindId(WrapperIds.MapPair));
 	FTypedRange Out{ RangeMember, nullptr };
 	if (const int32 Num = Map->Num())
 	{

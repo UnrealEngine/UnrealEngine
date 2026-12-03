@@ -105,21 +105,21 @@ void FMemberBuilder::AddSuperStruct(FStructId SuperSchema, FBuiltStruct* SuperSt
 	check(SuperStruct);
 	check(Members.IsEmpty());
 	Members.Emplace(FBuiltMember::MakeSuper(SuperSchema, SuperStruct));
-	check(IsSuper(Members[0].Declaration.Type));
+	check(IsSuper(Members[0].DeepType.Type));
 }
 
 void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructDeclaration& Super, const FDebugIds& Debug)
 {
 	// If we need to support dense substructs, we need access to struct declaration here 
 	// or create an empty super structs that we throw away in BuildAndReset.
-	if (Members.IsEmpty() || (Members.Num() == 1 && IsSuper(Members[0].Declaration.Type)))
+	if (Members.IsEmpty() || (Members.Num() == 1 && IsSuper(Members[0].DeepType.Type)))
 	{
 		return;
 	}
 	
 	FBuiltStruct* OnlyMember = BuildAndReset(Scratch, Super, Debug);
 	Members.Emplace(FBuiltMember::MakeSuper(Super.Id, MoveTemp(OnlyMember)));
-	check(IsSuper(Members[0].Declaration.Type));
+	check(IsSuper(Members[0].DeepType.Type));
 }
 
 FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
@@ -131,7 +131,7 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 		checkf(Members.Num() == Declared.NumMembers, TEXT("'%s' requires exactly %d members but %d were added."), *Debug.Print(Declared.Id), Declared.NumMembers, Members.Num());
 	}
 	
-	auto MatchesDeclaration = [](FMemberDeclaration Built, FMemberDeclaration Declared) -> bool
+	auto MatchesDeclaration = [](FDeepMemberType Built, FDeepMemberType Declared) -> bool
 	{
 		// For structs, match anything since declared struct schema may be dynamic or type-erased
 		if (Built.Type.IsStruct() && Declared.Type.IsStruct())
@@ -154,7 +154,7 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 	// Verify members were added in declared order and that they match the declared schemas.
 	if (int32 Num = Members.Num())
 	{
-		const bool HasSuper = IsSuper(Members[0].Declaration.Type);
+		const bool HasSuper = IsSuper(Members[0].DeepType.Type);
 		int32 OrderIdx = 0;
 		TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
 		int32 SkipSuper = Declared.Super && HasSuper;
@@ -171,11 +171,11 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
 				Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
 
-			const FMemberDeclaration DeclaredMember = DeclaredIt.GrabMember();
-			checkf(MatchesDeclaration(Member.Declaration, DeclaredMember),
+			const FDeepMemberType DeclaredMember = DeclaredIt.GrabMember();
+			checkf(MatchesDeclaration(Member.DeepType, DeclaredMember),
 				TEXT("Member '%s' in '%s' is saved as '%s' but the declared schema is '%s'."),
 				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
-				*Debug.Print(Member.Declaration), *Debug.Print(DeclaredMember));
+				*Debug.Print(Member.DeepType), *Debug.Print(DeclaredMember));
 			++OrderIdx;
 		}
 	}
@@ -198,7 +198,7 @@ FBuiltStruct* FDenseMemberBuilder::BuildHomo(const FStructDeclaration& Declarati
 {
 	check(Declaration.NumMembers == Values.Num());
 
-	FMemberDeclaration MemberDecl = {Leaf, Leaf};
+	FDeepMemberType DeepType = {Leaf, Leaf};
 	const uint32 Num = static_cast<uint32>(Values.Num());
 	SIZE_T NumBytes = sizeof(FBuiltStruct) + Num * sizeof(FBuiltMember);
 	FBuiltStruct* Out = reinterpret_cast<FBuiltStruct*>(Scratch.Allocate(NumBytes, alignof(FBuiltStruct)));
@@ -207,7 +207,7 @@ FBuiltStruct* FDenseMemberBuilder::BuildHomo(const FStructDeclaration& Declarati
 	const FMemberId* Names = Declaration.MemberNames; 
 	for (uint32 Idx = 0; Idx < Num; ++Idx)
 	{
-		new (Out->Members + Idx) FBuiltMember(Names[Idx], MemberDecl, Values[Idx]);
+		new (Out->Members + Idx) FBuiltMember(Names[Idx], DeepType, Values[Idx]);
 	}
 
 	return Out;
@@ -236,33 +236,33 @@ uint64 ValueCast(double Value)
 //////////////////////////////////////////////////////////////////////////
 
 template<typename InnerIdType>
-static FMemberDeclaration MakeDeclaration(FMemberType Type, InnerIdType InnermostId)
+static FDeepMemberType MakeNonRangeType(FMemberType Type, InnerIdType InnermostId)
 {
 	return {Type, Type, 0, FOptionalInnerId(InnermostId), nullptr};
 }
 
 FBuiltMember::FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumId Enum, uint64 Value)
-: FBuiltMember(Name, MakeDeclaration(Leaf.Pack(), Enum), { .Leaf = Value})
+: FBuiltMember(Name, MakeNonRangeType(Leaf.Pack(), Enum), { .Leaf = Value})
 {}
 
 FBuiltMember::FBuiltMember(FMemberId Name, FTypedRange Range)
-: FBuiltMember(Name, MoveTemp(Range.Member), { .Range = Range.Values })
+: FBuiltMember(Name, MoveTemp(Range.DeepType), { .Range = Range.Values })
 {}
 
 FBuiltMember::FBuiltMember(FMemberId Name, FStructId Id, FBuiltStruct* Value)
-: FBuiltMember(Name, MakeDeclaration(DefaultStructType, FInnerId(Id)), { .Struct = Value })
+: FBuiltMember(Name, MakeNonRangeType(DefaultStructType, FInnerId(Id)), { .Struct = Value })
 {}
 
 FBuiltMember FBuiltMember::MakeSuper(FStructId Id, FBuiltStruct* Value)
 {
-	return FBuiltMember(NoId, MakeDeclaration(SuperStructType, FInnerId(Id)), { .Struct = Value });
+	return FBuiltMember(NoId, MakeNonRangeType(SuperStructType, FInnerId(Id)), { .Struct = Value });
 }
 
 //////////////////////////////////////////////////////////////////////////
 
 FTypedRange FStructRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
 {
-	FTypedRange Out = { MakeStructRangeDeclaration(SizeType, Declared.Id) };
+	FTypedRange Out = { MakeStructRangeType(SizeType, Declared.Id) };
 
 	if (int64 Num = Structs.Num())
 	{
@@ -293,7 +293,7 @@ FTypedRange FNestedRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, ESize
 		Ranges.Reset();
 	}
 
-	return { MakeNestedRangeDeclaration(Scratch, SizeType, Member), Out };
+	return { MakeNestedRangeType(Scratch, SizeType, Member), Out };
 }
 
 } // namespace Ness

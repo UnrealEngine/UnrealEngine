@@ -13,7 +13,7 @@
 namespace Ness
 {
 
-struct FMemberDeclaration;
+struct FDeepMemberType;
 struct FEnumSchemaBuilder;
 struct FStructSchemaBuilder;
 
@@ -24,7 +24,7 @@ struct FBuiltStructSchema
 	FOptionalStructId					Super;
 	bool								bDense = false;
 	TArray<FMemberId>					MemberNames;
-	TArray<const FMemberDeclaration*>	MemberDeclarations;
+	TArray<const FDeepMemberType*>	MemberDeepTypes;
 };
 
 struct FBuiltEnumSchema

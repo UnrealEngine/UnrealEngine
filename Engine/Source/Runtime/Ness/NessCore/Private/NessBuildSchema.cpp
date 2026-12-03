@@ -23,7 +23,7 @@ struct FStructSchemaBuilder
 	uint16										MinMembers = 0xFFFF;
 	FStructId									Id;
 	FOptionalMemberId*							MemberOrder = nullptr;
-	FMemberDeclaration*							NotedDeclarations = nullptr;
+	FDeepMemberType*							NotedTypes = nullptr;
 	TBitArray<>									NotedMembers;
 
 	void										NoteMembersRecursively(const FBuiltStruct& Struct);
@@ -170,7 +170,7 @@ FStructSchemaBuilder::FStructSchemaBuilder(FStructId InId, const FStructDeclarat
 	if (int32 Num = NotedMembers.Num())
 	{
 		MemberOrder = Schemas.GetScratch().AllocateArray<FOptionalMemberId>(Num);
-		NotedDeclarations = Schemas.GetScratch().AllocateArray<FMemberDeclaration>(Num);
+		NotedTypes = Schemas.GetScratch().AllocateArray<FDeepMemberType>(Num);
 
 		MemberOrder[0] = NoId; // In case unnamed super exists
 		TConstArrayView<FMemberId> Order = Declaration.GetMemberOrder();
@@ -178,7 +178,7 @@ FStructSchemaBuilder::FStructSchemaBuilder(FStructId InId, const FStructDeclarat
 	}
 }
 
-static bool RequiresDynamicStructSchema(const FMemberDeclaration& A, const FMemberDeclaration& B)
+static bool RequiresDynamicStructSchema(const FDeepMemberType& A, const FDeepMemberType& B)
 {
 	if (A.InnermostId != B.InnermostId && A.Type.GetKind() == B.Type.GetKind())
 	{
@@ -234,8 +234,8 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 
 		if (NotedMembers[NoteIdx])
 		{
-			FMemberDeclaration& NotedMember = NotedDeclarations[NoteIdx];
-			if (RequiresDynamicStructSchema(NotedMember, Member.Declaration))
+			FDeepMemberType& NotedMember = NotedTypes[NoteIdx];
+			if (RequiresDynamicStructSchema(NotedMember, Member.DeepType))
 			{
 				if (!NotedMember.GetInnermostType().AsStruct().IsDynamic)
 				{
@@ -247,31 +247,31 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 			}
 			else
 			{
-				checkf(NotedMember == Member.Declaration, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
+				checkf(NotedMember == Member.DeepType, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
 					*AllSchemas.GetDebug().Print(Member.Name),
 					*AllSchemas.GetDebug().Print(Declaration.Id),
 					*AllSchemas.GetDebug().Print(NotedMember),
-					*AllSchemas.GetDebug().Print(Member.Declaration));
+					*AllSchemas.GetDebug().Print(Member.DeepType));
 			}
 		}
 		else
 		{
 			NotedMembers[NoteIdx] = true;
-			NotedDeclarations[NoteIdx] = Member.Declaration;
+			NotedTypes[NoteIdx] = Member.DeepType;
 		}
 
 		++NoteIdx;
 		
-		const FMemberDeclaration& MemberDeclaration = Member.Declaration;
-		if (MemberDeclaration.InnermostId)
+		const FDeepMemberType& DeepType = Member.DeepType;
+		if (DeepType.InnermostId)
 		{
-			checkSlow(IsStructOrEnum(MemberDeclaration.GetInnermostType()));
-			FInnerId InnermostId = MemberDeclaration.InnermostId.Get();
+			checkSlow(IsStructOrEnum(DeepType.GetInnermostType()));
+			FInnerId InnermostId = DeepType.InnermostId.Get();
 
-			switch (MemberDeclaration.Type.GetKind())
+			switch (DeepType.Type.GetKind())
 			{
 			case EMemberKind::Leaf:
-				AllSchemas.NoteEnum(InnermostId.AsEnum()).NoteValue(MemberDeclaration.Type.AsLeaf().Width, Member.Value.Leaf, Id, Member.Name.Get());
+				AllSchemas.NoteEnum(InnermostId.AsEnum()).NoteValue(DeepType.Type.AsLeaf().Width, Member.Value.Leaf, Id, Member.Name.Get());
 				break;
 
 			case EMemberKind::Struct:
@@ -279,8 +279,8 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 				break;
 		
 			case EMemberKind::Range:
-				void* InnerSchemaBuilder = NoteStructOrEnum(AllSchemas, MemberDeclaration.GetInnermostType().IsStruct(), InnermostId);
-				NoteRangeRecursively(MemberDeclaration.Type.AsRange().MaxSize, MemberDeclaration.GetInnerRangeTypes(), InnerSchemaBuilder, Member.Value.Range, Member.Name.Get());			
+				void* InnerSchemaBuilder = NoteStructOrEnum(AllSchemas, DeepType.GetInnermostType().IsStruct(), InnermostId);
+				NoteRangeRecursively(DeepType.Type.AsRange().MaxSize, DeepType.GetInnerRangeTypes(), InnerSchemaBuilder, Member.Value.Range, Member.Name.Get());			
 				break;
 			}
 		}
@@ -355,7 +355,7 @@ FBuiltStructSchema FStructSchemaBuilder::Build() const
 	{
 		Out.bDense = Declaration.Occupancy == EMemberPresence::RequireAll || MinMembers == Num;
 		Out.MemberNames.Reserve(Num);
-		Out.MemberDeclarations.Reserve(Num);
+		Out.MemberDeepTypes.Reserve(Num);
 		for (int32 NoteIdx = 0, NoteNum = NotedMembers.Num(); NoteIdx < NoteNum; ++NoteIdx)
 		{
 			if (NotedMembers[NoteIdx])
@@ -364,11 +364,11 @@ FBuiltStructSchema FStructSchemaBuilder::Build() const
 				{
 					Out.MemberNames.Add(Name.Get());
 				}
-				Out.MemberDeclarations.Add(&NotedDeclarations[NoteIdx]);
+				Out.MemberDeepTypes.Add(&NotedTypes[NoteIdx]);
 			}
 		}
 
-		check(Num == Out.MemberDeclarations.Num());
+		check(Num == Out.MemberDeepTypes.Num());
 	}
 
 	return Out;

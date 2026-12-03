@@ -118,7 +118,7 @@ FStructDeclarationPtr DeclareInterlaced(
 		while (BindIt.GetNamedIndex() < End)
 		{
 			const FMemberId Name = BindIt.PeekName();
-			const FMemberDeclaration Declared = DeclIt.GrabMember();
+			const FDeepMemberType Declared = DeclIt.GrabMember();
 			Names.Add(Name);
 			Specs.Emplace(Declared.Type, Declared.GetInnerRangeTypes(), Declared.InnermostId);
 

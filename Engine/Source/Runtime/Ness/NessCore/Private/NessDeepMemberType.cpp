@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessBuild.h"
 
 namespace Ness
 {
 
-FMemberType& FMemberDeclaration::EditInnermostType(FScratchAllocator& Scratch)
+FMemberType& FDeepMemberType::EditInnermostType(FScratchAllocator& Scratch)
 {
 	if (NumInnerRanges > 1)
 	{
@@ -19,7 +19,7 @@ FMemberType& FMemberDeclaration::EditInnermostType(FScratchAllocator& Scratch)
 	return NumInnerRanges == 0 ? Type : InnerRangeType;
 }
 
-FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember)
+FDeepMemberType MakeNestedRangeType(FScratchAllocator& Scratch, ESizeType SizeType, FDeepMemberType InnerRangeMember)
 {
 	check(InnerRangeMember.NumInnerRanges > 0);
 	uint16 NumInnerRanges = IntCastChecked<uint16>(1 + InnerRangeMember.NumInnerRanges);

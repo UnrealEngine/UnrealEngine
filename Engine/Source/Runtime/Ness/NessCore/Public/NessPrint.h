@@ -13,7 +13,7 @@ namespace Ness
 class FBatchIds;
 class FSchemaBatchId;
 struct FDiffPath;
-struct FMemberDeclaration;
+struct FDeepMemberType;
 struct FReadDiffPath;
 struct FStructView;
 
@@ -62,7 +62,7 @@ template<> UE_API void PrintHex(FUtf8Builder& Out, uint64 Value);
 
 ///////////////////////////////////////////////////////////////////////////////
 
-UE_API void PrintMemberDeclaration(FUtf8Builder& Out, const FRuntimeIds& Ids, FMemberDeclaration Member);
+UE_API void PrintDeepMemberType(FUtf8Builder& Out, const FRuntimeIds& Ids, FDeepMemberType Member);
 UE_API void PrintYamlBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects);
 UE_API void PrintJsonBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects);
 UE_API void PrintDiff(FUtf8Builder& Out, const FRuntimeIds& Ids, const FDiffPath& Diff);

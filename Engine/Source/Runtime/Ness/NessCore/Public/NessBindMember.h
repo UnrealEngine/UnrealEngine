@@ -915,7 +915,7 @@ struct TMemberwiseBase
 
 	// Dynamic struct members get no innermost id, caller must set the runtime id
 	template<uint16 I>
-	inline FMemberDeclaration MakeMemberDeclaration(TMemberIndex<I> Idx) const
+	inline FDeepMemberType MakeDeepType(TMemberIndex<I> Idx) const
 	{
 		static constexpr uint8 NumRanges = TSpecAt<I>::NumRanges;
 		const FMemberType* Types = Private::BuiltTypes<TSpecAt<I>>.data();
@@ -1116,13 +1116,13 @@ struct TMemberwiseBinding : TMemberwiseBase<Serializer>, ICustomBinding
 
 		SaveValue(Member, Idx, Saver, Op);
 
-		FMemberDeclaration Declaration = this->MakeMemberDeclaration(Idx);
+		FDeepMemberType DeepType = this->MakeDeepType(Idx);
 		if constexpr (Spec::bInnermostDynamicStruct)
 		{
-			Declaration.InnermostId = ToOptionalInner(FOptionalStructId(Out.Id));
+			DeepType.InnermostId = ToOptionalInner(FOptionalStructId(Out.Id));
 		}
 
-		Saver.Dst.Add(this->GetName(Idx), FTypedValue{Declaration, Out.Consume()});
+		Saver.Dst.Add(this->GetName(Idx), FTypedValue{DeepType, Out.Consume()});
 	}
 
 	// Save custom member with a member pointer or synthetic member without one

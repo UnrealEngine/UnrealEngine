@@ -10,7 +10,7 @@
 namespace Ness
 {
 
-struct FMemberDeclaration;
+struct FDeepMemberType;
 struct FStructDeclaration;
 
 // Iterates over declared members except Super
@@ -22,7 +22,7 @@ public:
 	FOptionalDeclId				GetSuper() const		{ return Super; }
 	bool						HasMore() const			{ return MemberIdx < Members.Num(); }
 
-	UE_API FMemberDeclaration	GrabMember();
+	UE_API FDeepMemberType	GrabMember();
 
 private:
 	TConstArrayView<FMemberType>	Members;

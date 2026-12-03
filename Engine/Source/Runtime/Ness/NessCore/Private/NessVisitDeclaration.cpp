@@ -2,7 +2,7 @@
 
 #include "NessVisitDeclaration.h"
 #include "NessDeclare.h"
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessInternalMemberUtil.h"
 
 namespace Ness
@@ -15,7 +15,7 @@ FDeclarationVisitor::FDeclarationVisitor(const FStructDeclaration& Declaration)
 , Super(Declaration.Super)
 {}
 
-FMemberDeclaration FDeclarationVisitor::GrabMember()
+FDeepMemberType FDeclarationVisitor::GrabMember()
 {
 	check(HasMore());
 	const FMemberType Type = Members[MemberIdx++];

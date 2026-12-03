@@ -4,7 +4,7 @@
 
 #include "NessBindStruct.h"
 #include "NessBuildSchema.h"
-#include "NessDeclareMember.h"
+#include "NessDeepMemberType.h"
 #include "NessLinker.h"
 #include "NessLog.h"
 #include "NessUObjectBindingsInternal.h"
@@ -90,7 +90,7 @@ void FExportClassifier::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& V
 	}
 	while (It.HasMore())
 	{
-		const FMemberDeclaration Member = It.GrabMember();
+		const FDeepMemberType Member = It.GrabMember();
 		if (Member.InnermostId && Member.GetInnermostType().IsStruct())
 		{
 			Collect(Member.InnermostId.Get().AsStructBindId(), Out, Visited);
