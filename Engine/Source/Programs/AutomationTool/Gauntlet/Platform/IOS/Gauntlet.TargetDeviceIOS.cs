@@ -58,6 +58,13 @@ namespace Gauntlet
 			public string UUID;
 			public int IOSMajorVersion;
 			public bool bConnected;
+			// True for the duration of a Connect() call, before bConnected is set - so an in-flight
+			// (re)connect is still visible to TryRunIfNoOtherDeviceActive, not just an already-finished one.
+			public bool bConnecting;
+			// Instance that set bConnecting, so a stale instance's Dispose()/FailConnect() (e.g. on the GC
+			// finalizer thread, after a newer instance has reclaimed this UUID) can't clobber a newer
+			// instance's in-progress connect.
+			public ITargetDevice ConnectingOwner;
 			public string IPAddress;
 			public ITargetDevice AssignedDevice;
 			public bool IsAssigned => AssignedDevice != null;
@@ -83,6 +90,42 @@ namespace Gauntlet
 		// Initialised here because bStaticInitialized is latched before this is assigned, so anything that throws
 		// in between would otherwise leave it null for every later device in the process.
 		private static Dictionary<string, ConnectedDevice> ConnectedDevices = new();
+
+		// Guards ConnectedDevices' per-device state (bConnected/bConnecting/AssignedDevice) specifically -
+		// deliberately separate from Mutex, which also serializes a bulk network build copy that can run
+		// for minutes; sharing that lock here would block pairing setup/cleanup (and Dispose(), which can
+		// run on the GC finalizer thread) for the duration of an unrelated device's copy.
+		private static readonly object DeviceStateLock = new object();
+
+		/// <summary>
+		/// Runs Action while holding the same lock Connect() and device construction use to mark a device
+		/// connected/assigned, but only if no device other than ExcludingUUID is connected (or actively
+		/// connecting) and claimed by a role - closing the gap where another device could become active
+		/// between the check and a host-wide pairing-daemon restart. Returns false (without running
+		/// Action) if another device is active.
+		/// </summary>
+		public static bool TryRunIfNoOtherDeviceActive(string ExcludingUUID, Action Action)
+		{
+			lock (DeviceStateLock)
+			{
+				// Deliberately not gated on bConnected: that flag gets overwritten by RefreshConnectedDevices
+				// from an independent devicectl re-scan, which could otherwise transiently flip it false for
+				// an actually-in-use device (e.g. a lagging scan) and make this predicate wrongly see it as
+				// idle. bConnecting/IsAssigned are only ever set by this class's own Connect()/constructor/
+				// Dispose(), so they're a more trustworthy signal of "this process has its hands on it".
+				bool bAnotherDeviceActive = ConnectedDevices.Values.Any(Device =>
+					(Device.bConnecting || Device.IsAssigned)
+					&& !string.Equals(Device.UUID, ExcludingUUID, StringComparison.OrdinalIgnoreCase));
+
+				if (bAnotherDeviceActive)
+				{
+					return false;
+				}
+
+				Action();
+				return true;
+			}
+		}
 
 		/// <summary>
 		/// Currently active version of XCode. This can be changed between installed versions using 'xcodes select'
@@ -177,28 +220,33 @@ namespace Gauntlet
 
 			if (IsDefaultDevice)
 			{
-				IEnumerable<ConnectedDevice> AvailableDevices = ConnectedDevices.Values.Where(Device => !Device.IsAssigned);
-				if (!AvailableDevices.Any())
+				// Select AND claim under one lock - otherwise two concurrently-constructing default-device
+				// instances can both enumerate the same unassigned candidate before either claims it, and
+				// the second constructor's claim silently overwrites the first's AssignedDevice, leaving two
+				// live instances pointed at one physical device.
+				bool bNeedsConnect;
+				lock (DeviceStateLock)
 				{
-					throw new AutomationException("Ran out of unassigned default devices. Ensure all devices are properly connected to the host.");
+					IEnumerable<ConnectedDevice> AvailableDevices = ConnectedDevices.Values.Where(Device => !Device.IsAssigned);
+					if (!AvailableDevices.Any())
+					{
+						throw new AutomationException("Ran out of unassigned default devices. Ensure all devices are properly connected to the host.");
+					}
+
+					ConnectedDevice Chosen = AvailableDevices.Where(Device => Device.bConnected).FirstOrDefault() ?? AvailableDevices.First();
+					UUID = Chosen.UUID;
+					Chosen.AssignedDevice = this;
+					bNeedsConnect = !Chosen.bConnected;
 				}
 
-				if (!AvailableDevices.Where(Device => Device.bConnected).Any())
+				if (bNeedsConnect)
 				{
 					// If some devices are detected, but none connected, attempt connection
-					UUID = AvailableDevices.First().UUID;
-
 					Log.Info("Attempting to connect to {0}", UUID);
 					if (!Connect())
 					{
 						throw new DeviceException("Failed to connect to {0}. Ensure the device is properly connected to the host.", UUID);
 					}
-				}
-				else
-				{
-					// Just select the first available device
-					UUID = AvailableDevices.Where(Device => Device.bConnected).First().UUID;
-
 				}
 
 				Log.Verbose("Selected device {DeviceName} as default device", UUID);
@@ -218,6 +266,11 @@ namespace Gauntlet
 					}
 				}
 
+				lock (DeviceStateLock)
+				{
+					ConnectedDevices[UUID].AssignedDevice = this;
+				}
+
 				// Connect to device (or reconnect after reboot)
 				Log.Info("Attempting to connect to {0}", Name);
 				if (!Connect())
@@ -226,7 +279,6 @@ namespace Gauntlet
 				}
 			}
 
-			ConnectedDevices[UUID].AssignedDevice = this;
 			IPAddress = ConnectedDevices[UUID].IPAddress;
 
 			// If IP address is not available from device list, try to query it directly
@@ -298,9 +350,26 @@ namespace Gauntlet
 				// CleanUpHostPairing unpairs the device; without this, a cached bConnected=true on the
 				// static ConnectedDevices entry would let a later Connect() for this UUID in the same
 				// process short-circuit and report success without ever re-running 'manage pair'.
-				if (ConnectedDevices.ContainsKey(UUID))
+				lock (DeviceStateLock)
 				{
-					ConnectedDevices[UUID].bConnected = false;
+					if (ConnectedDevices.TryGetValue(UUID, out ConnectedDevice Device))
+					{
+						// Only clear state this instance actually owns - a newer instance may have already
+						// reclaimed this UUID (started its own connect, or been assigned) by the time this
+						// (possibly finalizer-thread) Dispose() runs, and clearing unconditionally would
+						// clobber that newer instance's in-progress connect or live connection.
+						if (Device.ConnectingOwner == this)
+						{
+							Device.bConnecting = false;
+							Device.ConnectingOwner = null;
+						}
+
+						if (Device.AssignedDevice == this)
+						{
+							Device.bConnected = false;
+							Device.AssignedDevice = null;
+						}
+					}
 				}
 
 				DisposedValue = true;
@@ -323,9 +392,14 @@ namespace Gauntlet
 		/// <summary>Clears the cached bConnected flag on a failed (re)connect, so later plain Connect() calls don't trust a stale "connected" state.</summary>
 		private bool FailConnect()
 		{
-			if (ConnectedDevices.ContainsKey(UUID))
+			lock (DeviceStateLock)
 			{
-				ConnectedDevices[UUID].bConnected = false;
+				if (ConnectedDevices.TryGetValue(UUID, out ConnectedDevice Device) && Device.ConnectingOwner == this)
+				{
+					Device.bConnected = false;
+					Device.bConnecting = false;
+					Device.ConnectingOwner = null;
+				}
 			}
 
 			LogBatteryDiagnostics("connect-failed");
@@ -356,6 +430,22 @@ namespace Gauntlet
 				if (!bForce && ConnectedDevices.ContainsKey(UUID) && ConnectedDevices[UUID].bConnected)
 				{
 					return true; // already connected
+				}
+
+				// Visible to TryRunIfNoOtherDeviceActive for the rest of this call, so another device's
+				// pairing setup can't restart the host daemons out from under this (re)connect in progress.
+				// Insert a placeholder entry (rather than skipping) for a UUID never seen before - otherwise
+				// a brand-new device's very first connect would have no dictionary entry at all here and be
+				// invisible to that guard for the entire pairing dance.
+				lock (DeviceStateLock)
+				{
+					if (!ConnectedDevices.TryGetValue(UUID, out ConnectedDevice Device))
+					{
+						Device = new ConnectedDevice(UUID, 0, false);
+						ConnectedDevices.Add(UUID, Device);
+					}
+					Device.bConnecting = true;
+					Device.ConnectingOwner = this;
 				}
 
 				DeviceFarmProvider?.SetUpHostPairing(UUID);
@@ -494,17 +584,28 @@ namespace Gauntlet
 					return FailConnect();
 				}
 
-				if (ConnectedDevices.ContainsKey(UUID))
+				lock (DeviceStateLock)
 				{
-					ConnectedDevices[UUID].bConnected = true;
-				}
-				else
-				{
-					string OSVersionString = JsonDevice.GetObjectField("deviceProperties").GetStringField("osVersionNumber");
-					int IOSMajorVersion = int.Parse(OSVersionString.Substring(0, OSVersionString.IndexOf('.')));
+					if (!ConnectedDevices.TryGetValue(UUID, out ConnectedDevice Device))
+					{
+						Device = new ConnectedDevice(UUID, 0, false);
+						ConnectedDevices.Add(UUID, Device);
+					}
 
-					ConnectedDevice Device = new ConnectedDevice(UUID, IOSMajorVersion, true);
-					ConnectedDevices.Add(UUID, Device);
+					// IOSMajorVersion is 0 on a placeholder created above for a never-before-seen UUID - fill
+					// it in now that real device details are available; an already-known device already has it.
+					if (Device.IOSMajorVersion == 0)
+					{
+						string OSVersionString = JsonDevice.GetObjectField("deviceProperties").GetStringField("osVersionNumber");
+						Device.IOSMajorVersion = int.Parse(OSVersionString.Substring(0, OSVersionString.IndexOf('.')));
+					}
+
+					Device.bConnected = true;
+					if (Device.ConnectingOwner == this)
+					{
+						Device.bConnecting = false;
+						Device.ConnectingOwner = null;
+					}
 				}
 
 				LogBatteryDiagnostics("connect-succeeded");
@@ -1460,7 +1561,7 @@ namespace Gauntlet
 		/// <summary>Re-runs devicectl discovery and merges newly-found devices into ConnectedDevices, preserving existing AssignedDevice/bConnected state.</summary>
 		private static void RefreshConnectedDevices()
 		{
-			lock (Mutex)
+			lock (DeviceStateLock)
 			{
 				Dictionary<string, ConnectedDevice> FreshDevices = GetConnectedDevices();
 				if (FreshDevices == null)
