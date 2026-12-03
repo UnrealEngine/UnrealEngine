@@ -17,7 +17,6 @@
 #include "Math/Quat.h"
 #include "Math/RotationMatrix.h"
 #include "Math/Rotator.h"
-#include "Math/ScaleMatrix.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
 #include "Misc/AssertionMacros.h"
@@ -88,13 +87,21 @@ FTransform FTypedElementViewportInteractionCustomization::ApplyGizmoDeltaTransfo
 		const FVector DeltaScale3D = InDeltaTransform.GetScale3D();
 		if (!DeltaScale3D.IsNearlyZero(0.000001f))
 		{
-			ElementWorldTransform.SetScale3D(ElementWorldTransform.GetScale3D() + DeltaScale3D);
+			const FVector OldScale3D = ElementWorldTransform.GetScale3D();
+			const FVector NewScale3D = OldScale3D + DeltaScale3D;
+			ElementWorldTransform.SetScale3D(NewScale3D);
 
-			FVector ElementLocation = ElementWorldTransform.GetTranslation();
-			ElementLocation -= InPivotLocation;
-			ElementLocation += FScaleMatrix::Make(DeltaScale3D).TransformPosition(ElementLocation);
-			ElementLocation += InPivotLocation;
-			ElementWorldTransform.SetTranslation(ElementLocation);
+			// The delta is added to the scale, so the offset from the pivot must grow by NewScale / OldScale, along the
+			// element's own axes, as AActor::EditorApplyScale does. Growing it by (1 + Delta) instead is only right at
+			// scale 1, and the per-frame error makes elements drift towards the pivot while scaling back and forth.
+			const FVector SafeOldScale3D(
+				OldScale3D.X != 0.0 ? OldScale3D.X : 1.0,
+				OldScale3D.Y != 0.0 ? OldScale3D.Y : 1.0,
+				OldScale3D.Z != 0.0 ? OldScale3D.Z : 1.0);
+			const FQuat ElementRotation = ElementWorldTransform.GetRotation();
+			const FVector LocalOffset = ElementRotation.UnrotateVector(ElementWorldTransform.GetTranslation() - InPivotLocation);
+			const FVector ScaledLocalOffset = LocalOffset * (NewScale3D / SafeOldScale3D);
+			ElementWorldTransform.SetTranslation(InPivotLocation + ElementRotation.RotateVector(ScaledLocalOffset));
 		}
 	}
 

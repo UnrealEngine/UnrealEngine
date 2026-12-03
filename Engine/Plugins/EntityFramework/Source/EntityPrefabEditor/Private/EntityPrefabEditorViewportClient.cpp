@@ -68,41 +68,7 @@ namespace EntityPrefabEditorViewportClientLocals
 				return;
 			}
 
-			FTransform ElementWorldTransform = TransformComponent->GetGlobalFTransform();
-
-			// Apply the transform delta, similar to code in FTypedElementViewportInteractionCustomization::GizmoManipulationDeltaUpdate:
-
-			// Apply delta rotation around the pivot location
-			const FQuat DeltaRotation = InDeltaTransform.GetRotation();
-			if (!DeltaRotation.Rotator().IsZero())
-			{
-				const FQuat ActorQ = ElementWorldTransform.GetRotation();
-				const FQuat ResultQ = DeltaRotation * ActorQ;
-				ElementWorldTransform.SetRotation(ResultQ.GetNormalized());
-
-				FVector ElementLocation = ElementWorldTransform.GetTranslation();
-				ElementLocation -= InPivotLocation;
-				ElementLocation = FRotationMatrix::Make(DeltaRotation).TransformPosition(ElementLocation);
-				ElementLocation += InPivotLocation;
-				ElementWorldTransform.SetTranslation(ElementLocation);
-			}
-
-			// Apply delta translation
-			const FVector DeltaTranslation = InDeltaTransform.GetTranslation();
-			ElementWorldTransform.SetTranslation(ElementWorldTransform.GetTranslation() + DeltaTranslation);
-
-			// Apply delta scaling around the pivot location
-			const FVector DeltaScale3D = InDeltaTransform.GetScale3D();
-			if (!DeltaScale3D.IsNearlyZero(0.000001f))
-			{
-				ElementWorldTransform.SetScale3D(ElementWorldTransform.GetScale3D() + DeltaScale3D);
-
-				FVector ElementLocation = ElementWorldTransform.GetTranslation();
-				ElementLocation -= InPivotLocation;
-				ElementLocation += FScaleMatrix::Make(DeltaScale3D).TransformPosition(ElementLocation);
-				ElementLocation += InPivotLocation;
-				ElementWorldTransform.SetTranslation(ElementLocation);
-			}
+			const FTransform ElementWorldTransform = ApplyGizmoDeltaTransform(TransformComponent->GetGlobalFTransform(), InDeltaTransform, InPivotLocation);
 
 			TransformComponent->Modify();
 			TransformComponent->SetGlobalFTransform(ElementWorldTransform);
