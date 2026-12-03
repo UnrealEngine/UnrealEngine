@@ -927,20 +927,15 @@ namespace Metasound
 TArray<FPropertyTextFName> UMetaSoundGranulatorNodeOptionsHelper::GetSoundFileFormatChannelOptions()
 {
 	// Sound files decode to the mixer's layout for their channel count, so those are the only formats offered.
-	const TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
-	TArray<FPropertyTextFName> FormatsOptions;
-	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : AllFormats)
+	return Audio::FChannelAgnosticUtils::MakeFormatOptions([](const Audio::FChannelTypeFamily& Format)
 	{
-		if (const Audio::FDiscreteChannelTypeFamily* Discrete = Format->Cast<Audio::FDiscreteChannelTypeFamily>())
+		if (Format.Cast<Audio::FDiscreteChannelTypeFamily>() == nullptr)
 		{
-			const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat = Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Discrete->NumChannels());
-			if (MixerFormat.IsValid() && MixerFormat->GetName() == Discrete->GetName())
-			{
-				FormatsOptions.Emplace(Format->GetName(), Format->GetFriendlyName());
-			}
+			return false;
 		}
-	}
-	return FormatsOptions;
+		const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat = Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Format.NumChannels());
+		return MixerFormat.IsValid() && MixerFormat->GetName() == Format.GetName();
+	});
 }
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundGranulatorNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const

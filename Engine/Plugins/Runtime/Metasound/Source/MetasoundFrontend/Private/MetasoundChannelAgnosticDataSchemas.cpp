@@ -194,6 +194,9 @@ namespace Metasound
 		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
 			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, MakeOrderFromSchema(InSchema), bInIsParentsDefault, InSchema.bIsAbstract)
 		{
+#if WITH_EDITORONLY_DATA
+			SetHiddenInEditor(InSchema.bHiddenInEditor);
+#endif // WITH_EDITORONLY_DATA
 			UE_LOGF(LogMetaSound, Verbose, "Discrete: Unique=%ls\tNumChannels=%d\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tOrder=[%ls]\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				Order.Num(),
@@ -213,6 +216,9 @@ namespace Metasound
 		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
 			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, bInIsParentsDefault, InSchema.bIsAbstract)
 		{
+#if WITH_EDITORONLY_DATA
+			SetHiddenInEditor(InSchema.bHiddenInEditor);
+#endif // WITH_EDITORONLY_DATA
 			UE_LOGF(LogMetaSound, Verbose, "Soundfield: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tOrder=%d\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
@@ -231,6 +237,9 @@ namespace Metasound
 		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry, bool bInIsParentsDefault)
 			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), InSchema.FriendlyName, bInIsParentsDefault, InSchema.bIsAbstract)
 		{
+#if WITH_EDITORONLY_DATA
+			SetHiddenInEditor(InSchema.bHiddenInEditor);
+#endif // WITH_EDITORONLY_DATA
 			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),

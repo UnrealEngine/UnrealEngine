@@ -63,6 +63,10 @@ struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDataT
 	// The schema a vertex takes when it is set to this abstract schema. It is a direct child of this schema and can be abstract too.
 	UPROPERTY(EditAnywhere, Category = "CAT", meta = (EditCondition = "bIsAbstract"))
 	FName DefaultConcreteType;
+
+	// For formats that aren't user-facing yet. They stay out of the editor's dropdowns, but graphs that use them still load.
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	bool bHiddenInEditor = false;
 };
 
 USTRUCT()

@@ -3,8 +3,10 @@
 #pragma once
 
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
+#include "UObject/PropertyText.h"
 
 #define UE_API AUDIOCHANNELAGNOSTICCORE_API
 
@@ -41,6 +43,10 @@ namespace Audio
 		 */
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		UE_API static TSharedPtr<const FDiscreteChannelTypeFamily> FindDiscreteFormatFromNumChannels(const int32 InNumChannels);
+
+		// Dropdown options without hidden formats, grouped discrete then soundfield then the rest and sorted by channel count, so like layouts sit together.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API static TArray<FPropertyTextFName> MakeFormatOptions(TFunctionRef<bool(const FChannelTypeFamily&)> InFilter);
 	};
 }
 

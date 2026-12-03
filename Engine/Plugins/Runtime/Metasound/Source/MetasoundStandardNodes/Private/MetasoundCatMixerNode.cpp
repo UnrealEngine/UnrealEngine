@@ -410,6 +410,18 @@ TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatMixin
 	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations =
 		Metasound::Experimental::Test::CreateChooserOptionConfigurations(GET_MEMBER_NAME_CHECKED(FMetaSoundCatMixingNodeConfiguration, CustomMixFormat), Seed);
 
+#if WITH_EDITORONLY_DATA
+	// Hidden formats aren't offered, but saved graphs can still mix in them.
+	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : Audio::GetChannelRegistry().GetAllChannelFormats())
+	{
+		if (Format->IsHiddenInEditor() && !Format->IsAbstract())
+		{
+			Configurations.Add_GetRef(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundCatMixingNodeConfiguration>(Seed))
+				.GetMutable<FMetaSoundCatMixingNodeConfiguration>().CustomMixFormat = Format->GetName();
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	for (const int32 NumInputsToTest : { 1, 3 })
 	{
 		FMetaSoundCatMixingNodeConfiguration& Value = Configurations.Add_GetRef(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundCatMixingNodeConfiguration>(Seed))

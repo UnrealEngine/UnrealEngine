@@ -2,6 +2,7 @@
 
 #include "MetasoundCatCastingNode.h"
 
+#include "Algo/Find.h"
 #include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDataReference.h"
@@ -236,76 +237,37 @@ namespace Metasound::CatCastingPrivate
 
 TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions()
 {
-	TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
-	TArray<FPropertyTextFName> FormatsOptions;
-	Algo::Transform(AllFormats, FormatsOptions, [](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> FPropertyTextFName
-		{ return {.ValueString = i->GetName(), .DisplayName = i->GetFriendlyName() }; });
-	return FormatsOptions;
+	return Audio::FChannelAgnosticUtils::MakeFormatOptions([](const Audio::FChannelTypeFamily&) { return true; });
 }
 
 TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_NoAbstract()
 {
-	TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
-	TArray<FPropertyTextFName> FormatsOptions;
-	Algo::TransformIf(
-		AllFormats,
-		FormatsOptions,
-		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> bool { return !i->IsAbstract(); },
-		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> FPropertyTextFName
-		{ return {.ValueString = i->GetName(), .DisplayName = i->GetFriendlyName() }; });
-	return FormatsOptions;
+	return Audio::FChannelAgnosticUtils::MakeFormatOptions([](const Audio::FChannelTypeFamily& Format) { return !Format.IsAbstract(); });
 }
 
 TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_DiscreteOnly()
 {
 	// All non-abstract discrete formats. Excludes soundfield (Atmos, ambisonics) and composite types.
-	struct FDiscreteChecker : public Audio::IChannelTypeVisitor
+	return Audio::FChannelAgnosticUtils::MakeFormatOptions([](const Audio::FChannelTypeFamily& Format)
 	{
-		bool bIsDiscrete = false;
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		void Visit(const Audio::FDiscreteChannelTypeFamily&) override { bIsDiscrete = true; }
-		void Visit(const Audio::FSoundfieldChannelTypeFamily&) override { bIsDiscrete = false; }
-		void Visit(const Audio::FCompositeChannelTypeFamily&) override { bIsDiscrete = false; }
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-	};
-
-	TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
-	TArray<FPropertyTextFName> FormatsOptions;
-	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : AllFormats)
-	{
-		if (Format->IsAbstract())
-		{
-			continue;
-		}
-		FDiscreteChecker Checker;
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		Format->Accept(Checker);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		if (Checker.bIsDiscrete)
-		{
-			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = Format->GetFriendlyName()});
-		}
-	}
-	return FormatsOptions;
+		return !Format.IsAbstract() && Format.Cast<Audio::FDiscreteChannelTypeFamily>() != nullptr;
+	});
 }
 
 TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_AudioMixerOnly()
 {
 	// Only the standard AudioMixer formats: Mono 1.0, Stereo 2.0, Quad 4.0, 5.1, 7.1.
 	// These are the exact formats AudioMixer supports for buffer allocation and interleaving.
-	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	static constexpr int32 MixerChannelCounts[] = { 1, 2, 4, 6, 8 };
-	TArray<FPropertyTextFName> FormatsOptions;
-	for (int32 NumCh : MixerChannelCounts)
+	return Audio::FChannelAgnosticUtils::MakeFormatOptions([](const Audio::FChannelTypeFamily& Format)
 	{
-		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> Format =
-			Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumCh))
+		static constexpr int32 MixerChannelCounts[] = { 1, 2, 4, 6, 8 };
+		if (!Algo::Find(MixerChannelCounts, Format.NumChannels()))
 		{
-			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = Format->GetFriendlyName()});
+			return false;
 		}
-	}
-	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-	return FormatsOptions;
+		const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> MixerFormat = Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(Format.NumChannels());
+		return MixerFormat.IsValid() && MixerFormat->GetName() == Format.GetName();
+	});
 }
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatCastingNodeConfiguration::OverrideDefaultInterface(
@@ -372,8 +334,21 @@ TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatCasti
 {
 	// ToType reshapes the output interface, and every cast target the editor offers should produce a
 	// buildable node.
-	return Metasound::Experimental::Test::CreateChooserOptionConfigurations<FMetaSoundCatCastingNodeConfiguration>(
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations = Metasound::Experimental::Test::CreateChooserOptionConfigurations<FMetaSoundCatCastingNodeConfiguration>(
 		GET_MEMBER_NAME_CHECKED(FMetaSoundCatCastingNodeConfiguration, ToType));
+
+#if WITH_EDITORONLY_DATA
+	// Hidden formats aren't offered, but saved graphs can still cast to them.
+	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : Audio::GetChannelRegistry().GetAllChannelFormats())
+	{
+		if (Format->IsHiddenInEditor() && !Format->IsAbstract())
+		{
+			Configurations.Add_GetRef(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundCatCastingNodeConfiguration>())
+				.GetMutable<FMetaSoundCatCastingNodeConfiguration>().ToType = Format->GetName();
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+	return Configurations;
 }
 #endif // WITH_DEV_AUTOMATION_TESTS
 

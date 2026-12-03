@@ -100,6 +100,12 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FChannelTypeFamily* GetDefaultChild() const { return DefaultChild; }
 
+#if WITH_EDITORONLY_DATA
+		// Left out of the editor's format dropdowns.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		bool IsHiddenInEditor() const { return bIsHiddenInEditor; }
+#endif // WITH_EDITORONLY_DATA
+
 		/**
 		 * If this type is its parent's default child, clear the parent's DefaultChild back-pointer
 		 * (so the parent can accept a new default child later). Called by the registry when this
@@ -182,10 +188,21 @@ namespace Audio
 		{
 			NumChannelsPrivate = InNumChannels;
 		}
+
+#if WITH_EDITORONLY_DATA
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		void SetHiddenInEditor(const bool bInIsHiddenInEditor)
+		{
+			bIsHiddenInEditor = bInIsHiddenInEditor;
+		}
+#endif // WITH_EDITORONLY_DATA
 		
 	private:
 		bool bIsAbstract = false;
 		bool bIsParentsDefault = false;
+#if WITH_EDITORONLY_DATA
+		bool bIsHiddenInEditor = false;
+#endif // WITH_EDITORONLY_DATA
 		const FChannelTypeFamily* DefaultChild = nullptr;
 		int32 NumChannelsPrivate = 0;
 		FName FamilyType; 

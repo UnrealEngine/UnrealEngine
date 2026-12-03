@@ -3,6 +3,7 @@
 #include "MetasoundCatPointSourceNode.h"
 
 #include "ChannelAgnostic/AmbisonicDecode.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/SphericalHarmonicCalculator.h"
 #include "DSP/Vbap.h"
@@ -382,16 +383,11 @@ TArray<FPropertyTextFName> UMetasoundCatPointSourceOptionsHelper::GetPointSource
 {
 	using namespace Audio;
 
-	TArray<FPropertyTextFName> Options;
-	for (const TSharedRef<const FChannelTypeFamily>& Format : GetChannelRegistry().GetAllChannelFormats())
+	return FChannelAgnosticUtils::MakeFormatOptions([](const FChannelTypeFamily& Format)
 	{
-		const bool bIsPlaceable = Format->Cast<FDiscreteChannelTypeFamily>() || Format->Cast<FSoundfieldChannelTypeFamily>();
-		if (bIsPlaceable && !Format->IsAbstract())
-		{
-			Options.Emplace(Format->GetName(), Format->GetFriendlyName());
-		}
-	}
-	return Options;
+		const bool bIsPlaceable = Format.Cast<FDiscreteChannelTypeFamily>() || Format.Cast<FSoundfieldChannelTypeFamily>();
+		return bIsPlaceable && !Format.IsAbstract();
+	});
 }
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatPointSourceNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const

@@ -124,4 +124,92 @@ namespace Audio
 		return GetChannelRegistry().FindDiscreteChannelFromBitMask(*Mask);
 	}
 
+	namespace ChannelAgnosticTypeUtilsPrivate
+	{
+		enum class EFormatGroup : uint8
+		{
+			Discrete,
+			Soundfield,
+			// Composites, and the registry's root.
+			Other
+		};
+
+		// A visitor rather than casts, so a new family won't compile until it picks a group.
+		struct FFormatGroupVisitor final : IChannelTypeVisitor
+		{
+			EFormatGroup Group = EFormatGroup::Other;
+
+			virtual void Visit(const FDiscreteChannelTypeFamily&) override
+			{
+				Group = EFormatGroup::Discrete;
+			}
+
+			virtual void Visit(const FSoundfieldChannelTypeFamily&) override
+			{
+				Group = EFormatGroup::Soundfield;
+			}
+
+			virtual void Visit(const FCompositeChannelTypeFamily&) override
+			{
+				Group = EFormatGroup::Other;
+			}
+		};
+
+		static EFormatGroup GetFormatGroup(const FChannelTypeFamily& InFormat)
+		{
+			FFormatGroupVisitor Visitor;
+			// The root is a plain FChannelTypeFamily, which has no visitor case.
+			if (InFormat.GetParent() != nullptr)
+			{
+				InFormat.Accept(Visitor);
+			}
+			return Visitor.Group;
+		}
+	}
+
+	TArray<FPropertyTextFName> FChannelAgnosticUtils::MakeFormatOptions(TFunctionRef<bool(const FChannelTypeFamily&)> InFilter)
+	{
+		using namespace ChannelAgnosticTypeUtilsPrivate;
+
+		TArray<TSharedRef<const FChannelTypeFamily>> Formats = GetChannelRegistry().GetAllChannelFormats();
+		Formats.RemoveAll([&InFilter](const TSharedRef<const FChannelTypeFamily>& Format)
+		{
+#if WITH_EDITORONLY_DATA
+			if (Format->IsHiddenInEditor())
+			{
+				return true;
+			}
+#endif // WITH_EDITORONLY_DATA
+			return !InFilter(*Format);
+		});
+
+		Formats.Sort([](const TSharedRef<const FChannelTypeFamily>& A, const TSharedRef<const FChannelTypeFamily>& B)
+		{
+			const EFormatGroup GroupA = GetFormatGroup(*A);
+			const EFormatGroup GroupB = GetFormatGroup(*B);
+			if (GroupA != GroupB)
+			{
+				return GroupA < GroupB;
+			}
+			if (A->NumChannels() != B->NumChannels())
+			{
+				return A->NumChannels() < B->NumChannels();
+			}
+			return A->GetName().LexicalLess(B->GetName());
+		});
+
+		TArray<FPropertyTextFName> Options;
+		Options.Reserve(Formats.Num());
+		for (const TSharedRef<const FChannelTypeFamily>& Format : Formats)
+		{
+			// The count lives in the label rather than the schema, so type names stay as saved assets know them. Abstract formats stand
+			// for several counts, and a composite's count is a placeholder.
+			const FText DisplayName = !Format->IsAbstract() && Format->NumChannels() > 0 && GetFormatGroup(*Format) != EFormatGroup::Other
+				? FText::Format(NSLOCTEXT("ChannelAgnosticTypeUtils", "FormatOptionWithChannelCount", "{0} ({1})"), Format->GetFriendlyName(), FText::AsNumber(Format->NumChannels()))
+				: Format->GetFriendlyName();
+			Options.Add({ .ValueString = Format->GetName(), .DisplayName = DisplayName });
+		}
+		return Options;
+	}
+
 }

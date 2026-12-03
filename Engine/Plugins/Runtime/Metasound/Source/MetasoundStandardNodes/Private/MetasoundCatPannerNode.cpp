@@ -2,6 +2,7 @@
 
 #include "MetasoundCatPannerNode.h"
 
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/FloatArrayMath.h"
 #include "MetasoundChannelAgnosticType.h"
@@ -333,19 +334,11 @@ namespace Metasound
 TArray<FPropertyTextFName> UMetasoundCatAzimuthalChannelOptionsHelper::GetAzimuthalChannelOptions()
 {
 	using namespace Audio;
-	TArray<TSharedRef<const FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
-	TArray<FPropertyTextFName> FormatsOptions;
-	for (TSharedRef Format : AllFormats)
+	return FChannelAgnosticUtils::MakeFormatOptions([](const FChannelTypeFamily& Format)
 	{
-		if (const FDiscreteChannelTypeFamily* Discrete = Format->Cast<FDiscreteChannelTypeFamily>())
-		{
-			if (Discrete->GetPanner() != nullptr) // If there's a panner defined, we can use it.
-			{
-				FormatsOptions.Emplace(Format->GetName(), Format->GetFriendlyName());
-			}
-		}
-	}
-	return FormatsOptions;
+		const FDiscreteChannelTypeFamily* Discrete = Format.Cast<FDiscreteChannelTypeFamily>();
+		return Discrete != nullptr && Discrete->GetPanner() != nullptr;
+	});
 }
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatPannerNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
