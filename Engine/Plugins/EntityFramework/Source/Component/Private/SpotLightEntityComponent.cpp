@@ -91,7 +91,7 @@ namespace verse
 
 	void spot_light_component::UpdateIntensity()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Radiance, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetIntensity(static_cast<float>(_Intensity.Get()));
 		});
@@ -117,7 +117,7 @@ namespace verse
 
 	void spot_light_component::UpdateAttenuationRadius()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Influence, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
 		});
@@ -143,7 +143,7 @@ namespace verse
 
 	void spot_light_component::UpdateSourceRadius()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetSourceRadius(static_cast<float>(_SourceRadius.Get()));
 		});
@@ -170,7 +170,7 @@ namespace verse
 
 	void spot_light_component::UpdateInnerConeAngleDegrees()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetInnerConeAngle(static_cast<float>(_InnerConeAngleDegrees.Get()));
 		});
@@ -197,7 +197,7 @@ namespace verse
 
 	void spot_light_component::UpdateOuterConeAngleDegrees()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetOuterConeAngle(static_cast<float>(_OuterConeAngleDegrees.Get()));
 		});
@@ -205,7 +205,7 @@ namespace verse
 
 	void spot_light_component::UpdateFalloff()
 	{
-		PushLightChange<USpotLightComponent>([this](TNotNull<USpotLightComponent*> SpotLight)
+		PushLightChange<USpotLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<USpotLightComponent*> SpotLight)
 		{
 			SpotLight->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
 			SpotLight->SetLightFalloffExponent(static_cast<float>(LightFalloffExponent.Get()));

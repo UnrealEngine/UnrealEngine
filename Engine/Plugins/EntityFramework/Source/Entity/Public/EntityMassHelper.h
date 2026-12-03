@@ -10,6 +10,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API ENTITY_API
 
@@ -121,6 +122,39 @@ namespace UE::SceneGraphAPI::Mass
 	 */
 	UE_API void ModifyFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> FragmentType, TFunction<void(FStructView)> Mutation);
 
+	/** Passed as a SignalOnChange to raise no signal. */
+	inline constexpr EName NoSignalOnChange = NAME_None;
+
+	/** Passed as bOutChanged by a caller that does not read whether the value changed. */
+	inline constexpr bool* IgnoreChangedResult = nullptr;
+
+	/** One value handed to SetFragmentsIfChanged. */
+	struct FFragmentPublication
+	{
+		/** The value to write, read during the call only. */
+		FConstStructView Fragment;
+
+		/** Raised when the write changed the entity's value, NoSignalOnChange to raise nothing. */
+		FName SignalOnChange;
+	};
+
+	/**
+	 * Writes each given value over the entity's fragment of the same type when the two differ, and raises the signal given with it.
+	 * The comparison runs where the write runs, against the value Mass holds at that point, so the caller keeps no copy of what it last published:
+	 * the value staged for the creation before the Mass entity is built, the live fragment once it is,
+	 * and the live fragment at the next command flush while Mass is processing, after the bridge mutations queued ahead of this one.
+	 * A fragment the entity does not carry is left out: nothing is added and nothing is raised.
+	 * A write queued behind a removal therefore does not bring the fragment back.
+	 * One call raises a given signal once at most, however many of its values changed.
+	 * A signal raised before the Mass entity is built is delivered with its initialization signals.
+	 * The values are compared with UScriptStruct::CompareScriptStruct, which is native for a type declaring WithIdenticalViaEquality.
+	 * The call is dropped, values and signals alike, when the entity has no Mass state or its creation was consumed:
+	 * the root entity, a destroyed Mass entity before the re-add, or a synchronous build in flight higher up the call stack.
+	 * Signal() still queues during such a build.
+	 * A value whose type does not derive from FMassFragment asserts.
+	 */
+	UE_API void SetFragmentsIfChanged(TNotNull<verse::entity*> Entity, TConstArrayView<FFragmentPublication> Publications);
+
 	/**
 	 * Adds a const shared fragment directly to the Mass entity if already created, or queues the instance into the pending composition when the entity is not yet created.
 	 * While Mass is processing the mutation is deferred and the call optimistically returns true (the flush-time result is only logged) - do not branch on the return value.
@@ -133,13 +167,16 @@ namespace UE::SceneGraphAPI::Mass
 	 * Same-value tolerant: an identical swap is absorbed (skipped live, no-op at flush when deferred), so callers need not compare first.
 	 * While Mass is processing the mutation is deferred and the call returns true without waiting for it:
 	 * the swap cannot fail at flush time, since the deferred command interns the value right before swapping.
-	 * bOutChanged, when given, reports whether the value differed from the live one: false on a failed call or an absorbed
-	 * same-value swap, true on the deferred and pending paths, which cannot compare against a settled value.
+	 * bOutChanged, when given, reports whether the value differed: false on a failed call or an absorbed same-value swap,
+	 * and always true on the deferred path, which cannot compare at call time against the value the flush will find.
+	 * A caller that signals a change passes SignalOnChange instead of branching on bOutChanged:
+	 * the signal is raised where the swap runs, at the flush on the deferred path, and only when the swap replaced or added a value.
+	 * A signal raised before the Mass entity is built is delivered with its initialization signals.
 	 * Notification applies to a live replacement only (see FMassEntityManager::SwapConstSharedFragmentForEntity);
 	 * a value pending the entity creation lands with the creation.
 	 */
-	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged = nullptr
-		, EMassSharedFragmentSwapNotification Notification = EMassSharedFragmentSwapNotification::NotifyObservers);
+	UE_API bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity, FInstancedStruct&& DesiredSharedFragment, bool* bOutChanged = IgnoreChangedResult
+		, EMassSharedFragmentSwapNotification Notification = EMassSharedFragmentSwapNotification::NotifyObservers, FName SignalOnChange = NoSignalOnChange);
 
 	/**
 	 * Removes the const shared fragment of the given type from the Mass entity if already created,

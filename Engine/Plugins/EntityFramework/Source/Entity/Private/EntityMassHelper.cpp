@@ -851,6 +851,133 @@ void ModifyFragment(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruc
 	}
 }
 
+// Writes each value over the fragment Current holds for its type when the two differ, and collects the signal given with it.
+// TFindCurrent takes a fragment type and returns the FStructView of the value held for it, invalid when there is none.
+template <typename TFindCurrent>
+static void WriteChangedFragments(const TConstArrayView<FFragmentPublication> Publications, TFindCurrent&& FindCurrent, TArray<FName, TInlineAllocator<4>>& OutSignals)
+{
+	for (const FFragmentPublication& Publication : Publications)
+	{
+		const UScriptStruct* FragmentType = Publication.Fragment.GetScriptStruct();
+		const FStructView Current = FindCurrent(FragmentType);
+		if (!Current.IsValid() || FragmentType->CompareScriptStruct(Current.GetMemory(), Publication.Fragment.GetMemory(), PPF_None))
+		{
+			continue;
+		}
+
+		FragmentType->CopyScriptStruct(Current.GetMemory(), Publication.Fragment.GetMemory());
+		if (!Publication.SignalOnChange.IsNone())
+		{
+			OutSignals.AddUnique(Publication.SignalOnChange);
+		}
+	}
+}
+
+// The live half of SetFragmentsIfChanged, run synchronously or from its deferred command.
+static void WriteChangedLiveFragments(FMassEntityManager& Manager
+	, const FMassEntityHandle EntityHandle
+	, const TConstArrayView<FFragmentPublication> Publications
+	, UMassSignalSubsystem* SignalSubsystem)
+{
+	TArray<FName, TInlineAllocator<4>> Signals;
+	WriteChangedFragments(Publications
+		, [&Manager, EntityHandle](const UScriptStruct* FragmentType) { return Manager.GetFragmentDataStruct(EntityHandle, FragmentType); }
+		, Signals);
+
+	if (SignalSubsystem != nullptr)
+	{
+		for (const FName SignalName : Signals)
+		{
+			SignalSubsystem->SignalEntity(SignalName, EntityHandle);
+		}
+	}
+}
+
+void SetFragmentsIfChanged(TNotNull<verse::entity*> Entity, TConstArrayView<FFragmentPublication> Publications)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::SetFragmentsIfChanged);
+
+	for (const FFragmentPublication& Publication : Publications)
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(Publication.Fragment.GetScriptStruct())
+			, TEXT("%hs takes per-entity fragments: '%s' does not derive from FMassFragment"), __FUNCTION__, *GetNameSafe(Publication.Fragment.GetScriptStruct()));
+	}
+
+	// No state means no contribution was ever made, so the entity carries none of the fragments.
+	FEntityMassState* StatePtr = GetState(Entity);
+	if (StatePtr == nullptr || Publications.IsEmpty())
+	{
+		return;
+	}
+	FEntityMassState& State = *StatePtr;
+
+	// MassEntity already created
+	if (State.IsLive())
+	{
+		const UWorld* World = Entity->GetWorld();
+		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World))
+		{
+			UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(World);
+			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+			{
+				// The command runs at the next flush, past the lifetime of the caller's values, so the payload owns them.
+				// The live fragments lag the writes already queued in this window, so the comparison waits for the flush as well.
+				TArray<FInstancedStruct> Values;
+				TArray<FName, TInlineAllocator<4>> SignalNames;
+				Values.Reserve(Publications.Num());
+				SignalNames.Reserve(Publications.Num());
+				for (const FFragmentPublication& Publication : Publications)
+				{
+					Values.Emplace(Publication.Fragment);
+					SignalNames.Add(Publication.SignalOnChange);
+				}
+
+				PushLiveMutationCommand(EntityManager, State.EntityHandle
+					, [Values = MoveTemp(Values), SignalNames = MoveTemp(SignalNames), WeakSignalSubsystem = TWeakObjectPtr<UMassSignalSubsystem>(SignalSubsystem)]
+						(FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					{
+						TArray<FFragmentPublication, TInlineAllocator<4>> QueuedPublications;
+						QueuedPublications.Reserve(Values.Num());
+						for (int32 Index = 0; Index < Values.Num(); ++Index)
+						{
+							QueuedPublications.Add({ FConstStructView(Values[Index]), SignalNames[Index] });
+						}
+						WriteChangedLiveFragments(Manager, EntityHandle, QueuedPublications, WeakSignalSubsystem.Get());
+					});
+			}
+			else
+			{
+				WriteChangedLiveFragments(EntityManager, State.EntityHandle, Publications, SignalSubsystem);
+			}
+		}
+	}
+	// Entity not created yet so we compare against the staged values
+	else if (State.IsAccumulating())
+	{
+		TArray<FName, TInlineAllocator<4>> Signals;
+		WriteChangedFragments(Publications
+			, [&State](const UScriptStruct* FragmentType)
+			{
+				FInstancedStruct* PendingValue = State.InitialFragmentValues.FindByPredicate(FStructTypeEqualOperator(FragmentType));
+				return PendingValue != nullptr ? FStructView(FragmentType, PendingValue->GetMutableMemory()) : FStructView();
+			}
+			, Signals);
+
+		// The build delivers them once the initial values are applied, as it does the signals Signal() queues.
+		for (const FName SignalName : Signals)
+		{
+			State.InitializationSignals.AddUnique(SignalName);
+		}
+	}
+	else
+	{
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose
+			, "%hs: ignoring the call - the aggregator is consumed (see ECreationState::Consumed for the possible causes)"
+			, __FUNCTION__);
+	}
+}
+
 void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::RemoveElements);
@@ -936,7 +1063,8 @@ static bool MatchesLiveConstSharedFragment(const FMassEntityManager& EntityManag
 bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 	, FInstancedStruct&& DesiredSharedFragment
 	, bool* bOutChanged
-	, const EMassSharedFragmentSwapNotification Notification)
+	, const EMassSharedFragmentSwapNotification Notification
+	, const FName SignalOnChange)
 {
 	checkf(DesiredSharedFragment.IsValid(), TEXT("%hs expects a valid fragment"), __FUNCTION__);
 
@@ -959,6 +1087,7 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
 			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+			UMassSignalSubsystem* SignalSubsystem = SignalOnChange.IsNone() ? nullptr : UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld());
 			if (bOutChanged)
 			{
 				*bOutChanged = true;
@@ -969,7 +1098,8 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 				// No same-value skip at call time - the live value is stale against commands already queued in this window.
 				const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
 				PushLiveMutationCommand(EntityManager, State.EntityHandle
-					, [Fragment = MoveTemp(DesiredSharedFragment), Notification](FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
+					, [Fragment = MoveTemp(DesiredSharedFragment), Notification, SignalOnChange, WeakSignalSubsystem = TWeakObjectPtr<UMassSignalSubsystem>(SignalSubsystem)]
+						(FMassEntityManager& Manager, const FMassEntityHandle EntityHandle)
 					{
 						// Two changes queued in one window can produce identical values, making this swap a no-op by execution time - absorb it.
 						if (MatchesLiveConstSharedFragment(Manager, EntityHandle, Fragment))
@@ -980,6 +1110,11 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 						Manager.SwapConstSharedFragmentForEntity(EntityHandle
 							, Manager.GetOrCreateConstSharedFragment(*Fragment.GetScriptStruct(), Fragment.GetMemory())
 							, Notification);
+
+						if (UMassSignalSubsystem* Subsystem = WeakSignalSubsystem.Get())
+						{
+							Subsystem->SignalEntity(SignalOnChange, EntityHandle);
+						}
 					});
 
 				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Queued swap of const shared fragment '%ls' for '%ls' [%ls]"
@@ -1003,7 +1138,9 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 				return true;
 			}
 
-			const bool bResult = EntityManager.SwapConstSharedFragmentForEntity(State.EntityHandle
+			// Copied first: the swap broadcasts observers that can reenter SceneGraph teardown, freeing or replacing the state.
+			const FMassEntityHandle EntityHandle = State.EntityHandle;
+			const bool bResult = EntityManager.SwapConstSharedFragmentForEntity(EntityHandle
 				, EntityManager.GetOrCreateConstSharedFragment(*DesiredSharedFragment.GetScriptStruct(), DesiredSharedFragment.GetMemory())
 				, Notification);
 
@@ -1011,11 +1148,15 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 				, bResult ? TEXT("Swapped") : TEXT("Failed to swap")
 				, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
 				, *GetPathNameSafe(Entity)
-				, *LexToString(State.EntityHandle));
+				, *LexToString(EntityHandle));
 
 			if (bOutChanged)
 			{
 				*bOutChanged = bResult;
+			}
+			if (bResult && SignalSubsystem != nullptr)
+			{
+				SignalSubsystem->SignalEntity(SignalOnChange, EntityHandle);
 			}
 			return bResult;
 		}
@@ -1023,25 +1164,47 @@ bool SwapConstFragmentToShare(TNotNull<verse::entity*> Entity
 	// Entity not created yet so we queue the fragment to add it when the entity is added to the scene
 	else if (State.IsAccumulating())
 	{
-		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Replaced initial const shared fragment '%ls' for '%ls'"
-			, *GetNameSafe(DesiredSharedFragment.GetScriptStruct())
-			, *GetPathNameSafe(Entity));
+		const UScriptStruct* FragmentType = DesiredSharedFragment.GetScriptStruct();
 
-		FInstancedStruct* ExistingFragment = State.ConstFragmentsToShare.FindByPredicate([&DesiredSharedFragment](const FInstancedStruct& Fragment)
-			{
-				return Fragment.GetScriptStruct() == DesiredSharedFragment.GetScriptStruct();
-			});
-		if (ExistingFragment != nullptr)
+		// The value the creation would use: the staged one, else the one an earlier interning pass or a previous incarnation's build left interned.
+		// AddConstFragmentToShare appends without replacing and the interning pass lets the last entry of a type win, so the last one is matched.
+		const int32 StagedIndex = State.ConstFragmentsToShare.FindLastByPredicate(FStructTypeEqualOperator(FragmentType));
+		FInstancedStruct* StagedFragment = StagedIndex != INDEX_NONE ? &State.ConstFragmentsToShare[StagedIndex] : nullptr;
+		const uint8* PendingMemory = nullptr;
+		if (StagedFragment != nullptr)
 		{
-			*ExistingFragment = MoveTemp(DesiredSharedFragment);
+			PendingMemory = StagedFragment->GetMemory();
 		}
-		else
+		else if (const FConstSharedStruct* Interned = State.ConstSharedFragmentValues.GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(FragmentType)))
 		{
-			State.ConstFragmentsToShare.Add(MoveTemp(DesiredSharedFragment));
+			PendingMemory = Interned->GetMemory();
+		}
+
+		const bool bChanged = PendingMemory == nullptr || !FragmentType->CompareScriptStruct(PendingMemory, DesiredSharedFragment.GetMemory(), PPF_None);
+		if (bChanged)
+		{
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Replaced initial const shared fragment '%ls' for '%ls'"
+				, *GetNameSafe(FragmentType)
+				, *GetPathNameSafe(Entity));
+
+			if (StagedFragment != nullptr)
+			{
+				*StagedFragment = MoveTemp(DesiredSharedFragment);
+			}
+			else
+			{
+				State.ConstFragmentsToShare.Add(MoveTemp(DesiredSharedFragment));
+			}
+
+			// The build delivers it once the entity is initialized, as it does the signals Signal() queues.
+			if (!SignalOnChange.IsNone())
+			{
+				State.InitializationSignals.AddUnique(SignalOnChange);
+			}
 		}
 		if (bOutChanged)
 		{
-			*bOutChanged = true;
+			*bOutChanged = bChanged;
 		}
 		return true;
 	}
@@ -1189,18 +1352,14 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 	// Entity not created yet so we remove the fragment if it was queued
 	else if (State.IsAccumulating())
 	{
-		const int32 Index = State.ConstFragmentsToShare.IndexOfByPredicate([FragmentType](const FInstancedStruct& InstancedStruct)
-		{
-			return InstancedStruct.GetScriptStruct() == FragmentType;
-		});
-
-		if (Index != INDEX_NONE)
+		// Every staged entry of the type goes, and the others keep their order.
+		// The build keeps the last entry of a type.
+		const bool bRemovedStaged = State.ConstFragmentsToShare.RemoveAll(FStructTypeEqualOperator(FragmentType)) > 0;
+		if (bRemovedStaged)
 		{
 			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed initialization const shared fragment '%ls' from '%ls'"
 				, *GetNameSafe(FragmentType)
 				, *GetPathNameSafe(Entity));
-
-			State.ConstFragmentsToShare.RemoveAtSwap(Index);
 		}
 
 		// Also strip an already-interned instance (interned by an earlier flush pass or kept from a previous incarnation's build), or the upcoming build re-adds the removed fragment.
@@ -1215,7 +1374,7 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 			State.ConstSharedFragmentValues.Remove(FragmentTypeBitSet);
 			bRemovedInterned = true;
 		}
-		return Index != INDEX_NONE || bRemovedInterned;
+		return bRemovedStaged || bRemovedInterned;
 	}
 	else
 	{

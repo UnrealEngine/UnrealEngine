@@ -58,7 +58,7 @@ namespace verse
 
 	void rect_light_component::UpdateIntensity()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Radiance, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetIntensity(static_cast<float>(_Intensity.Get()));
 		});
@@ -84,7 +84,7 @@ namespace verse
 
 	void rect_light_component::UpdateAttenuationRadius()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Influence, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
 		});
@@ -110,7 +110,7 @@ namespace verse
 
 	void rect_light_component::UpdateSourceWidth()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetSourceWidth(static_cast<float>(_SourceWidth.Get()));
 		});
@@ -136,7 +136,7 @@ namespace verse
 
 	void rect_light_component::UpdateSourceHeight()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetSourceHeight(static_cast<float>(_SourceHeight.Get()));
 		});
@@ -162,7 +162,7 @@ namespace verse
 
 	void rect_light_component::UpdateBarnDoorAngleDegrees()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetBarnDoorAngle(static_cast<float>(_BarnDoorAngleDegrees.Get()));
 		});
@@ -188,7 +188,7 @@ namespace verse
 
 	void rect_light_component::UpdateBarnDoorLength()
 	{
-		PushLightChange<URectLightComponent>([this](TNotNull<URectLightComponent*> RectLight)
+		PushLightChange<URectLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<URectLightComponent*> RectLight)
 		{
 			RectLight->SetBarnDoorLength(static_cast<float>(_BarnDoorLength.Get()));
 		});

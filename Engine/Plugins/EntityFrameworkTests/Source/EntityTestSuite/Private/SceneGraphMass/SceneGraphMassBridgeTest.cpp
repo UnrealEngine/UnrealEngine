@@ -4,22 +4,28 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Assets/AssetTypes.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
+#include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
+#include "Materials/Material.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "MeshEntityComponent.h"
 #include "Misc/ScopeExit.h"
 #include "Physics/MassEnginePhysicsFragments.h"
+#include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassTestTypes.h"
 #include "SceneGraphTestFixtures.h"
 #include "SceneTypes.h"
 #include "Tests/AutomationCommon.h"
 #include "TransformEntityComponent.h"
+#include "UObject/Package.h"
 
 #define TEST_NAME_ROOT "System.Engine.SceneGraph.Mass"
 
@@ -579,6 +585,609 @@ bool FSceneGraphMassPendingDestroyGatingTest::RunTest(const FString& Parameters)
 	UE::SceneGraphAPI::Mass::RemoveTag<FMassRenderISMCandidateTag>(Child);
 	UTEST_FALSE(TEXT("Removals apply again after the destroy cleared the pending-destroy flag")
 		, UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassRenderISMCandidateTag>());
+	return true;
+}
+
+/** Counts the entities one signal is delivered for while in scope. */
+struct FScopedSignalCounter
+{
+	FScopedSignalCounter(UMassSignalSubsystem& InSignalSubsystem, const FName InSignalName)
+		: SignalSubsystem(InSignalSubsystem)
+		, SignalName(InSignalName)
+		, Handle(InSignalSubsystem.GetSignalDelegateByName(InSignalName).AddLambda(
+			[this](FName, const TConstArrayView<FMassEntityHandle> Entities)
+			{
+				Num += Entities.Num();
+			}))
+	{
+	}
+
+	~FScopedSignalCounter()
+	{
+		SignalSubsystem.GetSignalDelegateByName(SignalName).Remove(Handle);
+	}
+
+	UE_NONCOPYABLE(FScopedSignalCounter);
+
+	int32 Num = 0;
+
+private:
+	UMassSignalSubsystem& SignalSubsystem;
+	FName SignalName;
+	FDelegateHandle Handle;
+};
+
+static const FName OnChangeTestSignalName(TEXT("SceneGraphMassOnChangeTestSignal"));
+
+/** Publishes Transform through SetFragmentsIfChanged, raising the test signal on a change. */
+static void PublishTransformIfChanged(const TNotNull<verse::entity*> Entity, const FTransform& Transform)
+{
+	FTransformFragment Fragment;
+	Fragment.SetTransform(Transform);
+	UE::SceneGraphAPI::Mass::SetFragmentsIfChanged(Entity, { { FConstStructView::Make(Fragment), OnChangeTestSignalName } });
+}
+
+/** Whether the entity's live transform fragment holds Transform. */
+static bool HasLiveTransform(const TNotNull<const verse::entity*> Entity, const FTransform& Transform)
+{
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+	const FTransformFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FTransformFragment>() : nullptr;
+	return Fragment != nullptr && Fragment->GetTransform().Equals(Transform);
+}
+
+//-----------------------------------------------------------------------------
+// SetFragmentsIfChanged on a live entity outside Mass processing: the value Mass holds decides, so a same-value write neither writes nor signals.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassFragmentOnChangeSyncTest, TEST_NAME_ROOT ".FragmentOnChange.SyncSkipsSameValue", WorldTestFlags)
+bool FSceneGraphMassFragmentOnChangeSyncTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	verse::entity* Child = Fixture.CreateLiveChild(*this);
+	if (!Child)
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, OnChangeTestSignalName);
+
+	PublishTransformIfChanged(Child, Fixture.InitialTransform);
+	UTEST_EQUAL(TEXT("The value the entity already holds raises nothing"), Signals.Num, 0);
+
+	PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+	UTEST_EQUAL(TEXT("A different value raises the signal once"), Signals.Num, 1);
+	UTEST_TRUE(TEXT("A different value is written"), HasLiveTransform(Child, Fixture.UpdatedTransform));
+
+	PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+	UTEST_EQUAL(TEXT("The value just written raises nothing"), Signals.Num, 1);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// SetFragmentsIfChanged while Mass is processing: the write and its comparison wait for the flush,
+// where each queued value is compared against what the writes queued ahead of it left.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassFragmentOnChangeDeferredTest, TEST_NAME_ROOT ".FragmentOnChange.ComparesAtFlushDuringProcessing", WorldTestFlags)
+bool FSceneGraphMassFragmentOnChangeDeferredTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	verse::entity* Child = Fixture.CreateLiveChild(*this);
+	if (!Child)
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, OnChangeTestSignalName);
+
+	// A failed UTEST inside a processing scope returns before its flush.
+	// This one runs before the fixture tears the world down.
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+		PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+		UTEST_EQUAL(TEXT("Nothing is raised before the flush"), Signals.Num, 0);
+		UTEST_TRUE(TEXT("Nothing is written before the flush"), HasLiveTransform(Child, Fixture.InitialTransform));
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_TRUE(TEXT("The queued value is written at the flush"), HasLiveTransform(Child, Fixture.UpdatedTransform));
+	UTEST_EQUAL(TEXT("The second write of one window finds the value of the first and raises nothing"), Signals.Num, 1);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("A queued write of the value the entity holds raises nothing"), Signals.Num, 1);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		PublishTransformIfChanged(Child, Fixture.InitialTransform);
+		PublishTransformIfChanged(Child, Fixture.UpdatedTransform);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("Two queued writes that each change the value each raise the signal"), Signals.Num, 3);
+	UTEST_TRUE(TEXT("The last queued value is the one left"), HasLiveTransform(Child, Fixture.UpdatedTransform));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// SetFragmentsIfChanged before the Mass entity is built: the value staged for the creation decides, and the build delivers the signal.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassFragmentOnChangePendingTest, TEST_NAME_ROOT ".FragmentOnChange.PendingComparesStagedValue", WorldTestFlags)
+bool FSceneGraphMassFragmentOnChangePendingTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, OnChangeTestSignalName);
+
+	verse::entity* UnchangedChild = Fixture.CreateContributingChild(*this);
+	if (!UnchangedChild)
+	{
+		return false;
+	}
+	PublishTransformIfChanged(UnchangedChild, Fixture.InitialTransform);
+	UTEST_TRUE(TEXT("Adding the unchanged child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ UnchangedChild }));
+	UTEST_TRUE(TEXT("The unchanged child is built with its staged value"), HasLiveTransform(UnchangedChild, Fixture.InitialTransform));
+	UTEST_EQUAL(TEXT("The staged value raises nothing at the build"), Signals.Num, 0);
+
+	verse::entity* ChangedChild = Fixture.CreateContributingChild(*this);
+	if (!ChangedChild)
+	{
+		return false;
+	}
+	PublishTransformIfChanged(ChangedChild, Fixture.UpdatedTransform);
+	PublishTransformIfChanged(ChangedChild, Fixture.UpdatedTransform);
+	UTEST_EQUAL(TEXT("Nothing is delivered before the build"), Signals.Num, 0);
+	UTEST_TRUE(TEXT("Adding the changed child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ ChangedChild }));
+	UTEST_TRUE(TEXT("The changed child is built with the published value"), HasLiveTransform(ChangedChild, Fixture.UpdatedTransform));
+	UTEST_EQUAL(TEXT("The build delivers the signal of the one write that changed the staged value"), Signals.Num, 1);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// SetFragmentsIfChanged never adds: a fragment the entity does not carry stays absent in every state, and raises nothing.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassFragmentOnChangeAbsentTest, TEST_NAME_ROOT ".FragmentOnChange.AbsentFragmentIsNotAdded", WorldTestFlags)
+bool FSceneGraphMassFragmentOnChangeAbsentTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, OnChangeTestSignalName);
+
+	// A fragment type no test entity carries.
+	FMassCustomPrimitiveDataFragment AbsentFragment;
+	AbsentFragment.Data.Data.Add(1.0f);
+	const auto PublishAbsentFragment = [&AbsentFragment](const TNotNull<verse::entity*> Entity)
+	{
+		UE::SceneGraphAPI::Mass::SetFragmentsIfChanged(Entity, { { FConstStructView::Make(AbsentFragment), OnChangeTestSignalName } });
+	};
+	const auto CarriesAbsentFragment = [](const TNotNull<const verse::entity*> Entity)
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		return View.IsValid() && View.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>() != nullptr;
+	};
+
+	verse::entity* LiveChild = Fixture.CreateLiveChild(*this);
+	if (!LiveChild)
+	{
+		return false;
+	}
+	PublishAbsentFragment(LiveChild);
+	UTEST_FALSE(TEXT("A live entity is not given the fragment"), CarriesAbsentFragment(LiveChild));
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		PublishAbsentFragment(LiveChild);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_FALSE(TEXT("A live entity is not given the fragment at the flush"), CarriesAbsentFragment(LiveChild));
+
+	verse::entity* PendingChild = Fixture.CreateContributingChild(*this);
+	if (!PendingChild)
+	{
+		return false;
+	}
+	PublishAbsentFragment(PendingChild);
+	UTEST_TRUE(TEXT("Adding the pending child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ PendingChild }));
+	UTEST_TRUE(TEXT("The pending child is built"), UE::SceneGraphAPI::Mass::GetEntityView(PendingChild).IsValid());
+	UTEST_FALSE(TEXT("The fragment is not staged for the creation"), CarriesAbsentFragment(PendingChild));
+
+	UTEST_EQUAL(TEXT("A fragment left out raises nothing"), Signals.Num, 0);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// SwapConstFragmentToShare raises SignalOnChange where the swap runs, and only when it replaced or added a value.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassSwapSignalOnChangeTest, TEST_NAME_ROOT ".FragmentOnChange.SwapSignalsOnlyOnChange", WorldTestFlags)
+bool FSceneGraphMassSwapSignalOnChangeTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, OnChangeTestSignalName);
+
+	const auto SwapCollisionType = [](const TNotNull<verse::entity*> Entity, const ECollisionEnabled::Type CollisionType, bool* bOutChanged = nullptr)
+	{
+		FMassPhysicsCollisionSettingsFragment Settings;
+		Settings.CollisionType = CollisionType;
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(Settings), bOutChanged
+			, EMassSharedFragmentSwapNotification::NotifyObservers, OnChangeTestSignalName);
+	};
+
+	verse::entity* LiveChild = Fixture.CreateLiveChild(*this);
+	if (!LiveChild)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	SwapCollisionType(LiveChild, ECollisionEnabled::QueryOnly);
+	UTEST_EQUAL(TEXT("A swap that adds the value raises the signal"), Signals.Num, 1);
+	SwapCollisionType(LiveChild, ECollisionEnabled::QueryOnly);
+	UTEST_EQUAL(TEXT("A same-value swap raises nothing"), Signals.Num, 1);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		SwapCollisionType(LiveChild, ECollisionEnabled::QueryOnly);
+		SwapCollisionType(LiveChild, ECollisionEnabled::QueryAndPhysics);
+		SwapCollisionType(LiveChild, ECollisionEnabled::QueryAndPhysics);
+		UTEST_EQUAL(TEXT("Nothing is raised before the flush"), Signals.Num, 1);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("Of three queued swaps only the one that replaces the value raises the signal"), Signals.Num, 2);
+
+	verse::entity* PendingChild = Fixture.CreateContributingChild(*this);
+	if (!PendingChild)
+	{
+		return false;
+	}
+	bool bChanged = false;
+	SwapCollisionType(PendingChild, ECollisionEnabled::QueryOnly, &bChanged);
+	UTEST_TRUE(TEXT("Staging a value before the build reports a change"), bChanged);
+	SwapCollisionType(PendingChild, ECollisionEnabled::QueryOnly, &bChanged);
+	UTEST_FALSE(TEXT("Staging the staged value again reports no change"), bChanged);
+	UTEST_TRUE(TEXT("Adding the pending child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ PendingChild }));
+	UTEST_EQUAL(TEXT("The build delivers the signal of the one swap that staged a value"), Signals.Num, 3);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A mesh write made while Mass is processing that leaves its fragments as they are raises no MeshVisualPropertyChanged at the flush.
+// The slot is given a second wrapper of the material it already shows, so the component republishes identical fragments.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMeshSameValueWriteTest, TEST_NAME_ROOT ".FragmentOnChange.MeshSameValueWriteDuringProcessingRaisesNothing", WorldTestFlags)
+bool FSceneGraphMassMeshSameValueWriteTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	const auto WrapMaterial = [Material]()
+	{
+		verse::material* Wrapper = NewObject<verse::material>(Material, NAME_None, RF_Transient);
+		Wrapper->SetAssetPath(Material->GetPathName());
+		return Wrapper;
+	};
+	MeshComponent->SetMaterial(WrapMaterial(), 0);
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, UE::Mass::Signals::MeshVisualPropertyChanged);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		MeshComponent->SetMaterial(WrapMaterial(), 0);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("A write that leaves the fragments as they are raises nothing at the flush"), Signals.Num, 0);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		MeshComponent->SetCastShadow(!MeshComponent->GetCastShadow());
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("A write that changes the visualization fragment raises the signal once at the flush"), Signals.Num, 1);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A swap made before the Mass entity is built compares against the staged entry the build keeps, the last one of its type.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassSwapComparesLastStagedTest, TEST_NAME_ROOT ".FragmentOnChange.PendingSwapComparesLastStagedValue", WorldTestFlags)
+bool FSceneGraphMassSwapComparesLastStagedTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	verse::entity* PendingChild = Fixture.CreateContributingChild(*this);
+	if (!PendingChild)
+	{
+		return false;
+	}
+	const auto MakeSettings = [](const ECollisionEnabled::Type CollisionType)
+	{
+		FMassPhysicsCollisionSettingsFragment Settings;
+		Settings.CollisionType = CollisionType;
+		return FInstancedStruct::Make(Settings);
+	};
+
+	// Two staged entries of one type: the build keeps the second.
+	UTEST_TRUE(TEXT("Staging the first value succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryOnly)));
+	UTEST_TRUE(TEXT("Staging the second value succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryAndPhysics)));
+
+	bool bChanged = true;
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryAndPhysics), &bChanged);
+	UTEST_FALSE(TEXT("Swapping in the value the build would keep reports no change"), bChanged);
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryOnly), &bChanged);
+	UTEST_TRUE(TEXT("Swapping in the value of the first staged entry reports a change"), bChanged);
+
+	UTEST_TRUE(TEXT("Adding the pending child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ PendingChild }));
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(PendingChild);
+	UTEST_TRUE(TEXT("The entity is built"), View.IsValid());
+	const FMassPhysicsCollisionSettingsFragment* BuiltSettings = View.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>();
+	UTEST_NOT_NULL(TEXT("The built entity carries the collision settings"), BuiltSettings);
+	UTEST_EQUAL(TEXT("The build uses the swapped value"), BuiltSettings->CollisionType, ECollisionEnabled::QueryOnly);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A removal made before the Mass entity is built drops every staged entry of the type.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassPendingRemovalDropsEveryStagedTest, TEST_NAME_ROOT ".FragmentOnChange.PendingRemovalDropsEveryStagedEntry"
+	, WorldTestFlags)
+bool FSceneGraphMassPendingRemovalDropsEveryStagedTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	verse::entity* PendingChild = Fixture.CreateContributingChild(*this);
+	if (!PendingChild)
+	{
+		return false;
+	}
+	const auto MakeSettings = [](const ECollisionEnabled::Type CollisionType)
+	{
+		FMassPhysicsCollisionSettingsFragment Settings;
+		Settings.CollisionType = CollisionType;
+		return FInstancedStruct::Make(Settings);
+	};
+
+	UTEST_TRUE(TEXT("Staging the first value succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryOnly)));
+	UTEST_TRUE(TEXT("Staging the second value succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(PendingChild, MakeSettings(ECollisionEnabled::QueryAndPhysics)));
+	UE::SceneGraphAPI::Mass::RemoveElements<FMassPhysicsCollisionSettingsFragment>(PendingChild);
+
+	UTEST_TRUE(TEXT("Adding the pending child to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ PendingChild }));
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(PendingChild);
+	UTEST_TRUE(TEXT("The entity is built"), View.IsValid());
+	UTEST_NULL(TEXT("The built entity carries no collision settings"), View.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A custom primitive data flush that leaves the data as Mass holds it raises no MeshVisualPropertyChanged.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataSameValueTest, TEST_NAME_ROOT ".FragmentOnChange.CustomPrimitiveDataFlushSignalsOnlyOnChange"
+	, WorldTestFlags)
+bool FSceneGraphMassCustomPrimitiveDataSameValueTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableCustomPrimitiveData{UE::SceneGraphConfig::MassCustomPrimitiveDataEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, UE::Mass::Signals::MeshVisualPropertyChanged);
+
+	FCustomPrimitiveData* Store = MeshComponent->GetCustomPrimitiveDataForWrite();
+	UTEST_NOT_NULL(TEXT("The mesh component exposes a custom primitive data store"), Store);
+	const auto GetLiveData = [Child]()
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		const FMassCustomPrimitiveDataFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>() : nullptr;
+		return Fragment != nullptr ? Fragment->Data.Data : TArray<float>();
+	};
+
+	Store->Data = { 0.5f };
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+	UTEST_EQUAL(TEXT("The first flush adds the fragment and raises the signal"), Signals.Num, 1);
+	UTEST_EQUAL(TEXT("The first flush delivers the data"), GetLiveData(), TArray<float>({ 0.5f }));
+
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+	UTEST_EQUAL(TEXT("A flush of unchanged data raises nothing"), Signals.Num, 1);
+
+	Store->Data = { 0.75f };
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+	UTEST_EQUAL(TEXT("A flush of changed data raises the signal"), Signals.Num, 2);
+	UTEST_EQUAL(TEXT("The changed data lands"), GetLiveData(), TArray<float>({ 0.75f }));
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		MeshComponent->FlushCustomPrimitiveDataToScene();
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("A flush of unchanged data made while Mass is processing raises nothing"), Signals.Num, 2);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A custom primitive data flush made while the mesh is out of the world writes nothing.
+// World entry delivers the store.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataFlushOutsideWorldTest, TEST_NAME_ROOT ".FragmentOnChange.CustomPrimitiveDataFlushOutsideWorldWritesNothing"
+	, WorldTestFlags)
+bool FSceneGraphMassCustomPrimitiveDataFlushOutsideWorldTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableCustomPrimitiveData{UE::SceneGraphConfig::MassCustomPrimitiveDataEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	FCustomPrimitiveData* Store = MeshComponent->GetCustomPrimitiveDataForWrite();
+	UTEST_NOT_NULL(TEXT("The mesh component exposes a custom primitive data store"), Store);
+	const auto GetLiveFragment = [Child]()
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		return View.IsValid() ? View.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>() : nullptr;
+	};
+
+	// A disabled mesh leaves the world and keeps its Mass entity.
+	MeshComponent->Disable();
+	UTEST_TRUE(TEXT("The disabled mesh keeps its Mass entity"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+	Store->Data = { 0.5f };
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+	UTEST_NULL(TEXT("A flush made out of the world adds no fragment"), GetLiveFragment());
+
+	MeshComponent->Enable();
+	const FMassCustomPrimitiveDataFragment* Fragment = GetLiveFragment();
+	UTEST_NOT_NULL(TEXT("World entry delivers the store"), Fragment);
+	UTEST_EQUAL(TEXT("World entry delivers the flushed data"), Fragment->Data.Data, TArray<float>({ 0.5f }));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A render transform override set again to the transform Mass holds raises no RenderTransformChanged.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRenderTransformOverrideSameValueTest, TEST_NAME_ROOT ".FragmentOnChange.RenderTransformOverrideSignalsOnlyOnChange"
+	, WorldTestFlags)
+bool FSceneGraphMassRenderTransformOverrideSameValueTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	FScopedSignalCounter Signals(*SignalSubsystem, UE::Mass::Signals::RenderTransformChanged);
+
+	const FTransform FirstOverride(FVector(100.0, 0.0, 0.0));
+	const FTransform SecondOverride(FVector(0.0, 200.0, 0.0));
+	const auto GetLiveOverride = [Child]()
+	{
+		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+		const FMassMeshRenderTransformOverrideFragment* Fragment = View.IsValid() ? View.GetFragmentDataPtr<FMassMeshRenderTransformOverrideFragment>() : nullptr;
+		return Fragment != nullptr ? Fragment->Transform : FTransform::Identity;
+	};
+
+	MeshComponent->SetRenderTransformOverride(FirstOverride);
+	const int32 NumAfterFirstOverride = Signals.Num;
+	UTEST_TRUE(TEXT("The first override raises the signal"), NumAfterFirstOverride > 0);
+	UTEST_TRUE(TEXT("The first override lands"), GetLiveOverride().Equals(FirstOverride));
+
+	MeshComponent->SetRenderTransformOverride(FirstOverride);
+	UTEST_EQUAL(TEXT("The same override set again raises nothing"), Signals.Num, NumAfterFirstOverride);
+
+	MeshComponent->SetRenderTransformOverride(SecondOverride);
+	UTEST_EQUAL(TEXT("A changed override raises the signal once"), Signals.Num, NumAfterFirstOverride + 1);
+	UTEST_TRUE(TEXT("The changed override lands"), GetLiveOverride().Equals(SecondOverride));
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		MeshComponent->SetRenderTransformOverride(SecondOverride);
+	}
+	Fixture.EntityManager->FlushCommands();
+	UTEST_EQUAL(TEXT("The same override set while Mass is processing raises nothing"), Signals.Num, NumAfterFirstOverride + 1);
 	return true;
 }
 

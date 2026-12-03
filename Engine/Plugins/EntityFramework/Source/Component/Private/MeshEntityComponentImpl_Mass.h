@@ -66,8 +66,15 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 #endif // WITH_EDITOR
 
 private:
-	/** Returns whether the visualization or override-materials fragment differed from the live value; true while the entity is not live. */
-	bool SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component);
+	/**
+	 * Publishes the visualization and override-materials fragments built from the component.
+	 * SignalOnChange is raised for each of the two that changed, where its write runs.
+	 * A write made while Mass is processing runs at the command flush.
+	 * The removal of the override materials is the exception, read off the live entity at the call.
+	 * It is always raised before the Mass entity is built.
+	 * UE::SceneGraphAPI::Mass::NoSignalOnChange raises nothing.
+	 */
+	void SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component, FName SignalOnChange);
 
 	/** Whether a MeshDrawCommandStats category is set, which an ISM group cannot report per entity. */
 	bool HasMeshDrawCommandStatsCategory() const;
@@ -109,6 +116,9 @@ private:
 
 	// Whether the entity carries the override fragment this mesh published.
 	bool bRenderTransformOverridePublished = false;
+
+	// Whether the entity carries the custom primitive data fragment this mesh published.
+	bool bCustomPrimitiveDataPublished = false;
 
 #if MESH_DRAW_COMMAND_STATS
 	/** The category set through SetMeshDrawCommandStatsCategory, staged in every visualization fragment this impl publishes. */

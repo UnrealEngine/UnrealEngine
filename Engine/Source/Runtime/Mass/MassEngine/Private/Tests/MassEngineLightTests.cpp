@@ -19,7 +19,11 @@
 #include "PointLightSceneProxyDesc.h"
 #include "RectLightSceneProxyDesc.h"
 #include "SpotLightSceneProxyDesc.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyPortFlags.h"
+#include "UObject/UnrealType.h"
 
 #define UE_MASS_LIGHT_TEST_ROOT "System.Engine.Mass.MassEngine.Light"
 
@@ -580,6 +584,54 @@ bool FMassEngineLightCreateGateTest::RunTest(const FString& Parameters)
 	NoReach.AttenuationRadius = 0.0f;
 	TestFalse(TEXT("A light with no reach is culled"), FMassLocalLightProxyBuilder::ComputeShouldCreateRenderState(LightFragment, RadianceFragment, NoReach));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassEngineLightFragmentEqualityTest,
+	UE_MASS_LIGHT_TEST_ROOT ".FragmentEquality",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMassEngineLightFragmentEqualityTest::RunTest(const FString& Parameters)
+{
+	// The SceneGraph bridge decides whether a publish changed anything through UScriptStruct::CompareScriptStruct.
+	// CompareScriptStruct runs operator== for these fragments.
+	// A property operator== leaves out is a change no publisher sees, so each property is changed alone and must make two values differ.
+	const UScriptStruct* const ComparedStructs[] = { FMassLightFragment::StaticStruct(), FMassLightRadianceFragment::StaticStruct(), FMassLightInfluenceFragment::StaticStruct() };
+	for (const UScriptStruct* Struct : ComparedStructs)
+	{
+		const UScriptStruct::ICppStructOps* StructOps = Struct->GetCppStructOps();
+		TestTrue(*FString::Printf(TEXT("%s compares through its operator=="), *Struct->GetName()), StructOps != nullptr && StructOps->HasIdentical());
+
+		const FInstancedStruct Default(Struct);
+		TestTrue(*FString::Printf(TEXT("Two default %s are equal"), *Struct->GetName())
+			, Struct->CompareScriptStruct(FInstancedStruct(Struct).GetMemory(), Default.GetMemory(), PPF_None));
+
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			FInstancedStruct Changed(Struct);
+			uint8* ChangedMemory = Changed.GetMutableMemory();
+			if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(*It))
+			{
+				BoolProperty->SetPropertyValue_InContainer(ChangedMemory, !BoolProperty->GetPropertyValue_InContainer(ChangedMemory));
+			}
+			else
+			{
+				// Any value differs from itself with the low bit of its first byte flipped.
+				*It->ContainerPtrToValuePtr<uint8>(ChangedMemory) ^= 1;
+			}
+			TestFalse(*FString::Printf(TEXT("A change of %s::%s alone is seen by CompareScriptStruct"), *Struct->GetName(), *It->GetName())
+				, Struct->CompareScriptStruct(ChangedMemory, Default.GetMemory(), PPF_None));
+		}
+	}
+
+	// The loop reaches the lighting channels through their first bit only.
+	const FMassLightFragment Default;
+	FMassLightFragment Channel1;
+	Channel1.LightingChannels.bChannel1 = !Default.LightingChannels.bChannel1;
+	TestFalse(TEXT("A change of lighting channel 1 alone makes two fragments differ"), Channel1 == Default);
+	FMassLightFragment Channel2;
+	Channel2.LightingChannels.bChannel2 = !Default.LightingChannels.bChannel2;
+	TestFalse(TEXT("A change of lighting channel 2 alone makes two fragments differ"), Channel2 == Default);
 	return true;
 }
 

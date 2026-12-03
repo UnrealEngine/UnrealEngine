@@ -55,7 +55,7 @@ namespace verse
 
 	void sphere_light_component::UpdateIntensity()
 	{
-		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
+		PushLightChange<UPointLightComponent>(ELightFragmentFlags::Radiance, [this](TNotNull<UPointLightComponent*> PointLight)
 		{
 			PointLight->SetIntensity(static_cast<float>(_Intensity.Get()));
 		});
@@ -81,7 +81,7 @@ namespace verse
 
 	void sphere_light_component::UpdateAttenuationRadius()
 	{
-		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
+		PushLightChange<UPointLightComponent>(ELightFragmentFlags::Influence, [this](TNotNull<UPointLightComponent*> PointLight)
 		{
 			PointLight->SetAttenuationRadius(static_cast<float>(_AttenuationRadius.Get().Get(UnsetAttenuationRadius)));
 		});
@@ -107,7 +107,7 @@ namespace verse
 
 	void sphere_light_component::UpdateSourceRadius()
 	{
-		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
+		PushLightChange<UPointLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<UPointLightComponent*> PointLight)
 		{
 			PointLight->SetSourceRadius(static_cast<float>(_SourceRadius.Get()));
 		});
@@ -115,7 +115,7 @@ namespace verse
 
 	void sphere_light_component::UpdateFalloff()
 	{
-		PushLightChange<UPointLightComponent>([this](TNotNull<UPointLightComponent*> PointLight)
+		PushLightChange<UPointLightComponent>(ELightFragmentFlags::Light, [this](TNotNull<UPointLightComponent*> PointLight)
 		{
 			PointLight->SetUseInverseSquaredFalloff(UseInverseSquaredFalloff.Get());
 			PointLight->SetLightFalloffExponent(static_cast<float>(LightFalloffExponent.Get()));

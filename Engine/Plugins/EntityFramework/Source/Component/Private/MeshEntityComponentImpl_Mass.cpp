@@ -63,6 +63,10 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 		return;
 	}
 
+	// World entry publishes both fragments again, so neither flag carries over from an earlier stay.
+	bRenderTransformOverridePublished = false;
+	bCustomPrimitiveDataPublished = false;
+
 	// Publishes everything RemoveFromWorld strips, so a mesh re-entering the world after a Disable renders again.
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Component->GetUEAsset()))
 	{
@@ -71,7 +75,8 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 
 		if (UE::SceneGraph::MeshVisualization::ShouldPublishMassVisualization(*Component))
 		{
-			SetupVisualizationMeshFragment(Entity, Component);
+			// The creation reads the fragments, so there is no change to signal.
+			SetupVisualizationMeshFragment(Entity, Component, UE::SceneGraphAPI::Mass::NoSignalOnChange);
 
 #if WITH_EDITOR
 			SetupEditorVisualizationMeshFragment(Entity);
@@ -89,6 +94,7 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 		FMassCustomPrimitiveDataFragment Fragment;
 		Fragment.Data = Component->GetCustomPrimitiveData();
 		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
+		bCustomPrimitiveDataPublished = true;
 	}
 
 	// The custom primitive data usage signal is a non-empty component store;
@@ -110,8 +116,9 @@ void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 	verse::mesh_component* Component = GetMeshComponentChecked();
 	bAddedToWorld = false;
 
-	// The fragment is stripped below with the other presentation fragments.
+	// The fragments are stripped below with the other presentation fragments.
 	bRenderTransformOverridePublished = false;
+	bCustomPrimitiveDataPublished = false;
 
 	UE::SceneGraphAPI::Mass::RemoveElements(Component->GetEntity(),
 		{ FMassStaticMeshFragment::StaticStruct()
@@ -179,10 +186,12 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 		return;
 	}
 
-	bool bChanged = false;
 	if (UE::SceneGraph::MeshVisualization::ShouldPublishMassVisualization(*Component))
 	{
-		bChanged = SetupVisualizationMeshFragment(Entity, Component);
+		// The signal sends a batched instance down the dirty processor's slow path (teardown and re-key), so a same-value write must not raise it.
+		// The bridge raises it where each fragment's write runs and changed the value.
+		// A write made while Mass is processing only knows that at the flush.
+		SetupVisualizationMeshFragment(Entity, Component, UE::Mass::Signals::MeshVisualPropertyChanged);
 
 #if WITH_EDITOR
 		// The editor hides an invisible mesh through bHiddenInEditor, so that flag follows Visible.
@@ -217,11 +226,7 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	{
 		UE::SceneGraphAPI::Mass::RemoveTag<FMassRenderISMCandidateTag>(Entity);
 	}
-	bChanged |= !View.IsValid() || bWasCandidate != bShouldBeCandidate;
-
-	// The signal sends a batched instance down the dirty processor's slow path (proxy teardown and re-key),
-	// so a same-value write must not raise it.
-	if (bChanged)
+	if (!View.IsValid() || bWasCandidate != bShouldBeCandidate)
 	{
 		UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
 	}
@@ -315,7 +320,8 @@ void FMeshEntityComponentImpl_Mass::AddReferencedObjects(FReferenceCollector& Co
 void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
 {
 	verse::entity* Entity = GetMeshComponentChecked()->GetEntity();
-	if (!Entity || !UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled)
+	// Outside the world AddToWorld delivers the store.
+	if (!Entity || !IsAddedToWorld() || !UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled)
 	{
 		return;
 	}
@@ -337,8 +343,16 @@ void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
 
 	FMassCustomPrimitiveDataFragment Fragment;
 	Fragment.Data = GetMeshComponentChecked()->GetCustomPrimitiveData();
+	if (bCustomPrimitiveDataPublished)
+	{
+		// The entity carries the fragment, so the bridge writes and signals only when the data differs from what Mass holds.
+		UE::SceneGraphAPI::Mass::SetFragmentsIfChanged(Entity, { { FConstStructView::Make(Fragment), UE::Mass::Signals::MeshVisualPropertyChanged } });
+		return;
+	}
+
 	UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
 	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
+	bCustomPrimitiveDataPublished = true;
 }
 
 void FMeshEntityComponentImpl_Mass::OnRenderTransformOverrideChanged()
@@ -359,11 +373,21 @@ void FMeshEntityComponentImpl_Mass::PublishRenderTransformOverride()
 		return;
 	}
 
+	// Before the Mass entity is built the pending fragment is enough: its render state is created from it.
+	const bool bIsEntityBuilt = UE::SceneGraphAPI::Mass::GetEntityView(Entity).IsValid();
+
 	const TOptional<FTransform>& RenderTransformOverride = Component->GetRenderTransformOverride();
 	if (RenderTransformOverride.IsSet())
 	{
 		FMassMeshRenderTransformOverrideFragment Fragment;
 		Fragment.Transform = RenderTransformOverride.GetValue();
+		if (bRenderTransformOverridePublished)
+		{
+			// The entity carries the fragment, so the bridge writes and signals only when the transform differs from what Mass holds.
+			const FName SignalOnChange = bIsEntityBuilt ? FName(UE::Mass::Signals::RenderTransformChanged) : FName(UE::SceneGraphAPI::Mass::NoSignalOnChange);
+			UE::SceneGraphAPI::Mass::SetFragmentsIfChanged(Entity, { { FConstStructView::Make(Fragment), SignalOnChange } });
+			return;
+		}
 		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
 	}
 	else if (bRenderTransformOverridePublished)
@@ -376,8 +400,7 @@ void FMeshEntityComponentImpl_Mass::PublishRenderTransformOverride()
 	}
 
 	bRenderTransformOverridePublished = RenderTransformOverride.IsSet();
-	// Before the Mass entity is built the pending fragment is enough: its render state is created from it.
-	if (UE::SceneGraphAPI::Mass::GetEntityView(Entity).IsValid())
+	if (bIsEntityBuilt)
 	{
 		UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::RenderTransformChanged);
 	}
@@ -485,7 +508,9 @@ bool FMeshEntityComponentImpl_Mass::BuildOverrideMaterialsFragment(TNotNull<cons
 	return bHasExplicitOverrides;
 }
 
-bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component)
+void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(const TNotNull<verse::entity*> Entity
+	, const TNotNull<verse::mesh_component*> Component
+	, const FName SignalOnChange)
 {
 	// Mesh parameters
 	FMassVisualizationMeshFragment MeshFragment;
@@ -516,21 +541,25 @@ bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 
 	// Swap replaces the value in a single archetype/chunk change on a live entity,
 	// covers the pre-creation pending composition through the same call, and absorbs same-value calls internally.
-	bool bMeshFragmentChanged = true;
-	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment), &bMeshFragmentChanged);
+	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment), UE::SceneGraphAPI::Mass::IgnoreChangedResult
+		, EMassSharedFragmentSwapNotification::NotifyObservers, SignalOnChange);
 
-	bool bOverridesChanged = true;
 	if (bHasExplicitOverrides)
 	{
-		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment), &bOverridesChanged);
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment)
+			, UE::SceneGraphAPI::Mass::IgnoreChangedResult, EMassSharedFragmentSwapNotification::NotifyObservers, SignalOnChange);
 	}
 	else
 	{
 		// RemoveConstFragmentToShare cannot report a removal, so the change is read off the live entity beforehand.
-		// That read is authoritative outside a deferred window; inside one the mesh fragment swap above already reported changed.
+		// While Mass is processing that read lags the writes queued in this window.
+		// An override queued there and removed here goes unseen, and its own swap signals it.
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
-		bOverridesChanged = !View.IsValid() || View.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>() != nullptr;
+		const bool bOverridesRemoved = !View.IsValid() || View.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>() != nullptr;
 		UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare<FMassOverrideMaterialsFragment>(Entity);
+		if (bOverridesRemoved && !SignalOnChange.IsNone())
+		{
+			UE::SceneGraphAPI::Mass::Signal(Entity, SignalOnChange);
+		}
 	}
-	return bMeshFragmentChanged || bOverridesChanged;
 }

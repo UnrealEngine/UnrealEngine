@@ -8,10 +8,10 @@
 #include "Engine/Scene.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
 #include "SpatialMath/Vector3.h"
 #include "Templates/Casts.h"
-#include "Templates/UniquePtr.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UpdateConnector.h"
@@ -26,6 +26,7 @@ class ULightComponent;
 class ULightComponentBase;
 class UMaterialInterface;
 class UTextureLightProfile;
+struct FMassEditorSpriteVisualizationFragment;
 struct FMassLightAssetsFragment;
 struct FMassLightFragment;
 struct FMassLightInfluenceFragment;
@@ -42,6 +43,22 @@ enum class ESceneGraphLightType : uint8
 	// Iteration sentinel, never a light.
 	Num,
 };
+
+/** The Mass light fragments a change of the authored state feeds, see verse::light_component::FillLightFragments. */
+enum class ELightFragmentFlags : uint8
+{
+	None = 0,
+	/** FMassLightFragment. */
+	Light = 1 << 0,
+	/** FMassLightRadianceFragment. */
+	Radiance = 1 << 1,
+	/** FMassLightInfluenceFragment. */
+	Influence = 1 << 2,
+	/** FMassLightAssetsFragment. */
+	Assets = 1 << 3,
+	All = Light | Radiance | Influence | Assets,
+};
+ENUM_CLASS_FLAGS(ELightFragmentFlags);
 
 #if WITH_EDITOR
 namespace UE::SceneGraphLights
@@ -214,15 +231,17 @@ protected:
 
 	/**
 	 * Present a change of the authored state.
-	 * The Mass path republishes the light fragments from the current authored values.
+	 * The Mass path republishes the fragments named by ChangedFragments from the current authored values.
+	 * A fragment the change does not feed is left as Mass holds it.
+	 * A light that never presents through Mass, the directional light, passes ELightFragmentFlags::None.
 	 * The actor path hands the proxy's light component, cast to TProxyLightComponent, to ApplyToProxy once the proxy exists.
 	 */
 	template <typename TProxyLightComponent = ULightComponent, typename TApplyToProxy>
-	void PushLightChange(TApplyToProxy&& ApplyToProxy)
+	void PushLightChange(ELightFragmentFlags ChangedFragments, TApplyToProxy&& ApplyToProxy)
 	{
 		if (bPresentsThroughMass)
 		{
-			PublishLightFragments();
+			PublishLightFragments(ChangedFragments);
 		}
 		else if (ULightComponent* ProxyLightComponent = GetProxyLightComponent_Mutable())
 		{
@@ -251,8 +270,6 @@ protected:
 
 private:
 
-	struct FPublishedLightFragments;
-
 	/**
 	 * Whether the light should present through Mass, from the console variable, the light type
 	 * and whether the world it initializes in hosts Mass entities (see UE::SceneGraphMass::DoesWorldHostMassEntities).
@@ -275,15 +292,21 @@ private:
 	 * A no-op when the editor draws the light icon, since no sprite was published.
 	 */
 	void PublishEditorVisualizationFragment(FName SignalName);
+
+	/** The sprite's visualization state, from the editor's hidden and selected state as last set. */
+	FMassEditorSpriteVisualizationFragment MakeEditorVisualizationFragment() const;
 #endif // WITH_EDITOR
 
 	/**
-	 * Republish the fragments when the authored state differs from the last publish, and once the entity is in the scene raise
-	 * LightDynamicPropertyChanged for a radiance-only change or LightRenderStateInvalidated for anything else.
+	 * Hand the fragments named by ChangedFragments, built from the authored state, to the Mass bridge.
+	 * The bridge writes the ones whose value differs from what Mass holds.
+	 * A fragment left out keeps the value Mass holds, including one written on the Mass side.
+	 * Once the entity is in the scene a changed radiance fragment raises LightDynamicPropertyChanged.
+	 * Any other changed fragment raises LightRenderStateInvalidated.
 	 * Only the radiance fragment holds values the proxy takes in place.
 	 * No-op before the initialization publish and after the scene removal.
 	 */
-	void PublishLightFragments();
+	void PublishLightFragments(ELightFragmentFlags ChangedFragments);
 
 	/** Spawn the proxy actor for this light type and push every authored value this class owns onto its light component. */
 	void SpawnLightProxy();
@@ -326,10 +349,12 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	/**
-	 * The fragments as last published, allocated by the initialization publish and released at scene removal.
-	 * Setters compare against this rather than the live entity because a deferred write lags the live view.
+	 * Set by the initialization publish, cleared at scene removal and at uninitialization.
+	 * A built entity being removed keeps the fragments until its deferred destroy.
+	 * Any other removal strips them.
+	 * The component keeps no copy of what it published: the Mass bridge compares a publish against the value Mass holds.
 	 */
-	TUniquePtr<FPublishedLightFragments> PublishedLightFragments;
+	bool bLightFragmentsPublished = false;
 
 	TObjectPtr<ALightProxyActor> LightProxy;
 

@@ -33,7 +33,6 @@
 #include "StructUtils/StructView.h"
 #include "TransformEntityComponent.h"
 #include "UObject/Class.h"
-#include "UObject/PropertyPortFlags.h"
 #include "VerseVM/VVMNames.h"
 
 #include "SceneGraph.light_component.gen.ipp"
@@ -120,21 +119,6 @@ namespace verse
 {
 	LIGHT_COMPONENT_IMPL();
 
-	/** The fragments and the const shared assets as last handed to Mass. */
-	struct light_component::FPublishedLightFragments
-	{
-		FMassLightFragment Light;
-		FMassLightRadianceFragment Radiance;
-		FMassLightInfluenceFragment Influence;
-		FMassLightAssetsFragment Assets;
-#if WITH_EDITOR
-		/**
-		 * The sprite's editor visualization state as last published, so a setter that owns one flag republishes the whole fragment.
-		 */
-		FMassEditorSpriteVisualizationFragment EditorVisualization;
-#endif // WITH_EDITOR
-	};
-
 	light_component::light_component() = default;
 	light_component::~light_component() = default;
 
@@ -171,11 +155,14 @@ namespace verse
 			// Publishing before the entity is built folds the fragments into its creation instead of a later archetype move.
 			// The assets are resolved now, ahead of scene entry, so this first publish already carries them.
 			LoadPresentationAssets();
-			PublishedLightFragments = MakeUnique<FPublishedLightFragments>();
-			FPublishedLightFragments& Fragments = *PublishedLightFragments;
-			FillLightFragments(Fragments.Light, Fragments.Radiance, Fragments.Influence, Fragments.Assets);
-			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Fragments.Light, Fragments.Radiance, Fragments.Influence);
-			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
+			FMassLightFragment Light;
+			FMassLightRadianceFragment Radiance;
+			FMassLightInfluenceFragment Influence;
+			FMassLightAssetsFragment Assets;
+			FillLightFragments(Light, Radiance, Influence, Assets);
+			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), Light, Radiance, Influence);
+			UE::SceneGraphAPI::Mass::AddConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Assets));
+			bLightFragmentsPublished = true;
 #if WITH_EDITOR
 			PublishEditorFragments();
 #endif // WITH_EDITOR
@@ -184,7 +171,7 @@ namespace verse
 
 	void light_component::OnUninitializingInternal()
 	{
-		PublishedLightFragments.Reset();
+		bLightFragmentsPublished = false;
 		bPresentsThroughMass = false;
 		TransformComponent.Reset();
 
@@ -247,7 +234,7 @@ namespace verse
 					});
 			}
 			// A setter arriving before the entity leaves the scene must not republish onto the stripped entity.
-			PublishedLightFragments.Reset();
+			bLightFragmentsPublished = false;
 		}
 		else if (IsValid(LightProxy))
 		{
@@ -358,64 +345,55 @@ namespace verse
 		OutAssets.LightFunctionMaterial = GetLoadedLightFunctionMaterial();
 	}
 
-	void light_component::PublishLightFragments()
+	void light_component::PublishLightFragments(const ELightFragmentFlags ChangedFragments)
 	{
-		if (!PublishedLightFragments)
+		if (!bLightFragmentsPublished)
 		{
 			return;
 		}
 
-		FPublishedLightFragments Fragments;
-		FillLightFragments(Fragments.Light, Fragments.Radiance, Fragments.Influence, Fragments.Assets);
+		FMassLightFragment Light;
+		FMassLightRadianceFragment Radiance;
+		FMassLightInfluenceFragment Influence;
+		FMassLightAssetsFragment Assets;
+		FillLightFragments(Light, Radiance, Influence, Assets);
 
-		// Unchanged values stop here, as ULightComponent's setters stop them on the actor path.
-		// The cold fragment is compared through reflection (FLightingChannels has no equality); the three the flicker path touches compare memberwise.
-		const bool bLightChanged = !FMassLightFragment::StaticStruct()->CompareScriptStruct(&PublishedLightFragments->Light, &Fragments.Light, PPF_None);
-		const bool bRadianceChanged = PublishedLightFragments->Radiance != Fragments.Radiance;
-		const bool bInfluenceChanged = PublishedLightFragments->Influence != Fragments.Influence;
-		const bool bAssetsChanged = PublishedLightFragments->Assets != Fragments.Assets;
-		// Anything but a radiance-only change rebuilds the scene proxy.
-		const bool bNonRadianceChanged = bLightChanged || bInfluenceChanged || bAssetsChanged;
-		if (!bRadianceChanged && !bNonRadianceChanged)
+		// A radiance-only change updates the live render state in place, like ULightComponent::SetIntensity does.
+		// Anything else rebuilds it.
+		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
+		const bool bSignalChanges = IsInScene().IsSet();
+		const FName NoSignal = UE::SceneGraphAPI::Mass::NoSignalOnChange;
+		const FName InvalidatedSignal = bSignalChanges ? UE::Mass::Signals::LightRenderStateInvalidated : NoSignal;
+		const FName RadianceSignal = bSignalChanges ? UE::Mass::Signals::LightDynamicPropertyChanged : NoSignal;
+
+		// Only the fragments the change feeds travel, so a value written on the Mass side into another fragment stays.
+		// A fragment that travels is written whole, so a Mass-side write to any of its fields is replaced.
+		// Of those, unchanged values stop in the bridge, as the setters of ULightComponent stop them on the actor path.
+		// It compares against what Mass holds where each write runs.
+		entity* const OwningEntity = GetEntityChecked();
+		TArray<UE::SceneGraphAPI::Mass::FFragmentPublication, TInlineAllocator<3>> Publications;
+		if (EnumHasAnyFlags(ChangedFragments, ELightFragmentFlags::Light))
 		{
-			return;
+			Publications.Add({ FConstStructView::Make(Light), InvalidatedSignal });
+		}
+		if (EnumHasAnyFlags(ChangedFragments, ELightFragmentFlags::Radiance))
+		{
+			Publications.Add({ FConstStructView::Make(Radiance), RadianceSignal });
+		}
+		if (EnumHasAnyFlags(ChangedFragments, ELightFragmentFlags::Influence))
+		{
+			Publications.Add({ FConstStructView::Make(Influence), InvalidatedSignal });
+		}
+		if (!Publications.IsEmpty())
+		{
+			UE::SceneGraphAPI::Mass::SetFragmentsIfChanged(OwningEntity, Publications);
 		}
 
-		// Only the fragments that changed travel: a flickering light rewrites its radiance every frame and must not drag the cold fragments along.
-		TArray<FConstStructView, TInlineAllocator<3>> ChangedFragments;
-		if (bLightChanged)
-		{
-			ChangedFragments.Add(FConstStructView::Make(Fragments.Light));
-		}
-		if (bRadianceChanged)
-		{
-			ChangedFragments.Add(FConstStructView::Make(Fragments.Radiance));
-		}
-		if (bInfluenceChanged)
-		{
-			ChangedFragments.Add(FConstStructView::Make(Fragments.Influence));
-		}
-		if (!ChangedFragments.IsEmpty())
-		{
-			UE::SceneGraphAPI::Mass::AddFragmentInstances(GetEntityChecked(), ChangedFragments);
-		}
-		if (bAssetsChanged)
+		if (EnumHasAnyFlags(ChangedFragments, ELightFragmentFlags::Assets))
 		{
 			// A const shared fragment is swapped for the interned value of the new set rather than written in place.
-			UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(GetEntityChecked(), FInstancedStruct::Make(Fragments.Assets));
-		}
-#if WITH_EDITOR
-		// The sprite's state is not part of this publish; the setters that own it republish it on their own.
-		Fragments.EditorVisualization = PublishedLightFragments->EditorVisualization;
-#endif // WITH_EDITOR
-		*PublishedLightFragments = MoveTemp(Fragments);
-
-		// A radiance-only change updates the live scene proxy in place, like ULightComponent::SetIntensity does; anything else rebuilds it.
-		// Before scene entry the entity has no Mass state to signal, and its creation consumes the fragments as just published.
-		if (IsInScene().IsSet())
-		{
-			const FName Signal = bNonRadianceChanged ? UE::Mass::Signals::LightRenderStateInvalidated : UE::Mass::Signals::LightDynamicPropertyChanged;
-			UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), Signal);
+			UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(OwningEntity, FInstancedStruct::Make(Assets)
+				, UE::SceneGraphAPI::Mass::IgnoreChangedResult, EMassSharedFragmentSwapNotification::NotifyObservers, InvalidatedSignal);
 		}
 	}
 
@@ -467,7 +445,7 @@ namespace verse
 
 	void light_component::UpdateCastShadows()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetCastShadows(_CastShadows.Get());
 		});
@@ -493,7 +471,7 @@ namespace verse
 
 	void light_component::UpdateSpecularScale()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Radiance, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetSpecularScale(static_cast<float>(_SpecularScale.Get()));
 		});
@@ -519,7 +497,7 @@ namespace verse
 
 	void light_component::UpdateDiffuseScale()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Radiance, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetDiffuseScale(static_cast<float>(_DiffuseScale.Get()));
 		});
@@ -545,7 +523,7 @@ namespace verse
 
 	void light_component::UpdateColorFilter()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Radiance, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightColor(Colors::ToFColor(_ColorFilter.Get()));
 		});
@@ -577,7 +555,7 @@ namespace verse
 
 	void light_component::UpdateEnabled()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetVisibility(Enabled.Get());
 		});
@@ -629,7 +607,7 @@ namespace verse
 
 	void light_component::PublishEditorFragments()
 	{
-		checkf(PublishedLightFragments, TEXT("The Mass initialization publish allocates the published fragments before calling this"));
+		checkf(bLightFragmentsPublished, TEXT("The Mass initialization publish runs before this"));
 
 		// The handle the sprite's hit proxy carries, so clicking the icon selects this entity.
 		// Published even without the sprite, since a mesh on the same entity carries its hit proxy through it.
@@ -653,14 +631,20 @@ namespace verse
 
 		// The sprite's visualization state,
 		// which the selection and hidden setters then republish through PublishEditorVisualizationFragment.
-		PublishedLightFragments->EditorVisualization.bHiddenInEditor = bHiddenInEditor;
-		PublishedLightFragments->EditorVisualization.bShouldRenderSelected = bRenderAsSelected;
-		UE::SceneGraphMass::EditorPresentation::PublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(PublishedLightFragments->EditorVisualization));
+		UE::SceneGraphMass::EditorPresentation::PublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(MakeEditorVisualizationFragment()));
+	}
+
+	FMassEditorSpriteVisualizationFragment light_component::MakeEditorVisualizationFragment() const
+	{
+		FMassEditorSpriteVisualizationFragment Visualization;
+		Visualization.bHiddenInEditor = bHiddenInEditor;
+		Visualization.bShouldRenderSelected = bRenderAsSelected;
+		return Visualization;
 	}
 
 	void light_component::PublishEditorVisualizationFragment(const FName SignalName)
 	{
-		checkf(PublishedLightFragments, TEXT("The callers check this: a setter arriving outside the published window has nothing to republish onto"));
+		checkf(bLightFragmentsPublished, TEXT("The callers check this: a setter arriving outside the published window has nothing to republish onto"));
 
 		// No sprite was published, so there is no visualization state to republish onto.
 		if (UE::SceneGraphLights::UsesEditorLightIcon(GetLightType()))
@@ -668,8 +652,7 @@ namespace verse
 			return;
 		}
 
-		UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(PublishedLightFragments->EditorVisualization)
-			, SignalName);
+		UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(MakeEditorVisualizationFragment()), SignalName);
 	}
 
 	void light_component::SetHiddenInEditor(bool bInHidden)
@@ -682,13 +665,12 @@ namespace verse
 
 		if (bPresentsThroughMass)
 		{
-			if (PublishedLightFragments)
+			if (bLightFragmentsPublished)
 			{
 				// The light itself: bAffectsWorld follows the hidden state, so the light proxy goes with the icon.
-				PublishLightFragments();
+				PublishLightFragments(ELightFragmentFlags::Light);
 
 				// The icon: the sprite proxy takes its editor visibility at construction, so this is a rebuild rather than an in-place update.
-				PublishedLightFragments->EditorVisualization.bHiddenInEditor = bInHidden;
 				PublishEditorVisualizationFragment(UE::Mass::Signals::EditorSpriteVisualizationChanged);
 			}
 		}
@@ -708,9 +690,8 @@ namespace verse
 
 		if (bPresentsThroughMass)
 		{
-			if (PublishedLightFragments)
+			if (bLightFragmentsPublished)
 			{
-				PublishedLightFragments->EditorVisualization.bShouldRenderSelected = bInSelected;
 				PublishEditorVisualizationFragment(UE::Mass::Signals::SelectionChanged);
 			}
 		}
@@ -756,7 +737,7 @@ namespace verse
 
 	void light_component::UpdateLightingChannels()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightingChannels(EnableLightingChannel0.Get(), EnableLightingChannel1.Get(), EnableLightingChannel2.Get());
 		});
@@ -764,7 +745,7 @@ namespace verse
 
 	void light_component::UpdateLightFunctionMaterial()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Assets, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightFunctionMaterial(GetLoadedLightFunctionMaterial());
 		});
@@ -772,7 +753,7 @@ namespace verse
 
 	void light_component::UpdateIESProfileTexture()
 	{
-		PushLightChange([this](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Assets, [this](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetIESTexture(GetLoadedIESProfileTexture());
 		});
@@ -847,7 +828,7 @@ namespace verse
 	void light_component::SetAffectGlobalIllumination(const bool bInAffectGlobalIllumination)
 	{
 		AffectGlobalIllumination.Init(bInAffectGlobalIllumination, this);
-		PushLightChange([bInAffectGlobalIllumination](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [bInAffectGlobalIllumination](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetAffectGlobalIllumination(bInAffectGlobalIllumination);
 		});
@@ -856,7 +837,7 @@ namespace verse
 	void light_component::SetIndirectLightingIntensity(const double InIndirectLightingIntensity)
 	{
 		IndirectLightingIntensity.Init(InIndirectLightingIntensity, this);
-		PushLightChange([InIndirectLightingIntensity](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Radiance, [InIndirectLightingIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetIndirectLightingIntensity(static_cast<float>(InIndirectLightingIntensity));
 		});
@@ -865,7 +846,7 @@ namespace verse
 	void light_component::SetVolumetricScatteringIntensity(const double InVolumetricScatteringIntensity)
 	{
 		VolumetricScatteringIntensity.Init(InVolumetricScatteringIntensity, this);
-		PushLightChange([InVolumetricScatteringIntensity](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Radiance, [InVolumetricScatteringIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetVolumetricScatteringIntensity(static_cast<float>(InVolumetricScatteringIntensity));
 		});
@@ -874,7 +855,7 @@ namespace verse
 	void light_component::SetCastVolumetricShadow(const bool bInCastVolumetricShadow)
 	{
 		CastVolumetricShadow.Init(bInCastVolumetricShadow, this);
-		PushLightChange([bInCastVolumetricShadow](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [bInCastVolumetricShadow](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetCastVolumetricShadow(bInCastVolumetricShadow);
 		});
@@ -883,7 +864,7 @@ namespace verse
 	void light_component::SetEnableLightShaftBloom(const bool bInEnableLightShaftBloom)
 	{
 		EnableLightShaftBloom.Init(bInEnableLightShaftBloom, this);
-		PushLightChange([bInEnableLightShaftBloom](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [bInEnableLightShaftBloom](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetEnableLightShaftBloom(bInEnableLightShaftBloom);
 		});
@@ -892,7 +873,7 @@ namespace verse
 	void light_component::SetBloomScale(const double InBloomScale)
 	{
 		BloomScale.Init(InBloomScale, this);
-		PushLightChange([InBloomScale](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InBloomScale](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetBloomScale(static_cast<float>(InBloomScale));
 		});
@@ -901,7 +882,7 @@ namespace verse
 	void light_component::SetBloomThreshold(const double InBloomThreshold)
 	{
 		BloomThreshold.Init(InBloomThreshold, this);
-		PushLightChange([InBloomThreshold](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InBloomThreshold](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetBloomThreshold(static_cast<float>(InBloomThreshold));
 		});
@@ -910,7 +891,7 @@ namespace verse
 	void light_component::SetBloomMaxBrightness(const double InBloomMaxBrightness)
 	{
 		BloomMaxBrightness.Init(InBloomMaxBrightness, this);
-		PushLightChange([InBloomMaxBrightness](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InBloomMaxBrightness](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetBloomMaxBrightness(static_cast<float>(InBloomMaxBrightness));
 		});
@@ -919,7 +900,7 @@ namespace verse
 	void light_component::SetBloomTintFromFColor(const FColor InBloomTint)
 	{
 		BloomTint.Init(verse::Colors::ToColor(InBloomTint), this);
-		PushLightChange([InBloomTint](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InBloomTint](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetBloomTint(InBloomTint);
 		});
@@ -947,7 +928,7 @@ namespace verse
 	void light_component::SetLightFunctionScaleFromFVector(const FVector& InLightFunctionScale)
 	{
 		LightFunctionScale.Init(VerseSpatialMath::FromFVector(InLightFunctionScale), this);
-		PushLightChange([InLightFunctionScale](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InLightFunctionScale](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightFunctionScale(InLightFunctionScale);
 		});
@@ -956,7 +937,7 @@ namespace verse
 	void light_component::SetLightFunctionFadeDistance(const double InLightFunctionFadeDistance)
 	{
 		LightFunctionFadeDistance.Init(InLightFunctionFadeDistance, this);
-		PushLightChange([InLightFunctionFadeDistance](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InLightFunctionFadeDistance](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightFunctionFadeDistance(static_cast<float>(InLightFunctionFadeDistance));
 		});
@@ -965,7 +946,7 @@ namespace verse
 	void light_component::SetLightFunctionDisabledBrightness(const double InLightFunctionDisabledBrightness)
 	{
 		LightFunctionDisabledBrightness.Init(InLightFunctionDisabledBrightness, this);
-		PushLightChange([InLightFunctionDisabledBrightness](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InLightFunctionDisabledBrightness](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetLightFunctionDisabledBrightness(static_cast<float>(InLightFunctionDisabledBrightness));
 		});
@@ -993,7 +974,7 @@ namespace verse
 	void light_component::SetUseIESIntensity(const bool bInUseIESIntensity)
 	{
 		UseIESIntensity.Init(bInUseIESIntensity, this);
-		PushLightChange([bInUseIESIntensity](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [bInUseIESIntensity](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetUseIESBrightness(bInUseIESIntensity);
 		});
@@ -1002,7 +983,7 @@ namespace verse
 	void light_component::SetIESIntensityScale(const double InIESIntensityScale)
 	{
 		IESIntensityScale.Init(InIESIntensityScale, this);
-		PushLightChange([InIESIntensityScale](TNotNull<ULightComponent*> ProxyLight)
+		PushLightChange(ELightFragmentFlags::Light, [InIESIntensityScale](TNotNull<ULightComponent*> ProxyLight)
 		{
 			ProxyLight->SetIESBrightnessScale(static_cast<float>(InIESIntensityScale));
 		});

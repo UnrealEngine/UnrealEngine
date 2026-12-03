@@ -40,7 +40,8 @@ namespace verse
 
 	void directional_light_component::UpdateIlluminance()
 	{
-		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetIntensity(static_cast<float>(_Illuminance.Get()));
 		});
@@ -66,7 +67,8 @@ namespace verse
 
 	void directional_light_component::UpdateSourceAngleDegrees()
 	{
-		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetLightSourceAngle(static_cast<float>(_SourceAngleDegrees.Get()));
 		});
@@ -74,7 +76,8 @@ namespace verse
 
 	void directional_light_component::UpdateShadowAndOcclusionSettings()
 	{
-		PushLightChange<UDirectionalLightComponent>([this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [this](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetDynamicShadowDistanceMovableLight(static_cast<float>(DynamicShadowDistance.Get()));
 			DirectionalLight->SetDynamicShadowDistanceStationaryLight(static_cast<float>(DynamicShadowDistance.Get()));
@@ -97,7 +100,8 @@ namespace verse
 	void directional_light_component::SetDynamicShadowDistance(const double InDynamicShadowDistance)
 	{
 		DynamicShadowDistance.Init(InDynamicShadowDistance, this);
-		PushLightChange<UDirectionalLightComponent>([InDynamicShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InDynamicShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetDynamicShadowDistanceMovableLight(static_cast<float>(InDynamicShadowDistance));
 			DirectionalLight->SetDynamicShadowDistanceStationaryLight(static_cast<float>(InDynamicShadowDistance));
@@ -107,7 +111,8 @@ namespace verse
 	void directional_light_component::SetNumDynamicShadowCascades(const int64 InNumDynamicShadowCascades)
 	{
 		NumDynamicShadowCascades.Init(InNumDynamicShadowCascades, this);
-		PushLightChange<UDirectionalLightComponent>([InNumDynamicShadowCascades](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InNumDynamicShadowCascades](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetDynamicShadowCascades(static_cast<int32>(InNumDynamicShadowCascades));
 		});
@@ -116,7 +121,8 @@ namespace verse
 	void directional_light_component::SetCascadeDistributionExponent(const double InCascadeDistributionExponent)
 	{
 		CascadeDistributionExponent.Init(InCascadeDistributionExponent, this);
-		PushLightChange<UDirectionalLightComponent>([InCascadeDistributionExponent](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InCascadeDistributionExponent](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetCascadeDistributionExponent(static_cast<float>(InCascadeDistributionExponent));
 		});
@@ -125,7 +131,8 @@ namespace verse
 	void directional_light_component::SetCascadeTransitionFraction(const double InCascadeTransitionFraction)
 	{
 		CascadeTransitionFraction.Init(InCascadeTransitionFraction, this);
-		PushLightChange<UDirectionalLightComponent>([InCascadeTransitionFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InCascadeTransitionFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetCascadeTransitionFraction(static_cast<float>(InCascadeTransitionFraction));
 		});
@@ -134,7 +141,8 @@ namespace verse
 	void directional_light_component::SetCascadeDistanceFadeoutFraction(const double InCascadeDistanceFadeoutFraction)
 	{
 		CascadeDistanceFadeoutFraction.Init(InCascadeDistanceFadeoutFraction, this);
-		PushLightChange<UDirectionalLightComponent>([InCascadeDistanceFadeoutFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InCascadeDistanceFadeoutFraction](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetShadowDistanceFadeoutFraction(static_cast<float>(InCascadeDistanceFadeoutFraction));
 		});
@@ -143,7 +151,8 @@ namespace verse
 	void directional_light_component::SetFarShadowCascadeCount(const int64 InFarShadowCascadeCount)
 	{
 		FarShadowCascadeCount.Init(InFarShadowCascadeCount, this);
-		PushLightChange<UDirectionalLightComponent>([InFarShadowCascadeCount](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InFarShadowCascadeCount](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->FarShadowCascadeCount = static_cast<int32>(InFarShadowCascadeCount);
 		});
@@ -152,7 +161,8 @@ namespace verse
 	void directional_light_component::SetFarShadowDistance(const double InFarShadowDistance)
 	{
 		FarShadowDistance.Init(InFarShadowDistance, this);
-		PushLightChange<UDirectionalLightComponent>([InFarShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InFarShadowDistance](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->FarShadowDistance = static_cast<float>(InFarShadowDistance);
 		});
@@ -161,7 +171,8 @@ namespace verse
 	void directional_light_component::SetEnableLightShaftOcclusion(const bool bEnableLightShaftOcclusion)
 	{
 		EnableLightShaftOcclusion.Init(bEnableLightShaftOcclusion, this);
-		PushLightChange<UDirectionalLightComponent>([bEnableLightShaftOcclusion](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [bEnableLightShaftOcclusion](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetEnableLightShaftOcclusion(bEnableLightShaftOcclusion);
 		});
@@ -170,7 +181,8 @@ namespace verse
 	void directional_light_component::SetOcclusionMaskDarkness(const double InOcclusionMaskDarkness)
 	{
 		OcclusionMaskDarkness.Init(InOcclusionMaskDarkness, this);
-		PushLightChange<UDirectionalLightComponent>([InOcclusionMaskDarkness](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InOcclusionMaskDarkness](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetOcclusionMaskDarkness(static_cast<float>(InOcclusionMaskDarkness));
 		});
@@ -179,7 +191,8 @@ namespace verse
 	void directional_light_component::SetOcclusionDepthRange(const double InOcclusionDepthRange)
 	{
 		OcclusionDepthRange.Init(InOcclusionDepthRange, this);
-		PushLightChange<UDirectionalLightComponent>([InOcclusionDepthRange](TNotNull<UDirectionalLightComponent*> DirectionalLight)
+		PushLightChange<UDirectionalLightComponent>(ELightFragmentFlags::None
+			, [InOcclusionDepthRange](TNotNull<UDirectionalLightComponent*> DirectionalLight)
 		{
 			DirectionalLight->SetOcclusionDepthRange(static_cast<float>(InOcclusionDepthRange));
 		});

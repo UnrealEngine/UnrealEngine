@@ -184,6 +184,47 @@ struct FMassLightFragment : public FMassFragment
 
 	UPROPERTY(EditAnywhere, Category = Light)
 	ELightRenderingQuality LightRenderingQuality = ELightRenderingQuality::High;
+
+	/**
+	 * Memberwise, FLightingChannels by its three channels since it declares no equality.
+	 * The FragmentEquality test catches a new property left out.
+	 */
+	bool operator==(const FMassLightFragment& Other) const
+	{
+		return LightType == Other.LightType && bAffectsWorld == Other.bAffectsWorld && bCastDynamicShadow == Other.bCastDynamicShadow
+			&& bCastVolumetricShadow == Other.bCastVolumetricShadow && bCastTranslucentShadows == Other.bCastTranslucentShadows
+			&& bAffectTranslucentLighting == Other.bAffectTranslucentLighting && bAffectReflection == Other.bAffectReflection
+			&& bAffectGlobalIllumination == Other.bAffectGlobalIllumination && bAllowMegaLights == Other.bAllowMegaLights && bTransmission == Other.bTransmission
+			&& bUseRayTracedDistanceFieldShadows == Other.bUseRayTracedDistanceFieldShadows && CastRaytracedShadow == Other.CastRaytracedShadow
+			&& bContactShadowLengthInWS == Other.bContactShadowLengthInWS && bUseInverseSquaredFalloff == Other.bUseInverseSquaredFalloff
+			&& ShadowBias == Other.ShadowBias && ShadowSlopeBias == Other.ShadowSlopeBias && ShadowSharpen == Other.ShadowSharpen
+			&& ShadowResolutionScale == Other.ShadowResolutionScale && ContactShadowLength == Other.ContactShadowLength
+			&& ContactShadowCastingIntensity == Other.ContactShadowCastingIntensity && ContactShadowNonCastingIntensity == Other.ContactShadowNonCastingIntensity
+			&& LightFalloffExponent == Other.LightFalloffExponent && SourceRadius == Other.SourceRadius && SoftSourceRadius == Other.SoftSourceRadius
+			&& SourceLength == Other.SourceLength && InnerConeAngle == Other.InnerConeAngle && OuterConeAngle == Other.OuterConeAngle
+			&& SourceWidth == Other.SourceWidth && SourceHeight == Other.SourceHeight && BarnDoorAngle == Other.BarnDoorAngle && BarnDoorLength == Other.BarnDoorLength
+			&& LightingChannels.bChannel0 == Other.LightingChannels.bChannel0 && LightingChannels.bChannel1 == Other.LightingChannels.bChannel1
+			&& LightingChannels.bChannel2 == Other.LightingChannels.bChannel2
+			&& bUseIESBrightness == Other.bUseIESBrightness && IESBrightnessScale == Other.IESBrightnessScale
+			&& LightFunctionScale == Other.LightFunctionScale && LightFunctionFadeDistance == Other.LightFunctionFadeDistance
+			&& LightFunctionDisabledBrightness == Other.LightFunctionDisabledBrightness
+			&& bEnableLightShaftBloom == Other.bEnableLightShaftBloom && BloomScale == Other.BloomScale && BloomThreshold == Other.BloomThreshold
+			&& BloomMaxBrightness == Other.BloomMaxBrightness && BloomTint == Other.BloomTint && LightRenderingQuality == Other.LightRenderingQuality;
+	}
+};
+static_assert(sizeof(FMassLightFragment) == 144, "FMassLightFragment changed; update its operator==");
+
+/**
+ * Lets UScriptStruct::CompareScriptStruct take the operator above instead of walking the properties.
+ * The SceneGraph bridge compares a publish through CompareScriptStruct.
+ */
+template <>
+struct TStructOpsTypeTraits<FMassLightFragment> : public TStructOpsTypeTraitsBase2<FMassLightFragment>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /**
@@ -231,6 +272,15 @@ struct FMassLightRadianceFragment : public FMassFragment
 };
 static_assert(sizeof(FMassLightRadianceFragment) == 44, "FMassLightRadianceFragment changed; update its operator==");
 
+template <>
+struct TStructOpsTypeTraits<FMassLightRadianceFragment> : public TStructOpsTypeTraitsBase2<FMassLightRadianceFragment>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
+
 /**
  * Spatial extent of the light's effect, split out so a distance/LOD processor can cull thousands of lights cheaply.
  * Culling then reads 16 bytes per entity instead of the whole authored payload.
@@ -264,6 +314,15 @@ struct FMassLightInfluenceFragment : public FMassFragment
 };
 static_assert(sizeof(FMassLightInfluenceFragment) == 16, "FMassLightInfluenceFragment changed; update its operator==");
 
+template <>
+struct TStructOpsTypeTraits<FMassLightInfluenceFragment> : public TStructOpsTypeTraitsBase2<FMassLightInfluenceFragment>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
+
 /**
  * The assets a light references, optional and shared by value across every light using the same set.
  *
@@ -293,6 +352,15 @@ struct FMassLightAssetsFragment : public FMassConstSharedFragment
 	}
 };
 static_assert(sizeof(FMassLightAssetsFragment) == 3 * sizeof(TObjectPtr<UObject>), "FMassLightAssetsFragment changed; update its operator==");
+
+template <>
+struct TStructOpsTypeTraits<FMassLightAssetsFragment> : public TStructOpsTypeTraitsBase2<FMassLightAssetsFragment>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
 
 /**
  * Marks a light entity whose create pass has run, whether or not it produced a proxy.

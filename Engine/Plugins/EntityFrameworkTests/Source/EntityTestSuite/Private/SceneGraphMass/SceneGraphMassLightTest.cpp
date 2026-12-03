@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AutoRTFM.h"
 #include "Components/LightComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "Engine/TextureLightProfile.h"
@@ -14,6 +15,7 @@
 #include "Light/MassEngineLightFragments.h"
 #include "LightEntityComponent.h"
 #include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/TestableEnsures.h"
 #include "MassEngineRenderPoseFragments.h"
@@ -118,6 +120,14 @@ private:
 	FDelegateHandle InvalidatedHandle;
 	FDelegateHandle DynamicPropertyChangedHandle;
 };
+
+/** The intensity in the entity's live radiance fragment, negative when the entity carries none. */
+static float GetLiveIntensity(const TNotNull<const verse::entity*> Entity)
+{
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+	const FMassLightRadianceFragment* RadianceFragment = View.IsValid() ? View.GetFragmentDataPtr<FMassLightRadianceFragment>() : nullptr;
+	return RadianceFragment != nullptr ? RadianceFragment->Intensity : -1.0f;
+}
 
 // A smoothing offset: a world translation, and a rotation about the drawn pose.
 static const FVector RenderOffsetTranslation(0.0, 0.0, 120.0);
@@ -1674,6 +1684,222 @@ bool FSceneGraphMassLightDisabledCVarKeepsActorTest::RunTest(const FString& Para
 {
 	return SceneGraphMassLightTests::ExpectActorPath<verse::sphere_light_component>(*this, /*bMassLightsEnabled*/ false);
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightSameValueWriteTest, UE_TEST_NAME_ROOT ".SameValueWriteRaisesNothing", SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightSameValueWriteTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::sphere_light_component* Light = Fixture.CreateDetachedChildWith<verse::sphere_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	Light->SetIntensity(Eaccessor{}, 777.0);
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("The entity has a Mass representation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	// The Verse values below differ as doubles and are the same float, so each setter republishes fragments identical to the ones Mass holds.
+	Light->SetIntensity(Eaccessor{}, 777.0 + 1.0e-9);
+	TestEqual(TEXT("A same-value write outside Mass processing raises no dynamic property signal"), Signals.NumDynamicPropertyChanged, 0);
+	TestEqual(TEXT("A same-value write outside Mass processing does not invalidate the render state"), Signals.NumInvalidated, 0);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		Light->SetIntensity(Eaccessor{}, 777.0 + 2.0e-9);
+	}
+	Fixture.EntityManager->FlushCommands();
+	TestEqual(TEXT("A same-value write made while Mass is processing raises no dynamic property signal at the flush"), Signals.NumDynamicPropertyChanged, 0);
+	TestEqual(TEXT("A same-value write made while Mass is processing does not invalidate the render state at the flush"), Signals.NumInvalidated, 0);
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightChangeDuringProcessingTest, UE_TEST_NAME_ROOT ".ChangeDuringProcessingLandsAtFlush"
+	, SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightChangeDuringProcessingTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::sphere_light_component* Light = Fixture.CreateDetachedChildWith<verse::sphere_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	Light->SetIntensity(Eaccessor{}, 777.0);
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("The entity has a Mass representation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		Light->SetIntensity(Eaccessor{}, 42.0);
+		TestEqual(TEXT("The write waits for the flush"), SceneGraphMassLightTests::GetLiveIntensity(Child), 777.0f);
+		TestEqual(TEXT("Nothing is raised before the flush"), Signals.NumDynamicPropertyChanged + Signals.NumInvalidated, 0);
+	}
+	Fixture.EntityManager->FlushCommands();
+	TestEqual(TEXT("The write lands at the flush"), SceneGraphMassLightTests::GetLiveIntensity(Child), 42.0f);
+	TestEqual(TEXT("The radiance change raises the dynamic property signal once"), Signals.NumDynamicPropertyChanged, 1);
+	TestEqual(TEXT("The fragments the write left as they were do not invalidate the render state"), Signals.NumInvalidated, 0);
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+// A setter republishes the fragment its authored value feeds and leaves the others as Mass holds them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightSetterKeepsOtherFragmentsTest, UE_TEST_NAME_ROOT ".SetterLeavesOtherFragmentsAsMassHoldsThem"
+	, SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightSetterKeepsOtherFragmentsTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	FScopedBoolCVar EnableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::sphere_light_component* Light = Fixture.CreateDetachedChildWith<verse::sphere_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	const float AuthoredIntensity = 777.0f;
+	const float MassSideIntensity = 2.0f * AuthoredIntensity;
+	Light->SetIntensity(Eaccessor{}, AuthoredIntensity);
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The entity has a Mass representation"), View.IsValid());
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, View.GetEntity());
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	// A write on the Mass side, as a dimming processor would make.
+	View.GetFragmentData<FMassLightRadianceFragment>().Intensity = MassSideIntensity;
+
+	Light->SetCastShadows(Eaccessor{}, !Light->GetCastShadows(Eaccessor{}));
+	TestEqual(TEXT("A setter of the cold fragment leaves the radiance written on the Mass side"), SceneGraphMassLightTests::GetLiveIntensity(Child), MassSideIntensity);
+	TestEqual(TEXT("A setter of the cold fragment raises no dynamic property signal"), Signals.NumDynamicPropertyChanged, 0);
+	TestEqual(TEXT("A setter of the cold fragment invalidates the render state once"), Signals.NumInvalidated, 1);
+
+	Light->SetIntensity(Eaccessor{}, AuthoredIntensity);
+	TestEqual(TEXT("A radiance setter writes the authored value back"), SceneGraphMassLightTests::GetLiveIntensity(Child), AuthoredIntensity);
+	TestEqual(TEXT("A radiance setter raises the dynamic property signal once"), Signals.NumDynamicPropertyChanged, 1);
+	TestEqual(TEXT("A radiance setter does not invalidate the render state"), Signals.NumInvalidated, 1);
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+
+#if UE_AUTORTFM_ENABLED
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLightAbortedWriteDuringProcessingTest, UE_TEST_NAME_ROOT ".AbortedWriteDuringProcessingLeavesNothing"
+	, SceneGraphTestFixtures::WorldTestFlags)
+bool FSceneGraphMassLightAbortedWriteDuringProcessingTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+
+	bool bIsTransactional = false;
+	AutoRTFM::Transact([&bIsTransactional]()
+	{
+		bIsTransactional = AutoRTFM::IsTransactional();
+	});
+	if (!bIsTransactional)
+	{
+		AddInfo(TEXT("The AutoRTFM runtime is off, so there is no transaction to roll back"));
+		return true;
+	}
+
+	FScopedBoolCVar EnableMassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::sphere_light_component* Light = Fixture.CreateDetachedChildWith<verse::sphere_light_component>(*this, Child);
+	if (!Light)
+	{
+		return false;
+	}
+	const float InitialIntensity = 777.0f;
+	const float WrittenIntensity = 42.0f;
+	Light->SetIntensity(Eaccessor{}, InitialIntensity);
+	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("The entity has a Mass representation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([Light, WrittenIntensity]()
+		{
+			Light->SetIntensity(Eaccessor{}, WrittenIntensity);
+			AutoRTFM::AbortTransaction();
+		});
+		TestTrue(TEXT("The transaction aborts"), Result == AutoRTFM::ETransactionResult::AbortedByRequest);
+	}
+	Fixture.EntityManager->FlushCommands();
+	TestEqual(TEXT("The rolled back write does not land at the flush"), SceneGraphMassLightTests::GetLiveIntensity(Child), InitialIntensity);
+	TestEqual(TEXT("The rolled back write raises nothing at the flush"), Signals.NumDynamicPropertyChanged + Signals.NumInvalidated, 0);
+
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		Light->SetIntensity(Eaccessor{}, WrittenIntensity);
+	}
+	Fixture.EntityManager->FlushCommands();
+	TestEqual(TEXT("The same write outside a transaction lands at the flush"), SceneGraphMassLightTests::GetLiveIntensity(Child), WrittenIntensity);
+	TestEqual(TEXT("The same write outside a transaction raises one signal"), Signals.NumDynamicPropertyChanged + Signals.NumInvalidated, 1);
+
+	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
+	return true;
+}
+#endif // UE_AUTORTFM_ENABLED
 
 #undef UE_TEST_NAME_ROOT
 

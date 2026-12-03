@@ -247,15 +247,11 @@ namespace verse
 			, *UEnum::GetValueAsString(CollisionSettingsFragment.CollisionType)
 			, CollisionSettingsFragment.bCanAffectNavigation ? "true" : "false");
 
-		bool bChanged = false;
-		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment)), &bChanged
-			, EMassSharedFragmentSwapNotification::Silent);
-
-		// The silent swap reaches no observer, so consumers learn about the new value from this signal.
-		if (bChanged)
-		{
-			UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::CollisionSettingsChanged);
-		}
+		// A silent swap that replaces a value reaches no observer, so consumers learn about the new value from the signal.
+		// A swap on an entity that lacks the fragment adds it, which notifies the add observers as well.
+		// The bridge raises it where the swap runs and changed the value, which a write made while Mass is processing only knows at the flush.
+		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MoveTemp(CollisionSettingsFragment))
+			, UE::SceneGraphAPI::Mass::IgnoreChangedResult, EMassSharedFragmentSwapNotification::Silent, UE::Mass::Signals::CollisionSettingsChanged);
 	}
 
 	void FVerseRigidBody::AddReferencedObjects(UObject* InOwner, FReferenceCollector& Collector)
