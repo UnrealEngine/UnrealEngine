@@ -478,11 +478,30 @@ namespace UE::WidgetFinder::Private
 				continue;
 			}
 
-			// The single admission gate, however a widget got enqueued. The paint hook re-enqueues on the
+			// The first admission gate, however a widget got enqueued. The paint hook re-enqueues on the
 			// frame it paints, so a genuine widget joins one flush later.
 			if (!UE::WidgetFinder::Private::Cache::HasBeenArranged(Widget))
 			{
 				continue;
+			}
+
+			// Out of any painted window the attributes are not read (see IsUnderPaintedWindow), so the row keeps
+			// what the last extraction read. A widget with no row of its own is not admitted: it is forgotten,
+			// for the paint hook to bring it back once it is painted. That includes a widget whose id another
+			// one has claimed since, eg: new content shown in its place. Its last read was overwritten with
+			// that widget's, so nothing is left to keep, and reading it again is what this avoids.
+			FRecord LastRead;
+			bool bKeepLastRead = false;
+			if (!IsUnderPaintedWindow(Widget, FindRoot(Widget, RootMemo), VisibleRoots))
+			{
+				const FKnownWidget* Stored = FindKnown(&Widget);
+				const TWeakPtr<const SWidget>* Owner = Stored != nullptr && Stored->Id.IsValid() ? LiveById.Find(Stored->Id) : nullptr;
+				bKeepLastRead = Owner != nullptr && Owner->HasSameObject(&Widget) && DB.QueryRow(Stored->Id, LastRead);
+				if (!bKeepLastRead)
+				{
+					KnownIds.Remove(&Widget);
+					continue;
+				}
 			}
 
 			const FIdentity Identity = ResolveIdentity(Widget, Memo);
@@ -493,6 +512,11 @@ namespace UE::WidgetFinder::Private
 
 			FRecord Record;
 			ExtractRecord(Widget, Identity, VisibleRoots, RootMemo, Record);
+			if (bKeepLastRead)
+			{
+				Record.bFocusable = LastRead.bFocusable;
+				Record.Meta = MoveTemp(LastRead.Meta);
+			}
 			UpsertRow(Record);
 
 			// On an id change, drop the row this widget used to own, so the store accumulates no orphans for
@@ -611,6 +635,25 @@ namespace UE::WidgetFinder::Private
 		{
 			OutRoots.Add(&Window.Get());
 		}
+	}
+
+	bool FCache::IsUnderPaintedWindow(const SWidget& Widget, const SWidget* Root, const TSet<const SWidget*>& VisibleRoots)
+	{
+		if (VisibleRoots.Contains(Root))
+		{
+			return true;
+		}
+
+		// A virtual window is drawn off screen (widget components, widget renderers), so it is never a visible root.
+		// It is not always the topmost ancestor either: a widget component parents its window to the game viewport.
+		for (const SWidget* Current = &Widget; Current != nullptr; Current = Current->GetParentWidget().Get())
+		{
+			if (Current->Advanced_IsWindow() && static_cast<const SWindow*>(Current)->IsVirtualWindow())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	const SWidget* FCache::FindRoot(const SWidget& Widget, TMap<const SWidget*, const SWidget*>& Memo)
@@ -774,8 +817,11 @@ namespace UE::WidgetFinder::Private
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FCache::DiscoverNewWidgets);
 
-		// Shared across the sweep, keeping the ignore ancestor walk O(1) amortized.
+		// Shared across the sweep, keeping the ignore and root ancestor walks O(1) amortized.
 		TMap<const SWidget*, bool> IgnoreMemo;
+		TMap<const SWidget*, const SWidget*> RootMemo;
+		TSet<const SWidget*> VisibleRoots;
+		CollectVisibleRoots(VisibleRoots);
 
 		int32 EnqueuedCount = 0;
 		for (const SWidget* Widget : AllWidgets)
@@ -799,8 +845,13 @@ namespace UE::WidgetFinder::Private
 				continue;
 			}
 
-			// No reachability gate, since the store mirrors every live widget. A detached one is added
-			// carrying that state and nothing deletes it for being detached, so there is no churn.
+			// ProcessDirty does not admit a widget out of any painted window on a first sighting, so enqueuing
+			// one here would bring it back every cadence. The paint hook finds it once it is painted.
+			if (!IsUnderPaintedWindow(*Widget, FindRoot(*Widget, RootMemo), VisibleRoots))
+			{
+				continue;
+			}
+
 			EnqueueDirty(Widget);
 			++EnqueuedCount;
 		}
@@ -963,8 +1014,14 @@ namespace UE::WidgetFinder::Private
 		// The same root ReconcileSilentState compares against, so the two never disagree. A disagreement
 		// would re-enqueue this widget every cadence, forever.
 		OutRecord.bDetached = !VisibleRoots.Contains(Root);
+		// The reads that run widget code, a virtual below and the trait extractors at the end. The others above
+		// and below are cached values.
+		const bool bReadAttributes = IsUnderPaintedWindow(Widget, Root, VisibleRoots);
 		// Capability: what the widget can be. navigable is derived at query time, so it is not stored.
-		OutRecord.bFocusable = Widget.SupportsKeyboardFocus();
+		if (bReadAttributes)
+		{
+			OutRecord.bFocusable = Widget.SupportsKeyboardFocus();
+		}
 		OutRecord.bHoverable = Widget.GetVisibility().IsHitTestVisible();
 		OutRecord.bHasCustomNav = Widget.GetMetaData<FNavigationMetaData>().IsValid();
 
@@ -992,7 +1049,13 @@ namespace UE::WidgetFinder::Private
 			OutRecord.SourceLocation = FString::Printf(TEXT("%s:%d"), *Created.GetPlainNameString(), Created.GetNumber());
 		}
 
-		FTraitRegistry::Get().Apply(Widget, OutRecord.Meta);
+		// The trait extractors evaluate bound attributes (text, tooltip, checked state, brush). Their getters
+		// assume the widget is still in its view, as it is whenever Slate lays it out and paints it: a row that
+		// outlived its view dereferences an owner that is gone.
+		if (bReadAttributes)
+		{
+			FTraitRegistry::Get().Apply(Widget, OutRecord.Meta);
+		}
 	}
 
 	bool FCache::IsIgnored(const SWidget& Widget, TMap<const SWidget*, bool>& Memo) const
