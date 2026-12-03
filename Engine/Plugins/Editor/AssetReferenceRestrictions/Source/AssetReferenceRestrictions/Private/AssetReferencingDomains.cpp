@@ -400,7 +400,7 @@ void FDomainDatabase::MarkDirty()
 	{
 		bDatabaseOutOfDate = true;
 
-		if (GEditor->IsTimerManagerValid())
+		if (GEditor && GEditor->IsTimerManagerValid())
 		{
 			GEditor->GetTimerManager()->SetTimerForNextTick([this]() { UpdateIfNecessary(); });
 		}
