@@ -26,6 +26,7 @@
 #include "MeshPartition.h" // MeshPartition::AMeshPartition
 #include "MeshPartitionCompiledSection.h" // MeshPartition::ACompiledSection
 #include "Engine/Level.h" // ULevel
+#include "Engine/World.h" // FWorldDelegates
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h" // UWorldPartitionLevelStreamingDynamic
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -97,7 +98,13 @@ UMeshPartitionEditorSubsystem::UMeshPartitionEditorSubsystem()
 
 void UMeshPartitionEditorSubsystem::Tick(float InDeltaSeconds)
 {
-	if (bCollectGarbageOnNextTick)
+	CompilingGarbageStaticMeshes.RemoveAllSwap([](const TObjectPtr<UStaticMesh>& StaticMesh)
+	{
+		return (StaticMesh == nullptr) || !StaticMesh->IsCompiling();
+	});
+
+	// Wait until no meshes are held and all sections can be freed.
+	if (bCollectGarbageOnNextTick && CompilingGarbageStaticMeshes.IsEmpty())
 	{
 		bCollectGarbageOnNextTick = false;
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
@@ -150,11 +157,13 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 	}
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostGC);
+	FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostWorldCleanup);
 }
 
 void UMeshPartitionEditorSubsystem::Deinitialize()
 {
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
+	FWorldDelegates::OnPostWorldCleanup.RemoveAll(this);
 
 	if (bIsTickable)
 	{
@@ -178,6 +187,7 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 	}
 	InteractiveSectionBuildNotification.Reset();
 	PreviewSectionBuildNotification.Reset();
+	CompilingGarbageStaticMeshes.Reset();
 	Super::Deinitialize();
 }
 
@@ -312,6 +322,17 @@ void UMeshPartitionEditorSubsystem::TrackGarbagePreviewSection(MeshPartition::AP
 		}
 	}
 
+	// Keep compiling meshes reachable until their builds end, to avoid the GC hanging the editor while waiting for compile to finish.
+	TArray<TObjectPtr<UStaticMesh>> SectionStaticMeshes = InGarbagePreviewSection->GetMeshes();
+	SectionStaticMeshes.Add(InGarbagePreviewSection->GetFarFieldMesh());
+	for (UStaticMesh* StaticMesh : SectionStaticMeshes)
+	{
+		if (StaticMesh && StaticMesh->IsCompiling())
+		{
+			CompilingGarbageStaticMeshes.Add(StaticMesh);
+		}
+	}
+
 	// Collect on the next tick, once the section is destroyed
 	GarbagePreviewSectionTriangleCount += TriangleCount;
 	bCollectGarbageOnNextTick |= GarbagePreviewSectionTriangleCount > CVarGCTriangleThreshold.GetValueOnGameThread();
@@ -319,8 +340,21 @@ void UMeshPartitionEditorSubsystem::TrackGarbagePreviewSection(MeshPartition::AP
 
 void UMeshPartitionEditorSubsystem::OnPostGC()
 {
-	GarbagePreviewSectionTriangleCount = 0;
-	bCollectGarbageOnNextTick = false;
+	// A collection can't free sections whose meshes are held. Keep the count and trigger until they are released.
+	if (CompilingGarbageStaticMeshes.IsEmpty())
+	{
+		GarbagePreviewSectionTriangleCount = 0;
+		bCollectGarbageOnNextTick = false;
+	}
+}
+
+void UMeshPartitionEditorSubsystem::OnPostWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	// Held meshes keep their sections' world reachable. Release them before the world is collected.
+	CompilingGarbageStaticMeshes.RemoveAllSwap([InWorld](const TObjectPtr<UStaticMesh>& StaticMesh)
+	{
+		return (StaticMesh == nullptr) || StaticMesh->IsIn(InWorld);
+	});
 }
 
 void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartition* WorldPartition)

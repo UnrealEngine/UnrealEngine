@@ -21,6 +21,7 @@
 
 class FAsyncCompilationNotification;
 class ULevel;
+class UStaticMesh;
 class UWorldPartitionLevelStreamingDynamic;
 
 namespace UE::MeshPartition
@@ -179,6 +180,7 @@ public:
 
 	void TrackGarbagePreviewSection(MeshPartition::APreviewSection* InPreviewSectionToDestroy);
 	void OnPostGC();
+	void OnPostWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 
 protected:
 	// IPIEAuthorizer implementation
@@ -224,6 +226,10 @@ private:
 
 	// Set when the triangle count passes its threshold
 	bool bCollectGarbageOnNextTick = false;
+
+	// Static meshes of destroyed preview sections, held until their builds end
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> CompilingGarbageStaticMeshes;
 };
 } // namespace UE::MeshPartition
 
