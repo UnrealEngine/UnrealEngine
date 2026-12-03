@@ -21,6 +21,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
+		},
+		{
 			"Name": "WidgetHelper",
 			"Enabled": true
 		}
