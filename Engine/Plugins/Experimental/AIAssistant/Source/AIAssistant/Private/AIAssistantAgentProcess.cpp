@@ -3,9 +3,15 @@
 #include "AIAssistantAgentProcess.h"
 
 #include "Async/UniqueLock.h"
+#include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Misc/InteractiveProcess.h"
+#include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
+
+#if PLATFORM_MAC
+#include <stdlib.h>
+#endif
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
@@ -181,6 +187,47 @@ namespace UE::AIAssistant
 		return FString::Join(QuotedArguments, TEXT(" "));
 	}
 
+	FAgentConfig AddProgramDirectoryToPath(const FAgentConfig& AgentConfig, const FString& PathVariable)
+	{
+#if PLATFORM_MAC
+		// FPaths::GetPath returns empty for a name or a program in the root directory.
+		// Empty PATH entries name the working directory, and relative entries resolve against it.
+		const FString Directory = FPaths::GetPath(AgentConfig.Command);
+		if (!AgentConfig.Command.StartsWith(TEXT("/")) || Directory.IsEmpty())
+		{
+			return AgentConfig;
+		}
+		// When PATH is unset, execvp and the shell use their default search paths.
+		TArray<FString> PathDirectories;
+		PathVariable.ParseIntoArray(PathDirectories, TEXT(":"));
+		if (PathVariable.IsEmpty() || PathDirectories.Contains(Directory))
+		{
+			return AgentConfig;
+		}
+		// Before the program name, env treats an argument containing '=' as an assignment.
+		// PATH treats ':' as a separator between directories.
+		if (AgentConfig.Command.Contains(TEXT("=")) || Directory.Contains(TEXT(":")))
+		{
+			return AgentConfig;
+		}
+		FAgentConfig WithPath;
+		WithPath.Command = TEXT("/usr/bin/env");
+		WithPath.Arguments = {TEXT("PATH=") + PathVariable + TEXT(":") + Directory, AgentConfig.Command};
+		for (const FString& Argument : WithPath.Arguments)
+		{
+			if (FindArgumentProblem(WithPath.Command, Argument).IsSet())
+			{
+				return AgentConfig;
+			}
+		}
+		WithPath.Arguments.Append(AgentConfig.Arguments);
+		return WithPath;
+#else
+		(void)PathVariable;
+		return AgentConfig;
+#endif
+	}
+
 	TValueOrError<TSharedRef<IAgentProcess>, FString> LaunchAgentProcess(
 		const FAgentConfig& AgentConfig)
 	{
@@ -205,9 +252,18 @@ namespace UE::AIAssistant
 			UE_LOGF(LogAIAssistant, Verbose, "Agent standard error: %ls", *Line);
 			StandardErrorTail->Add(Line);
 		};
+		FAgentConfig WithPath = AgentConfig;
+#if PLATFORM_MAC
+		// CreateProc resolves bundles and reports missing programs as launch errors.
+		if (FPaths::FileExists(AgentConfig.Command))
+		{
+			// On Mac, FPlatformMisc::GetEnvironmentVariable decodes PATH as ANSI.
+			// Decode UTF-8 to preserve non-ASCII directory names.
+			WithPath = AddProgramDirectoryToPath(AgentConfig, FString(UTF8_TO_TCHAR(getenv("PATH"))));
+		}
+#endif
 		const TSharedRef<FInteractiveAgentProcess> Process = MakeShared<FInteractiveAgentProcess>(
-			AgentConfig.Command, BuildQuotedCommandLine(AgentConfig.Arguments), Settings,
-			StandardErrorTail);
+			WithPath.Command, BuildQuotedCommandLine(WithPath.Arguments), Settings, StandardErrorTail);
 		if (!Process->Launch())
 		{
 			// FInteractiveProcess logs why.
