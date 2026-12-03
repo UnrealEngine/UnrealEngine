@@ -14,35 +14,6 @@
 namespace Ness
 {
 
-static FString PrintMemberDeclaration(const FRuntimeIds& Ids, FMemberDeclaration Member)
-{
-	TUtf8StringBuilder<256> Utf8SchemaStr;
-	PrintMemberDeclaration(Utf8SchemaStr, Ids, Member);
-	FString SchemaStr(FStringView(StringCast<TCHAR>(Utf8SchemaStr.GetData(), Utf8SchemaStr.Len())));
-	
-	FMemberType InnermostType = Member.GetInnermostType();
-	if (InnermostType.IsStruct())
-	{
-		return FString::Printf(TEXT("%sstruct [%d]%s%s => %s"),
-			Member.Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
-			Member.InnermostId.Get().Idx,
-			InnermostType.AsStruct().IsSuper ? TEXT(" (super)") : TEXT(""),
-			InnermostType.AsStruct().IsDynamic ? TEXT(" (dynamic)") : TEXT(""),
-			*SchemaStr);
-	}
-	else if (IsEnum(InnermostType))
-	{
-		return FString::Printf(TEXT("%s%s [%d] => %s"),
-			Member.Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
-			StringCast<TCHAR>(ToString(InnermostType.AsLeaf()).GetData()).Get(),
-			Member.InnermostId.Get().Idx,
-			*SchemaStr);
-	}
-	return SchemaStr;
-}
-
-//////////////////////////////////////////////////////////////////////////
-
 struct FStructSchemaBuilder
 {
 	FStructSchemaBuilder(FStructId InId, const FStructDeclaration& InDecl, FSchemasBuilder& InSchemas);
@@ -279,8 +250,8 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 				checkf(NotedMember == Member.Declaration, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
 					*AllSchemas.GetDebug().Print(Member.Name),
 					*AllSchemas.GetDebug().Print(Declaration.Id),
-					*PrintMemberDeclaration(AllSchemas.GetIds(), NotedMember),
-					*PrintMemberDeclaration(AllSchemas.GetIds(), Member.Declaration));
+					*AllSchemas.GetDebug().Print(NotedMember),
+					*AllSchemas.GetDebug().Print(Member.Declaration));
 			}
 		}
 		else

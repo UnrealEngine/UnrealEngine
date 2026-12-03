@@ -1682,9 +1682,30 @@ FString FDebugIds::Print(FStructId Name) const
 
 FString FDebugIds::Print(const FMemberDeclaration& Member) const
 {
-	TUtf8StringBuilder<128> Out;
+	TUtf8StringBuilder<256> Out;
 	PrintMemberDeclaration(Out, Ids, Member);
-	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
+	FString SchemaStr(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
+
+	FMemberType InnermostType = Member.GetInnermostType();
+	const int32 InnermostIdx = Member.InnermostId ? static_cast<int32>(Member.InnermostId.Get().Idx) : -1;
+	if (InnermostType.IsStruct())
+	{
+		return FString::Printf(TEXT("%sstruct [%d]%s%s => %s"),
+			Member.Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
+			InnermostIdx,
+			InnermostType.AsStruct().IsSuper ? TEXT(" (super)") : TEXT(""),
+			InnermostType.AsStruct().IsDynamic ? TEXT(" (dynamic)") : TEXT(""),
+			*SchemaStr);
+	}
+	else if (IsEnum(InnermostType))
+	{
+		return FString::Printf(TEXT("%s%s [%d] => %s"),
+			Member.Type.IsRange() ? TEXT("Range(s) of ") : TEXT(""),
+			StringCast<TCHAR>(ToString(InnermostType.AsLeaf()).GetData()).Get(),
+			InnermostIdx,
+			*SchemaStr);
+	}
+	return SchemaStr;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
