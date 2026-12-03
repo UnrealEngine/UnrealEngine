@@ -17,6 +17,7 @@
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFMontageProvider.h"
+#include "Layers/UAFSubTreeInputProvider.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/AssertionMacros.h"
@@ -30,6 +31,7 @@
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAF/AnimNodes/UAFMakeDynamicAdditiveNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodes/UAFSubTreeInputNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimOps/UAFBlendRotationSpace.h"
@@ -669,6 +671,134 @@ TEST_CLASS(FUAFDefaultBlendProviderTests, "Animation.UAF.Layering")
 		const TOptional<EUAFBlendRotationSpace> Compiled = CompileRotationSpace();
 		ASSERT_THAT(IsTrue(Compiled.IsSet(), TEXT("A Default Blend provider must create a layer desc")));
 		ASSERT_THAT(IsTrue(Compiled.GetValue() == EUAFBlendRotationSpace::Auto, TEXT("Existing layers must keep blending in Auto")));
+	}
+};
+
+// The sub tree input layer lets a layer stack consume a pose supplied through a UAF Sub Tree Input parameter variable.
+TEST_CLASS(FUAFSubTreeInputProviderTests, "Animation.UAF.Layering")
+{
+	TStrongObjectPtr<UUAFLayer> Layer;
+
+	static TInstancedStruct<FUAFLayerContentProviderBase> MakeSubTreeInputProvider()
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider;
+		Provider.InitializeAsScriptStruct(FUAFSubTreeInputProvider::StaticStruct());
+		return Provider;
+	}
+
+	template<typename MemberType>
+	static MemberType& GetProviderMember(TInstancedStruct<FUAFLayerContentProviderBase>& InProvider, FName InMemberName)
+	{
+		const FProperty* Property = FUAFSubTreeInputProvider::StaticStruct()->FindPropertyByName(InMemberName);
+		check(Property != nullptr);
+		return *Property->ContainerPtrToValuePtr<MemberType>(InProvider.GetMutableMemory());
+	}
+
+	// The unqualified reference skips the GUID lookup, which would warn because the variable exists on no asset.
+	static void BindInput(TInstancedStruct<FUAFLayerContentProviderBase>& InProvider, FName InVariableName)
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Variable;
+		Binding.SourceVariable = FAnimNextVariableReference::FromNameUnqualified(InVariableName, GetTransientPackage());
+		GetProviderMember<FBindableStruct>(InProvider, "Input").SetBinding(Binding);
+	}
+
+	BEFORE_EACH()
+	{
+		Layer = TStrongObjectPtr<UUAFLayer>(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("SubTreeInputLayer");
+	}
+
+	AFTER_EACH()
+	{
+		Layer.Reset();
+	}
+
+	// The node reads the pose through the authored binding, so the binding has to reach the node unchanged.
+	TEST_METHOD(AnimNodeDesc_EmitsSubTreeInputNodeCarryingTheBinding)
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeSubTreeInputProvider();
+		BindInput(Provider, "BasePose");
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+		ASSERT_THAT(IsTrue(AnimNodeData.IsValid(), TEXT("A configured sub tree input layer must produce a baked anim node")));
+
+		const FUAFSubTreeInputNodeDesc* SubTreeInputDesc = AnimNodeData.Get().GetPtr<FUAFSubTreeInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(SubTreeInputDesc, TEXT("The sub tree input layer must generate a Sub Tree Input node")));
+		ASSERT_THAT(IsTrue(SubTreeInputDesc->Input.HasBinding(), TEXT("The authored binding must be copied onto the node")));
+		ASSERT_THAT(AreEqual(FName("BasePose"), SubTreeInputDesc->Input.GetBinding()->SourceVariable.GetName(),
+			TEXT("The authored variable binding must survive onto the compiled node")));
+
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num(), TEXT("A bound sub tree input layer must compile without errors")));
+		ASSERT_THAT(AreEqual(0, Reports.Warnings.Num(), TEXT("A bound sub tree input layer must compile without warnings")));
+	}
+
+	// An unbound input is legal authoring: the node outputs a null pose at runtime.
+	// It must still compile, and it must emit a warning.
+	TEST_METHOD(AnimNodeDesc_UnboundInputStillEmitsNodeAndWarns)
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeSubTreeInputProvider();
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData),
+			TEXT("An unbound sub tree input must still compile")));
+
+		const FUAFSubTreeInputNodeDesc* SubTreeInputDesc = AnimNodeData.Get().GetPtr<FUAFSubTreeInputNodeDesc>();
+		ASSERT_THAT(IsNotNull(SubTreeInputDesc, TEXT("An unbound sub tree input must still generate a Sub Tree Input node")));
+		ASSERT_THAT(IsFalse(SubTreeInputDesc->Input.HasBinding(), TEXT("The node's input binding must stay unset")));
+		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+		ASSERT_THAT(IsTrue(Reports.Warnings.Num() > 0, TEXT("An unbound sub tree input must warn")));
+	}
+
+	// Modifiers wrap the pose in the order the author lists them, so the first one sits directly on the sub tree input.
+	TEST_METHOD(AnimNodeDesc_ModifiersWrapTheSubTreeInputInAuthoredOrder)
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeSubTreeInputProvider();
+		BindInput(Provider, "BasePose");
+
+		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers =
+			GetProviderMember<TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>>(Provider, "ModifierNodes");
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFWritePoseToCacheNodeDesc::StaticStruct()));
+		Modifiers.Add(ExternalPoseProviderHelpers::MakeModifier(FUAFMakeAndCacheAdditivePoseNodeDesc::StaticStruct()));
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		FUAFAnimNodeDescEx AnimNodeData;
+		ASSERT_THAT(IsTrue(Provider.GetMutable().CreateLayerContentAnimNodeDesc(Context, AnimNodeData)));
+
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* OuterModifier = AnimNodeData.Get().GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+		ASSERT_THAT(IsNotNull(OuterModifier, TEXT("The last authored modifier must end up outermost")));
+
+		const FUAFWritePoseToCacheNodeDesc* InnerModifier = OuterModifier->Input.GetPtr<FUAFWritePoseToCacheNodeDesc>();
+		ASSERT_THAT(IsNotNull(InnerModifier, TEXT("The first authored modifier must sit between the outer modifier and the sub tree input")));
+
+		ASSERT_THAT(IsNotNull(InnerModifier->Input.GetPtr<FUAFSubTreeInputNodeDesc>(),
+			TEXT("The Sub Tree Input node must remain the innermost node of the chain")));
+	}
+
+	// Only the anim node path can host a Sub Tree Input node, so a trait based stack must fail loudly.
+	TEST_METHOD(Trait_RefusesTraitGeneration)
+	{
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = MakeSubTreeInputProvider();
+
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerTraitCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		ASSERT_THAT(IsNull(Provider.GetMutable().CreateLayerContentTrait(Context),
+			TEXT("Trait generation is unsupported and must not produce an output pin")));
+		ASSERT_THAT(IsTrue(Reports.Errors.Num() > 0, TEXT("Trait generation refusal must report an error")));
 	}
 };
 

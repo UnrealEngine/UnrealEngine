@@ -1034,6 +1034,7 @@ namespace UE::UAF::AnimNode::Tests
 		{
 			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFCachedPoseProvider"), TEXT("ModifierNodes") },
 			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFExternalPoseProvider"), TEXT("ModifierNodes") },
+			{ TEXT("/Script/UAFLayeringUncookedOnly.UAFSubTreeInputProvider"), TEXT("ModifierNodes") },
 		};
 
 		using FModifierList = TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>;

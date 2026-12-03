@@ -7,6 +7,7 @@
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "AnimNodes/UAFLayerStackAnimNode.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFPropertyBinding.h"
 #include "Misc/AssertionMacros.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
@@ -17,9 +18,11 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodes/UAFAssetParameterOverrideNode.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/UAFSubTreeInputNode.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -51,6 +54,15 @@ struct FLayerStackParameterOverrideTestFixture
 		// PostLoad and the editor compiler build the name index, and an asset built by hand gets neither.
 		InAsset.RebuildVariableNameIndex();
 	}
+
+	// Adds a UAF Sub Tree Input Parameter variable with InDefault to InAsset.
+	static void AddSubTreeInputParameter(UUAFRigVMAsset& InAsset, FName InName, const FUAFSubTreeInput& InDefault)
+	{
+		InAsset.VariableDefaults.AddProperty(InName, EPropertyBagPropertyType::Struct, FUAFSubTreeInput::StaticStruct());
+		InAsset.VariableDefaults.SetValueStruct(InName, FConstStructView::Make(InDefault));
+		InAsset.VariableScopes.Add(InName, EUAFVariableScope::Parameter);
+		InAsset.RebuildVariableNameIndex();
+	}
 };
 
 namespace LayerStackParameterOverrideTests
@@ -65,6 +77,9 @@ constexpr int32 BaseProbeTag = 1;
 
 // The tag of the probe at the root of the tree that a layer plays.
 constexpr int32 LayerProbeTag = 2;
+
+// The tag of the probe that a Sub Tree Input layer plays.
+constexpr int32 SubTreeProbeTag = 3;
 
 static float GetSpeed(const FUAFAssetInstance& InInstance, const UObject* InAsset)
 {
@@ -149,6 +164,56 @@ struct FLayerStackOverrideTestGraph
 		RootDesc = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAssetParameterOverrideNodeDesc>(Override);
 	}
 
+	// A sub tree input that plays the probe with InTag.
+	FUAFSubTreeInput MakeSubTree(int32 InTag)
+	{
+		FUAFSubTreeInput SubTreeInput;
+		SubTreeInput.SubTree = FUAFAnimNodeDescEx::Make(MakeProbe(InTag), {});
+		return SubTreeInput;
+	}
+
+	// Gives InLayerStack a Pose parameter with InDefault, and a blend layer whose content is a Sub Tree Input node bound to Pose.
+	static void AddSubTreeInputLayer(UUAFLayerStack& InLayerStack, const FUAFSubTreeInput& InDefault)
+	{
+		FFixture::AddSubTreeInputParameter(InLayerStack, TEXT("Pose"), InDefault);
+
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Variable;
+		Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("Pose"), &InLayerStack);
+
+		FUAFSubTreeInputNodeDesc SubTreeInputDesc;
+		SubTreeInputDesc.Input.SetBinding(MoveTemp(Binding));
+
+		FUAFDefaultLayerNodeDesc Layer;
+		Layer.LayerName = TEXT("SubTreeInputLayer");
+		Layer.BlendMode = EUAFLayerBlendMode::Blend;
+		Layer.LayerProperties.LayerEnabled.SetConstantValue(true);
+		Layer.Content = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSubTreeInputNodeDesc>(SubTreeInputDesc), {});
+		InLayerStack.AnimNodeLayerConfig.LayerNodeDescs.Add(TInstancedStruct<FUAFDefaultLayerNodeDesc>::Make(Layer));
+	}
+
+	// A layer stack node for InLayerStack that supplies InPose to its Pose parameter.
+	void SetRootToLayerStackSupplyingPose(UUAFLayerStack* InLayerStack, const FUAFSubTreeInput& InPose)
+	{
+		FUAFLayerStackNodeDesc LayerStackDesc;
+		LayerStackDesc.LayerStack = InLayerStack;
+		LayerStackDesc.Parameters.Bindings.AddProperty(TEXT("Pose"), EPropertyBagPropertyType::Struct, FBindableStruct::StaticStruct());
+		TValueOrError<FBindableStruct*, EPropertyBagResult> Pose = LayerStackDesc.Parameters.Bindings.GetValueStruct<FBindableStruct>(TEXT("Pose"));
+		check(Pose.HasValue());
+		Pose.GetValue()->SetStructClass(FUAFSubTreeInput::StaticStruct());
+		Pose.GetValue()->SetConstantValue(FInstancedStruct::Make(InPose));
+
+		RootDesc = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFLayerStackNodeDesc>(LayerStackDesc);
+	}
+
+	// A layer stack node for InLayerStack with no parameter entries, as when an Asset Player plays the stack.
+	void SetRootToLayerStack(UUAFLayerStack* InLayerStack)
+	{
+		FUAFLayerStackNodeDesc LayerStackDesc;
+		LayerStackDesc.LayerStack = InLayerStack;
+		RootDesc = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFLayerStackNodeDesc>(LayerStackDesc);
+	}
+
 	void Build()
 	{
 		FUAFAnimGraphUpdateContext Context(nullptr, &Host, GCReferences, 0.0f);
@@ -225,6 +290,34 @@ TEST_CASE("FUAFLayerStackNode.ALayerReactivatedDuringTheUpdateDoesNotReadTheOver
 	REQUIRE(TreeInstance->GetAssetObject() == Tree);
 	REQUIRE(TreeInstance->GetHost() == LayerStackInstance);
 	CHECK(GetSpeed(*TreeInstance, Tree) == 1.0f);
+}
+
+TEST_CASE("FUAFLayerStackNode.ASubTreeInputLayerPlaysThePoseTheHostSupplies", "[UAF][UAFLayering][unit][MustPass]")
+{
+	FLayerStackOverrideTestGraph Graph;
+	UUAFLayerStack* LayerStack = Graph.MakeLayerStack();
+	FLayerStackOverrideTestGraph::AddSubTreeInputLayer(*LayerStack, FUAFSubTreeInput());
+	Graph.SetRootToLayerStackSupplyingPose(LayerStack, Graph.MakeSubTree(SubTreeProbeTag));
+	Graph.Build();
+
+	// The host authored the pose, so the pose reads the host's variables and not those of the layer stack.
+	const FUAFAssetInstance* PoseOwner = Graph.GetBuildOwner(SubTreeProbeTag);
+	REQUIRE(PoseOwner != nullptr);
+	CHECK(PoseOwner == &Graph.Host);
+}
+
+TEST_CASE("FUAFLayerStackNode.ASubTreeInputLayerWithoutASuppliedPosePlaysTheDefault", "[UAF][UAFLayering][unit][MustPass]")
+{
+	FLayerStackOverrideTestGraph Graph;
+	UUAFLayerStack* LayerStack = Graph.MakeLayerStack();
+	FLayerStackOverrideTestGraph::AddSubTreeInputLayer(*LayerStack, Graph.MakeSubTree(SubTreeProbeTag));
+	Graph.SetRootToLayerStack(LayerStack);
+	Graph.Build();
+
+	// The layer stack authored its own default, so the default reads the variables of the layer stack.
+	const FUAFAssetInstance* PoseOwner = Graph.GetBuildOwner(SubTreeProbeTag);
+	REQUIRE(PoseOwner != nullptr);
+	CHECK(PoseOwner->GetAssetObject() == LayerStack);
 }
 
 } // namespace LayerStackParameterOverrideTests
