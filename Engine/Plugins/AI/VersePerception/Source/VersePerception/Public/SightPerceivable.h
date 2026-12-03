@@ -35,11 +35,17 @@ public:
 	/** The emitter this proxy represents, or null once it has been destroyed. */
 	verse::component* GetEmitterComponent() const;
 
-	/** Adds the actor an interop entity stands for, if any, to the query's ignore list, so a pawn's own capsule does not occlude it. */
-	static void AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams);
+	/**
+	 * Adds the actor an interop entity stands for, if any, to the query's ignore list, so a pawn's own capsule does not occlude it.
+	 * That is the actor of the entity or of its nearest actor-backed ancestor within its simulation.
+	 */
+	VERSEPERCEPTION_API static void AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams);
 
-	/** Adds every collision body on Entity to the query's ignore lists. */
-	static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
+	/**
+	 * Adds every collision body on Entity to the query's ignore lists, including bodies of a mesh_component with no
+	 * rigid body, such as a packed mesh, by the component's id.
+	 */
+	VERSEPERCEPTION_API static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
 
 	//~ Begin IAIPerceivableInterface
 	VERSEPERCEPTION_API virtual FVector GetPerceptionLocation() const override;

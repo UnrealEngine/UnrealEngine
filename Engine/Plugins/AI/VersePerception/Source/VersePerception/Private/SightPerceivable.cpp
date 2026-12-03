@@ -124,9 +124,20 @@ USightPerceivable::EPointsResult USightPerceivable::GatherVisibilityPositions(TA
 void USightPerceivable::AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams)
 {
 	const UActorEntitySubsystem* ActorEntities = (World && Entity) ? UActorEntitySubsystem::Get(World) : nullptr;
-	if (const AActor* Actor = ActorEntities ? ActorEntities->FindActorForEntity(Entity) : nullptr)
+	if (!ActorEntities)
 	{
-		OutParams.AddIgnoredActor(Actor);
+		return;
+	}
+
+	// FindActorForEntity looks one parent up only, so an entity nested deeper under an actor-backed entity takes the
+	// nearest actor above it. The walk stops at the simulation entity: an actor above it does not own this entity.
+	for (const verse::entity* Current = Entity; Current && !Current->IsA<verse::simulation_entity>(); Current = Current->GetParentNative())
+	{
+		if (const AActor* Actor = ActorEntities->FindActorForEntity(Current))
+		{
+			OutParams.AddIgnoredActor(Actor);
+			return;
+		}
 	}
 }
 
@@ -144,6 +155,12 @@ void USightPerceivable::AddEntityBodyExclusions(verse::entity* Entity, FCollisio
 		if (verse::mesh_component* Mesh = Cast<verse::mesh_component>(Comp.Get()))
 		{
 			Body = Mesh->GetVerseRigidBody();
+			if (!Body)
+			{
+				// A mesh_component physics implementation without a rigid body (a packed mesh) creates its bodies through an
+				// IPhysicsBodyInstanceOwner whose source object is the component, so their shapes carry its id as owner id.
+				OutParams.AddIgnoredSourceObject(Mesh);
+			}
 		}
 		else if (verse::rigid_body_component* Rigid = Cast<verse::rigid_body_component>(Comp.Get()))
 		{
