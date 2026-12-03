@@ -739,6 +739,10 @@ static void StartupUObject()
 
 void ShutdownUObject()
 {
+#if UE_WITH_NESS
+	SetEngineHooks(EHookMode::None);
+#endif
+
 	BindingScopePtr.Reset();
 	DebugIdScopePtr.Reset();
 }
