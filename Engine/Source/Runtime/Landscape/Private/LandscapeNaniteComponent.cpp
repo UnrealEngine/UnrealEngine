@@ -12,6 +12,7 @@
 #include "Engine/StaticMeshSourceData.h"
 #include "NaniteDefinitions.h"
 #include "UObject/Package.h"
+#include "PSOPrecacheParams.h"
 #include "RenderUtils.h"
 #include "Serialization/MemoryReader.h"
 

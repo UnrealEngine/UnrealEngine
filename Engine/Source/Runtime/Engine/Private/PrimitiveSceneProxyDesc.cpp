@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PrimitiveSceneProxyDesc.h"
+#include "PSOPrecache.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "GameFramework/PrimitiveComponentUtilities.h"
 #include "SceneInterface.h"

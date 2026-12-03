@@ -2,6 +2,8 @@
 
 #include "Components/VolumetricCloudComponent.h"
 
+#include "PSOPrecache.h"
+#include "PSOPrecacheParams.h"
 #include "Engine/Texture2D.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/World.h"
