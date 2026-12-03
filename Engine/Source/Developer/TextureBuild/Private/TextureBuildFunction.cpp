@@ -38,7 +38,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogTextureBuildFunction, Log, All);
 // A reminder that for DDC invalidation, running a ddc fill job or the ddc commandlet is a friendly
 // thing to do! -run=DerivedDataCache -Fill -TargetPlatform=Platform1,Platform...N
 //
-static constexpr FGuid TextureBuildFunctionVersion(TEXT("B20676CE-A786-43EE-96F0-2620A4C38ACA"));
+static constexpr FGuid TextureBuildFunctionVersion(TEXT("C7FF6725-89E9-47B3-A9AC-D756607DF91D"));
 
 static void ReadCbField(FCbFieldView Field, bool& OutValue) { OutValue = Field.AsBool(OutValue); }
 static void ReadCbField(FCbFieldView Field, int32& OutValue) { OutValue = Field.AsInt32(OutValue); }
@@ -460,6 +460,15 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 	if (!TryReadTextureSourceFromCompactBinary(Settings["Source"], Context, BuildSettings.bVolume, SourceMips))
 	{
 		return;
+	}
+
+	// The settings carry no alpha transparency, and the compressor only scans for it when the pixel format depends on it.
+	{
+		FLinearColor ChannelMin;
+		FLinearColor ChannelMax;
+		FImageCore::ComputeChannelLinearMinMax(SourceMips[0], ChannelMin, ChannelMax);
+		BuildSettings.bKnowAlphaTransparency = ITextureCompressorModule::DetermineAlphaChannelTransparency(
+			BuildSettings, ChannelMin, ChannelMax, BuildSettings.bHasTransparentAlpha);
 	}
 
 	FSharedImageRef CPUCopy;
