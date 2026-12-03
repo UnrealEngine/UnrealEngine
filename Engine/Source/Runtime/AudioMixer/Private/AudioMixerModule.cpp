@@ -3,6 +3,7 @@
 #include "AudioMixerModule.h"
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "Modules/ModuleManager.h"
 
 class FAudioMixerModule : public IModuleInterface
@@ -19,7 +20,31 @@ public:
 			{
 				return new Audio::FMixerDevice(InModule->CreateAudioMixerPlatformInterface());
 			});
+
+		DeviceCreatedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceCreated.AddLambda([](const Audio::FDeviceId InDeviceId)
+		{
+			if (FAudioDeviceManager* Manager = FAudioDeviceManager::Get())
+			{
+				if (FAudioDevice* Device = Manager->GetAudioDeviceRaw(InDeviceId))
+				{
+					// Driven by rendering, not the game thread, which can stall for seconds in a load. The pool is global, and
+					// however many devices call this it starts at most one reclaim per interval.
+					Device->AddPostRenderDelegate(FOnAudioDevicePostRender::FDelegate::CreateLambda([](const FAudioDeviceRenderInfo&)
+					{
+						Audio::AudioBufferMemory::ReclaimPoolIfDue();
+					}));
+				}
+			}
+		});
 	}
+
+	virtual void ShutdownModule() override
+	{
+		FAudioDeviceManagerDelegates::OnAudioDeviceCreated.Remove(DeviceCreatedHandle);
+	}
+
+private:
+	FDelegateHandle DeviceCreatedHandle;
 };
 
 IMPLEMENT_MODULE(FAudioMixerModule, AudioMixer);
