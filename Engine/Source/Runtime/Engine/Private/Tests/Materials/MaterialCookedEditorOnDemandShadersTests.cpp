@@ -8,6 +8,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LocalVertexFactory.h"
+#include "MaterialShaderType.h"
 #include "Materials/MaterialBuildData.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
@@ -731,6 +732,400 @@ bool FCookedEditorOnDemandShadersDefaultQualityRequestTest::RunTest(const FStrin
 		TestFalse(TEXT("The request of the default quality resource is processed: its shader map is made compilable"), bCooked);
 		return true;
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookedEditorOnDemandShadersRecompileCookedShadersTest,
+	"System.Engine.Materials.CookedEditorOnDemandShaders.RecompileCookedShaders",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCookedEditorOnDemandShadersRecompileCookedShadersTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialCookedEditorOnDemandShadersTests;
+
+	if (!AllowShaderCompiling())
+	{
+		AddInfo(TEXT("Skipped: shader compiling is disabled."));
+		return true;
+	}
+	const ITargetPlatform* TargetPlatform = FindClientTargetPlatform();
+	if (!TargetPlatform)
+	{
+		AddInfo(TEXT("Skipped: no target platform without editor-only data cooks the running shader platform."));
+		return true;
+	}
+	IMaterialOnDemandShaderProvider* Provider = UE::MaterialOnDemandShaders::GetProvider();
+	if (!Provider)
+	{
+		AddInfo(TEXT("Skipped: this editor has no on-demand shader provider."));
+		return true;
+	}
+
+	// The base pass shaders whose instruction counts shader complexity shows.
+	const FShaderType* VertexShaderType = FindShaderTypeByName(FHashedName(TEXT("TBasePassVSFNoLightMapPolicy")));
+	const FShaderType* PixelShaderType = FindShaderTypeByName(FHashedName(TEXT("TBasePassPSFNoLightMapPolicy")));
+	UTEST_TRUE(TEXT("The base pass shader types exist"), VertexShaderType && PixelShaderType);
+	const TArray<const FShaderType*> RequestedShaderTypes = { VertexShaderType, PixelShaderType };
+	FMaterialShaderTypes ShaderTypes;
+	ShaderTypes.AddShaderType(VertexShaderType);
+	ShaderTypes.AddShaderType(PixelShaderType);
+	const FVertexFactoryType* VertexFactoryType = &FLocalVertexFactory::StaticType;
+
+	// The material's resource has a cooked shader map, as in a cooked editor. Caching the shaders to create the resource also creates the editor's
+	// own compiling map for the material, which a cooked editor's materials don't have and which would be used instead of importing the cooked
+	// shaders: give the material a new state, as an edit does, so that the map isn't for it.
+	const TStrongObjectPtr<UMaterial> Material = CreateTestMaterial();
+	Material->CacheShaders(EMaterialShaderPrecompileMode::None);
+	FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+	Material->StateId = FGuid::NewGuid();
+	FCookedShaderMap CookedShaderMap;
+	UTEST_TRUE(TEXT("The material is cooked for the client target"), CookShaderMap(*this, *Material, *TargetPlatform, CookedShaderMap, Resource->GetQualityLevel()));
+	UTEST_TRUE(TEXT("The cooked shader map loads into the material's resource"), LoadCookedShaderMap(*Resource, CookedShaderMap));
+
+	FMaterialShaders CookedShaders;
+	UTEST_TRUE(TEXT("The cooked shader map has the base pass shaders"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, CookedShaders));
+	UTEST_TRUE(TEXT("The cooked shaders have no instruction count"),
+		CookedShaders.Shaders[SF_Vertex]->GetNumInstructions() == 0 && CookedShaders.Shaders[SF_Pixel]->GetNumInstructions() == 0);
+
+	// Shader complexity requests them. The provider processes requests on the core ticker, between frames.
+	Provider->RequestRecompile(*Resource, VertexFactoryType, RequestedShaderTypes);
+
+	const TSharedRef<bool> bRequestedAgain = MakeShared<bool>(false);
+	const double StartSeconds = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Material, Resource, Provider, RequestedShaderTypes, ShaderTypes, VertexFactoryType, StartSeconds, bRequestedAgain]()
+	{
+		FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
+		const FMeshMaterialShaderMap* MeshShaders = ShaderMap->GetMeshShaderMap(VertexFactoryType);
+		const bool bRemoved = !ShaderMap->GetShaderMapId().IsCookedId()
+			&& !(MeshShaders && (MeshShaders->HasShader(ShaderTypes.ShaderType[SF_Vertex], 0) || MeshShaders->HasShader(ShaderTypes.ShaderType[SF_Pixel], 0)));
+		if (!bRemoved && FPlatformTime::Seconds() - StartSeconds < 5.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("The shader map is made compilable without the requested cooked shaders"), bRemoved);
+		if (!bRemoved)
+		{
+			return true;
+		}
+		const FShaderMapResourceCode* Code = ShaderMap->GetResourceCode();
+		bool bHasImportedShaders = false;
+		for (int32 Index = 0; Index < Code->ShaderHashes.Num(); ++Index)
+		{
+			bHasImportedShaders |= Code->IsImportedShader(Index);
+		}
+		TestTrue(TEXT("The material's other cooked shaders are kept"), bHasImportedShaders);
+
+		// Rendering with the material compiles them, as it does an uncooked material's missing shaders.
+		FMaterialShaders Shaders;
+		TestFalse(TEXT("The shaders are missing until they're compiled"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders));
+		Resource->FinishCompilation();
+		if (!TestTrue(TEXT("The shaders are compiled"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders)))
+		{
+			return true;
+		}
+		const FShaderMapResource* ShaderMapResource = Shaders.ShaderMap->GetResource();
+		for (const EShaderFrequency Frequency : { SF_Vertex, SF_Pixel })
+		{
+			const FShader* Shader = Shaders.Shaders[Frequency];
+			TestTrue(FString::Printf(TEXT("The compiled %s has an instruction count"), GetShaderFrequencyString(Frequency)), Shader->GetNumInstructions() > 0);
+			TestFalse(FString::Printf(TEXT("The compiled %s isn't imported"), GetShaderFrequencyString(Frequency)), ShaderMapResource->IsImportedShader(Shader->GetResourceIndex()));
+		}
+
+		// Another request, e.g. from a frame that still rendered with the cooked shaders, doesn't remove the compiled ones.
+		Provider->RequestRecompile(*Resource, VertexFactoryType, RequestedShaderTypes);
+		*bRequestedAgain = true;
+		return true;
+	}));
+	const TSharedRef<double> RequestedAgainSeconds = MakeShared<double>(0.0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Material, Resource, ShaderTypes, VertexFactoryType, bRequestedAgain, RequestedAgainSeconds]()
+	{
+		if (!*bRequestedAgain)
+		{
+			return true;
+		}
+		if (*RequestedAgainSeconds == 0.0)
+		{
+			*RequestedAgainSeconds = FPlatformTime::Seconds();
+		}
+		const bool bProcessed = !Resource->GetOnDemandRecompileRequested().load();
+		if (!bProcessed && FPlatformTime::Seconds() - *RequestedAgainSeconds < 5.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("The other request is processed"), bProcessed);
+		FMaterialShaders Shaders;
+		TestTrue(TEXT("Another request keeps the compiled shaders"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders)
+			&& Shaders.Shaders[SF_Vertex]->GetNumInstructions() > 0 && Shaders.Shaders[SF_Pixel]->GetNumInstructions() > 0);
+		return true;
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookedEditorOnDemandShadersRecompileSharedCookedCodeTest,
+	"System.Engine.Materials.CookedEditorOnDemandShaders.RecompileSharedCookedCode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCookedEditorOnDemandShadersRecompileSharedCookedCodeTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialCookedEditorOnDemandShadersTests;
+
+	if (!AllowShaderCompiling())
+	{
+		AddInfo(TEXT("Skipped: shader compiling is disabled."));
+		return true;
+	}
+	const ITargetPlatform* TargetPlatform = FindClientTargetPlatform();
+	if (!TargetPlatform)
+	{
+		AddInfo(TEXT("Skipped: no target platform without editor-only data cooks the running shader platform."));
+		return true;
+	}
+	IMaterialOnDemandShaderProvider* Provider = UE::MaterialOnDemandShaders::GetProvider();
+	if (!Provider)
+	{
+		AddInfo(TEXT("Skipped: this editor has no on-demand shader provider."));
+		return true;
+	}
+
+	// The material's resource has a cooked shader map, as in RecompileCookedShaders. Used with more vertex factories, whose shaders can be the same.
+	const TStrongObjectPtr<UMaterial> Material = CreateTestMaterial();
+	Material->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
+	Material->SetUsageByFlag(MATUSAGE_SplineMesh, true);
+	Material->SetUsageByFlag(MATUSAGE_GeometryCache, true);
+	Material->CacheShaders(EMaterialShaderPrecompileMode::None);
+	FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+	Material->StateId = FGuid::NewGuid();
+	FCookedShaderMap CookedShaderMap;
+	UTEST_TRUE(TEXT("The material is cooked for the client target"), CookShaderMap(*this, *Material, *TargetPlatform, CookedShaderMap, Resource->GetQualityLevel()));
+	UTEST_TRUE(TEXT("The cooked shader map loads into the material's resource"), LoadCookedShaderMap(*Resource, CookedShaderMap));
+
+	// A standalone cooked mesh shader whose code another shader has too: shaders with the same output share their code. Not a pipeline stage of
+	// the same shader, which importing makes the standalone shader, nor another permutation of its type, which a request removes too.
+	const FMaterialShaderMap* CookedShaderMapObject = Resource->GetGameThreadShaderMap();
+	FShaderMapResource* CookedShaderMapResource = CookedShaderMapObject->GetResource();
+	TMap<FShaderId, TShaderRef<FShader>> CookedShaderList;
+	CookedShaderMapObject->GetShaderList(CookedShaderList);
+	const auto ShaderKey = [](const FShaderId& Id)
+	{
+		return FString::Printf(TEXT("%s/%s"), Id.Type->GetName(), Id.VFType ? Id.VFType->GetName() : TEXT("-"));
+	};
+	TMap<int32, TSet<FString>> ShadersByCode;
+	for (const TPair<FShaderId, TShaderRef<FShader>>& Entry : CookedShaderList)
+	{
+		ShadersByCode.FindOrAdd(Entry.Value->GetResourceIndex()).Add(ShaderKey(Entry.Key));
+	}
+	const FShaderType* SharedShaderType = nullptr;
+	const FVertexFactoryType* VertexFactoryType = nullptr;
+	int32 PermutationId = 0;
+	FShaderHash SharedHash;
+	for (const TPair<FShaderId, TShaderRef<FShader>>& Entry : CookedShaderList)
+	{
+		const FShaderId& Id = Entry.Key;
+		const TSet<FString>& Sharers = ShadersByCode[Entry.Value->GetResourceIndex()];
+		if (Id.VFType && Id.ShaderPipelineName == FHashedName() && Sharers.Num() > 1)
+		{
+			SharedShaderType = Id.Type;
+			VertexFactoryType = Id.VFType;
+			PermutationId = Id.PermutationId;
+			SharedHash = CookedShaderMapResource->GetShaderHash(Entry.Value->GetResourceIndex());
+			AddInfo(FString::Printf(TEXT("%s shares its cooked code with %s."), *ShaderKey(Id), *FString::JoinBy(Sharers.Difference({ ShaderKey(Id) }), TEXT(", "),
+				[](const FString& Key) { return Key; })));
+			break;
+		}
+	}
+	UTEST_NOT_NULL(TEXT("A cooked mesh shader shares its code with another shader"), SharedShaderType);
+	FMaterialShaderTypes ShaderTypes;
+	ShaderTypes.AddShaderType(SharedShaderType, PermutationId);
+
+	// Shader complexity requests it. The provider processes requests on the core ticker, between frames.
+	const TArray<const FShaderType*> RequestedShaderTypes = { SharedShaderType };
+	Provider->RequestRecompile(*Resource, VertexFactoryType, RequestedShaderTypes);
+
+	const double StartSeconds = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Material, Resource, ShaderTypes, SharedShaderType, VertexFactoryType, PermutationId, SharedHash, StartSeconds]()
+	{
+		FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
+		const FMeshMaterialShaderMap* MeshShaders = ShaderMap->GetMeshShaderMap(VertexFactoryType);
+		const bool bRemoved = !ShaderMap->GetShaderMapId().IsCookedId() && !(MeshShaders && MeshShaders->HasShader(SharedShaderType, PermutationId));
+		if (!bRemoved && FPlatformTime::Seconds() - StartSeconds < 5.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("The shader map is made compilable without the requested cooked shader"), bRemoved);
+		if (!bRemoved)
+		{
+			return true;
+		}
+
+		// The shaders that shared its code are removed with it, and so is the code, so the shader compiled again has code of its own.
+		TMap<FShaderId, TShaderRef<FShader>> ShaderList;
+		ShaderMap->GetShaderList(ShaderList);
+		int32 NumShadersWithSharedCode = 0;
+		for (const TPair<FShaderId, TShaderRef<FShader>>& Entry : ShaderList)
+		{
+			NumShadersWithSharedCode += Entry.Value->GetOutputHash() == SharedHash;
+		}
+		TestEqual(TEXT("No shader has the shared cooked code"), NumShadersWithSharedCode, 0);
+		TestFalse(TEXT("The shared cooked code is removed"), ShaderMap->GetResourceCode()->ShaderHashes.Contains(SharedHash));
+
+		FMaterialShaders Shaders;
+		TestFalse(TEXT("The shader is missing until it's compiled"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders));
+		Resource->FinishCompilation();
+		if (!TestTrue(TEXT("The shader is compiled"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders)))
+		{
+			return true;
+		}
+		const FShader* Shader = Shaders.Shaders[SharedShaderType->GetFrequency()];
+		TestFalse(TEXT("The compiled shader isn't imported"), Shaders.ShaderMap->GetResource()->IsImportedShader(Shader->GetResourceIndex()));
+
+		// Shader complexity rendering with the compiled shader doesn't request it again.
+		UE::MaterialOnDemandShaders::RequestRecompileOfCookedShaders(*Resource, VertexFactoryType, Shaders);
+		TestFalse(TEXT("The compiled shader isn't requested again"), Resource->GetOnDemandRecompileRequested().load());
+		return true;
+	}));
+	return true;
+}
+
+// Test that MakeRecompileRequestForCookedShaders gives a request for cooked shaders and none for compiled ones, and that RequestRecompile with that request removes the cooked shaders so they compile again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookedEditorOnDemandShadersRecordedRecompileRequestTest,
+	"System.Engine.Materials.CookedEditorOnDemandShaders.RecordedRecompileRequest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCookedEditorOnDemandShadersRecordedRecompileRequestTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialCookedEditorOnDemandShadersTests;
+
+	if (!AllowShaderCompiling())
+	{
+		AddInfo(TEXT("Skipped: shader compiling is disabled."));
+		return true;
+	}
+	const ITargetPlatform* TargetPlatform = FindClientTargetPlatform();
+	if (!TargetPlatform)
+	{
+		AddInfo(TEXT("Skipped: no target platform without editor-only data cooks the running shader platform."));
+		return true;
+	}
+	IMaterialOnDemandShaderProvider* Provider = UE::MaterialOnDemandShaders::GetProvider();
+	if (!Provider)
+	{
+		AddInfo(TEXT("Skipped: this editor has no on-demand shader provider."));
+		return true;
+	}
+
+	const FShaderType* VertexShaderType = FindShaderTypeByName(FHashedName(TEXT("TBasePassVSFNoLightMapPolicy")));
+	const FShaderType* PixelShaderType = FindShaderTypeByName(FHashedName(TEXT("TBasePassPSFNoLightMapPolicy")));
+	UTEST_TRUE(TEXT("The base pass shader types exist"), VertexShaderType && PixelShaderType);
+	FMaterialShaderTypes ShaderTypes;
+	ShaderTypes.AddShaderType(VertexShaderType);
+	ShaderTypes.AddShaderType(PixelShaderType);
+	const FVertexFactoryType* VertexFactoryType = &FLocalVertexFactory::StaticType;
+
+	// As in RecompileCookedShaders: the resource has a cooked shader map.
+	const TStrongObjectPtr<UMaterial> Material = CreateTestMaterial();
+	Material->CacheShaders(EMaterialShaderPrecompileMode::None);
+	FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource"), Resource);
+	Material->StateId = FGuid::NewGuid();
+	FCookedShaderMap CookedShaderMap;
+	UTEST_TRUE(TEXT("The material is cooked for the client target"), CookShaderMap(*this, *Material, *TargetPlatform, CookedShaderMap, Resource->GetQualityLevel()));
+	UTEST_TRUE(TEXT("The cooked shader map loads into the material's resource"), LoadCookedShaderMap(*Resource, CookedShaderMap));
+	FMaterialShaders CookedShaders;
+	UTEST_TRUE(TEXT("The cooked shader map has the base pass shaders"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, CookedShaders));
+
+	// A Nanite shading pipeline records the request when it's built, and makes it later, without the material, which may be gone by then.
+	const TOptional<FMaterialRecompileRequest> Request = UE::MaterialOnDemandShaders::MakeRecompileRequestForCookedShaders(*Resource, VertexFactoryType, CookedShaders);
+	UTEST_TRUE(TEXT("Cooked shaders give a request"), Request.IsSet());
+	Provider->RequestRecompile(*Request);
+
+	const double StartSeconds = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Material, Resource, ShaderTypes, VertexFactoryType, StartSeconds]()
+	{
+		FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
+		const FMeshMaterialShaderMap* MeshShaders = ShaderMap->GetMeshShaderMap(VertexFactoryType);
+		const bool bRemoved = !ShaderMap->GetShaderMapId().IsCookedId()
+			&& !(MeshShaders && (MeshShaders->HasShader(ShaderTypes.ShaderType[SF_Vertex], 0) || MeshShaders->HasShader(ShaderTypes.ShaderType[SF_Pixel], 0)));
+		if (!bRemoved && FPlatformTime::Seconds() - StartSeconds < 5.0)
+		{
+			return false;
+		}
+		TestTrue(TEXT("The recorded request removes the cooked shaders"), bRemoved);
+		if (!bRemoved)
+		{
+			return true;
+		}
+
+		// Compiled shaders give no request.
+		FMaterialShaders Shaders;
+		Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders);
+		Resource->FinishCompilation();
+		if (!TestTrue(TEXT("The shaders are compiled"), Resource->TryGetShaders(ShaderTypes, VertexFactoryType, Shaders)))
+		{
+			return true;
+		}
+		TestFalse(TEXT("Compiled shaders give no request"), UE::MaterialOnDemandShaders::MakeRecompileRequestForCookedShaders(*Resource, VertexFactoryType, Shaders).IsSet());
+		return true;
+	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookedEditorOnDemandShadersImportedShaderMapKeepsCompilingTest,
+	"System.Engine.Materials.CookedEditorOnDemandShaders.ImportedShaderMapKeepsCompiling",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCookedEditorOnDemandShadersImportedShaderMapKeepsCompilingTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialCookedEditorOnDemandShadersTests;
+
+	if (!AllowShaderCompiling())
+	{
+		AddInfo(TEXT("Skipped: shader compiling is disabled."));
+		return true;
+	}
+	const ITargetPlatform* TargetPlatform = FindClientTargetPlatform();
+	if (!TargetPlatform)
+	{
+		AddInfo(TEXT("Skipped: no target platform without editor-only data cooks the running shader platform."));
+		return true;
+	}
+
+	const TStrongObjectPtr<UMaterial> Material = CreateTestMaterial();
+
+	FMaterialShaderMapId EditorId;
+	{
+		FMaterialResource Probe;
+		Probe.SetMaterial(Material.Get(), nullptr, GMaxRHIShaderPlatform, TestQualityLevel);
+		Probe.BuildShaderMapId(EditorId, nullptr);
+	}
+	UTEST_FALSE(TEXT("No shader map has the material's editor id yet"), FMaterialShaderMap::FindId(EditorId, GMaxRHIShaderPlatform).IsValid());
+
+	FCookedShaderMap CookedShaderMap;
+	UTEST_TRUE(TEXT("The material is cooked for the client target"), CookShaderMap(*this, *Material, *TargetPlatform, CookedShaderMap));
+
+	FMaterialResource* CookedResource = LoadCookedResource(*this, *Material, CookedShaderMap);
+	ON_SCOPE_EXIT
+	{
+		DestroyResource(CookedResource);
+	};
+	UTEST_NOT_NULL(TEXT("The cooked shader map loads"), CookedResource);
+	FString FailureReason;
+	UTEST_TRUE(FString::Printf(TEXT("The cooked shader map is made compilable (%s)"), *FailureReason), CookedResource->TryMakeCookedShaderMapCompilable(FailureReason));
+
+	// The map compiles every shader it lacks, so that it has all its shaders, some of them imported.
+	CookedResource->CacheShaders(EMaterialShaderPrecompileMode::Default);
+	CookedResource->FinishCompilation();
+	const FShaderMapResourceCode* Code = CookedResource->GetGameThreadShaderMap()->GetResourceCode();
+	bool bHasImportedShaders = false;
+	for (int32 Index = 0; Index < Code->ShaderHashes.Num(); ++Index)
+	{
+		bHasImportedShaders |= Code->IsImportedShader(Index);
+	}
+	UTEST_TRUE(TEXT("The map still has imported shaders"), bHasImportedShaders);
+
+	// It isn't complete, so it keeps compiling: imported shaders can still be removed and compiled again, e.g. for shader complexity.
+	UTEST_FALSE(TEXT("A map with imported shaders isn't complete"), CookedResource->IsGameThreadShaderMapComplete());
+	const TRefCountPtr<FMaterialShaderMap> RegisteredShaderMap = FMaterialShaderMap::FindId(EditorId, GMaxRHIShaderPlatform);
+	UTEST_TRUE(TEXT("The map is still compiling"), RegisteredShaderMap.IsValid() && RegisteredShaderMap->GetCompilingId() != 0u);
+	const FShaderType* PixelShaderType = FindShaderTypeByName(FHashedName(TEXT("TBasePassPSFNoLightMapPolicy")));
+	UTEST_TRUE(TEXT("Imported shaders can be removed to be compiled again"), CookedResource->RemoveImportedShaders(&FLocalVertexFactory::StaticType, { PixelShaderType }));
 	return true;
 }
 

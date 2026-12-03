@@ -1356,7 +1356,7 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 
 #if WITH_EDITOR
 	// A map with shaders imported from a cooked one doesn't hold their code, so it can't be saved.
-	if (!GetResourceCode()->ImportedShaders.IsEmpty())
+	if (HasResourceCode() && !GetResourceCode()->ImportedShaders.IsEmpty())
 	{
 		return;
 	}
@@ -2249,6 +2249,66 @@ void FMaterialShaderMap::ImportShaders(const FMaterialShaderMap& Source)
 			LocalContent->AcquireMeshShaderMap(SourceMeshShaderMap->GetVertexFactoryTypeName())->ImportShaders(*SourceMeshShaderMap, Source, *LocalCode);
 		}
 	}
+}
+
+bool FMaterialShaderMap::RemoveImportedShaders(const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes)
+{
+	check(IsInGameThread());
+	check(CompilingId != 0u);
+
+	FMaterialShaderMapContent* LocalContent = GetMutableContent();
+	FShaderMapContent* ShadersContent = LocalContent;
+	if (VertexFactoryType)
+	{
+		ShadersContent = const_cast<FMeshMaterialShaderMap*>(LocalContent->GetMeshShaderMap(VertexFactoryType->GetHashedName()));
+		if (!ShadersContent)
+		{
+			return false;
+		}
+	}
+
+	TArray<FHashedName, TInlineAllocator<4>> TypeNames;
+	for (const FShaderType* ShaderType : ShaderTypes)
+	{
+		TypeNames.Add(ShaderType->GetHashedName());
+	}
+	FShaderMapResourceCode* LocalCode = GetResourceCode();
+	TSet<FShaderHash> HashesToRemove;
+	ShadersContent->GetImportedShaderHashes(TypeNames, *LocalCode, HashesToRemove);
+	if (HashesToRemove.IsEmpty())
+	{
+		return false;
+	}
+
+	// Shaders with the same output share their code. All shaders with the code are removed, of any type and vertex factory, so that the code goes
+	// too: a shader compiled again would otherwise share it and look imported. Removed pipelines' own stages also go, and so do the other shaders
+	// with their code.
+	TArray<FShaderMapContent*, TInlineAllocator<16>> Contents = { LocalContent };
+	for (FMeshMaterialShaderMap* MeshShaderMap : LocalContent->OrderedMeshShaderMaps)
+	{
+		if (MeshShaderMap)
+		{
+			Contents.Add(MeshShaderMap);
+		}
+	}
+	TSet<FShaderHash> RemovedHashes;
+	while (!HashesToRemove.IsEmpty())
+	{
+		RemovedHashes.Append(HashesToRemove);
+		TSet<FShaderHash> RemovedStageHashes;
+		for (FShaderMapContent* RemovingContent : Contents)
+		{
+			RemovingContent->RemoveShadersWithOutput(HashesToRemove, RemovedStageHashes);
+		}
+		HashesToRemove = RemovedStageHashes.Difference(RemovedHashes);
+	}
+
+	// No shader has the code anymore, which finalizing the map requires.
+	for (const FShaderHash& RemovedHash : RemovedHashes)
+	{
+		LocalCode->RemoveShader(RemovedHash);
+	}
+	return true;
 }
 #endif // WITH_EDITOR
 

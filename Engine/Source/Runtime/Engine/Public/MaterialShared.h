@@ -2099,6 +2099,12 @@ public:
 	 * doesn't compile them: Source's resource keeps their code.
 	 */
 	void ImportShaders(const FMaterialShaderMap& Source);
+
+	/**
+	 * Removes from this compiling map the imported shaders of the given types for the vertex factory (or the material's own if null), all other
+	 * shaders with their code, and the code. Returns whether any shader was removed.
+	 */
+	bool RemoveImportedShaders(const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes);
 #endif
 
 	/**
@@ -3325,12 +3331,23 @@ public:
 	/** Whether the cooked editor's on-demand shader provider took a request for this resource, which it processes once (see MaterialOnDemandShaders.h). */
 	std::atomic<bool>& GetOnDemandShadersRequested() const { return bOnDemandShadersRequested; }
 
+	/** Whether the cooked editor's on-demand shader provider has a request to recompile shaders of this resource queued (IMaterialOnDemandShaderProvider::RequestRecompile). */
+	std::atomic<bool>& GetOnDemandRecompileRequested() const { return bOnDemandRecompileRequested; }
+
 	/**
 	 * Cooked editor: If the shadermap of this resource comes from a cooked package, this 
 	 * makes it compilable, like an uncooked material's. Imports the cooked map's shaders.
 	 * If translation fails or its output differs from the cooked one, returns false, keeping the cooked map.
 	 */
 	ENGINE_API bool TryMakeCookedShaderMapCompilable(FString& OutFailureReason);
+
+	/**
+	 * Cooked editor: removes the shaders of the given types for the vertex factory that the shader map imported from the cooked one
+	 * (TryMakeCookedShaderMapCompilable), so that they're compiled again, e.g. with the editor-only data that cooked shaders lack. All other
+	 * shaders with their code are removed too, and the code, so that the shaders compiled again don't share imported code. Returns whether the
+	 * shader map changed.
+	 */
+	ENGINE_API bool RemoveImportedShaders(const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes);
 #endif
 
 	UE_DEPRECATED(5.7, "Call ShouldCacheShaders without EShaderPlatform as its now cached inside the FMaterial")
@@ -3688,6 +3705,7 @@ private:
 #if WITH_EDITOR
 	/** Touched from any rendering thread by the cooked editor's on-demand shader provider. */
 	mutable std::atomic<bool> bOnDemandShadersRequested{ false };
+	mutable std::atomic<bool> bOnDemandRecompileRequested{ false };
 #endif
 
 	/** MaterialPSO request IDs currently active for this material */

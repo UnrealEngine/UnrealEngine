@@ -27,6 +27,9 @@
 #include "NaniteEditor.h"
 #include "NaniteDefinitions.h"
 #include "NaniteRecomputeTangents.h"
+#if WITH_EDITOR
+#include "Materials/MaterialOnDemandShaders.h"
+#endif
 
 // Specifies if visualization only shows Nanite information that passes full scene depth test
 // -1: Use default composition specified the each mode
@@ -1069,6 +1072,36 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 	return Buffer;
 }
 #endif // !UE_BUILD_SHIPPING
+
+#if WITH_EDITOR && WITH_DEBUG_VIEW_MODES
+void PrepareDebugDrawPerScene(const FScene& Scene, EDebugViewShaderMode DebugViewShaderMode)
+{
+	if (UsesInstructionCounts(DebugViewShaderMode))
+	{
+		// Cooked editor: cooked shaders have no instruction count, so the base pass shaders of the shading pipelines that come from cooked shader maps
+		// are compiled again. Requested here rather than where the pipelines are built, which is for every Nanite mesh added to the scene, whatever the
+		// view mode. A pipeline may outlive its material, so only the request recorded when it was built is used (LoadBasePassPipeline).
+		IMaterialOnDemandShaderProvider* Provider = UE::MaterialOnDemandShaders::GetProvider();
+		// The extension doesn't exist when the scene has no Nanite (project setting off, or the RHI doesn't support it).
+		const FMaterialsSceneExtension* MaterialsExtension = Scene.GetExtensionPtr<FMaterialsSceneExtension>();
+		if (!Provider || !MaterialsExtension)
+		{
+			return;
+		}
+		const FNaniteShadingPipelineMap& PipelineMap = MaterialsExtension->GetShadingPipelines(ENaniteMeshPass::BasePass).GetShadingPipelineMap();
+		for (auto Iter = PipelineMap.begin(); Iter != PipelineMap.end(); ++Iter)
+		{
+			FNaniteShadingPipeline* ShadingPipeline = PipelineMap.GetByElementId(Iter.GetElementId()).Value.ShadingPipeline.Get();
+			// Once: compiling the shader again changes the material's shader map, which rebuilds the pipeline.
+			if (ShadingPipeline && ShadingPipeline->CookedShadersRecompileRequest && !ShadingPipeline->bCookedShadersRecompileRequested)
+			{
+				ShadingPipeline->bCookedShadersRecompileRequested = true;
+				Provider->RequestRecompile(*ShadingPipeline->CookedShadersRecompileRequest);
+			}
+		}
+	}
+}
+#endif
 
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder,

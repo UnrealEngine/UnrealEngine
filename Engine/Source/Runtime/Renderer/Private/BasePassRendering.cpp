@@ -1379,6 +1379,10 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 	}
 #endif
 
+#if WITH_EDITOR && WITH_DEBUG_VIEW_MODES
+	Nanite::PrepareDebugDrawPerScene(*Scene, ViewFamily.GetDebugViewShaderMode());
+#endif
+
 	auto RenderNaniteBasePass = [&](FViewInfo& View, int32 ViewIndex)
 	{
 		Nanite::FRasterResults& RasterResults = NaniteRasterResults[ViewIndex];

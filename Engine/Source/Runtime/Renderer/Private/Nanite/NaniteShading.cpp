@@ -1424,6 +1424,16 @@ bool LoadBasePassPipeline(
 		ShadingPipeline.BasePassData = MakePimpl<FNaniteBasePassData, EPimplPtrMode::DeepCopy>();
 		ShadingPipeline.BasePassData->TypedShader = BasePassShader;
 
+#if WITH_EDITOR
+		{
+			FMaterialShaders BasePassShaders;
+			BasePassShaders.ShaderMap = BasePassShader.GetShaderMap();
+			BasePassShaders.Shaders[SF_Compute] = BasePassShader.GetShader();
+			ShadingPipeline.CookedShadersRecompileRequest = UE::MaterialOnDemandShaders::MakeRecompileRequestForCookedShaders(*ShadingPipeline.Material,
+				NaniteVertexFactoryType, BasePassShaders);
+		}
+#endif
+
 #if WITH_DEBUG_VIEW_MODES
 		ShadingPipeline.InstructionCount = BasePassShader->GetNumInstructions();
 		ShadingPipeline.LWCComplexity = 0;

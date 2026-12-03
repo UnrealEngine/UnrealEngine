@@ -53,6 +53,14 @@ void RenderDebugViewMode(
 	FRDGTextureRef OutputDepthTexture
 );
 
+#if WITH_EDITOR
+/**
+ * Does the necessary preparations for drawing the specific debug view mode.
+ * Works on the whole scene, so call it once per scene render, before the per-view debug view draws.
+ */
+void PrepareDebugDrawPerScene(const FScene& Scene, EDebugViewShaderMode DebugViewShaderMode);
+#endif
+
 #endif
 
 } // namespace Nanite

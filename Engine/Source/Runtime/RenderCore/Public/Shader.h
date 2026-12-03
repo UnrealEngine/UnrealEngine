@@ -2715,6 +2715,16 @@ public:
 	 * @param Code The code of the ShaderMap to which this Content belongs to.
 	 */
 	RENDERCORE_API void ImportShaders(const FShaderMapContent& Source, const FShaderMapBase& SourceShaderMap, FShaderMapResourceCode& Code);
+
+	/** Adds the output hashes of the shaders of the given types whose code is imported (ImportShaders) to OutHashes. */
+	RENDERCORE_API void GetImportedShaderHashes(TConstArrayView<FHashedName> TypeNames, const FShaderMapResourceCode& Code, TSet<FShaderHash>& OutHashes) const;
+
+	/**
+	 * Removes the shaders with any of the given output hashes, and the pipelines with a stage that has one. Keeps their code.
+	 * @param OutRemovedStageHashes Gets the output hashes of the removed pipelines' stages that weren't standalone shaders.
+	 * @return Whether anything was removed
+	 */
+	RENDERCORE_API bool RemoveShadersWithOutput(const TSet<FShaderHash>& Hashes, TSet<FShaderHash>& OutRemovedStageHashes);
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -2823,6 +2833,9 @@ public:
 	RENDERCORE_API virtual ~FShaderMapBase();
 
 	RENDERCORE_API FShaderMapResourceCode* GetResourceCode();
+
+	/** Whether the code exists. GetResourceCode creates it when it doesn't. */
+	inline bool HasResourceCode() const { return Code.IsValid(); }
 
 	inline FShaderMapResource* GetResource() const { return Resource; }
 	inline FShaderMapResource* GetResourceChecked() const { check(Resource); return Resource; }

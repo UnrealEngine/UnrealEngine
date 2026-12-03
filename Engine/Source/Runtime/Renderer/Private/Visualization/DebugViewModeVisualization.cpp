@@ -571,6 +571,9 @@ namespace UE::Renderer::DebugViewModes
 
 			if (EndpointMode.NaniteMode != Nanite::EDebugViewMode::None && !NaniteRasterResults.IsEmpty())
 			{
+#if WITH_EDITOR
+				Nanite::PrepareDebugDrawPerScene(*Renderer.Scene, EndpointMode.Mode);
+#endif
 				for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
 				{
 					const FViewInfo& View = Renderer.Views[ViewIndex];

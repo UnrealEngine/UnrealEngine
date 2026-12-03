@@ -772,6 +772,23 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 {
 	SCOPED_LOADTIMER(FMaterialShaderMap_IsComplete);
 
+#if WITH_EDITOR
+	// Make sure shadermaps which contain imported shaders are never marked as complete, to allow them to compile data which might
+	// be missing for imported shaders (FMaterial::RemoveImportedShaders)
+	// No code means nothing was imported (importing creates it)
+	if (HasResourceCode())
+	{
+		const FShaderMapResourceCode* LocalCode = GetResourceCode();
+		for (int32 Index = 0; Index < LocalCode->ImportedShaders.Num(); ++Index)
+		{
+			if (LocalCode->IsImportedShader(Index))
+			{
+				return false;
+			}
+		}
+	}
+#endif
+
 	const FMaterialShaderMapContent* LocalContent = GetContent();
 	const EShaderPlatform Platform = LocalContent->GetShaderPlatform();
 	const FMaterialCompilationOutput& CompilationOutput = GetCompilationOutput();

@@ -2,6 +2,7 @@
 
 #include "Materials/MaterialOnDemandShaders.h"
 
+#include "MaterialShaderType.h"
 #include "MaterialShared.h"
 #include "Shader.h"
 
@@ -101,6 +102,50 @@ namespace UE::MaterialOnDemandShaders
 		return nullptr;
 #endif
 	}
+
+#if WITH_EDITOR
+	void RequestRecompileOfCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, const FMaterialShaders& Shaders)
+	{
+		if (const TOptional<FMaterialRecompileRequest> Request = MakeRecompileRequestForCookedShaders(Material, VertexFactoryType, Shaders))
+		{
+			if (IMaterialOnDemandShaderProvider* Provider = GetProvider())
+			{
+				Provider->RequestRecompile(Material, VertexFactoryType, Request->ShaderTypes);
+			}
+		}
+	}
+
+	TOptional<FMaterialRecompileRequest> MakeRecompileRequestForCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType,
+		const FMaterialShaders& Shaders)
+	{
+		if (!Shaders.ShaderMap)
+		{
+			return {};
+		}
+		const FMaterialShaderMap& ShaderMap = static_cast<const FMaterialShaderMap&>(*Shaders.ShaderMap);
+		const bool bCookedShaderMap = ShaderMap.GetShaderMapId().IsCookedId();
+		const FShaderMapResource* Resource = ShaderMap.GetResource();
+
+		// Imported code is only ever cooked shaders': removing an imported shader removes all shaders with its code, and the code
+		// (FMaterial::RemoveImportedShaders), so a compiled shader never shares it.
+		FMaterialRecompileRequest Request{ FWeakObjectPtr(Material.GetMaterialInterface()), &Material, Material.GetShaderPlatform(), VertexFactoryType };
+		bool bHasCookedShader = false;
+		for (const FShader* Shader : Shaders.Shaders)
+		{
+			if (Shader)
+			{
+				// The shaders are compiled together, as their stages are.
+				Request.ShaderTypes.Add(Shader->GetType(ShaderMap.GetPointerTable()));
+				bHasCookedShader |= bCookedShaderMap || (Resource && Resource->IsImportedShader(Shader->GetResourceIndex()));
+			}
+		}
+		if (!bHasCookedShader)
+		{
+			return {};
+		}
+		return Request;
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -245,6 +290,29 @@ public:
 		}
 	}
 
+	virtual void RequestRecompile(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes) override
+	{
+		if (!CVarCookedEditorOnDemandShadersCompile.GetValueOnAnyThread() || ShaderTypes.IsEmpty())
+		{
+			return;
+		}
+		// The caller keeps rendering with the cooked shaders, so it requests them every frame: queue one request at a time.
+		if (!Material.GetOnDemandRecompileRequested().exchange(true, std::memory_order_relaxed))
+		{
+			Queue.Enqueue(FQueuedRequest{ FWeakObjectPtr(Material.GetMaterialInterface()), &Material, Material.GetShaderPlatform(), VertexFactoryType,
+				TArray<const FShaderType*, TInlineAllocator<2>>(ShaderTypes) });
+		}
+	}
+
+	virtual void RequestRecompile(const FMaterialRecompileRequest& Request) override
+	{
+		if (!CVarCookedEditorOnDemandShadersCompile.GetValueOnAnyThread() || Request.ShaderTypes.IsEmpty())
+		{
+			return;
+		}
+		Queue.Enqueue(FQueuedRequest{ Request.MaterialInterface, Request.Material, Request.ShaderPlatform, Request.VertexFactoryType, Request.ShaderTypes });
+	}
+
 private:
 	struct FQueuedRequest
 	{
@@ -252,6 +320,9 @@ private:
 		/** Only compared, never dereferenced: the resource may be gone by the time the request is processed. */
 		const FMaterial* Material = nullptr;
 		EShaderPlatform ShaderPlatform = SP_NumPlatforms;
+		/** For a recompile request (RequestRecompile). */
+		const FVertexFactoryType* VertexFactoryType = nullptr;
+		TArray<const FShaderType*, TInlineAllocator<2>> RecompileShaderTypes;
 	};
 
 	/**
@@ -314,6 +385,12 @@ private:
 			// The resource was released or replaced since; a live replacement requests again.
 			return;
 		}
+		if (!QueuedRequest.RecompileShaderTypes.IsEmpty())
+		{
+			ProcessRecompile(QueuedRequest, *MaterialInterface, *Resource, ReplacedMaterials);
+			return;
+		}
+
 		const FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
 		if (ShaderMap && !ShaderMap->GetShaderMapId().IsCookedId())
 		{
@@ -326,28 +403,70 @@ private:
 			return;
 		}
 
-		const FString MaterialPath = MaterialInterface->GetPathName();
+		// The material compiles the shaders that only editors use as uncooked ones do: the requested ones, and the others as they're requested.
+		TryMakeCompilable(*MaterialInterface, *Resource, ReplacedMaterials);
+	}
 
-		if (const TOptional<FString> Reason = CheckCanCompile(*MaterialInterface, *Resource))
+	/** Makes the resource's cooked shader map compilable, once: if it can't be, the material falls back to the default one. */
+	static bool TryMakeCompilable(UMaterialInterface& MaterialInterface, FMaterialResource& Resource, TArray<UMaterialInterface*>& ReplacedMaterials)
+	{
+		Resource.GetOnDemandShadersRequested().store(true, std::memory_order_relaxed);
+		const FString MaterialPath = MaterialInterface.GetPathName();
+
+		if (const TOptional<FString> Reason = CheckCanCompile(MaterialInterface, Resource))
 		{
 			UE_LOGF(LogMaterial, Log, "Cooked editor on-demand shaders: can't compile %ls: %ls. Material will use default fallback.",
 				*MaterialPath, **Reason);
-			return;
+			return false;
 		}
 
 		const double StartSeconds = FPlatformTime::Seconds();
 		FString FailureReason;
-		if (!Resource->TryMakeCookedShaderMapCompilable(FailureReason))
+		if (!Resource.TryMakeCookedShaderMapCompilable(FailureReason))
 		{
 			UE_LOGF(LogMaterial, Warning, "Cooked editor on-demand shaders: couldn't make the cooked shader map of %ls compilable: %ls. Material will use default fallback.",
 				*MaterialPath, *FailureReason);
+			return false;
+		}
+
+		ReplacedMaterials.AddUnique(&MaterialInterface);
+		UE_LOGF(LogMaterial, Log, "Cooked editor on-demand shaders: made the cooked shader map of %ls compilable, translated in %.1f ms.",
+			*MaterialPath, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+		return true;
+	}
+
+	/** Removes the requested cooked shaders from the material's compilable map, so that rendering compiles them like an uncooked material's missing shaders. */
+	static void ProcessRecompile(const FQueuedRequest& QueuedRequest, UMaterialInterface& MaterialInterface, FMaterialResource& Resource, TArray<UMaterialInterface*>& ReplacedMaterials)
+	{
+		std::atomic<bool>& bRecompileRequested = Resource.GetOnDemandRecompileRequested();
+		if (!CVarCookedEditorOnDemandShadersCompile.GetValueOnGameThread())
+		{
+			bRecompileRequested.store(false, std::memory_order_relaxed);
 			return;
 		}
 
-		// The material compiles the shaders that only editors use as uncooked ones do: the requested ones, and the others as they're requested.
-		ReplacedMaterials.Add(MaterialInterface);
-		UE_LOGF(LogMaterial, Log, "Cooked editor on-demand shaders: made the cooked shader map of %ls compilable, translated in %.1f ms.",
-			*MaterialPath, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+		const FMaterialShaderMap* ShaderMap = Resource.GetGameThreadShaderMap();
+		if (ShaderMap && ShaderMap->GetShaderMapId().IsCookedId() && !TryMakeCompilable(MaterialInterface, Resource, ReplacedMaterials))
+		{
+			// Not requested again: the material keeps its cooked shaders.
+			return;
+		}
+
+		// Requested again for the shaders of other vertex factories, or by frames that still render with the previous map, which removes nothing.
+		bRecompileRequested.store(false, std::memory_order_relaxed);
+		if (Resource.RemoveImportedShaders(QueuedRequest.VertexFactoryType, QueuedRequest.RecompileShaderTypes))
+		{
+			ReplacedMaterials.AddUnique(&MaterialInterface);
+
+			TStringBuilder<256> ShaderTypeNames;
+			for (const FShaderType* ShaderType : QueuedRequest.RecompileShaderTypes)
+			{
+				ShaderTypeNames << (ShaderTypeNames.Len() > 0 ? TEXT(", ") : TEXT("")) << ShaderType->GetName();
+			}
+			UE_LOGF(LogMaterial, Log, "Cooked editor on-demand shaders: compiling %ls of %ls for %ls again, replacing the cooked ones.",
+				ShaderTypeNames.ToString(), *MaterialInterface.GetPathName(),
+				QueuedRequest.VertexFactoryType ? QueuedRequest.VertexFactoryType->GetName() : TEXT("no vertex factory"));
+		}
 	}
 
 	TQueue<FQueuedRequest, EQueueMode::Mpsc> Queue;

@@ -58,6 +58,12 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 #if WITH_DEBUG_VIEW_MODES
 
+/** Whether the debug view mode shows the instruction counts of the materials' base pass shaders. */
+inline bool UsesInstructionCounts(EDebugViewShaderMode DebugViewMode)
+{
+	return DebugViewMode == DVSM_ShaderComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead || DebugViewMode == DVSM_ShaderComplexityBleedingQuadOverhead;
+}
+
 void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDebugViewModeUniformParameters& Parameters);
 
 #if !UE_BUILD_SHIPPING

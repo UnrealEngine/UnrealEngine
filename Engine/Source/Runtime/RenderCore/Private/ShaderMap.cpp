@@ -717,6 +717,72 @@ void FShaderMapContent::ImportShaders(const FShaderMapContent& Source, const FSh
 		AddShaderPipeline(Pipeline);
 	}
 }
+
+void FShaderMapContent::GetImportedShaderHashes(TConstArrayView<FHashedName> TypeNames, const FShaderMapResourceCode& Code, TSet<FShaderHash>& OutHashes) const
+{
+	for (int32 Index = 0; Index < Shaders.Num(); ++Index)
+	{
+		const FShader* Shader = Shaders[Index].Get();
+		if (Shader && TypeNames.Contains(ShaderTypes[Index]) && Code.IsImportedShader(Code.ShaderHashes.Find(Shader->GetOutputHash())))
+		{
+			OutHashes.Add(Shader->GetOutputHash());
+		}
+	}
+}
+
+bool FShaderMapContent::RemoveShadersWithOutput(const TSet<FShaderHash>& Hashes, TSet<FShaderHash>& OutRemovedStageHashes)
+{
+	bool bRemoved = false;
+
+	// A shared pipeline's stages are standalone shaders, removed below: remove the pipeline, and the stages that are its own.
+	TSet<const FShader*> StandaloneShaders;
+	for (const TMemoryImagePtr<FShader>& Shader : Shaders)
+	{
+		StandaloneShaders.Add(Shader.Get());
+	}
+	for (int32 Index = ShaderPipelines.Num() - 1; Index >= 0; --Index)
+	{
+		FShaderPipeline* Pipeline = ShaderPipelines[Index];
+		bool bHasRemovedStage = false;
+		for (const TMemoryImagePtr<FShader>& Stage : Pipeline->Shaders)
+		{
+			bHasRemovedStage |= Stage.Get() && Hashes.Contains(Stage->GetOutputHash());
+		}
+		if (!bHasRemovedStage)
+		{
+			continue;
+		}
+		for (const TMemoryImagePtr<FShader>& Stage : Pipeline->Shaders)
+		{
+			FShader* StageShader = Stage.Get();
+			if (StageShader && !StandaloneShaders.Contains(StageShader))
+			{
+				OutRemovedStageHashes.Add(StageShader->GetOutputHash());
+				DeleteObjectFromLayout(StageShader);
+			}
+		}
+		// Only clears the stages.
+		delete Pipeline;
+		ShaderPipelines.RemoveAt(Index, EAllowShrinking::No);
+		bRemoved = true;
+	}
+
+	TArray<TPair<FHashedName, int32>, TInlineAllocator<4>> ShadersToRemove;
+	for (int32 Index = 0; Index < Shaders.Num(); ++Index)
+	{
+		const FShader* Shader = Shaders[Index].Get();
+		if (Shader && Hashes.Contains(Shader->GetOutputHash()))
+		{
+			ShadersToRemove.Emplace(ShaderTypes[Index], ShaderPermutations[Index]);
+		}
+	}
+	for (const TPair<FHashedName, int32>& Shader : ShadersToRemove)
+	{
+		RemoveShaderTypePermutation(Shader.Key, Shader.Value);
+		bRemoved = true;
+	}
+	return bRemoved;
+}
 #endif // WITH_EDITOR
 
 TSet<FShaderHash> FShaderMapContent::RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId)

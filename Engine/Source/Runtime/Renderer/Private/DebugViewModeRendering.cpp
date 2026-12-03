@@ -65,6 +65,9 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "RHIGPUReadback.h"
 #include "RenderGraphUtils.h"
 #include "DVMSampledTexturesSupport.h"
+#if WITH_EDITOR
+#include "Materials/MaterialOnDemandShaders.h"
+#endif
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, "DebugViewModeStruct");
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "DebugViewModePass", SceneTextures);
@@ -1117,6 +1120,13 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 			FMaterialShaders Shaders;
 			if (InBatchMaterial->TryGetShaders(ShaderTypes, InVertexFactoryType, Shaders))
 			{
+#if WITH_EDITOR
+				if (UsesInstructionCounts(DebugViewMode))
+				{
+					// Cooked editor: cooked shaders have no instruction count, have them compiled.
+					UE::MaterialOnDemandShaders::RequestRecompileOfCookedShaders(*InBatchMaterial, InVertexFactoryType, Shaders);
+				}
+#endif
 				OutShaderElementData.NumVSInstructions = Shaders.Shaders[SF_Vertex]->GetNumInstructions();
 				OutShaderElementData.NumPSInstructions = Shaders.Shaders[SF_Pixel]->GetNumInstructions();
 

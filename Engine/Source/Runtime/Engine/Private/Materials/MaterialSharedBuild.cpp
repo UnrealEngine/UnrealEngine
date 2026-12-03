@@ -412,6 +412,29 @@ bool FMaterial::TryMakeCookedShaderMapCompilable(FString& OutFailureReason)
 	SetGameThreadShaderMap(CookedShaderMap);
 	return false;
 }
+
+bool FMaterial::RemoveImportedShaders(const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes)
+{
+	check(IsInGameThread());
+	// Only compiling maps import shaders.
+	FMaterialShaderMap* CompilingShaderMap = GameThreadCompilingShaderMapId != 0u ? FMaterialShaderMap::FindCompilingShaderMap(GameThreadCompilingShaderMapId) : nullptr;
+	if (!CompilingShaderMap)
+	{
+		return false;
+	}
+	CompilingShaderMap->RemoveImportedShaders(VertexFactoryType, ShaderTypes);
+
+	// Another material with the same id may have removed them already, while this one still has the previous map.
+	FMaterialShaderMap* ShaderMap = CompilingShaderMap->AcquireFinalizedClone();
+	if (ShaderMap == GameThreadShaderMap)
+	{
+		return false;
+	}
+	TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> MaterialsToUpdate;
+	MaterialsToUpdate.Add(this, ShaderMap);
+	SetShaderMapsOnMaterialResources(MaterialsToUpdate);
+	return true;
+}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR

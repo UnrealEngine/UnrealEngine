@@ -3,9 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIShaderPlatform.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FMaterial;
 class FMaterialShaderMap;
+struct FMaterialShaders;
 class FShaderPipelineType;
 class FShaderType;
 class FVertexFactoryType;
@@ -20,6 +23,21 @@ struct FMaterialOnDemandShaderRequest
 	const FShaderPipelineType* PipelineType;
 	TConstArrayView<const FShaderType*> ShaderTypes;
 	int32 PermutationId;
+};
+
+/**
+ * A request to compile shaders of a material again (IMaterialOnDemandShaderProvider::RequestRecompile). It holds no reference to the material,
+ * so it can be recorded while the material is known to be valid and made later, when it may be gone.
+ */
+struct FMaterialRecompileRequest
+{
+	/** The game thread finds the material's resource through it. */
+	FWeakObjectPtr MaterialInterface;
+	/** Only compared, never dereferenced. */
+	const FMaterial* Material = nullptr;
+	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
+	const FVertexFactoryType* VertexFactoryType = nullptr;
+	TArray<const FShaderType*, TInlineAllocator<2>> ShaderTypes;
 };
 
 /**
@@ -42,6 +60,15 @@ public:
 
 	/** Requests the shaders. */
 	virtual void RequestShaders(const FMaterialOnDemandShaderRequest& Request) = 0;
+
+	/**
+	 * Requests that the material's shaders of these types for the vertex factory (or the material's own if null), which come from a cooked shader map,
+	 * be compiled again, e.g. for the editor-only data that cooked shaders lack. The caller uses the cooked ones meanwhile.
+	 */
+	virtual void RequestRecompile(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, TConstArrayView<const FShaderType*> ShaderTypes) {}
+
+	/** As RequestRecompile, for a recorded request. */
+	virtual void RequestRecompile(const FMaterialRecompileRequest& Request) {}
 };
 
 namespace UE::MaterialOnDemandShaders
@@ -51,4 +78,19 @@ namespace UE::MaterialOnDemandShaders
 	 * in editors that render (r.CookedEditor.OnDemandShaders). Callable from any thread.
 	 */
 	ENGINE_API IMaterialOnDemandShaderProvider* GetProvider();
+
+#if WITH_EDITOR
+	/**
+	 * If any of the shaders, which FMaterial::TryGetShaders got for the vertex factory, comes from a cooked shader map,
+	 * requests that they be compiled again. Callable from any rendering thread.
+	 */
+	ENGINE_API void RequestRecompileOfCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType, const FMaterialShaders& Shaders);
+
+	/**
+	 * The request that RequestRecompileOfCookedShaders would make, or nothing if none of the shaders comes from a cooked shader map, for callers
+	 * that record it to make it later (IMaterialOnDemandShaderProvider::RequestRecompile). Callable from any rendering thread.
+	 */
+	ENGINE_API TOptional<FMaterialRecompileRequest> MakeRecompileRequestForCookedShaders(const FMaterial& Material, const FVertexFactoryType* VertexFactoryType,
+		const FMaterialShaders& Shaders);
+#endif
 }

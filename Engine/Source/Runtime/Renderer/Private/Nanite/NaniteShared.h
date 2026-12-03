@@ -35,6 +35,9 @@
 #include "NaniteDefinitions.h"
 #include "MeshPassProcessor.h"
 #include "ShaderCompilerCore.h"
+#if WITH_EDITOR
+#include "Materials/MaterialOnDemandShaders.h"
+#endif
 
 namespace UE::Tasks
 {
@@ -925,6 +928,13 @@ struct FNaniteShadingPipeline
 #if WITH_DEBUG_VIEW_MODES
 	uint32 InstructionCount = 0;
 	uint32 LWCComplexity = 0;
+#endif
+
+#if WITH_EDITOR
+	// Cooked editor: the request to compile the base pass shader again if it's a cooked one, which lacks an instruction count. Recorded when the
+	// pipeline is built, while the material is valid, and made for shader complexity (Nanite::PrepareDebugDrawPerScene), once.
+	TOptional<FMaterialRecompileRequest> CookedShadersRecompileRequest;
+	bool bCookedShadersRecompileRequested = false;
 #endif
 
 	uint32 BoundTargetMask = 0u;
