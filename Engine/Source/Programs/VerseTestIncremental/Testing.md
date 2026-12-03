@@ -51,6 +51,11 @@ On the 941 files, as of 2026-12-03:
   0 differences between Legacy and the queries.
   ```
 
+`testcompare -results=<file> <path>` also writes what every assert did to `<file>`, as tab-separated lines:
+
+- `F`, then the script's path. One per script, before its asserts.
+- `A`, then the macro, row, column, the Legacy result, the query result, and whether the two agree. A result is `1` passed, `0` failed or `-` not run on that side.
+
 `testcompare` fails if an assert fails on the query side or if the two sides differ. A difference is listed with the file, position and macro, then each side's result: passed or failed, the glitches with code, range and message, and the text a roundtrip printed. Scripts whose own glitches differ are listed too.
 
 ## What is not tested

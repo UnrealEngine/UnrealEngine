@@ -32,6 +32,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/CString.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/OutputDeviceStdOut.h"
 #include "Misc/Paths.h"
@@ -198,7 +199,23 @@ public:
 		}
 		else if (Command == TEXT("testcompare"))
 		{
-			TestCompare(Arguments.TrimQuotes());
+			FString ResultsPath;
+			FString Path = Arguments;
+			if (Path.StartsWith(TEXT("-results=")))
+			{
+				int32 PathStart = Path.Len();
+				for (int32 Index = 9; Index < Path.Len(); ++Index)
+				{
+					if (FChar::IsWhitespace(Path[Index]))
+					{
+						PathStart = Index;
+						break;
+					}
+				}
+				ResultsPath = Path.Mid(9, PathStart - 9);
+				Path = Path.Mid(PathStart).TrimStartAndEnd();
+			}
+			TestCompare(Path.TrimQuotes(), ResultsPath);
 		}
 		else if (Command == TEXT("files"))
 		{
@@ -717,10 +734,27 @@ private:
 		}
 	}
 
+	// One line of a results file: an assert, whether each side ran it and passed, and whether the two agree.
+	static void AppendAssertResult(FString* OutResults, const FTestAssertResult& Assert, const FTestAssertResult* LegacyAssert, const FTestAssertResult* QueryAssert, bool bSame)
+	{
+		if (OutResults == nullptr)
+		{
+			return;
+		}
+		const auto Describe = [](const FTestAssertResult* Side) { return Side == nullptr ? TEXT("-") : Side->bPassed ? TEXT("1") : TEXT("0"); };
+		*OutResults += FString::Printf(TEXT("A\t%s\t%u\t%u\t%s\t%s\t%d\n"), *ToFString(Assert.Macro), Assert.Row + 1, Assert.Column + 1, Describe(LegacyAssert), Describe(QueryAssert), bSame ? 1 : 0);
+	}
+
 	// Prints where the two runs of one script differ, and returns how many places that is.
-	static int32 CompareScript(const FTestScriptResult& Legacy, const FTestScriptResult& Queries)
+	// OutResults, if given, gets a line for the script and one for each assert.
+	static int32 CompareScript(const FTestScriptResult& Legacy, const FTestScriptResult& Queries, FString* OutResults)
 	{
 		int32 NumMismatches = 0;
+
+		if (OutResults != nullptr)
+		{
+			*OutResults += FString::Printf(TEXT("F\t%s\n"), *ToFString(Legacy.Path));
+		}
 
 		if (!SameGlitches(Legacy.Glitches, Queries.Glitches))
 		{
@@ -745,30 +779,33 @@ private:
 		for (const FTestAssertResult& LegacyAssert : Legacy.Asserts)
 		{
 			const FTestAssertResult* QueryAssert = Queries.Asserts.FindByPredicate([&](const FTestAssertResult& Other) { return IsSameAssert(LegacyAssert, Other); });
-			if (QueryAssert == nullptr
-				|| LegacyAssert.bPassed != QueryAssert->bPassed
-				|| LegacyAssert.Printed != QueryAssert->Printed
-				|| !SameGlitches(LegacyAssert.Glitches, QueryAssert->Glitches))
+			const bool bSame = QueryAssert != nullptr
+				&& LegacyAssert.bPassed == QueryAssert->bPassed
+				&& LegacyAssert.Printed == QueryAssert->Printed
+				&& SameGlitches(LegacyAssert.Glitches, QueryAssert->Glitches);
+			if (!bSame)
 			{
 				PrintMismatch(LegacyAssert, &LegacyAssert, QueryAssert);
 			}
+			AppendAssertResult(OutResults, LegacyAssert, &LegacyAssert, QueryAssert, bSame);
 		}
 		for (const FTestAssertResult& QueryAssert : Queries.Asserts)
 		{
 			if (!Legacy.Asserts.ContainsByPredicate([&](const FTestAssertResult& Other) { return IsSameAssert(QueryAssert, Other); }))
 			{
 				PrintMismatch(QueryAssert, nullptr, &QueryAssert);
+				AppendAssertResult(OutResults, QueryAssert, nullptr, &QueryAssert, /*bSame =*/false);
 			}
 		}
 		return NumMismatches;
 	}
 
 	// Runs .versetest files with the Legacy test runner and through the queries, as far as the queries go: parsing.
-	// Reports each assert the two do not agree on.
-	void TestCompare(const FString& Path)
+	// Reports each assert the two do not agree on. If ResultsPath is not empty, what every assert did is written there.
+	void TestCompare(const FString& Path, const FString& ResultsPath)
 	{
 		uLang::CUTF8String FullPath;
-		if (!FindTests(Path, TEXT("testcompare <file or directory>"), FullPath))
+		if (!FindTests(Path, TEXT("testcompare [-results=<file>] <file or directory>"), FullPath))
 		{
 			return;
 		}
@@ -783,6 +820,7 @@ private:
 		int32 NumAsserts = 0;
 		int32 NumFailed = 0;
 		int32 NumMismatches = 0;
+		FString Results;
 		for (const FTestScriptResult& Legacy : LegacyResults)
 		{
 			const TQueryHandle<FTestScriptResult> Handle = QuerySession.RequestQuery(&TestScriptQuery, Legacy.Path);
@@ -794,7 +832,20 @@ private:
 			{
 				NumFailed += Assert.bPassed ? 0 : 1;
 			}
-			NumMismatches += CompareScript(Legacy, *Queries);
+			NumMismatches += CompareScript(Legacy, *Queries, ResultsPath.IsEmpty() ? nullptr : &Results);
+		}
+
+		if (!ResultsPath.IsEmpty())
+		{
+			if (FFileHelper::SaveStringToFile(Results, *ResultsPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "Results written to %ls", *ResultsPath);
+			}
+			else
+			{
+				UE_LOGF(LogVerseTestIncremental, Error, "Could not write the results to %ls", *ResultsPath);
+				bTestFailed = true;
+			}
 		}
 
 		UE_LOGF(LogVerseTestIncremental, Display, "Queries: %d asserts from %d files, %d failed.", NumAsserts, LegacyResults.Num(), NumFailed);
@@ -989,9 +1040,10 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Run a .versetest file, or every one under a directory, with the Legacy test runner.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Front end only. The tests compile against the packages of the open project.");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With -parse, nothing is analyzed and only the asserts the parser alone decides are run.");
-		UE_LOGF(LogVerseTestIncremental, Display, "  testcompare <path>");
+		UE_LOGF(LogVerseTestIncremental, Display, "  testcompare [-results=<file>] <path>");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 Run the same files as `test -parse`, with the Legacy test runner and through the queries,");
 		UE_LOGF(LogVerseTestIncremental, Display, "                 and list each assert the two do not agree on.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 With -results, also write what every assert did to that file, for Scripts/TestMatrix.py.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");
