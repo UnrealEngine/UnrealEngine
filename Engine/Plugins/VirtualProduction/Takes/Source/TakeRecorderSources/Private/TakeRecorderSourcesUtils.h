@@ -18,8 +18,6 @@
 
 #if WITH_EDITOR
 #include "ActorEditorUtils.h"
-#include "Engine/LevelScriptActor.h"
-#include "GameFramework/DefaultPhysicsVolume.h"
 #endif // WITH_EDITOR
 
 class UWorld;
@@ -87,10 +85,8 @@ namespace TakeRecorderSourcesUtils
 	}
 
 	/**
-	* Can the specified actor be recorded? Rejects actors that are not placeable. In editor builds it also rejects actors that
-	* the editor treats as internal: ones that are not editable, are hidden from the scene outliner, or are builder brushes, level
-	* script actors and the default physics volume. This keeps runtime-spawned system actors, such as the abstract nav data,
-	* out of relevancy-driven recording.
+	* Checks if the specified actor can be recorded.
+	* Rejects actors that are not placeable. In editor builds it also rejects actors that are not editable and builder brushes.
 	*
 	* @param  Actor	Actor to check
 	* @return True if the actor can be recorded. False for a null actor.
@@ -103,12 +99,7 @@ namespace TakeRecorderSourcesUtils
 		}
 
 #if WITH_EDITOR
-		if (!Actor->IsEditable() || !Actor->IsListedInSceneOutliner() || FActorEditorUtils::IsABuilderBrush(Actor))
-		{
-			return false;
-		}
-
-		if (Actor->IsA<ALevelScriptActor>() || Actor->IsA<ADefaultPhysicsVolume>())
+		if (!Actor->IsEditable() || FActorEditorUtils::IsABuilderBrush(Actor))
 		{
 			return false;
 		}
