@@ -748,7 +748,10 @@ void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex
 		MediaPlayer->Close();
 		if (UMediaTexture* MediaTexture = GetSourceMediaTextureFromIndex(InMediaSourceIndex))
 		{
-			MediaTexture->SetMediaPlayer(nullptr);
+			if (MediaTexture->GetMediaPlayer() == MediaPlayer)
+			{
+				MediaTexture->SetMediaPlayer(nullptr);
+			}
 		}
 	
 		if (InArgs.bDestroyMediaPlayer)

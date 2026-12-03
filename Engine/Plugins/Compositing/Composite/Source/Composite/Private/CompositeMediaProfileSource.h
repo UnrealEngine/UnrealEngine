@@ -8,6 +8,17 @@ class UTexture;
 namespace UE::Composite::MediaProfileSource
 {
 	/**
+	 * Subscribes to IMediaProfileManager::OnMediaProfileChanged and FCoreDelegates::OnFEngineLoopInitComplete
+	 * so Composite consumers loaded before the startup Media Profile is applied (e.g. in -game / packaged
+	 * builds) or active across a runtime profile switch have their sources closed on the old profile and
+	 * opened on the new one. Safe to call multiple times (idempotent).
+	 */
+	void RegisterProfileChangeListener();
+
+	/** Unsubscribes the delegates registered by RegisterProfileChangeListener. */
+	void UnregisterProfileChangeListener();
+
+	/**
 	 * If InTexture is a UMediaTexture backed by a source in the active Media Profile, opens that
 	 * source for playback and registers InConsumer so it stays open while in use. No-op otherwise.
 	 */

@@ -2,6 +2,7 @@
 
 #include "CompositeModule.h"
 
+#include "CompositeMediaProfileSource.h"
 #include "ConcertSyncSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -16,18 +17,26 @@ void FCompositeModule::StartupModule()
 {
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/Composite"), FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("Composite"))->GetBaseDir(), TEXT("Shaders")));
 
+	// Bind immediately if MediaProfile is already loaded (e.g. dynamic plugin load); otherwise
+	// OnAllModuleLoadingPhasesComplete binds once the Default phase has loaded MediaProfile.
+	UE::Composite::MediaProfileSource::RegisterProfileChangeListener();
+
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FCompositeModule::OnEnginePreExit);
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FCompositeModule::OnAllModuleLoadingPhasesComplete);
 }
 
 void FCompositeModule::ShutdownModule()
 {
+	UE::Composite::MediaProfileSource::UnregisterProfileChangeListener();
+
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
 
 void FCompositeModule::OnAllModuleLoadingPhasesComplete()
 {
+	UE::Composite::MediaProfileSource::RegisterProfileChangeListener();
+
 	// Update MU filter
 	UConcertSyncConfig* SyncConfig = UConcertSyncConfig::Get();
 	if (SyncConfig)
