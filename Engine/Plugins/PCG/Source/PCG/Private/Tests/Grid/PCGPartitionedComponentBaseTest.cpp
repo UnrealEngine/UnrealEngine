@@ -1695,9 +1695,8 @@ bool FPCGPartitionLiteDeadLocalTest::RunTest(const FString& Parameters)
 	using FRecords = TMap<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>>;
 	FRecords& Records = *RecordsProperty->ContainerPtrToValuePtr<FRecords>(PartitionActor);
 	Records[Local].Reset();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	PartitionActor->CleanupDeadGraphInstances();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// Removing an original that has no local component makes the partition actor drop its dead records.
+	PartitionActor->RemoveGraphInstance(nullptr);
 	UTEST_FALSE("Dead record removed", Records.Contains(Local));
 	UTEST_FALSE("Dead local mesh released", Mesh.IsValid());
 	return true;

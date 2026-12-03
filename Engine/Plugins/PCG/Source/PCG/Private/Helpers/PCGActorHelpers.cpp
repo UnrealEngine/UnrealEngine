@@ -100,30 +100,6 @@ bool UPCGActorHelpers::IsClassAllowedToSpawn(const UClass* InClass, FPCGContext*
 }
 #endif // WITH_EDITOR
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& InParams)
-{
-	return GetOrCreateISMC(InTargetActor, InSourceComponent, SettingsUID, FPCGISMComponentBuilderParams(InParams));
-}
-
-UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& InParams)
-{
-	return GetOrCreateManagedISMC(InTargetActor, InSourceComponent, SettingsUID, FPCGISMComponentBuilderParams(InParams));
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-// deprecated
-UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& InParams)
-{
-	return GetOrCreateISMC(InTargetActor, InSourceComponent, InParams);
-}
-
-// deprecated
-UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& InParams)
-{
-	return GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams);
-}
-
 UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, IPCGGraphExecutionSource* ExecutionSource, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
 	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, ExecutionSource, InParams, OptionalContext);
@@ -485,19 +461,6 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
-}
-
-// deprecated
-USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& InParams)
-{
-	return GetOrCreateSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
-}
-
-
-// deprecated
-UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& InParams)
-{
-	return GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
 }
 
 USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)

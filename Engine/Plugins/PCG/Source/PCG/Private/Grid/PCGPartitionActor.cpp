@@ -482,12 +482,6 @@ void APCGPartitionActor::RemoveNullRecords()
 	}
 }
 
-// deprecated
-void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
-{
-	CleanupDeadGraphInstancesInternal();
-}
-
 bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TArray<UPCGComponentBase*>* OutRemovedLocalComponents)
 {
 	bool bModified = false;
@@ -940,14 +934,6 @@ void APCGPartitionActor::UpdateBoundsComponentExtents()
 	}
 }
 #endif // WITH_EDITOR
-
-FString APCGPartitionActor::GetPCGPartitionActorName(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated)
-{
-	FPCGGridDescriptor GridDescriptor = FPCGGridDescriptor()
-		.SetGridSize(GridSize)
-		.SetIsRuntime(bRuntimeGenerated);
-	return GetPCGPartitionActorName(GridDescriptor, GridCoords);
-}
 
 FString APCGPartitionActor::GetPCGPartitionActorName(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords)
 {

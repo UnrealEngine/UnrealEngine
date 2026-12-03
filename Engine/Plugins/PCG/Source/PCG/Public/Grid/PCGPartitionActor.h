@@ -90,16 +90,10 @@ public:
 	// Repoint the local-component mappings when a local component is reinstanced (e.g. OnObjectsReplaced).
 	PCG_API void RemapLocalComponent(UPCGComponentBase* OldLocalComponent, UPCGComponentBase* NewLocalComponent);
 
-	UE_DEPRECATED(5.6, "This function will be removed")
-	PCG_API void CleanupDeadGraphInstances(bool bRemoveNonNullOnly = false);
-
 	// When a local component is destroyed. It calls this function. We make sure we don't keep mappings that are dead.
 	PCG_API void RemoveLocalComponent(UPCGComponentBase* LocalComponent);
 
-	/** To be called after the creation of a new actor to set the grid guid and size. */
-	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
-	void PostCreation(const FGuid& InGridGUID, uint32 InGridSize) { }
-
+	/** To be called after the creation of a new actor to set its grid descriptor. */
 	PCG_API void PostCreation(const FPCGGridDescriptor& GridDescriptor);
 
 	/** [Game thread only] Return if the actor is safe for deletion, meaning no generation is currently running on all original components. */
@@ -152,10 +146,6 @@ public:
 	UE_DEPRECATED(6.0, "Use GetOriginalComponentBase instead.")
 	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Original Component Base instead."))
 	PCG_API UPCGComponent* GetOriginalComponent(const UPCGComponent* LocalComponent) const;
-
-	UE_DEPRECATED(5.5, "PCGGuid is deprecated")
-	UPROPERTY()
-	FGuid PCGGuid;
 
 private:
 	/**
@@ -235,9 +225,6 @@ public:
 	 * Gets the name this partition actor should have.
 	 * This does not respect traditional PA name contents like GridGuid, ShouldIncludeGridSizeInName, or ContextHash.
 	 */
-	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
-	static PCG_API FString GetPCGPartitionActorName(uint32 GridSize, const FIntVector& GridCoords, bool bRuntimeGenerated);
-
 	static PCG_API FString GetPCGPartitionActorName(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords);
 
 #if WITH_EDITOR
