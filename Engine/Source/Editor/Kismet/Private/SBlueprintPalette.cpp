@@ -1017,8 +1017,9 @@ private:
 	 */
 	ECheckBoxState GetVisibilityToggleState() const
 	{
+		// The row can outlive its action (menu closed, editor closed) while its state is still read.
 		TSharedPtr<FEdGraphSchemaAction> PaletteAction = ActionPtr.Pin();
-		if ( PaletteAction->GetTypeId() == FEdGraphSchemaAction_K2Var::StaticGetTypeId() )
+		if ( PaletteAction.IsValid() && PaletteAction->GetTypeId() == FEdGraphSchemaAction_K2Var::StaticGetTypeId() )
 		{
 			TSharedPtr<FEdGraphSchemaAction_K2Var> VarAction = StaticCastSharedPtr<FEdGraphSchemaAction_K2Var>(PaletteAction);
 			if (FProperty* VariableProperty = VarAction->GetProperty())
@@ -1610,7 +1611,13 @@ FText SBlueprintPaletteItem::GetDisplayText() const
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 	if (MenuDescriptionCache.IsOutOfDate(K2Schema))
 	{
+		// The row can outlive its action (menu closed, editor closed) while its text is still read.
 		TSharedPtr< FEdGraphSchemaAction > GraphAction = ActionPtr.Pin();
+		if (!GraphAction.IsValid())
+		{
+			return MenuDescriptionCache;
+		}
+
 		if (GraphAction->GetTypeId() == FEdGraphSchemaAction_K2Enum::StaticGetTypeId())
 		{
 			FEdGraphSchemaAction_K2Enum* EnumAction = (FEdGraphSchemaAction_K2Enum*)GraphAction.Get();
@@ -1625,7 +1632,7 @@ FText SBlueprintPaletteItem::GetDisplayText() const
 		}
 		else
 		{
-			MenuDescriptionCache.SetCachedText(ActionPtr.Pin()->GetMenuDescription(), K2Schema);
+			MenuDescriptionCache.SetCachedText(GraphAction->GetMenuDescription(), K2Schema);
 		}
 	}
 
