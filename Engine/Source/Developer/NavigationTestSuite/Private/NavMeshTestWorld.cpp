@@ -15,6 +15,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/ConfigCacheIni.h"
@@ -302,9 +303,14 @@ void FNavMeshTestEnvironment::TickNavigationSystem()
 
 void FNavMeshTestEnvironment::EnableInvokerMode()
 {
-	// RestrictBuildingToActiveTiles is public on ANavigationData; ARecastNavMesh overrides it as protected.
+	// The setter changes only the flag. A project with several supported agents spawns one navmesh per agent, and each generator
+	// keeps the mode it was built with, so every navmesh of the world is restricted, not only NavMesh.
 	NavSys->SetGenerateNavigationOnlyAroundNavigationInvokers(true);
-	static_cast<ANavigationData&>(*NavMesh).RestrictBuildingToActiveTiles(true);
+	for (TActorIterator<ANavigationData> It(World); It; ++It)
+	{
+		// RestrictBuildingToActiveTiles is public on ANavigationData; ARecastNavMesh overrides it as protected.
+		It->RestrictBuildingToActiveTiles(true);
+	}
 }
 
 void FNavMeshTestEnvironment::TickPastActiveTilesUpdateInterval()

@@ -124,6 +124,18 @@ namespace UE::Navigation::MaxDirtyTilesPerMarkingTest
 		}
 	}
 
+	/** Gives every recast navmesh of the world a fixed tile pool of TilePoolSize, or of its tile hard limit when that is lower. A project can
+	 *  add navmeshes to the test world, and the generator of one with a pool sized from the bounds logs an error for an oversized volume.
+	 *  A pool over the hard limit of a navmesh logs the same error. */
+	void FixTilePoolSizeOfAllNavMeshes(FNavMeshTestEnvironment& Environment, const int32 TilePoolSize)
+	{
+		for (TActorIterator<ARecastNavMesh> It(Environment.World); It; ++It)
+		{
+			It->bFixedTilePoolSize = true;
+			It->TilePoolSize = FMath::Min(TilePoolSize, It->GetTileNumberHardLimit());
+		}
+	}
+
 	/** Spawns a square navigation bounds volume centered on Location that covers at least NumTiles tiles, whatever the tile size. */
 	ANavMeshBoundsVolume* SpawnBoundsVolumeCoveringTiles(FNavMeshTestEnvironment& Environment, FAutomationTestBase& Test, const int64 NumTiles
 		, const FVector& Location = FVector::ZeroVector)
@@ -353,8 +365,7 @@ bool FNavMeshMaxDirtyTilesPerMarking_SkipsOversizedVolumeAtDefaultLimit::RunTest
 
 	// A fixed pool is not sized from the bounds, so the oversized bounds reach the generator without any other error.
 	constexpr int32 FixedTilePoolSize = 1024;
-	Environment.NavMesh->bFixedTilePoolSize = true;
-	Environment.NavMesh->TilePoolSize = FixedTilePoolSize;
+	FixTilePoolSizeOfAllNavMeshes(Environment, FixedTilePoolSize);
 
 	// The volume is 41 million units on a side, as in UE-415904: about 1.7 billion tiles of 1000 units.
 	// It is never under 8192 tiles on a side, so with any tile size it holds four times the most tiles the limit can be (2^24).
