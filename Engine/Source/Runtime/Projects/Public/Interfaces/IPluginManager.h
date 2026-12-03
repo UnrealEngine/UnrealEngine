@@ -555,6 +555,11 @@ public:
 	*/
 	virtual FNewPluginMountedEvent& OnPluginUnmounted() = 0;
 
+	DECLARE_EVENT_OneParam(IPluginManager, FPluginMountStateChangedEvent, IPlugin&);
+
+	/** Fired once per change to IsMounted(), including for code-only plugins. The callback observes the new state. */
+	virtual FPluginMountStateChangedEvent& OnPluginMountStateChanged() = 0;
+
 	/**
 	 * Marks a newly created plugin as enabled, mounts its content and tries to load its modules
 	 */

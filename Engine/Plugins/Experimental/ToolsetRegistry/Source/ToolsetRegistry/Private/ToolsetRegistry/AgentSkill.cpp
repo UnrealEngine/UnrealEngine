@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "Containers/ArrayView.h"
 #include "EditorAssetLibrary.h"
 #include "Factories/BlueprintFactory.h"
 #endif
@@ -23,6 +24,98 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	FAgentSkillDetails SkillDetails;
 	SkillDetails.Instructions = GeneratePrompt(Instructions);
 	return SkillDetails;
+}
+
+namespace UE::ToolsetRegistry
+{
+	namespace Private
+	{
+		TOptional<TArray<FAgentSkillSnapshot>> SkillSnapshot;
+
+		TFunction<void()> PublishSkillSnapshotNow;
+
+		/** The view is invalidated by any publication or removal, so it must not be held across code that can cause either. */
+		TConstArrayView<FAgentSkillSnapshot> GetPublishedSnapshots()
+		{
+			check(IsInGameThread());
+			// A request that arrives before the first publication waits for it instead of reporting no skills.
+			if (!SkillSnapshot.IsSet() && PublishSkillSnapshotNow)
+			{
+				PublishSkillSnapshotNow();
+			}
+
+			if (!SkillSnapshot.IsSet())
+			{
+				return {};
+			}
+
+			return SkillSnapshot.GetValue();
+		}
+	}
+
+	void ReplaceAgentSkillSnapshot(TArray<FAgentSkillSnapshot> Records)
+	{
+		check(IsInGameThread());
+		Records.RemoveAll([](const FAgentSkillSnapshot& Record)
+		{
+			return !Record.Id.StartsWith(TEXT("skill://"), ESearchCase::CaseSensitive) || Record.Description.IsEmpty();
+		});
+
+		// The reflected result maps ignore key case, so they cannot hold case variants of one ID.
+		TMap<FString, int32> IdCounts;
+		for (const FAgentSkillSnapshot& Record : Records)
+		{
+			++IdCounts.FindOrAdd(Record.Id);
+		}
+
+		Records.RemoveAll([&IdCounts](const FAgentSkillSnapshot& Record) { return IdCounts.FindChecked(Record.Id) > 1; });
+		Private::SkillSnapshot = MoveTemp(Records);
+	}
+
+	void RemoveAgentSkillSnapshotRecords(FStringView IdPrefix)
+	{
+		check(IsInGameThread());
+		if (Private::SkillSnapshot.IsSet())
+		{
+			Private::SkillSnapshot->RemoveAll([IdPrefix](const FAgentSkillSnapshot& Record) { return FStringView(Record.Id).StartsWith(IdPrefix, ESearchCase::CaseSensitive); });
+		}
+	}
+
+	void RemoveAgentSkillSnapshot()
+	{
+		check(IsInGameThread());
+		Private::SkillSnapshot.Reset();
+	}
+
+	void SetAgentSkillSnapshotPublisher(TFunction<void()> PublishNow)
+	{
+		check(IsInGameThread());
+		Private::PublishSkillSnapshotNow = MoveTemp(PublishNow);
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// The publisher is set aside so a read inside the scope cannot pull in the real published set.
+	FScopedAgentSkillSnapshotRestore::FScopedAgentSkillSnapshotRestore()
+		: Records(Private::SkillSnapshot)
+		, Publisher(MoveTemp(Private::PublishSkillSnapshotNow))
+	{
+		check(IsInGameThread());
+		Private::PublishSkillSnapshotNow = nullptr;
+	}
+
+	FScopedAgentSkillSnapshotRestore::~FScopedAgentSkillSnapshotRestore()
+	{
+		check(IsInGameThread());
+		Private::SkillSnapshot = MoveTemp(Records);
+		Private::PublishSkillSnapshotNow = MoveTemp(Publisher);
+	}
+
+	void FScopedAgentSkillSnapshotRestore::Clear()
+	{
+		check(IsInGameThread());
+		Private::SkillSnapshot.Reset();
+	}
+#endif
 }
 
 FPathPermissionList UAgentSkillToolset::SkillPathPermissions;
@@ -74,6 +167,15 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 		}
 	}
 
+	for (const UE::ToolsetRegistry::FAgentSkillSnapshot& Snapshot : UE::ToolsetRegistry::Private::GetPublishedSnapshots())
+	{
+		if (SkillPathPermissions.PassesStartsWithFilter(Snapshot.Id)
+			&& UE::ToolsetRegistry::Internal::IsNameAllowed(Snapshot.Id, BlockPatterns, AllowPatterns))
+		{
+			Summaries.Add(Snapshot.Id, Snapshot.Description);
+		}
+	}
+
 	return Summaries;
 }
 
@@ -86,12 +188,19 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillAllowedNames);
 
 	TMap<FString, FAgentSkillDetails> Skills;
+	TArray<const FString*> PublishedPaths;
 
 	for (const auto& SkillPath : SkillPaths)
 	{
 		if (!SkillPathPermissions.PassesStartsWithFilter(SkillPath)
 			|| !UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
 		{
+			continue;
+		}
+		// Unknown URIs must never reach class loading, including malformed/case-variant requests.
+		if (SkillPath.Contains(TEXT("://")))
+		{
+			PublishedPaths.Add(&SkillPath);
 			continue;
 		}
 		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
@@ -111,6 +220,23 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 			}
 		}
 	}
+
+	// Published skills are read last: the prompt code of a class-backed skill above can withdraw published records.
+	if (!PublishedPaths.IsEmpty())
+	{
+		const TConstArrayView<UE::ToolsetRegistry::FAgentSkillSnapshot> Snapshots = UE::ToolsetRegistry::Private::GetPublishedSnapshots();
+		for (const FString* SkillPath : PublishedPaths)
+		{
+			if (const UE::ToolsetRegistry::FAgentSkillSnapshot* Snapshot = Snapshots.FindByPredicate(
+				[SkillPath](const UE::ToolsetRegistry::FAgentSkillSnapshot& Record) { return Record.Id.Equals(*SkillPath, ESearchCase::CaseSensitive); }))
+			{
+				FAgentSkillDetails Details;
+				Details.Instructions = Snapshot->Instructions;
+				Skills.Add(*SkillPath, MoveTemp(Details));
+			}
+		}
+	}
+
 	return Skills;
 }
 

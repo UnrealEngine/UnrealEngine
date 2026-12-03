@@ -55,6 +55,50 @@ protected:
 	friend class UAgentSkillToolset;
 };
 
+namespace UE::ToolsetRegistry
+{
+	/** Description and instructions from one completed read; publication owns these values. */
+	struct FAgentSkillSnapshot
+	{
+		FString Id;
+		FString Description;
+		FString Instructions;
+	};
+
+	/**
+	 * Game-thread atomic replacement of the single published set of file-backed skills; add new sources to that one publisher.
+	 * Records need a skill:// ID and a description. An ID published more than once, including case variants, is excluded.
+	 */
+	UE_API void ReplaceAgentSkillSnapshot(TArray<FAgentSkillSnapshot> Records);
+	/** Withdraws the published records whose ID starts with IdPrefix, without waiting for the next replacement. */
+	UE_API void RemoveAgentSkillSnapshotRecords(FStringView IdPrefix);
+	/** Withdraws the published set; the publisher calls this when disabled or stopped. */
+	UE_API void RemoveAgentSkillSnapshot();
+	/**
+	 * Registers how the publisher completes its first publication synchronously. Listing or reading skills while nothing is
+	 * published calls it, so the first answer is complete. Pass an empty function to unregister.
+	 */
+	UE_API void SetAgentSkillSnapshotPublisher(TFunction<void()> PublishNow);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Lets a test publish its own records, restoring the published set and the registered publisher on destruction. */
+	class FScopedAgentSkillSnapshotRestore
+	{
+	public:
+		UE_API FScopedAgentSkillSnapshotRestore();
+		UE_API ~FScopedAgentSkillSnapshotRestore();
+		UE_NONCOPYABLE(FScopedAgentSkillSnapshotRestore);
+
+		/** Withdraws the published set until the scope ends. */
+		UE_API void Clear();
+
+	private:
+		TOptional<TArray<FAgentSkillSnapshot>> Records;
+		TFunction<void()> Publisher;
+	};
+#endif
+}
+
 /// Provides tools for listing, reading, and creating/updating skills.
 UCLASS(BlueprintType, Hidden, MinimalAPI)
 class UAgentSkillToolset : public UToolsetDefinition
@@ -64,7 +108,7 @@ class UAgentSkillToolset : public UToolsetDefinition
 public:
 	/**
 	 * Gets a summary of all AgentSkills in the project.
-	 * @return A dictionary where the key is the Skill path and the value is a description.
+	 * @return A dictionary where the key is the Skill path, or the skill:// ID of a Markdown skill, and the value is a description.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category="Agent Skill")
 	static UE_API TMap<FString, FString> ListSkills();
@@ -108,7 +152,7 @@ public:
 
 	/**
 	 * Mutable access to the additional path permissions applied to ListSkills and GetSkills.
-	 * Entries are full skill class paths or package path prefixes. Modify on the game thread.
+	 * Entries are full skill class paths, package path prefixes or Markdown skill IDs. Modify on the game thread.
 	 * Use an explicit owner and unregister it when the owning system shuts down.
 	 */
 	static UE_API FPathPermissionList& SetSkillPathPermissionList();

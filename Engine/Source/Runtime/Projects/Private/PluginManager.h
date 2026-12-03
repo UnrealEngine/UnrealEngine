@@ -241,6 +241,7 @@ public:
 	virtual FNewPluginMountedEvent& OnNewPluginContentMounted() override;
 	virtual FNewPluginMountedEvent& OnPluginEdited() override;
 	virtual FNewPluginMountedEvent& OnPluginUnmounted() override;
+	virtual FPluginMountStateChangedEvent& OnPluginMountStateChanged() override { return PluginMountStateChangedEvent; }
 	virtual void MountNewlyCreatedPlugin(const FString& PluginName) override;
 	virtual bool MountExplicitlyLoadedPlugin(const FString& PluginName, ELoadingPhase::Type MaxLoadingPhase = ELoadingPhase::Max) override;
 	virtual bool MountExplicitlyLoadedPlugin_FromFileName(const FString& PluginFileName) override;
@@ -387,6 +388,8 @@ private:
 	 */
 	bool TryMountExplicitlyLoadedPluginVersion(TSharedRef<FPlugin>* AllPlugins_PluginPtr);
 
+	void SetPluginMounted(FPlugin& Plugin, bool bMounted);
+
 	/** Mounts a plugin that was requested to be mounted from external code (either by MountNewlyCreatedPlugin or MountExplicitlyLoadedPlugin) */
 	void MountPluginFromExternalSource(const TSharedRef<FPlugin>& Plugin, ELoadingPhase::Type MaxLoadingPhase = ELoadingPhase::Max);
 
@@ -449,6 +452,7 @@ private:
 	FNewPluginMountedEvent NewPluginContentMountedEvent;
 	FNewPluginMountedEvent PluginEditedEvent;
 	FNewPluginMountedEvent PluginUnmountedEvent;
+	FPluginMountStateChangedEvent PluginMountStateChangedEvent;
 
 	/** Callback for notifications that a loading phase was completed */
 	FLoadingModulesForPhaseEvent LoadingPhaseCompleteEvent;

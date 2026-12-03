@@ -89,6 +89,29 @@ void FAgentSkillSpec::Define()
 		MountPoint.Empty();
 	});
 
+	It("Preserves Blueprint skills alongside Markdown snapshots", [this]()
+	{
+		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }
+		const FString Id(TEXT("skill://SnapshotTest/allowed"));
+		const UE::ToolsetRegistry::FScopedAgentSkillSnapshotRestore SnapshotRestore;
+		UE::ToolsetRegistry::ReplaceAgentSkillSnapshot({ { Id, TEXT("Markdown description"), TEXT("Markdown body") } });
+		const TMap<FString, FString> List = UAgentSkillToolset::ListSkills();
+		TestTrue(TEXT("Blueprint skill listed"), List.Contains(SkillPath));
+		const TMap<FString, FAgentSkillDetails> Details = UAgentSkillToolset::GetSkills({ Id, SkillPath });
+		TestEqual(TEXT("Blueprint body preserved"), Details.FindRef(SkillPath).Instructions, DefaultInstructions);
+		if (!UAgentSkillToolset::GetSkillPathPermissionList().PassesStartsWithFilter(Id))
+		{
+			// A host can deny every Markdown ID, even for a test-owned snapshot.
+			TestFalse(TEXT("A host deny excludes the synthetic Markdown skill from list"), List.Contains(Id));
+			TestFalse(TEXT("A host deny excludes the synthetic Markdown skill from get"), Details.Contains(Id));
+		}
+		else
+		{
+			TestEqual(TEXT("Markdown skill listed"), List.FindRef(Id), FString(TEXT("Markdown description")));
+			TestEqual(TEXT("Markdown body returned"), Details.FindRef(Id).Instructions, FString(TEXT("Markdown body")));
+		}
+	});
+
 	It("Can create skills", [this]()
 	{
 		if (!TestNotNull("Fixture initialized", AgentSkill)) { return; }

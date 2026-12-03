@@ -2313,6 +2313,15 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 		}, true); // @todo disable parallelism for now as it's causing hard to track problems
 }
 
+void FPluginManager::SetPluginMounted(FPlugin& Plugin, bool bMounted)
+{
+	if (Plugin.IsMounted() != bMounted)
+	{
+		Plugin.SetIsMounted(bMounted);
+		PluginMountStateChangedEvent.Broadcast(Plugin);
+	}
+}
+
 void FPluginManager::MountContentPlugins(FPluginDiscoveryContext& Context)
 {
 	// Mount enabled plugins with content
@@ -2328,7 +2337,7 @@ void FPluginManager::MountContentPlugins(FPluginDiscoveryContext& Context)
 				continue;
 			}
 
-			Plugin.SetIsMounted(true);
+			SetPluginMounted(Plugin, true);
 
 			if ((Plugin.CanContainContent() || Plugin.CanContainVerse()))
 			{
@@ -4054,7 +4063,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 		}
 	}
 
-	Plugin->SetIsMounted(true);
+	SetPluginMounted(*Plugin, true);
 
 	// Notify listeners that the plugin is completely mounted now
 	if (bHasContentOrVerse && NewPluginContentMountedEvent.IsBound())
@@ -4187,8 +4196,8 @@ bool FPluginManager::UnmountExplicitlyLoadedPlugin(const FString& PluginName, FT
 		}
 	}
 
-	Plugin->SetIsMounted(false);
 	Plugin->bEnabled = false;
+	SetPluginMounted(*Plugin, false);
 
 	return true;
 }
