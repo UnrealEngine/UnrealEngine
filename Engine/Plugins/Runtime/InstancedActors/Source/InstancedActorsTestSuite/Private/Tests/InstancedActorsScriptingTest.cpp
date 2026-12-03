@@ -1950,6 +1950,26 @@ void FInstancedActorsScriptingSpec::Define()
 			TestEqual(TEXT("No manager spawned"), CountManagers(Editor->World()), 0);
 		});
 
+		It(TEXT("names an entry past 999 without digit grouping"), [this]()
+		{
+			TArray<AActor*> Actors;
+			Actors.Reserve(1001);
+			for (int32 Index = 0; Index < 1000; ++Index)
+			{
+				AActor* Actor = Editor->World().SpawnActor<AActor>();
+				if (!TestNotNull(TEXT("Actor"), Actor))
+				{
+					return;
+				}
+				Actors.Add(Actor);
+			}
+			Actors.Add(nullptr);
+			TArray<AInstancedActorsManager*> Managers;
+			const FString Raise = ScriptedConvertToInstancedActors(Actors, nullptr, Managers);
+			TestTrue(TEXT("Raise names the entry as Actors[1000]"), Raise.Contains(TEXT("Actors[1000] is None")));
+			TestEqual(TEXT("No manager spawned"), CountManagers(Editor->World()), 0);
+		});
+
 		It(TEXT("raises for the world settings in the input"), [this]()
 		{
 			AActor* Actor = SpawnMeshActor(FVector(100.0, 0.0, 0.0));

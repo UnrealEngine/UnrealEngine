@@ -44,6 +44,12 @@
 
 namespace UE::InstancedActors::Private
 {
+	/** Index as the refusals name an array entry, without the culture's digit grouping: "Actors[1500]", not "Actors[1,500]". */
+	FText IndexText(int32 Index)
+	{
+		return FText::AsNumber(Index, &FNumberFormattingOptions::DefaultNoGrouping());
+	}
+
 	/** World's Instanced Actors subsystem; null after raising a script error when World has none. */
 	UInstancedActorsSubsystem* GetSubsystemOrRaise(UWorld& World)
 	{
@@ -361,11 +367,12 @@ namespace UE::InstancedActors::Private
 		{
 			return FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_BatchFullWithRemovedSlots"
 				, "Actors[{0}] ({1}): the batch fills the data object for {2} in {3}, {4} of its slots removed; "
-				"enable IA.RecycleInvalidInstances to reuse them or use a smaller IA grid"), Index, FText::FromString(Actor.GetActorNameOrLabel())
-				, FText::FromString(GetNameSafe(Actor.GetClass())), ManagerName, FText::AsNumber(RemovedSlots));
+				"enable IA.RecycleInvalidInstances to reuse them or use a smaller IA grid"), IndexText(Index)
+				, FText::FromString(Actor.GetActorNameOrLabel()), FText::FromString(GetNameSafe(Actor.GetClass())), ManagerName
+				, FText::AsNumber(RemovedSlots));
 		}
 		return FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_BatchFull"
-			, "Actors[{0}] ({1}): the batch fills the data object for {2} in {3}; use a smaller IA grid"), Index
+			, "Actors[{0}] ({1}): the batch fills the data object for {2} in {3}; use a smaller IA grid"), IndexText(Index)
 			, FText::FromString(Actor.GetActorNameOrLabel()), FText::FromString(GetNameSafe(Actor.GetClass())), ManagerName);
 	}
 
@@ -621,24 +628,24 @@ namespace UE::InstancedActors::Private
 			if (Actor == nullptr)
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_None", "{0}[{1}] is None"), FText::FromString(ArrayName)
-					, Index));
+					, IndexText(Index)));
 			}
 			if (!IsValid(Actor))
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Destroyed", "{0}[{1}] is being destroyed")
-					, FText::FromString(ArrayName), Index));
+					, FText::FromString(ArrayName), IndexText(Index)));
 			}
 			if (const int32* FirstIndex = FirstIndices.Find(Actor))
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Repeated", "{0}[{1}] repeats {0}[{2}]")
-					, FText::FromString(ArrayName), Index, *FirstIndex));
+					, FText::FromString(ArrayName), IndexText(Index), IndexText(*FirstIndex)));
 			}
 			FirstIndices.Add(Actor, Index);
 			UWorld* ActorWorld = Actor->GetWorld();
 			if (ActorWorld == nullptr)
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_NoWorld", "{0}[{1}] is in no world")
-					, FText::FromString(ArrayName), Index));
+					, FText::FromString(ArrayName), IndexText(Index)));
 			}
 			if (World == nullptr)
 			{
@@ -647,26 +654,26 @@ namespace UE::InstancedActors::Private
 			else if (World != ActorWorld)
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_OtherWorld", "{0}[{1}] is in another world than {0}[0]")
-					, FText::FromString(ArrayName), Index));
+					, FText::FromString(ArrayName), IndexText(Index)));
 			}
 			// a sublevel's world settings too, not only the persistent level's
 			if (Actor->IsA<AWorldSettings>())
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_WorldSettings", "{0}[{1}] is the world settings")
-					, FText::FromString(ArrayName), Index));
+					, FText::FromString(ArrayName), IndexText(Index)));
 			}
 			// the editor's delete gate has no override for the level script actor
 			if (Actor->IsA<ALevelScriptActor>())
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_LevelScript", "{0}[{1}] is the level script actor")
-					, FText::FromString(ArrayName), Index));
+					, FText::FromString(ArrayName), IndexText(Index)));
 			}
 			// the editor's own delete gate, which stops the builder brush
 			FText DeleteRefusal;
 			if (!Actor->CanDeleteSelectedActor(DeleteRefusal))
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Undeletable", "{0}[{1}] cannot be deleted: {2}")
-					, FText::FromString(ArrayName), Index, DeleteRefusal));
+					, FText::FromString(ArrayName), IndexText(Index), DeleteRefusal));
 			}
 			if (Actor->GetLevel())
 			{
@@ -782,7 +789,7 @@ namespace UE::InstancedActors::Private
 			if (Actors[Index]->IsA<AInstancedActorsManager>())
 			{
 				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_ManagerInput"
-					, "Actors[{0}] is an InstancedActorsManager; use convert_instanced_actors_to_actors"), Index));
+					, "Actors[{0}] is an InstancedActorsManager; use convert_instanced_actors_to_actors"), IndexText(Index)));
 			}
 		}
 		UInstancedActorsSubsystem* Subsystem = World->GetSubsystem<UInstancedActorsSubsystem>();
@@ -810,7 +817,7 @@ namespace UE::InstancedActors::Private
 				, TSubclassOf<AInstancedActorsManager>());
 			if (Refusal != EInstanceActorRefusal::None)
 			{
-				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Actor", "Actors[{0}] ({1}): {2}"), Index
+				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Actor", "Actors[{0}] ({1}): {2}"), IndexText(Index)
 					, FText::FromString(Actor.GetActorNameOrLabel())
 					, DescribeInstanceActorRefusal(*Subsystem, Refusal, Actor.GetClass(), TSubclassOf<AInstancedActorsManager>())));
 			}
@@ -820,7 +827,7 @@ namespace UE::InstancedActors::Private
 			const TOptional<FText> TargetRefusal = FindTargetManagerRefusal(TargetManager, Actor.GetClass(), NoTags);
 			if (TargetRefusal.IsSet())
 			{
-				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Actor", "Actors[{0}] ({1}): {2}"), Index
+				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_Actor", "Actors[{0}] ({1}): {2}"), IndexText(Index)
 					, FText::FromString(Actor.GetActorNameOrLabel()), TargetRefusal.GetValue()));
 			}
 			const FBatchTarget Target = TargetManager ? FBatchTarget::ForManager(*TargetManager, Actor.GetClass())
@@ -884,7 +891,7 @@ namespace UE::InstancedActors::Private
 				Transaction.Cancel();
 			}
 			return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_AddFailed", "Could not add an instance of {0} for Actors[{1}]")
-				, FText::FromString(GetNameSafe(Actors[FailedIndex]->GetClass())), FailedIndex));
+				, FText::FromString(GetNameSafe(Actors[FailedIndex]->GetClass())), IndexText(FailedIndex)));
 		}
 		bool bDeselected = false;
 		for (AActor* Actor : Actors)
@@ -928,7 +935,8 @@ namespace UE::InstancedActors::Private
 		{
 			if (Managers[Index]->HasActorBegunPlay())
 			{
-				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_BegunPlay", "Managers[{0}] has begun play"), Index));
+				return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_BegunPlay", "Managers[{0}] has begun play")
+					, IndexText(Index)));
 			}
 		}
 
@@ -954,7 +962,8 @@ namespace UE::InstancedActors::Private
 				if (ActorClass == nullptr || ActorClass->HasAnyClassFlags(CLASS_NotPlaceable | CLASS_Abstract | CLASS_Transient))
 				{
 					return MakeError(FText::Format(NSLOCTEXT("InstancedActors", "CantConvert_NotPlaceable"
-						, "Managers[{0}] holds instances of {1}, which is not placeable"), Index, FText::FromString(GetNameSafe(ActorClass))));
+						, "Managers[{0}] holds instances of {1}, which is not placeable"), IndexText(Index)
+						, FText::FromString(GetNameSafe(ActorClass))));
 				}
 			}
 		}
