@@ -52,6 +52,7 @@
 #include "VerseVM/VVMWriteBarrier.h"
 #include "uLang/Common/Common.h"
 #include <algorithm>
+#include <atomic>
 
 ULANG_THIRD_PARTY_INCLUDES_START
 #include "Misc/AutomationTest.h"
@@ -1246,7 +1247,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						FContext TestThreadContext;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning]() {
 							FRunningContext::Create([&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning](FRunningContext Context) {
@@ -1292,7 +1293,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						FContext TestThreadContext;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning]() {
 							FRunningContext::Create([&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning](FRunningContext Context) {
@@ -1340,7 +1341,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						bool bIsRunning = false;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &bIsRunning, &bKeepRunning]() {
 							FRunningContext::Create([&Mutex, &ConditionVariable, &bIsRunning, &bKeepRunning](FRunningContext Context) {
@@ -1388,7 +1389,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						bool bIsRunning = false;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &bIsRunning, &bKeepRunning]() {
 							FRunningContext::Create([&Mutex, &ConditionVariable, &bIsRunning, &bKeepRunning](FRunningContext Context) {
@@ -1438,7 +1439,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						FContext TestThreadContext;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 						std::atomic<uint64> HandshakeCount = 0;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning, &HandshakeCount]() {
@@ -1501,7 +1502,7 @@ void FVerseVMBasicTestFixture::Define()
 						FMutex Mutex;
 						FConditionVariable ConditionVariable;
 						FContext TestThreadContext;
-						bool bKeepRunning = true;
+						std::atomic<bool> bKeepRunning = true;
 
 						FThread Thread(TEXT("Test thread"), [&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning]() {
 							FRunningContext::Create([&Mutex, &ConditionVariable, &TestThreadContext, &bKeepRunning](FRunningContext Context) {

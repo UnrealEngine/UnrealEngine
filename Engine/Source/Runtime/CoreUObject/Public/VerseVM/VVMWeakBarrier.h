@@ -8,6 +8,7 @@
 #include "VVMAux.h"
 #include "VVMContext.h"
 #include "VVMContextImpl.h"
+#include "VVMSanitizers.h"
 #include "VVMValue.h"
 
 namespace Verse
@@ -83,14 +84,7 @@ struct AUTORTFM_DISABLE TWeakBarrier
 
 	void Reset()
 	{
-		if constexpr (bIsVValue)
-		{
-			Value = {};
-		}
-		else
-		{
-			Value = nullptr;
-		}
+		Value = TValue{};
 	}
 
 	TValue Get(FAccessContext Context) const { return RunReadBarrier(Context, Value); }
@@ -126,7 +120,7 @@ struct AUTORTFM_DISABLE TWeakBarrier
 	}
 
 private:
-	TValue Value{};
+	TSAN_ATOMIC(TValue) Value{};
 
 	template <typename ContextType>
 	static TValue RunReadBarrier(ContextType Context, TValue Value)
