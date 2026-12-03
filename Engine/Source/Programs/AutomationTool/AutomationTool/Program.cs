@@ -337,7 +337,7 @@ namespace AutomationToolDriver
 				{"-AllowStdOutLogVerbosity", ""},
 				{"-NoAutoSDK", ""},
 				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
-				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch. Without a command, it only cleans."},
+				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch, and the saved directory scans that find them. Without a command, it only cleans."},
 				{"-CheckScriptModuleConflicts", "Report which script module dependencies are shared and which each script module loads privately, then exit. Fails on a conflict with the host or the platform that is not allowed, a script module that would be loaded twice, or a dependency a script module cannot load itself."},
 				{"-Compile", "Force all script modules to be compiled"},
 				{"-NoCompile", "Do not compile AutomationTool or any script modules - runs with whatever is already built" },
