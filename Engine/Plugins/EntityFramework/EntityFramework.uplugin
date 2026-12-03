@@ -68,6 +68,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "EntityMetaDataProxies",
+			"Type": "Editor"
+		},
+		{
 			"Name": "EntitySequencer",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

@@ -11,7 +11,9 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshEntityComponent.h"
+#include "MeshMassPresentation.h"
 #include "MeshMassVisualization.h"
+#include "MetaData/MeshComponentMetaData.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderTransformFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
@@ -43,14 +45,21 @@ namespace UE::SceneGraphMass
 	// The kill switch gates the opt-out too: with support disabled nothing can be delivered, so the mesh keeps ISM batching.
 	// A MeshDrawCommandStats category is reported per proxy and the ISM group descriptor does not carry it,
 	// so a categorized mesh opts out too.
-	static bool IsEligibleForISMBatching(const verse::mesh_component& Component, const bool bHasMeshDrawCommandStatsCategory)
+	// The rule itself, on plain values: a loaded mesh component and a mesh presented from its metadata (AddMeshToDetachedEntity) both ask it.
+	static bool IsEligibleForISMBatching(const bool bIsStaticMesh, const bool bVisible, const bool bHasMeshDrawCommandStatsCategory, const bool bHasCustomPrimitiveData)
 	{
-		if (!UE::SceneGraphConfig::bMassAutoISMRenderingEnabled || !Cast<UStaticMesh>(Component.GetUEAsset()) || !Component.IsVisible() || bHasMeshDrawCommandStatsCategory)
+		if (!UE::SceneGraphConfig::bMassAutoISMRenderingEnabled || !bIsStaticMesh || !bVisible || bHasMeshDrawCommandStatsCategory)
 		{
 			return false;
 		}
-		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component.GetCustomPrimitiveData().Data.IsEmpty();
+		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && bHasCustomPrimitiveData;
 		return !bUsesCustomPrimitiveData;
+	}
+
+	static bool IsEligibleForISMBatching(const verse::mesh_component& Component, const bool bHasMeshDrawCommandStatsCategory)
+	{
+		return IsEligibleForISMBatching(Cast<UStaticMesh>(Component.GetUEAsset()) != nullptr, Component.IsVisible(), bHasMeshDrawCommandStatsCategory,
+			!Component.GetCustomPrimitiveData().Data.IsEmpty());
 	}
 } // UE::SceneGraphMass
 
@@ -563,3 +572,50 @@ void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(const TNotNul
 		}
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+namespace UE::SceneGraphMass
+{
+	bool IsMeshInWorld(const FEntityMetaDataMeshComponentValues& Values)
+	{
+		return UE::SceneGraph::MeshVisualization::ShouldAddToWorld(Values);
+	}
+
+	void AddMeshToDetachedEntity(const FEntityMetaDataMeshComponentValues& Values, const UStaticMesh& StaticMesh,
+		TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials, UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc& InOutDesc)
+	{
+		InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(FMassStaticMeshFragment(&StaticMesh)));
+
+		if (UE::SceneGraph::MeshVisualization::ShouldPublishMassVisualization(Values))
+		{
+			FMassVisualizationMeshFragment MeshFragment;
+			UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, MeshFragment);
+			InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(MeshFragment));
+
+			if (!OverrideMaterials.IsEmpty())
+			{
+				FMassOverrideMaterialsFragment OverrideMaterialsFragment;
+				OverrideMaterialsFragment.OverrideMaterials.Reserve(OverrideMaterials.Num());
+				for (const TObjectPtr<UMaterialInterface>& Material : OverrideMaterials)
+				{
+					OverrideMaterialsFragment.OverrideMaterials.Emplace(Material.Get());
+				}
+				InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(OverrideMaterialsFragment));
+			}
+
+#if WITH_EDITOR
+			// Neither selected nor hidden by the editor, which only a loaded entity can be: hidden like an invisible mesh is
+			FMassEditorVisualizationFragment EditorFragment;
+			EditorFragment.bHiddenInEditor = !Values.IsVisible();
+			InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(EditorFragment));
+#endif // WITH_EDITOR
+		}
+
+		// Neither a stats category nor custom primitive data, which only a loaded component gets
+		if (IsEligibleForISMBatching(/*bIsStaticMesh*/ true, Values.IsVisible(), /*bHasMeshDrawCommandStatsCategory*/ false, /*bHasCustomPrimitiveData*/ false))
+		{
+			InOutDesc.Tags.Add(FMassRenderISMCandidateTag::StaticStruct());
+		}
+	}
+} // UE::SceneGraphMass
+#endif // WITH_EDITORONLY_DATA

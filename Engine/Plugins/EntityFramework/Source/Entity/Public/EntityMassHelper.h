@@ -10,6 +10,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API ENTITY_API
@@ -357,6 +358,63 @@ namespace UE::SceneGraphAPI::Mass
 
 	/** Frees the per-entity Mass aggregator state. Called when the owning entity is uninitialized or destroyed. */
 	UE_API void ResetMassState(TNotNull<verse::entity*> Entity);
+
+	//~ Detached Mass entities ---------------------------------------------------------------------
+
+	/**
+	 * What a detached Mass entity is created with: the same kinds of contributions a verse::entity aggregates before its Mass entity is
+	 * built, as plain values. A detached Mass entity stands for a SceneGraph entity that is not loaded (see CreateDetachedMassEntities).
+	 */
+	struct FDetachedMassEntityDesc
+	{
+		/** Fragments (FMassFragment) and their initial values, one per type. */
+		TArray<FInstancedStruct> Fragments;
+
+		/**
+		 * The const shared fragments and the tags, which entities mostly have in common. Null for none. Descs that point to the same
+		 * object cost one resolution of its fragments between them, where descs with their own equal copy cost one each: point the
+		 * descs of entities that share them to one object.
+		 */
+		TSharedPtr<const struct FDetachedMassEntitySharedDesc> Shared;
+	};
+
+	/** See FDetachedMassEntityDesc::Shared. */
+	struct FDetachedMassEntitySharedDesc
+	{
+		/** Const shared fragments (FMassConstSharedFragment), one per type. */
+		TArray<FInstancedStruct> ConstSharedFragments;
+
+		/** Tags (FMassTag). */
+		TArray<const UScriptStruct*> Tags;
+	};
+
+	/**
+	 * Whether CreateDetachedMassEntities would create anything now: false when Mass is disabled, World hosts no Mass entity manager, or
+	 * Mass is processing. To ask before preparing descs that a refusal would throw away. Game thread only.
+	 */
+	UE_API bool CanCreateDetachedMassEntities(TNotNull<UWorld*> World);
+
+	/**
+	 * Creates Mass entities that no verse::entity owns, in the entity manager SceneGraph entities of World are created in, so the same
+	 * processors present them. Used to present entities that are not loaded, from what their packages say about them.
+	 * Built like a creation batch of verse::entity (see FScopedEntityCreationBatch): grouped by (composition, const shared fragment values),
+	 * one batched Mass call per group, then one batched TransformChanged signal, which is what places a new entity's render state.
+	 * A detached Mass entity carries no FVerseEntityFragment: nothing links it to an entity. The caller owns it, keeps alive what its
+	 * fragments reference weakly, and destroys it with DestroyDetachedMassEntities.
+	 * OutEntityHandles gets one handle per desc, unset where the entity could not be created.
+	 * Returns false, creating nothing, when CanCreateDetachedMassEntities says so: unlike a verse::entity's build nothing is queued, the
+	 * caller retries. Game thread only.
+	 */
+	UE_API bool CreateDetachedMassEntities(TNotNull<UWorld*> World, TConstArrayView<FDetachedMassEntityDesc> Descs, TArray<FMassEntityHandle>& OutEntityHandles);
+
+	/** Destroys entities CreateDetachedMassEntities created, at the next Mass command flush. Unset and stale handles are skipped. */
+	UE_API void DestroyDetachedMassEntities(TNotNull<UWorld*> World, TConstArrayView<FMassEntityHandle> EntityHandles);
+
+	/**
+	 * Writes the FTransformFragment of detached Mass entities and raises one batched TransformChanged signal, as FlushDirtyTransforms does
+	 * for the entities of the world. Returns false, writing nothing, while Mass is processing: the caller retries. Game thread only.
+	 */
+	UE_API bool SetDetachedMassEntityTransforms(TNotNull<UWorld*> World, TConstArrayView<TPair<FMassEntityHandle, FTransform>> Transforms);
 
 }
 

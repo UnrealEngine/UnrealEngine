@@ -2731,6 +2731,273 @@ void ResetMassState(TNotNull<verse::entity*> Entity)
 	GEntityMassStates.Remove(Entity);
 }
 
+//~ Detached Mass entities -----------------------------------------------------------------------
+
+bool CanCreateDetachedMassEntities(TNotNull<UWorld*> World)
+{
+	check(IsInGameThread());
+
+	if (!UE::SceneGraph::Private::ShouldCreateMassEntity())
+	{
+		return false;
+	}
+
+	const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
+	return EntitySubsystem != nullptr && !EntitySubsystem->GetEntityManager().RequiresDeferredCommands();
+}
+
+bool CreateDetachedMassEntities(TNotNull<UWorld*> World, TConstArrayView<FDetachedMassEntityDesc> Descs, TArray<FMassEntityHandle>& OutEntityHandles)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::CreateDetachedMassEntities);
+	check(IsInGameThread());
+
+	OutEntityHandles.Reset();
+	OutEntityHandles.SetNum(Descs.Num());
+
+	if (!CanCreateDetachedMassEntities(World))
+	{
+		return false;
+	}
+
+	FMassEntityManager& EntityManager = UWorld::GetSubsystem<UMassEntitySubsystem>(World)->GetMutableEntityManager();
+
+	const FMassElementBitSet& AllSparseElements = FMassElementBitSet::GetAllSparseElements();
+
+	// Same grouping as BuildPendingEntityCreations: by (non-sparse composition, shared values), the pair one batched create takes.
+	// Nothing can drift here, as the descs are values no creation observer can reach.
+	struct FCreationGroup
+	{
+		FMassElementBitSet Composition;
+		FMassArchetypeSharedFragmentValues SharedValues;
+		TArray<int32> DescIndices;
+	};
+	TArray<FCreationGroup> Groups;
+	TMap<uint32, TArray<int32, TInlineAllocator<1>>> GroupsByKeyHash;
+	TArray<FMassElementBitSet> SparseCompositions;
+	SparseCompositions.SetNum(Descs.Num());
+
+	// Resolving a desc interns its const shared fragments, which hashes their values. Descs that point to the same shared object, with
+	// fragments of the same types, resolve to the same group: they are found again by that pointer, so the entities that have their
+	// shared values in common, which is most of them, are resolved once between them
+	struct FResolvedDesc
+	{
+		TArray<const UScriptStruct*, TInlineAllocator<4>> FragmentTypes;
+		FMassElementBitSet SparseComposition;
+		int32 GroupIndex = INDEX_NONE;
+	};
+	TMap<const FDetachedMassEntitySharedDesc*, TArray<FResolvedDesc, TInlineAllocator<1>>> ResolvedByShared;
+	static const FDetachedMassEntitySharedDesc NothingShared;
+
+	for (int32 DescIndex = 0; DescIndex < Descs.Num(); ++DescIndex)
+	{
+		const FDetachedMassEntityDesc& Desc = Descs[DescIndex];
+		const FDetachedMassEntitySharedDesc& Shared = Desc.Shared ? *Desc.Shared : NothingShared;
+
+		TArray<FResolvedDesc, TInlineAllocator<1>>& ResolvedDescs = ResolvedByShared.FindOrAdd(&Shared);
+		const FResolvedDesc* Resolved = nullptr;
+		for (const FResolvedDesc& Candidate : ResolvedDescs)
+		{
+			bool bSameFragmentTypes = Candidate.FragmentTypes.Num() == Desc.Fragments.Num();
+			for (int32 FragmentIndex = 0; bSameFragmentTypes && FragmentIndex < Desc.Fragments.Num(); ++FragmentIndex)
+			{
+				bSameFragmentTypes = Candidate.FragmentTypes[FragmentIndex] == Desc.Fragments[FragmentIndex].GetScriptStruct();
+			}
+			if (bSameFragmentTypes)
+			{
+				Resolved = &Candidate;
+				break;
+			}
+		}
+
+		if (Resolved == nullptr)
+		{
+			FResolvedDesc NewResolved;
+
+			FMassElementBitSet Composition;
+			for (const FInstancedStruct& Fragment : Desc.Fragments)
+			{
+				checkf(UE::Mass::IsA<FMassFragment>(Fragment.GetScriptStruct()), TEXT("Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types."));
+				Composition.Add(Fragment.GetScriptStruct());
+				NewResolved.FragmentTypes.Add(Fragment.GetScriptStruct());
+			}
+			for (const UScriptStruct* Tag : Shared.Tags)
+			{
+				Composition.Add(Tag);
+			}
+
+			// Interned and sorted, so equal values compare and hash as the same instance (see InternConstFragmentsToShare)
+			FMassArchetypeSharedFragmentValues SharedValues;
+			for (const FInstancedStruct& ConstSharedFragment : Shared.ConstSharedFragments)
+			{
+				const UScriptStruct* FragmentType = ConstSharedFragment.GetScriptStruct();
+				checkf(UE::Mass::IsA<FMassConstSharedFragment>(FragmentType), TEXT("Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types."));
+				if (ensureMsgf(!Composition.Contains(FragmentType), TEXT("Const shared fragment '%s' given twice for one detached Mass entity"), *GetNameSafe(FragmentType)))
+				{
+					Composition.Add(FragmentType);
+					SharedValues.Add(EntityManager.GetOrCreateConstSharedFragment(*FragmentType, ConstSharedFragment.GetMemory()));
+				}
+			}
+			SharedValues.Sort();
+
+			NewResolved.SparseComposition = Composition.GetOverlap(AllSparseElements);
+			FMassElementBitSet NonSparseComposition = Composition.AndNot(AllSparseElements);
+			const uint32 KeyHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(SharedValues));
+
+			// Equal values in distinct shared objects still land in one group
+			TArray<int32, TInlineAllocator<1>>& CandidateGroups = GroupsByKeyHash.FindOrAdd(KeyHash);
+			for (const int32 CandidateIndex : CandidateGroups)
+			{
+				if (Groups[CandidateIndex].Composition == NonSparseComposition && Groups[CandidateIndex].SharedValues.HasSameValues(SharedValues))
+				{
+					NewResolved.GroupIndex = CandidateIndex;
+					break;
+				}
+			}
+			if (NewResolved.GroupIndex == INDEX_NONE)
+			{
+				NewResolved.GroupIndex = Groups.Emplace(FCreationGroup{MoveTemp(NonSparseComposition), MoveTemp(SharedValues), {}});
+				CandidateGroups.Add(NewResolved.GroupIndex);
+			}
+
+			Resolved = &ResolvedDescs.Add_GetRef(MoveTemp(NewResolved));
+		}
+
+		SparseCompositions[DescIndex] = Resolved->SparseComposition;
+		Groups[Resolved->GroupIndex].DescIndices.Add(DescIndex);
+	}
+
+	// Signaled only after every entity is built (see BuildReservedMassEntityGroup)
+	TArray<FMassEntityHandle> CreatedHandles;
+	CreatedHandles.Reserve(Descs.Num());
+	TArray<FMassEntityHandle> GroupHandles;
+
+	for (const FCreationGroup& CreationGroup : Groups)
+	{
+		// The archetype SceneGraph entities of the same composition live in: only the missing FVerseEntityFragment tells them apart
+		const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype(CreationGroup.Composition, FMassArchetypeCreationParams{"Scene Graph Entity"});
+
+		GroupHandles.Reset(CreationGroup.DescIndices.Num());
+		for (int32 MemberIndex = 0; MemberIndex < CreationGroup.DescIndices.Num(); ++MemberIndex)
+		{
+			GroupHandles.Add(EntityManager.ReserveEntity());
+		}
+
+		// The returned creation context is discarded on purpose: the creation observers fire within the call (see BuildReservedMassEntityGroup)
+		EntityManager.BatchCreateReservedEntities(ArchetypeHandle, CreationGroup.SharedValues, GroupHandles);
+
+		for (int32 MemberIndex = 0; MemberIndex < CreationGroup.DescIndices.Num(); ++MemberIndex)
+		{
+			const FMassEntityHandle EntityHandle = GroupHandles[MemberIndex];
+
+			// A creation observer can destroy a member before the batched call returns, and the build can be refused as a whole
+			if (!EntityManager.IsEntityValid(EntityHandle))
+			{
+				continue;
+			}
+			if (!EntityManager.IsEntityBuilt(EntityHandle))
+			{
+				EntityManager.ReleaseReservedEntity(EntityHandle);
+				continue;
+			}
+
+			const int32 DescIndex = CreationGroup.DescIndices[MemberIndex];
+			const FDetachedMassEntityDesc& Desc = Descs[DescIndex];
+
+			EntityManager.SetEntityFragmentValues(EntityHandle, Desc.Fragments);
+			if (!SparseCompositions[DescIndex].IsEmpty())
+			{
+				EntityManager.AddSparseElementsToEntity(EntityHandle, SparseCompositions[DescIndex]);
+			}
+
+			OutEntityHandles[DescIndex] = EntityHandle;
+			CreatedHandles.Add(EntityHandle);
+		}
+	}
+
+	if (!CreatedHandles.IsEmpty())
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(World))
+		{
+			SignalSubsystem->SignalEntities(UE::Mass::Signals::TransformChanged, CreatedHandles);
+		}
+	}
+
+	return true;
+}
+
+void DestroyDetachedMassEntities(TNotNull<UWorld*> World, TConstArrayView<FMassEntityHandle> EntityHandles)
+{
+	check(IsInGameThread());
+
+	const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
+	if (EntitySubsystem == nullptr)
+	{
+		// The entities died with the entity manager
+		return;
+	}
+
+	const FMassEntityManager& EntityManager = EntitySubsystem->GetEntityManager();
+	TArray<FMassEntityHandle> EntitiesToDestroy;
+	EntitiesToDestroy.Reserve(EntityHandles.Num());
+	for (const FMassEntityHandle EntityHandle : EntityHandles)
+	{
+		if (EntityHandle.IsSet() && EntityManager.IsEntityValid(EntityHandle))
+		{
+			EntitiesToDestroy.Add(EntityHandle);
+		}
+	}
+
+	// Deferred like DestroyMassEntity: the destroy is legal whether or not Mass is processing
+	if (!EntitiesToDestroy.IsEmpty())
+	{
+		EntityManager.Defer().DestroyEntities(MoveTemp(EntitiesToDestroy));
+	}
+}
+
+bool SetDetachedMassEntityTransforms(TNotNull<UWorld*> World, TConstArrayView<TPair<FMassEntityHandle, FTransform>> Transforms)
+{
+	check(IsInGameThread());
+
+	UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
+	if (EntitySubsystem == nullptr)
+	{
+		return false;
+	}
+
+	// Direct fragment writes would race the processors (see FlushWorldQueue)
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+	if (EntityManager.IsProcessing())
+	{
+		return false;
+	}
+
+	TArray<FMassEntityHandle> EntitiesToSignal;
+	EntitiesToSignal.Reserve(Transforms.Num());
+	for (const TPair<FMassEntityHandle, FTransform>& Transform : Transforms)
+	{
+		if (!EntityManager.IsEntityValid(Transform.Key) || !EntityManager.IsEntityBuilt(Transform.Key))
+		{
+			continue;
+		}
+
+		if (FTransformFragment* Fragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(Transform.Key))
+		{
+			Fragment->SetTransform(Transform.Value);
+			EntitiesToSignal.Add(Transform.Key);
+		}
+	}
+
+	if (!EntitiesToSignal.IsEmpty())
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(World))
+		{
+			SignalSubsystem->SignalEntities(UE::Mass::Signals::TransformChanged, EntitiesToSignal);
+		}
+	}
+
+	return true;
+}
+
 } // namespace UE::SceneGraphAPI::Mass
 
 int32 UE::SceneGraphAPI::Mass::GNumQueuesWithRenderOffsetWork = 0;
