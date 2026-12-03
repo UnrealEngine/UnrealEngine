@@ -8,6 +8,7 @@
 #include "GraphDsl/GraphDslErrorCodes.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -68,6 +69,18 @@ namespace UE::GraphDsl
 		if (AssetPath.IsEmpty())
 		{
 			return {};
+		}
+		// The lookups below, and the load every caller does next, are banned while a package is saving or
+		// garbage collection holds the object hash lock.
+		if (IsGarbageCollectingAndLockingUObjectHashTables())
+		{
+			return FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::Internal, FString::Printf(
+				TEXT("'%s' cannot be loaded while garbage collection is running; retry when it finishes"), *AssetPath));
+		}
+		if (UE::IsSavingPackage())
+		{
+			return FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::Internal, FString::Printf(
+				TEXT("'%s' cannot be loaded while a package is saving; retry when the save finishes"), *AssetPath));
 		}
 		// An object path is held in names, and building a name this long is fatal.
 		if (AssetPath.Len() >= NAME_SIZE)

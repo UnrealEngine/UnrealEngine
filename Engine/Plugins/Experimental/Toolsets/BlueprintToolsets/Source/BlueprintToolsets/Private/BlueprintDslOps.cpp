@@ -2284,7 +2284,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	FString FBlueprintDslOps::SimilarReferencesHint(UEdGraph* Graph, const FString& Text)
 	{
-		if (!Graph)
+		// Building the palette finds and loads node owners; the hint is optional, so give none during a save.
+		if (!Graph || !UE::IsFindObjectAllowed())
 		{
 			return FString();
 		}

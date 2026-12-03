@@ -24,6 +24,7 @@
 #include "GraphDsl/GraphDslService.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "Tests/ScopedFakePackageSave.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
 namespace BlueprintDslDiffTestScope
@@ -33,6 +34,8 @@ using namespace BlueprintDslTest;
 
 namespace
 {
+	using UE::Automation::FScopedFakePackageSave;
+
 	const TCHAR* const HelloDsl = TEXT("(event DoThing\n\t(KismetSystemLibrary.PrintString \"hello\"))\n");
 	const TCHAR* const GoodbyeDsl = TEXT("(event DoThing\n\t(KismetSystemLibrary.PrintString \"goodbye\"))\n");
 
@@ -489,6 +492,17 @@ void FBlueprintDslDiffSpec::Define()
 			const FString Result = FindReferences(Library.Path, TEXT("print string"));
 			TestTrue(FString::Printf(TEXT("the reference is listed (got: %s)"), *Result.Left(300)),
 				Result.Contains(TEXT("KismetSystemLibrary.PrintString")));
+		});
+
+		It(TEXT("refuses Diff and FindNodeReferences while a package is saving"), [this]()
+		{
+			FScopedFakePackageSave Save;
+			Diff(TEXT("/Game/NotLoaded.NotLoaded"), TEXT("/Game/NotLoaded.NotLoaded"));
+			TestTrue(TEXT("Diff is retryable"), Errors->GetException().Contains(TEXT("while a package is saving")));
+			Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			FindReferences(TEXT("/Game/NotLoaded.NotLoaded"), TEXT("print"));
+			TestTrue(TEXT("FindNodeReferences is retryable"), Errors->GetException().Contains(TEXT("while a package is saving")));
+			Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		});
 
 		It(TEXT("refuses FindNodeReferences on a Blueprint subclass"), [this]()
