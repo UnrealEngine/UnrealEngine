@@ -5,26 +5,52 @@
 #include "VerseModularTest.h"
 #include "VerseInteropTypes.h"
 #include "VerseVM/VVMCoroutine.h"
-#include "ModularTestVerse.modular_test_base.gen.h"
-#include "ModularTestVerse.verse_modular_test.gen.h"
+#include "VerseModularTestBridge.generated.h"
 
 #define UE_API MODULARTESTVERSE_API
 
 namespace verse
 {
+	UCLASS(Abstract, MinimalAPI, Verse)
 	class verse_modular_test : public UVerseModularTest
 	{
-		VERSE_MODULAR_TEST_DEF();
+		GENERATED_BODY()
 
 	public:
-		void UE_API AssertTrue(verse::string const& What, bool Condition);
-		void UE_API AssertFalse(verse::string const& What, bool Condition);
-		void UE_API AssertEqual_Float(verse::string const& What, double Actual, double Expected, TOptional<double> const& Tolerance);
-		void UE_API AssertEqual_String(verse::string const& What, verse::string const& Actual, verse::string const& Expected);
-		TOptional<EVerseTrue> UE_API RequireTrue(verse::string const& What, bool Condition);
-		void UE_API MarkExpectedFailure(verse::string const& Reason);
-		void UE_API AddMessage(verse::string const& Message);
-		void UE_API AddWarning(verse::string const& Message);
+		// Implemented in Verse.  UHT generates the wrappers taking V_EXEC_CONTEXT_PARAM that are called by the phases below.
+		// The Verse name of a coroutine is just its name, so the C++ names differ from it and the Verse name is given.
+		UFUNCTION(Verse = (native_callable, no_rollback))
+		TVerseTask<bool> OnRunTest();
+
+		UFUNCTION(Verse = (native_callable, no_rollback))
+		TVerseTask<void> OnSetup();
+
+		UFUNCTION(Verse = (native_callable, no_rollback))
+		TVerseTask<void> OnTeardown();
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AssertTrue(verse::string const& What, bool Condition);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AssertFalse(verse::string const& What, bool Condition);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AssertEqual_Float(verse::string const& What, double Actual, double Expected, UPARAM(Verse = (hasdefault, named)) TOptional<double> const& Tolerance);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AssertEqual_String(verse::string const& What, verse::string const& Actual, verse::string const& Expected);
+
+		UFUNCTION(Verse = (verse_callable, decides, no_rollback))
+		UE_API TOptional<EVerseTrue> RequireTrue(verse::string const& What, bool Condition);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void MarkExpectedFailure(verse::string const& Reason);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AddMessage(verse::string const& Message);
+
+		UFUNCTION(Verse = (verse_callable, no_rollback))
+		UE_API void AddWarning(verse::string const& Message);
 
 		static void UE_API AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
