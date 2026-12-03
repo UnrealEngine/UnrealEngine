@@ -7,6 +7,7 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -76,13 +77,16 @@ struct TTaskNativeHook : VTaskNativeHook
 	{
 		if constexpr (bTransactional)
 		{
-			AutoRTFM::RecordOpenWrite(&Invoker);
-			AutoRTFM::RecordOpenWrite(&TransactionalInvoker);
-			AutoRTFM::RecordOpenWrite(&Destructor);
+			Context.WriteTransactionally(Invoker, &InvokerImpl);
+			Context.WriteTransactionally(TransactionalInvoker, &TransactionalInvokerImpl);
+			Context.WriteTransactionally(Destructor, &DestructorImpl);
 		}
-		Invoker = InvokerImpl;
-		TransactionalInvoker = TransactionalInvokerImpl;
-		Destructor = DestructorImpl;
+		else
+		{
+			Invoker = InvokerImpl;
+			TransactionalInvoker = TransactionalInvokerImpl;
+			Destructor = DestructorImpl;
+		}
 	}
 
 	static FOpResult::EKind InvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)

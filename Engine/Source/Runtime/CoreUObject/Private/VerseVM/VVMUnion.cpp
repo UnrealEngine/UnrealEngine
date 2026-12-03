@@ -5,6 +5,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"

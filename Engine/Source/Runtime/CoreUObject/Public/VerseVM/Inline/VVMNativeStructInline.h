@@ -73,8 +73,8 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	// If the constructor below is rolled back, the struct must remain legible to the GC.
 	FMemory::Memzero(Data, sizeof(StructType));
 
-	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
-	FOpResult Result = Context.CloseIf(bConstructInClosed, [&] {
+	// Run the constructor closed so rollback undoes ownership transfers and restores the GC-safe zeroed state.
+	FOpResult Result = Context.CloseIfTransactional([&] {
 		new (Data) StructType(Forward<CppStructType>(InStruct));
 	});
 	V_DIE_UNLESS(Result.IsReturn());
@@ -94,11 +94,17 @@ inline void VNativeStruct::InitializeStruct(FAllocationContext Context, UScriptS
 	// If the constructor below is rolled back, the struct must remain legible to the GC.
 	FMemory::Memzero(Data, ScriptStruct->GetStructureSize());
 
-	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
-	FOpResult Result = Context.CloseIf(bInitializeInClosed, [&] {
+	if (GUObjectLeniency)
+	{
 		ScriptStruct->InitializeStruct(Data);
-	});
-	V_DIE_UNLESS(Result.IsReturn());
+	}
+	else
+	{
+		FOpResult Result = Context.CloseIfTransactional([&] {
+			ScriptStruct->InitializeStruct(Data);
+		});
+		V_DIE_UNLESS(Result.IsReturn());
+	}
 }
 
 inline VNativeStruct::VNativeStruct(FAllocationContext Context)
@@ -112,10 +118,8 @@ inline VNativeStruct::~VNativeStruct()
 	VEmergentType* EmergentType = GetEmergentType();
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
-	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
-		ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
-	});
-	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+	// Only the GC destroys cells, once marking terminates, which FrankenGC only allows outside of transactions.
+	ScriptStruct->DestroyStruct(VObject::GetData(*EmergentType->CppClassInfo));
 }
 
 } // namespace Verse

@@ -4,6 +4,7 @@
 #include "VerseVM/VVMUniqueString.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Set.h"
+#include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"

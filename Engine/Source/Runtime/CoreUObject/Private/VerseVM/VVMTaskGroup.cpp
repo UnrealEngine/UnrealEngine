@@ -8,6 +8,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMTransaction.h"
 
 namespace Verse
 {
@@ -66,7 +67,7 @@ bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
 	return true;
 }
 
-bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
+bool VTaskGroup::AddTaskTransactionally(FAllocationContext Context, VTask& Task)
 {
 	// Only root-level tasks are needed in the task group.
 	// Child tasks can be found by walking the task graph.
@@ -82,7 +83,7 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 	}
 	if (!bAlreadyInGroup)
 	{
-		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, &Task] {
+		Context.OnAbort([this, &Task] {
 			FCellUniqueLock Lock(Mutex);
 			WeakActiveTasks.Remove(&Task);
 		});
@@ -97,7 +98,7 @@ bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 	return WeakActiveTasks.Remove(&Task) > 0;
 }
 
-bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
+bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext Context, VTask& Task)
 {
 	bool bFoundTask = false;
 	{
@@ -106,7 +107,7 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 	}
 	if (bFoundTask)
 	{
-		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, &Task] {
+		Context.OnAbort([this, &Task] {
 			FCellUniqueLock Lock(Mutex);
 			WeakActiveTasks.Add(&Task);
 		});

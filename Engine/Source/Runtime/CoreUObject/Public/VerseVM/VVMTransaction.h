@@ -15,6 +15,7 @@
 #include "VVMPtrVariant.h"
 #include "VVMVerse.h"
 #include "VVMWriteBarrier.h"
+#include <type_traits>
 
 #ifndef ENABLE_VVM_TRANSACTION_ID_VALIDATION
 #define ENABLE_VVM_TRANSACTION_ID_VALIDATION ((UE_BUILD_SHIPPING == 0) && (UE_BUILD_TEST == 0))
@@ -345,7 +346,7 @@ struct AUTORTFM_DISABLE FPredictsWriteLog : FWriteLog<FPredictsLogEntry>
 
 	// Empties the log and calls the predicts field-changed handler for each entry when the enclosing
 	// AutoRTFM transaction commits, or immediately when there is none.
-	COREUOBJECT_API void Flush();
+	COREUOBJECT_API void Flush(FAllocationContext Context);
 };
 
 struct AUTORTFM_DISABLE FTrail
@@ -370,12 +371,12 @@ struct AUTORTFM_DISABLE FTrail
 		else
 		{
 			// With no parent trail, wait for EnterVM's transaction to complete.
-			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+			Context.OnAbort([this] {
 				FAllocationContext Context = FAllocationContextPromise{};
 				Log.Backtrack(Context);
 				Log.Empty();
 			});
-			AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+			Context.OnCommit([this] {
 				Log.Empty();
 			});
 		}
@@ -464,6 +465,7 @@ struct AUTORTFM_DISABLE FTransaction
 		V_DIE_UNLESS(State == EState::Active);
 		DieUnlessTransactionIDsMatch();
 		AutoRTFM::CommitTransaction();
+		Context.SetCurrentTransaction(Parent);
 		if (!PredictsWriteLog.IsEmpty())
 		{
 			if (Parent)
@@ -473,10 +475,9 @@ struct AUTORTFM_DISABLE FTransaction
 			}
 			else
 			{
-				PredictsWriteLog.Flush();
+				PredictsWriteLog.Flush(Context);
 			}
 		}
-		Context.SetCurrentTransaction(Parent);
 		State = EState::Committed;
 	}
 
@@ -562,6 +563,88 @@ struct AUTORTFM_DISABLE FTransaction
 #endif
 	}
 };
+
+// The AutoRTFM backend of FAccessContext's transaction API. Every VM transaction is also an AutoRTFM transaction, so
+// writes and callbacks go to the innermost active transaction of any kind, including an ambient one around the VM.
+
+struct VFramePtr;
+struct VRestValue;
+
+namespace Detail
+{
+template <typename T>
+void AsWriteBarrier(const TWriteBarrier<T>*);
+
+// Types that run a GC write barrier when written, including types derived from them.
+template <typename T>
+concept CHasWriteBarrier = std::is_base_of_v<VRestValue, T> || std::is_same_v<T, VFramePtr> || requires(T* Ptr) { AsWriteBarrier(Ptr); };
+} // namespace Detail
+
+template <typename T, typename ValueType>
+void FAccessContext::WriteTransactionally(T& Field, ValueType&& Value) const
+{
+	static_assert(!Detail::CHasWriteBarrier<std::remove_cv_t<T>>, "Use the type's transactional setter, e.g. TWriteBarrier::SetTransactionally, which runs the write barrier");
+	AutoRTFM::Assign(Field, ::Forward<ValueType>(Value), AutoRTFMWriteFlagsFor<std::remove_cv_t<T>>);
+}
+
+template <typename FunctionType>
+void FAccessContext::OnCommit(FunctionType&& Function) const
+{
+	AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>(::Forward<FunctionType>(Function));
+}
+
+template <typename FunctionType>
+void FAccessContext::OnAbort(FunctionType&& Function) const
+{
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>(::Forward<FunctionType>(Function));
+}
+
+inline bool FAccessContext::IsTransactional() const
+{
+	return AutoRTFM::IsTransactional();
+}
+
+template <typename FunctorType, typename FunctorReturnType>
+	requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
+[[nodiscard]] FOpResult FAccessContext::Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
+{
+	FOpResult Result{FOpResult::Return};
+	AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] AUTORTFM_ENABLE {
+		if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
+		{
+			Result = Functor();
+		}
+		else
+		{
+			Functor();
+		}
+	});
+	if (Status != AutoRTFM::ETransactionStatus::Executing)
+	{
+		return {HandleAutoRTFMFailure(Status)};
+	}
+	return Result;
+}
+
+template <typename FunctorType, typename FunctorReturnType>
+	requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
+[[nodiscard]] FOpResult FAccessContext::CloseIfTransactional(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
+{
+	if (IsTransactional())
+	{
+		return Close(::Forward<FunctorType>(Functor));
+	}
+
+	if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
+	{
+		return Functor();
+	}
+	else
+	{
+		Functor();
+		return {FOpResult::Return};
+	}
+}
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

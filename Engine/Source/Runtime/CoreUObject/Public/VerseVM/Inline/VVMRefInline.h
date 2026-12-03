@@ -11,13 +11,24 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 
 namespace Verse
 {
-inline void VRestValue::SetTransactionally(FAccessContext Context, VValue NewValue)
+inline void VRestValue::ResetTransactionally(FAllocationContext Context, uint16 SplitDepth)
+{
+	SetNonCellNorPlaceholderTransactionally(Context, VValue::Root(SplitDepth));
+}
+
+inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue NewValue)
 {
 	checkSlow(!NewValue.IsRoot());
 	Value.SetTransactionally(Context, NewValue);
+}
+
+inline void VRestValue::SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
+{
+	Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
 }
 
 inline void VRestValue::SetTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)

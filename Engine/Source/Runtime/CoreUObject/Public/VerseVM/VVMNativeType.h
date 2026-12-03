@@ -90,11 +90,11 @@ public:
 
 	FNativeType(const FNativeType& Other)
 	{
-		Type.SetTransactionallyIfClosed(FAccessContextPromise(), Other.Type.Get());
+		Type.SetTransactionallyIfClosed(FAllocationContextPromise(), Other.Type.Get());
 	}
 	FNativeType& operator=(const FNativeType& Other)
 	{
-		Type.SetTransactionallyIfClosed(FAccessContextPromise(), Other.Type.Get());
+		Type.SetTransactionallyIfClosed(FAllocationContextPromise(), Other.Type.Get());
 		return *this;
 	}
 

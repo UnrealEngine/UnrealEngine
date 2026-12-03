@@ -1504,7 +1504,7 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				if (Task->Phase == VTask::EPhase::CancelRequested)
 				{
-					Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
+					Task->SetPhaseTransactionally(Context, VTask::EPhase::CancelStarted);
 					FOpResult::EKind CancelResult = Task->CancelChildren(Context);
 					if (CancelResult == FOpResult::Return)
 					{
@@ -1522,7 +1522,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			// Save the current state for when the task is resumed.
 			V_DIE_IF(State.Frame->IsStackFrame());
-			SuspendedTask->SetResumePCTransactionally(NextPC);
+			SuspendedTask->SetResumePCTransactionally(Context, NextPC);
 			SuspendedTask->ResumeFrame.SetTransactionally(Context, static_cast<VHeapFrame*>(State.Frame));
 
 			// Switch back to the task that started or resumed this one.
@@ -1530,9 +1530,9 @@ class AUTORTFM_DISABLE FInterpreter
 			Task = SuspendedTask->YieldTask.Get();
 
 			// Detach the task from the stack.
-			SuspendedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
+			SuspendedTask->SetYieldPCTransactionally(Context, &StopInterpreterSentry);
 			SuspendedTask->YieldFrame.SetTransactionally(Context, VHeapFrame::GlobalEmptyFrame.Get());
-			SuspendedTask->YieldTask.ResetTransactionally();
+			SuspendedTask->YieldTask.ResetTransactionally(Context);
 
 			if (SuspendedTask == OutermostTask)
 			{
@@ -1550,7 +1550,7 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		V_DIE_UNLESS(Task->bRunning);
 
-		Task->SetPhaseTransactionally(VTask::EPhase::CancelUnwind);
+		Task->SetPhaseTransactionally(Context, VTask::EPhase::CancelUnwind);
 		FOpResult::EKind DeferResult = Task->ExecNativeDefer(Context);
 		if (DeferResult == FOpResult::Error)
 		{
@@ -2408,7 +2408,7 @@ class AUTORTFM_DISABLE FInterpreter
 	bool EndBatch()
 	{
 		V_DIE_UNLESS(BatchedRefs);
-		BatchedRefs->EndBatch();
+		BatchedRefs->EndBatch(Context);
 		if (BatchedRefs->Batched())
 		{
 			return true;
@@ -4036,8 +4036,8 @@ class AUTORTFM_DISABLE FInterpreter
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					void* ObjectData = Object->GetData(*EmergentType->CppClassInfo);
 					FOpResult Result = GUObjectLeniency
-										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, ObjectData, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, &Object->StaticCast<VNativeStruct>(), Field.UProperty, ObjectData, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4083,8 +4083,8 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FProperty:
 				{
 					FOpResult Result = GUObjectLeniency
-										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, NativeObject, Field.UProperty, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4266,8 +4266,8 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FPropertyVar:
 				{
 					FOpResult Result = GUObjectLeniency
-										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, NativeObject, Field.UProperty, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4397,7 +4397,7 @@ class AUTORTFM_DISABLE FInterpreter
 			VNativeStruct& NativeStruct = ObjectOperand.StaticCast<VNativeStruct>();
 			if (Field->Type == EFieldType::FProperty)
 			{
-				FOpResult Result = VNativeRef::Set<EWriteMode::Transactional>(Context, &NativeStruct, NativeStruct.GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
+				FOpResult Result = VNativeRef::Set<EWriteMode::Transactional>(Context, &NativeStruct, Field->UProperty, NativeStruct.GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
 				OP_RESULT_HELPER(Result);
 			}
 			else if (Field->Type == EFieldType::FVerseProperty)
@@ -5669,12 +5669,11 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE_IF(EffectToken.Get(Context).IsPlaceholder());
 			V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
-			const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
+			FOpResult Result = Context.Close([&] {
 				ModuleCDO = Module->GetDefaultObject();
 			});
-			if (Status != AutoRTFM::ETransactionStatus::Executing)
+			if (!Result.IsReturn())
 			{
-				FOpResult Result = Context.HandleAutoRTFMFailure(Status);
 				V_DIE_UNLESS(Result.IsError());
 				RUNTIME_ERROR(Result.Value);
 			}
@@ -6001,7 +6000,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (Task->Phase == VTask::EPhase::CancelRequested)
 		{
-			Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
+			Task->SetPhaseTransactionally(Context, VTask::EPhase::CancelStarted);
 		}
 
 		VValue Result;
@@ -6047,16 +6046,16 @@ class AUTORTFM_DISABLE FInterpreter
 			if (Op.Signal.IsRegister())
 			{
 				VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
-				if (Semaphore.IncrementCount(1) == 0)
+				if (Semaphore.IncrementCount(Context, 1) == 0)
 				{
 					V_DIE_UNLESS(Semaphore.Await.Get());
 					SignaledTask = Semaphore.Await.Get();
-					Semaphore.Await.ResetTransactionally();
+					Semaphore.Await.ResetTransactionally(Context);
 				}
 			}
 
 			Awaiter = Task->LastAwait.Get();
-			Task->LastAwait.ResetTransactionally();
+			Task->LastAwait.ResetTransactionally(Context);
 		}
 		else
 		{
@@ -6075,11 +6074,11 @@ class AUTORTFM_DISABLE FInterpreter
 				return FOpResult::Error;
 			}
 
-			Task->SetPhaseTransactionally(VTask::EPhase::Canceled);
+			Task->SetPhaseTransactionally(Context, VTask::EPhase::Canceled);
 			Result = GlobalFalse();
 
 			Awaiter = Task->LastCancel.Get();
-			Task->LastCancel.ResetTransactionally();
+			Task->LastCancel.ResetTransactionally(Context);
 
 			if (VTask* Parent = Task->Parent.Get())
 			{
@@ -6114,7 +6113,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
 		V_DIE_IF(State.Frame->IsStackFrame());
-		CompletedTask->SetResumePCTransactionally(&StopInterpreterSentry);
+		CompletedTask->SetResumePCTransactionally(Context, &StopInterpreterSentry);
 		CompletedTask->ResumeFrame.SetTransactionally(Context, static_cast<VHeapFrame*>(State.Frame));
 
 		// Switch back to the task that started or resumed this one.
@@ -6122,12 +6121,12 @@ class AUTORTFM_DISABLE FInterpreter
 		Task = CompletedTask->YieldTask.Get();
 
 		// Detach the task from the stack.
-		CompletedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
+		CompletedTask->SetYieldPCTransactionally(Context, &StopInterpreterSentry);
 		CompletedTask->YieldFrame.SetTransactionally(Context, VHeapFrame::GlobalEmptyFrame.Get());
-		CompletedTask->YieldTask.ResetTransactionally();
+		CompletedTask->YieldTask.ResetTransactionally(Context);
 
 		auto ResumeAwaiter = [&](VTask* Awaiter) {
-			Awaiter->SetYieldPCTransactionally(NextPC);
+			Awaiter->SetYieldPCTransactionally(Context, NextPC);
 			Awaiter->YieldFrame.SetTransactionally(Context, State.Frame);
 			Awaiter->YieldTask.SetTransactionally(Context, Task);
 			Awaiter->Resume(Context);
@@ -6202,7 +6201,7 @@ class AUTORTFM_DISABLE FInterpreter
 			BatchedRefs = &VBatchedRefs::New(Context);
 		}
 		REQUIRE_CONCRETE(EffectToken.Get(Context));
-		BatchedRefs->BeginBatch();
+		BatchedRefs->BeginBatch(Context);
 	}
 	END_OP_CASE(BeginBatch)
 
@@ -6233,7 +6232,7 @@ class AUTORTFM_DISABLE FInterpreter
 	BEGIN_OP_CASE(WaitSemaphore)
 	{
 		VSemaphore& Semaphore = GetOperand(Op.Source).StaticCast<VSemaphore>();
-		if (Semaphore.DecrementCount(Op.Count) < 0)
+		if (Semaphore.DecrementCount(Context, Op.Count) < 0)
 		{
 			V_DIE_IF(Semaphore.Await.Get());
 			Semaphore.Await.SetTransactionally(Context, Task);
@@ -6735,7 +6734,7 @@ class AUTORTFM_DISABLE FInterpreter
 				BEGIN_OP_CASE(BeginBatch)
 				{
 					V_DIE_UNLESS(BatchedRefs);
-					BatchedRefs->BeginBatch();
+					BatchedRefs->BeginBatch(Context);
 				}
 				END_OP_CASE(BeginBatch)
 
@@ -6842,7 +6841,7 @@ public:
 	// StackPointer is the stack pointer from before the caller made the frame this starts in, if it made one.
 	FOpResult::EKind Execute(void* StackPointer)
 	{
-		V_DIE_UNLESS(AutoRTFM::IsTransactional());
+		V_DIE_UNLESS(Context.IsTransactional());
 
 		FOpResult::EKind Result;
 		if (CVarTrace.GetValueOnAnyThread())
@@ -7003,7 +7002,7 @@ public:
 			V_DIE_IF(!NamedArgs.IsEmpty());
 
 			Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
-			Task->SetResumePCTransactionally(CallerSpec.PC);
+			Task->SetResumePCTransactionally(Context, CallerSpec.PC);
 			Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
 			Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
 

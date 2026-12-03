@@ -45,13 +45,13 @@ AUTORTFM_DISABLE void LogOrNotify(FAllocationContext Context, const FPredictsLog
 }
 } // namespace
 
-void FPredictsWriteLog::Flush()
+void FPredictsWriteLog::Flush(FAllocationContext Context)
 {
 	TArray<FPredictsLogEntry> Entries;
 	ForEach([&Entries](const FPredictsLogEntry& Entry) { Entries.Add(Entry); });
 	Empty();
 
-	AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([Entries = MoveTemp(Entries)] {
+	Context.OnCommit([Entries = MoveTemp(Entries)] {
 		for (const FPredictsLogEntry& Entry : Entries)
 		{
 			Notify(Entry);

@@ -74,7 +74,7 @@ struct FDecidesContext
 #else
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
 		Context.TransactThenEnterVM([&] {
-			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)); });
+			Verse::FOpResult TransactResult = Context.Close([&] { Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)); });
 		});
 #endif
 		return Result;
@@ -538,11 +538,11 @@ struct FVerseFunction
 
 	FVerseFunction(const FVerseFunction& Other)
 	{
-		Function.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Function.Get());
+		Function.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other.Function.Get());
 	}
 	FVerseFunction& operator=(const FVerseFunction& Other)
 	{
-		Function.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Function.Get());
+		Function.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other.Function.Get());
 		return *this;
 	}
 

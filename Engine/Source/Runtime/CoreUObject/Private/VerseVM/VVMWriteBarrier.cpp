@@ -28,25 +28,25 @@ void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, 
 	auto Rollback = [&Context, Flags](void* Target, uintptr_t Data) {
 		switch (static_cast<AutoRTFM::EWriteFlags>(Flags & ~autortfm_write_no_sanitize))
 		{
-			case AutoRTFMWriteFlagsFor<TWriteBarrier<VValue>>:
+			case AutoRTFMWriteFlagsFor<VValue>:
 			{
 				TWriteBarrier<VValue>* ValueSlot = reinterpret_cast<TWriteBarrier<VValue>*>(Target);
 				ValueSlot->Set(Context, VValue::Decode(Data));
 				break;
 			}
-			case AutoRTFMWriteFlagsFor<TWriteBarrier<TAux<void>>>:
+			case AutoRTFMWriteFlagsFor<TAux<void>>:
 			{
 				TWriteBarrier<TAux<void>>* AuxSlot = reinterpret_cast<TWriteBarrier<TAux<void>>*>(Target);
 				AuxSlot->Set(Context, TAux<void>(BitCast<void*>(Data)));
 				break;
 			}
-			case AutoRTFMWriteFlagsFor<TWriteBarrier<VCell>>:
+			case AutoRTFMWriteFlagsFor<VCell*>:
 			{
 				TWriteBarrier<VCell>* ValueSlot = reinterpret_cast<TWriteBarrier<VCell>*>(Target);
 				ValueSlot->Set(Context, BitCast<VCell*>(Data));
 				break;
 			}
-			case AutoRTFMWriteFlagsFor<VFramePtr>:
+			case AutoRTFMWriteFlagsFor<VFrame*>:
 			{
 				VFramePtr* FrameSlot = reinterpret_cast<VFramePtr*>(Target);
 				FrameSlot->Set(Context, BitCast<VFrame*>(Data));

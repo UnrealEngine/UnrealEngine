@@ -52,11 +52,11 @@ public:
 	FVerseTask(const FVerseTask& Other)
 		: _Scope(Other._Scope)
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
 	}
 	FVerseTask& operator=(const FVerseTask& Other)
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
 		_Scope = Other._Scope;
 		return *this;
 	}
@@ -72,12 +72,12 @@ public:
 	{
 	}
 #else
-	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
+	FVerseTask(Verse::FAllocationContext Context, Verse::VTask* Task)
 	{
 		_Task.SetTransactionallyIfClosed(Context, Task);
 	}
 
-	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task, TSharedPtr<verse::FContentScope> Scope)
+	FVerseTask(Verse::FAllocationContext Context, Verse::VTask* Task, TSharedPtr<verse::FContentScope> Scope)
 		: FVerseTask(Context, Task)
 	{
 		_Scope = MoveTemp(Scope);
@@ -135,7 +135,7 @@ public:
 	{
 	}
 #else
-	TVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
+	TVerseTask(Verse::FAllocationContext Context, Verse::VTask* Task)
 		: FVerseTask(Context, Task)
 	{
 	}
@@ -244,11 +244,11 @@ public:
 	TVerseCall(const TVerseCall& Other)
 		: _Scope(Other._Scope)
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
 	}
 	TVerseCall& operator=(const TVerseCall& Other)
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
 		_Scope = Other._Scope;
 		return *this;
 	}
@@ -256,13 +256,13 @@ public:
 	TVerseCall(TVerseCall&& Other)
 		: _Scope(MoveTemp(Other._Scope))
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
-		Other._Task.ResetTransactionallyIfClosed();
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
+		Other._Task.ResetTransactionallyIfClosed(Verse::FAllocationContextPromise());
 	}
 	TVerseCall& operator=(TVerseCall&& Other)
 	{
-		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
-		Other._Task.ResetTransactionallyIfClosed();
+		_Task.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other._Task.Get());
+		Other._Task.ResetTransactionallyIfClosed(Verse::FAllocationContextPromise());
 		_Scope = MoveTemp(Other._Scope);
 		return *this;
 	}
@@ -391,7 +391,7 @@ protected:
 #else
 	void Reset()
 	{
-		_Task.ResetTransactionallyIfClosed();
+		_Task.ResetTransactionallyIfClosed(Verse::FAllocationContextPromise());
 		_Scope.Reset();
 	}
 #endif
@@ -451,7 +451,7 @@ void FVerseTask::Await(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_E
 #endif
 
 	ExecContext.GetContext().EnterVM([&] {
-		Verse::FOpResult::EKind AwaitResult = _Task->Await(ExecContext.GetContext(), [F = Forward<TFunc>(F)](Verse::FAccessContext Context, Verse::VTask* Task) {
+		Verse::FOpResult::EKind AwaitResult = _Task->Await(ExecContext.GetContext(), [F = Forward<TFunc>(F)](Verse::FAllocationContext Context, Verse::VTask* Task) {
 			F(FVerseTask(Context, Task));
 		});
 		if (AwaitResult == Verse::FOpResult::Error)
@@ -499,7 +499,8 @@ void TVerseCall<TResult>::Defer(verse::FExecutionContext ExecContext, AUTORTFM_I
 template <typename TResult>
 void TVerseCall<TResult>::ClearDefer() const
 {
-	_Task->ClearDefer();
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+	_Task->ClearDefer(Context);
 }
 
 template <typename TResult>

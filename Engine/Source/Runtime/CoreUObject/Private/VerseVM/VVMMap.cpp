@@ -373,7 +373,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 	if (bTransactional && (bRehashed || bAddedNewEntry))
 	{
 		// TODO: Check that `this` always lives long enough!
-		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, bRehashed, OldCapacity, OldData, OldSequenceData, OldNumElements, OldSequenceLength] {
+		Context.OnAbort([this, bRehashed, OldCapacity, OldData, OldSequenceData, OldNumElements, OldSequenceLength] {
 			// It's safe to do this in a different critical section to reverting the
 			// stores to key/value because the pair table is zero initialized. The
 			// GC is guaranteed to visit valid VValues even if we race with it. It
@@ -587,7 +587,7 @@ void VPersistentMap::SerializeImpl(FAllocationContext Context, FStructuredArchiv
 
 void VPersistentMap::NotifyKeyUpdate(FAllocationContext Context, VValue Key)
 {
-	AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Key] {
+	Context.OnCommit([this, Key] {
 		FAllocationContext Context = FAllocationContextPromise();
 		VValue MeltedValue = Find(Context, Key);
 		if (VRef* TransparentRef = MeltedValue.ExtractTransparentRef())

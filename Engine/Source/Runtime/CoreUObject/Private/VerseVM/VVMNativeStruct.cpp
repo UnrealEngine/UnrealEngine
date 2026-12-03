@@ -74,10 +74,10 @@ VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 
-	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+	FOpResult CopyResult = Context.CloseIfTransactional([&] {
 		ScriptStruct->CopyScriptStruct(NewData, Data);
 	});
-	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+	V_DIE_UNLESS(CopyResult.IsReturn());
 
 	return NewObject;
 }
@@ -97,10 +97,10 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 	VNativeStruct& OtherStruct = Other->StaticCast<VNativeStruct>();
 
 	bool bResult = false;
-	AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+	FOpResult CompareResult = Context.CloseIfTransactional([&] {
 		bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
 	});
-	V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+	V_DIE_UNLESS(CompareResult.IsReturn());
 
 	return bResult ? ECompares::Eq : ECompares::Neq;
 }
@@ -115,10 +115,11 @@ uint32 VNativeStruct::GetTypeHashImpl()
 	{
 		uint32 Hash = 0;
 
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::CloseIfTransactional([&] {
+		FAccessContext Context = FAccessContextPromise{};
+		FOpResult HashResult = Context.CloseIfTransactional([&] {
 			Hash = CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
 		});
-		V_DIE_IF(Status != AutoRTFM::ETransactionStatus::Executing);
+		V_DIE_UNLESS(HashResult.IsReturn());
 
 		return Hash;
 	}

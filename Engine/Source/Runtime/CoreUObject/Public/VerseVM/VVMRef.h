@@ -318,15 +318,15 @@ struct AUTORTFM_DISABLE VBatchedRefs : VHeapValue
 		BatchedRefs->AddValueTransactionally(Context, BatchedRef);
 	}
 
-	void BeginBatch()
+	void BeginBatch(FAllocationContext Context)
 	{
-		AutoRTFM::Assign(BatchNestingDepth, BatchNestingDepth + 1);
+		Context.WriteTransactionally(BatchNestingDepth, BatchNestingDepth + 1);
 	}
 
-	void EndBatch()
+	void EndBatch(FAllocationContext Context)
 	{
 		V_DIE_IF(BatchNestingDepth == 0);
-		AutoRTFM::Assign(BatchNestingDepth, BatchNestingDepth - 1);
+		Context.WriteTransactionally(BatchNestingDepth, BatchNestingDepth - 1);
 	}
 
 	bool Batched()

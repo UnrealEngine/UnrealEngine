@@ -56,12 +56,16 @@ protected:
 	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
 
 	template <EWriteMode WriteMode>
-	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
+	FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
 
 	template <EWriteMode WriteMode>
-	static FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
+	FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
+
+	template <EWriteMode WriteMode>
+	auto GetBaseForNativeSet();
 
 	AUTORTFM_ENABLE static size_t DataOffset(const VCppClassInfo& CppClassInfo);
+
 	/*
 	 * Mutable variables store their data as a `VRestValue`.
 	 * It's not an array of `VValue`s because you can potentially load a class member before actually defining it. i.e.

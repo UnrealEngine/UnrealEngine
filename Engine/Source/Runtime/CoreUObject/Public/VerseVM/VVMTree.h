@@ -16,7 +16,7 @@ struct AUTORTFM_DISABLE TIntrusiveTree
 	TWriteBarrier<DerivedType> Prev;
 	TWriteBarrier<DerivedType> Next;
 
-	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::NonTransactional)
+	TIntrusiveTree(FAllocationContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::NonTransactional)
 		: Parent(Context, Parent)
 	{
 		switch (WriteMode)
@@ -48,8 +48,8 @@ struct AUTORTFM_DISABLE TIntrusiveTree
 			V_DIE_UNLESS(Next->Prev.Get() == This());
 			Next->Prev.template Set<WriteMode>(Context, Prev.Get());
 		}
-		Prev.template Reset<WriteMode>();
-		Next.template Reset<WriteMode>();
+		Prev.template Reset<WriteMode>(Context);
+		Next.template Reset<WriteMode>(Context);
 	}
 
 	void Detach(FAllocationContext Context)
@@ -78,7 +78,7 @@ struct AUTORTFM_DISABLE TIntrusiveTree
 
 private:
 	template <EWriteMode WriteMode>
-	void AttachToParent(FAccessContext Context)
+	void AttachToParent(FAllocationContext Context)
 	{
 		if (Parent)
 		{

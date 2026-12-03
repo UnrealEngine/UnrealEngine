@@ -105,7 +105,7 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	COREUOBJECT_API FOpResult Set(FAllocationContext Context, VValue Value);
 
 	template <EWriteMode WriteMode, typename BaseType>
-	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
+	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
 
 	static VNativeRef& New(FAllocationContext Context, UObject* Base, FProperty* Property, bool bInPredicts)
 	{
@@ -130,19 +130,15 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 private:
-	void NotifyPredictsWrite(FAllocationContext Context);
+	void NotifyPredictsWrite(FAllocationContext Context, VValue Base, FProperty* BaseProperty);
 
-	/**
-	 * Returns a container-and-FProperty pair associated with this native reference.
-	 * Returns {nullptr, nullptr} if an indexed ref may have been invalidated since it was created.
-	 */
-	TPair<void*, FProperty*> GetData(FAllocationContext Context);
+	TPair<void*, FProperty*> GetData(FAllocationContext Context, VValue& OutBase, FProperty*& OutBaseProperty);
 
 	/**
 	 * Like GetData, but generates a runtime error when an invalidated native ref is accessed.
 	 * TODO(SOL-9925): remove this method.
 	 */
-	TPair<void*, FProperty*> GetDataOrRaiseRuntimeError(FAllocationContext Context);
+	TPair<void*, FProperty*> GetDataOrRaiseRuntimeError(FAllocationContext Context, VValue& OutRootBase, FProperty*& OutRootProperty);
 
 	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty, bool bInPredicts)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
@@ -167,9 +163,9 @@ private:
 	}
 };
 
-extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
-extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
-extern template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
 
 } // namespace Verse
 #endif

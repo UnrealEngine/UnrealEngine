@@ -55,10 +55,7 @@ struct AUTORTFM_DISABLE VRestValue
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
 	}
 
-	void ResetTransactionally(uint16 SplitDepth)
-	{
-		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
-	}
+	void ResetTransactionally(FAllocationContext Context, uint16 SplitDepth);
 
 	void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
 	{
@@ -66,7 +63,7 @@ struct AUTORTFM_DISABLE VRestValue
 	}
 
 	template <EWriteMode WriteMode>
-	V_FORCEINLINE void Set(FAccessContext Context, VValue NewValue)
+	V_FORCEINLINE void Set(FAllocationContext Context, VValue NewValue)
 	{
 		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
@@ -84,7 +81,7 @@ struct AUTORTFM_DISABLE VRestValue
 		Value.Set(Context, NewValue);
 	}
 
-	void SetTransactionally(FAccessContext, VValue);
+	void SetTransactionally(FAllocationContext, VValue);
 
 	void SetTrailed(FAllocationContext, FTrail&, VValue);
 
@@ -93,10 +90,7 @@ struct AUTORTFM_DISABLE VRestValue
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTransactionally(VValue NewValue)
-	{
-		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
-	}
+	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue);
 
 	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	{

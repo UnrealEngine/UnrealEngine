@@ -112,13 +112,13 @@ void TWriteBarrierProperty<T>::CopyValuesInternal(void* Dest, const void* Src, i
 {
 	for (int32 Index = 0; Index < Count; Index++)
 	{
-		GetPropertyValuePtr(Dest)[Index].SetTransactionallyIfClosed(Verse::FAccessContextPromise(), GetPropertyValuePtr(Src)[Index].Get());
+		GetPropertyValuePtr(Dest)[Index].SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), GetPropertyValuePtr(Src)[Index].Get());
 	}
 }
 template <typename T>
 void TWriteBarrierProperty<T>::ClearValueInternal(void* Data) const
 {
-	GetPropertyValuePtr(Data)->ResetTransactionallyIfClosed();
+	GetPropertyValuePtr(Data)->ResetTransactionallyIfClosed(Verse::FAllocationContextPromise());
 }
 template <typename T>
 void TWriteBarrierProperty<T>::DestroyValueInternal(void* Dest) const
@@ -225,11 +225,11 @@ void FVRestValueProperty::Serialize(FArchive& Ar)
 	{
 		if (ScratchType)
 		{
-			Type.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), ScratchType->StaticCast<Verse::VType>());
+			Type.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), ScratchType->StaticCast<Verse::VType>());
 		}
 		else
 		{
-			Type.ResetTransactionallyIfClosed();
+			Type.ResetTransactionallyIfClosed(Verse::FAllocationContextPromise());
 		}
 	}
 }
@@ -326,7 +326,7 @@ void* FVRestValueProperty::AllocateAndInitializeLegacyValue(Verse::FAllocationCo
 
 void FVRestValueProperty::PostDuplicate(const FField& InField)
 {
-	Verse::FAccessContext Context = Verse::FAccessContextPromise{};
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 	const FVRestValueProperty& Source = static_cast<const FVRestValueProperty&>(InField);
 	UE::TUniqueLock Lock(Source.LegacyPropertyMutex);
 	Type.SetTransactionallyIfClosed(Context, Source.Type.Get());
@@ -558,7 +558,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			Value = Ref->Get(Context);
 		}
 
-		Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+		Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, nullptr, DeserializedData, LegacyProperty, Value);
 		V_DIE_UNLESS(Result.IsReturn());
 	}
 
@@ -577,7 +577,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DefaultsData, LegacyProperty, Value);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, nullptr, DefaultsData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 

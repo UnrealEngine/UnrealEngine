@@ -86,24 +86,28 @@ struct AUTORTFM_DISABLE TWriteBarrier
 		return A.Value == B;
 	}
 
-	void ResetTransactionally()
+	void ResetTransactionally(FAllocationContext Context)
 		requires bCanSetTransactionally;
 
 	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
-	V_FORCEINLINE void Reset()
+	V_FORCEINLINE void Reset(FAllocationContext Context)
 	{
 		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
-			ResetTransactionally();
+			ResetTransactionally(Context);
 		}
 		else
 		{
-			Value = {};
+			Reset();
 		}
 	}
 
-	template <typename ContextType>
-	void SetTransactionally(ContextType Context, TValue NewValue)
+	V_FORCEINLINE void Reset()
+	{
+		Value = {};
+	}
+
+	void SetTransactionally(FAllocationContext Context, TValue NewValue)
 		requires bCanSetTransactionally;
 
 	template <EWriteMode WriteMode = EWriteMode::NonTransactional, typename ContextType>
@@ -120,7 +124,7 @@ struct AUTORTFM_DISABLE TWriteBarrier
 		}
 	}
 
-	V_FORCEINLINE void SetTransactionally(FAccessContext Context, T& NewValue)
+	V_FORCEINLINE void SetTransactionally(FAllocationContext Context, T& NewValue)
 		requires bValueIsTPtr
 	{
 		SetTransactionally(Context, &NewValue);
@@ -142,7 +146,7 @@ struct AUTORTFM_DISABLE TWriteBarrier
 		Value = NewValue;
 	}
 
-	void SetNonCellNorPlaceholderTransactionally(VValue)
+	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue)
 		requires bIsVValue;
 
 	void SetNonCellNorPlaceholderTrailed(FAllocationContext, FTrail&, VValue)
@@ -150,11 +154,12 @@ struct AUTORTFM_DISABLE TWriteBarrier
 
 	// Reset with the transactional semantics of a bare assignment (i.e. based on IsClosed).
 	// See also SetTransactionallyIfClosed.
-	AUTORTFM_ENABLE void ResetTransactionallyIfClosed()
+	template <typename ContextType>
+	AUTORTFM_ENABLE void ResetTransactionallyIfClosed(ContextType Context)
 	{
 		if (AutoRTFM::IsClosed())
 		{
-			AutoRTFM::Open([this] { ResetTransactionally(); });
+			AutoRTFM::Open([this, Context] { ResetTransactionally(Context); });
 		}
 		else
 		{
@@ -291,15 +296,20 @@ private:
 template <typename TArg>
 TWriteBarrier(FAccessContext, TArg&& Arg) -> TWriteBarrier<std::decay_t<TArg>>;
 
+struct VFrame;
+
 namespace Detail
 {
 
 template <typename T>
-struct TAutoRTFMWriteFlagsFor;
+struct TAutoRTFMWriteFlagsFor
+{
+	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::Default;
+};
 
 template <typename T>
 	requires std::is_base_of_v<VValue, T>
-struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+struct TAutoRTFMWriteFlagsFor<T>
 {
 	static_assert(sizeof(T) == sizeof(VValue));
 	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback;
@@ -307,7 +317,7 @@ struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
 
 template <typename T>
 	requires std::is_base_of_v<TAux<void>, T>
-struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+struct TAutoRTFMWriteFlagsFor<T>
 {
 	static_assert(sizeof(T) == sizeof(TAux<void>));
 	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag0;
@@ -315,15 +325,21 @@ struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
 
 template <typename T>
 	requires std::is_base_of_v<VCell, T>
-struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+struct TAutoRTFMWriteFlagsFor<T*>
 {
 	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag1;
 };
 
+template <>
+struct TAutoRTFMWriteFlagsFor<VFrame*>
+{
+	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag0 | AutoRTFM::EWriteFlags::CustomFlag1;
+};
+
 } // namespace Detail
 
-// The AutoRTFM::EWriteFlags to use for a call to AutoRTFM::RecordOpenWrite()
-// when recording a change to a TWriteBarrier or a VFramePtr. The flags will have the
+// The AutoRTFM::EWriteFlags to use when recording a change to a value of type T. For the raw values stored in a
+// TWriteBarrier or a VFramePtr, the flags will have the
 // AutoRTFM::EWriteFlags::CustomRollback bit set, which will trigger a call to
 // RollbackAutoRTFMWrite() if the transaction is aborted.
 // The flags may also contain one or more AutoRTFM::EWriteFlags::CustomFlagX
@@ -337,29 +353,6 @@ static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFM
 // by TWriteBarrier and VFramePtr so that write-barriers are performed for
 // rollbacks of their values.
 AUTORTFM_DISABLE COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
-
-template <typename T>
-inline void TWriteBarrier<T>::ResetTransactionally()
-	requires bCanSetTransactionally
-{
-	AutoRTFM::Assign(Value, TValue{}, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-}
-
-template <typename T>
-template <typename ContextType>
-V_FORCEINLINE void TWriteBarrier<T>::SetTransactionally(ContextType Context, TValue NewValue)
-	requires bCanSetTransactionally
-{
-	RunBarrier(Context, NewValue);
-	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-}
-
-template <typename T>
-V_FORCEINLINE void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
-	requires bIsVValue
-{
-	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-}
 
 } // namespace Verse
 

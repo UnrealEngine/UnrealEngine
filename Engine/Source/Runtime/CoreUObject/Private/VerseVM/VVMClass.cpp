@@ -494,12 +494,12 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 	{
 		V_REQUIRE_CONCRETE(Context.NativeFrame()->EffectToken.Follow());
 		V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
+		FOpResult CloseResult = Context.Close([&] {
 			NewUObject();
 		});
-		if (Status != AutoRTFM::ETransactionStatus::Executing)
+		if (!CloseResult.IsReturn())
 		{
-			return {Context.HandleAutoRTFMFailure(Status)};
+			return {CloseResult};
 		}
 	}
 
@@ -1805,8 +1805,8 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 			case EFieldType::FPropertyVar:
 			{
 				FOpResult Result = GUObjectLeniency
-									 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get())
-									 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get());
+									 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Object, Field->UProperty, FieldValue.Get())
+									 : VNativeRef::Set<EWriteMode::Transactional>(Context, Object, Field->UProperty, Object, Field->UProperty, FieldValue.Get());
 				if (!Result.IsReturn())
 				{
 					return false;

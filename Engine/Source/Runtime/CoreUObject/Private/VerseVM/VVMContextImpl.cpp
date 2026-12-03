@@ -1124,8 +1124,8 @@ FOpResult FAccessContext::HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus Sta
 			const ERuntimeDiagnostic Diagnostic = ERuntimeDiagnostic::ErrRuntime_TransactionAbortedByLanguage;
 			const SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic);
 			RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
-		}
 			return FOpResult::Error;
+		}
 
 		case AutoRTFM::ETransactionStatus::AbortedByCascadingAbort:
 		case AutoRTFM::ETransactionStatus::AbortedByCascadingRetry:

@@ -30,6 +30,51 @@ void VBuffer::SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 	}
 }
 
+template <EWriteMode WriteMode>
+void VBuffer::SetInt32(FAllocationContext Context, uint32 Index, int32 Value)
+{
+	checkSlow(GetArrayType() == EArrayType::Int32);
+	int32& Element = GetData<int32>()[Index];
+	if constexpr (WriteMode == EWriteMode::Transactional)
+	{
+		Context.WriteTransactionally(Element, Value);
+	}
+	else
+	{
+		Element = Value;
+	}
+}
+
+template <EWriteMode WriteMode>
+void VBuffer::SetChar(FAllocationContext Context, uint32 Index, UTF8CHAR Value)
+{
+	checkSlow(GetArrayType() == EArrayType::Char8);
+	UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
+	if constexpr (WriteMode == EWriteMode::Transactional)
+	{
+		Context.WriteTransactionally(Element, Value);
+	}
+	else
+	{
+		Element = Value;
+	}
+}
+
+template <EWriteMode WriteMode>
+void VBuffer::SetChar32(FAllocationContext Context, uint32 Index, UTF32CHAR Value)
+{
+	checkSlow(GetArrayType() == EArrayType::Char32);
+	UTF32CHAR& Element = GetData<UTF32CHAR>()[Index];
+	if constexpr (WriteMode == EWriteMode::Transactional)
+	{
+		Context.WriteTransactionally(Element, Value);
+	}
+	else
+	{
+		Element = Value;
+	}
+}
+
 inline bool VArrayBase::IsInBounds(uint32 Index) const
 {
 	return Index < Num();
@@ -94,13 +139,13 @@ inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValu
 		switch (ArrayType)
 		{
 			case EArrayType::Int32:
-				SetInt32<WriteMode>(Index, Value.AsInt32());
+				SetInt32<WriteMode>(Context, Index, Value.AsInt32());
 				break;
 			case EArrayType::Char8:
-				SetChar<WriteMode>(Index, Value.AsChar());
+				SetChar<WriteMode>(Context, Index, Value.AsChar());
 				break;
 			case EArrayType::Char32:
-				SetChar32<WriteMode>(Index, Value.AsChar32());
+				SetChar32<WriteMode>(Context, Index, Value.AsChar32());
 				break;
 			case EArrayType::VValue:
 			case EArrayType::None:

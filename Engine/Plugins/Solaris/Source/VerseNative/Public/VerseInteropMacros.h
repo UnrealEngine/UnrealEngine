@@ -30,6 +30,7 @@
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMNativeStruct.h"
+#include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #endif
@@ -467,10 +468,10 @@
 
 #define _V_NATIVE_CALL_IMPL_false \
 	{ \
-		AutoRTFM::ETransactionStatus __CloseStatus = AutoRTFM::Close(__Impl); \
-		if (__CloseStatus != AutoRTFM::ETransactionStatus::Executing) \
+		::Verse::FOpResult __CloseResult = __Context.Close(__Impl); \
+		if (!__CloseResult.IsReturn()) \
 		{ \
-			return {__Context.HandleAutoRTFMFailure(__CloseStatus)}; \
+			return {__CloseResult}; \
 		} \
 	}
 

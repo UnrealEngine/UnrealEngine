@@ -10,6 +10,28 @@ namespace Verse
 {
 
 template <typename T>
+inline void TWriteBarrier<T>::ResetTransactionally(FAllocationContext Context)
+	requires bCanSetTransactionally
+{
+	Context.WriteTransactionally(Value, TValue{});
+}
+
+template <typename T>
+V_FORCEINLINE void TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, TValue NewValue)
+	requires bCanSetTransactionally
+{
+	RunBarrier(Context, NewValue);
+	Context.WriteTransactionally(Value, NewValue);
+}
+
+template <typename T>
+V_FORCEINLINE void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
+	requires bIsVValue
+{
+	Context.WriteTransactionally(Value, NewValue);
+}
+
+template <typename T>
 inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, FTrail& Trail, TValue NewValue)
 {
 	Trail.LogBeforeWrite(Context, *this);

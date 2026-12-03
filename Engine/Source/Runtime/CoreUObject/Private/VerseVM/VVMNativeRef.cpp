@@ -17,7 +17,6 @@
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VBPVMRuntimeType.h"
-#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeRational.h"
@@ -35,23 +34,27 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VNativeRef);
 TGlobalTrivialEmergentTypePtr<&VNativeRef::StaticCppClassInfo> VNativeRef::GlobalTrivialEmergentType;
 
-TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context)
+TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context, VValue& OutBase, FProperty*& OutBaseProperty)
 {
 	if (UObject* Object = Base.Get().ExtractUObject())
 	{
 		V_DIE_UNLESS(Type == EType::FProperty);
+		OutBase = Object;
+		OutBaseProperty = UProperty;
 		return {Object, UProperty};
 	}
 	else if (VNativeStruct* Struct = Base.Get().DynamicCast<VNativeStruct>())
 	{
 		V_DIE_UNLESS(Type == EType::FProperty);
+		OutBase = *Struct;
+		OutBaseProperty = UProperty;
 		return {Struct->GetStruct(), UProperty};
 	}
 	else if (VNativeRef* Ref = Base.Get().DynamicCast<VNativeRef>())
 	{
 		void* Container;
 		FProperty* Property;
-		Tie(Container, Property) = Ref->GetData(Context);
+		Tie(Container, Property) = Ref->GetData(Context, OutBase, OutBaseProperty);
 		if (Container == nullptr)
 		{
 			return {nullptr, nullptr};
@@ -91,9 +94,9 @@ TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context)
 	VERSE_UNREACHABLE();
 }
 
-TPair<void*, FProperty*> VNativeRef::GetDataOrRaiseRuntimeError(FAllocationContext Context)
+TPair<void*, FProperty*> VNativeRef::GetDataOrRaiseRuntimeError(FAllocationContext Context, VValue& OutBase, FProperty*& OutBaseProperty)
 {
-	TPair<void*, FProperty*> PropertyPair = GetData(Context);
+	TPair<void*, FProperty*> PropertyPair = GetData(Context, OutBase, OutBaseProperty);
 	if (UNLIKELY(PropertyPair.Key == nullptr))
 	{
 		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidRef, FText::FromString("Potentially-invalidated native ref"));
@@ -101,11 +104,19 @@ TPair<void*, FProperty*> VNativeRef::GetDataOrRaiseRuntimeError(FAllocationConte
 	return PropertyPair;
 }
 
+namespace
+{
+template <EWriteMode WriteMode, typename BaseType, typename FunctionType>
+AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, AUTORTFM_IMPLICIT_ENABLE FunctionType F);
+} // namespace
+
 FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSet)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context);
+	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context, BaseObject, BaseProperty);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -143,7 +154,7 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 			MapProperty->KeyProp->DestroyAndFreeValue(Key);
 		};
 
-		FOpResult Result = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Key, MapProperty->KeyProp, Argument);
+		FOpResult Result = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Key, MapProperty->KeyProp, Argument);
 		if (!Result.IsReturn())
 		{
 			return Result;
@@ -161,14 +172,13 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 			{
 				Parent->Epoch = Context.GetWriteEpoch();
 			}
-			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
-			if (Status != AutoRTFM::ETransactionStatus::Executing)
+			FOpResult InsertResult = WriteImpl<EWriteMode::Transactional>(Context, BaseObject, BaseProperty, [&NativeValue, Key] { NativeValue.FindOrAdd(Key); });
+			if (!InsertResult.IsReturn())
 			{
-				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::ETransactionStatus::Executing"));
-				return {FOpResult::Error};
+				return InsertResult;
 			}
 
-			NotifyPredictsWrite(Context);
+			NotifyPredictsWrite(Context, BaseObject, BaseProperty);
 			// TODO: The FScriptMapHelper API could be improved to elide this double lookup.
 			InternalIndex = NativeValue.FindMapPairIndexFromHash(Key);
 		}
@@ -190,9 +200,11 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 
 FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context);
+	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context, BaseObject, BaseProperty);
 
 	if (Container == nullptr)
 	{
@@ -209,7 +221,7 @@ FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
 		MapProperty->KeyProp->DestroyAndFreeValue(Key);
 	};
 
-	FOpResult Result = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Key, MapProperty->KeyProp, KeyValue);
+	FOpResult Result = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Key, MapProperty->KeyProp, KeyValue);
 	if (!Result.IsReturn())
 	{
 		return Result;
@@ -235,7 +247,7 @@ FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
 		{
 			Parent->Epoch = Context.GetWriteEpoch();
 		}
-		NotifyPredictsWrite(Context);
+		NotifyPredictsWrite(Context, BaseObject, BaseProperty);
 	}
 
 	return {FOpResult::Return};
@@ -243,9 +255,11 @@ FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
 
 VValue VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldName)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetData(Context);
+	Tie(Container, Property) = GetData(Context, BaseObject, BaseProperty);
 	if (Container == nullptr)
 	{
 		return VValue();
@@ -282,9 +296,11 @@ VValue VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldNam
 
 FOpResult VNativeRef::Get(FAllocationContext Context)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context, BaseObject, BaseProperty);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -294,9 +310,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 
 FOpResult VNativeRef::GetLength(FAllocationContext Context)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context, BaseObject, BaseProperty);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -545,8 +563,7 @@ VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScr
 	{
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
 		VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-		bool const bCopyInClosed = AutoRTFM::IsTransactional() && !GUObjectLeniency;
-		FOpResult Result = Context.CloseIf(bCopyInClosed, [&] {
+		FOpResult Result = Context.CloseIfTransactional([&] {
 			Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
 		});
 		V_DIE_UNLESS(Result.IsReturn());
@@ -578,43 +595,38 @@ VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScr
 	return ValueStruct;
 }
 
-void VNativeRef::NotifyPredictsWrite(FAllocationContext Context)
+void VNativeRef::NotifyPredictsWrite(FAllocationContext Context, VValue BaseObject, FProperty* BaseProperty)
 {
 	if (LIKELY(!bPredicts))
 	{
 		return;
 	}
 
-	VNativeRef* Root = this;
-	while (VNativeRef* Parent = Root->Base.Get().DynamicCast<VNativeRef>())
-	{
-		Root = Parent;
-	}
-
-	FPredictsMutation::WriteNative(Context, Root->Base.Get().ExtractUObject(), Root->UProperty);
+	FPredictsMutation::WriteNative(Context, BaseObject.ExtractUObject(), BaseProperty);
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 {
+	VValue BaseObject;
+	FProperty* BaseProperty;
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context, BaseObject, BaseProperty);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
 	}
-	// Note: if/when we allow the GC to terminate during transactions, this must pass the base UObject or VNativeStruct.
-	FOpResult Result = Set<EWriteMode::Transactional>(Context, nullptr, Container, Property, Value);
+	FOpResult Result = Set<EWriteMode::Transactional>(Context, BaseObject, BaseProperty, Container, Property, Value);
 	if (Result.IsReturn())
 	{
-		NotifyPredictsWrite(Context);
+		NotifyPredictsWrite(Context, BaseObject, BaseProperty);
 	}
 	return Result;
 }
 
-template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
-template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
-template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
+template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
+template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
+template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value);
 
 #define OP_RESULT_HELPER(Result) \
 	if (!Result.IsReturn())      \
@@ -624,32 +636,30 @@ template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationCont
 
 namespace
 {
-template <EWriteMode WriteMode, typename FunctionType>
-AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctionType F)
+template <EWriteMode WriteMode, typename BaseType, typename FunctionType>
+AUTORTFM_DISABLE FOpResult WriteImpl(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, AUTORTFM_IMPLICIT_ENABLE FunctionType F)
 {
+	// Note: if/when we allow the GC to terminate during transactions, Base must be kept alive.
+	// Note: a non-AutoRTFM implementation must write-log all of BaseProperty rather than just what F() writes.
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close(F);
-		if (Status != AutoRTFM::ETransactionStatus::Executing)
-		{
-			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::ETransactionStatus::Executing"));
-			return {FOpResult::Error};
-		}
+		return Context.Close(F);
 	}
 	else
 	{
 		F();
+		return {FOpResult::Return};
 	}
-
-	return {FOpResult::Return};
 }
 
-template <EWriteMode WriteMode, typename ValueType>
-AUTORTFM_DISABLE FOpResult Assign(FAllocationContext Context, ValueType* ValuePtr, ValueType NativeValue)
+template <EWriteMode WriteMode, typename BaseType, typename ValueType>
+AUTORTFM_DISABLE FOpResult Assign(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, ValueType* ValuePtr, ValueType NativeValue)
 {
+	// Note: if/when we allow the GC to terminate during transactions, Base must be kept alive.
+	// Note: a non-AutoRTFM implementation must write-log all of BaseProperty rather than just what F() writes.
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
-		AutoRTFM::Assign(*ValuePtr, NativeValue);
+		Context.WriteTransactionally(*ValuePtr, NativeValue);
 	}
 	else
 	{
@@ -658,20 +668,20 @@ AUTORTFM_DISABLE FOpResult Assign(FAllocationContext Context, ValueType* ValuePt
 	return {FOpResult::Return};
 }
 
-template <EWriteMode WriteMode, typename ValueType>
-AUTORTFM_DISABLE FOpResult SetImpl(FAllocationContext Context, void* Container, FProperty* Property, VValue Value)
+template <EWriteMode WriteMode, typename ValueType, typename BaseType>
+AUTORTFM_DISABLE FOpResult SetImpl(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value)
 {
 	TFromVValue<ValueType> NativeValue;
 	FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
 	OP_RESULT_HELPER(Result);
 
 	ValueType* ValuePtr = Property->ContainerPtrToValuePtr<ValueType>(Container);
-	return Assign<WriteMode>(Context, ValuePtr, NativeValue.GetValue());
+	return Assign<WriteMode>(Context, Base, BaseProperty, ValuePtr, NativeValue.GetValue());
 }
 } // namespace
 
 template <EWriteMode WriteMode, typename BaseType>
-FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value)
+FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, FProperty* BaseProperty, void* Container, FProperty* Property, VValue Value)
 {
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
@@ -685,7 +695,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		UEnum* UeEnum = EnumProperty->GetEnum();
 		if (UeEnum == StaticEnum<EVerseTrue>())
 		{
-			return SetImpl<WriteMode, EVerseTrue>(Context, Container, EnumProperty, Value);
+			return SetImpl<WriteMode, EVerseTrue>(Context, Base, BaseProperty, Container, EnumProperty, Value);
 		}
 
 		V_REQUIRE_CONCRETE(Value);
@@ -699,27 +709,27 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			return {FOpResult::Error};
 		}
 		uint8* ValuePtr = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		return Assign<WriteMode>(Context, ValuePtr, NativeValue);
+		return Assign<WriteMode>(Context, Base, BaseProperty, ValuePtr, NativeValue);
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
-		return SetImpl<WriteMode, bool>(Context, Container, LogicProperty, Value);
+		return SetImpl<WriteMode, bool>(Context, Base, BaseProperty, Container, LogicProperty, Value);
 	}
 	if (FInt64Property* IntProperty = CastField<FInt64Property>(Property))
 	{
-		return SetImpl<WriteMode, int64>(Context, Container, IntProperty, Value);
+		return SetImpl<WriteMode, int64>(Context, Base, BaseProperty, Container, IntProperty, Value);
 	}
 	else if (FDoubleProperty* FloatProperty = CastField<FDoubleProperty>(Property))
 	{
-		return SetImpl<WriteMode, double>(Context, Container, FloatProperty, Value);
+		return SetImpl<WriteMode, double>(Context, Base, BaseProperty, Container, FloatProperty, Value);
 	}
 	else if (FByteProperty* CharProperty = CastField<FByteProperty>(Property))
 	{
-		return SetImpl<WriteMode, UTF8CHAR>(Context, Container, CharProperty, Value);
+		return SetImpl<WriteMode, UTF8CHAR>(Context, Base, BaseProperty, Container, CharProperty, Value);
 	}
 	else if (FIntProperty* Char32Property = CastField<FIntProperty>(Property))
 	{
-		return SetImpl<WriteMode, UTF32CHAR>(Context, Container, Char32Property, Value);
+		return SetImpl<WriteMode, UTF32CHAR>(Context, Base, BaseProperty, Container, Char32Property, Value);
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
@@ -739,7 +749,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			FOpResult Result = FNativeConverter::FromVValue(Context, Value, NativeValue);
 			OP_RESULT_HELPER(Result);
 
-			return WriteImpl<WriteMode>(Context, [ClassProperty, Container, &NativeValue] {
+			return WriteImpl<WriteMode>(Context, Base, BaseProperty, [ClassProperty, Container, &NativeValue] {
 				TNonNullPtr<TObjectPtr<UObject>>* ValuePtr = ClassProperty->template ContainerPtrToValuePtr<TNonNullPtr<TObjectPtr<UObject>>>(Container);
 				*ValuePtr = NativeValue.GetValue().Get();
 			});
@@ -751,11 +761,11 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 		if (StructProperty->Struct == FVerseRational::StaticStruct())
 		{
-			return SetImpl<WriteMode, FVerseRational>(Context, Container, StructProperty, Value);
+			return SetImpl<WriteMode, FVerseRational>(Context, Base, BaseProperty, Container, StructProperty, Value);
 		}
 
 		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		auto WriteStruct = [Context, StructProperty, ValuePtr](const auto& F) -> FOpResult {
+		auto WriteStruct = [Context, Base, BaseProperty, StructProperty, ValuePtr](const auto& F) -> FOpResult {
 			UScriptStruct* ScriptStruct = StructProperty->Struct;
 
 			// Write the converted struct into temporary storage.
@@ -771,7 +781,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			OP_RESULT_HELPER(InitResult);
 
 			// Copy the converted struct to the final destination, transactionally if necessary.
-			return WriteImpl<WriteMode>(Context, [StructProperty, ValuePtr, AlignedTempStorage] {
+			return WriteImpl<WriteMode>(Context, Base, BaseProperty, [StructProperty, ValuePtr, AlignedTempStorage] {
 				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
 			});
 		};
@@ -787,7 +797,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 					TFieldIterator<FProperty> Iterator(VerseStruct);
 					for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
 					{
-						FOpResult ElemResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Dest, *Iterator, Array.GetValue(Index));
+						FOpResult ElemResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Dest, *Iterator, Array.GetValue(Index));
 						OP_RESULT_HELPER(ElemResult);
 					}
 					return {FOpResult::Return};
@@ -812,7 +822,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			VNativeStruct& NativeStruct = Value.StaticCast<VNativeStruct>();
 			checkSlow(VNativeStruct::GetUScriptStruct(*NativeStruct.GetEmergentType()) == StructProperty->Struct);
 
-			return WriteImpl<WriteMode>(Context, [StructProperty, ValuePtr, &NativeStruct] {
+			return WriteImpl<WriteMode>(Context, Base, BaseProperty, [StructProperty, ValuePtr, &NativeStruct] {
 				StructProperty->CopyCompleteValue(ValuePtr, NativeStruct.GetStruct());
 			});
 		}
@@ -825,7 +835,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 				FOpResult LoadResult = ValueStruct.LoadField(Context, *ShapeEntry->Key);
 				OP_RESULT_HELPER(LoadResult);
 				V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty);
-				FOpResult WriteResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Dest, ShapeEntry->Value.UProperty, LoadResult.Value);
+				FOpResult WriteResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Dest, ShapeEntry->Value.UProperty, LoadResult.Value);
 				OP_RESULT_HELPER(WriteResult);
 			}
 			return {FOpResult::Return};
@@ -839,18 +849,18 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 		FScriptArray NativeValue;
 		FScriptArrayHelper Helper(ArrayProperty, &NativeValue);
-		FOpResult Result = WriteImpl<WriteMode>(Context, [&] { Helper.EmptyAndAddValues(Array.Num()); });
+		FOpResult Result = WriteImpl<WriteMode>(Context, Base, BaseProperty, [&] { Helper.EmptyAndAddValues(Array.Num()); });
 		OP_RESULT_HELPER(Result);
 		for (int32 Index = 0; Index < Array.Num(); Index++)
 		{
-			FOpResult ElemResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Helper.GetElementPtr(Index), ArrayProperty->Inner, Array.GetValue(Index));
+			FOpResult ElemResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Helper.GetElementPtr(Index), ArrayProperty->Inner, Array.GetValue(Index));
 			OP_RESULT_HELPER(ElemResult);
 		}
 
 		// Overwriting a TArray may invalidate VNativeRefs to its elements.
 		Context.BumpWriteEpoch();
 
-		return WriteImpl<WriteMode>(Context, [ArrayProperty, Container, &NativeValue] {
+		return WriteImpl<WriteMode>(Context, Base, BaseProperty, [ArrayProperty, Container, &NativeValue] {
 			FScriptArrayHelper_InContainer ValuePtr(ArrayProperty, Container);
 			ValuePtr.MoveAssign(&NativeValue);
 		});
@@ -864,7 +874,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		// Overwriting an FNativeString may invalidate VNativeRefs to its elements.
 		Context.BumpWriteEpoch();
 
-		return WriteImpl<WriteMode>(Context, [StringProperty, Container, &NativeString] {
+		return WriteImpl<WriteMode>(Context, Base, BaseProperty, [StringProperty, Container, &NativeString] {
 			FNativeString* ValuePtr = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
 			*ValuePtr = MoveTemp(NativeString.Value);
 		});
@@ -877,14 +887,14 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 		FScriptMap NativeValue;
 		FScriptMapHelper Helper(MapProperty, &NativeValue);
-		FOpResult Result = WriteImpl<WriteMode>(Context, [&] { Helper.EmptyValues(Map.Num()); });
+		FOpResult Result = WriteImpl<WriteMode>(Context, Base, BaseProperty, [&] { Helper.EmptyValues(Map.Num()); });
 		OP_RESULT_HELPER(Result);
 		for (TPair<VValue, VValue> Pair : Map)
 		{
 			int32 Index = Helper.AddDefaultValue_Invalid_NeedsRehash();
-			FOpResult KeyResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Helper.GetPairPtr(Index), Helper.GetKeyProperty(), Pair.Key);
+			FOpResult KeyResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Helper.GetPairPtr(Index), Helper.GetKeyProperty(), Pair.Key);
 			OP_RESULT_HELPER(KeyResult);
-			FOpResult ValueResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Helper.GetPairPtr(Index), Helper.GetValueProperty(), Pair.Value);
+			FOpResult ValueResult = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, nullptr, Helper.GetPairPtr(Index), Helper.GetValueProperty(), Pair.Value);
 			OP_RESULT_HELPER(ValueResult);
 		}
 		Helper.Rehash();
@@ -892,7 +902,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		// Overwriting a TMap may invalidate VNativeRefs to its elements.
 		Context.BumpWriteEpoch();
 
-		return WriteImpl<WriteMode>(Context, [MapProperty, Container, &NativeValue] {
+		return WriteImpl<WriteMode>(Context, Base, BaseProperty, [MapProperty, Container, &NativeValue] {
 			FScriptMapHelper_InContainer ValuePtr(MapProperty, Container);
 			ValuePtr.MoveAssign(&NativeValue);
 		});
@@ -904,13 +914,13 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		if (VOption* Option = Value.DynamicCast<VOption>())
 		{
 			void* Data;
-			FOpResult Result = WriteImpl<WriteMode>(Context, [OptionProperty, Container, Value, &Data] {
+			FOpResult Result = WriteImpl<WriteMode>(Context, Base, BaseProperty, [OptionProperty, Container, Value, &Data] {
 				void* ValuePtr = OptionProperty->ContainerPtrToValuePtr<void>(Container);
 				Data = OptionProperty->MarkSetAndGetInitializedValuePointerToReplace(ValuePtr);
 			});
 			OP_RESULT_HELPER(Result);
 
-			return VNativeRef::Set<WriteMode>(Context, Base, Data, OptionProperty->GetValueProperty(), Option->GetValue());
+			return VNativeRef::Set<WriteMode>(Context, Base, BaseProperty, Data, OptionProperty->GetValueProperty(), Option->GetValue());
 		}
 		else
 		{
@@ -919,7 +929,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			// Unsetting a TOptional may invalidate VNativeRefs to its contents.
 			Context.BumpWriteEpoch();
 
-			return WriteImpl<WriteMode>(Context, [OptionProperty, Container] {
+			return WriteImpl<WriteMode>(Context, Base, BaseProperty, [OptionProperty, Container] {
 				void* ValuePtr = OptionProperty->ContainerPtrToValuePtr<void>(Container);
 				OptionProperty->MarkUnset(ValuePtr);
 			});
@@ -929,7 +939,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	// We couldn't handle this type
 #if WITH_EDITORONLY_DATA
 	// See if it's a legacy type
-	return WriteImpl<WriteMode>(Context, [Context, Container, Property, Value] {
+	return WriteImpl<WriteMode>(Context, Base, BaseProperty, [Context, Container, Property, Value] {
 		if (!FVRestValueProperty::ConvertFromVValueLegacy(Context, Container, Property, Value))
 		{
 			V_DIE_UNLESS(false);

@@ -12,6 +12,7 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMReturnSlot.h"
 #include "VerseVM/VVMStackAllocator.h"
+#include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMType.h"
 
 namespace Verse
@@ -189,17 +190,6 @@ private:
 	}
 };
 
-struct VFramePtr;
-
-namespace Detail
-{
-template <>
-struct TAutoRTFMWriteFlagsFor<VFramePtr>
-{
-	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag0 | AutoRTFM::EWriteFlags::CustomFlag1;
-};
-} // namespace Detail
-
 // A frame referred to from the heap. It runs the write barrier for a VHeapFrame, and only a VHeapFrame is visited:
 // a VStackFrame is not a cell, and whatever holds this can outlive it.
 struct AUTORTFM_DISABLE VFramePtr
@@ -228,10 +218,10 @@ struct AUTORTFM_DISABLE VFramePtr
 		Frame = InFrame;
 	}
 
-	void SetTransactionally(FAccessContext Context, VFrame* InFrame)
+	void SetTransactionally(FAllocationContext Context, VFrame* InFrame)
 	{
 		Context.RunWriteBarrier(VHeapFrame::TryCast(InFrame));
-		AutoRTFM::Assign(Frame, InFrame, AutoRTFMWriteFlagsFor<VFramePtr>);
+		Context.WriteTransactionally(Frame, InFrame);
 	}
 
 	void Reset()

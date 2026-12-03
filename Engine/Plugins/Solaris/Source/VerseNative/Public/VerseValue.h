@@ -177,7 +177,7 @@ private:
 
 	FVerseValue(const FVerseValue& Other)
 	{
-		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Value.Get());
+		Value.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other.Value.Get());
 	}
 	FVerseValue(FVerseValue&& Other)
 		: FVerseValue(static_cast<const FVerseValue&>(Other))
@@ -185,7 +185,7 @@ private:
 	}
 	FVerseValue& operator=(const FVerseValue& Other)
 	{
-		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other.Value.Get());
+		Value.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), Other.Value.Get());
 		return *this;
 	}
 	FVerseValue& operator=(FVerseValue&& Other)
@@ -195,7 +195,7 @@ private:
 
 	explicit FVerseValue(Verse::VValue InValue)
 	{
-		Value.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), InValue);
+		Value.SetTransactionallyIfClosed(Verse::FAllocationContextPromise(), InValue);
 	}
 
 	template<typename ValueType>
@@ -243,7 +243,7 @@ private:
 
 	Verse::VValue GetValue() const { return Value.Get(); }
 
-	void SetValue(Verse::FAccessContext Context, Verse::VValue InValue)
+	void SetValue(Verse::FAllocationContext Context, Verse::VValue InValue)
 	{
 		Value.SetTransactionallyIfClosed(Context, InValue);
 	}

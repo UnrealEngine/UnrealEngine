@@ -67,7 +67,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
 	if constexpr (WriteMode == EWriteMode::Transactional)
 	{
-		AutoRTFM::Assign(NumValues, NumValues + 1);
+		Context.WriteTransactionally(NumValues, NumValues + 1);
 	}
 	else
 	{
@@ -75,7 +75,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	}
 	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
-		SetNullTerminator<WriteMode>();
+		SetNullTerminator<WriteMode>(Context);
 	}
 }
 
@@ -104,7 +104,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 		Buffer.Get().GetHeader()->NumValues = NewNumValues;
 		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
-			SetNullTerminator();
+			SetNullTerminator(Context);
 		}
 	}
 }

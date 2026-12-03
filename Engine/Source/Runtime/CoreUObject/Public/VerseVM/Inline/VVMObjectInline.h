@@ -46,6 +46,13 @@ inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueStr
 }
 
 template <EWriteMode WriteMode>
+inline FOpResult VObject::SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value)
+{
+	const VEmergentType* EmergentType = GetEmergentType();
+	return SetField<WriteMode>(Context, *EmergentType->Shape, Name, GetData(*EmergentType->CppClassInfo), Value);
+}
+
+template <EWriteMode WriteMode>
 inline FOpResult VObject::SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value)
 {
 	const VShape::VEntry* Field = Shape.GetField(Name);
@@ -62,9 +69,9 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEn
 			BitCast<VRestValue*>(Data)[Field.Index].Set<WriteMode>(Context, Value);
 			return {FOpResult::Return};
 		case EFieldType::FProperty:
-			return VNativeRef::Set<WriteMode>(Context, nullptr, Data, Field.UProperty, Value);
+			return VNativeRef::Set<WriteMode>(Context, GetBaseForNativeSet<WriteMode>(), Field.UProperty, Data, Field.UProperty, Value);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::Set<WriteMode>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VRef>().Get(Context));
+			return VNativeRef::Set<WriteMode>(Context, GetBaseForNativeSet<WriteMode>(), Field.UProperty, Data, Field.UProperty, Value.StaticCast<VRef>().Get(Context));
 		case EFieldType::FVerseProperty:
 			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set<WriteMode>(Context, Value);
 			return {FOpResult::Return};
@@ -75,11 +82,17 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEn
 	}
 }
 
-template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
-inline FOpResult VObject::SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value)
+template <EWriteMode WriteMode>
+auto VObject::GetBaseForNativeSet()
 {
-	const VEmergentType* EmergentType = GetEmergentType();
-	return SetField<WriteMode>(Context, *EmergentType->Shape, Name, GetData(*EmergentType->CppClassInfo), Value);
+	if constexpr (WriteMode == EWriteMode::Transactional)
+	{
+		return &StaticCast<VNativeStruct>();
+	}
+	else
+	{
+		return nullptr;
+	}
 }
 
 } // namespace Verse

@@ -378,6 +378,8 @@ struct FAccessContextPromise
 	FAccessContextPromise() = default;
 };
 
+struct FAllocationContextPromise;
+
 // Having an access context means:
 //
 // - You can access the heap.
@@ -393,6 +395,13 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 	}
 
 	AUTORTFM_ENABLE FAccessContext(const FAccessContextPromise& Other)
+		: FContext(FContextImpl::GetCurrentImpl(), EIsInHandshake::No)
+	{
+		CheckAccessInvariants();
+	}
+
+	// A promise of an allocation context is also a promise of an access context, e.g. for a TWriteBarrier's barrier.
+	AUTORTFM_ENABLE FAccessContext(const FAllocationContextPromise& Other)
 		: FContext(FContextImpl::GetCurrentImpl(), EIsInHandshake::No)
 	{
 		CheckAccessInvariants();
@@ -535,53 +544,25 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->_CurrentInterpreter = PreviousInterpreter;
 	}
 
-	// Called when a native call to C++, via AutoRTFM::Close() returns a result
+	// Called when a native call to C++, via AutoRTFM::Close(), returns a result
 	// that is not Executing. This function will handle the failure based on the
 	// failure kind.
 	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::ETransactionStatus TransactionResult);
 
-	// Calls Functor in the closed.
-	// If the transaction fails, then the failure status is translated to an
-	// FOpResult and is returned.
-	// Functor must either return void or FOpResult.
-	// If Functor returns FOpResult then this will be returned by Close() (on
-	// transaction success).
+	// The transaction API, here and in the protected methods below, is defined in VVMTransaction.h.
+
+	bool IsTransactional() const;
+
+	// Exit the VM to run native code from a library. There must be a current on-track transaction.
+	// Translate the transaction status into an FOpResult.
 	template <typename FunctorType, typename FunctorReturnType = decltype(std::declval<FunctorType>()())>
 		requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
-	[[nodiscard]] FOpResult Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
-	{
-		FOpResult Result{FOpResult::Return};
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] {
-			if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
-			{
-				Result = Functor();
-			}
-			else
-			{
-				Functor();
-			}
-		});
-		if (Status != AutoRTFM::ETransactionStatus::Executing)
-		{
-			return {HandleAutoRTFMFailure(Status)};
-		}
-		return Result;
-	}
+	[[nodiscard]] FOpResult Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor);
 
-	// If bCondition is true, then Functor is passed to FAccessContext::Close()
-	// and its result is returned, otherwise the function is called immediately
-	// in the open and FOpResult::Return is returned.
-	template <typename FunctorType>
-	[[nodiscard]] FOpResult CloseIf(bool bCondition, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
-	{
-		if (bCondition)
-		{
-			return Close(Functor);
-		}
-
-		Functor();
-		return {FOpResult::Return};
-	}
+	// Like Close, but passes through to the functor if there is no current transaction.
+	template <typename FunctorType, typename FunctorReturnType = decltype(std::declval<FunctorType>()())>
+		requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
+	[[nodiscard]] FOpResult CloseIfTransactional(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor);
 
 	uint64 GetWriteEpoch()
 	{
@@ -630,6 +611,19 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 protected:
 	friend struct FContextImpl;
 
+	// The transaction API, exposed in FAllocationContext and FRunningContext.
+
+	// Write Value to Field, and undo the write on abort.
+	// Does not run the write barrier; use SetTransactionally on types like TWriteBarrier instead.
+	template <typename T, typename ValueType>
+	void WriteTransactionally(T& Field, ValueType&& Value) const;
+
+	template <typename FunctionType>
+	void OnCommit(FunctionType&& Function) const;
+
+	template <typename FunctionType>
+	void OnAbort(FunctionType&& Function) const;
+
 	FAccessContext() = delete;
 	FAccessContext& operator=(const FAccessContext&) = delete;
 
@@ -664,6 +658,10 @@ struct FRunningContextPromise
 // blocking operations.
 struct AUTORTFM_DISABLE FRunningContext : FAccessContext
 {
+	using FAccessContext::OnAbort;
+	using FAccessContext::OnCommit;
+	using FAccessContext::WriteTransactionally;
+
 	AUTORTFM_ENABLE FRunningContext(const FRunningContext& Other)
 		: FAccessContext(Other)
 	{
@@ -804,6 +802,10 @@ struct FAllocationContextPromise
 // context!
 struct AUTORTFM_DISABLE FAllocationContext : FAccessContext
 {
+	using FAccessContext::OnAbort;
+	using FAccessContext::OnCommit;
+	using FAccessContext::WriteTransactionally;
+
 	AUTORTFM_ENABLE FAllocationContext(const FAllocationContext& Other)
 		: FAccessContext(Other)
 	{

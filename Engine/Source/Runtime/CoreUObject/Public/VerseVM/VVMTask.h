@@ -150,14 +150,14 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 	COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	void SetPhaseTransactionally(EPhase NewPhase)
+	void SetPhaseTransactionally(FAllocationContext Context, EPhase NewPhase)
 	{
-		AutoRTFM::Assign(Phase, NewPhase);
+		Context.WriteTransactionally(Phase, NewPhase);
 	}
 
-	void SetResumePCTransactionally(FOp* NewResumePC)
+	void SetResumePCTransactionally(FAllocationContext Context, FOp* NewResumePC)
 	{
-		AutoRTFM::Assign(ResumePC, NewResumePC);
+		Context.WriteTransactionally(ResumePC, NewResumePC);
 	}
 
 	void BumpAwaitArmingEpoch()
@@ -188,22 +188,22 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 		}
 	}
 
-	void SetYieldPCTransactionally(FOp* NewYieldPC)
+	void SetYieldPCTransactionally(FAllocationContext Context, FOp* NewYieldPC)
 	{
-		AutoRTFM::Assign(YieldPC, NewYieldPC);
+		Context.WriteTransactionally(YieldPC, NewYieldPC);
 	}
 
 	FOpResult::EKind RequestCancel(FRunningContext Context);
 	FOpResult::EKind CancelChildren(FRunningContext Context);
 
-	void Suspend(FAccessContext Context)
+	void Suspend(FAllocationContext Context)
 	{
-		AutoRTFM::Assign(bRunning, false);
+		Context.WriteTransactionally(bRunning, false);
 	}
 
-	void Resume(FAccessContext Context)
+	void Resume(FAllocationContext Context)
 	{
-		AutoRTFM::Assign(bRunning, true);
+		Context.WriteTransactionally(bRunning, true);
 	}
 
 	void Park(FAllocationContext Context, TWriteBarrier<VTask>& LastTask)
@@ -234,8 +234,8 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 			V_DIE_UNLESS(NextTask->PrevTask.Get() == this);
 			NextTask->PrevTask.SetTransactionally(Context, PrevTask.Get());
 		}
-		PrevTask.ResetTransactionally();
-		NextTask.ResetTransactionally();
+		PrevTask.ResetTransactionally(Context);
+		NextTask.ResetTransactionally(Context);
 	}
 
 	template <typename FunctorType>
@@ -256,13 +256,13 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 		NativeDefers.SetTransactionally(Context, NewDefers);
 	}
 
-	void ClearDefer()
+	void ClearDefer(FAllocationContext Context)
 	{
-		NativeDefers.ResetTransactionally();
+		NativeDefers.ResetTransactionally(Context);
 	}
 
 	template <typename FunctorType>
-		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)
+		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
 	FOpResult::EKind Await(FRunningContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
 		return Await(Context, VTaskNativeHook::New(Context, Func));
@@ -306,15 +306,15 @@ struct AUTORTFM_DISABLE VSemaphore : VCell
 		return *new (Context.AllocateFastCell(sizeof(VSemaphore))) VSemaphore(Context);
 	}
 
-	int32 IncrementCount(int32 Arg)
+	int32 IncrementCount(FAllocationContext Context, int32 Arg)
 	{
-		AutoRTFM::Assign(Count, Count + Arg);
+		Context.WriteTransactionally(Count, Count + Arg);
 		return Count;
 	}
 
-	int32 DecrementCount(int32 Arg)
+	int32 DecrementCount(FAllocationContext Context, int32 Arg)
 	{
-		AutoRTFM::Assign(Count, Count - Arg);
+		Context.WriteTransactionally(Count, Count - Arg);
 		return Count;
 	}
 

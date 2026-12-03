@@ -7,6 +7,7 @@
 #include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -54,8 +55,8 @@ struct AUTORTFM_DISABLE FReturnSlot
 
 	void SetTransactionally(FAllocationContext Context, VRestValue* InRestValue)
 	{
-		AutoRTFM::Assign(RestValue, InRestValue);
-		AutoRTFM::Assign(Kind, EReturnKind::RestValue);
+		Context.WriteTransactionally(RestValue, InRestValue);
+		Context.WriteTransactionally(Kind, EReturnKind::RestValue);
 	}
 
 	void Set(FAllocationContext Context, VValue InValue)
@@ -67,7 +68,7 @@ struct AUTORTFM_DISABLE FReturnSlot
 	void SetTransactionally(FAllocationContext Context, VValue InValue)
 	{
 		Value.SetTransactionally(Context, InValue);
-		AutoRTFM::Assign(Kind, EReturnKind::Value);
+		Context.WriteTransactionally(Kind, EReturnKind::Value);
 	}
 
 	void Reset()

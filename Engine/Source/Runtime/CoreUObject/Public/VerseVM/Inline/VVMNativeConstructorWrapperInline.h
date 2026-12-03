@@ -152,7 +152,7 @@ inline void VNativeConstructorWrapper::InitializeProperty(FAllocationContext Con
 		V_DIE_UNLESS(Result.IsReturn());
 		if (Field.Type == EFieldType::FVerseProperty)
 		{
-			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->ResetTransactionally(0);
+			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->ResetTransactionally(Context, 0);
 		}
 	}
 }

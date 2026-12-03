@@ -58,7 +58,7 @@ bool VTask::RemoveFromTaskGroup(FAllocationContext Context)
 	if (TaskGroup)
 	{
 		bDidRemove = TaskGroup->RemoveTaskTransactionally(Context, *this);
-		TaskGroup.ResetTransactionally();
+		TaskGroup.ResetTransactionally(Context);
 	}
 	return bDidRemove;
 }
@@ -254,7 +254,7 @@ FOpResult::EKind VTask::RequestCancel(FRunningContext Context)
 
 	if (Phase < EPhase::CancelRequested)
 	{
-		SetPhaseTransactionally(EPhase::CancelRequested);
+		SetPhaseTransactionally(Context, EPhase::CancelRequested);
 	}
 
 	// The task is not yet at a suspension point, or is already unwinding.
@@ -269,7 +269,7 @@ FOpResult::EKind VTask::RequestCancel(FRunningContext Context)
 		return FOpResult::Yield;
 	}
 
-	SetPhaseTransactionally(EPhase::CancelStarted);
+	SetPhaseTransactionally(Context, EPhase::CancelStarted);
 	return CancelChildren(Context);
 }
 
@@ -284,14 +284,14 @@ FOpResult::EKind VTask::CancelChildren(FRunningContext Context)
 	// Avoid using a scope guard destructor to restore bWasRunning,
 	// because it should *not* be restored on transaction abort.
 	bool bWasRunning = bRunning;
-	AutoRTFM::Assign(bRunning, true);
+	Context.WriteTransactionally(bRunning, true);
 
 	while (VTask* Child = LastChild.Get())
 	{
 		FOpResult::EKind ChildResult = Child->RequestCancel(Context);
 		if (ChildResult == FOpResult::Yield)
 		{
-			AutoRTFM::Assign(bRunning, bWasRunning);
+			Context.WriteTransactionally(bRunning, bWasRunning);
 			return FOpResult::Yield;
 		}
 		if (ChildResult == FOpResult::Error)
@@ -307,7 +307,7 @@ FOpResult::EKind VTask::CancelChildren(FRunningContext Context)
 		}
 	}
 
-	AutoRTFM::Assign(bRunning, bWasRunning);
+	Context.WriteTransactionally(bRunning, bWasRunning);
 	return FOpResult::Return;
 }
 
@@ -428,7 +428,7 @@ FOpResult::EKind VTask::ExecNativeAwaits(FAllocationContext Context)
 			return FOpResult::Error;
 		}
 	}
-	NativeAwaitsTail.ResetTransactionally();
+	NativeAwaitsTail.ResetTransactionally(Context);
 	return FOpResult::Return;
 }
 
