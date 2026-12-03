@@ -614,22 +614,21 @@ bool FAudioToolkitRulerFormatterValuesTest::RunTest(const FString& InParameters)
 
 	TArray<double> FormattedValues;
 
-	const FAudioToolkitRulerLabelFormatter RecordingFormatter = [&FormattedValues](double InValue, int32 InDecimals)
+	// Reachable values 1, 3, 5, 7, 9; a fixed step of 2 is anchored at 0, so its multiples are snapped onto them.
+	const FAudioToolkitValueMapper Discrete = MakeRulerMapper(EAudioToolkitValueMapping::Linear, 1.0f, 9.0f, 2.0f);
+	FAudioToolkitRulerTickParams DiscreteParams{
+		.WidgetLength = 400.0f,
+		.Step         = 2.0f,
+		.MinSpacing   = 10.0f };
+	DiscreteParams.LabelFormatter = [&FormattedValues](double InValue, int32 InDecimals)
 	{
 		FormattedValues.Add(InValue);
 		return FString::Printf(TEXT("%.3f"), InValue);
 	};
 
-	// Reachable values 1, 3, 5, 7, 9; a fixed step of 2 is anchored at 0, so its multiples are snapped onto them.
-	const FAudioToolkitValueMapper Discrete = MakeRulerMapper(EAudioToolkitValueMapping::Linear, 1.0f, 9.0f, 2.0f);
-	const FAudioToolkitRulerTickParams DiscreteParams{
-		.WidgetLength   = 400.0f,
-		.Step           = 2.0f,
-		.MinSpacing     = 10.0f,
-		.LabelFormatter = RecordingFormatter };
+	const TArray<FAudioToolkitRulerTick> DiscreteTicks = BuildRulerTicks(Discrete, DiscreteParams, MeasureSmall);
 
-	BuildRulerTicks(Discrete, DiscreteParams, MeasureSmall);
-
+	TestTrue(TEXT("Discrete has hashes"), DiscreteTicks.Num() > 0);
 	TestTrue(TEXT("Formatter was called"), FormattedValues.Num() > 0);
 
 	for (const double Value : FormattedValues)
@@ -645,7 +644,7 @@ bool FAudioToolkitRulerFormatterValuesTest::RunTest(const FString& InParameters)
 		.WidgetLength   = 1000.0f,
 		.Step           = 0.1f,
 		.MinSpacing     = 10.0f,
-		.LabelFormatter = RecordingFormatter };
+		.LabelFormatter = DiscreteParams.LabelFormatter };
 
 	const TArray<FAudioToolkitRulerTick> FineTicks = BuildRulerTicks(MakeRulerMapper(EAudioToolkitValueMapping::Frequency, 1000.0f, 1000.9f), FineParams, MeasureSmall);
 
