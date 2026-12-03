@@ -28,6 +28,16 @@ namespace UE::TextureDerivedData
 	void CachePlatformData(UTexture& Texture, bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, ITextureCompressorModule* Compressor, bool bForceRebuild);
 	void BeginCachePlatformData(UTexture& Texture);
 	void BeginCacheForCookedPlatformData(UTexture& Texture, const ITargetPlatform* TargetPlatform);
+	/**
+	 * Gets the build settings that a cook of the platform caches for the texture, one entry per format, each holding one settings per layer.
+	 * OutSettingsFetch is filled only when the function returns true, and is then parallel to OutSettingsFetchOrBuild.
+	 */
+	bool GetCookedPlatformBuildSettings(
+		const UTexture& Texture,
+		const ITargetPlatform* TargetPlatform,
+		TArray<TArray<FTextureBuildSettings>>& OutSettingsFetch,
+		TArray<TArray<FTextureBuildSettings>>& OutSettingsFetchOrBuild,
+		TArray<FString>& OutLegacyCacheKeysFetchOrBuild);
 	void ClearCachedCookedPlatformData(UTexture& Texture, const ITargetPlatform* TargetPlatform);
 	void ClearAllCachedCookedPlatformData(UTexture& Texture);
 	bool IsCachedCookedPlatformDataLoaded(UTexture& Texture, const ITargetPlatform* TargetPlatform);

@@ -2820,6 +2820,63 @@ void UE::TextureDerivedData::BeginCachePlatformData(UTexture& Texture)
 	Texture.CachePlatformData(true, true, true);
 }
 
+bool UE::TextureDerivedData::GetCookedPlatformBuildSettings(
+	const UTexture& Texture,
+	const ITargetPlatform* TargetPlatform,
+	TArray<TArray<FTextureBuildSettings>>& OutSettingsFetch,
+	TArray<TArray<FTextureBuildSettings>>& OutSettingsFetchOrBuild,
+	TArray<FString>& OutLegacyCacheKeysFetchOrBuild)
+{
+	bool HaveFetch = false;
+	ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
+	if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
+	{			
+		FTextureBuildSettings BuildSettingsFinal, BuildSettingsFast;
+		GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsFinal, nullptr);
+		GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsFast, nullptr);
+
+		// Try and fetch Final, but build Fast.
+		GetBuildSettingsPerFormat(Texture, BuildSettingsFinal, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, OutSettingsFetch, nullptr);
+		GetBuildSettingsPerFormat(Texture, BuildSettingsFast, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, OutSettingsFetchOrBuild, nullptr);
+		HaveFetch = true;
+	}
+	else
+	{
+		FTextureBuildSettings BuildSettings;
+		GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, EncodeSpeed, BuildSettings, nullptr);
+		GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, EncodeSpeed, OutSettingsFetchOrBuild, nullptr);
+	}
+	
+	// Cull redundant settings by comparing derived data keys.
+	// There's an assumption here where we believe that if
+	// a Fetch key is unique, so is its associated FetchOrBuild key,
+	// and visa versa. Since we know we have FetchOrBuild, but not
+	// necessarily Fetch, we just do the uniqueness check on FetchOrBuild.
+	for (int32 i=0; i<OutSettingsFetchOrBuild.Num(); i++)
+	{
+		TArray<FTextureBuildSettings>& LayerBuildSettingsFetchOrBuild = OutSettingsFetchOrBuild[i];
+		check(LayerBuildSettingsFetchOrBuild.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
+
+		FString DerivedDataKeyFetchOrBuild;
+		GetTextureDerivedDataKey(Texture, LayerBuildSettingsFetchOrBuild.GetData(), DerivedDataKeyFetchOrBuild);
+
+		if (OutLegacyCacheKeysFetchOrBuild.Find(DerivedDataKeyFetchOrBuild) != INDEX_NONE)
+		{
+			OutSettingsFetchOrBuild.RemoveAtSwap(i);
+			if (HaveFetch)
+			{
+				OutSettingsFetch.RemoveAtSwap(i);
+			}
+			i--;
+			continue;
+		}
+
+		OutLegacyCacheKeysFetchOrBuild.Add(MoveTemp(DerivedDataKeyFetchOrBuild));
+	}
+
+	return HaveFetch;
+}
+
 void UE::TextureDerivedData::BeginCacheForCookedPlatformData(UTexture& Texture, const ITargetPlatform *TargetPlatform)
 {
 	// @todo Oodle : if TargetPlatform->IsServerOnly() early exit?
@@ -2838,55 +2895,10 @@ void UE::TextureDerivedData::BeginCacheForCookedPlatformData(UTexture& Texture, 
 		UTexture::GetPixelFormatEnum();
 
 		// Retrieve formats to cache for target platform.
-		bool HaveFetch = false;
 		TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetch; // can be empty
 		TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetchOrBuild;
-		ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
-		if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
-		{			
-			FTextureBuildSettings BuildSettingsFinal, BuildSettingsFast;
-			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsFinal, nullptr);
-			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsFast, nullptr);
-
-			// Try and fetch Final, but build Fast.
-			GetBuildSettingsPerFormat(Texture, BuildSettingsFinal, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsToCacheFetch, nullptr);
-			GetBuildSettingsPerFormat(Texture, BuildSettingsFast, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsToCacheFetchOrBuild, nullptr);
-			HaveFetch = true;
-		}
-		else
-		{
-			FTextureBuildSettings BuildSettings;
-			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, EncodeSpeed, BuildSettings, nullptr);
-			GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, EncodeSpeed, BuildSettingsToCacheFetchOrBuild, nullptr);
-		}
-		
-		// Cull redundant settings by comparing derived data keys.
-		// There's an assumption here where we believe that if
-		// a Fetch key is unique, so is its associated FetchOrBuild key,
-		// and visa versa. Since we know we have FetchOrBuild, but not
-		// necessarily Fetch, we just do the uniqueness check on FetchOrBuild.
 		TArray<FString> BuildSettingsCacheKeysFetchOrBuild;
-		for (int32 i=0; i<BuildSettingsToCacheFetchOrBuild.Num(); i++)
-		{
-			TArray<FTextureBuildSettings>& LayerBuildSettingsFetchOrBuild = BuildSettingsToCacheFetchOrBuild[i];
-			check(LayerBuildSettingsFetchOrBuild.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
-
-			FString DerivedDataKeyFetchOrBuild;
-			GetTextureDerivedDataKey(Texture, LayerBuildSettingsFetchOrBuild.GetData(), DerivedDataKeyFetchOrBuild);
-
-			if (BuildSettingsCacheKeysFetchOrBuild.Find(DerivedDataKeyFetchOrBuild) != INDEX_NONE)
-			{
-				BuildSettingsToCacheFetchOrBuild.RemoveAtSwap(i);
-				if (HaveFetch)
-				{
-					BuildSettingsToCacheFetch.RemoveAtSwap(i);
-				}
-				i--;
-				continue;
-			}
-
-			BuildSettingsCacheKeysFetchOrBuild.Add(MoveTemp(DerivedDataKeyFetchOrBuild));
-		}
+		const bool HaveFetch = GetCookedPlatformBuildSettings(Texture, TargetPlatform, BuildSettingsToCacheFetch, BuildSettingsToCacheFetchOrBuild, BuildSettingsCacheKeysFetchOrBuild);
 
 		// Now have a unique list - kick off the caches.
 		for (int32 SettingsIndex = 0; SettingsIndex < BuildSettingsCacheKeysFetchOrBuild.Num(); ++SettingsIndex)

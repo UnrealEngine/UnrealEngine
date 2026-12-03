@@ -73,7 +73,7 @@ static void PackTextureBuildMetadataInPlatformData(FTexturePlatformData* Platfor
 	PlatformData->PreEncodeMipsHash = BuildMetadata.PreEncodeMipsHash;
 }
 
-static FTextureEngineParameters GenerateTextureEngineParameters()
+FTextureEngineParameters GenerateTextureEngineParameters()
 {
 	FTextureEngineParameters EngineParameters;
 	EngineParameters.bEngineSupportsTexture2DArrayStreaming = UE::Cook::GetTextureCookHost().SupportsStreaming(ETextureClass::Array);
@@ -1719,6 +1719,19 @@ static void DDC1_FetchAndFillDerivedData(
 		}
 	}
 
+}
+
+bool FetchLegacyTexturePlatformData(const UTexture& Texture, TArrayView<FTextureBuildSettings> BuildSettingsPerLayer, FTexturePlatformData& OutPlatformData)
+{
+	FString KeySuffix;
+	bool bSucceeded = false;
+	bool bInvalidVirtualTextureCompression = false;
+	int64 BytesCached = 0;
+	DDC1_FetchAndFillDerivedData(
+		Texture, Texture.GetPathName(), ETextureCacheFlags::None, TArrayView<FTextureBuildSettings>(), FTexturePlatformData::FTextureEncodeResultMetadata(),
+		BuildSettingsPerLayer, FTexturePlatformData::FTextureEncodeResultMetadata(),
+		&OutPlatformData, KeySuffix, bSucceeded, bInvalidVirtualTextureCompression, BytesCached);
+	return bSucceeded;
 }
 
 static bool DDC1_IsTextureDataValid(const FTextureSourceData& TextureData, const FTextureSourceData& CompositeTextureData)

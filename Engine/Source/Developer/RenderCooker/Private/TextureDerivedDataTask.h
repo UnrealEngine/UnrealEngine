@@ -290,6 +290,12 @@ private:
 	FQueuedThreadPool* QueuedPool;
 };
 
+FTextureEngineParameters GenerateTextureEngineParameters();
+
+// Fetches the platform data of the legacy texture cache without building it. Fails when the cache is missing the platform data or any of its
+// streaming mips. On success the inline mips are loaded and the streaming mips reference the cache.
+bool FetchLegacyTexturePlatformData(const UTexture& Texture, TArrayView<FTextureBuildSettings> BuildSettingsPerLayer, FTexturePlatformData& OutPlatformData);
+
 // Creates the DDC2 texture fetch/build task.
 FTextureAsyncCacheDerivedDataTask* CreateTextureBuildTask(
 	UTexture& Texture,

@@ -52,7 +52,7 @@ public:
 	virtual ~ICacheReplayReader() = default;
 
 	// Do not call directly unless forwarding from another ICacheReplayReader.
-	virtual bool SerializeBatch(FCbObjectView Batch);
+	UE_API virtual bool SerializeBatch(FCbObjectView Batch);
 };
 
 /**

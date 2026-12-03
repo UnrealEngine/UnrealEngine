@@ -21,6 +21,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/FileRegions.h"
 #include "Serialization/MemoryWriter.h"
+#include "TextureBuildOutput.h"
 #include "TextureBuildUtilities.h"
 #include "TextureCompressorModule.h"
 #include "TextureFormatManager.h"
@@ -350,23 +351,7 @@ void FTextureBuildFunction::Configure(UE::DerivedData::FBuildConfigContext& Cont
 	}
 }
 
-// All texture builds output (at least) these values.
-struct FChildBuildData
-{
-	FEncodedTextureDescription TextureDescription;
-	FEncodedTextureExtendedData TextureExtendedData;
-	FTextureEngineParameters EngineParameters;
-	FEncodedTextureDescription::FSharedBufferMipChain MipBuffers;
-
-	// Cache these values since we always need them
-	int32 NumStreamingMips, NumEncodedMips;
-
-	// Pass-thru values.
-	FCompositeBuffer CPUCopyImageInfo;
-	FSharedBuffer CPUCopyRawData;
-};
-
-static bool ReadChildBuildInputs(FChildBuildData& OutChildBuildInputs, UE::DerivedData::FBuildContext& Context)
+static bool ReadChildBuildInputs(UE::TextureBuildUtilities::FTextureBuildOutput& OutChildBuildInputs, UE::DerivedData::FBuildContext& Context)
 {
 	{
 		FSharedBuffer RawTextureDescription = Context.FindInput(UTF8TEXTVIEW("EncodedTextureDescription"));
@@ -446,52 +431,12 @@ static bool ReadChildBuildInputs(FChildBuildData& OutChildBuildInputs, UE::Deriv
 	return true;
 }
 
-static void WriteChildBuildOutputs(UE::DerivedData::FBuildContext& Context, FChildBuildData&& BuildOutputs)
+static void WriteChildBuildOutputs(UE::DerivedData::FBuildContext& Context, const UE::TextureBuildUtilities::FTextureBuildOutput& BuildOutputs)
 {
-	for (int32 MipIndex = 0; MipIndex < BuildOutputs.NumStreamingMips; MipIndex++)
+	UE::TextureBuildUtilities::VisitTextureBuildOutputValues(BuildOutputs, [&Context](FUtf8StringView Name, const FCompositeBuffer& Data)
 	{
-		TUtf8StringBuilder<10> StreamingMipName;
-		StreamingMipName << "Mip" << MipIndex;
-		Context.AddValue(UE::DerivedData::FValueId::FromName(StreamingMipName), MoveTemp(BuildOutputs.MipBuffers[MipIndex]));
-	}
-
-	//
-	// The actual streaming mips for the build might be different based on packed mip tails... however in order
-	// to facilitate input/output connection between build jobs we want to always emit the full set of streaming mips
-	// as outputs even if they are empty.
-	//
-	if (BuildOutputs.TextureExtendedData.NumMipsInTail)
-	{
-		int32 UnadjustedNumStreamingMips = BuildOutputs.TextureDescription.GetNumStreamingMips(nullptr, BuildOutputs.EngineParameters);
-		if (UnadjustedNumStreamingMips != BuildOutputs.NumStreamingMips)
-		{
-			FSharedBuffer EmptyBuffer = FUniqueBuffer::Alloc(0).MoveToShared();
-			for (int32 EmptyStreamingMipIndex = BuildOutputs.NumStreamingMips; EmptyStreamingMipIndex < UnadjustedNumStreamingMips; EmptyStreamingMipIndex++)
-			{
-				TUtf8StringBuilder<10> StreamingMipName;
-				StreamingMipName << "Mip" << EmptyStreamingMipIndex;
-				Context.AddValue(UE::DerivedData::FValueId::FromName(StreamingMipName), EmptyBuffer);
-			}
-		}
-	}
-
-	if (BuildOutputs.NumStreamingMips != BuildOutputs.NumEncodedMips)
-	{
-		// we need to pass the non streaming mips all packed together, and we can't append composite buffers (?)
-		TArray<FSharedBuffer> NonStreamingMips;
-		NonStreamingMips.Reserve(BuildOutputs.NumEncodedMips - BuildOutputs.NumStreamingMips);
-		for (int32 MipIndex = BuildOutputs.NumStreamingMips; MipIndex < BuildOutputs.NumEncodedMips; MipIndex++)
-		{
-			NonStreamingMips.Add(BuildOutputs.MipBuffers[MipIndex]);
-		}
-		Context.AddValue(UE::DerivedData::FValueId::FromName(UTF8TEXTVIEW("MipTail")), FCompositeBuffer(MoveTemp(NonStreamingMips)));
-	}
-
-	Context.AddValue(UE::DerivedData::FValueId::FromName(UTF8TEXTVIEW("EncodedTextureDescription")), UE::TextureBuildUtilities::EncodedTextureDescription::ToCompactBinary(BuildOutputs.TextureDescription));
-	Context.AddValue(UE::DerivedData::FValueId::FromName(UTF8TEXTVIEW("EncodedTextureExtendedData")), UE::TextureBuildUtilities::EncodedTextureExtendedData::ToCompactBinary(BuildOutputs.TextureExtendedData));
-
-	Context.AddValue(UE::DerivedData::FValueId::FromName(UTF8TEXTVIEW("CPUCopyImageInfo")), BuildOutputs.CPUCopyImageInfo);
-	Context.AddValue(UE::DerivedData::FValueId::FromName(UTF8TEXTVIEW("CPUCopyRawData")), BuildOutputs.CPUCopyRawData);
+		Context.AddValue(UE::DerivedData::FValueId::FromName(Name), Data);
+	});
 }
 
 
@@ -734,7 +679,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 		//check( BuildMemAllocated <= RequiredMemPadded );
 	}
 
-	FChildBuildData OutputData;
+	UE::TextureBuildUtilities::FTextureBuildOutput OutputData;
 	{
 		FTextureEngineParameters EngineParameters;
 		if (UE::TextureBuildUtilities::TextureEngineParameters::FromCompactBinary(EngineParameters, Context.FindConstant(UTF8TEXTVIEW("EngineParameters"))) == false)
@@ -798,7 +743,7 @@ void FTextureBuildFunction::Build(UE::DerivedData::FBuildContext& Context) const
 
 void GenericTextureTilingBuildFunction(UE::DerivedData::FBuildContext& Context, const ITextureTiler* Tiler, const UE::FUtf8SharedString& BuildFunctionName)
 {
-	FChildBuildData ChildBuildData;
+	UE::TextureBuildUtilities::FTextureBuildOutput ChildBuildData;
 	if (!ReadChildBuildInputs(ChildBuildData, Context))
 	{
 		TStringBuilder<256> Error;
@@ -854,7 +799,7 @@ void GenericTextureTilingBuildFunction(UE::DerivedData::FBuildContext& Context, 
 
 void GenericTextureDecodeBuildFunction(UE::DerivedData::FBuildContext& Context, const UE::FUtf8SharedString& BuildFunctionName)
 {
-	FChildBuildData ChildBuildInputs;
+	UE::TextureBuildUtilities::FTextureBuildOutput ChildBuildInputs;
 	if (!ReadChildBuildInputs(ChildBuildInputs, Context))
 	{
 		TStringBuilder<256> Error;
@@ -947,7 +892,7 @@ void GenericTextureDecodeBuildFunction(UE::DerivedData::FBuildContext& Context, 
 
 void GenericTextureDetileBuildFunction(UE::DerivedData::FBuildContext& Context, const ITextureTiler* Tiler, const UE::FUtf8SharedString& BuildFunctionName)
 {
-	FChildBuildData ChildBuildInputs;
+	UE::TextureBuildUtilities::FTextureBuildOutput ChildBuildInputs;
 	if (!ReadChildBuildInputs(ChildBuildInputs, Context))
 	{
 		TStringBuilder<256> Error;
