@@ -1040,6 +1040,9 @@ namespace Gauntlet
 		/// </summary>
 		public int LaunchSessionAttempts { get; set; }
 
+		// Set by ReadyDevicesForSession when it reaches an actual device install call (as opposed to CleanArtifacts/CreateAppInstall), so LaunchSession can tell a genuine install failure from one of those.
+		private bool ReachedDeviceInstallCall;
+
 		/// <summary>
 		/// Number of attempts when trying to reserve devices
 		/// </summary>
@@ -1588,6 +1591,9 @@ namespace Gauntlet
 			// Clear any existing session from a previous iteration
 			SessionInstance = null;
 
+			// Tracks whether a device install call itself (not just reservation/cleanup) ever threw a DeviceException across attempts, so a final report below can be scoped to genuine install failures.
+			bool AnyInstallCallFailed = false;
+
 			// When launching, issues with devices may be encountered.
 			// When these issues occur, those devices will be marked as problem devices and returned to the pool.
 			// A new set of devices will then be reserved and another attempt at launching the processes will be made.
@@ -1640,6 +1646,7 @@ namespace Gauntlet
 						Log.Info("A new device will be selected and another attempt at launching session will be made.");
 					}
 
+					AnyInstallCallFailed |= ReachedDeviceInstallCall;
 					ReleaseProblemDevices();
 					continue;
 				}
@@ -1716,6 +1723,12 @@ namespace Gauntlet
 				}
 				ForgetStartupReports();
 				return SessionInstance;
+			}
+
+			// Reported ahead of the generic FailedToStart fallback in TestExecutor - UpdateStepMessage is first-wins. Only once every attempt is exhausted, and only when a device install call itself failed (not just reservation/cleanup), do we attribute this to a genuine install failure (e.g. adb timeout, CoreDeviceError) rather than leaving it to fall through unreported.
+			if (AnyInstallCallFailed)
+			{
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InstallationFailed, "Unable to install application for session after exhausting retries.");
 			}
 
 			return null;
@@ -2472,6 +2485,9 @@ namespace Gauntlet
 			// The number of retries when launching session to avoid an endless loop if package can't be installed, network timeouts, etc
 			int SessionRetries = 2;
 
+			// Tracks whether InstallApplication itself (not CleanArtifacts) ever threw, across all attempts/retries, so the terminal report below can be scoped to genuine install failures.
+			bool AnyInstallCallFailed = false;
+
 			// tries to find devices and launch our session. Will loop until we succeed, we run out of devices/retries, or
 			// something fatal occurs..
 			while (SessionInstance == null && Globals.CancelSignalled == false)
@@ -2557,6 +2573,7 @@ namespace Gauntlet
 
 						IDeviceUsageReporter.RecordStart(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Device, IDeviceUsageReporter.EventState.Success);
 						IDeviceUsageReporter.RecordStart(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success, BuildSource.BuildName);
+						bool ReachedInstallCall = false;
 						try
 						{
 							// Make sure the artifact paths are clean before installation
@@ -2565,12 +2582,14 @@ namespace Gauntlet
                                 Device.CleanArtifacts(AppConfig);
                             }
 
+							ReachedInstallCall = true;
 							Install = Device.InstallApplication(AppConfig);
 							IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success);
 						}
 						catch (Exception Ex)
 						{
 							InstallSuccess = false;
+							AnyInstallCallFailed |= ReachedInstallCall;
 							string ErrorMessage = string.Format("Encountered error setting up device {0} for role {1}. {2}", Device, Role, Ex);
 							if (ErrorMessage.Contains("not enough space") && Device.Platform == BuildHostPlatform.Current.Platform)
 							{
@@ -2629,7 +2648,8 @@ namespace Gauntlet
 
 					if (SessionRetries == 0)
 					{
-						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidPerfSpec, "Unable to install application for session.");
+						// Reported ahead of the generic FailedToStart fallback in TestExecutor - UpdateStepMessage is first-wins. Only once retries (and so the chance of a flaky attempt recovering) are exhausted, and only when an InstallApplication call itself failed (not just artifact cleanup), do we attribute this to a genuine install failure (e.g. adb timeout, CoreDeviceError) rather than the prior generic/mislabeled report.
+						Horde.ReportInvalidatingIssue(AnyInstallCallFailed ? Horde.GauntletHordeStepMessage.InstallationFailed : Horde.GauntletHordeStepMessage.InvalidPerfSpec, "Unable to install application for session.");
 						throw new AutomationException("Unable to install application for session.");
 					}
 
@@ -2828,6 +2848,7 @@ namespace Gauntlet
 					return;
 				}
 
+				ReachedDeviceInstallCall = false;
 				try
 				{
 					if (RoleNeedsInstall(Role))
@@ -2866,7 +2887,9 @@ namespace Gauntlet
 							if (AppConfig.RequestedDLC.Any())
 							{
 								Log.Info("Installing DLC {DLCNames} to {DeviceName}, skipping the build install due to InstallDLCOnly", string.Join(", ", AppConfig.RequestedDLC), Device.Name);
+								ReachedDeviceInstallCall = true;
 								Device.InstallDLC(AppConfig);
+								ReachedDeviceInstallCall = false;
 							}
 							else
 							{
@@ -2890,7 +2913,9 @@ namespace Gauntlet
 
 							try
 							{
+								ReachedDeviceInstallCall = true;
 								Device.InstallBuild(AppConfig);
+								ReachedDeviceInstallCall = false;
 								IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success);
 								Log.Info("Installation completed in {InstallTime}", GetInstallTime(Stopwatch.ElapsedTime));
 							}
