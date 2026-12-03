@@ -1183,6 +1183,13 @@ void transform_component::ApplyReplicatedLocalTransform()
 	}
 }
 
+void transform_component::ApplyWrittenLocalTransform()
+{
+	// On a server this is a local transform write like the setters', so Iris has to send it with this frame's stamp
+	StampReplicatedServerFrame();
+	ApplyReplicatedLocalTransform();
+}
+
 void transform_component::OnRep_OriginProxyInternal()
 {
 	// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().

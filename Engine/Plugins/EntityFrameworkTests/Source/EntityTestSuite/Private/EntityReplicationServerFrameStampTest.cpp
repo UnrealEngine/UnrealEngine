@@ -391,6 +391,32 @@ void FEntityReplication_ServerFrameStamp::Define()
 		ENTITY_TEST_EQUAL(TEXT("Server: starting replication stamps the earlier write"), ReadServer(ServerEntity).ServerFrame, TestFrame);
 	});
 
+	It("Stamps a local transform written without the setter once ApplyWrittenLocalTransform applies it", [this]()
+	{
+		ServerHandler.CurrentFrame = TestFrame;
+		StampCVar->Set(true);
+
+		FTestEntity ServerEntity = CreateServerEntity();
+		TestWorld->TickAll();
+
+		FTestEntity ClientEntity = FindClientEntity(ServerEntity);
+		ENTITY_TEST_NOT_NULL(TEXT("Client transform component exists"), ClientEntity.TransformComponent);
+
+		// Live edit writes the property directly, as this does, so the frame stamp has to come from applying it
+		ServerHandler.CurrentFrame = OtherTestFrame;
+		const FTransform Written(FQuat(FVector::UpVector, UE_HALF_PI), FVector(100.0, 200.0, 300.0), FVector(2.0, 2.0, 2.0));
+		FEntityTestHelpers::WriteLocalTransformProperty(*this, ServerEntity.TransformComponent, Written);
+		ServerEntity.TransformComponent->ApplyWrittenLocalTransform();
+		ENTITY_TEST_EQUAL(TEXT("Server: applying the write sets the handler frame"), ReadServer(ServerEntity).ServerFrame, OtherTestFrame);
+		ENTITY_TEST_TRUE(TEXT("Server: the global transform follows the write"), ServerEntity.TransformComponent->GetGlobalFTransform().Equals(Written));
+
+		TestWorld->TickAll();
+		ENTITY_TEST_LARGER_THAN(TEXT("Client: the handler receives the write with the server frame"), ClientHandler.CountReceived(ClientEntity.TransformComponent, OtherTestFrame), 0);
+		ENTITY_TEST_TRUE(TEXT("Client receives the write"), IsAt(ClientEntity, Written));
+		// The local transform holds what Iris wrote even when nothing applied it, so the global transform is the check
+		ENTITY_TEST_TRUE(TEXT("Client applies the write"), ClientEntity.TransformComponent->GetGlobalFTransform().Equals(Written));
+	});
+
 	It("Sets no stamp while the handler has no frame", [this]()
 	{
 		StampCVar->Set(true);

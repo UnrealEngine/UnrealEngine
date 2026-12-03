@@ -1332,6 +1332,66 @@ namespace FEntityTest
 						&verse::has_dynamics::SetDynamic);
 					});
 
+				// UE-382289: live edit writes the local transform with no setter, then applies it with ApplyWrittenLocalTransform
+				It("LiveEditedTransformMovesDynamicBody", [this]()
+					{
+						verse::test_physics_sphere_mesh_component* SphereMesh = nullptr;
+						verse::transform_component* SphereTransform = nullptr;
+						const FVector StartLocation(-500.0, 400.0, 0.0);
+						{
+							SERVER_SCOPE();
+							SphereMesh = SpawnServerSphere();
+							ENTITY_REQUIRES(SphereMesh != nullptr);
+							SphereTransform = SphereMesh->GetEntity()->GetComponentByType<verse::transform_component>();
+							ENTITY_TEST_NOT_NULL(TEXT("Unable to get sphere transform on server"), SphereTransform);
+							SphereTransform->SetLocalFTransform(FTransform(StartLocation));
+							TInterfaceInstance<verse::has_dynamics>(SphereMesh->Body)->SetDynamic(verse::FExecutionContext::GetActiveContext(), true);
+						}
+
+						// Falling first: a body left at its old pose would drag the entity back down after the edit
+						TestWorld->TickAll(5);
+
+						const FTransform Written(FQuat(FVector::UpVector, FMath::DegreesToRadians(45.0)), FVector(300.0, 200.0, 1000.0), FVector(3.0, 3.0, 3.0));
+						{
+							SERVER_SCOPE();
+							ENTITY_TEST_SMALLER_THAN(TEXT("Setup: the dynamic sphere falls"), SphereTransform->GetGlobalFTransform().GetLocation().Z, StartLocation.Z);
+							FEntityTestHelpers::WriteLocalTransformProperty(*this, SphereTransform, Written);
+							SphereTransform->ApplyWrittenLocalTransform();
+							ENTITY_TEST_TRUE(TEXT("The entity takes the written transform"), SphereTransform->GetGlobalFTransform().Equals(Written));
+						}
+
+						TestWorld->TickAll();
+
+						double EditedZ = 0.0;
+						{
+							SERVER_SCOPE();
+							const FTransform Edited = SphereTransform->GetGlobalFTransform();
+							EditedZ = Edited.GetLocation().Z;
+							// The body starts from rest at the written location, so one tick of falling moves it a few units at most
+							TestTrue(FString::Printf(TEXT("The body moves to the written location, not by it (written %s, now %s)"), *Written.GetLocation().ToString(), *Edited.GetLocation().ToString()),
+								Edited.GetLocation().Equals(Written.GetLocation(), 10.0));
+							TestTrue(FString::Printf(TEXT("The body takes the written rotation (written %s, now %s)"), *Written.GetRotation().ToString(), *Edited.GetRotation().ToString()),
+								Edited.GetRotation().Equals(Written.GetRotation(), 0.01));
+							const verse::FVerseRigidBody* Body = SphereMesh->GetVerseRigidBody();
+							ENTITY_TEST_NOT_NULL(TEXT("Unable to get sphere rigid body on server"), Body);
+							TestTrue(FString::Printf(TEXT("The collision takes the written scale (now %s)"), *Body->GetBodyInstance().Scale3D.ToString()),
+								Body->GetBodyInstance().Scale3D.Equals(Written.GetScale3D(), 0.01));
+						}
+
+						TestWorld->TickAll(10);
+
+						{
+							SERVER_SCOPE();
+							ENTITY_TEST_TRUE(TEXT("The sphere stays dynamic"), TInterfaceInstance<verse::has_dynamics>(SphereMesh->Body)->GetDynamic(verse::FExecutionContext::GetActiveContext()).Get(false));
+							const FVector Fallen = SphereTransform->GetGlobalFTransform().GetLocation();
+							// Straight down from the written location: a body pulled back to its pose before the edit would also be lower, but off in X and Y
+							TestTrue(FString::Printf(TEXT("The sphere keeps falling from the written location (written %s, now %s)"), *Written.GetLocation().ToString(), *Fallen.ToString()),
+								Fallen.Z < EditedZ
+								&& FMath::IsNearlyEqual(Fallen.X, Written.GetLocation().X, 10.0)
+								&& FMath::IsNearlyEqual(Fallen.Y, Written.GetLocation().Y, 10.0));
+						}
+					});
+
 				// Disabled until networked motion is submitted
 #if false
 				It("MotionReplicates", [this]()

@@ -43,6 +43,11 @@
 class FBoolProperty;
 class UEntityPrefab;
 
+namespace verse
+{
+	class transform_component;
+}
+
 namespace FEntityTestHelpers
 {
 	ENTITYTESTSUITE_API void RemoveTedsEntityData(verse::entity* Entity);
@@ -56,6 +61,9 @@ namespace FEntityTestHelpers
 
 	/** Runs a replicated field's RepNotify the way the replication layer does: through the function its property names. */
 	ENTITYTESTSUITE_API void NotifyReplicatedLogicField(FAutomationTestBase& Test, TNotNull<UObject*> Object, const FString& VerseFieldName);
+
+	/** Writes a local transform the way live edit leaves it on a server: into the property, marked dirty for replication, with no setter and no RepNotify. Reports an error on Test when it cannot. */
+	ENTITYTESTSUITE_API void WriteLocalTransformProperty(FAutomationTestBase& Test, TNotNull<verse::transform_component*> TransformComponent, const FTransform& NewLocalTransform);
 
 	// To avoid pulling in editor context it is usually a good idea to create a fresh text context for each test! 
 	// Optionally set this world as the GWorld during the scope of the test if your situation requires it.

@@ -232,6 +232,14 @@ public:
 	ENTITY_API void ReceiveReplicatedLocalTransform(int32 ServerFrame, const FVTransform& NewLocalTransform);
 
 	/**
+	 * Applies LocalTransformInternal after something wrote it straight into the property without the RepNotify, as live edit does.
+	 * VerseVM resolves no RepNotify that takes the previous value (SOL-10474), so a live edit on a VerseVM server reaches
+	 * nothing else: the global transform, the physics bodies and the dependents keep the old transform.
+	 * Applied as a replicated value is; nothing changes when the RepNotify already applied it.
+	 */
+	ENTITY_API void ApplyWrittenLocalTransform();
+
+	/**
 	 * Module startup and shutdown: the local transform as a native field of the <predicts> payload,
 	 * the client listener that lands it, and the listener for the end of a client <predicts> call.
 	 */
@@ -384,8 +392,8 @@ private:
 	 */
 	IReplicatedMovementHandler* ReplicatedMovementHandlerFor(int32 ServerFrame) const;
 	/**
-	 * Client: LocalTransformInternal holds a received value no handler claimed:
-	 * applied as a replicated value is, the stock path.
+	 * LocalTransformInternal holds a value no handler claimed, received by a client or written without the RepNotify
+	 * (ApplyWrittenLocalTransform): applied as a replicated value is, the stock path.
 	 */
 	void ApplyReplicatedLocalTransform();
 

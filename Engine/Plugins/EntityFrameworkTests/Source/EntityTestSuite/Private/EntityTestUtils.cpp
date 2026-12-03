@@ -10,7 +10,10 @@
 #include "ExecutionManager.h"
 #include "LevelEntity.h"
 #include "Listenable.h"
+#include "Net/NetPushModelHelpers.h"
 #include "SimulationEntity.h"
+#include "SpatialMath/Transform.h"
+#include "TransformEntityComponent.h"
 
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
@@ -145,6 +148,22 @@ namespace FEntityTestHelpers
 		if (RepNotify->ParmsSize > 0)
 		{
 			RepNotify->DestroyStruct(Parms.GetData());
+		}
+	}
+
+	void WriteLocalTransformProperty(FAutomationTestBase& Test, TNotNull<verse::transform_component*> TransformComponent, const FTransform& NewLocalTransform)
+	{
+		const FStructProperty* Property = CastField<FStructProperty>(verse::transform_component::StaticClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal"))));
+		if (!Test.TestNotNull(TEXT("transform_component stores its local transform in a struct property"), Property)
+			|| !Test.TestTrue(TEXT("transform_component's local transform property holds a transform"), Property->Struct == StaticStruct<FVTransform>()))
+		{
+			return;
+		}
+		UObject* Container = TransformComponent;
+		*Property->ContainerPtrToValuePtr<FVTransform>(Container) = VerseSpatialMath::CreateFromFTransform(NewLocalTransform);
+		if (Property->RepIndex != INDEX_NONE)
+		{
+			UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex(Container, Property->RepIndex, Property->GetFName());
 		}
 	}
 
