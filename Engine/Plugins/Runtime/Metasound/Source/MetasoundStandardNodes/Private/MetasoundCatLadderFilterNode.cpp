@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DSP/Filter.h"
-#include "DSP/FloatArrayMath.h"
+#include "MetasoundAbsenceTail.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -144,23 +144,28 @@ namespace Metasound
 			for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ++ChannelIdx)
 			{
 				const TArrayView<const float> InChannel = AudioInput->GetChannel(ChannelIdx);
+				Audio::FLadderFilter& Filter = PerChannelFilters[ChannelIdx];
+				AbsenceTail::FTailGate& TailGate = TailGates[ChannelIdx];
 
-				if (InChannel.IsEmpty())
+				if (TailGate.ShouldGoAbsent(InChannel.IsEmpty(), ChannelTailQuiet[ChannelIdx]))
 				{
-					PerChannelFilters[ChannelIdx].ProcessAudio(SilentInput.GetData(), NumFramesPerBlock, RingOutScratch.GetData());
-
-					const TArrayView<const float> RingOut(RingOutScratch.GetData(), NumFramesPerBlock);
-					if (Audio::ArrayMaxAbsValue(RingOut) > RingOutSilenceThreshold)
-					{
-						FMemory::Memcpy(AudioOutput->GetOrCreateChannel(ChannelIdx).GetData(), RingOutScratch.GetData(), NumFramesPerBlock * sizeof(float));
-					}
+					// Left unwritten: the generator released last block's rows before this one, so the channel reads absent.
 					continue;
 				}
+				if (TailGate.ConsumeResume())
+				{
+					Filter.Reset();
+				}
 
+				// The filter carries state, so an absent input runs through it as silence.
+				check(InChannel.IsEmpty() || InChannel.Num() == NumFramesPerBlock);
+				const float* const InSamples = InChannel.IsEmpty() ? SilentInput.GetData() : InChannel.GetData();
 				const TArrayView<float> OutChannel = AudioOutput->GetOrCreateChannel(ChannelIdx);
-				check(InChannel.Num() == NumFramesPerBlock);
 				check(OutChannel.Num() == NumFramesPerBlock);
-				PerChannelFilters[ChannelIdx].ProcessAudio(InChannel.GetData(), NumFramesPerBlock, OutChannel.GetData());
+				Filter.ProcessAudio(InSamples, NumFramesPerBlock, OutChannel.GetData());
+
+				// Only scanned once the channel is absent, so a playing channel pays nothing for the gate.
+				ChannelTailQuiet[ChannelIdx] = InChannel.IsEmpty() && AbsenceTail::IsBelowThreshold(OutChannel);
 			}
 		}
 
@@ -260,10 +265,11 @@ namespace Metasound
 		// One mono filter instance per input channel.
 		TArray<Audio::FLadderFilter> PerChannelFilters;
 
-		TArray<float> SilentInput;
-		TArray<float> RingOutScratch;
+		// One gate per channel, so a channel whose input stops can go absent while the others play.
+		TArray<AbsenceTail::FTailGate> TailGates;
+		TArray<bool> ChannelTailQuiet;
 
-		static constexpr float RingOutSilenceThreshold = 1.e-5f;
+		TArray<float> SilentInput;
 
 		void InitChannelState()
 		{
@@ -277,11 +283,14 @@ namespace Metasound
 				}
 			}
 
+			TailGates.Reset();
+			TailGates.Init(AbsenceTail::FTailGate(AbsenceTail::GetQuietBlocks(OperatorSettings, AbsenceTail::MinBiquadQuietSeconds)), NumChannels);
+			ChannelTailQuiet.Reset();
+			ChannelTailQuiet.SetNumZeroed(NumChannels);
+
 			const int32 NumFramesPerBlock = OperatorSettings.GetNumFramesPerBlock();
 			SilentInput.Reset();
 			SilentInput.AddZeroed(NumFramesPerBlock);
-			RingOutScratch.Reset();
-			RingOutScratch.AddZeroed(NumFramesPerBlock);
 		}
 	};
 
