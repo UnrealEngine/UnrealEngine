@@ -16,7 +16,6 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Base64.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "StandaloneRenderer.h"
@@ -332,7 +331,6 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 
 		// Ensure target platform manager is referenced early as it must be created on the main thread.
 		FModuleManager::Get().LoadModuleChecked("DesktopPlatform");
-		FConfigCacheIni::InitializeConfigSystem();
 		GetTargetPlatformManager();
 
 		FModuleManager::Get().LoadModuleChecked("Messaging");
