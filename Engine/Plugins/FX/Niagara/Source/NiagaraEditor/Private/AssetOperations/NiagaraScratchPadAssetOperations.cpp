@@ -4,12 +4,16 @@
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraEditorUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeParameterMapSet.h"
+#include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
+#include "ViewModels/NiagaraScratchPadUtilities.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraScratchPadAssetOperations"
@@ -109,6 +113,8 @@ void RemoveScratchPad(UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Script
 		Caller->Modify();
 		Caller->FunctionScript = nullptr;
 	}
+	// A merge from the parent replaces an emitter's container with one that is not transactional.
+	Owner.SetFlags(RF_Transactional);
 	Owner.Modify();
 	Scripts.Remove(&Script);
 }
@@ -144,6 +150,156 @@ void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<T
 	RemoveScratchPad(Owner, Scripts, Script, false);
 	System.RequestCompile(false);
 	OnScratchPadListChanged().Broadcast(Owner);
+}
+
+TArray<TObjectPtr<UNiagaraScript>>* FindScratchPadList(UNiagaraSystem& System, const UNiagaraScript& Script, UObject*& OutOwner, FGuid& OutEmitterHandleId)
+{
+	OutOwner = nullptr;
+	OutEmitterHandleId = FGuid();
+	if (System.ScratchPadScripts.Contains(&Script))
+	{
+		OutOwner = &System;
+		return &System.ScratchPadScripts;
+	}
+	for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard ? Handle.GetEmitterData() : nullptr;
+		if (EmitterData == nullptr)
+		{
+			continue;
+		}
+		UNiagaraScratchPadContainer* Container = nullptr;
+		if (EmitterData->ScratchPads != nullptr && EmitterData->ScratchPads->Scripts.Contains(&Script))
+		{
+			Container = EmitterData->ScratchPads;
+		}
+		else if (EmitterData->GetParent().Emitter == nullptr && EmitterData->ParentScratchPads != nullptr && EmitterData->ParentScratchPads->Scripts.Contains(&Script))
+		{
+			Container = EmitterData->ParentScratchPads;
+		}
+		if (Container != nullptr)
+		{
+			OutOwner = Container;
+			OutEmitterHandleId = Handle.GetId();
+			return &Container->Scripts;
+		}
+	}
+	return nullptr;
+}
+
+bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGuid TargetEmitterHandleId, FText& OutReason)
+{
+	UObject* Owner = nullptr;
+	FGuid EmitterHandleId;
+	if (FindScratchPadList(System, Script, Owner, EmitterHandleId) == nullptr)
+	{
+		OutReason = FText::Format(LOCTEXT("MoveNotScratchPad", "'{0}' is not a scratch pad of '{1}' or of one of its emitters."), FText::FromString(Script.GetName()), FText::FromString(System.GetName()));
+		return false;
+	}
+	if (EmitterHandleId == TargetEmitterHandleId)
+	{
+		OutReason = FText::Format(LOCTEXT("MoveSameOwner", "'{0}' is already there."), FText::FromString(Script.GetName()));
+		return false;
+	}
+	if (!TargetEmitterHandleId.IsValid())
+	{
+		return true;
+	}
+	const FNiagaraEmitterHandle* TargetHandle = System.GetEmitterHandles().FindByPredicate([&TargetEmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == TargetEmitterHandleId; });
+	const FVersionedNiagaraEmitterData* TargetData = TargetHandle != nullptr && TargetHandle->GetEmitterMode() == ENiagaraEmitterMode::Standard ? TargetHandle->GetEmitterData() : nullptr;
+	if (TargetData == nullptr || TargetData->ScratchPads == nullptr)
+	{
+		OutReason = LOCTEXT("MoveNoEmitter", "The system has no emitter with module stacks under that handle.");
+		return false;
+	}
+	TArray<UNiagaraNodeFunctionCall*> Callers;
+	FNiagaraEditorUtilities::GetReferencingFunctionCallNodes(const_cast<UNiagaraScript*>(&Script), Callers);
+	for (const UNiagaraNodeFunctionCall* Caller : Callers)
+	{
+		// Other systems' nodes, open editors' copies and nodes already removed from their graph are not calls of this system.
+		const UEdGraph* Graph = Caller->GetGraph();
+		if (!Caller->IsIn(&System) || Graph == nullptr || !Graph->Nodes.Contains(Caller))
+		{
+			continue;
+		}
+		FGuid CallerEmitterHandleId;
+		if (!FindStackEmitterHandleId(System, *Caller, CallerEmitterHandleId))
+		{
+			const UNiagaraScript* CallingScript = Caller->GetTypedOuter<UNiagaraScript>();
+			UObject* CallingOwner = nullptr;
+			if (CallingScript == nullptr || FindScratchPadList(System, *CallingScript, CallingOwner, CallerEmitterHandleId) == nullptr)
+			{
+				continue;
+			}
+		}
+		if (CallerEmitterHandleId != TargetEmitterHandleId)
+		{
+			const FNiagaraEmitterHandle* CallerHandle = System.GetEmitterHandles().FindByPredicate([&CallerEmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == CallerEmitterHandleId; });
+			OutReason = FText::Format(LOCTEXT("MoveCalledElsewhere", "'{0}' is called from {1}, which could not call a scratch pad of emitter '{2}'."),
+				FText::FromString(Script.GetName()),
+				CallerHandle != nullptr ? FText::Format(LOCTEXT("MoveCallerEmitter", "emitter '{0}'"), FText::FromName(CallerHandle->GetName())) : LOCTEXT("MoveCallerSystem", "the system"),
+				FText::FromName(TargetHandle->GetName()));
+			return false;
+		}
+	}
+	return true;
+}
+
+void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, FGuid TargetEmitterHandleId, bool bShouldTransact)
+{
+	FText Reason;
+	if (!CanMoveScratchPad(System, Script, TargetEmitterHandleId, Reason))
+	{
+		return;
+	}
+	UObject* SourceOwner = nullptr;
+	FGuid SourceEmitterHandleId;
+	TArray<TObjectPtr<UNiagaraScript>>* SourceScripts = FindScratchPadList(System, Script, SourceOwner, SourceEmitterHandleId);
+	UObject* TargetOwner = &System;
+	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts = &System.ScratchPadScripts;
+	if (TargetEmitterHandleId.IsValid())
+	{
+		const FNiagaraEmitterHandle* TargetHandle = System.GetEmitterHandles().FindByPredicate([&TargetEmitterHandleId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == TargetEmitterHandleId; });
+		UNiagaraScratchPadContainer* Container = TargetHandle->GetEmitterData()->ScratchPads;
+		TargetOwner = Container;
+		TargetScripts = &Container->Scripts;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("MoveScratchPad", "Move scratch pad script"), bShouldTransact);
+	SourceOwner->SetFlags(RF_Transactional);
+	SourceOwner->Modify();
+	TargetOwner->SetFlags(RF_Transactional);
+	TargetOwner->Modify();
+	Script.SetFlags(RF_Transactional);
+	Script.Modify();
+
+	const FName OldName = Script.GetFName();
+	if (UNiagaraScript* Removed = ScratchPadPrivate::FindRemovedScratchPad(*TargetOwner, *TargetScripts, OldName))
+	{
+		Removed->SetFlags(RF_Transactional);
+		Removed->Rename(*MakeUniqueObjectName(TargetOwner, UNiagaraScript::StaticClass(), OldName).ToString(), nullptr, REN_DontCreateRedirectors);
+	}
+	const FName NewName = CanNameScratchPad(*TargetOwner, *TargetScripts, OldName, Reason) ? OldName : MakeUniqueObjectName(TargetOwner, UNiagaraScript::StaticClass(), OldName);
+	Script.Rename(*NewName.ToString(), TargetOwner, REN_DontCreateRedirectors);
+	SourceScripts->Remove(&Script);
+	TargetScripts->Add(&Script);
+
+	if (NewName != OldName)
+	{
+		TArray<UNiagaraNodeFunctionCall*> Callers;
+		FNiagaraEditorUtilities::GetReferencingFunctionCallNodes(&Script, Callers);
+		for (UNiagaraNodeFunctionCall* Caller : Callers)
+		{
+			if (Caller->IsIn(&System))
+			{
+				FNiagaraScratchPadUtilities::FixFunctionInputsFromFunctionScriptRename(*Caller, NewName);
+				Caller->MarkNodeRequiresSynchronization(TEXT("ScratchPad script moved"), true);
+			}
+		}
+	}
+	System.RequestCompile(false);
+	OnScratchPadListChanged().Broadcast(*SourceOwner);
+	OnScratchPadListChanged().Broadcast(*TargetOwner);
 }
 
 void RefreshScriptCallers(UNiagaraScript& Script, const TCHAR* Reason, bool bShouldTransact)

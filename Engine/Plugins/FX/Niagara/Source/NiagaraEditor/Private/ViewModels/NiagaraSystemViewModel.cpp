@@ -3160,6 +3160,7 @@ void FNiagaraSystemViewModel::EmitterHandleNameChanged()
 	GetDefault<UEdGraphSchema_NiagaraSystemOverview>()->ForceVisualizationCacheClear();
 	CompileSystem(false);
 	CurveSelectionViewModel->Refresh();
+	ScriptScratchPadViewModel->NotifyOwnerNamesChanged();
 }
 
 void FNiagaraSystemViewModel::EmitterPropertyChanged()

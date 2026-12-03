@@ -18,6 +18,9 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraScratchPadContainer.h"
 #include "NiagaraSystem.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraNodeOutput.h"
@@ -46,6 +49,77 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScratchPadViewModel)
 
 #define LOCTEXT_NAMESPACE "NiagaraScratchPadViewModel"
+
+namespace UE::Niagara::ScratchPadViewModelPrivate
+{
+	/** One list of scratch pads of the asset being edited. */
+	struct FScriptList
+	{
+		/** The outer of the list's scripts. */
+		UObject* Outer = nullptr;
+		TArray<TObjectPtr<UNiagaraScript>>* Scripts = nullptr;
+		/** The emitter whose stacks alone can call these; null for the system's scratch pads, or those of the emitter asset being edited, which every stack can. */
+		UNiagaraEmitter* Emitter = nullptr;
+		FGuid EmitterHandleId;
+		/** The emitter's copies of its parent's scratch pads, which are read only. */
+		bool bInherited = false;
+		FVersionedNiagaraEmitter Parent;
+	};
+
+	using FScriptLists = TArray<FScriptList, TInlineAllocator<8>>;
+
+	void AddInheritedList(FVersionedNiagaraEmitterData* EmitterData, UNiagaraEmitter* Emitter, FGuid EmitterHandleId, FScriptLists& OutLists)
+	{
+		if (EmitterData != nullptr && EmitterData->GetParent().Emitter != nullptr && EmitterData->ParentScratchPads != nullptr && EmitterData->ParentScratchPads->Scripts.Num() > 0)
+		{
+			OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Emitter, EmitterHandleId, true, EmitterData->GetParent() });
+		}
+	}
+
+	/** The lists the view model shows. New scratch pads go to the first unless an emitter is asked for, and an emitter's own list comes before one a former parent left it. */
+	void GetScriptLists(FNiagaraSystemViewModel& SystemViewModel, FScriptLists& OutLists)
+	{
+		UNiagaraSystem& System = SystemViewModel.GetSystem();
+		if (SystemViewModel.GetEditMode() != ENiagaraSystemViewModelEditMode::SystemAsset)
+		{
+			FVersionedNiagaraEmitterData* EmitterData = System.GetEmitterHandles().Num() == 1 ? System.GetEmitterHandles()[0].GetEmitterData() : nullptr;
+			if (EmitterData != nullptr && EmitterData->ScratchPads != nullptr)
+			{
+				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, nullptr, FGuid() });
+			}
+			AddInheritedList(EmitterData, nullptr, FGuid(), OutLists);
+			return;
+		}
+		OutLists.Add({ &System, &System.ScratchPadScripts, nullptr, FGuid() });
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard ? Handle.GetEmitterData() : nullptr;
+			if (EmitterData == nullptr)
+			{
+				continue;
+			}
+			if (EmitterData->ScratchPads != nullptr)
+			{
+				OutLists.Add({ EmitterData->ScratchPads, &EmitterData->ScratchPads->Scripts, Handle.GetInstance().Emitter, Handle.GetId() });
+			}
+			if (EmitterData->GetParent().Emitter == nullptr && EmitterData->ParentScratchPads != nullptr)
+			{
+				OutLists.Add({ EmitterData->ParentScratchPads, &EmitterData->ParentScratchPads->Scripts, Handle.GetInstance().Emitter, Handle.GetId() });
+			}
+			AddInheritedList(EmitterData, Handle.GetInstance().Emitter, Handle.GetId(), OutLists);
+		}
+	}
+
+	const FScriptList* FindListForScript(const FScriptLists& Lists, const UNiagaraScript* Script)
+	{
+		return Script != nullptr ? Lists.FindByPredicate([Script](const FScriptList& List) { return List.Scripts->Contains(Script); }) : nullptr;
+	}
+
+	const FScriptList* FindListForNewScript(const FScriptLists& Lists, const UNiagaraEmitter* Emitter)
+	{
+		return Lists.FindByPredicate([Emitter](const FScriptList& List) { return List.bInherited == false && (Emitter == nullptr || List.Emitter == Emitter); });
+	}
+} // namespace UE::Niagara::ScratchPadViewModelPrivate
 
 void UNiagaraScratchPadViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
@@ -84,30 +158,6 @@ void UNiagaraScratchPadViewModel::Finalize()
 	ActiveScriptViewModel.Reset();
 }
 
-void GetOuterAndTargetScripts(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, UObject*& OutOuter, TArray<TObjectPtr<UNiagaraScript>>*& OutTargetScripts)
-{
-	if (SystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
-	{
-		OutOuter = &SystemViewModel->GetSystem();
-		OutTargetScripts = &SystemViewModel->GetSystem().ScratchPadScripts;
-	}
-	else
-	{
-		if (SystemViewModel->GetSystem().GetEmitterHandles().Num() == 1)
-		{
-			FVersionedNiagaraEmitter TargetEmitter = SystemViewModel->GetSystem().GetEmitterHandles()[0].GetInstance();
-			FVersionedNiagaraEmitterData* EmitterData = TargetEmitter.GetEmitterData();
-			OutOuter = EmitterData->ScratchPads;
-			OutTargetScripts = &EmitterData->ScratchPads->Scripts;
-		}
-		else
-		{
-			OutOuter = nullptr;
-			OutTargetScripts = nullptr;
-		}
-	}
-}
-
 void UpdateChangeId(TSharedRef<FNiagaraSystemViewModel> SystemViewModel)
 {
 	if (SystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::EmitterAsset)
@@ -127,49 +177,75 @@ void UNiagaraScratchPadViewModel::RefreshScriptViewModels()
 	TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> OldScriptViewModelsRemaining = ScriptViewModels;
 	ScriptViewModels.Empty();
 	bHasUnappliedChangesCache.Reset();
+	const TArray<TWeakPtr<FNiagaraScratchPadScriptViewModel>> OldWeakInheritedScriptViewModels = MoveTemp(WeakInheritedScriptViewModels);
+	WeakInheritedScriptViewModels.Reset();
+	auto WasInherited = [&OldWeakInheritedScriptViewModels](const TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel)
+	{
+		return OldWeakInheritedScriptViewModels.ContainsByPredicate([&ScriptViewModel](const TWeakPtr<FNiagaraScratchPadScriptViewModel>& WeakScriptViewModel) { return WeakScriptViewModel.HasSameObject(&ScriptViewModel.Get()); });
+	};
 
 	bool bViewModelsChanged = false;
 
-	UObject* ScriptOuter;
-	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
-	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	const bool bIsSystemAsset = GetSystemViewModel()->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset;
 
 	TSharedPtr<FNiagaraScratchPadScriptViewModel> ForceSetActiveDocumentAtEnd;
 
-	TArray<UNiagaraGraph*> GraphsToClose;
-	TArray<UNiagaraGraph*> GraphsToOpen;
-	if (ScriptOuter != nullptr && TargetScripts != nullptr)
+	if (ScriptLists.Num() > 0)
 	{
 		TSharedPtr<FNiagaraScratchPadScriptViewModel> ActiveScratchViewModel = GetSystemViewModel()->GetDocumentViewModel()->GetActiveScratchPadViewModelIfSet();
-		for (int32 i = 0; i < (*TargetScripts).Num(); i++)
+		for (const FScriptList& ScriptList : ScriptLists)
 		{
-			UNiagaraScript* ScratchPadScript = (*TargetScripts)[i];
-			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel;
+			for (UNiagaraScript* ScratchPadScript : *ScriptList.Scripts)
+			{
+				if (ScratchPadScript == nullptr)
+				{
+					continue;
+				}
+				TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel;
 
-			if (GetSystemViewModel()->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
-			{
-				// System scripts don't ever merge, so we can safely just take the scripts or reuse view models.
-				TSharedRef<FNiagaraScratchPadScriptViewModel>* OldScriptViewModel = OldScriptViewModelsRemaining.FindByPredicate(
-					[ScratchPadScript](TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel) { return ScriptViewModel->GetOriginalScript() == ScratchPadScript; });
-				if (OldScriptViewModel != nullptr)
+				// A system's scripts are only replaced by a merge, which only an emitter with a parent has, so their view models are reused. An inherited script is never edited, so its view model has nothing a merge could wipe.
+				TSharedRef<FNiagaraScratchPadScriptViewModel>* ReusableScriptViewModel = bIsSystemAsset || ScriptList.bInherited
+					? OldScriptViewModelsRemaining.FindByPredicate([ScratchPadScript](TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel) { return ScriptViewModel->GetOriginalScript() == ScratchPadScript; })
+					: nullptr;
+				if (ReusableScriptViewModel != nullptr)
 				{
-					ScriptViewModel = *OldScriptViewModel;
+					ScriptViewModel = *ReusableScriptViewModel;
 					OldScriptViewModelsRemaining.Remove(ScriptViewModel.ToSharedRef());
+					ScriptViewModels.Add(ScriptViewModel.ToSharedRef());
+					if (ScriptList.bInherited)
+					{
+						WeakInheritedScriptViewModels.Add(ScriptViewModel);
+					}
+					continue;
 				}
-				else
-				{
-					ScriptViewModel = CreateAndSetupScriptviewModel(ScratchPadScript, nullptr);
-					bViewModelsChanged = true;
-				}
-			}
-			else
-			{
+
 				// Emitter scripts may already be opened for edit but not yet applied so mergers can refresh and would wipe out the base scripts. These need to be kept up to date.
 				// Because the merge could wipe out view models, we can't just reuse the old ones, but we can steal their graphs.
 				// We need to match by name as indices are not stable.
-				TSharedRef<FNiagaraScratchPadScriptViewModel>* OldScriptViewModelRef = OldScriptViewModelsRemaining.FindByPredicate(
-					[ScratchPadScript](TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel) { return ScriptViewModel->GetOriginalScript()->GetFName() == ScratchPadScript->GetFName(); });
-
+				TSharedRef<FNiagaraScratchPadScriptViewModel>* OldScriptViewModelRef = nullptr;
+				if (ScriptList.bInherited)
+				{
+					// Nothing unapplied to hand over.
+				}
+				else if (bIsSystemAsset == false)
+				{
+					OldScriptViewModelRef = OldScriptViewModelsRemaining.FindByPredicate(
+						[ScratchPadScript, &WasInherited](TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel) { return ScriptViewModel->GetOriginalScript()->GetFName() == ScratchPadScript->GetFName() && WasInherited(ScriptViewModel) == false; });
+				}
+				else if (ScriptList.Emitter != nullptr)
+				{
+					// Only a view model whose script the merge dropped stands for this one; one still listed is reused for its own script.
+					OldScriptViewModelRef = OldScriptViewModelsRemaining.FindByPredicate(
+						[ScratchPadScript, &ScriptList, &ScriptLists, &WasInherited](TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel)
+						{
+							const UNiagaraScript* OldScript = ScriptViewModel->GetOriginalScript();
+							return OldScript != nullptr && OldScript->GetFName() == ScratchPadScript->GetFName() && OldScript->GetTypedOuter<UNiagaraEmitter>() == ScriptList.Emitter
+								&& FindListForScript(ScriptLists, OldScript) == nullptr && WasInherited(ScriptViewModel) == false;
+						});
+				}
 
 				if (OldScriptViewModelRef != nullptr)
 				{
@@ -178,7 +254,7 @@ void UNiagaraScratchPadViewModel::RefreshScriptViewModels()
 					ScriptViewModel = CreateAndSetupScriptviewModel(ScratchPadScript, OldScriptViewModel->GetEditScript().Script);
 					// This will copy over apply state and anything else that would otherwise be lost in the handoff
 					ScriptViewModel->TransferFromOldWhenDoingApply(OldScriptViewModel);
-				
+
 					// We need to keep track of the active document and reset again after we have the full array built up.
 					if (ActiveScratchViewModel == OldScriptViewModel)
 					{
@@ -197,8 +273,12 @@ void UNiagaraScratchPadViewModel::RefreshScriptViewModels()
 					ScriptViewModel = CreateAndSetupScriptviewModel(ScratchPadScript, nullptr);
 				}
 				bViewModelsChanged = true;
+				ScriptViewModels.Add(ScriptViewModel.ToSharedRef());
+				if (ScriptList.bInherited)
+				{
+					WeakInheritedScriptViewModels.Add(ScriptViewModel);
+				}
 			}
-			ScriptViewModels.Add(ScriptViewModel.ToSharedRef());
 		}
 	}
 
@@ -264,7 +344,7 @@ void UNiagaraScratchPadViewModel::ApplyScratchPadChanges()
 {
 	for(const TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel : ScriptViewModels)
 	{
-		if(ScriptViewModel->HasUnappliedChanges())
+		if(ScriptViewModel->HasUnappliedChanges() && WeakInheritedScriptViewModels.Contains(ScriptViewModel) == false)
 		{
 			ScriptViewModel->ApplyChanges();
 		}
@@ -284,7 +364,7 @@ const TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>>& UNiagaraScratchPadV
 TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::GetViewModelForScript(UNiagaraScript* InScript)
 {
 	TSharedRef<FNiagaraScratchPadScriptViewModel>* ViewModelForScript = ScriptViewModels.FindByPredicate([InScript](TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel) { return ScriptViewModel->GetOriginalScript() == InScript; });
-	if (ViewModelForScript != nullptr)
+	if (ViewModelForScript != nullptr && WeakInheritedScriptViewModels.Contains(*ViewModelForScript) == false)
 	{
 		return *ViewModelForScript;
 	}
@@ -293,7 +373,10 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::GetVi
 
 TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::GetViewModelForScript(FName InScriptName)
 {
-	TSharedRef<FNiagaraScratchPadScriptViewModel>* ViewModelForScript = ScriptViewModels.FindByPredicate([InScriptName](TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel) { return ScriptViewModel->GetOriginalScript()->GetFName().IsEqual(InScriptName, ENameCase::IgnoreCase, false); });
+	TSharedRef<FNiagaraScratchPadScriptViewModel>* ViewModelForScript = ScriptViewModels.FindByPredicate([this, InScriptName](TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel)
+	{
+		return ScriptViewModel->GetOriginalScript()->GetFName().IsEqual(InScriptName, ENameCase::IgnoreCase, false) && WeakInheritedScriptViewModels.Contains(ScriptViewModel) == false;
+	});
 	if (ViewModelForScript != nullptr)
 	{
 		return *ViewModelForScript;
@@ -348,8 +431,16 @@ void UNiagaraScratchPadViewModel::SetActiveScriptViewModel(TSharedRef<FNiagaraSc
 	if (ensureMsgf(ScriptViewModels.Contains(InActiveScriptViewModel), TEXT("Can only set an active view model from this scratch pad view model.")))
 	{
 		ActiveScriptViewModel = InActiveScriptViewModel;
-		const FVersionedNiagaraScript& EditScript = ActiveScriptViewModel->GetEditScript();
-		ObjectSelection->SetSelectedObject(EditScript.Script, &EditScript.Version);
+		if (WeakInheritedScriptViewModels.Contains(InActiveScriptViewModel))
+		{
+			// Read only, so its edit copy is not offered to the details panel.
+			ObjectSelection->ClearSelectedObjects();
+		}
+		else
+		{
+			const FVersionedNiagaraScript& EditScript = ActiveScriptViewModel->GetEditScript();
+			ObjectSelection->SetSelectedObject(EditScript.Script, &EditScript.Version);
+		}
 		RefreshEditScriptViewModels();
 		OnActiveScriptChangedDelegate.Broadcast();
 	}
@@ -360,6 +451,11 @@ void UNiagaraScratchPadViewModel::FocusScratchPadScriptViewModel(TSharedRef<FNia
 	if (ensureMsgf(ScriptViewModels.Contains(InScriptViewModel), TEXT("Can only focus a view model from this scratch pad view model.")))
 	{
 		SetActiveScriptViewModel(InScriptViewModel);
+		if (WeakInheritedScriptViewModels.Contains(InScriptViewModel))
+		{
+			OpenParentOfInheritedScript(InScriptViewModel->GetOriginalScript());
+			return;
+		}
 		GetSystemViewModel()->GetDocumentViewModel()->OpenChildScript(InScriptViewModel->GetGraphViewModel()->GetGraph());
 	}
 }
@@ -466,11 +562,16 @@ void UNiagaraScratchPadViewModel::DeleteActiveScript()
 		UNiagaraScript* ActiveScript = ActiveScriptViewModel->GetOriginalScript();
 		FScopedTransaction DeleteTransaction(LOCTEXT("DeleteScratchPadScriptTransaction", "Delete scratch pad script."));
 
-		UObject* ScriptOuter;
-		TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
-		GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+		using namespace UE::Niagara::ScratchPadViewModelPrivate;
+		FScriptLists ScriptLists;
+		GetScriptLists(*GetSystemViewModel(), ScriptLists);
+		const FScriptList* ScriptList = FindListForScript(ScriptLists, ActiveScript);
+		if (ScriptList == nullptr || ScriptList->bInherited)
+		{
+			return;
+		}
 		// Its notification closes the script's tabs and lists the scratch pads again.
-		UE::Niagara::AssetOperations::RemoveScratchPadAndCallers(GetSystemViewModel()->GetSystem(), *ScriptOuter, *TargetScripts, *ActiveScript, false);
+		UE::Niagara::AssetOperations::RemoveScratchPadAndCallers(GetSystemViewModel()->GetSystem(), *ScriptList->Outer, *ScriptList->Scripts, *ActiveScript, false);
 
 		OnScriptDeletedDelegate.Broadcast();
 		UpdateChangeId(GetSystemViewModel());
@@ -482,11 +583,18 @@ FName GetUniqueScriptName(UObject* Outer, const FString& CandidateName)
 	return FNiagaraEditorUtilities::GetUniqueObjectName<UNiagaraScript>(Outer, CandidateName);
 }
 
-TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::CreateNewScript(ENiagaraScriptUsage InScriptUsage, ENiagaraScriptUsage InTargetSupportedUsage, FNiagaraTypeDefinition InOutputType)
+TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::CreateNewScript(ENiagaraScriptUsage InScriptUsage, ENiagaraScriptUsage InTargetSupportedUsage, FNiagaraTypeDefinition InOutputType, UNiagaraEmitter* InOwningEmitter)
 {
-	UObject* ScriptOuter;
-	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
-	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	const FScriptList* ScriptList = FindListForNewScript(ScriptLists, InOwningEmitter);
+	if (ScriptList == nullptr)
+	{
+		return nullptr;
+	}
+	UObject* ScriptOuter = ScriptList->Outer;
+	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts = ScriptList->Scripts;
 
 	// The new scratch pad copies the default dynamic input or module the editor settings name, else a new script of the usage.
 	const UNiagaraScript* Template = nullptr;
@@ -556,11 +664,18 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 	return GetViewModelForScript(NewScript);
 }
 
-TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::CreateNewScriptAsDuplicate(const UNiagaraScript* ScriptToDuplicate)
+TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::CreateNewScriptAsDuplicate(const UNiagaraScript* ScriptToDuplicate, UNiagaraEmitter* InOwningEmitter)
 {
-	UObject* ScriptOuter;
-	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
-	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	const FScriptList* ScriptList = FindListForNewScript(ScriptLists, InOwningEmitter);
+	if (ScriptList == nullptr)
+	{
+		return nullptr;
+	}
+	UObject* ScriptOuter = ScriptList->Outer;
+	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts = ScriptList->Scripts;
 
 	UNiagaraScript* NewScript = UE::Niagara::AssetOperations::AddScratchPad(*ScriptOuter, *TargetScripts, *ScriptToDuplicate, GetUniqueScriptName(ScriptOuter, *ScriptToDuplicate->GetFName().ToString()), true, false);
 	RefreshScriptViewModels();
@@ -569,11 +684,178 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 	return GetViewModelForScript(NewScript);
 }
 
+UNiagaraEmitter* UNiagaraScratchPadViewModel::GetOwningEmitter(const UNiagaraScript* InScript) const
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() == false)
+	{
+		return nullptr;
+	}
+	FScriptLists ScriptLists;
+	GetScriptLists(*SystemViewModel, ScriptLists);
+	const FScriptList* ScriptList = FindListForScript(ScriptLists, InScript);
+	return ScriptList != nullptr ? ScriptList->Emitter : nullptr;
+}
+
+bool UNiagaraScratchPadViewModel::CanStackCallScript(const UNiagaraScript* InScript, const UNiagaraEmitter* InStackEmitter) const
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() == false)
+	{
+		return false;
+	}
+	FScriptLists ScriptLists;
+	GetScriptLists(*SystemViewModel, ScriptLists);
+	const FScriptList* ScriptList = FindListForScript(ScriptLists, InScript);
+	return ScriptList != nullptr && ScriptList->bInherited == false && (ScriptList->Emitter == nullptr || ScriptList->Emitter == InStackEmitter);
+}
+
+void UNiagaraScratchPadViewModel::NotifyOwnerNamesChanged()
+{
+	OnScriptViewModelsChangedDelegate.Broadcast();
+}
+
+bool UNiagaraScratchPadViewModel::CanEmitterOwnScripts(const UNiagaraEmitter* InEmitter) const
+{
+	return InEmitter != nullptr && GetOwningEmitterChoices().Contains(InEmitter);
+}
+
+bool UNiagaraScratchPadViewModel::IsInheritedScript(const UNiagaraScript* InScript) const
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() == false)
+	{
+		return false;
+	}
+	FScriptLists ScriptLists;
+	GetScriptLists(*SystemViewModel, ScriptLists);
+	const FScriptList* ScriptList = FindListForScript(ScriptLists, InScript);
+	return ScriptList != nullptr && ScriptList->bInherited;
+}
+
+void UNiagaraScratchPadViewModel::OpenParentOfInheritedScript(const UNiagaraScript* InScript)
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	const FScriptList* ScriptList = FindListForScript(ScriptLists, InScript);
+	if (ScriptList == nullptr || ScriptList->bInherited == false || ScriptList->Parent.Emitter == nullptr)
+	{
+		return;
+	}
+	// Copied because opening an editor can reallocate what the list points into.
+	const FVersionedNiagaraEmitter Parent = ScriptList->Parent;
+	const FName ScriptName = InScript->GetFName();
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (AssetEditorSubsystem->OpenEditorForAsset(Parent.Emitter) == false)
+	{
+		return;
+	}
+	if (FNiagaraSystemToolkit* ParentEditor = static_cast<FNiagaraSystemToolkit*>(AssetEditorSubsystem->FindEditorForAsset(Parent.Emitter, true)))
+	{
+		ParentEditor->SwitchToVersion(Parent.Version);
+		// A script the parent itself inherits is not found, and is listed there as inherited in turn.
+		UNiagaraScratchPadViewModel* ParentPanel = ParentEditor->GetSystemViewModel()->GetScriptScratchPadViewModel();
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> ParentScriptViewModel = ParentPanel->GetViewModelForScript(ScriptName);
+		if (ParentScriptViewModel.IsValid())
+		{
+			ParentPanel->FocusScratchPadScriptViewModel(ParentScriptViewModel.ToSharedRef());
+		}
+	}
+}
+
+TArray<UNiagaraEmitter*> UNiagaraScratchPadViewModel::GetOwningEmitterChoices() const
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	TArray<UNiagaraEmitter*> Emitters;
+	if (TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())
+	{
+		FScriptLists ScriptLists;
+		GetScriptLists(*SystemViewModel, ScriptLists);
+		for (const FScriptList& ScriptList : ScriptLists)
+		{
+			if (ScriptList.Emitter != nullptr)
+			{
+				Emitters.AddUnique(ScriptList.Emitter);
+			}
+		}
+	}
+	return Emitters;
+}
+
+FText UNiagaraScratchPadViewModel::GetOwnerDisplayName(const UNiagaraEmitter* InOwningEmitter) const
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
+	if (InOwningEmitter != nullptr && SystemViewModel.IsValid())
+	{
+		for (const FNiagaraEmitterHandle& Handle : SystemViewModel->GetSystem().GetEmitterHandles())
+		{
+			if (Handle.GetInstance().Emitter == InOwningEmitter)
+			{
+				return FText::FromName(Handle.GetName());
+			}
+		}
+	}
+	return FText();
+}
+
+FText UNiagaraScratchPadViewModel::GetScopedDisplayName(const FNiagaraScratchPadScriptViewModel& InScriptViewModel) const
+{
+	const FText OwnerName = GetOwnerDisplayName(GetOwningEmitter(InScriptViewModel.GetOriginalScript()));
+	return OwnerName.IsEmpty() ? InScriptViewModel.GetDisplayName() : FText::Format(NSLOCTEXT("NiagaraScratchPadViewModel", "ScopedDisplayNameFormat", "{0}.{1}"), OwnerName, InScriptViewModel.GetDisplayName());
+}
+
+bool UNiagaraScratchPadViewModel::CanMoveActiveScript(const UNiagaraEmitter* InTargetEmitter, FText& OutReason) const
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin();
+	if (ActiveScriptViewModel.IsValid() == false || SystemViewModel.IsValid() == false || SystemViewModel->GetEditMode() != ENiagaraSystemViewModelEditMode::SystemAsset || WeakInheritedScriptViewModels.Contains(ActiveScriptViewModel))
+	{
+		return false;
+	}
+	FScriptLists ScriptLists;
+	GetScriptLists(*SystemViewModel, ScriptLists);
+	const FScriptList* TargetList = FindListForNewScript(ScriptLists, InTargetEmitter);
+	return TargetList != nullptr && UE::Niagara::AssetOperations::CanMoveScratchPad(SystemViewModel->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetList->EmitterHandleId, OutReason);
+}
+
+void UNiagaraScratchPadViewModel::MoveActiveScript(UNiagaraEmitter* InTargetEmitter)
+{
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FText Reason;
+	if (CanMoveActiveScript(InTargetEmitter, Reason) == false)
+	{
+		return;
+	}
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	const FGuid TargetEmitterHandleId = FindListForNewScript(ScriptLists, InTargetEmitter)->EmitterHandleId;
+	// Its notification lists the scratch pads again; the view model stays with the script.
+	UE::Niagara::AssetOperations::MoveScratchPad(GetSystemViewModel()->GetSystem(), *ActiveScriptViewModel->GetOriginalScript(), TargetEmitterHandleId);
+	OnScriptViewModelsChangedDelegate.Broadcast();
+	OnScriptRenamedDelegate.Broadcast();
+}
+
+UNiagaraScript* UNiagaraScratchPadViewModel::GetOrCreateScriptForPaste(UNiagaraScript* InClipboardScript, UNiagaraEmitter* InStackEmitter)
+{
+	if (InClipboardScript == nullptr || InClipboardScript->IsAsset() || CanStackCallScript(InClipboardScript, InStackEmitter))
+	{
+		return InClipboardScript;
+	}
+	// A scratch pad of another asset is copied to this one's, as it always was; one of another emitter of this system is copied to the stack's own emitter.
+	const bool bIsScratchPadOfAnotherEmitter = GetViewModelForScript(InClipboardScript).IsValid() || IsInheritedScript(InClipboardScript);
+	TSharedPtr<FNiagaraScratchPadScriptViewModel> CopyViewModel = CreateNewScriptAsDuplicate(InClipboardScript, bIsScratchPadOfAnotherEmitter ? InStackEmitter : nullptr);
+	return CopyViewModel.IsValid() ? CopyViewModel->GetOriginalScript() : nullptr;
+}
+
 void UNiagaraScratchPadViewModel::CreateAssetFromActiveScript()
 {
 	if (ActiveScriptViewModel.IsValid())
 	{
-		if (ActiveScriptViewModel->HasUnappliedChanges())
+		if (ActiveScriptViewModel->HasUnappliedChanges() && WeakInheritedScriptViewModels.Contains(ActiveScriptViewModel) == false)
 		{
 			EAppReturnType::Type DialogResult = FMessageDialog::Open(EAppMsgType::YesNoCancel, EAppReturnType::Cancel,
 				LOCTEXT("ScriptHasUnappliedChangesMessage", "The selected scratch pad script has unapplied changes.\nWould you like to apply the changes before saving?\n"),
@@ -604,6 +886,11 @@ void UNiagaraScratchPadViewModel::OpenEditorForActive()
 {
 	if (ActiveScriptViewModel.IsValid())
 	{
+		if (WeakInheritedScriptViewModels.Contains(ActiveScriptViewModel))
+		{
+			OpenParentOfInheritedScript(ActiveScriptViewModel->GetOriginalScript());
+			return;
+		}
 		UEdGraph* Graph = ActiveScriptViewModel->GetGraphViewModel()->GetGraph();
 		if (Graph)
 		{
@@ -911,6 +1198,10 @@ TSharedRef<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Repla
 	const bool bWasActiveDocument = DocumentViewModel && DocumentViewModel->GetActiveScratchPadViewModelIfSet() == OldScriptViewModel;
 	TSharedRef<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = CreateAndSetupScriptviewModel(OldScriptViewModel->GetOriginalScript(), nullptr);
 	ScriptViewModels[ViewModelIndex] = NewScriptViewModel;
+	if (WeakInheritedScriptViewModels.Contains(OldScriptViewModel))
+	{
+		WeakInheritedScriptViewModels.Add(NewScriptViewModel);
+	}
 
 	int32 PinnedViewModelIndex = PinnedScriptViewModels.IndexOfByKey(OldScriptViewModel);
 	if (PinnedViewModelIndex != INDEX_NONE)
@@ -995,10 +1286,10 @@ void UNiagaraScratchPadViewModel::ScratchPadListChanged(UObject& Owner)
 	{
 		return;
 	}
-	UObject* ScriptOuter;
-	TArray<TObjectPtr<UNiagaraScript>>* TargetScripts;
-	GetOuterAndTargetScripts(GetSystemViewModel(), ScriptOuter, TargetScripts);
-	if (ScriptOuter != &Owner || TargetScripts == nullptr)
+	using namespace UE::Niagara::ScratchPadViewModelPrivate;
+	FScriptLists ScriptLists;
+	GetScriptLists(*GetSystemViewModel(), ScriptLists);
+	if (!ScriptLists.ContainsByPredicate([&Owner](const FScriptList& List) { return List.Outer == &Owner; }))
 	{
 		return;
 	}
@@ -1006,7 +1297,7 @@ void UNiagaraScratchPadViewModel::ScratchPadListChanged(UObject& Owner)
 	{
 		for (const TSharedRef<FNiagaraScratchPadScriptViewModel>& ScriptViewModel : TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>>(ScriptViewModels))
 		{
-			if (!TargetScripts->Contains(ScriptViewModel->GetOriginalScript()))
+			if (FindListForScript(ScriptLists, ScriptViewModel->GetOriginalScript()) == nullptr)
 			{
 				Documents->CloseChildScript(ScriptViewModel->GetGraphViewModel()->GetGraph());
 			}

@@ -304,7 +304,17 @@ TAttribute<FText> FDocumentTabFactory_NiagaraScratchPad::ConstructTabNameForObje
 			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchScriptViewModel = UNiagaraSystemEditorDocumentsViewModel::GetScratchPadViewModelFromGraph(SysViewModel.Get(), DocumentID);
 			if (ScratchScriptViewModel)
 			{
-				return TAttribute<FText>::CreateSP(ScratchScriptViewModel.Get(), &FNiagaraScratchPadScriptViewModel::GetDisplayName);
+				TWeakObjectPtr<UNiagaraScratchPadViewModel> WeakScratchPadViewModel = SysViewModel->GetScriptScratchPadViewModel();
+				return TAttribute<FText>::CreateSPLambda(ScratchScriptViewModel.ToSharedRef(), [WeakScratchPadViewModel, WeakScriptViewModel = ScratchScriptViewModel.ToWeakPtr()]()
+				{
+					const TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = WeakScriptViewModel.Pin();
+					const UNiagaraScratchPadViewModel* ScratchPadViewModel = WeakScratchPadViewModel.Get();
+					if (ScriptViewModel.IsValid() == false)
+					{
+						return FText();
+					}
+					return ScratchPadViewModel != nullptr ? ScratchPadViewModel->GetScopedDisplayName(*ScriptViewModel) : ScriptViewModel->GetDisplayName();
+				});
 			}
 		}
 	}

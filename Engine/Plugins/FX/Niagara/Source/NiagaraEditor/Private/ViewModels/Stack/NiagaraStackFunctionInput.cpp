@@ -2207,9 +2207,11 @@ void UNiagaraStackFunctionInput::GetAvailableDynamicInputs(TArray<UNiagaraScript
 		}
 	}
 
-	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel : GetSystemViewModel()->GetScriptScratchPadViewModel()->GetScriptViewModels())
+	UNiagaraScratchPadViewModel* ScratchPadViewModel = GetSystemViewModel()->GetScriptScratchPadViewModel();
+	const UNiagaraEmitter* StackEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr;
+	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel : ScratchPadViewModel->GetScriptViewModels())
 	{
-		if (MatchesInputType(ScratchPadScriptViewModel->GetOriginalScript()))
+		if (ScratchPadViewModel->CanStackCallScript(ScratchPadScriptViewModel->GetOriginalScript(), StackEmitter) && MatchesInputType(ScratchPadScriptViewModel->GetOriginalScript()))
 		{
 			AvailableDynamicInputs.Add(ScratchPadScriptViewModel->GetOriginalScript());
 		}
@@ -2267,8 +2269,26 @@ void UNiagaraStackFunctionInput::SetCustomExpression(const FString& InCustomExpr
 
 void UNiagaraStackFunctionInput::SetScratch()
 {
+	SetScratchOwnedBy(nullptr);
+}
+
+bool UNiagaraStackFunctionInput::CanSetLocalScratch() const
+{
+	return GetEmitterViewModel().IsValid() && GetSystemViewModel()->GetScriptScratchPadViewModel()->CanEmitterOwnScripts(GetEmitterViewModel()->GetEmitter().Emitter);
+}
+
+void UNiagaraStackFunctionInput::SetLocalScratch()
+{
+	if (CanSetLocalScratch())
+	{
+		SetScratchOwnedBy(GetEmitterViewModel()->GetEmitter().Emitter);
+	}
+}
+
+void UNiagaraStackFunctionInput::SetScratchOwnedBy(UNiagaraEmitter* InOwningEmitter)
+{
 	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("SetScratch", "Make new scratch dynamic input")));
-	TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchScriptViewModel = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, SourceScript->GetUsage(), InputType);
+	TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchScriptViewModel = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::DynamicInput, SourceScript->GetUsage(), InputType, InOwningEmitter);
 	if (ScratchScriptViewModel.IsValid())
 	{
 		SetDynamicInput(ScratchScriptViewModel->GetOriginalScript());
@@ -3435,17 +3455,10 @@ void UNiagaraStackFunctionInput::SetValueFromClipboardFunctionInput(const UNiaga
 				UNiagaraScript* ClipboardFunctionScript = ClipboardFunctionInput.Dynamic->Script.LoadSynchronous();
 				if (ClipboardFunctionScript != nullptr)
 				{
-					UNiagaraScript* NewDynamicInputScript;
-					if (ClipboardFunctionScript->IsAsset() ||
-						GetSystemViewModel()->GetScriptScratchPadViewModel()->GetViewModelForScript(ClipboardFunctionScript).IsValid())
+					UNiagaraScript* NewDynamicInputScript = GetSystemViewModel()->GetScriptScratchPadViewModel()->GetOrCreateScriptForPaste(ClipboardFunctionScript, GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr);
+					if (NewDynamicInputScript == nullptr)
 					{
-						// If the clipboard script is an asset, or it's in the scratch pad of the current asset, it can be used directly.
-						NewDynamicInputScript = ClipboardFunctionScript;
-					}
-					else
-					{
-						// Otherwise it's a scratch pad script from another asset so we need to add a duplicate scratch pad script to this asset.
-						NewDynamicInputScript = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScriptAsDuplicate(ClipboardFunctionScript)->GetOriginalScript();
+						break;
 					}
 					SetDynamicInput(NewDynamicInputScript, ClipboardFunctionInput.Dynamic->FunctionName, ClipboardFunctionInput.Dynamic->ScriptVersion);
 

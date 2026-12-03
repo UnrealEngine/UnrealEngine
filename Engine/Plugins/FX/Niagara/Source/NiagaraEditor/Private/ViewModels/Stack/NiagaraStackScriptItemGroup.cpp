@@ -47,6 +47,16 @@
 
 #define LOCTEXT_NAMESPACE "UNiagaraStackScriptItemGroup"
 
+namespace UE::Niagara::StackScriptItemGroupPrivate
+{
+	/** Whether the script is a scratch pad an emitter owns or inherits which the stacks of the given emitter, or the system's for null, can not call. */
+	bool IsScratchPadOutOfScope(FNiagaraSystemViewModel& SystemViewModel, const UNiagaraScript* Script, const UNiagaraEmitter* StackEmitter)
+	{
+		UNiagaraScratchPadViewModel* ScratchPadViewModel = SystemViewModel.GetScriptScratchPadViewModel();
+		return Script != nullptr && ScratchPadViewModel != nullptr && ScratchPadViewModel->GetOwningEmitter(Script) != nullptr && ScratchPadViewModel->CanStackCallScript(Script, StackEmitter) == false;
+	}
+} // namespace UE::Niagara::StackScriptItemGroupPrivate
+
 using namespace UE::Niagara::Wizard;
 
 const FName INiagaraStackItemGroupAddAction::FavoriteActionsProfile = FName("StackGroupAdd");
@@ -57,6 +67,7 @@ public:
 	enum class ESpecificActionType
 	{
 		NewScratchModule,
+		NewLocalScratchModule,
 		NewSetSpecificParameters,
 		ModuleWizard,
 		Undefined
@@ -192,11 +203,8 @@ public:
 		return MakeShareable(new FScriptGroupAddAction(CreationArguments));
 	}
 
-	static TSharedRef<FScriptGroupAddAction> CreateNewScratchModuleAction()
+	static TSharedRef<FScriptGroupAddAction> CreateNewScratchModuleAction(const FText& DisplayName, const FText& Description, ESpecificActionType ActionType)
 	{
-		FText DisplayName = LOCTEXT("NewScratchModuleName", "New Scratch Pad Module");
-		FText Description = LOCTEXT("NewScratchModuleDescription", "Description: Create a new scratch pad module.");
-		
 		FNiagaraFavoritesActionData FavoritesActionData;
 		FavoritesActionData.ActionIdentifier.Names.Add(FName(DisplayName.ToString()));
 		FavoritesActionData.bFavoriteByDefault = true;
@@ -205,7 +213,7 @@ public:
 		CreationArguments.DisplayName = DisplayName;
 		CreationArguments.Description = Description;
 		CreationArguments.bIsInLibrary = true;
-		CreationArguments.SpecificActionType = ESpecificActionType::NewScratchModule;
+		CreationArguments.SpecificActionType = ActionType;
 		CreationArguments.FavoritesActionData = FavoritesActionData;
 		return MakeShareable(new FScriptGroupAddAction(CreationArguments));
 	}
@@ -312,6 +320,12 @@ public:
 		return SpecificActionType.IsSet() && SpecificActionType.GetValue() == ESpecificActionType::NewScratchModule;
 	}
 
+	/** A new scratch pad module owned by the stack's emitter rather than by the system. */
+	bool IsNewLocalScratchModuleAction() const
+	{
+		return SpecificActionType.IsSet() && SpecificActionType.GetValue() == ESpecificActionType::NewLocalScratchModule;
+	}
+
 	bool IsNewSetSpecificParametersModuleAction() const
 	{
 		return SpecificActionType.IsSet() && SpecificActionType.GetValue() == ESpecificActionType::NewSetSpecificParameters;
@@ -405,10 +419,12 @@ public:
 		}
 
 		// Generate actions for scratch pad modules
-		for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel : SystemViewModel.Pin()->GetScriptScratchPadViewModel()->GetScriptViewModels())
+		UNiagaraScratchPadViewModel* ScratchPadViewModel = SystemViewModel.Pin()->GetScriptScratchPadViewModel();
+		const UNiagaraEmitter* StackEmitter = EmitterViewModel.IsValid() ? EmitterViewModel.Pin()->GetEmitter().Emitter : nullptr;
+		for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel : ScratchPadViewModel->GetScriptViewModels())
 		{
 			UNiagaraScript* ScratchPadScript = ScratchPadScriptViewModel->GetOriginalScript();
-			if (ScratchPadScript->Usage == ENiagaraScriptUsage::Module)
+			if (ScratchPadScript->Usage == ENiagaraScriptUsage::Module && ScratchPadViewModel->CanStackCallScript(ScratchPadScript, StackEmitter))
 			{
 				TArray<ENiagaraScriptUsage> SupportedUsages = ScratchPadScript->GetLatestScriptData()->GetSupportedUsageContexts();
 				if (SupportedUsages.Contains(TargetUsage))
@@ -418,7 +434,17 @@ public:
 			}
 		}
 
-		OutAddActions.Add(FScriptGroupAddAction::CreateNewScratchModuleAction());
+		OutAddActions.Add(FScriptGroupAddAction::CreateNewScratchModuleAction(
+			LOCTEXT("NewScratchModuleName", "New Scratch Pad Module"),
+			LOCTEXT("NewScratchModuleDescription", "Description: Create a new scratch pad module."),
+			FScriptGroupAddAction::ESpecificActionType::NewScratchModule));
+		if (ScratchPadViewModel->CanEmitterOwnScripts(StackEmitter))
+		{
+			OutAddActions.Add(FScriptGroupAddAction::CreateNewScratchModuleAction(
+				LOCTEXT("NewLocalScratchModuleName", "New Emitter Local Scratch Pad Module"),
+				LOCTEXT("NewLocalScratchModuleDescription", "Description: Create a new scratch pad module owned by this emitter, which only its stacks can use and which is copied along with it."),
+				FScriptGroupAddAction::ESpecificActionType::NewLocalScratchModule));
+		}
 		OutAddActions.Add(FScriptGroupAddAction::CreateNewSetSpecificModuleAction());
 
 		// Generate wizard actions
@@ -500,9 +526,10 @@ public:
 			FSlateApplication::Get().AddModalWindow(AddModuleWindow, ParentWindow);
 			return;
 		}
-		else if (ScriptGroupAddAction->IsNewScratchModuleAction())
+		else if (ScriptGroupAddAction->IsNewScratchModuleAction() || ScriptGroupAddAction->IsNewLocalScratchModuleAction())
 		{
-			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel = SystemViewModel.Pin()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::Module, OutputNode->GetUsage(), FNiagaraTypeDefinition());
+			UNiagaraEmitter* OwningEmitter = ScriptGroupAddAction->IsNewLocalScratchModuleAction() && EmitterViewModel.IsValid() ? EmitterViewModel.Pin()->GetEmitter().Emitter.Get() : nullptr;
+			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel = SystemViewModel.Pin()->GetScriptScratchPadViewModel()->CreateNewScript(ENiagaraScriptUsage::Module, OutputNode->GetUsage(), FNiagaraTypeDefinition(), OwningEmitter);
 			if (ScratchPadScriptViewModel.IsValid())
 			{
 				NewModuleNode = AddModule(ScratchPadScriptViewModel->GetOriginalScript(), TargetIndex, false);
@@ -1112,6 +1139,29 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackScriptItemGroup
 	{
 		return FDropRequestResponse(TOptional<EItemDropZone>(), LOCTEXT("CantMoveModuleError", "This inherited module can't be moved."));
 	}
+	if (SourceModuleItem->GetEmitterViewModel() != GetEmitterViewModel())
+	{
+		// The drop carries the module's dynamic inputs along with it, so those are checked too.
+		TArray<FNiagaraStackGraphUtilities::FStackNodeGroup> SourceGroups;
+		FNiagaraStackGraphUtilities::GetStackNodeGroups(SourceModuleItem->GetModuleNode(), SourceGroups);
+		const FNiagaraStackGraphUtilities::FStackNodeGroup* SourceGroup = SourceGroups.FindByPredicate([SourceModuleItem](const FNiagaraStackGraphUtilities::FStackNodeGroup& Candidate) { return Candidate.EndNode == &SourceModuleItem->GetModuleNode(); });
+		TArray<UNiagaraNode*> SourceNodes;
+		if (SourceGroup != nullptr)
+		{
+			SourceGroup->GetAllNodesInGroup(SourceNodes);
+		}
+		SourceNodes.AddUnique(&SourceModuleItem->GetModuleNode());
+		const UNiagaraEmitter* TargetEmitter = GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter.Get() : nullptr;
+		const bool bUsesScratchPadOutOfScope = SourceNodes.ContainsByPredicate([this, TargetEmitter](const UNiagaraNode* SourceNode)
+		{
+			const UNiagaraNodeFunctionCall* SourceCall = Cast<UNiagaraNodeFunctionCall>(SourceNode);
+			return SourceCall != nullptr && UE::Niagara::StackScriptItemGroupPrivate::IsScratchPadOutOfScope(GetSystemViewModel().Get(), SourceCall->FunctionScript, TargetEmitter);
+		});
+		if (bUsesScratchPadOutOfScope)
+		{
+			return FDropRequestResponse(TOptional<EItemDropZone>(), LOCTEXT("CantMoveEmitterScratchModule", "This module uses a scratch pad of another emitter, which only that emitter's stacks can use.\nCopy and paste it to give this emitter its own copy."));
+		}
+	}
 
 	if ( FVersionedNiagaraScriptData* ScriptData = SourceModuleItem->GetModuleNode().GetScriptData() )
 	{
@@ -1259,6 +1309,10 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackScriptItemGroup
 		if (ScriptscriptUsage != ENiagaraScriptUsage::Module)
 		{
 			return FDropRequestResponse(TOptional<EItemDropZone>(), FText::Format(LOCTEXT("CantDropNonModuleAssetFormat", "Can not drop asset {0} here because it is not a module script."), DragDropOp->FriendlyName));
+		}
+		if (UE::Niagara::StackScriptItemGroupPrivate::IsScratchPadOutOfScope(GetSystemViewModel().Get(), Script, GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter.Get() : nullptr))
+		{
+			return FDropRequestResponse(TOptional<EItemDropZone>(), FText::Format(LOCTEXT("CantDropEmitterScratchFormat", "Can not drop {0} here because it is a scratch pad of another emitter,\nwhich only that emitter's stacks can use."), DragDropOp->FriendlyName));
 		}
 
 		int32 BitfieldValue = Script->GetScriptData(DragDropOp->Version)->ModuleUsageBitmask;;
@@ -1656,17 +1710,10 @@ void UNiagaraStackScriptItemGroup::PasteModules(const UNiagaraClipboardContent* 
 				UNiagaraScript* ClipboardFunctionScript = ClipboardFunction->Script.LoadSynchronous();
 				if (ClipboardFunctionScript != nullptr && ClipboardFunctionScript->GetLatestScriptData()->GetSupportedUsageContexts().Contains(OutputNode->GetUsage()))
 				{
-					UNiagaraScript* NewFunctionScript;
-					if (ClipboardFunctionScript->IsAsset() ||
-						GetSystemViewModel()->GetScriptScratchPadViewModel()->GetViewModelForScript(ClipboardFunctionScript).IsValid())
+					UNiagaraScript* NewFunctionScript = GetSystemViewModel()->GetScriptScratchPadViewModel()->GetOrCreateScriptForPaste(ClipboardFunctionScript, GetEmitterViewModel().IsValid() ? GetEmitterViewModel()->GetEmitter().Emitter : nullptr);
+					if (NewFunctionScript == nullptr)
 					{
-						// If the clipboard script is an asset, or it's in the scratch pad of the current asset, it can be used directly.
-						NewFunctionScript = ClipboardFunctionScript;
-					}
-					else
-					{
-						// Otherwise it's a scratch pad script from another asset so we need to add a duplicate scratch pad script to this asset.
-						NewFunctionScript = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScriptAsDuplicate(ClipboardFunctionScript)->GetOriginalScript();
+						break;
 					}
 
 					FNiagaraStackGraphUtilities::FAddScriptModuleToStackArgs AddScriptModuleToStackArgs(NewFunctionScript, *OutputNode);

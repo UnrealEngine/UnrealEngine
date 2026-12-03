@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
+class FText;
+class UNiagaraEmitter;
 class UNiagaraScratchPadViewModel;
 class FUICommandList;
 class FMenuBuilder;
@@ -22,6 +25,9 @@ public:
 
 private:
 	void SetupCommands();
+
+	/** False for a script inherited from a parent emitter, which is read only here. */
+	bool CanEditSelectedScript() const;
 
 	void RenameSelectedScript() const;
 
@@ -68,6 +74,13 @@ private:
 	bool CanCreateAssetFromSelectedScript() const;
 
 	void CreateAssetFromSelectedScript() const;
+
+	/** The target is the system when the pointer was never set, else the emitter. */
+	bool CanMoveSelectedScript(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const;
+
+	FText GetMoveSelectedScriptToolTip(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const;
+
+	void MoveSelectedScript(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const;
 
 private:
 	TSharedRef<FUICommandList> Commands;

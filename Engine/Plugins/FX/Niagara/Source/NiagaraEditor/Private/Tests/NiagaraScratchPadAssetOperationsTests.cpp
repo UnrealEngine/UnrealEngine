@@ -5,12 +5,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraScratchPadContainer.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
+#include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
@@ -274,6 +279,191 @@ void FNiagaraScratchPadAssetOperationsSpec::Define()
 		TestTrue(TEXT("Undo puts the dynamic input back on the input"), Graph->Nodes.Contains(DynamicNode) && FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*HostNode, AliasedInput) != nullptr);
 		TestTrue(TEXT("Undo the module delete"), Transactions->Undo());
 		TestTrue(TEXT("Undo puts the module back"), Graph->Nodes.Contains(Caller) && System->ScratchPadScripts.Contains(ScratchPad));
+		Model->Cleanup();
+	});
+
+	It("Moving a scratch pad to the emitter calling it and back keeps the calls, in one transaction each that undo and redo replay", [this]()
+	{
+		const FNiagaraEmitterHandle* Handle = System->GetEmitterHandles().FindByPredicate([this](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterId; });
+		UNiagaraScratchPadContainer* EmitterScratchPads = Handle != nullptr && Handle->GetEmitterData() != nullptr ? Handle->GetEmitterData()->ScratchPads.Get() : nullptr;
+		if (!TestNotNull(TEXT("The scratch pad is called"), Caller) || !TestNotNull(TEXT("The emitter has a scratch pad list"), EmitterScratchPads))
+		{
+			return;
+		}
+		const FName Name = ScratchPad->GetFName();
+		FText Reason;
+		TestTrue(TEXT("A scratch pad only the emitter calls can become the emitter's"), CanMoveScratchPad(*System, *ScratchPad, EmitterId, Reason));
+		TestFalse(TEXT("It is already the system's"), CanMoveScratchPad(*System, *ScratchPad, FGuid(), Reason));
+
+		MoveScratchPad(*System, *ScratchPad, EmitterId);
+		TestTrue(TEXT("The emitter lists and owns it"), EmitterScratchPads->Scripts.Contains(ScratchPad) && ScratchPad->GetOuter() == EmitterScratchPads);
+		TestFalse(TEXT("The system no longer lists it"), System->ScratchPadScripts.Contains(ScratchPad));
+		TestTrue(TEXT("The call still calls it, under the same name"), Caller->FunctionScript == ScratchPad && ScratchPad->GetFName() == Name);
+		UObject* Owner = nullptr;
+		FGuid OwnerEmitterId;
+		TestTrue(TEXT("It is found as the emitter's"), FindScratchPadList(*System, *ScratchPad, Owner, OwnerEmitterId) == &EmitterScratchPads->Scripts && Owner == EmitterScratchPads && OwnerEmitterId == EmitterId);
+		if (TestEqual(TEXT("One transaction"), Transactions->GetQueueLength(), 1))
+		{
+			TestEqual(TEXT("Titled as a move"), Transactions->GetUndoTitle(0).ToString(), FString(TEXT("Move scratch pad script")));
+		}
+
+		TestTrue(TEXT("Undo"), Transactions->Undo());
+		TestTrue(TEXT("Undo gives it back to the system"), System->ScratchPadScripts.Contains(ScratchPad) && ScratchPad->GetOuter() == System.Get() && !EmitterScratchPads->Scripts.Contains(ScratchPad));
+		TestTrue(TEXT("Redo"), Transactions->Redo());
+		TestTrue(TEXT("Redo gives it to the emitter"), EmitterScratchPads->Scripts.Contains(ScratchPad) && ScratchPad->GetOuter() == EmitterScratchPads);
+
+		MoveScratchPad(*System, *ScratchPad, FGuid());
+		TestTrue(TEXT("Moved back, the system lists and owns it"), System->ScratchPadScripts.Contains(ScratchPad) && ScratchPad->GetOuter() == System.Get() && !EmitterScratchPads->Scripts.Contains(ScratchPad));
+		TestTrue(TEXT("And the call still calls it"), Caller->FunctionScript == ScratchPad);
+	});
+
+	It("Refuses to move a scratch pad to an emitter while the system's own stack calls it", [this]()
+	{
+		UNiagaraNodeOutput* SystemOutput = FNiagaraEditorTestUtilities::FindTestOutputNode(*System, FGuid(), ENiagaraScriptUsage::SystemUpdateScript);
+		UNiagaraNodeFunctionCall* SystemCaller = SystemOutput != nullptr ? FNiagaraEditorTestUtilities::AddTestModule(*SystemOutput, *ScratchPad) : nullptr;
+		if (!TestNotNull(TEXT("The system stack calls the scratch pad"), SystemCaller))
+		{
+			return;
+		}
+		Transactions->Reset();
+		FText Reason;
+		TestFalse(TEXT("The emitter cannot take it"), CanMoveScratchPad(*System, *ScratchPad, EmitterId, Reason));
+		TestFalse(TEXT("Saying why"), Reason.IsEmpty());
+		MoveScratchPad(*System, *ScratchPad, EmitterId);
+		TestTrue(TEXT("It stays the system's"), System->ScratchPadScripts.Contains(ScratchPad) && ScratchPad->GetOuter() == System.Get());
+		TestEqual(TEXT("No transaction is recorded"), Transactions->GetQueueLength(), 0);
+	});
+
+	It("The scratch pad panel lists an emitter's scratch pads, which only that emitter's stacks can call", [this]()
+	{
+		const FNiagaraEmitterHandle* Handle = System->GetEmitterHandles().FindByPredicate([this](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == EmitterId; });
+		UNiagaraEmitter* Emitter = Handle != nullptr ? Handle->GetInstance().Emitter.Get() : nullptr;
+		if (!TestNotNull(TEXT("The scratch pad is called"), Caller) || !TestNotNull(TEXT("The system has the emitter"), Emitter))
+		{
+			return;
+		}
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.MessageLogGuid = FGuid::NewGuid();
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(*System, Options);
+		UNiagaraScratchPadViewModel* Panel = Model->GetScriptScratchPadViewModel();
+		const TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = Panel->GetViewModelForScript(ScratchPad);
+		if (!TestTrue(TEXT("The panel lists the system's scratch pad"), ScriptViewModel.IsValid()))
+		{
+			Model->Cleanup();
+			return;
+		}
+		TestTrue(TEXT("Which every stack can call"), Panel->GetOwningEmitter(ScratchPad) == nullptr && Panel->CanStackCallScript(ScratchPad, nullptr) && Panel->CanStackCallScript(ScratchPad, Emitter));
+		TestTrue(TEXT("The emitter is offered as an owner"), Panel->GetOwningEmitterChoices().Contains(Emitter) && Panel->CanEmitterOwnScripts(Emitter) && !Panel->CanEmitterOwnScripts(nullptr));
+
+		Panel->SetActiveScriptViewModel(ScriptViewModel.ToSharedRef());
+		Transactions->Reset();
+		Panel->MoveActiveScript(Emitter);
+		TestTrue(TEXT("Moved, the panel still lists it, with the same view model"), Panel->GetViewModelForScript(ScratchPad) == ScriptViewModel);
+		TestTrue(TEXT("As the emitter's"), Panel->GetOwningEmitter(ScratchPad) == Emitter);
+		TestTrue(TEXT("Only the emitter's stacks can call it"), Panel->CanStackCallScript(ScratchPad, Emitter) && !Panel->CanStackCallScript(ScratchPad, nullptr));
+		TestEqual(TEXT("The move is one transaction"), Transactions->GetQueueLength(), 1);
+
+		const int32 NumSystemScratchPads = System->ScratchPadScripts.Num();
+		TestTrue(TEXT("Pasted to one of the emitter's stacks, it is called as it is"), Panel->GetOrCreateScriptForPaste(ScratchPad, Emitter) == ScratchPad);
+		UNiagaraScript* SystemCopy = Panel->GetOrCreateScriptForPaste(ScratchPad, nullptr);
+		TestTrue(TEXT("Pasted to the system's stack, the system gets a copy to call"), SystemCopy != nullptr && SystemCopy != ScratchPad && System->ScratchPadScripts.Num() == NumSystemScratchPads + 1 && System->ScratchPadScripts.Contains(SystemCopy));
+
+		TSharedPtr<FNiagaraScratchPadScriptViewModel> Created = Panel->CreateNewScript(ENiagaraScriptUsage::Module, ENiagaraScriptUsage::ParticleUpdateScript, FNiagaraTypeDefinition(), Emitter);
+		TestTrue(TEXT("A scratch pad created for the emitter is the emitter's"), Created.IsValid() && Panel->GetOwningEmitter(Created->GetOriginalScript()) == Emitter);
+
+		UEdGraph* Graph = Caller->GetGraph();
+		Panel->SetActiveScriptViewModel(ScriptViewModel.ToSharedRef());
+		Panel->DeleteActiveScript();
+		TestTrue(TEXT("The panel deletes the emitter's scratch pad and the module calling it"), !Panel->GetViewModelForScript(ScratchPad).IsValid() && !Graph->Nodes.Contains(Caller));
+		Model->Cleanup();
+	});
+
+	It("Copying an emitter copies its scratch pads along with it, for the copy's stacks to call", [this]()
+	{
+		if (!TestNotNull(TEXT("The scratch pad is called"), Caller))
+		{
+			return;
+		}
+		MoveScratchPad(*System, *ScratchPad, EmitterId);
+		const FEmitterHandleCopySource CopySource{ System.Get(), EmitterId };
+		const TArray<FGuid> CopyIds = CopyEmitterHandles(MakeArrayView(&CopySource, 1), *System);
+		const FNiagaraEmitterHandle* Copy = CopyIds.Num() == 1 ? System->GetEmitterHandles().FindByPredicate([&CopyIds](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == CopyIds[0]; }) : nullptr;
+		FVersionedNiagaraEmitterData* CopyData = Copy != nullptr ? Copy->GetEmitterData() : nullptr;
+		UNiagaraScratchPadContainer* CopyScratchPads = CopyData != nullptr ? CopyData->ScratchPads.Get() : nullptr;
+		if (!TestNotNull(TEXT("The emitter is copied, with a scratch pad list"), CopyScratchPads))
+		{
+			return;
+		}
+		UNiagaraScript* CopiedScratchPad = CopyScratchPads->Scripts.Num() == 1 ? CopyScratchPads->Scripts[0].Get() : nullptr;
+		if (!TestNotNull(TEXT("The copy has one scratch pad"), CopiedScratchPad))
+		{
+			return;
+		}
+		TestTrue(TEXT("Of its own"), CopiedScratchPad != ScratchPad && CopiedScratchPad->GetOuter() == CopyScratchPads);
+		TArray<UNiagaraNodeFunctionCall*> CopyCalls;
+		if (UNiagaraScriptSource* CopyGraphSource = Cast<UNiagaraScriptSource>(CopyData->GraphSource))
+		{
+			CopyGraphSource->NodeGraph->GetNodesOfClass(CopyCalls);
+		}
+		TestTrue(TEXT("Which the copy's stack calls"), CopyCalls.ContainsByPredicate([CopiedScratchPad](const UNiagaraNodeFunctionCall* Call) { return Call->FunctionScript == CopiedScratchPad; }));
+		TestFalse(TEXT("Rather than the source emitter's"), CopyCalls.ContainsByPredicate([this](const UNiagaraNodeFunctionCall* Call) { return Call->FunctionScript == ScratchPad; }));
+		TestEqual(TEXT("The system gains no scratch pad"), System->ScratchPadScripts.Num(), 0);
+		TestTrue(TEXT("The source emitter keeps its own"), Caller->FunctionScript == ScratchPad);
+	});
+
+	It("The scratch pad panel lists the scratch pads an emitter inherits from its parent, read only", [this]()
+	{
+		UNiagaraEmitter* Parent = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
+		FVersionedNiagaraEmitterData* ParentData = Parent != nullptr ? Parent->GetLatestEmitterData() : nullptr;
+		UNiagaraScratchPadContainer* ParentScratchPads = ParentData != nullptr ? ParentData->ScratchPads.Get() : nullptr;
+		if (!TestNotNull(TEXT("The parent emitter has a scratch pad list"), ParentScratchPads))
+		{
+			return;
+		}
+		AddScratchPad(*ParentScratchPads, ParentScratchPads->Scripts, *Source, TEXT("InheritedScratchPad"), false, false);
+		const FGuid ChildId = System->AddEmitterHandle(*Parent, TEXT("Child"), Parent->GetExposedVersion().VersionGuid).GetId();
+		const FNiagaraEmitterHandle* Child = System->GetEmitterHandles().FindByPredicate([&ChildId](const FNiagaraEmitterHandle& Candidate) { return Candidate.GetId() == ChildId; });
+		FVersionedNiagaraEmitterData* ChildData = Child != nullptr ? Child->GetEmitterData() : nullptr;
+		UNiagaraScratchPadContainer* InheritedScratchPads = ChildData != nullptr ? ChildData->ParentScratchPads.Get() : nullptr;
+		UNiagaraScript* Inherited = InheritedScratchPads != nullptr && InheritedScratchPads->Scripts.Num() == 1 ? InheritedScratchPads->Scripts[0].Get() : nullptr;
+		if (!TestNotNull(TEXT("The child emitter has its copy of the parent's scratch pad"), Inherited))
+		{
+			return;
+		}
+		UNiagaraEmitter* ChildEmitter = Child->GetInstance().Emitter.Get();
+
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.MessageLogGuid = FGuid::NewGuid();
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(*System, Options);
+		UNiagaraScratchPadViewModel* Panel = Model->GetScriptScratchPadViewModel();
+		const TSharedRef<FNiagaraScratchPadScriptViewModel>* Listed = Panel->GetScriptViewModels().FindByPredicate([Inherited](const TSharedRef<FNiagaraScratchPadScriptViewModel>& Candidate) { return Candidate->GetOriginalScript() == Inherited; });
+		if (!TestNotNull(TEXT("The panel lists the inherited script"), Listed))
+		{
+			Model->Cleanup();
+			return;
+		}
+		TestTrue(TEXT("As inherited, under the child emitter"), Panel->IsInheritedScript(Inherited) && Panel->GetOwningEmitter(Inherited) == ChildEmitter);
+		TestFalse(TEXT("The system's own scratch pad is not inherited"), Panel->IsInheritedScript(ScratchPad));
+		TestFalse(TEXT("It is not found as a scratch pad of this system, so its callers stay inherited modules"), Panel->GetViewModelForScript(Inherited).IsValid());
+		TestFalse(TEXT("No stack can add it"), Panel->CanStackCallScript(Inherited, ChildEmitter) || Panel->CanStackCallScript(Inherited, nullptr));
+		TestTrue(TEXT("The child can still own scratch pads"), Panel->CanEmitterOwnScripts(ChildEmitter));
+
+		Panel->SetActiveScriptViewModel(*Listed);
+		FText Reason;
+		TestFalse(TEXT("It can not be moved"), Panel->CanMoveActiveScript(nullptr, Reason));
+		Panel->DeleteActiveScript();
+		TestTrue(TEXT("Nor deleted"), InheritedScratchPads->Scripts.Contains(Inherited) && Panel->IsInheritedScript(Inherited));
+
+		TSharedPtr<FNiagaraScratchPadScriptViewModel> Created = Panel->CreateNewScript(ENiagaraScriptUsage::Module, ENiagaraScriptUsage::ParticleUpdateScript, FNiagaraTypeDefinition(), ChildEmitter);
+		TestTrue(TEXT("A scratch pad created for the child is its own, not inherited"), Created.IsValid() && Panel->GetOwningEmitter(Created->GetOriginalScript()) == ChildEmitter && !Panel->IsInheritedScript(Created->GetOriginalScript()) && ChildData->ScratchPads->Scripts.Contains(Created->GetOriginalScript()));
 		Model->Cleanup();
 	});
 

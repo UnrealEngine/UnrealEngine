@@ -5,6 +5,7 @@
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorCommands.h"
+#include "NiagaraEmitter.h"
 
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/LogMacros.h"
@@ -69,6 +70,30 @@ void FNiagaraScratchPadCommandContext::AddMenuItems(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry(FNiagaraEditorModule::Get().Commands().CreateAssetFromSelection);
 	}
 	MenuBuilder.EndSection();
+
+	const TArray<UNiagaraEmitter*> OwningEmitterChoices = ScratchPadViewModel->GetOwningEmitterChoices();
+	if (OwningEmitterChoices.Num() > 0 && CanEditSelectedScript())
+	{
+		MenuBuilder.BeginSection("ScriptOwner", LOCTEXT("ScriptOwnerActions", "Scope"));
+		{
+			auto AddMoveEntry = [this, &MenuBuilder](const FText& Label, TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak)
+			{
+				MenuBuilder.AddMenuEntry(
+					Label,
+					TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &FNiagaraScratchPadCommandContext::GetMoveSelectedScriptToolTip, TargetEmitterWeak)),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FNiagaraScratchPadCommandContext::MoveSelectedScript, TargetEmitterWeak),
+						FCanExecuteAction::CreateSP(this, &FNiagaraScratchPadCommandContext::CanMoveSelectedScript, TargetEmitterWeak)));
+			};
+			AddMoveEntry(LOCTEXT("MoveToSystemLabel", "Move to System"), TWeakObjectPtr<UNiagaraEmitter>());
+			for (UNiagaraEmitter* OwningEmitterChoice : OwningEmitterChoices)
+			{
+				AddMoveEntry(FText::Format(LOCTEXT("MoveToEmitterLabel", "Move to Emitter {0}"), ScratchPadViewModel->GetOwnerDisplayName(OwningEmitterChoice)), OwningEmitterChoice);
+			}
+		}
+		MenuBuilder.EndSection();
+	}
 }
 
 void FNiagaraScratchPadCommandContext::SetupCommands()
@@ -107,9 +132,15 @@ void FNiagaraScratchPadCommandContext::RenameSelectedScript() const
 	ScratchPadViewModel->GetActiveScriptViewModel()->SetIsPendingRename(true);
 }
 
+bool FNiagaraScratchPadCommandContext::CanEditSelectedScript() const
+{
+	const TSharedPtr<FNiagaraScratchPadScriptViewModel> ActiveScriptViewModel = ScratchPadViewModel->GetActiveScriptViewModel();
+	return ActiveScriptViewModel.IsValid() && ScratchPadViewModel->IsInheritedScript(ActiveScriptViewModel->GetOriginalScript()) == false;
+}
+
 bool FNiagaraScratchPadCommandContext::CanRenameSelectedScript() const
 {
-	return ScratchPadViewModel->GetActiveScriptViewModel().IsValid();
+	return CanEditSelectedScript();
 }
 
 FText FNiagaraScratchPadCommandContext::GetCanRenameSelectedScriptToolTip() const
@@ -119,7 +150,7 @@ FText FNiagaraScratchPadCommandContext::GetCanRenameSelectedScriptToolTip() cons
 
 bool FNiagaraScratchPadCommandContext::CanCutSelectedScripts() const
 {
-	return ScratchPadViewModel->GetActiveScriptViewModel().IsValid();
+	return CanEditSelectedScript();
 }
 
 FText FNiagaraScratchPadCommandContext::GetCanCutSelectedScriptsToolTip() const
@@ -169,7 +200,7 @@ void FNiagaraScratchPadCommandContext::PasteSelectedScripts() const
 
 bool FNiagaraScratchPadCommandContext::CanDeleteSelectedScripts() const
 {
-	return ScratchPadViewModel->GetActiveScriptViewModel().IsValid();
+	return CanEditSelectedScript();
 }
 
 FText FNiagaraScratchPadCommandContext::GetCanDeleteSelectedScriptsToolTip() const
@@ -184,7 +215,7 @@ void FNiagaraScratchPadCommandContext::DeleteSelectedScripts() const
 
 bool FNiagaraScratchPadCommandContext::CanApplyChangesToSelectedScripts() const
 {
-	return ScratchPadViewModel->GetActiveScriptViewModel().IsValid() && ScratchPadViewModel->GetActiveScriptViewModel()->HasUnappliedChanges();
+	return CanEditSelectedScript() && ScratchPadViewModel->GetActiveScriptViewModel()->HasUnappliedChanges();
 }
 
 void FNiagaraScratchPadCommandContext::ApplyChangesToSelectedScripts() const
@@ -226,6 +257,32 @@ bool FNiagaraScratchPadCommandContext::CanCreateAssetFromSelectedScript() const
 void FNiagaraScratchPadCommandContext::CreateAssetFromSelectedScript() const
 {
 	ScratchPadViewModel->CreateAssetFromActiveScript();
+}
+
+bool FNiagaraScratchPadCommandContext::CanMoveSelectedScript(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const
+{
+	FText Reason;
+	return (TargetEmitterWeak.IsExplicitlyNull() || TargetEmitterWeak.IsValid()) && ScratchPadViewModel->CanMoveActiveScript(TargetEmitterWeak.Get(), Reason);
+}
+
+FText FNiagaraScratchPadCommandContext::GetMoveSelectedScriptToolTip(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const
+{
+	FText Reason;
+	if ((TargetEmitterWeak.IsExplicitlyNull() || TargetEmitterWeak.IsValid()) && ScratchPadViewModel->CanMoveActiveScript(TargetEmitterWeak.Get(), Reason) == false && Reason.IsEmpty() == false)
+	{
+		return Reason;
+	}
+	return TargetEmitterWeak.IsExplicitlyNull()
+		? LOCTEXT("MoveToSystemToolTip", "Make this a scratch pad of the system, which the system's stacks and every emitter's can call.")
+		: LOCTEXT("MoveToEmitterToolTip", "Make this a scratch pad of the emitter, which only that emitter's stacks can call and which is copied along with the emitter.");
+}
+
+void FNiagaraScratchPadCommandContext::MoveSelectedScript(TWeakObjectPtr<UNiagaraEmitter> TargetEmitterWeak) const
+{
+	if (CanMoveSelectedScript(TargetEmitterWeak))
+	{
+		ScratchPadViewModel->MoveActiveScript(TargetEmitterWeak.Get());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

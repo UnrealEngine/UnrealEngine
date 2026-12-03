@@ -1663,6 +1663,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 	if (bIsDataInterfaceOrObject == false)
 	{
 		// Leaving the internal usage of bIsDataInterfaceObject that the tooltip and disabling will work properly when they're moved out of a graph action menu.
+		const bool bCanBeLocal = FunctionInput->CanSetLocalScratch();
 		const FText DisplayName = LOCTEXT("ScratchLabel", "New Scratch Dynamic Input");
 		const FText Tooltip = bIsDataInterfaceOrObject
 			? LOCTEXT("NoScratchForObjects", "Dynamic inputs can not be used to set object or data interface parameters.")
@@ -1675,6 +1676,18 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		CreateScratchAction->SourceData = NiagaraSourceData;
 
 		OutAllActions.Add(CreateScratchAction);
+
+		if (bCanBeLocal)
+		{
+			TSharedPtr<FNiagaraMenuAction_Generic> CreateLocalScratchAction(new FNiagaraMenuAction_Generic(
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::SetLocalScratch),
+				LOCTEXT("LocalScratchLabel", "New Emitter Local Scratch Dynamic Input"), {}, {},
+				LOCTEXT("LocalScratchToolTip", "Create a new dynamic input in the scratch pad owned by this emitter, which only its stacks can use and which is copied along with it."), FText()));
+
+			CreateLocalScratchAction->SourceData = NiagaraSourceData;
+
+			OutAllActions.Add(CreateLocalScratchAction);
+		}
 	}
 
 	TArray<ENiagaraScriptUsage> ScriptUsagesForSharedParameters;

@@ -1279,7 +1279,7 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
 			Update->GetAddUtilities()->GenerateAddActions(Actions);
 			const TSharedRef<INiagaraStackItemGroupAddAction>* Action = Actions.FindByPredicate([](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDisplayName().ToString() == TEXT("New Scratch Pad Module"); });
-			if (!TestNotNull(TEXT("The menu offers a new scratch pad module"), Action))
+			if (!TestNotNull(TEXT("The menu offers a new scratch pad module of the system"), Action))
 			{
 				return;
 			}
@@ -1311,6 +1311,27 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestTrue(TEXT("Undo removes both the call and the scratch pad"), UpdateModules().Num() == NumModules && System->ScratchPadScripts.Num() == NumScratchPads);
 			TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 			TestTrue(TEXT("Redo brings both back"), UpdateModules().Num() == NumModules + 1 && System->ScratchPadScripts.Num() == NumScratchPads + 1);
+
+			// Undo and redo rebuilt the stack, so the group is looked up again.
+			Groups.Reset();
+			Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Groups, true);
+			UpdateGroup = Groups.FindByPredicate([](const UNiagaraStackScriptItemGroup* Group) { return Group->GetScriptUsage() == ENiagaraScriptUsage::ParticleUpdateScript; });
+			if (UpdateGroup == nullptr || (*UpdateGroup)->GetAddUtilities() == nullptr)
+			{
+				AddError(TEXT("The open editor still shows the particle update stack with its add menu"));
+				return;
+			}
+			Update = *UpdateGroup;
+			Actions.Reset();
+			Update->GetAddUtilities()->GenerateAddActions(Actions);
+			const TSharedRef<INiagaraStackItemGroupAddAction>* LocalAction = Actions.FindByPredicate([](const TSharedRef<INiagaraStackItemGroupAddAction>& Candidate) { return Candidate->GetDisplayName().ToString() == TEXT("New Emitter Local Scratch Pad Module"); });
+			if (!TestNotNull(TEXT("An emitter's stack also offers a new scratch pad module of the emitter's own"), LocalAction))
+			{
+				return;
+			}
+			Update->GetAddUtilities()->ExecuteAddAction(*LocalAction, INDEX_NONE);
+			const UNiagaraScript* LocalScratchPad = UpdateModules().Num() == NumModules + 2 ? ToRawPtr(UpdateModules().Last()->FunctionScript) : nullptr;
+			TestTrue(TEXT("Which the emitter owns rather than the system"), LocalScratchPad != nullptr && LocalScratchPad->GetTypedOuter<UNiagaraEmitter>() != nullptr && System->ScratchPadScripts.Num() == NumScratchPads + 1);
 		});
 
 		for (bool bShouldTransact : {true, false})

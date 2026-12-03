@@ -24,6 +24,7 @@
 #include "Layout/WidgetPath.h"
 #include "EditorFontGlyphs.h"
 #include "NiagaraConstants.h"
+#include "NiagaraEmitter.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "ScopedTransaction.h"
 
@@ -61,9 +62,20 @@ class SNiagaraScratchPadScriptRow : public SCompoundWidget
 			.AutoWidth()
 			.Padding(3, 0, 0, 0)
 			[
+				SNew(STextBlock)
+				.Text(this, &SNiagaraScratchPadScriptRow::GetScopeText)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.ToolTipText(LOCTEXT("ScratchScopeTooltip", "The emitter this script belongs to. Only that emitter's stacks can use it, and it is copied along with the emitter."))
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
 				SAssignNew(NameEditableText, SInlineEditableTextBlock)
 				.Text(this, &SNiagaraScratchPadScriptRow::GetNameText)
-				.ToolTipText_Static(&SNiagaraScratchPadScriptRow::GetTooltipTextForSelection, ScriptViewModel.ToSharedRef())
+				.ToolTipText(this, &SNiagaraScratchPadScriptRow::GetNameToolTipText)
+				.IsReadOnly(this, &SNiagaraScratchPadScriptRow::GetIsInherited)
+				.ColorAndOpacity(this, &SNiagaraScratchPadScriptRow::GetNameColor)
 				.IsSelected(this, &SNiagaraScratchPadScriptRow::GetIsSelected)
 				.OnVerifyTextChanged(this, &SNiagaraScratchPadScriptRow::VerifyNameTextChange)
 				.OnTextCommitted(this, &SNiagaraScratchPadScriptRow::OnNameTextCommitted)
@@ -131,6 +143,37 @@ private:
 	FText GetNameText() const
 	{
 		return ScriptViewModel->GetDisplayName();
+	}
+
+	FText GetScopeText() const
+	{
+		const FText OwnerName = ScratchPadViewModel->GetOwnerDisplayName(ScratchPadViewModel->GetOwningEmitter(ScriptViewModel->GetOriginalScript()));
+		if (OwnerName.IsEmpty() == false)
+		{
+			return FText::Format(LOCTEXT("ScratchEmitterScopeFormat", "{0}."), OwnerName);
+		}
+		if (GetIsInherited())
+		{
+			return LOCTEXT("ScratchParentScope", "Parent.");
+		}
+		return FText::GetEmpty();
+	}
+
+	bool GetIsInherited() const
+	{
+		return ScratchPadViewModel->IsInheritedScript(ScriptViewModel->GetOriginalScript());
+	}
+
+	FSlateColor GetNameColor() const
+	{
+		return GetIsInherited() ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
+	}
+
+	FText GetNameToolTipText() const
+	{
+		return GetIsInherited()
+			? FText::Format(LOCTEXT("ScratchInheritedTooltip", "Script: {0}\r\nInherited from the parent emitter, where it is edited.\r\n\r\nDouble click to open the parent emitter."), ScriptViewModel->GetDisplayName())
+			: GetTooltipTextForSelection(ScriptViewModel.ToSharedRef());
 	}
 
 	bool GetIsSelected() const
@@ -261,7 +304,16 @@ private:
 	{
 		if (ScriptSelector.IsValid())
 		{
+			// Listing the items again drops the selection, which would reset the active script though it is still listed, as after an emitter rename.
+			const TSharedPtr<FNiagaraScratchPadScriptViewModel> ActiveScriptViewModel = ViewModel->GetActiveScriptViewModel();
+			TGuardValue<bool> UpdateGuard(bIsUpdatingSelection, true);
 			ScriptSelector->RefreshItemsAndDefaultCategories(ViewModel->GetScriptViewModels(), ViewModel->GetAvailableUsages());
+			if (ActiveScriptViewModel.IsValid() && ViewModel->GetScriptViewModels().Contains(ActiveScriptViewModel.ToSharedRef()))
+			{
+				TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> SelectedItems;
+				SelectedItems.Add(ActiveScriptViewModel.ToSharedRef());
+				ScriptSelector->SetSelectedItems(SelectedItems);
+			}
 		}
 	}
 
@@ -308,7 +360,9 @@ private:
 
 	bool OnCompareItemsForSorting(const TSharedRef<FNiagaraScratchPadScriptViewModel>& ItemA, const TSharedRef<FNiagaraScratchPadScriptViewModel>& ItemB) const
 	{
-		return ItemA->GetDisplayName().CompareTo(ItemB->GetDisplayName()) < 0;
+		// The system's scripts first, then each emitter's together.
+		const int32 OwnerOrder = ViewModel->GetOwnerDisplayName(ViewModel->GetOwningEmitter(ItemA->GetOriginalScript())).CompareTo(ViewModel->GetOwnerDisplayName(ViewModel->GetOwningEmitter(ItemB->GetOriginalScript())));
+		return OwnerOrder != 0 ? OwnerOrder < 0 : ItemA->GetDisplayName().CompareTo(ItemB->GetDisplayName()) < 0;
 	}
 
 	bool OnDoesItemMatchFilterText(const FText& FilterText, const TSharedRef<FNiagaraScratchPadScriptViewModel>& Item)
@@ -376,7 +430,7 @@ private:
 		if (DraggedItems.Num() == 1)
 		{
 			TSharedPtr< FNiagaraScratchPadScriptViewModel> ScriptViewModel = DraggedItems[0];
-			if (ScriptViewModel.IsValid())
+			if (ScriptViewModel.IsValid() && ViewModel->IsInheritedScript(ScriptViewModel->GetOriginalScript()) == false)
 			{
 				TSharedRef<FNiagaraScriptDragOperation> DragDropOp = MakeShared<FNiagaraScriptDragOperation>(ScriptViewModel->GetOriginalScript(), ScriptViewModel->GetOriginalScript()->VersionToOpenInEditor, ScriptViewModel->GetDisplayName());
 				DragDropOp->CurrentHoverText = ScriptViewModel->GetDisplayName();
@@ -409,14 +463,47 @@ private:
 
 	FReply ScriptSelectorAddButtonClicked(ENiagaraScriptUsage Usage)
 	{
+		const TArray<UNiagaraEmitter*> OwningEmitterChoices = ViewModel->GetOwningEmitterChoices();
+		if (OwningEmitterChoices.Num() == 0)
+		{
+			CreateScript(Usage, TWeakObjectPtr<UNiagaraEmitter>());
+			return FReply::Handled();
+		}
+
+		FMenuBuilder MenuBuilder(true, nullptr);
+		MenuBuilder.BeginSection("NewScriptScope", LOCTEXT("NewScriptScope", "New Script"));
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("NewSystemScript", "System"),
+			LOCTEXT("NewSystemScriptToolTip", "Create a script which every stack of the system can use."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SNiagaraScratchPadScriptSelector::CreateScript, Usage, TWeakObjectPtr<UNiagaraEmitter>())));
+		for (UNiagaraEmitter* OwningEmitterChoice : OwningEmitterChoices)
+		{
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LOCTEXT("NewEmitterScriptFormat", "Emitter Local: {0}"), ViewModel->GetOwnerDisplayName(OwningEmitterChoice)),
+				LOCTEXT("NewEmitterScriptToolTip", "Create a script owned by this emitter, which only its stacks can use and which is copied along with it."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(this, &SNiagaraScratchPadScriptSelector::CreateScript, Usage, TWeakObjectPtr<UNiagaraEmitter>(OwningEmitterChoice))));
+		}
+		MenuBuilder.EndSection();
+		FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MenuBuilder.MakeWidget(), FSlateApplication::Get().GetCursorPos(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		return FReply::Handled();
+	}
+
+	/** The new script is the system's when the pointer was never set, else the emitter's. */
+	void CreateScript(ENiagaraScriptUsage Usage, TWeakObjectPtr<UNiagaraEmitter> WeakOwningEmitter)
+	{
+		if (WeakOwningEmitter.IsExplicitlyNull() == false && WeakOwningEmitter.IsValid() == false)
+		{
+			return;
+		}
 		FScopedTransaction ScopedTransaction(LOCTEXT("MakeScratchpad", "Make new scratchpad"));
-		TSharedPtr<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = ViewModel->CreateNewScript(Usage, ENiagaraScriptUsage::ParticleUpdateScript, FNiagaraTypeDefinition());
+		TSharedPtr<FNiagaraScratchPadScriptViewModel> NewScriptViewModel = ViewModel->CreateNewScript(Usage, ENiagaraScriptUsage::ParticleUpdateScript, FNiagaraTypeDefinition(), WeakOwningEmitter.Get());
 		if (NewScriptViewModel.IsValid())
 		{
 			ViewModel->SetActiveScriptViewModel(NewScriptViewModel.ToSharedRef());
 			NewScriptViewModel->SetIsPendingRename(true);
 		}
-		return FReply::Handled();
 	}
 
 	bool GetItemIsSelected(TWeakPtr<FNiagaraScratchPadScriptViewModel> ItemWeak) const
@@ -786,7 +873,7 @@ void SNiagaraScratchPadScriptManager::ObjectSelectionChanged()
 			TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel = ViewModel->GetViewModelForEditScript(SelectedScript);
 			if (ScratchPadScriptViewModel.IsValid())
 			{
-				ObjectSelectionSubHeaderText = ScratchPadScriptViewModel->GetDisplayName();
+				ObjectSelectionSubHeaderText = ViewModel->GetScopedDisplayName(*ScratchPadScriptViewModel);
 			}
 			else
 			{

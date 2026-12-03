@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Guid.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
@@ -48,6 +49,25 @@ namespace UE::Niagara::AssetOperations
 	 * inputs it is the dynamic input of are reset, any other call is left calling nothing, and System recompiles. Broadcasts OnScratchPadListChanged.
 	 */
 	void RemoveScratchPadAndCallers(UNiagaraSystem& System, UObject& Owner, TArray<TObjectPtr<UNiagaraScript>>& Scripts, UNiagaraScript& Script, bool bShouldTransact = true);
+
+	/**
+	 * The list holding Script, a scratch pad of System or of one of its emitters, and the object that owns it; null when neither lists it.
+	 * OutEmitterHandleId is the emitter's handle, invalid for a scratch pad of System itself. An emitter without a parent also owns the scratch
+	 * pads a former parent left it.
+	 */
+	TArray<TObjectPtr<UNiagaraScript>>* FindScratchPadList(UNiagaraSystem& System, const UNiagaraScript& Script, UObject*& OutOwner, FGuid& OutEmitterHandleId);
+
+	/**
+	 * Whether Script can become a scratch pad of the emitter, or of System for an invalid handle id, and if not, why. Only the stacks of an
+	 * emitter and its other scratch pads can call a scratch pad of that emitter, so every call to Script has to be in one of those.
+	 */
+	bool CanMoveScratchPad(UNiagaraSystem& System, const UNiagaraScript& Script, FGuid TargetEmitterHandleId, FText& OutReason);
+
+	/**
+	 * Moves Script to the scratch pads of the emitter, or of System for an invalid handle id. The calls to it are kept; it takes a unique name
+	 * where the target already has its name. Does nothing when CanMoveScratchPad refuses. Broadcasts OnScratchPadListChanged for both owners.
+	 */
+	void MoveScratchPad(UNiagaraSystem& System, UNiagaraScript& Script, FGuid TargetEmitterHandleId, bool bShouldTransact = true);
 
 	/** Updates every function call to Script for a changed signature and has their graphs recompile, as applying a scratch pad does. */
 	void RefreshScriptCallers(UNiagaraScript& Script, const TCHAR* Reason, bool bShouldTransact = true);

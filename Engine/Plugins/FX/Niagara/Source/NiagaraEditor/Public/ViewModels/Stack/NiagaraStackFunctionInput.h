@@ -228,6 +228,12 @@ public:
 	/** Create a new scratch pad dynamic inputs and set this input to use it. */
 	NIAGARAEDITOR_API void SetScratch();
 
+	/** Whether this input is in a stack of an emitter which can own scratch pads. */
+	NIAGARAEDITOR_API bool CanSetLocalScratch() const;
+
+	/** Create a new scratch pad dynamic input owned by this input's emitter, which only its stacks can use, and set this input to use it. */
+	NIAGARAEDITOR_API void SetLocalScratch();
+
 	/** Returns shared read-only access to the current allocation, whose contents may change during refresh.
 	 * Reacquire after refresh to observe replacement allocations; copy to FInstancedStruct before editing. */
 	NIAGARAEDITOR_API FConstSharedStruct GetLocalValueStruct() const;
@@ -506,6 +512,8 @@ private:
 
 	/** Appends this input's owner / module / input path to a transaction title so the undo history identifies the edited input. */
 	FText MakeTransactionText(const FText& InAction) const;
+
+	void SetScratchOwnedBy(UNiagaraEmitter* InOwningEmitter);
 
 private:
 	/** The module function call which owns this input entry. NOTE: This input might not be an input to the module function

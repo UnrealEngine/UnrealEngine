@@ -10,6 +10,7 @@ class FNiagaraSystemViewModel;
 class FNiagaraScratchPadScriptViewModel;
 class FNiagaraObjectSelection;
 class FTransactionObjectEvent;
+class UNiagaraEmitter;
 class UNiagaraScript;
 
 UCLASS(MinimalAPI)
@@ -36,6 +37,7 @@ public:
 
 	NIAGARAEDITOR_API const TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>>& GetEditScriptViewModels() const;
 
+	/** Inherited scripts are listed but not found here, so their callers keep being treated as inherited rather than as scratch pads of this asset. */
 	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> GetViewModelForScript(UNiagaraScript* InScript);
 	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> GetViewModelForScript(FName InScriptName);
 
@@ -63,9 +65,45 @@ public:
 
 	NIAGARAEDITOR_API void DeleteActiveScript();
 
-	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> CreateNewScript(ENiagaraScriptUsage InScriptUsage, ENiagaraScriptUsage InTargetSupportedUsage, FNiagaraTypeDefinition InOutputType);
+	/** The new scratch pad is the emitter's when one is given, else the system's, or the emitter asset's when that is what is edited. */
+	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> CreateNewScript(ENiagaraScriptUsage InScriptUsage, ENiagaraScriptUsage InTargetSupportedUsage, FNiagaraTypeDefinition InOutputType, UNiagaraEmitter* InOwningEmitter = nullptr);
 
-	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> CreateNewScriptAsDuplicate(const UNiagaraScript* ScriptToDuplicate);
+	NIAGARAEDITOR_API TSharedPtr<FNiagaraScratchPadScriptViewModel> CreateNewScriptAsDuplicate(const UNiagaraScript* ScriptToDuplicate, UNiagaraEmitter* InOwningEmitter = nullptr);
+
+	/** The emitter of the system whose scratch pad the script is; null for a scratch pad of the system, or of the emitter asset being edited. */
+	NIAGARAEDITOR_API UNiagaraEmitter* GetOwningEmitter(const UNiagaraScript* InScript) const;
+
+	/** Whether the stacks of the emitter, or the system's own stacks for null, can call the scratch pad: it is the system's or that emitter's. */
+	NIAGARAEDITOR_API bool CanStackCallScript(const UNiagaraScript* InScript, const UNiagaraEmitter* InStackEmitter) const;
+
+	/** The emitters of the system which can own scratch pads; none when an emitter asset is edited. */
+	NIAGARAEDITOR_API TArray<UNiagaraEmitter*> GetOwningEmitterChoices() const;
+
+	/** The emitter's name in the system; empty for null. */
+	NIAGARAEDITOR_API FText GetOwnerDisplayName(const UNiagaraEmitter* InOwningEmitter) const;
+
+	/** The script's display name, prefixed with its emitter's name when an emitter owns it, to tell same named scripts of different scopes apart. */
+	NIAGARAEDITOR_API FText GetScopedDisplayName(const FNiagaraScratchPadScriptViewModel& InScriptViewModel) const;
+
+	/** Whether the active script can become a scratch pad of the emitter, or of the system for null, and if not, why when there is a reason to give. */
+	NIAGARAEDITOR_API bool CanMoveActiveScript(const UNiagaraEmitter* InTargetEmitter, FText& OutReason) const;
+
+	NIAGARAEDITOR_API void MoveActiveScript(UNiagaraEmitter* InTargetEmitter);
+
+	/** The script a stack of the emitter, or of the system for null, calls for a script pasted from the clipboard: the script itself when the stack can call it, else a new copy it can. */
+	NIAGARAEDITOR_API UNiagaraScript* GetOrCreateScriptForPaste(UNiagaraScript* InClipboardScript, UNiagaraEmitter* InStackEmitter);
+
+	/** Has the listeners list the scripts again after an emitter was renamed, as they are shown and sorted by their owner's name. */
+	NIAGARAEDITOR_API void NotifyOwnerNamesChanged();
+
+	/** Whether the emitter can be given scratch pads of its own: it is an emitter of the system being edited. */
+	NIAGARAEDITOR_API bool CanEmitterOwnScripts(const UNiagaraEmitter* InEmitter) const;
+
+	/** Whether the script is an emitter's copy of a scratch pad of its parent emitter, which is listed read only and is edited in the parent. */
+	NIAGARAEDITOR_API bool IsInheritedScript(const UNiagaraScript* InScript) const;
+
+	/** Opens the parent emitter an inherited script comes from, on that script when the parent owns one of its name. */
+	NIAGARAEDITOR_API void OpenParentOfInheritedScript(const UNiagaraScript* InScript);
 
 	NIAGARAEDITOR_API void CreateAssetFromActiveScript();
 
@@ -143,6 +181,8 @@ private:
 	TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> PinnedScriptViewModels;
 
 	TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> EditScriptViewModels;
+
+	TArray<TWeakPtr<FNiagaraScratchPadScriptViewModel>> WeakInheritedScriptViewModels;
 
 	TArray<ENiagaraScriptUsage> AvailableUsages;
 
