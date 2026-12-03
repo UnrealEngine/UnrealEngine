@@ -231,7 +231,7 @@ public:
 	UE_API void DeleteCustomMenu(FName MenuName);
 
 	/**
-	 * Removes every marking menu change: moved and hidden entries, user entries, keys, on/off states and custom menus, and sets the hold delay, dead zone and selection radius to their defaults. Undo brings it all back.
+	 * Removes every marking menu change: moved and hidden entries, user entries, keys, on/off states and custom menus, turns Enable Marking Menus back on, and sets the hold delay, dead zone and selection radius to their defaults. Undo brings it all back.
 	 * Never raises.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))

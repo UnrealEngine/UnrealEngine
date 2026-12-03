@@ -25,6 +25,13 @@ public:
 	static constexpr float DefaultDeadZone = 8.0f;
 	static constexpr float DefaultSelectionRadius = 24.0f;
 
+	/**
+	 * Open marking menus from their trigger keys. When off, no marking menu opens and every trigger key keeps its
+	 * normal action, such as Space playing Sequencer and Tab opening Control Rig's classic Tab menu.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="General")
+	bool bEnableMarkingMenus = true;
+
 	/** How long the trigger must be held before the menu pops up. */
 	UPROPERTY(config, EditAnywhere, Category="Timing", meta=(ClampMin="0.05", ClampMax="1.0", Units="Seconds"))
 	float HoldDelaySeconds = DefaultHoldDelaySeconds;

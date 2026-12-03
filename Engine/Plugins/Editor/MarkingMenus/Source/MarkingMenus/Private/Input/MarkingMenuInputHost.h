@@ -33,7 +33,7 @@ public:
 
 	virtual double GetCurrentTime() const = 0;
 
-	/** The MarkingMenus.Enabled kill switch. */
+	/** False when the user's Enable Marking Menus setting or the MarkingMenus.Enabled console variable is off. */
 	virtual bool IsMarkingMenuEnabled() const = 0;
 
 	virtual FMarkingMenuInputSettings GetInputSettings() const = 0;

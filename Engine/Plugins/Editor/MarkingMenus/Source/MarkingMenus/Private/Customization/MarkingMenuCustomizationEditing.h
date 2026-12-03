@@ -85,7 +85,7 @@ namespace UE::MarkingMenus::Private::Editing
 	/** Removes the custom menu and everything that refers to it: its customization, its trigger override, and the Menu user entries of every menu that open it. */
 	void DeleteCustomMenu(UMarkingMenuUserSettings& InOutSettings, FName InMenuName);
 
-	/** Removes every customization, trigger override and custom menu, and sets the timing and gesture values to their defaults. */
+	/** Turns marking menus back on, removes every customization, trigger override and custom menu, and sets the timing and gesture values to their defaults. */
 	void RevertToDefaults(UMarkingMenuUserSettings& InOutSettings);
 
 	/** LevelViewport when it is among the names, otherwise the first name, otherwise None. */

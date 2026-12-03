@@ -45,7 +45,7 @@ double FSlateMarkingMenuInputHost::GetCurrentTime() const
 
 bool FSlateMarkingMenuInputHost::IsMarkingMenuEnabled() const
 {
-	return CVarMarkingMenusEnabled.GetValueOnGameThread();
+	return CVarMarkingMenusEnabled.GetValueOnGameThread() && GetDefault<UMarkingMenuUserSettings>()->bEnableMarkingMenus;
 }
 
 FMarkingMenuInputSettings FSlateMarkingMenuInputHost::GetInputSettings() const

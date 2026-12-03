@@ -26,6 +26,9 @@ void FMarkingMenuUserSettingsCustomization::CustomizeDetails(IDetailLayoutBuilde
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UMarkingMenuUserSettings, CustomMenus));
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UMarkingMenuUserSettings, Triggers));
 
+	// Enable Marking Menus is the setting people come here to find, so it leads the page.
+	DetailBuilder.EditCategory("General", FText::GetEmpty(), ECategoryPriority::Important);
+
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Customization", LOCTEXT("CustomizationCategory", "Menus"));
 	Category.AddCustomRow(LOCTEXT("PanelFilterText", "Marking Menus Customization"))
 		.WholeRowContent()
