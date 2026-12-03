@@ -48,9 +48,19 @@ namespace AutomationTool.DeviceReservation
 		public bool ForceDelete { get; set; } = false;
 
 		/// <summary>
+		/// Whether the server accepted the delete when the auto renewal thread stopped
+		/// </summary>
+		public bool DeleteAccepted { get; private set; } = false;
+
+		/// <summary>
 		/// Whether the reservation requires an installation
 		/// </summary>
 		public bool? InstallRequired => ActiveReservation?.InstallRequired;
+
+		/// <summary>
+		/// The Guid the server gave the reservation
+		/// </summary>
+		public Guid ReservationGuid => ActiveReservation.Guid;
 
 		public IReadOnlyList<Device> Devices
 		{
@@ -141,6 +151,7 @@ namespace AutomationTool.DeviceReservation
 			try
 			{
 				ActiveReservation.Delete(ReservationBaseUri, ForceDelete);
+				DeleteAccepted = true;
 			}
 			catch (Exception Ex)
 			{
@@ -564,11 +575,13 @@ namespace AutomationTool.DeviceReservation
 			Utils.Logger.LogInformation("Successfully deleted device reservation \"{GUID}\".", Guid);
 		}
 
-		static public void ReportDeviceError(string InBaseUri, string DeviceName, string Error)
+		/// <summary>Reports the device to the service as a problem</summary>
+		/// <returns>True when the device service recorded the problem</returns>
+		static public bool ReportDeviceError(string InBaseUri, string DeviceName, string Error)
 		{
 			if (String.IsNullOrEmpty(InBaseUri) || String.IsNullOrEmpty(DeviceName))
 			{
-				return;
+				return false;
 			}
 
 			LogValue DeviceId = new LogValue(DeviceIdAnnotation, DeviceName);
@@ -578,10 +591,12 @@ namespace AutomationTool.DeviceReservation
 				Uri BaseUri = new Uri(InBaseUri);
 				Utils.InvokeAPI(BaseUri.AppendPath("api/v1/deviceerror/" + DeviceName), "PUT", new DeviceErrorRequest() { Message = Error });
 				Utils.Logger.LogInformation("Reported device problem {DeviceName}: {Error}", DeviceId, Error);
+				return true;
 			}
 			catch (Exception Ex)
 			{
 				Utils.Logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, "Failed to report device {DeviceName}: {Exception}", DeviceId, Ex.Message);
+				return false;
 			}
 		}
 

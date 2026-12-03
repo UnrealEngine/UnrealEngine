@@ -72,6 +72,22 @@ namespace Gauntlet
 		}
 	}
 
+	/// <summary>
+	/// Another host owns the device's control connection, so retrying from this host cannot succeed; the device service hands such a kit back and requests another.
+	/// </summary>
+	public class DeviceHeldByOtherHostException : DeviceException
+	{
+		public DeviceHeldByOtherHostException(string Msg)
+				: base(Msg)
+		{
+		}
+
+		public DeviceHeldByOtherHostException(string Format, params object[] Args)
+				: base(Format, Args)
+		{
+		}
+	}
+
     /// <summary>
 	/// Exception class to be used for errors that stop the test case, but are not specifically a
 	/// failure of the behavior being tested.  For instance, setup issues or system/environment problems.

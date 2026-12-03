@@ -1072,6 +1072,17 @@ namespace Gauntlet
 		public ITargetDevice CreateAndRegisterDeviceFromDefinition(DeviceDefinition Def, UnrealDeviceTargetConstraint Constraint,
 			IDeviceReservationService Service = null, IDeviceFactory Factory = null)
 		{
+			return CreateAndRegisterDeviceFromDefinition(Def, Constraint, Service, Factory, out _);
+		}
+
+		/// <summary>
+		/// Creates and registers a device from the provided definition
+		/// </summary>
+		/// <param name="CreationFailure">The exception that stopped the creation; null when the device was created, or declined without one</param>
+		public ITargetDevice CreateAndRegisterDeviceFromDefinition(DeviceDefinition Def, UnrealDeviceTargetConstraint Constraint,
+			IDeviceReservationService Service, IDeviceFactory Factory, out Exception CreationFailure)
+		{
+			CreationFailure = null;
 			ITargetDevice NewDevice = null;
 
 			if (Factory == null)
@@ -1108,7 +1119,7 @@ namespace Gauntlet
 					string Warning = $"Factory instance {Factory.GetType().Name} failed to construct a device instance for '{Def.Name}'";
 					if (Service != null)
 					{
-						Service.ReportDeviceError(Def.Name, Warning);
+						Service.ReportDeviceError(Def, Warning);
 					}
 					else
 					{
@@ -1137,7 +1148,7 @@ namespace Gauntlet
 					{
 						if (Service != null)
 						{
-							Service.ReportDeviceError(Def.Name, Message);
+							Service.ReportDeviceError(Def, Message);
 						}
 					}
 					Log.Info("\nSkipping device.");
@@ -1154,12 +1165,13 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
+				CreationFailure = Ex;
 				string WarningMessage = $"Failed to create device {Def.Name}. {Ex.Message}\n{Ex.StackTrace}";
 				if (Ex is DeviceException)
 				{
 					if (Service != null)
 					{
-						Service.ReportDeviceError(Def.Name, WarningMessage);
+						Service.ReportDeviceError(Def, WarningMessage);
 					}
 					else
 					{

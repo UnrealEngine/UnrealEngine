@@ -9,8 +9,10 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using UnrealBuildTool;
@@ -33,6 +35,7 @@ namespace Gauntlet
 		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices, Options? Options);
 		void ReleaseDevices(IEnumerable<ITargetDevice> Devices, Options? Options);
 		void ReportDeviceError(string DeviceName, string ErrorMessage);
+		void ReportDeviceError(DeviceDefinition Definition, string ErrorMessage) => ReportDeviceError(Definition.Name, ErrorMessage);
 	}
 
 	/// <summary>
@@ -93,6 +96,30 @@ namespace Gauntlet
 		public bool UseAgentTag;
 
 		/// <summary>
+		/// Kits another host holds are handed back and another is requested, up to this many in one reservation
+		/// </summary>
+		[AutoParam(20)]
+		public int DeviceReservationMaxHeldDevices;
+
+		/// <summary>
+		/// The step-wide install state a lease answer changes, captured before a kit's answer is merged
+		/// </summary>
+		private readonly record struct InstallVerdict(bool ReservationBlock, bool SkipInstallFromReservationBlockOnly, bool? IsInstallStep, bool SkipInstall, bool FullClean)
+		{
+			public static InstallVerdict Capture()
+				=> new(DevicePool.DeviceReservationBlock, DevicePool.SkipInstallFromReservationBlockOnly, DevicePool.IsInstallStep, DevicePool.SkipInstall, DevicePool.FullClean);
+
+			public void Restore()
+			{
+				DevicePool.DeviceReservationBlock = ReservationBlock;
+				DevicePool.SkipInstallFromReservationBlockOnly = SkipInstallFromReservationBlockOnly;
+				DevicePool.IsInstallStep = IsInstallStep;
+				DevicePool.SkipInstall = SkipInstall;
+				DevicePool.FullClean = FullClean;
+			}
+		}
+
+		/// <summary>
 		/// HTTP client used to collect horde information
 		/// </summary>
 		private static HordeHttpClient? HordeClient = null;
@@ -123,6 +150,16 @@ namespace Gauntlet
 		private Dictionary<ITargetDevice, DeviceDefinition> ServiceDeviceInfo = new Dictionary<ITargetDevice, DeviceDefinition>();
 
 		private Dictionary<ITargetDevice, bool> InitialConnectionState = new Dictionary<ITargetDevice, bool>();
+
+		/// <summary>
+		/// How many kits this service holds from each reservation; read while reserving, while a release on another thread may be updating it
+		/// </summary>
+		private readonly ConcurrentDictionary<Guid, int> HeldKitsPerReservation = new ConcurrentDictionary<Guid, int>();
+
+		/// <summary>
+		/// Kit names as the device service knows them, with the Stopwatch timestamp of the problem report it accepted
+		/// </summary>
+		private readonly ConcurrentDictionary<string, long> AcceptedProblemReports = new(StringComparer.OrdinalIgnoreCase);
 
 		private bool? IsInstallStep
 		{
@@ -321,29 +358,47 @@ namespace Gauntlet
 			// The install flags are shared by the step's devices: the first verdict replaces the annotation guess, later devices can only add an install
 			bool? bStepSkipInstall = null;
 			List<ITargetDevice> ScopeReservedDevices = new List<ITargetDevice>();
-			foreach (UnrealDeviceTargetConstraint Constraint in RequestedConstraints)
+
+			// If someone is trying to repro locally without the proper horde envvars, this will throw, before any kit is acquired
+			// We can't guarantee to get the right device without an agent name, so this is preferred over silently reserving a default device
+			string? AgentName = UseAgentTag ? GetBatchInfo(GetJobInfo()).AgentId : null;
+
+			// A held kit's constraint is requested again before the next role
+			List<UnrealDeviceTargetConstraint> Constraints = RequestedConstraints.ToList();
+			HashSet<string> HandedBackNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			for (int Index = 0; Index < Constraints.Count; ++Index)
 			{
+				UnrealDeviceTargetConstraint Constraint = Constraints[Index];
 				Reservation.Tags Tags = Tags = Constraint.Tags;
-				if (UseAgentTag)
+				if (!string.IsNullOrEmpty(AgentName))
 				{
-					// If someone is trying to repro locally without the proper horde envvars, this will throw
-					// We can't guarantee to get the right device without an agent name, so this is preferred over silently reserving a default device
-					string? AgentName = GetBatchInfo(GetJobInfo()).AgentId;
-					if (!string.IsNullOrEmpty(AgentName))
-					{
-						Tags = Tags.Clone();
-						Tags.AddTag(AgentName, Reservation.Tags.Type.Required);
-					}
+					Tags = Tags.Clone();
+					Tags.AddTag(AgentName, Reservation.Tags.Type.Required);
 				}
 
-				Reservation NewReservation = Reservation.Create(ReservationServerUri, [Constraint.FormatWithIdentifier()], TimeSpan.FromMinutes(10), RetryMax: 0, PoolID: DevicePoolID, DeviceName: Constraint.DeviceName, Tags);
-				DeviceReservationAutoRenew DeviceReservation = new DeviceReservationAutoRenew(DeviceURL, NewReservation);
+				long RequestTicks = Stopwatch.GetTimestamp();
+				DeviceReservationAutoRenew DeviceReservation;
+				try
+				{
+					Reservation NewReservation = Reservation.Create(ReservationServerUri, [Constraint.FormatWithIdentifier()], TimeSpan.FromMinutes(10), RetryMax: 0, PoolID: DevicePoolID, DeviceName: Constraint.DeviceName, Tags);
+					DeviceReservation = new DeviceReservationAutoRenew(DeviceURL, NewReservation);
+				}
+				catch
+				{
+					// Hand back every kit acquired so far, as the other failure exits do, then rethrow
+					DevicePool.Instance.ReleaseDevices(ScopeReservedDevices);
+					throw;
+				}
 
 				if (DeviceReservation == null || DeviceReservation.Devices.Count != 1)
 				{
 					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration with constraint {Constraint}", Constraint);
 					return false;
 				}
+
+				// A kit handed back below must not shape the step's install verdict
+				InstallVerdict VerdictBefore = InstallVerdict.Capture();
+				bool? bStepSkipInstallBefore = bStepSkipInstall;
 
 				bool? bSkipInstallForDevice = null;
 				if (DevicePool.DeviceReservationBlock = DeviceReservation.InstallRequired != null)
@@ -387,7 +442,28 @@ namespace Gauntlet
 				}
 				DeviceDefinition.PerfSpec = PerfSpec;
 
-				ITargetDevice TargetDevice = DevicePool.Instance.CreateAndRegisterDeviceFromDefinition(DeviceDefinition, Constraint, this);
+				ITargetDevice TargetDevice = DevicePool.Instance.CreateAndRegisterDeviceFromDefinition(DeviceDefinition, Constraint, this, null, out Exception CreationFailure);
+
+				// Force-deleting a block this service already holds a kit from would strip that kit's reservation
+				bool bSharesBlock = HeldKitsPerReservation.TryGetValue(DeviceReservation.ReservationGuid, out int HeldKits) && HeldKits > 0;
+				if (TargetDevice == null && CreationFailure is DeviceHeldByOtherHostException && string.IsNullOrEmpty(Constraint.DeviceName) && !bSharesBlock
+					&& HandedBackNames.Count < DeviceReservationMaxHeldDevices && !HandedBackNames.Contains(DeviceDefinition.Name) && !Globals.CancelSignalled
+					&& WasProblemReportAccepted(DeviceDefinition.Name, RequestTicks))
+				{
+					// The service excludes the kit now; force-delete its reservation, block included, so the next request is not answered with the same block
+					DeviceReservation.ForceDelete = true;
+					DeviceReservation.Dispose();
+					if (DeviceReservation.DeleteAccepted && !Globals.CancelSignalled)
+					{
+						HandedBackNames.Add(DeviceDefinition.Name);
+						VerdictBefore.Restore();
+						bStepSkipInstall = bStepSkipInstallBefore;
+						Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} is held by another host; requesting another ({HeldDevices} of {MaxHeldDevices} handed back in this reservation)", DeviceDefinition.Name, HandedBackNames.Count, DeviceReservationMaxHeldDevices);
+						--Index;
+						continue;
+					}
+					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Device {DeviceName} is held by another host and its reservation was not handed back ({Reason}); failing the reservation", DeviceDefinition.Name, Globals.CancelSignalled ? "run cancelled" : "delete not accepted");
+				}
 
 				// If a device from service can't be added, fail reservation and cleanup devices
 				if (TargetDevice == null)
@@ -395,10 +471,10 @@ namespace Gauntlet
 					// If some devices from reservation have been created, release them which will also dispose of reservation
 					if (ScopeReservedDevices.Count > 0)
 					{
-						ReleaseDevices(ScopeReservedDevices);
+						DevicePool.Instance.ReleaseDevices(ScopeReservedDevices);
 					}
 
-					// Cancel this reservation
+					// Cancel this reservation (already disposed when a held kit's delete failed)
 					DeviceReservation.Dispose();
 
 					Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to make device registration: device registration failed for {Platform}:{DeviceName}", DeviceDefinition.Platform, DeviceDefinition.Name);
@@ -410,11 +486,12 @@ namespace Gauntlet
 					ReservedDevices.Add(TargetDevice);
 					ServiceDeviceInfo.Add(TargetDevice, DeviceDefinition);
 					ServiceReservations.Add(TargetDevice, DeviceReservation);
+					HeldKitsPerReservation.AddOrUpdate(DeviceReservation.ReservationGuid, 1, (Key, HeldKits) => HeldKits + 1);
 					InitialConnectionState.Add(TargetDevice, TargetDevice.IsConnected);
 
 					if (!UpdateAndVerifyDeviceOSTags(TargetDevice, DeviceDefinition, Tags))
 					{
-						ReleaseDevices(ScopeReservedDevices);
+						DevicePool.Instance.ReleaseDevices(ScopeReservedDevices);
 						return false;
 					}
 				}
@@ -505,9 +582,6 @@ namespace Gauntlet
 				return;
 			}
 
-			// Remove all these devices from our reserved list
-			ReservedDevices = ReservedDevices.Except(DeviceList).ToList();
-
 			List<ITargetDevice> ThrowDevices = new List<ITargetDevice>();
 			foreach (ITargetDevice Device in DeviceList)
 			{
@@ -524,19 +598,27 @@ namespace Gauntlet
 				{
 					bool DisposeReservation = ServiceReservations.Count(Entry => Entry.Value == Reservation) == 1;
 
-					// remove and dispose of device
-					// @todo: add support for reservation modification on server (partial device release)
-					ServiceReservations.Remove(Device);
-					ServiceDeviceInfo.Remove(Device);
-					InitialConnectionState.Remove(Device);
-
 					if (Options != null && Options.bForceDelete)
 					{
 						Reservation.ForceDelete = true;
 					}
 
+					// Dispose first: a kit whose dispose throws stays tracked here and in the pool, and is released again at shutdown
+					// @todo: add support for reservation modification on server (partial device release)
 					Device.Dispose();
 					Reservation.Dispose();
+
+					// Forget the kit; a copy, as readers may hold the old list
+					ReservedDevices = ReservedDevices.Except([Device]).ToList();
+					ServiceReservations.Remove(Device);
+					// Last kit of a shared reservation gone; the keyed remove yields to a concurrent add
+					int Remaining = HeldKitsPerReservation.AddOrUpdate(Reservation.ReservationGuid, 0, (Key, HeldKits) => HeldKits - 1);
+					if (Remaining <= 0)
+					{
+						HeldKitsPerReservation.TryRemove(new KeyValuePair<Guid, int>(Reservation.ReservationGuid, Remaining));
+					}
+					ServiceDeviceInfo.Remove(Device);
+					InitialConnectionState.Remove(Device);
 				}
 				else
 				{
@@ -570,16 +652,34 @@ namespace Gauntlet
 				}
 			}
 
-			if (MatchingDevice == null)
+			// No Target device, assume this is DeviceData name
+			ReportProblem(MatchingDevice == null ? DeviceName : ServiceDeviceInfo[MatchingDevice].Name, ErrorMessage);
+		}
+
+		/// <summary>
+		/// Report a problem for a kit by its service definition; no target-name resolution
+		/// </summary>
+		public virtual void ReportDeviceError(DeviceDefinition Definition, string ErrorMessage)
+		{
+			ReportProblem(Definition.Name, ErrorMessage);
+		}
+
+		/// <summary>
+		/// Sends the report under the service's kit name and remembers the ones the service accepted
+		/// </summary>
+		private void ReportProblem(string ServiceDeviceName, string ErrorMessage)
+		{
+			if (Reservation.ReportDeviceError(DeviceURL, ServiceDeviceName, ErrorMessage))
 			{
-				// No Target device, assume this is DeviceData name
-				Reservation.ReportDeviceError(DeviceURL, DeviceName, ErrorMessage);
-			}
-			else
-			{
-				Reservation.ReportDeviceError(DeviceURL, ServiceDeviceInfo[MatchingDevice].Name, ErrorMessage);
+				AcceptedProblemReports[ServiceDeviceName] = Stopwatch.GetTimestamp();
 			}
 		}
+
+		/// <summary>
+		/// True when the device service accepted a problem report for the kit, by its service name, since the given Stopwatch timestamp
+		/// </summary>
+		private bool WasProblemReportAccepted(string ServiceDeviceName, long SinceTicks)
+			=> AcceptedProblemReports.TryGetValue(ServiceDeviceName, out long ReportedTicks) && ReportedTicks >= SinceTicks;
 
 		/// <summary>
 		/// Returns a list of the tags on the device, if any

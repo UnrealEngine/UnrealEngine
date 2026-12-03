@@ -115,10 +115,12 @@ namespace Gauntlet
 					LostDevices.ForEach(Device => MarkProblemDevice(Device, "Agent lost connection to device."));
 					AcquiredDevices = AcquiredDevices.Except(LostDevices).ToList();
 					ReleaseProblemDevices();
+					// ReleaseProblemDevices covers reserved kits only; a service kit lost before it was reserved goes back the same way, without forcing a block another kit may share
+					DevicePool.Instance.ReleaseDevices(LostDevices.Except(ReservedDevices).Where(Device => DevicePool.Instance.TryGetDevicesReservationService(Device, out _)).ToList());
 				}
 
-				// If we failed to acquire every device we needed, but support partial reservations, hold onto any devices we did manage to acquire
-				if (AcquiredDevices.Count < ExpectedNumberOfDevices && AcquiredDevices.Count > 0)
+				// Short of the devices we needed: keep what we did acquire when partial reservations are allowed, else release it; either way the reservation is not complete
+				if (AcquiredDevices.Count < ExpectedNumberOfDevices)
 				{
 					if (bAllowPartialReservations)
 					{
