@@ -33,13 +33,6 @@
 //////////////////////////////////////////////////////////
 // FEnhancedActionMappingCustomization
 
-namespace UE::InputEditor::Private
-{
-	/** The key of a mapping that has a combo trigger. The key selector of such a mapping is disabled. */
-	static const TCHAR* const ComboKeyName = TEXT("ComboKey");
-	static const TCHAR* const NoneKeyName = TEXT("None");
-}
-
 const FEnhancedActionKeyMapping* GetActionKeyMapping(TSharedPtr<IPropertyHandle> MappingPropertyHandle)
 {
 	if (MappingPropertyHandle->IsValidHandle())
@@ -60,10 +53,7 @@ void FEnhancedActionMappingCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 
 	// Grab the FKey property
 	TSharedPtr<IPropertyHandle> KeyHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Key));
-	TSharedPtr<IPropertyHandle> TriggersHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Triggers));
 
-	TriggersHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FEnhancedActionMappingCustomization::OnTriggersChanged));
-	TriggersHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FEnhancedActionMappingCustomization::OnTriggersChanged));
 	TSharedRef<SWidget> RemoveButton = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateSP(this, &FEnhancedActionMappingCustomization::RemoveMappingButton_OnClick),
 		LOCTEXT("RemoveMappingToolTip", "Remove Mapping"));
 
@@ -72,14 +62,8 @@ void FEnhancedActionMappingCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 
 	// TODO: Use FDetailArrayBuilder?
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const bool bContainsComboTrigger = DoesTriggerArrayContainCombo();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Pass our header row into the key struct customizeheader method so it populates our row with the key struct header
 	KeyStructCustomization = StaticCastSharedPtr<FKeyStructCustomization>(KeyStructInstance);
-	KeyStructCustomization->SetDefaultKeyName("ComboKey");
-	KeyStructCustomization->SetDisabledKeySelectorToolTip(LOCTEXT("DisabledSelectorComboToolTip", "A Combo Trigger isn't triggered through a key so Key Selection has been disabled."));
-	KeyStructCustomization->SetEnableKeySelector(!bContainsComboTrigger);
 	KeyStructCustomization->CustomizeHeaderOnlyWithButton(KeyHandle.ToSharedRef(), HeaderRow, CustomizationUtils, RemoveButton);
 
 	// The default paste overwrites the whole mapping, including its Action, which moves the binding to the Action Mapping
@@ -239,81 +223,6 @@ void FEnhancedActionMappingCustomization::OnPasteMapping() const
 			ActionHandle->SetValue(TargetAction);
 		}
 	}
-
-	// The paste sets the mapping as a whole, which does not notify the Triggers property. Update the key selector here,
-	// after the Action restore because the triggers of the Action count too. If the selector stays disabled after a combo
-	// trigger was pasted away, it writes its default key over the pasted key.
-	UpdateKeySelectorFromTriggers();
-
-	// Make the key agree with the key selector, inside the paste transaction so that one undo reverts all of it:
-	// - A disabled key selector writes the combo key when the row draws, in a transaction of its own. An undo then reverts
-	//   that write and not the paste. Write the combo key here so the later write changes nothing.
-	// - A mapping can be copied with the combo key because its Action has a combo trigger. That key has no meaning on a
-	//   mapping without a combo trigger, so clear it, the same as OnTriggersChanged does when a combo trigger is removed.
-	const FEnhancedActionKeyMapping* PastedMapping = GetActionKeyMapping(MappingPropertyHandle);
-	const bool bHasComboKey = PastedMapping && PastedMapping->Key.GetFName() == UE::InputEditor::Private::ComboKeyName;
-	const bool bNeedsComboKey = !KeyStructCustomization->GetEnableKeySelector();
-	if (bHasComboKey != bNeedsComboKey)
-	{
-		KeyStructCustomization->SetKey(bNeedsComboKey ? UE::InputEditor::Private::ComboKeyName : UE::InputEditor::Private::NoneKeyName);
-	}
-}
-
-void FEnhancedActionMappingCustomization::OnTriggersChanged() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const bool bContainsComboTrigger = DoesTriggerArrayContainCombo();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	// if it is currently disabled and doesn't contain a combo now we should set the key to something other than ComboKey
-	if (!KeyStructCustomization->GetEnableKeySelector() && !bContainsComboTrigger)
-	{
-		// setting KeySelector to none key
-		KeyStructCustomization->SetKey(TEXT("None"));
-	}
-	
-	UpdateKeySelectorFromTriggers();
-}
-
-void FEnhancedActionMappingCustomization::PostUndo(bool bSuccess)
-{
-	// An undo or redo can add or remove a combo trigger without a notification from the Triggers property. A key selector
-	// that stays disabled writes its default key over the key that the transaction restored.
-	if (!bSuccess || !KeyStructCustomization.IsValid() || !MappingPropertyHandle.IsValid() || !MappingPropertyHandle->IsValidHandle())
-	{
-		return;
-	}
-
-	UpdateKeySelectorFromTriggers();
-
-	// A disabled key selector writes its default key when the row draws, in a new transaction. That transaction would
-	// clear the redo history and add an undo step. Write the key here, outside of a transaction, so the later write
-	// changes nothing.
-	if (!KeyStructCustomization->GetEnableKeySelector())
-	{
-		const FEnhancedActionKeyMapping* ActionKeyMapping = GetActionKeyMapping(MappingPropertyHandle);
-		const TSharedPtr<IPropertyHandle> KeyHandle = MappingPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Key));
-		if (ActionKeyMapping && KeyHandle.IsValid() && ActionKeyMapping->Key.GetFName() != UE::InputEditor::Private::ComboKeyName)
-		{
-			KeyHandle->SetValueFromFormattedString(UE::InputEditor::Private::ComboKeyName, EPropertyValueSetFlags::NotTransactable);
-		}
-	}
-}
-
-void FEnhancedActionMappingCustomization::PostRedo(bool bSuccess)
-{
-	PostUndo(bSuccess);
-}
-
-void FEnhancedActionMappingCustomization::UpdateKeySelectorFromTriggers() const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const bool bContainsComboTrigger = DoesTriggerArrayContainCombo();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	KeyStructCustomization->SetEnableKeySelector(!bContainsComboTrigger);
-	// updating the default key when the KeySelector is disabled
-	KeyStructCustomization->SetDefaultKeyName(bContainsComboTrigger ? UE::InputEditor::Private::ComboKeyName : UE::InputEditor::Private::NoneKeyName);
 }
 
 void FEnhancedActionMappingCustomization::OnInputActionTriggersChanged() const
@@ -355,36 +264,6 @@ void FEnhancedActionMappingCustomization::OnInputActionModifiersChanged() const
     	}
     }
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FEnhancedActionMappingCustomization::DoesTriggerArrayContainCombo() const
-{
-	if (const FEnhancedActionKeyMapping* ActionKeyMapping = GetActionKeyMapping(MappingPropertyHandle))
-	{
-		// checking context triggers for combo triggers
-		for (const TObjectPtr<UInputTrigger>& Trigger : ActionKeyMapping->Triggers)
-		{
-			if (Trigger.IsA(UInputTriggerCombo::StaticClass()))
-			{
-				return true;
-			}
-		}
-		// checking input action triggers for combo triggers
-		if (ActionKeyMapping->Action)
-		{
-			for (const TObjectPtr<UInputTrigger>& Trigger : ActionKeyMapping->Action->Triggers)
-			{
-				if (Trigger.IsA(UInputTriggerCombo::StaticClass()))
-				{
-					return true;
-				}
-			}
-		}
-	}
-	
-	return false;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //////////////////////////////////////////////////////////
 // FEnhancedInputDeveloperSettingsCustomization

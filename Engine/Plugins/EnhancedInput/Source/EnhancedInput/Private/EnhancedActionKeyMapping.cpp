@@ -138,17 +138,10 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 	}
 
 	// Validate the triggers.
-	bool bContextContainsComboTrigger = false;
-	bool bContextContainsNonComboTrigger = false;
 	for (const UInputTrigger* Trigger : Triggers)
 	{
 		if (Trigger != nullptr)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// check if it the trigger is a combo or not
-			Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bContextContainsComboTrigger = true : bContextContainsNonComboTrigger = true;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
 			Result = CombineDataValidationResults(Result, Trigger->IsDataValid(Context));
 		}
 		else
@@ -160,63 +153,6 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 		}
 	}
 
-	if (Action)
-	{
-		bool bInputActionContainsComboTrigger = false;
-	    bool bInputActionContainsNonComboTrigger = false;
-		// we also need to check the input action triggers for combo triggers
-		for (const UInputTrigger* Trigger : Action->Triggers)
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Trigger != nullptr)
-			{
-				Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bInputActionContainsComboTrigger = true : bInputActionContainsNonComboTrigger = true;
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-
-		FFormatNamedArguments Args;
-		Args.Add("InputActionName", FText::FromName(Action->GetFName()));
-		Args.Add("KeyBeingMapped", Key.GetDisplayName());
-		FText DefaultComboNonComboWarning = LOCTEXT("DefaultComboNonComboWarningText", "The mapping of {InputActionName} to {KeyBeingMapped} has a Combo Trigger ({ComboTriggerLocation}) with additional non-combo triggers ({NonComboTriggerLocation}). Mixing Combo Triggers with other types of Triggers is not supported. Consider putting the Combo Trigger(s) on a separate mapping or making a separate Input Action for them.");
-		if (bContextContainsComboTrigger)
-		{
-			Args.Add("ComboTriggerLocation", LOCTEXT("ComboInContextText", "From the Mapping Context"));
-			if (bContextContainsNonComboTrigger)
-			{
-				Result = EDataValidationResult::Invalid;
-				Args.Add("NonComboTriggerLocation", LOCTEXT("NonComboInContextText", "From the Mapping Context"));
-				Context.AddError(FText::Format(DefaultComboNonComboWarning, Args));
-			}
-			// Input Action contains non-combo trigger(s) 
-			if (bInputActionContainsNonComboTrigger)
-			{
-				Args.Add("NonComboTriggerLocation", LOCTEXT("NonComboInInputActionText", "From the Input Action"));
-				Result = EDataValidationResult::Invalid;
-				Context.AddError(FText::Format(DefaultComboNonComboWarning, Args));
-			}
-		}
-		// Input Action contains combo trigger(s)
-		if (bInputActionContainsComboTrigger)
-		{
-			Args.Add("ComboTriggerLocation", LOCTEXT("ComboInInputActionText", "From the Input Action"));
-			// Context contains non-combo trigger(s)
-			if (bContextContainsNonComboTrigger)
-			{
-				Result = EDataValidationResult::Invalid;
-				Args.Add("NonComboTriggerLocation", LOCTEXT("NonComboInContextText", "From the Mapping Context"));
-				Context.AddError(FText::Format(DefaultComboNonComboWarning, Args));
-			}
-			// Input Action contains non-combo trigger(s) 
-			if (bInputActionContainsNonComboTrigger)
-			{
-				Args.Add("NonComboTriggerLocation", LOCTEXT("NonComboInInputActionText", "From the Input Action"));
-				Result = EDataValidationResult::Invalid;
-				Context.AddError(FText::Format(DefaultComboNonComboWarning, Args));
-			}
-		}
-	}
-	
 	// Validate the modifiers.
 	for (const UInputModifier* Modifier : Modifiers)
 	{

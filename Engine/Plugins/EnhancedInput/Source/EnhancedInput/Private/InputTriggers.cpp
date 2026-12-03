@@ -4,24 +4,11 @@
 
 #include "EnhancedInputModule.h"
 #include "EnhancedPlayerInput.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/DataValidation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputTriggers)
 
 #define LOCTEXT_NAMESPACE "EnhancedInputTriggers"
-
-namespace UE::EnhancedInput
-{
-	static TAutoConsoleVariable<bool> CVarCheckInitialStateForComboTrigger
-	(
-		TEXT("EnhancedInput.Triggers.bCheckInitalStateForComboTrigger"),
-		false,
-		TEXT("When true, combo triggers will check initial state (First input action in the combo array) and return 'Ongoing' if the Combo Step Completion State is met. ")
-		TEXT("Note: Setting this to true was Combo trigger behavior as of 5.4 and before."),
-		ECVF_Default
-	);
-}
 
 namespace UE::Input
 {
@@ -361,139 +348,28 @@ ETriggerState UInputTriggerChordAction::UpdateState_Implementation(const UEnhanc
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UInputTriggerCombo::UInputTriggerCombo()
-{
-	bShouldAlwaysTick = true;
-}
-
-ETriggerState UInputTriggerCombo::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
-{
-	if (ComboActions.IsEmpty())
-	{
-		UE_LOGF(LogEnhancedInput, Warning, "A Combo Trigger has no combo actions and will not work properly!");
-		return ETriggerState::None;
-	}
-	
-	if (const UInputAction* CurrentAction = ComboActions[CurrentComboStepIndex].ComboStepAction)
-	{
-		// loop through all cancel actions and check if they've fired
-		for (FInputCancelAction InputCancelActionData : InputCancelActions)
-		{
-			const UInputAction* CancelAction = InputCancelActionData.CancelAction;
-			if (CancelAction && CancelAction != CurrentAction)
-			{
-				const FInputActionInstance* CancelState = PlayerInput->FindActionInstanceData(CancelAction);
-				// Check the cancellation state against the states that should cancel the combo
-				if (CancelState && (InputCancelActionData.CancellationStates & static_cast<uint8>(CancelState->GetTriggerEvent())))
-				{
-					// Cancel action firing!
-					CurrentComboStepIndex = 0;
-					CurrentAction = ComboActions[CurrentComboStepIndex].ComboStepAction;	// Reset for fallthrough
-					break;
-				}
-			}
-		}
-		// loop through all combo actions and check if a combo action fired out of order
-		for (FInputComboStepData ComboStep : ComboActions)
-		{
-			if (ComboStep.ComboStepAction && ComboStep.ComboStepAction != CurrentAction)
-			{
-				const FInputActionInstance* CancelState = PlayerInput->FindActionInstanceData(ComboStep.ComboStepAction);
-				// Check the combo action state against the states that should complete this step
-				if (CancelState && (ComboStep.ComboStepCompletionStates & static_cast<uint8>(CancelState->GetTriggerEvent())))
-				{
-					// Other combo action firing - should cancel
-					CurrentComboStepIndex = 0;
-					CurrentAction = ComboActions[CurrentComboStepIndex].ComboStepAction;	// Reset for fallthrough
-					break;
-				}
-			}
-		}
-
-		// Reset if we take too long to hit the action
-		if (CurrentComboStepIndex > 0)
-		{
-			CurrentTimeBetweenComboSteps += DeltaTime;
-			if (CurrentTimeBetweenComboSteps >= ComboActions[CurrentComboStepIndex].TimeToPressKey)
-			{
-				CurrentComboStepIndex = 0;
-				CurrentAction = ComboActions[CurrentComboStepIndex].ComboStepAction;	// Reset for fallthrough			
-			}
-		}
-
-		const FInputActionInstance* CurrentState = PlayerInput->FindActionInstanceData(CurrentAction);
-		// check to see if current action is in one of it's completion states - if so advance the combo to the next combo action
-		if (CurrentState && (ComboActions[CurrentComboStepIndex].ComboStepCompletionStates & static_cast<uint8>(CurrentState->GetTriggerEvent())))
-		{
-			CurrentComboStepIndex++;
-			CurrentTimeBetweenComboSteps = 0;
-			// check to see if we've completed all actions in the combo
-			if (CurrentComboStepIndex >= ComboActions.Num())
-			{
-				CurrentComboStepIndex = 0;
-				return ETriggerState::Triggered;
-			}
-		}
-
-		if (CurrentComboStepIndex > 0)
-		{
-			return ETriggerState::Ongoing;
-		}
-
-		if (UE::EnhancedInput::CVarCheckInitialStateForComboTrigger.GetValueOnAnyThread())
-		{
-			// Really should account for first combo action being mid-trigger...
-			const FInputActionInstance* InitialState = PlayerInput->FindActionInstanceData(ComboActions[0].ComboStepAction);
-			if (InitialState && InitialState->GetTriggerEvent() > ETriggerEvent::None) // || Cancelled!
-			{
-				return ETriggerState::Ongoing;
-			}
-		}
-		
-		CurrentTimeBetweenComboSteps = 0;
-	}
-	return ETriggerState::None;
-};
-
 #if WITH_EDITOR
 EDataValidationResult UInputTriggerCombo::IsDataValid(FDataValidationContext& Context) const
 {
-	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	Super::IsDataValid(Context);
 
-	Context.AddWarning(LOCTEXT("ComboTriggerDeprecated", "The input combo trigger is deprecated and will be removed in a future release"));
-	
-	// You can't evaluate the combo if there are no combo steps!
-	if (ComboActions.IsEmpty())
-	{
-		Result = EDataValidationResult::Invalid;
-		Context.AddError(LOCTEXT("NoComboSteps", "There must be at least one combo step in the Combo Trigger!"));
-	}
-
-	// Making sure combo completion states have at least one state
-	for (const FInputComboStepData& ComboStep : ComboActions)
-	{
-		if (ComboStep.ComboStepCompletionStates == 0)
-		{
-			Result = EDataValidationResult::Invalid;
-			Context.AddError(FText::Format(LOCTEXT("NoCompletionStates", "There must be at least one completion state in ComboStep Completion States in the {0} combo step in order to progress the combo!"), FText::FromString(ComboStep.ComboStepAction.GetName())));
-		}
-	}
-
-	// Making sure cancellation states have at least one state
-	for (const FInputCancelAction& CancelAction : InputCancelActions)
-	{
-		if (CancelAction.CancellationStates == 0)
-		{
-			Result = EDataValidationResult::Invalid;
-			Context.AddError(FText::Format(LOCTEXT("NoCancellationStates", "There must be at least one cancellation state in Cancellation States in the {0} cancel action in order to cancel the combo!"), FText::FromString(CancelAction.CancelAction.GetName())));
-		}
-	}
-
-	return Result;
+	Context.AddError(LOCTEXT("ComboTriggerRemoved", "The input combo trigger has been removed and never triggers. Remove it from this asset."));
+	return EDataValidationResult::Invalid;
 }
-#endif // WITH_EDITOR
+#endif
 
+ETriggerState UInputTriggerCombo::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
+{
+	// The runtime copy of a trigger is not outered to its asset, so there is no asset name to report here.
+	static bool bHasWarned = false;
+	if (!bHasWarned)
+	{
+		bHasWarned = true;
+		UE_LOGF(LogEnhancedInput, Warning, "An input action or key mapping still has a combo trigger. The combo trigger has been removed and never triggers, so that action does not fire. Run data validation on your input actions and mapping contexts to find it.");
+	}
+
+	return ETriggerState::None;
+}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

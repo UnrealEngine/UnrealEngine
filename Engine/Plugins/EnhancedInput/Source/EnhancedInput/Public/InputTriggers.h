@@ -508,91 +508,27 @@ protected:
 	virtual bool IsBlocking(const ETriggerState State) const override { return State == ETriggerState::Triggered; }
 };
 
-USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.8, "The Input combo trigger and related types are deprecated") FInputComboStepData
-{
-	GENERATED_BODY()
-
-	// The action that must be completed (according to Combo Step Completion States) to progress the combo
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false"))
-	TObjectPtr<const UInputAction> ComboStepAction = nullptr;
-
-	// Trigger events that will complete this step - what events from this action should progress the combo
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", config, meta = (Bitmask, BitmaskEnum="/Script/EnhancedInput.ETriggerEvent"))
-	uint8 ComboStepCompletionStates = static_cast<uint8>(ETriggerEvent::Triggered);
-	
-	/**
-	 * Time to press the key before combo is cancelled - starts once the previous step in the combo is completed
-	 * Note: This can be safely ignored for the first action in the combo
-	 */
-	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category = "Trigger Settings")
-	float TimeToPressKey = 0.5f;
-};
-
-USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.8, "The Input combo trigger and related types are deprecated") FInputCancelAction
-{
-	GENERATED_BODY()
-
-	// The action that must be completed (according to Cancellation States) to cancel the combo
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false"))
-	TObjectPtr<const UInputAction> CancelAction = nullptr;
-
-	// Trigger events for this action that will cancel the combo - what events from this action should cancel the combo
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", config, meta = (Bitmask, BitmaskEnum="/Script/EnhancedInput.ETriggerEvent"))
-	uint8 CancellationStates = static_cast<uint8>(ETriggerEvent::Triggered);
-};
-
 /**
  * UInputTriggerCombo
- * All actions in the combo array must be completed (based on combo completion event specified - triggered, completed, etc.) to trigger the action this trigger is on.
- * Actions must also be completed in the order specified by the combo actions array (starting at index 0).
- * Note: This will only trigger for one frame before resetting the combo trigger's progress 
+ * The combo trigger has been removed. This empty class is kept only so that an asset saved with a combo trigger
+ * still loads the trigger. Without it the trigger would load as null and the action would fire on any actuation of its key.
+ * It never triggers, so an action that still has one does not fire. Remove it from the input action or key mapping.
  */
-UCLASS(MinimalAPI, NotBlueprintable, meta = (DisplayName = "Combo (Beta)", NotInputConfigurable = "true"))
-class UE_DEPRECATED(5.8, "UInputTriggerCombo has been deprecated.") UInputTriggerCombo final : public UInputTrigger
+UCLASS(MinimalAPI, NotBlueprintable, HideDropdown, meta = (DisplayName = "Combo (Deprecated)", NotInputConfigurable = "true"))
+class UE_DEPRECATED(5.8, "UInputTriggerCombo has been removed and never triggers. Remove it from your input actions and key mappings.") UInputTriggerCombo final : public UInputTrigger
 {
 	GENERATED_BODY()
 
-	UE_API UInputTriggerCombo();
-
-protected:
-	// Implicit, so action cannot fire unless this is firing.
-	virtual ETriggerType GetTriggerType_Implementation() const override { return ETriggerType::Implicit; }
-
-	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
-
-	// Keeps track of what action we're currently at in the combo
-	UPROPERTY(BlueprintReadOnly, Category = "Trigger Settings")
-	int32 CurrentComboStepIndex = 0;
-	
-	// Time elapsed between last combo InputAction trigger and current time
-	UPROPERTY(BlueprintReadOnly, Category = "Trigger Settings")
-	float CurrentTimeBetweenComboSteps = 0.0f;
-
 public:
-
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
-	/**
-	 * List of input actions that need to be completed (according to Combo Step Completion States) to trigger this action.
-	 * Input actions must be triggered in order (starting at index 0) to count towards the triggering of the combo.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false", TitleProperty = "ComboStepAction"))
-	TArray<FInputComboStepData> ComboActions;
+protected:
+	// Implicit, so the action cannot fire while this trigger is on it.
+	virtual ETriggerType GetTriggerType_Implementation() const override { return ETriggerType::Implicit; }
 
-	// Actions that will cancel the combo if they are completed (according to Cancellation States)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false", DisplayName = "Cancel Actions"))
-	TArray<FInputCancelAction> InputCancelActions;
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	/** Determines what kind of trigger events can happen from the behavior of this trigger. */
-	virtual ETriggerEventsSupported GetSupportedTriggerEvents() const override { return ETriggerEventsSupported::All; }
+	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
 };
 
 #undef UE_API

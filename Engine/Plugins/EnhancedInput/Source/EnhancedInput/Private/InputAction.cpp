@@ -168,16 +168,10 @@ EDataValidationResult UInputAction::IsDataValid(FDataValidationContext& Context)
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
 
 	// Validate the triggers
-	bool bContainsComboTrigger = false;
-	bool bContainsNonComboTrigger = false;
 	for (const UInputTrigger* Trigger : Triggers)
 	{
 		if (Trigger)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// check if it the trigger is a combo or not
-			Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bContainsComboTrigger = true : bContainsNonComboTrigger = true;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Result = CombineDataValidationResults(Result, Trigger->IsDataValid(Context));
 		}
 		else
@@ -185,11 +179,6 @@ EDataValidationResult UInputAction::IsDataValid(FDataValidationContext& Context)
 			Result = EDataValidationResult::Invalid;
 			Context.AddError(LOCTEXT("NullInputTrigger", "There cannot be a null Input Trigger on an Input Action!"));
 		}
-	}
-	if (bContainsComboTrigger && bContainsNonComboTrigger)
-	{
-		Result = EDataValidationResult::Invalid;
-		Context.AddError(LOCTEXT("ComboAndNonComboInputTrigger", "Combo triggers are not intended to interact with other input triggers. Consider adding the combo and other triggers later in a context or creating a separate action for the combo."));
 	}
 	
 	// Validate the modifiers
