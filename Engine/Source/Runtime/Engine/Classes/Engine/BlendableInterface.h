@@ -74,7 +74,16 @@ enum EBlendableLocation : int
 	 */
 	BL_SceneColorAfterTonemapping = 0 UMETA(DisplayName = "Scene Color After Tonemapping"),
 
-	BL_MAX = 7 UMETA(Hidden),
+	/** Post process material location to modify the scene color after all opaque lighting (direct, indirect, reflections, sky light, single layer water)
+	 * and before fog (sky atmosphere, aerial perspective, height fog, volumetric fog, local fog volumes, clouds) and translucency are composited.
+	 * Always run at rendering resolution. Not supported with MSAA, scene captures or reflection captures.
+	 * Inputs and output always in linear color space.
+	 *
+	 * Input0:scene color with opaque lighting, without fog and translucency.
+	 */
+	BL_SceneColorBeforeFog = 7 UMETA(DisplayName = "Scene Color Before Fog"),
+
+	BL_MAX = 8 UMETA(Hidden),
 
 	// Olds names that needs to be kept forever to ensure asset serialization to work correctly when UENUM() switched from serializing int to names.
 	BL_BeforeTranslucency UE_DEPRECATED(5.4, "Renamed to BL_SceneColorBeforeDOF")        = BL_SceneColorBeforeDOF UMETA(Hidden),

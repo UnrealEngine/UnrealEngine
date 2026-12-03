@@ -444,6 +444,7 @@ static bool RunsBeforeTonemapping(const FPostProcessMaterialRenderInput& Materia
 	bool bMaterialRunsBeforeTonemapping = false;
 	switch (BlendableLocation)
 	{
+		case BL_SceneColorBeforeFog:
 		case BL_SceneColorBeforeDOF:
 		case BL_SceneColorAfterDOF:
 		case BL_TranslucencyAfterDOF:

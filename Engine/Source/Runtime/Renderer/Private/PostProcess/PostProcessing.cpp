@@ -1902,6 +1902,7 @@ void AddPostProcessingPasses(
 
 		{
 			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeFog, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorAfterDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 		}
@@ -2980,6 +2981,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 		{
 			FPostProcessMaterialInputs PostProcessMaterialInputs = GetPostProcessMaterialInputs(FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor));
+			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeFog, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 			AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeDOF, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 		}
 
@@ -4102,7 +4104,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 			PrintY += OffsetFromHeader;
 
 			// Draw blendable locations and priorities
-			static_assert(BL_MAX == 7);
+			static_assert(BL_MAX == 8);
 			static const TCHAR* GBlendableLocationShortNames[BL_MAX + 1] = {};
 			if (!GBlendableLocationShortNames[0])
 			{
@@ -4114,6 +4116,7 @@ static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewI
 				GBlendableLocationShortNames[BL_SceneColorBeforeBloom] = TEXT("BeforeBloom");
 				GBlendableLocationShortNames[BL_ReplacingTonemapper] = TEXT("ReplaceTonemap");
 				GBlendableLocationShortNames[BL_SceneColorAfterTonemapping] = TEXT("AfterTonemap");
+				GBlendableLocationShortNames[BL_SceneColorBeforeFog] = TEXT("BeforeFog");
 				GBlendableLocationShortNames[BL_MAX] = TEXT("MAX");
 			}
 

@@ -183,6 +183,18 @@ struct FScreenTextureExtern
 					Context.Error(TEXT("Decal mask bit was moved from the GBuffer to the stencil buffer and is no longer available."));
 				}
 
+				if (MaterialDomain == MD_PostProcess && Material && Material->BlendableLocation == BL_SceneColorBeforeFog)
+				{
+					if (SceneTextureId == PPI_PostProcessInput1)
+					{
+						return Context.Error(TEXT("PostProcessInput1 (AfterDOF translucency) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
+					}
+					if (SceneTextureId == PPI_SceneColor || SceneTextureId == PPI_PostProcessInput0)
+					{
+						return Context.Error(TEXT("PostProcessInput0 (SceneColor) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
+					}
+				}
+
 				if (MaterialDomain == MD_DeferredDecal)
 				{
 					const bool bSceneTextureSupportsDecal = SceneTextureId == PPI_SceneDepth || SceneTextureId == PPI_WorldNormal || SceneTextureId == PPI_CustomDepth || SceneTextureId == PPI_CustomStencil;

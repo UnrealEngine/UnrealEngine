@@ -8559,6 +8559,18 @@ int32 FHLSLMaterialTranslator::SceneTextureLookup(int32 ViewportUV, uint32 InSce
 		return Error(TEXT("Decal Mask bit was moved from GBuffer to the Stencil Buffer for performance optimisation so therefore no longer available."));
 	}
 
+	if (Material->GetMaterialDomain() == MD_PostProcess && Material->GetBlendableLocation() == BL_SceneColorBeforeFog)
+	{
+		if (SceneTextureId == PPI_PostProcessInput1)
+		{
+			return Error(TEXT("PostProcessInput1 (AfterDOF translucency) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
+		}
+		if (SceneTextureId == PPI_SceneColor || SceneTextureId == PPI_PostProcessInput0)
+		{
+			return Error(TEXT("PostProcessInput0 (SceneColor) is not available for post process materials at location 'Scene Color Before Fog': translucency and depth of field have not been rendered yet."));
+		}
+	}
+
 	UseSceneTextureId(SceneTextureId, true);
 
 	if (bUnused)

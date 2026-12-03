@@ -19,6 +19,8 @@ using FPostProcessMaterialChain = TArray<const FPostProcessMaterialRenderInput*,
 
 FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBlendableLocation Location);
 
+struct FSceneTextures;
+
 BEGIN_SHADER_PARAMETER_STRUCT(FPostProcessMaterialParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -86,3 +88,14 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FHighResolutionScreenshotMaskInputs& Inputs);
+
+/**
+ * Runs the BL_SceneColorBeforeFog post process material chain for one view, and copies the result back into the scene color view rect.
+ * Must be called outside of any render pass, after opaque lighting and before fog / sky atmosphere / clouds / translucency.
+ * Skip if the chain is empty, post processing is disabled, Forward Shading is used or the view is a scene / reflection capture.
+ * Returns true if passes were added.
+ */
+bool AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, const FSceneTextures& SceneTextures);
+
+/** Calls AddBeforeFogPostProcessMaterialPasses for every view. */
+void AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FSceneTextures& SceneTextures);

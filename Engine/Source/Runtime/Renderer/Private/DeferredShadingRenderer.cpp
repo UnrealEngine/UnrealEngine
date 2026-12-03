@@ -111,6 +111,7 @@
 #include "PathTracing.h"
 #include "PhysicsFieldRendering.h"
 #include "PostProcess/DebugAlphaChannel.h"
+#include "PostProcess/PostProcessMaterial.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/PostProcessInputs.h"
@@ -3249,6 +3250,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FSceneWithoutWaterTextures SceneWithoutWaterTextures;
 		auto RenderLightShaftSkyFogAndCloud = [&]()
 		{
+			if (!bHasRayTracedOverlay)
+			{
+				AddBeforeFogPostProcessMaterialPasses(GraphBuilder, Views, SceneTextures);
+			}
+
 			// Draw Lightshafts
 			if (!bHasRayTracedOverlay && ViewFamily.EngineShowFlags.LightShafts)
 			{

@@ -88,6 +88,7 @@
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessing.h"
+#include "PostProcess/PostProcessMaterial.h"
 #include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -3407,6 +3408,8 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 					}
 				}
 			}
+
+			AddBeforeFogPostProcessMaterialPasses(GraphBuilder, View, CurrentViewIndex, SceneTextures);
 
 			{
 				FMobileDeferredFogPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDeferredFogPassParameters>();

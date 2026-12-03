@@ -1102,6 +1102,175 @@ FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBl
 	return OutputChain;
 }
 
+static bool CanRunBeforeFogPostProcessMaterials(const FViewInfo& View, const FSceneTextures* SceneTextures, bool bWarn)
+{
+	if (View.bIsSceneCapture || View.bIsReflectionCapture || View.bIsPlanarReflection)
+	{
+	#if !(UE_BUILD_SHIPPING)
+		if (bWarn)
+		{
+			static bool bWarnedCapture = false;
+			if (!bWarnedCapture)
+			{
+				bWarnedCapture = true;
+				UE_LOGF(LogRenderer, Warning, "Post process materials at location 'Scene Color Before Fog' are not supported in scene captures and will be skipped.");
+			}
+		}
+	#endif
+		return false;
+	}
+
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+	const bool bIsMobilePlatform = IsMobilePlatform(ShaderPlatform);
+
+	if (bIsMobilePlatform && !IsMobileHDR())
+	{
+	#if !(UE_BUILD_SHIPPING)
+		if (bWarn)
+		{
+			static bool bWarnedLDR = false;
+			if (!bWarnedLDR)
+			{
+				bWarnedLDR = true;
+				UE_LOGF(LogRenderer, Warning, "Post process materials at location 'Scene Color Before Fog' are not supported with r.MobileHDR=0 and will be skipped.");
+			}
+		}
+	#endif
+		return false;
+	}
+
+	// Forward shading applies opaque height fog in the base pass (BasePassCommon.ush), so there is no point between opaque
+	// lighting and fog where the chain could run: skip it rather than silently running it after fog.
+	if (!bIsMobilePlatform && IsForwardShadingEnabled(ShaderPlatform))
+	{
+	#if !(UE_BUILD_SHIPPING)
+		if (bWarn)
+		{
+			static bool bWarnedForward = false;
+			if (!bWarnedForward)
+			{
+				bWarnedForward = true;
+				UE_LOGF(LogRenderer, Warning, "Post process materials at location 'Scene Color Before Fog' are not supported with desktop forward shading (fog is applied in the base pass) and will be skipped.");
+			}
+		}
+	#endif
+		return false;
+	}
+
+	// Mobile multiview renders both eyes into a scene color texture array (and forces the mobile tonemap subpass): the chain only handles
+	// a 2D scene color, so skip it instead of processing only one eye.
+	const bool bSceneColorIsArray = SceneTextures && SceneTextures->Color.Target && SceneTextures->Color.Target->Desc.IsTextureArray();
+	if (View.bIsMobileMultiViewEnabled || bSceneColorIsArray)
+	{
+	#if !(UE_BUILD_SHIPPING)
+		if (bWarn)
+		{
+			static bool bWarnedMultiView = false;
+			if (!bWarnedMultiView)
+			{
+				bWarnedMultiView = true;
+				UE_LOGF(LogRenderer, Warning, "Post process materials at location 'Scene Color Before Fog' are not supported with mobile multiview / texture array scene color and will be skipped.");
+			}
+		}
+	#endif
+		return false;
+	}
+
+	if (SceneTextures && SceneTextures->Config.NumSamples > 1)
+	{
+	#if !(UE_BUILD_SHIPPING)
+		if (bWarn)
+		{
+			static bool bWarnedMSAA = false;
+			if (!bWarnedMSAA)
+			{
+				bWarnedMSAA = true;
+				UE_LOGF(LogRenderer, Warning, "Post process materials at location 'Scene Color Before Fog' are not supported with MSAA (%d samples) and will be skipped.", SceneTextures->Config.NumSamples);
+			}
+		}
+	#endif
+		return false;
+	}
+
+	return true;
+}
+
+bool AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, const FSceneTextures& SceneTextures)
+{
+	FPostProcessMaterialChain MaterialChain = GetPostProcessMaterialChain(View, BL_SceneColorBeforeFog);
+
+	if (MaterialChain.IsEmpty() || !CanRunBeforeFogPostProcessMaterials(View, &SceneTextures, /*bWarn*/ true))
+	{
+		return false;
+	}
+
+	// The PostProcessInput1 and SceneColor (also read through PostProcessInput0) compile errors are based on the base material's location (the shader map is shared with instances and 
+	// is not keyed on the instance location override). So an instance overriding its location to BeforeFog can reach this point with a shader that reads input that should not be allowed: skip such materials with a one-time warning.
+	MaterialChain.RemoveAll([&View](const FPostProcessMaterialRenderInput* ChainMaterial)
+	{
+		const FMaterial* Material = ChainMaterial->MaterialProxy ? ChainMaterial->MaterialProxy->GetMaterialNoFallback(View.FeatureLevel) : nullptr;
+		const FMaterialShaderMap* MaterialShaderMap = Material ? Material->GetRenderingThreadShaderMap() : nullptr;
+		if (MaterialShaderMap && (MaterialShaderMap->UsesSceneTexture(PPI_PostProcessInput1) || MaterialShaderMap->UsesSceneTexture(PPI_SceneColor) || MaterialShaderMap->UsesSceneTexture(PPI_PostProcessInput0)))
+		{
+		#if !(UE_BUILD_SHIPPING)
+			static TSet<FString> WarnedMaterials;
+			const FString MaterialName = ChainMaterial->MaterialProxy->GetMaterialName();
+			if (!WarnedMaterials.Contains(MaterialName))
+			{
+				WarnedMaterials.Add(MaterialName);
+				UE_LOGF(LogRenderer, Warning, "Post process material '%ls' reads PostProcessInput1 (AfterDOF translucency) or PostProcessInput0 (SceneColor), which are not available at location 'Scene Color Before Fog' (location overridden by a material instance?): it will be skipped.", *MaterialName);
+			}
+		#endif
+			return true;
+		}
+		return false;
+	});
+
+	if (MaterialChain.IsEmpty())
+	{
+		return false;
+	}
+
+	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve ? SceneTextures.Color.Resolve : SceneTextures.Color.Target;
+	if (!SceneColorTexture)
+	{
+		return false;
+	}
+
+	RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+	RDG_EVENT_SCOPE(GraphBuilder, "PostProcessMaterial_BeforeFog");
+
+	const FScreenPassTexture SceneColor(SceneColorTexture, View.ViewRect);
+
+	// Scene color is read through PostProcessInput0 but it is not allowed for BeforeFog PP location, so it is excluded from the scene texture uniform buffer.
+	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All;
+	EnumRemoveFlags(SetupMode, ESceneTextureSetupMode::SceneColor);
+
+	FPostProcessMaterialInputs Inputs;
+	Inputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, SceneColor);
+	Inputs.SceneTextures = CreateSceneTextureShaderParameters(GraphBuilder, &SceneTextures, View.GetFeatureLevel(), SetupMode);
+	Inputs.CustomDepthTexture = SceneTextures.CustomDepth.Depth;
+
+	const FScreenPassTexture Output = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, Inputs, MaterialChain);
+
+	// The chain cannot read and write scene color at the same time: copy its output back into the scene color view rect.
+	if (Output.Texture && Output.Texture != SceneColorTexture)
+	{
+		AddDrawTexturePass(GraphBuilder, View, Output, SceneColor);
+	}
+
+	return true;
+}
+
+void AddBeforeFogPostProcessMaterialPasses(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FSceneTextures& SceneTextures)
+{
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+		AddBeforeFogPostProcessMaterialPasses(GraphBuilder, Views[ViewIndex], ViewIndex, SceneTextures);
+	}
+}
+
 static void RemoveCollidingUserSceneTextureInputs(FPostProcessMaterialInputs& PassInputs, const FSceneTextures& SceneTextures)
 {
 	for (int32 InputIndex = 0; InputIndex < kPostProcessMaterialInputCountMax; InputIndex++)
