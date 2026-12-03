@@ -27,10 +27,12 @@
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/PathViews.h"
+#include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -1063,6 +1065,60 @@ namespace UE::MetaSoundToolset::Private
 		return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors), MoveTemp(Created));
 	}
 
+	static bool IsInputTemplateNode(const FMetaSoundFrontendDocumentBuilder& DocBuilder, const FMetasoundFrontendNode& Node)
+	{
+		const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node.ClassID);
+		return Class
+			&& Class->Metadata.GetClassName() == Metasound::Frontend::FInputNodeTemplate::ClassName
+			&& !Node.Interface.Inputs.IsEmpty()
+			&& !Node.Interface.Outputs.IsEmpty();
+	}
+
+	static void RedirectToInputTemplateNode(const FMetasoundFrontendNode& TemplateNode, FGuid& OutFromId,
+		FMetaSoundBuilderNodeOutputHandle& OutOut, FName& OutOutName)
+	{
+		const FMetasoundFrontendVertex& TemplateOutput = TemplateNode.Interface.Outputs.Last();
+		OutFromId = TemplateNode.GetID();
+		OutOut = FMetaSoundBuilderNodeOutputHandle(TemplateNode.GetID(), TemplateOutput.VertexID);
+		OutOutName = TemplateOutput.Name;
+	}
+
+	static void UseUnwiredInputTemplateNode(const UMetaSoundBuilderBase& Builder, FGuid& InOutFromId,
+		FMetaSoundBuilderNodeOutputHandle& InOutOut, FName& InOutOutName)
+	{
+		const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
+		TArray<const FMetasoundFrontendNode*> FedNodes;
+		DocBuilder.FindNodeInputsConnectedToNodeOutput(InOutOut.NodeID, InOutOut.VertexID, &FedNodes);
+		for (const FMetasoundFrontendNode* FedNode : FedNodes)
+		{
+			if (FedNode && IsInputTemplateNode(DocBuilder, *FedNode)
+				&& !DocBuilder.IsNodeOutputConnected(FedNode->GetID(), FedNode->Interface.Outputs.Last().VertexID))
+			{
+				RedirectToInputTemplateNode(*FedNode, InOutFromId, InOutOut, InOutOutName);
+				return;
+			}
+		}
+	}
+
+	static void FollowInputTemplateNode(const UMetaSoundBuilderBase& Builder, const FMetaSoundBuilderNodeInputHandle& In,
+		FGuid& InOutFromId, FMetaSoundBuilderNodeOutputHandle& InOutOut, FName& InOutOutName)
+	{
+		const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
+		const FMetasoundFrontendNode* FeedingNode = nullptr;
+		DocBuilder.FindNodeOutputConnectedToNodeInput(In.NodeID, In.VertexID, &FeedingNode);
+		if (!FeedingNode || FeedingNode->GetID() == InOutFromId || !IsInputTemplateNode(DocBuilder, *FeedingNode))
+		{
+			return;
+		}
+
+		const FMetasoundFrontendNode* TemplateSource = nullptr;
+		DocBuilder.FindNodeOutputConnectedToNodeInput(FeedingNode->GetID(), FeedingNode->Interface.Inputs.Last().VertexID, &TemplateSource);
+		if (TemplateSource && TemplateSource->GetID() == InOutFromId)
+		{
+			RedirectToInputTemplateNode(*FeedingNode, InOutFromId, InOutOut, InOutOutName);
+		}
+	}
+
 	/** Shared body for Connect / Disconnect. */
 	static FMetaSoundToolsetBatchReport Wire(const FString& BuilderName,
 		const TArray<FMetaSoundToolsetConnection>& Connections, bool bConnecting, const FString& Page)
@@ -1114,6 +1170,14 @@ namespace UE::MetaSoundToolset::Private
 				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
 				continue;
 			}
+			if (bConnecting)
+			{
+				UseUnwiredInputTemplateNode(*Builder, Entry.FromId, Entry.Out, Entry.OutName);
+			}
+			else
+			{
+				FollowInputTemplateNode(*Builder, Entry.In, Entry.FromId, Entry.Out, Entry.OutName);
+			}
 
 			Entry.Label = FString::Printf(TEXT("%s -> %s"),
 				*EndpointLabel(Edge.FromNode, Entry.OutName), *EndpointLabel(Edge.ToNode, Entry.InName));
@@ -1148,6 +1212,13 @@ namespace UE::MetaSoundToolset::Private
 				break;
 			}
 			++Applied;
+		}
+
+		if (bConnecting && Applied > 0)
+		{
+			constexpr bool bForceNodeCreation = false;
+			EMetaSoundBuilderResult InjectResult = EMetaSoundBuilderResult::Failed;
+			Builder->InjectInputTemplateNodes(bForceNodeCreation, InjectResult);
 		}
 
 		return MakeBatchReport(Builder, Name, Applied, MoveTemp(Errors));

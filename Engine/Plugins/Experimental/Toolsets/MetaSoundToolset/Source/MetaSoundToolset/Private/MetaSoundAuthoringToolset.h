@@ -181,12 +181,19 @@ public:
 	 *
 	 * Direction is not checked beyond type: same-typed pins wired backwards connect cleanly and
 	 * produce wrong audio.
+	 *
+	 * A wire from a graph input runs through an input node the editor draws. Connect reuses one of
+	 * that input's nodes with nothing wired out of it, or adds one. Reads report the wire from that
+	 * node, not from the input's name.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport Connect(const FString& BuilderName,
 		const TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection>& Connections, const FString& Page = TEXT(""));
 
-	/** Removes specific edges. Takes the same records a read reports. */
+	/**
+	 * Removes specific edges. Takes the same records a read reports. A graph input's name also
+	 * removes the wire Connect ran through its drawn input node.
+	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static UE::MetaSoundToolset::FMetaSoundToolsetBatchReport Disconnect(const FString& BuilderName,
 		const TArray<UE::MetaSoundToolset::FMetaSoundToolsetConnection>& Connections, const FString& Page = TEXT(""));
