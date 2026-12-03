@@ -156,7 +156,6 @@ class FExponentialHeightFogSceneInfo;
 struct FSceneWithoutWaterTextures;
 struct FHairStrandsVisibilityViews;
 struct FSortedLightSetSceneInfo;
-enum class EVelocityPass : uint32;
 enum class ERayTracingSceneLayer : uint8;
 class FTransientLightFunctionTextureAtlas;
 struct FSceneTexturesConfig;
@@ -2447,8 +2446,6 @@ public:
 	void FlushCrossGPUTransfers(FRDGBuilder& GraphBuilder);
 	void FlushCrossGPUFences(FRDGBuilder& GraphBuilder);
 
-	bool DoOcclusionQueries() const;
-
 	void FenceOcclusionTests(FRDGBuilder& GraphBuilder);
 	void WaitOcclusionTests(FRHICommandListImmediate& RHICmdList);
 
@@ -2474,9 +2471,6 @@ public:
 	 */
 	static bool ShouldDrawViewElementsIntoSceneColor(const FViewInfo& View);
 
-	/** Quantize the ViewRect.Min according to various renderer's downscale requirements. */
-	static FIntPoint QuantizeViewRectMin(const FIntPoint& ViewRectMin);
-
 	/** Get the desired buffer size from the view family's ResolutionFraction upperbound.
 	 * Can be called on game thread or render thread. 
 	 */
@@ -2491,8 +2485,6 @@ public:
 
 	/** Replaces the plugin interfaces a view family copy shares with its source by its own forks. */
 	static void ForkViewFamilyInterfaces(FSceneViewFamily& ViewFamily, const FSceneViewFamily& SourceViewFamily);
-
-	static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily);
 
 	/** Sets the stereo-compatible RHI viewport. If the view doesn't requires stereo rendering, the standard viewport is set. */
 	static void SetStereoViewport(FRHICommandList& RHICmdList, const FViewInfo& View, float ViewportScale = 1.0f);
@@ -2686,9 +2678,6 @@ protected:
 	/** Updates the preshadow cache, allocating new preshadows that can fit and evicting old ones. */
 	void UpdatePreshadowCache();
 
-	/** Gathers simple lights from visible primtives in the passed in views. */
-	static void GatherSimpleLights(const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, FSimpleLightArray& SimpleLights);
-
 	/** Calculates projected shadow visibility. */
 	void InitProjectedShadowVisibility(FDynamicShadowsTaskData& TaskData);
 
@@ -2698,15 +2687,8 @@ protected:
 	/** Performs once per frame setup prior to visibility determination. */
 	void PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder);
 
-	void GatherReflectionCaptureLightMeshElements();
-
 	/** Performs once per frame setup after to visibility determination. */
 	void PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTaskData);
-
-public:
-	/** Returns whether there are translucent primitives to be rendered. */
-	bool ShouldRenderTranslucency() const;
-	static bool ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews);
 
 protected:
 	/** Called at the begin / finish of the scene render. */
@@ -2731,44 +2713,6 @@ public:
 	 * Whether to build world-space light grid, which allows to query lights outside of the view frustum
 	 */
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
-
-	/**
-	* Used by RenderLights to figure out if light functions need to be rendered to the attenuation buffer.
-	*
-	* @param LightSceneInfo Represents the current light
-	* @return true if anything got rendered
-	*/
-	bool CheckForLightFunction(const FLightSceneInfo* LightSceneInfo) const;
-
-protected:
-	void SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate& RHICmdList);
-
-public:
-	void RenderVelocities(
-		FRDGBuilder& GraphBuilder,
-		TArrayView<FViewInfo> InViews,
-		const FSceneTextures& SceneTextures,
-		EVelocityPass VelocityPass,
-		bool bForceVelocity,
-		bool bBindRenderTarget = true);
-
-	void RenderVelocities(
-		FRDGBuilder& GraphBuilder,
-		TArrayView<FViewInfo> InViews,
-		const FSceneTextures& SceneTextures,
-		EVelocityPass VelocityPass,
-		bool bForceVelocity,
-		bool bBindRenderTarget,
-		FRDGTextureRef TargetVelocity,
-		FRDGTextureRef TargetDepth,
-		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = TArrayView<const FInstanceCullingDrawParams*>());
-
-protected:
-
-#if !UE_BUILD_SHIPPING
-	static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TArray<const FSceneViewFamily*>& OutViewFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage);
-	static void DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneViewFamily*> ViewFamilies);
-#endif
 
 protected:
 	FGPUSceneDynamicContext GPUSceneDynamicContext;
@@ -2959,9 +2903,6 @@ public:
 
 	/** Whether platform requires multiple render-passes for SceneColor rendering */
 	static bool RequiresMultiPass(int32 NumMSAASamples, EShaderPlatform ShaderPlatform);
-
-	/** Check if custom depth pass should be rendered with current view info */
-	static bool ShouldRenderCustomDepth(const FViewInfo& View);
 
 protected:
 	/** Finds the visible dynamic shadows for each view. */

@@ -741,6 +741,9 @@ public:
 		/** Must run before the views' uniform buffers are created. */
 		void UpdateSkyIrradianceBuffer(FRDGBuilder& GraphBuilder);
 
+		/** Populates per-view reflection capture uniform buffers and bounds, and updates ambient lighting volume culling timestamps. */
+		void SetupSceneReflectionCaptureBuffer();
+
 		/** Captures and convolves the real-time sky light cubemap from the first view. */
 		void CaptureSkyEnvMap(FRDGBuilder& GraphBuilder, bool bShouldRenderSkyAtmosphere, bool bShouldRenderVolumetricCloud, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue);
 

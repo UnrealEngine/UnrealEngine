@@ -131,3 +131,19 @@ bool IsTranslucencyLightingVolumeUsingVoxelMarkingSupported();
 bool IsTranslucencyLightingVolumeUsingVoxelMarking();
 
 bool IsTranslucencyLightingVolumeUsingBlueNoise();
+
+namespace UE::Translucency
+{
+	void GatherLightingVolumeMarkedVoxels(
+		FRDGBuilder& GraphBuilder,
+		const FSceneViewFamily& ViewFamily,
+		TArrayView<FViewInfo> Views,
+		const FSortedLightSetSceneInfo& SortedLightSet);
+
+	void RenderLightingVolumeVisualization(
+		FRDGBuilder& GraphBuilder,
+		const FSceneViewFamily& ViewFamily,
+		TArrayView<const FViewInfo> Views,
+		const FMinimalSceneTextures& SceneTextures,
+		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures);
+}

@@ -1233,7 +1233,7 @@ static uint32 GetViewStateUniqueID(const FSceneRenderer* SceneRenderer)
 
 void FSceneRenderer::FenceOcclusionTests(FRDGBuilder& GraphBuilder)
 {
-	if (DoOcclusionQueries() && IsRunningRHIInSeparateThread())
+	if (DoOcclusionQueries(ViewFamily) && IsRunningRHIInSeparateThread())
 	{
 		AddPass(GraphBuilder, RDG_EVENT_NAME("FenceOcclusionTests"), [this](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{

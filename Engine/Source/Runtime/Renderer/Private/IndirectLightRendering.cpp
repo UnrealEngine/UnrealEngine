@@ -2340,11 +2340,13 @@ void FHairStrandsSceneRenderer::RenderDeferredReflectionsAndSkyLighting(FRDGBuil
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-void FDeferredShadingSceneRenderer::RenderGlobalIlluminationPluginVisualizations(
+void UE::Lighting::RenderGlobalIlluminationPluginVisualizations(
 	FRDGBuilder& GraphBuilder,
+	FScene& Scene,
+	TArrayView<FViewInfo> Views,
+	const FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture)
 {
-	// Early out if GI plugins aren't enabled
 	bool bGIPluginEnabled = false;
 	for (const FViewInfo& View : Views)
 	{
@@ -2354,14 +2356,12 @@ void FDeferredShadingSceneRenderer::RenderGlobalIlluminationPluginVisualizations
 			break;
 		}
 	}
+
 	if (!bGIPluginEnabled)
 	{
 		return;
 	}
 
-	const FSceneTextures& SceneTextures = GetActiveSceneTextures();
-
-	// Get the resources passed to GI plugins
 	FGlobalIlluminationPluginResources GIPluginResources;
 	GIPluginResources.GBufferA = SceneTextures.GBufferA;
 	GIPluginResources.GBufferB = SceneTextures.GBufferB;
@@ -2370,11 +2370,10 @@ void FDeferredShadingSceneRenderer::RenderGlobalIlluminationPluginVisualizations
 	GIPluginResources.SceneDepthZ = SceneTextures.Depth.Target;
 	GIPluginResources.SceneColor = SceneTextures.Color.Target;
 
-	// Render visualizations to all views by calling the GI plugin's delegate
 	FGlobalIlluminationPluginDelegates::FRenderDiffuseIndirectVisualizations& PRVDelegate = FGlobalIlluminationPluginDelegates::RenderDiffuseIndirectVisualizations();
-	for (int32 ViewIndexZ = 0; ViewIndexZ < Views.Num(); ViewIndexZ++)
+	for (FViewInfo& View : Views)
 	{
-		PRVDelegate.Broadcast(*Scene, Views[ViewIndexZ], GraphBuilder, GIPluginResources);
+		PRVDelegate.Broadcast(Scene, View, GraphBuilder, GIPluginResources);
 	}
 }
 #endif //!(UE_BUILD_SHIPPING || UE_BUILD_TEST)

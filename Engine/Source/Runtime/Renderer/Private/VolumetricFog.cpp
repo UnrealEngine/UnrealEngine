@@ -27,6 +27,7 @@ VolumetricFog.cpp
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
 #include "LightFunctionAtlas.h"
+#include "LightFunctionRendering.h"
 #include "LightRendering.h"
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
@@ -1552,6 +1553,7 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 		}
 
 		FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
+		int8 DirectionalLightFunctionState = -1;
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -1598,9 +1600,17 @@ void FHeightFogSceneRenderer::ComputeVolumetricFog(
 			{
 				LightsToInject.bUseDirectionalLightShadowing = LightSceneProxy->CastsVolumetricShadow();
 
-				if (GetSceneRenderer().AsSceneRenderer()->CheckForLightFunction(LightSceneInfo) && ViewFamily->EngineShowFlags.LightFunctions)
+				if (ViewFamily->EngineShowFlags.LightFunctions)
 				{
-					LightsToInject.DirectionalLightFunction = LightSceneInfo;
+					if (DirectionalLightFunctionState < 0)
+					{
+						DirectionalLightFunctionState = UE::Lighting::CheckForLightFunction(LightSceneInfo, Views, Scene.GetFeatureLevel()) ? 1 : 0;
+					}
+
+					if (DirectionalLightFunctionState > 0)
+					{
+						LightsToInject.DirectionalLightFunction = LightSceneInfo;
+					}
 				}
 			}
 		}

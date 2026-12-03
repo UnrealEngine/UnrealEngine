@@ -17,7 +17,9 @@ struct FMeshPassProcessorRenderState;
 class FViewInfo;
 class FScene;
 class FSceneView;
+class FSceneViewFamily;
 struct FSceneTexturesConfig;
+struct FTranslucencyPassResourcesMap;
 class FMaterial;
 class FMaterialRenderProxy;
 
@@ -38,6 +40,23 @@ void AddDistortionApplyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FR
 
 // Copies stencil-marked pixels of DistortedSceneColorTexture back into SceneColorTexture and clears the stencil mask.
 void AddDistortionMergePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DistortedSceneColorTexture, FRDGTextureRef SceneColorTexture, FRDGTextureRef StencilMaskDepthTexture);
+
+namespace UE::Distortion
+{
+	bool IsEnabled(const FSceneViewFamily& ViewFamily);
+
+	bool ShouldRender(const FSceneViewFamily& ViewFamily, TArrayView<const FViewInfo> Views);
+
+	void Render(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		const FSceneViewFamily& ViewFamily,
+		TArrayView<FViewInfo> Views,
+		FRDGTextureRef SceneColorTexture,
+		FRDGTextureRef SceneDepthTexture,
+		FRDGTextureRef SceneVelocityTexture,
+		FTranslucencyPassResourcesMap& TranslucencyResourceMap);
+}
 
 class FDistortionMeshProcessor : public FSceneRenderingAllocatorObject<FDistortionMeshProcessor>, public FMeshPassProcessor
 {

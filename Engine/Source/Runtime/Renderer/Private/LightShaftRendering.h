@@ -3,13 +3,19 @@
 #pragma once
 
 
+#include "Containers/ArrayView.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
+#include "RenderGraphFwd.h"
 
+class FScene;
 class FViewInfo;
 class FLightSceneInfo;
 class FLightSceneProxy;
 class FSceneViewFamily;
+struct FMinimalSceneTextures;
+struct FSeparateTranslucencyDimensions;
+struct FTranslucencyPassResourcesMap;
 
 struct FMobileLightShaftInfo
 {
@@ -30,3 +36,21 @@ extern bool ShouldRenderLightShaftsForLight(const FViewInfo& View, const FLightS
 
 // Returns the current downsample factor for the light shaft render target.
 extern int32 GetLightShaftDownsampleFactor();
+
+namespace UE::Lighting
+{
+	FRDGTextureRef RenderLightShaftOcclusion(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		TArrayView<const FViewInfo> Views,
+		const FMinimalSceneTextures& SceneTextures);
+
+	void RenderLightShaftBloom(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		const FSceneViewFamily& ViewFamily,
+		TArrayView<const FViewInfo> Views,
+		const FMinimalSceneTextures& SceneTextures,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
+		FTranslucencyPassResourcesMap& OutTranslucencyResourceMap);
+}

@@ -8,6 +8,8 @@
 #include "MeshPassProcessor.h"
 
 class FScene;
+struct FSceneTextures;
+class FRDGBuilder;
 
 class FAnisotropyMeshProcessor : public FSceneRenderingAllocatorObject<FAnisotropyMeshProcessor>, public FMeshPassProcessor
 {
@@ -64,3 +66,13 @@ bool ShouldRenderAnisotropyPass(TArrayView<FViewInfo> Views);
 // True when Substrate materials write their anisotropy datadirectly from the base pass through a UAV for a view.
 bool ShouldWriteAnisotropyFromBasePass(const FViewInfo& View);
 bool ShouldWriteAnisotropyFromBasePass(TArrayView<FViewInfo> Views);
+
+namespace UE::Lighting
+{
+	void RenderAnisotropyPass(
+		FRDGBuilder& GraphBuilder,
+		TArrayView<FViewInfo> Views,
+		FSceneTextures& SceneTextures,
+		const FScene* Scene,
+		bool bDoParallelPass);
+}

@@ -233,36 +233,27 @@ float GetLightFunctionFadeFraction(const FViewInfo& View, FSphere LightBounds)
 	return ResolutionFadeAlpha;
 }
 
-/**
-* Used by RenderLights to figure out if light functions need to be rendered to the attenuation buffer.
-*
-* @param LightSceneInfo Represents the current light
-* @return true if anything got rendered
-*/
-bool FSceneRenderer::CheckForLightFunction( const FLightSceneInfo* LightSceneInfo ) const
+bool UE::Lighting::CheckForLightFunction(const FLightSceneInfo* LightSceneInfo, TArrayView<const FViewInfo> Views, ERHIFeatureLevel::Type FeatureLevel)
 {
-	// NOTE: The extra check is necessary because there could be something wrong with the material.
-	if( LightSceneInfo->Proxy->GetLightFunctionMaterial() && 
-		LightSceneInfo->Proxy->GetLightFunctionMaterial()->GetIncompleteMaterialWithFallback(Scene->GetFeatureLevel()).IsLightFunction())
+	const FMaterialRenderProxy* LightFunctionMaterial = LightSceneInfo->Proxy->GetLightFunctionMaterial();
+	if (LightFunctionMaterial && LightFunctionMaterial->GetIncompleteMaterialWithFallback(FeatureLevel).IsLightFunction())
 	{
 		FSphere LightBounds = LightSceneInfo->Proxy->GetBoundingSphere();
-		for (int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		for (const FViewInfo& View : Views)
 		{
-			const FViewInfo& View = Views[ViewIndex];
-
 			if (LightSceneInfo->Proxy->GetLightType() == LightType_Directional)
 			{
 				LightBounds.Center = View.ViewMatrices.GetViewOrigin();
 			}
 
-			if(View.VisibleLightInfos[LightSceneInfo->Id].bInViewFrustum
-				// Only draw the light function if it hasn't completely faded out
+			if (View.VisibleLightInfos[LightSceneInfo->Id].bInViewFrustum
 				&& GetLightFunctionFadeFraction(View, LightBounds) > 1.0f / 256.0f)
 			{
 				return true;
 			}
 		}
 	}
+
 	return false;
 }
 

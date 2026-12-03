@@ -530,7 +530,7 @@ void GetLocalFogVolumeViewSortingData(const FScene* Scene, const FViewInfo& View
 	Out.LocalFogVolumeSortKeys.SetNum(Out.LocalFogVolumeInstanceCountFinal, EAllowShrinking::No);
 }
 
-void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& SortingData, bool bShouldRenderLocalFogVolumeInVolumetricFog, bool bUseHalfResLocalFogVolume)
+static void CreateViewLocalFogVolumeBufferSRV(const FDirectionalLightSceneExtension& DirectionalLightExtension, FViewInfo& View, FRDGBuilder& GraphBuilder, FLocalFogVolumeSortingData& SortingData, bool bShouldRenderLocalFogVolumeInVolumetricFog, bool bUseHalfResLocalFogVolume)
 {
 	if (SortingData.LocalFogVolumeInstanceCountFinal == 0)
 	{
@@ -638,7 +638,6 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightColor					= FVector3f::Zero();
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightDirection				= FVector3f::Zero();
-		const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
 		for (uint32 ChannelIdx = 0; ChannelIdx < NUM_LIGHTING_CHANNELS; ChannelIdx++)
 		{
 			FLightSceneInfo* Light = DirectionalLightExtension.GetMobileDirectionalLightForView(ChannelIdx, View);
@@ -660,7 +659,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	}
 	else
 	{
-		const FDirectionalLightSceneParameters DirectionalLight = FDirectionalLightSceneExtension::GetSceneParameters(Scene);
+		const FDirectionalLightSceneParameters DirectionalLight = View.GetSceneUniforms().Get(SceneUB::DirectionalLight);
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightColor					= FVector3f(DirectionalLight.Color);
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightDirection				= DirectionalLight.Direction;
 	}
@@ -731,12 +730,15 @@ void InitLocalFogVolumesForViews(
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "LocalFogVolumeVolumes");
 
+		const bool bShouldRenderLocalFogVolumeInVolumetricFog = ShouldRenderLocalFogVolumeInVolumetricFog(Scene, SceneViewFamily, bShouldRenderVolumetricFog);
+		const FDirectionalLightSceneExtension& DirectionalLightExtension = Scene->GetExtension<FDirectionalLightSceneExtension>();
+
 		for (FViewInfo& View : Views)
 		{
 			FLocalFogVolumeSortingData SortingData;
 			GetLocalFogVolumeViewSortingData(Scene, View, GraphBuilder, SortingData);
 
-			CreateViewLocalFogVolumeBufferSRV(Scene, View, GraphBuilder, SortingData, ShouldRenderLocalFogVolumeInVolumetricFog(Scene, SceneViewFamily, bShouldRenderVolumetricFog), bUseHalfResLocalFogVolume);
+			CreateViewLocalFogVolumeBufferSRV(DirectionalLightExtension, View, GraphBuilder, SortingData, bShouldRenderLocalFogVolumeInVolumetricFog, bUseHalfResLocalFogVolume);
 
 			if (View.LocalFogVolumeViewData.GPUInstanceCount > 0)
 			{

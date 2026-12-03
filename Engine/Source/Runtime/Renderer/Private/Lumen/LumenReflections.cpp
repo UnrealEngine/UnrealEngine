@@ -1258,7 +1258,7 @@ FRDGTextureRef FLumenSceneRenderer::RenderReflections(
 		FrameTemporaries.TranslucencyVelocityContext = GraphBuilder.AllocObject<FTranslucencyVelocityContext>();
 
 		uint32 TranslucencyDepthViewMask = 0;
-		if (SceneRenderer.ShouldRenderTranslucency() && SceneRenderer.ShouldRenderVelocities())
+		if (UE::Translucency::ShouldRender(SceneRenderer.ViewFamily) && SceneRenderer.ShouldRenderVelocities())
 		{
 			for (int32 LocalViewIndex = 0; LocalViewIndex < Views.Num(); ++LocalViewIndex)
 			{
@@ -1304,8 +1304,8 @@ FRDGTextureRef FLumenSceneRenderer::RenderReflections(
 			const bool bForceVelocity = false;
 			const bool bBindTranslucentRenderTarget = true;
 			const bool bBindClippedDepthRenderTarget = false;
-			SceneRenderer.RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, bForceVelocity, bBindTranslucentRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentInstanceCullingDrawParams);
-			SceneRenderer.RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, bForceVelocity, bBindClippedDepthRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentClippedDepthInstanceCullingDrawParams);
+			FVelocityRendering::Render(GraphBuilder, Scene, Views, SceneTextures, EVelocityPass::Translucent, bForceVelocity, bBindTranslucentRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentInstanceCullingDrawParams);
+			FVelocityRendering::Render(GraphBuilder, Scene, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, bForceVelocity, bBindClippedDepthRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentClippedDepthInstanceCullingDrawParams);
 
 			FrameTemporaries.TranslucencyClosestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());
 			FrameTemporaries.TranslucencyFurthestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());

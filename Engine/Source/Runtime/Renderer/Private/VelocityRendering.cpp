@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VelocityRendering.h"
+#include "DistortionRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
 #include "SceneUtils.h"
@@ -366,10 +367,16 @@ static const TCHAR* GetVelocityPassName(EVelocityPass VelocityPass)
 
 bool FDeferredShadingSceneRenderer::ShouldRenderVelocities() const
 {
+	return ShouldRenderVelocities(UE::Distortion::ShouldRender(ViewFamily, Views));
+}
+
+bool FDeferredShadingSceneRenderer::ShouldRenderVelocities(bool bAnyViewRendersDistortion) const
+{
 	if (!FVelocityRendering::IsVelocityPassSupported(ShaderPlatform) || ViewFamily.UseDebugViewPS())
 	{
 		return false;
 	}
+
 	if (FVelocityRendering::DepthPassCanOutputVelocity(Scene->GetFeatureLevel()))
 	{
 		// Always render velocity when it is part of the depth pass to avoid dropping things from the depth pass.
@@ -379,29 +386,35 @@ bool FDeferredShadingSceneRenderer::ShouldRenderVelocities() const
 		return true;
 	}
 
-	bool bNeedsVelocity = false;
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	if (Views.IsEmpty())
 	{
-		const FViewInfo& View = Views[ViewIndex];
+		return false;
+	}
+
+	if (bAnyViewRendersDistortion || DoesRenderUseDistanceFieldAO(Scene, ViewFamily, AnyViewHasGIMethodSupportingDFAO()))
+	{
+		return true;
+	}
+
+	bool bNeedsVelocity = false;
+	for (const FViewInfo& View : Views)
+	{
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 
-		bool bTemporalAA = IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && !View.bCameraCut;
-		bool bMotionBlur = IsMotionBlurEnabled(View);
-		bool bVisualizeMotionblur = View.Family->EngineShowFlags.VisualizeMotionBlur || View.Family->EngineShowFlags.VisualizeTemporalUpscaler;
-		bool bDistanceFieldAO = DoesRenderUseDistanceFieldAO(Scene, ViewFamily, AnyViewHasGIMethodSupportingDFAO());
+		const bool bTemporalAA = IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && !View.bCameraCut;
+		const bool bMotionBlur = IsMotionBlurEnabled(View);
+		const bool bVisualizeMotionblur = View.Family->EngineShowFlags.VisualizeMotionBlur || View.Family->EngineShowFlags.VisualizeTemporalUpscaler;
 
-		bool bSceneSSREnabled = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflections(View);
-		bool bWaterSSREnabled = ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflectionsWater(View);
-		bool bSSRTemporal = (bSceneSSREnabled || bWaterSSREnabled) && ScreenSpaceRayTracing::IsSSRTemporalPassRequired(View);
+		const bool bSceneSSREnabled = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflections(View);
+		const bool bWaterSSREnabled = ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflectionsWater(View);
+		const bool bSSRTemporal = (bSceneSSREnabled || bWaterSSREnabled) && ScreenSpaceRayTracing::IsSSRTemporalPassRequired(View);
 
-		bool bRayTracing = IsRayTracingEnabled() && View.IsRayTracingAllowedForView();
-		bool bDenoise = bRayTracing;
+		const bool bRayTracing = IsRayTracingEnabled() && View.IsRayTracingAllowedForView();
+		const bool bDenoise = bRayTracing;
 
-		bool bLumen = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
-		
-		bool bDistortion = ShouldRenderDistortion();
+		const bool bLumen = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
-		bNeedsVelocity |= bVisualizeMotionblur || bMotionBlur || bTemporalAA || bDistanceFieldAO || bSSRTemporal || bDenoise || bLumen || bDistortion;
+		bNeedsVelocity |= bVisualizeMotionblur || bMotionBlur || bTemporalAA || bSSRTemporal || bDenoise || bLumen;
 	}
 
 	return bNeedsVelocity;
@@ -496,8 +509,9 @@ void GetMotionVectorOutputFlag(
 	}
 }
 
-void FSceneRenderer::RenderVelocities(
+void FVelocityRendering::Render(
 	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
 	TArrayView<FViewInfo> InViews,
 	const FSceneTextures& SceneTextures,
 	EVelocityPass VelocityPass,
@@ -507,6 +521,7 @@ void FSceneRenderer::RenderVelocities(
 	FRDGTextureRef TargetDepth,
 	TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams)
 {
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 	const bool bIsTranslucentClippedDepthPass = VelocityPass == EVelocityPass::TranslucentClippedDepth;
 	const bool bSupportsTranslucentClippedDepth = IsTranslucentClippedDepthAvailable(ShaderPlatform);
 	const bool bIsTranslucentClippedDepthEnabled = CVarVelocityOutputTranslucentClippedDepthEnabled.GetValueOnRenderThread() != 0;
@@ -516,20 +531,19 @@ void FSceneRenderer::RenderVelocities(
 	}
 
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderVelocities);
-	SCOPED_NAMED_EVENT(FSceneRenderer_RenderVelocities, FColor::Emerald);
+	SCOPED_NAMED_EVENT(FVelocityRendering_Render, FColor::Emerald);
 	SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
 
-	// Create mask for which GPUs we need clearing on
 	uint32 bNeedsClearMask = HasBeenProduced(TargetVelocity) ? 0 : ((1u << GNumExplicitGPUsForRendering) - 1);
 
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderVelocities, "RenderVelocities(%s)",GetVelocityPassName(VelocityPass));
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderVelocities, "RenderVelocities(%s)", GetVelocityPassName(VelocityPass));
 
 	const EMeshPass::Type MeshPass = GetMeshPassFromVelocityPass(VelocityPass);
 	const bool bIsOpaquePass = VelocityPass == EVelocityPass::Opaque;
 
-	FExclusiveDepthStencil ExclusiveDepthStencil = (bIsOpaquePass && !(Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity))
-														? FExclusiveDepthStencil::DepthRead_StencilWrite
-														: FExclusiveDepthStencil::DepthWrite_StencilWrite;
+	FExclusiveDepthStencil ExclusiveDepthStencil = (bIsOpaquePass && !(Scene.GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity))
+		? FExclusiveDepthStencil::DepthRead_StencilWrite
+		: FExclusiveDepthStencil::DepthWrite_StencilWrite;
 	ExclusiveDepthStencil = bIsTranslucentClippedDepthPass ? FExclusiveDepthStencil::DepthRead_StencilNop : ExclusiveDepthStencil;
 
 	//Only call the per pixel velocity resolve when we have at least one material using it.
@@ -597,7 +611,7 @@ void FSceneRenderer::RenderVelocities(
 			}
 			else
 			{
-				ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene.GPUScene, PassParameters->InstanceCullingDrawParams);
 				InstanceCullingDrawParams = &PassParameters->InstanceCullingDrawParams;
 
 				if (bCacheInstanceCullingDrawParams)
@@ -667,7 +681,7 @@ void FSceneRenderer::RenderVelocities(
 					ERDGPassFlags::Raster,
 					[&View, &ParallelMeshPass, InstanceCullingDrawParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
-					SetStereoViewport(RHICmdList, View);
+					FSceneRenderer::SetStereoViewport(RHICmdList, View);
 					ParallelMeshPass.Draw(RHICmdList, InstanceCullingDrawParams);
 				});
 			}
@@ -738,15 +752,16 @@ void FSceneRenderer::RenderVelocities(
 
 }
 
-void FSceneRenderer::RenderVelocities(
+void FVelocityRendering::Render(
 	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
 	TArrayView<FViewInfo> InViews,
 	const FSceneTextures& SceneTextures,
 	EVelocityPass VelocityPass,
 	bool bForceVelocity,
 	bool bBindRenderTarget)
 {
-	RenderVelocities(GraphBuilder, InViews, SceneTextures, VelocityPass,
+	Render(GraphBuilder, Scene, InViews, SceneTextures, VelocityPass,
 		bForceVelocity, bBindRenderTarget,
 		SceneTextures.Velocity, SceneTextures.Depth.Resolve);
 }

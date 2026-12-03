@@ -1179,7 +1179,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	// The anisotropy GBuffer is used for lighting
 	if (ShouldRenderAnisotropyPass(InViews) && ViewFamily.EngineShowFlags.Lighting)
 	{
-		RenderAnisotropyPass(GraphBuilder, InViews, SceneTextures, ViewFamily.Scene->GetRenderScene(), bEnableParallelBasePasses);
+		UE::Lighting::RenderAnisotropyPass(GraphBuilder, InViews, SceneTextures, ViewFamily.Scene->GetRenderScene(), bEnableParallelBasePasses);
 	}
 
 #if !(UE_BUILD_SHIPPING)

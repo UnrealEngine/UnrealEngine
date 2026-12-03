@@ -1185,17 +1185,17 @@ static void AddUpsampleResponsiveAAPass(
 	});
 }
 
-bool FSceneRenderer::ShouldRenderTranslucency() const
+bool UE::Translucency::ShouldRender(const FSceneViewFamily& ViewFamily)
 {
-	return  ViewFamily.EngineShowFlags.Translucency
+	return ViewFamily.EngineShowFlags.Translucency
 		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling
 		&& !ViewFamily.UseDebugViewPS();
 }
 
-bool FSceneRenderer::ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews)
-{
-	extern int32 GLightShaftRenderAfterDOF;
+extern int32 GLightShaftRenderAfterDOF;
 
+bool UE::Translucency::ShouldRender(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews)
+{
 	// Change this condition to control where simple elements should be rendered.
 	if (IsMainTranslucencyPass(TranslucencyPass))
 	{
@@ -2207,7 +2207,7 @@ static void RenderTranslucencyViewInner(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
+static void RenderTranslucencyInner(
 	FDeferredShadingSceneRenderer& Renderer,
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
@@ -2223,7 +2223,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 	bool bStandardTranslucentCanRenderSeparate,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
-	if (!ShouldRenderTranslucency(TranslucencyPass, InViews))
+	if (!UE::Translucency::ShouldRender(TranslucencyPass, InViews))
 	{
 		return;
 	}
@@ -2799,7 +2799,7 @@ static bool ShouldRenderTranslucentView(const FViewInfo& View, ETranslucencyView
 	return View.ShouldRenderView() && EnumHasAnyFlags(TranslucencyView, ViewsToRender);
 };
 
-void FDeferredShadingSceneRenderer::RenderTranslucency(
+void UE::Translucency::Render(
 	FDeferredShadingSceneRenderer& Renderer,
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
@@ -2904,9 +2904,11 @@ void FDeferredShadingSceneRenderer::RenderTranslucency(
 }
 
 
-void FDeferredShadingSceneRenderer::UpscaleTranslucencyIfNeeded(
+void UE::Translucency::UpscaleIfNeeded(
 	FRDGBuilder& GraphBuilder,
+	TArrayView<FViewInfo> Views,
 	const FSceneTextures& SceneTextures,
+	const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
 	ETranslucencyView ViewsToRender,
 	FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
 	FRDGTextureMSAA& InSharedDepthTexture)

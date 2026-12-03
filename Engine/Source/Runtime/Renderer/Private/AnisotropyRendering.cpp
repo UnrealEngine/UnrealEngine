@@ -396,8 +396,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAnisotropyPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
-	FRDGBuilder& GraphBuilder, 
+void UE::Lighting::RenderAnisotropyPass(
+	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> InViews,
 	FSceneTextures& SceneTextures,
 	const FScene* Scene,
@@ -465,7 +465,7 @@ void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
 					ERDGPassFlags::Raster,
 					[&View, &ParallelMeshPass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
-					SetStereoViewport(RHICmdList, View);
+					FSceneRenderer::SetStereoViewport(RHICmdList, View);
 
 					ParallelMeshPass.Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				});

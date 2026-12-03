@@ -2905,7 +2905,11 @@ static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSor
 	}
 }
 
-void FDeferredShadingSceneRenderer::GatherTranslucencyVolumeMarkedVoxels(FRDGBuilder& GraphBuilder, const FSortedLightSetSceneInfo& SortedLightSet)
+void UE::Translucency::GatherLightingVolumeMarkedVoxels(
+	FRDGBuilder& GraphBuilder,
+	const FSceneViewFamily& ViewFamily,
+	TArrayView<FViewInfo> Views,
+	const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	if (!IsTranslucencyLightingVolumeUsingVoxelMarking() || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
 	{
@@ -3066,6 +3070,63 @@ void FDeferredShadingSceneRenderer::GatherTranslucencyVolumeMarkedVoxels(FRDGBui
 	}
 }
 
+static void CollectLightForTranslucencyLightingVolumeInjection(
+	const FLightSceneInfo* LightSceneInfo,
+	bool bSupportShadowMaps,
+	TArrayView<FViewInfo> Views,
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	FLightGridSceneExtension& LightGridExtension,
+	FTranslucentLightInjectionCollector& Collector)
+{
+	bool bInjectedShadowedLight = false;
+	if (bSupportShadowMaps)
+	{
+		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
+		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowMaps = VisibleLightInfo.ShadowsToProject;
+		for (const FProjectedShadowInfo* ProjectedShadowInfo : ShadowMaps)
+		{
+			if (ProjectedShadowInfo->bAllocated
+				&& ProjectedShadowInfo->bWholeSceneShadow
+				// Ray traced distance field shadows are not supported on translucency yet.
+				&& !ProjectedShadowInfo->bRayTracedDistanceField
+				// Skip whole-scene preview shadows on static-shadowed lights to avoid mismatching built lighting.
+				&& (!LightSceneInfo->Proxy->HasStaticShadowing() || ProjectedShadowInfo->IsWholeSceneDirectionalShadow()))
+			{
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+				{
+					const FViewInfo& View = Views[ViewIndex];
+					// The translucency volume is shared between eyes in stereo, so only inject for primary views.
+					if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
+					{
+						const FViewInfo* DependentView = ProjectedShadowInfo->DependentView;
+						if (DependentView == nullptr || DependentView == &View)
+						{
+							FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+							Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
+							bInjectedShadowedLight = true;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (!bInjectedShadowedLight)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+			if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
+			{
+				FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
+
+				Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo);
+			}
+		}
+	}
+}
+
 void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder& GraphBuilder, FTranslucencyLightingVolumeTextures& Textures, const FSortedLightSetSceneInfo& SortedLightSet)
 {
 	if (!GUseTranslucencyLightingVolumes || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
@@ -3106,6 +3167,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 
 	// Shadowed and light function lights
 	{
+		FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
 		FTranslucentLightInjectionCollector Collector(GraphBuilder, Views, GetSceneExtensionRenderer<FLightGridSceneRenderer>().AreLightsInLightGrid());
 
 		// Collect all the light injection data
@@ -3128,8 +3190,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 			const ELightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
 			const bool bSupportShadowMaps = bDrawShadows && OcclusionType == ELightOcclusionType::Shadowmap;
 
-			// Collect all the light injection data
-			CollectLightForTranslucencyLightingVolumeInjection(&LightSceneInfo, bSupportShadowMaps, Collector);
+			CollectLightForTranslucencyLightingVolumeInjection(&LightSceneInfo, bSupportShadowMaps, Views, VisibleLightInfos, LightGridExtension, Collector);
 		}
 
 		// Run light injection for each view
@@ -3202,8 +3263,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeTranslucencyVolumeParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FDeferredShadingSceneRenderer::RenderTranslucencyVolumeVisualization(
+void UE::Translucency::RenderLightingVolumeVisualization(
 	FRDGBuilder& GraphBuilder,
+	const FSceneViewFamily& ViewFamily,
+	TArrayView<const FViewInfo> Views,
 	const FMinimalSceneTextures& SceneTextures,
 	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures)
 {

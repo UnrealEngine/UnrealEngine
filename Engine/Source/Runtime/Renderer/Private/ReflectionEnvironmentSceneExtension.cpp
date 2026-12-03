@@ -1030,3 +1030,62 @@ void FReflectionEnvironmentSceneExtension::FRenderer::UpdateSceneUniformBuffer(F
 {
 	SceneUniforms.Set(SceneUB::SkyLight, GetSceneParameters(&Scene));
 }
+
+void FReflectionEnvironmentSceneExtension::FRenderer::SetupSceneReflectionCaptureBuffer()
+{
+	const FReflectionEnvironmentSceneData& SceneReflectionData = Extension.ReflectionSceneData;
+	const TArray<FReflectionCaptureSortData>& SortedCaptures = SceneReflectionData.SortedCaptures;
+	const bool bIsMobilePlatform = IsMobilePlatform(Scene.GetShaderPlatform());
+
+	for (FViewInfo& View : Views)
+	{
+		if (bIsMobilePlatform)
+		{
+			View.MobileReflectionCaptureData = SceneReflectionData.MobileReflectionCaptureData;
+		}
+		else
+		{
+			View.ReflectionCaptureUniformBuffer = SceneReflectionData.ReflectionCaptureUniformBuffer;
+		}
+
+		const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+
+		View.NumBoxReflectionCaptures = 0;
+		View.NumSphereReflectionCaptures = 0;
+		View.FurthestReflectionCaptureDistance = 0.0f;
+
+		if (View.Family->EngineShowFlags.ReflectionEnvironment && !View.bIsReflectionCapture)
+		{
+			View.NumBoxReflectionCaptures = SceneReflectionData.NumBoxCaptures;
+			View.NumSphereReflectionCaptures = SceneReflectionData.NumSphereCaptures;
+
+			for (const FReflectionCaptureSortData& CaptureData : SortedCaptures)
+			{
+				const FSphere BoundingSphere(CaptureData.Position.GetVector3d(), CaptureData.Radius);
+
+				const float CullDistance = CaptureData.CaptureCullDistanceParams.X;
+				if (CullDistance > 0.0f && FVector::DistSquared(ViewOrigin, BoundingSphere.Center) >= FMath::Square(double(CullDistance)))
+				{
+					continue;
+				}
+
+				const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
+				View.FurthestReflectionCaptureDistance = FMath::Max(View.FurthestReflectionCaptureDistance, Distance);
+			}
+		}
+
+		// Record when ALVs are within CullDistance so distant captures can be culled; runs here to cover scene captures and simple tint ALVs.
+		for (FReflectionCaptureProxyBase* CaptureProxy : SceneReflectionData.RegisteredReflectionCaptures)
+		{
+			if (CaptureProxy->IsAmbientLightingVolume())
+			{
+				FAmbientLightingVolumeSceneProxy* VolumeProxy = static_cast<FAmbientLightingVolumeSceneProxy*>(CaptureProxy);
+				if (VolumeProxy->CullDistance > 0.0f
+					&& FVector::DistSquared(ViewOrigin, VolumeProxy->VolumeTransform.GetTranslation()) < FMath::Square(double(VolumeProxy->CullDistance)))
+				{
+					VolumeProxy->LastFrameWithinCullDistance.store(GFrameNumberRenderThread, std::memory_order_relaxed);
+				}
+			}
+		}
+	}
+}

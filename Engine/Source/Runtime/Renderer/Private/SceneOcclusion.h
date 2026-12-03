@@ -46,6 +46,8 @@ FVector GetPrecomputedVisibilityOrigin(const FViewInfo& View);
 
 extern void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& QueriesPerView, TArrayView<class FViewInfo> Views, const FVisibleLightInfoArray& VisibleLightInfos);
 
+extern bool DoOcclusionQueries(const FSceneViewFamily& ViewFamily);
+
 /**
 * A vertex shader for rendering a texture on a simple element.
 */

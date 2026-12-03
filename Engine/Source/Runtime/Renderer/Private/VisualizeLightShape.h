@@ -4,7 +4,11 @@
 
 #include "CoreMinimal.h"
 
+class FRDGBuilder;
 class FViewInfo;
+struct FSceneTextures;
+struct FSeparateTranslucencyDimensions;
+struct FTranslucencyPassResourcesMap;
 
 namespace VisualizeLightShape
 {
@@ -41,4 +45,11 @@ namespace VisualizeLightShape
 	void Shutdown();
 
 	bool UpdateLastToggleTime(FViewInfo& View);
+
+	void Render(
+		FRDGBuilder& GraphBuilder,
+		TArrayView<const FViewInfo> Views,
+		const FSceneTextures& SceneTextures,
+		const FTranslucencyPassResourcesMap& TranslucencyResourceMap,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions);
 }

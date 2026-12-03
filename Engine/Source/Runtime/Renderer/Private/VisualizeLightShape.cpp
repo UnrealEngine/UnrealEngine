@@ -600,17 +600,18 @@ static void RenderLightShapeVisualizationView(
 		});
 }
 
-void FDeferredShadingSceneRenderer::RenderLightShapeVisualization(
+void VisualizeLightShape::Render(
 	FRDGBuilder& GraphBuilder,
+	TArrayView<const FViewInfo> Views,
 	const FSceneTextures& SceneTextures,
-	const FTranslucencyPassResourcesMap& TranslucencyResourceMap)
+	const FTranslucencyPassResourcesMap& TranslucencyResourceMap,
+	const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions)
 {
 	check(IsInRenderingThread());
 
 	bool bAnyViewShouldDraw = false;
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	for (const FViewInfo& View : Views)
 	{
-		const FViewInfo& View = Views[ViewIndex];
 		bAnyViewShouldDraw = bAnyViewShouldDraw || View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer != nullptr;
 	}
 

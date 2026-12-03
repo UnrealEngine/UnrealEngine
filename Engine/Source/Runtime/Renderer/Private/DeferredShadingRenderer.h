@@ -29,7 +29,6 @@
 
 
 enum class ESingleLayerWaterPrepassLocation : uint8;
-enum class ETranslucencyView;
 namespace ETranslucencyPass { enum Type : int; }
 enum class ERHIPipeline : uint8;
 
@@ -60,8 +59,6 @@ namespace Nanite
 	struct FPackedView;
 };
 struct FFrontLayerTranslucencyData;
-struct FSeparateTranslucencyDimensions;
-struct FTranslucencyPassResourcesMap;
 struct FTranslucencyLightingVolumeTextures;
 struct FSceneWithoutWaterTextures;
 struct FHairStrandsTransmittanceMaskData;
@@ -71,7 +68,6 @@ struct FLumenViewMethods;
 struct FSingleLayerWaterPrePassResult;
 struct FBuildHZBAsyncComputeParams;
 struct FForwardBasePassTextures;
-struct FTranslucentLightInjectionCollector;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
@@ -153,23 +149,8 @@ public:
 
 	FDeferredShadingSceneRenderer(const FViewFamilyRenderInputs& Inputs);
 
-	/** Clears a view */
-	void ClearView(FRHICommandListImmediate& RHICmdList);
-
 	/**
-	 * Renders the scene's prepass for a particular view
-	 * @return true if anything was rendered
-	 */
-	void RenderPrePassView(FRHICommandList& RHICmdList, const FViewInfo& View);
-
-	/**
-	 * Renders the scene's prepass for a particular view in parallel
-	 * @return true if the depth was cleared
-	 */
-	bool RenderPrePassViewParallel(const FViewInfo& View, FRHICommandListImmediate& ParentCmdList,TFunctionRef<void()> AfterTasksAreStarted, bool bDoPrePre);
-
-	/**
-	 * The following three functions are static, for compile time enforcement related to CustomRenderPass rendering, which uses these functions.
+	 * The following two functions are static, for compile time enforcement related to CustomRenderPass rendering, which uses these functions.
 	 * Custom Render Passes have a separate ViewFamily, and making these functions static prevents the ViewFamily member in the scene renderer
 	 * class from being inadvertently accessed.
 	 */
@@ -198,12 +179,6 @@ public:
 		FNaniteShadingCommands* NaniteBasePassShadingCommands,
 		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
 
-	static void RenderAnisotropyPass(
-		FRDGBuilder& GraphBuilder,
-		TArrayView<FViewInfo> InViews,
-		FSceneTextures& SceneTextures,
-		const FScene* Scene,
-		bool bDoParallelPass);
 	/**
 	 * Runs water pre-pass if enabled and returns an RDG-allocated object with intermediates, or null.
 	 */
@@ -256,6 +231,8 @@ public:
 
 	virtual bool ShouldRenderVelocities() const override;
 
+	bool ShouldRenderVelocities(bool bAnyViewRendersDistortion) const;
+
 	virtual bool ShouldRenderPrePass() const override;
 
 	virtual bool ShouldRenderNanite() const override;
@@ -263,10 +240,6 @@ public:
 	bool ShouldUpdateNaniteStreaming() const;
 
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const override;
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	void RenderVisualizeTexturePool(FRHICommandListImmediate& RHICmdList);
-#endif
 
 	/** Structure that contains the final state of deferred shading pipeline for a FViewInfo */
 	struct FPerViewPipelineState
@@ -368,8 +341,6 @@ private:
 		return bAnyViewHasGIMethodSupportingDFAO;
 	}
 
-	FSeparateTranslucencyDimensions SeparateTranslucencyDimensions;
-
 	struct FInitViewTaskDatas
 	{
 		FInitViewTaskDatas(IVisibilityTaskData* InVisibilityTaskData)
@@ -425,16 +396,6 @@ private:
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	/** Renders debug visualizations for global illumination plugins. */
-	void RenderGlobalIlluminationPluginVisualizations(FRDGBuilder& GraphBuilder, FRDGTextureRef LightingChannelsTexture);
-#endif
-
-	void RenderLightShapeVisualization(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const FTranslucencyPassResourcesMap& TranslucencyResourceMap);
-
 	FFrontLayerTranslucencyData RenderFrontLayerTranslucency(
 		FRDGBuilder& GraphBuilder,
 		TArray<FViewInfo>& Views,
@@ -443,10 +404,6 @@ private:
 		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		bool bRenderOnlyForVSMPageMarking,
 		TArrayView<Nanite::FRasterResults> NaniteRasterResults);
-
-
-	void RenderTranslucencyVolumeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures);
-
 
 	/** Add a clustered deferred shading lighting render pass.	Note: in the future it should take the RenderGraph builder as argument */
 	void AddClusteredDeferredShadingPass(
@@ -469,78 +426,7 @@ private:
 		FTranslucencyLightingVolumeTextures& Textures,
 		const FSortedLightSetSceneInfo& SortedLightSet);
 
-	void GatherTranslucencyVolumeMarkedVoxels(FRDGBuilder& GraphBuilder, const FSortedLightSetSceneInfo& SortedLightSet);
-
-	/** Render stationary light overlap as complexity to scene color. */
-	void RenderStationaryLightOverlap(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef LightingChannelsTexture);
-	
-	/** Renders the scene's translucency passes. */
-	static void RenderTranslucency(
-		FDeferredShadingSceneRenderer& Renderer,
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
-		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
-		TArray<FViewInfo>& InViews,
-		ETranslucencyView ViewsToRender,
-		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
-		FInstanceCullingManager& InstanceCullingManager,
-		bool bStandardTranslucentCanRenderSeparate,
-		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
-		FRDGTextureMSAA& OutSharedDepthTexture,
-		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
-
-	/** Renders the scene's translucency given a specific pass. */
-	static void RenderTranslucencyInner(
-		FDeferredShadingSceneRenderer& Renderer,
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
-		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
-		FRDGTextureMSAA SharedDepthTexture,
-		TArray<FViewInfo>& InViews,
-		ETranslucencyView ViewsToRender,
-		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
-		FRDGTextureRef SceneColorCopyTexture,
-		ETranslucencyPass::Type TranslucencyPass,
-		FInstanceCullingManager& InstanceCullingManager,
-		bool bStandardTranslucentCanRenderSeparate,
-		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
-
-	void UpscaleTranslucencyIfNeeded(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		ETranslucencyView ViewsToRender,
-		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
-		FRDGTextureMSAA& InSharedDepthTexture);
-
-	/** Renders the scene's light shafts */
-	FRDGTextureRef RenderLightShaftOcclusion(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures);
-
-	void RenderLightShaftBloom(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		FTranslucencyPassResourcesMap& OutTranslucencyResourceMap);
-
-public:
-	bool ShouldRenderDistortion() const;
-	void RenderDistortion(FRDGBuilder& GraphBuilder, 
-		FRDGTextureRef SceneColorTexture, 
-		FRDGTextureRef SceneDepthTexture,
-		FRDGTextureRef SceneVelocityTexture,
-		FTranslucencyPassResourcesMap& TranslucencyResourceMap);
-
 private:
-	void CollectLightForTranslucencyLightingVolumeInjection(
-		const FLightSceneInfo* LightSceneInfo,
-		bool bSupportShadowMaps,
-		FTranslucentLightInjectionCollector& Collector);
-
 	void RenderDeferredShadowProjections(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
@@ -585,20 +471,10 @@ private:
 		bool bRenderingPreviewShadowsIndicator, 
 		bool bUseHairStrands);
 
-	/** Renders an array of simple lights using standard deferred shading. */
-	void RenderSimpleLightsStandardDeferred(
-		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
-		const FSortedLightSetSceneInfo& SortedLightSet,
-		FSubstrateSceneData& SubstrateSceneData);
-
 	FRDGTextureRef CopyStencilToLightingChannelTexture(
 		FRDGBuilder& GraphBuilder, 
 		FRDGTextureSRVRef SceneStencilTexture,
 		const TArrayView<FRDGTextureRef> NaniteResolveTextures);
-
-	/** Render image based reflections (SSR, Env, SkyLight) without compute shaders */
-	void RenderStandardDeferredImageBasedReflections(FRHICommandListImmediate& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReflectionEnv, const TRefCountPtr<IPooledRenderTarget>& DynamicBentNormalAO, TRefCountPtr<IPooledRenderTarget>& VelocityRT);
 
 	void RenderDitheredLODFadingOutMask(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneDepthTexture);
 

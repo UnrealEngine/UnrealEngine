@@ -27,6 +27,7 @@
 #include "DepthRendering.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
+#include "DistortionRendering.h"
 #include "DynamicRenderScaling.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -60,6 +61,7 @@
 #include "HitProxies.h"
 #include "HZB.h"
 #include "IESTextureManager.h"
+#include "IndirectLightRendering.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
@@ -67,6 +69,7 @@
 #include "LightGrid.h"
 #include "LightRendering.h"
 #include "LightSceneInfo.h"
+#include "LightShaftRendering.h"
 #include "LocalFogVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "LogRenderer.h"
@@ -210,6 +213,7 @@
 #include "Visualization/SubsurfaceVisualization.h"
 #include "Visualization/MotionVectorsVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
+#include "VisualizeLightShape.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "VT/VirtualTextureFeedbackResource.h"
@@ -1747,7 +1751,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	#endif
 
 	
-	const bool bIsOcclusionTesting = DoOcclusionQueries()
+	const bool bIsOcclusionTesting = DoOcclusionQueries(ViewFamily)
 		&& (!ViewFamily.EngineShowFlags.Wireframe || bIsViewFrozen);
 	const bool bNeedsPrePass = ShouldRenderPrePass();
 
@@ -1785,6 +1789,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, VisibilityCommands, "VisibilityCommands");
 		EndInitViews(GraphBuilder, LumenFrameTemporaries, InstanceCullingManager, InitViewTaskDatas);
 	}
+
+	const FSeparateTranslucencyDimensions SeparateTranslucencyDimensions = UpdateSeparateTranslucencyDimensions(*this);
 
 	// Substrate initialisation is always run even when not enabled.
 	// Need to run after EndInitViews() to ensure ViewRelevance computation are completed
@@ -1834,14 +1840,15 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	// Translucency velocity also writes scene depth, so it's only rendered for the renderer's own uses of velocity, not to answer the motion
 	// vector visualization and distance field AO endpoints (the latter reprojects its history with velocity), which mustn't change the rendered image.
-	const bool bShouldRenderTranslucencyVelocities = ShouldRenderVelocities();
+	const bool bAnyViewRendersDistortion = UE::Distortion::ShouldRender(ViewFamily, Views);
+	const bool bShouldRenderTranslucencyVelocities = ShouldRenderVelocities(bAnyViewRendersDistortion);
 	const bool bShouldRenderVelocities = bShouldRenderTranslucencyVelocities
 		|| UE::Renderer::MotionVectors::IsVisualizationEndpointRequested(Views)
 		|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::AOEndpoint);
 	const EShaderPlatform Platform = GetViewFamilyInfo(Views).GetShaderPlatform();
 	const bool bBasePassCanOutputVelocity = FVelocityRendering::BasePassCanOutputVelocity(Platform);
 	const bool bHairStrandsEnable = HairStrandsBookmarkParameters.HasInstances() && Views.Num() > 0 && IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Platform);
-	const bool bForceVelocityOutput = bHairStrandsEnable || ShouldRenderDistortion();
+	const bool bForceVelocityOutput = bHairStrandsEnable || bAnyViewRendersDistortion;
 
 	// r.Nanite.Skinning.RecomputeTangents.Placement 2: issue the recompute passes just before the base pass, for every view that rendered Nanite
 	auto RecomputeNaniteSkinnedTangentsBeforeBasePass = [&](auto& InViews, auto& InNaniteRasterResults)
@@ -1886,8 +1893,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// special pass for DDM_AllOpaqueNoVelocity, which uses the velocity pass to finish the early depth pass write
 			if (bShouldRenderVelocities && Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity && RendererOutput == ERendererOutput::FinalSceneColor)
 			{
-				// Render the velocities of movable objects.  Don't bind the velocity render target for custom render passes (it's not used downstream), to avoid needing to clear it again.
-				RenderVelocities(GraphBuilder, InViews, LocalSceneTextures, EVelocityPass::Opaque, bForceVelocityOutput, /*bBindRenderTarget=*/ InViews[0].CustomRenderPass == nullptr);
+				// Render the velocities of movable objects. Don't bind the velocity render target for custom render passes (it's not used downstream), to avoid needing to clear it again.
+				const bool bBindRenderTarget = InViews[0].CustomRenderPass == nullptr;
+				FVelocityRendering::Render(GraphBuilder, *Scene, InViews, LocalSceneTextures, EVelocityPass::Opaque, bForceVelocityOutput, bBindRenderTarget);
 			}
 		}
 
@@ -2032,7 +2040,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							View.ReflectionCaptureUniformBuffer = EmptyReflectionCaptureUniformBuffer;
 						}
 
-						RenderTranslucency(*this, GraphBuilder, *CustomRenderPassSceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, CustomRenderPassViews, ETranslucencyView::AboveWater, CustomTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, TranslucencySharedDepthTexture, NaniteRasterResults);
+						UE::Translucency::Render(*this, GraphBuilder, *CustomRenderPassSceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, CustomRenderPassViews, ETranslucencyView::AboveWater, CustomTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, TranslucencySharedDepthTexture, NaniteRasterResults);
 					}
 
 					const bool bNeedsClassificationPass = !Substrate::UsesStochasticLightingClassification(ShaderPlatform);
@@ -2488,7 +2496,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (MegaLights::VolumeUseAsyncCompute(MegaLightsContext) && MegaLights::UseTranslucencyVolumeMarkTexture(MegaLightsContext))
 			{
 				MarkUsedTranslucencyVolumeVoxels();
-				GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
+				UE::Translucency::GatherLightingVolumeMarkedVoxels(GraphBuilder, ViewFamily, Views, SortedLightSet);
 				bGatheredTranslucencyVolumeMarkedVoxels = true;
 			}
 
@@ -2842,7 +2850,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// If we are not rendering velocities in depth or base pass then do that here.
 		if (bShouldRenderVelocities && !bBasePassCanOutputVelocity && (Scene->GetEarlyZPassMode() != DDM_AllOpaqueNoVelocity))
 		{
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Opaque, bHairStrandsEnable);
+			FVelocityRendering::Render(GraphBuilder, *Scene, Views, SceneTextures, EVelocityPass::Opaque, bHairStrandsEnable);
 		}
 
 		// Pre-lighting composition lighting stage
@@ -2888,7 +2896,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// early-out depth write stays next to translucency, after every pass that samples scene depth.
 		// Gated on translucency actually rendering this frame: every consumer of this data is skipped otherwise (e.g. ray-traced overlay / path tracing),
 		// so building the volumes there would be pure wasted work.
-		if (!bHasRayTracedOverlay && ShouldRenderTranslucency())
+		const bool bShouldRenderTranslucency = !bHasRayTracedOverlay && UE::Translucency::ShouldRender(ViewFamily);
+		if (bShouldRenderTranslucency)
 		{
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
@@ -2952,7 +2961,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (!bGatheredTranslucencyVolumeMarkedVoxels)
 			{
-				GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
+				UE::Translucency::GatherLightingVolumeMarkedVoxels(GraphBuilder, ViewFamily, Views, SortedLightSet);
 			}
 
 			RenderLights(GraphBuilder, SceneTextures, LightingChannelsTexture, SortedLightSet);
@@ -2971,8 +2980,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
 		}
-
-		const bool bShouldRenderTranslucency = !bHasRayTracedOverlay && ShouldRenderTranslucency();
 
 		// Union of all translucency view render flags.
 		ETranslucencyView TranslucencyViewsToRender = bShouldRenderTranslucency ? GetTranslucencyViews(Views) : ETranslucencyView::None;
@@ -3027,7 +3034,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			// Renders debug visualizations for global illumination plugins
-			RenderGlobalIlluminationPluginVisualizations(GraphBuilder, LightingChannelsTexture);
+			UE::Lighting::RenderGlobalIlluminationPluginVisualizations(GraphBuilder, *Scene, Views, SceneTextures, LightingChannelsTexture);
 #endif
 
 			AddSubsurfacePass(GraphBuilder, SceneTextures, Views, PrebuiltSSSTiles);
@@ -3131,8 +3138,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				CachedTranslucentClippedDepthInstanceCullingDrawParams = LumenFrameTemporaries.TranslucencyVelocityContext->CachedTranslucentClippedDepthInstanceCullingDrawParams;
 			}
 
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, VelocityTarget, DepthTarget, CachedTranslucentInstanceCullingDrawParams);
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, VelocityTarget, DepthTarget, CachedTranslucentClippedDepthInstanceCullingDrawParams);
+			const bool bForceVelocity = false;
+			const bool bBindTranslucentRenderTarget = true;
+			const bool bBindClippedRenderTarget = false;
+			FVelocityRendering::Render(GraphBuilder, *Scene, Views, SceneTextures, EVelocityPass::Translucent, bForceVelocity, bBindTranslucentRenderTarget, VelocityTarget, DepthTarget, CachedTranslucentInstanceCullingDrawParams);
+			FVelocityRendering::Render(GraphBuilder, *Scene, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, bForceVelocity, bBindClippedRenderTarget, VelocityTarget, DepthTarget, CachedTranslucentClippedDepthInstanceCullingDrawParams);
 		};
 
 		auto RenderEarlyTranslucencyVelocity = [&]()
@@ -3246,6 +3256,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FTranslucencyPassResourcesMap TranslucencyResourceMap(Views.Num());
 
 		const bool bIsCameraUnderWater = EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::UnderWater);
+		const bool bShouldRenderLightShafts = !bHasRayTracedOverlay && ShouldRenderLightShafts(ViewFamily);
 		FRDGTextureRef LightShaftOcclusionTexture = nullptr;
 		FSceneWithoutWaterTextures SceneWithoutWaterTextures;
 		auto RenderLightShaftSkyFogAndCloud = [&]()
@@ -3256,10 +3267,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			// Draw Lightshafts
-			if (!bHasRayTracedOverlay && ViewFamily.EngineShowFlags.LightShafts)
+			if (bShouldRenderLightShafts)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderLightShaftOcclusion);
-				LightShaftOcclusionTexture = RenderLightShaftOcclusion(GraphBuilder, SceneTextures);
+				LightShaftOcclusionTexture = UE::Lighting::RenderLightShaftOcclusion(GraphBuilder, *Scene, Views, SceneTextures);
 			}
 
 			const bool bShouldRenderFog = ShouldRenderFog(ViewFamily);
@@ -3406,7 +3417,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				SCOPE_CYCLE_COUNTER(STAT_TranslucencyDrawTime);
 				const bool bStandardTranslucentCanRenderSeparate = false;
 				FRDGTextureMSAA SharedDepthTexture;
-				RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, ETranslucencyView::UnderWater, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, SharedDepthTexture, NaniteRasterResults);
+				UE::Translucency::Render(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, ETranslucencyView::UnderWater, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, SharedDepthTexture, NaniteRasterResults);
 				EnumRemoveFlags(TranslucencyViewsToRender, ETranslucencyView::UnderWater);
 			}
 
@@ -3512,8 +3523,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE(GraphBuilder, "Translucency");
 
 			// Raytracing doesn't need the distortion effect.
-			const bool bDistortionEnabled = ShouldRenderDistortion();
-			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && bDistortionEnabled;
+			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && bAnyViewRendersDistortion;
 			
 			if (bEarlyTranslucencyVelocity && EarlyVelocityLocation == 3)
 			{
@@ -3523,14 +3533,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
 			{
-				const bool bRenderRayTracedTranslucencyDistortion = !RayTracedTranslucency::UseRayTracedRefraction(Views) && bDistortionEnabled;
+				const bool bRenderRayTracedTranslucencyDistortion = !RayTracedTranslucency::UseRayTracedRefraction(Views) && bAnyViewRendersDistortion;
 				const bool bCompositeRayTracedTranslucencyToSceneColor = !bRenderRayTracedTranslucencyDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
 				FTranslucencyPassResourcesMap RayTracedTranslucencyResourceMap(Views.Num());
 				LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData, bCompositeRayTracedTranslucencyToSceneColor, RayTracedTranslucencyResourceMap);
 
 				if (bRenderRayTracedTranslucencyDistortion)
 				{
-					RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, RayTracedTranslucencyResourceMap);
+					UE::Distortion::Render(GraphBuilder, *Scene, ViewFamily, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, RayTracedTranslucencyResourceMap);
 				}
 
 				EnumRemoveFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing);
@@ -3566,7 +3576,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				// Render all remaining translucency views.
 				const bool bStandardTranslucentCanRenderSeparate = bShouldRenderDistortion; // It is only needed to render standard translucent as separate when there is distortion (non self distortion of transmittance/specular/etc.)
-				RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, TranslucencyViewsToRender, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, TranslucencySharedDepthTexture, NaniteRasterResults);
+				UE::Translucency::Render(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, TranslucencyViewsToRender, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, TranslucencySharedDepthTexture, NaniteRasterResults);
 			}
 
 			// AVBOIT debug overlays (r.AVBOIT.Visualize).
@@ -3587,7 +3597,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (bShouldRenderDistortion)
 			{
-				RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
+				UE::Distortion::Render(GraphBuilder, *Scene, ViewFamily, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
 			}
 
 			if (bShouldRenderTranslucencyVelocities && !bEarlyTranslucencyVelocity)
@@ -3628,7 +3638,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (!bHasRayTracedOverlay)
 		{
-			RenderLightShapeVisualization(GraphBuilder, SceneTextures, TranslucencyResourceMap);
+			VisualizeLightShape::Render(GraphBuilder, Views, SceneTextures, TranslucencyResourceMap, SeparateTranslucencyDimensions);
 		}
 
 #if !UE_BUILD_SHIPPING
@@ -3664,16 +3674,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		Nanite::GRayTracingManager.RenderDebugInfo(GraphBuilder);
 #endif // RHI_RAYTRACING
 
-		if (!bHasRayTracedOverlay && ViewFamily.EngineShowFlags.LightShafts)
+		if (bShouldRenderLightShafts)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderLightShaftBloom);
-			RenderLightShaftBloom(GraphBuilder, SceneTextures, /* inout */ TranslucencyResourceMap);
+			UE::Lighting::RenderLightShaftBloom(GraphBuilder, *Scene, ViewFamily, Views, SceneTextures, SeparateTranslucencyDimensions, TranslucencyResourceMap);
 		}
 
 		{
 			// Light shaft (rendered just above) can render in separate transluceny at low resolution according to r.SeparateTranslucencyScreenPercentage. 
 			// So we can only upsample that buffer if required after the light shaft bloom pass.
-			UpscaleTranslucencyIfNeeded(GraphBuilder, SceneTextures, TranslucencyViewsToRender, /* inout */ &TranslucencyResourceMap, TranslucencySharedDepthTexture);
+			UE::Translucency::UpscaleIfNeeded(GraphBuilder, Views, SceneTextures, SeparateTranslucencyDimensions, TranslucencyViewsToRender, &TranslucencyResourceMap, TranslucencySharedDepthTexture);
 			TranslucencyViewsToRender = ETranslucencyView::None;
 		}
 
@@ -3751,7 +3761,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (ViewFamily.EngineShowFlags.StationaryLightOverlap)
 		{
-			RenderStationaryLightOverlap(GraphBuilder, SceneTextures, LightingChannelsTexture);
+			UE::Lighting::RenderStationaryLightOverlap(GraphBuilder, *Scene, Views, SceneTextures, LightingChannelsTexture);
 		}
 
 		// Composite Heterogeneous Volumes
@@ -3774,7 +3784,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			AddSparseVolumeTextureViewerRenderPass(GraphBuilder, *this, SceneTextures);
 		}
 
-		RenderTranslucencyVolumeVisualization(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures);
+		UE::Translucency::RenderLightingVolumeVisualization(GraphBuilder, ViewFamily, Views, SceneTextures, TranslucencyLightingVolumeTextures);
 
 		UE::Renderer::CSMOverlay::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures);
 

@@ -32,16 +32,12 @@ bool IsMobileDistortionBeforeTranslucency(EShaderPlatform ShaderPlatform)
 
 bool ShouldRenderMobileDistortion(const FViewInfo& View)
 {
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DisableDistortion"));
-	int32 DisableDistortion = CVar->GetInt();
-
 	// Occlusion is tested against the resolved SceneDepth, which mobile MSAA does not provide.
 	// Multiview is not supported, distortion targets are single layer.
 	return
 		View.Family->EngineShowFlags.Translucency &&
 		View.bHasDistortionPrimitives &&
-		FSceneRenderer::GetRefractionQuality(*View.Family) > 0 &&
-		DisableDistortion == 0 &&
+		UE::Distortion::IsEnabled(*View.Family) &&
 		GetDefaultMSAACount(ERHIFeatureLevel::ES3_1) <= 1 &&
 		!View.bIsMobileMultiViewEnabled &&
 		HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion]);

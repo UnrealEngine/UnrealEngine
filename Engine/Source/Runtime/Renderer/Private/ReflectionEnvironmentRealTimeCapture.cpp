@@ -413,6 +413,10 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 
 	FRealTimeSlicedReflectionCapture& Capture = SceneSkyLightData.RealTimeSlicedReflectionCapture;
 	const FSkyAtmosphereSceneExtension& SkyAtmosphereExtension = Scene.GetExtension<FSkyAtmosphereSceneExtension>();
+	const FHeightFogSceneExtension& HeightFogExtension = Scene.GetExtension<FHeightFogSceneExtension>();
+	const bool bHasVolumetricCloud = Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud();
+	const bool bIsTranslucentBasePass = false;
+	const bool bEnableSkylightInBasePass = Extension.ShouldRenderSkylightInBasePass(bIsTranslucentBasePass);
 	FVolumetricCloudSceneRenderer& CloudRenderer = SceneRenderer.GetSceneExtensionRenderer<FVolumetricCloudSceneRenderer>();
 
 	const bool bIsNewFrame = GFrameNumberRenderThread != Capture.FrameNumber;
@@ -495,7 +499,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 
 	auto RenderCubeFaces_SkyCloud = [&](bool bExecuteSky, bool bExecuteCloud, TRefCountPtr<IPooledRenderTarget>& SkyRenderTarget, int32 StartCubeFace, int32 EndCubeFace)
 	{
-		FScene* RenderScene = MainView.Family->Scene->GetRenderScene();
+		FScene* RenderScene = &Scene;
 
 		FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
 
@@ -561,7 +565,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 					CloudRC.bSkipAtmosphericLightShadowmap = !CaptureShadowFromOpaque;
 					if (CaptureShadowFromOpaque)
 					{
-						FLightSceneInfo* AtmosphericLight0Info = RenderScene->GetExtension<FSkyAtmosphereSceneExtension>().GetAtmosphereLight(0);
+						FLightSceneInfo* AtmosphericLight0Info = SkyAtmosphereExtension.GetAtmosphereLight(0);
 						FLightSceneProxy* AtmosphericLight0 = AtmosphericLight0Info ? AtmosphericLight0Info->Proxy : nullptr;
 						const FProjectedShadowInfo* ProjectedShadowInfo0 = nullptr;
 						if (AtmosphericLight0Info)
@@ -660,7 +664,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 					OutView.Parameters.SkyViewLutReferential = SkyViewLutReferential;
 				}
 
-				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
+				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || bHasVolumetricCloud)
 					&& SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture.IsValid())	// we also check that because it seems it can happen for some view setup UE-107270, TODO find a repro for a proper fix.
 				{
 					OutView.Parameters.CameraAerialPerspectiveVolume = SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
@@ -885,10 +889,8 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 
 								const int32 ViewIndex = 0;
-								const bool bIsTranslucent = false;
-								const bool bEnableSkylight = RenderScene->GetExtension<FReflectionEnvironmentSceneExtension>().ShouldRenderSkylightInBasePass(bIsTranslucent);
 								const bool bForRealtimeSkyCapture = true;
-								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, ViewIndex, {}, {}, bEnableSkylight, bForRealtimeSkyCapture);
+								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, ViewIndex, {}, {}, bEnableSkylightInBasePass, bForRealtimeSkyCapture);
 					
 								// Setup the depth buffer
 								if (bUseDepthBuffer)
@@ -973,7 +975,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 
 						// Also render the height fog as part of the sky render pass when time slicing is enabled.
 						
-						const FExponentialHeightFogSceneInfo* PrimaryFog = RenderScene ? RenderScene->GetExtension<FHeightFogSceneExtension>().GetPrimary() : nullptr;
+						const FExponentialHeightFogSceneInfo* PrimaryFog = HeightFogExtension.GetPrimary();
 						if (PrimaryFog && PrimaryFog->bVisibleInRealTimeSkyCaptures)
 						{
 							FRenderRealTimeReflectionHeightFogVS::FPermutationDomain VsPermutationVector;

@@ -10,9 +10,12 @@
 
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
+class FRDGBuilder;
 class FScene;
+struct FSceneTextures;
 class FStaticMeshBatch;
 class FViewInfo;
+class FInstanceCullingDrawParams;
 
 class FVertexFactoryType;
 struct FPrimitiveViewRelevance;
@@ -66,6 +69,27 @@ struct FVelocityRendering
 
 	/** Returns true if velocity mesh draw commands are cached. Mobile only renders the velocity pass with TAA/TSR or when directly rendering OpenXR motion vectors. */
 	static bool ShouldCacheVelocityForMobileAA(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
+	static void Render(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		TArrayView<FViewInfo> Views,
+		const FSceneTextures& SceneTextures,
+		EVelocityPass VelocityPass,
+		bool bForceVelocity,
+		bool bBindRenderTarget = true);
+
+	static void Render(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		TArrayView<FViewInfo> Views,
+		const FSceneTextures& SceneTextures,
+		EVelocityPass VelocityPass,
+		bool bForceVelocity,
+		bool bBindRenderTarget,
+		FRDGTextureRef TargetVelocity,
+		FRDGTextureRef TargetDepth,
+		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = {});
 };
 
 class FVelocityVS : public FMeshMaterialShader

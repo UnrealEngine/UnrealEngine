@@ -8,7 +8,7 @@ bool FMobileSceneRenderer::ShouldRenderMobileTranslucency(const FViewInfo& View,
 {
 	const FSceneViewFamily& ViewFamily = *View.Family;
 
-	return !ViewFamily.UseDebugViewPS() && ViewFamily.EngineShowFlags.Translucency && ShouldRenderTranslucency(TranslucencyPass, FamilyViewInfos);
+	return UE::Translucency::ShouldRender(ViewFamily) && UE::Translucency::ShouldRender(TranslucencyPass, FamilyViewInfos);
 }
 
 void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams)

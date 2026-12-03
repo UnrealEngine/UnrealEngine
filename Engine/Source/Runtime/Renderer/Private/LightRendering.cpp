@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LightRendering.h"
+#include "LightFunctionRendering.h"
 #include "ShadowRendering.h"
 #include "LogRenderer.h"
 #include "DeferredShadingRenderer.h"
@@ -1517,8 +1518,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FDeferredLightOverlapPS, "/Engine/Private/StationaryLightOverlapShaders.usf", "OverlapPixelMain", SF_Pixel);
 
-/** Gathers simple lights from visible primtives in the passed in views. */
-void FSceneRenderer::GatherSimpleLights(const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, FSimpleLightArray& SimpleLights)
+static void GatherSimpleLights(const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, FSimpleLightArray& SimpleLights)
 {
 	TArray<const FPrimitiveSceneInfo*, SceneRenderingAllocator> PrimitivesWithSimpleLights;
 
@@ -1704,7 +1704,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 				SortedLightInfo->SortKey.Fields.LightType = LightSceneInfoCompact.LightType;
 				SortedLightInfo->SortKey.Fields.bIESProfile = ViewFamily.EngineShowFlags.TexturedLightProfiles && (LightSceneInfo->Proxy->GetIESTextureResource() != 0);
 				SortedLightInfo->SortKey.Fields.bShadowed = bDynamicShadows && CheckForProjectedShadows(LightSceneInfo);
-				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && CheckForLightFunction(LightSceneInfo);
+				SortedLightInfo->SortKey.Fields.bLightFunction = ViewFamily.EngineShowFlags.LightFunctions && UE::Lighting::CheckForLightFunction(LightSceneInfo, Views, FeatureLevel);
 				SortedLightInfo->SortKey.Fields.bUsesLightingChannels = LightSceneInfo->Proxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
 
 				// Cached once here and the material is never queried again later.
@@ -1912,6 +1912,14 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 FHairStrandsTransmittanceMaskData CreateDummyHairStrandsTransmittanceMaskData(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap);
 
+static void RenderSimpleLightsStandardDeferred(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const TArray<FViewInfo>& Views,
+	const FMinimalSceneTextures& SceneTextures,
+	const FSortedLightSetSceneInfo& SortedLightSet,
+	FSubstrateSceneData& SubstrateSceneData);
+
 void FDeferredShadingSceneRenderer::RenderLights(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
@@ -1995,7 +2003,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			if (bRenderSimpleLightsStandardDeferred)
 			{
-				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet, SubstrateSceneData);
+				RenderSimpleLightsStandardDeferred(GraphBuilder, Scene, Views, SceneTextures, SortedLightSet, SubstrateSceneData);
 			}
 
 			const bool bHasBatchedLights = StandardDeferredStart < UnbatchedLightStart;
@@ -2932,7 +2940,7 @@ template <typename ContainerType>
 static void RenderLightArrayForOverlapViewmode(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
-	const TArray<FViewInfo>& Views,
+	TArrayView<const FViewInfo> Views,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const ContainerType& LightArray)
@@ -2964,21 +2972,22 @@ static void RenderLightArrayForOverlapViewmode(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderStationaryLightOverlap(
+void UE::Lighting::RenderStationaryLightOverlap(
 	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	TArrayView<const FViewInfo> Views,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture)
 {
-	if (Scene->bIsEditorScene)
+	if (Scene.bIsEditorScene)
 	{
-		// Clear to discard base pass values in scene color since we didn't skip that, to have valid scene depths
+		// Clear to discard base pass values in scene color while keeping valid scene depths.
 		AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target, FLinearColor::Black);
 
-		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->LightSceneData.LightSceneInfoCompact.GetReadView());
+		RenderLightArrayForOverlapViewmode(GraphBuilder, &Scene, Views, SceneTextures, LightingChannelsTexture, Scene.LightSceneData.LightSceneInfoCompact.GetReadView());
 
-		//Note: making use of FScene::InvisibleLights, which contains lights that haven't been added to the scene in the same way as visible lights
-		// So code called by RenderLightArrayForOverlapViewmode must be careful what it accesses
-		RenderLightArrayForOverlapViewmode(GraphBuilder, Scene, Views, SceneTextures, LightingChannelsTexture, Scene->InvisibleLights);
+		// Note: InvisibleLights contains lights that were not added to the scene in the same way as visible lights, so only touch fields valid on invisible proxies.
+		RenderLightArrayForOverlapViewmode(GraphBuilder, &Scene, Views, SceneTextures, LightingChannelsTexture, Scene.InvisibleLights);
 	}
 }
 
@@ -4233,8 +4242,10 @@ static void InternalRenderSimpleLightsStandardDeferred(
 	});
 }
 
-void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
+static void RenderSimpleLightsStandardDeferred(
 	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures,
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	FSubstrateSceneData& SubstrateSceneData)

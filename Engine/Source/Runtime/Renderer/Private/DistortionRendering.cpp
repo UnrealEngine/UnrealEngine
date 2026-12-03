@@ -146,9 +146,14 @@ int32 GetGlobalRefractionQuality()
 	return ICVar->GetValueOnAnyThread();
 }
 
-int32 FSceneRenderer::GetRefractionQuality(const FSceneViewFamily& ViewFamily)
+static int32 GetRefractionQuality(const FSceneViewFamily& ViewFamily)
 {
 	return ViewFamily.EngineShowFlags.Refraction ? GetGlobalRefractionQuality() : 0;
+}
+
+bool UE::Distortion::IsEnabled(const FSceneViewFamily& ViewFamily)
+{
+	return GetRefractionQuality(ViewFamily) > 0 && CVarDisableDistortion.GetValueOnAnyThread() == 0;
 }
 
 void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View)
@@ -409,25 +414,21 @@ public:
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDistortionMeshVS, TEXT("/Engine/Private/DistortAccumulateVS.usf"), TEXT("Main"), SF_Vertex);
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDistortionMeshPS,TEXT("/Engine/Private/DistortAccumulatePS.usf"),TEXT("Main"),SF_Pixel);
 
-bool FDeferredShadingSceneRenderer::ShouldRenderDistortion() const
+bool UE::Distortion::ShouldRender(const FSceneViewFamily& ViewFamily, TArrayView<const FViewInfo> Views)
 {
-	static const auto DisableDistortionCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DisableDistortion"));
-	const bool bAllowDistortion = DisableDistortionCVar->GetValueOnAnyThread() != 1;
-
-	if (GetRefractionQuality(ViewFamily) <= 0 || !bAllowDistortion)
+	if (!IsEnabled(ViewFamily))
 	{
 		return false;
 	}
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	for (const FViewInfo& View : Views)
 	{
-		const FViewInfo& View = Views[ViewIndex];
-
 		if (View.bHasDistortionPrimitives && View.ShouldRenderView() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion]))
 		{
 			return true;
 		}
 	}
+
 	return false;
 }
 
@@ -646,9 +647,12 @@ static void AddFilterSceneColorPass(FRDGBuilder& GraphBuilder, FFilterSceneColor
 
 //////////////////////////////////////////////////////////////////////////
 
-void FDeferredShadingSceneRenderer::RenderDistortion(
-	FRDGBuilder& GraphBuilder, 
-	FRDGTextureRef SceneColorTexture, 
+void UE::Distortion::Render(
+	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	const FSceneViewFamily& ViewFamily,
+	TArrayView<FViewInfo> Views,
+	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture,
 	FTranslucencyPassResourcesMap& TranslucencyResourceMap)
@@ -656,15 +660,11 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	check(SceneDepthTexture);
 	check(SceneColorTexture);
 
-	if (!ShouldRenderDistortion())
-	{
-		return;
-	}
-
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion);
 	SCOPED_NAMED_EVENT(RenderDistortion, FColor::Emerald);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Distortion, "Distortion");
 
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 	const FDepthStencilBinding StencilReadBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 	FDepthStencilBinding StencilWriteBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
 
@@ -673,7 +673,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	FRDGTextureRef RefractionClosestDepthMeter = nullptr;
 	FRDGTextureRef TempSceneColorMipchainTexture = nullptr;
 	FRDGTextureRef TempSceneDepthMeterMipchainTexture = nullptr;
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Scene->GetShaderPlatform());
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	const float FilterSampleCountRadius = 5.0f;	// The maximum sample count we will run. This is scaled down by FilterSizeScale.
 	const float FilterSigmaPixel = 2.0f;		// Variance in pixel, even though it is not really exact since weights are renormalizes, but it does control the spread
@@ -914,7 +914,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 				}
 				PassParameters->RenderTargets.DepthStencil = StencilWriteBinding;
 
-				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+				Pass->BuildRenderingCommands(GraphBuilder, Scene.GPUScene, PassParameters->InstanceCullingDrawParams);
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("Distortion::Accumulate View%d", ViewIndex),
@@ -923,7 +923,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 					[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRender_RenderDistortion_Accumulate_Meshes);
-					SetStereoViewport(RHICmdList, View);
+					FSceneRenderer::SetStereoViewport(RHICmdList, View);
 					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
 				});
 

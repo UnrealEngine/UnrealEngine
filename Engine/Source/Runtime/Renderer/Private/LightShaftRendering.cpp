@@ -427,83 +427,80 @@ void AddOcclusionTermPass(
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("FinishOcclusionTerm"), View, FScreenPassTextureViewport(Output), FScreenPassTextureViewport(LightShafts), PixelShader, PassParameters);
 }
 
-FRDGTextureRef FDeferredShadingSceneRenderer::RenderLightShaftOcclusion(
+FRDGTextureRef UE::Lighting::RenderLightShaftOcclusion(
 	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	TArrayView<const FViewInfo> Views,
 	const FMinimalSceneTextures& SceneTextures)
 {
 	FScreenPassRenderTarget Output;
 
-	if (ShouldRenderLightShafts(ViewFamily))
+	RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Occlusion)");
+
+	auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Occlusion)");
+		const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
+		const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
+		const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
-		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
+		if (LightComponentType != LightType_Directional)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
-			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
-			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
+			continue;
+		}
 
-			if (LightComponentType != LightType_Directional)
+		float OcclusionMaskDarkness;
+		float OcclusionDepthRange;
+		const bool bEnableOcclusion = LightSceneProxy.GetLightShaftOcclusionParameters(OcclusionMaskDarkness, OcclusionDepthRange);
+
+		if (bEnableOcclusion)
+		{
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
-				continue;
-			}
+				const FViewInfo& View = Views[ViewIndex];
 
-			float OcclusionMaskDarkness;
-			float OcclusionDepthRange;
-			const bool bEnableOcclusion = LightSceneProxy.GetLightShaftOcclusionParameters(OcclusionMaskDarkness, OcclusionDepthRange);
-
-			if (bEnableOcclusion)
-			{
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				if (ShouldRenderLightShaftsForLight(View, LightSceneProxy))
 				{
-					const FViewInfo& View = Views[ViewIndex];
+					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+					INC_DWORD_STAT(STAT_LightShaftsLights);
 
-					if (ShouldRenderLightShaftsForLight(View, LightSceneProxy))
+					const FScreenPassTextureViewport SceneViewport(SceneTextures.Config.Extent, View.ViewRect);
+					const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(SceneViewport, GetLightShaftDownsampleFactor()));
+					const FLightShaftPixelShaderParameters LightShaftParameters = GetLightShaftParameters(View, LightSceneInfo, SceneViewport, OutputViewport);
+					FTemporalAAHistory* TemporalHistory = nullptr;
+
+					if (!Output.IsValid())
 					{
-						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-						RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-						INC_DWORD_STAT(STAT_LightShaftsLights);
-
-						const FScreenPassTextureViewport SceneViewport(SceneTextures.Config.Extent, View.ViewRect);
-						const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(SceneViewport, GetLightShaftDownsampleFactor()));
-						const FLightShaftPixelShaderParameters LightShaftParameters = GetLightShaftParameters(View, LightSceneInfo, SceneViewport, OutputViewport);
-						FTemporalAAHistory* TemporalHistory = nullptr;
-
-						if (!Output.IsValid())
-						{
-							Output = CreateLightShaftTexture(GraphBuilder, OutputViewport, TEXT("LightShaftOcclusion"));
-							// If there are multiple views, we want to clear the texture in case some of them are not going to render any occlusion this frame 
-							// See ShouldRenderLightShaftsForLight for the skipping logic.
-							Output.LoadAction = Views.Num() > 1 ? ERenderTargetLoadAction::EClear : Output.LoadAction;
-						}
-						else
-						{
-							Output.ViewRect = OutputViewport.Rect;
-							Output.UpdateVisualizeTextureExtent();
-						}
-
-						if (FSceneViewState* ViewState = GetSceneViewState(View))
-						{
-							TemporalHistory = &ViewState->LightShaftOcclusionHistory;
-						}
-
-						FScreenPassTexture LightShafts = AddLightShaftSetupPass(
-							GraphBuilder,
-							View,
-							LightShaftParameters,
-							SceneTextures.UniformBuffer,
-							SceneViewport,
-							OutputViewport,
-							TemporalHistory,
-							LightComponentType,
-							ELightShaftTechnique::Occlusion);
-
-						AddOcclusionTermPass(GraphBuilder, View, LightShaftParameters, LightShafts, Output);
-
-						// Subsequent views are composited into the same output target.
-						Output.LoadAction = ERenderTargetLoadAction::ELoad;
+						Output = CreateLightShaftTexture(GraphBuilder, OutputViewport, TEXT("LightShaftOcclusion"));
+						// Clear with multiple views in case some views render no occlusion this frame.
+						Output.LoadAction = Views.Num() > 1 ? ERenderTargetLoadAction::EClear : Output.LoadAction;
 					}
+					else
+					{
+						Output.ViewRect = OutputViewport.Rect;
+						Output.UpdateVisualizeTextureExtent();
+					}
+
+					if (FSceneViewState* ViewState = GetSceneViewState(View))
+					{
+						TemporalHistory = &ViewState->LightShaftOcclusionHistory;
+					}
+
+					FScreenPassTexture LightShafts = AddLightShaftSetupPass(
+						GraphBuilder,
+						View,
+						LightShaftParameters,
+						SceneTextures.UniformBuffer,
+						SceneViewport,
+						OutputViewport,
+						TemporalHistory,
+						LightComponentType,
+						ELightShaftTechnique::Occlusion);
+
+					AddOcclusionTermPass(GraphBuilder, View, LightShaftParameters, LightShafts, Output);
+
+					Output.LoadAction = ERenderTargetLoadAction::ELoad;
 				}
 			}
 		}
@@ -534,129 +531,129 @@ void AddLightShaftBloomPass(
 	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Bloom"), View, OutputViewport, InputViewport, VertexShader, PixelShader, BlendState, PassParameters);
 }
 
-void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
+void UE::Lighting::RenderLightShaftBloom(
 	FRDGBuilder& GraphBuilder,
+	const FScene& Scene,
+	const FSceneViewFamily& ViewFamily,
+	TArrayView<const FViewInfo> Views,
 	const FMinimalSceneTextures& SceneTextures,
+	const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
 	FTranslucencyPassResourcesMap& OutTranslucencyResourceMap)
 {
-	if (ShouldRenderLightShafts(ViewFamily))
+	RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Bloom)");
+
+	const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
+	TBitArray<TInlineAllocator<1, SceneRenderingBitArrayAllocator>> ViewsToRender(false, Views.Num());
+
+	auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "LightShafts (Bloom)");
+		const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
+		const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
+		const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
 
-		TBitArray<TInlineAllocator<1, SceneRenderingBitArrayAllocator>> ViewsToRender(false, Views.Num());
-
-		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
-		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
+		if (LightSceneInfo.bEnableLightShaftBloom)
 		{
-			const FLightSceneInfo& LightSceneInfo = *LightSceneInfoCompact.LightSceneInfo;
-			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
-			const ELightComponentType LightComponentType = static_cast<ELightComponentType>(LightSceneProxy.GetLightType());
+			bool bWillRenderLightShafts = false;
 
-			if (LightSceneInfo.bEnableLightShaftBloom)
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
-				bool bWillRenderLightShafts = false;
-				
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-				{
-					const FViewInfo& View    = Views[ViewIndex];
-					const bool bRenderLight  = ShouldRenderLightShaftsForLight(View, LightSceneProxy);
-					ViewsToRender[ViewIndex] = bRenderLight;
-					bWillRenderLightShafts  |= bRenderLight;
-				}
+				const FViewInfo& View = Views[ViewIndex];
+				const bool bRenderLight = ShouldRenderLightShaftsForLight(View, LightSceneProxy);
+				ViewsToRender[ViewIndex] = bRenderLight;
+				bWillRenderLightShafts |= bRenderLight;
+			}
 
-				if (bWillRenderLightShafts)
-				{
-					// Default to scene color output.
-					FRDGTextureMSAA OutputTexture(SceneTextures.Color.Target);
-					ERenderTargetLoadAction OutputLoadAction = ERenderTargetLoadAction::ELoad;
-					float OutputViewRectScale = 1.0f;
+			if (bWillRenderLightShafts)
+			{
+				FRDGTextureMSAA OutputTexture(SceneTextures.Color.Target);
+				ERenderTargetLoadAction OutputLoadAction = ERenderTargetLoadAction::ELoad;
+				float OutputViewRectScale = 1.0f;
 
-					// Render to separate translucency buffer instead of scene color if requested.
-					const ELightShaftBloomOutput BloomOutput = GetLightShaftBloomOutput(ViewFamily);
-					bool bUpdateViewsSeparateTranslucency = false;
-					if (BloomOutput == ELightShaftBloomOutput::SeparateTranslucency)
+				const ELightShaftBloomOutput BloomOutput = GetLightShaftBloomOutput(ViewFamily);
+				bool bUpdateViewsSeparateTranslucency = false;
+				if (BloomOutput == ELightShaftBloomOutput::SeparateTranslucency)
+				{
+					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap.Get(0, ETranslucencyPass::TPT_TranslucencyAfterDOF);
+
+					if (!TranslucencyPassResources.IsValid())
 					{
-						FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap.Get(/* ViewIndex = */ 0, ETranslucencyPass::TPT_TranslucencyAfterDOF);
+						OutputLoadAction = ERenderTargetLoadAction::EClear;
 
-						if (!TranslucencyPassResources.IsValid())
-						{
-							OutputLoadAction = ERenderTargetLoadAction::EClear;
+						const bool bIsModulate = false;
+						OutputTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ETranslucencyPass::TPT_TranslucencyAfterDOF, SeparateTranslucencyDimensions, bIsModulate, ShaderPlatform);
 
-							const bool bIsModulate = false;
-							OutputTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ETranslucencyPass::TPT_TranslucencyAfterDOF, SeparateTranslucencyDimensions, bIsModulate, ShaderPlatform);
-
-							// We will need to update views separate transluceny buffers if we have just created them.
-							bUpdateViewsSeparateTranslucency = true;
-						}
-						else
-						{
-							OutputTexture = TranslucencyPassResources.ColorTexture;
-						}
-						OutputViewRectScale = SeparateTranslucencyDimensions.Scale;
+						bUpdateViewsSeparateTranslucency = true;
+					}
+					else
+					{
+						OutputTexture = TranslucencyPassResources.ColorTexture;
 					}
 
-					const FRenderTargetBinding OutputBinding(OutputTexture.Target, OutputTexture.Resolve, OutputLoadAction);
+					OutputViewRectScale = SeparateTranslucencyDimensions.Scale;
+				}
 
-					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				const FRenderTargetBinding OutputBinding(OutputTexture.Target, OutputTexture.Resolve, OutputLoadAction);
+
+				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				{
+					const FViewInfo& View = Views[ViewIndex];
+
+					if (ViewsToRender[ViewIndex])
 					{
-						const FViewInfo& View = Views[ViewIndex];
+						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+						RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+						INC_DWORD_STAT(STAT_LightShaftsLights);
 
-						if (ViewsToRender[ViewIndex])
+						const FScreenPassTextureViewport SceneViewport(SceneTextures.Config.Extent, View.ViewRect);
+						const FScreenPassTextureViewport LightShaftViewport(GetDownscaledViewport(SceneViewport, GetLightShaftDownsampleFactor()));
+						const FScreenPassTextureViewport OutputViewport(OutputTexture.Target, GetScaledRect(View.ViewRect, OutputViewRectScale));
+						const FLightShaftPixelShaderParameters LightShaftParameters = GetLightShaftParameters(View, LightSceneInfo, SceneViewport, LightShaftViewport);
+						FTemporalAAHistory* TemporalHistory = nullptr;
+
+						if (FSceneViewState* ViewState = GetSceneViewState(View))
 						{
-							RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-							RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-							INC_DWORD_STAT(STAT_LightShaftsLights);
-
-							const FScreenPassTextureViewport SceneViewport(SceneTextures.Config.Extent, View.ViewRect);
-							const FScreenPassTextureViewport LightShaftViewport(GetDownscaledViewport(SceneViewport, GetLightShaftDownsampleFactor()));
-							const FScreenPassTextureViewport OutputViewport(OutputTexture.Target, GetScaledRect(View.ViewRect, OutputViewRectScale));
-							const FLightShaftPixelShaderParameters LightShaftParameters = GetLightShaftParameters(View, LightSceneInfo, SceneViewport, LightShaftViewport);
-							FTemporalAAHistory* TemporalHistory = nullptr;
-
-							if (FSceneViewState* ViewState = GetSceneViewState(View))
+							TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponentId());
+							if (Entry == nullptr)
 							{
-								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponentId());
-								if (Entry == nullptr)
-								{
-									TemporalHistory = new FTemporalAAHistory;
-									ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponentId(), TemporalHistory);
-								}
-								else
-								{
-									TemporalHistory = Entry->Get();
-								}
+								TemporalHistory = new FTemporalAAHistory;
+								ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponentId(), TemporalHistory);
 							}
-
-							FScreenPassTexture LightShafts = AddLightShaftSetupPass(
-								GraphBuilder,
-								View,
-								LightShaftParameters,
-								SceneTextures.UniformBuffer,
-								SceneViewport,
-								LightShaftViewport,
-								TemporalHistory,
-								LightComponentType,
-								ELightShaftTechnique::Bloom);
-
-							AddLightShaftBloomPass(GraphBuilder, View, LightShaftParameters, LightShafts, OutputViewport, OutputBinding);
-							OutputLoadAction = ERenderTargetLoadAction::ELoad;
-
-							FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap.Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyAfterDOF);
-							if (bUpdateViewsSeparateTranslucency)
+							else
 							{
-								TranslucencyPassResources.ViewRect = OutputViewport.Rect;
-								TranslucencyPassResources.ColorTexture = OutputTexture;
+								TemporalHistory = Entry->Get();
 							}
-							else if(TranslucencyPassResources.IsValid())
+						}
+
+						FScreenPassTexture LightShafts = AddLightShaftSetupPass(
+							GraphBuilder,
+							View,
+							LightShaftParameters,
+							SceneTextures.UniformBuffer,
+							SceneViewport,
+							LightShaftViewport,
+							TemporalHistory,
+							LightComponentType,
+							ELightShaftTechnique::Bloom);
+
+						AddLightShaftBloomPass(GraphBuilder, View, LightShaftParameters, LightShafts, OutputViewport, OutputBinding);
+						OutputLoadAction = ERenderTargetLoadAction::ELoad;
+
+						FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap.Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyAfterDOF);
+						if (bUpdateViewsSeparateTranslucency)
+						{
+							TranslucencyPassResources.ViewRect = OutputViewport.Rect;
+							TranslucencyPassResources.ColorTexture = OutputTexture;
+						}
+						else if (TranslucencyPassResources.IsValid())
+						{
+							if (BloomOutput == ELightShaftBloomOutput::SeparateTranslucency)
 							{
-								if (BloomOutput == ELightShaftBloomOutput::SeparateTranslucency)
-								{
-									ensure(TranslucencyPassResources.ViewRect == OutputViewport.Rect);
-								}
-								else
-								{
-									ensure(View.ViewRect == OutputViewport.Rect);
-								}
+								ensure(TranslucencyPassResources.ViewRect == OutputViewport.Rect);
+							}
+							else
+							{
+								ensure(View.ViewRect == OutputViewport.Rect);
 							}
 						}
 					}

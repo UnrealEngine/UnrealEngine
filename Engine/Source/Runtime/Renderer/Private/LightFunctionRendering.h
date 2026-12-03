@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Math/MathFwd.h"
+#include "RHIFeatureLevel.h"
 
 class FViewInfo;
 struct FViewMatrices;
@@ -15,3 +17,8 @@ FVector3f GetCamRelativeLightPosition(const FViewMatrices& ViewMatrices, const F
 
 // Returns a fade fraction for a light function and a given view based on the appropriate fade settings.
 float GetLightFunctionFadeFraction(const FViewInfo& View, FSphere LightBounds);
+
+namespace UE::Lighting
+{
+	bool CheckForLightFunction(const FLightSceneInfo* LightSceneInfo, TArrayView<const FViewInfo> Views, ERHIFeatureLevel::Type FeatureLevel);
+}

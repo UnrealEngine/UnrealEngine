@@ -7,6 +7,8 @@
 #include "ShaderParameterMacros.h"
 #include "Substrate/Substrate.h"
 
+class FScene;
+struct FSceneTextures;
 class FSkyLightSceneProxy;
 class FViewInfo;
 
@@ -74,3 +76,15 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkyDiffuseLightingParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 FSkyDiffuseLightingParameters GetSkyDiffuseLightingParameters(const FSkyLightSceneProxy* SkyLight, float DynamicBentNormalAO);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+namespace UE::Lighting
+{
+	void RenderGlobalIlluminationPluginVisualizations(
+		FRDGBuilder& GraphBuilder,
+		FScene& Scene,
+		TArrayView<FViewInfo> Views,
+		const FSceneTextures& SceneTextures,
+		FRDGTextureRef LightingChannelsTexture);
+}
+#endif

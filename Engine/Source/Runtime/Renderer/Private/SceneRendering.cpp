@@ -3507,8 +3507,7 @@ FIntPoint ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float Resol
 	return ViewSize;
 }
 
-// static
-FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
+static FIntPoint QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 {
 	FIntPoint Out;
 	// some features (e.g. Nanite, Substrate, Lumen, MegaLights) require that view rect is aligned on 8x8 boundary.

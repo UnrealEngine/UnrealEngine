@@ -2516,68 +2516,6 @@ void FSceneRenderer::BeginAsyncDistanceFieldShadowProjections(FRDGBuilder& Graph
 }
 
 
-void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInjection(
-	const FLightSceneInfo* LightSceneInfo,
-	bool bSupportShadowMaps,
-	FTranslucentLightInjectionCollector& Collector)
-{
-	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
-
-	bool bInjectedShadowedLight = false;
-	if (bSupportShadowMaps)
-	{
-		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
-		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowMaps = VisibleLightInfo.ShadowsToProject;
-		for (int32 ShadowIndex = 0; ShadowIndex < ShadowMaps.Num(); ShadowIndex++)
-		{
-			const FProjectedShadowInfo* ProjectedShadowInfo = ShadowMaps[ShadowIndex];
-
-			if (ProjectedShadowInfo->bAllocated
-				&& ProjectedShadowInfo->bWholeSceneShadow
-				// Not supported on translucency yet
-				&& !ProjectedShadowInfo->bRayTracedDistanceField
-				// Don't inject shadowed lighting with whole scene shadows used for previewing a light with static shadows,
-				// Since that would cause a mismatch with the built lighting
-				// However, stationary directional lights allow whole scene shadows that blend with precomputed shadowing
-				&& (!LightSceneInfo->Proxy->HasStaticShadowing() || ProjectedShadowInfo->IsWholeSceneDirectionalShadow()))
-			{
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-				{
-					const FViewInfo& View = Views[ViewIndex];
-					// The translucency volume is shared between eyes when doing stereo so only need to inject once for primary
-					if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
-					{
-						const FViewInfo* DependentView = ProjectedShadowInfo->DependentView;
-						if (DependentView == nullptr || DependentView == &View)
-						{
-							FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
-
-							Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo, ProjectedShadowInfo);
-							bInjectedShadowedLight = true;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	if (!bInjectedShadowedLight)
-	{
-		// Add unshadowed (or shadowed via VSM) lighting contribution
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-		{
-			FViewInfo& View = Views[ViewIndex];
-			if (View.IsPrimarySceneView() && LightSceneInfo->ShouldRenderLight(View))
-			{
-				FLightGridSceneExtension::FViewData* LightGridViewData = LightGridExtension.GetViewData(View);
-
-				Collector.AddLightForInjection(View, ViewIndex, LightGridViewData, VisibleLightInfos, *LightSceneInfo);
-			}
-		}
-	}
-}
-
-
 void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,

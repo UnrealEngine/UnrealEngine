@@ -371,3 +371,13 @@ enum class ELightOcclusionType : uint8
 
 ELightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const FSceneViewFamily& ViewFamily);
 ELightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInfo, const FSceneViewFamily& ViewFamily);
+
+namespace UE::Lighting
+{
+	void RenderStationaryLightOverlap(
+		FRDGBuilder& GraphBuilder,
+		const FScene& Scene,
+		TArrayView<const FViewInfo> Views,
+		const FMinimalSceneTextures& SceneTextures,
+		FRDGTextureRef LightingChannelsTexture);
+}

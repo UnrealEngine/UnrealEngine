@@ -798,7 +798,7 @@ void FMobileSceneRenderer::InitViews(
 	TaskDatas.VisibilityTaskData->Finish();
 	
 	bool bUsingOcclusionFeedback = Views[0].ViewState && Views[0].ViewState->OcclusionFeedback.IsInitialized();
-	bAdrenoOcclusionMode = (DoOcclusionQueries() && !bUsingOcclusionFeedback && !Views[0].bDisableQuerySubmissions && CVarMobileAdrenoOcclusionMode.GetValueOnAnyThread() != 0);
+	bAdrenoOcclusionMode = (DoOcclusionQueries(ViewFamily) && !bUsingOcclusionFeedback && !Views[0].bDisableQuerySubmissions && CVarMobileAdrenoOcclusionMode.GetValueOnAnyThread() != 0);
 
 	// Whether we need to store depth for post-processing
 	// On PowerVR we see flickering of shadows and depths not updating correctly if targets are discarded.
@@ -993,7 +993,7 @@ void FMobileSceneRenderer::InitViews(
 			bEnableClusteredLocalLights || 
 			bEnableClusteredReflections)
 		{
-			SetupSceneReflectionCaptureBuffer(RHICmdList);
+			ReflectionRenderer.SetupSceneReflectionCaptureBuffer();
 		}
 		UpdateSkyReflectionUniformBuffer(RHICmdList);
 
@@ -1138,7 +1138,8 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	}
 
 	FViewOcclusionQueriesPerView QueriesPerView;
-	bool bDoOcclusionQueries = DoOcclusionQueries() && !bIsSceneCaptureRenderPass;
+	const bool bEnableOcclusionQueries = DoOcclusionQueries(ViewFamily) && !bIsSceneCaptureRenderPass;
+	bool bDoOcclusionQueries = bEnableOcclusionQueries;
 	if (bDoOcclusionQueries)
 	{
 		AllocateOcclusionTests(Scene, QueriesPerView, Views, VisibleLightInfos);
@@ -1170,7 +1171,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 		}
 	}
 
-	if (DoOcclusionQueries() && !bIsSceneCaptureRenderPass)
+	if (bEnableOcclusionQueries)
 	{
 		EndOcclusionScope(GraphBuilder, Views);
 		FenceOcclusionTests(GraphBuilder);
@@ -1456,7 +1457,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	// Find the visible primitives and prepare targets and buffers for rendering
 	InitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, VirtualTextureUpdater.Get(), InitViewTaskDatas);
 
-	if (bRendererOutputFinalSceneColor && DoOcclusionQueries())
+	const bool bDoOcclusionQueries = DoOcclusionQueries(ViewFamily);
+	if (bRendererOutputFinalSceneColor && bDoOcclusionQueries)
 	{
 		BeginOcclusionScope(GraphBuilder, Views);
 	}
@@ -1985,7 +1987,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			RenderForward(GraphBuilder, ViewFamilyTexture, SceneTextures, BasePassTextures, InstanceCullingManager);
 		}
 
-		if (DoOcclusionQueries() && !bIsFullDepthPrepassEnabled)
+		if (bDoOcclusionQueries && !bIsFullDepthPrepassEnabled)
 		{
 			EndOcclusionScope(GraphBuilder, Views);
 		    FenceOcclusionTests(GraphBuilder);
@@ -1997,12 +1999,14 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bShouldRenderVelocities)
 		{
 			// Render the velocities of movable objects
-			EDepthDrawingMode EarlyZPassMode = Scene ? Scene->GetEarlyZPassMode() : DDM_None;
+			const EDepthDrawingMode EarlyZPassMode = Scene ? Scene->GetEarlyZPassMode() : DDM_None;
+			const bool bForceVelocity = false;
 			if (EarlyZPassMode != DDM_AllOpaqueNoVelocity)
-			{ 
-				RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Opaque, false);
+			{
+				FVelocityRendering::Render(GraphBuilder, *Scene, Views, SceneTextures, EVelocityPass::Opaque, bForceVelocity);
 			}
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false);
+
+			FVelocityRendering::Render(GraphBuilder, *Scene, Views, SceneTextures, EVelocityPass::Translucent, bForceVelocity);
 
 			SceneTextures.SetupMode = ESceneTextureSetupMode::All;
 			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
@@ -2285,7 +2289,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
 
-	bool bDoOcclusionQueries = !bIsFullDepthPrepassEnabled && DoOcclusionQueries();
+	bool bDoOcclusionQueries = !bIsFullDepthPrepassEnabled && DoOcclusionQueries(ViewFamily);
 	FViewOcclusionQueriesPerView QueriesPerView;
 	if (bDoOcclusionQueries)
 	{
@@ -2807,7 +2811,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
 
-	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
+	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries(ViewFamily));
 	FViewOcclusionQueriesPerView QueriesPerView;
 	if (bDoOcclusionQueries)
 	{
@@ -3191,7 +3195,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	FRenderViewContextArray RenderViews;
 	GetRenderViews(Views, RenderViews);
 
-	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries());
+	bool bDoOcclusionQueries = (!bIsFullDepthPrepassEnabled && DoOcclusionQueries(ViewFamily));
 	FViewOcclusionQueriesPerView QueriesPerView;
 	if (bDoOcclusionQueries)
 	{
@@ -3553,11 +3557,6 @@ int32 FMobileSceneRenderer::ComputeNumOcclusionQueriesToBatch() const
 	}
 	
 	return NumQueriesForBatch;
-}
-
-bool FMobileSceneRenderer::ShouldRenderCustomDepth(const FViewInfo& View)
-{
-	return GetCustomDepthStencilUsage(View).bUsesCustomDepthStencil;
 }
 
 // Whether we need a separate render-passes for translucency, decals etc

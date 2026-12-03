@@ -15,13 +15,20 @@
 #include "ScreenPass.h"
 #include "SceneView.h"
 
+class FDeferredShadingSceneRenderer;
+class FInstanceCullingManager;
 class FSceneRenderer;
 class FViewInfo;
 class FMaterial;
+struct FSceneTextures;
+struct FSingleLayerWaterPrePassResult;
+struct FTranslucencyLightingVolumeTextures;
 struct FTranslucencyPassResources;
+struct FTranslucencyPassResourcesMap;
 struct FRDGTextureMSAA;
 struct FLensDistortionLUT;
 namespace EMeshPass { enum Type : uint8; }
+namespace Nanite { struct FRasterResults; }
 enum class ETranslucencyView;
 namespace ETranslucencyPass { enum Type : int; }
 
@@ -172,3 +179,34 @@ template<uint32 StencilRef> FRHIDepthStencilState* GetTranslucentPassDepthStenci
 }
 
 FRHIBlendState* GetTranslucentBlendState(const FMaterial& Material, ETranslucencyPass::Type InTranslucencyPassType);
+
+namespace UE::Translucency
+{
+	bool ShouldRender(const FSceneViewFamily& ViewFamily);
+
+	bool ShouldRender(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> Views);
+
+	void Render(
+		FDeferredShadingSceneRenderer& Renderer,
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const FTranslucencyLightingVolumeTextures& TranslucentLightingVolumeTextures,
+		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
+		TArray<FViewInfo>& Views,
+		ETranslucencyView ViewsToRender,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
+		FInstanceCullingManager& InstanceCullingManager,
+		bool bStandardTranslucentCanRenderSeparate,
+		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
+		FRDGTextureMSAA& OutSharedDepthTexture,
+		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
+
+	void UpscaleIfNeeded(
+		FRDGBuilder& GraphBuilder,
+		TArrayView<FViewInfo> Views,
+		const FSceneTextures& SceneTextures,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
+		ETranslucencyView ViewsToRender,
+		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
+		FRDGTextureMSAA& InSharedDepthTexture);
+}

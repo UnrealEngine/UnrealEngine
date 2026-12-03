@@ -6,6 +6,7 @@
 #include "AutomaticViewMipBias.h"
 #include "FogRendering.h"
 #include "ReflectionEnvironmentSceneExtension.h"
+#include "Components/ReflectionCaptureComponent.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "IndirectLightingSceneExtension.h"
 #include "VolumetricLightmapSceneExtension.h"
@@ -411,11 +412,6 @@ static FAutoConsoleVariableRef CVarOcclusionCullEnable(
 bool DoOcclusionQueries(const FSceneViewFamily& ViewFamily)
 {
 	return GOcclusionCullEnabled && !ViewFamily.EngineShowFlags.DisableOcclusionQueries;
-}
-
-bool FSceneRenderer::DoOcclusionQueries() const
-{
-	return ::DoOcclusionQueries(ViewFamily);
 }
 
 static int32 GRelevanceNumPrimitivesPerPacket = 0;
@@ -5649,11 +5645,12 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		const bool bIsHitTesting = ViewFamily.EngineShowFlags.HitProxies;
 		// Don't test occlusion queries in collision viewmode as they can be bigger then the rendering bounds.
 		const bool bCollisionView = ViewFamily.EngineShowFlags.CollisionVisibility || ViewFamily.EngineShowFlags.CollisionPawn;
-		if (GIsHighResScreenshot || !DoOcclusionQueries() || bIsHitTesting || bCollisionView)
+		const bool bDoOcclusionQueries = DoOcclusionQueries(ViewFamily);
+		if (GIsHighResScreenshot || !bDoOcclusionQueries || bIsHitTesting || bCollisionView)
 		{
 			View.bDisableQuerySubmissions = true;
 			View.bIgnoreExistingQueries = true;
-			if (ViewState && !DoOcclusionQueries())
+			if (ViewState && !bDoOcclusionQueries)
 			{
 				// If occlusion queries are disabled, make sure occlusion history is cleared
 				ViewState->Occlusion.PrimitiveOcclusionHistorySet.Reset();
@@ -6240,8 +6237,10 @@ void FSceneRenderer::ComputeLightVisibility()
 	GetSceneExtensionRenderer<FHeightFogSceneRenderer>().InitFogConstants();
 }
 
-void FSceneRenderer::GatherReflectionCaptureLightMeshElements()
+static void GatherReflectionCaptureLightMeshElements(TArrayView<FViewInfo> Views, FSceneRenderingBulkObjectAllocator& Allocator)
 {
+	const float CubemapSize = static_cast<float>(UReflectionCaptureComponent::GetReflectionCaptureSize());
+
 	// view frustum cull lights in each view
 	for (FViewInfo& View : Views)
 	{
@@ -6256,7 +6255,6 @@ void FSceneRenderer::GatherReflectionCaptureLightMeshElements()
 			Proxy->GetLightShaderParameters(LightParameters);
 
 			// Force to be at least 0.75 pixels
-			float CubemapSize = (float)IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCaptureResolution"))->GetValueOnAnyThread();
 			float Distance = FMath::Sqrt(DistanceSqr);
 			float MinRadius = Distance * 0.75f / CubemapSize;
 			LightParameters.SourceRadius = FMath::Max(MinRadius, LightParameters.SourceRadius);
@@ -6370,7 +6368,7 @@ void FSceneRenderer::PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTas
 		}
 	}
 
-	GatherReflectionCaptureLightMeshElements();
+	GatherReflectionCaptureLightMeshElements(Views, Allocator);
 
 	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
 	if (IndirectLightingExtension && ViewFamily.EngineShowFlags.HitProxies == 0 && IndirectLightingExtension->HasPrecomputedLightVolumes()
@@ -6514,70 +6512,6 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	PostVisibilityFrameSetup(TaskDatas.ILCUpdatePrim);
 }
 
-void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate& RHICmdList)
-{
-	const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
-	const TArray<FReflectionCaptureSortData>& SortedCaptures = ReflectionSceneData.SortedCaptures;
-
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& View = Views[ViewIndex];
-
-		if (IsMobilePlatform(ShaderPlatform))
-		{
-			View.MobileReflectionCaptureData = ReflectionSceneData.MobileReflectionCaptureData;
-		}
-		else
-		{
-			View.ReflectionCaptureUniformBuffer = ReflectionSceneData.ReflectionCaptureUniformBuffer;
-		}
-		
-		View.NumBoxReflectionCaptures = 0;
-		View.NumSphereReflectionCaptures = 0;
-		View.FurthestReflectionCaptureDistance = 0.0f;
-
-		if (View.Family->EngineShowFlags.ReflectionEnvironment 
-			// Avoid feedback
-			&& !View.bIsReflectionCapture)
-		{
-			View.NumBoxReflectionCaptures = ReflectionSceneData.NumBoxCaptures;
-			View.NumSphereReflectionCaptures = ReflectionSceneData.NumSphereCaptures;
-
-			for (int32 CaptureIndex = 0; CaptureIndex < SortedCaptures.Num(); CaptureIndex++)
-			{
-				const FSphere BoundingSphere(SortedCaptures[CaptureIndex].Position.GetVector3d(), SortedCaptures[CaptureIndex].Radius);
-
-				// ALV captures beyond their CullDistance are removed from the light grid.
-				const float CullDistance = SortedCaptures[CaptureIndex].CaptureCullDistanceParams.X;
-				if (CullDistance > 0.0f && FVector::DistSquared(View.ViewMatrices.GetViewOrigin(), BoundingSphere.Center) >= FMath::Square(double(CullDistance)))
-				{
-					continue;
-				}
-
-				const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
-
-				View.FurthestReflectionCaptureDistance = FMath::Max(View.FurthestReflectionCaptureDistance, Distance);
-			}
-		}
-
-		// Time stamp the ambient lighting volumes within CullDistance of this view, so that the game thread only refreshes runtime captures only when within reach of a view.
-		// Registered rather than sorted captures, as a capture that has never been rendered is not sorted yet.
-		// This happens here to be able to process scene capture and simple tint ALV.
-		for (FReflectionCaptureProxyBase* CaptureProxy : ReflectionSceneData.RegisteredReflectionCaptures)
-		{
-			if (CaptureProxy->IsAmbientLightingVolume())
-			{
-				FAmbientLightingVolumeSceneProxy* VolumeProxy = static_cast<FAmbientLightingVolumeSceneProxy*>(CaptureProxy);
-				if (VolumeProxy->CullDistance > 0.0f
-					&& FVector::DistSquared(View.ViewMatrices.GetViewOrigin(), VolumeProxy->VolumeTransform.GetTranslation()) < FMath::Square(double(VolumeProxy->CullDistance)))
-				{
-					VolumeProxy->LastFrameWithinCullDistance.store(GFrameNumberRenderThread, std::memory_order_relaxed);
-				}
-			}
-		}
-	}
-}
-
 void FDeferredShadingSceneRenderer::EndInitViews(
 	FRDGBuilder& GraphBuilder,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -6621,9 +6555,7 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 
 	Scene->GetExtension<FVolumetricLightmapSceneExtension>().TrimCPUInterpolationCache();
 
-	SeparateTranslucencyDimensions = UpdateSeparateTranslucencyDimensions(*this);
-
-	SetupSceneReflectionCaptureBuffer(RHICmdList);
+	GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>().SetupSceneReflectionCaptureBuffer();
 
 	if (IsForwardShadingEnabled(ShaderPlatform))
 	{
