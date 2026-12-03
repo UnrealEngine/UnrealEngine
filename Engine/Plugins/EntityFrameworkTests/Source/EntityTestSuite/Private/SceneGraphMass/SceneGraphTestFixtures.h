@@ -75,6 +75,20 @@ inline bool BindCubeMesh(FAutomationTestBase& Test, const TNotNull<verse::mesh_c
 }
 
 /**
+ * Loads the engine cube, for a test that hands the mesh to Mass without a mesh_component.
+ * Returns nullptr, after reporting, when the asset does not load.
+ */
+inline UStaticMesh* LoadCubeMesh(FAutomationTestBase& Test)
+{
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, CubeMeshAssetPath);
+	if (Mesh == nullptr)
+	{
+		Test.AddError(FString::Printf(TEXT("Failed to load '%s'"), CubeMeshAssetPath));
+	}
+	return Mesh;
+}
+
+/**
  * True when both entities sit in the same chunk of the same archetype.
  * Entities share a chunk only when their shared fragment values are the same instances.
  */

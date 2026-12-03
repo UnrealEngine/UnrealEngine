@@ -31,8 +31,8 @@ namespace MassISMGroupEntityInputsTests
 {
 
 using SceneGraphTestFixtures::CreateProcessorByPath;
-using SceneGraphTestFixtures::CubeMeshAssetPath;
 using SceneGraphTestFixtures::FSceneGraphGameWorldFixture;
+using SceneGraphTestFixtures::LoadCubeMesh;
 using SceneGraphTestFixtures::RunProcessor;
 using SceneGraphTestFixtures::WorldTestFlags;
 using UE::MassEngine::Mesh::BuildInstanceRandomIDs;
@@ -49,16 +49,6 @@ static const FVector InstanceLocations[] =
 		FVector(200.0, 0.0, 0.0),
 		FVector(0.0, 300.0, 0.0),
 	};
-
-static UStaticMesh* LoadCubeMesh(FAutomationTestBase& Test)
-{
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, CubeMeshAssetPath);
-	if (Mesh == nullptr)
-	{
-		Test.AddError(FString::Printf(TEXT("Failed to load '%s'"), CubeMeshAssetPath));
-	}
-	return Mesh;
-}
 
 static FMassISMGroupCreationParams MakeThreeInstanceParams(const TNotNull<UStaticMesh*> Mesh)
 {

@@ -30,8 +30,8 @@ namespace MassISMGroupEntityTests
 {
 
 using SceneGraphTestFixtures::CreateProcessorByPath;
-using SceneGraphTestFixtures::CubeMeshAssetPath;
 using SceneGraphTestFixtures::FSceneGraphGameWorldFixture;
+using SceneGraphTestFixtures::LoadCubeMesh;
 using SceneGraphTestFixtures::RunProcessor;
 using SceneGraphTestFixtures::WorldTestFlags;
 using UE::MassEngine::Mesh::CreateISMGroupEntity;
@@ -52,16 +52,6 @@ static const FVector InstanceLocations[] =
 	};
 static constexpr int32 NumInstances = UE_ARRAY_COUNT(InstanceLocations);
 static constexpr int32 NumCustomDataFloatsPerInstance = 2;
-
-static UStaticMesh* LoadCubeMesh(FAutomationTestBase& Test)
-{
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, CubeMeshAssetPath);
-	if (Mesh == nullptr)
-	{
-		Test.AddError(FString::Printf(TEXT("Failed to load '%s'"), CubeMeshAssetPath));
-	}
-	return Mesh;
-}
 
 /** Three instances at the locations above, each with two custom data floats, shadows off so the flags are visibly not the fragment default. */
 static FMassISMGroupCreationParams MakeThreeInstanceParams(const TNotNull<UStaticMesh*> Mesh)
