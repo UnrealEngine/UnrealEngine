@@ -12,8 +12,11 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/OutputDevice.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/ReferenceValueType.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 
 namespace verse::AssetTypeUtils
 {
@@ -694,6 +697,311 @@ namespace verse::AssetTypeUtils
 		}
 	}
 
+	static bool CanPropertyHoldVerseAsset(const FProperty* Property, TMap<const UStruct*, bool>& CanHoldByStruct);
+
+	static bool CanStructHoldVerseAsset(const UStruct* Struct, TMap<const UStruct*, bool>& CanHoldByStruct)
+	{
+		if (const bool* bCached = CanHoldByStruct.Find(Struct))
+		{
+			return *bCached;
+		}
+		CanHoldByStruct.Add(Struct, false);
+		bool bCanHold = false;
+		for (TFieldIterator<FProperty> It(Struct); It && !bCanHold; ++It)
+		{
+			bCanHold = CanPropertyHoldVerseAsset(*It, CanHoldByStruct);
+		}
+		CanHoldByStruct.Add(Struct, bCanHold);
+		return bCanHold;
+	}
+
+	static bool CanPropertyHoldVerseAsset(const FProperty* Property, TMap<const UStruct*, bool>& CanHoldByStruct)
+	{
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+		{
+			const UClass* AssetClass = UVerseAssetPtr::StaticClass();
+			const UClass* PropertyClass = ObjectProperty->PropertyClass;
+			return PropertyClass && (PropertyClass->IsChildOf(AssetClass) || AssetClass->IsChildOf(PropertyClass));
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			return CanStructHoldVerseAsset(StructProperty->Struct, CanHoldByStruct);
+		}
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return CanPropertyHoldVerseAsset(ArrayProperty->Inner, CanHoldByStruct);
+		}
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			return CanPropertyHoldVerseAsset(SetProperty->ElementProp, CanHoldByStruct);
+		}
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			return CanPropertyHoldVerseAsset(MapProperty->KeyProp, CanHoldByStruct) || CanPropertyHoldVerseAsset(MapProperty->ValueProp, CanHoldByStruct);
+		}
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			return CanPropertyHoldVerseAsset(OptionalProperty->GetValueProperty(), CanHoldByStruct);
+		}
+		return false;
+	}
+
+	static EOwnerKind GetHolderKind(const UObject* Holder)
+	{
+		if (Holder->IsTemplate(RF_ClassDefaultObject))
+		{
+			return EOwnerKind::ClassDefaultObject;
+		}
+		if (Holder->IsTemplate(RF_ArchetypeObject))
+		{
+			return EOwnerKind::Archetype;
+		}
+		return EOwnerKind::Instance;
+	}
+
+	static const TCHAR* LexToString(UE::EReferenceValueType Type)
+	{
+		switch (Type)
+		{
+		case UE::EReferenceValueType::Owned:	return TEXT("Owned");
+		case UE::EReferenceValueType::Internal:	return TEXT("Internal");
+		default:								return TEXT("External");
+		}
+	}
+
+	static int64 GetWrapperBytes(const TSet<const UObject*>& Wrappers)
+	{
+		int64 Bytes = 0;
+		for (const UObject* Wrapper : Wrappers)
+		{
+			Bytes += Wrapper->GetClass()->GetPropertiesSize();
+		}
+		return Bytes;
+	}
+
+	struct FReferenceKey
+	{
+		EOwnerKind HolderKind = EOwnerKind::Instance;
+		UE::EReferenceValueType ReferenceType = UE::EReferenceValueType::Owned;
+		bool bInstanced = false;
+
+		bool operator==(const FReferenceKey& Other) const
+		{
+			return HolderKind == Other.HolderKind && ReferenceType == Other.ReferenceType && bInstanced == Other.bInstanced;
+		}
+
+		friend uint32 GetTypeHash(const FReferenceKey& Key)
+		{
+			return (uint32)Key.HolderKind | ((uint32)Key.ReferenceType << 8) | ((uint32)Key.bInstanced << 16);
+		}
+	};
+
+	static void DumpReferenceCensus(const TArray<FString>& Args, UWorld* World, FOutputDevice& Ar)
+	{
+		FString ClassFilter;
+		int32 MaxClasses = 20;
+		for (const FString& Arg : Args)
+		{
+			if (Arg.IsNumeric())
+			{
+				MaxClasses = FCString::Atoi(*Arg);
+			}
+			else
+			{
+				ClassFilter = Arg;
+			}
+		}
+
+		struct FReferenceStats
+		{
+			TSet<const UObject*> Wrappers;
+			int64 Count = 0;
+			int64 VerseAssetsArchetypeCount = 0;
+		};
+		struct FHolderClassStats
+		{
+			TSet<const UObject*> Wrappers;
+			int64 Holders = 0;
+			int64 Count = 0;
+			int64 CountsByType[3] = {};
+		};
+		struct FAliasCandidate
+		{
+			const UObject* Holder;
+			const UObject* Wrapper;
+			FString PropertyPath;
+			UE::EReferenceValueType ReferenceType;
+		};
+
+		TMap<const UStruct*, bool> CanHoldByStruct;
+		TMap<const UClass*, bool> VisitByClass;
+		TMap<FReferenceKey, FReferenceStats> StatsByKey;
+		TMap<const UClass*, FHolderClassStats> StatsByClass;
+		TArray<FAliasCandidate> AliasCandidates;
+		TSet<const UObject*> AllWrappers;
+		int64 NumHolders = 0;
+		int64 NumReferences = 0;
+		int64 NumUnresolved = 0;
+		int64 NumAliasCandidates = 0;
+		constexpr int32 MaxAliasRows = 40;
+
+		for (TObjectIterator<UObject> It(RF_NoFlags, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			const UObject* Holder = *It;
+			const UClass* HolderClass = Holder->GetClass();
+			bool* bVisit = VisitByClass.Find(HolderClass);
+			if (!bVisit)
+			{
+				const bool bMatchesFilter = ClassFilter.IsEmpty() || HolderClass->GetName().Contains(ClassFilter);
+				bVisit = &VisitByClass.Add(HolderClass, bMatchesFilter && CanStructHoldVerseAsset(HolderClass, CanHoldByStruct));
+			}
+			if (!*bVisit)
+			{
+				continue;
+			}
+
+			const EOwnerKind HolderKind = GetHolderKind(Holder);
+			FHolderClassStats* ClassStats = nullptr;
+			for (TPropertyValueIterator<FProperty> ValueIt(HolderClass, Holder); ValueIt; ++ValueIt)
+			{
+				const FProperty* Property = ValueIt.Key();
+				if (!CanPropertyHoldVerseAsset(Property, CanHoldByStruct))
+				{
+					ValueIt.SkipRecursiveProperty();
+					continue;
+				}
+				const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+				if (!ObjectProperty)
+				{
+					continue;
+				}
+				const TObjectPtr<UObject>& Value = ObjectProperty->GetObjectPtrPropertyValueRef(ValueIt.Value());
+				if (!Value.IsResolved())
+				{
+					++NumUnresolved;
+					continue;
+				}
+				const UVerseAssetPtr* Wrapper = Cast<UVerseAssetPtr>(Value.Get());
+				if (!Wrapper)
+				{
+					continue;
+				}
+
+				FReferenceKey Key;
+				Key.HolderKind = HolderKind;
+				Key.ReferenceType = UE::GetReferenceValueType(Holder, Wrapper);
+				Key.bInstanced = Property->HasAnyPropertyFlags(CPF_InstancedReference);
+
+				FReferenceStats& Stats = StatsByKey.FindOrAdd(Key);
+				++Stats.Count;
+				Stats.Wrappers.Add(Wrapper);
+				Stats.VerseAssetsArchetypeCount += GetPackageKind(Wrapper->GetArchetype()) == EPackageKind::VerseAssets;
+
+				if (!ClassStats)
+				{
+					ClassStats = &StatsByClass.FindOrAdd(HolderClass);
+					++ClassStats->Holders;
+					++NumHolders;
+				}
+				++ClassStats->Count;
+				++ClassStats->CountsByType[(int32)Key.ReferenceType];
+				ClassStats->Wrappers.Add(Wrapper);
+
+				AllWrappers.Add(Wrapper);
+				++NumReferences;
+
+				if (Key.bInstanced && Key.ReferenceType != UE::EReferenceValueType::Owned && NumAliasCandidates++ < MaxAliasRows)
+				{
+					AliasCandidates.Add({ Holder, Wrapper, ValueIt.GetPropertyPathDebugString(), Key.ReferenceType });
+				}
+			}
+		}
+
+		TArray<UObject*> LiveWrappers;
+		GetLiveInstances(UVerseAssetPtr::StaticClass(), LiveWrappers);
+		int32 NumLiveWrappersReferenced = 0;
+		for (const UObject* Wrapper : LiveWrappers)
+		{
+			NumLiveWrappersReferenced += AllWrappers.Contains(Wrapper);
+		}
+
+		int32 NumCandidateClasses = 0;
+		for (const TPair<const UClass*, bool>& Pair : VisitByClass)
+		{
+			NumCandidateClasses += Pair.Value;
+		}
+
+		StatsByKey.KeyStableSort([](const FReferenceKey& A, const FReferenceKey& B)
+		{
+			if (A.HolderKind != B.HolderKind)
+			{
+				return A.HolderKind < B.HolderKind;
+			}
+			if (A.ReferenceType != B.ReferenceType)
+			{
+				return A.ReferenceType < B.ReferenceType;
+			}
+			return A.bInstanced < B.bInstanced;
+		});
+		StatsByClass.ValueStableSort([](const FHolderClassStats& A, const FHolderClassStats& B) { return A.Count > B.Count; });
+
+		Ar.Logf(TEXT("Verse asset reference census. Holder class filter '%s'. %d of %d live classes can hold a UVerseAssetPtr in a strong object property; %lld holders with references."),
+			*ClassFilter, NumCandidateClasses, VisitByClass.Num(), NumHolders);
+		Ar.Logf(TEXT("  %lld references to %d distinct wrappers; %d of %d live wrappers (CDOs excluded) are referenced; %lld unresolved object handles skipped."),
+			NumReferences, AllWrappers.Num(), NumLiveWrappersReferenced, LiveWrappers.Num(), NumUnresolved);
+		Ar.Logf(TEXT("  Not covered: references held only in VerseVM cells, not in UObject properties."));
+		Ar.Logf(TEXT("%-10s %-9s %-9s %10s %10s %10s %14s"), TEXT("Holder"), TEXT("RefType"), TEXT("Instanced"), TEXT("Refs"), TEXT("Wrappers"), TEXT("KB"), TEXT("ArchetypeInVA"));
+		for (const TPair<FReferenceKey, FReferenceStats>& Pair : StatsByKey)
+		{
+			Ar.Logf(TEXT("%-10s %-9s %-9s %10lld %10d %10.1f %14lld"),
+				LexToString(Pair.Key.HolderKind),
+				LexToString(Pair.Key.ReferenceType),
+				Pair.Key.bInstanced ? TEXT("yes") : TEXT("no"),
+				Pair.Value.Count,
+				Pair.Value.Wrappers.Num(),
+				GetWrapperBytes(Pair.Value.Wrappers) / 1024.0,
+				Pair.Value.VerseAssetsArchetypeCount);
+		}
+
+		// Generated asset class names can be long, so the column fits the longest listed name.
+		int32 ClassColumnWidth = 48;
+		int32 NumListed = 0;
+		for (const TPair<const UClass*, FHolderClassStats>& Pair : StatsByClass)
+		{
+			if (NumListed++ >= MaxClasses)
+			{
+				break;
+			}
+			ClassColumnWidth = FMath::Max(ClassColumnWidth, Pair.Key->GetName().Len());
+		}
+
+		Ar.Logf(TEXT("--- Top %d of %d holder classes by references ---"), FMath::Min(MaxClasses, StatsByClass.Num()), StatsByClass.Num());
+		Ar.Logf(TEXT("%s %10s %10s %10s %10s %10s %10s %10s"),
+			*FString(TEXT("HolderClass")).RightPad(ClassColumnWidth), TEXT("Holders"), TEXT("Refs"), TEXT("Owned"), TEXT("Internal"), TEXT("External"), TEXT("Wrappers"), TEXT("KB"));
+		NumListed = 0;
+		for (const TPair<const UClass*, FHolderClassStats>& Pair : StatsByClass)
+		{
+			if (NumListed++ >= MaxClasses)
+			{
+				break;
+			}
+			Ar.Logf(TEXT("%s %10lld %10lld %10lld %10lld %10lld %10d %10.1f"),
+				*Pair.Key->GetName().RightPad(ClassColumnWidth), Pair.Value.Holders, Pair.Value.Count,
+				Pair.Value.CountsByType[(int32)UE::EReferenceValueType::Owned],
+				Pair.Value.CountsByType[(int32)UE::EReferenceValueType::Internal],
+				Pair.Value.CountsByType[(int32)UE::EReferenceValueType::External],
+				Pair.Value.Wrappers.Num(), GetWrapperBytes(Pair.Value.Wrappers) / 1024.0);
+		}
+
+		Ar.Logf(TEXT("--- %lld instanced references that are not Owned (alias candidates), first %d ---"), NumAliasCandidates, AliasCandidates.Num());
+		for (const FAliasCandidate& Candidate : AliasCandidates)
+		{
+			Ar.Logf(TEXT("  %-8s %-9s %s : %s -> %s"),
+				LexToString(Candidate.ReferenceType), LexToString(GetHolderKind(Candidate.Holder)),
+				*Candidate.Holder->GetPathName(), *Candidate.PropertyPath, *Candidate.Wrapper->GetPathName());
+		}
+	}
+
 	static float AutoDumpSeconds = 0.0f;
 
 	struct FAutoDumpState
@@ -788,6 +1096,11 @@ namespace verse::AssetTypeUtils
 		TEXT("Verse.Assets.DumpPackageCensus"),
 		TEXT("[MaxPackages=20]: groups live UVerseAssetPtr instances by package kind, owner kind (CDO, archetype, instance) and archetype package kind, and logs the packages holding the most bytes."),
 		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&DumpPackageCensus));
+
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice VerseAssetsDumpReferenceCensusCommand(
+		TEXT("Verse.Assets.DumpReferenceCensus"),
+		TEXT("[HolderClassSubstring] [MaxClasses=20]: counts strong object property references from live objects to UVerseAssetPtr instances by holder kind, reference type (Owned, Internal, External) and instanced, and lists instanced references that are not Owned."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&DumpReferenceCensus));
 
 	static FAutoConsoleVariableRef CVarVerseAssetsAutoDumpSeconds(
 		TEXT("Verse.Assets.AutoDumpSeconds"),
