@@ -28,9 +28,6 @@ public:
 	 * EnableRecording(true or false) while a file recording runs finalizes the file.
 	 * A world teardown closes the file and starts a new one, so one session can produce several files.
 	 * StopRecordingToFile reports only the last.
-	 * That EnableRecording call stops every file device through the engine's path, the trace device's channel included.
-	 * The trace recording flag stays on regardless.
-	 * StopRecordingToFile restores that channel, and EnableRecording does not.
 	 * Raises when this build does not record, when the engine's AI logging is disabled, or when a file recording is already running.
 	 * Also raises when the file cannot be created under the project's Logs directory.
 	 * A start that fails on the file leaves recording on or off as it was before the call and clears the last saved file path.

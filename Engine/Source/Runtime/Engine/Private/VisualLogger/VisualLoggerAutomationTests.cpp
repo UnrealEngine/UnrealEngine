@@ -12,6 +12,7 @@
 #include "Misc/ScopeExit.h"
 #include "ObjectTraceDefines.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 #include "VisualLogger/VisualLoggerKismetLibrary.h"
 #include "VisualLogger/VisualLoggerRecordingLibrary.h"
 #include "VisualLogger/VisualLoggerTraceDevice.h"
@@ -865,6 +866,49 @@ bool FVisualLogScriptTraceSurvivesFileStopTest::RunTest(const FString& Parameter
 	CHECK_SUCCESS(FVisualLoggerTraceDevice::IsTraceChannelEnabled());
 #endif // OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
 	CHECK_FAIL(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToFile);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogTraceSurvivesEngineFileStopTest
+	, "System.Engine.VisualLogger.Trace recording survives the engine's file recording stops"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogTraceSurvivesEngineFileStopTest::RunTest(const FString& Parameters)
+{
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+	FVisualLogger& Logger = FVisualLogger::Get();
+	const bool bWasRecordingToTrace = Logger.IsRecordingToTrace();
+	ON_SCOPE_EXIT
+	{
+		Logger.SetIsRecordingToTrace(bWasRecordingToTrace);
+	};
+	const auto DeleteLastSavedFile = []()
+	{
+		const FString LastSavedFilePath = FVisualLoggerBinaryFileDevice::Get().GetLastSavedFilePath();
+		if (!LastSavedFilePath.IsEmpty())
+		{
+			IFileManager::Get().Delete(*LastSavedFilePath, /*RequireExists*/ false);
+		}
+	};
+
+	Logger.SetIsRecordingToTrace(true);
+	Logger.SetIsRecordingToFile(true);
+	Logger.SetIsRecordingToFile(false);
+	DeleteLastSavedFile();
+	CHECK_SUCCESS(Logger.IsRecordingToTrace());
+#if OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
+	CHECK_SUCCESS(FVisualLoggerTraceDevice::IsTraceChannelEnabled());
+#endif // OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
+
+	// SetIsRecording(false) stops a running file recording through SetIsRecordingToFile(false)
+	Logger.SetIsRecordingToFile(true);
+	Logger.SetIsRecording(false);
+	DeleteLastSavedFile();
+	CHECK_FAIL(Logger.IsRecordingToFile());
+	CHECK_SUCCESS(Logger.IsRecordingToTrace());
+#if OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
+	CHECK_SUCCESS(FVisualLoggerTraceDevice::IsTraceChannelEnabled());
+#endif // OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
 
 	return true;
 }

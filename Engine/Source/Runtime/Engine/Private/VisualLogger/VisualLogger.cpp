@@ -1943,7 +1943,8 @@ void FVisualLogger::SetIsRecordingToFile(const bool InIsRecording)
 	{
 		for (FVisualLogDevice* Device : OutputDevices)
 		{
-			if (Device->HasFlags(EVisualLoggerDeviceFlags::CanSaveToFile))
+			// the trace device's stop turns the trace channel off, which only SetIsRecordingToTrace may do
+			if (Device->HasFlags(EVisualLoggerDeviceFlags::CanSaveToFile) && Device != &FVisualLoggerTraceDevice::Get())
 			{
 				Device->SetFileName(OutputFileName);
 				Device->StopRecordingToFile(World ? World->TimeSeconds : StartRecordingToFileTime);
@@ -1971,7 +1972,8 @@ void FVisualLogger::DiscardRecordingToFile()
 	{
 		for (FVisualLogDevice* Device : OutputDevices)
 		{
-			if (Device->HasFlags(EVisualLoggerDeviceFlags::CanSaveToFile))
+			// skipped for the same reason as in SetIsRecordingToFile
+			if (Device->HasFlags(EVisualLoggerDeviceFlags::CanSaveToFile) && Device != &FVisualLoggerTraceDevice::Get())
 			{
 				Device->DiscardRecordingToFile();
 			}

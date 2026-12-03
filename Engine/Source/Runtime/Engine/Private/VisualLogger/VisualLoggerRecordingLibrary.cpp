@@ -6,7 +6,6 @@
 #include "Misc/Paths.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
-#include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerRecordingLibrary)
 
@@ -81,11 +80,6 @@ FVisualLoggerFileRecordingResult UVisualLoggerRecordingLibrary::StopRecordingToF
 	// deliver this tick's entries to the file before it closes
 	FVisualLogger::Get().Flush();
 	FVisualLogger::Get().SetIsRecordingToFile(false);
-	if (FVisualLogger::Get().IsRecordingToTrace())
-	{
-		// stopping the file devices also stopped the trace device's channel, while the recorder still reports trace recording on
-		FVisualLoggerTraceDevice::Get().StartRecordingToFile(/*TimeStamp*/ 0.0);
-	}
 	const FString& LastSavedFilePath = FVisualLoggerBinaryFileDevice::Get().GetLastSavedFilePath();
 	Result.bFileWritten = !LastSavedFilePath.IsEmpty();
 	if (Result.bFileWritten)
