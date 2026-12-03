@@ -105,6 +105,25 @@ namespace UE::Mass
 
 		virtual SIZE_T GetAllocatedSize() const = 0;
 
+#if WITH_MASSENTITY_DEBUG
+		struct FDebugMemoryStats
+		{
+			/** Same as GetAllocatedSize. */
+			SIZE_T AllocatedSize = 0;
+			/** Size in bytes of the data kept for every entity slot, whether the slot is in use or free. */
+			SIZE_T BytesPerEntity = 0;
+			/**
+			 * Number of entity slots the storage holds memory for, whether in use or free. This is Num plus any slots allocated
+			 * ahead of time that Num doesn't count.
+			 */
+			int32 SlotsCount = 0;
+			/** Subset of SlotsCount that isn't in use. This is ComputeFreeSize plus the same slots allocated ahead of time. */
+			int32 FreeSlotsCount = 0;
+		};
+		/** Reads the memory held by the storage in one go, so the figures agree with each other. */
+		virtual FDebugMemoryStats DebugGetMemoryStats() const = 0;
+#endif // WITH_MASSENTITY_DEBUG
+
 		/** Checks if entity at Index is built */
 		virtual bool IsValid(int32 Index) const = 0;
 
@@ -133,7 +152,7 @@ namespace UE::Mass
 		virtual int32 ForceReleaseOne(FMassEntityHandle Handle) = 0;
 
 		/**
-		 * Returns the exclusive upper bound on entity indices: the number of allocated slots, free ones included
+		 * Returns the number of entity slots, whether in use or free, including the slot reserved for the invalid entity index.
 		 * For debug purposes only. In multi-threaded environments, the result is going to be out of date
 		 */
 		virtual int32 Num() const = 0;
@@ -173,6 +192,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
 		virtual FMassEntityHandle GetActiveEntityHandle(int32 Index) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
+#if WITH_MASSENTITY_DEBUG
+		virtual FDebugMemoryStats DebugGetMemoryStats() const override;
+#endif // WITH_MASSENTITY_DEBUG
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
 		using IEntityStorageInterface::Acquire;
@@ -240,6 +262,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool IsEntityActive(FMassEntityHandle EntityHandle) const override;
 		virtual FMassEntityHandle GetActiveEntityHandle(int32 Index) const override;
 		virtual SIZE_T GetAllocatedSize() const override;
+#if WITH_MASSENTITY_DEBUG
+		virtual FDebugMemoryStats DebugGetMemoryStats() const override;
+#endif // WITH_MASSENTITY_DEBUG
 		virtual bool IsValid(int32 Index) const override;
 		virtual FMassEntityHandle AcquireOne() override;
 		using IEntityStorageInterface::Acquire;
@@ -325,7 +350,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		std::atomic<FEntityData*>* EntityPages = nullptr;
 
 		TArray<int32> EntityFreeIndexList;
-		UE::FTransactionallySafeMutex FreeListMutex;
+		/** Mutable so the const debug stats read can take it. */
+		mutable UE::FTransactionallySafeMutex FreeListMutex;
 	};
 
 } // namespace UE::Mass

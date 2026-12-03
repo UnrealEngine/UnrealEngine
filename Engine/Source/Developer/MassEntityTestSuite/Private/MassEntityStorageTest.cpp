@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/TestableEnsures.h"
 #include "MassEntityTestTypes.h"
@@ -452,6 +453,98 @@ struct FEntityStorageTest_ConcurrentDataLayoutAssumptions : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentDataLayoutAssumptions, "System.Mass.Storage.Concurrent.DataLayoutAssumptions");
+
+/**
+ * Reserves, creates and destroys entities across a page boundary and checks the storage stats after every step. The stats
+ * derive the entity count from the slot and free slot counts, so this catches a storage change that breaks that math.
+ */
+struct FEntityStorageTest_StatsBase : FEntityStorageTestBase
+{
+	bool CheckInvariants(const UE::Mass::Debug::FEntityStorageStats& Stats) const
+	{
+		AITEST_TRUE("The allocated size is expected to cover every slot", Stats.AllocatedSize >= Stats.BytesPerEntity * Stats.SlotsCount);
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		FMassEntityManager& EntityManager = *EntityManagers[0];
+
+		UE::Mass::Debug::FEntityStorageStats InitialStats;
+		FMassDebugger::GetEntityStorageStats(EntityManager, InitialStats);
+		AITEST_TRUE("Stats of a new storage", CheckInvariants(InitialStats));
+		AITEST_EQUAL("A new storage is expected to hold no entities", InitialStats.EntitiesCount, 0);
+
+		// More than a page, so the concurrent storage adds a page along the way.
+		const int32 NumToReserve = TotalNumToReserve;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager.BatchReserveEntities(NumToReserve, Entities);
+
+		UE::Mass::Debug::FEntityStorageStats ReservedStats;
+		FMassDebugger::GetEntityStorageStats(EntityManager, ReservedStats);
+		AITEST_TRUE("Stats after reserving", CheckInvariants(ReservedStats));
+		AITEST_EQUAL("Reserving is expected to add to the entities", ReservedStats.EntitiesCount, NumToReserve);
+		AITEST_EQUAL("Reserved entities are expected to count as reserved", ReservedStats.ReservedEntitiesCount, NumToReserve);
+		AITEST_EQUAL("Reserving is expected to create no entities", ReservedStats.CreatedEntitiesCount, 0);
+
+		const int32 NumToCreate = NumToReserve / 3;
+		const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype({ FTestFragment_Int::StaticStruct() });
+		for (int32 Index = 0; Index < NumToCreate; ++Index)
+		{
+			EntityManager.BuildEntity(Entities[Index], ArchetypeHandle);
+		}
+
+		UE::Mass::Debug::FEntityStorageStats CreatedStats;
+		FMassDebugger::GetEntityStorageStats(EntityManager, CreatedStats);
+		AITEST_TRUE("Stats after creating", CheckInvariants(CreatedStats));
+		AITEST_EQUAL("Creating reserved entities is expected to keep the entity count", CreatedStats.EntitiesCount, NumToReserve);
+		AITEST_EQUAL("Created entities are expected to count as created", CreatedStats.CreatedEntitiesCount, NumToCreate);
+		AITEST_EQUAL("Created entities are expected to no longer count as reserved"
+			, CreatedStats.ReservedEntitiesCount, NumToReserve - NumToCreate);
+		AITEST_EQUAL("Creating is expected to keep the free slots", CreatedStats.FreeSlotsCount, ReservedStats.FreeSlotsCount);
+
+		// Every second entity, so both created and reserved ones go.
+		TArray<FMassEntityHandle> EntitiesToDestroy;
+		int32 NumCreatedToDestroy = 0;
+		for (int32 Index = 0; Index < Entities.Num(); Index += 2)
+		{
+			EntitiesToDestroy.Add(Entities[Index]);
+			NumCreatedToDestroy += Index < NumToCreate ? 1 : 0;
+		}
+		EntityManager.BatchDestroyEntities(EntitiesToDestroy);
+
+		UE::Mass::Debug::FEntityStorageStats DestroyedStats;
+		FMassDebugger::GetEntityStorageStats(EntityManager, DestroyedStats);
+		AITEST_TRUE("Stats after destroying", CheckInvariants(DestroyedStats));
+		AITEST_EQUAL("Destroying is expected to remove from the entities"
+			, DestroyedStats.EntitiesCount, NumToReserve - EntitiesToDestroy.Num());
+		AITEST_EQUAL("Destroyed created entities are expected to no longer count as created"
+			, DestroyedStats.CreatedEntitiesCount, NumToCreate - NumCreatedToDestroy);
+		AITEST_EQUAL("Destroyed entities are expected to go back to the free slots"
+			, DestroyedStats.FreeSlotsCount, CreatedStats.FreeSlotsCount + EntitiesToDestroy.Num());
+		AITEST_EQUAL("Destroying is expected to keep the slots", DestroyedStats.SlotsCount, CreatedStats.SlotsCount);
+
+		return true;
+	}
+};
+
+struct FEntityStorageTest_StatsSequential : FEntityStorageTest_StatsBase
+{
+	FEntityStorageTest_StatsSequential()
+	{
+		ManagersToCreate = TArray<EEntityManagerMode>({ EEntityManagerMode::Sequential });
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_StatsSequential, "System.Mass.Storage.Sequential.Stats");
+
+struct FEntityStorageTest_StatsConcurrent : FEntityStorageTest_StatsBase
+{
+	FEntityStorageTest_StatsConcurrent()
+	{
+		ManagersToCreate = TArray<EEntityManagerMode>({ EEntityManagerMode::Concurrent });
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_StatsConcurrent, "System.Mass.Storage.Concurrent.Stats");
 #endif // WITH_MASSENTITY_DEBUG
 } // FMassEntityTestTest
 

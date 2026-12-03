@@ -2,6 +2,7 @@
 
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
+#include "Mass/Debugger.h"
 
 #include "TestMacros/Assertions.h"
 
@@ -443,6 +444,81 @@ TEST_CASE("Mass::Storage::Concurrent::DataLayoutAssumptions", "[Mass][Storage][C
 {
 	const bool bAssumptionsValid = UE::Mass::FConcurrentEntityStorage::DebugAssumptionsSelfTest();
 	CHECK(bAssumptionsValid);
+}
+
+static void CheckEntityStorageStatsInvariants(const UE::Mass::Debug::FEntityStorageStats& Stats)
+{
+	CHECK(Stats.AllocatedSize >= Stats.BytesPerEntity * Stats.SlotsCount);
+}
+
+/**
+ * Reserves, creates and destroys entities across a page boundary and checks the storage stats after every step. The stats
+ * derive the entity count from the slot and free slot counts, so this catches a storage change that breaks that math.
+ */
+static void RunEntityStorageStatsTest(const EEntityManagerMode Mode)
+{
+	FEntityStorageFixture Fixture({ Mode });
+	FMassEntityManager& EntityManager = *Fixture.EntityManagers[0];
+
+	UE::Mass::Debug::FEntityStorageStats InitialStats;
+	FMassDebugger::GetEntityStorageStats(EntityManager, InitialStats);
+	CheckEntityStorageStatsInvariants(InitialStats);
+	CHECK(InitialStats.EntitiesCount == 0);
+
+	// More than a page, so the concurrent storage adds a page along the way.
+	const int32 NumToReserve = Fixture.TotalNumToReserve;
+	TArray<FMassEntityHandle> Entities;
+	EntityManager.BatchReserveEntities(NumToReserve, Entities);
+
+	UE::Mass::Debug::FEntityStorageStats ReservedStats;
+	FMassDebugger::GetEntityStorageStats(EntityManager, ReservedStats);
+	CheckEntityStorageStatsInvariants(ReservedStats);
+	CHECK(ReservedStats.EntitiesCount == NumToReserve);
+	CHECK(ReservedStats.ReservedEntitiesCount == NumToReserve);
+	CHECK(ReservedStats.CreatedEntitiesCount == 0);
+
+	const int32 NumToCreate = NumToReserve / 3;
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype({ FTestFragment_Int::StaticStruct() });
+	for (int32 Index = 0; Index < NumToCreate; ++Index)
+	{
+		EntityManager.BuildEntity(Entities[Index], ArchetypeHandle);
+	}
+
+	UE::Mass::Debug::FEntityStorageStats CreatedStats;
+	FMassDebugger::GetEntityStorageStats(EntityManager, CreatedStats);
+	CheckEntityStorageStatsInvariants(CreatedStats);
+	CHECK(CreatedStats.EntitiesCount == NumToReserve);
+	CHECK(CreatedStats.CreatedEntitiesCount == NumToCreate);
+	CHECK(CreatedStats.ReservedEntitiesCount == NumToReserve - NumToCreate);
+	CHECK(CreatedStats.FreeSlotsCount == ReservedStats.FreeSlotsCount);
+
+	// Every second entity, so both created and reserved ones go.
+	TArray<FMassEntityHandle> EntitiesToDestroy;
+	int32 NumCreatedToDestroy = 0;
+	for (int32 Index = 0; Index < Entities.Num(); Index += 2)
+	{
+		EntitiesToDestroy.Add(Entities[Index]);
+		NumCreatedToDestroy += Index < NumToCreate ? 1 : 0;
+	}
+	EntityManager.BatchDestroyEntities(EntitiesToDestroy);
+
+	UE::Mass::Debug::FEntityStorageStats DestroyedStats;
+	FMassDebugger::GetEntityStorageStats(EntityManager, DestroyedStats);
+	CheckEntityStorageStatsInvariants(DestroyedStats);
+	CHECK(DestroyedStats.EntitiesCount == NumToReserve - EntitiesToDestroy.Num());
+	CHECK(DestroyedStats.CreatedEntitiesCount == NumToCreate - NumCreatedToDestroy);
+	CHECK(DestroyedStats.FreeSlotsCount == CreatedStats.FreeSlotsCount + EntitiesToDestroy.Num());
+	CHECK(DestroyedStats.SlotsCount == CreatedStats.SlotsCount);
+}
+
+TEST_CASE("Mass::Storage::Sequential::Stats", "[Mass][Storage][Sequential][Debug]")
+{
+	RunEntityStorageStatsTest(EEntityManagerMode::Sequential);
+}
+
+TEST_CASE("Mass::Storage::Concurrent::Stats", "[Mass][Storage][Concurrent][Debug]")
+{
+	RunEntityStorageStatsTest(EEntityManagerMode::Concurrent);
 }
 #endif // WITH_MASSENTITY_DEBUG
 

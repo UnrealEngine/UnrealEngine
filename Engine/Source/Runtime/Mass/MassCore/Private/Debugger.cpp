@@ -509,6 +509,43 @@ void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& Archetyp
 	OutStats.WastedEntityMemory = ActiveChunksMemorySize - ActiveEntitiesMemorySize;
 }
 
+void FMassDebugger::GetEntityStorageStats(const FMassEntityManager& EntityManager, UE::Mass::Debug::FEntityStorageStats& OutStats)
+{
+	const UE::Mass::FStorageType& EntityStorage = EntityManager.DebugGetEntityStorageInterface();
+
+	const UE::Mass::IEntityStorageInterface::FDebugMemoryStats MemoryStats = EntityStorage.DebugGetMemoryStats();
+	OutStats.AllocatedSize = MemoryStats.AllocatedSize;
+	OutStats.BytesPerEntity = MemoryStats.BytesPerEntity;
+	OutStats.SlotsCount = MemoryStats.SlotsCount;
+	OutStats.FreeSlotsCount = MemoryStats.FreeSlotsCount;
+	// The first slot ever allocated is reserved for the invalid entity index. It's never on the free list and never handed out.
+	const int32 InvalidIndexSlotCount = OutStats.SlotsCount > 0 ? 1 : 0;
+	OutStats.EntitiesCount = OutStats.SlotsCount - OutStats.FreeSlotsCount - InvalidIndexSlotCount;
+	// More free slots than allocated ones means the free list holds duplicates, for instance from releasing a handle twice.
+	if (!ensureMsgf(OutStats.EntitiesCount >= 0, TEXT("Entity storage reports %d free slots out of %d, so its free list holds duplicates.")
+		, OutStats.FreeSlotsCount, OutStats.SlotsCount))
+	{
+		OutStats.FreeSlotsCount = OutStats.SlotsCount - InvalidIndexSlotCount;
+		OutStats.EntitiesCount = 0;
+	}
+
+	// The storage doesn't track which entities are created, but every archetype counts the entities it hosts.
+	int32 CreatedEntitiesCount = 0;
+	for (const TPair<uint32, TArray<TSharedPtr<FMassArchetypeData>>>& HashAndArchetypes : EntityManager.FragmentHashToArchetypeMap)
+	{
+		for (const TSharedPtr<FMassArchetypeData>& Archetype : HashAndArchetypes.Value)
+		{
+			CreatedEntitiesCount += Archetype->GetNumEntities();
+		}
+	}
+	// Clamped so the counts still add up after the free list was found to hold duplicates.
+	OutStats.CreatedEntitiesCount = FMath::Min(CreatedEntitiesCount, OutStats.EntitiesCount);
+	OutStats.ReservedEntitiesCount = OutStats.EntitiesCount - OutStats.CreatedEntitiesCount;
+
+	const SIZE_T SlotsInUseOrFreeSize = OutStats.BytesPerEntity * (OutStats.EntitiesCount + OutStats.FreeSlotsCount);
+	OutStats.BookkeepingSize = OutStats.AllocatedSize > SlotsInUseOrFreeSize ? OutStats.AllocatedSize - SlotsInUseOrFreeSize : 0;
+}
+
 const TConstArrayView<FName> FMassDebugger::GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle)
 {
 	const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);

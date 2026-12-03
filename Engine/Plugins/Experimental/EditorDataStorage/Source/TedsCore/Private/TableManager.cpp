@@ -858,7 +858,6 @@ namespace UE::Editor::DataStorage
 				[this](IQueryContext& Context, const FTableHandleColumn* TableHandles, FTableRowCountColumn* RowCounts,
 					FTableChunkCountColumn* ChunkCounts, FTableDrainCountColumn* DrainCounts)
 				{
-					int64 ChunkRowCount = 0;
 					const uint32 MirroredTableCount = Context.GetRowCount();
 					for (uint32 Index = 0; Index < MirroredTableCount; ++Index)
 					{
@@ -872,7 +871,6 @@ namespace UE::Editor::DataStorage
 #endif // WITH_MASSENTITY_DEBUG
 						RowCounts->RowCount = ArchetypeStats.EntitiesCount;
 						RowCounts->PeakRowCount = ArchetypeStats.PeakEntitiesCount;
-						ChunkRowCount += ArchetypeStats.EntitiesCount;
 
 						ChunkCounts->ChunkCount = ArchetypeStats.ChunksCount;
 						ChunkCounts->PeakChunkCount = ArchetypeStats.PeakChunksCount;
@@ -884,10 +882,6 @@ namespace UE::Editor::DataStorage
 						++ChunkCounts;
 						++DrainCounts;
 					}
-
-					// One add per chunk rather than per table, as the chunks run in parallel and the total is only read once
-					// a whole pass has finished.
-					SyncedRowCount.fetch_add(ChunkRowCount, std::memory_order_relaxed);
 				})
 			.Compile());
 	}
@@ -959,7 +953,6 @@ namespace UE::Editor::DataStorage
 			MemorySyncQuery = InvalidQueryHandle;
 		}
 		// Dropped rather than carried over, as a later pass has no use for what an earlier set of options counted.
-		SyncedRowCount.store(0, std::memory_order_relaxed);
 		SyncedTotalMemory.store(0, std::memory_order_relaxed);
 		SyncedMassBookkeepingMemory.store(0, std::memory_order_relaxed);
 		SyncedWastedMemory.store(0, std::memory_order_relaxed);
@@ -992,7 +985,17 @@ namespace UE::Editor::DataStorage
 		static const FStatDefinition RowCountStat
 		{
 			FName("Row count"),
-			LOCTEXT("RowCount", "The total number of rows across every table.")
+			LOCTEXT("RowCount", "The total number of rows, both the ones in a table and the reserved ones.")
+		};
+		static const FStatDefinition AssignedRowCountStat
+		{
+			FName("Assigned"),
+			LOCTEXT("AssignedRowCount", "Rows that have a table assigned to them.")
+		};
+		static const FStatDefinition ReservedRowCountStat
+		{
+			FName("Reserved"),
+			LOCTEXT("ReservedRowCount", "Rows that were reserved but don't have a table assigned to them yet.")
 		};
 		static const FStatDefinition TableCountPerTypeStats[FStatRows::TableTypeCount] =
 		{
@@ -1005,6 +1008,10 @@ namespace UE::Editor::DataStorage
 
 		StatRows.TableCount = DataStorage.AddStat(StatRows.Group, TableCountStat.Name, TableCountStat.Description, FStatCountColumn{});
 		StatRows.RowCount = DataStorage.AddStat(StatRows.Group, RowCountStat.Name, RowCountStat.Description, FStatCountColumn{});
+		StatRows.AssignedRowCount =
+			DataStorage.AddStat(StatRows.RowCount, AssignedRowCountStat.Name, AssignedRowCountStat.Description, FStatCountColumn{});
+		StatRows.ReservedRowCount =
+			DataStorage.AddStat(StatRows.RowCount, ReservedRowCountStat.Name, ReservedRowCountStat.Description, FStatCountColumn{});
 		for (int32 Type = FirstTableTypeIndex; Type < FStatRows::TableTypeCount; ++Type)
 		{
 			const FStatDefinition& Definition = TableCountPerTypeStats[Type];
@@ -1023,9 +1030,13 @@ namespace UE::Editor::DataStorage
 			TableCountForType = InvalidRowHandle;
 		}
 		DataStorage.RemoveStat(StatRows.TableCount);
+		DataStorage.RemoveStat(StatRows.AssignedRowCount);
+		DataStorage.RemoveStat(StatRows.ReservedRowCount);
 		DataStorage.RemoveStat(StatRows.RowCount);
 		StatRows.TableCount = InvalidRowHandle;
 		StatRows.RowCount = InvalidRowHandle;
+		StatRows.AssignedRowCount = InvalidRowHandle;
+		StatRows.ReservedRowCount = InvalidRowHandle;
 	}
 
 	void FTableManager::CreateMemoryStats()
@@ -1035,7 +1046,9 @@ namespace UE::Editor::DataStorage
 		static const FStatDefinition MemoryStat
 		{
 			FName("Memory"),
-			LOCTEXT("Memory", "The memory held by every table, being the chunks they have allocated plus their bookkeeping.")
+			LOCTEXT("Memory",
+				"The memory held by the data storage, being the chunks every table has allocated, the bookkeeping of the tables and the "
+				"handles of the rows.")
 		};
 		static const FStatDefinition RowMemoryStat
 		{
@@ -1044,8 +1057,8 @@ namespace UE::Editor::DataStorage
 		};
 		static const FStatDefinition UnusedChunkMemoryStat
 		{
-			FName("Reserved"),
-			LOCTEXT("ReservedMemory", "Reserved memory in chunks that holds no row data yet.")
+			FName("Unused"),
+			LOCTEXT("UnusedMemory", "Memory allocated in chunks that holds no row data.")
 		};
 		static const FStatDefinition MassBookkeepingMemoryStat
 		{
@@ -1059,6 +1072,34 @@ namespace UE::Editor::DataStorage
 			LOCTEXT("TedsBookkeepingMemory",
 				"Memory the data storage spends on keeping track of the tables, such as their names, variants and foreign keys.")
 		};
+		static const FStatDefinition RowHandleMemoryStat
+		{
+			FName("Row handles"),
+			LOCTEXT("RowHandleMemory",
+				"The memory held to give rows their handle, covering rows in tables, reserved rows and handles kept ready for new rows.")
+		};
+		static const FStatDefinition AssignedRowHandleMemoryStat
+		{
+			FName("Assigned rows"),
+			LOCTEXT("AssignedRowHandleMemory", "Memory for the handles of rows that are in a table.")
+		};
+		static const FStatDefinition ReservedRowHandleMemoryStat
+		{
+			FName("Reserved rows"),
+			LOCTEXT("ReservedRowHandleMemory", "Memory for the handles of rows that were reserved but aren't in a table yet.")
+		};
+		static const FStatDefinition FreeRowHandleMemoryStat
+		{
+			FName("Free"),
+			LOCTEXT("FreeRowHandleMemory",
+				"Memory for handles that aren't given to a row, either allocated ahead of time or kept for reuse after their row was "
+				"removed.")
+		};
+		static const FStatDefinition RowHandleBookkeepingMemoryStat
+		{
+			FName("Bookkeeping"),
+			LOCTEXT("RowHandleBookkeepingMemory", "Memory spent on keeping track of the handles rather than holding them.")
+		};
 
 		StatRows.Memory = DataStorage.AddStat(StatRows.Group, MemoryStat.Name, MemoryStat.Description, FStatMemoryColumn{});
 		StatRows.RowMemory = DataStorage.AddStat(StatRows.Memory, RowMemoryStat.Name, RowMemoryStat.Description, FStatMemoryColumn{});
@@ -1068,6 +1109,16 @@ namespace UE::Editor::DataStorage
 			StatRows.Memory, MassBookkeepingMemoryStat.Name, MassBookkeepingMemoryStat.Description, FStatMemoryColumn{});
 		StatRows.TedsBookkeepingMemory = DataStorage.AddStat(
 			StatRows.Memory, TedsBookkeepingMemoryStat.Name, TedsBookkeepingMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.RowHandleMemory =
+			DataStorage.AddStat(StatRows.Memory, RowHandleMemoryStat.Name, RowHandleMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.AssignedRowHandleMemory = DataStorage.AddStat(
+			StatRows.RowHandleMemory, AssignedRowHandleMemoryStat.Name, AssignedRowHandleMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.ReservedRowHandleMemory = DataStorage.AddStat(
+			StatRows.RowHandleMemory, ReservedRowHandleMemoryStat.Name, ReservedRowHandleMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.FreeRowHandleMemory = DataStorage.AddStat(
+			StatRows.RowHandleMemory, FreeRowHandleMemoryStat.Name, FreeRowHandleMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.RowHandleBookkeepingMemory = DataStorage.AddStat(StatRows.RowHandleMemory, RowHandleBookkeepingMemoryStat.Name,
+			RowHandleBookkeepingMemoryStat.Description, FStatMemoryColumn{});
 	}
 
 	void FTableManager::RemoveMemoryStats()
@@ -1079,11 +1130,21 @@ namespace UE::Editor::DataStorage
 		DataStorage.RemoveStat(StatRows.MassBookkeepingMemory);
 		DataStorage.RemoveStat(StatRows.TedsBookkeepingMemory);
 		DataStorage.RemoveStat(StatRows.Memory);
+		DataStorage.RemoveStat(StatRows.AssignedRowHandleMemory);
+		DataStorage.RemoveStat(StatRows.ReservedRowHandleMemory);
+		DataStorage.RemoveStat(StatRows.FreeRowHandleMemory);
+		DataStorage.RemoveStat(StatRows.RowHandleBookkeepingMemory);
+		DataStorage.RemoveStat(StatRows.RowHandleMemory);
 		StatRows.Memory = InvalidRowHandle;
 		StatRows.RowMemory = InvalidRowHandle;
 		StatRows.UnusedChunkMemory = InvalidRowHandle;
 		StatRows.MassBookkeepingMemory = InvalidRowHandle;
 		StatRows.TedsBookkeepingMemory = InvalidRowHandle;
+		StatRows.RowHandleMemory = InvalidRowHandle;
+		StatRows.AssignedRowHandleMemory = InvalidRowHandle;
+		StatRows.ReservedRowHandleMemory = InvalidRowHandle;
+		StatRows.FreeRowHandleMemory = InvalidRowHandle;
+		StatRows.RowHandleBookkeepingMemory = InvalidRowHandle;
 	}
 
 	void FTableManager::ForgetRemovedStats()
@@ -1096,7 +1157,10 @@ namespace UE::Editor::DataStorage
 
 		if (StatRows.TableCount != InvalidRowHandle)
 		{
-			bool bIsComplete = DataStorage.IsRowAssigned(StatRows.TableCount) && DataStorage.IsRowAssigned(StatRows.RowCount);
+			bool bIsComplete = DataStorage.IsRowAssigned(StatRows.TableCount)
+				&& DataStorage.IsRowAssigned(StatRows.RowCount)
+				&& DataStorage.IsRowAssigned(StatRows.AssignedRowCount)
+				&& DataStorage.IsRowAssigned(StatRows.ReservedRowCount);
 			for (int32 Type = FirstTableTypeIndex; Type < FStatRows::TableTypeCount; ++Type)
 			{
 				bIsComplete = bIsComplete && DataStorage.IsRowAssigned(StatRows.TableCountPerType[Type]);
@@ -1113,7 +1177,12 @@ namespace UE::Editor::DataStorage
 				&& DataStorage.IsRowAssigned(StatRows.RowMemory)
 				&& DataStorage.IsRowAssigned(StatRows.UnusedChunkMemory)
 				&& DataStorage.IsRowAssigned(StatRows.MassBookkeepingMemory)
-				&& DataStorage.IsRowAssigned(StatRows.TedsBookkeepingMemory);
+				&& DataStorage.IsRowAssigned(StatRows.TedsBookkeepingMemory)
+				&& DataStorage.IsRowAssigned(StatRows.RowHandleMemory)
+				&& DataStorage.IsRowAssigned(StatRows.AssignedRowHandleMemory)
+				&& DataStorage.IsRowAssigned(StatRows.ReservedRowHandleMemory)
+				&& DataStorage.IsRowAssigned(StatRows.FreeRowHandleMemory)
+				&& DataStorage.IsRowAssigned(StatRows.RowHandleBookkeepingMemory);
 			if (!bIsComplete)
 			{
 				RemoveMemoryStats();
@@ -1222,15 +1291,31 @@ namespace UE::Editor::DataStorage
 
 	void FTableManager::WriteSyncedStats()
 	{
-		// The totals are taken even when there's no statistic to write them to, so each read covers a single pass of the sync
-		// queries. Statistics that UpdateStats hasn't created yet, or that something else removed, are skipped until it has caught up.
+		// The memory totals are taken even when there's no statistic to write them to, so each read covers a single pass of the memory
+		// query. Statistics that UpdateStats hasn't created yet, or that something else removed, are skipped until it has caught up.
+		// The storage is read once for both sets, so the row counts and the row handle memory describe the same moment.
+		UE::Mass::Debug::FEntityStorageStats StorageStats;
+#if WITH_MASSENTITY_DEBUG
+		if (bIsMirroringTables || bIsTrackingTableMemory)
+		{
+			FMassDebugger::GetEntityStorageStats(MassEntityManager, StorageStats);
+		}
+#endif // WITH_MASSENTITY_DEBUG
+
 		if (bIsMirroringTables)
 		{
-			// Totalled by the processor that already visits every table, so this is a frame behind rather than costing a second pass.
-			const int64 RowCount = SyncedRowCount.exchange(0, std::memory_order_relaxed);
-			if (FStatCountColumn* RowCountStat = DataStorage.GetColumn<FStatCountColumn>(StatRows.RowCount))
+			const TPair<RowHandle, int64> CountStats[] =
 			{
-				RowCountStat->Count = RowCount;
+				{ StatRows.RowCount, StorageStats.EntitiesCount },
+				{ StatRows.AssignedRowCount, StorageStats.CreatedEntitiesCount },
+				{ StatRows.ReservedRowCount, StorageStats.ReservedEntitiesCount }
+			};
+			for (const TPair<RowHandle, int64>& CountStat : CountStats)
+			{
+				if (FStatCountColumn* Column = DataStorage.GetColumn<FStatCountColumn>(CountStat.Key))
+				{
+					Column->Count = CountStat.Value;
+				}
 			}
 		}
 
@@ -1242,10 +1327,15 @@ namespace UE::Editor::DataStorage
 			const TPair<RowHandle, uint64> MemoryStats[] =
 			{
 				// The bookkeeping of the data storage itself is refreshed by UpdateStats, so the last value it found is added here.
-				{ StatRows.Memory, TotalMemory + TedsBookkeepingMemory },
+				{ StatRows.Memory, TotalMemory + TedsBookkeepingMemory + StorageStats.AllocatedSize },
 				{ StatRows.RowMemory, TotalMemory - MassBookkeepingMemory - WastedMemory },
 				{ StatRows.UnusedChunkMemory, WastedMemory },
-				{ StatRows.MassBookkeepingMemory, MassBookkeepingMemory }
+				{ StatRows.MassBookkeepingMemory, MassBookkeepingMemory },
+				{ StatRows.RowHandleMemory, StorageStats.AllocatedSize },
+				{ StatRows.AssignedRowHandleMemory, static_cast<uint64>(StorageStats.CreatedEntitiesCount) * StorageStats.BytesPerEntity },
+				{ StatRows.ReservedRowHandleMemory, static_cast<uint64>(StorageStats.ReservedEntitiesCount) * StorageStats.BytesPerEntity },
+				{ StatRows.FreeRowHandleMemory, static_cast<uint64>(StorageStats.FreeSlotsCount) * StorageStats.BytesPerEntity },
+				{ StatRows.RowHandleBookkeepingMemory, StorageStats.BookkeepingSize }
 			};
 			for (const TPair<RowHandle, uint64>& MemoryStat : MemoryStats)
 			{

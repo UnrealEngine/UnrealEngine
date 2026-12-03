@@ -170,6 +170,8 @@ namespace UE::Editor::DataStorage
 			RowHandle Group = InvalidRowHandle;
 			RowHandle TableCount = InvalidRowHandle;
 			RowHandle RowCount = InvalidRowHandle;
+			RowHandle AssignedRowCount = InvalidRowHandle;
+			RowHandle ReservedRowCount = InvalidRowHandle;
 			// Zero initialized rather than assigned, as an invalid row handle is zero.
 			RowHandle TableCountPerType[TableTypeCount] = {};
 			RowHandle Memory = InvalidRowHandle;
@@ -177,6 +179,11 @@ namespace UE::Editor::DataStorage
 			RowHandle UnusedChunkMemory = InvalidRowHandle;
 			RowHandle MassBookkeepingMemory = InvalidRowHandle;
 			RowHandle TedsBookkeepingMemory = InvalidRowHandle;
+			RowHandle RowHandleMemory = InvalidRowHandle;
+			RowHandle AssignedRowHandleMemory = InvalidRowHandle;
+			RowHandle ReservedRowHandleMemory = InvalidRowHandle;
+			RowHandle FreeRowHandleMemory = InvalidRowHandle;
+			RowHandle RowHandleBookkeepingMemory = InvalidRowHandle;
 		};
 
 		/** The steps UpdateStats cycles through, in the order they run. */
@@ -233,13 +240,14 @@ namespace UE::Editor::DataStorage
 		/**
 		 * Brings the statistics published about the tables in line with the tables that are registered and the options that are
 		 * enabled, creating and removing statistics as the options change. The work is split into steps, run until the allowance
-		 * runs out and resumed by the next call. The totals of the sync queries are written by WriteSyncedStats instead.
+		 * runs out and resumed by the next call. The values that change every frame are written by WriteSyncedStats instead.
 		 */
 		void UpdateStats(FTimespan TimeAllowance);
 		void RunStatsStep(EStatsStep Step);
 		/**
-		 * Writes the totals of the last pass of the sync queries to their statistics. Runs every frame, as every pass adds to the
-		 * totals and only reading them resets them.
+		 * Writes the statistics that change every frame. The row counts and the row handle memory come from one read of the entity
+		 * storage, with the split into assigned and reserved rows summed over the archetypes. The table memory comes from the totals of
+		 * the last pass of the memory query. Runs every frame, as every pass adds to those totals and only reading them resets them.
 		 */
 		void WriteSyncedStats();
 		void RefreshRegistryAllocatedSize();
@@ -289,8 +297,7 @@ namespace UE::Editor::DataStorage
 		RowHandle StatsActivity = InvalidRowHandle;
 		// The info rows written since TableInfoRowsActivity was added.
 		int32 WrittenTableInfoRowCount = 0;
-		// Totalled by the last pass of the sync queries, which run their chunks in parallel.
-		std::atomic<int64> SyncedRowCount = 0;
+		// Totalled by the last pass of the memory query, which runs its chunks in parallel.
 		std::atomic<uint64> SyncedTotalMemory = 0;
 		std::atomic<uint64> SyncedMassBookkeepingMemory = 0;
 		std::atomic<uint64> SyncedWastedMemory = 0;

@@ -147,6 +147,36 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Entities.GetAllocatedSize() + EntityFreeIndexList.GetAllocatedSize();
 	}
 
+#if WITH_MASSENTITY_DEBUG
+	namespace Private
+	{
+		/** Reads the chunk size off a TChunkedArray type, which only keeps it as a template argument. */
+		template<typename>
+		struct TChunkedArrayBytesPerChunk;
+
+		template<typename ElementType, uint32 BytesPerChunk, typename AllocatorType>
+		struct TChunkedArrayBytesPerChunk<TChunkedArray<ElementType, BytesPerChunk, AllocatorType>>
+		{
+			static constexpr uint32 Value = BytesPerChunk;
+		};
+	} // namespace Private
+
+	IEntityStorageInterface::FDebugMemoryStats FSingleThreadedEntityStorage::DebugGetMemoryStats() const
+	{
+		// Entities allocates whole chunks as it grows, so the end of the last chunk holds slots that Num doesn't count yet.
+		constexpr int32 EntitiesPerChunk =
+			static_cast<int32>(Private::TChunkedArrayBytesPerChunk<decltype(Entities)>::Value / sizeof(FEntityData));
+		const int32 AllocatedSlotsCount = FMath::DivideAndRoundUp(Num(), EntitiesPerChunk) * EntitiesPerChunk;
+
+		FDebugMemoryStats Stats;
+		Stats.AllocatedSize = GetAllocatedSize();
+		Stats.BytesPerEntity = sizeof(FEntityData);
+		Stats.SlotsCount = AllocatedSlotsCount;
+		Stats.FreeSlotsCount = ComputeFreeSize() + (AllocatedSlotsCount - Num());
+		return Stats;
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
 	bool FSingleThreadedEntityStorage::IsValid(int32 Index) const
 	{
 		return Entities[Index].IsValid();
@@ -428,6 +458,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return PageAllocatedSizeBytes + PagePointerArraySizeBytes + EntityFreeListSizeBytes;
 	}
+
+#if WITH_MASSENTITY_DEBUG
+	IEntityStorageInterface::FDebugMemoryStats FConcurrentEntityStorage::DebugGetMemoryStats() const
+	{
+		// AddPage runs under this lock, so the page count and the free list can't change between the reads.
+		UE::TUniqueLock FreeListLock(FreeListMutex);
+		FDebugMemoryStats Stats;
+		Stats.AllocatedSize = GetAllocatedSize();
+		Stats.BytesPerEntity = sizeof(FEntityData);
+		Stats.SlotsCount = Num();
+		Stats.FreeSlotsCount = ComputeFreeSize();
+		return Stats;
+	}
+#endif // WITH_MASSENTITY_DEBUG
 
 	bool FConcurrentEntityStorage::IsValid(int32 Index) const
 	{

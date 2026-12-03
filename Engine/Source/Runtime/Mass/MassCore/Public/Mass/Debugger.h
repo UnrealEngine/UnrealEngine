@@ -71,6 +71,38 @@ namespace UE::Mass::Debug
 		int32 ReclaimCount = 0;
 	};
 
+	/**
+	 * Memory held by the entity storage of an entity manager. The storage figures come from a single locked read, so they agree with
+	 * each other. CreatedEntitiesCount is summed over the archetypes afterwards without a lock, so like any other archetype read the
+	 * call can't overlap entities being created or destroyed.
+	 */
+	struct FEntityStorageStats
+	{
+		/** Total memory held by the entity storage, being its entity slots plus its own bookkeeping. */
+		SIZE_T AllocatedSize = 0;
+		/** Size in bytes of a single entity slot. */
+		SIZE_T BytesPerEntity = 0;
+		/**
+		 * Number of allocated entity slots, whether in use or free. Includes the slot reserved for the invalid entity index, which is
+		 * never on the free list and never handed out as an entity, so once any slot is allocated this is
+		 * EntitiesCount + FreeSlotsCount + 1.
+		 */
+		int32 SlotsCount = 0;
+		/** Subset of SlotsCount that is free to be reserved. */
+		int32 FreeSlotsCount = 0;
+		/** Number of entities that are reserved or created. */
+		int32 EntitiesCount = 0;
+		/** Subset of EntitiesCount that is assigned to an archetype, summed over every archetype of the entity manager. */
+		int32 CreatedEntitiesCount = 0;
+		/** Subset of EntitiesCount that is reserved but not assigned to an archetype yet. */
+		int32 ReservedEntitiesCount = 0;
+		/**
+		 * Everything in AllocatedSize except the slots of entities and the free slots. That is the free list, the slot reserved for the
+		 * invalid entity index and the array of page pointers in the concurrent storage or chunk pointers in the single-threaded one.
+		 */
+		SIZE_T BookkeepingSize = 0;
+	};
+
 	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
 } // namespace UE::Mass::Debug
 
@@ -288,6 +320,11 @@ struct FMassDebugger
 	static UE_API void EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn);
 
 	static UE_API void GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats);
+	/**
+	 * Fills OutStats for the entity storage of EntityManager. Takes the storage lock for the storage figures and then walks every
+	 * archetype to count the created entities, so it's not meant for hot paths. FEntityStorageStats says how consistent they are.
+	 */
+	static UE_API void GetEntityStorageStats(const FMassEntityManager& EntityManager, UE::Mass::Debug::FEntityStorageStats& OutStats);
 	static UE_API const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);
 	static UE_API TArray<FMassEntityHandle> GetEntitiesOfArchetype(const FMassArchetypeHandle& ArchetypeHandle);
 
