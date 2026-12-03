@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"LevelEditor",
 					"RewindDebuggerInterface",
+					"RewindDebuggerVLog",
 					"Slate",
 					"TraceServices",
 					"UnrealEd",
