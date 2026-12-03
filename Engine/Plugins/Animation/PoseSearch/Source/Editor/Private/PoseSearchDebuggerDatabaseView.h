@@ -11,8 +11,6 @@ template <typename ItemType> class SListView;
 namespace UE::PoseSearch
 {
 
-UPoseSearchDatabase* ResolveDatabaseFromId(uint64 DatabaseId);
-
 namespace DebuggerDatabaseColumns { struct IColumn; }
 struct FTraceMotionMatchingStateMessage;
 

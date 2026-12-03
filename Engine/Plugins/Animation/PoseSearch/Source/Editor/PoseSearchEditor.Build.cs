@@ -23,6 +23,8 @@ public class PoseSearchEditor : ModuleRules
 				"Engine",
 				"PoseSearch",
 				"Chooser",
+				"EditorSubsystem",
+				"ToolsetCore",
 				
 				// Trace-related dependencies
 				"TraceLog",
