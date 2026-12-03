@@ -278,10 +278,20 @@ static FAssetDataC2PA MakeSuccessor(const FAssetDataC2PA& InAssetData, TArray<ui
  *
  * Every capture taken so far describes the version before the signature, so they all go stale here. An export can roll
  * forward while one is outstanding, because exporting does not require unsigned changes.
+ * The captures keep their own copy of the old archive, so the next capture copies the new one.
+ *
+ * @param InOutAssetData, InOutVersionFreshnessFlag, InOutCapturedParentArchive The owner's members.
+ * @param InSuccessor What the asset carries from now on.
  */
-static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag, FAssetDataC2PA&& InSuccessor)
+static void CommitSuccessor(
+	FAssetDataC2PA& InOutAssetData,
+	TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag,
+	TSharedPtr<const TArray<uint8>>& InOutCapturedParentArchive,
+	FAssetDataC2PA&& InSuccessor
+	)
 {
 	InOutAssetData = MoveTemp(InSuccessor);
+	InOutCapturedParentArchive.Reset();
 	if (InOutVersionFreshnessFlag.IsValid())
 	{
 		*InOutVersionFreshnessFlag = false;
@@ -321,10 +331,15 @@ static bool CaptureExportedParent(
 
 /**
  * @return A roll forward of InOutAssetData to the version InSuccessorParent names, applied when it is destroyed.
- * @param InOutAssetData, InOutVersionFreshnessFlag The owner's members. Must outlive the result, or the owner must clear the flag first.
+ * @param InOutAssetData, InOutVersionFreshnessFlag, InOutCapturedParentArchive The owner's members. Must outlive the result, or the owner
+ * must clear the flag first.
+ * @param InSuccessorParent The parent archive of the signed file. Becomes InOutAssetData's parent archive once the roll forward is applied.
  */
 static TUniquePtr<FPendingRollForwardC2PA> MakePendingRollForward(
-	FAssetDataC2PA& InOutAssetData, TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag, TArray<uint8>&& InSuccessorParent
+	FAssetDataC2PA& InOutAssetData,
+	TSharedPtr<std::atomic<bool>>& InOutVersionFreshnessFlag,
+	TSharedPtr<const TArray<uint8>>& InOutCapturedParentArchive,
+	TArray<uint8>&& InSuccessorParent
 	)
 {
 	if (!InOutVersionFreshnessFlag.IsValid())
@@ -333,11 +348,11 @@ static TUniquePtr<FPendingRollForwardC2PA> MakePendingRollForward(
 	}
 
 	// Safe to hold the references: this only runs while the owner's flag pins as true, and the owner clears it when destroyed.
-	FCommitRollForwardC2PA CommitRollForward = [&InOutAssetData, &InOutVersionFreshnessFlag](TArray<uint8>&& InParent)
+	FCommitRollForwardC2PA CommitRollForward = [&InOutAssetData, &InOutVersionFreshnessFlag, &InOutCapturedParentArchive](TArray<uint8>&& InParent)
 	{
 		// Reads the live data, so asset info recorded before the roll forward is kept.
 		FAssetDataC2PA Successor = MakeSuccessor(InOutAssetData, MoveTemp(InParent));
-		CommitSuccessor(InOutAssetData, InOutVersionFreshnessFlag, MoveTemp(Successor));
+		CommitSuccessor(InOutAssetData, InOutVersionFreshnessFlag, InOutCapturedParentArchive, MoveTemp(Successor));
 	};
 
 	const TWeakPtr<std::atomic<bool>> Freshness = InOutVersionFreshnessFlag;
@@ -729,8 +744,14 @@ TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance:
 		VersionFreshnessFlag = MakeShared<std::atomic<bool>>(true);
 	}
 
+	// Copied once per version, so a capture can be read on any thread while this object rolls forward or is destroyed.
+	if (!CapturedParentArchive.IsValid())
+	{
+		CapturedParentArchive = MakeShared<TArray<uint8>>(AssetData.ParentIngredientArchive);
+	}
+
 	return MakeValue(
-		MakeShared<FCapturedIngredientC2PA>(AssetData.ParentIngredientArchive, TWeakPtr<std::atomic<bool>>(VersionFreshnessFlag))
+		MakeShared<FCapturedIngredientC2PA>(CapturedParentArchive.ToSharedRef(), TWeakPtr<std::atomic<bool>>(VersionFreshnessFlag))
 		);
 }
 
@@ -845,7 +866,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndE
 	}
 
 	TUniquePtr<FPendingRollForwardC2PA> Pending = SignAndEmbedDetail::MakePendingRollForward(
-		AssetData, VersionFreshnessFlag, MoveTemp(SuccessorParent)
+		AssetData, VersionFreshnessFlag, CapturedParentArchive, MoveTemp(SuccessorParent)
 		);
 	return MakeValue(FSignAndEmbedToResult{ .PendingRollForward = MoveTemp(Pending) });
 #else
@@ -951,7 +972,7 @@ TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSid
 	}
 
 	TUniquePtr<FPendingRollForwardC2PA> Pending = SignAndEmbedDetail::MakePendingRollForward(
-		AssetData, VersionFreshnessFlag, MoveTemp(SuccessorParent)
+		AssetData, VersionFreshnessFlag, CapturedParentArchive, MoveTemp(SuccessorParent)
 		);
 	return MakeValue(FSignToSidecarResult{ .PendingRollForward = MoveTemp(Pending) });
 #else
@@ -1031,7 +1052,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 
 	// Committed only now that the host holds a manifest bound to it and the check on that has passed. Everything recorded
 	// is covered by the signature, so the history is spent and what remains is the version it just became.
-	SignAndEmbedDetail::CommitSuccessor(AssetData, VersionFreshnessFlag, MoveTemp(Attempt.Successor));
+	SignAndEmbedDetail::CommitSuccessor(AssetData, VersionFreshnessFlag, CapturedParentArchive, MoveTemp(Attempt.Successor));
 	return MakeValue(Attempt.Report);
 #else
 	return SignAndEmbedDetail::MakeFailure<AssetProvenance::FSignAndEmbedReport>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);

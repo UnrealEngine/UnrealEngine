@@ -4,8 +4,8 @@
 
 namespace UE::ProvenanceC2PA
 {
-FCapturedIngredientC2PA::FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag)
-	: ExportData(&InExportData)
+FCapturedIngredientC2PA::FCapturedIngredientC2PA(TSharedRef<const TArray<uint8>> InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag)
+	: ExportData(MoveTemp(InExportData))
 	, FreshnessFlag(MoveTemp(InFreshnessFlag))
 {
 }

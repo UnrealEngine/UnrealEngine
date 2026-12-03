@@ -71,6 +71,13 @@ private:
 	TSharedPtr<std::atomic<bool>> VersionFreshnessFlag;
 
 	/**
+	 * Copy of AssetData.ParentIngredientArchive that every FCapturedIngredientC2PA of the current version holds.
+	 * Captures read it from any thread, so it never changes, and a roll forward replaces the archive by resetting this instead.
+	 * Null until the first CaptureAsIngredient of a version. Reset by every roll forward, the only change to the archive on live data.
+	 */
+	TSharedPtr<const TArray<uint8>> CapturedParentArchive;
+
+	/**
 	 * True while a signing call runs. Edits, CaptureAsIngredient and other signing calls ensure that it is false.
 	 * CaptureAsIngredient fails because a capture taken now would describe the version before the signature.
 	 * Once the roll forward applies, that capture is already out of date.

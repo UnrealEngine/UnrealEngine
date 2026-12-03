@@ -11,17 +11,19 @@
 namespace UE::ProvenanceC2PA
 {
 /**
- * Points at a version of an asset's C2PA parent ingredient archive, without copying it.
+ * One version of an asset's C2PA parent ingredient archive. Safe to read from any thread, even while the asset rolls forward or is destroyed.
  *
- * @see FUnrealDataProvenanceC2PA::CaptureAsIngredient, which is what produces one. InFreshnessFlag is what makes
- * reading through InExportData safe: it is shared with the asset that produced this capture, and stops being true
- * the moment that array no longer holds the bytes this capture was taken from.
+ * @see FUnrealDataProvenanceC2PA::CaptureAsIngredient, which is what produces one.
  */
 class FCapturedIngredientC2PA : public AssetProvenance::ICapturedIngredient
 {
 public:
 
-	FCapturedIngredientC2PA(const TArray<uint8>& InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag);
+	/**
+	 * @param InExportData The archive of the captured version. Shared with the other captures of that version, and never changed.
+	 * @param InFreshnessFlag The asset's VersionFreshnessFlag. Stops being true once the asset moves on from the captured version.
+	 */
+	FCapturedIngredientC2PA(TSharedRef<const TArray<uint8>> InExportData, TWeakPtr<std::atomic<bool>> InFreshnessFlag);
 
 	//~ Begin ICapturedIngredient Interface
 	virtual bool IsStale() const override;
@@ -30,8 +32,13 @@ public:
 
 private:
 
-	const TArray<uint8>* ExportData;
+	/**
+	 * The archive of the captured version, kept alive by this capture. The asset never writes to it.
+	 * A roll forward gives the asset a new archive and leaves this one as it is.
+	 */
+	const TSharedRef<const TArray<uint8>> ExportData;
 
+	/** The asset's VersionFreshnessFlag. GetExportData returns nothing once it is false or the asset is gone. */
 	TWeakPtr<std::atomic<bool>> FreshnessFlag;
 };
 }
