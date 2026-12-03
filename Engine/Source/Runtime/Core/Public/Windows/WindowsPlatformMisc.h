@@ -110,6 +110,12 @@ struct FTDRInfo
 	uint32 DdiDelay;	// Graphics driver timeout threshold in seconds after which TDR will kick in
 };
 
+#if PLATFORM_CPU_X86_FAMILY
+// Declared here to avoid including <intrin.h>.
+extern "C" void __faststorefence(void);
+#pragma intrinsic(__faststorefence)
+#endif
+
 /**
 * Windows implementation of the misc OS functions
 **/
