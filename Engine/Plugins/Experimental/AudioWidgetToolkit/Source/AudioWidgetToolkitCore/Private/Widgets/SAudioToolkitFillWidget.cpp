@@ -34,6 +34,12 @@ namespace UE::Audio::WidgetToolkit
 
 			Settings.FillPainterSettings.GradientStops = MoveTemp(SortedStops);
 		}
+
+		// A bound color is not editable from the context menu, so only an unbound one needs a reset color.
+		if (!Settings.FillPainterSettings.Color.IsBound())
+		{
+			AuthoredColor = GetColor();
+		}
 	}
 
 	void SAudioToolkitFillWidget::SetSettings(const FAudioToolkitFillWidgetSettings& InSettings)
@@ -60,12 +66,17 @@ namespace UE::Audio::WidgetToolkit
 	{
 		Settings.FillPainterSettings.SetFrom(InFillPainterSettings);
 
+		if (!Settings.FillPainterSettings.Color.IsBound())
+		{
+			AuthoredColor = GetColor();
+		}
+
 		UpdateProceduralTimer();
 
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 
-	void SAudioToolkitFillWidget::AddContextMenuEntries(FMenuBuilder& OutMenuBuilder)
+	void SAudioToolkitFillWidget::AddContextMenuEntries(FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout)
 	{
 		// The color is only editable while it is actually painted as a plain solid fill.
 		const bool bColorEditable = IsShowingFill() && GetFillMode() == EAudioWidgetToolkitFillMode::Solid && !Settings.FillPainterSettings.Color.IsBound();
@@ -80,7 +91,9 @@ namespace UE::Audio::WidgetToolkit
 			TAttribute<FLinearColor>::CreateSP(this, &SAudioToolkitFillWidget::GetColor),
 			FOnLinearColorValueChanged::CreateSP(this, &SAudioToolkitFillWidget::HandleColorChanged),
 			AsShared(),
-			OutMenuBuilder
+			OutMenuBuilder,
+			InLayout,
+			MenuEntryHelpers::MakeResetValue<FLinearColor>(this, [this]() { return AuthoredColor; })
 		);
 	}
 

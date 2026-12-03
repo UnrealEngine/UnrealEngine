@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Settings/AudioToolkitContextMenuLayoutSettings.h"
 #include "Settings/AudioToolkitFillPainterSettings.h"
 #include "Settings/AudioToolkitFillWidgetSettings.h"
 #include "Widgets/SLeafWidget.h"
@@ -60,7 +61,8 @@ namespace UE::Audio::WidgetToolkit
 		void SetFillPainterSettings(const FAudioToolkitFillPainterSettings& InFillPainterSettings);
 
 		// Appends this widget's editable options to a context menu, skipping caller-bound settings. Sections are the caller's responsibility.
-		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder);
+		// The color resets to the last color constructed or pushed through the settings.
+		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder, const FAudioToolkitContextMenuLayoutSettings& InLayout = {});
 
 		// Sets the fill color (solid mode).
 		// No-op while the color is caller-bound.
@@ -106,6 +108,9 @@ namespace UE::Audio::WidgetToolkit
 		void StopProceduralTimer();
 
 		FAudioToolkitFillWidgetSettingsSlate Settings;
+
+		// Color the context menu resets to.
+		FLinearColor AuthoredColor = FLinearColor::White;
 
 		TSharedPtr<IAudioToolkitProceduralFill> ProceduralFill;
 		TSharedPtr<FActiveTimerHandle> ProceduralTimerHandle;
