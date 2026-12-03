@@ -22,65 +22,11 @@ namespace Audio
 		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(const SIZE_T InNumBytes);
 		SIGNALPROCESSING_API void Free(void* InPtr);
 
-		/** Where rows of one size come from, looked up once so each row skips it. Carries no thread state. */
-		struct FRowSource
-		{
-			int32 Index = INDEX_NONE;
-		};
-
-		/** The source for rows of InNumBytes, fixed to whatever au.AudioBuffer.UseRowPool says now. Any thread. */
-		[[nodiscard]] SIGNALPROCESSING_API FRowSource GetRowSource(const SIZE_T InNumBytes);
-
-		/** Malloc without the size lookup. InNumBytes must be the size InSource was looked up for. Free as usual. */
-		[[nodiscard]] SIGNALPROCESSING_API void* Malloc(const FRowSource InSource, const SIZE_T InNumBytes);
-
 		/** Row sample bytes resident across every table. Cheap enough to read every block; exact between blocks, behind mid-block until each table publishes. Zero in shipping. */
 		[[nodiscard]] SIGNALPROCESSING_API int64 GetResidentBytes();
 
 		/** Rows allocated across every table since startup, so a reader can diff it per block. Zero in shipping. */
 		[[nodiscard]] SIGNALPROCESSING_API uint64 GetNumAllocations();
-
-		/**
-		 * The most row sample bytes resident at once since the last call, which restarts it from now. Exact when tables run one
-		 * at a time, and a floor when they run in parallel. Zero in shipping.
-		 */
-		[[nodiscard]] SIGNALPROCESSING_API int64 ConsumePeakResidentBytes();
-
-		/**
-		 * A ceiling on the same peak: resident bytes at the last call plus each table's highest rise since, as if they all
-		 * peaked together. A table that sweeps several times between calls counts once. Read it between blocks, while no
-		 * table is mid-block. Zero in shipping.
-		 */
-		[[nodiscard]] SIGNALPROCESSING_API int64 ConsumePeakResidentBound();
-
-		/** Row pool takes and gives on its shared lists since the last call, which restarts the count. Zero in shipping or without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API uint64 ConsumePoolSharedOps();
-
-		/** Rows the heap served because a reclaim held their list, since the last call. Zero in shipping or without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API uint64 ConsumePoolHeapFallbacks();
-
-		/** Row takes that waited for another thread's carve, since the last call. Zero in shipping or without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API uint64 ConsumePoolLockWaits();
-
-#if !UE_BUILD_SHIPPING
-		/** Holds the pool's list for InNumBytes as a reclaim does, until called again with false. Does nothing without the pool. */
-		SIGNALPROCESSING_API void HoldPoolListAsReclaimForTest(const SIZE_T InNumBytes, const bool bInHold);
-
-		/** Background reclaims ReclaimPoolIfDue has launched since startup. Zero without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API uint64 GetPoolReclaimLaunchesForTest();
-#endif
-
-		/** Page bytes the row pool holds, rows in use or free. Pages stay until a trim frees them, cvar or no. Zero without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API int64 GetPoolPageBytes();
-
-		/** Row pool slot bytes out of its free lists. Zero without the pool. */
-		[[nodiscard]] SIGNALPROCESSING_API int64 GetPoolBytesOut();
-
-		/** Decommits pool pages with no row out, as the pool's periodic reclaim does. Returns the bytes freed. Any thread. */
-		SIGNALPROCESSING_API int64 ReclaimPool();
-
-		/** Starts ReclaimPool on a background task if au.AudioBuffer.RowPool.ReclaimSeconds has passed. Cheap enough for every block. Any thread. */
-		SIGNALPROCESSING_API void ReclaimPoolIfDue();
 	}
 	
 	// Custom deleter for unique_ptr so it calls our hooks, above.
@@ -602,14 +548,6 @@ namespace Audio
 		// table has done since the last publish.
 		int64 UnpublishedResidentBytes = 0;
 		int64 UnpublishedNumAllocations = 0;
-		int64 UnpublishedPeakBytes = 0;
-		// For the peak ceiling: this table's resident bytes as published, and its highest rise over them since the window
-		// started, so far and as already added.
-		int64 PublishedResidentBytes = 0;
-		int64 PeakWindowStartBytes = 0;
-		int64 PeakWindowRise = 0;
-		int64 PeakWindowCounted = 0;
-		uint32 PeakWindow = 0;
 
 		// Tests build tables directly, and returning one of those would hand the pool an object it does not
 		// own and cannot keep alive. Only a table the pool made may go back into it.

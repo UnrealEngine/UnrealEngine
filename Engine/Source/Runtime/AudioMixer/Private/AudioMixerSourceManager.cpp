@@ -38,8 +38,6 @@
 
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
-// Row pool diagnostics, off by default so they stay out of the Audio report: -csvCategories=AudioBufferPool.
-CSV_DEFINE_CATEGORY(AudioBufferPool, false);
 
 static int32 DisableParallelSourceProcessingCvar = 0;
 FAutoConsoleVariableRef CVarDisableParallelSourceProcessing(
@@ -4110,22 +4108,6 @@ namespace Audio
 		SCOPE_CYCLE_COUNTER(STAT_AudioMixerSourceManagerUpdate);
 		CSV_CUSTOM_STAT(Audio, NumActiveSources, NumActiveSources, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(Audio, AudioBufferTableResidentKB, static_cast<float>(Audio::AudioBufferMemory::GetResidentBytes()) / 1024.f, ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(Audio, AudioBufferRowPoolKB, static_cast<float>(Audio::AudioBufferMemory::GetPoolPageBytes()) / 1024.f, ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferRowPoolOutKB, static_cast<float>(Audio::AudioBufferMemory::GetPoolBytesOut()) / 1024.f,
-			ECsvCustomStatOp::Set);
-		// Read and reset each block, so each sample covers the block before it. The pool counts are process-wide, so with
-		// several mixer devices each takes its share. Shared ops in steady state are growth and shrink only, such as a table
-		// giving its warm rows back once when its demand drops.
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferTablePeakKB, static_cast<float>(Audio::AudioBufferMemory::ConsumePeakResidentBytes()) / 1024.f,
-			ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferTablePeakBoundKB, static_cast<float>(Audio::AudioBufferMemory::ConsumePeakResidentBound()) / 1024.f,
-			ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferRowPoolSharedOps, static_cast<float>(Audio::AudioBufferMemory::ConsumePoolSharedOps()),
-			ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferRowPoolHeapFallbacks, static_cast<float>(Audio::AudioBufferMemory::ConsumePoolHeapFallbacks()),
-			ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(AudioBufferPool, AudioBufferRowPoolLockWaits, static_cast<float>(Audio::AudioBufferMemory::ConsumePoolLockWaits()),
-			ECsvCustomStatOp::Set);
 
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::Begin;
 

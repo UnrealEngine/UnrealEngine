@@ -12,12 +12,17 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "AudioBufferRowPool.h"
 #include "SignalProcessingModule.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
 
 #include <atomic>
+
+#define UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY 0
+
+#ifndef UE_AUDIO_BUFFER_ALLOCATOR
+	#define UE_AUDIO_BUFFER_ALLOCATOR UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY
+#endif
 
 namespace Audio::AudioBufferMemory
 {
@@ -25,13 +30,6 @@ namespace Audio::AudioBufferMemory
 #define UE_AUDIO_BUFFER_COUNTERS !UE_BUILD_SHIPPING
 #if UE_AUDIO_BUFFER_COUNTERS
 	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GResidentBytes { 0 };
-	// The most resident at once since the last read, which is what a pool has to hold: rows taken and freed within a block
-	// never show in GResidentBytes read between blocks. Tables publish once a block, so this is a floor when tables run in
-	// parallel, and GPeakBoundBytes, which adds each table's highest rise in the window as if they all peaked together, is a
-	// ceiling. Each read starts a new window.
-	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GPeakResidentBytes { 0 };
-	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<int64> GPeakBoundBytes { 0 };
-	static std::atomic<uint32> GPeakWindow { 0 };
 	alignas(PLATFORM_CACHE_LINE_SIZE) static std::atomic<uint64> GNumAllocations { 0 };
 #endif
 
@@ -43,115 +41,31 @@ namespace Audio::AudioBufferMemory
 		TEXT("Emit an Insights cpu scope for every audio buffer row allocation and free."),
 		ECVF_Default);
 
-	// Read per allocation. Each row records where it came from, so flipping this mid-run is safe.
-	static bool bUseRowPoolCVar = true;
-	static FAutoConsoleVariableRef CVarUseRowPool(
-		TEXT("au.AudioBuffer.UseRowPool"),
-		bUseRowPoolCVar,
-		TEXT("Audio buffer rows come from a shared lock-free pool of pages instead of a malloc and free each. ")
-		TEXT("A node that keeps a sample pointer past its row's lifetime then reads another graph's audio, or faults ")
-		TEXT("on a page a trim gave back, rather than reading freed heap memory; validate with au.AudioBuffer.PoisonRecycledRows."),
-		ECVF_Default);
+#if UE_AUDIO_BUFFER_ALLOCATOR == UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY
 
 	void* Malloc(const SIZE_T InNumBytes)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Malloc", bTraceAllocationsCVar);
 
-		using AudioBufferRowPool::ERowSource;
-		return AudioBufferRowPool::Allocate(InNumBytes, bUseRowPoolCVar ? ERowSource::Pool : ERowSource::Heap);
+		// GMalloc by default. Binned allocators put blocks of 8 bytes or less in an 8-aligned bin, whatever alignment is asked for.
+		return FMemory::Malloc(FMath::Max<SIZE_T>(InNumBytes, AUDIO_BUFFER_ALIGNMENT), AUDIO_BUFFER_ALIGNMENT);
 	}
 
 	void Free(void* InPtr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Free", bTraceAllocationsCVar);
 
-		AudioBufferRowPool::Free(InPtr);
+		FMemory::Free(InPtr);
 	}
 
-	FRowSource GetRowSource(const SIZE_T InNumBytes)
-	{
-		return { bUseRowPoolCVar ? AudioBufferRowPool::FindSource(InNumBytes) : INDEX_NONE };
-	}
-
-	void* Malloc(const FRowSource InSource, const SIZE_T InNumBytes)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("AudioBufferMemory::Malloc", bTraceAllocationsCVar);
-
-		return AudioBufferRowPool::AllocateFromSource(InSource.Index, InNumBytes);
-	}
-
-	int64 GetPoolPageBytes()
-	{
-		return AudioBufferRowPool::GetPageBytesHeld();
-	}
-
-	int64 ReclaimPool()
-	{
-		return AudioBufferRowPool::Reclaim();
-	}
-
-	void ReclaimPoolIfDue()
-	{
-		AudioBufferRowPool::ReclaimIfDue();
-	}
-
-	uint64 ConsumePoolSharedOps()
-	{
-		return AudioBufferRowPool::ConsumeSharedOps();
-	}
-
-	uint64 ConsumePoolHeapFallbacks()
-	{
-		return AudioBufferRowPool::ConsumeHeapFallbacks();
-	}
-
-	uint64 ConsumePoolLockWaits()
-	{
-		return AudioBufferRowPool::ConsumeLockWaits();
-	}
-
-#if !UE_BUILD_SHIPPING
-	void HoldPoolListAsReclaimForTest(const SIZE_T InNumBytes, const bool bInHold)
-	{
-		AudioBufferRowPool::HoldAsReclaimForTest(InNumBytes, bInHold);
-	}
-
-	uint64 GetPoolReclaimLaunchesForTest()
-	{
-		return AudioBufferRowPool::GetReclaimLaunchesForTest();
-	}
+#else
+	#error "Unknown UE_AUDIO_BUFFER_ALLOCATOR."
 #endif
-
-	int64 GetPoolBytesOut()
-	{
-		return AudioBufferRowPool::GetBytesOut();
-	}
 
 	int64 GetResidentBytes()
 	{
 #if UE_AUDIO_BUFFER_COUNTERS
 		return GResidentBytes.load(std::memory_order_relaxed);
-#else
-		return 0;
-#endif
-	}
-
-	int64 ConsumePeakResidentBytes()
-	{
-#if UE_AUDIO_BUFFER_COUNTERS
-		return GPeakResidentBytes.exchange(GResidentBytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
-#else
-		return 0;
-#endif
-	}
-
-	int64 ConsumePeakResidentBound()
-	{
-#if UE_AUDIO_BUFFER_COUNTERS
-		// The window moves first, so a table publishing now either lands in the bytes read here or starts its rise from
-		// before its publish, which counts it twice at worst; a ceiling can take that.
-		GPeakWindow.fetch_add(1);
-		return GPeakBoundBytes.exchange(GResidentBytes.load());
 #else
 		return 0;
 #endif
@@ -167,28 +81,16 @@ namespace Audio::AudioBufferMemory
 	}
 
 	// Counted by the table rather than the hooks, because Free isn't told the size and the table always knows it.
-	// InPeakDelta is the table's highest point since its last publish, relative to what it last published. Added to the
-	// total before this publish, it's what was resident at that moment, as long as other tables published around it.
-	static void PublishRowCounts(const int64 InResidentBytesDelta, const int64 InNumAllocations, const int64 InPeakDelta)
+	static void PublishRowCounts(const int64 InResidentBytesDelta, const int64 InNumAllocations)
 	{
 #if UE_AUDIO_BUFFER_COUNTERS
-		int64 Before = 0;
 		if (InResidentBytesDelta != 0)
 		{
-			Before = GResidentBytes.fetch_add(InResidentBytesDelta);
-		}
-		else
-		{
-			Before = GResidentBytes.load(std::memory_order_relaxed);
+			GResidentBytes.fetch_add(InResidentBytesDelta, std::memory_order_relaxed);
 		}
 		if (InNumAllocations != 0)
 		{
 			GNumAllocations.fetch_add(static_cast<uint64>(InNumAllocations), std::memory_order_relaxed);
-		}
-		const int64 Resident = Before + FMath::Max(InPeakDelta, InResidentBytesDelta);
-		int64 Peak = GPeakResidentBytes.load(std::memory_order_relaxed);
-		while (Resident > Peak && !GPeakResidentBytes.compare_exchange_weak(Peak, Resident, std::memory_order_relaxed))
-		{
 		}
 #endif
 	}
@@ -419,29 +321,8 @@ namespace Audio
 
 	void FAudioBufferTable::PublishCounters()
 	{
-		AudioBufferMemory::PublishRowCounts(UnpublishedResidentBytes, UnpublishedNumAllocations, UnpublishedPeakBytes);
-#if UE_AUDIO_BUFFER_COUNTERS
-		// A table that sweeps several times between reads counts once, at its highest. Read after the publish above, so a
-		// window that moved in between starts from the bytes before it.
-		const uint32 Window = AudioBufferMemory::GPeakWindow.load();
-		if (Window != PeakWindow)
-		{
-			PeakWindow = Window;
-			PeakWindowStartBytes = PublishedResidentBytes;
-			PeakWindowRise = 0;
-			PeakWindowCounted = 0;
-		}
-		const int64 Rise = PublishedResidentBytes - PeakWindowStartBytes + FMath::Max(UnpublishedPeakBytes, UnpublishedResidentBytes);
-		PeakWindowRise = FMath::Max(PeakWindowRise, Rise);
-		if (PeakWindowRise > PeakWindowCounted)
-		{
-			AudioBufferMemory::GPeakBoundBytes.fetch_add(PeakWindowRise - PeakWindowCounted, std::memory_order_relaxed);
-			PeakWindowCounted = PeakWindowRise;
-		}
-		PublishedResidentBytes += UnpublishedResidentBytes;
-#endif
+		AudioBufferMemory::PublishRowCounts(UnpublishedResidentBytes, UnpublishedNumAllocations);
 		UnpublishedResidentBytes = 0;
-		UnpublishedPeakBytes = 0;
 		UnpublishedNumAllocations = 0;
 	}
 
@@ -677,7 +558,6 @@ namespace Audio
 		float* Samples = static_cast<float*>(AudioBufferMemory::Malloc(NumBytes));
 		check(Samples != nullptr);
 		UnpublishedResidentBytes += static_cast<int64>(NumBytes);
-		UnpublishedPeakBytes = FMath::Max(UnpublishedPeakBytes, UnpublishedResidentBytes);
 		++UnpublishedNumAllocations;
 
 		if (InInit == EAudioBufferInit::Zeroed)
@@ -773,4 +653,5 @@ namespace Audio
 	}
 }
 
+#undef UE_AUDIO_BUFFER_ALLOCATOR_FMEMORY
 #undef UE_AUDIO_BUFFER_COUNTERS
