@@ -2,8 +2,22 @@
 
 #include "PyTest.h"
 #include "PyUtil.h"
+#include "Async/Async.h"
+#include "Async/InheritedContext.h"
+#include "Async/ParallelFor.h"
+#include "AsyncFunctionResult/AsyncFunctionResultInt.h"
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
+#include "Logging/LogMacros.h"
+#include "Misc/OutputDevice.h"
+#include "Tasks/Task.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyTest)
+
+DEFINE_LOG_CATEGORY_STATIC(LogPythonCaptureTest, Log, All);
 
 FPyTestStruct::FPyTestStruct()
 {
@@ -303,6 +317,77 @@ void UPyTestObject::EmitScriptWarningThenError()
 {
 	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError warning"), ELogVerbosity::Warning);
 	FFrame::KismetExecutionMessage(TEXT("EmitScriptWarningThenError error"), ELogVerbosity::Error);
+}
+
+int32 UPyTestObject::EmitLogMessage(const FString& Message, bool bError, bool bRaise)
+{
+	// Preserve severity when automation's feedback context suppresses an expected log.
+	GLog->Serialize(*Message, bError ? ELogVerbosity::Error : ELogVerbosity::Warning, LogPythonCaptureTest.GetCategoryName());
+
+	if (bRaise)
+	{
+		EmitScriptError();
+		return 0;
+	}
+
+	return 42;
+}
+
+void UPyTestObject::EmitLogOnWorker(const FString& Message)
+{
+	Async(EAsyncExecution::Thread, [Message]()
+	{
+		GLog->Serialize(*Message, ELogVerbosity::Warning, LogPythonCaptureTest.GetCategoryName());
+	}).Wait();
+}
+
+UAsyncFunctionResultInt* UPyTestObject::EmitAsyncLogs(const FString& Message, bool bUseTicker, bool bRestoreContext)
+{
+	UAsyncFunctionResultInt* Result = NewObject<UAsyncFunctionResultInt>();
+	if (bUseTicker)
+	{
+		TSharedRef<UE::FInheritedContextBase> ExecutionContext = MakeShared<UE::FInheritedContextBase>();
+		if (bRestoreContext)
+		{
+			ExecutionContext->CaptureInheritedContext();
+		}
+
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("PythonDiagnosticTest"), 0.0f,
+			[KeepAlive = TStrongObjectPtr<UAsyncFunctionResultInt>(Result), Message, bRestoreContext, ExecutionContext = MoveTemp(ExecutionContext)](float)
+			{
+				const auto Complete = [&KeepAlive, &Message]()
+				{
+					// Bypass automation's feedback-context downgrading without changing GWarn across threads.
+					GLog->Serialize(*Message, ELogVerbosity::Warning, LogPythonCaptureTest.GetCategoryName());
+					KeepAlive->SetValue(42);
+				};
+				if (bRestoreContext)
+				{
+					UE::FInheritedContextScope Context = ExecutionContext->RestoreInheritedContext();
+					Complete();
+				}
+				else
+				{
+					Complete();
+				}
+
+				return false;
+			});
+	}
+	else
+	{
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [KeepAlive = TStrongObjectPtr<UAsyncFunctionResultInt>(Result), Message]()
+		{
+			ParallelFor(4, [&Message](int32 Index)
+			{
+				const FString Text = FString::Printf(TEXT("%s %d"), *Message, Index);
+				GLog->Serialize(*Text, ELogVerbosity::Warning, LogPythonCaptureTest.GetCategoryName());
+			});
+			KeepAlive->SetValue(42);
+		});
+	}
+
+	return Result;
 }
 
 int32 UPyTestObject::GetConstantValue()

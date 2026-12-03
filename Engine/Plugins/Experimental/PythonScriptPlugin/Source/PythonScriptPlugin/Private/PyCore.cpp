@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyCore.h"
+#include "PyLogCapture.h"
 #include "IncludePython.h"
 #include "PyConversion.h"
 #include "PyGIL.h"
@@ -1457,6 +1458,7 @@ bool ShouldLog(const FString& InLogMessage)
 
 PyObject* Log(PyObject* InSelf, PyObject* InArgs)
 {
+	PyLogCapture::FCallScope LogScope(TEXT("unreal.log"));
 	PyObject* PyObj = nullptr;
 	if (PyArg_ParseTuple(InArgs, "O:log", &PyObj))
 	{
@@ -1477,6 +1479,7 @@ PyObject* Log(PyObject* InSelf, PyObject* InArgs)
 
 PyObject* LogVerbose(PyObject* InSelf, PyObject* InArgs)
 {
+	PyLogCapture::FCallScope LogScope(TEXT("unreal.log_verbose"));
 	PyObject* PyObj = nullptr;
 	if (PyArg_ParseTuple(InArgs, "O:log_verbose", &PyObj))
 	{
@@ -1503,6 +1506,7 @@ PyObject* LogVerbose(PyObject* InSelf, PyObject* InArgs)
 
 PyObject* LogDisplay(PyObject* InSelf, PyObject* InArgs)
 {
+	PyLogCapture::FCallScope LogScope(TEXT("unreal.log_display"));
 	PyObject* PyObj = nullptr;
 	if (PyArg_ParseTuple(InArgs, "O:log_display", &PyObj))
 	{
@@ -1523,6 +1527,7 @@ PyObject* LogDisplay(PyObject* InSelf, PyObject* InArgs)
 
 PyObject* LogWarning(PyObject* InSelf, PyObject* InArgs)
 {
+	PyLogCapture::FCallScope DiagnosticScope(TEXT("unreal.log_warning"));
 	PyObject* PyObj = nullptr;
 	if (PyArg_ParseTuple(InArgs, "O:log_warning", &PyObj))
 	{
@@ -1543,6 +1548,7 @@ PyObject* LogWarning(PyObject* InSelf, PyObject* InArgs)
 
 PyObject* LogError(PyObject* InSelf, PyObject* InArgs)
 {
+	PyLogCapture::FCallScope DiagnosticScope(TEXT("unreal.log_error"));
 	PyObject* PyObj = nullptr;
 	if (PyArg_ParseTuple(InArgs, "O:log_error", &PyObj))
 	{
@@ -2657,6 +2663,11 @@ PyMethodDef PyCoreMethods[] = {
 	{ "log_warning", PyCFunctionCast(&LogWarning), METH_VARARGS, "log_warning(arg: Any) -> None -- log the given argument as a warning in the LogPython category" },
 	{ "log_error", PyCFunctionCast(&LogError), METH_VARARGS, "log_error(arg: Any) -> None -- log the given argument as an error in the LogPython category" },
 	{ "log_flush", PyCFunctionCast(&LogFlush), METH_NOARGS, "log_flush() -> None -- flush the log to disk." },
+	{ "capture_logs", PyCFunctionCast(&PyLogCapture::CreateCapture), METH_VARARGS | METH_KEYWORDS, "capture_logs(*, print_on_exit: bool = False, categories: Optional[Iterable[str]] = None, min_verbosity: str = 'Warning') -> Any -- collect Unreal logs for this scope. Logs from hand-written bindings and custom async callbacks are captured only when their code runs with the capture context." },
+	{ "_get_log_capture_context", PyCFunctionCast(&PyLogCapture::GetContext), METH_NOARGS, "Internal log capture context." },
+	{ "_open_log_capture_session", PyCFunctionCast(&PyLogCapture::OpenSession), METH_VARARGS, "Open an internal log capture session." },
+	{ "_close_log_capture_session", PyCFunctionCast(&PyLogCapture::CloseSession), METH_O, "Close an internal log capture session." },
+	{ "_snapshot_log_capture_session", PyCFunctionCast(&PyLogCapture::SnapshotSession), METH_O, "Snapshot an internal log capture session." },
 	{ "reload", PyCFunctionCast(&Reload), METH_VARARGS, "reload(module: str) -> None -- reload the given Unreal Python module." },
 	{ "load_module", PyCFunctionCast(&LoadModule), METH_VARARGS, "load_module(module: str) -> None -- load the given Unreal module and generate any Python code for its reflected types" },
 	{ "new_object", PyCFunctionCast(&NewObject), METH_VARARGS | METH_KEYWORDS, "new_object(type: Union[Class, type], outer: Optional[Object]=None, name: Union[Name, str]=\"\", base_type: Optional[Object]=None) -> Any -- create an Unreal object of the given class (and optional outer and name), optionally validating its type" },
@@ -2697,6 +2708,7 @@ PyMethodDef PyCoreMethods[] = {
 
 void InitializeModule()
 {
+	PyLogCapture::Initialize();
 	GetPythonTypeContainerSingleton().Reset(::NewObject<UPackage>(nullptr, TEXT("/Engine/PythonTypes"), RF_Public | RF_Transient));
 	GetPythonTypeContainerSingleton()->SetPackageFlags(PKG_ContainsScript);
 
@@ -2816,6 +2828,7 @@ int32 UnregisterTickerCallbacks(TConstArrayView<FDelegateHandle> InCallbackIds)
 
 void ShutdownModule()
 {
+	PyLogCapture::Shutdown();
 	PyCoreUtil::ClearTickerCallbacks();
 	if (GetPythonTypeContainerSingleton().IsValid())
 	{

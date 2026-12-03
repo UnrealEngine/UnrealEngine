@@ -5,6 +5,7 @@
 #include "IPythonScriptPlugin.h"
 #include "PyCore.h"
 #include "PyConversion.h"
+#include "PyLogCapture.h"
 #include "PyGenUtil.h"
 #include "PyGIL.h"
 #include "PythonAdditionalPaths.h"
@@ -1281,6 +1282,8 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 			*GetNameSafe(FuncOwnerClass), *InFunc->GetName()));
 		return false;
 	}
+
+	PyLogCapture::FCallScope LogCaptureScope(InFunc);
 
 	// Script errors are recorded during the call and raised only once it returns, so Python that the
 	// call re-enters doesn't see a pending error. A call to RaiseScriptError itself gets no scope, so

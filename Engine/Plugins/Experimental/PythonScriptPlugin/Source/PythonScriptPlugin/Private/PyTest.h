@@ -599,6 +599,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	static void EmitScriptWarningThenError();
 
+	/** Returns a known value so tests can verify that capturing an error log preserves native results. */
+	UFUNCTION(meta=(PythonCallable))
+	static int32 EmitLogMessage(const FString& Message, bool bError = false, bool bRaise = false);
+
+	/** A raw thread deliberately has no inherited execution context. */
+	UFUNCTION(meta=(PythonCallable))
+	static void EmitLogOnWorker(const FString& Message);
+
+	/** Exercises native task propagation or a deferred ticker that explicitly restores its result's context. */
+	UFUNCTION(meta=(PythonCallable))
+	static class UAsyncFunctionResultInt* EmitAsyncLogs(const FString& Message, bool bUseTicker = false, bool bRestoreContext = true);
+
 	UFUNCTION(BlueprintPure, Category = "Python|Internal", meta=(ScriptConstant="ConstantValue"))
 	static int32 GetConstantValue();
 
