@@ -13,6 +13,8 @@ class FMeshPaintSplineMeshComponentAdapter : public FMeshPaintStaticMeshComponen
 {
 public:
 	UE_API virtual bool InitializeVertexData() override;
+	/** Each spline mesh deforms the mesh its own way. */
+	virtual bool IsGeometryPerComponent() const override { return true; }
 };
 
 //////////////////////////////////////////////////////////////////////////

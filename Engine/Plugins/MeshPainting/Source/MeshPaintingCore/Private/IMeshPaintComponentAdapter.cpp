@@ -54,6 +54,51 @@ namespace UE::MeshPaintingToolset
 {
 	namespace Private
 	{
+
+		/**
+		 * Overrides the texture on a material for the preview. An instance with its own static permutation owns its material
+		 * resource, so only the transient override of that resource is set: UMaterialInstance::OverrideTexture would also swap
+		 * the saved parameter values of the instance, which a save or a transaction during the preview would capture. Other
+		 * materials share a resource with their siblings and go through OverrideTexture.
+		 */
+		static void OverrideMaterialTexture(UMaterialInterface* InMaterial, UTexture const* InSourceTexture, UTexture* InOverrideTexture, const ERHIFeatureLevel::Type InFeatureLevel, UTexture const* InPreviousOverride = nullptr)
+		{
+			UMaterialInstance* Instance = Cast<UMaterialInstance>(InMaterial);
+			if (Instance == nullptr || !Instance->bHasStaticPermutationResource)
+			{
+				InMaterial->OverrideTexture(InSourceTexture, InOverrideTexture, InFeatureLevel);
+				return;
+			}
+			// As the engine's OverrideTexture does: a shader map still compiling would list no parameters.
+			Instance->FinishPendingShaderMaps();
+			FMaterialResource* Resource = Instance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+			if (Resource == nullptr)
+			{
+				return;
+			}
+			bool bOverridden = false;
+			for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+			{
+				const EMaterialTextureParameterType Type = (EMaterialTextureParameterType)TypeIndex;
+				for (FMaterialTextureParameterInfo const& Parameter : Resource->GetUniformTextureExpressions(Type))
+				{
+					// Evaluated for the instance, so a value held by the instance or a parent instance is matched too.
+					UTexture* Value = nullptr;
+					Parameter.GetGameThreadTextureValue(Instance, *Resource, Value);
+					// A removal also clears the override it set where the saved value changed meanwhile, an undo for example.
+					const bool bWasOverridden = InOverrideTexture == nullptr && InPreviousOverride != nullptr && Resource->TransientOverrides.GetTextureOverride_GameThread(Type, Parameter) == InPreviousOverride;
+					if (Value == InSourceTexture || bWasOverridden)
+					{
+						Resource->TransientOverrides.SetTextureOverride(Type, Parameter, InOverrideTexture);
+						bOverridden = true;
+					}
+				}
+			}
+			if (bOverridden)
+			{
+				Instance->RecacheUniformExpressions(false);
+			}
+		}
 		struct FOverrideData
 		{
 			TWeakObjectPtr<UTexture> OverrideTexture;
@@ -110,7 +155,7 @@ namespace UE::MeshPaintingToolset
 
 					for (const ERHIFeatureLevel::Type LevelToUpdate : OverrideData.OverridenFeatureLevels)
 					{
-						Material->OverrideTexture(SourceTexture, OverrrideTexture, LevelToUpdate);
+						OverrideMaterialTexture(Material, SourceTexture, OverrrideTexture, LevelToUpdate);
 						bOutUpdated = true;
 					}
 
@@ -119,7 +164,7 @@ namespace UE::MeshPaintingToolset
 				else if (!bFeatureLevelAlreadyOverriden)
 				{
 					OverrideData.OverridenFeatureLevels.AddByHash(FeatureLevelHash, FeatureLevel);
-					Material->OverrideTexture(SourceTexture, OverrrideTexture, FeatureLevel);
+					OverrideMaterialTexture(Material, SourceTexture, OverrrideTexture, FeatureLevel);
 				}
 	
 				OverrideData.Count += 1;
@@ -141,7 +186,7 @@ namespace UE::MeshPaintingToolset
 							{
 								for (const ERHIFeatureLevel::Type FeatureLevel : OverrideData->OverridenFeatureLevels)
 								{
-									Material->OverrideTexture(SourceTexture, nullptr, FeatureLevel);
+									OverrideMaterialTexture(Material, SourceTexture, nullptr, FeatureLevel, OverrideData->OverrideTexture.Get());
 									bOutUpdated = true;
 								}
 
@@ -179,7 +224,7 @@ namespace UE::MeshPaintingToolset
 									{
 										for (const ERHIFeatureLevel::Type LevelToUpdate : OverrideData->OverridenFeatureLevels)
 										{
-											Material->OverrideTexture(SourceTexture, nullptr, LevelToUpdate);
+											OverrideMaterialTexture(Material, SourceTexture, nullptr, LevelToUpdate, OverrideData->OverrideTexture.Get());
 										}
 									}
 								}
@@ -240,7 +285,7 @@ namespace UE::MeshPaintingToolset
 									for (const ERHIFeatureLevel::Type FeatureLevel : OverrideData->OverridenFeatureLevels)
 									{
 										// The material resource might change because of the modifications. To avoid leaking some temp texture overrides, this just remove the temporary overrides during the modification.
-										Material->OverrideTexture(RawTexturePtr, nullptr, FeatureLevel);
+										OverrideMaterialTexture(Material, RawTexturePtr, nullptr, FeatureLevel, OverrideData->OverrideTexture.Get());
 									}
 								}
 							}
@@ -271,7 +316,7 @@ namespace UE::MeshPaintingToolset
 											for (const ERHIFeatureLevel::Type FeatureLevel : OverrideData->OverridenFeatureLevels)
 											{
 												// Reapply the temporary overrides after the modification.
-												Material->OverrideTexture(RawTexturePtr, OverrideTexture, FeatureLevel);
+												OverrideMaterialTexture(Material, RawTexturePtr, OverrideTexture, FeatureLevel);
 											}
 										}
 									}

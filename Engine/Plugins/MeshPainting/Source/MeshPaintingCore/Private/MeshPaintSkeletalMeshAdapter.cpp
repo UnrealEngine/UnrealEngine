@@ -183,6 +183,38 @@ bool FMeshPaintSkeletalMeshComponentAdapter::Initialize()
 	return bInitializationResult;
 }
 
+int32 FMeshPaintSkeletalMeshComponentAdapter::GetTriangleMaterialIndex(const int32 InTriangleIndex) const
+{
+	if (LODData == nullptr || ReferencedSkeletalMesh == nullptr)
+	{
+		return INDEX_NONE;
+	}
+	// The adapter indices are the whole LOD index buffer, so a section's triangles start at its BaseIndex / 3.
+	for (int32 SectionIndex = 0; SectionIndex < LODData->RenderSections.Num(); ++SectionIndex)
+	{
+		FSkelMeshRenderSection const& Section = LODData->RenderSections[SectionIndex];
+		const int32 FirstTriangle = (int32)Section.BaseIndex / 3;
+		if (InTriangleIndex < FirstTriangle || InTriangleIndex >= FirstTriangle + (int32)Section.NumTriangles)
+		{
+			continue;
+		}
+		// A disabled section isn't drawn, so it takes no paint.
+		if (Section.bDisabled)
+		{
+			return INDEX_NONE;
+		}
+		// A LOD can map its sections to other material slots, by section index as the renderer reads it. The renderer
+		// ignores a remap to a slot the mesh doesn't have and draws the section with its own.
+		FSkeletalMeshLODInfo const* LODInfo = ReferencedSkeletalMesh->GetLODInfo(MeshLODIndex);
+		if (LODInfo != nullptr && LODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && ReferencedSkeletalMesh->IsValidMaterialIndex(LODInfo->LODMaterialMap[SectionIndex]))
+		{
+			return LODInfo->LODMaterialMap[SectionIndex];
+		}
+		return Section.MaterialIndex;
+	}
+	return INDEX_NONE;
+}
+
 bool FMeshPaintSkeletalMeshComponentAdapter::InitializeVertexData()
 {
 	// Retrieve mesh vertex and index data 
@@ -468,6 +500,11 @@ FMatrix FMeshPaintSkeletalMeshComponentAdapter::GetComponentToWorldMatrix() cons
 	}
 
 	return SkeletalMeshComponent->GetComponentToWorld().ToMatrixWithScale();
+}
+
+UObject* FMeshPaintSkeletalMeshComponentAdapter::GetSourceAsset() const
+{
+	return ReferencedSkeletalMesh.Get();
 }
 
 //////////////////////////////////////////////////////////////////////////

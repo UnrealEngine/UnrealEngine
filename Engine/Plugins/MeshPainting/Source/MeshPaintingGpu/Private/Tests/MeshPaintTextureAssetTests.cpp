@@ -1297,7 +1297,7 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 
 	Tests::FTestPaintScene Scene1(Mesh, { Material10, Material11 });
 	Tests::FTestPaintScene Scene2(Mesh, { Material2, Material2 });
-	Tests::FTestPaintScene Scene3(Mesh, { Material3, Material3 }, FTransform::Identity, USplineMeshComponent::StaticClass());
+	Tests::FTestPaintScene Scene3(Mesh, { Material3, Material3 }, FTransform::Identity, UInstancedStaticMeshComponent::StaticClass());
 	// The default material, which has every usage.
 	Tests::FTestPaintScene InstancedScene(Mesh, TConstArrayView<UMaterialInterface*>(), FTransform::Identity, UInstancedStaticMeshComponent::StaticClass());
 	if (!TestNotNull(TEXT("Scene 1"), Scene1.Component) || !TestNotNull(TEXT("Scene 2"), Scene2.Component) || !TestNotNull(TEXT("Scene 3"), Scene3.Component)
@@ -1326,9 +1326,15 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 	};
 	const TArray<TPair<UTexture*, FString>> Names = { { TextureA, TEXT("TA") }, { TextureB, TEXT("TB") }, { TextureH, TEXT("TH") }, { TextureN, TEXT("TN") }, { TextureM, TEXT("TM") } };
 
+	UE::MeshPaintingCore::Private::FAdapterCache AdapterCache;
+	const auto FindAdapter = [&AdapterCache](UMeshComponent* InComponent) -> IMeshPaintComponentAdapter const*
+	{
+		return AdapterCache.FindOrCreate(InComponent, 0).Get();
+	};
+
 	{
 		UMeshComponent* Components[] = { Scene1.Component };
-		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, nullptr, 0);
+		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
 		TestEqual(TEXT("{ 1 }: the list"), Describe(Choices.Textures, Names), FString(TEXT("TA/0 TH/0 TB/1")));
 		TestEqual(TEXT("{ 1 }: selected the first, there is no default"), Choices.SelectedIndex, 0);
 
@@ -1340,23 +1346,23 @@ bool FMeshPaintTextureAssetPaintableListTest::RunTest(const FString& Parameters)
 
 	{
 		UMeshComponent* Components[] = { Scene1.Component, Scene2.Component };
-		const FTextureAssetChoices NoCurrent = FindPaintableTextureAssets(Components, nullptr, 0);
+		const FTextureAssetChoices NoCurrent = FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
 		TestEqual(TEXT("{ 1, 2 }: the list"), Describe(NoCurrent.Textures, Names), FString(TEXT("TA/0 TB/1")));
 		TestEqual(TEXT("{ 1, 2 }, no current texture: the default TB is selected"), NoCurrent.SelectedIndex, 1);
-		TestEqual(TEXT("{ 1, 2 }, current TA: TA is selected"), FindPaintableTextureAssets(Components, TextureA, 0).SelectedIndex, 0);
-		TestEqual(TEXT("{ 1, 2 }, current TA on another UV channel: TA is selected"), FindPaintableTextureAssets(Components, TextureA, 3).SelectedIndex, 0);
-		TestEqual(TEXT("{ 1, 2 }, current TH, not in the list: the default TB is selected"), FindPaintableTextureAssets(Components, TextureH, 0).SelectedIndex, 1);
+		TestEqual(TEXT("{ 1, 2 }, current TA: TA is selected"), FindPaintableTextureAssets(Components, FindAdapter, TextureA, 0).SelectedIndex, 0);
+		TestEqual(TEXT("{ 1, 2 }, current TA on another UV channel: TA is selected"), FindPaintableTextureAssets(Components, FindAdapter, TextureA, 3).SelectedIndex, 0);
+		TestEqual(TEXT("{ 1, 2 }, current TH, not in the list: the default TB is selected"), FindPaintableTextureAssets(Components, FindAdapter, TextureH, 0).SelectedIndex, 1);
 	}
 
 	{
 		UMeshComponent* Components[] = { Scene1.Component, Scene3.Component };
-		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, nullptr, 0);
-		TestEqual(TEXT("{ 1, 3 }: the spline mesh is skipped"), Describe(Choices.Textures, Names), FString(TEXT("TA/0 TH/0 TB/1")));
+		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
+		TestEqual(TEXT("{ 1, 3 }: the instanced mesh is skipped"), Describe(Choices.Textures, Names), FString(TEXT("TA/0 TH/0 TB/1")));
 	}
 
 	{
 		UMeshComponent* Components[] = { Scene3.Component };
-		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, nullptr, 0);
+		const FTextureAssetChoices Choices = FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
 		TestTrue(TEXT("{ 3 }: an empty list"), Choices.Textures.IsEmpty());
 		TestEqual(TEXT("{ 3 }: nothing selected"), Choices.SelectedIndex, (int32)INDEX_NONE);
 	}

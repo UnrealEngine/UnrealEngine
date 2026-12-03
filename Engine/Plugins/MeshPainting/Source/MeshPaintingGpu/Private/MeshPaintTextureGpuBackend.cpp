@@ -621,8 +621,7 @@ namespace UE::MeshPaintingGpu
 			UVChannel = Component->GetMeshPaintTextureCoordinateIndex();
 		}
 
-		UStaticMeshComponent* StaticMeshComponent = GetGpuPaintedComponent(Component);
-		if (StaticMeshComponent == nullptr || PaintTexture == nullptr)
+		if (PaintTexture == nullptr || !IsGpuPainted(Component))
 		{
 			return BeginCpuTarget(InKey, PaintTexture);
 		}
@@ -650,7 +649,7 @@ namespace UE::MeshPaintingGpu
 		UE::MeshPaintingCore::FMeshPaintTextureSections Sections;
 		if (bTextureAsset)
 		{
-			Sections = UE::MeshPaintingCore::FindSectionsSamplingTexture(Component, PaintTexture);
+			Sections = UE::MeshPaintingCore::FindSectionsSamplingTexture(Component, PaintTexture, Adapter.Get());
 			if (Sections.SectionIndices.IsEmpty())
 			{
 				// Expected for a selected component that doesn't use the texture, so not a warning.
@@ -724,7 +723,7 @@ namespace UE::MeshPaintingGpu
 		const int32 GutterTexels = (PaintSession != nullptr) ? PaintSession->GetSeamGutterTexels() : UE::MeshPaintingCore::GDefaultSeamGutterTexels;
 		const FIntPoint Size = Textures[TextureIndex].WorkingTexture->Size;
 		const int32 PageSize = Textures[TextureIndex].WorkingTexture->PageSize;
-		FMeshPaintPositionBake Bake = Session.FindOrBakePositionSource(StaticMeshComponent, *Adapter, UVChannel, Size, GutterTexels, &Sections, Request, PageSize);
+		FMeshPaintPositionBake Bake = Session.FindOrBakePositionSource(Component, *Adapter, UVChannel, Size, GutterTexels, &Sections, Request, PageSize);
 		if (Bake.bTooDeep)
 		{
 			// Not handed to the CPU backend: UVs stacked this deep are tiled texturing, which is not painted.
@@ -757,7 +756,7 @@ namespace UE::MeshPaintingGpu
 				return BeginCpuTarget(InKey, PaintTexture);
 			}
 			// The texture is already painted on the GPU through another component, so this one joins it through an atlas.
-			Bake = Session.FindOrBakePositionSource(StaticMeshComponent, *Adapter, UVChannel, Size, GutterTexels, &Sections, EMeshPaintPositionSourceRequest::Atlas, PageSize);
+			Bake = Session.FindOrBakePositionSource(Component, *Adapter, UVChannel, Size, GutterTexels, &Sections, EMeshPaintPositionSourceRequest::Atlas, PageSize);
 		}
 		if (!Bake.IsValid())
 		{
@@ -769,7 +768,7 @@ namespace UE::MeshPaintingGpu
 		if (Bake.Atlas.IsValid() && Bake.Atlas->ClaimOverlapWarning())
 		{
 			UE_LOGF(LogMeshPaintGpu, Warning, "The UVs of %ls overlap in channel %d for the surfaces that use %ls (%d texels). Paint on the GPU only reaches the first surface mapped to a texel.",
-				*GetPathNameSafe(StaticMeshComponent->GetStaticMesh()), UVChannel, *PaintTexture->GetPathName(), Bake.Atlas->GetNumOverlappingTexels());
+				*GetPathNameSafe(UE::MeshPaintingCore::GetGeometrySource(Component, *Adapter)), UVChannel, *PaintTexture->GetPathName(), Bake.Atlas->GetNumOverlappingTexels());
 		}
 
 		UE_LOGF(LogMeshPaintGpu, Verbose, "GPU texture backend: painting %ls through %ls.", *Component->GetPathName(), Bake.SampleList.IsValid() ? TEXT("a sample list") : TEXT("a position atlas"));
@@ -805,11 +804,12 @@ namespace UE::MeshPaintingGpu
 			{
 				continue;
 			}
-			UStaticMeshComponent* StaticMeshComponent = GetGpuPaintedComponent(Target.Key.Component.Get());
+			// Only the components the GPU paints have targets here.
+			UMeshComponent* PaintedComponent = Target.Key.Component.Get();
 			FMeshPaintPositionBake Bake;
-			if (StaticMeshComponent != nullptr)
+			if (PaintedComponent != nullptr)
 			{
-				Bake = Session.FindOrBakePositionSource(StaticMeshComponent, *Target.Adapter, Target.UVChannel, Texture.WorkingTexture->Size, GutterTexels, &Target.Sections, EMeshPaintPositionSourceRequest::SampleList, Texture.WorkingTexture->PageSize);
+				Bake = Session.FindOrBakePositionSource(PaintedComponent, *Target.Adapter, Target.UVChannel, Texture.WorkingTexture->Size, GutterTexels, &Target.Sections, EMeshPaintPositionSourceRequest::SampleList, Texture.WorkingTexture->PageSize);
 			}
 			if (!Bake.SampleList.IsValid())
 			{
@@ -1289,11 +1289,13 @@ namespace UE::MeshPaintingGpu
 		return MemorySize;
 	}
 
-	UStaticMeshComponent* FTextureGpuBackend::GetGpuPaintedComponent(UMeshComponent* InComponent)
+	bool FTextureGpuBackend::IsGpuPainted(UMeshComponent* InComponent)
 	{
-		// The position atlas is shared by every component of a mesh, which only holds when a component shows the mesh as it is, under one transform.
-		// Spline meshes deform it and instanced meshes have a transform per instance, so those are painted on the CPU.
-		return UE::MeshPaintingCore::GetPlainStaticMeshComponent(InComponent);
+		// The atlas cache keys on the geometry each component shows, so deformed spline meshes, skeletal meshes and geometry
+		// collections are painted here too. The adapter hands the rest to the CPU, such as instanced meshes, which have a
+		// transform per instance. Texture painting always uses LOD 0 geometry.
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (InComponent != nullptr) ? AdapterCache.FindOrCreate(InComponent, 0) : nullptr;
+		return Adapter.IsValid() && Adapter->SupportsGpuTexturePaint();
 	}
 
 	/**
@@ -1315,10 +1317,10 @@ namespace UE::MeshPaintingGpu
 	void FTextureGpuBackend::SetBrushAlpha(UTexture2D* InTexture, TConstArrayView<FMeshPaintTargetKey> InTargets)
 	{
 		// The inner CPU backend decodes now, while the texture is valid, and only when the stroke has a target for it.
-		const bool bHasCpuTargets = InTargets.ContainsByPredicate([](FMeshPaintTargetKey const& InKey)
+		const bool bHasCpuTargets = InTargets.ContainsByPredicate([this](FMeshPaintTargetKey const& InKey)
 		{
 			UMeshComponent* Component = InKey.Component.Get();
-			return Component != nullptr && GetGpuPaintedComponent(Component) == nullptr;
+			return Component != nullptr && !IsGpuPainted(Component);
 		});
 		CpuBackend->SetBrushAlpha(bHasCpuTargets ? InTexture : nullptr, InTargets);
 		bBrushAlphaSet = InTexture != nullptr;

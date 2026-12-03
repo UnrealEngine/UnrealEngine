@@ -15,6 +15,7 @@
 #include "Math/IntRect.h"
 #include "MeshPaintPositionSource.h"
 #include "MeshPaintSeamGutter.h"
+#include "MeshPaintTextureAssets.h"
 #include "Misc/Guid.h"
 #include "PixelFormat.h"
 #include "Templates/SharedPointer.h"
@@ -28,7 +29,9 @@
 
 class FReferenceCollector;
 class IMeshPaintComponentAdapter;
+class USkeletalMesh;
 class UStaticMesh;
+class UMeshComponent;
 class UStaticMeshComponent;
 class UTexture;
 class UTextureRenderTarget2D;
@@ -143,7 +146,7 @@ public:
 	 *						atlas mesh paint textures share. Each other section set is its own atlas, an empty one has none.
 	 */
 	TSharedPtr<FMeshPaintUVAtlas> FindOrBakeAtlas(
-		UStaticMeshComponent const* InComponent,
+		UMeshComponent const* InComponent,
 		IMeshPaintComponentAdapter const& InAdapter,
 		const int32 InUVChannel,
 		const FIntPoint InSize,
@@ -157,7 +160,7 @@ public:
 	 * A mesh where sample counts per UV are too high to paint returns only bTooDeep. That answer is cached as well.
 	 */
 	UE::MeshPaintingGpu::FMeshPaintPositionBake FindOrBakePositionSource(
-		UStaticMeshComponent const* InComponent,
+		UMeshComponent const* InComponent,
 		IMeshPaintComponentAdapter const& InAdapter,
 		const int32 InUVChannel,
 		const FIntPoint InSize,
@@ -178,8 +181,8 @@ public:
 	 */
 	void HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases, TConstArrayView<TSharedPtr<FMeshPaintSampleList>> InSampleLists = TConstArrayView<TSharedPtr<FMeshPaintSampleList>>());
 
-	/** Drops the atlases baked from a mesh. Called when the mesh is rebuilt. */
-	void InvalidateMesh(UStaticMesh const* InSourceMesh);
+	/** Drops the atlases baked from a mesh, a static or skeletal mesh. Called when the mesh is rebuilt. */
+	void InvalidateMesh(UObject const* InSourceMesh);
 
 	/** Releases what no stroke and no preview is using. */
 	void ReleaseAll();
@@ -210,13 +213,20 @@ public:
 private:
 	struct FAtlasEntry
 	{
-		TWeakObjectPtr<UStaticMesh> SourceMesh;
+		/** What the geometry belongs to: the mesh when every component of it shows the same geometry, else the component. */
+		TWeakObjectPtr<UObject const> GeometrySource;
+		/** Tells two shapes of one source apart, 0 when the source always has the same shape. */
+		uint32 GeometryHash = 0;
+		/** The asset the component shows, whose rebuild drops the entry. */
+		TWeakObjectPtr<UObject const> SourceAsset;
 		int32 UVChannel = 0;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		int32 PageSize = UE::MeshPaintingGpu::GDefaultAtlasPageSize;
 		int32 GutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels;
 		/** The sections baked, ascending. Empty means every section. */
 		TArray<int32> SectionIndices;
+		/** The triangles of those slots, a geometry collection can move triangles between slots. */
+		TArray<UE::MeshPaintingCore::FMeshPaintTriangleRange> TriangleRanges;
 		bool bFullDetail = false;
 		UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest Request = UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest::Atlas;
 		/** One of the two, or neither for a mesh too deep to paint. */
@@ -232,11 +242,13 @@ private:
 	};
 
 	void OnMeshBuilt(UStaticMesh* InMesh);
+	void OnSkeletalMeshCached(USkeletalMesh* InMesh);
 	void EnforceBudget();
 
 	TArray<TUniquePtr<FGpuWorkingTexture>> WorkingTextures;
 	TArray<FAtlasEntry> Atlases;
 	TMap<TObjectKey<UStaticMesh>, FDelegateHandle> MeshBuildHandles;
+	TMap<TObjectKey<USkeletalMesh>, FDelegateHandle> SkeletalMeshCachedHandles;
 	uint64 UseCounter = 0;
 	int32 NumAtlasBakes = 0;
 	EPixelFormat WorkingFormatOverrideForTests = PF_Unknown;

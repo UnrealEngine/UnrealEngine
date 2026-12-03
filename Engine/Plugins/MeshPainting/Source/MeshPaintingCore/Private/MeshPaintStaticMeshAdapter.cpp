@@ -5,6 +5,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "ComponentReregisterContext.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "RenderingThread.h"
@@ -361,6 +362,33 @@ FMatrix FMeshPaintStaticMeshComponentAdapter::GetComponentToWorldMatrix() const
 	}
 
 	return StaticMeshComponent->GetComponentToWorld().ToMatrixWithScale();
+}
+
+bool FMeshPaintStaticMeshComponentAdapter::IsValid() const
+{
+	if (!StaticMeshComponent.IsValid() || ReferencedStaticMesh == nullptr || StaticMeshComponent->GetStaticMesh() != ReferencedStaticMesh)
+	{
+		return false;
+	}
+	// A rebuild can drop the LOD the adapter reads.
+	FStaticMeshRenderData const* RenderData = ReferencedStaticMesh->GetRenderData();
+	return RenderData != nullptr && RenderData->LODResources.IsValidIndex(MeshLODIndex);
+}
+
+UObject* FMeshPaintStaticMeshComponentAdapter::GetSourceAsset() const
+{
+	return ReferencedStaticMesh.Get();
+}
+
+bool FMeshPaintStaticMeshComponentAdapter::UsesSubstituteGeometry() const
+{
+	return GeometryStaticMesh != nullptr && GeometryStaticMesh != ReferencedStaticMesh;
+}
+
+bool FMeshPaintStaticMeshComponentAdapter::SupportsGpuTexturePaint() const
+{
+	// Instanced meshes have a transform per instance, the atlas is baked from one.
+	return StaticMeshComponent.IsValid() && !StaticMeshComponent->IsA<UInstancedStaticMeshComponent>();
 }
 
 void FMeshPaintStaticMeshComponentAdapter::GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const

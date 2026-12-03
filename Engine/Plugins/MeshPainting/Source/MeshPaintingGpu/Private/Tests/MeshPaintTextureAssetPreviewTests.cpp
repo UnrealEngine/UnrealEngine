@@ -20,6 +20,7 @@
 #include "MeshPaintPreview.h"
 #include "MeshPaintSession.h"
 #include "MeshPaintTextureAssets.h"
+#include "MeshPaintStrokeUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "RHIFeatureLevel.h"
@@ -539,10 +540,8 @@ bool FMeshPaintTextureAssetPreviewStaticInstanceHoldsTextureTest::RunTest(const 
 	Tests::FScopedBackendChoice BackendChoice;
 	BackendChoice.UseGpu(true);
 
-	// An instance with its own static permutation that holds TA as its own parameter value. While the engine's instance override
-	// is up, the saved parameter value of the instance holds the transient preview texture. It is restored on removal, but the
-	// binding skips the instance all the same: while the preview is up, a save or a transaction would capture the transient
-	// texture in that saved property.
+	// An instance with its own static permutation that holds TA as its own parameter value. It owns its material resource, so a
+	// transient override on that resource shows the preview, and the saved parameter value of the instance keeps TA.
 	UTexture2D* Texture = MakeFilledTexture();
 	UTexture2D* TextureB = MakeFilledTexture();
 	Tests::FTestTextureSample ParameterSample;
@@ -567,7 +566,6 @@ bool FMeshPaintTextureAssetPreviewStaticInstanceHoldsTextureTest::RunTest(const 
 		return false;
 	}
 
-	AddExpectedMessage(TEXT("shows when it is committed: its materials take the texture from a material instance parameter"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	UMeshComponent* Components[] = { Scene.Component };
 	{
 		UE::MeshPaintingCore::FMeshPaintSession Session;
@@ -576,12 +574,71 @@ bool FMeshPaintTextureAssetPreviewStaticInstanceHoldsTextureTest::RunTest(const 
 		const FImage Image = Tests::GetSourceImage(Texture);
 		TestTrue(TEXT("The stroke is painted: texel (25, 19) changed"), Image.AsBGRA8()[19 * Image.SizeX + 25] != StartColor);
 		TestTrue(TEXT("During the preview, the parameter value of the instance is still TA"), GetInstanceParameterValue(Instance, ParameterName) == Texture);
-		TestNull(TEXT("During the preview, no override on the instance"), Tests::GetMaterialTextureOverride(Instance, Texture));
-		TestTrue(TEXT("During the preview, the instance shows TA"), GetShownParameterTexture(Instance, ParameterName) == Texture);
+		UTexture* Shown = GetShownParameterTexture(Instance, ParameterName);
+		TestTrue(TEXT("During the preview, the instance shows the preview texture"), Shown != nullptr && Shown != Texture);
 	}
 	TestTrue(TEXT("Once the session ends, the parameter value of the instance is TA"), GetInstanceParameterValue(Instance, ParameterName) == Texture);
 	TestNull(TEXT("Once the session ends, no override on the instance"), Tests::GetMaterialTextureOverride(Instance, Texture));
 	TestTrue(TEXT("Once the session ends, the instance shows TA"), GetShownParameterTexture(Instance, ParameterName) == Texture);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshPaintTextureAssetPreviewStaticInstanceChildTest, "Editor.MeshPainting.Gpu.TextureAssetPreview.StaticInstanceChildWithOtherTexture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshPaintTextureAssetPreviewStaticInstanceChildTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MeshPaintingGpu;
+	using namespace UE::MeshPaintingGpu::Tests::TextureAssetPreview;
+
+	if (ShouldSkip(*this))
+	{
+		return true;
+	}
+	Tests::FScopedBackendChoice BackendChoice;
+	BackendChoice.UseGpu(true);
+
+	// An instance with its own static permutation holds TA, its child without one sets the parameter to TC. The child renders
+	// through the instance's resource, so the preview's transient override shows on it too, but its meshes must not count as
+	// sampling TA, or the next stroke paints them into TA.
+	UTexture2D* Texture = MakeFilledTexture();
+	UTexture2D* TextureB = MakeFilledTexture();
+	UTexture2D* TextureC = MakeFilledTexture();
+	Tests::FTestTextureSample ParameterSample;
+	ParameterSample.Texture = TextureB;
+	ParameterSample.UVChannel = 1;
+	ParameterSample.ParameterName = ParameterName;
+	UMaterial* ParameterMaterial = Tests::MakeTestMaterial({ ParameterSample }, /*bInStaticSwitch*/ true);
+	UMaterial* MaterialB = MakeSamplingMaterial(TextureB, 1);
+	UStaticMesh* Mesh = Tests::MakeTwoSectionTestMesh();
+	if (!TestNotNull(TEXT("The parameter material"), ParameterMaterial) || !TestNotNull(TEXT("Material B"), MaterialB) || !TestNotNull(TEXT("The two section mesh"), Mesh))
+	{
+		return false;
+	}
+	UMaterialInstanceConstant* Instance = Tests::MakeTestMaterialInstance(ParameterMaterial, ParameterName, Texture, /*bInOwnStaticPermutation*/ true);
+	UMaterialInstanceConstant* Child = Tests::MakeTestMaterialInstance(Instance, ParameterName, TextureC);
+	if (!TestTrue(TEXT("The instance has its own static permutation, the child doesn't"), Instance->bHasStaticPermutationResource && !Child->bHasStaticPermutationResource))
+	{
+		return false;
+	}
+	Tests::FTestPaintScene Scene(Mesh, { Instance, MaterialB });
+	Tests::FTestPaintScene ChildScene(Mesh, { Child, MaterialB }, FTransform(FVector(0.0, 3000.0, 0.0)));
+	if (!TestTrue(TEXT("The scenes"), Scene.Component != nullptr && ChildScene.Component != nullptr))
+	{
+		return false;
+	}
+
+	UMeshComponent* Components[] = { Scene.Component };
+	{
+		UE::MeshPaintingCore::FMeshPaintSession Session;
+		Session.SetComponents(Components);
+		RunPreviewedDab(Components, Texture, 1, DabLocation, Session);
+		TArray<int32> InstanceSlots;
+		UE::MeshPaintingCore::FindMaterialIndicesSamplingTexture(Scene.Component, Texture, InstanceSlots);
+		TestTrue(TEXT("During the preview, the instance's slot still samples TA"), InstanceSlots.Contains(0));
+		TArray<int32> ChildSlots;
+		UE::MeshPaintingCore::FindMaterialIndicesSamplingTexture(ChildScene.Component, Texture, ChildSlots);
+		TestFalse(TEXT("During the preview, the child holding TC does not sample TA"), ChildSlots.Contains(0));
+	}
 	return true;
 }
 
@@ -676,8 +733,13 @@ bool FMeshPaintTextureAssetPreviewReplacedParentValueTest::RunTest(const FString
 		return false;
 	}
 
+	UE::MeshPaintingCore::Private::FAdapterCache AdapterCache;
+	const auto FindAdapter = [&AdapterCache](UMeshComponent* InComponent) -> IMeshPaintComponentAdapter const*
+	{
+		return AdapterCache.FindOrCreate(InComponent, 0).Get();
+	};
 	UMeshComponent* Components[] = { Scene.Component };
-	const UE::MeshPaintingCore::FTextureAssetChoices Choices = UE::MeshPaintingCore::FindPaintableTextureAssets(Components, nullptr, 0);
+	const UE::MeshPaintingCore::FTextureAssetChoices Choices = UE::MeshPaintingCore::FindPaintableTextureAssets(Components, FindAdapter, nullptr, 0);
 	const bool bListsTexture = Choices.Textures.ContainsByPredicate([Texture](FPaintableTexture const& InEntry) { return InEntry.Texture == Texture; });
 	const bool bListsTextureB = Choices.Textures.ContainsByPredicate([TextureB](FPaintableTexture const& InEntry) { return InEntry.Texture == TextureB; });
 	TestTrue(TEXT("The value of the component's instance is listed"), bListsTextureB);
@@ -886,7 +948,6 @@ bool FMeshPaintTextureAssetPreviewStaticInstanceParentHoldsTextureTest::RunTest(
 		return false;
 	}
 
-	AddExpectedMessage(TEXT("shows when it is committed: its materials take the texture from a material instance parameter"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	UMeshComponent* Components[] = { Scene.Component };
 	{
 		UE::MeshPaintingCore::FMeshPaintSession Session;
@@ -898,8 +959,9 @@ bool FMeshPaintTextureAssetPreviewStaticInstanceParentHoldsTextureTest::RunTest(
 		// Can't fail: GetMaterialTextureOverride matches a slot by its default texture, which is TB here. GetParameterOverride and
 		// what the instance shows, below, carry the proof.
 		TestNull(TEXT("During the preview, no override on the instance"), Tests::GetMaterialTextureOverride(Instance, Texture));
-		TestNull(TEXT("During the preview, no override on the parameter slot of the instance"), GetParameterOverride(Instance, ParameterName));
-		TestTrue(TEXT("During the preview, the instance shows TA"), GetShownParameterTexture(Instance, ParameterName) == Texture);
+		TestNotNull(TEXT("During the preview, a transient override on the parameter slot of the instance"), GetParameterOverride(Instance, ParameterName));
+		UTexture* Shown = GetShownParameterTexture(Instance, ParameterName);
+		TestTrue(TEXT("During the preview, the instance shows the preview texture"), Shown != nullptr && Shown != Texture);
 	}
 	// Can't fail either, for the same reason as during the preview.
 	TestNull(TEXT("Once the session ends, no override on the instance"), Tests::GetMaterialTextureOverride(Instance, Texture));

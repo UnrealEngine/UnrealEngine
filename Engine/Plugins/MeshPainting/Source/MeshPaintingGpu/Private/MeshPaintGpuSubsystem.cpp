@@ -2,8 +2,8 @@
 
 #include "MeshPaintGpuSubsystem.h"
 
-#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -12,7 +12,6 @@
 #include "HAL/PlatformTime.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintGpuUtils.h"
-#include "MeshPaintNaniteFallbackOverride.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureAssets.h"
 #include "MeshPaintSampleList.h"
@@ -319,32 +318,36 @@ bool UMeshPaintGpuSubsystem::FAtlasEntry::IsUnused() const
 	return (!Atlas.IsValid() || Atlas.IsUnique()) && (!SampleList.IsValid() || SampleList.IsUnique());
 }
 
-TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindOrBakeAtlas(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
+TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindOrBakeAtlas(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
 	const int32 InGutterTexels, UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections)
 {
 	return FindOrBakePositionSource(InComponent, InAdapter, InUVChannel, InSize, InGutterTexels, InSections, UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest::Atlas, UE::MeshPaintingGpu::GDefaultAtlasPageSize).Atlas;
 }
 
-UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePositionSource(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
+UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePositionSource(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
 	const int32 InGutterTexels, UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections, const UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest InRequest, const int32 InPageSize)
 {
 	using namespace UE::MeshPaintingGpu;
 	check(IsInGameThread());
 
-	UStaticMesh* SourceMesh = (InComponent != nullptr) ? InComponent->GetStaticMesh().Get() : nullptr;
-	if (SourceMesh == nullptr)
+	UObject const* GeometrySource = UE::MeshPaintingCore::GetGeometrySource(InComponent, InAdapter);
+	if (GeometrySource == nullptr)
 	{
 		return FMeshPaintPositionBake();
 	}
+	// Meshes are rebuilt in place, so their position sources are dropped when the mesh is built again.
+	UObject* SourceAsset = InAdapter.GetSourceAsset();
+	const uint32 GeometryHash = UE::MeshPaintingCore::GetGeometryHash(InAdapter, InUVChannel);
 
 	// The adapter reads the full detail duplicate of a Nanite mesh when the mode built one.
-	const bool bFullDetail = FMeshPaintNaniteFallbackOverride::FindGeometryMesh(SourceMesh) != SourceMesh;
+	const bool bFullDetail = InAdapter.UsesSubstituteGeometry();
 	// Clamped before the lookup, so widths the bake clamps to the same value share one atlas.
 	const int32 GutterTexels = FMath::Clamp(InGutterTexels, 0, UE::MeshPaintingCore::GMaxSeamGutterTexels);
 	// Every section is the whole mesh, so a texture asset sampled by all of them shares the atlas of a mesh paint texture
 	// with the same page size.
 	const bool bAllSections = InSections == nullptr || InSections->bAllSections;
 	TArray<int32> SectionIndices;
+	TArray<UE::MeshPaintingCore::FMeshPaintTriangleRange> TriangleRanges;
 	if (!bAllSections)
 	{
 		// An empty set would share the key of the whole mesh.
@@ -353,13 +356,15 @@ UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePo
 			return FMeshPaintPositionBake();
 		}
 		SectionIndices = InSections->SectionIndices;
+		// A geometry collection can give a slot other triangles without changing its slots.
+		TriangleRanges = InSections->TriangleRanges;
 	}
 
 	int32 ReplacedIndex = INDEX_NONE;
 	for (int32 EntryIndex = 0; EntryIndex < Atlases.Num(); ++EntryIndex)
 	{
 		FAtlasEntry& Entry = Atlases[EntryIndex];
-		if (Entry.SourceMesh.Get() != SourceMesh || Entry.UVChannel != InUVChannel || Entry.Size != InSize || Entry.PageSize != InPageSize || Entry.GutterTexels != GutterTexels || Entry.SectionIndices != SectionIndices)
+		if (Entry.GeometrySource.Get() != GeometrySource || Entry.GeometryHash != GeometryHash || Entry.UVChannel != InUVChannel || Entry.Size != InSize || Entry.PageSize != InPageSize || Entry.GutterTexels != GutterTexels || Entry.SectionIndices != SectionIndices || Entry.TriangleRanges != TriangleRanges)
 		{
 			continue;
 		}
@@ -425,12 +430,12 @@ UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePo
 	if (Bake.bTooLargeForSampleList)
 	{
 		UE_LOGF(LogMeshPaintGpu, Warning, "The UVs of %ls in channel %d map several surfaces to the texels of a %d x %d texture, with more surface points in all than a sample list holds (%lld). Paint on the GPU only reaches the first surface mapped to a texel.",
-			*SourceMesh->GetPathName(), InUVChannel, InSize.X, InSize.Y, GMaxSampleListSamples);
+			*GeometrySource->GetPathName(), InUVChannel, InSize.X, InSize.Y, GMaxSampleListSamples);
 	}
 	if (Bake.bTooDeep)
 	{
 		UE_LOGF(LogMeshPaintGpu, Log, "The UVs of %ls in channel %d stack surfaces too deep to paint: %d of the %d texels its triangles cover hold more than %d surface points (%d x %d, %d of %d triangles).",
-			*SourceMesh->GetPathName(), InUVChannel, Bake.NumTexelsOverDepth, Bake.NumCoveredTexels, GMaxPointsPerTexel, InSize.X, InSize.Y, Indices.Num() / 3, MeshIndices.Num() / 3);
+			*GeometrySource->GetPathName(), InUVChannel, Bake.NumTexelsOverDepth, Bake.NumCoveredTexels, GMaxPointsPerTexel, InSize.X, InSize.Y, Indices.Num() / 3, MeshIndices.Num() / 3);
 	}
 	else
 	{
@@ -438,13 +443,13 @@ UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePo
 		if (Bake.Atlas.IsValid())
 		{
 			UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls position atlas for %ls (%d x %d, UV channel %d, %d of %d triangles, %d texel gutter) in %.3f s, it holds %.2f MB.",
-				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
+				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *GeometrySource->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
 				BakeSeconds, (double)Bake.Atlas->GetMemorySize() / (1024.0 * 1024.0));
 		}
 		else
 		{
 			UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls sample list for %ls (%d x %d, UV channel %d, %d of %d triangles, %d texel gutter) in %.3f s: %d samples for %d covered texels, %d of them with several surface points, it holds %.2f MB.",
-				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
+				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *GeometrySource->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
 				BakeSeconds, Bake.SampleList->GetNumSamples(), Bake.NumCoveredTexels, Bake.NumStackedTexels, (double)Bake.SampleList->GetMemorySize() / (1024.0 * 1024.0));
 		}
 	}
@@ -454,12 +459,15 @@ UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePo
 		Atlases.RemoveAt(ReplacedIndex);
 	}
 	FAtlasEntry& NewEntry = Atlases.AddDefaulted_GetRef();
-	NewEntry.SourceMesh = SourceMesh;
+	NewEntry.GeometrySource = GeometrySource;
+	NewEntry.GeometryHash = GeometryHash;
+	NewEntry.SourceAsset = SourceAsset;
 	NewEntry.UVChannel = InUVChannel;
 	NewEntry.Size = InSize;
 	NewEntry.PageSize = InPageSize;
 	NewEntry.GutterTexels = GutterTexels;
 	NewEntry.SectionIndices = MoveTemp(SectionIndices);
+	NewEntry.TriangleRanges = MoveTemp(TriangleRanges);
 	NewEntry.bFullDetail = bFullDetail;
 	NewEntry.Request = InRequest;
 	NewEntry.Atlas = Bake.Atlas;
@@ -468,9 +476,15 @@ UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePo
 	NewEntry.bTooLargeForSampleList = Bake.bTooLargeForSampleList;
 	NewEntry.LastUse = ++UseCounter;
 
-	if (!MeshBuildHandles.Contains(SourceMesh))
+	UStaticMesh* StaticMesh = Cast<UStaticMesh>(SourceAsset);
+	if (StaticMesh != nullptr && !MeshBuildHandles.Contains(StaticMesh))
 	{
-		MeshBuildHandles.Add(SourceMesh, SourceMesh->OnPostMeshBuild().AddUObject(this, &UMeshPaintGpuSubsystem::OnMeshBuilt));
+		MeshBuildHandles.Add(StaticMesh, StaticMesh->OnPostMeshBuild().AddUObject(this, &UMeshPaintGpuSubsystem::OnMeshBuilt));
+	}
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SourceAsset);
+	if (SkeletalMesh != nullptr && !SkeletalMeshCachedHandles.Contains(SkeletalMesh))
+	{
+		SkeletalMeshCachedHandles.Add(SkeletalMesh, SkeletalMesh->OnPostMeshCached().AddUObject(this, &UMeshPaintGpuSubsystem::OnSkeletalMeshCached));
 	}
 
 	EnforceBudget();
@@ -514,14 +528,14 @@ void UMeshPaintGpuSubsystem::HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture
 	}
 }
 
-void UMeshPaintGpuSubsystem::InvalidateMesh(UStaticMesh const* InSourceMesh)
+void UMeshPaintGpuSubsystem::InvalidateMesh(UObject const* InSourceMesh)
 {
 	check(IsInGameThread());
 	TArray<FMeshPaintUVAtlas const*> RemovedAtlases;
 	TArray<FMeshPaintSampleList const*> RemovedSampleLists;
 	const int32 NumRemoved = Atlases.RemoveAll([InSourceMesh, &RemovedAtlases, &RemovedSampleLists](FAtlasEntry const& InEntry)
 	{
-		if (InEntry.SourceMesh.Get() != InSourceMesh && InEntry.SourceMesh.IsValid())
+		if (InEntry.SourceAsset.Get() != InSourceMesh && InEntry.GeometrySource.IsValid())
 		{
 			return false;
 		}
@@ -553,6 +567,11 @@ void UMeshPaintGpuSubsystem::OnMeshBuilt(UStaticMesh* InMesh)
 	InvalidateMesh(InMesh);
 }
 
+void UMeshPaintGpuSubsystem::OnSkeletalMeshCached(USkeletalMesh* InMesh)
+{
+	InvalidateMesh(InMesh);
+}
+
 void UMeshPaintGpuSubsystem::ReleaseAll()
 {
 	check(IsInGameThread());
@@ -565,6 +584,14 @@ void UMeshPaintGpuSubsystem::ReleaseAll()
 		}
 	}
 	MeshBuildHandles.Reset();
+	for (TPair<TObjectKey<USkeletalMesh>, FDelegateHandle> const& Pair : SkeletalMeshCachedHandles)
+	{
+		if (USkeletalMesh* Mesh = Pair.Key.ResolveObjectPtr())
+		{
+			Mesh->OnPostMeshCached().Remove(Pair.Value);
+		}
+	}
+	SkeletalMeshCachedHandles.Reset();
 	Atlases.Reset();
 	for (TUniquePtr<FGpuWorkingTexture> const& WorkingTexture : WorkingTextures)
 	{

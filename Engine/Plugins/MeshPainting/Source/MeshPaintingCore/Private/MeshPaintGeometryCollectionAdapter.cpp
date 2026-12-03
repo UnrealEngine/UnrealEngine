@@ -77,6 +77,11 @@ bool FMeshPaintGeometryCollectionComponentAdapter::IsValid() const
 		&& GetGeometryCollectionObject()->GetGeometryCollection()->Vertex.Num() == MeshVertices.Num(); // Data matches what we've converted
 }
 
+int32 FMeshPaintGeometryCollectionComponentAdapter::GetTriangleMaterialIndex(const int32 InTriangleIndex) const
+{
+	return TriangleMaterialIndices.IsValidIndex(InTriangleIndex) ? TriangleMaterialIndices[InTriangleIndex] : INDEX_NONE;
+}
+
 bool FMeshPaintGeometryCollectionComponentAdapter::InitializeVertexData()
 {
 	// Retrieve mesh vertex and index data 
@@ -99,7 +104,11 @@ bool FMeshPaintGeometryCollectionComponentAdapter::InitializeVertexData()
 	}
 
 	const TManagedArray<FIntVector>& ManagedIndices = Collection->Indices;
+	const TManagedArray<int32>& MaterialIDs = Collection->MaterialID;
 	int32 NumTris = ManagedIndices.Num();
+	// A collection change initialises the same adapter again, the triangles and their material IDs must start over together.
+	MeshIndices.Reset();
+	TriangleMaterialIndices.Reset();
 	for (int32 TriIdx = 0; TriIdx < NumTris; ++TriIdx)
 	{
 		if (Visible[TriIdx])
@@ -107,6 +116,7 @@ bool FMeshPaintGeometryCollectionComponentAdapter::InitializeVertexData()
 			MeshIndices.Add(ManagedIndices[TriIdx].X);
 			MeshIndices.Add(ManagedIndices[TriIdx].Y);
 			MeshIndices.Add(ManagedIndices[TriIdx].Z);
+			TriangleMaterialIndices.Add(MaterialIDs[TriIdx]);
 		}
 	}
 
@@ -308,6 +318,17 @@ FMatrix FMeshPaintGeometryCollectionComponentAdapter::GetComponentToWorldMatrix(
 	}
 
 	return GeometryCollectionComponent->GetComponentToWorld().ToMatrixWithScale();
+}
+
+UObject* FMeshPaintGeometryCollectionComponentAdapter::GetSourceAsset() const
+{
+	return GeometryCollectionComponent.IsValid() ? GetGeometryCollectionObject() : nullptr;
+}
+
+bool FMeshPaintGeometryCollectionComponentAdapter::SupportsGpuTexturePaint() const
+{
+	// A custom renderer draws proxy meshes (a root proxy or auto-instanced meshes), whose UVs and materials aren't the rest collection's.
+	return HasValidGeometryCollection() && GetGeometryCollectionObject()->CustomRendererType == nullptr;
 }
 
 //////////////////////////////////////////////////////////////////////////

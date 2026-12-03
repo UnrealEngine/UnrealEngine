@@ -64,9 +64,6 @@ namespace UE::MeshPaintingCore::Private
 	/** Returns the triangles of the adapter that may overlap a world space sphere. */
 	TArray<uint32> FindTrianglesInSphere(IMeshPaintComponentAdapter const& InAdapter, FMatrix const& InComponentToWorld, FVector const& InCenter, const double InRadius);
 
-	/** Vertex colors are indexed by render vertex, so the adapter geometry must be that render LOD and not a substitute such as a Nanite fallback override. */
-	bool HasMatchingVertexLayout(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InLODIndex);
-
 	/** Returns source mip 0 as linear RGBA32F. Fails for textures with several blocks, layers or slices. */
 	MESHPAINTINGCORE_API bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace);
 

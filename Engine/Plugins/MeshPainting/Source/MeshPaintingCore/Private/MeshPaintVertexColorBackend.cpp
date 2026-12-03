@@ -31,7 +31,9 @@ namespace UE::MeshPaintingCore::Private
 		}
 
 		TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, LODIndex);
-		if (!Adapter.IsValid() || !Adapter->SupportsVertexPaint() || !HasMatchingVertexLayout(Component, *Adapter, LODIndex))
+		// Vertex colors are indexed by render vertex, so the adapter geometry must be that render LOD and not a substitute such as
+		// the full detail duplicate of a Nanite mesh.
+		if (!Adapter.IsValid() || !Adapter->IsValid() || !Adapter->SupportsVertexPaint() || Adapter->UsesSubstituteGeometry())
 		{
 			return false;
 		}

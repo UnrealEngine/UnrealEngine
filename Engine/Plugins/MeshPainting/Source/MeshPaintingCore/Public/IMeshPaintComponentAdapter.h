@@ -88,6 +88,36 @@ public:
 	/** Returns the Texture Coordinate at Vertex Index from the Mesh */
 	virtual void GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const = 0;
 
+	/** The material slot of a triangle of GetMeshIndices, INDEX_NONE when the adapter doesn't know it. Texture asset painting paints only the triangles of the slots that sample the texture. */
+	virtual int32 GetTriangleMaterialIndex(const int32 InTriangleIndex) const
+	{
+		return INDEX_NONE;
+	}
+
+	/** The asset the component shows and vertex colors are saved to (a static mesh, skeletal mesh or rest collection), null when there is none. */
+	virtual UObject* GetSourceAsset() const
+	{
+		return nullptr;
+	}
+
+	/** True when the painted geometry is the component's own, not shared by every component of the source asset (a deformed spline mesh, a posed geometry collection). */
+	virtual bool IsGeometryPerComponent() const
+	{
+		return true;
+	}
+
+	/** True when the geometry is read from a substitute of the rendered mesh, such as the full detail duplicate of a Nanite mesh, so it isn't indexed like the render vertices. */
+	virtual bool UsesSubstituteGeometry() const
+	{
+		return false;
+	}
+
+	/** True when the GPU texture backend can paint the component. False for instance transforms and proxy meshes, which aren't drawn from the adapter geometry. */
+	virtual bool SupportsGpuTexturePaint() const
+	{
+		return false;
+	}
+
 	/** Returns the Vertex Color at Vertex Index from the Mesh */
 	virtual void GetVertexColor(int32 VertexIndex, FColor& OutColor, bool bInstance = true) const = 0;
 

@@ -3,13 +3,10 @@
 #include "MeshPaintStrokeUtils.h"
 
 #include "Components/MeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintAdapterFactory.h"
-#include "StaticMeshResources.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"
@@ -83,24 +80,6 @@ namespace UE::MeshPaintingCore::Private
 		TArray<uint32> Triangles;
 		InAdapter.FindTrianglesInSphere(ComponentSpaceCenter, ComponentSpaceRadius, Triangles);
 		return Triangles;
-	}
-
-	bool HasMatchingVertexLayout(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InLODIndex)
-	{
-		UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent);
-		if (StaticMeshComponent == nullptr)
-		{
-			return true;
-		}
-
-		UStaticMesh const* StaticMesh = StaticMeshComponent->GetStaticMesh();
-		FStaticMeshRenderData const* RenderData = (StaticMesh != nullptr) ? StaticMesh->GetRenderData() : nullptr;
-		if (RenderData == nullptr || !RenderData->LODResources.IsValidIndex(InLODIndex))
-		{
-			return false;
-		}
-
-		return (int32)RenderData->LODResources[InLODIndex].GetNumVertices() == InAdapter.GetMeshVertices().Num();
 	}
 
 	bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace)

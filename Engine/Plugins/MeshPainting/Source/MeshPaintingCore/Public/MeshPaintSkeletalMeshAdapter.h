@@ -43,9 +43,14 @@ public:
 	UE_API virtual void PreEdit() override;
 	UE_API virtual void PostEdit() override;
 	UE_API virtual void GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const override;
+	UE_API virtual int32 GetTriangleMaterialIndex(const int32 InTriangleIndex) const override;
 	UE_API virtual void GetVertexColor(int32 VertexIndex, FColor& OutColor, bool bInstance = true) const override;
 	UE_API virtual void SetVertexColor(int32 VertexIndex, FColor Color, bool bInstance = true) override;
 	UE_API virtual FMatrix GetComponentToWorldMatrix() const override;
+	UE_API virtual UObject* GetSourceAsset() const override;
+	/** Painted in the bind pose, the same for every component of the mesh. */
+	virtual bool IsGeometryPerComponent() const override { return false; }
+	virtual bool SupportsGpuTexturePaint() const override { return SkeletalMeshComponent.IsValid(); }
 	/** End IMeshPaintGeometryAdapter Overrides */
 		
 	/** Start FBaseMeshPaintGeometryAdapter Overrides */

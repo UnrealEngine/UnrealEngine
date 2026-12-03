@@ -62,8 +62,8 @@ namespace UE::MeshPaintingGpu
 		 */
 		virtual void SetBrushAlpha(UTexture2D* InTexture, TConstArrayView<FMeshPaintTargetKey> InTargets) override;
 
-		/** The component as the GPU paints it, or null when the backend hands it to its inner CPU backend. */
-		static UStaticMeshComponent* GetGpuPaintedComponent(UMeshComponent* InComponent);
+		/** True when the GPU paints the component, false when the backend hands it to its inner CPU backend. */
+		bool IsGpuPainted(UMeshComponent* InComponent);
 		virtual void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush) override;
 		virtual bool Fill(FMeshPaintBrush const& InBrush) override;
 		virtual void UpdatePreview() override;

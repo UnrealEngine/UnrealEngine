@@ -97,7 +97,7 @@ namespace UE::MeshPaintingCore::Private
 		FMeshPaintTextureSections Sections;
 		if (bTextureAsset)
 		{
-			Sections = FindSectionsSamplingTexture(Component, Texture);
+			Sections = FindSectionsSamplingTexture(Component, Texture, Adapter.Get());
 			if (Sections.SectionIndices.IsEmpty())
 			{
 				// Expected for a selected component that doesn't use the texture, so not a warning.

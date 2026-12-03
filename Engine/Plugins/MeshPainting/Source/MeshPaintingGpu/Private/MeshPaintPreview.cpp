@@ -127,7 +127,8 @@ namespace UE::MeshPaintingGpu
 					// maps of every instance that samples the texture, seconds on a world channel mask that hundreds of them sample.
 					FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default | FMaterialUpdateContext::EOptions::SkipRecacheStaticPermutations);
 					// A texture asset is never the mesh paint texture of a component, so the materials are all there is to override.
-					constexpr UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter Filter = UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter::SkipInstancesHoldingSourceTexture;
+					// Instances with their own static permutation get a transient-only override, so no material needs skipping.
+					constexpr UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter Filter = UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter::All;
 					Override->ApplyOrRemoveTextureOverride(*World, Texture, InPreviewTexture, MaterialUpdateContext, Filter);
 				}
 				AppliedTexture = InPreviewTexture;

@@ -48,8 +48,9 @@ struct FMeshPaintRecentTexture
 {
 	GENERATED_BODY()
 
+	/** The asset the component shows: its static mesh (spline meshes too), skeletal mesh or rest collection. */
 	UPROPERTY()
-	TWeakObjectPtr<UStaticMesh> Mesh;
+	TWeakObjectPtr<UObject> Mesh;
 
 	UPROPERTY()
 	TWeakObjectPtr<UTexture2D> Texture;

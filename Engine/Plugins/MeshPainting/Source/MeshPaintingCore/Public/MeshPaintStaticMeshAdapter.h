@@ -28,7 +28,7 @@ public:
 	UE_API virtual bool Initialize() override;
 	virtual void OnAdded() override {}
 	virtual void OnRemoved() override {}
-	virtual bool IsValid() const override { return StaticMeshComponent.IsValid() && ReferencedStaticMesh && StaticMeshComponent->GetStaticMesh() == ReferencedStaticMesh; }
+	UE_API virtual bool IsValid() const override;
 	virtual bool SupportsTexturePaint() const override { return true; }
 	virtual bool SupportsTextureColorPaint() const override { return StaticMeshComponent.IsValid() && StaticMeshComponent->CanMeshPaintTextureColors(); }
 	UE_API virtual int32 GetNumUVChannels() const override;
@@ -41,6 +41,10 @@ public:
 	UE_API virtual void GetVertexColor(int32 VertexIndex, FColor& OutColor, bool bInstance = true) const override;
 	UE_API virtual void SetVertexColor(int32 VertexIndex, FColor Color, bool bInstance = true) override;
 	UE_API virtual FMatrix GetComponentToWorldMatrix() const override;
+	UE_API virtual UObject* GetSourceAsset() const override;
+	virtual bool IsGeometryPerComponent() const override { return false; }
+	UE_API virtual bool UsesSubstituteGeometry() const override;
+	UE_API virtual bool SupportsGpuTexturePaint() const override;
 	UE_API virtual void PreEdit() override;
 	UE_API virtual void PostEdit() override;
 	virtual bool SupportsVertexColorUpdate() const override { return true; }

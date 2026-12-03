@@ -216,16 +216,23 @@ void UMeshTextureStrokeToolBase::OnDabsApplied(TConstArrayView<FMeshPaintTraceHi
 		return;
 	}
 
+	UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+	if (MeshPaintingSubsystem == nullptr)
+	{
+		return;
+	}
+
 	// Decided from what the cursor hit. Asking the stroke what it painted would read the texture back from the GPU.
 	for (FMeshPaintTraceHit const& Hit : InHits)
 	{
 		UMeshComponent const* HitComponent = Hit.bHit ? Hit.Component.Get() : nullptr;
-		// These are painted on the CPU, which has no preview.
-		if (HitComponent != nullptr && (HitComponent->IsA<USplineMeshComponent>() || HitComponent->IsA<UInstancedStaticMeshComponent>()))
+		const TSharedPtr<IMeshPaintComponentAdapter> Adapter = (HitComponent != nullptr) ? MeshPaintingSubsystem->GetAdapterForComponent(HitComponent) : nullptr;
+		// What the GPU can't paint, such as instanced meshes, is painted on the CPU, which has no preview.
+		if (Adapter.IsValid() && !Adapter->SupportsGpuTexturePaint())
 		{
 			bNotifiedPaintWithoutPreview = true;
 			GetToolManager()->DisplayMessage(
-				LOCTEXT("PaintWithoutPreview", "Paint on spline meshes and instanced meshes appears when the stroke ends."),
+				LOCTEXT("PaintWithoutPreview", "Paint on instanced meshes appears when the stroke ends."),
 				EToolMessageLevel::UserNotification);
 			return;
 		}

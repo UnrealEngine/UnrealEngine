@@ -677,6 +677,12 @@ void UMeshPaintMode::ActorPropChangeNotify()
 {
 	// Setting change on selected components can change whether they are valid for painting.
 	bRecacheValidForPaint = true;
+	// It can also change their paint geometry, a spline mesh's shape or a geometry collection's visible pieces, so the tools
+	// build their adapters again. Refresh removes the old adapters first, they put back what they changed on the components.
+	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	{
+		MeshPaintingSubsystem->Refresh();
+	}
 }
 
 void UMeshPaintMode::UpdateSelectedMeshes()
@@ -875,29 +881,34 @@ void UMeshPaintMode::ImportVertexColorsFromFile()
 	bRecacheDataSizes = true;
 }
 
+namespace UE::MeshPaintEditorMode::Private
+{
+	/** The assets the selected components show, which hold the vertex colors painted on them. */
+	static TArray<UObject*> GetSourceAssets(TConstArrayView<UMeshComponent*> InComponents)
+	{
+		TArray<UObject*> SourceAssets;
+		UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+		if (MeshPaintingSubsystem == nullptr)
+		{
+			return SourceAssets;
+		}
+		for (UMeshComponent* Component : InComponents)
+		{
+			const TSharedPtr<IMeshPaintComponentAdapter> Adapter = MeshPaintingSubsystem->GetAdapterForComponent(Component);
+			UObject* SourceAsset = Adapter.IsValid() ? Adapter->GetSourceAsset() : nullptr;
+			if (SourceAsset != nullptr)
+			{
+				SourceAssets.AddUnique(SourceAsset);
+			}
+		}
+		return SourceAssets;
+	}
+}
+
 void UMeshPaintMode::SaveVertexColorsToAssets()
 {
-	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
-	const TArray<USkeletalMeshComponent*> SkeletalMeshComponents = GetSelectedComponents<USkeletalMeshComponent>();
-
 	/** Try and save outstanding dirty packages for currently selected mesh components */
-	TArray<UObject*> ObjectsToSave;
-	for (UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
-	{
-		if (StaticMeshComponent && StaticMeshComponent->GetStaticMesh())
-		{
-			ObjectsToSave.Add(StaticMeshComponent->GetStaticMesh());
-		}
-	}
-
-	for (USkeletalMeshComponent* SkeletalMeshComponent : SkeletalMeshComponents)
-	{
-		if (SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset())
-		{
-			ObjectsToSave.Add(SkeletalMeshComponent->GetSkeletalMeshAsset());
-		}
-	}
-
+	const TArray<UObject*> ObjectsToSave = UE::MeshPaintEditorMode::Private::GetSourceAssets(GetSelectedComponents<UMeshComponent>());
 	if (ObjectsToSave.Num() > 0)
 	{
 		UPackageTools::SavePackagesForObjects(ObjectsToSave);
@@ -907,30 +918,14 @@ void UMeshPaintMode::SaveVertexColorsToAssets()
 bool UMeshPaintMode::CanSaveVertexColorsToAssets() const
 {
 	// Check whether or not any of our selected mesh components contain mesh objects which require saving
-	TArray<UMeshComponent*> Components = GetSelectedComponents<UMeshComponent>();
-
-	bool bValid = false;
-
-	for (UMeshComponent* Component : Components)
+	for (UObject const* SourceAsset : UE::MeshPaintEditorMode::Private::GetSourceAssets(GetSelectedComponents<UMeshComponent>()))
 	{
-		UObject* Object = nullptr;
-		if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
+		if (SourceAsset->GetOutermost()->IsDirty())
 		{
-			Object = StaticMeshComponent->GetStaticMesh();
-		}
-		else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component))
-		{
-			Object = SkeletalMeshComponent->GetSkeletalMeshAsset();
-		}
-
-		if (Object != nullptr && Object->GetOutermost()->IsDirty())
-		{
-			bValid = true;
-			break;
+			return true;
 		}
 	}
-
-	return bValid;
+	return false;
 }
 
 bool UMeshPaintMode::CanRemoveInstanceVertexColors() const

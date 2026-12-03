@@ -20,26 +20,27 @@ bool FMeshPaintSplineMeshComponentAdapter::InitializeVertexData()
 	check(SplineMeshComponent);
 
 	bool bValid = false;
-	if (LODModel)
+	// The full detail geometry, as the static adapter reads, so the triangles match the sections and the full detail atlas.
+	if (GeometryLODModel)
 	{
 		// Retrieve vertex and index data 
-		const int32 NumVertices = LODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
+		const int32 NumVertices = GeometryLODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
 		MeshVertices.Reset();
 		MeshVertices.AddDefaulted(NumVertices);
 		
 		// Apply spline vertex deformation to each vertex
 		for (int32 Index = 0; Index < NumVertices; Index++)
 		{
-			FVector Position = (FVector)LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(Index);
+			FVector Position = (FVector)GeometryLODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(Index);
 			const FTransform SliceTransform = SplineMeshComponent->CalcSliceTransform(USplineMeshComponent::GetAxisValueRef(Position, SplineMeshComponent->ForwardAxis));
 			USplineMeshComponent::GetAxisValueRef(Position, SplineMeshComponent->ForwardAxis) = 0;
 			MeshVertices[Index] = SliceTransform.TransformPosition(Position);
 		}
 
-		const int32 NumIndices = LODModel->IndexBuffer.GetNumIndices();
+		const int32 NumIndices = GeometryLODModel->IndexBuffer.GetNumIndices();
 		MeshIndices.Reset();
 		MeshIndices.AddDefaulted(NumIndices);
-		const FIndexArrayView ArrayView = LODModel->IndexBuffer.GetArrayView();
+		const FIndexArrayView ArrayView = GeometryLODModel->IndexBuffer.GetArrayView();
 		for (int32 Index = 0; Index < NumIndices; Index++)
 		{
 			MeshIndices[Index] = ArrayView[Index];
