@@ -11,11 +11,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogEditorScripting, Log, All);
 namespace EditorScriptingUtils
 {
 	/*
-	 * Check if the editor is in a valid state to run a command.
-	 */
-	bool IsInEditorAndNotPlaying();
-
-	/*
 	 * Have any flag that are not supported for Editor Utilities (PIE, Map, MapData).
 	 */
 	bool IsPackageFlagsSupportedForAssetLibrary(uint32 PackageFlags);

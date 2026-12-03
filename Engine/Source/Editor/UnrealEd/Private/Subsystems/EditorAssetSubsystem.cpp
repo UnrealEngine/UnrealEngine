@@ -10,6 +10,7 @@
 #include "EditorScriptingHelpers.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
@@ -38,6 +39,23 @@ static FAutoConsoleVariableRef CVarAllowSavingAssetsDuringPIE(
 
 namespace UE::EditorAssetUtils
 {
+static bool EnsureSavingAllowed()
+{
+	if (!EditorScriptingHelpers::CheckIfInEditor())
+	{
+		return false;
+	}
+	if (UE::Editor::Private::AllowSavingAssetsDuringPIE == 0 && !EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Saving assets is not supported in play mode. Stop the play session and try again, or set the console variable Editor.AllowSavingAssetsDuringPIE to 1."));
+		return false;
+	}
+	return true;
+}
+}
+
+namespace UE::EditorAssetUtils
+{
 	struct ErrorTag{};
 }
 
@@ -48,6 +66,11 @@ namespace UE::EditorAssetUtils
 {
 static bool EnsureAssetsLoaded()
 {
+	if (!EditorScriptingHelpers::CheckIfInEditor())
+	{
+		return false;
+	}
+
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (IAssetRegistry& AssetRegistry = AssetRegistryModule.Get(); AssetRegistry.IsLoadingAssets())
 	{
@@ -432,7 +455,7 @@ UObject* UEditorAssetSubsystem::LoadAsset(const FString& AssetPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return nullptr;
 	}
@@ -450,7 +473,7 @@ UClass* UEditorAssetSubsystem::LoadBlueprintClass(const FString& AssetPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return nullptr;
 	}
@@ -484,7 +507,7 @@ FString UEditorAssetSubsystem::GetPathNameForLoadedAsset(UObject* LoadedAsset)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return FString();
 	}
@@ -500,7 +523,7 @@ FAssetData UEditorAssetSubsystem::FindAssetData(const FString& AssetPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 	
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return FAssetData();
 	}
@@ -518,7 +541,7 @@ bool UEditorAssetSubsystem::DoesAssetExist(const FString& AssetPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -556,7 +579,7 @@ bool UEditorAssetSubsystem::DoAssetsExist(const TArray<FString>& AssetPaths)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -598,7 +621,7 @@ TArray<FString> UEditorAssetSubsystem::FindPackageReferencersForAsset(const FStr
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TArray<FString> Result;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return Result;
 	}
@@ -702,7 +725,7 @@ bool UEditorAssetSubsystem::ConsolidateAssets(UObject* AssetToConsolidateTo, con
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -765,7 +788,7 @@ TArray<FString> UEditorAssetSubsystem::FixupRedirectors(const TArray<FString>& R
 	// referencers, which must not happen outside the editor or during PIE. Echo the inputs back as
 	// unfixed rather than returning empty: nothing was fixed up, and an empty result would be
 	// indistinguishable from success and let a caller delete still-referenced redirectors.
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return RedirectorPaths;
 	}
@@ -835,7 +858,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAsset(UObject* AssetToDelete)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -856,7 +879,7 @@ bool UEditorAssetSubsystem::DeleteLoadedAssets(const TArray<UObject*>& AssetsToD
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -879,7 +902,7 @@ bool UEditorAssetSubsystem::DeleteAsset(const FString& AssetPathToDelete)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -901,7 +924,7 @@ bool UEditorAssetSubsystem::DeleteDirectory(const FString& DirectoryPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -973,7 +996,7 @@ namespace UE::EditorAssetUtils
 	UObject* DuplicateAsset(UObject* SourceObject, const FString& DestinationAssetPath)
 	{
 		check(SourceObject);
-		if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+		if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 		{
 			return nullptr;
 		}
@@ -1052,7 +1075,7 @@ bool UEditorAssetSubsystem::DuplicateDirectory(const FString& SourceDirectoryPat
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1108,7 +1131,7 @@ namespace UE::EditorAssetUtils
 	bool RenameLoadedAsset(UObject* SourceObject, const FString& DestinationAssetPath)
 	{
 		check(SourceObject);
-		if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+		if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 		{
 			return false;
 		}
@@ -1184,7 +1207,7 @@ bool UEditorAssetSubsystem::RenameDirectory(const FString& SourceDirectoryPath, 
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1298,7 +1321,7 @@ bool UEditorAssetSubsystem::CheckoutLoadedAsset(UObject* AssetToCheckout)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1319,7 +1342,7 @@ bool UEditorAssetSubsystem::CheckoutLoadedAssets(const TArray<UObject*>& AssetsT
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1343,7 +1366,7 @@ bool UEditorAssetSubsystem::CheckoutAsset(const FString& AssetsToCheckout)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1366,11 +1389,11 @@ bool UEditorAssetSubsystem::CheckoutDirectory(const FString& DirectoryPath, bool
 	using UE::EditorAssetUtils::EPackageEnumerationFilter;
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (!EditorScriptingHelpers::CheckIfInEditor())
 	{
 		return false;
 	}
-	
+
 	TArray<UPackage*> Packages;
 	if (TError<FString> Result = UE::EditorAssetUtils::EnumeratePackagesInDirectory(DirectoryPath, EPackageEnumerationFilter::NoFilter, bRecursive, Packages); Result.HasError())
 	{
@@ -1387,7 +1410,7 @@ bool UEditorAssetSubsystem::SaveLoadedAsset(UObject* AssetToSave, bool bOnlyIfIs
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if ((UE::Editor::Private::AllowSavingAssetsDuringPIE == 0 && !EditorScriptingHelpers::CheckIfInEditorAndPIE()) || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureSavingAllowed() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1409,7 +1432,7 @@ bool UEditorAssetSubsystem::SaveLoadedAssets(const TArray<UObject*>& AssetsToSav
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if ((UE::Editor::Private::AllowSavingAssetsDuringPIE == 0 && !EditorScriptingHelpers::CheckIfInEditorAndPIE()) || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureSavingAllowed() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1437,7 +1460,7 @@ bool UEditorAssetSubsystem::SaveAsset(const FString& AssetsToSave, bool bOnlyIfI
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if ((UE::Editor::Private::AllowSavingAssetsDuringPIE == 0 && !EditorScriptingHelpers::CheckIfInEditorAndPIE()) || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureSavingAllowed() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1476,7 +1499,7 @@ bool UEditorAssetSubsystem::SaveDirectory(const FString& DirectoryPath, bool bOn
 	using UE::EditorAssetUtils::EPackageEnumerationFilter;
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if ((UE::Editor::Private::AllowSavingAssetsDuringPIE == 0 && !EditorScriptingHelpers::CheckIfInEditorAndPIE()) || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureSavingAllowed() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1499,7 +1522,7 @@ bool UEditorAssetSubsystem::DoesDirectoryExist(const FString& DirectoryPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1540,7 +1563,7 @@ bool UEditorAssetSubsystem::DoesDirectoryContainAssets(const FString& DirectoryP
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1568,7 +1591,7 @@ bool UEditorAssetSubsystem::MakeDirectory(const FString& DirectoryPath)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return false;
 	}
@@ -1611,7 +1634,7 @@ TArray<FString> UEditorAssetSubsystem::ListAssets(const FString& DirectoryPath, 
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TArray<FString> AssetPaths;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return AssetPaths;
 	}
@@ -1664,7 +1687,7 @@ TArray<FString> UEditorAssetSubsystem::ListAssetsByTagValue(FName TagName, const
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TArray<FString> Result;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return Result;
 	}
@@ -1700,7 +1723,7 @@ TMap<FName, FString> UEditorAssetSubsystem::GetTagValues(const FString& AssetPat
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TMap<FName, FString> Result;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return Result;
 	}
@@ -1724,11 +1747,10 @@ TMap<FName, FString> UEditorAssetSubsystem::GetMetadataTagValues(UObject* Object
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TMap<FName, FString> Result;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (!EditorScriptingHelpers::CheckIfInEditor())
 	{
 		return Result;
 	}
-
 #if WITH_EDITORONLY_DATA
 	if (Object)
 	{
@@ -1750,7 +1772,7 @@ FString UEditorAssetSubsystem::GetMetadataTag(UObject* Object, FName Tag)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (!EditorScriptingHelpers::CheckIfInEditor())
 	{
 		return FString();
 	}
@@ -1771,7 +1793,7 @@ void UEditorAssetSubsystem::SetMetadataTag(UObject* Object, FName Tag, const FSt
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (!EditorScriptingHelpers::CheckIfInEditor())
 	{
 		return;
 	}
@@ -1791,7 +1813,7 @@ void UEditorAssetSubsystem::RemoveMetadataTag(UObject* Object, FName Tag)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (!EditorScriptingHelpers::CheckIfInEditor())
 	{
 		return;
 	}
@@ -1839,7 +1861,7 @@ TArray<FAssetData> UEditorAssetSubsystem::GetAllAssetsByMetaDataTags(
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	TArray<FAssetData> Result;
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	if (!UE::EditorAssetUtils::EnsureAssetsLoaded())
 	{
 		return Result;
 	}
@@ -1889,3 +1911,4 @@ bool UEditorAssetSubsystem::SortByMetaData(
 		return false;
 	}
 }
+

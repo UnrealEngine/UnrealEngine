@@ -2,6 +2,7 @@
 
 #include "EditorAssetLibrary.h"
 
+#include "EditorScriptingHelpers.h"
 #include "EditorScriptingUtils.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -581,7 +582,7 @@ void UEditorAssetLibrary::SyncBrowserToObjects(const TArray<FString>& AssetPaths
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingUtils::IsInEditorAndNotPlaying() || !InternalEditorLevelLibrary::IsAssetRegistryModuleLoading())
+	if (!EditorScriptingHelpers::CheckIfInEditor() || !InternalEditorLevelLibrary::IsAssetRegistryModuleLoading())
 	{
 		return;
 	}

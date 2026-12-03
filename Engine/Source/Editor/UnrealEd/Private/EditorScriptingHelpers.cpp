@@ -142,7 +142,7 @@ namespace EditorScriptingHelpersInternal
 	}
 }
 
-bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
+bool EditorScriptingHelpers::CheckIfInEditor()
 {
 	if (!IsInGameThread())
 	{
@@ -154,9 +154,18 @@ bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
 		UE_LOGF(LogUtils, Error, "You are not in the Editor.");
 		return false;
 	}
+	return true;
+}
+
+bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
+{
+	if (!CheckIfInEditor())
+	{
+		return false;
+	}
 	if ((GEditor && GEditor->PlayWorld) || GIsPlayInEditorWorld)
 	{
-		UE_LOGF(LogUtils, Error, "The Editor is currently in a play mode.");
+		UE_LOGF(LogUtils, Error, "This operation is not supported in play mode. Stop the play session and try again.");
 		return false;
 	}
 	return true;

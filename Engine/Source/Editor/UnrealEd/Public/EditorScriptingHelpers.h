@@ -7,7 +7,12 @@
 namespace EditorScriptingHelpers
 {
 	/*
-	 * Check if the editor is in a valid state to run a command.
+	 * Check that we are on the game thread in the editor. Play mode is allowed.
+	 */
+	bool UNREALED_API CheckIfInEditor();
+
+	/*
+	 * Check if the editor is in a valid state to run a command: CheckIfInEditor, and not in play mode.
 	 */
 	bool UNREALED_API CheckIfInEditorAndPIE();
 
