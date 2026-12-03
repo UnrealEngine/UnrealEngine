@@ -41,16 +41,16 @@ void UAnimGraphNode_BlendSpaceBase::CustomizePinData(UEdGraphPin* Pin, FName Sou
 	{
 		if (SourcePropertyName == TEXT("X"))
 		{
-			Pin->PinFriendlyName = FText::FromString(BlendSpace->GetBlendParameter(0).DisplayName);
+			Pin->PinFriendlyName = FText::AsCultureInvariant(BlendSpace->GetBlendParameter(0).DisplayName);
 		}
 		else if (SourcePropertyName == TEXT("Y"))
 		{
-			Pin->PinFriendlyName = FText::FromString(BlendSpace->GetBlendParameter(1).DisplayName);
+			Pin->PinFriendlyName = FText::AsCultureInvariant(BlendSpace->GetBlendParameter(1).DisplayName);
 			Pin->bHidden = BlendSpace->IsA<UBlendSpace1D>() ? 1 : 0;
 		}
 		else if (SourcePropertyName == TEXT("Z"))
 		{
-			Pin->PinFriendlyName = FText::FromString(BlendSpace->GetBlendParameter(2).DisplayName);
+			Pin->PinFriendlyName = FText::AsCultureInvariant(BlendSpace->GetBlendParameter(2).DisplayName);
 		}
 	}
 }

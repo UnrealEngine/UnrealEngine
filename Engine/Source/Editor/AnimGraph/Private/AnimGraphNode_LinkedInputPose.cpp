@@ -306,7 +306,7 @@ void UAnimGraphNode_LinkedInputPose::CreateUserDefinedPins()
 	for(FAnimBlueprintFunctionPinInfo& PinInfo : Inputs)
 	{
 		UEdGraphPin* NewPin = CreatePin(EEdGraphPinDirection::EGPD_Output, PinInfo.Type, PinInfo.Name);
-		NewPin->PinFriendlyName = FText::FromName(PinInfo.Name);
+		NewPin->PinFriendlyName = FText::AsCultureInvariant(PinInfo.Name.ToString());
 	}
 }
 

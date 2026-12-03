@@ -106,7 +106,7 @@ void UK2Node_SetForEach::AllocateDefaultPins()
 	ForEachPin->PinFriendlyName = LOCTEXT("ForEachPin_FriendlyName", "Loop Body");
 
 	UEdGraphPin* ValuePin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Wildcard, ValuePinName);
-	ValuePin->PinFriendlyName = FText::FromString(ValueName);
+	ValuePin->PinFriendlyName = FText::AsCultureInvariant(ValueName);
 
 	UEdGraphPin* CompletedPin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, CompletedPinName);
 	CompletedPin->PinFriendlyName = LOCTEXT("CompletedPin_FriendlyName", "Completed");
@@ -324,7 +324,7 @@ void UK2Node_SetForEach::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UK2Node_SetForEach, ValueName))
 	{
-		GetValuePin()->PinFriendlyName = FText::FromString(ValueName);
+		GetValuePin()->PinFriendlyName = FText::AsCultureInvariant(ValueName);
 		bRefresh = true;
 	}
 

@@ -74,7 +74,7 @@ FText UK2Node_DoOnceMultiInput::GetNameForPin(int32 PinIndex, bool In)
 	Name.AppendChar(TCHAR('A') + static_cast<TCHAR>(PinIndex));
 	
 	FFormatNamedArguments Args;
-	Args.Add(TEXT("Identifier"), FText::FromString(Name));
+	Args.Add(TEXT("Identifier"), FText::AsCultureInvariant(Name));
 	Args.Add(TEXT("Direction"), In ? LOCTEXT("DoOnceMultiIn", "In") : LOCTEXT("DoOnceMultiOut", "Out"));
 
 	return FText::Format(LOCTEXT("DoOnceMultiInputPinName", "{Identifier} {Direction}"), Args);

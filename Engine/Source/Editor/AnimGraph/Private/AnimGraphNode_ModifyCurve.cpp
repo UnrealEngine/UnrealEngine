@@ -177,7 +177,7 @@ void UAnimGraphNode_ModifyCurve::CustomizePinData(UEdGraphPin* Pin, FName Source
 	{
 		if (Node.CurveNames.IsValidIndex(ArrayIndex))
 		{
-			Pin->PinFriendlyName = FText::FromName(Node.CurveNames[ArrayIndex]);
+			Pin->PinFriendlyName = FText::AsCultureInvariant(Node.CurveNames[ArrayIndex].ToString());
 		}
 	}
 }

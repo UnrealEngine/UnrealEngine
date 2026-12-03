@@ -1219,7 +1219,7 @@ bool UK2Node_CallFunction::CreatePinsForFunctionCall(const UFunction* Function)
 			}
 			else if (Function->GetReturnProperty() == Param && Function->HasMetaData(FBlueprintMetadata::MD_ReturnDisplayName))
 			{
-				Pin->PinFriendlyName = Function->GetMetaDataText(FBlueprintMetadata::MD_ReturnDisplayName);
+				Pin->PinFriendlyName = FText::AsCultureInvariant(Function->GetMetaData(FBlueprintMetadata::MD_ReturnDisplayName));
 			}
 
 			//Flag pin as read only for const reference property

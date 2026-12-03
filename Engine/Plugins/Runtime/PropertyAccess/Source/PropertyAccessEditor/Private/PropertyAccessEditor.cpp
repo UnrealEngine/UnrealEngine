@@ -941,7 +941,7 @@ namespace PropertyAccess
 			}
 		}
 
-		return FText::FromString(StringBuilder.ToString());
+		return FText::AsCultureInvariant(StringBuilder.ToString());
 	}
 }
 

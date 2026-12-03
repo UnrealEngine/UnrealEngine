@@ -262,7 +262,7 @@ void UAnimGraphNode_LinkedAnimGraphBase::CreateOutputPins()
 				if(UAnimationGraphSchema::IsPosePin(InPinType))
 				{
 					UEdGraphPin* NewPin = CreatePin(EEdGraphPinDirection::EGPD_Input, UAnimationGraphSchema::MakeLocalSpacePosePin(), InName);
-					NewPin->PinFriendlyName = FText::FromName(InName);
+					NewPin->PinFriendlyName = FText::AsCultureInvariant(InName.ToString());
 					CustomizePinData(NewPin, InName, INDEX_NONE);
 				}
 			});

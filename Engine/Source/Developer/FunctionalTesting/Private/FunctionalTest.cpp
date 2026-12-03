@@ -288,12 +288,12 @@ void AFunctionalTest::OnConstruction(const FTransform& Transform)
 		if ( bIsEnabled )
 		{
 			TestName->SetTextRenderColor(FColor(45, 255, 0));
-			TestName->SetText(FText::FromString(GetActorLabel()));
+			TestName->SetText(FText::AsCultureInvariant(GetActorLabel()));
 		}
 		else
 		{
 			TestName->SetTextRenderColor(FColor(55, 55, 55));
-			TestName->SetText(FText::FromString(GetActorLabel() + TEXT("\n") + TEXT("# Disabled #")));
+			TestName->SetText(FText::AsCultureInvariant(GetActorLabel() + TEXT("\n") + TEXT("# Disabled #")));
 		}
 
 		//TestName->SetTextMaterial();

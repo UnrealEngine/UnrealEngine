@@ -111,7 +111,7 @@ void UK2Node_BaseAsyncTask::AllocateDefaultPins()
 		bHideThen |= TestStruct->HasMetaData(TEXT("HideThen"));
 		if (ExposeProxyDisplayName.IsEmpty())
 		{
-			ExposeProxyDisplayName = TestStruct->GetMetaDataText(TEXT("ExposedAsyncProxy"));
+			ExposeProxyDisplayName = FText::AsCultureInvariant(TestStruct->GetMetaData(TEXT("ExposedAsyncProxy")));
 		}
 	}
 
@@ -205,7 +205,7 @@ void UK2Node_BaseAsyncTask::AllocateDefaultPins()
 				const FString& PinDisplayName = Param->GetMetaData(FBlueprintMetadata::MD_DisplayName);
 				if (!PinDisplayName.IsEmpty())
 				{
-					Pin->PinFriendlyName = FText::FromString(PinDisplayName);
+					Pin->PinFriendlyName = FText::AsCultureInvariant(PinDisplayName);
 				}
 				
 				//Flag pin as read only for const reference property
