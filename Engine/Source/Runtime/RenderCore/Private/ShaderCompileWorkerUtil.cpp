@@ -212,7 +212,9 @@ static void AddModuleSourceHashes(TMap<FName, uint64>& VersionMap)
 	};
 
 #if UE_SHADER_COMPILE_WORKER_UTIL_READS_TARGET_RECEIPT
-	for (const FString& BaseDir : { FPaths::ProjectDir(), FPaths::EngineDir() })
+	// The receipt beside the executable comes first: -BaseDir can point the project and engine directories at another build
+	const FString ExecutableBaseDir = FPaths::Combine(FPaths::GetPath(FPlatformProcess::ExecutablePath()), TEXT("../.."));
+	for (const FString& BaseDir : { ExecutableBaseDir, FPaths::ProjectDir(), FPaths::EngineDir() })
 	{
 		FTargetReceipt Receipt;
 		if (Receipt.Read(FTargetReceipt::GetDefaultPath(*BaseDir, FPlatformMisc::GetUBTTargetName(), FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), FPlatformProcess::GetArchitectureSuffix())))
