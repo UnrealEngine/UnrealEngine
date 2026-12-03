@@ -12,21 +12,6 @@
 #include "VulkanDescriptorSets.h"
 #include "VulkanBindlessDescriptorManager.h"
 
-static int32 GVulkanAllowUniformUpload = 1;
-static FAutoConsoleVariableRef CVarVulkanAllowUniformUpload(
-	TEXT("r.Vulkan.AllowUniformUpload"),
-	GVulkanAllowUniformUpload,
-	TEXT("Allow Uniform Buffer uploads outside of renderpasses\n")
-	TEXT(" 0: Disabled, buffers are always reallocated\n")
-	TEXT(" 1: Enabled, buffers are uploaded outside renderpasses"),
-	ECVF_Default
-);
-
-
-/*-----------------------------------------------------------------------------
-	Uniform buffer RHI object
------------------------------------------------------------------------------*/
-
 
 void FVulkanUniformBuffer::AllocateMemory(const void* InitialData)
 {

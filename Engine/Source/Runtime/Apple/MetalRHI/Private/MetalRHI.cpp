@@ -94,13 +94,6 @@ static TAutoConsoleVariable<bool> CVarEnableMetalPSOFileCacheWhenPrecachingActiv
 	TEXT("true: Allow both PSO file cache and precaching."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-static TAutoConsoleVariable<bool> CVarEnableMetalDeferredDeleteLatency(
-	TEXT("r.Metal.EnableMetalDeferredDeleteLatency"),
-	false,
-	TEXT("false: No added latency on deferred delete \n")
-	TEXT("true: Extra latency on deferred delete"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
 static TAutoConsoleVariable<int32> CVarMetalShaderBundles(
 	TEXT("r.Metal.ShaderBundles"),
 	0,

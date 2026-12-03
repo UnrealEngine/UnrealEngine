@@ -150,13 +150,6 @@ static FAutoConsoleVariableRef CVarGPUSkinNumTangentIntermediateBuffers(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarGPUSkinCacheDebug(
-	TEXT("r.SkinCache.Debug"),
-	1.0f,
-	TEXT("A scaling constant passed to the SkinCache shader, useful for debugging"),
-	ECVF_RenderThreadSafe
-);
-
 static int32 GStoreDuplicatedVerticesForRecomputeTangents = 0;
 static FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTangents(
 	TEXT("r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents"),

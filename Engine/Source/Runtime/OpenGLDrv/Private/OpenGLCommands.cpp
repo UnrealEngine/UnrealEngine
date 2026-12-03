@@ -71,13 +71,6 @@ namespace OpenGLConsoleVariables
 		ECVF_ReadOnly
 		);
 	
-	int32 bRebindTextureBuffers = 0;
-	static FAutoConsoleVariableRef CVarRebindTextureBuffers(
-		TEXT("OpenGL.RebindTextureBuffers"),
-		bRebindTextureBuffers,
-		TEXT("If true, rebind GL_TEXTURE_BUFFER's to their GL_TEXTURE name whenever the buffer is modified.")
-		);
-
 	int32 bUseBufferDiscard = 1;
 	static FAutoConsoleVariableRef CVarUseBufferDiscard(
 		TEXT("OpenGL.UseBufferDiscard"),

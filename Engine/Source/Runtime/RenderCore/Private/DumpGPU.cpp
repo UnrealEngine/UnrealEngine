@@ -143,11 +143,6 @@ static TAutoConsoleVariable<int32> GDumpGPUStream(
 	TEXT("to reduce resource size to minimise OOM and disk bandwidth bottleneck per frame."),
 	ECVF_Default);
 
-static TAutoConsoleVariable<int32> GDumpGPUDraws(
-	TEXT("r.DumpGPU.Draws"), 0,
-	TEXT("Whether to dump resource after each individual draw call (disabled by default)."),
-	ECVF_Default);
-
 static TAutoConsoleVariable<int32> GDumpGPUMask(
 	TEXT("r.DumpGPU.Mask"), 1,
 	TEXT("Whether to include GPU mask in the name of each Pass (has no effect unless system has multiple GPUs)."),

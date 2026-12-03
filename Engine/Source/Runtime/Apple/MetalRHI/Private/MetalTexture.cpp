@@ -29,14 +29,6 @@ static void OrderSameEncoderReadersAfterUpload(FMetalRHICommandContext& Context)
 	Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure, /*bResourceAlias=*/false);
 }
 
-int32 GMetalMaxOutstandingAsyncTexUploads = 100 * 1024 * 1024;
-FAutoConsoleVariableRef CVarMetalMaxOutstandingAsyncTexUploads(
-															   TEXT("rhi.Metal.MaxOutstandingAsyncTexUploads"),
-															   GMetalMaxOutstandingAsyncTexUploads,
-															   TEXT("The maximum number of outstanding asynchronous texture uploads allowed to be pending in Metal. After the limit is reached the next upload will wait for all outstanding operations to complete and purge the waiting free-lists in order to reduce peak memory consumption. Defaults to 0 (infinite), set to a value > 0 limit the number."),
-															   ECVF_ReadOnly|ECVF_RenderThreadSafe
-															   );
-
 int32 GMetalForceIOSTexturesShared = !WITH_IOS_SIMULATOR;
 FAutoConsoleVariableRef CVarMetalForceIOSTexturesShared(
 														TEXT("rhi.Metal.ForceIOSTexturesShared"),

@@ -1150,12 +1150,6 @@ void RHIDumpResourceMemoryToLog(int32 NumberOfResourcesToShow)
 /**
  * RHI configuration settings.
  */
-static TAutoConsoleVariable<int32> GCVarRHIRenderPass(
-	TEXT("r.RHIRenderPasses"),
-	0,
-	TEXT(""),
-	ECVF_Default);
-
 static TAutoConsoleVariable<int32> CVarGPUCrashOnOutOfMemory(
 	TEXT("r.GPUCrashOnOutOfMemory"),
 	0,

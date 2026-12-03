@@ -4799,12 +4799,6 @@ static TAutoConsoleVariable<int32> CVarDemotedLocalMemoryWarning(
 	TEXT("If set to 1, a warning will be displayed when local memory has been demoted to system memory."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarFeatureLevelPreview(
-	TEXT("r.FeatureLevelPreview"),
-	0,
-	TEXT("If 1 the quick settings menu will contain an option to enable feature level preview modes"),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarVerifyPeer(
 	TEXT("n.VerifyPeer"),
 	1,
@@ -4818,12 +4812,6 @@ static TAutoConsoleVariable<float> CVarEmitterSpawnRateScale(
 	1.0,
 	TEXT("A global scale upon the spawn rate of emitters. Emitters can choose to apply or ignore it via their bApplyGlobalSpawnRateScale property."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarCheckSRVTransitions(
-	TEXT("r.CheckSRVTransitions"),
-	0,
-	TEXT("Tests that render targets are properly transitioned to SRV when SRVs are set."),
-	ECVF_RenderThreadSafe);  
 
 static TAutoConsoleVariable<int32> CVarDisableThreadedRendering(
 	TEXT("r.AndroidDisableThreadedRendering"),

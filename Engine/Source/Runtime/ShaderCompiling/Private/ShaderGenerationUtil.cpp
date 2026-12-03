@@ -19,13 +19,6 @@
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderMaterial.h"
 
-static TAutoConsoleVariable<int32> CVarShaderUseGBufferRefactor(
-	TEXT("r.Shaders.UseGBufferRefactor"),
-	0,
-	TEXT("Whether to use the refactored GBuffer that autogenerates encode/decode functions. Will be removed before UE5 ships."),
-	ECVF_Default);
-
-
 
 #define SET_COMPILE_BOOL_FORCE(X) OutEnvironment.SetDefine(TEXT(#X),SrcDefines.X ? TEXT("1") : TEXT("0"))
 

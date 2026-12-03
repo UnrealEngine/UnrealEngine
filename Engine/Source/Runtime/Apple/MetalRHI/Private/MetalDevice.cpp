@@ -66,12 +66,6 @@ static FAutoConsoleVariableRef CVarMetalBufferScribble(
 	TEXT("rhi.Metal.BufferScribble"),
 	GMetalBufferScribble,
 	TEXT("Debug option: when enabled will scribble over the buffer contents with a single value when releasing buffer objects, or regions thereof. (Default: 0, Off)"));
-
-static int32 GMetalResourceDeferDeleteNumFrames = 0;
-static FAutoConsoleVariableRef CVarMetalResourceDeferDeleteNumFrames(
-	TEXT("rhi.Metal.ResourceDeferDeleteNumFrames"),
-	GMetalResourceDeferDeleteNumFrames,
-	TEXT("Debug option: set to the number of frames that must have passed before resource free-lists are processed and resources disposed of. (Default: 0, Off)"));
 #endif
 
 int32 GMetalResourcePurgeOnDelete = 1;
