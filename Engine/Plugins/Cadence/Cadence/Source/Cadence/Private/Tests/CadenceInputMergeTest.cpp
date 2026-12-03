@@ -6,6 +6,8 @@
 #include "InputAction.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
 #include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -24,6 +26,65 @@ namespace UE::Cadence::Private::InputMergeTest
 	static FCadenceInputEntry MakeStillFrame()
 	{
 		return FCadenceInputEntry();
+	}
+
+	/** cadence.Input.BooleanThreeLevels for one test, set at its current priority and put back after. */
+	struct FScopedBooleanThreeLevels
+	{
+		explicit FScopedBooleanThreeLevels(int32 Value)
+			: CVar(IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.Input.BooleanThreeLevels")))
+		{
+			if (CVar != nullptr)
+			{
+				Priority = static_cast<EConsoleVariableFlags>(CVar->GetFlags() & ECVF_SetByMask);
+				Saved = CVar->GetInt();
+				CVar->Set(Value, Priority);
+			}
+		}
+
+		~FScopedBooleanThreeLevels()
+		{
+			if (CVar != nullptr)
+			{
+				CVar->Set(Saved, Priority);
+			}
+		}
+
+		IConsoleVariable* CVar = nullptr;
+		EConsoleVariableFlags Priority = ECVF_SetByCode;
+		int32 Saved = 1;
+	};
+
+	/** A batch of one Boolean window holding Values, through Cadence's wire and back; empty if the round trip fails. */
+	static TArray<double> RoundTripBooleans(TConstArrayView<double> Values)
+	{
+		FCadenceNetInputBatch Sent;
+		FCadenceNetInputActionWindow& Window = Sent.Windows.AddDefaulted_GetRef();
+		Window.SubscriptionId = 1;
+		for (const double Raw : Values)
+		{
+			FCadenceNetInputEntry& Entry = Window.Entries.AddDefaulted_GetRef();
+			Entry.Frame = 100 + Window.Entries.Num();
+			Entry.ValueType = static_cast<uint8>(EInputActionValueType::Boolean);
+			Entry.TriggerEventMask = Raw == 0.0 ? 0 : static_cast<uint8>(ETriggerEvent::Triggered);
+			Entry.Value = FVector(Raw, 0.0, 0.0);
+		}
+		FBitWriter Writer(0, /*bAllowResize*/ true);
+		bool bSaved = false;
+		Sent.NetSerialize(Writer, nullptr, bSaved);
+		FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+		FCadenceNetInputBatch Received;
+		bool bLoaded = false;
+		Received.NetSerialize(Reader, nullptr, bLoaded);
+		TArray<double> Out;
+		if (bSaved && bLoaded && !Reader.IsError() && Received.Windows.Num() == 1 && Received.Windows[0].Entries.Num() == Values.Num())
+		{
+			for (const FCadenceNetInputEntry& Entry : Received.Windows[0].Entries)
+			{
+				Out.Add(Entry.Value.X);
+			}
+		}
+		return Out;
 	}
 }
 
@@ -189,6 +250,176 @@ bool FCadenceInputSanitizePerActionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and caps the triggered time at the processed time"), Triggered <= Processed);
 	FVector NotFinite(FMath::Sqrt(-1.0), 0.0, 0.0);
 	TestFalse(TEXT("and rejects a non-finite value"), UCadenceInputSubsystem::SanitizeClientInput(*Bounded, NotFinite, Mask, Processed, Triggered));
+	return true;
+}
+
+/**
+ * Why a Boolean needs three levels. An analog key held lightly on a Boolean action fires it every frame with its analog value:
+ * Enhanced Input counts it held, Verse reads it as on only above 0.5. What the server's Verse reads, after the server's bounds
+ * and Cadence's wire, must be what the owner's Verse read, and a held press must stay held for Cadence or it reads as a release.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceInputBooleanAgreesWithVerseTest, "Cadence.Input.BooleanAgreesWithVerse",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceInputBooleanAgreesWithVerseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::Private::InputMergeTest;
+	const FScopedBooleanThreeLevels ThreeLevels(1);
+
+	UInputAction* Button = NewObject<UInputAction>(GetTransientPackage(), TEXT("IA_CadenceTestLightPress"));
+	Button->ValueType = EInputActionValueType::Boolean;
+
+	auto ReadsOnInVerse = [](double X) { return X > 0.5; };
+	auto IsHeld = [](double X) { return FInputActionValue(EInputActionValueType::Boolean, FVector(X, 0.0, 0.0)).Get<bool>(); };
+
+	TArray<double> Values = { 0.00005, 0.001, 0.5, 0.50001, -0.5, -0.9, 1.0 };
+	for (int32 Step = 1; Step < 20; ++Step)
+	{
+		Values.Add(0.05 * Step);
+	}
+
+	FCadenceNetInputBatch Sent;
+	FCadenceNetInputActionWindow& Window = Sent.Windows.AddDefaulted_GetRef();
+	Window.SubscriptionId = 1;
+	TArray<double> Sanitized;
+	for (const double Raw : Values)
+	{
+		FVector Value(Raw, 0.0, 0.0);
+		uint8 Mask = static_cast<uint8>(ETriggerEvent::Triggered);
+		float Processed = 0.0f;
+		float Triggered = 0.0f;
+		UCadenceInputSubsystem::SanitizeClientInput(*Button, Value, Mask, Processed, Triggered);
+		Sanitized.Add(Value.X);
+
+		FCadenceNetInputEntry& Entry = Window.Entries.AddDefaulted_GetRef();
+		Entry.Frame = 100 + Window.Entries.Num();
+		Entry.ValueType = static_cast<uint8>(EInputActionValueType::Boolean);
+		Entry.TriggerEventMask = static_cast<uint8>(ETriggerEvent::Triggered);
+		Entry.Value = FVector(Raw, 0.0, 0.0);
+	}
+
+	FBitWriter Writer(0, /*bAllowResize*/ true);
+	bool bSaved = false;
+	Sent.NetSerialize(Writer, nullptr, bSaved);
+	FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+	FCadenceNetInputBatch Received;
+	bool bLoaded = false;
+	Received.NetSerialize(Reader, nullptr, bLoaded);
+	if (!TestTrue(TEXT("the presses round-trip through Cadence's wire"), bSaved && bLoaded && !Reader.IsError() && Received.Windows.Num() == 1 && Received.Windows[0].Entries.Num() == Values.Num()))
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Values.Num(); ++Index)
+	{
+		const double Raw = Values[Index];
+		const double Wire = Received.Windows[0].Entries[Index].Value.X;
+		const TCHAR* Owner = ReadsOnInVerse(Raw) ? TEXT("on") : TEXT("off");
+		TestEqual(FString::Printf(TEXT("held at %g, the owner's Verse reads it %s and so does the server's after the server's bounds (%g)"), Raw, Owner, Sanitized[Index]), ReadsOnInVerse(Sanitized[Index]), ReadsOnInVerse(Raw));
+		TestEqual(FString::Printf(TEXT("held at %g, the owner's Verse reads it %s and so does a receiver's after Cadence's wire (%g)"), Raw, Owner, Wire), ReadsOnInVerse(Wire), ReadsOnInVerse(Raw));
+		TestEqual(FString::Printf(TEXT("held at %g, the press stays held for Cadence after the server's bounds (%g) and the wire (%g)"), Raw, Sanitized[Index], Wire), IsHeld(Sanitized[Index]) && IsHeld(Wire), IsHeld(Raw));
+	}
+	return true;
+}
+
+/** A Boolean keeps three levels through the server's bounds and Cadence's wire: not held, held at half or below (off for Verse, which reads X > 0.5), held above half. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceInputBooleanLevelsTest, "Cadence.Input.BooleanLevels",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceInputBooleanLevelsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::Private::InputMergeTest;
+	const FScopedBooleanThreeLevels ThreeLevels(1);
+
+	UInputAction* Button = NewObject<UInputAction>(GetTransientPackage(), TEXT("IA_CadenceTestButton"));
+	Button->ValueType = EInputActionValueType::Boolean;
+
+	struct FCase
+	{
+		double Raw;
+		double Level;
+	};
+	const FCase Cases[] = { { 0.0, 0.0 }, { 0.00005, 0.0 }, { 0.3, 0.5 }, { 0.5, 0.5 }, { 0.5000001, 1.0 }, { 0.9, 1.0 }, { 1.0, 1.0 }, { -0.3, 0.5 }, { -0.9, 0.5 } };
+
+	FCadenceNetInputBatch Sent;
+	FCadenceNetInputActionWindow& Window = Sent.Windows.AddDefaulted_GetRef();
+	Window.SubscriptionId = 1;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cases); ++Index)
+	{
+		const FCase& Case = Cases[Index];
+		FVector Value(Case.Raw, 0.0, 0.0);
+		uint8 Mask = static_cast<uint8>(ETriggerEvent::Triggered);
+		float Processed = 0.0f;
+		float Triggered = 0.0f;
+		TestTrue(FString::Printf(TEXT("the server's bounds accept a Boolean at %g"), Case.Raw), UCadenceInputSubsystem::SanitizeClientInput(*Button, Value, Mask, Processed, Triggered));
+		TestEqual(FString::Printf(TEXT("and take it to level %g"), Case.Level), Value.X, Case.Level, 0.0);
+
+		FCadenceNetInputEntry& Entry = Window.Entries.AddDefaulted_GetRef();
+		Entry.Frame = 100 + Index;
+		Entry.ValueType = static_cast<uint8>(EInputActionValueType::Boolean);
+		Entry.TriggerEventMask = Case.Raw == 0.0 ? 0 : static_cast<uint8>(ETriggerEvent::Triggered);
+		Entry.Value = FVector(Case.Raw, 0.0, 0.0);
+	}
+
+	FBitWriter Writer(0, /*bAllowResize*/ true);
+	bool bSaved = false;
+	Sent.NetSerialize(Writer, nullptr, bSaved);
+	FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+	FCadenceNetInputBatch Received;
+	bool bLoaded = false;
+	Received.NetSerialize(Reader, nullptr, bLoaded);
+	if (!TestTrue(TEXT("a Boolean window round-trips through Cadence's wire"), bSaved && bLoaded && !Reader.IsError() && Received.Windows.Num() == 1 && Received.Windows[0].Entries.Num() == UE_ARRAY_COUNT(Cases)))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cases); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("Cadence's wire carries a Boolean at %g as level %g"), Cases[Index].Raw, Cases[Index].Level), Received.Windows[0].Entries[Index].Value.X, Cases[Index].Level, 0.0);
+	}
+	return true;
+}
+
+/** cadence.Input.BooleanThreeLevels 0 turns a held Boolean back into 1 on the server and after the wire, whatever the sender's level. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceInputBooleanThreeLevelsOffTest, "Cadence.Input.BooleanThreeLevelsOff",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceInputBooleanThreeLevelsOffTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::Private::InputMergeTest;
+
+	UInputAction* Button = NewObject<UInputAction>(GetTransientPackage(), TEXT("IA_CadenceTestTwoLevels"));
+	Button->ValueType = EInputActionValueType::Boolean;
+	const double Values[] = { 0.0, 0.3, -0.5, 0.9 };
+	const double TwoLevels[] = { 0.0, 1.0, 1.0, 1.0 };
+
+	const TArray<double> SentAtThreeLevels = [&Values]()
+	{
+		const FScopedBooleanThreeLevels ThreeLevels(1);
+		return RoundTripBooleans(Values);
+	}();
+
+	const FScopedBooleanThreeLevels TwoLevelsOnly(0);
+	if (!TestNotNull(TEXT("cadence.Input.BooleanThreeLevels exists"), TwoLevelsOnly.CVar))
+	{
+		return false;
+	}
+	const TArray<double> Received = RoundTripBooleans(Values);
+	const int32 NumValues = static_cast<int32>(UE_ARRAY_COUNT(Values));
+	if (!TestEqual(TEXT("the presses round-trip through Cadence's wire"), Received.Num(), NumValues) || !TestEqual(TEXT("and did so with three levels too"), SentAtThreeLevels.Num(), NumValues))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < NumValues; ++Index)
+	{
+		FVector Value(Values[Index], 0.0, 0.0);
+		uint8 Mask = static_cast<uint8>(ETriggerEvent::Triggered);
+		float Processed = 0.0f;
+		float Triggered = 0.0f;
+		UCadenceInputSubsystem::SanitizeClientInput(*Button, Value, Mask, Processed, Triggered);
+		TestEqual(FString::Printf(TEXT("with the switch off, the server's bounds take a Boolean at %g to %g"), Values[Index], TwoLevels[Index]), Value.X, TwoLevels[Index], 0.0);
+		TestEqual(FString::Printf(TEXT("with the switch off, Cadence's wire carries a Boolean at %g as %g"), Values[Index], TwoLevels[Index]), Received[Index], TwoLevels[Index], 0.0);
+	}
+	TestEqual(TEXT("with the switch on, a light press still arrives at half, so the switch is what changed it"), SentAtThreeLevels[1], 0.5, 0.0);
 	return true;
 }
 

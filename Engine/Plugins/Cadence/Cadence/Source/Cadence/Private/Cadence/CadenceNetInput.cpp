@@ -105,11 +105,17 @@ namespace UE::Cadence::NetInput
 		{
 		case EInputActionValueType::Boolean:
 		{
-			bool bPressed = Value.X != 0.0;
+			/** Held at or below half is a third state: held for Cadence, off for Verse, which reads X > 0.5. */
+			bool bPressed = !Value.IsNearlyZero();
 			SerializeBit(Ar, bPressed);
+			bool bOverHalf = Value.X > 0.5;
+			if (bPressed)
+			{
+				SerializeBit(Ar, bOverHalf);
+			}
 			if (Ar.IsLoading())
 			{
-				Value.X = bPressed ? 1.0 : 0.0;
+				Value.X = bPressed ? UCadenceInputSubsystem::GetBooleanLevel(FVector(bOverHalf ? 1.0 : 0.5, 0.0, 0.0)) : 0.0;
 			}
 			break;
 		}

@@ -264,6 +264,16 @@ namespace
 		return Taken;
 	}
 
+	// TODO: temporary until VerseInput's input_events reads a logic action as Enhanced Input does (any non-zero value is true). A Boolean then needs only two levels, and this switch and its 0.5 level go.
+	int32 GCadenceInputBooleanThreeLevels = 1;
+	FAutoConsoleVariableRef CVarCadenceInputBooleanThreeLevels(
+		TEXT("cadence.Input.BooleanThreeLevels"),
+		GCadenceInputBooleanThreeLevels,
+		TEXT("1: a Boolean action keeps three levels, 0 not held, 0.5 held at half or below and 1 held above half, so the server's input_events\n")
+		TEXT("reads a light press as the owner's did (Verse reads a logic action as true above 0.5). 0: any non-zero Boolean is 1, as before.\n")
+		TEXT("Set it the same on client and server: an owner at 1 under a server at 0 corrects every frame of a light press."),
+		ECVF_Default);
+
 	/** Level state equality with the per-value-type tolerance: edges and elapsed times are ignored. */
 	static bool IsSameInputLevel(const FCadenceInputEntry& A, const FCadenceInputEntry& B)
 	{
@@ -281,7 +291,7 @@ namespace
 
 		if (A.Value.GetValueType() == EInputActionValueType::Boolean)
 		{
-			return A.Value.IsNonZero() == B.Value.IsNonZero();
+			return UCadenceInputSubsystem::GetBooleanLevel(A.Value.Get<FVector>()) == UCadenceInputSubsystem::GetBooleanLevel(B.Value.Get<FVector>());
 		}
 		return A.Value.Get<FVector>().Equals(B.Value.Get<FVector>(), FMath::Max(GCadenceInputLevelTolerance, 0.0f));
 	}
@@ -628,6 +638,15 @@ void UCadenceInputSubsystem::IngestReplicatedServerInput(APlayerController* PC, 
 	}
 }
 
+double UCadenceInputSubsystem::GetBooleanLevel(const FVector& Value)
+{
+	if (Value.IsNearlyZero())
+	{
+		return 0.0;
+	}
+	return (GCadenceInputBooleanThreeLevels == 0 || Value.X > 0.5) ? 1.0 : 0.5;
+}
+
 bool UCadenceInputSubsystem::SanitizeClientInput(const UInputAction& Action, FVector& InOutValue, uint8& InOutTriggerEventMask, float& InOutElapsedProcessedTime, float& InOutElapsedTriggeredTime)
 {
 	FVector Value = InOutValue;
@@ -648,11 +667,11 @@ bool UCadenceInputSubsystem::SanitizeClientInput(const UInputAction& Action, FVe
 	InOutElapsedTriggeredTime = FMath::Min(InOutElapsedTriggeredTime, InOutElapsedProcessedTime);
 	InOutTriggerEventMask &= static_cast<uint8>(AllTriggerEvents);
 
-	/** The asset decides the type: a bool action must not receive analog values, and an unknown type would reach GetMagnitude's checkf. */
+	/** The asset decides the type: a bool action takes one of its three levels, not an analog value, and an unknown type would reach GetMagnitude's checkf. */
 	const EInputActionValueType ValueType = Action.ValueType;
 	if (ValueType == EInputActionValueType::Boolean)
 	{
-		Value = FVector(Value.IsNearlyZero() ? 0.0 : 1.0, 0.0, 0.0);
+		Value = FVector(GetBooleanLevel(Value), 0.0, 0.0);
 	}
 	else
 	{
@@ -3565,8 +3584,14 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		Event.ElapsedTriggeredTime = Accepted.ElapsedTime;
 		return Event;
 	};
-	/** The owner hears back only when the server changed what it sent: its prediction stands otherwise. */
-	auto Changed = [&Input, &Accepted]() { return !Accepted.InputValue.Equals(Input.InputValue, UE_KINDA_SMALL_NUMBER) || Accepted.ServerFrame != Input.ServerFrame || Accepted.TriggerEvent != Input.TriggerEvent; };
+	/** The owner hears back only when the server changed what it sent: its prediction stands otherwise. A Boolean is compared by level, since the owner keeps its analog value. */
+	auto Changed = [&Input, &Accepted, &InputAction]()
+	{
+		const bool bValueChanged = InputAction.ValueType == EInputActionValueType::Boolean
+			? GetBooleanLevel(Accepted.InputValue) != GetBooleanLevel(Input.InputValue)
+			: !Accepted.InputValue.Equals(Input.InputValue, UE_KINDA_SMALL_NUMBER);
+		return bValueChanged || Accepted.ServerFrame != Input.ServerFrame || Accepted.TriggerEvent != Input.TriggerEvent;
+	};
 	/** The arrival of an event the validation let through is a slack sample; one the server refuses says nothing about the buffer. */
 	auto NoteArrival = [this, SourcePlayerId, ServerFrame](bool bInTimeInAppliedStep)
 	{

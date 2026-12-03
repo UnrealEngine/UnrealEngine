@@ -287,6 +287,9 @@ public:
 	/** Server: the bounds every client entry passes before it is stored, Cadence and Verse flow alike: finite, elapsed within cadence.Input.MaxElapsedSeconds, the asset's value type, each axis within cadence.Input.ActionMaxMagnitude for the action else the global bounds; false rejects the entry. */
 	static CADENCE_API bool SanitizeClientInput(const UInputAction& Action, FVector& InOutValue, uint8& InOutTriggerEventMask, float& InOutElapsedProcessedTime, float& InOutElapsedTriggeredTime);
 
+	/** A Boolean action's level: 0 not held, 0.5 held but off for Verse (which reads X > 0.5), 1 held and on; with cadence.Input.BooleanThreeLevels 0, any non-zero value is 1. */
+	static CADENCE_API double GetBooleanLevel(const FVector& Value);
+
 	/** SERVER: land a sanitised C->S entry at the server frame the client stamped; the validation hook runs first, and a stamp at or before the source's last applied frame is rejected (its unapplied edges are carried once to the next applied frame). */
 	static CADENCE_API void IngestReplicatedServerInput(APlayerController* PC, const UObject* Action, uint64 ServerFrame, const FCadenceNetInputEntry& NetEntry);
 
