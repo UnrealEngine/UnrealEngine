@@ -113,12 +113,6 @@ void FPCGPartitionActorDesc::Serialize(FArchive& Ar)
 				}
 			}
 		}
-
-		// For version prior, patch the bUse2DGrid when initializing PCG Subsystem
-		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGGridDescriptor)
-		{
-			bRequiresUse2DGridFixup = true;
-		}
 	}
 
 	if (!bIsDefaultActorDesc)

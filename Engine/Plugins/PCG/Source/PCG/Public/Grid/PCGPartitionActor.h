@@ -56,9 +56,6 @@ public:
 	PCG_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
 	PCG_API virtual bool IsUserManaged() const override;
 	//~End APartitionActor Interface
-
-	// Called from PCGActorAndComponentMapping in case we are dealing with an older PCGPartitionActor
-	PCG_API void UpdateUse2DGridIfNeeded(bool bInUse2DGrid);
 #endif
 
 	PCG_API FBox GetFixedBounds() const;
@@ -222,9 +219,6 @@ private:
 	/** Flag used to ignore some invalid actors so they don't get registered into the PCG Subsystem */
 	UPROPERTY(Transient, NonTransactional)
 	bool bIsInvalidForPCG = false;
-
-	/** Set from PostLoad so that we can know if this actor needs to update its bUse2DGrid from the old APCGWorldActor::bUse2DGrid flag or not */
-	bool bRequiresUse2DGridFixup = false;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Tracks the registration status of this PA with the TrackingManager system. Helps us avoid invalid (un)registers. */

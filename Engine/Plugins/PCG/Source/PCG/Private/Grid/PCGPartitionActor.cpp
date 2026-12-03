@@ -13,7 +13,6 @@
 
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "Engine/Level.h"
@@ -88,14 +87,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (GetGridSize() != PCGGridSize)
 	{
 		SetGridSize(PCGGridSize);
-	}
-#endif
-
-#if WITH_EDITORONLY_DATA
-	// Prior to this version bUse2DGrid was dependant of the PCGWorldActor so make sure we update it one last time upon registration
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGGridDescriptor)
-	{
-		bRequiresUse2DGridFixup = true;
 	}
 #endif
 
@@ -312,15 +303,6 @@ bool APCGPartitionActor::IsUserManaged() const
 	}
 
 	return Super::IsUserManaged();
-}
-
-void APCGPartitionActor::UpdateUse2DGridIfNeeded(bool bInUse2DGrid)
-{
-	if (bRequiresUse2DGridFixup)
-	{
-		bUse2DGrid = bInUse2DGrid;
-		bRequiresUse2DGridFixup = false;
-	}
 }
 
 void APCGPartitionActor::SetInvalidForPCG()

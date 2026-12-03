@@ -66,11 +66,6 @@ public:
 	TObjectPtr<UPCGLandscapeCache> LandscapeCacheObject = nullptr;
 
 #if WITH_EDITORONLY_DATA
-	/** This property was moved to the UPCGGraph but we keep it around to fixup existing data */
-	UE_DEPRECATED(5.5, "bUse2DGrid is deprecated")
-	UPROPERTY()
-	bool bUse2DGrid = true;
-
 	/** Allows any currently active editor viewport to act as a Runtime Generation Source. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RuntimeGeneration)
 	bool bTreatEditorViewportAsGenerationSource = false;

@@ -645,13 +645,6 @@ void FPCGTrackingManager::RegisterPartitionActor(APCGPartitionActor* InActor)
 		return;
 	}
 
-#if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Handle move of the Use2DGrid flag for old partition actors that haven't been resaved
-	InActor->UpdateUse2DGridIfNeeded(WorldActor->bUse2DGrid);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
-
 	// Register to all the components that intersect with the PA. Ignore for runtime generated, it is handled manually
 	if (!PartitionActorDescriptor.IsRuntime())
 	{
@@ -1414,24 +1407,14 @@ void FPCGTrackingManager::OnActorDescInstanceRemoved(FWorldPartitionActorDescIns
 	}
 }
 
-void FPCGTrackingManager::BuildPartitionActorRecords(APCGWorldActor* PCGWorldActor, UWorldPartition* WorldPartition, TMap<FPCGGridCellDescriptor, FGuid>& OutPartitionActorRecords, TSet<FGuid>& OutInvalidPartitionActors)
+void FPCGTrackingManager::BuildPartitionActorRecords(UWorldPartition* WorldPartition, TMap<FPCGGridCellDescriptor, FGuid>& OutPartitionActorRecords, TSet<FGuid>& OutInvalidPartitionActors)
 {
 	check(WorldPartition);
 	
-	FWorldPartitionHelpers::ForEachActorDescInstance<APCGPartitionActor>(WorldPartition, [PCGWorldActor, &OutPartitionActorRecords, &OutInvalidPartitionActors](const FWorldPartitionActorDescInstance* InActorDescInstance)
+	FWorldPartitionHelpers::ForEachActorDescInstance<APCGPartitionActor>(WorldPartition, [&OutPartitionActorRecords, &OutInvalidPartitionActors](const FWorldPartitionActorDescInstance* InActorDescInstance)
 	{
 		const FPCGPartitionActorDesc* ActorDesc = static_cast<const FPCGPartitionActorDesc*>(InActorDescInstance->GetActorDesc());
 		
-		// Fixup data
-		if (ActorDesc->bRequiresUse2DGridFixup && PCGWorldActor)
-		{
-			FPCGPartitionActorDesc* NonConstActorDesc = const_cast<FPCGPartitionActorDesc*>(ActorDesc);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			NonConstActorDesc->bUse2DGrid = PCGWorldActor->bUse2DGrid;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			NonConstActorDesc->bRequiresUse2DGridFixup = false;
-		}
-
 		// Add to invalid list if we couldn't properly fixup or if it was already marked invalid
 		if (ActorDesc->bInvalid)
 		{
@@ -1454,11 +1437,9 @@ void FPCGTrackingManager::BuildPartitionActorRecords()
 	UWorld* World = GetWorld();
 	if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 	{
-		APCGWorldActor* PCGWorldActor = PCGSubsystem->FindPCGWorldActor();
-
 		InvalidPartitionActors.Empty();
 		PartitionActorRecords.Empty();
-		BuildPartitionActorRecords(PCGWorldActor, WorldPartition, PartitionActorRecords, InvalidPartitionActors);
+		BuildPartitionActorRecords(WorldPartition, PartitionActorRecords, InvalidPartitionActors);
 	}
 }
 

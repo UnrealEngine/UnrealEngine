@@ -32,7 +32,6 @@ private:
 
 	FVector GridOffset = FVector::ZeroVector;
 	bool bUse2DGrid = true;
-	bool bRequiresUse2DGridFixup = false;
 	bool bInvalid = false;
 };
 #endif
