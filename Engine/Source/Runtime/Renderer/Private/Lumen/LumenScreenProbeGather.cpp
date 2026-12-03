@@ -2358,11 +2358,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	}
 
 	{
-		// Integer version of Hammersley16(TemporalIndex, 8, 0) * ScreenProbeDownsampleFactor, see MonteCarlo.ush
 		const uint32 DownsampleFactor = ScreenProbeParameters.ScreenProbeDownsampleFactor;
 		auto GetScreenTileJitter = [DownsampleFactor](uint32 TemporalIndex)
 		{
-			return FIntPoint((int32)(((TemporalIndex % 8) * DownsampleFactor) / 8), (int32)(((ReverseBits(TemporalIndex) >> 16) * DownsampleFactor) >> 16));
+			// Rank-1 lattice (i, 3i mod 8) indexed by the bit reversed TemporalIndex
+			const uint32 LatticeIndex = ReverseBits(TemporalIndex % 8) >> 29;
+			return FIntPoint((int32)((LatticeIndex * DownsampleFactor) / 8), (int32)((((3 * LatticeIndex) % 8) * DownsampleFactor) / 8));
 		};
 
 		const uint32 TemporalIndex = FixedJitterIndex >= 0 ? StateFrameIndex : StateFrameIndex % 8;
