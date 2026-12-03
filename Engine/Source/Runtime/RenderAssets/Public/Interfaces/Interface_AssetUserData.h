@@ -6,6 +6,7 @@
 #include "Templates/Casts.h"
 #include "UObject/Interface.h"
 #include "Engine/AssetUserData.h"
+#include "Templates/SubclassOf.h"
 #include "Interface_AssetUserData.generated.h"
 
 #define UE_API RENDERASSETS_API
