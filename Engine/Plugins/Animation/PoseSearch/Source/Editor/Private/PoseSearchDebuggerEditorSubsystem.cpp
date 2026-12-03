@@ -777,9 +777,10 @@ TArray<FPoseSearchDebuggerPoseHistory> UPoseSearchDebuggerEditorSubsystem::GetPo
 
 		if (bIncludeBones)
 		{
+			PoseHistory.SkeletonBoneIndices.SetNumZeroed(ArchivedPoseHistory.BoneToTransformMap.Num());
 			for (const FBoneToTransformPair& BoneToTransform : ArchivedPoseHistory.BoneToTransformMap)
 			{
-				PoseHistory.SkeletonBoneIndexToTransformIndex.Add(BoneToTransform.Key, BoneToTransform.Value);
+				PoseHistory.SkeletonBoneIndices[BoneToTransform.Value] = BoneToTransform.Key;
 			}
 		}
 

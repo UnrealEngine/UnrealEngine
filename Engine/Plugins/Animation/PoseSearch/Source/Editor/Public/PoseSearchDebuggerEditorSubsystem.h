@@ -375,11 +375,12 @@ struct FPoseSearchDebuggerPoseHistory
 	FPoseSearchDebuggerRole Role;
 
 	/**
-	 * Maps each recorded bone, by its skeleton bone index, to its transform index in the entries. Empty when the pose history recorded every
-	 * bone of the skeleton: then the transform index of a bone is its skeleton bone index. Also empty when GetPoseHistory is called without bIncludeBones.
+	 * The skeleton bone index of each recorded bone, by transform index: element N is the bone of Positions[N], Rotations[N] and Scales[N] of every entry.
+	 * Empty when the pose history recorded every bone of the skeleton: then the transform index of a bone is its skeleton bone index.
+	 * Also empty when GetPoseHistory is called without bIncludeBones.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "PoseSearch|Debugger")
-	TMap<int32, int32> SkeletonBoneIndexToTransformIndex;
+	TArray<int32> SkeletonBoneIndices;
 
 	UPROPERTY(BlueprintReadOnly, Category = "PoseSearch|Debugger")
 	TArray<FString> CurveNames;
@@ -503,7 +504,7 @@ public:
 	 * @param Time				Trace time in seconds. Negative means the current Rewind Debugger scrub time.
 	 * @param Role				The role to return. None returns every role; a single-character search has only the None role.
 	 * @param MaxEntries		Must not be negative. Only the latest MaxEntries entries are returned. Zero returns every entry.
-	 * @param bIncludeBones		Return the bone transforms and SkeletonBoneIndexToTransformIndex. Without them, the result has only the curves and the trajectory.
+	 * @param bIncludeBones		Return the bone transforms and SkeletonBoneIndices. Without them, the result has only the curves and the trajectory.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "PoseSearchDebuggerToolset")
 	UE_EXPERIMENTAL(6.0, "The Pose Search debugger scripting API is experimental and can change.")
