@@ -3,15 +3,13 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "IO/IoStatus.h"
 #include "Serialization/PackageStore.h"
 #include "Templates/SharedPointer.h"
-
-class FOnDemandIoStore;
 
 namespace UE::IoStore
 {
 
+class FOnDemandIoStore;
 struct FOnDemandContainer;
 using FSharedOnDemandContainer = TSharedPtr<FOnDemandContainer, ESPMode::ThreadSafe>;
 

@@ -371,7 +371,7 @@ static FIoStatus DeserializeContainerHeader(FSharedOnDemandContainer Container, 
 	}
 
 	const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId());
-	const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId); ChunkInfo.IsValid();
+	const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId);
 
 	// Create an empty header if the container does not have package dependencies
 	if (ChunkInfo.IsValid() == false)

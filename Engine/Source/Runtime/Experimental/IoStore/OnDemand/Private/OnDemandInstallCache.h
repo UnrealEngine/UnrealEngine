@@ -8,12 +8,9 @@
 #include "IO/GenericHash.h"
 #include "Templates/SharedPointer.h"
 
-struct FIoContainerHeader; 
-
 namespace UE::IoStore
 {
 
-class FOnDemandContentHandle;
 class FOnDemandIoStore;
 struct FOnDemandInstallCacheUsage;
 

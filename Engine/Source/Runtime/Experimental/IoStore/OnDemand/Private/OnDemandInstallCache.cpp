@@ -3,7 +3,6 @@
 #include "OnDemandInstallCache.h"
 #include "DiskCacheGovernor.h"
 #include "OnDemandConfig.h"
-#include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
 #include "Statistics.h"
@@ -26,7 +25,6 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Hash/CityHash.h"
-#include "IO/IoContainerHeader.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoDispatcherConfig.h"
@@ -40,7 +38,6 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/Zip.h"
-#include "Serialization/MemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "String/ParseTokens.h"
 #include "String/Split.h"
@@ -54,7 +51,6 @@
 #endif
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
-#include "Algo/Find.h"
 #include "Misc/ScopedTemporaryDirectory.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -5207,26 +5203,26 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 			ToMiB(NewCachedBytes - CacheState->GetMaxCacheSize()), 100.0 * (double(NewCachedBytes - CacheState->GetMaxCacheSize()) / double(CacheState->GetMaxCacheSize())), LexToString(CacheState->Cas.GetType()));
 
 	// Keep a purge error rather than replace it. BlockInfo still lists a block that failed to delete, so don't defrag from it.
-	if (Result.HasError())
+	if (!Result.HasError())
 	{
-	}
-	else if (BytesToPurge)
-	{
-		if (bDefrag)
+		if (BytesToPurge)
 		{
-			// Attempt to defrag
-			const uint64 DefragBytesToPurge = TotalBytesToPurge > TotalPurgedBytes ? TotalBytesToPurge - TotalPurgedBytes : 0;
-			Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
+			if (bDefrag)
+			{
+				// Attempt to defrag
+				const uint64 DefragBytesToPurge = TotalBytesToPurge > TotalPurgedBytes ? TotalBytesToPurge - TotalPurgedBytes : 0;
+				Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
+			}
+			else if (TotalPurgedBytes < TotalBytesToPurge)
+			{
+				FInstallCacheErrorState State = MakeInstallCacheErrorState(*CacheState, TotalCachedBytes, TotalBytesToPurge);
+				Result = MakeError(InstallCachePurgeError(MoveTemp(State)));
+			}
 		}
-		else if (TotalPurgedBytes < TotalBytesToPurge)
+		else if (bDefrag)
 		{
-			FInstallCacheErrorState State = MakeInstallCacheErrorState(*CacheState, TotalCachedBytes, TotalBytesToPurge);
-			Result = MakeError(InstallCachePurgeError(MoveTemp(State)));
+			Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo);
 		}
-	}
-	else if (bDefrag)
-	{
-		Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo);
 	}
 
 	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->GetMaxCacheSize(), NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
@@ -5499,12 +5495,12 @@ FResult FOnDemandInstallCache::EagerDefrag(FInstallCacheHandle& InHandle)
 			{
 				Result = MoveTemp(TypeResult);
 			}
-			else if (TypeResult.HasError())
-			{
-				// TODO: This doesn't work right. I can only have one of each context type?
-				// How do I not lose other error codes?  What if I don't know the type?
-				//Result.GetError().PushErrorContext(*TypeResult.GetError().GetErrorContext())
-			}
+			//else if (TypeResult.HasError())
+			//{
+			//	// TODO: This doesn't work right. I can only have one of each context type?
+			//	// How do I not lose other error codes?  What if I don't know the type?
+			//	//Result.GetError().PushErrorContext(*TypeResult.GetError().GetErrorContext())
+			//}
 		}
 	}
 	return Result;
