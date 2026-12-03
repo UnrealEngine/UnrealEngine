@@ -1,17 +1,17 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-TestArray(InputValue:[]int)<transacts>:void =
-	var R:[]int = InputValue
+TestArray(Input:[]int)<transacts>:void =
+	var R:[]int = Input
 	if:
 		set R[0] = R[0] or Err()
 
-TestGenericArray(InputValue:[]t where t:type)<transacts>:void =
-	var R:[]t = InputValue
+TestGenericArray(Input:[]t where t:type)<transacts>:void =
+	var R:[]t = Input
 	if:
 		set R[0] = R[0] or Err()
 
-TestGenericMap(InputValue:[int]v where v: type)<transacts>:void =
-	var R:[int]v = InputValue
+TestGenericMap(Input:[int]v where v: type)<transacts>:void =
+	var R:[int]v = Input
 	if:
 		set R[0] = R[0] or Err()
 

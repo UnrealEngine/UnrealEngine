@@ -4,5 +4,5 @@
 
 namespace uLang
 {
-  VERSECOMPILER_API TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CSemanticProgram>& Program, Verse::Vst::TNodeRef<Verse::Vst::Node>& Root);
+  TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CSemanticProgram>& Program, Verse::Vst::TNodeRef<Verse::Vst::Node>& Root);
 }

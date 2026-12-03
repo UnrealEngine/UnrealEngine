@@ -11,7 +11,6 @@ namespace CommandLine
 {
     VERSECOMPILER_API void Init(int ArgC, char* ArgV[]);
     VERSECOMPILER_API void Init(const SCommandLine& Rhs);
-    VERSECOMPILER_API void Reset();
 
     VERSECOMPILER_API bool IsSet();
     VERSECOMPILER_API const SCommandLine& Get();
