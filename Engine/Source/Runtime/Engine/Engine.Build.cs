@@ -179,6 +179,7 @@ public class Engine : ModuleRules
 				"IoStoreOnDemand",
 				"HTTP",
 				"GeometryCore",
+				"AsyncFunctionResult",
 		]);
 
 		if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)

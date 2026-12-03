@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
@@ -25,8 +24,11 @@
 
 #include "NetworkReplicationSubsystem.generated.h"
 
+#define UE_API ENGINE_API
+
 class AActor;
 class APlayerController;
+class UNetworkMetricsSampleAsyncResult;
 class UReplicationSystem;
 class UWorld;
 struct FNetworkMetricsMutator;
@@ -37,7 +39,7 @@ namespace UE::Net::Private::NetworkReplicationSubsystemTests
 }
 
 /** A net driver in the current session. This is only a snapshot of the info at the time it was requested. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetDriverInfo
 {
 	GENERATED_BODY()
@@ -94,7 +96,7 @@ struct FNetDriverInfo
 };
 
 /** The value of a metric or a mutator. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetworkMetricValue
 {
 	GENERATED_BODY()
@@ -111,7 +113,7 @@ struct FNetworkMetricValue
 };
 
 /** What SampleMetrics measured over its window. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetworkMetricsSampleResult
 {
 	GENERATED_BODY()
@@ -138,7 +140,7 @@ struct FNetworkMetricsSampleResult
 };
 
 /** A metrics listener registered with a driver's metrics database. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetworkMetricsListenerInfo
 {
 	GENERATED_BODY()
@@ -164,7 +166,7 @@ struct FNetworkMetricsListenerInfo
 };
 
 /** The network profiler's state. This is only a snapshot of the info at the time it was requested. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetworkProfilerState
 {
 	GENERATED_BODY()
@@ -183,7 +185,7 @@ struct FNetworkProfilerState
 };
 
 /** A connection of a net driver. This is only a snapshot of the info at the time it was requested. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FNetConnectionInfo
 {
 	GENERATED_BODY()
@@ -223,7 +225,7 @@ struct FNetConnectionInfo
 };
 
 /** An object replicated by an Iris replication system. This is only a snapshot of the info at the time it was requested. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FReplicatedObjectInfo
 {
 	GENERATED_BODY()
@@ -253,7 +255,7 @@ struct FReplicatedObjectInfo
 };
 
 /** State of a replicated object for one connection. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FReplicatedObjectConnectionInfo
 {
 	GENERATED_BODY()
@@ -280,7 +282,7 @@ struct FReplicatedObjectConnectionInfo
 };
 
 /** Replication state of one object in an Iris replication system. This is only a snapshot of the info at the time it was requested. */
-USTRUCT()
+USTRUCT(MinimalAPI)
 struct FReplicatedObjectNetInfo
 {
 	GENERATED_BODY()
@@ -303,28 +305,15 @@ struct FReplicatedObjectNetInfo
 	TArray<FReplicatedObjectConnectionInfo> Connections;
 };
 
-/** Completes with what a SampleMetrics call measured, or with an error if the sample couldn't finish. */
-UCLASS(NotBlueprintType)
-class UNetworkMetricsSampleAsyncResult : public UAsyncFunctionResult
+namespace UE::Net::Private
 {
-	GENERATED_BODY()
-
-public:
-	/** What was measured. Set once the result completes without an error. */
-	UPROPERTY(meta = (PythonReadOnly))
-	FNetworkMetricsSampleResult Value;
-
-	bool SetValue(const FNetworkMetricsSampleResult& InValue)
-	{
-		return MaybeBroadcastSuccessfulCompletion(FNetworkMetricsSampleResult(InValue), Value);
-	}
-};
 
 /**
+ * Implementation detail of SampleMetrics; not for direct use.
  * The listener behind one SampleMetrics call. The database processes its mutators every frame, and they're only reset when the
  * window starts, so they aggregate over the whole window. Its interval is 0, so Report() runs on every frame the driver processes metrics on.
  */
-UCLASS(Transient)
+UCLASS(MinimalAPI, Transient)
 class UNetworkMetricsSamplingListener : public UNetworkMetricsBaseListener
 {
 	GENERATED_BODY()
@@ -373,7 +362,7 @@ private:
 	UE::Net::FNetworkMetricSnapshot LastSnapshot;
 };
 
-/** A SampleMetrics call that hasn't finished. */
+/** Implementation detail of SampleMetrics; not for direct use. A SampleMetrics call that hasn't finished. */
 USTRUCT()
 struct FNetworkMetricsPendingSample
 {
@@ -423,21 +412,29 @@ struct FNetworkMetricsPendingSample
 	bool bFinishing = false;
 };
 
+} // namespace UE::Net::Private
+
 /**
- * Networking tools also exposed to script and AI. Lists the net drivers in the session, provides access to their metrics.
+ * Networking tools also exposed to script and AI: lists net drivers and their connections, reads and samples their network metrics,
+ * adds and removes metrics listeners, and reads the Iris replication state of objects, from Python and MCP.
+ *
+ * Created by default only in editor builds. In cooked games and dedicated servers it's off unless net.ReplicationSubsystem.Enabled=1.
+ * Set it under [ConsoleVariables] in the project's DefaultEngine.ini to keep it on for a project that tests networking in cooked
+ * builds, or launch with -dpcvars=net.ReplicationSubsystem.Enabled=1 for one run with no recook. Never available in Shipping builds.
  *
  * Metrics access:
  * Start with ListNetDrivers, then pass a driver's World and NetDriverName to the other tools. Read current values with GetMetrics, or
  * aggregate them over a time window with SampleMetrics. The StatPeriod metrics (InRate, Ping, ...) only update while stats are
  * collected on the driver, which a SampleMetrics call or a listener from AddMetricsListeners turns on while it runs.
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UNetworkReplicationSubsystem : public UEngineSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
 	// USubsystem
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
@@ -451,13 +448,14 @@ public:
 	/**
 	 * Lists every net driver in every engine world context, including beacon and replay drivers. A driver whose context has no world
 	 * yet is listed with a null World, and the other functions can't use it until its world exists.
+	 * In cooked builds these tools exist only with net.ReplicationSubsystem.Enabled=1; see the class comment.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FNetDriverInfo> ListNetDrivers() const;
+	UE_API TArray<FNetDriverInfo> ListNetDrivers() const;
 
 	/** Returns the network profiler's state. The profiler is process-wide, so this takes no world or driver. NETPROFILE starts and stops recording. */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	FNetworkProfilerState GetNetworkProfilerState() const;
+	UE_API FNetworkProfilerState GetNetworkProfilerState() const;
 
 	/**
 	 * Lists every metric in a driver's metrics database with its latest stored value, sorted by name.
@@ -475,7 +473,7 @@ public:
 	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FNetworkMetricValue> ListMetrics(UWorld* World, FName NetDriverName) const;
+	UE_API TArray<FNetworkMetricValue> ListMetrics(UWorld* World, FName NetDriverName) const;
 
 	/**
 	 * Reads the latest stored values of some of a driver's metrics, in the requested order. Fails if any name is unknown.
@@ -485,7 +483,7 @@ public:
 	 * @param MetricNames Metrics to read, from ListMetrics.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FNetworkMetricValue> GetMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames) const;
+	UE_API TArray<FNetworkMetricValue> GetMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames) const;
 
 	/**
 	 * Returns one default instance of every loaded mutator type, sorted by type name, to copy and configure for AddMetricsListeners or
@@ -496,7 +494,7 @@ public:
 	 * For packet loss, use InPacketLoss on the receiving driver and OutPacketLoss on the sending one.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<TInstancedStruct<FNetworkMetricsMutator>> GetMetricsMutatorTemplates() const;
+	UE_API TArray<TInstancedStruct<FNetworkMetricsMutator>> GetMetricsMutatorTemplates() const;
 
 	/**
 	 * Adds metrics listeners to a driver, one per distinct listener class in Configs, each reporting every IntervalSeconds.
@@ -516,14 +514,14 @@ public:
 	 * @return The new listeners, to pass to RemoveMetricsListener.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
-	TArray<UNetworkMetricsBaseListener*> AddMetricsListeners(UWorld* World, FName NetDriverName, const TArray<FNetworkMetricConfig>& Configs, float IntervalSeconds);
+	UE_API TArray<UNetworkMetricsBaseListener*> AddMetricsListeners(UWorld* World, FName NetDriverName, const TArray<FNetworkMetricConfig>& Configs, float IntervalSeconds);
 
 	/**
 	 * Removes a runtime listener, such as one added by AddMetricsListeners. Ini and Stats listeners, and sampling listeners, can't be removed.
 	 * @param Listener Listener from AddMetricsListeners, or one ListMetricsListeners reports with bIsRuntime.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
-	void RemoveMetricsListener(UNetworkMetricsBaseListener* Listener);
+	UE_API void RemoveMetricsListener(UNetworkMetricsBaseListener* Listener);
 
 	/**
 	 * Lists every listener registered with a driver's metrics database (ini, Stats and runtime listeners), except the listeners
@@ -533,7 +531,7 @@ public:
 	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FNetworkMetricsListenerInfo> ListMetricsListeners(UWorld* World, FName NetDriverName) const;
+	UE_API TArray<FNetworkMetricsListenerInfo> ListMetricsListeners(UWorld* World, FName NetDriverName) const;
 
 	/**
 	 * Samples a driver's metrics for DurationSeconds of the world's real time, then completes with the metrics' final values and each
@@ -557,7 +555,7 @@ public:
 	 * @param DurationSeconds Length of the window.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "Networking")
-	UNetworkMetricsSampleAsyncResult* SampleMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames,
+	UE_API UNetworkMetricsSampleAsyncResult* SampleMetrics(UWorld* World, FName NetDriverName, const TArray<FName>& MetricNames,
 		const TArray<TInstancedStruct<FNetworkMetricsMutator>>& Mutators, float DurationSeconds);
 
 	/**
@@ -566,7 +564,7 @@ public:
 	 * @param NetDriverName Driver name from ListNetDrivers. None means GameNetDriver.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FNetConnectionInfo> ListNetConnections(UWorld* World, FName NetDriverName) const;
+	UE_API TArray<FNetConnectionInfo> ListNetConnections(UWorld* World, FName NetDriverName) const;
 
 	/**
 	 * Lists the root objects registered for replication on a driver that replicates with Iris (bUsesIris), regardless of filtering.
@@ -576,7 +574,7 @@ public:
 	 * @param NameFilter Case-insensitive substring of the object or protocol name. Empty lists every root object, which can be tens of thousands.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FReplicatedObjectInfo> ListReplicatedRootObjects(UWorld* World, FName NetDriverName, const FString& NameFilter = TEXT("")) const;
+	UE_API TArray<FReplicatedObjectInfo> ListReplicatedRootObjects(UWorld* World, FName NetDriverName, const FString& NameFilter = TEXT("")) const;
 
 	/**
 	 * Lists the root objects relevant to one connection of a server driver that replicates with Iris.
@@ -588,7 +586,7 @@ public:
 	 * @param bIncludeFilterInfo Fills FilterInfo of each object, which costs a filter query per object.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	TArray<FReplicatedObjectInfo> ListRelevantRootObjects(UWorld* World, FName NetDriverName, int32 ConnectionId,
+	UE_API TArray<FReplicatedObjectInfo> ListRelevantRootObjects(UWorld* World, FName NetDriverName, int32 ConnectionId,
 		const FString& NameFilter = TEXT(""), bool bIncludeFilterInfo = false) const;
 
 	/**
@@ -600,7 +598,7 @@ public:
 	 * @param Object Replicated actor, component or subobject in World.
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Read"), Category = "Networking")
-	FReplicatedObjectNetInfo GetReplicatedObjectNetInfo(UWorld* World, FName NetDriverName, UObject* Object) const;
+	UE_API FReplicatedObjectNetInfo GetReplicatedObjectNetInfo(UWorld* World, FName NetDriverName, UObject* Object) const;
 
 private:
 	friend struct UE::Net::Private::NetworkReplicationSubsystemTests::FSubsystemTestAccessor;
@@ -610,7 +608,7 @@ private:
 	{
 		/** Concrete listener classes other than Stats and sampling listeners, for AddMetricsListeners. */
 		Runtime,
-		/** Only UNetworkMetricsSamplingListener, for SampleMetrics. */
+		/** Only UE::Net::Private::UNetworkMetricsSamplingListener, for SampleMetrics. */
 		Sampling,
 	};
 
@@ -660,7 +658,7 @@ private:
 	 * Finishes a sample with an error if its driver shut down or was replaced, its listener was unregistered, or it was cancelled.
 	 * Returns the sample if it's still running, or null if it has ended, now or before. The pointer is invalidated when PendingSamples changes.
 	 */
-	FNetworkMetricsPendingSample* FinishSampleIfEnded(int32 SampleId);
+	UE::Net::Private::FNetworkMetricsPendingSample* FinishSampleIfEnded(int32 SampleId);
 
 	/** Finishes the ticking world's samples that are due or have ended. */
 	void HandleWorldTickEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds);
@@ -672,7 +670,7 @@ private:
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 
 	UPROPERTY()
-	TArray<FNetworkMetricsPendingSample> PendingSamples;
+	TArray<UE::Net::Private::FNetworkMetricsPendingSample> PendingSamples;
 
 	int32 NextSampleId = 1;
 
@@ -683,6 +681,7 @@ private:
 	/** Set by Deinitialize. New samples are refused from then on. */
 	bool bTearingDown = false;
 
-	/** Set only outside Shipping, so the tools can't be reached over MCP in Shipping builds. */
 	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };
+
+#undef UE_API

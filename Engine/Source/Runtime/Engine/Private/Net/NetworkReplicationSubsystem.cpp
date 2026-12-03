@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NetworkReplicationSubsystem.h"
+#include "Net/NetworkReplicationSubsystem.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "CoreGlobals.h"
 #include "Engine/ChildConnection.h"
 #include "Engine/DemoNetDriver.h"
 #include "Engine/Engine.h"
@@ -16,6 +17,7 @@
 #include "EngineLogs.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -23,6 +25,7 @@
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/NetworkMetricsDefs.h"
 #include "Net/NetworkMetricsMutators.h"
+#include "Net/NetworkMetricsSampleAsyncResult.h"
 #include "Net/NetworkProfiler.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
@@ -33,6 +36,16 @@
 
 namespace UE::Net::Private::NetworkReplicationSubsystem
 {
+	static bool bNetReplicationSubsystemEnabled = WITH_EDITOR;
+	static FAutoConsoleVariableRef CVarNetReplicationSubsystemEnabled(
+		TEXT("net.ReplicationSubsystem.Enabled"),
+		bNetReplicationSubsystemEnabled,
+		TEXT("Whether UNetworkReplicationSubsystem is created: the Python and MCP networking tools (list net drivers and connections, read and sample ")
+		TEXT("network metrics, add and remove metrics listeners, read Iris replication state). Read once at engine startup. On by default in editor builds, off in cooked games and servers. ")
+		TEXT("Enable in a cooked build with [ConsoleVariables] net.ReplicationSubsystem.Enabled=1 in DefaultEngine.ini, or -dpcvars=net.ReplicationSubsystem.Enabled=1. ")
+		TEXT("Never available in Shipping builds."),
+		ECVF_ReadOnly);
+
 	/**
 	 * Raises a script error, which Python gets as an exception and MCP as an error. Logged instead when there's no script frame.
 	 * Broadcasts the exception directly rather than through UKismetSystemLibrary::RaiseScriptError, which only logs outside the
@@ -208,15 +221,34 @@ namespace UE::Net::Private::NetworkReplicationSubsystem
 	}
 }
 
+bool UNetworkReplicationSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	// Always created in the cook: the cook only bakes toolsets registered while it runs, and the baked entry lets a cooked
+	// build be switched on at launch without recooking.
+	if (!UE::Net::Private::NetworkReplicationSubsystem::bNetReplicationSubsystemEnabled && !IsRunningCookCommandlet())
+	{
+		static bool bLogged = false;
+		if (!bLogged)
+		{
+			bLogged = true;
+			UE_LOGF(LogNet, Log, "NetworkReplicationSubsystem not created: net.ReplicationSubsystem.Enabled is 0. Set it to 1 in DefaultEngine.ini [ConsoleVariables] or launch with -dpcvars=net.ReplicationSubsystem.Enabled=1 to enable the networking tools for Python and MCP.");
+		}
+		return false;
+	}
+	return Super::ShouldCreateSubsystem(Outer);
+#endif
+}
+
 void UNetworkReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
 	BindWorldDelegates();
 
-#if !UE_BUILD_SHIPPING
 	ToolsetRegistration.Emplace(StaticClass());
-#endif
 }
 
 void UNetworkReplicationSubsystem::Deinitialize()
@@ -434,7 +466,7 @@ void UNetworkReplicationSubsystem::RemoveMetricsListener(UNetworkMetricsBaseList
 		return;
 	}
 
-	if (Listener->IsA<UNetworkMetricsSamplingListener>())
+	if (Listener->IsA<UE::Net::Private::UNetworkMetricsSamplingListener>())
 	{
 		RaiseError(FString::Printf(TEXT("Listener %s belongs to a SampleMetrics call and is removed when the sample finishes."), *Listener->GetName()));
 		return;
@@ -482,7 +514,7 @@ TArray<FNetworkMetricsListenerInfo> UNetworkReplicationSubsystem::ListMetricsLis
 	for (TPair<UNetworkMetricsBaseListener*, TArray<FName>>& Registered : RegisteredListeners)
 	{
 		UNetworkMetricsBaseListener* Listener = Registered.Key;
-		if (Listener->IsA<UNetworkMetricsSamplingListener>())
+		if (Listener->IsA<UE::Net::Private::UNetworkMetricsSamplingListener>())
 		{
 			continue;
 		}
@@ -557,13 +589,13 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 	{
 		FNetworkMetricConfig& Row = Rows.AddDefaulted_GetRef();
 		Row.MetricName = MetricName;
-		Row.Class = UNetworkMetricsSamplingListener::StaticClass();
+		Row.Class = UE::Net::Private::UNetworkMetricsSamplingListener::StaticClass();
 	}
 	for (const TInstancedStruct<FNetworkMetricsMutator>& Mutator : Mutators)
 	{
 		FNetworkMetricConfig& Row = Rows.AddDefaulted_GetRef();
 		Row.Mutator = Mutator;
-		Row.Class = UNetworkMetricsSamplingListener::StaticClass();
+		Row.Class = UE::Net::Private::UNetworkMetricsSamplingListener::StaticClass();
 	}
 
 	if (!ValidateRequest(*Driver, Rows, ERequestListenerClasses::Sampling, Error))
@@ -577,7 +609,7 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 
 	// Every row has the same class, so this makes exactly one listener, of this call's own.
 	const TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> NewListeners = Driver->AddNetworkMetricsListeners(Rows, 0.0);
-	UNetworkMetricsSamplingListener* Listener = NewListeners.Num() == 1 ? Cast<UNetworkMetricsSamplingListener>(NewListeners[0].Get()) : nullptr;
+	UE::Net::Private::UNetworkMetricsSamplingListener* Listener = NewListeners.Num() == 1 ? Cast<UE::Net::Private::UNetworkMetricsSamplingListener>(NewListeners[0].Get()) : nullptr;
 	if (Listener == nullptr)
 	{
 		return MakeErrorResult<UNetworkMetricsSampleAsyncResult>(FString::Printf(TEXT("Net driver %s refused the sample. The log has the reason."),
@@ -586,7 +618,7 @@ UNetworkMetricsSampleAsyncResult* UNetworkReplicationSubsystem::SampleMetrics(UW
 
 	UNetworkMetricsSampleAsyncResult* Result = NewObject<UNetworkMetricsSampleAsyncResult>();
 
-	FNetworkMetricsPendingSample& Sample = PendingSamples.AddDefaulted_GetRef();
+	UE::Net::Private::FNetworkMetricsPendingSample& Sample = PendingSamples.AddDefaulted_GetRef();
 	Sample.Id = NextSampleId++;
 	Sample.NetDriver = Driver;
 	Sample.World = World;
@@ -888,14 +920,14 @@ bool UNetworkReplicationSubsystem::ValidateRequest(UNetDriver& Driver, TArray<FN
 		if (ListenerClasses == ERequestListenerClasses::Sampling)
 		{
 			// Built by SampleMetrics, never by the caller.
-			check(ListenerClass == UNetworkMetricsSamplingListener::StaticClass());
+			check(ListenerClass == UE::Net::Private::UNetworkMetricsSamplingListener::StaticClass());
 		}
 		else if (ListenerClass == nullptr || !ListenerClass->IsChildOf<UNetworkMetricsBaseListener>() || ListenerClass->HasAnyClassFlags(CLASS_Abstract))
 		{
 			OutError = FString::Printf(TEXT("%s needs a loaded, concrete metrics listener class, such as /Script/Engine.NetworkMetricsLog."), *DescribeRow(RowIndex, Row));
 			return false;
 		}
-		else if (ListenerClass->IsChildOf<UNetworkMetricsStats>() || ListenerClass->IsChildOf<UNetworkMetricsSamplingListener>())
+		else if (ListenerClass->IsChildOf<UNetworkMetricsStats>() || ListenerClass->IsChildOf<UE::Net::Private::UNetworkMetricsSamplingListener>())
 		{
 			OutError = FString::Printf(TEXT("%s uses %s, which can't be added at runtime."), *DescribeRow(RowIndex, Row), *ListenerClass->GetName());
 			return false;
@@ -964,7 +996,7 @@ bool UNetworkReplicationSubsystem::ValidateRequest(UNetDriver& Driver, TArray<FN
 
 int32 UNetworkReplicationSubsystem::FindPendingSample(int32 SampleId) const
 {
-	return PendingSamples.IndexOfByPredicate([SampleId](const FNetworkMetricsPendingSample& Sample)
+	return PendingSamples.IndexOfByPredicate([SampleId](const UE::Net::Private::FNetworkMetricsPendingSample& Sample)
 	{
 		return Sample.Id == SampleId;
 	});
@@ -982,7 +1014,7 @@ void UNetworkReplicationSubsystem::FinishSample(int32 SampleId, const FString& E
 
 	PendingSamples[SampleIndex].bFinishing = true;
 
-	const TStrongObjectPtr<UNetworkMetricsSamplingListener> Listener(PendingSamples[SampleIndex].Listener.Get());
+	const TStrongObjectPtr<UE::Net::Private::UNetworkMetricsSamplingListener> Listener(PendingSamples[SampleIndex].Listener.Get());
 	const TStrongObjectPtr<UNetworkMetricsSampleAsyncResult> Result(PendingSamples[SampleIndex].Result.Get());
 
 	// The listener's outer is the database, even once the driver is gone.
@@ -997,7 +1029,7 @@ void UNetworkReplicationSubsystem::FinishSample(int32 SampleId, const FString& E
 
 	if (FinalError.IsEmpty())
 	{
-		const FNetworkMetricsPendingSample& Sample = PendingSamples[SampleIndex];
+		const UE::Net::Private::FNetworkMetricsPendingSample& Sample = PendingSamples[SampleIndex];
 		const UWorld* World = Sample.World.Get();
 
 		Value.NumFrames = Listener->GetNumFrames();
@@ -1108,7 +1140,7 @@ void UNetworkReplicationSubsystem::BindWorldDelegates()
 	}
 }
 
-FNetworkMetricsPendingSample* UNetworkReplicationSubsystem::FinishSampleIfEnded(int32 SampleId)
+UE::Net::Private::FNetworkMetricsPendingSample* UNetworkReplicationSubsystem::FinishSampleIfEnded(int32 SampleId)
 {
 	using namespace UE::Net::Private::NetworkReplicationSubsystem;
 
@@ -1118,7 +1150,7 @@ FNetworkMetricsPendingSample* UNetworkReplicationSubsystem::FinishSampleIfEnded(
 		return nullptr;
 	}
 
-	FNetworkMetricsPendingSample& Sample = PendingSamples[SampleIndex];
+	UE::Net::Private::FNetworkMetricsPendingSample& Sample = PendingSamples[SampleIndex];
 	const UWorld* World = Sample.World.Get();
 	UNetDriver* Driver = Sample.NetDriver.Get();
 	const UNetworkMetricsDatabase* Database = Driver ? Driver->GetMetrics().Get() : nullptr;
@@ -1150,7 +1182,7 @@ TArray<int32> UNetworkReplicationSubsystem::GetPendingSampleIds() const
 {
 	TArray<int32> SampleIds;
 	SampleIds.Reserve(PendingSamples.Num());
-	for (const FNetworkMetricsPendingSample& Sample : PendingSamples)
+	for (const UE::Net::Private::FNetworkMetricsPendingSample& Sample : PendingSamples)
 	{
 		SampleIds.Add(Sample.Id);
 	}
@@ -1160,7 +1192,7 @@ TArray<int32> UNetworkReplicationSubsystem::GetPendingSampleIds() const
 TArray<int32> UNetworkReplicationSubsystem::GetPendingSampleIdsInWorld(const UWorld* World) const
 {
 	TArray<int32> SampleIds;
-	for (const FNetworkMetricsPendingSample& Sample : PendingSamples)
+	for (const UE::Net::Private::FNetworkMetricsPendingSample& Sample : PendingSamples)
 	{
 		if (Sample.World.Get() == World)
 		{
@@ -1178,7 +1210,7 @@ void UNetworkReplicationSubsystem::HandleWorldTickEnd(UWorld* World, ELevelTick 
 	for (const int32 SampleId : GetPendingSampleIdsInWorld(World))
 	{
 		// Also skips samples an earlier completion callback finished.
-		FNetworkMetricsPendingSample* Sample = FinishSampleIfEnded(SampleId);
+		UE::Net::Private::FNetworkMetricsPendingSample* Sample = FinishSampleIfEnded(SampleId);
 		if (Sample == nullptr)
 		{
 			continue;
