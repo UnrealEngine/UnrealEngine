@@ -751,7 +751,7 @@ TArray<FString> UNavigationEditorSubsystem::ExportNavigationData(UWorld* World, 
 		const FNavDataGenerator* Generator = NavData->GetGenerator();
 		if (Generator == nullptr)
 		{
-			// e.g. a static navmesh in a game world
+			// e.g. a Static Recast navmesh in a game world, except one the navigation system spawned there to fill missing navigation data
 			UE_LOGF(LogNavigation, Warning, "ExportNavigationData skipped %ls: it has no generator", *NavData->GetName());
 			continue;
 		}

@@ -208,9 +208,10 @@ public:
 	 * Exports each navigation data of World through its generator (a Recast navmesh writes its input geometry and generator settings as .obj)
 	 * and returns the written paths; the ExportNavigation console command writes the same files and resolves Directory the same way.
 	 * Files are named <Directory>/<WorldName>_NavDataSet<N>_<rest>, N being the navigation data's index in the navigation data set and the rest
-	 * the generator's; navigation data without a generator (a static navmesh in a game world), a navmesh whose generator has no valid
-	 * navigation bounds and data whose generator exports nothing write no file, so N can have gaps and the list can be shorter than the set,
-	 * or empty. Directory is created when missing.
+	 * the generator's; navigation data without a generator (a Static Recast navmesh in a game world, except one the navigation system
+	 * spawned there to fill missing navigation data, which keeps the generator of its initial rebuild until the generator is next
+	 * reconstructed), a navmesh whose generator has no valid navigation bounds and data whose generator exports nothing write no file,
+	 * so N can have gaps and the list can be shorter than the set, or empty. Directory is created when missing.
 	 * Raises a script error when World is null or destroyed, has no navigation system or no navigation octree, no navigation data has a
 	 * generator, Directory cannot be created, a file could not be written (the raise lists the files that were),
 	 * or the export is compiled out (it needs ENABLE_VISUAL_LOG and neither UE_BUILD_SHIPPING nor UE_BUILD_TEST).
