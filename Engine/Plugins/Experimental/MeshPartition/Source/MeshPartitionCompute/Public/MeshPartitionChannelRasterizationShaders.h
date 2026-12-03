@@ -106,6 +106,28 @@ public:
 	}
 };
 
+/** Writes precomputed values into a list of channel texels and marks them covered */
+class FMeshPartition_WriteChannelTexelsCS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FMeshPartition_WriteChannelTexelsCS, UE_API);
+	SHADER_USE_PARAMETER_STRUCT(FMeshPartition_WriteChannelTexelsCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumTexels)
+		SHADER_PARAMETER(uint32, ValueOffset)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, PackedTexels)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, TexelValues)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWMask)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSectionTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+};
+
 class FMeshPartition_FillPushCS : public FGlobalShader
 {
 public:

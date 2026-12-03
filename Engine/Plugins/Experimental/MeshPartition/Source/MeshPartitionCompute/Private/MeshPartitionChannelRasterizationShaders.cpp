@@ -9,5 +9,6 @@ IMPLEMENT_GLOBAL_SHADER(FMeshPartition_BorderFillCS, "/Plugin/MeshPartition/Mesh
 IMPLEMENT_GLOBAL_SHADER(FMeshPartition_FillPullCS, "/Plugin/MeshPartition/MeshPartitionBorderFill.usf", "PullCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FMeshPartition_FillPushCS, "/Plugin/MeshPartition/MeshPartitionBorderFill.usf", "PushCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FMeshPartition_SupersampleResolveCS, "/Plugin/MeshPartition/MeshPartitionBorderFill.usf", "SupersampleResolveCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FMeshPartition_WriteChannelTexelsCS, "/Plugin/MeshPartition/MeshPartitionWriteChannelTexels.usf", "MainCS", SF_Compute);
 
 

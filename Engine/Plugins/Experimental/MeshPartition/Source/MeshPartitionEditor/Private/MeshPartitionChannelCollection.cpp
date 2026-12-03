@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionChannelCollection.h"
+#include "MeshPartitionChannelSeamErasure.h"
 
 #include "MeshPartition.h"
 #include "MeshPartitionHashUtils.h"
@@ -36,6 +37,7 @@
 #include "UObject/GarbageCollection.h"
 
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
+#include "MeshAdapter/MeshBoundaries.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 
 #include "Util/SizedDisjointSet.h"
@@ -99,7 +101,7 @@ static void RebuildAllMeshPartitionSections()
 }
 
 // Shared on-change callback for the channel/preview CVars below
-static void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
+void RebuildAllSectionsOnCVarChange(IConsoleVariable*)
 {
 	RebuildAllMeshPartitionSections();
 }
@@ -447,13 +449,13 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 	);
 }
 
-Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution)
+Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution, bool bInSeamErasure)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSection);
 	LLM_SCOPE_BYTAG(MeshPartition_ChannelTextures);
 
 	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("Generate UV Mesh"),
-		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution, InMaxSupersampleResolution]()
+		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution, InMaxSupersampleResolution, bInSeamErasure]()
 		{
 			FSection Section;
 			Section.MaxSupersampleResolution = InMaxSupersampleResolution;
@@ -465,6 +467,11 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 			// Generate the Channels as UVMesh attributes for the section
 			// Needs the channels declaration of the definition to make a stable mapping of the channel
 			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
+			if (bInSeamErasure && Section.NumActivePages() > 0)
+			{
+				GenerateSectionSeamErasure(SectionMesh, Section);
+			}
+			SolveSectionSeams(Section);
 
 			return MoveTemp(Section);
 		}
@@ -507,6 +514,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 
 			// Generate just the channels data from current mesh data
 			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
+			SolveSectionSeams(Section);
 
 			return MoveTemp(Section);
 		}
@@ -715,6 +723,27 @@ void FChannelTextureRenderer::GenerateSectionMeshChannels(const Geometry::FDynam
 	InSection.ChannelOffsetTable = ChannelTableIndices;
 }
 
+void FChannelTextureRenderer::GenerateSectionSeamErasure(const FMeshData& InSectionMesh, FSection& InSection)
+{
+	if (GUsingNullRHI || !FApp::CanEverRender())
+	{
+		return;
+	}
+	// FMeshData splits vertices at UV seams. Weld by position to pair the two sides of a seam.
+	const Geometry::FAxisAlignedBox3d Bounds = InSectionMesh.GetBounds();
+	const double MaxCoordinate = FMath::Max(Bounds.Min.GetAbsMax(), Bounds.Max.GetAbsMax());
+	const double WeldTolerance = FMath::Max((double)FMathf::ZeroTolerance, MaxCoordinate * (double)FMathf::Epsilon * 4.0);
+	const TArray<int32> WeldedVertices = Geometry::MeshBoundaries::ComputeVertexWeldMapping(InSectionMesh, WeldTolerance);
+	InSection.SeamErasure = BuildChannelSeamErasure(InSection.UVmesh.Indices, InSection.UVmesh.UVs, WeldedVertices, InSection.RasterResolution);
+}
+
+void FChannelTextureRenderer::SolveSectionSeams(FSection& InSection)
+{
+	if (InSection.SeamErasure)
+	{
+		SolveChannelSeams(*InSection.SeamErasure, InSection.UVmesh.Channels, InSection.UVmesh.VertexCount, InSection.UVmesh.UVElementToVertexID, InSection.SeamValues);
+	}
+}
 UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX, int32 InSizeY, int32 InArraySize, EPixelFormat InFormat, TextureGroup InTextureGroup, UObject* InOuter, const FName InName)
 {
 	UTexture2DArray* SectionTexture = nullptr;
@@ -888,6 +917,21 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 
 				RDGSectionMeshOutlinesSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
 			}
+
+			// Section Seam Texels
+			const int32 NumSeamTexels = Section.SeamErasure ? Section.SeamErasure->PackedTexels.Num() : 0;
+			FRDGBufferSRVRef RDGSeamTexelsSRV = nullptr;
+			FRDGBufferSRVRef RDGSeamValuesSRV = nullptr;
+			if (NumSeamTexels > 0 && Section.SeamValues.Num() == NumSeamTexels * Section.NumActivePages())
+			{
+				FRDGBufferRef RDGSeamTexelsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumSeamTexels), TEXT("SectionSeamTexels"));
+				GraphBuilder.QueueBufferUpload(RDGSeamTexelsBuffer, Section.SeamErasure->PackedTexels.GetData(), sizeof(uint32) * NumSeamTexels);
+				RDGSeamTexelsSRV = GraphBuilder.CreateSRV(RDGSeamTexelsBuffer, PF_R32_UINT);
+
+				FRDGBufferRef RDGSeamValuesBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), Section.SeamValues.Num()), TEXT("SectionSeamValues"));
+				GraphBuilder.QueueBufferUpload(RDGSeamValuesBuffer, Section.SeamValues.GetData(), sizeof(float) * Section.SeamValues.Num());
+				RDGSeamValuesSRV = GraphBuilder.CreateSRV(RDGSeamValuesBuffer, PF_R32_FLOAT);
+			}
 			TRACE_CPUPROFILER_EVENT_MANUAL_END();
 
 			// Pass Shaders
@@ -1036,6 +1080,27 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 						ShaderMap->GetShader<FMeshPartition_SupersampleResolveCS>(),
 						ResolveParams,
 						FIntVector::DivideAndRoundUp(FIntVector(RDGRenderTarget->Desc.Extent.X, RDGRenderTarget->Desc.Extent.Y, 1), FIntVector(8, 8, 1))
+					);
+				}
+
+				// Seam texels take their erased values. Keep before the border fill.
+				if (RDGSeamTexelsSRV)
+				{
+					FMeshPartition_WriteChannelTexelsCS::FParameters* SeamParams = GraphBuilder.AllocParameters<FMeshPartition_WriteChannelTexelsCS::FParameters>();
+					SeamParams->NumTexels = (uint32)NumSeamTexels;
+					SeamParams->ValueOffset = (uint32)(Page * NumSeamTexels);
+					SeamParams->PackedTexels = RDGSeamTexelsSRV;
+					SeamParams->TexelValues = RDGSeamValuesSRV;
+					SeamParams->RWMask = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RDGMaskTexture, 0));
+					SeamParams->RWSectionTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RDGRenderTarget, 0));
+
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("MeshPartition_WriteSeamTexels"),
+						ERDGPassFlags::Compute,
+						ShaderMap->GetShader<FMeshPartition_WriteChannelTexelsCS>(),
+						SeamParams,
+						FComputeShaderUtils::GetGroupCount(NumSeamTexels, 64)
 					);
 				}
 

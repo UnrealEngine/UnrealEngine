@@ -54,6 +54,7 @@ struct FMeshPartitionChannelPreview
 		int32 MaxUVElementID = 0;
 		FVector Scale = FVector::ZeroVector;
 		float TexelSize = 0.0f;
+		bool bSeamErasure = false;
 
 		bool operator==(const FUVTopologyKey& InOther) const
 		{
@@ -62,7 +63,7 @@ struct FMeshPartitionChannelPreview
 				&& (VertexCount == InOther.VertexCount) && (TriangleCount == InOther.TriangleCount)
 				&& (UVElementCount == InOther.UVElementCount) && (MaxVertexID == InOther.MaxVertexID)
 				&& (MaxTriangleID == InOther.MaxTriangleID) && (MaxUVElementID == InOther.MaxUVElementID)
-				&& (Scale == InOther.Scale) && (TexelSize == InOther.TexelSize);
+				&& (Scale == InOther.Scale) && (TexelSize == InOther.TexelSize) && (bSeamErasure == InOther.bSeamErasure);
 		}
 	};
 

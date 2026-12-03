@@ -224,6 +224,7 @@ public:
 	TextureGroup GetChannelTextureGroup() const { return ChannelTextureGroup; }
 	/** @return Largest resolution of supersampled channel texture bakes, or 0 if supersampling is off */
 	int32 GetChannelMaxSupersampleResolution() const { return bChannelSupersampling ? ChannelMaxSupersampleResolution : 0; }
+	bool GetChannelSeamErasure() const { return bChannelSeamErasure; }
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
 	void SetChannelUVLayoutMethod(EChannelCollectionUVLayoutMethod InChannelUVLayoutMethod) { ChannelUVLayoutMethod = InChannelUVLayoutMethod; }
@@ -345,6 +346,10 @@ private:
 	// Largest resolution of supersampled channel texture bakes. Textures larger than half of this value aren't supersampled.
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(EditCondition="bChannelSupersampling", ClampMin="1", ClampMax="8192"))
 	int32 ChannelMaxSupersampleResolution = 2048;
+
+	// Adjust channel texels near UV seams so the two sides of each seam sample the same value.
+	UPROPERTY(EditAnywhere, Category = "Material")
+	bool bChannelSeamErasure = false;
 
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
 	float MaterialCacheTexelSize = 0.25f;

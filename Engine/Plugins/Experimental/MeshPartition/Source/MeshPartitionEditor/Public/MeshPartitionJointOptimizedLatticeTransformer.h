@@ -47,6 +47,9 @@ private:
 	/** Largest resolution of supersampled channel texture bakes. 0 disables supersampling. */
 	int32 ChannelMaxSupersampleResolution = 0;
 
+	/** Adjust channel texels near UV seams so the two sides of each seam sample the same value */
+	bool bChannelSeamErasure = false;
+
 	/** Material cache texel size in world units */
 	float MaterialCacheTexelSize = 0.0f;
 

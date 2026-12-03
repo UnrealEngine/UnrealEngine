@@ -22,7 +22,8 @@ namespace MeshPartitionChannelPreviewLocals
 {
 	FMeshPartitionChannelPreview::FUVTopologyKey MakeUVTopologyKey(const FDynamicMesh3&	InPreviewMesh,
 																   const FVector&		InScale,
-																   const float			InTexelSize)
+																   const float			InTexelSize,
+																   const bool			bInSeamErasure)
 	{
 		const FDynamicMeshUVOverlay* UVOverlay = InPreviewMesh.HasAttributes() && (InPreviewMesh.Attributes()->NumUVLayers() > 0)
 												 ? InPreviewMesh.Attributes()->GetUVLayer(0)
@@ -42,6 +43,7 @@ namespace MeshPartitionChannelPreviewLocals
 		Key.MaxUVElementID = UVOverlay ? UVOverlay->MaxElementID() : 0;
 		Key.Scale = InScale;
 		Key.TexelSize = InTexelSize;
+		Key.bSeamErasure = bInSeamErasure;
 
 		return Key;
 	}
@@ -64,13 +66,15 @@ void FMeshPartitionChannelPreview::UpdateRenderTexture(const FDynamicMesh3& 			I
 	const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
 	const float ChannelTexelSize = Definition->GetChannelTexelSize();
 	const TextureGroup ChannelTextureGroup = Definition->GetChannelTextureGroup();
+	// Seam erasure setup is only affordable once per topology. Meshes without topology tracking rebuild it every update.
+	const bool bSeamErasure = Definition->GetChannelSeamErasure() && InPreviewMesh.HasTopologyChangeStampEnabled();
 	constexpr bool bDownloadToAsset = false;
-	const FUVTopologyKey TopologyKey = MeshPartitionChannelPreviewLocals::MakeUVTopologyKey(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize);
+	const FUVTopologyKey TopologyKey = MeshPartitionChannelPreviewLocals::MakeUVTopologyKey(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize, bSeamErasure);
 	const bool bReuseCachedTopology = CachedUVTopology.IsSet() && TopologyKey.bCanTrackTopology && (CachedUVTopologyKey == TopologyKey);
 
 	if (!bReuseCachedTopology)
 	{
-		CachedUVTopology = FChannelTextureRenderer::GenerateUVMeshTopology(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize);
+		CachedUVTopology = FChannelTextureRenderer::GenerateUVMeshTopology(InPreviewMesh, InPreviewTransform.GetScale3D(), ChannelTexelSize, bSeamErasure);
 		CachedUVTopologyKey = TopologyKey;
 	}
 

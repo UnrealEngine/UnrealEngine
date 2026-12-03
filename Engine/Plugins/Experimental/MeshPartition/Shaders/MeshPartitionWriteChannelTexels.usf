@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+uint NumTexels;
+uint ValueOffset;
+// Texel X in the low 16 bits, Y in the high 16 bits
+Buffer<uint> PackedTexels;
+Buffer<float> TexelValues;
+RWTexture2D<float> RWMask;
+RWTexture2D<float4> RWSectionTexture;
+
+[numthreads(64, 1, 1)]
+void MainCS(uint DTid : SV_DispatchThreadID)
+{
+	if (DTid >= NumTexels)
+	{
+		return;
+	}
+
+	const uint Packed = PackedTexels[DTid];
+	const uint2 Texel = uint2(Packed & 0xFFFF, Packed >> 16);
+	RWSectionTexture[Texel] = TexelValues[ValueOffset + DTid];
+	RWMask[Texel] = 1;
+}

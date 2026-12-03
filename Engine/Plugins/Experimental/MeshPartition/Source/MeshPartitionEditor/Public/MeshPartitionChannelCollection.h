@@ -21,6 +21,7 @@ struct FMaterialCacheFieldBakedData;
 
 namespace UE::MeshPartition
 {
+struct FChannelSeamErasure;
 class ACompiledSection;
 class UMeshPartitionDefinition;
 class UMeshPartitionEditorComponent;
@@ -147,8 +148,9 @@ public:
 	* @param InTexelSize worldspace size of a texel in the output channel textures.
 	* @param InTextureGroup Texture group assigned to the output channel textures.
 	* @param InMaxSupersampleResolution Largest resolution of the supersampled bake. Textures larger than half of this value aren't supersampled.
+	* @param bInSeamErasure Whether to adjust texels near UV seams so the two sides of each seam sample the same value.
 	*/
-	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution);
+	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution, TextureGroup InTextureGroup, int32 InMaxSupersampleResolution, bool bInSeamErasure);
 
 	/**
 	* Builds the channel texture for a mesh whose UV topology was cached with GenerateUVMeshTopology.
@@ -167,7 +169,8 @@ public:
 		int32 InMaxSupersampleResolution,
 		UTexture* InReuseTexture = nullptr);
 
-	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution); 
+	/** @param bInSeamErasure Whether to adjust texels near UV seams so the two sides of each seam sample the same value. */
+	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution, bool bInSeamErasure);
 
 	/**
 	* Section element
@@ -216,6 +219,11 @@ public:
 		FVector2f				TexcoordROIMax = FVector2f::One();
 
 		FSectionDomainMapping	DomainMapping;
+
+		/** Null when seam erasure is off, skipped, or the layout has no seams */
+		TSharedPtr<const FChannelSeamErasure> SeamErasure;
+		/** Erased seam texel values, SeamErasure->PackedTexels.Num() per active page */
+		TArray<float>			SeamValues;
 	};
 
 	/**
@@ -225,8 +233,11 @@ public:
 	{
 		TArray<int32>       Indices;
 		TArray<FVector2f>   UVs;
+		TArray<FInt32Vector3> Outlines;
 		TArray<int32>       UVElementToVertexID;
 		int32               VertexCount = 0;
+		/** Null when seam erasure is off, skipped, or the layout has no seams */
+		TSharedPtr<const FChannelSeamErasure> SeamErasure;
 
 		FSectionDomainMapping DomainMapping;
 		FUint32Vector2        RasterResolution = FUint32Vector2(0, 0);
@@ -239,6 +250,10 @@ private:
 	static UE_API void GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FSection& InSection, float InTexelResolution);
 	static UE_API void GenerateSectionMeshChannels(const FMeshData& InSectionMesh, FSection& InSection, const MeshPartition::FChannelMap& InChannels);
 	static UE_API void GenerateSectionMeshChannels(const Geometry::FDynamicMesh3& InSectionMesh, FSection& InSection, const MeshPartition::FChannelMap& InChannels);
+	/** Builds InSection.SeamErasure from its UV mesh. Skipped in headless builds. */
+	static void GenerateSectionSeamErasure(const FMeshData& InSectionMesh, FSection& InSection);
+	/** Fills InSection.SeamValues from its channels when the section has seam erasure */
+	static void SolveSectionSeams(FSection& InSection);
 
 	static UE_API FSection BuildSectionFromCachedTopology(const FChannelRenderUVMeshTopology& InTopology);
 

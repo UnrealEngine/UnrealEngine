@@ -517,6 +517,7 @@ namespace UE::MeshPartition::BuildHelpers
 			AppendHashPODType(Hasher, InSettings.ChannelRenderSettings->TexelSize);
 			AppendHashPODType(Hasher, static_cast<uint8>(InSettings.ChannelRenderSettings->ChannelTextureGroup));
 			AppendHashPODType(Hasher, InSettings.ChannelRenderSettings->MaxSupersampleResolution);
+			AppendHashPODType(Hasher, InSettings.ChannelRenderSettings->bSeamErasure);
 			for (FName ChannelName : InSettings.ChannelRenderSettings->ChannelMap.GetChannels())
 			{
 				AppendHash(Hasher, ChannelName.ToString());
@@ -1545,12 +1546,12 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 	if (InSettings.ChannelRenderSettings.IsSet())
 	{
 		LastTaskInPipeline = Tasks::Launch(TEXT("ProcessModifiers_TextureChannels"),
-			[WeakResult = Result.ToWeakPtr(), ChannelMap = InSettings.ChannelRenderSettings->ChannelMap, TexelSize = InSettings.ChannelRenderSettings->TexelSize, ChannelTextureGroup = InSettings.ChannelRenderSettings->ChannelTextureGroup, MaxSupersampleResolution = InSettings.ChannelRenderSettings->MaxSupersampleResolution, bDownloadToAsset = InSettings.ChannelRenderSettings->bDownloadToAsset]() mutable
+			[WeakResult = Result.ToWeakPtr(), ChannelMap = InSettings.ChannelRenderSettings->ChannelMap, TexelSize = InSettings.ChannelRenderSettings->TexelSize, ChannelTextureGroup = InSettings.ChannelRenderSettings->ChannelTextureGroup, MaxSupersampleResolution = InSettings.ChannelRenderSettings->MaxSupersampleResolution, bSeamErasure = InSettings.ChannelRenderSettings->bSeamErasure, bDownloadToAsset = InSettings.ChannelRenderSettings->bDownloadToAsset]() mutable
 			{
 				if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 				{
 					UObject* const Owner = nullptr;
-					Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSection(*Result->Mesh, Owner, bDownloadToAsset, ChannelMap, TexelSize, ChannelTextureGroup, MaxSupersampleResolution);
+					Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSection(*Result->Mesh, Owner, bDownloadToAsset, ChannelMap, TexelSize, ChannelTextureGroup, MaxSupersampleResolution, bSeamErasure);
 
 					// Nest the task which completes the channel output by moving to the output result so that we avoid blocking a worker thread.
 					Tasks::AddNested(Tasks::Launch(TEXT("ProcessModifiers_StoreTextureChannels"),

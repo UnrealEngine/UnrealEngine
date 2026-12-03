@@ -107,6 +107,7 @@ struct FBuilderSettings
 				.TexelSize = InDefinition.GetChannelTexelSize(),
 				.ChannelTextureGroup = InDefinition.GetChannelTextureGroup(),
 				.MaxSupersampleResolution = InDefinition.GetChannelMaxSupersampleResolution(),
+				.bSeamErasure = InDefinition.GetChannelSeamErasure(),
 				.bDownloadToAsset = bInDownloadToAsset,
 			};
 		}
@@ -118,6 +119,9 @@ struct FBuilderSettings
 
 		// Largest resolution of supersampled channel texture bakes. 0 disables supersampling.
 		int32 MaxSupersampleResolution = 0;
+
+		// Adjust channel texels near UV seams so the two sides of each seam sample the same value.
+		bool bSeamErasure = false;
 
 		// If true, read the rendered channel texels back into the texture's serializable Source data.
 		// Required when rendered data needs to be persisted to disk.

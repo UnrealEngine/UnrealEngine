@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionChannelCollection.h"
+#include "MeshPartitionChannelSeamErasure.h"
 #include "MaterialCache/MaterialCacheField.h"
 
 #include <atomic>
@@ -1758,6 +1759,81 @@ namespace MegaMeshChannelCollectionLocals
 
 		return true;
 	}
+
+	// Collect the outline edges
+	TArray<FInt32Vector3> CollectOutlineEdges(TConstArrayView<int32> InIndices)
+	{
+		TArray<FInt32Vector3> OutlineEdges;
+
+		int32 NumTriangles = InIndices.Num() / 3;
+		TArray<FInt32Vector4> AllEdges; // Container of the 3 edges per triangle of ALL the triangles of the mesh
+		AllEdges.SetNumUninitialized(3 * NumTriangles);
+
+		// Collect ALL the edges
+		ParallelFor(NumTriangles, [&AllEdges, InIndices](int TriangleId)
+			{
+				int32 ElementOffset = TriangleId * 3;
+				int32 A = InIndices[ElementOffset + 0];
+				int32 B = InIndices[ElementOffset + 1];
+				int32 C = InIndices[ElementOffset + 2];
+
+				// Use the (triangleid + 1) to identify the triangle and the sign indicate the edge direction
+				int32 TID = TriangleId + 1;
+
+				AllEdges[ElementOffset + 0] = (A < B ? FIntVector4(A, B, TID, 0) : FIntVector4(B, A, -TID, 0));
+				AllEdges[ElementOffset + 1] = (B < C ? FIntVector4(B, C, TID, 0) : FIntVector4(C, B, -TID, 0));
+				AllEdges[ElementOffset + 2] = (C < A ? FIntVector4(C, A, TID, 0) : FIntVector4(A, C, -TID, 0));
+			});
+
+		// Sort the edges so the same edges are bundled sequentially
+		AllEdges.Sort([](const FInt32Vector4& A, const FInt32Vector4& B)
+			{
+				if (A.X != B.X) // Sort by X first
+				{
+					return A.X < B.X;
+				}
+				else if (A.Y != B.Y) // Sort by Y second if X are the same
+				{
+					return A.Y < B.Y;
+				}
+				else // Sort by abs(Z) if XY are the same these are the same edges belonging to different triangles
+				{
+					return FMath::Abs(A.Z) < FMath::Abs(B.Z);
+				}
+			});
+
+		// Extract the outline edges which are the the edges with no matching pair
+		FInt32Vector4* CurrentEdge = nullptr;
+		for (int32 eid = 0; eid < AllEdges.Num(); ++eid)
+		{
+			FIntVector4* ThisEdge = AllEdges.GetData() + eid;
+
+			if (!CurrentEdge) // No current at this point so this new edge the current one
+			{
+				CurrentEdge = ThisEdge;
+			}
+			else if ((CurrentEdge->X == ThisEdge->X) && (CurrentEdge->Y == ThisEdge->Y))
+			{
+				// This edge is the matching pair of current edge
+				CurrentEdge->W = ThisEdge->Z;
+				CurrentEdge = nullptr;
+			}
+			else
+			{
+				// Current edge is different from this edge, which means it is an isolated outline edge
+				OutlineEdges.Add({ CurrentEdge->X, CurrentEdge->Y, CurrentEdge->Z });
+
+				// And this edge is the new current
+				CurrentEdge = ThisEdge;
+			}
+		}
+		if (CurrentEdge)
+		{
+			OutlineEdges.Add({ CurrentEdge->X, CurrentEdge->Y, CurrentEdge->Z });
+		}
+
+		return OutlineEdges;
+	}
 } //Namespace MegaMeshChannelCollectionLocals
 
 double ComputeUVOverlapFraction(TConstArrayView<FIntVector3> Triangles, TConstArrayView<FVector2f> UVs, int32 InResolution)
@@ -2011,72 +2087,7 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 			SectionUVs[VertexId] = InSectionMesh.GetChannelUV(VertexId);
 		});
 
-	// Collect the outline edges
-	TArray<FInt32Vector3> SectionOutlineEdges;
-	{
-		int32 NumTriangles = SectionIndices.Num() / 3;
-		TArray<FInt32Vector4> AllEdges; // Container of the 3 edges per triangle of ALL the triangles of the mesh
-		AllEdges.SetNumUninitialized(3 * NumTriangles);
-
-		// Collect ALL the edges
-		ParallelFor(NumTriangles, [&](int TriangleId)
-			{
-				int32 ElementOffset = TriangleId * 3;
-				int32 A = SectionIndices[ElementOffset + 0];
-				int32 B = SectionIndices[ElementOffset + 1];
-				int32 C = SectionIndices[ElementOffset + 2];
-
-				// Use the (triangleid + 1) to identify the triangle and the sign indicate the edge direction 
-				int32 TID = TriangleId + 1;
-
-				AllEdges[ElementOffset + 0] = (A < B ? FIntVector4(A, B, TID, 0) : FIntVector4(B, A, -TID, 0));
-				AllEdges[ElementOffset + 1] = (B < C ? FIntVector4(B, C, TID, 0) : FIntVector4(C, B, -TID, 0));
-				AllEdges[ElementOffset + 2] = (C < A ? FIntVector4(C, A, TID, 0) : FIntVector4(A, C, -TID, 0));
-			});
-
-		// Sort the edges so the same edges are bundled sequentially
-		AllEdges.Sort([](const FInt32Vector4& A, const FInt32Vector4& B)
-			{
-				if (A.X != B.X) // Sort by X first
-				{
-					return A.X < B.X;
-				}
-				else if (A.Y != B.Y) // Sort by Y second if X are the same
-				{
-					return A.Y < B.Y;
-				}
-				else // Sort by abs(Z) if XY are the same these are the same edges belonging to different triangles
-				{
-					return FMath::Abs(A.Z) < FMath::Abs(B.Z);
-				}
-			});
-
-		// Extract the outline edges which are the the edges with no matching pair
-		FInt32Vector4* CurrentEdge = nullptr;
-		for (int32 eid = 0; eid < AllEdges.Num(); ++eid)
-		{
-			FIntVector4* ThisEdge = AllEdges.GetData() + eid;
-
-			if (!CurrentEdge) // No current at this point so this new edge the current one
-			{
-				CurrentEdge = ThisEdge;
-			}
-			else if ((CurrentEdge->X == ThisEdge->X) && (CurrentEdge->Y == ThisEdge->Y))
-			{
-				// This edge is the matching pair of current edge
-				CurrentEdge->W = ThisEdge->Z;
-				CurrentEdge = nullptr;
-			}
-			else
-			{
-				// Current edge is different from this edge, which means it is an isolated outline edge
-				SectionOutlineEdges.Add({ CurrentEdge->X, CurrentEdge->Y, CurrentEdge->Z });
-
-				// And this edge is the new current
-				CurrentEdge = ThisEdge;
-			}
-		}
-	}
+	TArray<FInt32Vector3> SectionOutlineEdges = MegaMeshChannelCollectionLocals::CollectOutlineEdges(SectionIndices);
 
 	int32 NumTriangles = SectionIndices.Num() / 3;
 	TArray<int32> SectionIslandPerVertex;
@@ -2134,8 +2145,10 @@ FChannelTextureRenderer::FSection FChannelTextureRenderer::BuildSectionFromCache
 
 	OutSection.UVmesh.Indices = InTopology.Indices;
 	OutSection.UVmesh.UVs = InTopology.UVs;
+	OutSection.UVmesh.Outlines = InTopology.Outlines;
 	OutSection.UVmesh.UVElementToVertexID = InTopology.UVElementToVertexID;
 	OutSection.UVmesh.VertexCount = InTopology.VertexCount;
+	OutSection.SeamErasure = InTopology.SeamErasure;
 	
 	OutSection.DomainMapping = InTopology.DomainMapping;
 	OutSection.RasterResolution = InTopology.RasterResolution;
@@ -2152,7 +2165,7 @@ FChannelTextureRenderer::FSection FChannelTextureRenderer::BuildSectionFromCache
 	return OutSection;
 }
 
-MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTextureRenderer::GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelSize)
+MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTextureRenderer::GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelSize, bool bInSeamErasure)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateUVMeshTopology);
 
@@ -2304,6 +2317,11 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 	DomainMapping.ImageResolution = ImageResolution;
 
 	// Store in topology struct
+	if (bInSeamErasure)
+	{
+		Topology.SeamErasure = BuildChannelSeamErasure(SectionIndices, SectionUVs, UVElementToVertexID, FUint32Vector2((uint32)ImageResolution));
+	}
+	Topology.Outlines = MegaMeshChannelCollectionLocals::CollectOutlineEdges(SectionIndices);
 	Topology.Indices = MoveTemp(SectionIndices);
 	Topology.UVs = MoveTemp(SectionUVs);
 	Topology.UVElementToVertexID = MoveTemp(UVElementToVertexID);
