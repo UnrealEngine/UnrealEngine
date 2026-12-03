@@ -1005,6 +1005,18 @@ void FMemStackPoseHistory::Init(const IPoseHistory* InPoseHistory)
 {
 	check(InPoseHistory);
 	PoseHistory = InPoseHistory;
+	TrajectoryOverride = nullptr;
+}
+
+void FMemStackPoseHistory::SetTrajectoryOverride(const FTransformTrajectory* InTrajectory)
+{
+	if (InTrajectory && InTrajectory->Samples.IsEmpty())
+	{
+		UE_LOGF(LogPoseSearch, Warning, "FMemStackPoseHistory::SetTrajectoryOverride, ignoring a trajectory with no samples");
+		return;
+	}
+
+	TrajectoryOverride = InTrajectory;
 }
 
 void FMemStackPoseHistory::SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
@@ -1026,7 +1038,10 @@ bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTra
 	check(PoseHistory);
 
 	const int32 Num = FutureEntries.Num();
-	if (Time > 0.f && Num > 0)
+	const bool bUseFutureEntries = Time > 0.f && Num > 0;
+
+	// Override default pose history behavior when dealing with a future sample or when the trajectory has been overridden we need a world space transform
+	if (bUseFutureEntries || TrajectoryOverride)
 	{
 		if (BoneIndexType == ReferenceBoneIndexType)
 		{
@@ -1056,7 +1071,10 @@ bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTra
 			OutBoneTransform = OutBoneTransform.Inverse();
 			return bSuccess;
 		}
+	}
 
+	if (bUseFutureEntries)
+	{
 		check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
 
 		const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });

@@ -54,6 +54,12 @@ namespace UE::MovieScene
 			Trajectory = InTrajectory;
 		}
 
+		virtual void SetTrajectoryOverride(const FTransformTrajectory* InTrajectory) override
+		{
+			// FOverridePoseHistory should never use the trajectory override
+			checkNoEntry();
+		}
+
 		FTransformTrajectory Trajectory;
 	};
 } // namespace UE::MovieScene

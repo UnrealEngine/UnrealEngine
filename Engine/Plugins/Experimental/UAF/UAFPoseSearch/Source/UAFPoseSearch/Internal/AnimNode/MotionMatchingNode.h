@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AlphaBlend.h"
+#include "Animation/TrajectoryTypes.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
 #include "Module/UAFMeshTransformComponent.h"
@@ -166,6 +167,12 @@ namespace UE::UAF
 		// Left unbound, the node uses the nearest Pose History node above it through IUAFAnimNodePoseHistory.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableStruct PoseHistory = FBindableStruct(FPoseHistoryReference::StaticStruct());
+
+		// Binding to read the search trajectory from, in place of the trajectory in the pose history. Interaction searches always use the pose history.
+		// Set it when the Pose History node updates after this one, such as from a later layer, so the search does not use the previous frame's trajectory.
+		// Left unbound, the node uses the trajectory in the pose history.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		FBindableStruct TrajectoryOverride = FBindableStruct(FTransformTrajectory::StaticStruct());
 
 		// @todo: let the node make its own transition node for the blend stack. This needs FUAFBlendStackNode::TransitionTo
 		// to accept a FUAFAnimNodePtr as the transition. Until then, the node uses the Transition property below.
