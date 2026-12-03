@@ -5431,6 +5431,11 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 
 void UNavigationSystemV1::OnActorMoved(AActor* Actor)
 {
+	// The editor delegate also broadcasts moves in play worlds.
+	if (!Actor || Actor->GetWorld() != GetWorld())
+	{
+		return;
+	}
 	if (Cast<ANavMeshBoundsVolume>(Actor))
 	{
 		OnNavigationBoundsUpdated((ANavMeshBoundsVolume*)Actor);

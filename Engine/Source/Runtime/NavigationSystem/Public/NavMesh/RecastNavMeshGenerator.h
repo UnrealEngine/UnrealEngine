@@ -33,6 +33,13 @@ class UBodySetup;
 class ARecastNavMesh;
 class FNavigationOctree;
 class FNavMeshBuildContext;
+#if WITH_EDITOR
+namespace UE::Navigation::FailedGenerationTest
+{
+struct FGeneratorTestAccess;
+}
+#endif
+
 class FRecastNavMeshGenerator;
 struct FTileRasterizationContext;
 struct BuildContext;
@@ -430,6 +437,13 @@ public:
 	inline const TBitArray<>& GetDirtyLayersMask() const { return DirtyLayers; }
 	/** Whether tile data was fully regenerated */
 	inline bool IsFullyRegenerated() const { return bRegenerateCompressedLayers; }
+	/**
+	 * Whether generation stopped at a size limit that marks the build context: the compact span index, the layer height range or the modifier
+	 * heightfield size. Older checks, such as the heightfield size in CreateHeightField, do not count. The previous layers are kept. A rejected
+	 * modifier-only update keeps the compressed cache. A rejected full rebuild keeps it only while a live tile has the resolution of this build.
+	 * Otherwise it is dropped, and a navmesh that stores empty tile layers marks the coordinate as built with no layers, as after a failed build.
+	 */
+	inline bool WasRejectedAtSizeLimit() const { return bRejectedAtSizeLimit; }
 	/** Whether tile task has anything to build */
 	NAVIGATIONSYSTEM_API bool HasDataToBuild() const;
 
@@ -464,7 +478,7 @@ protected:
 	 *	@note always trigger tile generation only via DoWorkTimeSliced(). This is a worker function
 	 *  The return value determines the result of the time slicing
 	 *	@return Suceeded if new tile navigation data has been generated and is ready to be added to navmesh instance,
-	 *	@return Failed if failed or no need to generate (still valid).
+	 *	@return Failed if failed or no need to generate (still valid). WasRejectedAtSizeLimit() tells whether the failure keeps the previous tile.
 	 *  @return CallAgainNextTimeSlice, time slice is finished this frame but we need to call this function again next frame
 	 */
 	NAVIGATIONSYSTEM_API ETimeSliceWorkResult GenerateTileTimeSliced();
@@ -472,7 +486,7 @@ protected:
 	 *	@note always trigger tile generation only via DoWorkTime(). This is a worker function
 	 *  The return value determines the result of the time slicing
 	 *	@return true if new tile navigation data has been generated and is ready to be added to navmesh instance,
-	 *	@return false if failed or no need to generate (still valid).
+	 *	@return false if failed or no need to generate (still valid). WasRejectedAtSizeLimit() tells whether the failure keeps the previous tile.
 	 */
 	NAVIGATIONSYSTEM_API bool GenerateTile();
 
@@ -601,6 +615,8 @@ protected:
 	uint32 bUpdateGeometry : 1;
 	uint32 bHasLowAreaModifiers : 1;
 	uint32 bHasGeometryToRasterizeAsFilledConvexVolume : 1; 
+	/** Set when a build step rejects the tile because its data exceeds a Recast size limit. Other failures replace the previous layers. */
+	bool bRejectedAtSizeLimit = false;
 
 	/** Start time slicing variables */
 	ERasterizeGeomRecastTimeSlicedState RasterizeGeomRecastState;
@@ -1147,6 +1163,10 @@ protected:
 	NAVIGATIONSYSTEM_API void RemoveLayers(const FIntPoint& Tile, TArray<FNavTileRef>& UpdatedTiles);
 	NAVIGATIONSYSTEM_API void RemoveAllTiles(TArray<FNavTileRef>& UpdatedTiles);
 	
+#if WITH_EDITOR
+	friend struct UE::Navigation::FailedGenerationTest::FGeneratorTestAccess;
+#endif
+
 	NAVIGATIONSYSTEM_API void StoreCompressedTileCacheLayers(const FRecastTileGenerator& TileGenerator, int32 TileX, int32 TileY);
 
 #if RECAST_INTERNAL_DEBUG_DATA

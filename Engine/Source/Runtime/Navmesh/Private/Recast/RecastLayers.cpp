@@ -870,6 +870,16 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 			}
 		}
 
+		//@UE BEGIN
+		// Layer heights are stored as 16 bits relative to hmin, and 0xffff marks an unset height in the detail mesh builder.
+		if (hmax - hmin >= 0xffff)
+		{
+			ctx->log(RC_LOG_ERROR, "SplitAndStoreLayerRegions: Layer height range %d reaches 65535 voxels.", (int)(hmax - hmin));
+			ctx->markSizeLimitExceeded();
+			return false;
+		}
+		//@UE END
+
 		layer->width = lw;
 		layer->height = lh;
 		layer->cs = chf.cs;
@@ -915,7 +925,10 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 
 					// Store height and area type.
 					const int idx = x+y*lw;
-					layer->heights[idx] = (unsigned short)(s.y - hmin);
+					//@UE BEGIN
+					// Hold the height at full precision until portal and corner heights are included.
+					rcSpanUInt cellHeight = s.y - hmin;
+					//@UE END
 					layer->areas[idx] = chf.areas[j];
 
 					// Check connection.
@@ -936,7 +949,7 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 								// Update height so that it matches on both sides of the portal.
 								const rcCompactSpan& as = chf.spans[ai];
 								if (as.y > hmin)
-									layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(as.y - hmin));
+									cellHeight = rcMax(cellHeight, as.y - hmin); //@UE
 							}
 							// Valid connection mask
 							if (chf.areas[ai] != RC_NULL_AREA && lid == alid)
@@ -956,7 +969,16 @@ static bool SplitAndStoreLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 					// the tiles that meet at that corner store the same height, so they give the shared vertex the same height.
 					const rcSpanUInt cornerY = getMaxHeightAroundTileCorner(chf, borderSize, cx, cy, j, portal);
 					if (cornerY > hmin)
-						layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(cornerY - hmin));
+						cellHeight = rcMax(cellHeight, cornerY - hmin);
+
+					if (cellHeight >= 0xffff)
+					{
+						ctx->log(RC_LOG_ERROR, "SplitAndStoreLayerRegions: Layer height %u reaches the 65535-voxel limit.", cellHeight);
+						ctx->markSizeLimitExceeded();
+						return false;
+					}
+
+					layer->heights[idx] = (unsigned short)cellHeight;
 					maxStoredHeight = rcMax(maxStoredHeight, layer->heights[idx]);
 					//@UE END
 
@@ -1540,6 +1562,16 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 			}
 		}
 
+		//@UE BEGIN
+		// Layer heights are stored as 16 bits relative to hmin, and 0xffff marks an unset height in the detail mesh builder.
+		if (hmax - hmin >= 0xffff)
+		{
+			ctx->log(RC_LOG_ERROR, "rcBuildHeightfieldLayers: Layer height range %d reaches 65535 voxels.", (int)(hmax - hmin));
+			ctx->markSizeLimitExceeded();
+			return false;
+		}
+		//@UE END
+
 		layer->width = lw;
 		layer->height = lh;
 		layer->cs = chf.cs;
@@ -1585,7 +1617,10 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 
 					// Store height and area type.
 					const int idx = x+y*lw;
-					layer->heights[idx] = (unsigned short)(s.y - hmin);
+					//@UE BEGIN
+					// Hold the height at full precision until portal and corner heights are included.
+					rcSpanUInt cellHeight = s.y - hmin;
+					//@UE END
 					layer->areas[idx] = chf.areas[j];
 
 					// Check connection.
@@ -1606,7 +1641,7 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 								// Update height so that it matches on both sides of the portal.
 								const rcCompactSpan& as = chf.spans[ai];
 								if (as.y > hmin)
-									layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(as.y - hmin));
+									cellHeight = rcMax(cellHeight, as.y - hmin); //@UE
 							}
 							// Valid connection mask
 							if (chf.areas[ai] != RC_NULL_AREA && lid == alid)
@@ -1625,7 +1660,16 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 					// Match the height around the tile corner, see the same call in SplitAndStoreLayerRegions.
 					const rcSpanUInt cornerY = getMaxHeightAroundTileCorner(chf, borderSize, cx, cy, j, portal);
 					if (cornerY > hmin)
-						layer->heights[idx] = rcMax(layer->heights[idx], (unsigned short)(cornerY - hmin));
+						cellHeight = rcMax(cellHeight, cornerY - hmin);
+
+					if (cellHeight >= 0xffff)
+					{
+						ctx->log(RC_LOG_ERROR, "rcBuildHeightfieldLayers: Layer height %u reaches the 65535-voxel limit.", cellHeight);
+						ctx->markSizeLimitExceeded();
+						return false;
+					}
+
+					layer->heights[idx] = (unsigned short)cellHeight;
 					maxStoredHeight = rcMax(maxStoredHeight, layer->heights[idx]);
 					//@UE END
 

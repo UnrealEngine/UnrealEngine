@@ -3020,6 +3020,7 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateTileTimeSliced()
 			else if (WorkResultCompressed == ETimeSliceWorkResult::Failed)
 			{
 				GenerateTileTimeSlicedState = EGenerateTileTimeSlicedState::Invalid;
+				bRejectedAtSizeLimit = BuildContext.isSizeLimitExceeded();
 				return ETimeSliceWorkResult::Failed;
 			}
 
@@ -3049,6 +3050,12 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateTileTimeSliced()
 		return ETimeSliceWorkResult::Failed;
 	}
 	};
+
+	// Each time slice has its own build context, so read the size limit rejection in the slice that failed.
+	if (WorkResult == ETimeSliceWorkResult::Failed)
+	{
+		bRejectedAtSizeLimit = BuildContext.isSizeLimitExceeded();
+	}
 
 	// it's possible to have valid generation with empty resulting tile (no navigable geometry in tile)
 	return WorkResult;
@@ -3097,7 +3104,10 @@ bool FRecastTileGenerator::GenerateTile()
 	BuildContext.InternalDebugData.BuildNavigationDataTime = EndStamp - PostCompressLayerStamp;
 	BuildContext.InternalDebugData.Resolution = (unsigned char)TileConfig.TileResolution;
 #endif // RECAST_INTERNAL_DEBUG_DATA
-	
+
+	// Only a rejection at a Recast size limit keeps the previous tile. Other failures replace its layers.
+	bRejectedAtSizeLimit = !bSuccess && BuildContext.isSizeLimitExceeded();
+
 	// it's possible to have valid generation with empty resulting tile (no navigable geometry in tile)
 	return bSuccess;
 }
@@ -3205,9 +3215,15 @@ bool FRecastTileGenerator::CreateModifiersHeightField(FNavMeshBuildContext& Buil
 	const bool bIsTileConfigPadded = TileConfig.width > 0;
 	if (!bIsTileConfigPadded)
 	{
-		const int32 Size = TileConfig.tileSize + TileConfig.borderSize.low + TileConfig.borderSize.high;
-		Width = Size;
-		Height = Size;
+		const int64 Size = static_cast<int64>(TileConfig.tileSize) + TileConfig.borderSize.low + TileConfig.borderSize.high;
+		if (Size <= 0 || Size > UE::NavMesh::Private::MaxHeightfieldSize)
+		{
+			BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Heightfield size %lld is out of range [1, %d]. Skipping tile.", Size, UE::NavMesh::Private::MaxHeightfieldSize);
+			BuildContext.markSizeLimitExceeded();
+			return false;
+		}
+		Width = static_cast<int32>(Size);
+		Height = Width;
 
 		const FVector::FReal BBoxPaddingLow = TileConfig.borderSize.low * TileConfig.cs;
 		const FVector::FReal BBoxPaddingHigh = TileConfig.borderSize.high * TileConfig.cs;
@@ -8915,7 +8931,7 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 		SyncTimeSlicedData.OldLayerTileIdMapCached.Reserve(TileLayers.Num());
 		SyncTimeSlicedData.AddGenTilesLayerIndex = TileGenerator.GetDirtyLayersMask().Find(true);
 		SyncTimeSlicedData.bAddGenTilesLayerDropped = false;
-		if (TileGenerator.IsFullyRegenerated())
+		if (!TileGenerator.WasRejectedAtSizeLimit() && TileGenerator.IsFullyRegenerated())
 		{
 			// remove all layers
 			SyncTimeSlicedData.ResultTileRefsCached = RemoveTileLayersAndGetUpdatedTiles(TileX, TileY, &SyncTimeSlicedData.OldLayerTileIdMapCached);
@@ -8925,7 +8941,8 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 	}//fall through to next state
 	case EAddGeneratedTilesTimeSlicedState::AddTiles:
 	{
-		if (DetourMesh != nullptr
+		if (!TileGenerator.WasRejectedAtSizeLimit()
+			&& DetourMesh != nullptr
 			&& IsAllowedToAddTileLayers(FIntPoint(TileX, TileY))
 			&& SyncTimeSlicedData.AddGenTilesLayerIndex != INDEX_NONE)
 		{
@@ -8976,14 +8993,14 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 		}
 
 		// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built,
-		// and out of the held set.
+		// and out of the held set. A tile rejected at a size limit keeps its old layers and ends Built, so the NotBuilt walk does not rebuild it.
 		if (DestNavMesh->IsProgressiveBuildEnabled())
 		{
 			if (SyncTimeSlicedData.bAddGenTilesLayerDropped)
 			{
 				MarkTileUnprocessed(FIntPoint(TileX, TileY));
 			}
-			else if (DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+			else if (DetourMesh != nullptr && (TileGenerator.WasRejectedAtSizeLimit() || DetourMesh->getTileCountAt(TileX, TileY) == 0))
 			{
 				MarkTileProcessed(FIntPoint(TileX, TileY));
 			}
@@ -9007,7 +9024,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 	const int32 TileX = TileGenerator.GetTileX();
 	const int32 TileY = TileGenerator.GetTileY();
 
-	if (TileGenerator.IsFullyRegenerated())
+	if (!TileGenerator.WasRejectedAtSizeLimit() && TileGenerator.IsFullyRegenerated())
 	{
 		// remove all layers
 		ResultTileRefs = RemoveTileLayersAndGetUpdatedTiles(TileX, TileY, &OldLayerTileIdMap);
@@ -9017,7 +9034,8 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 	const int32 FirstDirtyTileIndex = TileGenerator.GetDirtyLayersMask().Find(true);
 
 	bool bLayerDropped = false;
-	if (DetourMesh != nullptr
+	if (!TileGenerator.WasRejectedAtSizeLimit()
+		&& DetourMesh != nullptr
 		&& IsAllowedToAddTileLayers(FIntPoint(TileX, TileY))
 		&& FirstDirtyTileIndex != INDEX_NONE)
 	{
@@ -9040,14 +9058,14 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 	}
 
 	// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built, and
-	// out of the held set.
+	// out of the held set. A tile rejected at a size limit keeps its old layers and ends Built, so the NotBuilt walk does not rebuild it.
 	if (DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		if (bLayerDropped)
 		{
 			MarkTileUnprocessed(FIntPoint(TileX, TileY));
 		}
-		else if (DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+		else if (DetourMesh != nullptr && (TileGenerator.WasRejectedAtSizeLimit() || DetourMesh->getTileCountAt(TileX, TileY) == 0))
 		{
 			MarkTileProcessed(FIntPoint(TileX, TileY));
 		}
@@ -9859,6 +9877,25 @@ void FRecastNavMeshGenerator::StoreCompressedTileCacheLayers(const FRecastTileGe
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_StoringCompressedLayers);
 
+	if (TileGenerator.WasRejectedAtSizeLimit())
+	{
+		// A modifier-only update read its layers from this cache and did not change them, so a rejected one keeps the cache, as a failed one does.
+		// Modifier-only updates rebuild the kept layers from this cache with the cell size of the current tile config.
+		// After a resolution change the cache has another scale, so a rejected full rebuild drops it and lets the next update rebuild from geometry.
+		// Only a live tile shows the resolution the cache was built at, so a coord without one drops its cache too.
+		const dtNavMesh* const DetourMesh = DestNavMesh->GetRecastMesh();
+		const dtMeshTile* LiveTile = nullptr;
+		if (TileGenerator.IsFullyRegenerated()
+			&& (DetourMesh == nullptr || DetourMesh->getTilesAt(TileX, TileY, &LiveTile, 1) == 0 || LiveTile->header == nullptr
+				|| LiveTile->header->resolution != (unsigned char)TileGenerator.TileConfig.TileResolution))
+		{
+			// Keep the coord marked as built with no layers, as a failed build does. A modifier-only update reads the empty mark as a missing cache.
+			DestNavMesh->RemoveTileCacheLayers(TileX, TileY);
+			DestNavMesh->MarkEmptyTileCacheLayers(TileX, TileY);
+		}
+		return;
+	}
+
 	// Store compressed tile cache layers so it can be reused later
 	if (TileGenerator.GetCompressedLayers().Num())
 	{
@@ -9873,6 +9910,11 @@ void FRecastNavMeshGenerator::StoreCompressedTileCacheLayers(const FRecastTileGe
 #if RECAST_INTERNAL_DEBUG_DATA
 void FRecastNavMeshGenerator::StoreDebugData(const FRecastTileGenerator& TileGenerator, int32 TileX, int32 TileY)
 {
+	// A rejected rebuild keeps the live layers, so keep the debug data that describes them.
+	if (TileGenerator.WasRejectedAtSizeLimit())
+	{
+		return;
+	}
 	DestNavMesh->AddTileDebugData(TileX, TileY, TileGenerator.GetDebugData());
 }
 #endif

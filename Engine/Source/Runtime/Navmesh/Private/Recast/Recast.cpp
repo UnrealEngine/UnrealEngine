@@ -544,12 +544,37 @@ bool rcBuildCompactHeightfield(rcContext* ctx, const int walkableHeight, const i
 {
 	rcAssert(ctx);
 	
-// @UE BEGIN: early-out when no walkable spans 
+// @UE BEGIN: guard the compact span count
 	const int spanCount = rcGetHeightFieldSpanCount(ctx, hf);
 	if (spanCount == 0)
 	{
 		// no spans to speak of, bail out.
 		return false;
+	}
+
+	// rcCompactCell::index has 24 bits and holds the first span of a column. Columns start in increasing order, so only the
+	// last column with walkable spans can wrap; its later spans are addressed from that start and need no index of their own.
+	// A column without walkable spans is never addressed, so its start may wrap.
+	if (spanCount > 0xffffff)
+	{
+		int lastColumnSpanCount = 0;
+		for (int i = hf.width*hf.height - 1; i >= 0 && lastColumnSpanCount == 0; --i)
+		{
+			for (const rcSpan* s = hf.spans[i]; s; s = s->next)
+			{
+				if (s->data.area != RC_NULL_AREA)
+				{
+					lastColumnSpanCount++;
+				}
+			}
+		}
+		const int lastColumnIndex = spanCount - lastColumnSpanCount;
+		if (lastColumnIndex > 0xffffff)
+		{
+			ctx->log(RC_LOG_ERROR, "rcBuildCompactHeightfield: a column starts at span %d, past the 16777215 a compact cell can index", lastColumnIndex);
+			ctx->markSizeLimitExceeded();
+			return false;
+		}
 	}
 // @UE END
 	ctx->startTimer(RC_TIMER_BUILD_COMPACTHEIGHTFIELD);

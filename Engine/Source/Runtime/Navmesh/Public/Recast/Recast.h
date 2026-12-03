@@ -202,6 +202,15 @@ public:
 	///  @return The accumulated time of the timer, or -1 if timers are disabled or the timer has never been started.
 	inline int getAccumulatedTime(const rcTimerLabel label) const { return m_timerEnabled ? doGetAccumulatedTime(label) : -1; }
 
+	//@UE BEGIN
+	/// Records that a build step rejected its input because the result does not fit the Recast data format,
+	/// so the caller can tell this rejection from other build failures.
+	inline void markSizeLimitExceeded() { m_sizeLimitExceeded = true; }
+
+	/// Returns true if a build step that used this context rejected its input for a data format limit.
+	inline bool isSizeLimitExceeded() const { return m_sizeLimitExceeded; }
+	//@UE END
+
 protected:
 
 	/// Clears all log entries.
@@ -234,6 +243,11 @@ protected:
 
 	/// True if the performance timers are enabled.
 	bool m_timerEnabled;
+
+	//@UE BEGIN
+	/// True if a build step rejected its input for a data format limit.
+	bool m_sizeLimitExceeded = false;
+	//@UE END
 };
 
 /// Region partitioning methods
