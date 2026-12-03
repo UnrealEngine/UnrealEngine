@@ -2,10 +2,8 @@
 #pragma once
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
-#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
-#include "ToolsetCore/ToolsetRegistration.h"
 
 class FSpawnTabArgs;
 class SCommonUITreeGraphWindow;
@@ -16,7 +14,7 @@ COMMONUIDEBUGGING_API DECLARE_LOG_CATEGORY_EXTERN(LogCommonUIDebugging, Log, All
 /**
  * Editor-side CommonUI debugging: the activation/routing event logger, the PIE query layer, the
  * in-viewport activation/focus overlay, and the Event Log and Tree Graph tabs with their console
- * commands. UCommonUIDebuggerSubsystem exposes them to Python and AI tools.
+ * commands. Tool integrations such as CommonUIToolset drive these through the public headers.
  */
 class FCommonUIDebuggingModule : public IModuleInterface
 {
@@ -42,6 +40,4 @@ private:
 
 	FAutoConsoleCommand OpenTreeGraphCommand;
 	FAutoConsoleCommand CloseTreeGraphCommand;
-
-	TOptional<UE::Toolset::FToolsetRegistration> DebuggerToolsetRegistration;
 };
