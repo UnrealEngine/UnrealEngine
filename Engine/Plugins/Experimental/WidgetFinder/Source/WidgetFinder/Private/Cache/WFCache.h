@@ -66,8 +66,10 @@ namespace UE::WidgetFinder::Private
 	 * re-extract only what changed. A slow-cadence reconcile picks up arranged widgets that fell quiet,
 	 * refreshes each row's silent states (`detached`, `enabled`, `hovered`), and prunes rows for destroyed widgets.
 	 *
-	 * The store admits every widget arranged at least once, never the pooled never-laid-out population, and
-	 * never drops an arranged widget merely for detaching. Extraction and writes batch on a throttled ticker.
+	 * The store admits every widget arranged at least once and seen under a window Slate can paint, never the
+	 * pooled never-laid-out population, and never drops an arranged widget merely for detaching. A widget that
+	 * left every such window keeps its row with the attributes last read, since reading them is no longer safe.
+	 * Extraction and writes batch on a throttled ticker.
 	 */
 	class FCache
 	{
@@ -199,6 +201,14 @@ namespace UE::WidgetFinder::Private
 		static const SWidget* FindRoot(const SWidget& Widget, TMap<const SWidget*, const SWidget*>& Memo);
 
 		/**
+		 * True when Widget sits under a window Slate can paint: Root, its topmost ancestor from FindRoot, is a
+		 * visible window, or one of its ancestors is a virtual window drawn off screen. A widget anywhere else is
+		 * never laid out or painted, so nothing keeps the owners its attribute getters point at alive: the cache
+		 * keeps its row and stops reading its attributes.
+		 */
+		static bool IsUnderPaintedWindow(const SWidget& Widget, const SWidget* Root, const TSet<const SWidget*>& VisibleRoots);
+
+		/**
 		 * The silent states readable off the widget alone, every bit but Detached. ExtractRecord stores exactly
 		 * these reads, so the paint hook and the sweep never disagree with a fresh extraction.
 		 */
@@ -210,8 +220,8 @@ namespace UE::WidgetFinder::Private
 #if WITH_SLATE_DEBUGGING
 		/**
 		 * Enqueues non-ignored widgets from FSlateDebugging::GetAllWidgets() that KnownIds has not seen, so
-		 * widgets which never paint or invalidate (background tabs, collapsed content) still reach the store
-		 * without a manual Refresh. No reachability gate: a detached widget is added carrying that state.
+		 * widgets which stopped painting or invalidating (collapsed content) still reach the store without a
+		 * manual Refresh. Only those under a painted window, as ProcessDirty admits no other on a first sighting.
 		 * Enqueue-only, so the result must not feed the flush broadcast.
 		 */
 		bool DiscoverNewWidgets();
@@ -229,7 +239,10 @@ namespace UE::WidgetFinder::Private
 		/** Child's position under Parent, indexing all of Parent's children on the first ask per flush. */
 		static FChildPosition FindChildPosition(const SWidget& Parent, const SWidget& Child, FIdentityMemo& Memo);
 
-		/** Copy the widget's metadata into OutRecord. VisibleRoots and RootMemo back its `detached`. */
+		/**
+		 * Copy the widget's metadata into OutRecord. VisibleRoots and RootMemo back its `detached`.
+		 * Out of any painted window, bFocusable and Meta are left unset, for the caller to carry over.
+		 */
 		void ExtractRecord(
 			const SWidget& Widget,
 			const FIdentity& Identity,

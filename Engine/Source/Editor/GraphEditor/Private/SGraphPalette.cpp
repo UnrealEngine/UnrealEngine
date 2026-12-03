@@ -170,12 +170,15 @@ void SGraphPaletteItem::OnNameTextCommitted(const FText& NewText, ETextCommit::T
 
 FText SGraphPaletteItem::GetDisplayText() const
 {
-	return ActionPtr.Pin()->GetMenuDescription();
+	// The row can outlive its action (menu closed, editor closed) while its text is still read.
+	const TSharedPtr<FEdGraphSchemaAction> Action = ActionPtr.Pin();
+	return Action.IsValid() ? Action->GetMenuDescription() : FText::GetEmpty();
 }
 
 FText SGraphPaletteItem::GetItemTooltip() const
 {
-	return ActionPtr.Pin()->GetTooltipDescription();
+	const TSharedPtr<FEdGraphSchemaAction> Action = ActionPtr.Pin();
+	return Action.IsValid() ? Action->GetTooltipDescription() : FText::GetEmpty();
 }
 
 

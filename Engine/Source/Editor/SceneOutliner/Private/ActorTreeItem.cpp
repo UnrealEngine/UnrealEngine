@@ -209,7 +209,9 @@ private:
 		if (AActor* Actor = ActorPtr.Get())
 		{
 			ToolTipText = FText::FromString(Actor->GetClass()->GetName());
-			if (WeakSceneOutliner.Pin()->GetMode()->IsInteractive())
+			// The label can outlive its outliner, eg: a dismissed actor picker, while its tooltip is still read.
+			const TSharedPtr<ISceneOutliner> SceneOutliner = WeakSceneOutliner.Pin();
+			if (SceneOutliner.IsValid() && SceneOutliner->GetMode()->IsInteractive())
 			{
 				USceneComponent* RootComponent = Actor->GetRootComponent();
 				if (RootComponent)
