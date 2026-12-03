@@ -669,6 +669,11 @@ struct FEnumAsBytes
 };
 NESS_REFLECT_STRUCT(Ness::Test, FEnumAsBytes, void, Flat, Flag, FlatAsByte, FlagAsByte);
 
+struct FArrayMap { TMap<int, TArray<char>> Map; };
+NESS_REFLECT_STRUCT(Ness::Test, FArrayMap, void, Map);
+struct FInlineArrayMap { TMap<int, TArray<char, TInlineAllocator<8>>> Map; };
+NESS_REFLECT_STRUCT(Ness::Test, FInlineArrayMap, void, Map);
+
 struct FLeafArrays
 {
 	TArray<bool> Bits;
@@ -1443,6 +1448,24 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 				CHECK(Same<ECompare::Content>(Batch.Load(Default), Changes));
 			},
 			GCustoms);
+	}
+
+	SECTION("TMapDeltaSharedDeclaration")
+	{
+		TScopedDefaultStructBinding<TPair<int, TArray<char>>> P1;
+		TScopedDefaultStructBinding<TPair<int, TArray<char, TInlineAllocator<8>>>> P2;
+		TScopedDefaultStructBinding<FArrayMap> A;
+		TScopedDefaultStructBinding<FInlineArrayMap> B;
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FArrayMap{{{1, {'a'}}, {3, {'c', 'd'}}}});
+				Batch.Save(FInlineArrayMap{{{2, {'b'}}, {4, {}}}});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Equals<ECompare::Content>(Batch.Load<FArrayMap>().Map, FArrayMap{{{1, {'a'}}, {3, {'c', 'd'}}}}.Map));
+				CHECK(Equals<ECompare::Content>(Batch.Load<FInlineArrayMap>().Map, FInlineArrayMap{{{2, {'b'}}, {4, {}}}}.Map));
+			}, GCustoms);
 	}
 
 	SECTION("Transform")

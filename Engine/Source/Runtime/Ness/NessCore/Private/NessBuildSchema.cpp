@@ -113,6 +113,18 @@ void FSchemasBuilder::NoteStructAndMembers(FStructId Id, const FBuiltStruct& Str
 	NoteStruct(Id).NoteMembersRecursively(Struct);
 }
 
+FDeepMemberType FSchemasBuilder::LowerInnermostId(FDeepMemberType Type) const
+{
+	if (Format == ESchemaFormat::StableNames && Type.InnermostId && Type.GetInnermostType().IsStruct())
+	{
+		if (const FStructDeclaration* Declaration = Declarations.Find(Type.InnermostId.Get().AsStruct()))
+		{
+			Type.InnermostId = FInnerId(Declaration->Id);
+		}
+	}
+	return Type;
+}
+
 FBuiltSchemas FSchemasBuilder::Build()
 {
 	checkf(!bBuilt, TEXT("Already built"));
@@ -232,36 +244,38 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 			*AllSchemas.GetDebug().Print(Member.Name),
 			*AllSchemas.GetDebug().Print(Declaration.Id));
 
+		const FDeepMemberType NoteType = AllSchemas.LowerInnermostId(Member.DeepType);
 		if (NotedMembers[NoteIdx])
 		{
-			FDeepMemberType& NotedMember = NotedTypes[NoteIdx];
-			if (RequiresDynamicStructSchema(NotedMember, Member.DeepType))
+			FDeepMemberType& NotedType = NotedTypes[NoteIdx];
+			if (RequiresDynamicStructSchema(NotedType, NoteType))
 			{
-				if (!NotedMember.GetInnermostType().AsStruct().IsDynamic)
+				if (!NotedType.GetInnermostType().AsStruct().IsDynamic)
 				{
-					SetIsDynamic(NotedMember.EditInnermostType(AllSchemas.GetScratch()));
-					NotedMember.InnermostId = NoId;
+					SetIsDynamic(NotedType.EditInnermostType(AllSchemas.GetScratch()));
+					NotedType.InnermostId = NoId;
 				}
-				check(NotedMember.InnermostId == NoId);
+				check(NotedType.InnermostId == NoId);
 				
 			}
 			else
 			{
-				checkf(NotedMember == Member.DeepType, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
+				checkf(NotedType == NoteType, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
 					*AllSchemas.GetDebug().Print(Member.Name),
 					*AllSchemas.GetDebug().Print(Declaration.Id),
-					*AllSchemas.GetDebug().Print(NotedMember),
-					*AllSchemas.GetDebug().Print(Member.DeepType));
+					*AllSchemas.GetDebug().Print(NotedType),
+					*AllSchemas.GetDebug().Print(NoteType));
 			}
 		}
 		else
 		{
 			NotedMembers[NoteIdx] = true;
-			NotedTypes[NoteIdx] = Member.DeepType;
+			NotedTypes[NoteIdx] = NoteType;
 		}
 
 		++NoteIdx;
 		
+		// Recurse with the unlowered bind id, lowered decl ids might not be bound
 		const FDeepMemberType& DeepType = Member.DeepType;
 		if (DeepType.InnermostId)
 		{

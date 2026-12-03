@@ -337,7 +337,7 @@ static FOptionalSchemaId GetStaticInnerSchema(const FDeepMemberType& Member, con
 		}
 		else if (!InnermostType.AsStruct().IsDynamic)
 		{
-			return { NewIds.RemapStruct(InnermostId.Get().AsStructBindId()) };
+			return { NewIds.RemapStruct(InnermostId.Get().AsStruct()) };
 		}
 	}
 	return {};

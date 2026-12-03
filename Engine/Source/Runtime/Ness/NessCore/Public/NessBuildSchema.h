@@ -24,7 +24,7 @@ struct FBuiltStructSchema
 	FOptionalStructId					Super;
 	bool								bDense = false;
 	TArray<FMemberId>					MemberNames;
-	TArray<const FDeepMemberType*>	MemberDeepTypes;
+	TArray<const FDeepMemberType*>		MemberDeepTypes; // Innermost struct ids are FDeclId for ESchemaFormat::StableNames and FBindId otherwise
 };
 
 struct FBuiltEnumSchema
@@ -58,7 +58,8 @@ public:
 	FScratchAllocator&							GetScratch() const { return Scratch; }
 	const FRuntimeIds&							GetIds() const { return Ids; }
 	FDebugIds									GetDebug() const { return Debug; }
-
+	
+	FDeepMemberType								LowerInnermostId(FDeepMemberType Type) const;
 private:
 	const IDeclarations&						Declarations;
 	TSet<FStructId>								StructIndices;
