@@ -122,4 +122,4 @@ NESS_REFLECT_STRUCT(, FDesugaredProject, void, Name, CompilationUnits, Glitches)
 
 // The project of the project file at ProjectPath. The other arguments are the build's.
 // If BuildDialect is BPVerse every package is BPVerse.
-void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseLegacy::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings);
+void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseInc::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings);

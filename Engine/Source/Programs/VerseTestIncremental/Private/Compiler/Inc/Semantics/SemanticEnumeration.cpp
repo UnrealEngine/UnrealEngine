@@ -1,0 +1,119 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// uLang Compiler Public API
+
+#include "Compiler/Inc/Semantics/SemanticEnumeration.h"
+#include "Compiler/Inc/VerseIncPrelude.h"
+#include "Compiler/Ast/Expression.h"
+#include "Compiler/Inc/Semantics/MemberOrigin.h"
+#include "Compiler/Inc/Semantics/SemanticProgram.h"
+#include "Compiler/Inc/Semantics/SemanticScope.h"
+#include "Compiler/Inc/Semantics/SmallDefinitionArray.h"
+#include "Compiler/Inc/Semantics/VisitSet.h"
+
+namespace VerseInc
+{
+//=======================================================================================
+// CEnumerator
+//=======================================================================================
+
+CEnumerator::CEnumerator(CEnumeration& Enumeration, const CSymbol& Name, int32_t Value)
+    : CDefinition(StaticDefinitionKind, Enumeration, Name), _IntValue(Value), _Enumeration(&Enumeration)
+{}
+
+CUTF8String CEnumerator::AsCode() const
+{
+    CUTF8StringBuilder Code;
+
+    Code.Append(_Enumeration->AsNameStringView());
+    Code.Append(".");
+    Code.Append(GetName().AsStringView());
+    return Code.MoveToString();
+}
+
+void CEnumerator::SetAstNode(CExprEnumLiteral* AstNode)
+{
+    CDefinition::SetAstNode(AstNode);
+}
+CExprEnumLiteral* CEnumerator::GetAstNode() const
+{
+    return static_cast<CExprEnumLiteral*>(CDefinition::GetAstNode());
+}
+
+void CEnumerator::SetIrNode(CExprEnumLiteral* AstNode)
+{
+    CDefinition::SetIrNode(AstNode);
+}
+CExprEnumLiteral* CEnumerator::GetIrNode(bool bForce) const
+{
+    return static_cast<CExprEnumLiteral*>(CDefinition::GetIrNode(bForce));
+}
+
+bool CEnumerator::IsPersistenceCompatConstraint() const { return _Enumeration->IsPersistable(); }
+
+//=======================================================================================
+// CEnumeration
+//=======================================================================================
+
+CEnumeration::CEnumeration(const CSymbol& Name, CScope& EnclosingScope)
+    : CDefinition(StaticDefinitionKind, EnclosingScope, Name)
+    , CLogicalScope(CScope::EKind::Enumeration, &EnclosingScope, EnclosingScope.GetProgram())
+    , CNominalType(ETypeKind::Enumeration, EnclosingScope.GetProgram())
+{
+}
+
+CEnumerator& CEnumeration::CreateEnumerator(const CSymbol& EnumeratorName, int32_t Value)
+{
+    TSRef<CEnumerator> NewEnumerator = TSRef<CEnumerator>::New(*this, EnumeratorName, Value);
+    CEnumerator& Enumerator = *NewEnumerator;
+    AddDefinitionToLogicalScope(Move(NewEnumerator));
+    return Enumerator;
+}
+
+SmallDefinitionArray CEnumeration::FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const
+{
+    return CLogicalScope::FindDefinitions(Name, Origin, Qualifier, nullptr, VisitSet);
+}
+
+bool CEnumeration::IsPersistable() const
+{
+    return _EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
+}
+
+SAccessLevel CEnumeration::GetDefaultDefinitionAccessLevel() const
+{
+    return SAccessLevel::EKind::Public;
+}
+
+void CEnumeration::SetAstNode(CExprEnumDefinition* AstNode)
+{
+    CDefinition::SetAstNode(AstNode);
+}
+CExprEnumDefinition* CEnumeration::GetAstNode() const
+{
+    return static_cast<CExprEnumDefinition*>(CDefinition::GetAstNode());
+}
+
+void CEnumeration::SetIrNode(CExprEnumDefinition* AstNode)
+{
+    CDefinition::SetIrNode(AstNode);
+}
+CExprEnumDefinition* CEnumeration::GetIrNode(bool bForce) const
+{
+    return static_cast<CExprEnumDefinition*>(CDefinition::GetIrNode(bForce));
+}
+
+CEnumeration::EEnumOpenness CEnumeration::GetOpenness() const
+{
+    const bool bHasOpen = _EffectAttributable.HasAttributeClass(GetProgram()._openClass, GetProgram());
+
+    if (bHasOpen)
+    {
+        // We can't have both open and closed - that's invalid
+        const bool bHasClosed = _EffectAttributable.HasAttributeClass(GetProgram()._closedClass, GetProgram());
+        return bHasClosed ? EEnumOpenness::Invalid : EEnumOpenness::Open;
+    }
+
+    return EEnumOpenness::Closed;
+}
+
+}

@@ -3,6 +3,7 @@
 #include "Compiler/AstSerializer.h"
 
 #include "Compiler/Ast/UnknownType.h"
+#include "Compiler/Inc/Semantics/UnknownType.h"
 #include "QueryEngine/NessBlob.h"
 
 #include "Algo/BinarySearch.h"
@@ -19,7 +20,7 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/UTF8StringView.h"
-#include "Compiler/Legacy/Syntax/VstNode.h"
+#include "Compiler/Inc/Syntax/VstNode.h"
 
 // Blob layout, all integers little-endian:
 //   Magic, FormatVersion, the snippet node, then the definitions that have a name:
@@ -50,7 +51,7 @@ constexpr uint8 MappingAst = 0;
 constexpr uint8 MappingAstNonReciprocal = 1;
 constexpr uint8 MappingIr = 2;
 
-using EClauseForm = VerseLegacy::Verse::Vst::Clause::EForm;
+using EClauseForm = VerseInc::Verse::Vst::Clause::EForm;
 
 // The nodes of a snippet in the order they are written
 struct SNodeOrder
@@ -460,9 +461,10 @@ private:
 class CAstReader
 {
 public:
-	explicit CAstReader(FMemoryView Blob)
+	CAstReader(FMemoryView Blob, uLang::CSymbolTable* InSymbols)
 		: Cursor(static_cast<const uint8*>(Blob.GetData()))
 		, End(Cursor + Blob.GetSize())
+		, Symbols(InSymbols)
 	{
 	}
 
@@ -551,6 +553,13 @@ public:
 		SAstName Name;
 		Name._List.Identity = ReadIdentity();
 		Name._Index = ReadU32();
+
+		// Interned for analysis
+		if (Symbols != nullptr && Name._Index != 0)
+		{
+			Name._Symbol = Symbols->AddChecked(Name.GetText());
+		}
+
 		return Name;
 	}
 
@@ -729,7 +738,7 @@ private:
 			case EAstNodeType::Error_:
 			{
 				const bool bCanFail = ReadBool();
-				TSRef<CExprError> Typed = TSRef<CExprError>::New(bCanFail);
+				TSRef<CExprError> Typed = TSRef<CExprError>::New(nullptr, bCanFail);
 				ReadNodes([&Typed](TSRef<CExpressionBase>&& Child) { Typed->AppendChild(TSPtr<CAstNode>(Move(Child))); });
 				return TSPtr<CExpressionBase>(Move(Typed));
 			}
@@ -1046,6 +1055,10 @@ private:
 
 	const uint8* Cursor;
 	const uint8* End;
+
+	// Null if names are not interned
+	uLang::CSymbolTable* Symbols;
+
 	bool bFailed = false;
 };
 } // namespace AstSerializerPrivate
@@ -1214,9 +1227,9 @@ const CExpressionBase* SAstSnippet::FindNode(const SAstNodeId& Id) const
 	return MoveTemp(Writer.Bytes);
 }
 
-SAstSnippet LoadAstSnippet(FMemoryView Blob)
+SAstSnippet LoadAstSnippet(FMemoryView Blob, uLang::CSymbolTable* Symbols)
 {
-	AstSerializerPrivate::CAstReader Reader(Blob);
+	AstSerializerPrivate::CAstReader Reader(Blob, Symbols);
 	if (Reader.ReadU32() != AstSerializerPrivate::Magic || Reader.ReadU32() != AstSerializerPrivate::FormatVersion)
 	{
 		return SAstSnippet();

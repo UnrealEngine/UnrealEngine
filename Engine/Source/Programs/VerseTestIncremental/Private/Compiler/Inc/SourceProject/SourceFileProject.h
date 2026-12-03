@@ -1,0 +1,185 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "Compiler/Inc/VerseIncPrelude.h"
+
+#include "Compiler/Inc/SourceProject/SourceProject.h"
+#include "Compiler/Inc/SourceProject/IFileSystem.h"
+#include "Compiler/Inc/SourceProject/IndexedSourceText.h"
+
+namespace VerseInc
+{
+
+struct SPackageDesc;
+struct SProjectDesc;
+
+/**
+ * A source snippet on disk
+ **/
+class CSourceFileSnippet : public ISourceSnippet
+{
+public:
+    CSourceFileSnippet(CUTF8String&& FilePath, const TSRef<IFileSystem>& FileSystem)
+        : _FilePath(Move(FilePath))
+        , _FileSystem(FileSystem)
+    {
+        ClearLineIndexCache();
+    }
+
+    // This mimics what Unreal allows for package names, except that we allow periods in filenames as well.
+    static constexpr char _InvalidSnippetCharacters[] = "\\:*?\"<>|' ,&!~\n\r\t@#";
+
+    //~ Begin ISourceSnippet interface
+    virtual CUTF8String GetPath() const override { return _FilePath; }
+    virtual void SetPath(const CUTF8String& Path) override { _FilePath = Path; }
+    virtual bool IsInMemoryOnly() const override {return false;}
+    virtual TOptional<CUTF8String> GetText() const override;
+    virtual TOptional<VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
+    virtual void SetVst(VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; };
+    //~ End ISourceSnippet interface
+
+    const CUTF8StringView& GetFilePath() const { return _FilePath; }
+
+    bool HasModifiedText() const                      { return _ModifiedText.IsSet(); }
+    const CUTF8StringView& GetModifiedText() const    { return *_ModifiedText; }
+    void SetModifiedText(const CUTF8StringView& Text) { _ModifiedText = Text; }
+    void UnsetModifiedText()                          { _ModifiedText = EResult::Unspecified; }
+
+    operator const CUTF8String&() const { return _FilePath; } // For set/map lookup
+
+    TOptional<SIndexedSourceText> GetIndexedSourceText();
+
+    // DeadLine represents the first line we know is invalid.
+    // Lines before that are still ok for the offset cache.
+    void MarkDirty(int32_t MinDeadLine)
+    {
+        TruncateLineIndexCache(MinDeadLine);
+        _SnippetVersion++; 
+    }
+
+    bool IsSnippetValid(VerseInc::Verse::Vst::Snippet& Snippet) const override { return _SnippetVersion == Snippet._SnippetVersion; }
+    uint64_t GetSourceVersion() const override { return _SnippetVersion; }
+
+private:
+    void ClearLineIndexCache() { _LineIndexCache.SetNumZeroed(1, false); }
+    void TruncateLineIndexCache(int32_t DeadLine) { DeadLine = std::max(DeadLine, 1); if (DeadLine < _LineIndexCache.Num()) _LineIndexCache.SetNum(DeadLine, false); }
+
+    CUTF8String            _FilePath;              // Path on disk
+    TOptional<CUTF8String> _ModifiedText;          // Version of the file content that was edited in memory, if exists
+    TSRef<IFileSystem>     _FileSystem;
+
+    TOptional<VerseInc::Verse::Vst::TNodeRef<VerseInc::Verse::Vst::Snippet>> _Vst;
+    uint64_t               _SnippetVersion = 1;    // This is analogous to the LSP file version, but not the same thing. The protocol doesn't version file changes to closed files
+
+    TArray<int64_t>        _LineIndexCache;        // File offset cache for each line in the file. 
+};
+
+/**
+ * A module of source snippets on disk
+ **/
+class CSourceFileModule : public CSourceModule
+{
+public:
+    CSourceFileModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ModuleFilePath)
+        : CSourceModule(ModuleName), _FilePath(ModuleFilePath)
+    {}
+    CSourceFileModule(const CUTF8StringView& ModuleName, CUTF8String&& ModuleFilePath)
+        : CSourceModule(ModuleName), _FilePath(Move(ModuleFilePath))
+    {}
+
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
+    CUTF8StringView GetDirPath() const;
+
+    TOptional<TSRef<CSourceFileModule>> FindSubmodule(const CUTF8StringView& ModuleName) const;
+    TSRef<CSourceFileModule> FindOrAddSubmodule(const CUTF8StringView& ModuleName, const CUTF8StringView& DirPath);
+
+    TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath, bool bRecursive) const;
+    void AddSnippet(const uLang::TSRef<ISourceSnippet>& Snippet) { CSourceModule::AddSnippet(Snippet); }
+    bool RemoveSnippet(const uLang::TSRef<ISourceSnippet>& Snippet, bool bRecursive) { return CSourceModule::RemoveSnippet(Snippet, bRecursive); }
+
+private:
+
+    friend class CSourceFilePackage;
+
+    // Path to the module file on disk
+    // If no module file exists, this is the module directory with a slash `/` at the end
+    CUTF8String _FilePath;
+
+};
+
+/**
+ * A package of source modules/snippets on disk
+ **/
+class CSourceFilePackage : public CSourcePackage
+{
+public:
+
+    CSourceFilePackage(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
+    CSourceFilePackage(const SPackageDesc& PackageDesc, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
+
+    AUTORTFM_ENABLE virtual const CUTF8String& GetDirPath() const override { return _DirPath; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _PackageFilePath; }
+    AUTORTFM_ENABLE virtual EOrigin GetOrigin() const override { return EOrigin::FileSystem; }
+
+    CSourceFileModule* GetModuleForFilePath(const CUTF8StringView& FilePath);
+    TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
+    TOptional<TSRef<CSourceFileSnippet>> AddSnippet(const CUTF8StringView& FilePath); // Look up module by file path and add snippet to it - might fail if file path is not under root path
+    bool RemoveSnippet(const CUTF8StringView& FilePath); // Look up module by file path and remove snippet from it
+
+private:
+    void ReadPackageFile(const CUTF8String& PackageFilePath, const TSRef<CDiagnostics>& Diagnostics);
+    TSRef<CSourceFileModule> ResolveModuleForRelativeVersePath(const CUTF8String& RelativeVersePath, const TSRef<CDiagnostics>& Diagnostics) const;
+    void GatherPackageSourceFiles(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
+
+    CUTF8String _PackageFilePath;
+    CUTF8String _DirPath;    // Can be the containing folder of the package file, or point somewhere else
+    TOptional<TArray<CUTF8String>> _FilePaths; // If set, use these _FilePaths for compilation instead of _DirPath (all _FilePaths must be under _DirPath)
+
+    const TSRef<IFileSystem> _FileSystem;
+};
+
+/**
+ * A project of source packages on disk
+ **/
+class CSourceFileProject : public CSourceProject
+{
+public:
+    /**
+     * This ctor will load the vproject given a path
+     */
+    CSourceFileProject(const CUTF8String& ProjectFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
+
+    /**
+     * This ctor will create vproject given the path and packages
+     */
+    CSourceFileProject(const CUTF8String& Name, const TSRef<IFileSystem>& FileSystem, const TArray<SPackageDesc>& Packages, const TSRef<CDiagnostics>& Diagnostics, const bool bValkyrieSource);
+
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
+
+    /// Unset when the project file does not specify one.
+    const TOptional<int32_t>& GetMaxNumPersistentVars() const { return _MaxNumPersistentVars; }
+
+    bool WriteProjectFile(const CUTF8String& ProjectFilePath, const TSRef<CDiagnostics>& Diagnostics);
+
+    TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
+    TOptional<TSRef<CSourceFileSnippet>> AddSnippet(const CUTF8StringView& FilePath); // Look up module by file path and add snippet to it - might fail if file path is not under root path
+    bool RemoveSnippet(const CUTF8StringView& FilePath); // Look up module by file path and remove snippet from it
+
+    /// Parses the contents of a project file. False if they are malformed.
+    static bool ParseProjectDesc(const CUTF8StringView& Contents, SProjectDesc& OutProjectDesc);
+
+    AUTORTFM_ENABLE static bool IsSnippetFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE static bool IsModuleFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE static bool IsPackageFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE static bool IsProjectFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE static bool IsValidModuleName(const CUTF8StringView& ModuleName);
+    AUTORTFM_ENABLE static bool IsValidSnippetFileName(const CUTF8StringView& FileName);
+
+private:
+
+    CUTF8String              _FilePath;
+    const TSRef<IFileSystem> _FileSystem;
+    TOptional<int32_t>       _MaxNumPersistentVars;
+};
+
+}

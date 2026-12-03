@@ -39,7 +39,11 @@ uLang::CUTF8StringView CAstNameList::GetText(uint32_t Index) const
 
 uLang::CUTF8StringView SAstName::GetText() const
 {
-    if (IsNull())
+    if (!_Symbol.IsNull())
+    {
+        return _Symbol.AsStringView();
+    }
+    if (_Index == 0)
     {
         return uLang::CUTF8StringView();
     }
@@ -49,13 +53,23 @@ uLang::CUTF8StringView SAstName::GetText() const
     return List->GetText(_Index);
 }
 
+const uLang::CSymbol& SAstName::AsSymbol() const
+{
+    ULANG_ASSERTF(_Index == 0 || !_Symbol.IsNull(), "A name of a list is used as a symbol before it is interned.");
+    return _Symbol;
+}
+
 bool SAstName::operator==(const SAstName& Other) const
 {
+    if (!_Symbol.IsNull() && !Other._Symbol.IsNull())
+    {
+        return _Symbol == Other._Symbol;
+    }
     if (IsNull() || Other.IsNull())
     {
         return IsNull() == Other.IsNull();
     }
-    if (_List.Identity == Other._List.Identity)
+    if (_Index != 0 && Other._Index != 0 && _List.Identity == Other._List.Identity)
     {
         return _Index == Other._Index;
     }

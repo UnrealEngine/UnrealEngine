@@ -10,7 +10,7 @@
 
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/UTF8StringView.h"
-#include "Compiler/Legacy/Parser/ReservedSymbols.h"
+#include "Compiler/Inc/Parser/ReservedSymbols.h"
 
 // 1 - initial version
 static const FQueryRegistration GDeclarationQueryRegistration(&DeclarationQuery, "DeclarationQuery", 1);

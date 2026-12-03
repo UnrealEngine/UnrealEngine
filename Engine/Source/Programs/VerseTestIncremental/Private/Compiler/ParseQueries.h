@@ -11,7 +11,7 @@
 #include "HAL/Platform.h"
 
 #include "uLang/Common/Text/UTF8String.h"
-#include "Compiler/Legacy/Syntax/VstNode.h"
+#include "Compiler/Inc/Syntax/VstNode.h"
 
 // What the parser reads besides the text. Both come from the snippet's package.
 struct FParseSettings
@@ -40,7 +40,10 @@ struct SVstNodeRef
 	bool IsNull() const { return _Snippet.Identity.IsZero(); }
 
 	// Opens _Snippet. Null for a null ref.
-	const VerseLegacy::Verse::Vst::Node* Get() const;
+	const VerseInc::Verse::Vst::Node* Get() const;
+
+	/** Ref to another node of this ref's snippet */
+	SVstNodeRef RefTo(const VerseInc::Verse::Vst::Node* Node) const;
 };
 
 // Text, parsed as the snippet at Path. Text is raw bytes: a file's, as IQueryContext::ReadFile gives them, or any other.

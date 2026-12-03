@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Compiler/Ast/Attributable.h"
-#include "Compiler/Legacy/Semantics/SemanticClass.h"
+#include "Compiler/Inc/Semantics/SemanticClass.h"
 #include "Compiler/Ast/Expression.h"
-#include "Compiler/Legacy/Semantics/SemanticFunction.h"
+#include "Compiler/Inc/Semantics/SemanticFunction.h"
 
 namespace VerseInc
 {
@@ -212,7 +212,7 @@ TOptional<SAttribute> CAttributable::FindAttribute(const CClass* AttributeClass,
 TOptional<SAttribute> CAttributable::FindAttributeHack(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     auto Last = _Attributes.end();
-    auto I = VerseLegacy::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program);
+    auto I = VerseInc::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program);
     if (I == Last)
     {
         return {};
@@ -329,12 +329,12 @@ TOptional<CUTF8String> CAttributable::GetAttributeTextValue(const CClass* Attrib
 bool CAttributable::HasAttributeClassHack(const CClass* AttributeClass, const CSemanticProgram& Program) const
 {
     auto Last = _Attributes.end();
-    return VerseLegacy::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program) != Last;
+    return VerseInc::FindAttributeHack(_Attributes.begin(), Last, AttributeClass, Program) != Last;
 }
 
 bool CAttributable::HasAttributeFunctionHack(const CFunction* AttributeFunction, const CSemanticProgram& Program) const
 {
     auto Last = _Attributes.end();
-    return VerseLegacy::FindAttributeHack(_Attributes.begin(), Last, AttributeFunction, Program) != Last;
+    return VerseInc::FindAttributeHack(_Attributes.begin(), Last, AttributeFunction, Program) != Last;
 }
 }

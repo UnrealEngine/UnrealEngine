@@ -12,12 +12,12 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "Compiler/Legacy/CompilerPasses/VerseDialect.h"
-#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
-#include "Compiler/Legacy/SourceProject/IFileSystem.h"
-#include "Compiler/Legacy/SourceProject/SourceFileProject.h"
-#include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
-#include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
+#include "Compiler/Inc/CompilerPasses/VerseDialect.h"
+#include "Compiler/Inc/Diagnostics/Diagnostics.h"
+#include "Compiler/Inc/SourceProject/IFileSystem.h"
+#include "Compiler/Inc/SourceProject/SourceFileProject.h"
+#include "Compiler/Inc/SourceProject/UploadedAtFNVersion.h"
+#include "Compiler/Inc/Toolchain/ProgramBuildManager.h"
 
 struct FBuildRecord
 {
@@ -38,8 +38,8 @@ struct FBuildSettings
 	bool bTargetVerseVM = true;
 	bool bUObjectLeniency = false;
 	bool bQualifyIdentifiers = false;
-	uint32 UploadedAtFNVersion = VerseLegacy::VerseFN::UploadedAtFNVersion::Latest;
-	VerseLegacy::EVerseDialect Dialect = VerseLegacy::EVerseDialect::Standard;
+	uint32 UploadedAtFNVersion = VerseInc::VerseFN::UploadedAtFNVersion::Latest;
+	VerseInc::EVerseDialect Dialect = VerseInc::EVerseDialect::Standard;
 };
 NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion, Dialect);
 
@@ -47,12 +47,12 @@ NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQ
 struct FBuildHost
 {
 	// What the toolchain reads files through
-	uLang::TSRef<VerseLegacy::IFileSystem> FileSystem;
+	uLang::TSRef<VerseInc::IFileSystem> FileSystem;
 
-	uLang::TSRef<VerseLegacy::CProgramBuildManager> BuildManager;
+	uLang::TSRef<VerseInc::CProgramBuildManager> BuildManager;
 
 	// The source project of the last build, null if it had none
-	uLang::TSPtr<VerseLegacy::CSourceFileProject> LastProject;
+	uLang::TSPtr<VerseInc::CSourceFileProject> LastProject;
 };
 
 // Reached through a global, as a pointer cannot be part of a query's identity.
@@ -62,4 +62,4 @@ extern FBuildHost* GCurrentBuildHost;
 void BuildQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings);
 
 /** The source project of the project layout query's packages, or null if the project file could not be used */
-uLang::TSPtr<VerseLegacy::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, VerseLegacy::CDiagnostics& Diagnostics);
+uLang::TSPtr<VerseInc::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, VerseInc::CDiagnostics& Diagnostics);

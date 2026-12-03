@@ -1,0 +1,443 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// uLang Compiler Public API
+
+#pragma once
+#include "Compiler/Inc/VerseIncPrelude.h"
+
+#include "Misc/VersePath.h"
+#include "Templates/Function.h"
+#include "uLang/Common/Common.h"
+#include "uLang/Common/Misc/Optional.h"
+#include "uLang/Common/Text/Named.h"
+#include "Compiler/Ast/Attributable.h"
+#include "Compiler/Inc/Semantics/VisitSet.h"
+#include "Compiler/Inc/Semantics/AccessLevel.h"
+
+#define UE_API 
+
+namespace VerseInc
+{
+class CScope;
+class CLogicalScope;
+class CNominalType;
+class CNormalType;
+struct STypeVariableSubstitution;
+
+#define VERSE_ENUM_DEFINITION_KINDS(v) \
+    v(Class, "class") \
+    v(Data, "data") \
+    v(Enumeration, "enumeration") \
+    v(Enumerator, "enumerator") \
+    v(Function, "function") \
+    v(Module, "module") \
+    v(ModuleAlias, "module alias") \
+    v(TypeAlias, "type alias") \
+    v(TypeVariable, "type variable") \
+    v(Union, "union") \
+    v(UnionVariant, "union variant")
+
+/// Information about a given qualifier.
+struct SQualifier
+{
+    enum class EType : uint8_t
+    {
+        Local,    // i.e. `(local:)`, which is limited to a function's enclosing scopes.
+        NominalType,  // This encompasses any nominal type or module.
+        LogicalScope,  // This encompasses any parameterized type.
+        Unknown    // Sentinel value for invalid/unresolved qualifiers.
+    };
+
+    /// The definition that the qualifier is referring to.
+    union {
+        const CNominalType* _NominalType;
+        const CLogicalScope* _LogicalScope;
+    } U;
+
+    EType _Type;
+
+    SQualifier GetConstrainedQualifier() const;
+
+    const CNominalType* GetNominalType() const
+    {
+        if (_Type == EType::NominalType)
+        {
+            return U._NominalType;
+        }
+        return nullptr;
+    }
+    const CLogicalScope* GetLogicalScope() const {
+        if (_Type == EType::LogicalScope)
+        {
+            return U._LogicalScope;
+        }
+        return nullptr;
+    }
+    static SQualifier NominalType(const CNominalType* NominalType)
+    {
+        return { .U = {._NominalType = NominalType},._Type = EType::NominalType };
+    };
+    static SQualifier LogicalScope(const CLogicalScope* LogicalScope)
+    {
+        return { .U = {._LogicalScope = LogicalScope}, ._Type = EType::LogicalScope };
+    };
+    static SQualifier Local()
+    {
+        return { .U = {._NominalType = nullptr}, ._Type = EType::Local };
+    };
+    static SQualifier Unknown()
+    {
+        return { .U = {._NominalType = nullptr}, ._Type = EType::Unknown};
+    };
+
+    bool IsUnspecified() const
+    {
+        return _Type == EType::Unknown;
+    }
+
+    bool IsLocal() const
+    {
+        return _Type == EType::Local;
+    }
+
+    bool operator==(const SQualifier& Other) const
+    {
+        // Doesn't matter if we compare _NominalType or _LogicalType, it's only a pointer anyway.
+        return _Type == Other._Type && U._NominalType == Other.U._NominalType;
+    }
+
+    bool operator!=(const SQualifier& Other) const
+    {
+        return !(*this == Other);
+    }
+};
+
+/**
+ * Reference to a pair of AST and IR nodes
+ **/
+template<class AstNodeType>
+class TAstNodeRef
+{
+public:
+    AstNodeType* GetAstNode() const { return _AstNode; }
+    AstNodeType* GetIrNode(bool bForce = false) const { return (bForce || _IrNode) ? _IrNode : _AstNode; }
+    void SetAstNode(AstNodeType* AstNode) { ULANG_ASSERTF(!_IrNode, "Called AST function when IR available"); _AstNode = AstNode; }
+    void SetIrNode(AstNodeType* IrNode) { _IrNode = IrNode; }
+
+private:
+    AstNodeType* _AstNode{ nullptr };
+    AstNodeType* _IrNode{ nullptr };
+};
+
+using CAstNodeRef = TAstNodeRef<CExpressionBase>;
+
+/**
+ * The base class of scoped definitions.
+ */
+class CDefinition : public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
+{
+public:
+
+    enum class EKind : uint8_t
+    {
+    #define VISIT_KIND(Name, ...) Name,
+        VERSE_ENUM_DEFINITION_KINDS(VISIT_KIND)
+    #undef VISIT_KIND
+    };
+
+    CScope& _EnclosingScope;
+
+    // An integer that represents the order the definition occurred in the parent scope:
+    // The absolute value shouldn't be used, but if this value is greater than another definition
+    // from the same scope, this definition occurred after the other.
+    int32_t _ParentScopeOrdinal;
+
+    // If the definition overrides via an explicit qualifier, this is the qualifier type
+    SQualifier _Qualifier;
+
+    UE_API CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name);
+
+    UE_API ~CDefinition();
+
+    // If this definition is in the given visit set, return false.
+    // Otherwise, add this definition *and all definitions it overrides* to the visit set and
+    // return true.
+    bool TryMarkOverriddenAndConstrainedDefinitionsVisited(CVisitSet& VisitSet) const
+    {
+        if (!VisitSet.TryVisit(_PrototypeDefinition->_LastOverridingVisitKey))
+        {
+            return false;
+        }
+
+        // Mark this definition and the definitions overridden by it as visited.
+        for (const CDefinition* OverriddenDefinition = _PrototypeDefinition;
+            OverriddenDefinition;
+            OverriddenDefinition = OverriddenDefinition->GetOverriddenDefinition())
+        {
+            VisitSet.TryVisit(OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
+        }
+
+        // TODO? Should this one also use _PrototypeDefinition-> instead of this-> as above?
+        if (_ConstrainedDefinition)
+        {
+            VisitSet.TryVisit(_ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
+        }
+
+        return true;
+    }
+
+    // Casts
+    EKind GetKind() const { return _Kind; }
+
+    template<typename TDefinition>
+    TDefinition& AsChecked();
+
+    template<typename TDefinition>
+    TDefinition const& AsChecked() const;
+
+    template<typename TDefinition>
+    bool IsA() const { return _Kind == TDefinition::StaticDefinitionKind; }
+
+    template<typename TDefinition>
+    TDefinition* AsNullable() { return IsA<TDefinition>() ? static_cast<TDefinition*>(this) : nullptr; }
+
+    template<typename TDefinition>
+    TDefinition const* AsNullable() const { return IsA<TDefinition>() ? static_cast<TDefinition const*>(this) : nullptr; }
+
+    // Accessors
+    const CDefinition* GetOverriddenDefinition() const
+    {
+        return _OverriddenDefinition;
+    }
+    const CDefinition& GetBaseOverriddenDefinition() const
+    {
+        const CDefinition* BaseOverriddenDefinition = this;
+        while (BaseOverriddenDefinition->GetOverriddenDefinition() != nullptr)
+        {
+            BaseOverriddenDefinition = BaseOverriddenDefinition->GetOverriddenDefinition();
+        }
+        return *BaseOverriddenDefinition;
+    }
+
+    // Attribute accessors.
+    const CAttributable& GetAttributes() const
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return GetPrototypeDefinition()->_Attributes;
+    }
+
+    CAttributable& GetAttributes()
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return const_cast<CAttributable&>(GetPrototypeDefinition()->_Attributes);
+    }
+
+    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeClass(AttributeClass, Program);
+    }
+
+    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeSubclass(AttributeClass, Program);
+    }
+
+    void AddAttributeClass(const CClass* AttributeClass)
+    {
+        GetAttributes().AddAttributeClass(AttributeClass);
+    }
+
+    // As above but will stop before interface.
+    UE_API const CDefinition& GetBaseClassOverriddenDefinition() const;
+
+    const CDefinition* GetPrototypeDefinition() const { return _PrototypeDefinition; }
+
+    void SetConstrainedDefinition(const CDefinition& ConstrainedDefinition)
+    {
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting constrained definition on instantiated definition");
+        _ConstrainedDefinition = &ConstrainedDefinition;
+    }
+    const CDefinition* GetConstrainedDefinition() const
+    {
+        return _PrototypeDefinition->_ConstrainedDefinition;
+    }
+
+    CExpressionBase* GetAstNode() const { return _PrototypeDefinition->CAstNodeRef::GetAstNode(); }
+    CExpressionBase* GetIrNode(bool bForce = false) const { return _PrototypeDefinition->CAstNodeRef::GetIrNode(bForce); }
+
+    void SetAccessLevel(const TOptional<SAccessLevel>& AccessLevel)
+    {
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting access level on instantiated definition");
+        _AccessLevel = AccessLevel;
+    }
+    // AccessLevel declared on this specific definition.
+    const TOptional<SAccessLevel>& SelfAccessLevel() const { return _PrototypeDefinition->_AccessLevel; }
+    // This is the true AccessLevel of this definition. This is what you want to use most of the time when checking if
+    // it's accessible.
+    UE_API SAccessLevel DerivedAccessLevel() const;
+
+    // Returns whether this is a member of some instantiated type like a class or interface.
+    UE_API bool IsInstanceMember() const;
+
+    // Returns whether `@deprecated` is on this definition directly (no propagation from enclosing
+    // containers). Use for declaration-site checks; for use-site checks call
+    // IsDeprecatedIncludingEnclosing() instead, which walks enclosing scopes.
+    UE_API bool IsDeprecated() const;
+
+    // Returns whether `@experimental` is on this definition directly (no propagation from enclosing
+    // containers). Use for declaration-site checks; for use-site checks call GetExperimentalSource()
+    // instead, which walks enclosing scopes.
+    UE_API bool IsExperimental() const;
+
+    // Returns whether `@deprecated` is on this definition or any enclosing one (modules, classes,
+    // structs, interfaces, and enums all propagate). Tests `this` directly - resolve through the
+    // accessibility root first if you want use-site semantics.
+    UE_API bool IsDeprecatedIncludingEnclosing() const;
+
+    // Calls Visitor on every definition that deprecates this one, nearest first. Which of them governs
+    // a use depends on their payload; ResolveDeprecatedUsage decides that.
+    UE_API void ForEachDeprecatedSource(TFunctionRef<void(const CDefinition&)> Visitor) const;
+
+    // Returns the definition that makes this one experimental: this definition itself if it carries
+    // `@experimental` directly, otherwise the nearest enclosing definition that does (modules,
+    // classes, structs, interfaces, and enums all propagate), or nullptr if neither. Tests `this`
+    // directly - resolve through the accessibility root first if you want use-site semantics.
+    UE_API const CDefinition* GetExperimentalSource() const;
+
+    // Returns whether this is a final field of an inheritable type like a class or interface.
+    UE_API bool IsFinal(uint32_t UploadedAtFNVersion) const;
+
+    // If the definition is native, returns the native specifier expression.
+    UE_API const CExpressionBase* GetNativeSpecifierExpression() const;
+
+    // Returns whether this is a native definition.
+    UE_API bool IsNative() const;
+
+    // Returns whether this is a built-in definition.
+    UE_API bool IsBuiltIn() const;
+
+    // If this definition has a corresponding scope, yield it.
+    virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const { return nullptr; }
+
+    // Returns the canonical Verse path of this definition. For definitions with no Verse path (e.g. local functions), returns an invalid verse path.
+    UE_API UE::Core::FStrongVersePath GetVersePath() const;
+
+    // These classes of functions are helpers to get to the scope of where
+    // the definition or definition's var access scope is defined. In Verse,
+    // access scopes are inherited when not explicitly defined. Note, this isn't
+    // the same as saying the same specifier is passed along the inheritance chain.
+    //
+    // For example:
+    // M1<public> := module {
+    //     Base<public> := class {
+    //         Field<internal>:int = 42
+    //     }
+    //     M2<public> := module:
+    //         Child<public> := class(Base) {
+    //             Field<override>:int = 50
+    //         }
+    // }
+    // M2.Child's Field property is still accessible as internal to M1, not internal to M2.
+    const CDefinition& GetDefinitionAccessibilityRoot() const
+    {
+        return *GetBaseOverriddenDefinition().GetPrototypeDefinition();
+    }
+
+    UE_API bool IsAccessibleFrom(const CScope&) const;
+
+    virtual bool IsPersistenceCompatConstraint() const = 0;
+
+    virtual bool IsEntitlementCompatConstraint() const = 0;
+
+    void SetOverriddenDefinition(const CDefinition& OverriddenDefinition)
+    {
+        SetOverriddenDefinition(&OverriddenDefinition);
+    }
+    void SetOverriddenDefinition(const CDefinition* OverriddenDefinition)
+    {
+        _OverriddenDefinition = OverriddenDefinition;
+    }
+
+    // Find a definition that corresponds to the nearest enclosing scope with a corresponding definition.
+    // If there is none, returns nullptr.
+    UE_API const CDefinition* GetEnclosingDefinition() const;
+
+    /// Determines the qualifier for this definition, even if not explicitly specified (from the original source).
+    UE_API SQualifier GetImplicitQualifier() const;
+
+    UE_API void SetName(const CSymbol& NewName);
+
+    UE_API void SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition);
+
+    virtual void InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
+    {
+        ULANG_ERRORF("InstantiateDefinition unimplemented for %s", AsNameCString());
+    }
+
+    virtual void CreateNegativeDefinition(CScope& NegativeScope) const
+    {
+        ULANG_ERRORF("CreateNegativeDefinition unimplemented for %s", AsNameCString());
+    }
+
+protected:
+
+    // Setters that should be wrapped by a subclass to restrict the parameter type.
+    void SetPrototypeDefinition(const CDefinition& PrototypeDefinition)
+    {
+        ULANG_ASSERTF(PrototypeDefinition.GetPrototypeDefinition() == &PrototypeDefinition, "Setting instantiated definition as prototype");
+        _PrototypeDefinition = &PrototypeDefinition;
+    }
+    void SetAstNode(CExpressionBase* AstNode)
+    {
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting IR node on instantiated definition");
+        CAstNodeRef::SetAstNode(AstNode);
+    }
+    void SetIrNode(CExpressionBase* IrNode)
+    {
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting IR node on instantiated definition");
+        CAstNodeRef::SetIrNode(IrNode);
+    }
+
+private:
+    const EKind _Kind;
+
+    // The visit key used to identify whether this definition or an overriding definition is in a visit set.
+    CVisitKey _LastOverridingVisitKey{};
+
+    // If the definition was instantiated from a polymorphic prototype, this will reference the
+    // prototype definition. Otherwise, it will reference this definition.
+    const CDefinition* _PrototypeDefinition{ this };
+
+    // If the definition overrides an inherited definition, this will reference the inherited definition.
+    const CDefinition* _OverriddenDefinition{ nullptr };
+
+    // If this definition is a constraint on some other definition, this will reference the constrained definition.
+    const CDefinition* _ConstrainedDefinition{ nullptr };
+
+    // The definition's access level.
+    TOptional<SAccessLevel> _AccessLevel;
+
+    // The attributes for the definition. Only valid if GetPrototypeDefinition() == this.
+    CAttributable _Attributes;
+};
+
+CUTF8String GetQualifiedNameString(const CDefinition& Definition);
+CUTF8String GetCrcNameString(const CDefinition& Definition);
+const char* DefinitionKindAsCString(CDefinition::EKind Kind);
+
+template<typename TDefinition>
+TDefinition& CDefinition::AsChecked()
+{
+    ULANG_ASSERTF(IsA<TDefinition>(), "Failed to cast %s to %s.", DefinitionKindAsCString(_Kind), DefinitionKindAsCString(TDefinition::StaticDefinitionKind));
+    return *static_cast<TDefinition*>(this);
+}
+
+template<typename TDefinition>
+TDefinition const& CDefinition::AsChecked() const
+{
+    ULANG_ASSERTF(IsA<TDefinition>(), "Failed to cast %s to %s.", DefinitionKindAsCString(_Kind), DefinitionKindAsCString(TDefinition::StaticDefinitionKind));
+    return *static_cast<const TDefinition*>(this);
+}
+
+}  // namespace uLang
+
+#undef UE_API

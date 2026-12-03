@@ -6,7 +6,7 @@
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
-// The build params that VerseLegacy::HackVerseVMFilter reads.
+// The build params that VerseInc::HackVerseVMFilter reads.
 struct FVstFilterSettings
 {
 	bool bTargetVerseVM = true;

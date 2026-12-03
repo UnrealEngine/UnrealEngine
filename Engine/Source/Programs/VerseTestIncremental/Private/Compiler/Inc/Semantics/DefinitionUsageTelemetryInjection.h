@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "Compiler/Inc/VerseIncPrelude.h"
+
+#include "AutoRTFM/Defines.h"
+#include "uLang/Common/Common.h"
+#include "Compiler/Inc/CompilerPasses/ApiLayerInjections.h"
+
+namespace VerseInc
+{
+	class CAstPackage;
+	class CDefinition;
+	class CDiagnostics;
+	class CSemanticProgram;
+	struct SBuildParams;
+
+	/// Abstract base for marker-attribute telemetry injections. Owns the pass gate, the
+	/// HasErrors() short-circuit, and the AST walk; concrete subclasses provide the filter
+	/// (which attribute they care about) and the Append* call. Knows nothing about
+	/// @experimental, @deprecated, or @discontinued - that lives entirely in the subclasses.
+	class AUTORTFM_DISABLE CDefinitionUsageTelemetryInjection : public IIntraSemAnalysisInjection
+	{
+	public:
+		virtual bool Ingest(
+			const SIntraSemInjectArgs& Args,
+			const SProgramContext& ProgramContext,
+			const SBuildContext& BuildContext) final;
+
+	protected:
+		/// Called once per identifier reference to a CDefinition in a user-scope package.
+		/// Subclasses check whatever marker attribute they care about and Append on Diagnostics
+		/// if relevant. Program resolves attribute classes, BuildParams carries the build-wide version
+		/// the marker is evaluated against.
+		virtual void RecordIfRelevant(
+			const CSemanticProgram& Program,
+			const SBuildParams& BuildParams,
+			const CAstPackage& Package,
+			const CDefinition& Definition,
+			CDiagnostics& Diagnostics) const = 0;
+	};
+}
