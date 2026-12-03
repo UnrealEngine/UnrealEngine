@@ -44,7 +44,8 @@ static int32 GetExportIndex(UObject* Object)
 
 ////////////////////////////////////////////////////////////////////////////////
 FLoadingHooks::FLoadingHooks(FState&& State, int64 PacketPos)
-: BatchLoader(State.LinkerLoad, GUE.Customs, ReadUObjectPacket(State.LinkerLoad, PacketPos), State.NameRemap)
+: Resolver(State.LinkerLoad)
+, BatchLoader(Resolver, GUE.Customs, ReadUObjectPacket(State.LinkerLoad, PacketPos), State.NameRemap)
 {
 }
 

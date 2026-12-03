@@ -22,14 +22,45 @@ COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 namespace Ness::UE
 {
 
-FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerPropertyBatchSaveState& InSaveState)
+FLinkerPropertyBatch::FLinkerPropertyBatch(FPackageBatchSaveState& InSaveState)
 : SaveState(&InSaveState)
 {
 }
 
-FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerPropertyBatchLoadState& InLoadState)
+FLinkerPropertyBatch::FLinkerPropertyBatch(FPackageBatchLoadState& InLoadState)
 : LoadState(&InLoadState)
 {
+}
+
+FLinkerResolver::FLinkerResolver(FLinkerLoad& InLinker)
+: Linker(InLinker)
+{
+}
+
+FName FLinkerResolver::ResolveName(uint32 Index, uint32 Number) const
+{
+	const FNameEntryId Entry = Linker.NameMap[static_cast<int32>(Index)];
+	return FName::CreateFromDisplayId(Entry, static_cast<int32>(Number));
+}
+
+UObject* FLinkerResolver::ResolveObject(int32 Index) const
+{
+	const FPackageIndex PackageIdx = *reinterpret_cast<const FPackageIndex*>(&Index);
+	if (PackageIdx.IsNull())
+	{
+		return nullptr;
+	}
+
+	UObject* Object = PackageIdx.IsImport()
+		? Linker.ImportMap[PackageIdx.ToImport()].XObject
+		: Linker.ExportMap[PackageIdx.ToExport()].Object;
+	return Object ? Object : ::UE::Private::Serialization::ResolveResource(Linker, PackageIdx);
+}
+
+FSoftObjectPath FLinkerResolver::ResolveSoftObjectPath(int32 Index) const
+{
+	check(Index < Linker.SoftObjectPathList.Num());
+	return Linker.SoftObjectPathList[Index];
 }
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FName>, FDeclId Id)
@@ -61,11 +92,9 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 	LoadSole<uint64>(&Id, In);
 	if (Id != 6666666) // todo: 6666666 is prototype code
 	{
-		int32 Index = Id & 0xFFFFFFFF;
-		int32 Number = Id >> 32;
-		FNameEntryId Entry = LoadState->Linker.NameMap[Index];
-		FName Name = FName::CreateFromDisplayId(Entry, Number);
-		Out = Name;
+		const uint32 Index = static_cast<uint32>(Id & 0xFFFFFFFF);
+		const uint32 Number = static_cast<uint32>(Id >> 32);
+		Out = LoadState->Resolver.ResolveName(Index, Number);
 	}
 	else
 	{
@@ -97,16 +126,7 @@ int32 FLinkerPropertyBatch::MapObject(const UObject* Object) const
 UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
 {
 	Idx = (Idx == 9999999) ? 0 : Idx; // todo: 9999999 is prototype code
-	const FPackageIndex PackageIdx = *reinterpret_cast<const FPackageIndex*>(&Idx);
-	if (PackageIdx.IsNull())
-	{
-		return nullptr;
-	}
-
-	UObject* Object = PackageIdx.IsImport()
-		? LoadState->Linker.ImportMap[PackageIdx.ToImport()].XObject
-		: LoadState->Linker.ExportMap[PackageIdx.ToExport()].Object;
-	return Object ? Object : ::UE::Private::Serialization::ResolveResource(LoadState->Linker, PackageIdx);
+	return LoadState->Resolver.ResolveObject(Idx);
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
@@ -204,8 +224,7 @@ void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
 	LoadSole<int32>(&Idx, In);
 	if (Idx != INDEX_NONE)
 	{
-		check(Idx < LoadState->Linker.SoftObjectPathList.Num());
-		Out = LoadState->Linker.SoftObjectPathList[Idx];
+		Out = LoadState->Resolver.ResolveSoftObjectPath(Idx);
 	}
 	else
 	{

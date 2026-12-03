@@ -7,6 +7,7 @@
 #if UE_WITH_NESS
 
 #include "NessBindUECore.h"
+#include "NessLinker.h"
 #include "NessUObjectLoad.h"
 
 class FArchive;
@@ -29,7 +30,8 @@ public:
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
 
 private:
-	FLinkerBatchLoader		BatchLoader;
+	FLinkerResolver			Resolver;
+	FPackageBatchLoader		BatchLoader;
 };
 
 struct FLoadingHooks::FState

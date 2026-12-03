@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
+#include "Ness/NessPackageBatchResolver.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectHandle.h"
 #include "UObject/ObjectPtr.h"
@@ -62,16 +63,29 @@ private:
 	TSet<T>			Values;
 };
 
-struct FLinkerPropertyBatchSaveState
+struct FPackageBatchSaveState
 {
 	const FLinkerSave&						Linker;
 	TDedupTable<const UPropertyBag*>		PropertyBags;
 };
 
-struct FLinkerPropertyBatchLoadState
+struct FPackageBatchLoadState
 {
-	FLinkerLoad&							Linker;
+	const IPackageBatchResolver&			Resolver;
 	TArray<const UPropertyBag*>				PropertyBags;
+};
+
+class FLinkerResolver final : public IPackageBatchResolver
+{
+public:
+	explicit FLinkerResolver(FLinkerLoad& InLinker);
+
+	virtual FName			ResolveName(uint32 Index, uint32 Number) const override;
+	virtual UObject*		ResolveObject(int32 Index) const override;
+	virtual FSoftObjectPath	ResolveSoftObjectPath(int32 Index) const override;
+
+private:
+	FLinkerLoad&			Linker;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -81,8 +95,8 @@ struct FLinkerPropertyBatch
 {
 	template<typename T> using Tag = TId<T>;
 
-	explicit FLinkerPropertyBatch(FLinkerPropertyBatchSaveState& InSaveState);
-	explicit FLinkerPropertyBatch(FLinkerPropertyBatchLoadState& InLoadState);
+	explicit FLinkerPropertyBatch(FPackageBatchSaveState& InSaveState);
+	explicit FLinkerPropertyBatch(FPackageBatchLoadState& InLoadState);
 
 	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id);
 	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id);
@@ -114,8 +128,8 @@ private:
 	int32					MapPropertyBag(const UPropertyBag* PropertyBag);
 	const UPropertyBag*		ResolvePropertyBag(int32 Idx) const;
 
-	FLinkerPropertyBatchSaveState*	SaveState = nullptr;
-	FLinkerPropertyBatchLoadState*	LoadState = nullptr;
+	FPackageBatchSaveState*			SaveState = nullptr;
+	FPackageBatchLoadState*			LoadState = nullptr;
 };
 
 struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>

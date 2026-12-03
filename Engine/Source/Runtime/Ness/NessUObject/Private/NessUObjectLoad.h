@@ -48,7 +48,7 @@ public:
 	~FUObjectBatch();
 
 private:
-	friend class FLinkerBatchLoader;
+	friend class FPackageBatchLoader;
 
 	TArray<FSensitiveName>		Names;
 	const FSchemaBatch*			TranslatedSchemas = nullptr;
@@ -59,13 +59,15 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class FLinkerBatchLoader
+class FPackageBatchLoader
 {
 public:
-	FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket, TPair<FSensitiveName, FSensitiveName> NameRemap);
-	~FLinkerBatchLoader();
+	FPackageBatchLoader(const IPackageBatchResolver& InResolver, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket,
+		TPair<FSensitiveName, FSensitiveName> NameRemap);
+	~FPackageBatchLoader();
 	[[nodiscard]] bool MatchSchemas() const;
 	void Prepare();
+	int32 GetObjectNum() const { return ObjectMap.Num(); }
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
 	[[nodiscard]] bool LoadProperties(UObject* Dst, int32 ObjectIndex);
@@ -88,7 +90,7 @@ private:
 
 	const FUObjectPacket							Packet;
 	const FUObjectBatch								Batch;
-	FLinkerPropertyBatchLoadState					LoadState;
+	FPackageBatchLoadState							LoadState;
 	FLinkerPropertyBindings							BatchCustoms;
 	FBindings										Bindings;
 	TArray<FStructView>								Objects;

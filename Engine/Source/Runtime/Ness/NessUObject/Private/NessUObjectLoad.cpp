@@ -29,7 +29,7 @@
 namespace Ness::UE
 {
 
-// FLinkerBatchLoader::PlansGeneration once every read schema has a plan and no bind can change the batch
+// FPackageBatchLoader::PlansGeneration once every read schema has a plan and no bind can change the batch
 static constexpr uint32 PlansComplete = ~0u;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -211,10 +211,11 @@ static bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArray
 	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
 }
 
-FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket, TPair<FSensitiveName, FSensitiveName> NameRemap)
+FPackageBatchLoader::FPackageBatchLoader(const IPackageBatchResolver& InResolver, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket,
+	TPair<FSensitiveName, FSensitiveName> NameRemap)
 : Packet(MoveTemp(InPacket))
 , Batch(Packet, NameRemap)
-, LoadState{InLinkerLoad}
+, LoadState{InResolver}
 , BatchCustoms(InCustoms, LoadState)
 , Bindings(GUE.Schemas, BatchCustoms.Overlay)
 {
@@ -265,12 +266,12 @@ FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomB
 	}
 }
 
-bool FLinkerBatchLoader::MatchSchemas() const
+bool FPackageBatchLoader::MatchSchemas() const
 {
 	return MatchBatchSchemas(*Batch.TranslatedSchemas, Batch.LoadStructIds, BatchCustoms.Overlay);
 }
 
-void FLinkerBatchLoader::Prepare()
+void FPackageBatchLoader::Prepare()
 {
 	// Todo: loading all identified meta type exports up front requires access to export table information for object creation
 	FMetaSchemasArray EnumSchemas;     // debug only
@@ -290,7 +291,7 @@ void FLinkerBatchLoader::Prepare()
 	LoadAndBindPropertyBags();
 }
 
-FLinkerBatchLoader::~FLinkerBatchLoader()
+FPackageBatchLoader::~FPackageBatchLoader()
 {
 	Plans.Reset();
 }
@@ -333,7 +334,7 @@ static void LogMetaTypes(FAnsiStringView Category, TConstArrayView<FStructSchema
 	}
 }
 
-void FLinkerBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas)
+void FPackageBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IdentifyMetaTypes);
 
@@ -367,7 +368,7 @@ void FLinkerBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FM
 	}
 }
 
-void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas)
+void FPackageBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas)
 {
 	// Only parametric FProperty schemas (e.g. ArrayProperty<BoolProperty>) are bound on demand, the rest at startup
 	for (FStructSchemaId SchemaId : PropertySchemas)
@@ -382,7 +383,7 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 	}
 }
 
-void FLinkerBatchLoader::LoadAndBindPropertyBags()
+void FPackageBatchLoader::LoadAndBindPropertyBags()
 {
 	LoadState.PropertyBags.Reserve(PropertyBagViews.Num());
 	for (const FStructView& PropertyBagView : PropertyBagViews)
@@ -403,14 +404,14 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags()
 	}
 }
 
-bool FLinkerBatchLoader::ShouldLoadProperties(int32 ObjectIndex) const
+bool FPackageBatchLoader::ShouldLoadProperties(int32 ObjectIndex) const
 {
 	// Incomplete exports reach unsupported structs and are left to the regular serializer
 	const EObjectPayloadType PayloadType = ObjectPayloadTypes[ObjectIndex];
 	return EnumHasAnyFlags(PayloadType, EObjectPayloadType::Properties) && !EnumHasAnyFlags(PayloadType, EObjectPayloadType::Incomplete);
 }
 
-void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+void FPackageBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Full);
 	GetUObjectLoadStats().NumLoadedFullExports.fetch_add(1, std::memory_order_relaxed);
@@ -430,13 +431,13 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
-void FLinkerBatchLoader::RefreshAndLoad(UObject* Dst, FStructView In)
+void FPackageBatchLoader::RefreshAndLoad(UObject* Dst, FStructView In)
 {
 	RefreshLatePlans();
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
 }
 
-void FLinkerBatchLoader::SnapshotPlans(uint32 Generation)
+void FPackageBatchLoader::SnapshotPlans(uint32 Generation)
 {
 	checkf(Generation != PlansComplete, TEXT("Schema bind generation reached the PlansComplete sentinel"));
 
@@ -453,7 +454,7 @@ void FLinkerBatchLoader::SnapshotPlans(uint32 Generation)
 	PlansGeneration = PlansComplete;
 }
 
-void FLinkerBatchLoader::RefreshLatePlans()
+void FPackageBatchLoader::RefreshLatePlans()
 {
 	if (PlansGeneration == PlansComplete)
 	{
@@ -476,7 +477,7 @@ void FLinkerBatchLoader::RefreshLatePlans()
 	SnapshotPlans(Generation);
 }
 
-bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
+bool FPackageBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
 	if (!ShouldLoadProperties(ObjectIndex))
 	{
@@ -530,20 +531,27 @@ static void PreloadChildProperties(UStruct* Struct)
 	}
 }
 
-void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
+void FPackageBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
 	RefreshAndLoad(Enum, GetStructView(ObjectIndex));
 
 	SchemaBindPendingDataDefinedTypes();
 }
 
-void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
+void FPackageBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 {
 	RefreshAndLoad(Struct, GetStructView(ObjectIndex));
 	PreloadChildProperties(Struct);
 
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
-	Struct->Link(*Struct->GetLinker(), true);
+	if (FLinkerLoad* Linker = Struct->GetLinker())
+	{
+		Struct->Link(*Linker, true);
+	}
+	else
+	{
+		Struct->StaticLink(true);
+	}
 
 	if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
 	{
@@ -556,7 +564,7 @@ void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 	LoadDefaultInstance(Struct, ObjectIndex);
 }
 
-void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
+void FPackageBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 {
 	const FStructView* DefaultInstanceView = GetDefaultInstanceView(ObjectIndex);
 	if (!DefaultInstanceView)
@@ -567,7 +575,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 	RefreshAndLoad(Struct, *DefaultInstanceView);
 }
 
-void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
+void FPackageBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
 {
 	FStructView StructView = GetStructView(ObjectIndex);
 
@@ -576,7 +584,7 @@ void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectInd
 	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 }
 
-FStructView FLinkerBatchLoader::GetStructView(int32 ObjectIndex) const
+FStructView FPackageBatchLoader::GetStructView(int32 ObjectIndex) const
 {
 	check(ObjectIndex < ObjectMap.Num());
 	uint32 Index = ObjectMap[ObjectIndex];
@@ -585,7 +593,7 @@ FStructView FLinkerBatchLoader::GetStructView(int32 ObjectIndex) const
 	return Objects[Index];
 }
 
-const FStructView* FLinkerBatchLoader::GetDefaultInstanceView(int32 ObjectIndex) const
+const FStructView* FPackageBatchLoader::GetDefaultInstanceView(int32 ObjectIndex) const
 {
 	check(ObjectIndex < ObjectMap.Num());
 	return DefaultInstanceViews.Find(static_cast<int32>(ObjectMap[ObjectIndex]));
