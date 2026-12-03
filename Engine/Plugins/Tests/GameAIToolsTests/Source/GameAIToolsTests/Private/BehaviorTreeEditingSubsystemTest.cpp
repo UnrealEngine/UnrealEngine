@@ -1619,6 +1619,12 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			{
 				FSubsystem::RemoveGraphNode(nullptr);
 			});
+			// raw check: PVS-Studio V522 still fires after TestNotNull guards in this spec
+			if (Kept == nullptr)
+			{
+				AddError(TEXT("Kept task is null"));
+				return;
+			}
 			UBehaviorTreeGraphNode* Decorator = AttachSubnode<UBehaviorTreeGraphNode_Decorator>(*Kept, UBTDecorator_Cooldown::StaticClass());
 			ExpectRaise(TEXT("Subnode"), TEXT("decorator or service"), [Decorator]()
 			{
@@ -2189,6 +2195,12 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			TestEqual(TEXT("Old owner lost it"), FSubsystem::GetDecoratorGraphNodes(TaskA), FNodes({ First }));
 			TestEqual(TEXT("New owner has it"), FSubsystem::GetDecoratorGraphNodes(TaskB), FNodes({ Second }));
 			TestTrue(TEXT("Instance kept"), FSubsystem::GetNodeInstance(Second) == SecondInstance);
+			// raw check: PVS-Studio V522 still fires after TestNotNull guards in this spec
+			if (Second == nullptr)
+			{
+				AddError(TEXT("Moved decorator is null"));
+				return;
+			}
 			TestTrue(TEXT("Parent updated"), Second->ParentNode == TaskB);
 			TestTrue(TEXT("ModCounter moved for a move between tasks"), FSubsystem::GetGraph(Tree)->ModCounter > ModCounterBefore);
 			const int32 ModCounterAfterMoves = FSubsystem::GetGraph(Tree)->ModCounter;
@@ -2252,6 +2264,12 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			TestEqual(TEXT("The broken decorator stayed on its owner"), FSubsystem::GetDecoratorGraphNodes(TaskA), FNodes({ Broken }));
 			TestEqual(TEXT("Nothing landed on the target"), FSubsystem::GetDecoratorGraphNodes(TaskB), FNodes({ Composite }));
 			TestEqual(TEXT("New owner has the composite decorator"), FSubsystem::GetDecoratorGraphNodes(TaskB), FNodes({ Composite }));
+			// raw check: PVS-Studio V522 still fires after TestNotNull guards in this spec
+			if (Composite == nullptr)
+			{
+				AddError(TEXT("Composite decorator is null"));
+				return;
+			}
 			TestTrue(TEXT("Parent updated"), Composite->ParentNode == TaskB);
 		});
 
@@ -2326,6 +2344,12 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			TestTrue(TEXT("Undo move"), GEditor->UndoTransaction());
 			TestEqual(TEXT("Move undone on the old owner"), FSubsystem::GetDecoratorGraphNodes(TaskA), FNodes({ Decorator }));
 			TestEqual(TEXT("Move undone on the new owner"), FSubsystem::GetDecoratorGraphNodes(TaskB).Num(), 0);
+			// raw check: PVS-Studio V522 still fires after TestNotNull guards in this spec
+			if (Decorator == nullptr)
+			{
+				AddError(TEXT("Moved decorator is null"));
+				return;
+			}
 			TestTrue(TEXT("Parent restored"), Decorator->ParentNode == TaskA);
 			TestTrue(TEXT("Move undone in asset"), CompiledRootChildren() == 2 && Tree->RootNode->Children[1].Decorators.Num() == 0);
 
@@ -3380,6 +3404,12 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			TestEqual(TEXT("Compiled into RootDecorators"), Tree->RootDecorators.Num(), 1);
 			TestTrue(TEXT("Compiled instance is the node's"), Tree->RootDecorators.Num() == 1
 				&& Tree->RootDecorators[0] == FSubsystem::GetNodeInstance(Decorator));
+			// raw check: PVS-Studio V522 still fires after TestNotNull guards in this spec
+			if (Decorator == nullptr)
+			{
+				AddError(TEXT("Root decorator is null"));
+				return;
+			}
 			TestTrue(TEXT("Marked root level"), Decorator->bRootLevel != 0);
 			TestTrue(TEXT("ModCounter moved"), FSubsystem::GetGraph(Tree)->ModCounter > ModCounterBefore);
 

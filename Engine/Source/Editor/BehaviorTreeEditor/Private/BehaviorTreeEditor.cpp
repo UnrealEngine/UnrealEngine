@@ -1614,7 +1614,7 @@ void FBehaviorTreeEditor::SelectNodes(TConstArrayView<UEdGraphNode*> Nodes)
 	OnGraphEditorFocused(GraphEditor);
 	const UAIGraphNode* FirstAINode = Cast<UAIGraphNode>(Nodes[0]);
 	const bool bFirstIsSubNode = FirstAINode && FirstAINode->IsSubNode() && FirstAINode->ParentNode;
-	const UEdGraphNode* JumpTarget = bFirstIsSubNode ? FirstAINode->ParentNode : Nodes[0];
+	const UEdGraphNode* JumpTarget = bFirstIsSubNode ? FirstAINode->ParentNode.Get() : Nodes[0];
 	GraphEditor->JumpToNode(JumpTarget, /*bRequestRename*/false, /*bSelectNode*/false);
 }
 
