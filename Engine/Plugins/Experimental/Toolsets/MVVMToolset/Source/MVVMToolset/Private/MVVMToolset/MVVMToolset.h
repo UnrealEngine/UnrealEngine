@@ -640,7 +640,11 @@ public:
 	ListWidgetViewBindings which ArgumentName holds the source before setting the other inputs with SetConversionFunctionArgumentPath
 	or SetConversionFunctionArgumentLiteral. Only that input is tried: a later one that would take the source isn't.
 	Otherwise, if there is a type mismatch, an existing conversion function will try to be used. That inference needs a property
-	destination: a destination that is a setter function gets a conversion function only when ConversionName names it.
+	destination: a destination that is a setter function gets a conversion function only when ConversionName names it. If no
+	conversion function is given or found and the types don't match, no binding is created and the error names both types;
+	see ListBindingConversionOptions. The types are checked from the source to the destination, the direction the binding is
+	created in, even when SetBindingMode is to make it OneWayToSource afterwards: for data that flows from DestinationPropertyPath
+	to SourcePropertyPath, swap the two paths (and their contexts) instead.
 
 	For a property destination the editor's UMVVMEditorSubsystem::TryAutoConvertBinding picks the conversion. With the project's
 	AllowedList conversion filter it doesn't find a conversion function whose input takes a base class of the source, because

@@ -33,6 +33,7 @@
 #include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/ValueOrError.h"
@@ -360,7 +361,9 @@ namespace
 	// Runs the field checks the MVVM compiler applies to a binding path, so the tools don't list or accept fields that only
 	// fail once the widget compiles, e.g. fields hidden by the project's MVVM or property permission lists. Like the compiler,
 	// the runtime access checks run on the path with Blueprint getters/setters substituted (e.g. UImage::Brush -> SetBrush).
-	TValueOrError<void, FString> ValidateBindingFieldPath(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, EFieldPathUsage Usage)
+	// On success, OutRuntimeFields (if given) receives that substituted path, which is what the compiler type-checks.
+	TValueOrError<void, FString> ValidateBindingFieldPath(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, EFieldPathUsage Usage,
+		TArray<UE::MVVM::FMVVMConstFieldVariant>* OutRuntimeFields = nullptr)
 	{
 		TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
 		const UStruct* RootContainer = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass : WidgetBlueprint->SkeletonGeneratedClass;
@@ -424,7 +427,100 @@ namespace
 		{
 			return MakeError(TEXT("The path's Blueprint getter or setter is not allowed for MVVM bindings in this project."));
 		}
-		return CheckRuntimeFieldAccess(RuntimeFieldsResult.GetValue(), Usage);
+
+		TValueOrError<void, FString> AccessCheck = CheckRuntimeFieldAccess(RuntimeFieldsResult.GetValue(), Usage);
+		if (AccessCheck.HasValue() && OutRuntimeFields != nullptr)
+		{
+			*OutRuntimeFields = RuntimeFieldsResult.GetValue();
+		}
+		return AccessCheck;
+	}
+
+	// True if UMVVMEditorSubsystem::TryAutoConvertBinding would find a conversion function for these property paths, using
+	// the same candidate rules: the function named ConversionName if given, otherwise a function with exactly one input
+	// without a default that takes the source, or a node with exactly one input that takes it. Makes that choice without
+	// needing a binding, so CreateViewBinding can reject a binding before it modifies the Widget Blueprint.
+	bool CanAutoConvertBinding(const UMVVMEditorSubsystem& MVVMEditorSubsystem, UWidgetBlueprint* WidgetBlueprint,
+		const FMVVMBlueprintPropertyPath& SourcePath, const FMVVMBlueprintPropertyPath& DestinationPath, FName ConversionName)
+	{
+		// TryAutoConvertBinding only converts between property-backed fields.
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+		if (SourceFields.IsEmpty() || !SourceFields.Last().IsProperty() || DestinationFields.IsEmpty() || !DestinationFields.Last().IsProperty())
+		{
+			return false;
+		}
+		const FProperty* SourceProperty = SourceFields.Last().GetProperty();
+		const FProperty* DestinationProperty = DestinationFields.Last().GetProperty();
+
+		for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : MVVMEditorSubsystem.GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty))
+		{
+			if (!ConversionName.IsNone())
+			{
+				if (ConversionFunction.GetFName() != ConversionName)
+				{
+					continue;
+				}
+				// TryAutoConvertBinding stops at the named function even if it has no pin for the source.
+				return !MVVMEditorSubsystem.GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty).IsEmpty();
+			}
+
+			if (ConversionFunction.IsNode())
+			{
+				if (MVVMEditorSubsystem.GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty).Num() == 1)
+				{
+					return true;
+				}
+				continue;
+			}
+
+			const UFunction* Function = ConversionFunction.GetFunction();
+			const TValueOrError<TArray<const FProperty*>, FText> ArgumentsResult = UE::MVVM::BindingHelper::TryGetArgumentsForConversionFunction(Function);
+			if (ArgumentsResult.HasError())
+			{
+				continue;
+			}
+
+			const FProperty* RequiredArgument = nullptr;
+			int32 NumRequiredArguments = 0;
+			for (const FProperty* Argument : ArgumentsResult.GetValue())
+			{
+				// An unconnected enum pin takes the enum's first value (Conv_DoubleToText's RoundingMode), unless it is what takes the source.
+				const FByteProperty* ByteArgument = CastField<FByteProperty>(Argument);
+				const bool bIsEnum = Argument->IsA<FEnumProperty>() || (ByteArgument && ByteArgument->Enum);
+				FString DefaultValue;
+				if ((!bIsEnum || Argument->SameType(SourceProperty)) && !UEdGraphSchema_K2::FindFunctionParameterDefaultValue(Function, Argument, DefaultValue))
+				{
+					RequiredArgument = Argument;
+					++NumRequiredArguments;
+				}
+			}
+			if (NumRequiredArguments == 1 && UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, RequiredArgument))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Without a conversion function the compiler binds the value read from FromPath straight to ToPath, after checking their
+	// types with IsBindingValid on the getter/setter-substituted paths. Returns the compiler's error, or an empty string if the
+	// types match. Unset if FromPath can't be read or ToPath can't be written, so there is nothing to compare.
+	TOptional<FString> FindDirectBindingError(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& FromPath, const FMVVMBlueprintPropertyPath& ToPath)
+	{
+		TArray<UE::MVVM::FMVVMConstFieldVariant> FromRuntimeFields;
+		TArray<UE::MVVM::FMVVMConstFieldVariant> ToRuntimeFields;
+		if (ValidateBindingFieldPath(WidgetBlueprint, FromPath, EFieldPathUsage::Read, &FromRuntimeFields).HasError()
+			|| ValidateBindingFieldPath(WidgetBlueprint, ToPath, EFieldPathUsage::Write, &ToRuntimeFields).HasError()
+			|| FromRuntimeFields.IsEmpty() || ToRuntimeFields.IsEmpty())
+		{
+			return {};
+		}
+		UMVVMSubsystem::FConstDirectionalBindingArgs BindingArgs;
+		BindingArgs.SourceBinding = FromRuntimeFields.Last();
+		BindingArgs.DestinationBinding = ToRuntimeFields.Last();
+		const TValueOrError<bool, FText> BindingCheck = GEngine->GetEngineSubsystem<UMVVMSubsystem>()->IsBindingValid(BindingArgs);
+		return BindingCheck.HasError() ? BindingCheck.GetError().ToString() : FString();
 	}
 
 	// Resolves the property path to bind an input pin of a conversion function or an event binding to. Raises a script error,
@@ -1676,6 +1772,49 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 		return FGuid();
 	}
 
+	// The fields are resolved on each call: editing the binding can regenerate the skeleton class and free the ones it had.
+	auto GetDirectBindingError = [WidgetBlueprint, &SourcePath, &DestinationPath]() -> FString
+	{
+		return FindDirectBindingError(WidgetBlueprint, SourcePath, DestinationPath).Get(FString());
+	};
+	auto RaiseUnknownConversionError = [&ConversionName, &SourcePropertyPath, &DestinationPropertyPath]()
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions. WidgetBlueprint functions must be Pure and Const, take the source type as input, return the destination type (for a setter, its argument's type), and be compiled first."),
+			*ConversionName.ToString(), *SourcePropertyPath, *DestinationPropertyPath));
+	};
+	auto RaiseTypeMismatchError = [WidgetBlueprint, &SourcePath, &DestinationPath, &SourcePropertyPath, &DestinationPropertyPath](const FString& BindingError)
+	{
+		// The binding is always created source to destination, so a pair whose types only match the other way (e.g. a UTexture2D
+		// destination for a UObject source) can't be created and then switched to OneWayToSource with SetBindingMode.
+		const TOptional<FString> ReverseBindingError = FindDirectBindingError(WidgetBlueprint, DestinationPath, SourcePath);
+		const bool bReverseMatches = ReverseBindingError.IsSet() && ReverseBindingError.GetValue().IsEmpty();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding from '%s' to '%s'. %s No conversion function was given or found. Use ListBindingConversionOptions to find one and pass it as ConversionName.%s"),
+			*SourcePropertyPath, *DestinationPropertyPath, *BindingError,
+			bReverseMatches ? TEXT(" The types do match from the destination to the source: for a binding in that direction, pass DestinationPropertyPath as SourcePropertyPath and SourcePropertyPath as DestinationPropertyPath (with their contexts swapped too).") : TEXT("")));
+	};
+
+	// A setter destination gets a conversion function only when one is named, unlike a property destination.
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+	const bool bIsSetterDestination = !DestinationFields.IsEmpty() && DestinationFields.Last().IsFunction();
+
+	// Reject a binding that can't be created before anything is modified: GetWidgetView and AddBinding create the MVVM view
+	// on a Widget Blueprint that has none yet, which removing the binding again wouldn't undo. A named conversion to a setter
+	// is only checked once TryConvertBindingToSetter has tried to assign it.
+	if (!ConversionName.IsNone())
+	{
+		if (!bIsSetterDestination && !CanAutoConvertBinding(*MVVMEditorSubsystem, WidgetBlueprint, SourcePath, DestinationPath, ConversionName))
+		{
+			RaiseUnknownConversionError();
+			return FGuid();
+		}
+	}
+	else if (const FString BindingError = GetDirectBindingError(); !BindingError.IsEmpty()
+		&& !CanAutoConvertBinding(*MVVMEditorSubsystem, WidgetBlueprint, SourcePath, DestinationPath, NAME_None))
+	{
+		RaiseTypeMismatchError(BindingError);
+		return FGuid();
+	}
+
 	// The subsystem calls below each open their own transaction. Group them so the binding is created with a single
 	// undo step, and so a rejected binding (added, then removed again) doesn't leave an undo step that restores it.
 	FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "CreateViewBinding", "MVVM Create Binding"));
@@ -1684,9 +1823,6 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 	MVVMEditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, NewBinding, SourcePath);
 	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, true);
 
-	// A setter destination gets a conversion function only when one is named, unlike a property destination.
-	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
-	const bool bIsSetterDestination = !DestinationFields.IsEmpty() && DestinationFields.Last().IsFunction();
 	const bool bConverted = bIsSetterDestination
 		? (!ConversionName.IsNone() && TryConvertBindingToSetter(*MVVMEditorSubsystem, WidgetBlueprint, NewBinding, ConversionName))
 		: MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName);
@@ -1700,9 +1836,20 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 	{
 		// Don't leave a binding behind that silently ignores the requested conversion
 		MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, NewBinding);
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions. WidgetBlueprint functions must be Pure and Const, take the source type as input, return the destination type (for a setter, its argument's type), and be compiled first."),
-			*ConversionName.ToString(), *SourcePropertyPath, *DestinationPropertyPath));
+		RaiseUnknownConversionError();
 		return FGuid();
+	}
+
+	// Backstop for the type check above, in case the inferred conversion function wasn't assigned after all
+	// (SetSourceToDestinationConversionFunction can still reject it). Don't leave a binding behind that only fails at compile time.
+	if (NewBinding.Conversion.GetConversionFunction(true) == nullptr)
+	{
+		if (const FString BindingError = GetDirectBindingError(); !BindingError.IsEmpty())
+		{
+			MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, NewBinding);
+			RaiseTypeMismatchError(BindingError);
+			return FGuid();
+		}
 	}
 
 	// An async conversion node sets the destination from its own graph, built by CreateSetterGraph. Unlike the native write

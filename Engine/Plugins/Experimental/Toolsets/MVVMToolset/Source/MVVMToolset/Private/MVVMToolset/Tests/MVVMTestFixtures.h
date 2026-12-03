@@ -108,6 +108,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
 	TObjectPtr<UTexture2D> Icon;
 
+	/** An object of any class: Icon can be bound to it directly, but it can't be bound to Icon. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TObjectPtr<UObject> AnyObject;
+
 	/** The input of K2Node_LoadAssets, whose array result can't feed a setter of one object. */
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
 	TArray<TSoftObjectPtr<UObject>> SoftObjects;

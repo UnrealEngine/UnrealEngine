@@ -4,6 +4,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
 #include "Components/CheckBox.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
@@ -922,7 +923,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 	});
 
-	It("CreateViewBinding without ConversionName infers no conversion when only functions with more inputs convert the types", [this]()
+	It("CreateViewBinding without ConversionName infers no conversion, and rejects the mismatch, when only functions with more inputs convert the types", [this]()
 	{
 		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
 		TestNotNull(TEXT("ViewModel valid"), ViewModel);
@@ -947,18 +948,54 @@ void FMVVMTest_WorkingPath::Define()
 				});
 		TestTrue(TEXT("Conv_SetScalarParameter is a candidate"), bHasMultiInputCandidate);
 
-		FGuid BindingId = UMVVMToolset::CreateViewBinding(
-			WidgetBlueprint,
-			TEXT("Health"), TEXT("Brush"),
-			ViewModel->SkeletonGeneratedClass, Img,
-			NAME_None);
-		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
-
-		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
-		if (TestEqual(TEXT("One binding"), Bindings.Num(), 1))
+		// Without an inferred conversion the float can't be bound to the brush, so no binding is created.
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([this, Img, &BindingId]()
 		{
-			TestTrue(TEXT("No conversion function inferred"), Bindings[0].SourceToDestinationConversion.FunctionName.IsEmpty());
+			BindingId = UMVVMToolset::CreateViewBinding(
+				WidgetBlueprint,
+				TEXT("Health"), TEXT("Brush"),
+				ViewModel->SkeletonGeneratedClass, Img,
+				NAME_None);
+		});
+		TestFalse(TEXT("Invalid GUID on mismatched types"), BindingId.IsValid());
+		TestTrue(TEXT("Error is the compiler's type mismatch message"), Handler->GetException().Contains(TEXT("A conversion function is required")));
+		TestFalse(TEXT("No swap suggested, the types don't match the other way either"), Handler->GetException().Contains(TEXT("pass DestinationPropertyPath as SourcePropertyPath")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), 0);
+	});
+
+	It("CreateViewBinding with types that only match from the destination to the source rejects the binding and suggests swapping them", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
 		}
+
+		UClass* ViewModelClass = UMVVMTestConversionSourcesViewModel::StaticClass();
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModelClass);
+
+		// A UObject can't be bound to a UTexture2D, but a UTexture2D can be bound to a UObject.
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([this, ViewModelClass, &BindingId]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("AnyObject"), TEXT("Icon"), ViewModelClass, ViewModelClass);
+		});
+		TestFalse(TEXT("Invalid GUID on mismatched types"), BindingId.IsValid());
+		TestTrue(TEXT("Error is the compiler's type mismatch message"), Handler->GetException().Contains(TEXT("A conversion function is required")));
+		TestTrue(TEXT("Error suggests swapping source and destination"), Handler->GetException().Contains(TEXT("pass DestinationPropertyPath as SourcePropertyPath")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), 0);
+
+		// The swapped binding, which the error suggests, is created.
+		Handler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+		Handler->CaptureErrorsIn([this, ViewModelClass, &BindingId]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("Icon"), TEXT("AnyObject"), ViewModelClass, ViewModelClass);
+		});
+		TestTrue(TEXT("No error for the swapped binding"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Valid GUID for the swapped binding"), BindingId.IsValid());
+		TestEqual(TEXT("One binding"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), 1);
 	});
 
 	It("CreateViewBinding applies an explicit ConversionName between matching types", [this]()
@@ -2376,6 +2413,8 @@ void FMVVMTest_Errors::Define()
 		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, SourceViewModel->SkeletonGeneratedClass);
 		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, DestinationViewModel->SkeletonGeneratedClass);
 
+		// The binding is rejected before anything is modified, so the call must not record an undo step at all
+		const int32 UndoQueueLengthBefore = GEditor->Trans->GetQueueLength();
 		FGuid BindingId;
 		Handler->CaptureErrorsIn([&]()
 		{
@@ -2388,10 +2427,107 @@ void FMVVMTest_Errors::Define()
 		TestFalse(TEXT("Invalid GUID on unknown conversion"), BindingId.IsValid());
 		TestFalse(TEXT("Error raised"), Handler->GetException().IsEmpty());
 		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 0);
+		TestEqual(TEXT("No undo step recorded"), GEditor->Trans->GetQueueLength(), UndoQueueLengthBefore);
+	});
 
-		// The add and the rollback are a single undo step, so undoing it must not bring the rejected binding back
-		GEditor->UndoTransaction();
-		TestEqual(TEXT("No binding after undo"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 0);
+	It("CreateViewBinding with mismatched types and no conversion function returns invalid GUID and adds no binding", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_TypeMismatch_%d"), TestCounter);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
+		UBlueprint* SourceViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_TypeMismatchSrc_%d"), TestCounter), Sandbox->Folder(), nullptr);
+		UBlueprint* DestinationViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_TypeMismatchDst_%d"), TestCounter++), Sandbox->Folder(), nullptr);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		TestNotNull(TEXT("Source ViewModel created"), SourceViewModel);
+		TestNotNull(TEXT("Destination ViewModel created"), DestinationViewModel);
+		if (!IsValid(LocalWidgetBlueprint) || !IsValid(SourceViewModel) || !IsValid(DestinationViewModel))
+		{
+			return;
+		}
+
+		// FText -> float: no implicit conversion and no conversion function bridges them
+		UMVVMToolset::AddViewModelProperty(SourceViewModel, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(DestinationViewModel, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, SourceViewModel->SkeletonGeneratedClass);
+		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, DestinationViewModel->SkeletonGeneratedClass);
+
+		// The binding is rejected before anything is modified, so the call must not record an undo step at all
+		const int32 UndoQueueLengthBefore = GEditor->Trans->GetQueueLength();
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(
+				LocalWidgetBlueprint,
+				TEXT("Label"), TEXT("Health"),
+				SourceViewModel->SkeletonGeneratedClass, DestinationViewModel->SkeletonGeneratedClass);
+		});
+		TestFalse(TEXT("Invalid GUID on mismatched types"), BindingId.IsValid());
+		TestTrue(TEXT("Error is the compiler's type mismatch message"), Handler->GetException().Contains(TEXT("A conversion function is required")));
+		TestTrue(TEXT("Error points to ListBindingConversionOptions"), Handler->GetException().Contains(TEXT("ListBindingConversionOptions")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 0);
+		TestEqual(TEXT("No undo step recorded"), GEditor->Trans->GetQueueLength(), UndoQueueLengthBefore);
+	});
+
+	It("CreateViewBinding with mismatched types doesn't create an MVVM view on a Widget Blueprint that has none", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_TypeMismatchNoView_%d"), TestCounter++);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		TestNotNull(TEXT("MVVM editor subsystem"), MVVMEditorSubsystem);
+		if (!IsValid(LocalWidgetBlueprint) || MVVMEditorSubsystem == nullptr)
+		{
+			return;
+		}
+
+		// Widget to widget, so nothing gives the Widget Blueprint an MVVM view before the call
+		UCanvasPanel* Root = LocalWidgetBlueprint->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
+		LocalWidgetBlueprint->WidgetTree->RootWidget = Root;
+		UTextBlock* Label = LocalWidgetBlueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
+		UImage* Img = LocalWidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		Root->AddChild(Label);
+		Root->AddChild(Img);
+		if (!TestNull(TEXT("No MVVM view before the call"), MVVMEditorSubsystem->GetView(LocalWidgetBlueprint)))
+		{
+			return;
+		}
+
+		// FText -> float
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(LocalWidgetBlueprint, TEXT("Text"), TEXT("RenderOpacity"), Label, Img);
+		});
+		TestFalse(TEXT("Invalid GUID on mismatched types"), BindingId.IsValid());
+		TestTrue(TEXT("Error is the compiler's type mismatch message"), Handler->GetException().Contains(TEXT("A conversion function is required")));
+		TestNull(TEXT("No MVVM view created"), MVVMEditorSubsystem->GetView(LocalWidgetBlueprint));
+	});
+
+	It("CreateViewBinding to a setter function with a matching argument type still creates the binding", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_SetterDestination_%d"), TestCounter);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
+		UBlueprint* SourceViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_SetterDestination_%d"), TestCounter++), Sandbox->Folder(), nullptr);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		TestNotNull(TEXT("ViewModel created"), SourceViewModel);
+		if (!IsValid(LocalWidgetBlueprint) || !IsValid(SourceViewModel))
+		{
+			return;
+		}
+
+		UImage* Img = LocalWidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		LocalWidgetBlueprint->WidgetTree->RootWidget = Img;
+		UMVVMToolset::AddViewModelProperty(SourceViewModel, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, SourceViewModel->SkeletonGeneratedClass);
+
+		// SetOpacity(float) is a function-backed destination, checked against its argument type
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(LocalWidgetBlueprint, TEXT("Health"), TEXT("SetOpacity"), SourceViewModel->SkeletonGeneratedClass, Img);
+		});
+		TestTrue(TEXT("No error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Valid GUID"), BindingId.IsValid());
+		TestEqual(TEXT("One binding"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 1);
 	});
 
 	// ---- RemoveWidgetViewBinding errors ----
