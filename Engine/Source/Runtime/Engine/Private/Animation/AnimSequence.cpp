@@ -803,14 +803,14 @@ void UAnimSequence::Serialize(FArchive& Ar)
 
 						UE_AUTORTFM_OPEN
 						{
-						    if (bIsLoading)
-						    {
-							    SharedCompressedDataMutex.Lock();
-						    }
-						    else
-						    {
-							    SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
-						    }
+					    if (bIsLoading)
+					    {
+						    SharedCompressedDataMutex.Lock();
+					    }
+					    else
+					    {
+						    SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
+					    }
 						};
 
 						if (bCookingTargetNeedsCompressedData)
@@ -874,14 +874,14 @@ void UAnimSequence::Serialize(FArchive& Ar)
 
 						UE_AUTORTFM_OPEN
 						{
-						    if (bIsLoading)
-						    {
-							    SharedCompressedDataMutex.Unlock();
-						    }
-						    else
-						    {
-							    SharedLock.Reset();
-						    }
+					    if (bIsLoading)
+					    {
+						    SharedCompressedDataMutex.Unlock();
+					    }
+					    else
+					    {
+						    SharedLock.Reset();
+					    }
 						};
 				    }
 				    else
@@ -1629,26 +1629,26 @@ FTransform UAnimSequence::ExtractRootMotion(const FAnimExtractContext& Extractio
 	float PreviousPosition = ExtractionContext.bLooping ? FMath::Wrap(static_cast<float>(ExtractionContext.CurrentTime), 0.f, Duration) : ExtractionContext.CurrentTime;
 	float CurrentPosition = PreviousPosition;
 	float DesiredDeltaMove = DeltaTime;
-	do
-	{
-		// Disable looping here. Advance to desired position, or beginning / end of animation 
+		do
+		{
+			// Disable looping here. Advance to desired position, or beginning / end of animation 
 		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, Duration);
 
-		// Verify position assumptions
-		ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
-			*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
+			// Verify position assumptions
+			ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
+				*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
 
-		RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition, ExtractionContext));
+			RootMotionParams.Accumulate(ExtractRootMotionFromRange(PreviousPosition, CurrentPosition, ExtractionContext));
 
-		// If we've hit the end of the animation, and we're allowed to loop, keep going.
+			// If we've hit the end of the animation, and we're allowed to loop, keep going.
 		if ((AdvanceType != ETAA_Finished) || !ExtractionContext.bLooping)
-		{
+			{
 			break;
 		}
 
 		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
 		PreviousPosition = bPlayingBackwards ? Duration : 0.f;
-		CurrentPosition = PreviousPosition;
+				CurrentPosition = PreviousPosition;
 	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
@@ -5573,6 +5573,12 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 		return FIoHash::Zero;
 	}
 
+	// An open bracket holds the data model lock, so a task would deadlock on it.
+	if (NotifyCollector.IsWithinBracket())
+	{
+		return FIoHash::Zero;
+	}
+
 	// Wait for any in-flight requests to finish
 	// Once a compression request finishes, it might modify the compression settings below and the key hash as well
 	UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ this, RefPoseSeq });
@@ -5896,7 +5902,7 @@ bool UAnimSequence::WaitForAsyncTasks(float TimeLimitSeconds)
 	for (auto& Pair : CacheTasksByKeyHash)
 	{
 		// Clamp to 0 as it implies polling
-		const float TimeLimit = FMath::Min(0.0f, TimeLimitSeconds - (FPlatformTime::Seconds() - StartTimeSeconds));
+		const float TimeLimit = FMath::Max(0.0f, TimeLimitSeconds - (FPlatformTime::Seconds() - StartTimeSeconds));
 		if (!Pair.Value->WaitWithTimeout(TimeLimit))
 		{
 			return false;
