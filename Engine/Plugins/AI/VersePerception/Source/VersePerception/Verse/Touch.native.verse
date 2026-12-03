@@ -47,9 +47,11 @@ Perception<public> := module:
         GetRepresentedEntity<public>()<transacts>:entity_handle = MakeEntityHandle(Entity)
 
         # Detectors currently holding an open contact with this emitter.
+        @available{MinUploadedAtFNVersion := 4420}
         var Observers<private>:[]touch_detector_component = array{}
 
         # Idempotent: the seam can re-fire begin-collide for a pair with no intervening end.
+        @available{MinUploadedAtFNVersion := 4420}
         AddObserver<internal>(Detector:touch_detector_component)<transacts>:void =
             var Known:logic = false
             for (D : Observers):
@@ -59,6 +61,7 @@ Perception<public> := module:
                 set Observers = Observers + array{Detector}
 
         # Drops Detector's registration once it has no open contact with this emitter.
+        @available{MinUploadedAtFNVersion := 4420}
         RemoveObserver<internal>(Detector:touch_detector_component)<transacts>:void =
             var Remaining:[]touch_detector_component = array{}
             for (D : Observers):
