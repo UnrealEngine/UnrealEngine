@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "ScenePrivateBase.h"
+#include "PrimitiveComponentId.h"
 #include "UniformBuffer.h"
 #include "RHIFwd.h"
 #include "RHIGPUReadback.h"
