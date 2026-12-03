@@ -470,7 +470,7 @@ void FStaticMeshToolsetSpec::Define()
 						[this, MeshNames](UAsyncImportResult* Blocked)
 						{
 							TestNull(TEXT("Second import without the flag produces nothing"), FindStaticMesh(Blocked));
-							TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+							TestTrue(TEXT("Error says the meshes already exist"), Blocked->Error.Contains(TEXT("already exists")));
 							for (const FString& MeshName : MeshNames)
 							{
 								TestTrue(FString::Printf(TEXT("Error names skipped mesh %s"), *MeshName), Blocked->Error.Contains(MeshName));
@@ -546,7 +546,7 @@ void FStaticMeshToolsetSpec::Define()
 						[this, AssetName, Path, Original](UAsyncImportResult* Blocked)
 						{
 							TestNull(TEXT("Second import without the flag produces nothing"), FindStaticMesh(Blocked));
-							TestTrue(TEXT("Error suggests the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+							TestTrue(TEXT("Error says the mesh already exists"), Blocked->Error.Contains(TEXT("already exists")));
 							TestTrue(TEXT("Original is untouched"), IsValid(Original));
 
 							WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
