@@ -135,6 +135,64 @@ public:
 		const FString& SectionName,
 		const FString& PropertiesJson);
 
+	// --- Objects a section shows inline ---
+	// Some sections show other objects' settings inline, through object properties marked EditInline or instanced, such as each
+	// Mass module's settings in Project Settings > Engine > Mass and, within the Mass Entity settings, each processor. Those objects
+	// have no section of their own; GetSectionPropertyValues gives them as {"refPath": ...} values, and their properties are read
+	// and set with the functions below, using that path. Objects they show inline in turn are reached the same way.
+
+	/**
+	 * Returns a JSON Schema describing the user-visible properties of an object a settings section shows inline.
+	 * @param ContainerName The name of the container (e.g. "Project").
+	 * @param CategoryName The name of the category (e.g. "Engine").
+	 * @param SectionName The name of the section (e.g. "MassSettings").
+	 * @param ObjectPath The object's path, as the "refPath" GetSectionPropertyValues gives for it.
+	 * @return JSON Schema string describing the object's properties, or empty string on failure.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
+	static FString GetInlineObjectSchema(
+		const FString& ContainerName,
+		const FString& CategoryName,
+		const FString& SectionName,
+		const FString& ObjectPath);
+
+	/**
+	 * Returns the current values of the specified properties of an object a settings section shows inline, as a JSON object.
+	 * @param ContainerName The name of the container (e.g. "Project").
+	 * @param CategoryName The name of the category (e.g. "Engine").
+	 * @param SectionName The name of the section (e.g. "MassSettings").
+	 * @param ObjectPath The object's path, as the "refPath" GetSectionPropertyValues gives for it.
+	 * @param PropertyNames The names of the properties to read.
+	 * @return JSON object mapping property names to their current values, or empty string on failure.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
+	static FString GetInlineObjectPropertyValues(
+		const FString& ContainerName,
+		const FString& CategoryName,
+		const FString& SectionName,
+		const FString& ObjectPath,
+		const TArray<FString>& PropertyNames);
+
+	/**
+	 * Sets one or more properties of an object a settings section shows inline from a JSON object, and saves them to the object's
+	 * own default config file, as editing them in the Settings editor does. Only objects saved to a default config file can be set.
+	 * As with SetSectionProperties, if any value is rejected none are applied and nothing is saved, and the default config file is
+	 * checked out first when source control is enabled.
+	 * @param ContainerName The name of the container (e.g. "Project").
+	 * @param CategoryName The name of the category (e.g. "Engine").
+	 * @param SectionName The name of the section (e.g. "MassSettings").
+	 * @param ObjectPath The object's path, as the "refPath" GetSectionPropertyValues gives for it.
+	 * @param PropertiesJson JSON object with property name to new value pairs.
+	 * @return True if all properties successfully set.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ConfigSettingsToolset")
+	static bool SetInlineObjectProperties(
+		const FString& ContainerName,
+		const FString& CategoryName,
+		const FString& SectionName,
+		const FString& ObjectPath,
+		const FString& PropertiesJson);
+
 	/**
 	 * Saves the settings in a section. The default config file is checked out first when source control is enabled.
 	 * @param ContainerName The name of the container (e.g. "Project").
@@ -199,4 +257,12 @@ private:
 		const FString& ContainerName,
 		const FString& CategoryName,
 		const FString& SectionName);
+
+	/** Resolves ObjectPath to an object the section shows inline, raising when the section or the object can't be used. */
+	static UObject* FindSectionInlineObject(
+		const FString& ContainerName,
+		const FString& CategoryName,
+		const FString& SectionName,
+		const FString& ObjectPath,
+		bool bForEditing);
 };

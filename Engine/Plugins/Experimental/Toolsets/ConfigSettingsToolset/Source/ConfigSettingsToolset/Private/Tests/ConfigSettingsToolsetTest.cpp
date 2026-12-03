@@ -14,8 +14,10 @@
 #include "ISourceControlState.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IProjectManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProjectDescriptor.h"
+#include "PropertyPermissionList.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "SourceControlHelpers.h"
@@ -102,6 +104,131 @@ void ExpectExceptionContains(const FString& ErrorMessage)
 	TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage),
 		ExceptionHandler->GetException().Contains(ErrorMessage));
 	ExceptionHandler.Reset();
+}
+
+// A section showing a UConfigSettingsToolsetTestDefaultSettings, which is saved to a default config file and shows objects inline
+// as the Mass settings do. Registered under ConfigSettingsToolsetTest/Test/<SectionName>; UnregisterDefaultConfigSection removes it
+// and deletes the config file the test wrote.
+const FString DefaultConfigContainer = TEXT("ConfigSettingsToolsetTest");
+const FString DefaultConfigCategory = TEXT("Test");
+FString DefaultConfigSection;
+UConfigSettingsToolsetTestDefaultSettings* DefaultSettings = nullptr;
+UConfigSettingsToolsetTestInlineSettings* InlineSettings = nullptr;
+UConfigSettingsToolsetTestNestedSettings* NestedSettings = nullptr;
+UConfigSettingsToolsetTestNoConfigSettings* NoConfigSettings = nullptr;
+UConfigSettingsToolsetTestInlineSettings* ReferencedSettings = nullptr;
+UConfigSettingsToolsetTestNestedSettings* HiddenSettings = nullptr;
+UConfigSettingsToolsetTestSettings* UserConfigSettings = nullptr;
+
+bool RegisterDefaultConfigSection(const FString& SectionName, bool bDerived = false)
+{
+	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+	if (!SettingsModule)
+	{
+		AddInfo(TEXT("Settings module not available; skipping."));
+		ExceptionHandler.Reset();
+		return false;
+	}
+	if (!CleanUpDefaultConfigFile())
+	{
+		return false;
+	}
+	DefaultConfigSection = SectionName;
+	DefaultSettings = bDerived ? NewObject<UConfigSettingsToolsetTestDerivedSettings>() : NewObject<UConfigSettingsToolsetTestDefaultSettings>();
+	InlineSettings = NewObject<UConfigSettingsToolsetTestInlineSettings>();
+	NestedSettings = NewObject<UConfigSettingsToolsetTestNestedSettings>();
+	NoConfigSettings = NewObject<UConfigSettingsToolsetTestNoConfigSettings>();
+	ReferencedSettings = NewObject<UConfigSettingsToolsetTestInlineSettings>();
+	HiddenSettings = NewObject<UConfigSettingsToolsetTestNestedSettings>();
+	UserConfigSettings = NewObject<UConfigSettingsToolsetTestSettings>();
+	for (UObject* Object : GetDefaultConfigSectionObjects())
+	{
+		Object->AddToRoot();
+	}
+	InlineSettings->Nested.Add(NestedSettings);
+	DefaultSettings->InlineSettings.Add(TEXT("First"), InlineSettings);
+	DefaultSettings->NoConfigSettings = NoConfigSettings;
+	DefaultSettings->Referenced = ReferencedSettings;
+	DefaultSettings->Holder.Hidden = HiddenSettings;
+	DefaultSettings->UserConfigSettings = UserConfigSettings;
+	// The class defaults loaded the config file at startup, so values a crashed earlier run left there are reset explicitly.
+	FMemory::Memzero(DefaultSettings->FixedArray, sizeof(DefaultSettings->FixedArray));
+	InlineSettings->Value = 0;
+	InlineSettings->Values.Reset();
+	NestedSettings->NestedValue = 0;
+	ReferencedSettings->Value = 0;
+	ReferencedSettings->Values.Reset();
+	HiddenSettings->NestedValue = 0;
+	NoConfigSettings->Value = 0;
+	SettingsModule->RegisterSettings(
+		FName(*DefaultConfigContainer), FName(*DefaultConfigCategory), FName(*DefaultConfigSection),
+		INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+		DefaultSettings);
+	return true;
+}
+
+void UnregisterDefaultConfigSection()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->UnregisterSettings(FName(*DefaultConfigContainer), FName(*DefaultConfigCategory), FName(*DefaultConfigSection));
+	}
+	CleanUpDefaultConfigFile();
+	for (UObject* Object : GetDefaultConfigSectionObjects())
+	{
+		Object->RemoveFromRoot();
+	}
+}
+
+TArray<UObject*> GetDefaultConfigSectionObjects() const
+{
+	return { DefaultSettings, InlineSettings, NestedSettings, NoConfigSettings, ReferencedSettings, HiddenSettings, UserConfigSettings };
+}
+
+// Removes the test's default config file, whether this run or a crashed earlier one wrote it. When source control is on, a save that
+// created the file opens it for add, which is reverted first so the test leaves nothing in the user's changelist. A file that is
+// actually in source control is someone else's and is left alone: the test then fails rather than deleting it.
+bool CleanUpDefaultConfigFile()
+{
+	const FString ConfigFile = GetDefaultConfigFile();
+	if (ISourceControlModule::Get().IsEnabled())
+	{
+		const FSourceControlStatePtr State = ISourceControlModule::Get().GetProvider().GetState(ConfigFile, EStateCacheUsage::ForceUpdate);
+		if (State.IsValid() && State->IsAdded())
+		{
+			USourceControlHelpers::RevertFile(ConfigFile, /*bSilent=*/true);
+		}
+		else if (State.IsValid() && State->IsSourceControlled())
+		{
+			AddError(FString::Printf(TEXT("'%s' is in source control; the tests write and delete this file, so they need it to be local only"), *ConfigFile));
+			return false;
+		}
+	}
+	// With source control off, a copy synced from source control is read-only, unlike one a test wrote.
+	if (IFileManager::Get().FileExists(*ConfigFile) && IFileManager::Get().IsReadOnly(*ConfigFile))
+	{
+		AddError(FString::Printf(TEXT("'%s' is read-only, so it is not one the tests wrote; they need it to be theirs to delete"), *ConfigFile));
+		return false;
+	}
+	IFileManager::Get().Delete(*ConfigFile, /*bRequireExists=*/false, /*bEvenReadOnly=*/true);
+	if (IFileManager::Get().FileExists(*ConfigFile))
+	{
+		AddError(FString::Printf(TEXT("'%s' could not be deleted, so the tests would run against what it holds"), *ConfigFile));
+		return false;
+	}
+	return true;
+}
+
+static FString GetDefaultConfigFile()
+{
+	return FPaths::ConvertRelativePathToFull(GetDefault<UConfigSettingsToolsetTestDefaultSettings>()->GetDefaultConfigFilename());
+}
+
+static FString ReadDefaultConfigFile()
+{
+	FString Text;
+	FFileHelper::LoadFileToString(Text, *GetDefaultConfigFile());
+	return Text;
 }
 
 private:
@@ -768,6 +895,55 @@ void FConfigSettingsToolsetSpec::Define()
 			ExpectNoException();
 		});
 
+		It(TEXT("saves every element of a fixed-size array to the default config file"), [this]()
+		{
+			// UpdateSinglePropertyInConfigFile writes nothing for a fixed-size array; the Settings editor saves the section instead.
+			if (!RegisterDefaultConfigSection(TEXT("FixedArray")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetSectionProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, TEXT("{\"FixedArray\": [4, 5, 6]}")));
+			});
+			ExpectNoException();
+
+			TestTrue(TEXT("The array is set"), DefaultSettings->FixedArray[0] == 4 && DefaultSettings->FixedArray[2] == 6);
+			const FString Saved = ReadDefaultConfigFile();
+			TestTrue(FString::Printf(TEXT("Every element is saved (file: '%s')"), *Saved),
+				Saved.Contains(TEXT("FixedArray[0]=4")) && Saved.Contains(TEXT("FixedArray[1]=5")) && Saved.Contains(TEXT("FixedArray[2]=6")));
+		});
+
+		It(TEXT("saves a fixed-size array set one element at a time"), [this]()
+		{
+			// SetObjectProperties reports an element key as written ("FixedArray[1]"); it still names the array to save.
+			if (!RegisterDefaultConfigSection(TEXT("FixedArrayElement")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetSectionProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, TEXT("{\"FixedArray[1]\": 9}")));
+			});
+			ExpectNoException();
+
+			TestEqual(TEXT("The element is set"), DefaultSettings->FixedArray[1], 9);
+			const FString Saved = ReadDefaultConfigFile();
+			TestTrue(FString::Printf(TEXT("The element is saved (file: '%s')"), *Saved), Saved.Contains(TEXT("FixedArray[1]=9")));
+		});
+
 		It(TEXT("raises error for nonexistent section"), [this]()
 		{
 			ExceptionHandler->CaptureErrorsIn([this]()
@@ -826,6 +1002,326 @@ void FConfigSettingsToolsetSpec::Define()
 					TEXT("{\"bTestBoolProperty\": {\"NotABool\": 1}}"));
 			});
 			ExpectExceptionContains(TEXT("could not be set"));
+		});
+	});
+
+	Describe(TEXT("InlineObjects"), [this]()
+	{
+		It(TEXT("starts from a clean test config file even when an earlier run left one behind"), [this]()
+		{
+			// Stands in for a crashed earlier run: a written file, and class defaults that loaded its values. Checked first so a copy
+			// that is in source control is never overwritten.
+			if (!CleanUpDefaultConfigFile())
+			{
+				ExceptionHandler.Reset();
+				return;
+			}
+			if (!TestTrue(TEXT("The leftover config file is written"), FFileHelper::SaveStringToFile(
+				TEXT("[/Script/ConfigSettingsToolset.ConfigSettingsToolsetTestInlineSettings]\r\nValue=99\r\n"), *GetDefaultConfigFile())))
+			{
+				return;
+			}
+			UConfigSettingsToolsetTestInlineSettings* InlineDefaults = GetMutableDefault<UConfigSettingsToolsetTestInlineSettings>();
+			const int32 OriginalDefaultValue = InlineDefaults->Value;
+			InlineDefaults->Value = 99;
+			ON_SCOPE_EXIT
+			{
+				InlineDefaults->Value = OriginalDefaultValue;
+			};
+
+			if (!RegisterDefaultConfigSection(TEXT("InlineCleanStart")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+			TestFalse(TEXT("The leftover config file is removed"), IFileManager::Get().FileExists(*GetDefaultConfigFile()));
+			TestEqual(TEXT("A leftover value is not used"), InlineSettings->Value, 0);
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(), TEXT("{\"Value\": 99}")));
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Setting the leftover value again is saved"), ReadDefaultConfigFile().Contains(TEXT("Value=99")));
+		});
+
+		It(TEXT("reads the schema and values of an object the section shows inline"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineRead")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+			InlineSettings->Value = 1234;
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const FString InlinePath = InlineSettings->GetPathName();
+				TestTrue(TEXT("The section gives the object's path"), UConfigSettingsToolset::GetSectionPropertyValues(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, { TEXT("InlineSettings") }).Contains(InlinePath));
+				TestTrue(TEXT("Its schema lists its properties"), UConfigSettingsToolset::GetInlineObjectSchema(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlinePath).Contains(TEXT("Values")));
+				const FString Values = UConfigSettingsToolset::GetInlineObjectPropertyValues(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlinePath, { TEXT("Value") });
+				TestTrue(FString::Printf(TEXT("Its values are read (got '%s')"), *Values), Values.Contains(TEXT("1234")));
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("sets a property of an object the section shows inline and saves it to the object's default config file"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineSet")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(), TEXT("{\"Value\": 7}")));
+			});
+			ExpectNoException();
+
+			TestEqual(TEXT("The value is set"), InlineSettings->Value, 7);
+			const FString Saved = ReadDefaultConfigFile();
+			TestTrue(FString::Printf(TEXT("The value is saved in the object's own section (file: '%s')"), *Saved),
+				Saved.Contains(TEXT("ConfigSettingsToolsetTestInlineSettings]")) && Saved.Contains(TEXT("Value=7")));
+		});
+
+		It(TEXT("saves an inline object's array property"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineArray")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(), TEXT("{\"Values\": [11, 12]}")));
+			});
+			ExpectNoException();
+
+			TestTrue(TEXT("The array is set"), InlineSettings->Values == TArray<int32>{ 11, 12 });
+			const FString Saved = ReadDefaultConfigFile();
+			TestTrue(FString::Printf(TEXT("The array is saved (file: '%s')"), *Saved), Saved.Contains(TEXT("=11")) && Saved.Contains(TEXT("=12")));
+		});
+
+		It(TEXT("reaches an object shown inline by an object the section shows inline"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineNested")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("The inline object gives the nested object's path"), UConfigSettingsToolset::GetInlineObjectPropertyValues(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(), { TEXT("Nested") })
+					.Contains(NestedSettings->GetPathName()));
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, NestedSettings->GetPathName(), TEXT("{\"NestedValue\": 5}")));
+			});
+			ExpectNoException();
+
+			TestEqual(TEXT("The nested value is set"), NestedSettings->NestedValue, 5);
+			const FString Saved = ReadDefaultConfigFile();
+			TestTrue(FString::Printf(TEXT("The nested value is saved (file: '%s')"), *Saved), Saved.Contains(TEXT("NestedValue=5")));
+		});
+
+		It(TEXT("notifies each object up to the section's own of a change, as the details panel does"), [this]()
+		{
+			// Settings that hold others inline rebuild what they derive from them on this (Mass Entity settings rebuild the processor list).
+			if (!RegisterDefaultConfigSection(TEXT("InlineOwners")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Set succeeded"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, NestedSettings->GetPathName(), TEXT("{\"NestedValue\": 6}")));
+			});
+			ExpectNoException();
+
+			TestTrue(FString::Printf(TEXT("The object showing it is notified with its own member active (got %s)"), *FString::Join(InlineSettings->NotifiedChains, TEXT(", "))),
+				InlineSettings->NotifiedChains == TArray<FString>{ TEXT("Nested/NestedValue") });
+			TestTrue(FString::Printf(TEXT("and so is the section's object (got %s)"), *FString::Join(DefaultSettings->NotifiedChains, TEXT(", "))),
+				DefaultSettings->NotifiedChains == TArray<FString>{ TEXT("InlineSettings/NestedValue") });
+
+			// A rejected call is rolled back, and the owners are not told of a change that did not stay.
+			InlineSettings->NotifiedChains.Reset();
+			DefaultSettings->NotifiedChains.Reset();
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UConfigSettingsToolset::SetInlineObjectProperties(DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection,
+					NestedSettings->GetPathName(), TEXT("{\"NestedValue\": 8, \"NonexistentPropertyXYZ12345\": true}"));
+			});
+			ExpectExceptionContains(TEXT("could not be set"));
+			TestTrue(TEXT("Owners are not notified of a rejected call"), InlineSettings->NotifiedChains.IsEmpty() && DefaultSettings->NotifiedChains.IsEmpty());
+		});
+
+		It(TEXT("applies nothing when any value is rejected"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineAtomic")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			const int32 OriginalValue = InlineSettings->Value;
+			ExceptionHandler->CaptureErrorsIn([this, OriginalValue]()
+			{
+				TestFalse(TEXT("Call reports failure"), UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(),
+					FString::Printf(TEXT("{\"Value\": %d, \"NonexistentPropertyXYZ12345\": true}"), OriginalValue + 9)));
+			});
+			ExpectExceptionContains(TEXT("could not be set"));
+
+			TestEqual(TEXT("Accepted value rolled back"), InlineSettings->Value, OriginalValue);
+			TestFalse(TEXT("Nothing is saved"), ReadDefaultConfigFile().Contains(FString::Printf(TEXT("Value=%d"), OriginalValue + 9)));
+		});
+
+		It(TEXT("refuses an object the section does not show inline"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineRefused")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			const int32 OriginalReferenced = ReferencedSettings->Value;
+			ExceptionHandler->CaptureErrorsIn([this, OriginalReferenced]()
+			{
+				UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, ReferencedSettings->GetPathName(),
+					FString::Printf(TEXT("{\"Value\": %d}"), OriginalReferenced + 4));
+			});
+			ExpectExceptionContains(TEXT("is not an object the section"));
+			TestEqual(TEXT("A referenced object that is not shown inline is left alone"), ReferencedSettings->Value, OriginalReferenced);
+
+			// An instanced member the panel hides (not editable, inside an editable struct) is not shown inline either.
+			const int32 OriginalHidden = HiddenSettings->NestedValue;
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, OriginalHidden]()
+			{
+				UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, HiddenSettings->GetPathName(),
+					FString::Printf(TEXT("{\"NestedValue\": %d}"), OriginalHidden + 4));
+			});
+			ExpectExceptionContains(TEXT("is not an object the section"));
+			TestEqual(TEXT("An object the panel hides is left alone"), HiddenSettings->NestedValue, OriginalHidden);
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UConfigSettingsToolset::GetInlineObjectPropertyValues(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, TEXT("/Script/NotAModule.NotAnObject"), { TEXT("Value") });
+			});
+			ExpectExceptionContains(TEXT("is not an object the section"));
+		});
+
+		It(TEXT("refuses an object shown by a property the permission list hides on the section object's own class"), [this]()
+		{
+			// The entry is on the derived class, while the property is declared on its base: the details panel checks the object's class.
+			if (!RegisterDefaultConfigSection(TEXT("InlinePermission"), /*bDerived=*/true))
+			{
+				return;
+			}
+			FPropertyEditorPermissionList& List = FPropertyEditorPermissionList::Get();
+			const FDelegateEnablePathFilter SavedEnable = List.DelegateEnablePathFilter();
+			const FName TestOwner = TEXT("ConfigSettingsToolsetInlinePermissionTest");
+			ON_SCOPE_EXIT
+			{
+				List.UnregisterOwner(TestOwner);
+				List.SetEnabled(SavedEnable, false);
+				List.ClearCache();
+				UnregisterDefaultConfigSection();
+			};
+			List.AddToDenyList(UConfigSettingsToolsetTestDerivedSettings::StaticClass(),
+				GET_MEMBER_NAME_CHECKED(UConfigSettingsToolsetTestDefaultSettings, InlineSettings), TestOwner);
+			List.SetEnabled(true, false);
+			List.ClearCache();
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UConfigSettingsToolset::GetInlineObjectPropertyValues(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, InlineSettings->GetPathName(), { TEXT("Value") });
+			});
+			ExpectExceptionContains(TEXT("is not an object the section"));
+		});
+
+		It(TEXT("refuses to set an inline object that is not saved to a default config file"), [this]()
+		{
+			if (!RegisterDefaultConfigSection(TEXT("InlineNoConfig")))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				UnregisterDefaultConfigSection();
+			};
+
+			const int32 OriginalValue = NoConfigSettings->Value;
+			ExceptionHandler->CaptureErrorsIn([this, OriginalValue]()
+			{
+				UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, NoConfigSettings->GetPathName(),
+					FString::Printf(TEXT("{\"Value\": %d}"), OriginalValue + 4));
+			});
+			ExpectExceptionContains(TEXT("is not saved to a default config file"));
+			TestEqual(TEXT("An object not saved to config is left alone"), NoConfigSettings->Value, OriginalValue);
+
+			// Saved to a config file, but not a default one: the Settings editor keeps such an inline edit in memory only.
+			const bool bOriginalBool = UserConfigSettings->bTestBoolProperty;
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, bOriginalBool]()
+			{
+				UConfigSettingsToolset::SetInlineObjectProperties(
+					DefaultConfigContainer, DefaultConfigCategory, DefaultConfigSection, UserConfigSettings->GetPathName(),
+					FString::Printf(TEXT("{\"bTestBoolProperty\": %s}"), bOriginalBool ? TEXT("false") : TEXT("true")));
+			});
+			ExpectExceptionContains(TEXT("is not saved to a default config file"));
+			TestEqual(TEXT("An object saved to a non-default config file is left alone"), UserConfigSettings->bTestBoolProperty, bOriginalBool);
+		});
+
+		It(TEXT("raises error for nonexistent section"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				UConfigSettingsToolset::GetInlineObjectSchema(TestContainer, TestCategory, TEXT("NonexistentSectionXYZ12345"), TEXT("/Script/Engine.Default__Engine"));
+			});
+			ExpectExceptionContains(TEXT("Section not found"));
 		});
 	});
 

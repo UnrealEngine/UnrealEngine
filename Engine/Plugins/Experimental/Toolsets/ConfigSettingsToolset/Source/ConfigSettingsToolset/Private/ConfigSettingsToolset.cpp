@@ -19,6 +19,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ProjectDescriptor.h"
+#include "PropertyAccessCheck.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/UnrealType.h"
@@ -128,6 +129,175 @@ namespace UE::ConfigSettingsToolset::Private
 		}
 	}
 
+	// Saves the properties a set changed, as SSettingsEditor::HandleSettingsPropertyChanged does. A DefaultConfig object is saved one
+	// member property at a time into its default config file, except that a property UpdateSinglePropertyInConfigFile can't write (an
+	// array, set or map, a fixed-size array, or an element of one) saves the whole object unless ini.UseNewPropertySaving is on. Section is
+	// null for a DefaultConfig object a section shows inline, which has no section of its own; the Settings editor saves those with
+	// TryUpdateDefaultConfigFile.
+	bool SaveChangedProperties(UObject& Object, ISettingsSection* Section, const TArray<FName>& ChangedPropertyNames, const FString& SavedWhat)
+	{
+		const UClass* ObjectClass = Object.GetClass();
+		if (!ObjectClass->HasAnyClassFlags(CLASS_DefaultConfig))
+		{
+			if (!ensure(Section) || !Section->Save())
+			{
+				RaiseError(FString::Printf(TEXT("Failed to save %s"), *SavedWhat));
+				return false;
+			}
+			return true;
+		}
+
+		if (Section && !Section->NotifySectionOnPropertyModified())
+		{
+			RaiseError(FString::Printf(TEXT("Failed to notify section property modified: %s"), *SavedWhat));
+			return false;
+		}
+
+		const FString ConfigPath = FPaths::ConvertRelativePathToFull(Object.GetDefaultConfigFilename());
+		const bool bIsNewFile = !IFileManager::Get().FileExists(*ConfigPath);
+		// UpdateSinglePropertyInConfigFile only takes the new path for values above zero.
+		const IConsoleVariable* NewPropertySavingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewPropertySaving"));
+		const bool bCanUsePerPropertySaveForContainers = NewPropertySavingCVar && NewPropertySavingCVar->GetInt() > 0;
+		for (const FName& PropertyName : ChangedPropertyNames)
+		{
+			// SetObjectProperties reports a dotted or subscripted key ("Priorities[1]", "Config.bEnabled") as written.
+			const FProperty* Prop = UToolsetLibrary::FindLeadingProperty(ObjectClass, PropertyName.ToString());
+			if (!ensureAlways(Prop))
+			{
+				RaiseError(FString::Printf(TEXT("Failed to save %s: no property for '%s'"), *SavedWhat, *PropertyName.ToString()));
+				return false;
+			}
+			const bool bIsContainer = Prop->ArrayDim > 1 || Prop->IsA<FArrayProperty>() || Prop->IsA<FSetProperty>() || Prop->IsA<FMapProperty>();
+			if (bCanUsePerPropertySaveForContainers || !bIsContainer)
+			{
+				Object.UpdateSinglePropertyInConfigFile(Prop, Object.GetDefaultConfigFilename());
+				continue;
+			}
+			// Saving the whole object also saves the remaining properties.
+			if (!(Section ? Section->Save() : Object.TryUpdateDefaultConfigFile()))
+			{
+				RaiseError(FString::Printf(TEXT("Failed to save %s"), *SavedWhat));
+				return false;
+			}
+			break;
+		}
+		// As the Settings editor does, a default config file the save created is added to source control.
+		if (bIsNewFile && ISourceControlModule::Get().IsEnabled() && IFileManager::Get().FileExists(*ConfigPath))
+		{
+			USourceControlHelpers::CheckOutOrAddFile(ConfigPath, /*bSilent=*/true);
+		}
+		return true;
+	}
+
+	// True when the details panel shows the object a property chain (innermost first) leads to inline: every class or struct member on
+	// the way is editable, the outermost one is not hidden on a class default object, and the chain is instanced or marked EditInline.
+	bool IsShownInline(const TArray<const FProperty*>& PropertyChain, const UObject& Owner)
+	{
+		for (const FProperty* Property : PropertyChain)
+		{
+			// Container elements are owned by their container property, not by a struct, and carry no edit flags of their own. A member
+			// the property editor's permission list hides is hidden from reads too, as GetSectionPropertyValues hides it; the outermost
+			// one is checked against the owner's own class, as the details panel does, so a derived class's list applies.
+			const UStruct* OwnerStruct = Property->GetOwner<UStruct>();
+			if (!OwnerStruct)
+			{
+				continue;
+			}
+			const bool bAllowed = Property == PropertyChain.Last()
+				? UE::PropertyEditor::CheckCanGetProperty(&Owner, Property).IsAllowed()
+				: UE::PropertyEditor::CheckCanGetProperty(OwnerStruct, Property).IsAllowed();
+			if (!Property->HasAnyPropertyFlags(CPF_Edit) || !bAllowed)
+			{
+				return false;
+			}
+		}
+		if (Owner.IsTemplate() && PropertyChain.Last()->HasAnyPropertyFlags(CPF_DisableEditOnTemplate))
+		{
+			return false;
+		}
+		return PropertyChain.ContainsByPredicate([](const FProperty* Property)
+		{
+			return Property->HasAnyPropertyFlags(CPF_InstancedReference) || Property->HasMetaData(TEXT("EditInline"));
+		});
+	}
+
+	// How the details panel reaches an object it shows inline: the object that shows it, and the members, outermost first, of the
+	// property path in that object that holds it (container elements left out, as the panel's property chain leaves them out).
+	struct FInlineObjectLink
+	{
+		UObject* Owner = nullptr;
+		TArray<FProperty*> Members;
+	};
+
+	// The objects a section's details show inline, as the Settings editor's details panel does: the values of object properties marked
+	// EditInline or instanced, at any depth of containers and structs, and in turn the objects those show inline. Mass module settings,
+	// and their processors, are class default objects of their own shown this way, so they have no section of their own.
+	TMap<UObject*, FInlineObjectLink> GatherInlineObjects(UObject& SettingsObject)
+	{
+		TMap<UObject*, FInlineObjectLink> Found;
+		TArray<UObject*> Pending = { &SettingsObject };
+		while (!Pending.IsEmpty())
+		{
+			UObject* Owner = Pending.Pop();
+			for (TPropertyValueIterator<FObjectProperty> It(Owner->GetClass(), Owner); It; ++It)
+			{
+				TArray<const FProperty*> PropertyChain;
+				It.GetPropertyChain(PropertyChain);
+				UObject* Value = IsShownInline(PropertyChain, *Owner) ? It.Key()->GetObjectPropertyValue(It.Value()) : nullptr;
+				if (Value && Value != &SettingsObject && !Found.Contains(Value))
+				{
+					FInlineObjectLink& Link = Found.Add(Value);
+					Link.Owner = Owner;
+					for (int32 Index = PropertyChain.Num() - 1; Index >= 0; --Index)
+					{
+						if (PropertyChain[Index]->GetOwner<UStruct>())
+						{
+							Link.Members.Add(const_cast<FProperty*>(PropertyChain[Index]));
+						}
+					}
+					Pending.Add(Value);
+				}
+			}
+		}
+		return Found;
+	}
+
+	// After a change to an object a section shows inline, notifies each object up to the section's own, as the details panel's
+	// FPropertyNode::NotifyPostChange does: PostEditChangeChainProperty with the property chain from that object down to the changed
+	// property, its active member set to the object's own member. Settings that hold others inline rebuild what they derive from them
+	// this way (UMassEntitySettings rebuilds its processor list when a processor's bAutoRegisterWithProcessingPhases changes).
+	void NotifyInlineObjectOwners(UObject& Object, const TMap<UObject*, FInlineObjectLink>& Links, const TArray<FName>& ChangedNames)
+	{
+		for (const FName& ChangedName : ChangedNames)
+		{
+			FProperty* ChangedProperty = UToolsetLibrary::FindLeadingProperty(Object.GetClass(), ChangedName.ToString());
+			if (!ChangedProperty)
+			{
+				continue;
+			}
+			TArray<FProperty*> Chain = { ChangedProperty };
+			for (const FInlineObjectLink* Link = Links.Find(&Object); Link && Link->Owner; Link = Links.Find(Link->Owner))
+			{
+				Chain.Insert(Link->Members, 0);
+				FEditPropertyChain PropertyChain;
+				for (FProperty* Property : Chain)
+				{
+					PropertyChain.AddTail(Property);
+				}
+				PropertyChain.SetActiveMemberPropertyNode(Link->Members[0]);
+				PropertyChain.SetActivePropertyNode(ChangedProperty);
+				FPropertyChangedEvent ChangedEvent(ChangedProperty, EPropertyChangeType::ValueSet);
+				FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
+				Link->Owner->PostEditChangeChainProperty(ChainEvent);
+			}
+		}
+	}
+
+	FString DescribeSection(const FString& ContainerName, const FString& CategoryName, const FString& SectionName)
+	{
+		return FString::Printf(TEXT("%s/%s/%s"), *ContainerName, *CategoryName, *SectionName);
+	}
+
 	// True when every term appears, case-insensitively, in at least one of the fields.
 	bool MatchesAllTerms(const TArray<FString>& Terms, std::initializer_list<const FString*> Fields)
 	{
@@ -176,6 +346,44 @@ TSharedPtr<ISettingsSection> UConfigSettingsToolset::FindSection(
 		return nullptr;
 	}
 	return Category->GetSection(FName(*SectionName));
+}
+
+UObject* UConfigSettingsToolset::FindSectionInlineObject(
+	const FString& ContainerName,
+	const FString& CategoryName,
+	const FString& SectionName,
+	const FString& ObjectPath,
+	bool bForEditing)
+{
+	using namespace UE::ConfigSettingsToolset::Private;
+
+	const FString SectionDescription = DescribeSection(ContainerName, CategoryName, SectionName);
+	TSharedPtr<ISettingsSection> Section = FindSection(ContainerName, CategoryName, SectionName);
+	if (!Section.IsValid())
+	{
+		RaiseError(FString::Printf(TEXT("Section not found: %s"), *SectionDescription));
+		return nullptr;
+	}
+	if (bForEditing && !Section->CanEdit())
+	{
+		RaiseError(FString::Printf(TEXT("Section cannot be edited: %s"), *SectionDescription));
+		return nullptr;
+	}
+	UObject* SettingsObject = Section->GetSettingsObject().Get();
+	if (!SettingsObject)
+	{
+		RaiseError(FString::Printf(TEXT("Section has no settings object: %s"), *SectionDescription));
+		return nullptr;
+	}
+	// Resolved without loading: an object the section shows inline is already loaded.
+	UObject* Object = FSoftObjectPath(ObjectPath).ResolveObject();
+	if (!Object || !GatherInlineObjects(*SettingsObject).Contains(Object))
+	{
+		RaiseError(FString::Printf(TEXT("'%s' is not an object the section %s shows inline (GetSectionPropertyValues gives them as \"refPath\" values)"),
+			*ObjectPath, *SectionDescription));
+		return nullptr;
+	}
+	return Object;
 }
 
 
@@ -481,56 +689,93 @@ bool UConfigSettingsToolset::SetSectionProperties(
 		return false;
 	}
 
-	// Per-property config save (mirrors SSettingsEditor::HandleSettingsPropertyChanged).
-	// Use UpdateSinglePropertyInConfigFile for individual DefaultConfig properties;
-	// fall back to a full Section->Save() for collection types when the CVar is absent/0.
-	const UClass* ObjectClass = SettingsObject->GetClass();
-	const bool bIsDefaultConfig = ObjectClass->HasAnyClassFlags(CLASS_DefaultConfig);
-	if(!bIsDefaultConfig)
-	{
-		if(!Section->Save())
-		{
-			UE::ConfigSettingsToolset::Private::RaiseError(
-				FString::Printf(TEXT("Failed to save section: %s/%s/%s"), *ContainerName, *CategoryName, *SectionName));
-			return false;			
-		}
-		return bSetSuccess;
-	}
+	return UE::ConfigSettingsToolset::Private::SaveChangedProperties(*SettingsObject, Section.Get(), SetPropertyNames,
+		TEXT("section: ") + UE::ConfigSettingsToolset::Private::DescribeSection(ContainerName, CategoryName, SectionName));
+}
 
-	if(!Section->NotifySectionOnPropertyModified())
+FString UConfigSettingsToolset::GetInlineObjectSchema(
+	const FString& ContainerName,
+	const FString& CategoryName,
+	const FString& SectionName,
+	const FString& ObjectPath)
+{
+	const UObject* Object = FindSectionInlineObject(ContainerName, CategoryName, SectionName, ObjectPath, /*bForEditing=*/false);
+	return Object ? UToolsetLibrary::ListStructProperties(Object->GetClass()) : FString();
+}
+
+FString UConfigSettingsToolset::GetInlineObjectPropertyValues(
+	const FString& ContainerName,
+	const FString& CategoryName,
+	const FString& SectionName,
+	const FString& ObjectPath,
+	const TArray<FString>& PropertyNames)
+{
+	UObject* Object = FindSectionInlineObject(ContainerName, CategoryName, SectionName, ObjectPath, /*bForEditing=*/false);
+	if (!Object)
 	{
-		UE::ConfigSettingsToolset::Private::RaiseError(
-			FString::Printf(TEXT("Failed to notify section property modified: %s/%s/%s"), *ContainerName, *CategoryName, *SectionName));
+		return FString();
+	}
+	TArray<FName> Names;
+	Names.Reserve(PropertyNames.Num());
+	for (const FString& Name : PropertyNames)
+	{
+		Names.Add(FName(*Name));
+	}
+	return UToolsetLibrary::GetObjectProperties(Object, Names);
+}
+
+bool UConfigSettingsToolset::SetInlineObjectProperties(
+	const FString& ContainerName,
+	const FString& CategoryName,
+	const FString& SectionName,
+	const FString& ObjectPath,
+	const FString& PropertiesJson)
+{
+	using namespace UE::ConfigSettingsToolset::Private;
+
+	UObject* Object = FindSectionInlineObject(ContainerName, CategoryName, SectionName, ObjectPath, /*bForEditing=*/true);
+	if (!Object)
+	{
 		return false;
 	}
-
-	IConsoleVariable* NewPropertySavingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewPropertySaving"));
-	const bool bCanUsePerPropertySaveForContainers = NewPropertySavingCVar && NewPropertySavingCVar->GetInt() != 0;
-
-	for (const FName& PropertyName : SetPropertyNames)
+	// The Settings editor saves an object shown inline only into its default config file (TryUpdateDefaultConfigFile); one saved anywhere
+	// else, or not at all, keeps an edit in memory only.
+	if (!Object->GetClass()->HasAnyClassFlags(CLASS_DefaultConfig))
 	{
-		FProperty* Prop = FindFProperty<FProperty>(ObjectClass, PropertyName);
-		if(ensureAlways(Prop))
-		{
-			if(bCanUsePerPropertySaveForContainers || 
-				!(Prop->IsA<FArrayProperty>() || Prop->IsA<FSetProperty>() || Prop->IsA<FMapProperty>()))
-			{
-				SettingsObject->UpdateSinglePropertyInConfigFile(Prop, SettingsObject->GetDefaultConfigFilename());
-			}
-			else
-			{
-				// Once the whole section has been saved, we no longer need to iterate individual properties
-				if (!Section->Save())
-				{
-					UE::ConfigSettingsToolset::Private::RaiseError(
-						FString::Printf(TEXT("Failed to save section: %s/%s/%s"), *ContainerName, *CategoryName, *SectionName));
-					return false;
-				}
-				return bSetSuccess;
-			}
-		}
+		RaiseError(FString::Printf(TEXT("'%s' is not saved to a default config file, so its settings cannot be set"), *ObjectPath));
+		return false;
 	}
-	return bSetSuccess;
+	// As SetSectionProperties: all or nothing, and the default config file is checked out only once something changed.
+	Object->SetFlags(RF_Transactional);
+	const FGuid PreviousUndoTransactionId = GetNewestUndoTransactionId();
+	TArray<FName> SetPropertyNames;
+	if (!UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, SetPropertyNames, ESetObjectPropertiesFlags::None,
+		TEXT("call GetInlineObjectSchema for the full list")))
+	{
+		UndoSetProperties(*Object, PreviousUndoTransactionId);
+		return false;
+	}
+	if (SetPropertyNames.IsEmpty())
+	{
+		return true;
+	}
+	if (!CheckDefaultConfigWritable(Object))
+	{
+		UndoSetProperties(*Object, PreviousUndoTransactionId);
+		return false;
+	}
+	if (!SaveChangedProperties(*Object, /*Section=*/nullptr, SetPropertyNames, FString::Printf(TEXT("'%s'"), *ObjectPath)))
+	{
+		UndoSetProperties(*Object, PreviousUndoTransactionId);
+		return false;
+	}
+	// Only a change that stays is passed up: a rolled-back one leaves the owners as they were, unnotified.
+	const TSharedPtr<ISettingsSection> Section = FindSection(ContainerName, CategoryName, SectionName);
+	if (UObject* SettingsObject = Section.IsValid() ? Section->GetSettingsObject().Get() : nullptr)
+	{
+		NotifyInlineObjectOwners(*Object, GatherInlineObjects(*SettingsObject), SetPropertyNames);
+	}
+	return true;
 }
 
 bool UConfigSettingsToolset::SaveSection(

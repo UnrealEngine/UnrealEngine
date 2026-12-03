@@ -645,6 +645,11 @@ bool UToolsetLibrary::IsClassAllowed(const UClass* Class)
 	return UE::PropertyEditor::IsClassAllowed(Class);
 }
 
+FProperty* UToolsetLibrary::FindLeadingProperty(const UClass* ObjectClass, const FString& Path)
+{
+	return UE::ToolsetRegistry::Internal::FindLeadingProperty(ObjectClass, Path);
+}
+
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth)
 {

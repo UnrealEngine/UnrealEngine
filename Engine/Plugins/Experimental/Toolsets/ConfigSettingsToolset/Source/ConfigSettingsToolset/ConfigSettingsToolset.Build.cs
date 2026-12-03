@@ -22,6 +22,7 @@ public class ConfigSettingsToolset : ModuleRules
 				"Engine",
 				"Kismet",
 				"Projects",
+				"PropertyEditor",
 				"Settings",
 				"SourceControl",
 				"ToolsetRegistry",

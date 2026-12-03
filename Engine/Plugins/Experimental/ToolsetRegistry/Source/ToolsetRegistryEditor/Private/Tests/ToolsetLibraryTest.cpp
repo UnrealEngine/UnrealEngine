@@ -3830,6 +3830,24 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("FindLeadingProperty"), [this]()
+	{
+		It(TEXT("names the top-level property of a plain, dotted or subscripted key, by FName or JSON key"), [this]()
+		{
+			const UClass* Class = UToolsetContainerTestObject::StaticClass();
+			const FProperty* FixedArray = FindFProperty<FProperty>(Class, GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, FixedArray));
+			const FProperty* StructProp = FindFProperty<FProperty>(Class, GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, StructProp));
+			const FProperty* IntMap = FindFProperty<FProperty>(Class, GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, IntMap));
+			TestTrue(TEXT("A plain name"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("FixedArray")) == FixedArray);
+			TestTrue(TEXT("A static array element, by JSON key"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("fixedArray[2]")) == FixedArray);
+			TestTrue(TEXT("A struct member"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("StructProp.Name")) == StructProp);
+			// A map key holding '.' and '[' must not be split on them.
+			TestTrue(TEXT("A map entry whose key holds path characters"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("IntMap[\"a.b[0]\"]")) == IntMap);
+			TestNull(TEXT("An unknown name"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("NoSuchProperty[1]")));
+			TestNull(TEXT("A path that does not parse"), UToolsetLibrary::FindLeadingProperty(Class, TEXT("FixedArray[")));
+		});
+	});
+
 	Describe(TEXT("SetObjectProperties access + messaging"), [this]()
 	{
 		It(TEXT("rejects a property disabled by EditCondition and names the condition"), [this]()

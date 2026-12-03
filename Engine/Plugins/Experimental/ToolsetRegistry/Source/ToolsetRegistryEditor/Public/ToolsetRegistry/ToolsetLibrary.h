@@ -149,11 +149,20 @@ public:
 	 *
 	 * OutSetPropertyNames lists the keys whose every value applied, including a key that already held its value.
 	 * A key absent from it had at least one value rejected, though its other values may have applied.
+	 * A dotted or subscripted key is listed as written; FindLeadingProperty gives the property it sets.
 	 */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 		TArray<FName>& OutSetPropertyNames,
 		ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None,
 		const FString& PropertyListHint = TEXT(""));
+
+	/**
+	 * Returns the top-level property of ObjectClass that a SetObjectProperties key or GetObjectProperties path names: a plain
+	 * name, or a dotted or subscripted path such as "Config.bEnabled" or "Priorities[1]", parsed as those functions parse it.
+	 * The leading name matches the property's FName first, then its JSON key ignoring case.
+	 * @return The property, or null when the path does not parse or its leading name matches none.
+	 */
+	static UE_API FProperty* FindLeadingProperty(const UClass* ObjectClass, const FString& Path);
 
 	/** Compatibility overload for EBypassContainerCheck */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson, EBypassContainerCheck BypassContainerCheck,
