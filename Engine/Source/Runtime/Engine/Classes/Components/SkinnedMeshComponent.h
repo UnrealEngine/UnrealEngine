@@ -20,6 +20,7 @@
 #include "Rendering/SkinWeightProfile.h"
 #include "Async/RecursiveMutex.h"
 #include "Misc/ScopeLock.h"
+#include "Animation/MeshDeformerInstance.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Animation/MeshDeformerGeometryReadback.h"
@@ -250,18 +251,6 @@ struct FMeshDeformerSet
 	 * to exceed it
 	 */
 	TArray<int8, TInlineAllocator<MAX_MESH_LOD_COUNT>> DeformerIndexForLOD;
-};
-
-/** Same as FMeshDeformerSet, except for mesh deformer instances */
-USTRUCT()
-struct FMeshDeformerInstanceSet
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<TObjectPtr<UMeshDeformerInstance>> DeformerInstances;
-
-	TArray<int8> InstanceIndexForLOD;
 };
 
 /** The map of external morph sets registered on the skinned mesh component. */

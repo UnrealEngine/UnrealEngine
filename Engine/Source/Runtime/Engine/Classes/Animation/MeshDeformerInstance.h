@@ -100,3 +100,15 @@ public:
 	 */
 	virtual UMeshDeformerInstance* GetInstanceForSourceDeformer() PURE_VIRTUAL(, return this; ); 
 };
+
+/** Same as FMeshDeformerSet, except for mesh deformer instances */
+USTRUCT()
+struct FMeshDeformerInstanceSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMeshDeformerInstance>> DeformerInstances;
+
+	TArray<int8> InstanceIndexForLOD;
+};
