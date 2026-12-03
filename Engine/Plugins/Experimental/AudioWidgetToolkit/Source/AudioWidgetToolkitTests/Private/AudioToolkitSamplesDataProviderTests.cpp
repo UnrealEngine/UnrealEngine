@@ -521,6 +521,345 @@ namespace UE::Audio::WidgetToolkit::Tests
 		return true;
 	}
 
+	// The cross-thread form of ArriveOnceInOrder, reading only every other pass so reads coalesce several passes:
+	// after the reset that opens the stream, every sample arrives once and in order, and the window resize is not a reset.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadArriveOnceInOrder,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadArriveOnceInOrder",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadArriveOnceInOrder::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> StreamReceiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(StreamReceiver);
+
+		const TSharedRef<FRecordingWindowReceiver> WindowReceiver = MakeShared<FRecordingWindowReceiver>();
+		WindowReceiver->DesiredWindowMs = BaselineWindowMs;
+		WindowReceiver->MaxWindowMs = BaselineWindowMs;
+		Provider->AddRangeReceiver(WindowReceiver, WindowReceiver->GetViewRequest());
+
+		Provider->Start();
+
+		const TArray<float> Signal = MakeRamp(1200);
+		const TArray<int32> ChunkSizesFrames = { 1, 7, 64, 3, 120, 50, 13 };
+		Source->QueueInChunks(Signal, ChunkSizesFrames);
+
+		const int32 NumChunks = Source->GetNumQueuedChunks();
+
+		for (int32 Pass = 0; Pass < NumChunks; ++Pass)
+		{
+			if (Pass == NumChunks / 2)
+			{
+				WindowReceiver->MaxWindowMs = GrownWindowMs;
+				WindowReceiver->SetDesiredWindowMs(GrownWindowMs);
+			}
+
+			PumpProviderTick();
+
+			if (Pass % 2 == 1)
+			{
+				StreamReceiver->ReadInboxUntilEmpty();
+			}
+		}
+
+		StreamReceiver->ReadInboxUntilEmpty();
+
+		UTEST_TRUE("The window receiver saw the resize revoke its view", WindowReceiver->ReceivedSampleCounts.Contains(0));
+		UTEST_TRUE("The stream opened with a reset", !StreamReceiver->Deliveries.IsEmpty() && StreamReceiver->Deliveries[0].Samples.IsEmpty());
+		UTEST_EQUAL("The window resize did not reach the stream receiver as a reset", StreamReceiver->CountEmptyDeliveries(), 1);
+		UTEST_TRUE("The deliveries joined are the signal, each sample once and in order", StreamReceiver->JoinSamples() == Signal);
+
+		return true;
+	}
+
+	// A reader that falls further behind than its inbox holds gets a reset, never a gap: the queued backlog is dropped
+	// with the store that overflowed, and the stream resumes from the next store.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadSlowReaderIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadSlowReaderIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadSlowReaderIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		// The inbox holds one second, 2000 samples here, so two of these do not fit at once.
+		constexpr int32 ChunkNumSamples = 1600;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> FirstChunk = MakeRamp(ChunkNumSamples);
+		Source->QueueChunk(FirstChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		// Unread: the first fits, the second overflows.
+		Source->QueueChunk(MakeRamp(ChunkNumSamples, 10000.0f));
+		PumpProviderTick();
+		Source->QueueChunk(MakeRamp(ChunkNumSamples, 20000.0f));
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<float> ResumeChunk = MakeRamp(ChunkNumSamples, 30000.0f);
+		Source->QueueChunk(ResumeChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("Two resets and two chunks were delivered", Deliveries.Num(), 4);
+		UTEST_TRUE("The stream opened with a reset", Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The first chunk arrived whole", Deliveries[1].Samples == FirstChunk);
+		UTEST_TRUE("The overflow arrived as a reset", Deliveries[2].Samples.IsEmpty());
+		UTEST_TRUE("The stream resumed with the next chunk, whole", Deliveries[3].Samples == ResumeChunk);
+
+		return true;
+	}
+
+	// A change of channel count reaches a cross-thread stream receiver as one empty view before the samples in the new
+	// format, and stopping the provider ends the stream the same way.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadFormatChangeIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadFormatChangeIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadFormatChangeIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> StereoChunk = MakeRamp(40);
+		Source->QueueChunk(StereoChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<float> MonoChunk = MakeRamp(30, 100.0f);
+		Source->SetFormat(1, SampleRate);
+		Source->QueueChunk(MonoChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		Provider->Stop();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("Two chunks and three resets were delivered", Deliveries.Num(), 5);
+		UTEST_TRUE("The stream opened with a reset", Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The second delivery is the stereo chunk", Deliveries[1].Samples == StereoChunk);
+		UTEST_EQUAL("The second delivery is stereo", Deliveries[1].NumDimensions, static_cast<uint32>(NumChannels));
+		UTEST_TRUE("The channel count change arrived as an empty view", Deliveries[2].Samples.IsEmpty());
+		UTEST_TRUE("The fourth delivery is the mono chunk", Deliveries[3].Samples == MonoChunk);
+		UTEST_EQUAL("The fourth delivery is mono", Deliveries[3].NumDimensions, 1u);
+		UTEST_TRUE("Stopping ended the stream with an empty view", Deliveries[4].Samples.IsEmpty());
+
+		return true;
+	}
+
+	// Removing a cross-thread stream receiver ends its stream, so a later re-add resumes after a reset and never
+	// delivers the samples left in the inbox from before the removal.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadRemoveAndReAddIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadRemoveAndReAddIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadRemoveAndReAddIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> FirstChunk = MakeRamp(20);
+		Source->QueueChunk(FirstChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		// Stored but never read before the removal.
+		Source->QueueChunk(MakeRamp(20, 100.0f));
+		PumpProviderTick();
+
+		// The removal applies at the top of this pass, so this chunk reaches no one.
+		Provider->RemoveReceiver(Receiver);
+		Source->QueueChunk(MakeRamp(20, 200.0f));
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+		const TArray<float> ReAddedChunk = MakeRamp(20, 300.0f);
+		Source->QueueChunk(ReAddedChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("Two resets and two chunks were delivered", Deliveries.Num(), 4);
+		UTEST_TRUE("The stream opened with a reset", Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The first chunk arrived", Deliveries[1].Samples == FirstChunk);
+		UTEST_TRUE("The removal ended the stream with an empty view", Deliveries[2].Samples.IsEmpty());
+		UTEST_TRUE("After the re-add only the new chunk arrived", Deliveries[3].Samples == ReAddedChunk);
+
+		return true;
+	}
+
+	// A source that restarts capture in the same format reaches inline and cross-thread stream receivers as a reset
+	// between the audio from before and after the restart.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCaptureRestartIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CaptureRestartIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCaptureRestartIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> InlineReceiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddStreamReceiver(InlineReceiver);
+
+		const TSharedRef<FRecordingSamplesReceiver> CrossThreadReceiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(CrossThreadReceiver);
+
+		Provider->Start();
+
+		const TArray<float> BeforeRestartChunk = MakeRamp(20);
+		Source->QueueChunk(BeforeRestartChunk);
+		PumpProviderTick();
+		CrossThreadReceiver->ReadInboxUntilEmpty();
+
+		const TArray<float> AfterRestartChunk = MakeRamp(20, 100.0f);
+		Source->RestartCapture();
+		Source->QueueChunk(AfterRestartChunk);
+		PumpProviderTick();
+		CrossThreadReceiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& InlineDeliveries = InlineReceiver->Deliveries;
+
+		UTEST_EQUAL("The inline receiver got two chunks and a reset", InlineDeliveries.Num(), 3);
+		UTEST_TRUE("The inline receiver got the chunk from before the restart", InlineDeliveries[0].Samples == BeforeRestartChunk);
+		UTEST_TRUE("The restart reached the inline receiver as an empty view", InlineDeliveries[1].Samples.IsEmpty());
+		UTEST_TRUE("The inline receiver got the chunk from after the restart", InlineDeliveries[2].Samples == AfterRestartChunk);
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& CrossThreadDeliveries = CrossThreadReceiver->Deliveries;
+
+		UTEST_EQUAL("The cross-thread receiver got two chunks and two resets", CrossThreadDeliveries.Num(), 4);
+		UTEST_TRUE("The stream opened with a reset", CrossThreadDeliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The cross-thread receiver got the chunk from before the restart", CrossThreadDeliveries[1].Samples == BeforeRestartChunk);
+		UTEST_TRUE("The restart reached the cross-thread receiver as an empty view", CrossThreadDeliveries[2].Samples.IsEmpty());
+		UTEST_TRUE("The cross-thread receiver got the chunk from after the restart", CrossThreadDeliveries[3].Samples == AfterRestartChunk);
+
+		return true;
+	}
+
+	// A source format that drops out and returns unchanged reaches a cross-thread stream receiver as a reset, even
+	// though its inbox keeps the same size and format.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadFormatDropoutIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadFormatDropoutIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadFormatDropoutIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> BeforeDropoutChunk = MakeRamp(20);
+		Source->QueueChunk(BeforeDropoutChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		Source->SetFormat(0, 0);
+		PumpProviderTick();
+
+		const TArray<float> AfterDropoutChunk = MakeRamp(20, 100.0f);
+		Source->SetFormat(NumChannels, SampleRate);
+		Source->QueueChunk(AfterDropoutChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("Two chunks and two resets were delivered", Deliveries.Num(), 4);
+		UTEST_TRUE("The stream opened with a reset", Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The chunk from before the dropout arrived", Deliveries[1].Samples == BeforeDropoutChunk);
+		UTEST_TRUE("The dropout arrived as an empty view", Deliveries[2].Samples.IsEmpty());
+		UTEST_TRUE("The chunk from after the dropout arrived whole", Deliveries[3].Samples == AfterDropoutChunk);
+
+		return true;
+	}
+
+	// One tick that reads more than the cross-thread inbox holds, with the reader caught up, reaches the receiver whole and with no reset.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamCrossThreadLongTickIsNotReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.CrossThreadLongTickIsNotReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamCrossThreadLongTickIsNotReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		// The inbox holds one second, 2000 samples here.
+		constexpr int32 LongChunkNumSamples = 3000;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddCrossThreadStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> FirstChunk = MakeRamp(20);
+		Source->QueueChunk(FirstChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<float> LongChunk = MakeRamp(LongChunkNumSamples, 100.0f);
+		Source->QueueChunk(LongChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<float> NextChunk = MakeRamp(20, 10000.0f);
+		Source->QueueChunk(NextChunk);
+		PumpProviderTick();
+		Receiver->ReadInboxUntilEmpty();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("The opening reset and three chunks were delivered", Deliveries.Num(), 4);
+		UTEST_TRUE("The stream opened with a reset", Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("The first chunk arrived", Deliveries[1].Samples == FirstChunk);
+		UTEST_TRUE("The long chunk arrived whole", Deliveries[2].Samples == LongChunk);
+		UTEST_TRUE("The stream went on with the next chunk", Deliveries[3].Samples == NextChunk);
+
+		return true;
+	}
+
 	// A source format that drops out and returns unchanged empties a cross-thread window receiver's window, so audio from
 	// before the dropout never joins the audio after it.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

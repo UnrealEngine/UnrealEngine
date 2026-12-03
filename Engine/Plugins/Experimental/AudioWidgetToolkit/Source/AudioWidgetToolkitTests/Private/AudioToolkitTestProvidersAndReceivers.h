@@ -148,6 +148,19 @@ namespace UE::Audio::WidgetToolkit::Tests
 			return Deliveries.FilterByPredicate([](const FDelivery& InDelivery) { return InDelivery.Samples.IsEmpty(); }).Num();
 		}
 
+		// Reads the inbox until a read applies nothing, so a reset and the samples queued behind it both land.
+		void ReadInboxUntilEmpty()
+		{
+			int32 NumDeliveriesBefore = 0;
+
+			do
+			{
+				NumDeliveriesBefore = Deliveries.Num();
+				ReadLatestFromInbox();
+			}
+			while (Deliveries.Num() > NumDeliveriesBefore);
+		}
+
 		TArray<FDelivery> Deliveries;
 
 		// Runs after each delivery is recorded, so a test can act from inside SetData.
@@ -303,6 +316,12 @@ namespace UE::Audio::WidgetToolkit::Tests
 			const int32 EndOffsetSamples = FMath::Max(0, FMath::RoundToInt32(-InRange.Max));
 
 			InInbox.SetWindow(WindowSamples, EndOffsetSamples, 2, 48000);
+		}
+
+		// The test passes each Deliver call only new samples, so a stream receiver gets each sample once.
+		virtual bool SizeStreamInbox(TAudioDataChannel<FWindowView>& InInbox) override
+		{
+			return InInbox.SetStream(64, 2, 48000);
 		}
 
 	private:

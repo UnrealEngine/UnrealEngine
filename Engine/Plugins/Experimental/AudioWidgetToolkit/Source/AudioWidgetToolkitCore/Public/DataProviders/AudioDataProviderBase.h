@@ -117,11 +117,7 @@ namespace UE::Audio::WidgetToolkit
 			// On the caller's thread, so any delegate a subclass bound on the receiver is gone before this returns.
 			UnregisterReceiverBindings(InReceiver);
 
-			FReceiverCommand Command;
-			Command.Type = FReceiverCommand::EType::Remove;
-			Command.Entry.Receiver = InReceiver;
-
-			PendingCommands.Enqueue(MoveTemp(Command));
+			EnqueueRemoveCommand(InReceiver);
 		}
 
 	protected:
@@ -156,6 +152,16 @@ namespace UE::Audio::WidgetToolkit
 			FReceiverCommand Command;
 			Command.Type = FReceiverCommand::EType::Add;
 			Command.Entry = MoveTemp(InEntry);
+
+			PendingCommands.Enqueue(MoveTemp(Command));
+		}
+
+		// Any thread. Queues the removal of InReceiver's registration, applied at the next drain.
+		void EnqueueRemoveCommand(const TWeakPtr<IAudioDataReceiver<DataType>>& InReceiver)
+		{
+			FReceiverCommand Command;
+			Command.Type = FReceiverCommand::EType::Remove;
+			Command.Entry.Receiver = InReceiver;
 
 			PendingCommands.Enqueue(MoveTemp(Command));
 		}
@@ -384,6 +390,8 @@ namespace UE::Audio::WidgetToolkit
 	template <typename DataType>
 	class TAudioDataRangeProviderBase : public TAudioDataProviderBase<IAudioDataRangeProvider<DataType>, DataType, TAudioDataRangeReceiverEntry<DataType>>
 	{
+		using Super = TAudioDataProviderBase<IAudioDataRangeProvider<DataType>, DataType, TAudioDataRangeReceiverEntry<DataType>>;
+
 	public:
 		// The construction range is the floor; the captured domain never shrinks below it. Fixed at construction, so
 		// the baseline is published to the producer thread together with the provider itself and needs no synchronisation.
@@ -427,6 +435,14 @@ namespace UE::Audio::WidgetToolkit
 		virtual void AddStreamReceiver(const TSharedRef<IAudioDataReceiver<DataType>>& InReceiver) override final
 		{
 			EnqueueAddStreamEntry(InReceiver, nullptr);
+		}
+
+		// Registers a stream receiver delivered into its inbox, for consumption on the receiver's own thread. Re-registering is invalid and ensures.
+		// The inbox is sized by SizeStreamInbox, never by the view-range recompute; an inbox that refuses stream reads (a
+		// resize-locked one) has its registration removed at the next pass.
+		virtual void AddCrossThreadStreamReceiver(const TSharedRef<TAudioThreadSafeDataReceiver<DataType>>& InReceiver) override final
+		{
+			EnqueueAddStreamEntry(InReceiver, &InReceiver->GetInbox());
 		}
 
 	protected:
@@ -476,6 +492,17 @@ namespace UE::Audio::WidgetToolkit
 			RecomputeViewRanges();
 		}
 
+		// A stream inbox outlives its registration, so its backlog is dropped here: a later re-add then starts with a reset, not stale samples.
+		virtual void OnReceiverRemoving(IAudioDataReceiver<DataType>& InReceiver, const TAudioDataRangeReceiverEntry<DataType>& InEntry) override
+		{
+			if (InEntry.bStreamReceiver && InEntry.IsDeferredReceiver())
+			{
+				InEntry.Inbox->ClearStream();
+			}
+
+			Super::OnReceiverRemoving(InReceiver, InEntry);
+		}
+
 		// Producer thread only. Refreshes the cached view request of the matching registered entry
 		virtual bool ApplyReceiverViewRequest(const TAudioDataRangeReceiverEntry<DataType>& InCommandEntry) override
 		{
@@ -500,6 +527,28 @@ namespace UE::Audio::WidgetToolkit
 		// A resize is published through the inbox and adopted on the receiver's own thread at its next read.
 		// The capacity chosen must be a whole number of frames, so the inbox's pops stay channel-aligned.
 		virtual void SizeInbox(TAudioDataChannel<DataType>& InInbox, const FAudioToolkitViewRange& InRange) {}
+
+		// Sizes a stream receiver's inbox for the current format. It must not depend on any window, so a window change never resets a stream.
+		// Every range provider accepts stream receivers, so each must size them and deliver them only samples they have not had yet.
+		// Returns false when the inbox rejects stream reads.
+		virtual bool SizeStreamInbox(TAudioDataChannel<DataType>& InInbox) = 0;
+
+		// Sizes a deferred entry's inbox the way its registration asks for. InEntry must be a deferred receiver's, under a pinned receiver.
+		void SizeEntryInbox(const TAudioDataRangeReceiverEntry<DataType>& InEntry)
+		{
+			if (InEntry.bStreamReceiver)
+			{
+				// An inbox that cannot read a stream would be fed windows, so the receiver is removed at the next drain.
+				if (!SizeStreamInbox(*InEntry.Inbox))
+				{
+					this->EnqueueRemoveCommand(InEntry.Receiver);
+				}
+			}
+			else
+			{
+				SizeInbox(*InEntry.Inbox, InEntry.DeliveredRange);
+			}
+		}
 
 		// The domain the provider should currently hold: the baseline unioned with every range receiver's envelope.
 		const FAudioToolkitViewRange& GetRequiredViewRange() const
@@ -608,7 +657,7 @@ namespace UE::Audio::WidgetToolkit
 				// a plain entry keeps its empty sentinel, resolved to the provider's full capture in SizeInbox.
 				if (Entry.IsDeferredReceiver())
 				{
-					SizeInbox(*Entry.Inbox, Entry.DeliveredRange);
+					SizeEntryInbox(Entry);
 				}
 			}
 

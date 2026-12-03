@@ -56,6 +56,12 @@ namespace UE::Audio::WidgetToolkit
 		// reset. The view is valid only during SetData.
 		virtual void AddStreamReceiver(const TSharedRef<IAudioDataReceiver<T>>& InReceiver) = 0;
 
+		// Registers a stream receiver for deferred delivery into its inbox: each sample arrives once and in order, and a reader that
+		// falls behind the inbox's backlog gets a reset, never a gap. The stream opens with an empty view, and a reset is reported
+		// on its own: the samples stored after it arrive at the following ReadLatestFromInbox. The view is valid until the next
+		// read. The inbox must not be resize-locked; a locked one ensures, and its registration is removed at the next pass.
+		virtual void AddCrossThreadStreamReceiver(const TSharedRef<TAudioThreadSafeDataReceiver<T>>& InReceiver) = 0;
+
 		// Removes a receiver registered through any of the add overloads.
 		// Range overloads unbind their view-request delegates in this call.
 		// Applied when the provider's next outermost delivery pass starts, so deliveries may still arrive after this returns,

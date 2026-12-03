@@ -60,6 +60,9 @@ namespace UE::Audio::WidgetToolkit
 		// Sizes a Deferred receiver's inbox ring to the delivered range at the current format.
 		virtual void SizeInbox(TAudioDataChannel<FAudioToolkitFixedSampledSequenceView>& InInbox, const FAudioToolkitViewRange& InRange) override;
 
+		// Sizes a stream receiver's inbox to a fixed backlog at the current format.
+		virtual bool SizeStreamInbox(TAudioDataChannel<FAudioToolkitFixedSampledSequenceView>& InInbox) override;
+
 		// Re-sizes every Deferred inbox. Called once the source format is known.
 		void SizeAllInboxes();
 

@@ -145,13 +145,31 @@ namespace UE::Audio::WidgetToolkit
 		InInbox.SetWindow(WindowSamples, EndOffsetSamples, static_cast<uint32>(NumChannels), static_cast<uint32>(SampleRate));
 	}
 
+	bool FAudioToolkitSamplesDataProvider::SizeStreamInbox(TAudioDataChannel<FAudioToolkitFixedSampledSequenceView>& InInbox)
+	{
+		// How far a reader may fall behind before its stream resets; long enough to ride out a hitch on the reading thread.
+		constexpr int32 StreamBacklogSeconds = 1;
+
+		// Nothing to size before the format is known; SizeAllInboxes re-runs this when it arrives.
+		if (!bBuffersInitialized)
+		{
+			return true;
+		}
+
+		const int32 CapacitySamples = StreamBacklogSeconds * SampleRate * NumChannels;
+
+		const bool bStreamSized = InInbox.SetStream(CapacitySamples, static_cast<uint32>(NumChannels), static_cast<uint32>(SampleRate));
+
+		return ensureMsgf(bStreamSized, TEXT("A stream receiver's inbox rejected stream reads (a resize-locked inbox cannot switch modes); the receiver will be removed."));
+	}
+
 	void FAudioToolkitSamplesDataProvider::SizeAllInboxes()
 	{
 		ForEachLiveReceiver([this](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
 		{
 			if (InEntry.IsDeferredReceiver())
 			{
-				SizeInbox(*InEntry.Inbox, InEntry.DeliveredRange);
+				SizeEntryInbox(InEntry);
 			}
 		});
 	}
@@ -248,8 +266,8 @@ namespace UE::Audio::WidgetToolkit
 			return;
 		}
 
-		// An empty window (before the first audio, or after a resize) has nothing for window receivers, but the pass still
-		// runs for stream receivers below.
+		// An empty window (before the first audio, or after a resize) has nothing for window receivers, but stream inboxes
+		// are still stored to below.
 		const bool bWindowHasSamples = NumValidWindowSamples > 0;
 
 		CurrentFullView.SampleData = MakeArrayView(WindowBuffer.GetData(), NumValidWindowSamples);
@@ -280,9 +298,16 @@ namespace UE::Audio::WidgetToolkit
 					DeliverToReceiver(InReceiver, InEntry, InEntry.IsDeferredReceiver() ? MakeNewSamplesView() : MakeWindowView(InEntry.DeliveredRange));
 				}
 			}
-			else if (!PoppedSamplesView.SampleData.IsEmpty())
+			else
 			{
-				DeliverToReceiver(InReceiver, InEntry, PoppedSamplesView);
+				// A deferred inbox is stored to even when empty, so a reset it deferred for a stalled reader does not wait for audio. An inbox
+				// that refused stream mode stays in window mode until its receiver's removal is applied, so it gets nothing.
+				const bool bDeliverStream = InEntry.IsDeferredReceiver() ? InEntry.Inbox->IsStreamMode() : !PoppedSamplesView.SampleData.IsEmpty();
+
+				if (bDeliverStream)
+				{
+					DeliverToReceiver(InReceiver, InEntry, PoppedSamplesView);
+				}
 			}
 		});
 	}
