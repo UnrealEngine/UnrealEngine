@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "NavCorridor Tests",
+	"Description": "Automation tests for the NavCorridor scripting library.",
+	"Category": "Testing",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"EnabledByDefault": false,
+	"TestPlugin": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "NavCorridorTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "NavCorridor",
+			"Enabled": true
+		}
+	]
+}

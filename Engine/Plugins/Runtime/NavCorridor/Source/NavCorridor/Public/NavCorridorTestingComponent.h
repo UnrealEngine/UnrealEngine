@@ -40,6 +40,21 @@ public:
 
 	UE_API void UpdateTests();
 
+	/** Path of the last UpdateTests; null before the first one, without navigation data, or with bFindCorridorToGoal off. */
+	const FNavPathSharedPtr& GetPath() const { return Path; }
+
+	/** Corridor of the last UpdateTests; not valid when no path was found. */
+	const FNavCorridor& GetCorridor() const { return Corridor; }
+
+	/** Nearest location on the goal's corridor; computed only with bFollowPathOnGoalCorridor. */
+	const FNavCorridorLocation& GetNearestPathLocation() const { return NearestPathLocation; }
+
+	/** Look-ahead location on the goal's corridor; computed only with bFollowPathOnGoalCorridor. */
+	const FNavCorridorLocation& GetLookAheadPathLocation() const { return LookAheadPathLocation; }
+
+	/** Look-ahead location constrained to what is visible in the goal's corridor; meaningful only while GetLookAheadPathLocation() is valid. */
+	const FVector& GetClampedLookAheadLocation() const { return ClampedLookAheadLocation; }
+
 protected:
 	UE_API void UpdateNavData();
 	
