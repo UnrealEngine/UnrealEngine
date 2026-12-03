@@ -141,11 +141,26 @@ namespace UE::MetaHuman
 
 					if (InVertexUpdateOption == EVertexPositionsAndNormals::NormalsOnly || InVertexUpdateOption == EVertexPositionsAndNormals::Both)
 					{
-						FVector3f TangentZVector = InNormal.GetSafeNormal();
+						const FVector3f TangentZVector = InNormal.GetSafeNormal();
+
+						// Nothing rebuilds the tangents of a state-driven mesh (RebuildRenderData uploads them as they are), and
+						// the vertex's previous tangents belong to its previous normal, so normal mapping would use a skewed frame.
+						// Rebuild the frame around the new normal, keeping its handedness so mirrored UVs stay mirrored.
+						const FVector3f PreviousTangentZ = FVector3f(OutVertex.TangentZ);
+						const float BinormalSign = FVector3f::DotProduct(FVector3f::CrossProduct(PreviousTangentZ, OutVertex.TangentX), OutVertex.TangentY) < 0.0f ? -1.0f : 1.0f;
+
+						FVector3f TangentXVector = OutVertex.TangentX - TangentZVector * FVector3f::DotProduct(OutVertex.TangentX, TangentZVector);
+						if (!TangentXVector.Normalize())
+						{
+							FVector3f UnusedAxis;
+							TangentZVector.FindBestAxisVectors(TangentXVector, UnusedAxis);
+						}
+
+						OutVertex.TangentX = TangentXVector;
+						OutVertex.TangentY = FVector3f::CrossProduct(TangentZVector, TangentXVector) * BinormalSign;
 
 						// Store the normal in TangentZ. The W component carries the basis-determinant sign, which is
 						// negative here; the mesh description pass recomputes it from the actual basis.
-						// Note that TangentX and TangentY will be regenerated
 						OutVertex.TangentZ = FVector4f(TangentZVector, /*Handedness*/-1.0f);
 					}
 
