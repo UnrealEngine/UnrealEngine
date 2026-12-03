@@ -1630,6 +1630,28 @@ void FD3D12DynamicRHI::Init()
 
 	UE_LOGF(LogD3D12RHI, Log, "    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")", AdapterDesc.DeviceId);
 
+	const FDriverVersion CurrentDriverVersion(GRHIGlobals.GpuInfo.AdapterUserDriverVersion);
+
+	if (IsRHIDeviceNVIDIA())
+	{
+		//
+		// NVIDIA drivers earlier than 621.47 do not handle the ID3D12Device15::ResolveQueryData function correctly,
+		// leading to garbage query values and access violations. Revert to GPU query resolve code path instead.
+		//
+		// Must be set before we initialize the device queues, so the copy queue stage is not registered when CPU-resolve is not supported.
+		//
+		const auto CVarUseCPUQueryResolve = IConsoleManager::Get().FindConsoleVariable(TEXT("D3D12.UseCPUQueryResolve"));
+		if (!ensure(CVarUseCPUQueryResolve))
+		{
+			UE_LOGF(LogD3D12RHI, Error, "Couldn't find CVar D3D12.UseCPUQueryResolve to work around a known bug in certain drivers.");
+		}
+		else if (CurrentDriverVersion < FDriverVersion(TEXT("621.47")))
+		{
+			CVarUseCPUQueryResolve->Set(false);
+			UE_LOGF(LogD3D12RHI, Warning, "CPU-based query resolve is disabled on NVIDIA due to known bugs in drivers older than 621.47.");
+		}
+	}
+
 	// Create a device chain for the adapter we have chosen. This could be a single discrete card,
 	// a set discrete cards linked together (i.e. SLI/Crossfire) an Integrated device or any combination of the above
 	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
@@ -1720,8 +1742,6 @@ void FD3D12DynamicRHI::Init()
 		DisableRayTracingSupport();
 		UE_LOGF(LogD3D12RHI, Warning, "Ray tracing is disabled because it requires Windows 10 version %u", (uint32)GMinimumWindowsBuildVersionForRayTracing);
 	}
-
-	const FDriverVersion CurrentDriverVersion(GRHIGlobals.GpuInfo.AdapterUserDriverVersion);
 
 #if WITH_NVAPI
 	if (IsRHIDeviceNVIDIA() && UE::RHICore::AllowVendorDevice())
