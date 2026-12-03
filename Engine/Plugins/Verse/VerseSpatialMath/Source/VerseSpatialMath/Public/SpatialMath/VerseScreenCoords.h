@@ -61,4 +61,13 @@ namespace VerseScreenCoords
 			/*Up=*/      PixelPos.Y * InvScale,
 		};
 	}
+
+	/**
+	 * Inverse of SizePixelsToCm
+	 */
+	UE_REWRITE FVector2D SizeCmToPixels(const FVVector3& CmPos, const float DeviceScaleFactor)
+	{
+		const double Scale = PixelsPerCmAtBaseDensity * DeviceScaleFactor;
+		return FVector2D{ CmPos.Left * Scale, CmPos.Up * Scale };
+	}
 }
