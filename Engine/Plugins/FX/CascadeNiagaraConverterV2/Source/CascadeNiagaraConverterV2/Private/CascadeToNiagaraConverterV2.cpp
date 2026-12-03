@@ -28,6 +28,7 @@
 #include "NiagaraSystemFactoryNew.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 
+#include "Particles/Location/ParticleModuleLocationEmitter.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
@@ -40,6 +41,39 @@ namespace
 {
 	// Cascade emitters at this render mode and above do not render sprites (lights/none); skip renderer conversion.
 	constexpr int32 EmitterRenderModeLight = 3;
+
+	// True when another emitter's Location Emitter reads CascadeEmitter's particles. Cascade takes the first emitter with
+	// the module's name, and only stateful emitters' particles can be read, so such a source can't go Lightweight.
+	bool IsLocationEmitterSource(const UParticleEmitter* CascadeEmitter)
+	{
+		const UParticleSystem* System = CascadeEmitter->GetTypedOuter<UParticleSystem>();
+		if (System == nullptr || CascadeEmitter->EmitterName.IsNone())
+		{
+			return false;
+		}
+		const TObjectPtr<UParticleEmitter>* FirstWithName = System->Emitters.FindByPredicate([CascadeEmitter](const UParticleEmitter* Emitter) { return Emitter != nullptr && Emitter->EmitterName == CascadeEmitter->EmitterName; });
+		if (FirstWithName == nullptr || FirstWithName->Get() != CascadeEmitter)
+		{
+			return false;
+		}
+		for (UParticleEmitter* Emitter : System->Emitters)
+		{
+			const UParticleLODLevel* Lod = Emitter != nullptr && Emitter != CascadeEmitter ? Emitter->GetLODLevel(0) : nullptr;
+			if (Lod == nullptr)
+			{
+				continue;
+			}
+			for (const UParticleModule* Module : Lod->Modules)
+			{
+				const UParticleModuleLocationEmitter* LocationEmitter = Cast<UParticleModuleLocationEmitter>(Module);
+				if (LocationEmitter != nullptr && LocationEmitter->bEnabled && LocationEmitter->EmitterName == CascadeEmitter->EmitterName)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 
 	void ConvertEmitter(UParticleEmitter* CascadeEmitter, UCascadeConvSystemContext* SystemCtx, const FFXConverterRegistry& Registry, FCascadeConvConversionReport* OutReport, const FCascadeConvOptions& Options, int32 EmitterIndex)
 	{
@@ -56,7 +90,7 @@ namespace
 		// are always local space, so a world-space Cascade emitter falls back to the stateful stack unless the user opted
 		// in to world-space Lightweight conversion.
 		bool bLightweightBlockedByWorldSpace = false;
-		if (Options.bConvertToLightweightEmitters && CascadeConvLWE::ClassifyEmitter(CascadeEmitter).Verdict == CascadeConvLWE::EVerdict::Eligible)
+		if (Options.bConvertToLightweightEmitters && CascadeConvLWE::ClassifyEmitter(CascadeEmitter).Verdict == CascadeConvLWE::EVerdict::Eligible && !IsLocationEmitterSource(CascadeEmitter))
 		{
 			const bool bWorldSpace = Lod->RequiredModule == nullptr || !Lod->RequiredModule->bUseLocalSpace;
 			if (!bWorldSpace || Options.bConvertWorldSpaceToLightweight)

@@ -332,6 +332,12 @@ public:
 	/** The stateful context converting CascadeEmitter, or nullptr if it converted to a stateless emitter or not at all. */
 	UCascadeConvEmitterContext* FindEmitterConversionContext(const UParticleEmitter* CascadeEmitter);
 
+	/**
+	 * Point a particle-reading data interface input at SourceEmitter's converted Niagara name in Finalize, once every emitter
+	 * is named; the source may convert after the reader, and its name may be sanitized or de-duplicated.
+	 */
+	void BindSourceEmitterName(UCascadeConvScriptInput* DataInterfaceInput, const UParticleEmitter* SourceEmitter);
+
 	/** Per-emitter conversion contexts, keyed by emitter name. Valid until Cleanup(). */
 	const TMap<FName, TObjectPtr<UCascadeConvEmitterContext>>& GetEmitterContexts() const { return EmitterNameToConversionContextMap; }
 
@@ -349,6 +355,14 @@ private:
 
 	// Each Cascade emitter to the Niagara name it converted to; unique where Cascade names are not.
 	TMap<TObjectKey<UParticleEmitter>, FName> CascadeEmitterToEmitterName;
+
+	// Particle-reading data interface inputs and, at the same index, the Cascade emitter each reads; resolved to Niagara names in Finalize.
+	UPROPERTY()
+	TArray<TObjectPtr<UCascadeConvScriptInput>> SourceEmitterBindingInputs;
+
+	TArray<TObjectKey<UParticleEmitter>> SourceEmitterBindingSources;
+
+	void ResolveSourceEmitterBindings();
 
 	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;

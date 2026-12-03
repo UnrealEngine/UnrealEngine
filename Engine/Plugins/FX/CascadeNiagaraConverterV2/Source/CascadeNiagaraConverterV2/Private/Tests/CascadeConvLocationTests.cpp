@@ -5,6 +5,7 @@
 #include "CascadeToNiagaraConverterV2.h"
 #include "Tests/CascadeConvMaterialTestUtils.h"
 #include "Tools/CascadeConvConversionReport.h"
+#include "Tools/CascadeConvLWEClassifier.h"
 
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionVectorConstant.h"
@@ -12,6 +13,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimCacheFunctionLibrary.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraSystem.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/Location/ParticleModuleLocation.h"
@@ -22,6 +24,8 @@
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+#include "Particles/Velocity/ParticleModuleVelocity.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
 
@@ -306,6 +310,122 @@ bool FCascadeConvLocationEmitterAcrossSpacesTest::RunTest(const FString& Paramet
 
 			CascadeConvMaterialTests::CleanupAssets(Folder);
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvLocationEmitterCpuSourceGpuReaderTest, "CascadeConvV2.Location.LocationEmitterCpuSourceGpuReader",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvLocationEmitterCpuSourceGpuReaderTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvLocationTestsPrivate;
+
+	// Cascade's GPU emitters spawn on the CPU, so a GPU child reads its CPU parent's particles; Niagara's Particle Attribute
+	// Reader can't cross sim targets, so this goes through Cascade Emitter Particles. Children land on the parent, in the world,
+	// whichever space the parent uses. The parent rises at 100 units a second, so children only spread up its path if each
+	// frame reads the parent's current particles.
+	const FTransform OwnerTransform(FRotator(0.0, 90.0, 0.0), FVector(1000.0, 2000.0, 300.0));
+	const double ParentRiseSpeed = 100.0;
+	const FVector ParentWorld = OwnerTransform.TransformPosition(FVector(0.0, 500.0, 0.0));
+	const FVector ChildSpawnWorld = OwnerTransform.TransformPosition(FVector(0.0, 0.0, 50.0));
+	// With Lightweight conversion on, the parent would qualify, but a Location Emitter source stays stateful to be readable.
+	struct FReaderCase
+	{
+		const TCHAR* Label;
+		bool bParentLocal;
+		bool bLightweight;
+	};
+	const FReaderCase Cases[] = {
+		{ TEXT("world CPU parent"), false, false },
+		{ TEXT("local CPU parent"), true, false },
+		{ TEXT("local CPU parent, Lightweight conversion on"), true, true },
+	};
+	for (const FReaderCase& Case : Cases)
+	{
+		const bool bParentLocal = Case.bParentLocal;
+		const FString Label = Case.Label;
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		for (const bool bParent : { true, false })
+		{
+			UParticleSpriteEmitter* Emitter = NewObject<UParticleSpriteEmitter>(Source);
+			Emitter->SetEmitterName(bParent ? TEXT("Parent") : TEXT("Child"));
+			Emitter->CreateLODLevel(0);
+			UParticleLODLevel* Lod = Emitter->GetLODLevel(0);
+			Lod->RequiredModule->bUseLocalSpace = bParent && bParentLocal;
+			Lod->SpawnModule->Rate.Distribution = MakeConstant(Lod->SpawnModule, 30.0f);
+			if (!bParent)
+			{
+				Lod->TypeDataModule = NewObject<UParticleModuleTypeDataGpu>(Source);
+			}
+			UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+			Lifetime->Lifetime.Distribution = MakeConstant(Lifetime, 2.0f);
+			Lod->Modules.Add(Lifetime);
+			UParticleModuleLocation* Location = NewObject<UParticleModuleLocation>(Source);
+			UDistributionVectorConstant* Value = NewObject<UDistributionVectorConstant>(Location);
+			Value->Constant = bParent ? FVector(0.0, 500.0, 0.0) : FVector(0.0, 0.0, 50.0);
+			Location->StartLocation.Distribution = Value;
+			Lod->Modules.Add(Location);
+			if (bParent)
+			{
+				UParticleModuleVelocity* Velocity = NewObject<UParticleModuleVelocity>(Source);
+				UDistributionVectorConstant* Rise = NewObject<UDistributionVectorConstant>(Velocity);
+				Rise->Constant = FVector(0.0, 0.0, ParentRiseSpeed);
+				Velocity->StartVelocity.Distribution = Rise;
+				Velocity->StartVelocityRadial.Distribution = MakeConstant(Velocity, 0.0f);
+				Lod->Modules.Add(Velocity);
+			}
+			else
+			{
+				UParticleModuleLocationEmitter* LocationEmitter = NewObject<UParticleModuleLocationEmitter>(Source);
+				LocationEmitter->EmitterName = TEXT("Parent");
+				Lod->Modules.Add(LocationEmitter);
+			}
+			Source->Emitters.Add(Emitter);
+		}
+
+		FCascadeConvConversionReport Report;
+		FCascadeConvOptions Options;
+		Options.bConvertToLightweightEmitters = Case.bLightweight;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_CpuSourceGpuReader"), &Report, Options);
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), *Label), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			continue;
+		}
+		if (Case.bLightweight)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the parent alone qualifies for Lightweight"), *Label), CascadeConvLWE::ClassifyEmitter(Source->Emitters[0]).Verdict == CascadeConvLWE::EVerdict::Eligible);
+			const FNiagaraEmitterHandle* ParentHandle = Converted->GetEmitterHandles().FindByPredicate([](const FNiagaraEmitterHandle& Handle) { return Handle.GetName() == FName(TEXT("Parent")); });
+			TestTrue(FString::Printf(TEXT("%s: the parent stays stateful so its particles can be read"), *Label), ParentHandle != nullptr && ParentHandle->GetEmitterMode() != ENiagaraEmitterMode::Stateless);
+		}
+
+		TArray<FVector> Positions;
+		TArray<FVector> Velocities;
+		SimulateParticles(Converted, TEXT("Child"), Positions, Velocities, OwnerTransform);
+		int32 NumOnParent = 0;
+		double LowestOnParent = TNumericLimits<double>::Max();
+		double HighestOnParent = TNumericLimits<double>::Lowest();
+		for (const FVector& Position : Positions)
+		{
+			// On the parent's rising path: its column, from its spawn height up a second's rise.
+			const bool bOnParent = FVector2D(Position).Equals(FVector2D(ParentWorld), 0.5) && Position.Z > ParentWorld.Z - 0.5 && Position.Z < ParentWorld.Z + ParentRiseSpeed + 5.0;
+			if (bOnParent)
+			{
+				++NumOnParent;
+				LowestOnParent = FMath::Min(LowestOnParent, Position.Z);
+				HighestOnParent = FMath::Max(HighestOnParent, Position.Z);
+			}
+			// A child spawned before any parent particle exists keeps its own position.
+			TestTrue(FString::Printf(TEXT("%s: child at %s is on the parent's path or its own spawn position"), *Label, *Position.ToString()), bOnParent || Position.Equals(ChildSpawnWorld, 0.5));
+		}
+		TestTrue(FString::Printf(TEXT("%s: children spawned (%d)"), *Label, Positions.Num()), Positions.Num() >= 26);
+		TestTrue(FString::Printf(TEXT("%s: only the first frames' children miss the parent (%d of %d on it)"), *Label, NumOnParent, Positions.Num()), NumOnParent >= Positions.Num() - 3);
+		TestTrue(FString::Printf(TEXT("%s: children follow the rising parent (heights %f to %f)"), *Label, LowestOnParent, HighestOnParent), NumOnParent > 0 && HighestOnParent - LowestOnParent > 30.0);
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
 	}
 	return true;
 }

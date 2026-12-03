@@ -14,6 +14,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
+#include "NiagaraDataInterfaceCascadeEmitterParticles.h"
 #include "NiagaraDataInterfaceParticleRead.h"
 
 class FCascadeLocationEmitterConverter : public IFXModuleConverter
@@ -53,9 +54,9 @@ public:
 		const UParticleLODLevel* SourceLod = SourceEmitter->GetLODLevel(0);
 		const bool bSourceGpu = SourceLod != nullptr && SourceLod->TypeDataModule != nullptr && SourceLod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
 		const bool bReaderGpu = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
-		if (bSourceGpu != bReaderGpu)
+		if (bSourceGpu && !bReaderGpu)
 		{
-			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is %ls but this emitter is %ls; the Particle Attribute Reader can't read across sim targets. Put both emitters on the same sim target."), *Module->EmitterName.ToString(), bSourceGpu ? TEXT("GPU") : TEXT("CPU"), bReaderGpu ? TEXT("GPU") : TEXT("CPU")), ENiagaraMessageSeverity::Error);
+			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is GPU but this emitter is CPU; a CPU emitter can't read GPU particles. Put both emitters on the same sim target."), *Module->EmitterName.ToString()), ENiagaraMessageSeverity::Error);
 		}
 
 		// Cascade moves a source particle into this emitter's space (component transform); the module copies it as is.
@@ -63,16 +64,45 @@ public:
 		const bool bReceiverLocal = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
 		const bool bConvertSpace = bSourceLocal != bReceiverLocal;
 
-		UCascadeConvScriptContext* LocationEmitterScript = Emitter->AddUniqueModuleScript(
-			TEXT("EmitterInitialLocation"),
-			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
-			ECascadeConvScriptExecutionCategory::ParticleSpawn
-		);
-
-		UNiagaraDataInterfaceParticleRead* ParticleReader = NewObject<UNiagaraDataInterfaceParticleRead>();
-		ParticleReader->EmitterBinding.EmitterName = Module->EmitterName;
-
-		LocationEmitterScript->SetParameter(TEXT("ParticleReader"), CreateScriptInputDI(ParticleReader));
+		// The Particle Attribute Reader can't read a CPU source from a GPU emitter, so that case reads through Cascade Emitter
+		// Particles, which hands the CPU source's particles to the GPU each frame, as Cascade's GPU emitters spawned on the CPU.
+		const bool bCpuSourceForGpu = !bSourceGpu && bReaderGpu;
+		UCascadeConvScriptContext* LocationEmitterScript = nullptr;
+		UCascadeConvScriptInput* ReaderInput = nullptr;
+		if (bCpuSourceForGpu)
+		{
+			LocationEmitterScript = Emitter->AddUniqueModuleScript(
+				TEXT("CascadeLocationEmitterFromCpu"),
+				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeLocationEmitterFromCpu)),
+				ECascadeConvScriptExecutionCategory::ParticleSpawn
+			);
+			UNiagaraDataInterfaceCascadeEmitterParticles* EmitterParticles = NewObject<UNiagaraDataInterfaceCascadeEmitterParticles>();
+			EmitterParticles->SourceEmitter = Module->EmitterName;
+			ReaderInput = CreateScriptInputDI(EmitterParticles);
+			LocationEmitterScript->SetParameter(TEXT("EmitterParticles"), ReaderInput);
+			LocationEmitterScript->SetParameter(TEXT("RandomValue"), CreateScriptInputRandomRangeFloat(0.0f, 1.0f));
+		}
+		else
+		{
+			LocationEmitterScript = Emitter->AddUniqueModuleScript(
+				TEXT("EmitterInitialLocation"),
+				FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
+				ECascadeConvScriptExecutionCategory::ParticleSpawn
+			);
+			UNiagaraDataInterfaceParticleRead* ParticleReader = NewObject<UNiagaraDataInterfaceParticleRead>();
+			ParticleReader->EmitterBinding.EmitterName = Module->EmitterName;
+			ReaderInput = CreateScriptInputDI(ParticleReader);
+			LocationEmitterScript->SetParameter(TEXT("ParticleReader"), ReaderInput);
+		}
+		if (LocationEmitterScript == nullptr)
+		{
+			return;
+		}
+		// The source's Niagara name is only known once it converts, which may be after this emitter.
+		if (UCascadeConvSystemContext* Conversion = GetActiveConversion())
+		{
+			Conversion->BindSourceEmitterName(ReaderInput, SourceEmitter);
+		}
 
 		LocationEmitterScript->SetParameter(TEXT("SelectionMethod"), CreateScriptInputInt(Module->SelectionMethod));
 

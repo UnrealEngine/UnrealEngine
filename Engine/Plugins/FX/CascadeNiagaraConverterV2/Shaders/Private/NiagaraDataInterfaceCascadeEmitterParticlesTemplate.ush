@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+uint			{ParameterName}_NumParticles;
+Buffer<float4>	{ParameterName}_ParticleData;
+
+void GetNumParticles_{ParameterName}(out int Out_NumParticles)
+{
+	Out_NumParticles = int({ParameterName}_NumParticles);
+}
+
+// Each particle is two float4s: position and sprite rotation, then velocity.
+void GetParticle_{ParameterName}(int Index, out bool Out_Valid, out float3 Out_Position, out float3 Out_Velocity, out float Out_SpriteRotation)
+{
+	Out_Valid = Index >= 0 && uint(Index) < {ParameterName}_NumParticles;
+	Out_Position = float3(0.0f, 0.0f, 0.0f);
+	Out_Velocity = float3(0.0f, 0.0f, 0.0f);
+	Out_SpriteRotation = 0.0f;
+	if (Out_Valid)
+	{
+		const float4 PositionAndRotation = {ParameterName}_ParticleData[Index * 2];
+		Out_Position = PositionAndRotation.xyz;
+		Out_SpriteRotation = PositionAndRotation.w;
+		Out_Velocity = {ParameterName}_ParticleData[Index * 2 + 1].xyz;
+	}
+}

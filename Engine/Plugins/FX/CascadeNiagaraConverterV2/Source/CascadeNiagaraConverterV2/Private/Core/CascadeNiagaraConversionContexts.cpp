@@ -10,7 +10,9 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 
 #include "NiagaraClipboard.h"
+#include "NiagaraDataInterfaceCascadeEmitterParticles.h"
 #include "NiagaraDataInterfaceCascadeEvents.h"
+#include "NiagaraDataInterfaceParticleRead.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraMessages.h"
@@ -79,7 +81,7 @@ namespace CascadeNiagaraConversionContextsPrivate
 	// Spawn modules that set the position outright, matched by prefix since repeated modules get an index suffix.
 	bool IsSpawnPositionSetter(const FCascadeConvStackEntryAddAction& AddAction)
 	{
-		static const TCHAR* const SetterNames[] = { TEXT("CascadeBoneSocketLocation"), TEXT("CascadeSkelSurfaceCentroid"), TEXT("EmitterInitialLocation"), TEXT("SkeletalMeshLocation") };
+		static const TCHAR* const SetterNames[] = { TEXT("CascadeBoneSocketLocation"), TEXT("CascadeLocationEmitterFromCpu"), TEXT("CascadeSkelSurfaceCentroid"), TEXT("EmitterInitialLocation"), TEXT("SkeletalMeshLocation") };
 		if (AddAction.Mode != ECascadeConvStackEntryAddActionMode::Module || AddAction.StackEntryID.ScriptExecutionCategory != ECascadeConvScriptExecutionCategory::ParticleSpawn)
 		{
 			return false;
@@ -1275,6 +1277,9 @@ void UCascadeConvSystemContext::Finalize()
 {
 	using namespace CascadeConv;
 
+	// Before any stack entry is applied, as their data interface inputs are copied then.
+	ResolveSourceEmitterBindings();
+
 	struct FCascadeEventWriter
 	{
 		const TMap<TObjectKey<UParticleEmitter>, TArray<FName>>& Generators;
@@ -1372,4 +1377,46 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionCont
 	const FName* ConvertedName = CascadeEmitterToEmitterName.Find(CascadeEmitter);
 	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = ConvertedName ? EmitterNameToConversionContextMap.Find(*ConvertedName) : nullptr;
 	return FoundContext ? FoundContext->Get() : nullptr;
+}
+
+void UCascadeConvSystemContext::BindSourceEmitterName(UCascadeConvScriptInput* DataInterfaceInput, const UParticleEmitter* SourceEmitter)
+{
+	if (DataInterfaceInput != nullptr && SourceEmitter != nullptr)
+	{
+		SourceEmitterBindingInputs.Add(DataInterfaceInput);
+		SourceEmitterBindingSources.Add(SourceEmitter);
+	}
+}
+
+void UCascadeConvSystemContext::ResolveSourceEmitterBindings()
+{
+	check(SourceEmitterBindingInputs.Num() == SourceEmitterBindingSources.Num());
+	for (int32 BindingIndex = 0; BindingIndex < SourceEmitterBindingInputs.Num(); ++BindingIndex)
+	{
+		const UCascadeConvScriptInput* Input = SourceEmitterBindingInputs[BindingIndex];
+		const TObjectKey<UParticleEmitter> SourceKey = SourceEmitterBindingSources[BindingIndex];
+		const UParticleEmitter* SourceEmitter = SourceKey.ResolveObjectPtr();
+		UNiagaraDataInterface* DataInterface = Input != nullptr && Input->ClipboardFunctionInput != nullptr ? Input->ClipboardFunctionInput->Data.Get() : nullptr;
+		const FName* ConvertedName = CascadeEmitterToEmitterName.Find(SourceKey);
+		if (DataInterface == nullptr || SourceEmitter == nullptr || ConvertedName == nullptr)
+		{
+			continue;
+		}
+
+		if (UNiagaraDataInterfaceParticleRead* ParticleRead = Cast<UNiagaraDataInterfaceParticleRead>(DataInterface))
+		{
+			ParticleRead->EmitterBinding.EmitterName = *ConvertedName;
+		}
+		else if (UNiagaraDataInterfaceCascadeEmitterParticles* EmitterParticles = Cast<UNiagaraDataInterfaceCascadeEmitterParticles>(DataInterface))
+		{
+			EmitterParticles->SourceEmitter = *ConvertedName;
+			// Only stateful CPU emitters hold particles it can read.
+			if (FindEmitterConversionContext(SourceEmitter) == nullptr)
+			{
+				UE_LOGF(LogFXConverterV2, Warning, "Location Emitter source \"%ls\" converted to a Lightweight emitter, whose particles a GPU reader can't read; its readers stay where earlier modules put them.", *SourceEmitter->EmitterName.ToString());
+			}
+		}
+	}
+	SourceEmitterBindingInputs.Reset();
+	SourceEmitterBindingSources.Reset();
 }
