@@ -2,6 +2,7 @@
 
 #include "Online/Trace/Test/RecordingTraceProvider.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Async/UniqueLock.h"
@@ -93,6 +94,7 @@ namespace
 
 	constexpr int32 MaxLiveRecorders = 64;
 	constexpr int32 SerialPrefixShift = 56;
+	constexpr uint64 SerialPrefixMask = TNumericLimits<uint64>::Max() << SerialPrefixShift;
 
 	/** Takes the lowest ordinal no live recorder holds. */
 	int32 ClaimOrdinal()
@@ -292,9 +294,14 @@ FSpanHandle FRecordingTraceProvider::StartSpan(const FSpanStartRequest& Request)
 	UE::TUniqueLock Lock(Mutex);
 	const FSpanContext& Parent = Request.Parent;
 	const bool bHasParent = Parent.IsValid();
+	if (bHasParent)
+	{
+		// A parent from another recorder, or made by hand, may hold ids a later serial makes; no span ever takes them.
+		ReserveSerialOf(Parent.GetTraceId().GetBytes());
+		ReserveSerialOf(Parent.GetSpanId().GetBytes());
+	}
 	uint64 Serial = SerialPrefix | NextSerial++;
-	// A parent from another recorder, or made by hand, may hold the id this serial makes; a child never takes it.
-	while (bHasParent && MakeSpanId(Serial) == Parent.GetSpanId())
+	while (ReservedSerials.Remove(Serial) != 0)
 	{
 		Serial = SerialPrefix | NextSerial++;
 	}
@@ -420,6 +427,25 @@ std::atomic<uint64>& FRecordingTraceProvider::GetOrMakeSlotState(const int32 Ind
 		ChunkPointer.store(Chunk, std::memory_order_release);
 	}
 	return Chunk[Index % SlotsPerChunk];
+}
+
+void FRecordingTraceProvider::ReserveSerialOf(const TConstArrayView<uint8> IdBytes)
+{
+	// Only an id made from a serial, its leading bytes zero, can be made again, and only from a serial not yet used.
+	const int32 NumLeadingBytes = IdBytes.Num() - static_cast<int32>(sizeof(uint64));
+	if (Algo::AnyOf(IdBytes.Left(NumLeadingBytes), [](const uint8 Byte) { return Byte != 0; }))
+	{
+		return;
+	}
+	uint64 Serial = 0;
+	for (const uint8 Byte : IdBytes.RightChop(NumLeadingBytes))
+	{
+		Serial = (Serial << 8) | Byte;
+	}
+	if ((Serial & SerialPrefixMask) == SerialPrefix && (Serial & ~SerialPrefixMask) >= NextSerial)
+	{
+		ReservedSerials.Add(Serial);
+	}
 }
 
 FRecordedSpan* FRecordingTraceProvider::FindLiveSpan(const FSpanRecordId Id)

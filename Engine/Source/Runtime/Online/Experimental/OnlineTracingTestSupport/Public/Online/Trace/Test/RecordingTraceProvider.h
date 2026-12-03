@@ -124,7 +124,8 @@ public:
 
 	/**
 	 * Serial in big-endian order. A recorder made while no other is alive gives its Nth span started, dropped or not,
-	 * MakeSpanId(N), skipping a serial that would repeat a parent's span id; others put their ordinal in its high byte.
+	 * MakeSpanId(N), skipping every serial that would repeat a trace or span id of a parent it was given; others put
+	 * their ordinal in its high byte.
 	 */
 	static ONLINETRACINGTESTSUPPORT_API FSpanId MakeSpanId(uint64 Serial);
 
@@ -156,6 +157,8 @@ private:
 
 	FRecordedSpan* FindLiveSpan(FSpanRecordId Id);
 	void RefreshScopesIfInstalled() const;
+	/** Makes later spans skip the unused serial these id bytes were made from, if any. Called with the lock held. */
+	void ReserveSerialOf(TConstArrayView<uint8> IdBytes);
 	/** The live state IsRecording reads for the span stored at Index, made on first use. Called with the lock held. */
 	std::atomic<uint64>& GetOrMakeSlotState(int32 Index);
 
@@ -182,6 +185,8 @@ private:
 	int32 NumDroppedSpans = 0;
 	/** The serial number of the next span to start; ids are made from it. Never restarts. */
 	uint64 NextSerial = 1;
+	/** Unused serials, prefix included, whose ids a parent given to StartSpan already holds; skipped when reached. */
+	TSet<uint64> ReservedSerials;
 	/** The lowest number no other live recorder held when this one was made. */
 	int32 Ordinal = 0;
 	/** Ordinal, in the high byte of every serial. */

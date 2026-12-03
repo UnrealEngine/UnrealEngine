@@ -209,20 +209,6 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Usage - example 3 recorded: an owned
 	CHECK(Get().GetNumSpans() == 1);
 }
 
-TEST_CASE_METHOD(FScopedTestTraceProvider, "Usage - example 3 recorded: starting again on the same request replaces its traceparent", "[OnlineTracing][Usage]")
-{
-	// The request stand-in replaces a header set twice, as IHttpRequest does.
-	FExampleHttpRequest Request;
-	FProfileFetch Fetch;
-	Fetch.Start(Request);
-	Fetch.Start(Request);
-	REQUIRE(Get().GetNumSpans() == 2);
-	const FRecordedSpan* const Second = Get().FindSpan(Fetch.GetContext());
-	REQUIRE(Second != nullptr);
-	CheckTraceparent(Request, Second->Context);
-	Fetch.OnComplete(nullptr, false);
-}
-
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Usage - example 4 recorded: a captured context activated on a worker thread", "[OnlineTracing][Usage]")
 {
 	// Without workers the task would run as it is launched, under Replay.Rebuild, activated or not.

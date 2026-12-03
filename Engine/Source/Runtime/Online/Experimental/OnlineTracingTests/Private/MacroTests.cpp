@@ -7,6 +7,8 @@
 #include "Online/Trace/Span.h"
 #include "Online/Trace/SpanActivation.h"
 #include "Online/Trace/SpanHandle.h"
+#include "Online/Trace/Test/RecordedSpan.h"
+#include "Online/Trace/Test/ScopedTestTraceProvider.h"
 #include "Online/Trace/TraceProvider.h"
 #include "SpanTestUtils.h"
 #include "TestDeclarations.h"
@@ -508,6 +510,43 @@ TEST_CASE("Macros - SPAN without a provider leaves the current context alone", "
 		CHECK(TestUtils::IsSameContext(Child.GetContext(), Outer));
 	}
 	CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+}
+
+TEST_CASE_METHOD(Test::FScopedTestTraceProvider, "Macros - SPAN in a disabled scope starts nothing; in an enabled one it is Internal", "[OnlineTracing][Macro]")
+{
+	const FSpanContext Outer = TestUtils::MakeContext(6, ETraceFlags::Sampled);
+	UE_ONLINE_TRACE_ACTIVATE(Outer);
+	Get().SetScopeEnabled(OnlineTracingTestScope.GetName(), false);
+	REQUIRE_FALSE(OnlineTracingTestScope.IsEnabled());
+	{
+		UE_ONLINE_TRACE_SPAN(OnlineTracingTestScope, "Macro.Disabled");
+		CHECK(TestUtils::IsSameContext(GetCurrentSpanContext(), Outer));
+	}
+	CHECK(Get().GetNumSpans() == 0);
+
+	Get().SetScopeEnabled(OnlineTracingTestScope.GetName(), true);
+	REQUIRE(OnlineTracingTestScope.IsEnabled());
+	{
+		UE_ONLINE_TRACE_SPAN(OnlineTracingTestScope, "Macro.Enabled");
+	}
+	const Test::FRecordedSpan* const Enabled = Get().FindSpan("Macro.Enabled");
+	REQUIRE(Enabled != nullptr);
+	CHECK(Enabled->Kind == ESpanKind::Internal);
+	CHECK(Enabled->ParentSpanId == Outer.GetSpanId());
+	CHECK(Get().GetNumSpans() == 1);
+}
+
+TEST_CASE_METHOD(Test::FScopedTestTraceProvider, "Macros - a temporary handle given to a write reaches the span", "[OnlineTracing][Macro]")
+{
+	FOwnedSpan Span = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "Macro.TemporaryHandle");
+	UE_ONLINE_TRACE_SET_ATTR(FSpanHandle(Span.GetHandle()), TestAttributes::Count, 7);
+	Span.End();
+	const Test::FRecordedSpan* const Recorded = Get().FindSpan("Macro.TemporaryHandle");
+	REQUIRE(Recorded != nullptr);
+	const Test::FRecordedAttribute* const Count = Recorded->FindAttribute("test.count");
+	REQUIRE(Count != nullptr);
+	REQUIRE(Count->Value.IsType<int64>());
+	CHECK(Count->Value.Get<int64>() == 7);
 }
 
 } // UE::Online::Trace

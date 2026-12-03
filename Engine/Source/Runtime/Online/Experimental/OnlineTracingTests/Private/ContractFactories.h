@@ -28,13 +28,16 @@
 // installs its provider for its lifetime and restores the previous one, and offers what CSpanContractFactory names:
 // - RecorderType: the recorder its provider's spans write to (ISpanRecorder when it installs none), whose
 //   SetAttribute and AddEvent overrides must be private, as CRecorderWritesArePrivate checks.
+// - static constexpr bool bRecords: whether roots in an enabled scope record; only then are the cases that read what
+//   was recorded registered.
 // - static GetName(): the name failures are reported under.
 // - EnableScope(Scope): asks the provider to record spans from Scope.
 // - GetRootState(), GetChildState(): the state a root and a child reach in an enabled scope.
 // - FindRecorded(Context), GetNumRecorded(): what the provider recorded.
 // - LimitStorage(MaxAttributesPerSpan, MaxEventsPerSpan), LimitSpans(MaxSpans): limits the provider's storage, or
 //   returns false when the provider has none to limit.
-// UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE(Factory) registers the whole suite as test cases for it.
+// UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE(Factory), or UE_ONLINE_TRACE_REGISTER_RECORDING_CONTRACT_SUITE(Factory) for a factory
+// that records, registers the suite as test cases for it.
 
 namespace UE::Online::Trace::Contract
 {
@@ -98,12 +101,13 @@ concept CRecorderWritesArePrivate = UE::CDerivedFrom<RecorderType, ISpanRecorder
 	&& !CSetAttributeCallableOutsideWritePath<RecorderType>
 	&& !CAddEventCallableOutsideWritePath<RecorderType>;
 
-/** What the contract suite needs from a factory; UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE asserts it. */
+/** What the contract suite needs from a factory; both registration macros assert it. */
 template <typename FactoryType>
 concept CSpanContractFactory = std::is_default_constructible_v<FactoryType>
 	&& requires(FactoryType& Factory, const FactoryType& ConstFactory, const FTraceScope& Scope, const FSpanContext& Context)
 	{
 		requires UE::CDerivedFrom<typename FactoryType::RecorderType, ISpanRecorder>;
+		requires std::is_same_v<decltype(FactoryType::bRecords), const bool>;
 		{ FactoryType::GetName() } -> UE::CConvertibleTo<const ANSICHAR*>;
 		Factory.EnableScope(Scope);
 		{ ConstFactory.GetRootState() } -> UE::CSameAs<EExpectedSpanState>;
@@ -120,6 +124,7 @@ class FNoProviderFactory
 public:
 	/** No provider records, so spans reach no recorder but through the interface itself. */
 	using RecorderType = ISpanRecorder;
+	static constexpr bool bRecords = false;
 
 	FNoProviderFactory()
 		: PreviousProvider(SetTraceProvider(nullptr))
@@ -185,6 +190,7 @@ class FRecorderFactory
 {
 public:
 	using RecorderType = Test::FRecordingTraceProvider;
+	static constexpr bool bRecords = true;
 
 	FRecorderFactory()
 	{

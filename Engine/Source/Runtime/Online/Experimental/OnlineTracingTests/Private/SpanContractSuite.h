@@ -15,8 +15,8 @@
 #include "TestHarness.h"
 
 // The span behavior every provider, and the path with no provider, must show. Each case is a function template over
-// a factory from ContractFactories.h; UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE at the end registers all of them for one
-// factory.
+// a factory from ContractFactories.h; the registration macros at the end register them for one factory, the cases that
+// read what was recorded only for a factory that records.
 
 namespace UE::Online::Trace::Contract
 {
@@ -91,6 +91,8 @@ void RootWithoutParent()
 
 	const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Root");
 	Private::CheckSpanState(Factory, Span, Factory.GetRootState(), FSpanContext());
+	// bRecords picks which cases are registered, so it must say whether roots record.
+	CHECK(FactoryType::bRecords == (Factory.GetRootState() == EExpectedSpanState::Recording));
 }
 
 template <typename FactoryType>
@@ -316,11 +318,9 @@ void ScopedSpanIsCurrent()
 template <typename FactoryType>
 void OkIsFinal()
 {
+	static_assert(FactoryType::bRecords, "Only a factory that records registers this case.");
 	FactoryType Factory;
-	if (Factory.GetRootState() != EExpectedSpanState::Recording)
-	{
-		SKIP("This provider records nothing.");
-	}
+	REQUIRE(Factory.GetRootState() == EExpectedSpanState::Recording);
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Status", { .Parent = FSpanParent::Root() });
@@ -338,11 +338,9 @@ void OkIsFinal()
 template <typename FactoryType>
 void ErrorKeepsItsCode()
 {
+	static_assert(FactoryType::bRecords, "Only a factory that records registers this case.");
 	FactoryType Factory;
-	if (Factory.GetRootState() != EExpectedSpanState::Recording)
-	{
-		SKIP("This provider records nothing.");
-	}
+	REQUIRE(Factory.GetRootState() == EExpectedSpanState::Recording);
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Error", { .Parent = FSpanParent::Root() });
@@ -361,11 +359,9 @@ void ErrorKeepsItsCode()
 template <typename FactoryType>
 void RepeatedKeyKeepsLastValue()
 {
+	static_assert(FactoryType::bRecords, "Only a factory that records registers this case.");
 	FactoryType Factory;
-	if (Factory.GetRootState() != EExpectedSpanState::Recording)
-	{
-		SKIP("This provider records nothing.");
-	}
+	REQUIRE(Factory.GetRootState() == EExpectedSpanState::Recording);
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Attributes", { .Parent = FSpanParent::Root() });
@@ -383,11 +379,9 @@ void RepeatedKeyKeepsLastValue()
 template <typename FactoryType>
 void EventsKeepTheirOrderAndAttributes()
 {
+	static_assert(FactoryType::bRecords, "Only a factory that records registers this case.");
 	FactoryType Factory;
-	if (Factory.GetRootState() != EExpectedSpanState::Recording)
-	{
-		SKIP("This provider records nothing.");
-	}
+	REQUIRE(Factory.GetRootState() == EExpectedSpanState::Recording);
 	Factory.EnableScope(OnlineTracingTestScope);
 
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Contract.Events", { .Parent = FSpanParent::Root() });
@@ -451,11 +445,9 @@ void ValuesAreComputedOnlyWhileRecording()
 template <typename FactoryType>
 void FullStorageDropsAndCountsNewWrites()
 {
+	static_assert(FactoryType::bRecords, "Only a factory that records registers this case.");
 	FactoryType Factory;
-	if (Factory.GetRootState() != EExpectedSpanState::Recording)
-	{
-		SKIP("This provider records nothing.");
-	}
+	REQUIRE(Factory.GetRootState() == EExpectedSpanState::Recording);
 	Factory.EnableScope(OnlineTracingTestScope);
 	const bool bLimited = Factory.LimitStorage(/*MaxAttributesPerSpan*/ 1, /*MaxEventsPerSpan*/ 1);
 
@@ -535,15 +527,32 @@ void OutOfCapacityStillCarriesTheTrace()
 
 } // UE::Online::Trace::Contract
 
-/** Registers one contract case for FactoryType; use UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE to register them all. */
+/** Registers one contract case for FactoryType; use a registration macro below to register them all. */
 #define UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, Case, Description) \
 	TEST_CASE("Contract - " #FactoryType " - " Description, "[OnlineTracing][Contract]") \
 	{ \
 		::UE::Online::Trace::Contract::Case<::UE::Online::Trace::Contract::FactoryType>(); \
 	}
 
-/** Registers every contract case as a test case for FactoryType, a type from ContractFactories.h. */
+/** Registers every contract case as a test case for FactoryType, a factory from ContractFactories.h that records nothing. */
 #define UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE(FactoryType) \
+	static_assert(!::UE::Online::Trace::Contract::FactoryType::bRecords, \
+		#FactoryType " records spans; register it with UE_ONLINE_TRACE_REGISTER_RECORDING_CONTRACT_SUITE."); \
+	UE_ONLINE_TRACE_PRIVATE_REGISTER_COMMON_CONTRACT_CASES(FactoryType)
+
+/** Registers every contract case, including those that read what was recorded, for a factory that records. */
+#define UE_ONLINE_TRACE_REGISTER_RECORDING_CONTRACT_SUITE(FactoryType) \
+	static_assert(::UE::Online::Trace::Contract::FactoryType::bRecords, \
+		#FactoryType " records nothing; register it with UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE."); \
+	UE_ONLINE_TRACE_PRIVATE_REGISTER_COMMON_CONTRACT_CASES(FactoryType) \
+	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, OkIsFinal, "once a span is Ok it stays Ok, and an error code is kept only with Error") \
+	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, ErrorKeepsItsCode, "an error code is kept with Error") \
+	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, RepeatedKeyKeepsLastValue, "a repeated attribute key keeps its last value, as one entry") \
+	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, EventsKeepTheirOrderAndAttributes, "events keep the order they were added in, with their attributes") \
+	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, FullStorageDropsAndCountsNewWrites, "when a span's storage is full a write that needs more is dropped and counted")
+
+/** The cases every factory runs; use one of the two registration macros above. */
+#define UE_ONLINE_TRACE_PRIVATE_REGISTER_COMMON_CONTRACT_CASES(FactoryType) \
 	static_assert(::UE::Online::Trace::Contract::CSpanContractFactory<::UE::Online::Trace::Contract::FactoryType>, \
 		#FactoryType " does not offer what the contract suite needs from a factory; see ContractFactories.h."); \
 	static_assert(::UE::Online::Trace::Contract::CRecorderWritesArePrivate<::UE::Online::Trace::Contract::FactoryType::RecorderType>, \
@@ -557,10 +566,5 @@ void OutOfCapacityStillCarriesTheTrace()
 	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, ContextIsFixedAtStart, "a span's context is fixed at start and readable in every state") \
 	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, EndIsRepeatableOnAnyThread, "End() can be called more than once and from any thread") \
 	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, ScopedSpanIsCurrent, "a scoped span is the current span while it is in scope") \
-	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, OkIsFinal, "once a span is Ok it stays Ok, and an error code is kept only with Error") \
-	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, ErrorKeepsItsCode, "an error code is kept with Error") \
-	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, RepeatedKeyKeepsLastValue, "a repeated attribute key keeps its last value, as one entry") \
-	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, EventsKeepTheirOrderAndAttributes, "events keep the order they were added in, with their attributes") \
 	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, ValuesAreComputedOnlyWhileRecording, "values are computed only while the span is recording, and writes after End() are ignored") \
-	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, FullStorageDropsAndCountsNewWrites, "when a span's storage is full a write that needs more is dropped and counted") \
 	UE_ONLINE_TRACE_CONTRACT_CASE(FactoryType, OutOfCapacityStillCarriesTheTrace, "a span started with no room left is not recorded but carries the trace on")

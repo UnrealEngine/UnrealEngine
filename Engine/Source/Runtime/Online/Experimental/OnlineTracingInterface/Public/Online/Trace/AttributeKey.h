@@ -169,22 +169,26 @@ public:
 		return Type;
 	}
 
+	/**
+	 * Each Get function below on another type than the value's, or the other kind of String, is a checked error.
+	 * Where the check does not stop it, it returns that type's default: false, 0, 0.0 or an empty view.
+	 */
 	bool GetBool() const
 	{
 		check(Type == EAttributeType::Bool);
-		return bValue;
+		return Type == EAttributeType::Bool ? bValue : false;
 	}
 
 	int64 GetInt64() const
 	{
 		check(Type == EAttributeType::Int64);
-		return IntValue;
+		return Type == EAttributeType::Int64 ? IntValue : 0;
 	}
 
 	double GetDouble() const
 	{
 		check(Type == EAttributeType::Double);
-		return DoubleValue;
+		return Type == EAttributeType::Double ? DoubleValue : 0.0;
 	}
 
 	/** True for a String value held as TCHAR text, false for one held as UTF-8. */
@@ -196,13 +200,13 @@ public:
 	FUtf8StringView GetUtf8String() const
 	{
 		check(Type == EAttributeType::String && !bTcharString);
-		return FUtf8StringView(static_cast<const UTF8CHAR*>(StringValue.Data), StringValue.Length);
+		return Type == EAttributeType::String && !bTcharString ? FUtf8StringView(static_cast<const UTF8CHAR*>(StringValue.Data), StringValue.Length) : FUtf8StringView();
 	}
 
 	FStringView GetTcharString() const
 	{
 		check(Type == EAttributeType::String && bTcharString);
-		return FStringView(static_cast<const TCHAR*>(StringValue.Data), StringValue.Length);
+		return Type == EAttributeType::String && bTcharString ? FStringView(static_cast<const TCHAR*>(StringValue.Data), StringValue.Length) : FStringView();
 	}
 
 	/**

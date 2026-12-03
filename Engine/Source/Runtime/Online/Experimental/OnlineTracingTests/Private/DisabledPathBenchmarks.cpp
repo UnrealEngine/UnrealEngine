@@ -118,6 +118,7 @@ namespace UE::Online::Trace::Benchmark
 
 TEST_CASE("Benchmark - call sites in a disabled scope against an empty loop", "[OnlineTracing][Benchmark][.]")
 {
+	// Measures and logs each site's cost against the budget; it does not fail when a site is over it.
 	REQUIRE(GetTraceProvider() == nullptr);
 	REQUIRE_FALSE(OnlineTracingTestScope.IsEnabled());
 

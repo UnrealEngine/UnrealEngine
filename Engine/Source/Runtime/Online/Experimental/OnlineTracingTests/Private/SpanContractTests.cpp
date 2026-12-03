@@ -11,7 +11,7 @@
 #include "TestHarness.h"
 
 UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE(FNoProviderFactory)
-UE_ONLINE_TRACE_REGISTER_CONTRACT_SUITE(FRecorderFactory)
+UE_ONLINE_TRACE_REGISTER_RECORDING_CONTRACT_SUITE(FRecorderFactory)
 
 namespace UE::Online::Trace::Contract
 {
@@ -22,6 +22,7 @@ namespace
 	struct FFactoryShape
 	{
 		using RecorderType = ISpanRecorder;
+		static constexpr bool bRecords = false;
 		static const ANSICHAR* GetName();
 		void EnableScope(const FTraceScope& Scope);
 		EExpectedSpanState GetRootState() const;
@@ -36,6 +37,11 @@ namespace
 	struct FProviderIsNotARecorder : FFactoryShape
 	{
 		using RecorderType = ITraceProvider;
+	};
+
+	struct FRecordsIsNotAConstant : FFactoryShape
+	{
+		bool bRecords = false;
 	};
 
 	struct FNameIsNotText : FFactoryShape
@@ -75,6 +81,7 @@ namespace
 
 	static_assert(CSpanContractFactory<FFactoryShape>);
 	static_assert(!CSpanContractFactory<FProviderIsNotARecorder>);
+	static_assert(!CSpanContractFactory<FRecordsIsNotAConstant>);
 	static_assert(!CSpanContractFactory<FNameIsNotText>);
 	static_assert(!CSpanContractFactory<FRootStateIsAByte>);
 	static_assert(!CSpanContractFactory<FChildStateIsAReference>);

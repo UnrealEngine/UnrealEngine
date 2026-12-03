@@ -247,6 +247,36 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - attributes keep their typ
 	CHECK(Recorded->NumDroppedAttributes == 0);
 }
 
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - values keep their full precision", "[OnlineTracing][Recorder]")
+{
+	// 0.1 has no exact float, and 2^40 does not fit 32 bits, so a write that narrows either changes the value.
+	constexpr int64 Beyond32Bits = int64(1) << 40;
+	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.Precision");
+	UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Ratio, 0.1);
+	UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Count, Beyond32Bits);
+	UE_ONLINE_TRACE_ADD_EVENT(Span, "recorder.precision", TestAttributes::Ratio, 0.1, TestAttributes::Count, -Beyond32Bits);
+	Span.End();
+
+	const FRecordedSpan& Recorded = RequireSpan(Get(), "Recorder.Precision");
+	CHECK(RequireValue<double>(RequireAttribute(Recorded, "test.ratio")) == 0.1);
+	CHECK(RequireValue<int64>(RequireAttribute(Recorded, "test.count")) == Beyond32Bits);
+	const FRecordedEvent* const Event = Recorded.FindEvent("recorder.precision");
+	REQUIRE(Event != nullptr);
+	CHECK(RequireValue<double>(RequireAttribute(*Event, "test.ratio")) == 0.1);
+	CHECK(RequireValue<int64>(RequireAttribute(*Event, "test.count")) == -Beyond32Bits);
+}
+
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - an integer written to a Double key is rounded above 2^53", "[OnlineTracing][Recorder]")
+{
+	// 2^53 + 1 is the first integer a double cannot hold; it rounds to 2^53.
+	constexpr int64 FirstInexact = (int64(1) << 53) + 1;
+	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.Rounded");
+	UE_ONLINE_TRACE_SET_ATTR(Span, TestAttributes::Ratio, FirstInexact);
+	Span.End();
+
+	CHECK(RequireValue<double>(RequireAttribute(RequireSpan(Get(), "Recorder.Rounded"), "test.ratio")) == 9007199254740992.0);
+}
+
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - string values arrive as TCHAR, UTF-8 or narrow text", "[OnlineTracing][Recorder]")
 {
 	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.Strings");
@@ -572,6 +602,22 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - by default every write is
 	CHECK(Recorded->NumDroppedEvents == 0);
 }
 
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - event attributes are not limited by the span's attribute capacity", "[OnlineTracing][Recorder]")
+{
+	Get().SetPerSpanCapacity(/*MaxAttributes*/ 1, /*MaxEvents*/ 4);
+	FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.EventAttributes");
+	UE_ONLINE_TRACE_ADD_EVENT(Span, "recorder.event", TestAttributes::Count, 1, TestAttributes::Label, TEXT("two"), TestAttributes::Flag, true);
+	Span.End();
+
+	const FRecordedSpan& Recorded = RequireSpan(Get(), "Recorder.EventAttributes");
+	const FRecordedEvent* const Event = Recorded.FindEvent("recorder.event");
+	REQUIRE(Event != nullptr);
+	CHECK(Event->Attributes.Num() == 3);
+	CHECK(RequireValue<bool>(RequireAttribute(*Event, "test.flag")));
+	CHECK(Recorded.NumDroppedAttributes == 0);
+	CHECK(Recorded.NumDroppedEvents == 0);
+}
+
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - when no span can be stored the span is dropped and counted but the trace continues", "[OnlineTracing][Recorder]")
 {
 	Get().SetMaxSpans(1);
@@ -644,6 +690,18 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a span dropped under a re
 	CHECK(DroppedTrusted.GetContext().GetTraceId() == Trusted.GetTraceId());
 	CHECK(DroppedTrusted.IsSampled());
 	CHECK(Get().GetNumDroppedSpans() == 2);
+}
+
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - at most MaxStoredSpans are stored, whatever the span capacity", "[OnlineTracing][Recorder][.][Slow]")
+{
+	// Hidden: it starts over a million spans.
+	Get().SetMaxSpans(FRecordingTraceProvider::Unlimited);
+	for (int32 Index = 0; Index <= FRecordingTraceProvider::MaxStoredSpans; ++Index)
+	{
+		const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.Stored", { .Parent = FSpanParent::Root() });
+	}
+	CHECK(Get().GetNumSpans() == FRecordingTraceProvider::MaxStoredSpans);
+	CHECK(Get().GetNumDroppedSpans() == 1);
 }
 
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a negative capacity is reported and taken as zero", "[OnlineTracing][Recorder]")
@@ -719,6 +777,15 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - scopes are enabled by def
 	{
 		Get().SetAllScopesEnabled(true);
 		CHECK(OnlineTracingOtherTestScope.IsEnabled());
+	}
+
+	SECTION("A scope set by name can be set again, either way.")
+	{
+		Get().SetScopeEnabled("OnlineTracing.OtherTest", true);
+		CHECK(OnlineTracingOtherTestScope.IsEnabled());
+		Get().SetScopeEnabled("OnlineTracing.OtherTest", false);
+		CHECK_FALSE(OnlineTracingOtherTestScope.IsEnabled());
+		CHECK(OnlineTracingTestScope.IsEnabled());
 	}
 }
 
@@ -885,6 +952,60 @@ TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a child never gets its pa
 	}
 }
 
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a later root never takes the ids of a hand-made parent", "[OnlineTracing][Recorder]")
+{
+	// Serial 1 goes to the child. The parent's trace id is made from serial 2 and its span id from serial 3, the next
+	// two serials, so each id holds a serial of its own and a later span would take it unless that id is reserved.
+	const FSpanContext HandMade(FRecordingTraceProvider::MakeTraceId(2), FRecordingTraceProvider::MakeSpanId(3), ETraceFlags::Sampled, ESpanContextOrigin::TrustedRemote);
+	FOwnedSpan Child = StartSpan(OnlineTracingTestScope, "Collision.Child", { .Parent = HandMade });
+	FOwnedSpan Root = StartSpan(OnlineTracingTestScope, "Collision.Root", { .Parent = FSpanParent::Root() });
+	FOwnedSpan RootChild = StartSpan(OnlineTracingTestScope, "Collision.RootChild", { .Parent = Root.GetContext() });
+	FOwnedSpan SecondChild = StartSpan(OnlineTracingTestScope, "Collision.SecondChild", { .Parent = HandMade });
+	FOwnedSpan NextRoot = StartSpan(OnlineTracingTestScope, "Collision.NextRoot", { .Parent = FSpanParent::Root() });
+
+	CHECK(Child.GetContext().GetSpanId() == FRecordingTraceProvider::MakeSpanId(1));
+	// The hand-made parent's own children share its trace id; no other span takes it, and no span takes its span id.
+	CHECK_FALSE(Root.GetContext().GetTraceId() == HandMade.GetTraceId());
+	CHECK_FALSE(RootChild.GetContext().GetTraceId() == HandMade.GetTraceId());
+	CHECK_FALSE(NextRoot.GetContext().GetTraceId() == HandMade.GetTraceId());
+	CHECK_FALSE(Child.GetContext().GetSpanId() == HandMade.GetSpanId());
+	CHECK_FALSE(Root.GetContext().GetSpanId() == HandMade.GetSpanId());
+	CHECK_FALSE(RootChild.GetContext().GetSpanId() == HandMade.GetSpanId());
+	CHECK_FALSE(SecondChild.GetContext().GetSpanId() == HandMade.GetSpanId());
+	CHECK_FALSE(NextRoot.GetContext().GetSpanId() == HandMade.GetSpanId());
+	const FRecordedSpan* const RootRecord = Get().FindSpan(Root.GetContext());
+	REQUIRE(RootRecord != nullptr);
+	CHECK(IsText(RootRecord->Name, TEXT("Collision.Root")));
+	const TArray<FRecordedSpan> RootChildren = Get().GetChildren(*RootRecord);
+	REQUIRE(RootChildren.Num() == 1);
+	CHECK(IsText(RootChildren[0].Name, TEXT("Collision.RootChild")));
+	const FRecordedSpan* const ChildRecord = Get().FindSpan(Child.GetContext());
+	REQUIRE(ChildRecord != nullptr);
+	CHECK(IsText(ChildRecord->Name, TEXT("Collision.Child")));
+	const FRecordedSpan* const ByHandMade = Get().FindSpan(HandMade);
+	CHECK(ByHandMade == nullptr);
+	SecondChild.End();
+	Child.End();
+	RootChild.End();
+	Root.End();
+	NextRoot.End();
+}
+
+TEST_CASE("Recorder - two live recorders never hand out the same ids", "[OnlineTracing][Recorder]")
+{
+	// Without the ordinal in the high byte, both recorders would give their first root serial 1.
+	FScopedTestTraceProvider Outer;
+	FOwnedSpan First = StartSpan(OnlineTracingTestScope, "Ids.Outer", { .Parent = FSpanParent::Root() });
+	{
+		FScopedTestTraceProvider Inner;
+		FOwnedSpan Second = StartSpan(OnlineTracingTestScope, "Ids.Inner", { .Parent = FSpanParent::Root() });
+		CHECK_FALSE(Second.GetContext().GetTraceId() == First.GetContext().GetTraceId());
+		CHECK_FALSE(Second.GetContext().GetSpanId() == First.GetContext().GetSpanId());
+		Second.End();
+	}
+	First.End();
+}
+
 TEST_CASE("Recorder - nested fixtures never give a span its parent's ids", "[OnlineTracing][Recorder]")
 {
 	FScopedTestTraceProvider Outer;
@@ -907,6 +1028,16 @@ TEST_CASE("Recorder - nested fixtures never give a span its parent's ids", "[Onl
 	// The outer recorder still makes the ids a single fixture makes.
 	const FOwnedSpan Next = StartSpan(OnlineTracingTestScope, "Recorder.Next");
 	CHECK(Next.GetContext().GetSpanId() == FRecordingTraceProvider::MakeSpanId(2));
+}
+
+TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - the fixture's const forms reach the recorder it installed", "[OnlineTracing][Recorder]")
+{
+	const FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Recorder.ThroughConst");
+	const FScopedTestTraceProvider& Const = *this;
+	CHECK(Const.operator->() == &Get());
+	CHECK(&Const.Get() == &Get());
+	CHECK(Const->GetNumSpans() == 1);
+	CHECK(GetTraceProvider() == &Get());
 }
 
 TEST_CASE_METHOD(FScopedTestTraceProvider, "Recorder - a found span stays valid while more spans start", "[OnlineTracing][Recorder]")

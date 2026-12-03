@@ -19,6 +19,16 @@
 
 static_assert(UE_ONLINE_TRACING_ENABLED == 0, "This file tests the compiled-out build");
 
+// An unused local is an error in this file only, so a compiled-out macro that stops naming an argument fails the build.
+// After the includes, so no engine header is held to it.
+#if defined(__clang__)
+	#pragma clang diagnostic error "-Wunused-variable"
+#elif defined(_MSC_VER)
+	#pragma warning(error: 4101 4189)
+#elif defined(__GNUC__)
+	#pragma GCC diagnostic error "-Wunused-variable"
+#endif
+
 namespace UE::Online::Trace
 {
 
@@ -121,24 +131,29 @@ TEST_CASE("Compiled out - no macro evaluates its arguments", "[OnlineTracing][Co
 
 TEST_CASE("Compiled out - a value written only through the macros is still used, and still not evaluated", "[OnlineTracing][CompiledOut]")
 {
-	// These locals are read only by the macros; a build that dropped the arguments would warn that they are unused.
-	// The macros also type-check what they are given, so a wrong-typed argument fails to compile: a negative-compile
-	// case a test cannot host.
+	// Each local is read by one macro only, and an unused local is an error in this file, so a macro that dropped its
+	// arguments would fail the build. The macros also type-check what they are given, so a wrong-typed argument fails
+	// to compile: a negative-compile case a test cannot host.
 	const int32 OnlyTraced = 7;
+	const int32 OnlyEventValue = 8;
 	const bool bOnlyTraced = true;
 	const ANSICHAR* const OnlyTracedCode = "compiled_out.code";
 	const FSpanContext OnlyActivated = TestUtils::MakeContext(4, ETraceFlags::Sampled);
 	const FSpanContext Parent = TestUtils::MakeContext(5, ETraceFlags::Sampled);
 	const FSpanContext* const OnlyStartOption = &Parent;
+	const FTraceScope* const OnlyAnonymousScope = &OnlineTracingTestScope;
 	const FTraceScope* const OnlyScopedScope = &OnlineTracingTestScope;
 	FArgumentCounter Counter;
 
+	UE_ONLINE_TRACE_SPAN(*OnlyAnonymousScope, "CompiledOut.UsedAnonymous");
 	UE_ONLINE_TRACE_SCOPED_SPAN(Scoped, *OnlyScopedScope, "CompiledOut.UsedScoped");
 	FOwnedSpan Owned = UE_ONLINE_TRACE_START_SPAN(OnlineTracingTestScope, "CompiledOut.Used", { .Parent = Counter.Pass(*OnlyStartOption) });
 	const FOwnedSpan* const OnlyQueried = &Owned;
+	const FScopedSpan* const OnlyMarkedOk = &Scoped;
 	UE_ONLINE_TRACE_SET_ATTR(Owned, TestAttributes::Count, OnlyTraced);
 	UE_ONLINE_TRACE_SET_ATTR_SAMPLED(Owned, TestAttributes::Flag, bOnlyTraced);
-	UE_ONLINE_TRACE_ADD_EVENT(Owned, "CompiledOut.Event", TestAttributes::Count, Counter.Pass(OnlyTraced));
+	UE_ONLINE_TRACE_ADD_EVENT(Owned, "CompiledOut.Event", TestAttributes::Count, Counter.Pass(OnlyEventValue));
+	UE_ONLINE_TRACE_SET_OK(*OnlyMarkedOk);
 	UE_ONLINE_TRACE_SET_ERROR(Owned, OnlyTracedCode);
 	UE_ONLINE_TRACE_ACTIVATE(OnlyActivated);
 	const bool bRecording = UE_ONLINE_TRACE_IS_RECORDING(*OnlyQueried);

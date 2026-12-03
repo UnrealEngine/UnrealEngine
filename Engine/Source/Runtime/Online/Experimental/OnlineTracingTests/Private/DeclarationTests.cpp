@@ -20,6 +20,7 @@
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "TestMacros/Assertions.h"
+#include "Tests/CheckScope.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/NameTypes.h"
 
@@ -34,6 +35,9 @@ static_assert(UE_ONLINE_TRACING_ENABLED == 1, "The test target builds with traci
 static_assert(FTraceScope("Constant.Scope").GetName().Len() == 14);
 static_assert(FSpanName("Constant.Span").GetLiteral().Len() == 13);
 
+// A span or event name may hold any printable character, a space included; only scope names are stricter.
+static_assert(FSpanName("Has space").GetLiteral().Len() == 9);
+
 // Span and event names leave the process, so they are string literals only: an FName's text keeps the casing of
 // whichever code made it first, so two processes could name one span differently.
 static_assert(!std::is_constructible_v<FSpanName, FName>);
@@ -46,6 +50,44 @@ static_assert(!Private::IsTraceScopeName("Has space", 9));
 static_assert(!Private::IsTraceScopeName("Has/slash", 9));
 static_assert(!Private::IsTraceScopeName("Has[bracket]", 12));
 static_assert(!Private::IsTraceScopeName("", 0));
+
+namespace
+{
+	/** A name that can be a template argument, so a concept can ask whether a declaration using it compiles. */
+	template <int32 NameSize>
+	struct TTestName
+	{
+		consteval TTestName(const ANSICHAR (&InText)[NameSize])
+		{
+			for (int32 Index = 0; Index < NameSize; ++Index)
+			{
+				Text[Index] = InText[Index];
+			}
+		}
+
+		ANSICHAR Text[NameSize] = {};
+	};
+
+	template <int32 Value>
+	struct TConstantTag;
+
+	// Each holds only when the constructor's compile-time check accepts its arguments, as the constructor calls it.
+	template <TTestName Name>
+	concept CNamesAScope = requires { typename TConstantTag<FTraceScope(Name.Text).GetName().Len()>; };
+	template <TTestName Name>
+	concept CNamesASpan = requires { typename TConstantTag<FSpanName(Name.Text).GetLiteral().Len()>; };
+	template <TTestName Name>
+	concept CNamesAKey = requires { typename TConstantTag<TAttributeKey<EAttributeType::Int64>(Name.Text, EAttributeSensitivity::None).GetName().Len()>; };
+	template <EAttributeSensitivity Sensitivity>
+	concept CClassifiesAKey = requires { typename TConstantTag<TAttributeKey<EAttributeType::Int64>("test.classified", Sensitivity).GetName().Len()>; };
+}
+
+// A scope, span or key with a bad name, or a key left Unclassified, does not compile.
+static_assert(CNamesAScope<"Online.Scope_1-a"> && !CNamesAScope<"Has space"> && !CNamesAScope<"">);
+static_assert(CNamesASpan<"Profile.ApplyDelta"> && !CNamesASpan<"Has\ttab"> && !CNamesASpan<"Has\x7f"> && !CNamesASpan<"">);
+static_assert(CNamesAKey<"test.key"> && !CNamesAKey<"has\nnewline"> && !CNamesAKey<"">);
+static_assert(CClassifiesAKey<EAttributeSensitivity::None> && CClassifiesAKey<EAttributeSensitivity::Pii> && CClassifiesAKey<EAttributeSensitivity::Sensitive>);
+static_assert(!CClassifiesAKey<EAttributeSensitivity::Unclassified>);
 
 // Keys keep their declared type and class in constant expressions.
 static_assert(TestAttributes::Count.GetType() == EAttributeType::Int64);
@@ -237,6 +279,9 @@ TEST_CASE("Trace names - the literal check still fails when called directly with
 	Runtime[2] = '\n';
 	REQUIRE_CHECK(Private::CheckTraceLiteral(Runtime, 10));
 	REQUIRE_CHECK(Private::CheckTraceScopeName("Has space", 9));
+	// DEL follows '~', the last printable character.
+	REQUIRE_CHECK(Private::CheckTraceLiteral("\x7f", 1));
+	Private::CheckTraceLiteral("~", 1);
 	Private::CheckTraceLiteral("Fine", 4);
 	Private::CheckTraceScopeName("Fine.Scope", 10);
 }
@@ -454,6 +499,44 @@ TEST_CASE("FAttributeValue - text of any width is a String, never a Bool", "[Onl
 	CHECK(FAttributeValue(true).GetBool());
 }
 
+TEST_CASE("FAttributeValue - a getter of another type than the value's is a checked error", "[OnlineTracing][AttributeKey]")
+{
+	REQUIRE_CHECK(FAttributeValue(int64(1)).GetBool());
+	REQUIRE_CHECK(FAttributeValue(0.5).GetInt64());
+	REQUIRE_CHECK(FAttributeValue(int64(1)).GetDouble());
+	CHECK(FAttributeValue(int64(1)).GetInt64() == 1);
+	CHECK(FAttributeValue(0.5).GetDouble() == 0.5);
+}
+
+namespace
+{
+	/** Returns what Get returns. Where checks are on, Get must fail exactly one, which is caught so Get goes on. */
+	template <typename GetterType>
+	auto GetPastFailedCheck(GetterType&& Get)
+	{
+#if DO_CHECK
+		FCheckScope FailedCheck;
+		auto Value = Get();
+		CHECK(FailedCheck.GetCount() == 1);
+		return Value;
+#else
+		return Get();
+#endif
+	}
+}
+
+TEST_CASE("FAttributeValue - a getter of another type than the value's returns that type's default", "[OnlineTracing][AttributeKey]")
+{
+	// Each value sets every byte the wrong member covers, to other than its default: each byte read as the bool is 1,
+	// and the Int64 read as a double holds the bits of 0.5. The views are measured only, never read through.
+	CHECK_FALSE(GetPastFailedCheck([] { return FAttributeValue(int64(0x0101010101010101)).GetBool(); }));
+	CHECK(GetPastFailedCheck([] { return FAttributeValue(0.5).GetInt64(); }) == 0);
+	CHECK(GetPastFailedCheck([] { return FAttributeValue(UTF8TEXTVIEW("text")).GetInt64(); }) == 0);
+	CHECK(GetPastFailedCheck([] { return FAttributeValue(int64(0x3FE0000000000000)).GetDouble(); }) == 0.0);
+	CHECK(GetPastFailedCheck([] { return FAttributeValue(TEXTVIEW("text")).GetUtf8String(); }).IsEmpty());
+	CHECK(GetPastFailedCheck([] { return FAttributeValue(UTF8TEXTVIEW("text")).GetTcharString(); }).IsEmpty());
+}
+
 TEST_CASE("FAttributeValue - Visit passes the value as its own type", "[OnlineTracing][AttributeKey]")
 {
 	struct FDescribe
@@ -499,6 +582,22 @@ TEST_CASE("FSpanAttribute - narrow text must be ASCII; UTF-8 and TCHAR text may 
 	const ANSICHAR* const NotAscii = "caf\xC3\xA9";
 	ResetEnsureState();
 	CHECK_ENSURE(Inspector.Write(TestAttributes::Label, NotAscii, [](const FSpanAttribute& Attribute) {}));
+#if DO_ENSURE
+	// The bound is exact: 0x80 is the first byte outside ASCII, and 0x7f the last inside it. Counting the ensure
+	// needs ensures as well as checks, and a build may turn on one without the other.
+	ResetEnsureState();
+	{
+		FEnsureScope FirstOutside;
+		Inspector.Write(TestAttributes::Label, "\x80", [](const FSpanAttribute& Attribute) {});
+		CHECK(FirstOutside.GetCount() == 1);
+	}
+	ResetEnsureState();
+	{
+		FEnsureScope LastInside;
+		Inspector.Write(TestAttributes::Label, "\x7f", [](const FSpanAttribute& Attribute) {});
+		CHECK(LastInside.GetCount() == 0);
+	}
+#endif
 #endif
 
 	ResetEnsureState();

@@ -232,6 +232,19 @@ TEST_CASE("FOwnedSpan - moves transfer the span; move-assign ends the span it he
 		CHECK_FALSE(Incoming.IsValid());
 	}
 
+	SECTION("Move-assign onto itself keeps the span.")
+	{
+		FOwnedSpan Span = StartSpan(OnlineTracingTestScope, "Handle.Self");
+		const FSpanContext Context = Span.GetContext();
+		// Through a reference, as code that moves a span onto itself would.
+		FOwnedSpan& Same = Span;
+		Span = MoveTemp(Same);
+		REQUIRE(Provider.GetNumStarted() == 1);
+		CHECK(Span.IsRecording());
+		CHECK(TestUtils::IsSameContext(Span.GetContext(), Context));
+		CHECK_FALSE(Provider.GetStarted(0).bEnded);
+	}
+
 	SECTION("Move-assign into an empty span ends nothing.")
 	{
 		FOwnedSpan Held;
