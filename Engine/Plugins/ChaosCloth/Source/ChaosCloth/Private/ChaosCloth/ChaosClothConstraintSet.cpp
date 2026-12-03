@@ -294,6 +294,9 @@ void FClothConstraintSet::CreateBackstopConstraints(
 			ConfigProperties,
 			MeshScale,
 			bUseGlobalIndexation);
+		BackstopMeshPositions = BackstopPositions;
+		BackstopMeshNormals = BackstopNormals;
+		bBackstopMeshUseGlobalIndexation = bUseGlobalIndexation;
 
 		++NumConstraintRules;
 	}

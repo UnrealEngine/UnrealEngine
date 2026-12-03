@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common/ChaosDeformableTestHarness.h"
+#include "Common/ChaosDeformableRecordingDebugDraw.h"
 #include "Common/ChaosDeformableSolverTestFixture.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
 #include "Chaos/PBDAnimDriveConstraint.h"
 #include "Chaos/PBDAxialSpringConstraints.h"
 #include "Chaos/PBDCollisionSpringConstraints.h"
@@ -10,6 +12,7 @@
 #include "Chaos/PBDSpringConstraints.h"
 #include "Chaos/VelocityField.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableClothConstraints.h"
+#include "ChaosUnifiedDeformableSolver/ChaosDeformableDebugDraw.h"
 #include "ChaosUnifiedDeformableSolver/ChaosDeformableSimulationCloth.h"
 #include "ChaosUnifiedDeformableSolver/DeformableEvolution.h"
 #include "Math/Transform.h"
@@ -928,6 +931,120 @@ TEST_CASE("DeformableSimulationClothFeatures", "[ChaosDeformable][Cloth][Constra
 		CHECK(Result.bHasConstraint);
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+namespace ChaosDeformableTests::Private
+{
+	constexpr float ClothBackstopDrawTolerance = 1.e-2f;
+	// Below the animation mesh: a raised backstop would project the particles up and launch them off it
+	constexpr float ClothBackstopAccessoryOffsetZ = -20.f;
+}
+
+// Test: Backstop debug draw against the backstop constraint, with the backstop on the animation mesh or on an accessory mesh (BackstopMeshName)
+// Setup: 4x5 grid, backstop only, accessory mesh 20 cm below the animation mesh; gravity pushes every particle into the backstop of the used mesh
+// Verify: Particles rest at the backstop limit of the mesh the constraint uses and lie on a drawn backstop sphere; BackstopDistances segments start on that mesh, not on the other one
+TEST_CASE("DeformableSimulationClothBackstopDebugDraw", "[ChaosDeformable][Cloth][Constraints][DebugDraw][unit]")
+{
+	using namespace ChaosDeformableTests;
+	using namespace ChaosDeformableTests::Private;
+	using Chaos::Softs::FPBDSphericalBackstopConstraint;
+	using Chaos::Softs::FSolverVec3;
+
+	const bool bBackstopOnAccessoryMesh = GENERATE(false, true);
+	INFO("Backstop on accessory mesh = " << bBackstopOnAccessoryMesh);
+
+	const FName AccessoryMeshName("BackstopMesh");
+	FFakeMeshLOD LOD = MakeGridLOD(ClothFeatureNumX, ClothFeatureNumY, ClothTestSpacing);
+	TArray<FVector3f> AccessoryPositions;
+	for (const FVector3f& Position : LOD.Positions)
+	{
+		AccessoryPositions.Add(Position + FVector3f(0.f, 0.f, ClothBackstopAccessoryOffsetZ));
+	}
+	LOD.AddAccessoryMesh(AccessoryMeshName, MoveTemp(AccessoryPositions), TArray<FVector3f>(LOD.Normals));
+	TArray<float> RadiusWeights;
+	RadiusWeights.Init(1.f, LOD.Positions.Num());
+	LOD.AddWeightMap(FName("BackstopRadius"), MoveTemp(RadiusWeights));
+
+	// SimulationBackstopConfigNode defaults: Low 0, High 100 cm, maps named after the properties; radius map painted full, distance map unpainted (Low applies)
+	const TSharedPtr<FManagedArrayCollection> Collection = MakeClothPropertyCollection();
+	SetWeightedProperty(Collection, FPBDSphericalBackstopConstraint::BackstopDistanceName, FVector2f(0.f, 100.f), TEXT("BackstopDistance"));
+	SetWeightedProperty(Collection, FPBDSphericalBackstopConstraint::BackstopRadiusName, FVector2f(0.f, 100.f), TEXT("BackstopRadius"));
+	Chaos::Softs::FCollectionPropertyMutableFacade(Collection).AddStringValue(FPBDSphericalBackstopConstraint::BackstopMeshNameName,
+		bBackstopOnAccessoryMesh ? AccessoryMeshName.ToString() : FString());
+
+	FDeformableSolverTestScene Scene({ MakeSolverPropertyCollection(ClothFeatureNumIterations, /*NumSubsteps =*/ 1) });
+	Chaos::FDeformableSimulationCloth* const Cloth = Scene.AddCloth(MoveTemp(LOD), Collection);
+	const Chaos::FDeformableClothConstraints* const Constraints =
+		Scene.GetSolver().GetSoftBodyTypedDeformableConstraints<Chaos::FDeformableClothConstraints>(GetCurrentParticleRangeId(*Cloth));
+	REQUIRE(Constraints);
+	const TSharedPtr<FPBDSphericalBackstopConstraint>& Backstop = Constraints->GetBackstopConstraints();
+	REQUIRE(Backstop.IsValid());
+	Scene.Simulate(ClothFeatureNumFrames);
+
+	const TConstArrayView<FSolverVec3> Positions = Cloth->GetParticlePositions();
+	const TConstArrayView<float> InvMasses = Cloth->GetParticleInvMasses();
+	const TConstArrayView<FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions();
+	const TConstArrayView<FSolverVec3> AccessoryMeshPositions = Cloth->GetAccessoryMeshPositions(AccessoryMeshName);
+	const TConstArrayView<FSolverVec3> AccessoryMeshNormals = Cloth->GetAccessoryMeshNormals(AccessoryMeshName);
+	REQUIRE(AccessoryMeshPositions.Num() == Positions.Num());
+	REQUIRE(AccessoryMeshNormals.Num() == Positions.Num());
+	const TConstArrayView<FSolverVec3> UsedMeshPositions = bBackstopOnAccessoryMesh ? AccessoryMeshPositions : AnimationPositions;
+	const TConstArrayView<FSolverVec3> UsedMeshNormals = bBackstopOnAccessoryMesh ? AccessoryMeshNormals : Cloth->GetAnimationNormals();
+	const TConstArrayView<FSolverVec3> OtherMeshPositions = bBackstopOnAccessoryMesh ? AnimationPositions : AccessoryMeshPositions;
+
+	FUnifiedDeformableDebugDrawParams WorldParams;
+	WorldParams.LocalSpaceScale = (float)Scene.GetSolver().GetLocalSpaceScale();
+	WorldParams.LocalSpaceLocation = FVector(Scene.GetSolver().GetLocalSpaceLocation());
+	const auto ToWorld = [&WorldParams](const FSolverVec3& Position) { return DeformableDebugDraw::GetWorldPosition(WorldParams, Position); };
+
+	const FRecordingDebugDraw BackstopsDraw = RecordDebugDraw(Scene, EDeformableDebugDraw::Backstops);
+	const FRecordingDebugDraw DistancesDraw = RecordDebugDraw(Scene, EDeformableDebugDraw::BackstopDistances);
+	const TArray<FRecordingDebugDraw::FSphere> Spheres = BackstopsDraw.GetSpheres();
+	REQUIRE_FALSE(Spheres.IsEmpty());
+
+	int32 NumDynamicParticles = 0;
+	for (int32 Index = 0; Index < Positions.Num(); ++Index)
+	{
+		if (InvMasses[Index] == 0.f)
+		{
+			continue;
+		}
+		++NumDynamicParticles;
+		INFO("Particle " << Index);
+
+		// A draw against the wrong mesh could still pass if both meshes coincide
+		REQUIRE((AnimationPositions[Index] - AccessoryMeshPositions[Index]).Size() > 100.f * ClothBackstopDrawTolerance);
+
+		const float BackstopDistance = Backstop->GetBackstopDistance(Index) * Backstop->GetScale();
+		const float OffsetAlongNormal = FSolverVec3::DotProduct(Positions[Index] - UsedMeshPositions[Index], UsedMeshNormals[Index]);
+		INFO("Offset along the backstop mesh normal = " << OffsetAlongNormal << ", backstop distance = " << BackstopDistance);
+		CHECK_THAT(OffsetAlongNormal, Catch::Matchers::WithinAbs(-BackstopDistance, ClothBackstopDrawTolerance));
+
+		const FVector Position = ToWorld(Positions[Index]);
+		double MinSurfaceDistance = TNumericLimits<double>::Max();
+		for (const FRecordingDebugDraw::FSphere& Sphere : Spheres)
+		{
+			MinSurfaceDistance = FMath::Min(MinSurfaceDistance, FMath::Abs((Position - Sphere.Center).Size() - Sphere.Radius));
+		}
+		INFO("Distance to the closest drawn backstop sphere surface = " << MinSurfaceDistance);
+		CHECK(MinSurfaceDistance < ClothBackstopDrawTolerance);
+
+		const FVector UsedMeshPosition = ToWorld(UsedMeshPositions[Index]);
+		const FVector OtherMeshPosition = ToWorld(OtherMeshPositions[Index]);
+		bool bStartsOnUsedMesh = false;
+		bool bStartsOnOtherMesh = false;
+		for (const FRecordingDebugDraw::FLine& Line : DistancesDraw.GetLines())
+		{
+			bStartsOnUsedMesh |= (Line.Start - UsedMeshPosition).Size() < ClothBackstopDrawTolerance;
+			bStartsOnOtherMesh |= (Line.Start - OtherMeshPosition).Size() < ClothBackstopDrawTolerance;
+		}
+		CHECK(bStartsOnUsedMesh);
+		CHECK_FALSE(bStartsOnOtherMesh);
+	}
+	CHECK(NumDynamicParticles == Positions.Num());
+	CHECK(DistancesDraw.GetLines().Num() == NumDynamicParticles);
+}
+#endif // CHAOS_DEBUG_DRAW
 
 // Test: FDeformableSimulationCloth morph targets
 // Setup: Kinematic 3x3 grid with a morph target raising the center vertex by 2 cm, selected through ActiveMorphTarget

@@ -1187,6 +1187,10 @@ void FDeformableClothConstraints::Update(
 void FDeformableClothConstraints::DebugDraw(EDeformableDebugDraw DebugDrawType, const Softs::FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FUnifiedDeformableDebugDrawParams& Params) const
 {
 	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	const auto GetBackstopMeshView = [this, &Particles](const TArray<Softs::FSolverVec3>& MeshArray)
+	{
+		return bBackstopMeshUseGlobalIndexation ? Particles.GetConstArrayView(MeshArray) : TConstArrayView<Softs::FSolverVec3>(MeshArray);
+	};
 	switch (DebugDrawType)
 	{
 	case EDeformableDebugDraw::EdgeConstraints:
@@ -1239,19 +1243,19 @@ void FDeformableClothConstraints::DebugDraw(EDeformableDebugDraw DebugDrawType, 
 		break;
 
 	case EDeformableDebugDraw::Backstops:
-		if (BackstopConstraints && AnimationPositions && AnimationNormals)
+		if (BackstopConstraints && BackstopMeshPositions && BackstopMeshNormals)
 		{
 			BackstopConstraints->DebugDrawBackstops(
-				Particles.GetConstArrayView(*AnimationPositions), Particles.GetConstArrayView(*AnimationNormals), Particles.XArray(),
+				GetBackstopMeshView(*BackstopMeshPositions), GetBackstopMeshView(*BackstopMeshNormals), Particles.XArray(),
 				Handle, Params, Particles.GetInvM());
 		}
 		break;
 
 	case EDeformableDebugDraw::BackstopDistances:
-		if (BackstopConstraints && AnimationPositions && AnimationNormals)
+		if (BackstopConstraints && BackstopMeshPositions && BackstopMeshNormals)
 		{
 			BackstopConstraints->DebugDrawDistances(
-				Particles.GetConstArrayView(*AnimationPositions), Particles.GetConstArrayView(*AnimationNormals),
+				GetBackstopMeshView(*BackstopMeshPositions), GetBackstopMeshView(*BackstopMeshNormals),
 				Handle, Params, Particles.GetInvM());
 		}
 		break;

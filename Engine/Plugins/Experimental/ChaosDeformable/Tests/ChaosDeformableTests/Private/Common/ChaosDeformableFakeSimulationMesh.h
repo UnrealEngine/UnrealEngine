@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ChaosCloth/ChaosClothingSimulationAccessoryMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ClothVertBoneData.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Math/Transform.h"
 #include "SkeletalMeshTypes.h"
 #include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
 
 namespace ChaosDeformableTests
 {
@@ -36,6 +39,11 @@ namespace ChaosDeformableTests
 		TArray<FMeshToMeshVertData> TransitionUpSkinData;
 		TArray<FMeshToMeshVertData> TransitionDownSkinData;
 
+		// Accessory meshes share this LOD's topology and skinning, one position and normal array per name
+		TArray<FName> AccessoryMeshNames;
+		TArray<TArray<FVector3f>> AccessoryMeshPositions;
+		TArray<TArray<FVector3f>> AccessoryMeshNormals;
+
 		int32 AddWeightMap(const FName& Name, TArray<float>&& Values)
 		{
 			WeightMapNames.Add(Name);
@@ -49,6 +57,39 @@ namespace ChaosDeformableTests
 			MorphTargetPositionDeltas.Add(MoveTemp(PositionDeltas));
 			return MorphTargetNames.Add(Name);
 		}
+
+		int32 AddAccessoryMesh(FName Name, TArray<FVector3f>&& InPositions, TArray<FVector3f>&& InNormals)
+		{
+			check(InPositions.Num() == Positions.Num() && InNormals.Num() == Positions.Num());
+			AccessoryMeshPositions.Add(MoveTemp(InPositions));
+			AccessoryMeshNormals.Add(MoveTemp(InNormals));
+			return AccessoryMeshNames.Add(Name);
+		}
+	};
+
+	/** Accessory mesh over one FFakeMeshLOD accessory entry, skinned with the owning mesh's bones like the LOD itself. */
+	class FFakeAccessoryMesh final : public Chaos::FClothingSimulationAccessoryMesh
+	{
+	public:
+		FFakeAccessoryMesh(const Chaos::FClothingSimulationMesh& InMesh, FName InName, TConstArrayView<FVector3f> InPositions, TConstArrayView<FVector3f> InNormals, TConstArrayView<FClothVertBoneData> InBoneData)
+			: FClothingSimulationAccessoryMesh(InMesh, InName)
+			, Positions(InPositions)
+			, Normals(InNormals)
+			, BoneData(InBoneData)
+		{
+		}
+
+		virtual int32 GetNumPoints() const override { return Positions.Num(); }
+		virtual int32 GetNumPatternPoints() const override { return 0; }
+		virtual TConstArrayView<FVector3f> GetPositions() const override { return Positions; }
+		virtual TConstArrayView<FVector2f> GetPatternPositions() const override { return TConstArrayView<FVector2f>(); }
+		virtual TConstArrayView<FVector3f> GetNormals() const override { return Normals; }
+		virtual TConstArrayView<FClothVertBoneData> GetBoneData() const override { return BoneData; }
+
+	private:
+		TConstArrayView<FVector3f> Positions;
+		TConstArrayView<FVector3f> Normals;
+		TConstArrayView<FClothVertBoneData> BoneData;
 	};
 
 	/**
@@ -128,6 +169,16 @@ namespace ChaosDeformableTests
 					VertBoneData.NumInfluences = 1;
 					VertBoneData.BoneIndices[0] = 0;
 					VertBoneData.BoneWeights[0] = 1.f;
+				}
+			}
+			AccessoryMeshes.SetNum(LODs.Num());
+			for (int32 LODIndexToBind = 0; LODIndexToBind < LODs.Num(); ++LODIndexToBind)
+			{
+				const FFakeMeshLOD& LOD = LODs[LODIndexToBind];
+				for (int32 AccessoryIndex = 0; AccessoryIndex < LOD.AccessoryMeshNames.Num(); ++AccessoryIndex)
+				{
+					AccessoryMeshes[LODIndexToBind].Add(MakeUnique<FFakeAccessoryMesh>(*this, LOD.AccessoryMeshNames[AccessoryIndex],
+						LOD.AccessoryMeshPositions[AccessoryIndex], LOD.AccessoryMeshNormals[AccessoryIndex], BoneData[LODIndexToBind]));
 				}
 			}
 		}
@@ -269,6 +320,17 @@ namespace ChaosDeformableTests
 			return IsValidMorphTarget(InLODIndex, MorphTargetIndex) ? TConstArrayView<int32>(LODs[InLODIndex].MorphTargetIndices[MorphTargetIndex]) : TConstArrayView<int32>();
 		}
 
+		virtual TConstArrayView<FName> GetAllAccessoryMeshNames(int32 InLODIndex) const override
+		{
+			return IsValidLODIndex(InLODIndex) ? TConstArrayView<FName>(LODs[InLODIndex].AccessoryMeshNames) : TConstArrayView<FName>();
+		}
+
+		virtual const Chaos::FClothingSimulationAccessoryMesh* GetAccessoryMesh(int32 InLODIndex, const FName& AccessoryMeshName) const override
+		{
+			const int32 AccessoryIndex = IsValidLODIndex(InLODIndex) ? LODs[InLODIndex].AccessoryMeshNames.Find(AccessoryMeshName) : INDEX_NONE;
+			return AccessoryIndex != INDEX_NONE ? AccessoryMeshes[InLODIndex][AccessoryIndex].Get() : nullptr;
+		}
+
 	private:
 		static TMap<FString, const TSet<int32>*> MakeSetPointerMap(const TMap<FString, TSet<int32>>& Sets)
 		{
@@ -293,5 +355,6 @@ namespace ChaosDeformableTests
 		TArray<FTransform> BoneTransforms;
 		TArray<FMatrix44f> RefToLocalMatrices;
 		TArray<TArray<FClothVertBoneData>> BoneData;
+		TArray<TArray<TUniquePtr<FFakeAccessoryMesh>>> AccessoryMeshes;
 	};
 }

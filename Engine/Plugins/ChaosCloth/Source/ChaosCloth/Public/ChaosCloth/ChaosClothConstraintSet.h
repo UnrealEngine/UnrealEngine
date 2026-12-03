@@ -159,6 +159,11 @@ namespace Chaos
 		TArray<TSharedPtr<Softs::FXPBDFaceConstraints>> ClothFaceSpringConstraints;
 		TArray<TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>> RepulsionConstraints;
 
+		// Mesh the backstop constraint pushes against: the animation mesh (global particle indexation) or a backstop accessory mesh (local indexation)
+		const TArray<Softs::FSolverVec3>* BackstopMeshPositions = nullptr;
+		const TArray<Softs::FSolverVec3>* BackstopMeshNormals = nullptr;
+		bool bBackstopMeshUseGlobalIndexation = true;
+
 		Softs::FSolverVec3 SolverWindVelocity = Softs::FSolverVec3(0.f);  // Set from solver and added to wind from the config
 
 		// Rule counts used by the cloth solver to allocate its evolution rules
