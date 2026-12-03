@@ -144,4 +144,15 @@ protected:
 	FChaosMoverFinalizeTickFunction FinalizeTickFunction;
 
 	class UE::ChaosMover::FAsyncCallback* AsyncCallback = nullptr;
+
+	// Mover time and solver time are two different clocks. The solver's "physics results time", which tells the game thread
+	// how far the physics results have progressed, is purely local: it is this machine's own solver time. Outputs and
+	// events are stamped in mover time (FMoverTimeStep::BaseSimTimeMs), which in a networked game is server time.
+	// This is how far mover time is ahead of the local solver time, as reported by the newest async output taken
+	// (FAsyncCallbackOutput::SimTimeShiftMs). TickFinalize adds it to the physics results time, so backends look up their
+	// outputs and events on the clock they were stamped with.
+	// It is kept from one tick to the next because a game frame can go by without a new output arriving, and that frame
+	// still has to look up its results.
+	// On the server, and in a game that is not networked, the two clocks agree and, give or take rounding, it is zero.
+	double OutputSimTimeShiftMs = 0.0;
 };

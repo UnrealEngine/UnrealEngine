@@ -464,8 +464,13 @@ void UChaosMoverBackend::InitSimulation()
 	// if both of them are.
 	OutputData.bIsValid = true;
 
+	// The initial output is stamped in the same time base as the outputs the simulation steps produce
 	FMoverTimeStep TimeStep;
-	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+	if (const UChaosMoverSubsystem* ChaosMoverSubsystem = UWorld::GetSubsystem<UChaosMoverSubsystem>(GetWorld()))
+	{
+		TimeStep = ChaosMoverSubsystem->GetMoverTimeStep();
+	}
+	else if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
 		TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
 		TimeStep.ServerFrame = Solver->GetCurrentFrame();

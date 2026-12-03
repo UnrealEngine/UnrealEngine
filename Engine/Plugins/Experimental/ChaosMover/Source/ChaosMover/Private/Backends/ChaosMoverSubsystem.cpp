@@ -210,6 +210,8 @@ void UChaosMoverSubsystem::TickFinalize()
 	// but not the ones after that, which will remain in the queue
 	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopOutputData_External())
 	{
+		OutputSimTimeShiftMs = AsyncOutput->SimTimeShiftMs;
+
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
 			if (UChaosMoverBackend* Backend = AsyncOutput->Backends[Idx].Get())
 			{
@@ -234,7 +236,9 @@ void UChaosMoverSubsystem::TickFinalize()
 	{
 		if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 		{
-			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0;
+			// Outputs and events are stamped in mover time, so the results time is moved to that time base, using the shift
+			// of the newest output taken
+			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0 + OutputSimTimeShiftMs;
 		}
 	}
 
@@ -293,7 +297,13 @@ FMoverTimeStep UChaosMoverSubsystem::GetMoverTimeStep() const
 					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
 				}
 
-				TimeStep.ServerFrame += GetNetworkPhysicsTickOffset();
+				const int32 NetworkPhysicsTickOffset = GetNetworkPhysicsTickOffset();
+				TimeStep.ServerFrame += NetworkPhysicsTickOffset;
+				if (Solver->IsUsingFixedDt())
+				{
+					// Mover time is on the server's timeline with a fixed step: the same frame has the same time on every machine
+					TimeStep.BaseSimTimeMs += NetworkPhysicsTickOffset * (Solver->GetAsyncDeltaTime() * 1000.0);
+				}
 			}
 		}
 	}

@@ -10,6 +10,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMoverSubsystem.h"
+#include "ChaosMoverTime.h"
 #include "PBDRigidsSolver.h"
 
 namespace UE::ChaosMover
@@ -29,6 +30,7 @@ namespace UE::ChaosMover
 			AsyncInput->InputData.SetNum(Backends.Num());
 			AsyncInput->PhysicsSolver = static_cast<Chaos::FPhysicsSolver*>(GetSolver());
 			AsyncInput->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
+			AsyncInput->FixedStepMs = (GetSolver() && GetSolver()->IsUsingFixedDt()) ? GetSolver()->GetAsyncDeltaTime() * 1000.0 : 0.0;
 			for (int Idx = 0; Idx < Backends.Num(); ++Idx)
 			{
 				TWeakObjectPtr<UChaosMoverBackend>& Backend = Backends[Idx];
@@ -88,7 +90,8 @@ namespace UE::ChaosMover
 		GetCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
-		
+		AsyncOutput.SimTimeShiftMs = TimeStep.BaseSimTimeMs - GetSimTime_Internal() * 1000.0;
+
 		const int32 NumInputs = AsyncInput->InputData.Num();
 		AsyncOutput.OutputData.SetNum(NumInputs);
 		AsyncOutput.TimeStep.SetNum(NumInputs);
@@ -198,6 +201,7 @@ namespace UE::ChaosMover
 			OutMoverTimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
 			OutMoverTimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
 			OutMoverTimeStep.bIsFirstResimFrame = OutMoverTimeStep.bIsResimulating && (AsyncInput->PhysicsSolver->GetCurrentFrame() == AsyncInput->PhysicsSolver->GetRewindData()->GetResimFrame());
+			OutMoverTimeStep.BaseSimTimeMs = GetStepBaseSimTimeMs(GetSimTime_Internal() * 1000.0, GetDeltaTime_Internal() * 1000.0, OutMoverTimeStep.ServerFrame, AsyncInput->FixedStepMs);
 		}
 	}
 
