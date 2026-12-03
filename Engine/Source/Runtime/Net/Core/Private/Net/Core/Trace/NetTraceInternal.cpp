@@ -4,6 +4,8 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Fork.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/Reporters/NetTraceReporter.h"
@@ -105,6 +107,7 @@ static std::atomic<UE::Net::FNetDebugNameId> NextNameId(1);
 static std::atomic<uint64> NextNetTraceCommitId(1);
 static FDelegateHandle OnTraceConnectedHandle;
 static FDelegateHandle OnTraceStoppedHandle;
+static FDelegateHandle OnPostForkHandle;
 static FTransactionallySafeCriticalSection NewObjectsCS;
 
 // Container for GameInstances map which ensures each is set up with an Id, allowing
@@ -243,6 +246,24 @@ void FNetTrace::SetTraceVerbosity(uint32 Verbosity)
 			});
 		});
 		OnTraceStoppedHandle = FTraceAuxiliary::OnTraceStopped.AddStatic(&FNetTrace::OnTraceStopped);
+
+		// A forked child re-initializes trace after the fork, which resets the enabled channels to the -trace list.
+		// Turn NetChannel and FrameChannel back on in the child, deferred to the next tick since this delegate runs before that reset.
+		OnPostForkHandle = FCoreDelegates::OnPostFork.AddLambda([](EForkProcessRole Role)
+		{
+			if (Role == EForkProcessRole::Child)
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("FNetTrace::OnPostFork"), 0.0f, [](float)
+				{
+					if (FNetTrace::GetTraceVerbosity())
+					{
+						UE::Trace::ToggleChannel(TEXT("NetChannel"), true);
+						UE::Trace::ToggleChannel(TEXT("FrameChannel"), true);
+					}
+					return false;
+				});
+			}
+		});
 	}
 	else if (GetTraceVerbosity() && !NewVerbosity)
 	{
@@ -254,6 +275,7 @@ void FNetTrace::SetTraceVerbosity(uint32 Verbosity)
 		}
 		FTraceAuxiliary::OnConnection.Remove(OnTraceConnectedHandle);
 		FTraceAuxiliary::OnTraceStopped.Remove(OnTraceStoppedHandle);
+		FCoreDelegates::OnPostFork.Remove(OnPostForkHandle);
 	}
 
 	GNetTraceRuntimeVerbosity = NewVerbosity;
