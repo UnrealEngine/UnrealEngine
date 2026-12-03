@@ -221,7 +221,7 @@ class FScreenProbeFilterGatherTracesCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeRadiance)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeExtraAO)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeExtraAO)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeExtraAO)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeHitDistance)
@@ -261,7 +261,7 @@ class FScreenProbeConvertToIrradianceCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeRadianceSHAmbient)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWScreenProbeRadianceSHDirectional)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeIrradianceWithBorder)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeExtraAOWithBorder)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeExtraAOWithBorder)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeExtraAO)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeHitDistance)
@@ -458,7 +458,10 @@ void FilterScreenProbes(
 	FRDGTextureDesc ScreenProbeHitDistanceDesc(FRDGTextureDesc::Create2D(ScreenProbeGatherBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
 	FRDGTextureRef ScreenProbeHitDistance = GraphBuilder.CreateTexture(ScreenProbeHitDistanceDesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeHitDistance"));
 	FRDGTextureRef ScreenProbeTraceMoving = GraphBuilder.CreateTexture(ScreenProbeHitDistanceDesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeTraceMoving"));
-	FRDGTextureRef ScreenProbeExtraAO = GraphBuilder.CreateTexture(ScreenProbeHitDistanceDesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeExtraAO"));
+
+	const bool bUseExtraAO = LumenScreenProbeGather::UseScreenProbeExtraAO();
+	FRDGTextureDesc ScreenProbeExtraAODesc(FRDGTextureDesc::Create2D(ScreenProbeGatherBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
+	FRDGTextureRef ScreenProbeExtraAO = bUseExtraAO ? GraphBuilder.CreateTexture(ScreenProbeExtraAODesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeExtraAO")) : nullptr;
 
 	{
 		const uint32 CompositeScatterThreadGroupSize = FScreenProbeCompositeTracesWithScatterCS::GetThreadGroupSize(FMath::Max(ScreenProbeParameters.ScreenProbeGatherOctahedronResolution, ScreenProbeParameters.ScreenProbeTracingOctahedronResolution));
@@ -476,7 +479,7 @@ void FilterScreenProbes(
 		FScreenProbeCompositeTracesWithScatterCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set< FScreenProbeCompositeTracesWithScatterCS::FThreadGroupSize >(CompositeScatterThreadGroupSize);
 		PermutationVector.Set< FScreenProbeCompositeTracesWithScatterCS::FStructuredImportanceSampling >(LumenScreenProbeGather::UseImportanceSampling(View));
-		PermutationVector.Set< FScreenProbeCompositeTracesWithScatterCS::FScreenProbeExtraAO >(LumenScreenProbeGather::UseScreenProbeExtraAO());
+		PermutationVector.Set< FScreenProbeCompositeTracesWithScatterCS::FScreenProbeExtraAO >(bUseExtraAO);
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeCompositeTracesWithScatterCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -585,11 +588,11 @@ void FilterScreenProbes(
 		for (int32 PassIndex = 0; PassIndex < GLumenScreenProbeSpatialFilterNumPasses; PassIndex++)
 		{
 			FRDGTextureRef FilteredScreenProbeRadiance = GraphBuilder.CreateTexture(ScreenProbeRadianceDesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeFilteredRadiance"));
-			FRDGTextureRef FilteredScreenProbeAO = GraphBuilder.CreateTexture(ScreenProbeRadianceDesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeFilteredAO"));
+			FRDGTextureRef FilteredScreenProbeAO = bUseExtraAO ? GraphBuilder.CreateTexture(ScreenProbeExtraAODesc, TEXT("Lumen.ScreenProbeGather.ScreenProbeFilteredAO")) : nullptr;
 
 			FScreenProbeFilterGatherTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeFilterGatherTracesCS::FParameters>();
 			PassParameters->RWScreenProbeRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FilteredScreenProbeRadiance));
-			PassParameters->RWScreenProbeExtraAO = ScreenProbeExtraAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FilteredScreenProbeAO)) : nullptr;
+			PassParameters->RWScreenProbeExtraAO = FilteredScreenProbeAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FilteredScreenProbeAO)) : nullptr;
 			PassParameters->ScreenProbeRadiance = ScreenProbeRadiance;
 			PassParameters->ScreenProbeExtraAO = ScreenProbeExtraAO;
 			PassParameters->ScreenProbeHitDistance = ScreenProbeHitDistance;
@@ -602,7 +605,7 @@ void FilterScreenProbes(
 			PassParameters->SpatialFilterPassIndex = PassIndex;
 
 			FScreenProbeFilterGatherTracesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO>(LumenScreenProbeGather::UseScreenProbeExtraAO());
+			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeExtraAO>(bUseExtraAO);
 			PermutationVector.Set<FScreenProbeFilterGatherTracesCS::FScreenProbeDisocclusion>(LumenScreenProbeGather::UseDisocclusionSpatialFilter());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeFilterGatherTracesCS>(PermutationVector);
 
@@ -655,7 +658,7 @@ void FilterScreenProbes(
 
 	FRDGTextureRef ScreenProbeExtraAOWithBorder = nullptr;
 
-	if (LumenScreenProbeGather::UseScreenProbeExtraAO())
+	if (bUseExtraAO)
 	{
 		const FIntPoint ScreenProbeExtraAOWithBorderBufferSize(ScreenProbeParameters.ScreenProbeAtlasBufferSize.X * LumenScreenProbeGather::IrradianceProbeWithBorderRes, ScreenProbeParameters.ScreenProbeAtlasBufferSize.Y * LumenScreenProbeGather::IrradianceProbeWithBorderRes);
 		FRDGTextureDesc ScreenProbeExtraAOWithBorderDesc(FRDGTextureDesc::Create2D(ScreenProbeExtraAOWithBorderBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
