@@ -190,4 +190,39 @@ bool FDiffWriterArchiveTestsBasic::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDiffWriterArchiveTestsCallstackKeyHash, "System.Core.Cooker.DiffWriterArchive.CallstackKeyHash",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDiffWriterArchiveTestsCallstackKeyHash::RunTest(const FString& Parameters)
+{
+	using namespace UE::DiffWriter;
+
+	alignas(FCallstackKey) uint8 ZeroFilledStorage[sizeof(FCallstackKey)];
+	alignas(FCallstackKey) uint8 OneFilledStorage[sizeof(FCallstackKey)];
+	FMemory::Memset(ZeroFilledStorage, 0x00, sizeof(ZeroFilledStorage));
+	FMemory::Memset(OneFilledStorage, 0xFF, sizeof(OneFilledStorage));
+
+	FCallstackKey* ZeroFilledKey = new (ZeroFilledStorage) FCallstackKey;
+	FCallstackKey* OneFilledKey = new (OneFilledStorage) FCallstackKey;
+	for (FCallstackKey* Key : { ZeroFilledKey, OneFilledKey })
+	{
+		Key->SerializedObject = reinterpret_cast<UObject*>(static_cast<UPTRINT>(0x1000));
+		Key->SerializedProperty = reinterpret_cast<FProperty*>(static_cast<UPTRINT>(0x2000));
+		Key->CppCallstackHash = 0x12345678;
+	}
+
+	TestTrueExpr(*ZeroFilledKey == *OneFilledKey);
+	TestTrueExpr(GetTypeHash(*ZeroFilledKey) == GetTypeHash(*OneFilledKey));
+
+	FCallstackKey DifferentObjectKey = *ZeroFilledKey;
+	DifferentObjectKey.SerializedObject = nullptr;
+	TestTrueExpr(!(DifferentObjectKey == *ZeroFilledKey));
+
+	FCallstackKey DifferentCallstackKey = *ZeroFilledKey;
+	DifferentCallstackKey.CppCallstackHash = 0x87654321;
+	TestTrueExpr(!(DifferentCallstackKey == *ZeroFilledKey));
+
+	return true;
+}
+
 #endif // WITH_AUTOMATION_TESTS

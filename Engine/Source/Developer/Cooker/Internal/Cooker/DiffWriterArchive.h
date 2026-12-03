@@ -17,6 +17,7 @@
 #include "Templates/RefCounting.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
+#include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -117,16 +118,7 @@ struct FCallstackKey
 	}
 	friend uint32 GetTypeHash(const FCallstackKey& Key)
 	{
-		constexpr uint32 Prime = 101;
-		const uint32* WordPtr = reinterpret_cast<const uint32*>(&Key);
-		const uint32* WordPtrEnd = WordPtr + sizeof(Key) / sizeof(uint32);
-		uint32 Hash = 0;
-		while (WordPtr < WordPtrEnd)
-		{
-			Hash = Hash * Prime + *WordPtr;
-			++WordPtr;
-		}
-		return Hash;
+		return HashCombineFastTypes(Key.SerializedObject, Key.SerializedProperty, Key.CppCallstackHash);
 	}
 };
 
