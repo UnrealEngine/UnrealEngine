@@ -9,6 +9,7 @@
 
 class UNiagaraEditApiCodeModules;
 class UNiagaraEditApiCompilation;
+class UNiagaraEditApiEmitters;
 class UNiagaraEditApiEventHandlers;
 class UNiagaraEditApiLightweight;
 class UNiagaraEditApiLiterals;
@@ -37,6 +38,9 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiCompilation> Compilation;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiEmitters> Emitters;
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiEventHandlers> EventHandlers;

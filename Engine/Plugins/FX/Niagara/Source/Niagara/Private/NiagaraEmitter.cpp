@@ -1339,6 +1339,7 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 		if (EmitterInterpolationMode != ScriptInterpolationMode || EmitterData->SpawnScriptProps.Script->GetUsage() != ExpectedSpawnUsage)
 		{
 			//Recompile spawn script if we've altered the interpolated spawn property.
+			EmitterData->SpawnScriptProps.Script->Modify();
 			EmitterData->SpawnScriptProps.Script->SetUsage(ExpectedSpawnUsage);
 			UE_LOGF(LogNiagara, Log, "Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d", (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
 			if (EmitterData->GraphSource != nullptr)
@@ -1394,7 +1395,20 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 
 		bNeedsRecompile = true;
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SourceEmitterID))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, Platforms))
+	{
+		// Whole-value replacements bypass the platform details customization and can copy a cached IsActive result.
+		EmitterData->Platforms.OnChanged();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, ScalabilityOverrides))
+	{
+		for (FNiagaraEmitterScalabilityOverride& Override : EmitterData->ScalabilityOverrides.Overrides)
+		{
+			Override.Platforms.OnChanged();
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FNiagaraEventScriptProperties, SourceEmitterID)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, EmitterDependencies))
 	{
 		bRecomputeExecutionOrder = true;
 	}
