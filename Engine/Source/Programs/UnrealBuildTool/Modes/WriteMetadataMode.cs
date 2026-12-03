@@ -36,6 +36,11 @@ namespace UnrealBuildTool
 		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
 		/// </summary>
 		public Dictionary<FileReference, LoadOrderManifest> FileToLoadOrderManifest { get; init; } = FileToLoadOrderManifest ?? [];
+
+		/// <summary>
+		/// The <see cref="WriteMetadataMode.SourceFileHashVersion"/> of the hashes, so a change to the hashing changes the info, which reruns an action that depends on it
+		/// </summary>
+		public int SourceFileHashVersion { get; init; } = WriteMetadataMode.SourceFileHashVersion;
 	}
 
 	/// <summary>
@@ -139,7 +144,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				Dictionary<string, IoHash> moduleSourceHashes = await ComputeModuleSourceHashesAsync(moduleToFiles, filePath.ChangeExtension(".sourcehashcache"));
+				Dictionary<string, IoHash> moduleSourceHashes = await ComputeModuleSourceHashesAsync(moduleToFiles, filePath.ChangeExtension($".sourcehashcache{SourceFileHashVersion}"));
 				foreach (ModuleManifest manifest in targetInfo.FileToManifest.Values)
 				{
 					foreach (string moduleName in manifest.ModuleNameToFileName.Keys)
@@ -243,12 +248,51 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Version of <see cref="ComputeSourceFileHash"/>. It names the hash cache, since an older UBT reuses any entry whose timestamp and size match.
+		/// </summary>
+		internal const int SourceFileHashVersion = 1;
+
+		/// <summary>
 		/// Content hash of a source file, reused while the file's timestamp and size are unchanged
 		/// </summary>
 		/// <param name="LastWriteTimeTicks">UTC timestamp of the file when it was hashed</param>
 		/// <param name="Length">Size of the file when it was hashed</param>
 		/// <param name="Hash">Hash of the file's contents</param>
 		record SourceHashCacheEntry(long LastWriteTimeTicks, long Length, IoHash Hash);
+
+		/// <summary>
+		/// Hashes a source file's contents with each CRLF read as LF, so the same source synced with Windows or Unix line endings hashes the same.
+		/// A file with a UTF-16 byte order mark is read in UTF-16 code units, which is how it's synced.
+		/// </summary>
+		/// <param name="data">The file's contents</param>
+		/// <returns>The hash</returns>
+		internal static IoHash ComputeSourceFileHash(ReadOnlySpan<byte> data)
+		{
+			ReadOnlySpan<byte> lineEnding = data switch
+			{
+				[0xFF, 0xFE, ..] => "\r\0\n\0"u8,
+				[0xFE, 0xFF, ..] => "\0\r\0\n"u8,
+				_ => "\r\n"u8,
+			};
+			int unitSize = lineEnding.Length / 2;
+
+			using Blake3.Hasher hasher = Blake3.Hasher.New();
+			for (int searchFrom = 0, index; (index = data[searchFrom..].IndexOf(lineEnding)) >= 0;)
+			{
+				index += searchFrom;
+				if (index % unitSize != 0)
+				{
+					// Straddles two code units
+					searchFrom = index + 1;
+					continue;
+				}
+				hasher.Update(data[..index]);
+				data = data[(index + unitSize)..];
+				searchFrom = 0;
+			}
+			hasher.Update(data);
+			return IoHash.FromBlake3(hasher);
+		}
 
 		/// <summary>
 		/// Hashes each module's source files: root-relative paths and contents, so renaming or moving a file changes the hash too
@@ -288,7 +332,7 @@ namespace UnrealBuildTool
 
 				if (!previousCache.TryGetValue(file.FullName, out SourceHashCacheEntry? entry) || entry.LastWriteTimeTicks != fileInfo.LastWriteTimeUtc.Ticks || entry.Length != fileInfo.Length)
 				{
-					entry = new(fileInfo.LastWriteTimeUtc.Ticks, fileInfo.Length, IoHash.Compute(await File.ReadAllBytesAsync(fileInfo.FullName, cancellationToken)));
+					entry = new(fileInfo.LastWriteTimeUtc.Ticks, fileInfo.Length, ComputeSourceFileHash(await File.ReadAllBytesAsync(fileInfo.FullName, cancellationToken)));
 				}
 				cache[file.FullName] = entry;
 			});

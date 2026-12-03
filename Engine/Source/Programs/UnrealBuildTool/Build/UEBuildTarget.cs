@@ -2651,7 +2651,8 @@ namespace UnrealBuildTool
 		/// <param name="writesReceiptHashes">Whether the action writes the hashes to the receipt, which covers every module</param>
 		/// <param name="listFile">For an action that doesn't depend on its info file, a list of the files, written even when it's empty: it changes
 		/// when a file is removed or hashing is turned off, which none of the action's other prerequisites reflect. An action that depends on a
-		/// stamp of its info file gets the same from the files in the info.</param>
+		/// stamp of its info file gets the same from the files in the info. The list starts with the hashing version, like the info, so a change to the
+		/// hashing reruns the action.</param>
 		/// <param name="outPrerequisites">Receives the files, plus the list</param>
 		Dictionary<string, List<FileReference>> GetModuleSourceHashFiles(TargetMakefileBuilder makefileBuilder, Dictionary<FileReference, ModuleManifest> fileToManifest, bool writesReceiptHashes, FileReference? listFile, out List<FileItem> outPrerequisites)
 		{
@@ -2661,6 +2662,10 @@ namespace UnrealBuildTool
 			if (listFile != null)
 			{
 				IEnumerable<string> lines = modules.OrderBy(x => x.Name, StringComparer.Ordinal).SelectMany(x => x.SourceHashFiles.Select(y => $"{x.Name}|{y.FullName}"));
+				if (modules.Count > 0)
+				{
+					lines = lines.Prepend($"Version|{WriteMetadataMode.SourceFileHashVersion}");
+				}
 				outPrerequisites.Add(makefileBuilder.CreateIntermediateTextFile(listFile, lines, false));
 			}
 			return modules.ToDictionary(x => x.Name, x => x.SourceHashFiles.ConvertAll(y => y.Location));
