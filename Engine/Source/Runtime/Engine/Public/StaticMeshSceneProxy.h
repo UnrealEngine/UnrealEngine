@@ -323,11 +323,20 @@ protected:
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
-	/** Whether static ray tracing instances can be cached (ray tracing proxy LOD selection doesn't depend on the view). */
+	/** Whether static ray tracing instances can be cached (ray tracing LOD selection doesn't depend on the view). */
 	bool CanCacheStaticRayTracingInstances() const;
 
-	/** Returns the first ray tracing proxy LOD with a valid, resident and built geometry, or INDEX_NONE. */
-	int32 GetFirstValidStaticRayTracingLODIndex() const;
+	/**
+	 * Returns the most detailed ray tracing proxy LOD that may be used.
+	 * With rendering LODs this is the most detailed streamed-in LOD (or InViewLODIndex if less detailed) biased by r.RayTracing.Geometry.StaticMeshes.RenderingLODBias, otherwise 0.
+	 */
+	int32 GetRayTracingMinLODIndex(int32 InViewLODIndex = INDEX_NONE) const;
+
+	/**
+	 * Returns the first ray tracing proxy LOD from InMinLODIndex that can be used, or INDEX_NONE.
+	 * For dynamic updates the LOD needs its vertex/index buffers, otherwise a valid, resident and built geometry (optionally boosting pending builds on the way).
+	 */
+	int32 GetFirstValidRayTracingLODIndex(int32 InMinLODIndex, bool bForDynamicUpdate, bool bBoostPendingBuilds = false) const;
 
 	/** Appends one mesh batch per (batch, section) of the ray tracing proxy LOD. */
 	void GetRayTracingMaterials(int32 LODIndex, ESceneDepthPriorityGroup DepthPriorityGroup, TArray<FMeshBatch>& OutMaterials) const;

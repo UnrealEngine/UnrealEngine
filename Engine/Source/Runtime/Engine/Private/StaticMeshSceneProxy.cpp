@@ -170,11 +170,26 @@ static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshes(
 static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesCacheInstances(
 	TEXT("r.RayTracing.Geometry.StaticMeshes.CacheInstances"),
 	1,
-	TEXT("Whether to cache ray tracing instances of static meshes whose ray tracing proxy doesn't use the rendering LODs (default = 1).\n")
-	TEXT("Those meshes don't select the ray tracing LOD based on the view so their instances don't need to be gathered every frame."),
+	TEXT("Whether to cache ray tracing instances of static meshes, so they don't need to be gathered every frame.\n")
+	TEXT(" 0: don't cache instances.\n")
+	TEXT(" 1: cache instances of static meshes whose ray tracing proxy doesn't use the rendering LODs, since they don't select the ray tracing LOD based on the view (default).\n")
+	TEXT(" 2: also cache instances of static meshes ray traced with their rendering LODs. They don't select the LOD per view anymore and use the most detailed streamed-in LOD\n")
+	TEXT("    (see r.RayTracing.Geometry.StaticMeshes.RenderingLODBias), like a single LOD ray tracing proxy."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// ray tracing primitive flags are only queried when cached ray tracing state is updated
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesRenderingLODBias(
+	TEXT("r.RayTracing.Geometry.StaticMeshes.RenderingLODBias"),
+	0,
+	TEXT("LOD bias for static meshes ray traced with their rendering LODs (no dedicated ray tracing proxy), relative to the most detailed streamed-in LOD (default = 0).\n")
+	TEXT("Applies to cached instances (r.RayTracing.Geometry.StaticMeshes.CacheInstances=2) and dynamic geometry, not to the per view LOD selection of r.RayTracing.Geometry.StaticMeshes.CacheInstances=1."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		// recreate proxies to invalidate the cached ray tracing instances
 		FGlobalComponentRecreateRenderStateContext Context;
 	}),
 	ECVF_RenderThreadSafe);
@@ -2065,13 +2080,9 @@ ERayTracingPrimitiveFlags FStaticMeshSceneProxy::GetRayTracingPrimitiveFlags()
 		return ResultFlags;
 	}
 
-	if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+	if (CanCacheStaticRayTracingInstances())
 	{
-		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
-	}
-	else if (CanCacheStaticRayTracingInstances())
-	{
-		if (GetFirstValidStaticRayTracingLODIndex() == INDEX_NONE)
+		if (GetFirstValidRayTracingLODIndex(GetRayTracingMinLODIndex(), /*bForDynamicUpdate*/ false) == INDEX_NONE)
 		{
 			// Use Skip rather than Exclude so the primitive drives reference based residency.
 			// Cached state is updated once a LOD becomes valid (see FRayTracingGeometryManager::RequestUpdateCachedRenderState(...)).
@@ -2080,33 +2091,80 @@ ERayTracingPrimitiveFlags FStaticMeshSceneProxy::GetRayTracingPrimitiveFlags()
 
 		ResultFlags |= ERayTracingPrimitiveFlags::CacheInstances;
 	}
+	else if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
+	}
 
 	return ResultFlags;
 }
 
 bool FStaticMeshSceneProxy::CanCacheStaticRayTracingInstances() const
 {
-	// Without rendering LODs, the ray tracing LOD doesn't depend on the view (first valid LOD is used)
-	// and only changes when geometries are built/evicted, which triggers an update of the cached ray tracing state.
-	return CVarRayTracingStaticMeshesCacheInstances.GetValueOnRenderThread() != 0
-		&& RenderData != nullptr
-		&& RenderData->RayTracingProxy != nullptr
-		&& !RenderData->RayTracingProxy->bUsingRenderingLODs;
+	if (RenderData == nullptr || RenderData->RayTracingProxy == nullptr)
+	{
+		return false;
+	}
+
+	// Without rendering LODs (or when they don't select the LOD per view), the ray tracing LOD doesn't depend on the view
+	// and only changes when geometries are built/evicted or streamed, which triggers an update of the cached ray tracing state.
+	const int32 CacheInstances = CVarRayTracingStaticMeshesCacheInstances.GetValueOnRenderThread();
+	return RenderData->RayTracingProxy->bUsingRenderingLODs ? CacheInstances >= 2 : CacheInstances != 0;
 }
 
-int32 FStaticMeshSceneProxy::GetFirstValidStaticRayTracingLODIndex() const
+int32 FStaticMeshSceneProxy::GetRayTracingMinLODIndex(int32 InViewLODIndex) const
+{
+	if (!RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		return 0;
+	}
+
+	const int32 NumLODs = RenderData->RayTracingProxy->LODs.Num();
+
+	// rendering LODs below the current first LOD are streamed out
+	int32 MinLODIndex = RenderData->GetCurrentFirstLODIdx(ClampedMinLOD);
+	if (InViewLODIndex != INDEX_NONE)
+	{
+		MinLODIndex = FMath::Max(MinLODIndex, InViewLODIndex);
+	}
+
+	// TODO: take LOD bias into account when managing BLAS residency
+	const int32 LODBias = CVarRayTracingStaticMeshesRenderingLODBias.GetValueOnAnyThread();
+	return FMath::Clamp(MinLODIndex + LODBias, MinLODIndex, NumLODs - 1);
+}
+
+int32 FStaticMeshSceneProxy::GetFirstValidRayTracingLODIndex(int32 InMinLODIndex, bool bForDynamicUpdate, bool bBoostPendingBuilds) const
 {
 	const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
 
-	for (int32 LODIndex = 0; LODIndex < RayTracingLODs.Num(); ++LODIndex)
+	for (int32 LODIndex = FMath::Max(InMinLODIndex, 0); LODIndex < RayTracingLODs.Num(); ++LODIndex)
 	{
-		const FRayTracingGeometry* RayTracingGeometry = RayTracingLODs[LODIndex].RayTracingGeometry;
+		const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
 
-		if (RayTracingGeometry != nullptr
-			&& RayTracingGeometry->IsValid()
-			&& !RayTracingGeometry->IsEvicted()
-			&& !RayTracingGeometry->GetRequiresBuild()
-			&& !RayTracingGeometry->HasPendingBuildRequest())
+		if (bForDynamicUpdate)
+		{
+			if (RayTracingLOD.bBuffersInlined || RayTracingLOD.AreBuffersStreamedIn())
+			{
+				return LODIndex;
+			}
+
+			continue;
+		}
+
+		FRayTracingGeometry* RayTracingGeometry = RayTracingLOD.RayTracingGeometry;
+		if (RayTracingGeometry == nullptr)
+		{
+			continue;
+		}
+
+		if (RayTracingGeometry->HasPendingBuildRequest())
+		{
+			if (bBoostPendingBuilds)
+			{
+				RayTracingGeometry->BoostBuildPriority();
+			}
+		}
+		else if (RayTracingGeometry->IsValid() && !RayTracingGeometry->IsEvicted() && !RayTracingGeometry->GetRequiresBuild())
 		{
 			return LODIndex;
 		}
@@ -2189,8 +2247,8 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 	if (CanCacheStaticRayTracingInstances())
 	{
 		// Primitives with ERayTracingPrimitiveFlags::CacheInstances only cache a single LOD (see GatherRelevantStaticPrimitives(...))
-		// so output the first valid LOD in slot 0
-		const int32 ValidLODIndex = GetFirstValidStaticRayTracingLODIndex();
+		// so output the cached LOD in slot 0
+		const int32 ValidLODIndex = GetFirstValidRayTracingLODIndex(GetRayTracingMinLODIndex(), /*bForDynamicUpdate*/ false);
 		if (ValidLODIndex == INDEX_NONE)
 		{
 			return;
@@ -2260,7 +2318,29 @@ FRaytracingVFAttributeData FStaticMeshSceneProxy::GetRaytracingVFAttributeData(c
 		return Out;
 	}
 
-	const int32 LODIndex = (View && RenderData->RayTracingProxy->bUsingRenderingLODs) ? FMath::Max(GetLOD(View), (int32)GetCurrentFirstLODIdx_RenderThread()) : 0;
+	int32 LODIndex = 0;
+	if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		if (bDynamicRayTracingGeometry)
+		{
+			// GetDynamicRayTracingInstances() selects the LOD for the gathered views (the most detailed one when there are several), so this only matches it for a single view.
+			// Without a view, LOD 0 is used like before.
+			if (View)
+			{
+				LODIndex = GetRayTracingMinLODIndex(GetLOD(View));
+			}
+		}
+		else if (CanCacheStaticRayTracingInstances())
+		{
+			// must match the LOD of the cached instance
+			LODIndex = FMath::Max(GetFirstValidRayTracingLODIndex(GetRayTracingMinLODIndex(), /*bForDynamicUpdate*/ false), 0);
+		}
+		else if (View)
+		{
+			// per view LOD selection of the ray tracing gather, which ignores r.RayTracing.Geometry.StaticMeshes.RenderingLODBias
+			LODIndex = FMath::Max(GetLOD(View), (int32)GetCurrentFirstLODIdx_RenderThread());
+		}
+	}
 
 	if (!RenderData->RayTracingProxy->LODVertexFactories->IsValidIndex(LODIndex))
 	{
@@ -2318,7 +2398,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	bool bEvaluateWPO = false;
 
-	int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? NumLODs - 1 : 0;
+	int32 ViewLODIndex = INDEX_NONE;
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
@@ -2335,15 +2415,13 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		if (RenderData->RayTracingProxy->bUsingRenderingLODs)
 		{
 			// we use same LOD for all views
-			RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
+			const int32 LODForView = GetLOD(View);
+			ViewLODIndex = ViewLODIndex == INDEX_NONE ? LODForView : FMath::Min(ViewLODIndex, LODForView);
 		}
 	}
 
-	if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-	{
-		// when using rendering LODs also need to limit based on currently loaded LOD
-		RayTracingMinLOD = FMath::Max(RayTracingMinLOD, (int32)GetCurrentFirstLODIdx_RenderThread());
-	}
+	// when using rendering LODs this is also limited by the currently loaded LOD
+	const int32 RayTracingMinLOD = GetRayTracingMinLODIndex(ViewLODIndex);
 
 	int32 LODIndex = RayTracingMinLOD;
 
@@ -2353,23 +2431,12 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		// TODO: Support streaming only buffers when using dynamic geometry
 		Collector.AddReferencedGeometryGroupForDynamicUpdate(RenderData->RayTracingGeometryGroupHandle);
 
-		// select first LOD with valid VB/IB
-		for (; LODIndex < NumLODs; LODIndex++)
-		{
-			const FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
+		LODIndex = GetFirstValidRayTracingLODIndex(RayTracingMinLOD, /*bForDynamicUpdate*/ true);
 
-			if (CurrentRayTracingLOD.bBuffersInlined || CurrentRayTracingLOD.AreBuffersStreamedIn())
-			{
-				break;
-			}
-		}
-
-		if (LODIndex == INDEX_NONE || LODIndex >= NumLODs)
+		if (LODIndex == INDEX_NONE)
 		{
 			// if none of the LODs have buffers ready for dynamic BLAS update, fallback to static BLAS
 			bEvaluateWPO = false;
-
-			LODIndex = RayTracingMinLOD;
 		}
 	}
 
@@ -2380,20 +2447,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 		Collector.AddReferencedGeometryGroup(RenderData->RayTracingGeometryGroupHandle);
 
-		// select first LOD with valid ray tracing geometry
-		for (; LODIndex < NumLODs; LODIndex++)
-		{
-			FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
-
-			if (CurrentRayTracingLOD.RayTracingGeometry->HasPendingBuildRequest())
-			{
-				CurrentRayTracingLOD.RayTracingGeometry->BoostBuildPriority();
-			}
-			else if (CurrentRayTracingLOD.RayTracingGeometry->IsValid() && !CurrentRayTracingLOD.RayTracingGeometry->IsEvicted())
-			{
-				break;
-			}
-		}
+		LODIndex = GetFirstValidRayTracingLODIndex(RayTracingMinLOD, /*bForDynamicUpdate*/ false, /*bBoostPendingBuilds*/ true);
 	}
 
 	if (LODIndex == INDEX_NONE || LODIndex >= NumLODs)
