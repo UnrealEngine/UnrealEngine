@@ -56,7 +56,7 @@ struct FDesugaredPackage
 {
 	TQueryHandle<FPackageSettings> Settings;
 
-	// Not opened here
+	// The package's own, or BPVerse in a BPVerse build.
 	TQueryHandle<FPackageDialect> Dialect;
 
 	uint32 EffectiveVerseVersion = 0;
@@ -108,5 +108,6 @@ struct FDesugaredProject
 };
 NESS_REFLECT_STRUCT(, FDesugaredProject, void, Name, CompilationUnits, Glitches);
 
-// The project of the project file at ProjectPath. The other arguments are the build's, as DesugarPackageQuery takes them.
-void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings);
+// The project of the project file at ProjectPath. The other arguments are the build's.
+// If BuildDialect is BPVerse every package is BPVerse.
+void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseLegacy::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings);

@@ -25,7 +25,8 @@ static const FQueryRegistration GDesugarModuleQueryRegistration(&DesugarModuleQu
 // 1 - initial version
 static const FQueryRegistration GDesugarPackageQueryRegistration(&DesugarPackageQuery, "DesugarPackageQuery", 1);
 // 1 - initial version
-static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProjectQuery, "DesugarProjectQuery", 1);
+// 2 - takes the build's dialect: in a BPVerse build every package is BPVerse
+static const FQueryRegistration GDesugarProjectQueryRegistration(&DesugarProjectQuery, "DesugarProjectQuery", 2);
 
 void DesugarSnippetQuery(IQueryContext& Context, TOutputHandle<FDesugaredSnippet> OutHandle, TQueryHandle<FParsedSnippet> Vst, FParseSettings Settings)
 {
@@ -133,7 +134,7 @@ void DesugarPackageQuery(IQueryContext& Context, TOutputHandle<FDesugaredPackage
 }
 
 // As DesugarProject of the legacy desugarer
-void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, FVstFilterSettings FilterSettings)
+void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject> OutHandle, uLang::CUTF8String ProjectPath, uint32 UploadedAtFNVersion, VerseLegacy::EVerseDialect BuildDialect, FVstFilterSettings FilterSettings)
 {
 	const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectPath).Get();
 
@@ -152,11 +153,22 @@ void DesugarProjectQuery(IQueryContext& Context, TOutputHandle<FDesugaredProject
 		bool bOnStack = false;
 	};
 	TArray<FPackageVertex> Vertices;
+
+	// As CSourceProject::ComputePackageDialects, a BPVerse build overrides the dialect of every package.
+	TQueryHandle<FPackageDialect> BuildDialectHandle;
+	if (BuildDialect == VerseLegacy::EVerseDialect::BPVerse)
+	{
+		const TOutputHandle<FPackageDialect> Handle = Context.CreateHandle<FPackageDialect>();
+		Handle.Finalize(FPackageDialect{BuildDialect});
+		BuildDialectHandle = Handle;
+	}
+
 	for (const FProjectPackage& Package : Layout->Packages)
 	{
 		FPackageVertex& Vertex = Vertices.AddDefaulted_GetRef();
 		Vertex.Settings = Package.Settings.Get();
-		Vertex.Package.Package = Context.Execute(DesugarPackageQuery, Package.Settings, Package.Files, Package.Dialect, UploadedAtFNVersion, FilterSettings);
+		const TQueryHandle<FPackageDialect>& Dialect = BuildDialectHandle.Identity.IsZero() ? Package.Dialect : BuildDialectHandle;
+		Vertex.Package.Package = Context.Execute(DesugarPackageQuery, Package.Settings, Package.Files, Dialect, UploadedAtFNVersion, FilterSettings);
 	}
 
 	VerseLegacy::CDiagnostics Diagnostics;

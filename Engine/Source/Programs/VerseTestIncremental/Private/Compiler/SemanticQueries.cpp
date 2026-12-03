@@ -16,7 +16,9 @@
 #include "Compiler/Legacy/SourceProject/VerseScope.h"
 #include "Compiler/Legacy/SourceProject/VerseVersion.h"
 
-static const FQueryRegistration GSemanticBuildQueryRegistration(&SemanticBuildQuery, "SemanticBuildQuery", 1);
+// 1 - initial version
+// 2 - gives the toolchain the build's dialect
+static const FQueryRegistration GSemanticBuildQueryRegistration(&SemanticBuildQuery, "SemanticBuildQuery", 2);
 
 /** Gives every source snippet its Vst from the parse and filter queries, and reports their glitches */
 static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourceProject& Project, const FBuildSettings& Settings, VerseLegacy::CDiagnostics& Diagnostics)
@@ -100,6 +102,7 @@ void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> O
 	Params._bUObjectLeniency = Settings.bUObjectLeniency;
 	Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
 	Params._UploadedAtFNVersion = Settings.UploadedAtFNVersion;
+	Params._Dialect = Settings.Dialect;
 
 	// CProgramBuildManager::Build, with the toolchain told to use the Vsts set above
 	VerseLegacy::SBuildContext BuildContext(Diagnostics);

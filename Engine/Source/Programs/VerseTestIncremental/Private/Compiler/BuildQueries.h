@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compiler/GlitchRecord.h"
+#include "Compiler/ULangNessBindings.h"
 #include "NessCtti.h"
 #include "QueryEngine/QueryContext.h"
 
@@ -11,6 +12,7 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "Compiler/Legacy/CompilerPasses/VerseDialect.h"
 #include "Compiler/Legacy/Diagnostics/Diagnostics.h"
 #include "Compiler/Legacy/SourceProject/IFileSystem.h"
 #include "Compiler/Legacy/SourceProject/SourceFileProject.h"
@@ -37,8 +39,9 @@ struct FBuildSettings
 	bool bUObjectLeniency = false;
 	bool bQualifyIdentifiers = false;
 	uint32 UploadedAtFNVersion = VerseLegacy::VerseFN::UploadedAtFNVersion::Latest;
+	VerseLegacy::EVerseDialect Dialect = VerseLegacy::EVerseDialect::Standard;
 };
-NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion);
+NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion, Dialect);
 
 // What BuildQuery uses that is not a query input.
 struct FBuildHost

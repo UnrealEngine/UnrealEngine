@@ -114,10 +114,11 @@ static uLang::CUTF8String ToUtf8String(const FString& Text)
 class FSession
 {
 public:
-	FSession()
+	explicit FSession(const FBuildSettings& InBuildSettings)
 		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<VerseLegacy::CFileSystem>::New()))
 		, QuerySession(*FileSystem)
 		, BuildHost{FileSystem, MakeBuildManager(), nullptr}
+		, BuildSettings(InBuildSettings)
 	{
 		check(GCurrentBuildHost == nullptr);
 		GCurrentBuildHost = &BuildHost;
@@ -382,7 +383,7 @@ private:
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
 		BeginQuerySession();
-		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&BuildQuery, ProjectFilePath, FBuildSettings());
+		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&BuildQuery, ProjectFilePath, BuildSettings);
 		QuerySession.Execute(Handle);
 
 		FBuildCommand Build;
@@ -409,7 +410,7 @@ private:
 		const FQueryCounters QueriesBefore = QuerySession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
 		BeginQuerySession();
-		const FBuildSettings Settings;
+		const FBuildSettings& Settings = BuildSettings;
 		const TQueryHandle<FBuildRecord> Handle = QuerySession.RequestQuery(&FSession::DesugarReportQuery, ProjectFilePath, Settings);
 		QuerySession.Execute(Handle);
 
@@ -424,7 +425,7 @@ private:
 
 		// The same request the report query made, so nothing runs. After the counters, which it would add to.
 		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
-		const TQueryHandle<FDesugaredProject> ProjectHandle = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, Settings.UploadedAtFNVersion, FilterSettings);
+		const TQueryHandle<FDesugaredProject> ProjectHandle = QuerySession.RequestQuery(&DesugarProjectQuery, ProjectFilePath, Settings.UploadedAtFNVersion, Settings.Dialect, FilterSettings);
 		QuerySession.Execute(ProjectHandle);
 		PrintDesugaredProject(*ProjectHandle.Get());
 	}
@@ -550,7 +551,7 @@ private:
 		const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 
 		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
-		const FDesugaredProject* Project = Context.Execute(DesugarProjectQuery, ProjectPath, Settings.UploadedAtFNVersion, FilterSettings).Get();
+		const FDesugaredProject* Project = Context.Execute(DesugarProjectQuery, ProjectPath, Settings.UploadedAtFNVersion, Settings.Dialect, FilterSettings).Get();
 		for (const FGlitchRecord& Glitch : Project->Glitches)
 		{
 			Diagnostics->AppendGlitch(MakeGlitch(Glitch));
@@ -592,7 +593,8 @@ private:
 	// 3 - reads a package's settings from their own handle
 	// 4 - desugars through DesugarPackageQuery, which desugars a digest too
 	// 5 - was DesugarProjectQuery. Desugars through the query that now has that name.
-	static inline const FQueryRegistration DesugarReportQueryRegistration{&FSession::DesugarReportQuery, "DesugarReportQuery", 5};
+	// 6 - passes the build's dialect on
+	static inline const FQueryRegistration DesugarReportQueryRegistration{&FSession::DesugarReportQuery, "DesugarReportQuery", 6};
 
 	TArray<FString> GetSearchPaths(const FString& Path) const
 	{
@@ -816,14 +818,18 @@ private:
 
 	// Absolute path of the open project file.
 	uLang::CUTF8String ProjectFilePath;
+
+	// Of every build and desugar
+	const FBuildSettings BuildSettings;
 	TArray<FBuildCommand> Builds;
 	bool bDesugarFailed = false;
 };
 
 static void PrintUsage()
 {
-	UE_LOGF(LogVerseTestIncremental, Display, "Usage: VerseTestIncremental [project] [-run=\"command;command;...\"]");
+	UE_LOGF(LogVerseTestIncremental, Display, "Usage: VerseTestIncremental [project] [-run=\"command;command;...\"] [-dialect=BPVerse]");
 	UE_LOGF(LogVerseTestIncremental, Display, "");
+	UE_LOGF(LogVerseTestIncremental, Display, "With -dialect=BPVerse, every package is compiled as BPVerse.");
 	UE_LOGF(LogVerseTestIncremental, Display, "With -run, the commands are executed in order and the program exits. Without it, commands are read from");
 	UE_LOGF(LogVerseTestIncremental, Display, "standard input until `exit`.");
 }
@@ -856,6 +862,7 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
 	bool bHasRunSwitch = false;
 	FString Script;
+	VerseLegacy::EVerseDialect Dialect = VerseLegacy::EVerseDialect::Standard;
 	for (const uLang::CUTF8String& Switch : VerseLegacy::CommandLine::Get()._Switches)
 	{
 		uLang::CUTF8StringView Value;
@@ -869,11 +876,23 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 			bHasRunSwitch = true;
 			Script = ToFString(Value);
 		}
+		if (uLang::CmdLineUtils::ParseSwitchValue(Switch, "dialect", Value))
+		{
+			const uLang::TOptional<VerseLegacy::EVerseDialect> Parsed = VerseLegacy::ToVerseDialect(Value);
+			if (!Parsed)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "Unknown dialect `%ls`. Use Standard or BPVerse.", *ToFString(Value));
+				return 1;
+			}
+			Dialect = *Parsed;
+		}
 	}
 
 	BindRegisteredNessTypes();
 
-	FSession Session;
+	FBuildSettings BuildSettings;
+	BuildSettings.Dialect = Dialect;
+	FSession Session(BuildSettings);
 
 	if (VerseLegacy::CommandLine::Get()._Tokens.Num() > 0)
 	{
