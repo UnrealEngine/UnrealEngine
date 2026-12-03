@@ -548,20 +548,19 @@ void FGenericPlatformProcess::YieldCycles(uint64 Cycles)
 		} while ((ReadCycleCounter() - start) < Cycles);
 	}
 
-#else
+#elif PLATFORM_CPU_ARM_FAMILY
 	// We can't read cycle counter from user mode on these platform
 	for (uint64 i = 0; i < Cycles; i++)
 	{
-#if PLATFORM_CPU_ARM_FAMILY
 #	if defined(_MSC_VER)
 		__yield();
 #	else
 		__builtin_arm_yield();
 #	endif
-#else
-#		error "Not implemented on this platform"
-#endif
 	}
+#else
+	// the platform with other architectures must override this to not have this function be called
+	unimplemented();
 #endif
 }
 
