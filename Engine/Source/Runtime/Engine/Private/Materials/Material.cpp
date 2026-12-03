@@ -875,13 +875,6 @@ void UMaterialInterface::AssertDefaultMaterialsPostLoaded()
 	}
 }
 
-FString MaterialDomainString(EMaterialDomain MaterialDomain)
-{
-	static const UEnum* Enum = StaticEnum<EMaterialDomain>();
-	check(Enum);
-	return Enum->GetNameStringByValue(int64(MaterialDomain));
-}
-
 static TAutoConsoleVariable<int32> CVarDiscardUnusedQualityLevels(
 	TEXT("r.DiscardUnusedQuality"),
 	0,
@@ -8882,44 +8875,5 @@ bool UMaterial::IsRefractionPinPluggedIn(const UMaterialEditorOnlyData* EditorOn
 	return false;
 }
 #endif // WITH_EDITOR
-
-UMaterialEditorOnlyData::UMaterialEditorOnlyData()
-{
-	BaseColor.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_BaseColor);
-	Metallic.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Metallic).X;
-	Specular.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Specular).X;
-	Roughness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X;
-	Anisotropy.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Anisotropy).X;
-	Normal.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Normal);
-	Tangent.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Tangent);
-	EmissiveColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_EmissiveColor));
-	Opacity.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
-	OpacityMask.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_OpacityMask).X;
-	WorldPositionOffset.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_WorldPositionOffset);
-	Displacement.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Displacement).X;
-	SubsurfaceColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor));
-	ClearCoat.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_CustomData0).X;
-	ClearCoatRoughness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_CustomData1).X;
-	AmbientOcclusion.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_AmbientOcclusion).X;
-	Refraction.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Refraction).X;
-	SurfaceThickness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SurfaceThickness).X;
-	SubstrateConversionVersion = GetSubstrateInvalidVersion();
-	SubstrateVersion = GetSubstrateInvalidVersion();
-}
-
-void UMaterialEditorOnlyData::ResetSubstrateConversionVersion()
-{
-#if WITH_EDITOR
-	if (ShouldAllowSubstrateReset(this))
-#endif
-	{
-		SubstrateConversionVersion = GetSubstrateNoConversionVersion();
-	}
-}
-
-bool UMaterialEditorOnlyData::IsSubstrateAutoConverted() const
-{
-	return SubstrateConversionVersion > GetSubstrateNoConversionVersion();
-}
 
 #undef LOCTEXT_NAMESPACE

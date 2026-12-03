@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialShared.h"
+#include "Materials/MaterialUpdateContext.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
 #include "Cooker/CookDependency.h"
 #include "EngineModule.h"
+#include "MaterialShared.h"
 #include "MaterialTracing.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"

@@ -13,11 +13,13 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "Engine/ToonProfile.h"
 #include "Engine/VirtualTextureCollection.h"
 #include "Engine/World.h"
 #include "EngineModule.h"
 #include "GameFramework/Actor.h"
+#include "GlobalShaderMapCompiling.h"
 #include "IndirectVirtualTextureDefinitions.h"
 #include "LocalVertexFactory.h"
 #include "MaterialCache/IMaterialCacheFieldProvider.h"
@@ -28,7 +30,11 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookHost.h"
+#include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/MaterialOnDemandShaders.h"
@@ -42,6 +48,7 @@
 #include "PSOPrecacheValidation.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "SceneManagement.h"
 #include "SceneProxies/DecalSceneProxy.h"
 #include "SceneTexturesConfig.h"
 #include "SceneView.h"
@@ -61,6 +68,7 @@
 #include "Cooker/CookDependency.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
+#include "Materials/MaterialInstanceConstantBuildData.h"
 #include "Misc/PackageAccessTracking.h"
 #include "ObjectCacheEventSink.h"
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -69,9 +77,66 @@
 #endif
 
 extern void QueueLateShaderMaterialRecompile(const FMaterial* Material);
+extern TAutoConsoleVariable<int32> CVarStreamingUseMaterialData;
 
 namespace UE::Materials::Private
 {
+
+extern uint64 ComputeExternalCodeReferencesHash(const FMaterialCachedExpressionData& CachedData);
+
+#if WITH_EDITOR
+extern void AnalyzeMaterialCachedExpressionDataImpl(FMaterialCachedExpressionData& CachedData, UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides);
+extern void ValidateMaterialCachedExpressionDataImpl(FMaterialCachedExpressionData& CachedData, const UMaterialInterface& Material);
+
+extern void BeginCompileMeshMaterialShaderImpl(
+	const FMeshMaterialShaderType& ShaderType,
+	EShaderCompileJobPriority Priority,
+	uint32 ShaderMapJobId,
+	int32 PermutationId,
+	EShaderPlatform Platform,
+	EShaderPermutationFlags PermutationFlags,
+	const FMaterial* Material,
+	const FMaterialCompilationOutput& CompilationOutput,
+	FSharedShaderCompilerEnvironment* MaterialEnvironment,
+	const FVertexFactoryType* VertexFactoryType,
+	TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,
+	const FString& DebugGroupName,
+	const TCHAR* DebugDescription,
+	const TCHAR* DebugExtension);
+
+extern void BeginCompileMeshMaterialShaderPipelineImpl(
+	EShaderCompileJobPriority Priority,
+	uint32 ShaderMapJobId,
+	int32 PermutationId,
+	EShaderPlatform Platform,
+	EShaderPermutationFlags PermutationFlags,
+	const FMaterial* Material,
+	const FMaterialCompilationOutput& CompilationOutput,
+	FSharedShaderCompilerEnvironment* MaterialEnvironment,
+	const FVertexFactoryType* VertexFactoryType,
+	const FShaderPipelineType* ShaderPipeline,
+	TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,
+	const FString& DebugGroupName,
+	const TCHAR* DebugDescription,
+	const TCHAR* DebugExtension);
+
+extern FShader* FinishCompileMeshMaterialShaderImpl(
+	const FMeshMaterialShaderType& ShaderType,
+	const FMaterialUniformView& Uniforms,
+	uint64 MaterialShaderMapHash,
+	const FShaderCompileJob& CurrentJob,
+	const FShaderPipelineType* ShaderPipelineType,
+	const FString& InDebugDescription);
+
+extern void SetupMeshMaterialShaderCompileEnvironmentImpl(
+	const FMeshMaterialShaderType& ShaderType,
+	EShaderPlatform Platform,
+	const FMaterialShaderParameters& MaterialParameters,
+	const FVertexFactoryType* VertexFactoryType,
+	int32 PermutationId,
+	EShaderPermutationFlags Flags,
+	FShaderCompilerEnvironment& Environment);
+#endif // WITH_EDITOR
 
 static struct FEngineMaterialHost final : IMaterialHost
 {
@@ -112,6 +177,11 @@ static struct FEngineMaterialHost final : IMaterialHost
 	virtual FIntVector GetSparseVolumeTextureSize(const USparseVolumeTexture& Texture) override
 	{
 		return FIntVector(Texture.GetSizeX(), Texture.GetSizeY(), Texture.GetSizeZ());
+	}
+
+	virtual FVector4 GetSparseVolumeTextureUniformParameter(const USparseVolumeTexture& Texture, int32 Index) override
+	{
+		return Texture.GetUniformParameter(Index);
 	}
 
 	virtual bool GetSparseVolumeTexturePackedUniforms(const USparseVolumeTexture& Texture, FUintVector4& Out0, FUintVector4& Out1) override
@@ -196,6 +266,32 @@ static struct FEngineMaterialHost final : IMaterialHost
 		return true;
 	}
 
+	virtual void AppendTextureCollectionTextures(const UTextureCollection& Collection, TArray<UTexture*>& OutTextures) override
+	{
+		for (UTexture* Texture : Collection.Textures)
+		{
+			if (Texture)
+			{
+				OutTextures.AddUnique(Texture);
+			}
+		}
+	}
+
+	virtual UTextureCollection* CastToTextureCollection(UObject* Object) override
+	{
+		return Cast<UTextureCollection>(Object);
+	}
+
+	virtual URuntimeVirtualTexture* CastToRuntimeVirtualTexture(UObject* Object) override
+	{
+		return Cast<URuntimeVirtualTexture>(Object);
+	}
+
+	virtual USparseVolumeTexture* CastToSparseVolumeTexture(UObject* Object) override
+	{
+		return Cast<USparseVolumeTexture>(Object);
+	}
+
 	virtual FGuid GetParameterCollectionStateId(const UMaterialParameterCollection& Collection) override
 	{
 		return Collection.StateId;
@@ -228,8 +324,8 @@ static struct FEngineMaterialHost final : IMaterialHost
 
 	virtual FMaterialCacheTagBindingView GetMaterialCacheTagBindingData(const FGuid& TagGuid) override
 	{
-		const FMaterialCacheTagBindingData Data = GetRendererModule().GetMaterialCacheTagProvider()->GetBindingData(TagGuid);
 		FMaterialCacheTagBindingView Out;
+		const FMaterialCacheTagBindingData Data = GetRendererModule().GetMaterialCacheTagProvider()->GetBindingData(TagGuid);
 		Out.TagBufferSRV = Data.TagBufferSRV;
 		Out.PageTableSRV = Data.PageTableSRV;
 		Out.PhysicalTextureSRVs.Append(Data.PhysicalTextureSRVs);
@@ -255,8 +351,9 @@ static struct FEngineMaterialHost final : IMaterialHost
 
 	virtual void RemoveMaterialCacheInvalidationCallbacks(void* Baton) override
 	{
-		GetRendererModule().GetMaterialCacheTagProvider()->RemoveTagSceneInvalidationCallbacks(Baton);
-		GetRendererModule().GetMaterialCacheFieldProvider()->RemoveFieldInvalidationCallbacks(Baton);
+		IRendererModule& RendererModule = GetRendererModule();
+		RendererModule.GetMaterialCacheTagProvider()->RemoveTagSceneInvalidationCallbacks(Baton);
+		RendererModule.GetMaterialCacheFieldProvider()->RemoveFieldInvalidationCallbacks(Baton);
 	}
 
 	virtual bool IsEngineInitialized() override
@@ -302,6 +399,82 @@ static struct FEngineMaterialHost final : IMaterialHost
 	virtual UMaterialShaderQualitySettings* GetMaterialShaderQualitySettings() override
 	{
 		return UMaterialShaderQualitySettings::Get();
+	}
+
+	virtual void GetWorldGroupSamplerStates(FRHISamplerState*& OutWrap, FRHISamplerState*& OutClamp) override
+	{
+		OutWrap = Wrap_WorldGroupSettings ? Wrap_WorldGroupSettings->SamplerStateRHI.GetReference() : nullptr;
+		OutClamp = Clamp_WorldGroupSettings ? Clamp_WorldGroupSettings->SamplerStateRHI.GetReference() : nullptr;
+	}
+
+	virtual bool ShouldCreateShadersOnLoad() override
+	{
+		return ::CreateShadersOnLoad();
+	}
+
+	virtual bool ShouldUseMaterialTextureStreamingData() override
+	{
+		return ::CVarStreamingUseMaterialData.GetValueOnGameThread() != 0 && CVarStreamingUseNewMetrics.GetValueOnGameThread() != 0;
+	}
+
+	virtual bool HasRenderTracePhysicalMaterialOutputs(const UMaterial& Material) override
+	{
+		return Material.GetPartial<FMaterialEngineData>().GetRenderTracePhysicalMaterialOutputs().Num() > 0;
+	}
+
+	virtual void CopyEngineParameters(UMaterialInstanceDynamic& Dst, const UMaterialInstance& Src) override
+	{
+		FMaterialInstanceDynamicEngineData& EngineData = Dst.GetPartial<FMaterialInstanceDynamicEngineData>();
+		for (const auto& It : Src.FontParameterValues)
+		{
+			EngineData.SetFontParameterValue(It.ParameterInfo.Name, It.FontValue, It.FontPage);
+		}
+
+		for (const auto& It : Src.TextureCollectionParameterValues)
+		{
+			EngineData.SetTextureCollectionParameterValue(It.ParameterInfo.Name, It.ParameterValue);
+		}
+	}
+
+	virtual void CopyEngineParameterOverrides(UMaterialInstanceDynamic& Dst, const UMaterialInstance& Src) override
+	{
+		Dst.FontParameterValues = Src.FontParameterValues;
+		Dst.TextureCollectionParameterValues = Src.TextureCollectionParameterValues;
+	}
+
+	virtual IAllocatedVirtualTexture* AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc) override
+	{
+		return GetRendererModule().AllocateVirtualTexture(RHICmdList, Desc);
+	}
+
+	virtual void DestroyVirtualTexture(IAllocatedVirtualTexture* AllocatedVT) override
+	{
+		GetRendererModule().DestroyVirtualTexture(AllocatedVT);
+	}
+
+	virtual void AddVirtualTextureProducerDestroyedCallback(const FVirtualTextureProducerHandle& Handle, FVTProducerDestroyedFunction* Function, void* Baton) override
+	{
+		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(Handle, Function, Baton);
+	}
+
+	virtual uint32 RemoveAllVirtualTextureProducerDestroyedCallbacks(const void* Baton) override
+	{
+		return GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(Baton);
+	}
+
+	virtual void FlushVirtualTextureCache() override
+	{
+		GetRendererModule().FlushVirtualTextureCache();
+	}
+
+	virtual void InvalidatePathTracedOutputForMaterialParameter() override
+	{
+		GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
+	}
+
+	virtual void NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<const UMaterialInterface*> Instances, bool bInvalidateDependents) override
+	{
+		GetRendererModule().NotifyMaterialFallbackProxiesMaterialized(Instances, bInvalidateDependents);
 	}
 
 	virtual void SyncMaterialRenderProxyProfiles(UMaterialInterface& Material, FMaterialRenderProxy& Proxy) override
@@ -598,6 +771,16 @@ static struct FEngineMaterialHost final : IMaterialHost
 		PrecachePSOsFn(EComponentMobility::Movable, true);
 	}
 
+	virtual FMaterialPSOPrecacheRequestID PrecacheMaterialPSOs(ERHIFeatureLevel::Type FeatureLevel, FMaterial* Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PrecachePSOParams, EPSOPrecachePriority Priority, FGraphEventArray& GraphEvents) override
+	{
+		FMaterialPSOPrecacheParams Params;
+		Params.FeatureLevel = FeatureLevel;
+		Params.Material = Material;
+		Params.VertexFactoryData = VertexFactoryData;
+		Params.PrecachePSOParams = PrecachePSOParams;
+		return ::PrecacheMaterialPSOs(Params, Priority, GraphEvents);
+	}
+
 	virtual void ReleasePSOPrecacheData(TConstArrayView<FMaterialPSOPrecacheRequestID> RequestIDs) override
 	{
 		TArray<FMaterialPSOPrecacheRequestID> RequestIDsArray(RequestIDs.GetData(), RequestIDs.Num());
@@ -865,6 +1048,100 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 			GShaderCompilingManager->FinishAllCompilation();
 		}
 	}
+
+	virtual uint64 GetExternalCodeReferencesHash(const FMaterialCachedExpressionData& CachedData) override
+	{
+		return ComputeExternalCodeReferencesHash(CachedData);
+	}
+
+#if WITH_EDITOR
+	virtual void AnalyzeMaterialCachedExpressionData(FMaterialCachedExpressionData& CachedData, UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides) override
+	{
+		AnalyzeMaterialCachedExpressionDataImpl(CachedData, Material, LayersOverrides);
+	}
+
+	virtual void ValidateMaterialCachedExpressionData(FMaterialCachedExpressionData& CachedData, const UMaterialInterface& Material) override
+	{
+		ValidateMaterialCachedExpressionDataImpl(CachedData, Material);
+	}
+
+	virtual void BeginCompileMeshMaterialShader(
+		const FMeshMaterialShaderType& ShaderType,
+		EShaderCompileJobPriority Priority,
+		uint32 ShaderMapJobId,
+		int32 PermutationId,
+		EShaderPlatform Platform,
+		EShaderPermutationFlags PermutationFlags,
+		const FMaterial* Material,
+		const FMaterialCompilationOutput& CompilationOutput,
+		FSharedShaderCompilerEnvironment* MaterialEnvironment,
+		const FVertexFactoryType* VertexFactoryType,
+		TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,
+		const FString& DebugGroupName,
+		const TCHAR* DebugDescription,
+		const TCHAR* DebugExtension) override
+	{
+		BeginCompileMeshMaterialShaderImpl(
+			ShaderType, Priority, ShaderMapJobId, PermutationId, Platform, PermutationFlags,
+			Material, CompilationOutput, MaterialEnvironment, VertexFactoryType, NewJobs,
+			DebugGroupName, DebugDescription, DebugExtension);
+	}
+
+	virtual void BeginCompileMeshMaterialShaderPipeline(
+		EShaderCompileJobPriority Priority,
+		uint32 ShaderMapJobId,
+		int32 PermutationId,
+		EShaderPlatform Platform,
+		EShaderPermutationFlags PermutationFlags,
+		const FMaterial* Material,
+		const FMaterialCompilationOutput& CompilationOutput,
+		FSharedShaderCompilerEnvironment* MaterialEnvironment,
+		const FVertexFactoryType* VertexFactoryType,
+		const FShaderPipelineType* ShaderPipeline,
+		TArray<TRefCountPtr<FShaderCommonCompileJob>>& NewJobs,
+		const FString& DebugGroupName,
+		const TCHAR* DebugDescription,
+		const TCHAR* DebugExtension) override
+	{
+		BeginCompileMeshMaterialShaderPipelineImpl(
+			Priority, ShaderMapJobId, PermutationId, Platform, PermutationFlags,
+			Material, CompilationOutput, MaterialEnvironment, VertexFactoryType, ShaderPipeline, NewJobs,
+			DebugGroupName, DebugDescription, DebugExtension);
+	}
+
+	virtual FShader* FinishCompileMeshMaterialShader(
+		const FMeshMaterialShaderType& ShaderType,
+		const FMaterialUniformView& Uniforms,
+		uint64 MaterialShaderMapHash,
+		const FShaderCompileJob& CurrentJob,
+		const FShaderPipelineType* ShaderPipelineType,
+		const FString& InDebugDescription) override
+	{
+		return FinishCompileMeshMaterialShaderImpl(ShaderType, Uniforms, MaterialShaderMapHash, CurrentJob, ShaderPipelineType, InDebugDescription);
+	}
+
+	virtual void SetupMeshMaterialShaderCompileEnvironment(
+		const FMeshMaterialShaderType& ShaderType,
+		EShaderPlatform Platform,
+		const FMaterialShaderParameters& MaterialParameters,
+		const FVertexFactoryType* VertexFactoryType,
+		int32 PermutationId,
+		EShaderPermutationFlags Flags,
+		FShaderCompilerEnvironment& Environment) override
+	{
+		SetupMeshMaterialShaderCompileEnvironmentImpl(ShaderType, Platform, MaterialParameters, VertexFactoryType, PermutationId, Flags, Environment);
+	}
+
+	virtual void RegenerateMICParameterStateId(UMaterialInstanceConstant& MIC) override
+	{
+		MIC.GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId = FGuid::NewGuid();
+	}
+
+	virtual uint32 GetMICParameterStateIdCRC(const UMaterialInstanceConstant& MIC, uint32 CurrentCRC) override
+	{
+		return FCrc::TypeCrc32(MIC.GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId, CurrentCRC);
+	}
+#endif // WITH_EDITOR
 } GEngineMaterialBuildHost;
 
 #if WITH_EDITOR

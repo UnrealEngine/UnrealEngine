@@ -23,8 +23,13 @@ public class RenderAssets : ModuleRules
 			"TraceLog",
 		]);
 
+		PublicIncludePathModuleNames.AddRange([
+			"Shaders",
+		]);
+
 		PrivateIncludePathModuleNames.AddRange([
 			"ImageWrapper",
+			"Shaders",
 			"TargetPlatform",
 			"TextureFormat",
 		]);

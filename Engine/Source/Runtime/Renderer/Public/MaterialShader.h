@@ -41,16 +41,6 @@ public:
 	LAYOUT_ARRAY(int32, NumTextureExpressions, NumMaterialTextureParameterTypes);
 };
 
-struct FMaterialShaderPermutationParameters : public FShaderPermutationParameters
-{
-	FMaterialShaderParameters MaterialParameters;
-
-	FMaterialShaderPermutationParameters(EShaderPlatform InPlatform, const FMaterialShaderParameters& InMaterialParameters, int32 InPermutationId, EShaderPermutationFlags InFlags)
-		: FShaderPermutationParameters(InPlatform, InPermutationId, InFlags)
-		, MaterialParameters(InMaterialParameters)
-	{}
-};
-
 /** Base class of all shaders that need material parameters. */
 class FMaterialShader : public FShader
 {

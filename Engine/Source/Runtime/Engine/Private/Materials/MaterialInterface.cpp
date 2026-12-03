@@ -13,10 +13,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/AssetUserData.h"
-#include "Engine/Scene.h"
 #include "Engine/Texture2D.h"
-#include "Engine/TextureCollection.h"
-#include "Engine/TextureStreamingTypes.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "MaterialCachedData.h"
@@ -29,7 +26,6 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialTexturesSamplingCacheRefresh.h"
-#include "MeshBatch.h"
 #include "MeshUVChannelInfo.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
@@ -38,6 +34,7 @@
 #include "RenderUtils.h"
 #include "RenderingThread.h"
 #include "ShaderPlatformQualitySettings.h"
+#include "Streaming/TextureStreamingLimits.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ICookInfo.h"
@@ -561,13 +558,7 @@ void UMaterialInterface::GetTextureExpressionValues(const FMaterialResource* Mat
 
 			if (TextureCollection)
 			{
-				for (UTexture* Texture : TextureCollection->Textures)
-				{
-					if (Texture)
-					{
-						OutTextures.AddUnique(Texture);
-					}
-				}
+				UE::Materials::GetMaterialHost().AppendTextureCollectionTextures(*TextureCollection, OutTextures);
 			}
 		}
 	}
@@ -2023,8 +2014,6 @@ void UMaterialInterface::SortTextureStreamingData(bool bForceSort, bool bFinalSo
 #endif // WITH_EDITOR
 }
 
-extern 	TAutoConsoleVariable<int32> CVarStreamingUseMaterialData;
-
 bool UMaterialInterface::FindTextureStreamingDataIndexRange(FName TextureName, int32& LowerIndex, int32& HigherIndex) const
 {
 #if WITH_EDITOR
@@ -2038,7 +2027,7 @@ bool UMaterialInterface::FindTextureStreamingDataIndexRange(FName TextureName, i
 	const_cast<UMaterialInterface*>(this)->SortTextureStreamingData(false, false);
 #endif
 
-	if (CVarStreamingUseMaterialData.GetValueOnGameThread() == 0 || CVarStreamingUseNewMetrics.GetValueOnGameThread() == 0)
+	if (!UE::Materials::GetMaterialHost().ShouldUseMaterialTextureStreamingData())
 	{
 		return false;
 	}
@@ -3062,51 +3051,6 @@ bool UMaterialInterface::AccumulateTextureSamplingScales(FName TextureName, FTex
 		}
 	}
 	return bIsSampled;
-}
-
-UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData()
-{
-}
-
-UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData(FVTableHelper& Helper)
-	: Super(Helper)
-{
-} 
-
-UMaterialInterfaceEditorOnlyData::~UMaterialInterfaceEditorOnlyData()
-{
-}
-
-void UMaterialInterfaceEditorOnlyData::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-	bool bSavedCachedExpressionData = false;
-	if ((Ar.IsCooking() || (FPlatformProperties::RequiresCookedData() && Ar.IsSaving() && (Ar.GetPortFlags() & PPF_Duplicate))) && (bool)CachedExpressionData)
-	{
-		bSavedCachedExpressionData = true;
-	}
-
-	Ar << bSavedCachedExpressionData;
-
-	if (bSavedCachedExpressionData)
-	{
-		// if we do not have our CachedExpressionData set at this point, 
-		// it means this object's name doesn't match the default created object name and we need to fix our pointer into the material interface
-		if (CachedExpressionData == nullptr)
-		{
-#if WITH_EDITORONLY_DATA
-			UMaterialInterface* Owner = Cast<UMaterialInterface>(GetOuter());
-			Owner->EditorOnlyData = this;
-			CachedExpressionData = Owner->CachedExpressionData->EditorOnlyData;
-#endif
-		}
-
-		check(CachedExpressionData);
-		UScriptStruct* Struct = FMaterialCachedExpressionEditorOnlyData::StaticStruct();
-		Struct->SerializeTaggedProperties(Ar, (uint8*)CachedExpressionData.Get(), Struct, nullptr);
-		bLoadedCachedExpressionData = true;
-	}
 }
 
 #if WITH_EDITOR

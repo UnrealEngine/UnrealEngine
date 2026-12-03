@@ -5,9 +5,9 @@
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "Logging/StructuredLog.h"
-#include "MaterialShared.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
+#include "RenderAssetsLogs.h"
 
 // Helper functions to handle determinism during cooking
 namespace CookDeterminism

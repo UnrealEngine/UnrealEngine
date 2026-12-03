@@ -29,54 +29,6 @@ public:
 	RENDERER_API void InitializeMeshMaterialData(const FSceneView* SceneView, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, bool bDitheredLODTransition, bool bAllowStencilDither);
 };
 
-struct FMeshMaterialShaderPermutationParameters : public FMaterialShaderPermutationParameters
-{
-	// Type of vertex factory to compile.
-	const FVertexFactoryType* VertexFactoryType;
-
-	FMeshMaterialShaderPermutationParameters(EShaderPlatform InPlatform, const FMaterialShaderParameters& InMaterialParameters, const FVertexFactoryType* InVertexFactoryType, int32 InPermutationId, EShaderPermutationFlags InFlags)
-		: FMaterialShaderPermutationParameters(InPlatform, InMaterialParameters, InPermutationId, InFlags)
-		, VertexFactoryType(InVertexFactoryType)
-	{}
-};
-
-/**
- * Whether a mesh material shader should be compiled with USING_VARIABLE_RATE_SHADING.
- * Masked and pixel depth offset materials are excluded because their PSOs never enable hardware VRS (see ShouldMaterialAllowHardwareVariableRateShading).
- * On some platforms the define slightly changes the SV_Position.zw seen by the pixel shader, which pixel depth offset and opacity masks can depend on.
- * A pass compiled without it, such as the velocity pass, can then write a different depth or clip different pixels, and the base pass depth test fails.
- */
-inline bool ShouldCompileWithHardwareVariableRateShading(const FMaterialShaderPermutationParameters& Parameters)
-{
-	return HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform)
-		&& Parameters.MaterialParameters.bAllowVariableRateShading
-		&& !Parameters.MaterialParameters.bIsMasked
-		&& !Parameters.MaterialParameters.bHasPixelDepthOffsetConnected;
-}
-
-struct FVertexFactoryShaderPermutationParameters
-{
-	const FShaderType* ShaderType;
-	const FVertexFactoryType* VertexFactoryType;
-	FMaterialShaderParameters MaterialParameters;
-	EShaderPlatform Platform;
-	EShaderPermutationFlags Flags;
-
-	FVertexFactoryShaderPermutationParameters(
-		EShaderPlatform InPlatform,
-		const FMaterialShaderParameters& InMaterialParameters, 
-		const FVertexFactoryType* InVertexFactoryType,
-		const FShaderType* InShaderType,
-		EShaderPermutationFlags InFlags
-		)
-		: ShaderType(InShaderType)
-		, VertexFactoryType(InVertexFactoryType)
-		, MaterialParameters(InMaterialParameters)
-		, Platform(InPlatform)
-		, Flags(InFlags)
-	{}
-};
-
 /** Base class of all shaders that need material and vertex factory parameters. */
 class FMeshMaterialShader : public FMaterialShader
 {

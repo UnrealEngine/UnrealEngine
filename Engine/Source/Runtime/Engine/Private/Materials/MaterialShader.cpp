@@ -1,17 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialShader.h"
+#include "MaterialShaderType.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "GlobalShaderMapCompiling.h"
 #include "MaterialDomain.h"
 #include "MaterialShaderMapLayout.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialHost.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialSharedPrivate.h"
-#include "MeshMaterialShader.h"
+#include "Materials/MaterialSharedInternal.h"
 #include "MeshMaterialShaderType.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -968,7 +966,7 @@ void FMaterialShaderMap::Register(EShaderPlatform InShaderPlatform)
 		}
 	} MaterialShaderMapInnerLazyInitializer;
 
-	if (CreateShadersOnLoad() && GMaxRHIShaderPlatform == InShaderPlatform)
+	if (UE::Materials::GetMaterialHost().ShouldCreateShadersOnLoad() && GMaxRHIShaderPlatform == InShaderPlatform)
 	{
 		FShaderMapResource* ShaderResource = GetResource();
 		if (ShaderResource)

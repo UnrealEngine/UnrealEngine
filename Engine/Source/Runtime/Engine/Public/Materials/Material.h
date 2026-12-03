@@ -36,18 +36,6 @@ class USpecularProfile;
 class UToonProfile;
 class UTexture;
 
-namespace UE::MaterialBuild
-{
-	ENGINE_API void UpdateMaterialShaders(TArray<const FShaderType*>& ShaderTypesToFlush, TArray<const FShaderPipelineType*>& ShaderPipelineTypesToFlush, TArray<const FVertexFactoryType*>& VFTypesToFlush, EShaderPlatform ShaderPlatform);
-#if WITH_EDITOR
-	ENGINE_API void CompileMaterialsForRemoteRecompile(
-		const TArray<UMaterialInterface*>& MaterialsToCompile,
-		EShaderPlatform ShaderPlatform,
-		ITargetPlatform* TargetPlatform,
-		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
-#endif
-}
-
 #if WITH_EDITOR
 
 /** struct used for annotations when a materials 'used with' flags have changed and need saving */
@@ -1229,27 +1217,13 @@ public:
 	ENGINE_API void UpdateCachedExpressionData();
 #endif
 
-private:
-	/**
-	 * Flush existing resource shader maps and combines the material resource's Ids with another unique guid that represent the transformation applied so we can stay deterministic.
-	 * If the guid given is non-valid (default value) we generate an entirely new guid for the resource.
-	 * @param	TransformationId	If valid, combine this guid with the current material resource's Ids yielding a new but deterministic Ids.
-	 */
-	ENGINE_API virtual void ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId = FGuid());
-	
 	/** 
 	 * Cache resource shaders for rendering. 
 	 * If a matching shader map is not found in memory or the DDC, a new one will be compiled.
 	 * The results will be applied to this FMaterial in the renderer when they are finished compiling.
 	 * Note: This modifies material variables used for rendering and is assumed to be called within a FMaterialUpdateContext!
 	 */
-	void CacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default);
-
-	/** First half of CacheResourceShadersForRendering, begins caching the resources of the active feature levels. */
-	void BeginCacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode);
-
-	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current resources were begun and recaches uniform expressions. */
-	void FinishCacheResourceShadersForRendering();
+	ENGINE_API void CacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default);
 
 #if WITH_EDITOR
 	/**
@@ -1259,9 +1233,23 @@ private:
 	 * Caller is responsible for deleting OutCachedMaterialResources.
 	 * Note: This modifies material variables used for rendering and is assumed to be called within a FMaterialUpdateContext!
 	 */
-	void CacheResourceShadersForCooking(EShaderPlatform Platform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, 
+	ENGINE_API void CacheResourceShadersForCooking(EShaderPlatform Platform, TArray<FMaterialResourceForCooking>& OutCachedMaterialResources, 
 		const ITargetPlatform* TargetPlatform = nullptr, bool bBlocking = false);
 #endif
+
+private:
+	/**
+	 * Flush existing resource shader maps and combines the material resource's Ids with another unique guid that represent the transformation applied so we can stay deterministic.
+	 * If the guid given is non-valid (default value) we generate an entirely new guid for the resource.
+	 * @param	TransformationId	If valid, combine this guid with the current material resource's Ids yielding a new but deterministic Ids.
+	 */
+	ENGINE_API virtual void ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId = FGuid());
+	
+	/** First half of CacheResourceShadersForRendering, begins caching the resources of the active feature levels. */
+	void BeginCacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode);
+
+	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current resources were begun and recaches uniform expressions. */
+	void FinishCacheResourceShadersForRendering();
 
 	void GetNewResources(EShaderPlatform ShaderPlatform, TArray<FMaterialResource*>& NewResourcesToCache);
 
@@ -1368,9 +1356,7 @@ private:
 	friend class FMaterialDetailCustomization;
 	friend struct FMaterialBuildData;
 	friend struct FMaterialEngineData;
-	friend void UE::MaterialBuild::UpdateMaterialShaders(TArray<const FShaderType*>&, TArray<const FShaderPipelineType*>&, TArray<const FVertexFactoryType*>&, EShaderPlatform);
 #if WITH_EDITOR
-	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
 	/** Renews the state id of a material whose pending shader cache an edit cancelled, see FMaterialAsyncCacheTracker::RecacheCancelledOwners. */
 	friend class FMaterialAsyncCacheTracker;
 #endif

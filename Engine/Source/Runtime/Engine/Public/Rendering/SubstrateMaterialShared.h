@@ -26,6 +26,26 @@ public:
 };
 
 UENUM()
+enum EMaterialSubSurfaceType : int
+{
+	MSS_None				= SSS_TYPE_NONE 				UMETA(DisplayName="None"),
+	MSS_Wrap				= SSS_TYPE_WRAP 				UMETA(DisplayName="Wrap", ToolTip="Approximation using wrap-lighting. "),
+	MSS_TwoSidedWrap		= SSS_TYPE_TWO_SIDED_WRAP		UMETA(DisplayName="Two-Sided Wrap", ToolTip="Approximation using wrap-lighting and handling thin surface (e.g.: foliage)"),
+	MSS_Diffusion			= SSS_TYPE_DIFFUSION 			UMETA(DisplayName="Diffusion", ToolTip="Diffusion based sub-surface scattering"),
+	MSS_DiffusionProfile	= SSS_TYPE_DIFFUSION_PROFILE 	UMETA(Hidden),
+	MSS_SimpleVolume		= SSS_TYPE_SIMPLEVOLUME 		UMETA(DisplayName="Simple Volume", ToolTip="Approximation of optically thin slab (e.g.: glass) where light is visible through the material"),
+	MSS_TransmittanceShadow	= SSS_TYPE_TRANSMITTANCE_SHADOW	UMETA(Hidden),	// Only used from shaders as of today and might be refactor so not added here explicitely in UI.
+	MSS_MAX
+};
+
+inline EMaterialSubSurfaceType SubstrateMergeSubSurfaceType(EMaterialSubSurfaceType A, EMaterialSubSurfaceType B)
+{
+	// Merge two type of SSS type, by using the most complex behavior, i.e., No < Wrap < Diffusion < Diffusion Profile
+	// This code needs to be in sync with SubstrateMergeSSSType() in Substrate.ush
+	return EMaterialSubSurfaceType(FMath::Max(uint32(A), uint32(B)));
+}
+
+UENUM()
 enum class ESubstrateBsdfFeature : uint16
 {
 	None                             = 0u,

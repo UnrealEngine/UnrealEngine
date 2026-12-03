@@ -7,13 +7,13 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialEditorOnlyData.h"
-#include "Materials/MaterialInstanceConstantBuildData.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceConstant)
@@ -67,117 +67,7 @@ void UMaterialInstanceConstant::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId = FGuid::NewGuid();
-}
-
-void FMaterialInstanceConstantBuildData::SetParentEditorOnly(UMaterialInterface* NewParent, bool RecacheShader)
-{
-	UMaterialInstanceConstant& Owner = GetOwner();
-	checkf(!Owner.Parent || GIsEditor || IsRunningCommandlet(), TEXT("SetParentEditorOnly() may only be used to initialize (not change) the parent outside of the editor, GIsEditor=%d, IsRunningCommandlet()=%d"),
-		GIsEditor ? 1 : 0,
-		IsRunningCommandlet() ? 1 : 0);
-
-	if (Owner.SetParentInternal(NewParent, RecacheShader))
-	{
-		Owner.ValidateStaticPermutationAllowed();
-		Owner.UpdateCachedData();
-	}
-}
-
-void FMaterialInstanceConstantBuildData::CopyMaterialUniformParametersEditorOnly(UMaterialInterface* Source, bool bIncludeStaticParams)
-{
-	UMaterialInstanceConstant& Owner = GetOwner();
-	Owner.CopyMaterialUniformParametersInternal(Source);
-
-	if (bIncludeStaticParams && (Source != nullptr) && (Source != &Owner))
-	{
-		if (UMaterialInstance* SourceMatInst = Cast<UMaterialInstance>(Source))
-		{
-			FStaticParameterSet SourceParamSet;
-			SourceMatInst->GetStaticParameterValues(SourceParamSet);
-
-			FStaticParameterSet MyParamSet;
-			Owner.GetStaticParameterValues(MyParamSet);
-
-			MyParamSet.StaticSwitchParameters = SourceParamSet.StaticSwitchParameters;
-
-			Owner.UpdateStaticPermutation(MyParamSet);
-
-			Owner.InitResources();
-		}
-	}
-}
-
-void FMaterialInstanceConstantBuildData::SetVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FLinearColor Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetVectorParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetDoubleVectorParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FVector4d Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetDoubleVectorParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetScalarParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, float Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetScalarParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTexture* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetTextureParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetTextureCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UTextureCollection* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetTextureCollectionParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetParameterCollectionParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UMaterialParameterCollection* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetParameterCollectionParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, URuntimeVirtualTexture* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetMaterialCacheFieldParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UMaterialCacheField* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetSparseVolumeTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, USparseVolumeTexture* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetSparseVolumeTextureParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetToonProfileParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UToonProfile* Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetToonProfileParameterValueInternal(ParameterInfo, Value);
-}
-
-void FMaterialInstanceConstantBuildData::SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage)
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().SetFontParameterValueInternal(ParameterInfo, FontValue, FontPage);
-}
-
-void FMaterialInstanceConstantBuildData::ClearParameterValuesEditorOnly()
-{
-	check(GIsEditor || IsRunningCommandlet());
-	GetOwner().ClearParameterValuesInternal();
+	UE::Materials::GetMaterialBuildHost().RegenerateMICParameterStateId(*this);
 }
 
 void UMaterialInstanceConstant::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -288,7 +178,7 @@ static uint32 GetMICParameterStateIdCRCRecursive(const UMaterialInstanceConstant
 		UMaterialInstanceConstant* Next = Cast<UMaterialInstanceConstant>(MIC->Parent);
 		CRC = GetMICParameterStateIdCRCRecursive(Next);
 
-		CRC = FCrc::TypeCrc32(MIC->GetPartial<FMaterialInstanceConstantBuildData>().ParameterStateId, CRC);
+		CRC = UE::Materials::GetMaterialBuildHost().GetMICParameterStateIdCRC(*MIC, CRC);
 	}
 
 	return CRC;

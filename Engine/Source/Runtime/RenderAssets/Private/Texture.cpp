@@ -83,6 +83,7 @@ static FAutoConsoleVariableRef CVarSkipInvalidDXTDimensions(
 	TEXT("If set will skip over creating DXT textures that are smaller than 4x4 or other invalid dimensions.")
 );
 
+DEFINE_LOG_CATEGORY(LogMaterial);
 DEFINE_LOG_CATEGORY(LogTexture);
 DEFINE_LOG_CATEGORY(LogTextureUpload);
 

@@ -266,19 +266,6 @@ bool operator== (const UMaterialInterface& LHS, const FSkeletalMaterial& RHS)
 	return (RHS.MaterialInterface == &LHS);
 }
 
-FArchive& operator<<(FArchive& Ar, FMeshUVChannelInfo& ChannelData)
-{
-	Ar << ChannelData.bInitialized;
-	Ar << ChannelData.bOverrideDensities;
-
-	for (int32 CoordIndex = 0; CoordIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++CoordIndex)
-	{
-		Ar << ChannelData.LocalUVDensities[CoordIndex];
-	}
-
-	return Ar;
-}
-
 #if WITH_EDITORONLY_DATA
 void FSkeletalMaterial::DeclareCustomVersions(FArchive& Ar)
 {

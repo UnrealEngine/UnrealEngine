@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialShaderMapLayout.h"
-#include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialSharedInternal.h"
 #include "MaterialShared.h"
 #include "MaterialShaderType.h"
 #include "MeshMaterialShaderType.h"

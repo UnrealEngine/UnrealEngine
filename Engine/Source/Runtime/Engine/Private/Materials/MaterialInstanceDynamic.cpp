@@ -11,7 +11,6 @@
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialHost.h"
-#include "Materials/MaterialInstanceDynamicEngineData.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialTexturesSamplingCacheRefresh.h"
 #include "Misc/App.h"
@@ -664,16 +663,7 @@ void UMaterialInstanceDynamic::CopyInterpParameters(UMaterialInstance* Source)
 			SetTextureParameterValue(it.ParameterInfo.Name, it.ParameterValue);
 		}
 
-		FMaterialInstanceDynamicEngineData& EngineData = GetPartial<FMaterialInstanceDynamicEngineData>();
-		for (auto& it : Source->FontParameterValues)
-		{
-			EngineData.SetFontParameterValue(it.ParameterInfo.Name, it.FontValue, it.FontPage);
-		}
-
-		for (auto& it : Source->TextureCollectionParameterValues)
-		{
-			EngineData.SetTextureCollectionParameterValue(it.ParameterInfo.Name, it.ParameterValue);
-		}
+		UE::Materials::GetMaterialHost().CopyEngineParameters(*this, *Source);
 	}
 }
 
@@ -688,8 +678,7 @@ void UMaterialInstanceDynamic::CopyParameterOverrides(UMaterialInstance* Materia
 		DoubleVectorParameterValues = MaterialInstance->DoubleVectorParameterValues;
 		ScalarParameterValues = MaterialInstance->ScalarParameterValues;
 		TextureParameterValues = MaterialInstance->TextureParameterValues;
-		FontParameterValues = MaterialInstance->FontParameterValues;
-		TextureCollectionParameterValues = MaterialInstance->TextureCollectionParameterValues;
+		UE::Materials::GetMaterialHost().CopyEngineParameterOverrides(*this, *MaterialInstance);
 	}
 
 #if WITH_EDITOR

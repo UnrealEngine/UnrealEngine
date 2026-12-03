@@ -11,19 +11,23 @@
 #include "Containers/IndirectArray.h"
 #include "Containers/ArrayView.h"
 #include "Misc/Guid.h"
-#include "Engine/EngineTypes.h"
+#include "Engine/TextureDefines.h"
+#include "Materials/MaterialDefinitions.h"
+#include "Materials/MaterialProperty.h"
+#include "Materials/MaterialRelevance.h"
+#include "Materials/MaterialUpdateContext.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
 #include "Templates/UniquePtr.h"
 #include "Misc/SecureHash.h"
 #include "RHIDefinitions.h"
 #include "RHIUniformBufferLayoutInitializer.h"
+#include "RenderAssetsLogs.h"
 #include "RenderResource.h"
 #include "RenderDeferredCleanup.h"
 #include "UniformBuffer.h"
 #include "Shader.h"
 #include "VertexFactory.h"
-#include "SceneTypes.h"
 #include "StaticParameterSet.h"
 #include "Misc/Optional.h"
 #include "Serialization/MemoryWriter.h"
@@ -121,16 +125,21 @@ template <class ElementType> class TLinkedList;
 #define ME_STD_TAB_HEIGHT		21
 
 // disallow debug data in shipping or on non-desktop Test
+#ifndef ALLOW_SHADERMAP_DEBUG_DATA
 #define ALLOW_SHADERMAP_DEBUG_DATA (!(UE_BUILD_SHIPPING || (UE_BUILD_TEST && !PLATFORM_DESKTOP)))
+#endif
 
 // Adds various checks to track FMaterial lifetime, may add some overhead
 #define UE_CHECK_FMATERIAL_LIFETIME PLATFORM_WINDOWS
 
-DECLARE_LOG_CATEGORY_EXTERN(LogMaterial, Log, All);
-
 /** Creates a string that represents the given quality level. */
 extern void GetMaterialQualityLevelName(EMaterialQualityLevel::Type InMaterialQualityLevel, FString& OutName);
 extern FName GetMaterialQualityLevelFName(EMaterialQualityLevel::Type InMaterialQualityLevel);
+
+// Helper functions for hair strands shaders
+ENGINE_API bool IsHairStrandsGeometrySupported(const EShaderPlatform Platform);
+ENGINE_API bool IsCompatibleWithHairStrands(const FMaterial* Material, const ERHIFeatureLevel::Type FeatureLevel);
+ENGINE_API bool IsCompatibleWithHairStrands(EShaderPlatform Platform, const FMaterialShaderParameters& Parameters);
 
 #if WITH_EDITOR
 /** Cancels pending material caches before editing Object's shader source. Game thread only; does not broadcast editor property notifications. */
@@ -4009,106 +4018,6 @@ protected:
 	/** Useful for debugging. */
 	ENGINE_API virtual FString GetBaseMaterialPathName() const override;
 	ENGINE_API virtual FString GetDebugName() const override;
-};
-
-/**
- * This class takes care of all of the details you need to worry about when modifying a UMaterial
- * on the main thread. This class should *always* be used when doing so!
- */
-class FMaterialUpdateContext
-{
-#if UE_RENDER_TRACING_ENABLED
-	/**
-	 * Traces the update and attributes the uniform buffer recreations requested while it's active. Must be declared before the component contexts,
-	 * so that it's destroyed after them and the render state recreation they do on destruction is traced as part of the update.
-	 */
-	class FTraceScope
-	{
-	public:
-		explicit FTraceScope(uint32 Options);
-		~FTraceScope();
-		UE_NONCOPYABLE(FTraceScope);
-
-		uint64 UpdateID = 0;
-		/** RenderTracing::EMaterialUpdateRefreshMode. */
-		uint8 RefreshMode = 0;
-		bool bProcessed = false;
-	};
-
-	FTraceScope TraceScope;
-#endif
-
-	/** UMaterial parents of any UMaterialInterfaces updated within this context. */
-	TSet<UMaterial*> UpdatedMaterials;
-	/** Materials updated within this context. */
-	TSet<UMaterialInterface*> UpdatedMaterialInterfaces;
-	/** Active global component reregister context, if any. */
-	TUniquePtr<class FGlobalComponentReregisterContext> ComponentReregisterContext;
-	/** Active global component render state recreation context, if any. */
-	TUniquePtr<class FGlobalComponentRecreateRenderStateContext> ComponentRecreateRenderStateContext;
-	/** The shader platform that was being processed - can control if we need to update components */
-	EShaderPlatform ShaderPlatform;
-	/** True if the SyncWithRenderingThread option was specified. */
-	bool bSyncWithRenderingThread;
-	/** True if the SkipRecacheStaticPermutations option was specified. */
-	bool bSkipRecacheStaticPermutations;
-	/** True if the SkipUpdateStaticDrawLists option was specified. */
-	bool bSkipUpdateStaticDrawLists;
-
-public:
-
-	/** Options controlling what is done before/after the material is updated. */
-	struct EOptions
-	{
-		enum Type
-		{
-			/** Reregister all components while updating the material. */
-			ReregisterComponents = 0x1,
-			/**
-			 * Sync with the rendering thread. This is necessary when modifying a
-			 * material exposed to the rendering thread. You may omit this flag if
-			 * you have already flushed rendering commands.
-			 */
-			SyncWithRenderingThread = 0x02,
-			/* Recreates only the render state for all components (mutually exclusive with ReregisterComponents) */
-			RecreateRenderStates = 0x04,
-			/** Skip recache of material instance permutations. Only safe to use if you know that no shader code or static switches are changing. */
-			SkipRecacheStaticPermutations = 0x08,
-			/**
-			 * Skip updating static draw lists.
-			 * Has no meaning if ReregisterComponents or RecreateRenderStates is set as it is already skipped.
-			 * Only safe to use this if you know that no static draw lists could be using the material.
-			*/
-			SkipUpdateStaticDrawLists = 0x10,
-			/** Default options: Recreate render state, sync with rendering thread. */
-			Default = RecreateRenderStates | SyncWithRenderingThread,
-		};
-	};
-
-	/** Initialization constructor. */
-	explicit ENGINE_API FMaterialUpdateContext(uint32 Options = EOptions::Default, EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
-
-	/** Destructor. */
-	ENGINE_API ~FMaterialUpdateContext();
-
-	/** Add a material that has been updated to the context. */
-	ENGINE_API void AddMaterial(UMaterial* Material);
-
-	/** Adds a material instance that has been updated to the context. */
-	ENGINE_API void AddMaterialInstance(UMaterialInstance* Instance);
-
-	/** Adds a material interface that has been updated to the context. */
-	ENGINE_API void AddMaterialInterface(UMaterialInterface* Instance);
-
-	inline const TSet<UMaterialInterface*>& GetUpdatedMaterials() const { return UpdatedMaterialInterfaces; }
-
-#if UE_RENDER_TRACING_ENABLED
-	/**
-	 * Returns the trace ID of the most recently created traced update context which is still alive, or 0 if there's none or the caller isn't on the
-	 * game thread.
-	 */
-	static ENGINE_API uint64 GetActiveTraceUpdateID();
-#endif
 };
 
 /**

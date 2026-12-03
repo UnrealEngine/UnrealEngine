@@ -4,6 +4,7 @@
 #if WITH_EDITOR
 
 #include "Containers/StaticArray.h"
+#include "Engine/EngineTypes.h"
 #include "MIR/MIREmitter.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialParameters.h"

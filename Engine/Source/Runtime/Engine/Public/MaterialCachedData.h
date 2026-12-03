@@ -215,22 +215,9 @@ struct FMaterialCachedExpressionData
 	ENGINE_API FMaterialCachedExpressionData();
 
 #if WITH_EDITOR
-	void UpdateForExpressions(const FMaterialCachedExpressionContext& Context, TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, EMaterialParameterAssociation Association, int32 ParameterIndex);
-	void UpdatePropertyConnections(UMaterial& Material);
-	void UpdateForFunction(const FMaterialCachedExpressionContext& Context, UMaterialFunctionInterface* Function, EMaterialParameterAssociation Association, int32 ParameterIndex);
-	void UpdateForLayerFunctions(const FMaterialCachedExpressionContext& Context, const FMaterialLayersFunctions& LayerFunctions);
 	void AnalyzeMaterial(UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides = nullptr);
 
 	void Validate(const UMaterialInterface& Material);
-
-	/** Adds a parameter. If this returns false, a parameter with identical name has already been added but it was set to a different value. */
-	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath ,UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection, UMaterialExpression* InExpression);
-
-	void AddParameter(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& ParameterMeta, const FString& InAssetPath, UObject*& OutReferencedTexture, UMaterialExpression* InExpression)
-	{
-		UTextureCollection* UnusedReferencedTextureCollection = nullptr;
-		return AddParameter(ParameterInfo, ParameterMeta, InAssetPath, OutReferencedTexture, UnusedReferencedTextureCollection, InExpression);
-	}
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -315,14 +302,6 @@ struct FMaterialCachedExpressionData
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
-
-private:
-#if WITH_EDITOR
-	void DoPostAnalyzeChecks(const UMaterial& BaseMat);
-#endif
-	bool CheckDuplicateParameterValuesEqual(const int32 InExistingParamIdx, const FMaterialParameterMetadata& DuplicateParameterMeta);
-	FString GetParameterValueAsText(const FMaterialParameterMetadata& ParameterMeta);
-	void InsertParameterValue(const FMaterialParameterMetadata& ParameterMeta, const int32 Index, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection);
 
 public:
 

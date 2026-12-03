@@ -7,7 +7,6 @@
 #include "Materials/MaterialUniformExpressions.h"
 
 #include "Engine/Texture.h"
-#include "Engine/TextureCollection.h"
 #include "ExternalTexture.h"
 #include "GlobalRenderResources.h"
 #include "IndirectVirtualTextureDefinitions.h"
@@ -17,14 +16,11 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Math/Float16.h"
 #include "RHIStaticStates.h"
-#include "SceneManagement.h"
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "Shader/PreshaderTypes.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "TextureResource.h"
+#include "Textures/TextureResource.h"
 #include "VirtualTexturing.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 #if WITH_EDITOR
 #include "MaterialCache/MaterialCacheTagSceneData.h"
@@ -141,7 +137,7 @@ void FMaterialRenderContext::GetTextureParameterValue(const FHashedMaterialParam
 {
 	if (ParameterInfo.Name.IsNone() || !MaterialRenderProxy || !MaterialRenderProxy->GetTextureValue(ParameterInfo, &OutValue, *this))
 	{
-		OutValue = GetIndexedTexture<URuntimeVirtualTexture>(Material, TextureIndex);
+		OutValue = UE::Materials::GetMaterialHost().CastToRuntimeVirtualTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 
@@ -149,7 +145,7 @@ void FMaterialRenderContext::GetTextureParameterValue(const FHashedMaterialParam
 {
 	if (ParameterInfo.Name.IsNone() || !MaterialRenderProxy || !MaterialRenderProxy->GetTextureValue(ParameterInfo, &OutValue, *this))
 	{
-		OutValue = GetIndexedTexture<USparseVolumeTexture>(Material, TextureIndex);
+		OutValue = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 
@@ -159,7 +155,7 @@ static UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material
 	const TArrayView<const TObjectPtr<UObject>> ReferencedTextureCollections = Material.GetReferencedTextureCollections();
 	if (ReferencedTextureCollections.IsValidIndex(TextureCollectionIndex))
 	{
-		IndexedTextureCollection = Cast<UTextureCollection>(ReferencedTextureCollections[TextureCollectionIndex]);
+		IndexedTextureCollection = UE::Materials::GetMaterialHost().CastToTextureCollection(ReferencedTextureCollections[TextureCollectionIndex]);
 	}
 
 	if (IndexedTextureCollection == nullptr)
@@ -1417,6 +1413,18 @@ void FUniformExpressionSet::GetGameThreadTextureCollectionValue(int32 Index, con
 	Parameter.GetGameThreadTextureCollectionValue(MaterialInterface, Material, OutValue);
 }
 
+static FRHISamplerState* ResolveMaterialSamplerState(FRHISamplerState* TextureSampler, ESamplerSourceMode SourceMode)
+{
+	if (SourceMode == SSM_Wrap_WorldGroupSettings || SourceMode == SSM_Clamp_WorldGroupSettings)
+	{
+		FRHISamplerState* WrapSampler = nullptr;
+		FRHISamplerState* ClampSampler = nullptr;
+		UE::Materials::GetMaterialHost().GetWorldGroupSamplerStates(WrapSampler, ClampSampler);
+		return (SourceMode == SSM_Wrap_WorldGroupSettings) ? WrapSampler : ClampSampler;
+	}
+	return TextureSampler;
+}
+
 void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, const FUniformExpressionCache& UniformExpressionCache, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const
 {
 	FillUniformBuffer(MaterialRenderContext, UniformExpressionCache.AllocatedVTs, UniformBufferLayout, TempBuffer, TempBufferSize);
@@ -1897,23 +1905,14 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			// Going to leave the check for now though, to hopefully avoid any unexpected problems
 			if (Value && Value->GetResource() && Value->TextureReference.TextureReferenceRHI && (Value->GetMaterialType() & ValidTextureTypes) != 0u)
 			{
-				const FSamplerStateRHIRef* SamplerSource = &Value->GetResource()->SamplerStateRHI;
-
 				const ESamplerSourceMode SourceMode = Parameter.SamplerSource;
-				if (SourceMode == SSM_Wrap_WorldGroupSettings)
-				{
-					SamplerSource = &Wrap_WorldGroupSettings->SamplerStateRHI;
-				}
-				else if (SourceMode == SSM_Clamp_WorldGroupSettings)
-				{
-					SamplerSource = &Clamp_WorldGroupSettings->SamplerStateRHI;
-				}
+				FRHISamplerState* SamplerSource = ResolveMaterialSamplerState(Value->GetResource()->SamplerStateRHI, SourceMode);
 				// NOTE: for SSM_TerrainWeightmapGroupSettings, the generated code always tries to use the per-view sampler, but we can fallback to the texture-associated sampler if necessary
 
-				if (*SamplerSource)
+				if (SamplerSource)
 				{
 					*ResourceTableTexturePtr = Value->TextureReference.TextureReferenceRHI;
-					*ResourceTableSamplerPtr = *SamplerSource;
+					*ResourceTableSamplerPtr = SamplerSource;
 					bValueValid = true;
 				}
 				else
@@ -1951,21 +1950,12 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			if(Value && Value->GetResource() && Value->TextureReference.TextureReferenceRHI && (Value->GetMaterialType() & MCT_TextureCube) != 0u)
 			{
 				*ResourceTableTexturePtr = Value->TextureReference.TextureReferenceRHI;
-				const FSamplerStateRHIRef* SamplerSource = &Value->GetResource()->SamplerStateRHI;
-
 				const ESamplerSourceMode SourceMode = Parameter.SamplerSource;
-				if (SourceMode == SSM_Wrap_WorldGroupSettings)
-				{
-					SamplerSource = &Wrap_WorldGroupSettings->SamplerStateRHI;
-				}
-				else if (SourceMode == SSM_Clamp_WorldGroupSettings)
-				{
-					SamplerSource = &Clamp_WorldGroupSettings->SamplerStateRHI;
-				}
+				FRHISamplerState* SamplerSource = ResolveMaterialSamplerState(Value->GetResource()->SamplerStateRHI, SourceMode);
 				check(SourceMode != SSM_TerrainWeightmapGroupSettings); // not allowed for cubemaps
 
-				check(*SamplerSource);
-				*ResourceTableSamplerPtr = *SamplerSource;
+				check(SamplerSource);
+				*ResourceTableSamplerPtr = SamplerSource;
 			}
 			else
 			{
@@ -1991,20 +1981,12 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			if (Value && Value->GetResource() && Value->TextureReference.TextureReferenceRHI && (Value->GetMaterialType() & MCT_Texture2DArray) != 0u)
 			{
 				*ResourceTableTexturePtr = Value->TextureReference.TextureReferenceRHI;
-				const FSamplerStateRHIRef* SamplerSource = &Value->GetResource()->SamplerStateRHI;
 				ESamplerSourceMode SourceMode = Parameter.SamplerSource;
-				if (SourceMode == SSM_Wrap_WorldGroupSettings)
-				{
-					SamplerSource = &Wrap_WorldGroupSettings->SamplerStateRHI;
-				}
-				else if (SourceMode == SSM_Clamp_WorldGroupSettings)
-				{
-					SamplerSource = &Clamp_WorldGroupSettings->SamplerStateRHI;
-				}
+				FRHISamplerState* SamplerSource = ResolveMaterialSamplerState(Value->GetResource()->SamplerStateRHI, SourceMode);
 				check(SourceMode != SSM_TerrainWeightmapGroupSettings); // not allowed for texture arrays
 
-				check(*SamplerSource);
-				*ResourceTableSamplerPtr = *SamplerSource;
+				check(SamplerSource);
+				*ResourceTableSamplerPtr = SamplerSource;
 			}
 			else
 			{
@@ -2030,20 +2012,12 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			if (Value && Value->GetResource() && Value->TextureReference.TextureReferenceRHI && (Value->GetMaterialType() & MCT_TextureCubeArray) != 0u)
 			{
 				*ResourceTableTexturePtr = Value->TextureReference.TextureReferenceRHI;
-				const FSamplerStateRHIRef* SamplerSource = &Value->GetResource()->SamplerStateRHI;
 				ESamplerSourceMode SourceMode = Parameter.SamplerSource;
-				if (SourceMode == SSM_Wrap_WorldGroupSettings)
-				{
-					SamplerSource = &Wrap_WorldGroupSettings->SamplerStateRHI;
-				}
-				else if (SourceMode == SSM_Clamp_WorldGroupSettings)
-				{
-					SamplerSource = &Clamp_WorldGroupSettings->SamplerStateRHI;
-				}
+				FRHISamplerState* SamplerSource = ResolveMaterialSamplerState(Value->GetResource()->SamplerStateRHI, SourceMode);
 				check(SourceMode != SSM_TerrainWeightmapGroupSettings); // not allowed for texture cube arrays
 
-				check(*SamplerSource);
-				*ResourceTableSamplerPtr = *SamplerSource;
+				check(SamplerSource);
+				*ResourceTableSamplerPtr = SamplerSource;
 			}
 			else
 			{
@@ -2070,20 +2044,11 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			if (Value && Value->GetResource() && Value->TextureReference.TextureReferenceRHI && (Value->GetMaterialType() & MCT_VolumeTexture) != 0u)
 			{
 				*ResourceTableTexturePtr = Value->TextureReference.TextureReferenceRHI;
-				const FSamplerStateRHIRef* SamplerSource = &Value->GetResource()->SamplerStateRHI;
-
 				const ESamplerSourceMode SourceMode = Parameter.SamplerSource;
-				if (SourceMode == SSM_Wrap_WorldGroupSettings)
-				{
-					SamplerSource = &Wrap_WorldGroupSettings->SamplerStateRHI;
-				}
-				else if (SourceMode == SSM_Clamp_WorldGroupSettings)
-				{
-					SamplerSource = &Clamp_WorldGroupSettings->SamplerStateRHI;
-				}
+				FRHISamplerState* SamplerSource = ResolveMaterialSamplerState(Value->GetResource()->SamplerStateRHI, SourceMode);
 
-				check(*SamplerSource);
-				*ResourceTableSamplerPtr = *SamplerSource;
+				check(SamplerSource);
+				*ResourceTableSamplerPtr = SamplerSource;
 			}
 			else
 			{
@@ -2379,13 +2344,17 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 		}
 
 		{
+			FRHISamplerState* WrapSampler = nullptr;
+			FRHISamplerState* ClampSampler = nullptr;
+			UE::Materials::GetMaterialHost().GetWorldGroupSamplerStates(WrapSampler, ClampSampler);
+
 			void** Wrap_WorldGroupSettingsSamplerPtr = (void**)((uint8*)BufferCursor + 0 * SHADER_PARAMETER_POINTER_ALIGNMENT);
-			check(Wrap_WorldGroupSettings->SamplerStateRHI);
-			*Wrap_WorldGroupSettingsSamplerPtr = Wrap_WorldGroupSettings->SamplerStateRHI;
+			check(WrapSampler);
+			*Wrap_WorldGroupSettingsSamplerPtr = WrapSampler;
 
 			void** Clamp_WorldGroupSettingsSamplerPtr = (void**)((uint8*)BufferCursor + 1 * SHADER_PARAMETER_POINTER_ALIGNMENT);
-			check(Clamp_WorldGroupSettings->SamplerStateRHI);
-			*Clamp_WorldGroupSettingsSamplerPtr = Clamp_WorldGroupSettings->SamplerStateRHI;
+			check(ClampSampler);
+			*Clamp_WorldGroupSettingsSamplerPtr = ClampSampler;
 
 			BufferCursor = ((uint8*)BufferCursor) + (SHADER_PARAMETER_POINTER_ALIGNMENT * 2);
 			check(BufferCursor <= TempBuffer + TempBufferSize);
@@ -2648,7 +2617,7 @@ void FMaterialTextureParameterInfo::GetGameThreadTextureValue(const UMaterialInt
 	}
 	else
 	{
-		OutValue = GetIndexedTexture<USparseVolumeTexture>(Material, TextureIndex);
+		OutValue = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 }
 

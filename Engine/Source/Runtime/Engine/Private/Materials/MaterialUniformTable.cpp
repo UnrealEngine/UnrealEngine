@@ -6,13 +6,13 @@
 #include "Engine/Texture.h"
 #include "HAL/CriticalSection.h"
 #include "Materials/MaterialInterface.h"
-#include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialSharedInternal.h"
 #include "Misc/ScopeLock.h"
 #include "RHIDefinitions.h"
 #include "Shader/ShaderTypes.h"
 #include "ShaderParameterMetadata.h"
 #include "Templates/UniquePtr.h"
-#include "TextureResource.h"
+#include "Textures/TextureResource.h"
 #include "VirtualTexturingFwd.h"
 
 IMPLEMENT_TYPE_LAYOUT(FMaterialTextureValueInfo);

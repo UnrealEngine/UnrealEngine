@@ -7,12 +7,10 @@
 #endif
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "FinalPostProcessSettings.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "Stats/StatsMisc.h"
-#include "EngineModule.h"
 #include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
@@ -76,7 +74,6 @@
 #include "EditorSupportDelegates.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
-#include "RendererInterface.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"
 #include "Stats/StatsTrace.h"
@@ -1130,7 +1127,7 @@ void GameThread_UpdateMIParameter(UMaterialInstance* Instance, const ParameterTy
 		// check if this material has any relevance to path tracing
 		if (Domain != MD_PostProcess && Domain != MD_UI && !Instance->GetUsageByFlag(MATUSAGE_EditorCompositing))
 		{
-			GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
+			UE::Materials::GetMaterialHost().InvalidatePathTracedOutputForMaterialParameter();
 		}
 	}
 
@@ -1918,7 +1915,7 @@ void UMaterialInstance::FlushFallbackProxyDependents()
 		UE_AUTORTFM_ONCOMMIT(this)
 		{
 			const UMaterialInterface* Instances[] = { this };
-			GetRendererModule().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ true);
+			UE::Materials::GetMaterialHost().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ true);
 		};
 	}
 }
@@ -3427,75 +3424,6 @@ UMaterialInterface* UMaterialInstance::GetNaniteOverride(TMicRecursionGuard Recu
 }
 
 #if WITH_EDITORONLY_DATA
-
-void FMaterialInstanceBuildData::SetStaticSwitchParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, bool Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-
-	UMaterialInstance& Owner = GetOwner();
-
-	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
-	if (!Owner.bIsStaticMeshUsagePreview && Owner.FindFinalAncestor())
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
-	FMaterialAsyncCacheTracker::Get().CancelForEdit(Owner);
-#endif
-
-	UMaterialInstanceEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
-	check(EditorOnly);
-
-	for (FStaticSwitchParameter& StaticSwitches : Owner.StaticParametersRuntime.StaticSwitchParameters)
-	{
-		if (StaticSwitches.ParameterInfo == ParameterInfo)
-		{
-			StaticSwitches.bOverride = true;
-			StaticSwitches.Value = Value;
-			return;
-		}
-	}
-
-	new(Owner.StaticParametersRuntime.StaticSwitchParameters) FStaticSwitchParameter(ParameterInfo, Value, true, FGuid());
-}
-
-void FMaterialInstanceBuildData::SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value)
-{
-	check(GIsEditor || IsRunningCommandlet());
-
-	UMaterialInstance& Owner = GetOwner();
-
-	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
-	if (!Owner.bIsStaticMeshUsagePreview && Owner.FindFinalAncestor())
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	// Changes the shader map ids of this instance and of the instances inheriting from it, see FMaterialAsyncCacheTracker::CancelForEdit.
-	FMaterialAsyncCacheTracker::Get().CancelForEdit(Owner);
-#endif
-
-	UMaterialInstanceEditorOnlyData* EditorOnly = Owner.GetEditorOnlyData();
-	check(EditorOnly);
-
-	for (FStaticComponentMaskParameter& Parameter : EditorOnly->StaticParameters.StaticComponentMaskParameters)
-	{
-		if (Parameter.ParameterInfo == ParameterInfo)
-		{
-			Parameter.bOverride = true;
-			Parameter.R = Value.R;
-			Parameter.G = Value.G;
-			Parameter.B = Value.B;
-			Parameter.A = Value.A;
-			return;
-		}
-	}
-
-	new(EditorOnly->StaticParameters.StaticComponentMaskParameters) FStaticComponentMaskParameter(ParameterInfo, Value.R, Value.G, Value.B, Value.A, true, FGuid());
-}
 
 void UMaterialInterface::GetStaticParameterValues(FStaticParameterSet& OutStaticParameters)
 {
@@ -5886,7 +5814,7 @@ void UMaterialInstance::BeginDestroy()
 	if (bPurgeSceneDependents && !IsEngineExitRequested())
 	{
 		const UMaterialInterface* Instances[] = { this };
-		GetRendererModule().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ false);
+		UE::Materials::GetMaterialHost().NotifyMaterialFallbackProxiesMaterialized(Instances, /*bInvalidateDependents*/ false);
 	}
 
 	TArray<TRefCountPtr<FMaterialResource>> ResourcesToDestroy;
@@ -6177,65 +6105,6 @@ bool UMaterialInstance::SetVectorParameterByIndexInternal(int32 ParameterIndex, 
 
 	return true;
 }
-
-#if WITH_EDITORONLY_DATA
-FMaterialInstanceParameterUpdateContext::FMaterialInstanceParameterUpdateContext(UMaterialInstance* InInstance, EMaterialInstanceClearParameterFlag InFlags)
-	: Instance(InInstance)
-	, bForceStaticPermutationUpdate(false)
-{
-	check(InInstance);
-	EMaterialInstanceClearParameterFlag Flags = InFlags;
-	if (EnumHasAnyFlags(Flags, EMaterialInstanceClearParameterFlag::Static))
-	{
-		// If we ask to clear static parameters, simply avoid copying them
-		Flags &= ~EMaterialInstanceClearParameterFlag::Static;
-	}
-	else
-	{
-		InInstance->GetStaticParameterValues(StaticParameters);
-	}
-
-	BasePropertyOverrides = InInstance->BasePropertyOverrides;
-
-	InInstance->ClearParameterValuesInternal(Flags);
-}
-
-FMaterialInstanceParameterUpdateContext::~FMaterialInstanceParameterUpdateContext()
-{
-	Instance->UpdateStaticPermutation(StaticParameters, BasePropertyOverrides, bForceStaticPermutationUpdate);
-}
-
-void FMaterialInstanceParameterUpdateContext::SetParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, const FMaterialParameterMetadata& Meta, EMaterialSetParameterValueFlags Flags)
-{
-	if (IsStaticMaterialParameter(Meta.Value.Type))
-	{
-		// Route static parameters to the static parameter set
-		StaticParameters.SetParameterValue(ParameterInfo, Meta, Flags);
-	}
-	else
-	{
-		Instance->SetParameterValueInternal(ParameterInfo, Meta, Flags);
-	}
-}
-
-void FMaterialInstanceParameterUpdateContext::SetForceStaticPermutationUpdate(bool bValue)
-{
-	bForceStaticPermutationUpdate = bValue;
-}
-
-void FMaterialInstanceParameterUpdateContext::SetBasePropertyOverrides(const FMaterialInstanceBasePropertyOverrides& InValue)
-{
-	BasePropertyOverrides = InValue;
-}
-
-void FMaterialInstanceParameterUpdateContext::SetMaterialLayers(const FMaterialLayersFunctions& InValue)
-{
-	StaticParameters.bHasMaterialLayers = true;
-	StaticParameters.MaterialLayers = InValue.GetRuntime();
-	StaticParameters.EditorOnly.MaterialLayers = InValue.EditorOnly;
-	StaticParameters.Validate();
-}
-#endif // WITH_EDITORONLY_DATA
 
 void UMaterialInstance::ReserveParameterValuesInternal(EMaterialParameterType Type, int32 Capacity)
 {
@@ -7283,7 +7152,7 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			{
 				ENQUEUE_RENDER_COMMAND(FlushVTCommand)([](FRHICommandListImmediate& RHICmdList)
 				{
-					GetRendererModule().FlushVirtualTextureCache();
+					UE::Materials::GetMaterialHost().FlushVirtualTextureCache();
 				});
 			}
 		}

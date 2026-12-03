@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Shader/Preshader.h"
-#include "Shader/PreshaderPrivate.h"
+
+#include "Engine/Texture.h"
+#include "ExternalTexture.h"
+#include "Materials/MaterialHost.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialUniformExpressions.h"
-#include "Engine/Texture.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "VT/RuntimeVirtualTexture.h"
-#include "ExternalTexture.h"
-#include "TextureResource.h"
+#include "Shader/PreshaderPrivate.h"
+#include "Textures/TextureResource.h"
 
 namespace UE
 {
@@ -359,10 +359,8 @@ static void EvaluateTextureSize(const FMaterialRenderContext& Context, FPreshade
 	}
 	else if (SparseVolumeTexture)
 	{
-		const uint32 SizeX = SparseVolumeTexture->GetSizeX();
-		const uint32 SizeY = SparseVolumeTexture->GetSizeY();
-		const uint32 SizeZ = SparseVolumeTexture->GetSizeZ();
-		Stack.PushValue(FValue((float)SizeX, (float)SizeY, (float)SizeZ));
+		const FIntVector Size = UE::Materials::GetMaterialHost().GetSparseVolumeTextureSize(*SparseVolumeTexture);
+		Stack.PushValue(FValue((float)Size.X, (float)Size.Y, (float)Size.Z));
 	}
 	else
 	{
@@ -384,10 +382,8 @@ static void EvaluateTexelSize(const FMaterialRenderContext& Context, FPreshaderS
 	}
 	else if (SparseVolumeTexture)
 	{
-		const uint32 SizeX = SparseVolumeTexture->GetSizeX();
-		const uint32 SizeY = SparseVolumeTexture->GetSizeY();
-		const uint32 SizeZ = SparseVolumeTexture->GetSizeZ();
-		Stack.PushValue(FValue(1.0f / (float)SizeX, 1.0f / (float)SizeY, 1.0f / (float)SizeZ));
+		const FIntVector Size = UE::Materials::GetMaterialHost().GetSparseVolumeTextureSize(*SparseVolumeTexture);
+		Stack.PushValue(FValue(1.0f / (float)Size.X, 1.0f / (float)Size.Y, 1.0f / (float)Size.Z));
 	}
 	else
 	{
@@ -434,11 +430,11 @@ static void EvaluateRuntimeVirtualTextureUniform(const FMaterialRenderContext& C
 	const URuntimeVirtualTexture* Texture = nullptr;
 	if (ParameterInfo.Name.IsNone() || !Context.MaterialRenderProxy || !Context.MaterialRenderProxy->GetTextureValue(ParameterInfo, &Texture, Context))
 	{
-		Texture = GetIndexedTexture<URuntimeVirtualTexture>(Context.Material, TextureIndex);
+		Texture = UE::Materials::GetMaterialHost().CastToRuntimeVirtualTexture(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 	if (Texture != nullptr && VectorIndex != INDEX_NONE)
 	{
-		Stack.PushValue(FValue(Texture->GetUniformParameter(VectorIndex)));
+		Stack.PushValue(FValue(UE::Materials::GetMaterialHost().GetRuntimeVirtualTextureUniformParameter(*Texture, VectorIndex)));
 	}
 	else
 	{
@@ -455,11 +451,11 @@ static void EvaluateSparseTextureUniform(const FMaterialRenderContext& Context, 
 	const USparseVolumeTexture* Texture = nullptr;
 	if (ParameterInfo.Name.IsNone() || !Context.MaterialRenderProxy || !Context.MaterialRenderProxy->GetTextureValue(ParameterInfo, &Texture, Context))
 	{
-		Texture = GetIndexedTexture<USparseVolumeTexture>(Context.Material, TextureIndex);
+		Texture = UE::Materials::GetMaterialHost().CastToSparseVolumeTexture(Context.Material.GetMatDefaultTextureAtIdx(TextureIndex));
 	}
 	if (Texture != nullptr && VectorIndex != INDEX_NONE)
 	{
-		Stack.PushValue(FValue(Texture->GetUniformParameter(VectorIndex)));
+		Stack.PushValue(FValue(UE::Materials::GetMaterialHost().GetSparseVolumeTextureUniformParameter(*Texture, VectorIndex)));
 	}
 	else
 	{

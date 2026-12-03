@@ -8,6 +8,7 @@
 
 #include "Shader.h"
 #include "GlobalShader.h"
+#include "MaterialShared.h"
 
 /** A macro to implement material shaders. */
 #define IMPLEMENT_MATERIAL_SHADER_TYPE(TemplatePrefix,ShaderClass,SourceFilename,FunctionName,Frequency) \
@@ -82,6 +83,16 @@ extern void UpdateMaterialShaderCompilingStats(const FMaterial* Material);
  * @param	Platform	Platform to dump stats for.
  */
 extern ENGINE_API void DumpMaterialStats( EShaderPlatform Platform );
+
+struct FMaterialShaderPermutationParameters : public FShaderPermutationParameters
+{
+	FMaterialShaderParameters MaterialParameters;
+
+	FMaterialShaderPermutationParameters(EShaderPlatform InPlatform, const FMaterialShaderParameters& InMaterialParameters, int32 InPermutationId, EShaderPermutationFlags InFlags)
+		: FShaderPermutationParameters(InPlatform, InPermutationId, InFlags)
+		, MaterialParameters(InMaterialParameters)
+	{}
+};
 
 /**
  * A shader meta type for material-linked shaders.

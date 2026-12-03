@@ -31,13 +31,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Substrate
 
-EMaterialSubSurfaceType SubstrateMergeSubSurfaceType(EMaterialSubSurfaceType A, EMaterialSubSurfaceType B)
-{
-	// Merge two type of SSS type, by using the most complex behavior, i.e., No < Wrap < Diffusion < Diffusion Profile
-	// This code needs to be in sync with SubstrateMergeSSSType() in Substrate.ush
-	return EMaterialSubSurfaceType(FMath::Max(uint32(A), uint32(B)));
-}
-
 #if WITH_EDITOR
 static int32 SubstrateBlendNormal(class FMaterialCompiler* Compiler, int32 NormalCodeChunk0, int32 NormalCodeChunk1, int32 MixCodeChunk)
 {

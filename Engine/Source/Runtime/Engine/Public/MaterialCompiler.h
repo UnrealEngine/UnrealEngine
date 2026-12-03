@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Misc/Guid.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"

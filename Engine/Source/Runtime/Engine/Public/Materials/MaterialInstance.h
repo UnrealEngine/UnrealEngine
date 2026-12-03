@@ -31,17 +31,6 @@ class FMaterialShaderMapId;
 class FMaterialUpdateContext;
 class FSHAHash;
 
-#if WITH_EDITOR
-namespace UE::MaterialBuild
-{
-	ENGINE_API void CompileMaterialsForRemoteRecompile(
-		const TArray<UMaterialInterface*>& MaterialsToCompile,
-		EShaderPlatform ShaderPlatform,
-		ITargetPlatform* TargetPlatform,
-		TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>& OutShaderMaps);
-}
-#endif
-
 /** Editable scalar parameter. */
 
 USTRUCT()
@@ -1343,7 +1332,7 @@ public:
 	 * The results will be applied to this FMaterial in the renderer when they are finished compiling.
 	 * Note: This modifies material variables used for rendering and is assumed to be called within a FMaterialUpdateContext!
 	 */
-	void CacheResourceShadersForCooking(
+	ENGINE_API void CacheResourceShadersForCooking(
 		EShaderPlatform ShaderPlatform,
 		TArray<FMaterialResourceForCooking>& OutCachedMaterialResources,
 		EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default,
@@ -1567,7 +1556,4 @@ protected:
 	friend struct FMaterialInstanceConstantBuildData;
 	friend struct FMaterialInstanceEngineData;
 	friend struct FMaterialInstanceDynamicEngineData;
-#if WITH_EDITOR
-	friend void UE::MaterialBuild::CompileMaterialsForRemoteRecompile(const TArray<UMaterialInterface*>&, EShaderPlatform, ITargetPlatform*, TMap<FString, TArray<TRefCountPtr<FMaterialShaderMap>>>&);
-#endif
 };

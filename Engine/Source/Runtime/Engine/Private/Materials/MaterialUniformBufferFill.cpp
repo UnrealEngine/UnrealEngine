@@ -13,11 +13,10 @@
 #include "Math/Float16.h"
 #include "Misc/Optional.h"
 #include "RHIStaticStates.h"
-#include "SceneManagement.h"
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "Shader/ShaderTypes.h"
-#include "TextureResource.h"
+#include "Textures/TextureResource.h"
 #include "VirtualTexturing.h"
 
 namespace
@@ -248,21 +247,20 @@ void FMaterialUniformBufferWriter::WriteTexture(uint32 Offset, EMaterialTextureP
 	// The texture reference is cleared by a render command UTexture::BeginDestroy issues, which can run before the material is cleaned up.
 	if (Texture && Texture->GetResource() && Texture->TextureReference.TextureReferenceRHI && (Texture->GetMaterialType() & ValidMaterialTypes) != 0u)
 	{
-		const FSamplerStateRHIRef* Sampler = &Texture->GetResource()->SamplerStateRHI;
-		if (SamplerSource == SSM_Wrap_WorldGroupSettings)
+		FRHISamplerState* Sampler = Texture->GetResource()->SamplerStateRHI;
+		if (SamplerSource == SSM_Wrap_WorldGroupSettings || SamplerSource == SSM_Clamp_WorldGroupSettings)
 		{
-			Sampler = &Wrap_WorldGroupSettings->SamplerStateRHI;
-		}
-		else if (SamplerSource == SSM_Clamp_WorldGroupSettings)
-		{
-			Sampler = &Clamp_WorldGroupSettings->SamplerStateRHI;
+			FRHISamplerState* WrapSampler = nullptr;
+			FRHISamplerState* ClampSampler = nullptr;
+			UE::Materials::GetMaterialHost().GetWorldGroupSamplerStates(WrapSampler, ClampSampler);
+			Sampler = (SamplerSource == SSM_Wrap_WorldGroupSettings) ? WrapSampler : ClampSampler;
 		}
 
-		if (ensureMsgf(*Sampler, TEXT("Texture %s of class %s has no sampler for sampler source mode %d. Resource initialized: %d"),
+		if (ensureMsgf(Sampler, TEXT("Texture %s of class %s has no sampler for sampler source mode %d. Resource initialized: %d"),
 			*Texture->GetName(), *Texture->GetClass()->GetName(), (int32)SamplerSource, Texture->GetResource()->IsInitialized()))
 		{
 			TextureRHI = Texture->TextureReference.TextureReferenceRHI;
-			SamplerRHI = *Sampler;
+			SamplerRHI = Sampler;
 		}
 	}
 
@@ -721,6 +719,9 @@ void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMat
 		}
 	}
 
-	Buffer.WriteResource(UniformTable.SharedSamplersOffset, Wrap_WorldGroupSettings->SamplerStateRHI);
-	Buffer.WriteResource(UniformTable.SharedSamplersOffset + SHADER_PARAMETER_POINTER_ALIGNMENT, Clamp_WorldGroupSettings->SamplerStateRHI);
+	FRHISamplerState* WrapSampler = nullptr;
+	FRHISamplerState* ClampSampler = nullptr;
+	UE::Materials::GetMaterialHost().GetWorldGroupSamplerStates(WrapSampler, ClampSampler);
+	Buffer.WriteResource(UniformTable.SharedSamplersOffset, WrapSampler);
+	Buffer.WriteResource(UniformTable.SharedSamplersOffset + SHADER_PARAMETER_POINTER_ALIGNMENT, ClampSampler);
 }
