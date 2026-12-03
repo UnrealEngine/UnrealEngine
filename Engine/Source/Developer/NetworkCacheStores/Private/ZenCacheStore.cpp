@@ -2498,6 +2498,7 @@ bool CreateZenCacheStore(FStringView NodeName, FStringView Config, ICacheStoreOw
 		AutoLaunchSettings.DataPath += TEXT("_");
 		AutoLaunchSettings.DataPath += Params.Sandbox;
 		AutoLaunchSettings.bIsDefaultSharedRunContext = false;
+		AutoLaunchSettings.bIsDefaultInstance = false;
 
 		// The unique local instances will always limit process lifetime by default for now to avoid accumulating many of them
 		AutoLaunchSettings.bLimitProcessLifetime = CVarZenCacheLimitSandboxProcessLifetime.GetValueOnAnyThread();

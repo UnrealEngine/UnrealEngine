@@ -70,6 +70,11 @@ struct FServiceAutoLaunchSettings
 	ERemoteNetworkService RemoteNetworkService = ERemoteNetworkService::None;
 	bool bSendUnattendedBugReports = false;
 	bool bIsDefaultSharedRunContext = true;
+	// Set on the settings a process reads from its own configuration. When the process disables service mode
+	// (UE-ZenDisableServiceMode), a server launched from them records its run context even outside the default shared run
+	// context, so other processes can find it. Clear it on a copy that launches a different server. Not serialized, since
+	// an instance built from serialized settings is never the default instance.
+	bool bIsDefaultInstance = false;
 	enum class EInstallMode
 	{
 		Copy,

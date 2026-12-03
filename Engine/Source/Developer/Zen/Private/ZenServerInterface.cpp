@@ -19,6 +19,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
+#include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/Crc.h"
@@ -1605,6 +1606,7 @@ FServiceSettings::ReadFromConfig()
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("ShowConsole"), AutoLaunchSettings.bShowConsole, GEngineIni);
 			GConfig->GetBool(AutoLaunchConfigSection, TEXT("LimitProcessLifetime"), AutoLaunchSettings.bLimitProcessLifetime, GEngineIni);
 			AutoLaunchSettings.bIsDefaultSharedRunContext = !HasProcessZenOverride();
+			AutoLaunchSettings.bIsDefaultInstance = true;
 			// A server launched for an overridden configuration lives only as long as the processes using it
 			if (!AutoLaunchSettings.bIsDefaultSharedRunContext)
 			{
@@ -2210,6 +2212,28 @@ DetermineCmdLineWithoutTransientComponents(const FString& DataPath, const FStrin
 	}
 
 	return Parms;
+}
+
+// Swaps the first --port value, the one UAT reads, and leaves the rest of the arguments as they are.
+static void
+ReplaceLaunchPort(FString& Arguments, uint16 Port)
+{
+	const FStringView PortSwitch = TEXTVIEW("--port ");
+	const int32 SwitchIndex = UE::String::FindFirst(Arguments, PortSwitch);
+	if (SwitchIndex == INDEX_NONE)
+	{
+		return;
+	}
+	const int32 PortStart = SwitchIndex + PortSwitch.Len();
+	int32 PortEnd = PortStart;
+	while (PortEnd < Arguments.Len() && FChar::IsDigit(Arguments[PortEnd]))
+	{
+		++PortEnd;
+	}
+	if (PortEnd > PortStart)
+	{
+		Arguments = Arguments.Left(PortStart) + FString::Printf(TEXT("%u"), Port) + Arguments.RightChop(PortEnd);
+	}
 }
 
 bool
@@ -5977,10 +6001,29 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		return false;
 	}
 
-	// A slow successful launch can finish with already-running, so record both outcomes.
+	// A slow successful launch can finish with already-running, so record both outcomes. Outside the shared run context,
+	// record only when service mode is disabled, as on build machines: a desktop default process that finds another
+	// server's record stops the shared server or restarts the system service.
 	if (InSettings.bIsDefaultSharedRunContext)
 	{
 		EffectiveRunContext.WriteToJsonFile(*ExecutionContextFilePath);
+	}
+	else if (InSettings.bIsDefaultInstance && IsSystemServiceDisabledByEnvironment())
+	{
+		// Nothing compares this record with the running server, so a reused server keeps the record already written for its
+		// data dir: this process's arguments may not be the ones it was launched with. UAT on Mac and Linux takes the port
+		// from these arguments, so name the port in use. The shared record keeps the desired port, which its next launch
+		// compares against.
+		FZenLocalServiceRunContext RecordedRunContext = EffectiveRunContext;
+		FZenLocalServiceRunContext ExistingRunContext;
+		if (Up.WasReused()
+			&& ExistingRunContext.ReadFromJsonFile(*ExecutionContextFilePath)
+			&& FPaths::IsSamePath(ExistingRunContext.DataPath, InSettings.DataPath))
+		{
+			RecordedRunContext = ExistingRunContext;
+		}
+		ReplaceLaunchPort(RecordedRunContext.CommandlineArguments, Up.Port);
+		RecordedRunContext.WriteToJsonFile(*ExecutionContextFilePath);
 	}
 
 	if (InSettings.bIsDefaultDataPath && InSettings.bIsDefaultSharedRunContext)
