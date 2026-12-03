@@ -28,6 +28,8 @@
 #include "RenderThreadTimeoutControl.h"
 #include "GPUProfiler.h"
 
+#include <atomic>
+
 DEFINE_LOG_CATEGORY_STATIC(LogDumpGPU, Log, All);
 
 IDumpGPUUploadServiceProvider* IDumpGPUUploadServiceProvider::GProvider = nullptr;
@@ -307,6 +309,9 @@ public:
 	TAtomic<int32> ResourceBinaryFilesOpened = 0;
 	TAtomic<int64> ResourceBinaryWriteBytes = 0;
 
+	// Written from the async disk write tasks when r.DumpGPU.Stream is enabled.
+	std::atomic<bool> bFileWriteFailed = false;
+
 	enum class ETimingBucket : uint8
 	{
 		RHIReadbackCommands,
@@ -436,6 +441,15 @@ public:
 		return DumpingDirectoryPath / DumpRelativeFileName;
 	}
 
+	bool RecordFileWrite(bool bSucceeded)
+	{
+		if (!bSucceeded)
+		{
+			bFileWriteFailed = true;
+		}
+		return bSucceeded;
+	}
+
 	bool DumpStringToFile(FStringView OutputString, const FString& FileName, uint32 WriteFlags = FILEWRITE_None)
 	{
 		// Make it has if the write happened and was successful.
@@ -447,9 +461,9 @@ public:
 		FString FullPath = GetDumpFullPath(FileName);
 
 		FFileWriteCtx WriteCtx(this, ETimingBucket::MetadataFileWrite, OutputString.Len());
-		return FFileHelper::SaveStringToFile(
+		return RecordFileWrite(FFileHelper::SaveStringToFile(
 			OutputString, *FullPath,
-			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), WriteFlags);
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), WriteFlags));
 	}
 
 	bool DumpStatusToFile(FStringView StatusString)
@@ -477,7 +491,7 @@ public:
 
 		FString FullPath = GetDumpFullPath(FileName);
 		FFileWriteCtx WriteCtx(this, Bucket, ArrayView.Num());
-		return FFileHelper::SaveArrayToFile(ArrayView, *FullPath);
+		return RecordFileWrite(FFileHelper::SaveArrayToFile(ArrayView, *FullPath));
 	}
 
 	bool DumpBinaryToFile(const uint8* Data, int64 DataByteSize, const FString& FileName, ETimingBucket Bucket)
@@ -494,14 +508,14 @@ public:
 		TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, /* WriteFlags = */ 0));
 		if (!Ar)
 		{
-			return false;
+			return RecordFileWrite(false);
 		}
 		Ar->Serialize((void*)Data, DataByteSize);
 
 		// Always explicitly close to catch errors from flush/close
 		Ar->Close();
 
-		return !Ar->IsError() && !Ar->IsCriticalError();
+		return RecordFileWrite(!Ar->IsError() && !Ar->IsCriticalError());
 	}
 
 	bool DumpResourceBinaryToFile(const uint8* UncompressedData, int64 UncompressedSize, const FString& FileName)
@@ -1780,6 +1794,7 @@ public:
 						FFileWriteCtx WriteCtx(this, ETimingBucket::ResourceBinaryFileWrite, /* ByteSize = */ 0);
 
 						Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, /* WriteFlags = */ 0));
+						RecordFileWrite(Ar.IsValid());
 					}
 
 					for (uint32 Offset = 0; Offset < ByteSize; Offset += StagingResourceByteSize)
@@ -1823,6 +1838,7 @@ public:
 						FFileWriteCtx WriteCtx(this, ETimingBucket::ResourceBinaryFileWrite, /* ByteSize = */ 0, /* OpenedFiles = */ 0);
 						// Always explicitly close to catch errors from flush/close
 						Ar->Close();
+						RecordFileWrite(!Ar->IsError() && !Ar->IsCriticalError());
 						Ar = nullptr;
 					}
 
@@ -2676,9 +2692,9 @@ void FRDGResourceDumpContext::Finish()
 		}
 	}
 
-	// Update the dump status to OK and removes subscription to crashes
+	// Update the dump status and removes subscription to crashes
 	{
-		DumpStatusToFile(TEXT("ok"));
+		DumpStatusToFile(bFileWriteFailed ? TEXT("failed") : TEXT("ok"));
 		FCoreDelegates::OnShutdownAfterError.RemoveAll(this);
 	}
 
