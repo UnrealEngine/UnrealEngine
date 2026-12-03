@@ -133,7 +133,7 @@ namespace UE::SkinningCache::HistoryValidation
 	}
 }
 
-void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBufferRef Storage, TConstArrayView<FSample> Samples)
+void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBufferRef Storage, TConstArrayView<FSample> Samples, uint32 FrameNumber)
 {
 	using namespace UE::SkinningCache::HistoryValidation;
 
@@ -146,11 +146,14 @@ void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBu
 		PendingReadbacks.RemoveAt(0);
 	}
 
-	const uint64 Frame = NumFrames;
-	++NumFrames;
-
-	if (Samples.IsEmpty() || !Storage || PendingReadbacks.Num() >= MaxPendingReadbacks)
+	if (Samples.IsEmpty() || !Storage)
 	{
+		return;
+	}
+
+	if (PendingReadbacks.Num() >= MaxPendingReadbacks)
+	{
+		PendingReadbacks.Last()->bHasHistoryBreakAfter = true;
 		return;
 	}
 
@@ -173,7 +176,7 @@ void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBu
 
 	TUniquePtr<FPendingReadback> Pending = MakeUnique<FPendingReadback>();
 	Pending->Samples = Samples.Left(NumSamples);
-	Pending->Frame = Frame;
+	Pending->Frame = FrameNumber;
 	AddEnqueueCopyPass(GraphBuilder, &Pending->Readback, Staging, NumSamples * SampleBytes);
 	PendingReadbacks.Add(MoveTemp(Pending));
 }
@@ -181,6 +184,12 @@ void FSkinningCacheHistoryValidation::Validate(FRDGBuilder& GraphBuilder, FRDGBu
 void FSkinningCacheHistoryValidation::Check(const FPendingReadback& Pending, const uint8* Data)
 {
 	using namespace UE::SkinningCache::HistoryValidation;
+
+	const bool bIsNewFrame = (Pending.Frame != LastCheckedFrame);
+	LastCheckedFrame = Pending.Frame;
+
+	TArray<FLastCurrentPose> CheckedPoses;
+	CheckedPoses.Reserve(Pending.Samples.Num());
 
 	TArray<FVector3f> CurrentPositions;
 	TArray<FVector3f> OtherPositions;
@@ -195,12 +204,13 @@ void FSkinningCacheHistoryValidation::Check(const FPendingReadback& Pending, con
 		LoadPositions(SampleData + CurrentPoseHalf * HalfRegionBytes, NumVertices, CurrentPositions);
 		LoadPositions(SampleData + (1 - CurrentPoseHalf) * HalfRegionBytes, NumVertices, OtherPositions);
 
-		FLastCurrentPose* Last = LastCurrentPoses.FindByPredicate([&Sample](const FLastCurrentPose& Pose)
+		const FLastCurrentPose* Found = LastCurrentPoses.FindByPredicate([&Sample](const FLastCurrentPose& Pose)
 		{
 			return Pose.EntryOffset == Sample.EntryOffset;
 		});
 
-		const bool bHasLastFrame = Last && Last->Frame + 1 == Pending.Frame;
+		const bool bIsFlippedAgainThisFrame = Found && !bIsNewFrame && CurrentPoseHalf != Found->CurrentPoseHalf;
+		const bool bIsHistoryRestart = (Sample.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0;
 
 		if ((Sample.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0)
 		{
@@ -209,28 +219,34 @@ void FSkinningCacheHistoryValidation::Check(const FPendingReadback& Pending, con
 				UE_LOGF(LogRenderer, Error, "Skinning cache history: held entry at %u has motion (the previous pose differs from the current one).", Sample.EntryOffset);
 			}
 		}
-		else if ((Sample.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) == 0 && bHasLastFrame)
+		else if (bIsFlippedAgainThisFrame && !bIsHistoryRestart && ArePositionsEqual(CurrentPositions, Found->Positions) && !ArePositionsEqual(Found->Positions, Found->PreviousPositions))
 		{
-			if (!ArePositionsEqual(OtherPositions, Last->Positions))
+			UE_LOGF(LogRenderer, Error, "Skinning cache history: moving entry at %u (current half %u) is skinned again this frame without a new pose, which drops its motion.", Sample.EntryOffset, CurrentPoseHalf);
+		}
+		else if (Found && !bIsHistoryRestart)
+		{
+			const TArray<FVector3f>& ExpectedPreviousPositions = (bIsNewFrame || bIsFlippedAgainThisFrame) ? Found->Positions : Found->PreviousPositions;
+			if (!ExpectedPreviousPositions.IsEmpty() && !ArePositionsEqual(OtherPositions, ExpectedPreviousPositions))
 			{
-				UE_LOGF(LogRenderer, Error, "Skinning cache history: entry at %u (current half %u) does not keep the last frame's pose as the previous one.", Sample.EntryOffset, CurrentPoseHalf);
+				UE_LOGF(LogRenderer, Error, "Skinning cache history: entry at %u (current half %u) loses its previous pose (the last frame's pose, or the pose skinned earlier this frame).", Sample.EntryOffset, CurrentPoseHalf);
 			}
 		}
 
-		if (!Last)
-		{
-			Last = &LastCurrentPoses.AddDefaulted_GetRef();
-			Last->EntryOffset = Sample.EntryOffset;
-		}
-
-		Last->Positions = CurrentPositions;
-		Last->Frame = Pending.Frame;
+		FLastCurrentPose& Checked = CheckedPoses.AddDefaulted_GetRef();
+		Checked.Positions = MoveTemp(CurrentPositions);
+		Checked.PreviousPositions = MoveTemp(OtherPositions);
+		Checked.EntryOffset = Sample.EntryOffset;
+		Checked.CurrentPoseHalf = CurrentPoseHalf;
 	}
 
-	LastCurrentPoses.RemoveAllSwap([&Pending](const FLastCurrentPose& Pose)
+	if (Pending.bHasHistoryBreakAfter)
 	{
-		return Pose.Frame + 1 < Pending.Frame;
-	});
+		LastCurrentPoses.Reset();
+	}
+	else
+	{
+		LastCurrentPoses = MoveTemp(CheckedPoses);
+	}
 }
 
 bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse Use, FEntryLocation& OutLocation) const

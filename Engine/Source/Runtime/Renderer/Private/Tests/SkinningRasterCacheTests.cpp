@@ -5,6 +5,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/App.h"
+#include "RenderGraphBuilder.h"
+#include "RenderingThread.h"
+#include "RHI.h"
 #include "SkeletalRenderPublic.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Skinning/SkinningCache.h"
@@ -1072,5 +1076,215 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#if !UE_BUILD_SHIPPING && !NO_LOGGING
+
+static void AddHistoryValidationPlan(
+	FRDGBuilder& GraphBuilder,
+	FSkinningCacheHistoryValidation& Validator,
+	uint32 FrameNumber,
+	uint32 EntryOffset,
+	const FVector3f& Half0Position,
+	const FVector3f& Half1Position,
+	uint32 SlotWriteFlags)
+{
+	constexpr uint32 NumPoseBytes = 32;
+	TArray<uint8> PoseBytes;
+	PoseBytes.SetNumZeroed(EntryOffset + NumPoseBytes * 2);
+	FMemory::Memcpy(PoseBytes.GetData() + EntryOffset, &Half0Position, sizeof(FVector3f));
+	FMemory::Memcpy(PoseBytes.GetData() + EntryOffset + NumPoseBytes, &Half1Position, sizeof(FVector3f));
+
+	const FSkinningCacheHistoryValidation::FSample Sample =
+	{
+		  .EntryOffset = EntryOffset
+		, .FirstVertex = 0
+		, .NumVertices = 1
+		, .NumPoseBytes = NumPoseBytes
+		, .SlotWriteFlags = SlotWriteFlags
+	};
+
+	FRDGBufferDesc StorageDesc = FRDGBufferDesc::CreateByteAddressDesc(PoseBytes.Num());
+	StorageDesc.Usage |= EBufferUsageFlags::SourceCopy;
+	FRDGBufferRef Storage = GraphBuilder.CreateBuffer(StorageDesc, TEXT("Skinning.HistoryValidationTestStorage"));
+	GraphBuilder.QueueBufferUpload(Storage, PoseBytes.GetData(), PoseBytes.Num());
+	Validator.Validate(GraphBuilder, Storage, MakeConstArrayView(&Sample, 1), FrameNumber);
+}
+
+static void QueueHistoryValidationPlan(
+	FRHICommandListImmediate& RHICmdList,
+	FSkinningCacheHistoryValidation& Validator,
+	uint32 FrameNumber,
+	uint32 EntryOffset,
+	const FVector3f& Half0Position,
+	const FVector3f& Half1Position,
+	uint32 SlotWriteFlags)
+{
+	FRDGBuilder GraphBuilder(RHICmdList);
+	AddHistoryValidationPlan(GraphBuilder, Validator, FrameNumber, EntryOffset, Half0Position, Half1Position, SlotWriteFlags);
+	GraphBuilder.Execute();
+}
+
+static void DrainHistoryValidationReadbacks(FRHICommandListImmediate& RHICmdList, FSkinningCacheHistoryValidation& Validator, uint32 FrameNumber)
+{
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+	{
+		FRDGBuilder PollGraph(RHICmdList);
+		PollGraph.Execute();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+	}
+
+	FRDGBuilder DrainGraph(RHICmdList);
+	Validator.Validate(DrainGraph, nullptr, {}, FrameNumber);
+	DrainGraph.Execute();
+}
+
+static void RunSkinningCacheHistoryValidationTest()
+{
+	ENQUEUE_RENDER_COMMAND(SkinningCacheHistoryValidationTest)([](FRHICommandListImmediate& RHICmdList)
+	{
+		FSkinningCacheHistoryValidation Validator;
+
+		const FVector3f P0(1.0f, 0.0f, 0.0f);
+		const FVector3f P1(2.0f, 0.0f, 0.0f);
+		const FVector3f P1Replaced(2.5f, 0.0f, 0.0f);
+		const FVector3f P2(3.0f, 0.0f, 0.0f);
+		const FVector3f P3(4.0f, 0.0f, 0.0f);
+		const FVector3f P4(5.0f, 0.0f, 0.0f);
+		const FVector3f P5(6.0f, 0.0f, 0.0f);
+		const FVector3f P6(7.0f, 0.0f, 0.0f);
+		const FVector3f P7(8.0f, 0.0f, 0.0f);
+		const FVector3f PWrong(99.0f, 0.0f, 0.0f);
+
+		constexpr uint32 ValidOffset = 0;
+		constexpr uint32 CrossFrameNonFlipOffset = 64;
+		constexpr uint32 SameFrameRepeatOffset = 128;
+		constexpr uint32 WrongPreviousOffset = 192;
+		constexpr uint32 HoldMotionOffset = 256;
+
+		// ValidOffset (0): Frame 100 -> Frame 101 plan 0 + plan 1 -> Frame 102 queued without intervening drains.
+		// Exercises consecutive frames, same-frame non-flipping replacement, and next-frame continuity from P1Replaced.
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 100, ValidOffset, P0, P0, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 101, ValidOffset, P0, P1, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 101, ValidOffset, P0, P1Replaced, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 102, ValidOffset, P2, P1Replaced, 0);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 102);
+
+		// ValidOffset (0): moving entry skinned on the next frame with an unchanged pose is valid (catches ignoring FrameNumber).
+		QueueHistoryValidationPlan(RHICmdList, Validator, 103, ValidOffset, P2, P2, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 103);
+
+		// ValidOffset (0): same-frame genuine new pose flips from half 0 to half 1, leaving P3 as previous.
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 104, ValidOffset, P3, P2, 0);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 104, ValidOffset, P3, P4, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 104);
+
+		// CrossFrameNonFlipOffset (64): negative control — cross-frame non-flipping skin loses frame 105's pose.
+		// An empty plan between frame 105 and frame 106 must not break adjacency (otherwise this expected error is missed).
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 105, CrossFrameNonFlipOffset, P3, P4, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS | SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			FRDGBufferDesc EmptyDesc = FRDGBufferDesc::CreateByteAddressDesc(64);
+			FRDGBufferRef EmptyStorage = GraphBuilder.CreateBuffer(EmptyDesc, TEXT("Skinning.HistoryValidationTestEmpty"));
+			Validator.Validate(GraphBuilder, EmptyStorage, {}, 105);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 106, CrossFrameNonFlipOffset, P3, P5, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 106);
+
+		// SameFrameRepeatOffset (128): negative control — moving entry flipped again in the same frame without a new pose drops motion.
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 107, SameFrameRepeatOffset, P6, P5, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 107, SameFrameRepeatOffset, P6, P6, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 107);
+
+		// WrongPreviousOffset (192): negative control — previous pose does not match the last frame's pose.
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 108, WrongPreviousOffset, P6, P6, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 109, WrongPreviousOffset, P7, PWrong, 0);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 109);
+
+		// HoldMotionOffset (256): negative control — held entry has differing poses.
+		QueueHistoryValidationPlan(RHICmdList, Validator, 110, HoldMotionOffset, P7, P6, SKINNING_CACHE_SLOT_WRITE_HOLD | SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 110);
+
+		// ValidOffset (0): InvalidateHistory with a pending readback prevents false comparison after storage relocation.
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			AddHistoryValidationPlan(GraphBuilder, Validator, 111, ValidOffset, P0, P0, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+			Validator.InvalidateHistory();
+			AddHistoryValidationPlan(GraphBuilder, Validator, 112, ValidOffset, PWrong, P6, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+			GraphBuilder.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 112);
+
+		// ValidOffset (0): InvalidateHistory with no pending readbacks also clears retained offset history.
+		Validator.InvalidateHistory();
+		QueueHistoryValidationPlan(RHICmdList, Validator, 113, ValidOffset, P0, P7, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 113);
+
+		// Overflow pending readbacks (MaxPendingReadbacks = 4) within one unexecuted graph so none can complete early:
+		// the 5th plan marks the 4th as followed by a history break, so the 6th resets continuity instead of false-positiving.
+		{
+			FRDGBuilder OverflowGraph(RHICmdList);
+			for (uint32 Offset = 0; Offset < 5; ++Offset)
+			{
+				AddHistoryValidationPlan(OverflowGraph, Validator, 114 + Offset, ValidOffset, P7, P0, SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS);
+			}
+
+			OverflowGraph.Execute();
+		}
+
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 118);
+		QueueHistoryValidationPlan(RHICmdList, Validator, 119, ValidOffset, PWrong, P6, SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF);
+		DrainHistoryValidationReadbacks(RHICmdList, Validator, 119);
+
+		Validator.Reset(RHICmdList);
+	});
+
+	FlushRenderingCommands();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheHistoryValidationTest,
+	"System.Renderer.SkinningCache.HistoryValidation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FSkinningCacheHistoryValidationTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender() || GUsingNullRHI)
+	{
+		return true;
+	}
+
+	AddExpectedErrorPlain(TEXT("entry at 64 (current half 1) loses its previous pose"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("moving entry at 128 (current half 1) is skinned again this frame without a new pose"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("entry at 192 (current half 0) loses its previous pose"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("held entry at 256 has motion"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	RunSkinningCacheHistoryValidationTest();
+	return true;
+}
+
+#endif // !UE_BUILD_SHIPPING && !NO_LOGGING
 
 #endif // WITH_DEV_AUTOMATION_TESTS

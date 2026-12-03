@@ -52,7 +52,9 @@ private:
 
 /**
  * r.Skinning.Cache.ValidateHistory: reads back the first vertices of both poses of a few raster entries after the skin pass and checks
- * the alternating history bit for bit: a skin leaves the previous frame's current pose as the previous one, a hold leaves both poses equal.
+ * the alternating history bit for bit: a skin leaves the last pose of the previous frame (or, for a new pose in a later plan of the frame,
+ * the pose skinned earlier in the frame) as the previous one, a hold leaves both poses equal. Entries are checked only across consecutive
+ * plans that both read them back.
  */
 class FSkinningCacheHistoryValidation
 {
@@ -69,8 +71,24 @@ public:
 
 	static constexpr int32 MaxSamplesPerFrame = 8;
 
-	/** Checks the readbacks that are ready, then queues a readback of the samples from Storage (after this frame's skin pass). */
-	void Validate(FRDGBuilder& GraphBuilder, FRDGBufferRef Storage, TConstArrayView<FSample> Samples);
+	/**
+	 * Checks the readbacks that are ready, then queues a readback of the samples from Storage (after this plan's skin pass).
+	 * Several plans may share a FrameNumber. A written entry keeps the previous frame's last pose as its previous pose, unless a later plan
+	 * of the frame skins a new pose into the other half: then the pose skinned earlier in the frame becomes the previous one.
+	 */
+	void Validate(FRDGBuilder& GraphBuilder, FRDGBufferRef Storage, TConstArrayView<FSample> Samples, uint32 FrameNumber);
+
+	void InvalidateHistory()
+	{
+		if (!PendingReadbacks.IsEmpty())
+		{
+			PendingReadbacks.Last()->bHasHistoryBreakAfter = true;
+		}
+		else
+		{
+			LastCurrentPoses.Reset();
+		}
+	}
 
 	void Reset(FRHICommandListBase& RHICmdList)
 	{
@@ -82,6 +100,7 @@ public:
 
 		PendingReadbacks.Reset();
 		LastCurrentPoses.Reset();
+		LastCheckedFrame = MAX_uint32;
 	}
 
 private:
@@ -89,15 +108,20 @@ private:
 	{
 		FRHIGPUBufferReadback Readback{ TEXT("Skinning.HistoryValidation") };
 		TArray<FSample> Samples;
-		uint64 Frame = 0;
+		uint32 Frame = 0;
+		bool bHasHistoryBreakAfter = false;
 	};
 
-	/** The current pose positions of an entry as read back for Frame. */
+	/**
+	 * The current pose of an entry read back in the last checked plan, and the pose its previous half must hold:
+	 * the last frame's current pose in the first plan of a frame, unchanged in later plans of the frame that don't flip.
+	 */
 	struct FLastCurrentPose
 	{
 		TArray<FVector3f> Positions;
-		uint64 Frame = 0;
+		TArray<FVector3f> PreviousPositions;
 		uint32 EntryOffset = 0;
+		uint32 CurrentPoseHalf = 0;
 	};
 
 	void Check(const FPendingReadback& Pending, const uint8* Data);
@@ -105,7 +129,7 @@ private:
 	static constexpr int32 MaxPendingReadbacks = 4;
 	TArray<TUniquePtr<FPendingReadback>> PendingReadbacks;
 	TArray<FLastCurrentPose> LastCurrentPoses;
-	uint64 NumFrames = 0;
+	uint32 LastCheckedFrame = MAX_uint32;
 };
 
 #endif

@@ -50,6 +50,9 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 	{
 		UE::SkinningCache::AddBlockMovePass(GraphBuilder, Storage->Register(GraphBuilder), Packet.StorageMoves);
 		Packet.StorageMoves.Reset();
+#if !UE_BUILD_SHIPPING
+		HistoryValidation.InvalidateHistory();
+#endif
 	}
 
 	UE::Tasks::FTask StateUploadTask = Instances.Upload(GraphBuilder, Packet.Capacities.States, Packet.PlanTask);
@@ -183,6 +186,6 @@ void FSkinningCache::ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePac
 		}
 	}
 
-	HistoryValidation.Validate(GraphBuilder, StorageBuffer, Samples);
+	HistoryValidation.Validate(GraphBuilder, StorageBuffer, Samples, Packet.FrameNumber);
 }
 #endif
