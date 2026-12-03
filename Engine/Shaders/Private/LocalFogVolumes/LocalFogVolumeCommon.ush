@@ -5,6 +5,7 @@
 #include "../ParticipatingMediaCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "../FastMath.ush"
+#include "/Engine/Shared/LocalFogVolumeDefinitions.h"
 
 
 

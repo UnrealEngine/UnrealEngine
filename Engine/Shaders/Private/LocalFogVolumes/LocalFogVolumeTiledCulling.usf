@@ -12,7 +12,7 @@ Buffer<float4> LocalFogVolumeCullingDataBuffer;
 
 RWTexture2DArray<uint> LocalFogVolumeTileDataTextureUAV;
 
-RWBuffer<uint2> TileDataBufferUAV;
+RWBuffer<uint> TileDataBufferUAV;
 RWBuffer<uint> TileDrawIndirectBufferUAV;
 
 #ifndef THREADGROUP_SIZE
@@ -144,7 +144,8 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		uint WriteToIndex;
 		InterlockedAdd(TileDrawIndirectBufferUAV[1], 1, WriteToIndex);
 
-		TileDataBufferUAV[WriteToIndex] = uint2(LFVPackTile(TileCoord), asuint(TileNearestDeviceZ == FarDepthValue ? NearDepthValue : TileNearestDeviceZ));
+		TileDataBufferUAV[WriteToIndex * LFV_TILE_DATA_BUFFER_STRIDE + 0] = LFVPackTile(TileCoord);
+		TileDataBufferUAV[WriteToIndex * LFV_TILE_DATA_BUFFER_STRIDE + 1] = asuint(TileNearestDeviceZ == FarDepthValue ? NearDepthValue : TileNearestDeviceZ);
 	}
 }
 

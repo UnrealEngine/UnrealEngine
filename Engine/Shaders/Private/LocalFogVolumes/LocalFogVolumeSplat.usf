@@ -43,7 +43,7 @@ struct FLocalFogVolumeVertexOutput
 
 #if LFV_TILED_VS
 
-Buffer<uint2> TileDataBuffer;
+Buffer<uint> TileDataBuffer;
 float StartDepthZ;
 
 void LocalFogVolumeTiledVS(
@@ -55,11 +55,9 @@ void LocalFogVolumeTiledVS(
 {
 	ResolvedView = ResolveView();
 
-	uint2 PackedTileData = TileDataBuffer[InstanceIndex];
-
-	uint PackedTileCoord = PackedTileData.x;
+	uint PackedTileCoord = TileDataBuffer[InstanceIndex * LFV_TILE_DATA_BUFFER_STRIDE + 0];
 	uint2 TileCoord = LFVUnpackTile(PackedTileCoord);
-	float TileNearestDeviceZ = asfloat(PackedTileData.y);
+	float TileNearestDeviceZ = asfloat(TileDataBuffer[InstanceIndex * LFV_TILE_DATA_BUFFER_STRIDE + 1]);
 
 	uint2 TileVertex = TileCoord * LFVTilePixelSize;
 	TileVertex.x += VertexIndex == 1 || VertexIndex == 2 || VertexIndex == 4 ? LFVTilePixelSize : 0;
