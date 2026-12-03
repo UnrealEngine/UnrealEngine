@@ -767,7 +767,7 @@ namespace ShaderPrint
 		if (const FSceneViewState* ViewState = GetSceneViewState(View))
 		{
 			const FShaderPrintStateData* State = ViewState->ShaderPrintStateData.Find(GlobalContextName);
-			bIsDrawLocked = State && State->bIsLocked;
+			bIsDrawLocked = State && State->IsLocked();
 		}
 	}
 
@@ -805,7 +805,7 @@ namespace ShaderPrint
 
 		// Characters/Widgets/Primitives/Lines
 		{
-			const bool bLockBufferThisFrame = IsDrawLocked() && InState != nullptr && !InState->bIsLocked;
+			const bool bLockBufferThisFrame = IsDrawLocked() && InState != nullptr && !InState->IsLocked();
 			ERDGBufferFlags Flags = bLockBufferThisFrame ? ERDGBufferFlags::MultiFrame : ERDGBufferFlags::None;
 
 			const uint32 UintElementCount = GetRequestedEntryBufferSizeInUint(InSetup);
@@ -851,18 +851,19 @@ namespace ShaderPrint
 
 			if (InState != nullptr)
 			{
-				if (IsDrawLocked() && !InState->bIsLocked)
+				if (IsDrawLocked() && !InState->IsLocked())
 				{
-					InState->EntryBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintEntryBuffer);
-					InState->PreViewTranslation = InSetup.PreViewTranslation;
-					InState->bIsLocked = true;
+					FShaderPrintStateData::FLocked& Locked = InState->Locked;
+					Locked.EntryBuffer = GraphBuilder.ConvertToExternalBuffer(ShaderPrintData.ShaderPrintEntryBuffer);
+					Locked.PreViewTranslation = InSetup.PreViewTranslation;
+					Locked.CharacterCount = InSetup.MaxCharacterCount;
+					Locked.LineCount = InSetup.MaxLineCount;
+					Locked.TriangleCount = InSetup.MaxTriangleCount;
 				}
 
-				if (!IsDrawLocked() && InState->bIsLocked)
+				if (!IsDrawLocked() && InState->IsLocked())
 				{
-					InState->EntryBuffer = nullptr;
-					InState->PreViewTranslation = FVector::ZeroVector;
-					InState->bIsLocked = false;
+					InState->Locked = FShaderPrintStateData::FLocked();
 				}
 			}
 		}
@@ -905,7 +906,7 @@ namespace ShaderPrint
 			State = &ViewState->ShaderPrintStateData.FindOrAdd(ContextName);
 			State->bIsUsed = true;
 		}
-		Setup.bIsDrawLocked = State && State->bIsLocked;
+		Setup.bIsDrawLocked = State && State->IsLocked();
 
 		// Allocated with the graph, which owns the RDG resources it references, so the returned reference stays valid until the graph is done.
 		FShaderPrintData* Data = GraphBuilder.AllocObject<FShaderPrintData>(CreateShaderPrintData(GraphBuilder, Setup, State));
@@ -1350,14 +1351,23 @@ namespace ShaderPrint
 		}
 
 		// Locked Lines/Triangles
-		if (State && State->bIsLocked && State->EntryBuffer)
+		if (State && State->IsLocked())
 		{
-			const FVector LockedPreViewTranslation = View.ViewMatrices.GetPreViewTranslation() - State->PreViewTranslation;
-			FRDGBufferRef DataBufferStructured = GraphBuilder.RegisterExternalBuffer(State->EntryBuffer);
+			const FShaderPrintStateData::FLocked& Locked = State->Locked;
+
+			// The element offsets and the draw clamps depend on the counts, so read the locked buffer with the counts it was laid out with.
+			FShaderPrintData LockedShaderPrintData = ShaderPrintData;
+			LockedShaderPrintData.Setup.MaxCharacterCount = Locked.CharacterCount;
+			LockedShaderPrintData.Setup.MaxLineCount = Locked.LineCount;
+			LockedShaderPrintData.Setup.MaxTriangleCount = Locked.TriangleCount;
+			LockedShaderPrintData.UniformBuffer = CreateUniformBuffer(LockedShaderPrintData.Setup);
+
+			const FVector LockedPreViewTranslation = View.ViewMatrices.GetPreViewTranslation() - Locked.PreViewTranslation;
+			FRDGBufferRef DataBufferStructured = GraphBuilder.RegisterExternalBuffer(Locked.EntryBuffer);
 			FRDGBufferRef DataBufferTyped = CreateTypedBufferFromStructured(GraphBuilder, DataBufferStructured, TEXT("ShaderDraw.LockedEntryBufferTyped"));
 			FRDGBufferSRVRef DataBuffer = GraphBuilder.CreateSRV(DataBufferTyped, PF_R32_UINT);
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, true  /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
-			InternalDrawView_Primitives(GraphBuilder, ShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, false /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, LockedShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, true  /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
+			InternalDrawView_Primitives(GraphBuilder, LockedShaderPrintData, DataBuffer, SourceViewRect, OutputViewRect, View.ViewMatrices.GetTranslatedWorldToClip(), LockedPreViewTranslation, false /*bLines*/, true/*bLocked*/, OutputTexture.Texture, DepthTexture.Texture);
 		}
 
 		// Characters

@@ -586,7 +586,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetBufferGPUSizeBytes(HairStrandsViewStateData.VoxelFeedbackBuffer, bLogSizes);
 	for (const TPair<FName, FShaderPrintStateData>& ContextState : ShaderPrintStateData)
 	{
-		TotalSize += GetBufferGPUSizeBytes(ContextState.Value.EntryBuffer, bLogSizes);
+		TotalSize += GetBufferGPUSizeBytes(ContextState.Value.Locked.EntryBuffer, bLogSizes);
 		TotalSize += GetBufferGPUSizeBytes(ContextState.Value.StateBuffer, bLogSizes);
 	}
 

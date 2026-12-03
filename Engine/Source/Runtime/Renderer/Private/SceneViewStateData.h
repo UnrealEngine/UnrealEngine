@@ -252,19 +252,30 @@ struct FHLODSceneNodeVisibilityState
 
 struct FShaderPrintStateData
 {
+	// The entry buffer kept by r.ShaderPrint.Lock, with the counts it was laid out with, which later frames' counts can differ from.
+	struct FLocked
+	{
+		TRefCountPtr<FRDGPooledBuffer> EntryBuffer;
+		FVector PreViewTranslation = FVector::ZeroVector;
+		uint32 CharacterCount = 0;
+		uint32 LineCount = 0;
+		uint32 TriangleCount = 0;
+	};
+
 	TRefCountPtr<FRDGPooledBuffer> StateBuffer;
-	TRefCountPtr<FRDGPooledBuffer> EntryBuffer;
-	FVector PreViewTranslation = FVector::ZeroVector;
-	bool bIsLocked = false;
+	FLocked Locked;
 
 	bool bIsUsed = false;
 
+	bool IsLocked() const
+	{
+		return Locked.EntryBuffer.IsValid();
+	}
+
 	void Release()
 	{
-		bIsLocked = false;
-		PreViewTranslation = FVector::ZeroVector;
+		Locked = FLocked();
 		StateBuffer = nullptr;
-		EntryBuffer = nullptr;
 	}
 };
 
