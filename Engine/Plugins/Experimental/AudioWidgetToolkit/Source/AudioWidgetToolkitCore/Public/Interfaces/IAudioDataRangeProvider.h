@@ -50,9 +50,16 @@ namespace UE::Audio::WidgetToolkit
 		// The provider auto-subscribes to the receiver's view-request change delegate.
 		virtual void AddCrossThreadRangeReceiver(const TSharedRef<TAudioThreadSafeDataRangeReceiver<T>>& InReceiver, const FAudioToolkitViewRequest& InViewRequest) = 0;
 
+		// Registers a stream receiver, delivered inline on the provider's thread: only the samples new in each delivery
+		// pass. Each sample arrives once and in order; a pass with nothing new delivers nothing. For receivers that keep
+		// state across deliveries. An empty product means the stream started over or ended; a window resize is not a
+		// reset. The view is valid only during SetData.
+		virtual void AddStreamReceiver(const TSharedRef<IAudioDataReceiver<T>>& InReceiver) = 0;
+
 		// Removes a receiver registered through any of the add overloads.
 		// Range overloads unbind their view-request delegates in this call.
-		// Applied on the provider's next delivery pass, so deliveries may still arrive after this returns.
+		// Applied when the provider's next outermost delivery pass starts, so deliveries may still arrive after this returns,
+		// including from a pass that a receiver's SetData starts.
 		virtual void RemoveReceiver(const TSharedRef<IAudioDataReceiver<T>>& InReceiver) = 0;
 
 		// Returns the most recently produced window; the type's default before the first delivery.

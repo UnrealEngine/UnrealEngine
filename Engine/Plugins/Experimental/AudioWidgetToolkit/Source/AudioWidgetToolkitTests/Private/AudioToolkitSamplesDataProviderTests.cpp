@@ -105,6 +105,422 @@ namespace UE::Audio::WidgetToolkit::Tests
 		return true;
 	}
 
+	// Chunks from one frame to more than twice the window, with a window resize mid-stream asked for by another receiver:
+	// the stream receiver must get every sample once and in order, and the resize must not reach it as a reset.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamArriveOnceInOrder,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.ArriveOnceInOrder",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamArriveOnceInOrder::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> StreamReceiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddStreamReceiver(StreamReceiver);
+
+		const TSharedRef<FRecordingWindowReceiver> WindowReceiver = MakeShared<FRecordingWindowReceiver>();
+		WindowReceiver->DesiredWindowMs = BaselineWindowMs;
+		WindowReceiver->MaxWindowMs = BaselineWindowMs;
+		Provider->AddRangeReceiver(WindowReceiver, WindowReceiver->GetViewRequest());
+
+		Provider->Start();
+
+		const TArray<float> Signal = MakeRamp(1200);
+		const TArray<int32> ChunkSizesFrames = { 1, 7, 64, 3, 120, 50, 13 };
+		Source->QueueInChunks(Signal, ChunkSizesFrames);
+
+		const int32 NumChunks = Source->GetNumQueuedChunks();
+
+		for (int32 Pass = 0; Pass < NumChunks; ++Pass)
+		{
+			if (Pass == NumChunks / 2)
+			{
+				WindowReceiver->MaxWindowMs = GrownWindowMs;
+				WindowReceiver->SetDesiredWindowMs(GrownWindowMs);
+			}
+
+			PumpProviderTick();
+		}
+
+		UTEST_TRUE("The window receiver saw the resize revoke its view", WindowReceiver->ReceivedSampleCounts.Contains(0));
+		UTEST_EQUAL("Each chunk arrived in its own delivery", StreamReceiver->Deliveries.Num(), NumChunks);
+		UTEST_EQUAL("The window resize did not reach the stream receiver as a reset", StreamReceiver->CountEmptyDeliveries(), 0);
+		UTEST_TRUE("The deliveries joined are the signal, each sample once and in order", StreamReceiver->JoinSamples() == Signal);
+
+		return true;
+	}
+
+	// A change of channel count, then of sample rate, each reaches a stream receiver as one empty view before the
+	// samples in the new format. Stopping the provider ends the stream the same way.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamFormatChangeIsReset,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.FormatChangeIsReset",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamFormatChangeIsReset::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		const TArray<float> StereoChunk = MakeRamp(40);
+		Source->QueueChunk(StereoChunk);
+		PumpProviderTick();
+
+		const TArray<float> MonoChunk = MakeRamp(30, 100.0f);
+		Source->SetFormat(1, SampleRate);
+		Source->QueueChunk(MonoChunk);
+		PumpProviderTick();
+
+		const TArray<float> MonoFastChunk = MakeRamp(50, 200.0f);
+		Source->SetFormat(1, SampleRate * 2);
+		Source->QueueChunk(MonoFastChunk);
+		PumpProviderTick();
+
+		const TArray<FRecordingSamplesReceiver::FDelivery>& Deliveries = Receiver->Deliveries;
+
+		UTEST_EQUAL("Three chunks and two resets were delivered", Deliveries.Num(), 5);
+
+		UTEST_TRUE("The first delivery is the stereo chunk", Deliveries[0].Samples == StereoChunk);
+		UTEST_EQUAL("The first delivery is stereo", Deliveries[0].NumDimensions, static_cast<uint32>(NumChannels));
+
+		UTEST_TRUE("The channel count change arrived as an empty view", Deliveries[1].Samples.IsEmpty());
+
+		UTEST_TRUE("The third delivery is the mono chunk", Deliveries[2].Samples == MonoChunk);
+		UTEST_EQUAL("The third delivery is mono", Deliveries[2].NumDimensions, 1u);
+
+		UTEST_TRUE("The sample rate change arrived as an empty view", Deliveries[3].Samples.IsEmpty());
+
+		UTEST_TRUE("The fifth delivery is the chunk at the new rate", Deliveries[4].Samples == MonoFastChunk);
+		UTEST_EQUAL("The fifth delivery carries the new rate", Deliveries[4].SampleRate, static_cast<uint32>(SampleRate * 2));
+
+		Provider->Stop();
+
+		UTEST_EQUAL("Stopping delivered one more view", Deliveries.Num(), 6);
+		UTEST_TRUE("Stopping ended the stream with an empty view", Deliveries.Last().Samples.IsEmpty());
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamSilentTickDeliversNothing,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.SilentTickDeliversNothing",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamSilentTickDeliversNothing::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> Receiver = MakeShared<FRecordingSamplesReceiver>();
+		Provider->AddStreamReceiver(Receiver);
+
+		Provider->Start();
+
+		Source->QueueChunk(MakeRamp(20));
+		PumpProviderTick();
+		PumpProviderTick();
+		PumpProviderTick();
+
+		UTEST_EQUAL("Only the tick that read audio delivered", Receiver->Deliveries.Num(), 1);
+
+		return true;
+	}
+
+	// A receiver removing itself from inside its own SetData, a receiver destroyed while registered, and a provider
+	// destroyed before its receiver must all be safe, and the removed receiver must see its stream end.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamRemoveAndDestroyAreSafe,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.RemoveAndDestroyAreSafe",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamRemoveAndDestroyAreSafe::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		constexpr int32 NumPasses = 4;
+		static constexpr int32 RemoveOnDelivery = 2;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		// Holds the provider strongly and itself weakly: the provider holds receivers weakly, so there is no cycle.
+		const TSharedRef<FRecordingSamplesReceiver> SelfRemovingReceiver = MakeShared<FRecordingSamplesReceiver>();
+		SelfRemovingReceiver->OnSetData = [Provider, WeakReceiver = SelfRemovingReceiver.ToWeakPtr()]()
+		{
+			const TSharedPtr<FRecordingSamplesReceiver> PinnedReceiver = WeakReceiver.Pin();
+
+			if (PinnedReceiver.IsValid() && PinnedReceiver->Deliveries.Num() == RemoveOnDelivery)
+			{
+				Provider->RemoveReceiver(PinnedReceiver.ToSharedRef());
+			}
+		};
+
+		const TSharedRef<FRecordingSamplesReceiver> KeptReceiver = MakeShared<FRecordingSamplesReceiver>();
+		TSharedPtr<FRecordingSamplesReceiver> DestroyedReceiver = MakeShared<FRecordingSamplesReceiver>();
+		const TWeakPtr<FRecordingSamplesReceiver> WeakDestroyedReceiver = DestroyedReceiver;
+
+		Provider->AddStreamReceiver(SelfRemovingReceiver);
+		Provider->AddStreamReceiver(KeptReceiver);
+		Provider->AddStreamReceiver(DestroyedReceiver.ToSharedRef());
+
+		Provider->Start();
+
+		for (int32 Pass = 0; Pass < NumPasses; ++Pass)
+		{
+			Source->QueueChunk(MakeRamp(10, static_cast<float>(Pass) * 10.0f));
+			PumpProviderTick();
+
+			DestroyedReceiver.Reset();
+		}
+
+		UTEST_EQUAL("The kept receiver got every pass", KeptReceiver->Deliveries.Num(), NumPasses);
+		UTEST_EQUAL("The kept receiver saw no reset", KeptReceiver->CountEmptyDeliveries(), 0);
+		UTEST_FALSE("The provider did not keep the destroyed receiver alive", WeakDestroyedReceiver.IsValid());
+
+		UTEST_EQUAL("The removed receiver got its passes up to the removal, then one more view", SelfRemovingReceiver->Deliveries.Num(), RemoveOnDelivery + 1);
+		UTEST_TRUE("The removal ended the removed receiver's stream with an empty view", SelfRemovingReceiver->Deliveries.Last().Samples.IsEmpty());
+
+		// The provider goes first: its receiver sees the stream end and nothing after.
+		const TSharedRef<FTestSampleSource> ShortLivedSource = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		TSharedPtr<FAudioToolkitSamplesDataProvider> ShortLivedProvider = MakeShared<FAudioToolkitSamplesDataProvider>(ShortLivedSource, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> OrphanedReceiver = MakeShared<FRecordingSamplesReceiver>();
+		ShortLivedProvider->AddStreamReceiver(OrphanedReceiver);
+		ShortLivedProvider->Start();
+
+		ShortLivedSource->QueueChunk(MakeRamp(10));
+		PumpProviderTick();
+
+		ShortLivedProvider.Reset();
+
+		const int32 NumDeliveriesAtDestruction = OrphanedReceiver->Deliveries.Num();
+
+		UTEST_TRUE("The receiver got the audio before its provider was destroyed", NumDeliveriesAtDestruction > 1 && !OrphanedReceiver->Deliveries[0].Samples.IsEmpty());
+		UTEST_TRUE("Destroying the provider ended the receiver's stream with an empty view", OrphanedReceiver->Deliveries.Last().Samples.IsEmpty());
+		UTEST_EQUAL("The stream ended once", OrphanedReceiver->CountEmptyDeliveries(), 1);
+
+		ShortLivedSource->QueueChunk(MakeRamp(10));
+		PumpProviderTick();
+
+		UTEST_EQUAL("Nothing reached the receiver after its provider was destroyed", OrphanedReceiver->Deliveries.Num(), NumDeliveriesAtDestruction);
+
+		return true;
+	}
+
+	// A stream receiver stopping the provider from its own SetData mid-pass must be safe: every inline stream ends with one
+	// empty view and nothing after it, a registration queued from that SetData waits for the next pass, and Start resumes delivery.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamStopFromSetDataIsSafe,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.StopFromSetDataIsSafe",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamStopFromSetDataIsSafe::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		static constexpr int32 StopOnDelivery = 2;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		const TSharedRef<FRecordingSamplesReceiver> LateReceiver = MakeShared<FRecordingSamplesReceiver>();
+
+		// Holds the provider strongly and itself weakly: the provider holds receivers weakly, so there is no cycle.
+		const TSharedRef<FRecordingSamplesReceiver> StoppingReceiver = MakeShared<FRecordingSamplesReceiver>();
+		StoppingReceiver->OnSetData = [Provider, LateReceiver, WeakReceiver = StoppingReceiver.ToWeakPtr()]()
+		{
+			const TSharedPtr<FRecordingSamplesReceiver> PinnedReceiver = WeakReceiver.Pin();
+
+			if (PinnedReceiver.IsValid() && PinnedReceiver->Deliveries.Num() == StopOnDelivery)
+			{
+				Provider->AddStreamReceiver(LateReceiver);
+				Provider->Stop();
+			}
+		};
+
+		const TSharedRef<FRecordingSamplesReceiver> FirstReceiver = MakeShared<FRecordingSamplesReceiver>();
+		const TSharedRef<FRecordingSamplesReceiver> LastReceiver = MakeShared<FRecordingSamplesReceiver>();
+
+		// Registered on both sides of the stopping receiver, so one of them is visited after the stop whatever the pass order.
+		Provider->AddStreamReceiver(FirstReceiver);
+		Provider->AddStreamReceiver(StoppingReceiver);
+		Provider->AddStreamReceiver(LastReceiver);
+
+		Provider->Start();
+
+		for (int32 Pass = 0; Pass < StopOnDelivery; ++Pass)
+		{
+			Source->QueueChunk(MakeRamp(10, static_cast<float>(Pass) * 10.0f));
+			PumpProviderTick();
+		}
+
+		for (const TSharedRef<FRecordingSamplesReceiver>& Receiver : { FirstReceiver, StoppingReceiver, LastReceiver })
+		{
+			UTEST_EQUAL("Each stream ended once", Receiver->CountEmptyDeliveries(), 1);
+			UTEST_TRUE("Each stream ended with an empty view and got nothing after it", Receiver->Deliveries.Last().Samples.IsEmpty());
+		}
+
+		UTEST_EQUAL("The stopping receiver got its passes, then the empty view", StoppingReceiver->Deliveries.Num(), StopOnDelivery + 1);
+		UTEST_EQUAL("The registration queued from SetData waits for the next pass", LateReceiver->Deliveries.Num(), 0);
+
+		const TArray<float> ChunkAfterStop = MakeRamp(10, 100.0f);
+		Source->QueueChunk(ChunkAfterStop);
+
+		const int32 NumFirstDeliveriesAtStop = FirstReceiver->Deliveries.Num();
+		PumpProviderTick();
+
+		UTEST_EQUAL("Nothing is delivered while stopped", FirstReceiver->Deliveries.Num(), NumFirstDeliveriesAtStop);
+
+		Provider->Start();
+		PumpProviderTick();
+
+		UTEST_TRUE("Start resumes delivery", FirstReceiver->Deliveries.Last().Samples == ChunkAfterStop);
+		UTEST_EQUAL("The queued registration was applied by the restart's first pass", LateReceiver->Deliveries.Num(), 1);
+		UTEST_TRUE("Its first delivery is the chunk", LateReceiver->Deliveries[0].Samples == ChunkAfterStop);
+
+		return true;
+	}
+
+	// A receiver that stops the provider on every empty view, as one treating any reset as "stop everything" would, must not recurse:
+	// a stop from inside a restart's or a stop's reset leaves that reset to reach every receiver, so each stream ends with one empty view.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStreamStopOnEmptyViewIsSafe,
+		"System.AudioWidgetToolkit.SamplesProvider.Stream.StopOnEmptyViewIsSafe",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStreamStopOnEmptyViewIsSafe::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		// Holds the provider strongly and itself weakly: the provider holds receivers weakly, so there is no cycle.
+		const TSharedRef<FRecordingSamplesReceiver> StoppingReceiver = MakeShared<FRecordingSamplesReceiver>();
+		StoppingReceiver->OnSetData = [Provider, WeakReceiver = StoppingReceiver.ToWeakPtr()]()
+		{
+			const TSharedPtr<FRecordingSamplesReceiver> PinnedReceiver = WeakReceiver.Pin();
+
+			if (PinnedReceiver.IsValid() && PinnedReceiver->Deliveries.Last().Samples.IsEmpty())
+			{
+				Provider->Stop();
+			}
+		};
+
+		const TSharedRef<FRecordingSamplesReceiver> FirstReceiver = MakeShared<FRecordingSamplesReceiver>();
+		const TSharedRef<FRecordingSamplesReceiver> LastReceiver = MakeShared<FRecordingSamplesReceiver>();
+
+		// Registered on both sides of the stopping receiver, so one of them is visited after the stop whatever the pass order.
+		Provider->AddStreamReceiver(FirstReceiver);
+		Provider->AddStreamReceiver(StoppingReceiver);
+		Provider->AddStreamReceiver(LastReceiver);
+
+		Provider->Start();
+
+		Source->QueueChunk(MakeRamp(10));
+		PumpProviderTick();
+
+		// The restart's reset reaches the stopping receiver, which stops the provider from inside that reset.
+		const TArray<float> RestartedChunk = MakeRamp(10, 100.0f);
+		Source->RestartCapture();
+		Source->QueueChunk(RestartedChunk);
+		PumpProviderTick();
+
+		for (const TSharedRef<FRecordingSamplesReceiver>& Receiver : { FirstReceiver, StoppingReceiver, LastReceiver })
+		{
+			UTEST_EQUAL("The restart ended each stream once", Receiver->CountEmptyDeliveries(), 1);
+			UTEST_TRUE("Each stream ended with an empty view and got nothing after it", Receiver->Deliveries.Last().Samples.IsEmpty());
+		}
+
+		Provider->Start();
+		PumpProviderTick();
+
+		UTEST_TRUE("Start resumes with the restarted audio", FirstReceiver->Deliveries.Last().Samples == RestartedChunk);
+
+		// A stop from outside reaches the stopping receiver too, which stops the provider again from inside the stop's reset.
+		Provider->Stop();
+
+		for (const TSharedRef<FRecordingSamplesReceiver>& Receiver : { FirstReceiver, StoppingReceiver, LastReceiver })
+		{
+			UTEST_EQUAL("The stop ended each stream once more", Receiver->CountEmptyDeliveries(), 2);
+			UTEST_TRUE("Each stream ended with an empty view", Receiver->Deliveries.Last().Samples.IsEmpty());
+		}
+
+		return true;
+	}
+
+	// A range receiver holding the window up expires, and the view revoke its pruning sends reaches a receiver that queues a
+	// registration and stops the provider: the stop's own pass must neither drain nor prune under the revoke's loop.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAudioToolkitSamplesProviderStopWhilePruningIsSafe,
+		"System.AudioWidgetToolkit.SamplesProvider.StopWhilePruningIsSafe",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FAudioToolkitSamplesProviderStopWhilePruningIsSafe::RunTest(const FString&)
+	{
+		using namespace SamplesDataProviderTestsPrivate;
+
+		const TSharedRef<FTestSampleSource> Source = MakeShared<FTestSampleSource>(NumChannels, SampleRate);
+		const TSharedRef<FAudioToolkitSamplesDataProvider> Provider = MakeShared<FAudioToolkitSamplesDataProvider>(Source, BaselineWindowMs);
+
+		// Its maximum view is longer than the baseline window, so pruning it shrinks the window and revokes the inline views.
+		TSharedPtr<FRecordingWindowReceiver> WindowHoldingReceiver = MakeShared<FRecordingWindowReceiver>();
+		Provider->AddRangeReceiver(WindowHoldingReceiver.ToSharedRef(), WindowHoldingReceiver->GetViewRequest());
+
+		const TSharedRef<FRecordingSamplesReceiver> LateReceiver = MakeShared<FRecordingSamplesReceiver>();
+
+		bool bStopOnEmptyView = false;
+
+		// Holds the provider strongly and itself weakly: the provider holds receivers weakly, so there is no cycle.
+		const TSharedRef<FRecordingSamplesReceiver> StoppingReceiver = MakeShared<FRecordingSamplesReceiver>();
+		StoppingReceiver->OnSetData = [Provider, LateReceiver, &bStopOnEmptyView, WeakReceiver = StoppingReceiver.ToWeakPtr()]()
+		{
+			const TSharedPtr<FRecordingSamplesReceiver> PinnedReceiver = WeakReceiver.Pin();
+
+			if (bStopOnEmptyView && PinnedReceiver.IsValid() && PinnedReceiver->Deliveries.Last().Samples.IsEmpty())
+			{
+				bStopOnEmptyView = false;
+
+				Provider->AddStreamReceiver(LateReceiver);
+				Provider->Stop();
+			}
+		};
+
+		Provider->AddReceiver(StoppingReceiver);
+
+		Provider->Start();
+
+		Source->QueueChunk(MakeRamp(20));
+		PumpProviderTick();
+
+		WindowHoldingReceiver.Reset();
+		bStopOnEmptyView = true;
+
+		Source->QueueChunk(MakeRamp(20, 100.0f));
+		PumpProviderTick();
+
+		UTEST_FALSE("The revoke reached the stopping receiver, which stopped the provider", bStopOnEmptyView);
+		UTEST_TRUE("The stopping receiver's last view is empty", StoppingReceiver->Deliveries.Last().Samples.IsEmpty());
+		UTEST_EQUAL("The registration queued from the revoke waits for the next pass", LateReceiver->Deliveries.Num(), 0);
+
+		const TArray<float> ChunkAfterRestart = MakeRamp(10, 200.0f);
+		Source->QueueChunk(ChunkAfterRestart);
+
+		Provider->Start();
+		PumpProviderTick();
+
+		UTEST_EQUAL("The queued registration was applied by the restart's first pass", LateReceiver->Deliveries.Num(), 1);
+		UTEST_TRUE("Its first delivery is the chunk", LateReceiver->Deliveries[0].Samples == ChunkAfterRestart);
+
+		return true;
+	}
+
 	// A source format that drops out and returns unchanged empties a cross-thread window receiver's window, so audio from
 	// before the dropout never joins the audio after it.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

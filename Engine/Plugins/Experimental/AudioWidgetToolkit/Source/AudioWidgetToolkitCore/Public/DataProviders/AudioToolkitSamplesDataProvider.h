@@ -19,6 +19,7 @@ namespace UE::Audio::WidgetToolkit
 	 * The window is delivered to any number of registered receivers.
 	 *
 	 * The delivered view is provider-owned and refreshed in place each game-thread tick.
+	 * A stream receiver gets each tick's read from the source instead, whole, so every sample reaches it once.
 	 */
 	class FAudioToolkitSamplesDataProvider final : public TAudioDataRangeProviderBase<FAudioToolkitFixedSampledSequenceView>, public TSharedFromThis<FAudioToolkitSamplesDataProvider>
 	{
@@ -29,13 +30,24 @@ namespace UE::Audio::WidgetToolkit
 		// Begins polling the source each game-thread tick.
 		UE_API virtual void Start() override;
 
-		// Stops polling. Safe to call more than once.
+		// Stops polling. Safe to call more than once, and from a receiver's SetData, even on an empty view: called during the reset
+		// of a stop, a format change or a break in the samples, it leaves that reset to reach every receiver and adds none of its own.
 		UE_API virtual void Stop() override;
 
 		// Returns the most recently generated window. Empty before the first delivery. Only safe to call on the game thread.
 		virtual const FAudioToolkitFixedSampledSequenceView& GetLatestData() const override { return CurrentFullView; }
 
 	private:
+		// Which inline receivers an empty view goes to.
+		enum class EEmptyViewRecipients : uint8
+		{
+			// Receivers borrowing the rolling window: the window buffer is about to move, the stream goes on.
+			WindowReceivers,
+
+			// Window receivers and stream receivers: the stream starts over or stops.
+			AllInlineReceivers
+		};
+
 		// Game-thread tick.
 		bool Tick(float InDeltaTime);
 
@@ -70,8 +82,14 @@ namespace UE::Audio::WidgetToolkit
 		// Empties the rolling window.
 		void ClearWindow();
 
-		// Pushes an empty view to every live Immediate receiver.
-		void BroadcastEmptyView();
+		// Pushes an empty view to the live inline receivers InRecipients names.
+		void BroadcastEmptyView(const EEmptyViewRecipients InRecipients);
+
+		// Empties the window, sends every inline receiver an empty view and clears every inbox: the stream starts over or stops.
+		void ResetAllReceivers();
+
+		// Empties the window and sends an empty view to the receivers borrowing it, before the window buffer moves; the stream goes on.
+		void ResetWindowReceivers();
 
 		TSharedRef<IAudioSampleSource> Source;
 
@@ -88,6 +106,12 @@ namespace UE::Audio::WidgetToolkit
 
 		FTSTicker::FDelegateHandle TickerHandle;
 
+		// Counts stops, so a delivery pass can tell a receiver stopped the provider from its SetData, even if it started it again.
+		uint32 NumStops = 0;
+
+		// Set while ResetAllReceivers runs, so a receiver that stops the provider on its empty view does not start a second reset inside it.
+		bool bResettingAllReceivers = false;
+
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
 
@@ -96,6 +120,9 @@ namespace UE::Audio::WidgetToolkit
 
 		int32 WindowSizeSamples = 0;
 		int32 NumValidWindowSamples = 0;
+
+		// Count of ScratchBuffer's whole-frame samples read from the source this tick; stream receivers are fed exactly these.
+		int32 NumPoppedSamples = 0;
 
 		// Count of WindowBuffer's newest samples that arrived this tick; deferred inboxes are fed exactly these.
 		int32 NumNewWindowSamples = 0;

@@ -6,6 +6,7 @@
 #include "Interfaces/IAudioDataReceiver.h"
 #include "Interfaces/IAudioSampleSource.h"
 #include "Math/UnrealMathUtility.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::Audio::WidgetToolkit
 {
@@ -22,7 +23,11 @@ namespace UE::Audio::WidgetToolkit
 
 	FAudioToolkitSamplesDataProvider::~FAudioToolkitSamplesDataProvider()
 	{
+		// The inboxes outlive the provider, so they are cleared too: a receiver moved to a new provider starts with a reset.
 		Stop();
+
+		// Stop already sent every inline receiver its empty view, so the base destructor has none left to send again.
+		Receivers.Reset();
 	}
 
 	void FAudioToolkitSamplesDataProvider::Start()
@@ -35,6 +40,8 @@ namespace UE::Audio::WidgetToolkit
 
 	void FAudioToolkitSamplesDataProvider::Stop()
 	{
+		++NumStops;
+
 		if (TickerHandle.IsValid())
 		{
 			FTSTicker::RemoveTicker(TickerHandle);
@@ -42,14 +49,15 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// Drop retained samples so a later Start() does not splice stale pre-Stop audio onto freshly captured audio.
-		ClearWindow();
-		BroadcastEmptyView();
-		ClearAllInboxes();
+		ResetAllReceivers();
 	}
 
 	bool FAudioToolkitSamplesDataProvider::Tick(float InDeltaTime)
 	{
-		if (EnsureBuffersInitialized())
+		// A receiver can stop the provider from the SetData of a reset below; the stop has reset every receiver, so the tick ends.
+		const uint32 NumStopsAtTickStart = NumStops;
+
+		if (EnsureBuffersInitialized() && NumStops == NumStopsAtTickStart)
 		{
 			ReadLatestSampleDataFromSource();
 			GenerateAndDeliverView();
@@ -73,9 +81,7 @@ namespace UE::Audio::WidgetToolkit
 
 			// The source's format changed or its samples broke off: clear the window and rebuild from silence in the latest format.
 			// Every inbox is cleared too, since a resize-locked one keeps its ring through the resize below.
-			ClearWindow();
-			BroadcastEmptyView();
-			ClearAllInboxes();
+			ResetAllReceivers();
 
 			bBuffersInitialized = false;
 		}
@@ -165,8 +171,7 @@ namespace UE::Audio::WidgetToolkit
 		}
 
 		// Drop the borrowed view here and on every receiver before the buffer address changes, then rebuild from silence.
-		ClearWindow();
-		BroadcastEmptyView();
+		ResetWindowReceivers();
 
 		WindowSizeSamples = NewWindowSizeSamples;
 		WindowBuffer.SetNumUninitialized(WindowSizeSamples);
@@ -183,6 +188,7 @@ namespace UE::Audio::WidgetToolkit
 	{
 		// Reset first so an early-out below cannot leave a stale count feeding last tick's samples to the inboxes again.
 		NumNewWindowSamples = 0;
+		NumPoppedSamples = 0;
 
 		const int32 NumPopped = Source->PopAudio(ScratchBuffer);
 
@@ -206,6 +212,8 @@ namespace UE::Audio::WidgetToolkit
 		{
 			return;
 		}
+
+		NumPoppedSamples = NumWholeFrameSamples;
 
 		// If a single pop exceeds the window size, keep just its newest tail so the delivered window is the latest audio.
 		const float* ScratchData = ScratchBuffer.GetData();
@@ -235,18 +243,47 @@ namespace UE::Audio::WidgetToolkit
 
 	void FAudioToolkitSamplesDataProvider::GenerateAndDeliverView()
 	{
-		if (!bBuffersInitialized || NumValidWindowSamples <= 0)
+		if (!bBuffersInitialized)
 		{
 			return;
 		}
 
+		// An empty window (before the first audio, or after a resize) has nothing for window receivers, but the pass still
+		// runs for stream receivers below.
+		const bool bWindowHasSamples = NumValidWindowSamples > 0;
+
 		CurrentFullView.SampleData = MakeArrayView(WindowBuffer.GetData(), NumValidWindowSamples);
+
+		// The whole read rather than the window's share of it, so a receiver that keeps state misses no audio after a long frame.
+		// Over ScratchBuffer, which no mid-delivery drain touches.
+		const FAudioToolkitFixedSampledSequenceView PoppedSamplesView{
+			.SampleData    = MakeArrayView(ScratchBuffer.GetData(), NumPoppedSamples),
+			.NumDimensions = CurrentFullView.NumDimensions,
+			.SampleRate    = CurrentFullView.SampleRate };
 
 		// Deliver each receiver its own range of the current capture. Deferred inboxes get only this tick's fresh
 		// samples and assemble their own rolling window on the receiver's thread.
-		ForEachLiveReceiver([this](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
+		const uint32 NumStopsAtPassStart = NumStops;
+
+		ForEachLiveReceiver([this, &PoppedSamplesView, NumStopsAtPassStart, bWindowHasSamples](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
 		{
-			DeliverToReceiver(InReceiver, InEntry, InEntry.IsDeferredReceiver() ? MakeNewSamplesView() : MakeWindowView(InEntry.DeliveredRange));
+			// A receiver stopped the provider from its SetData; the stop has reset every receiver, so the rest of the pass is dropped.
+			if (NumStops != NumStopsAtPassStart)
+			{
+				return;
+			}
+
+			if (!InEntry.bStreamReceiver)
+			{
+				if (bWindowHasSamples)
+				{
+					DeliverToReceiver(InReceiver, InEntry, InEntry.IsDeferredReceiver() ? MakeNewSamplesView() : MakeWindowView(InEntry.DeliveredRange));
+				}
+			}
+			else if (!PoppedSamplesView.SampleData.IsEmpty())
+			{
+				DeliverToReceiver(InReceiver, InEntry, PoppedSamplesView);
+			}
 		});
 	}
 
@@ -313,15 +350,39 @@ namespace UE::Audio::WidgetToolkit
 		CurrentFullView.SampleData = TArrayView<const float>();
 	}
 
-	void FAudioToolkitSamplesDataProvider::BroadcastEmptyView()
+	void FAudioToolkitSamplesDataProvider::BroadcastEmptyView(const EEmptyViewRecipients InRecipients)
 	{
 		// Only inline receivers hold a view into WindowBuffer.
-		ForEachLiveReceiver([](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
+		ForEachLiveReceiver([InRecipients](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
 		{
-			if (!InEntry.IsDeferredReceiver())
+			const bool bIsRecipient = !InEntry.IsDeferredReceiver() && (!InEntry.bStreamReceiver || InRecipients == EEmptyViewRecipients::AllInlineReceivers);
+
+			if (bIsRecipient)
 			{
 				InReceiver.SetData(FAudioToolkitFixedSampledSequenceView());
 			}
 		});
+	}
+
+	void FAudioToolkitSamplesDataProvider::ResetAllReceivers()
+	{
+		// A reset under way reaches every receiver, so one started from inside it would only recurse through the same SetData.
+		if (bResettingAllReceivers)
+		{
+			return;
+		}
+
+		TGuardValue<bool> ResettingGuard(bResettingAllReceivers, true);
+
+		// The window is cleared first, so a receiver that reads GetLatestData() from its SetData sees it empty.
+		ClearWindow();
+		BroadcastEmptyView(EEmptyViewRecipients::AllInlineReceivers);
+		ClearAllInboxes();
+	}
+
+	void FAudioToolkitSamplesDataProvider::ResetWindowReceivers()
+	{
+		ClearWindow();
+		BroadcastEmptyView(EEmptyViewRecipients::WindowReceivers);
 	}
 }

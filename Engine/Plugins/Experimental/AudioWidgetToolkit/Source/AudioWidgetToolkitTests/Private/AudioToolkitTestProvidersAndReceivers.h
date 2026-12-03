@@ -11,7 +11,11 @@
 #include "DataSources/AudioToolkitFixedSampledSequenceView.h"
 #include "Interfaces/AudioThreadSafeDataRangeReceiver.h"
 #include "Interfaces/AudioThreadSafeDataReceiver.h"
+#include "Interfaces/IAudioDataReceiver.h"
 #include "Interfaces/IAudioSampleSource.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/Function.h"
 
 namespace UE::Audio::WidgetToolkit::Tests
 {
@@ -40,6 +44,26 @@ namespace UE::Audio::WidgetToolkit::Tests
 			Chunks.Emplace(InSamples.GetData(), InSamples.Num());
 		}
 
+		// Splits InSamples into consecutive chunks, cycling through InChunkSizesFrames; the last chunk takes what is left.
+		void QueueInChunks(const TConstArrayView<float> InSamples, const TConstArrayView<int32> InChunkSizesFrames)
+		{
+			check(!InChunkSizesFrames.IsEmpty() && NumChannels > 0);
+
+			int32 Offset = 0;
+			int32 SizeIndex = 0;
+
+			while (Offset < InSamples.Num())
+			{
+				const int32 ChunkSizeSamples = FMath::Max(1, InChunkSizesFrames[SizeIndex % InChunkSizesFrames.Num()]) * NumChannels;
+				const int32 NumChunkSamples = FMath::Min(ChunkSizeSamples, InSamples.Num() - Offset);
+
+				QueueChunk(InSamples.Slice(Offset, NumChunkSamples));
+
+				Offset += NumChunkSamples;
+				++SizeIndex;
+			}
+		}
+
 		// The provider picks the new format up at its next tick; chunks still queued are read in it.
 		void SetFormat(const int32 InNumChannels, const int32 InSampleRate)
 		{
@@ -52,6 +76,8 @@ namespace UE::Audio::WidgetToolkit::Tests
 		{
 			++DiscontinuityCount;
 		}
+
+		int32 GetNumQueuedChunks() const { return Chunks.Num(); }
 
 		// IAudioSampleSource interface overrides
 		virtual int32 PopAudio(TArray<float>& OutSamples) override
@@ -77,6 +103,55 @@ namespace UE::Audio::WidgetToolkit::Tests
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
 		uint32 DiscontinuityCount = 0;
+	};
+
+	// Records a copy of every view delivered with its format, so a test can check what a stream receiver was given.
+	// Thread-safe so the same recorder serves the inline and the cross-thread stream registrations.
+	class FRecordingSamplesReceiver final : public TAudioThreadSafeDataReceiver<FWindowView>
+	{
+	public:
+		struct FDelivery
+		{
+			TArray<float> Samples;
+			uint32 NumDimensions = 0;
+			uint32 SampleRate = 0;
+		};
+
+		virtual void SetData(const FWindowView& InData) override
+		{
+			Deliveries.Add(FDelivery{
+				.Samples       = TArray<float>(InData.SampleData.GetData(), InData.SampleData.Num()),
+				.NumDimensions = InData.NumDimensions,
+				.SampleRate    = InData.SampleRate });
+
+			if (OnSetData.IsSet())
+			{
+				OnSetData();
+			}
+		}
+
+		// Every delivered sample, joined in delivery order.
+		TArray<float> JoinSamples() const
+		{
+			TArray<float> Joined;
+
+			for (const FDelivery& Delivery : Deliveries)
+			{
+				Joined.Append(Delivery.Samples);
+			}
+
+			return Joined;
+		}
+
+		int32 CountEmptyDeliveries() const
+		{
+			return Deliveries.FilterByPredicate([](const FDelivery& InDelivery) { return InDelivery.Samples.IsEmpty(); }).Num();
+		}
+
+		TArray<FDelivery> Deliveries;
+
+		// Runs after each delivery is recorded, so a test can act from inside SetData.
+		TFunction<void()> OnSetData;
 	};
 
 	// Records every value delivered through SetData, so a test can assert on the delivery sequence.

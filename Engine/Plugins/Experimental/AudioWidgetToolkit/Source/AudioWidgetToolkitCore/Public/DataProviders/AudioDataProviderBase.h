@@ -50,6 +50,11 @@ namespace UE::Audio::WidgetToolkit
 		// Set only when the receiver was registered through the range overload. Drives the view-range recompute.
 		TWeakPtr<IAudioDataRangeReceiver<DataType>> RangeReceiver;
 
+		// Set only when the receiver was registered through a stream overload: each sample once, never a window.
+		// Its view and inbox size do not follow the window, so a resize leaves it alone; an empty product tells
+		// it the stream started over or ended.
+		bool bStreamReceiver = false;
+
 		// Range of the latest data this receiver was delivered, in the provider's domain units.
 		// An empty range means the full captured window.
 		FAudioToolkitViewRange DeliveredRange;
@@ -240,9 +245,16 @@ namespace UE::Audio::WidgetToolkit
 		// Invokes InVisitor for each live receiver (with its entry), pruning any that have expired.
 		void ForEachLiveReceiver(TFunctionRef<void(IAudioDataReceiver<DataType>&, const EntryType&)> InVisitor)
 		{
+			// A visitor can start another pass, for example a receiver stopping the provider from its SetData. Only the outermost
+			// pass drains and prunes, so Receivers never changes under a pass, or a drain, still in progress.
+			const bool bOutermostPass = NumPassesInProgress++ == 0;
+
 			// Drained first, so Receivers is only ever written on this thread, and so any nesting the drain
 			// causes settles before the loop below reads Num().
-			DrainPendingCommands();
+			if (bOutermostPass)
+			{
+				DrainPendingCommands();
+			}
 
 			bool bPrunedAny = false;
 
@@ -254,7 +266,7 @@ namespace UE::Audio::WidgetToolkit
 				{
 					InVisitor(*Pinned, Receivers[Index]);
 				}
-				else
+				else if (bOutermostPass)
 				{
 					Receivers.RemoveAtSwap(Index);
 
@@ -262,11 +274,14 @@ namespace UE::Audio::WidgetToolkit
 				}
 			}
 
-			// Notified only after the loop, so anything the hook does to Receivers cannot invalidate the traversal above.
+			// Notified after the loop, so the hook cannot invalidate the traversal above, and still inside this pass, so a pass
+			// the hook starts (a receiver stopping the provider from SetData) neither drains nor prunes under the hook's own loop.
 			if (bPrunedAny)
 			{
 				OnReceiversPruned();
 			}
+
+			--NumPassesInProgress;
 		}
 
 		// Called after expired receivers were dropped on delivery, for subclasses holding state derived from the receiver set.
@@ -316,6 +331,9 @@ namespace UE::Audio::WidgetToolkit
 
 		// Registered receivers and their per-receiver metadata.
 		TArray<EntryType> Receivers;
+
+		// Producer thread only. How many ForEachLiveReceiver passes are running, counting the ones nested in a visitor.
+		int32 NumPassesInProgress = 0;
 
 	private:
 		// Producer thread only. Re-registering is a misuse: the duplicate is ensured on and dropped.
@@ -401,6 +419,14 @@ namespace UE::Audio::WidgetToolkit
 		virtual void AddCrossThreadRangeReceiver(const TSharedRef<TAudioThreadSafeDataRangeReceiver<DataType>>& InReceiver, const FAudioToolkitViewRequest& InViewRequest) override final
 		{
 			EnqueueAddRangeEntry(InReceiver, InViewRequest, &InReceiver->GetInbox());
+		}
+
+		// Registers a stream receiver delivered inline on the provider's thread. Re-registering is invalid and ensures.
+		// The concrete provider decides what is new: its delivery pass must branch on bStreamReceiver, and a stream entry's view
+		// must not borrow a buffer that can resize. This entry takes no part in the view-range recompute.
+		virtual void AddStreamReceiver(const TSharedRef<IAudioDataReceiver<DataType>>& InReceiver) override final
+		{
+			EnqueueAddStreamEntry(InReceiver, nullptr);
 		}
 
 	protected:
@@ -522,6 +548,17 @@ namespace UE::Audio::WidgetToolkit
 			this->EnqueueAddCommand(MoveTemp(NewEntry));
 		}
 
+		// Shared body of the stream registrations. Null inbox means inline delivery. Binds nothing: a stream has no view request.
+		void EnqueueAddStreamEntry(const TSharedRef<IAudioDataReceiver<DataType>>& InReceiver, TAudioDataChannel<DataType>* const InInbox)
+		{
+			TAudioDataRangeReceiverEntry<DataType> NewEntry;
+			NewEntry.Receiver = InReceiver;
+			NewEntry.Inbox = InInbox;
+			NewEntry.bStreamReceiver = true;
+
+			this->EnqueueAddCommand(MoveTemp(NewEntry));
+		}
+
 		// Bound to a receiver's request-change delegate; the new values travel with the broadcast, so this touches nothing but PendingCommands.
 		void OnReceiverViewRequestChanged(const FAudioToolkitViewRequest& InViewRequest, TWeakPtr<IAudioDataRangeReceiver<DataType>> InReceiverWeak)
 		{
@@ -580,11 +617,11 @@ namespace UE::Audio::WidgetToolkit
 				RequiredRange = NewRequiredRange;
 
 				// The resize below may free the capture buffer an inline receiver's view borrows, so clear those
-				// borrows first; the next delivery pass repopulates them.
+				// borrows first; the next delivery pass repopulates them. A stream receiver borrows nothing and its stream goes on.
 				for (TAudioDataRangeReceiverEntry<DataType>& Entry : this->Receivers)
 				{
 					const TSharedPtr<IAudioDataReceiver<DataType>> Pinned = Entry.Receiver.Pin();
-					if (Pinned.IsValid())
+					if (Pinned.IsValid() && !Entry.bStreamReceiver)
 					{
 						this->ClearInlineReceiverView(*Pinned, Entry);
 					}

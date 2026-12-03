@@ -33,7 +33,8 @@ namespace UE::Audio::WidgetToolkit
 		virtual void AddCrossThreadReceiver(const TSharedRef<TAudioThreadSafeDataReceiver<T>>& InReceiver) = 0;
 
 		// Removes a previously-registered receiver.
-		// Applied on the provider's next delivery pass, so deliveries may still arrive after this returns.
+		// Applied when the provider's next outermost delivery pass starts, so deliveries may still arrive after this returns,
+		// including from a pass that a receiver's SetData starts.
 		virtual void RemoveReceiver(const TSharedRef<IAudioDataReceiver<T>>& InReceiver) = 0;
 
 		// Returns the most recently produced product; the type's default before the first delivery.
