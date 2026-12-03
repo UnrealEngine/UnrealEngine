@@ -362,6 +362,8 @@ public:
 	UE_API void AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
 	UE_API void RemoveModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
 	UE_API void RemoveAllModifierVolumes();
+	/** True while ModifierVolume is registered with this manager. */
+	UE_API bool HasModifierVolume(const UInstancedActorsModifierVolumeComponent& ModifierVolume) const;
 
 	/** Request the persistent data system to re-save this managers persistent data */
 	UE_API void RequestPersistentDataSave();

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InstancedActorsTypes.h"
+#include "Misc/NotNull.h"
 #include "Components/PrimitiveComponent.h"
 #include "Containers/BitArray.h"
 #include "InstancedActorsModifierVolumeComponent.generated.h"
@@ -76,11 +77,41 @@ public:
 	UPROPERTY(EditAnywhere, Category="Rendering")
 	float LineThickness = 5.0f;
 
-	// Finds managers already registered with InInstancedActorSubsystem and adds this modifier to them.
-	//
-	// Called either in BeginPlay if InInstancedActorSubsystem was already initialized or latently once it is, in 
-	// UInstancedActorsSubsystem::Initialize
-	void OnAddedToSubsystem(UInstancedActorsSubsystem& InstancedActorSubsystem, FInstancedActorsModifierVolumeHandle InModifierVolumeHandle);
+	/**
+	 * Registers with Subsystem unless already registered with that same subsystem; a different initialized subsystem replaces the
+	 * registration. Requires registered component bounds: a volume whose BeginPlay has not run is skipped and registers itself in BeginPlay.
+	 * An uninitialized or deinitialized subsystem is refused with a Warning. Game thread only.
+	 * @return true when registered with Subsystem on return, whether by this call or before it.
+	 */
+	INSTANCEDACTORS_API bool TryRegisterWithSubsystem(TNotNull<UInstancedActorsSubsystem*> Subsystem);
+
+	/** True when the handle is valid and was issued by Subsystem itself; another subsystem's registration does not count. */
+	INSTANCEDACTORS_API bool IsRegisteredWithSubsystem(TNotNull<const UInstancedActorsSubsystem*> Subsystem) const;
+
+	/** The slot handle in GetRegisteredSubsystem(); invalid when not registered. */
+	FInstancedActorsModifierVolumeHandle GetModifierVolumeHandle() const
+	{
+		return ModifierVolumeHandle;
+	}
+
+	/** The subsystem holding the registration; null when not registered, after a detach, or once that subsystem was destroyed. */
+	const UInstancedActorsSubsystem* GetRegisteredSubsystem() const
+	{
+		return RegisteredSubsystem.Get();
+	}
+
+	/**
+	 * Detaches from Subsystem (removes the subsystem slot and every manager registration) and clears the handle. An ensure and no change
+	 * when this component is not registered with Subsystem.
+	 * Called by EndPlay, by the subsystem's Deinitialize, and by TryRegisterWithSubsystem before it migrates to another subsystem. Game thread only.
+	 * Public for UInstancedActorsSubsystem, the only caller outside this class.
+	 */
+	void UnregisterFromSubsystem(TNotNull<UInstancedActorsSubsystem*> Subsystem);
+
+	// Records the registration, then adds this modifier to the managers already registered with InstancedActorSubsystem.
+	// Called from UInstancedActorsSubsystem::AddModifierVolume only, which issues the handle; register through TryRegisterWithSubsystem.
+	void OnAddedToSubsystem(TNotNull<UInstancedActorsSubsystem*> InstancedActorSubsystem
+		, FInstancedActorsModifierVolumeHandle InModifierVolumeHandle);
 
 	// Called on addition to Manager in AInstancedActorsManager::AddModifierVolume
 	void OnAddedToManager(AInstancedActorsManager& Manager);
@@ -126,9 +157,24 @@ public:
 
 protected:
 
+	// Removes this volume from every manager in ModifiedManagers. Leaves the subsystem slot alone.
+	void RemoveFromModifiedManagers();
+
+	// Clears the registration state when there is no live subsystem to detach from: nothing to do after the subsystem's Deinitialize
+	// detached us or when we never registered; an ensure when the handle is still valid, since only a subsystem destroyed without
+	// Deinitialize leaves one.
+	void ClearRegistrationWithoutSubsystem();
+
+	// The one place ModifierVolumeHandle and RegisteredSubsystem are cleared, so the pair cannot drift apart
+	void ResetRegistration();
+
 	UPROPERTY(Transient)
 	FInstancedActorsModifierVolumeHandle ModifierVolumeHandle;
-		
+
+	// The subsystem ModifierVolumeHandle indexes into
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UInstancedActorsSubsystem> RegisteredSubsystem;
+
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<AInstancedActorsManager>> ModifiedManagers;
 };

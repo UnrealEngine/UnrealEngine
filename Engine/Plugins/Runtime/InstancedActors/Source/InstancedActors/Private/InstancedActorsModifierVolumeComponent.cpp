@@ -64,17 +64,112 @@ void UInstancedActorsModifierVolumeComponent::BeginPlay()
 
 	// Register with IA subsystem if it's available already, otherwise the subsystem will collect this 
 	// volume when it initializes later.
-	UInstancedActorsSubsystem* PreinitializedInstancedActorSubsystem = UInstancedActorsSubsystem::Get(this);
-	if (PreinitializedInstancedActorSubsystem)
+	if (UInstancedActorsSubsystem* PreinitializedInstancedActorSubsystem = UInstancedActorsSubsystem::Get(this))
 	{
-		// Register modifier volume with subsystem now, which will immediately call OnAddedToSubsystem
-		PreinitializedInstancedActorSubsystem->AddModifierVolume(*this);	
+		TryRegisterWithSubsystem(PreinitializedInstancedActorSubsystem);
 	}
 }
 
-void UInstancedActorsModifierVolumeComponent::OnAddedToSubsystem(UInstancedActorsSubsystem& InstancedActorSubsystem, FInstancedActorsModifierVolumeHandle InModifierVolumeHandle)
+bool UInstancedActorsModifierVolumeComponent::TryRegisterWithSubsystem(TNotNull<UInstancedActorsSubsystem*> Subsystem)
 {
+	check(IsInGameThread());
+
+	if (IsRegisteredWithSubsystem(Subsystem))
+	{
+		return true;
+	}
+
+	// bounds are only meaningful once the component has begun play, and a volume skipped for that registers itself in its BeginPlay;
+	// a component or owner being destroyed never registers again
+	if (!HasBegunPlay() || IsBeingDestroyed() || (GetOwner() && GetOwner()->IsActorBeingDestroyed()))
+	{
+		return false;
+	}
+
+	// a subsystem that is not initialized, or already deinitialized, would take a slot nothing clears; still true during its Initialize
+	if (!Subsystem->IsInitialized())
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls asked to register with %ls, which is not initialized; ignored", *GetReadableName()
+			, *Subsystem->GetPathName());
+		return false;
+	}
+
+	if (ModifierVolumeHandle.IsValid())
+	{
+		if (UInstancedActorsSubsystem* PreviousSubsystem = RegisteredSubsystem.Get())
+		{
+			UnregisterFromSubsystem(PreviousSubsystem);
+		}
+		else
+		{
+			ClearRegistrationWithoutSubsystem();
+		}
+	}
+
+	// calls OnAddedToSubsystem back on us
+	return Subsystem->AddModifierVolume(*this).IsValid();
+}
+
+bool UInstancedActorsModifierVolumeComponent::IsRegisteredWithSubsystem(TNotNull<const UInstancedActorsSubsystem*> Subsystem) const
+{
+	return ModifierVolumeHandle.IsValid() && RegisteredSubsystem.Get() == Subsystem;
+}
+
+void UInstancedActorsModifierVolumeComponent::UnregisterFromSubsystem(TNotNull<UInstancedActorsSubsystem*> Subsystem)
+{
+	check(IsInGameThread());
+
+	if (!ensureMsgf(IsRegisteredWithSubsystem(Subsystem), TEXT("%s is not registered with %s"), *GetReadableName(), *Subsystem->GetPathName()))
+	{
+		return;
+	}
+
+	RemoveFromModifiedManagers();
+
+	const FInstancedActorsModifierVolumeHandle HandleToRemove = ModifierVolumeHandle;
+	ResetRegistration();
+	Subsystem->RemoveModifierVolume(HandleToRemove);
+}
+
+void UInstancedActorsModifierVolumeComponent::RemoveFromModifiedManagers()
+{
+	// Note: We need to iterate a copy of ModifiedManagers as RemoveModifierVolume
+	// 		 will result in OnRemovedFromManager modifying ModifiedManagers
+	TArray<TWeakObjectPtr<AInstancedActorsManager>> ManagersToDeregisterFrom = ModifiedManagers;
+	for (TWeakObjectPtr<AInstancedActorsManager>& ModifiedManager : ManagersToDeregisterFrom)
+	{
+		if (ModifiedManager.IsValid())
+		{
+			ModifiedManager->RemoveModifierVolume(*this);
+		}
+	}
+	// no valid manager pointer may be left: RemoveModifierVolume above called OnRemovedFromManager for each
+	check(Algo::NoneOf(ModifiedManagers, [](const TWeakObjectPtr<AInstancedActorsManager>& ModifiedManager) { return ModifiedManager.Get(); }));
+	ModifiedManagers.Reset();
+}
+
+void UInstancedActorsModifierVolumeComponent::ClearRegistrationWithoutSubsystem()
+{
+	ensureMsgf(!ModifierVolumeHandle.IsValid()
+		, TEXT("%s holds handle %d into a subsystem that went away without detaching it")
+		, *GetReadableName(), ModifierVolumeHandle.GetModifierVolumeID());
+	RemoveFromModifiedManagers();
+	ResetRegistration();
+}
+
+void UInstancedActorsModifierVolumeComponent::ResetRegistration()
+{
+	ModifierVolumeHandle.Reset();
+	RegisteredSubsystem.Reset();
+}
+
+void UInstancedActorsModifierVolumeComponent::OnAddedToSubsystem(TNotNull<UInstancedActorsSubsystem*> InstancedActorSubsystem
+	, FInstancedActorsModifierVolumeHandle InModifierVolumeHandle)
+{
+	checkSlow(InModifierVolumeHandle.IsValid());
+	// recorded before the manager loop below, so a reentrant TryRegisterWithSubsystem from a manager is a no-op
 	ModifierVolumeHandle = InModifierVolumeHandle;
+	RegisteredSubsystem = InstancedActorSubsystem;
 
 	// Register modifiers with overlapping managers
 	FBox BoundingBox = Bounds.GetBox();
@@ -85,7 +180,7 @@ void UInstancedActorsModifierVolumeComponent::OnAddedToSubsystem(UInstancedActor
 		UE::InstancedActors::Debug::DebugDrawModifierVolumeBounds(UE::InstancedActors::Debug::CVars::DebugModifiers, *this, FColorList::LightBlue.WithAlpha(30));
 #endif // WITH_INSTANCEDACTORS_DEBUG
 
-		InstancedActorSubsystem.ForEachManager(BoundingBox, [this](AInstancedActorsManager& Manager)
+		InstancedActorSubsystem->ForEachManager(BoundingBox, [this](AInstancedActorsManager& Manager)
 		{
 			// Call AddModifierVolume which calls UInstancedActorsModifierVolumeComponent::OnAddedToManager
 			// back on us to add Manager to ModifiedManagers
@@ -101,24 +196,15 @@ void UInstancedActorsModifierVolumeComponent::EndPlay(EEndPlayReason::Type Reaso
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UInstancedActorsModifierVolumeComponent EndPlay");
 
-	UInstancedActorsSubsystem* InstancedActorSubsystem = UInstancedActorsSubsystem::Get(this);
-	if (ensure(InstancedActorSubsystem))
+	// world teardown routes actor EndPlay before the subsystems deinitialize, so the live-subsystem branch is the usual one;
+	// the else branch is a subsystem that already detached us (Deinitialize ran first) or a volume that never registered
+	if (UInstancedActorsSubsystem* Subsystem = RegisteredSubsystem.Get())
 	{
-		InstancedActorSubsystem->RemoveModifierVolume(ModifierVolumeHandle);
-
-		// Remove modifiers from previously overlapped managers
-		// Note: We need to iterate a copy of ModifiedManagers as RemoveModifierVolume
-		// 		 will result in OnRemovedFromManager modifying ModifiedManagers
-		TArray<TWeakObjectPtr<AInstancedActorsManager>> ManagersToDeregisterFrom = ModifiedManagers;
-		for (TWeakObjectPtr<AInstancedActorsManager>& ModifiedManager : ManagersToDeregisterFrom)
-		{
-			if (ModifiedManager.IsValid())
-			{
-				ModifiedManager->RemoveModifierVolume(*this);
-			}
-		}
-		check(Algo::NoneOf(ModifiedManagers, [](auto& ModifiedManager) { return ModifiedManager.Get(); })); // We shouldn't have any valid manager ptr's left as RemoveModifierVolume above should have called OnRemovedFromManager
-		ModifiedManagers.Reset();
+		UnregisterFromSubsystem(Subsystem);
+	}
+	else
+	{
+		ClearRegistrationWithoutSubsystem();
 	}
 }
 

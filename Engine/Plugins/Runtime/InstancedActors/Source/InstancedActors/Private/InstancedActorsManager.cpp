@@ -2338,6 +2338,11 @@ void AInstancedActorsManager::RemoveModifierVolume(UInstancedActorsModifierVolum
 	ModifierVolume.OnRemovedFromManager(*this);
 }
 
+bool AInstancedActorsManager::HasModifierVolume(const UInstancedActorsModifierVolumeComponent& ModifierVolume) const
+{
+	return ModifierVolumes.Contains(&ModifierVolume);
+}
+
 void AInstancedActorsManager::RemoveAllModifierVolumes()
 {
 	for (TWeakObjectPtr<UInstancedActorsModifierVolumeComponent> WeakVolumeComponent : ModifierVolumes)

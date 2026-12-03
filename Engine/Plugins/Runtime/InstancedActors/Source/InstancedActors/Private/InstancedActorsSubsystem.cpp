@@ -203,9 +203,14 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	for (TActorIterator<AInstancedActorsModifierVolume> ModifierVolumeIt(World); ModifierVolumeIt; ++ModifierVolumeIt)
 	{
 		AInstancedActorsModifierVolume* ModifierVolume = *ModifierVolumeIt;
-		check(ModifierVolumeIt);
+		check(ModifierVolume);
 
-		AddModifierVolume(*ModifierVolume->GetModifierVolumeComponent());
+		// only volumes that have already begun play register here: those that found no subsystem in their BeginPlay, and those held by
+		// another subsystem, which migrate; TryRegisterWithSubsystem skips the rest: their bounds are stale until BeginPlay's UpdateBounds
+		// (on clients Extent has only just replicated), and they register themselves there
+		UInstancedActorsModifierVolumeComponent* ModifierVolumeComponent = ModifierVolume->GetModifierVolumeComponent();
+		check(ModifierVolumeComponent);
+		ModifierVolumeComponent->TryRegisterWithSubsystem(this);
 	}
 
 	// Collect existing managers, calling AInstancedActorsManager::OnAddedToSubsystem to inform them of latent addition to this subsystem
@@ -260,8 +265,28 @@ void UInstancedActorsSubsystem::Deinitialize()
 		}
 	}
 	Managers.Empty();
-	ManagerCellsHashGrid.Reset();
+
+	// Managers detach first: OnSubsystemDeinitializing drops their modifier volumes, which empties each volume's manager list
+	TArray<TWeakObjectPtr<UInstancedActorsModifierVolumeComponent>> ModifierVolumesToDetach;
+	ModifierVolumesToDetach.Reserve(ModifierVolumes.Num());
+	for (const TWeakObjectPtr<UInstancedActorsModifierVolumeComponent>& ModifierVolume : ModifierVolumes)
+	{
+		ModifierVolumesToDetach.Add(ModifierVolume);
+	}
+	// Detaching a volume removes its slot from ModifierVolumes
+	for (const TWeakObjectPtr<UInstancedActorsModifierVolumeComponent>& WeakModifierVolume : ModifierVolumesToDetach)
+	{
+		if (UInstancedActorsModifierVolumeComponent* ModifierVolume = WeakModifierVolume.Get())
+		{
+			ModifierVolume->UnregisterFromSubsystem(this);
+		}
+	}
+	ModifierVolumes.Empty();
+	ModifierVolumesHashGrid.Reset();
 	ManagerCellLocations.Reset();
+#if WITH_INSTANCEDACTORS_DEBUG
+	DebugModifierVolumeBounds.Reset();
+#endif
 	PendingManagersToSpawnEntities.Reset();
 	PendingSpawnIndices.Reset();
 	ManagersWithPendingInjectedInstanceWork.Reset();
@@ -529,6 +554,14 @@ bool UInstancedActorsSubsystem::HasPendingDeferredSpawnEntitiesRequests() const
 
 FInstancedActorsModifierVolumeHandle UInstancedActorsSubsystem::AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume)
 {
+	check(IsInGameThread());
+	// a held handle stays as it is, whoever issued it: TryRegisterWithSubsystem detaches another subsystem's first
+	if (ModifierVolume.GetModifierVolumeHandle().IsValid())
+	{
+		// another subsystem's handle indexes its slots, not ours
+		return ModifierVolume.GetRegisteredSubsystem() == this ? ModifierVolume.GetModifierVolumeHandle() : FInstancedActorsModifierVolumeHandle();
+	}
+
 	const FBox ModifierVolumeBounds = ModifierVolume.Bounds.GetBox();
 
 	const int32 ModifierVolumeID = ModifierVolumes.Add(&ModifierVolume);
@@ -545,9 +578,14 @@ FInstancedActorsModifierVolumeHandle UInstancedActorsSubsystem::AddModifierVolum
 	//
 	// Common callback for both UInstancedActorsModifierVolumeComponent::BeginPlay -> AddModifierVolume and latent 	
 	// UInstancedActorsSubsystem::Initialize -> AddModifierVolume
-	ModifierVolume.OnAddedToSubsystem(*this, ModifierVolumeHandle);
+	ModifierVolume.OnAddedToSubsystem(this, ModifierVolumeHandle);
 
 	return ModifierVolumeHandle;
+}
+
+int32 UInstancedActorsSubsystem::GetNumRegisteredModifierVolumes() const
+{
+	return ModifierVolumes.Num();
 }
 
 void UInstancedActorsSubsystem::RemoveModifierVolume(const FInstancedActorsModifierVolumeHandle ModifierVolumeHandle)

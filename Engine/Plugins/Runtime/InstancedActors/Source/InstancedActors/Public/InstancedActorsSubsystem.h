@@ -146,8 +146,16 @@ public:
 	 */
 	INSTANCEDACTORS_API void UpdateManagerSpatialIndex(const AInstancedActorsManager& Manager, const FBox& PreviousBounds);
 
+	/**
+	 * Registers ModifierVolume and tells it about the managers it overlaps. A volume holding any registration is left as it is: the call
+	 * returns the existing handle when it is this subsystem's, an invalid handle otherwise. Game thread only.
+	 * Prefer UInstancedActorsModifierVolumeComponent::TryRegisterWithSubsystem, which also handles re-registration with a replacement subsystem.
+	 */
 	FInstancedActorsModifierVolumeHandle AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
 	void RemoveModifierVolume(FInstancedActorsModifierVolumeHandle ModifierVolumeHandle);
+
+	/** Number of modifier volume slots held, including slots whose component was destroyed without EndPlay. */
+	INSTANCEDACTORS_API int32 GetNumRegisteredModifierVolumes() const;
 
 	/** Adds ManagerHandle to PendingManagersToSpawnEntities for later processing in Tick -> ExecutePendingDeferredSpawnEntitiesRequests */
 	void RequestDeferredSpawnEntities(FInstancedActorsManagerHandle ManagerHandle);

@@ -316,6 +316,16 @@ public:
 	FInstancedActorsModifierVolumeHandle() = default;
 	FInstancedActorsModifierVolumeHandle(const int32 InModifierVolumeID) : ModifierVolumeID(InModifierVolumeID) {}
 
+	inline bool IsValid() const
+	{
+		return ModifierVolumeID != INDEX_NONE;
+	}
+
+	inline void Reset()
+	{
+		ModifierVolumeID = INDEX_NONE;
+	}
+
 	int32 GetModifierVolumeID() const
 	{
 		return ModifierVolumeID;
